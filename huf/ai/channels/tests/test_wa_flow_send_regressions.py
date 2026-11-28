@@ -171,9 +171,24 @@ class TestDynamicUrlButton(IntegrationTestCase):
 		self.assertEqual(body, ["name"])
 		self.assertEqual(params, [{"index": 0, "sub_type": "url", "text": "abc"}])
 
+	def _bound_run(self) -> str:
+		"""A real run pinned to a send.message node on GW, so ``send_binding.require`` passes on its own merits."""
+		node = {"id": "send1", "type": "send.message", "config": {"gateway": GW}}
+		doc = frappe.get_doc(
+			{
+				"doctype": "Agent Flow Run",
+				"flow_id": "_reg-flow",
+				"status": "Running",
+				"trigger_type": "Manual",
+				"pinned_definition": json.dumps({"fingerprint": "f", "graph": {"nodes": [node]}}),
+			}
+		)
+		doc.flags.ignore_links = doc.flags.ignore_mandatory = True
+		return doc.insert(ignore_permissions=True).name
+
 	def test_transport_passes_button_params_and_a_clean_body(self):
 		row = SimpleNamespace(
-			channel="whatsapp", gateway=GW, template="regurl", language="en", run_id="r", step_key="sk",
+			channel="whatsapp", gateway=GW, template="regurl", language="en", run_id=self._bound_run(), node_id="send1", step_key="sk",
 			token_names=json.dumps(["name", "slug"]), header=None,
 		)
 		sent = {}
