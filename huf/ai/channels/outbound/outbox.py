@@ -266,7 +266,7 @@ def resolve_from_run(row) -> tuple[str | None, str | None]:
 
 def whatsapp_transport(row, recipient, text, values) -> dict:
 	"""Send ``row`` on WhatsApp; ``{"message_id"}`` or raise (classified by :func:`delivery_error`)."""
-	from huf.ai.flow.nodes.send import _body_params
+	from huf.ai.channels.outbound import send_binding
 	from huf.ai.gateway_adapters import whatsapp_bridge as bridge
 	from huf.ai.whatsapp import management
 
@@ -274,6 +274,16 @@ def whatsapp_transport(row, recipient, text, values) -> dict:
 		raise ValueError("channel")
 	if management._send_authority(row.gateway):
 		raise frappe.PermissionError("send_authority")
+	send_binding.require(row)
+	# The run user is app-only (no WhatsApp Message create); the checks above authorise this one send.
+	with bridge.run_bound_send():
+		return _post(row, recipient, text, values)
+
+
+def _post(row, recipient, text, values) -> dict:
+	from huf.ai.flow.nodes.send import _body_params
+	from huf.ai.gateway_adapters import whatsapp_bridge as bridge
+
 	account = frappe.db.get_value("Gateway", row.gateway, "whatsapp_account")
 	phone = bridge.normalize_phone(recipient)
 	if row.template:
