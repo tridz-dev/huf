@@ -674,7 +674,9 @@ class TestBridge(unittest.TestCase):
 				self.assertFalse(wb.forward_status(msg_change, _retry=True))
 				enq.assert_not_called()  # the retry never re-enqueues
 			mod.update_status.assert_not_called()
-			with patch.object(frappe.db, "exists", return_value=True):
+			# get_value is patched: an unpatched read would load a DocType meta inside patch.dict(sys.modules) and
+			# leave a re-imported DocField class that later fails to pickle (breaks the send_template tests).
+			with patch.object(frappe.db, "exists", return_value=True), patch.object(frappe.db, "get_value", return_value=None):
 				self.assertTrue(wb.forward_status(msg_change))
 			self.assertTrue(wb.forward_status(tpl_change))
 			mod.update_status.side_effect = RuntimeError("x")
