@@ -24,6 +24,27 @@ class TestTemplateSpec(unittest.TestCase):
 		self.assertEqual(spec["sample_values"], ["Ann"])
 		self.assertEqual(spec["header_type"], "")
 
+	def test_body_ending_with_variable_rejected(self):
+		_, errors = wt.validate_template_spec({"template": "Your order number is {{1}}", "sample_values": "A1"})
+		self.assertIn(("body", "body_ends_with_variable"), _codes(errors))
+		_, errors = wt.validate_template_spec({"template": "Your order {{1}} has shipped.", "sample_values": "A1"})
+		self.assertNotIn(("body", "body_ends_with_variable"), _codes(errors))
+
+	def test_variable_to_word_ratio_refused(self):
+		# Meta 100/2388293: too many variables relative to message length
+		_, errors = wt.validate_template_spec({"template": "Hi {{1}} {{2}} {{3}} ok", "sample_values": "a,b,c"})
+		self.assertIn(("body", "too_many_variables_for_length"), _codes(errors))
+		spec, errors = wt.validate_template_spec(self.base())
+		self.assertNotIn(("body", "too_many_variables_for_length"), _codes(errors))
+
+	def test_location_header_maps_to_blank_local_type(self):
+		from huf.ai.gateway_adapters.whatsapp_bridge import _local_header_type
+
+		spec, errors = wt.validate_template_spec(self.base(header_type="LOCATION"))
+		self.assertEqual((errors, spec["header_type"]), ([], "LOCATION"))
+		self.assertEqual(_local_header_type("LOCATION"), "")
+		self.assertEqual(_local_header_type("IMAGE"), "IMAGE")
+
 	def test_legacy_flat_header_is_text(self):
 		spec, errors = wt.validate_template_spec(self.base(header="Welcome"))
 		self.assertEqual((errors, spec["header_type"], spec["header_text"]), ([], "TEXT", "Welcome"))
