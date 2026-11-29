@@ -1740,6 +1740,24 @@ def resolve_gateway_route(
     return {"status": "Unrouted", "reason": "No enabled route matches this message"}
 
 
+def _keep_unrouted_media(gateway, event, reason: str) -> str:
+    """Inbound media on an event that matches no route is still stored (private File on the event).
+
+    Returns ``reason`` with a note appended: where the file went, or why it was not stored. Never raises."""
+    try:
+        if not _inbound_media_type(event):
+            return reason
+        saved = _save_event_media(event, gateway)
+        if saved:
+            note = f"inbound media stored: {', '.join(saved)}"
+        else:
+            why = getattr(frappe.flags, "gateway_media_skip_reason", None) or "no download hook or no file returned"
+            note = f"inbound media not stored: {why}"
+        return f"{reason}; {note}"[:500] if reason else note[:500]
+    except Exception:
+        return reason
+
+
 def _reject_gateway_event(gateway, event, status: str, reason: str) -> dict:
     """Mark an event Rejected/Unrouted and fire ``on_event_rejected``."""
     from huf.ai.gateways import hooks as gw_hooks
@@ -2167,7 +2185,7 @@ def _continue_ingest(
     if route["status"] == "Triage":
         return _send_triage_prompt(event, gateway, context, route)
     if route["status"] != "Queued":
-        _reject_gateway_event(gateway, event, route["status"], route.get("reason", ""))
+        _reject_gateway_event(gateway, event, route["status"], _keep_unrouted_media(gateway, event, route.get("reason", "")))
         return {"event_name": event.name, **route}
 
     queued = {

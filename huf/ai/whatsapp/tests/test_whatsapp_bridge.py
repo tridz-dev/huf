@@ -1066,6 +1066,13 @@ class TestMediaLinkPreflight(unittest.TestCase):
 		out, _ = self._run({"https://a.example/s.webp": resp}, "sticker", "https://a.example/s.webp")
 		self.assertEqual(out["error"], "media_link_too_large")
 
+	def test_sticker_wrong_dimensions_refused_before_graph(self):
+		head = b"RIFF\x00\x00\x00\x00WEBPVP8 " + b"\x00" * 7 + b"\x9d\x01\x2a\x00\x01\x00\x01" + b"\x00" * 8  # 256x256
+		resp = LinkResp(ctype="image/webp", content=head)
+		out, _ = self._run({"https://a.example/s.webp": resp}, "sticker", "https://a.example/s.webp")
+		self.assertEqual(out["error"], "media_link_invalid_dimensions")
+		self.assertIn("512x512", out["message"])
+
 	def test_redirect_to_private_ip_is_refused_before_fetching_it(self):
 		routes = {"https://a.example/horse.mp3": LinkResp(302, location="https://10.0.0.1/x"), "https://10.0.0.1/x": LinkResp()}
 		out, calls = self._run(routes)
