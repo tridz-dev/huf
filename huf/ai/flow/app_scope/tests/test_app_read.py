@@ -276,10 +276,9 @@ class TestAppRead(AppReadFixture):
 				self.assertEqual(form_options_api.search_flow_users("secread", limit=50), [], fn)
 				self.assertFalse(form_options_api.check_flow_users([USER_APPROVER])[0]["found"], fn)
 
-	def test_approver_lookup_needs_an_editable_flow_after_narrowing(self):
+	def test_approver_lookup_is_empty_when_no_flow_is_editable_after_narrowing(self):
 		self._narrow("broken")
 		frappe.set_user(USER)
-		with self.assertRaises(frappe.PermissionError):
-			form_options_api.search_flow_users("secread")
-		with self.assertRaises(frappe.PermissionError):
-			form_options_api.check_flow_users([USER_APPROVER])
+		# Nothing left to edit: the lookup offers nobody (an empty answer) rather than an error on form load.
+		self.assertEqual(form_options_api.search_flow_users("secread"), [])
+		self.assertFalse(form_options_api.check_flow_users([USER_APPROVER])[0]["found"])
