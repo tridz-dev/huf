@@ -273,9 +273,9 @@ class TestAuthTemplateGenericPath(TestOtp):
 	"""A plain bridge.send_template (the agent / app tool path, no redact flag) must still never mirror the code."""
 
 	def test_generic_send_template_redacts_and_uses_graph(self):
-		res = bridge.send_template("ACC", PHONE, "otp_auth", [SENTINEL], None, trusted=True, language_code="en_US")
+		res = bridge.send_template("ACC", PHONE, "otp_auth", ["TQ4K7Z"], None, trusted=True, language_code="en_US")
 		self.assertEqual(res["wamid"], "wamid.OTP1")
 		comps = self.sent[0]["template"]["components"]
 		self.assertEqual([c["type"] for c in comps], ["body", "button"])
-		self.assertIn(SENTINEL, str(self.sent[0]))  # Meta must get it
-		self.assertNotIn(SENTINEL, repr(self.mirror.call_args_list))
+		self.assertIn("TQ4K7Z", str(self.sent[0]))  # Meta must get it
+		self.assertNotIn("TQ4K7Z", repr(self.mirror.call_args_list))
