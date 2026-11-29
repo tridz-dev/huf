@@ -21,6 +21,10 @@ huf_gateway_opt_out = ["huf.ai.flow.runs.member.exit_on_opt_out"]
 # Channel outbox (H-W2-15): mirror provider delivery status onto the queued flow send.
 huf_gateway_delivery_status = ["huf.ai.channels.outbound.outbox.on_delivery_status"]
 
+# Template status hook: dotted paths of ``fn(template, event, payload_masked)``, called after a
+# WhatsApp template status/quality/category webhook is stored. Errors are logged, never raised.
+huf_template_status_changed = []
+
 # Apps
 # ------------------
 
