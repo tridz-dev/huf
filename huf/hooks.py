@@ -146,6 +146,7 @@ page_renderer = [
 after_install = "huf.install.after_install"
 after_app_install = [
     "huf.install.setup_desktop_icon_as_workspace",
+    "huf.install.on_app_installed_ensure_whatsapp_fields",
     "huf.ai.app_seeding.seeder.on_app_installed",
     "huf.ai.skills.hooks.sync_app_skills",
 ]

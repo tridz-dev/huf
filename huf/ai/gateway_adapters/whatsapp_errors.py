@@ -6,7 +6,7 @@ tuple, requests-style exception or response, or a string) into one dict:
 	code, subcode, kind, retryable, retry_after_hint, operator_text, user_msg, message,
 	http_status
 
-``kind`` is one of: auth, informational, rate_limited, pair_rate_limited, window_closed, pacing_dropped, template,
+``kind`` is one of: auth, informational, rate_limited, pair_rate_limited, window_closed, pacing_dropped, payment, template,
 media, recipient, permission, param, server, timeout, unknown.
 
 ``backoff_seconds(kind, attempt)`` and ``is_permanent(classification)`` form the retry
@@ -15,7 +15,7 @@ pair rate limit (131056). The caller re-enqueues a job with that delay; nothing 
 
 Provenance of the code table ("V" = listed in Meta's error-code documentation as recorded in
 gap/META_CAPABILITIES.md, "M" = from memory, not re-verified against the live docs):
-	V: 190, 80007, 130429, 131026, 131031, 131047, 131048, 131049, 131051, 131052, 131053,
+	V: 190, 80007, 130429, 131026, 131031, 131042, 131047, 131048, 131049, 131051, 131052, 131053,
 	   131056, 132000, 132001, 132005, 132007, 132012, 132015, 132016, 133010, 368, 100, 131009
 	M: 1, 2, 3, 4, 10, 17, 32, 33, 102, 200-299 range, 613, 131000, 131005, 131008, 131016,
 	   131021, 131057, 130472, 2388xxx subcodes, 463/467 token subcodes
@@ -38,6 +38,7 @@ KINDS = (
 	"media",
 	"recipient",
 	"pacing_dropped",
+	"payment",
 	"permission",
 	"param",
 	"server",
@@ -64,6 +65,7 @@ _CODES: dict[int, tuple[str, bool, float | None, str]] = {
 	3: ("permission", False, None, "The app lacks the required capability for this call. Check the app permissions."),  # M
 	131005: ("permission", False, None, "Access denied. Check the token's WhatsApp permissions and the assigned assets."),  # M
 	131031: ("permission", False, None, "The business account is restricted or the two-step PIN is wrong. Resolve it in WhatsApp Manager."),  # V
+	131042: ("payment", False, None, "Message blocked by a business payment issue (payment method missing, expired or declined; or the account is over its credit line). Fix billing in WhatsApp Manager; do not retry."),  # V
 	131048: ("permission", False, None, "Message blocked because the sender was flagged for spam. Improve quality and wait before sending more."),  # V
 	133010: ("permission", False, None, "The sending phone number is not registered. Register the number with the Cloud API."),  # V
 	368: ("permission", False, None, "The account is temporarily blocked for a policy violation. Review Meta's account quality and policy notices."),  # V

@@ -91,6 +91,28 @@ def mask_phone(value: Any) -> str:
 _MEDIA_URL_KEYS = ("url", "link", "media_url")
 
 
+# A signed media URL: Meta's media hosts, or any URL carrying an access token. Ordinary links stay.
+_SIGNED_URL = re.compile(
+	r"https?://(?:[\w-]+\.)*(?:fbsbx\.com|fbcdn\.net|whatsapp\.net)[^\s\"'<>]*|https?://[^\s\"'<>]*[?&]access_token=[^\s\"'<>]*",
+	re.IGNORECASE,
+)
+SIGNED_URL_PLACEHOLDER = "[media-url-removed]"
+
+
+def strip_signed_media_urls(value: Any) -> Any:
+	"""Copy of ``value`` with every signed media URL, at any depth and in any string, replaced by a placeholder.
+
+	Catches media nested where the top-level ``MEDIA_TYPES`` pass does not look (edit/revoke bodies, context,
+	interactive replies, unknown message shapes)."""
+	if isinstance(value, str):
+		return _SIGNED_URL.sub(SIGNED_URL_PLACEHOLDER, value)
+	if isinstance(value, dict):
+		return {k: strip_signed_media_urls(v) for k, v in value.items()}
+	if isinstance(value, (list, tuple)):
+		return [strip_signed_media_urls(v) for v in value]
+	return value
+
+
 def scrub_pii(msg: dict) -> dict:
 	"""Copy of an inbound message safe to persist: the sender phone and contact phones masked, location
 	name/address dropped, and any signed media URL removed from the media object (G4)."""
@@ -121,7 +143,7 @@ def scrub_pii(msg: dict) -> dict:
 			]
 			safe.append(card)
 		out["contacts"] = safe
-	return out
+	return strip_signed_media_urls(out)
 
 
 def render_contacts(contacts: Any) -> str:
