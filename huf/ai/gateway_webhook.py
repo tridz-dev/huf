@@ -243,7 +243,9 @@ def _event_context(event) -> dict[str, Any]:
 		if isinstance(e, dict) and e.get("code") is not None
 	]
 	kind = getattr(event, "kind", "message")
+	unsupported = message.get("unsupported") if isinstance(message.get("unsupported"), dict) else {}
 	return {
+		"unsupported_type": str(unsupported.get("type") or ""),
 		"kind": kind if isinstance(kind, str) and kind else "message",
 		"original_message_id": str(raw.get("original_message_id") or ""),
 		"provider_error_codes": codes,
