@@ -17,6 +17,7 @@ from typing import Any
 
 import frappe
 from huf.ai.whatsapp import account_events as account_events_mod
+from huf.ai.whatsapp import sender_identity as identity_mod
 from huf.ai.whatsapp import outbound_policy as policy
 from huf.ai.whatsapp import pre_send
 from huf.ai.whatsapp.pre_send import via_bridge as _via_bridge
@@ -328,6 +329,9 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 		bsuid = bridge.normalize_phone(msg.get("from_user_id") or msg.get("user_id"))
 		if not bridge.is_bsuid(bsuid):
 			bsuid = ""
+		change = identity_mod.parse_change(msg)
+		if change:
+			sender, bsuid = change["phone"] or change["bsuid"], change["bsuid"]
 		if not sender and bsuid:
 			sender = bsuid  # BSUID-only sender: key kept verbatim, never digit-normalised
 			_log_info(f"WhatsApp bsuid_only_sender ingested tail=...{bsuid[-4:]}")
@@ -339,13 +343,13 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 			_log_ignored("echo_shaped_message_dropped")
 			return None
 		try:
-			return self._build_event(msg, msg_type, provider_event_id, sender, metadata, names, bsuid)
+			return self._build_event(msg, msg_type, provider_event_id, sender, metadata, names, bsuid, change)
 		except Exception:  # never let one odd message break a batch
 			return None
 
 	def _build_event(
 		self, msg: dict, msg_type: str, provider_event_id: str, sender: str,
-		metadata: Mapping[str, Any], names: Mapping[str, str], bsuid: str = "",
+		metadata: Mapping[str, Any], names: Mapping[str, str], bsuid: str = "", change: dict | None = None,
 	) -> NormalizedGatewayEvent | None:
 		emoji, reaction_to = "", ""
 		kind = inbound.message_kind(msg_type)
@@ -387,6 +391,8 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 			raw["contact_name"] = contact_name  # for the fallback template's default parameter
 		if bsuid:
 			raw["bsuid"] = bsuid  # kept next to the phone key for a later identity merge
+		if change:
+			raw["identity_change"] = {k: change[k] for k in ("kind", "old", "new")}
 		referral = msg.get("referral") if isinstance(msg.get("referral"), dict) else {}
 		referral_tag = inbound.extract_referral_tag(msg, message_text)  # before the ad prefix is added
 		if referral_tag:
