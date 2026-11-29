@@ -323,6 +323,7 @@ scheduler_events = {
         "huf.ai.agent.agent_form_api.purge_draft_test_records",
         "huf.ai.context_artifacts.purge_expired_context_artifacts",
         "huf.ai.gateway_service.purge_old_rejected_gateway_events",
+        "huf.ai.whatsapp.inbound_detail.purge_expired",
         "huf.ai.gateway_service.cleanup_stale_access_entries",
         "huf.ai.flow.state.purge_expired",
         "huf.ai.flow.runs.member.purge_inactive",

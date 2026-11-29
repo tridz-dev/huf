@@ -702,6 +702,10 @@ def _handle_batched_payload(gateway, adapter, request) -> dict:
 		if ingested >= MAX_INGEST_PER_REQUEST:
 			cap_hit_at = index
 			break
+		from huf.ai.whatsapp import inbound_detail
+
+		# the full values go to the system of record BEFORE any scrubbed copy is stored; outside the ingest savepoint
+		stored_raw, full_message, detail_name = inbound_detail.persist_before_scrub(gateway.name, event)
 		_savepoint("gw_ingest")
 		try:
 			result = ingest_gateway_event(
@@ -709,7 +713,7 @@ def _handle_batched_payload(gateway, adapter, request) -> dict:
 				event.provider_event_id,
 				_event_context(event),
 				verified_sender=True,
-				raw_payload=dict(event.raw_payload),
+				raw_payload=stored_raw,
 			)
 		except Exception as exc:
 			frappe.log_error(frappe.get_traceback(), "WhatsApp gateway ingest failed")
@@ -721,6 +725,7 @@ def _handle_batched_payload(gateway, adapter, request) -> dict:
 				dead_lettered += _dead_letter(gateway.name, event, exc)  # ... but never lose the message
 			continue
 		results.append(result)
+		inbound_detail.link_event(detail_name, result.get("event_name"))
 		if result.get("duplicate"):
 			duplicates += 1
 			continue
@@ -742,14 +747,15 @@ def _handle_batched_payload(gateway, adapter, request) -> dict:
 						f"WhatsApp gateway {gateway.name}: no WhatsApp Account linked; "
 						"inbound messages are not mirrored into frappe_whatsapp"
 					)
-			message = (event.raw_payload or {}).get("message")
+			message = full_message or (stored_raw or {}).get("message")  # the mirror shows the real content
 			payload_phone_id = str(((event.raw_payload or {}).get("metadata") or {}).get("phone_number_id") or "")
 			if (
 				account_name
 				and isinstance(message, dict)
 				and bridge.account_matches_phone_id(account_name, payload_phone_id)
 			):
-				bridge.record_incoming(account_name, message, getattr(event, "display_name", "") or None)
+				mirrored = bridge.record_incoming(account_name, message, getattr(event, "display_name", "") or None)
+				inbound_detail.link_event(detail_name, whatsapp_message=mirrored)
 		except Exception:
 			frappe.log_error(frappe.get_traceback(), "WhatsApp record_incoming failed")
 
@@ -917,13 +923,17 @@ def handle_gateway_webhook() -> dict | None:
 
 	event = adapter.normalize_inbound(request)
 	frappe.local.gateway_response_override = None  # never inherit a stale override
+	from huf.ai.whatsapp import inbound_detail
+
+	stored_raw, _full, detail_name = inbound_detail.persist_before_scrub(gateway.name, event)
 	result = ingest_gateway_event(
 		gateway.name,
 		event.provider_event_id,
 		_event_context(event),
 		verified_sender=True,
-		raw_payload=dict(event.raw_payload),
+		raw_payload=stored_raw,
 	)
+	inbound_detail.link_event(detail_name, result.get("event_name"))
 	response = finish_response(frappe, gateway, event, result)
 	if response is not None:
 		return response
