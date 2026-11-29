@@ -127,6 +127,7 @@ def after_install():
     seed_skill_categories()
     from huf.ai.tools.registry import sync_discovered_tools
     sync_discovered_tools(use_cache=False)
+    ensure_whatsapp_message_status_fields()  # no-op until frappe_whatsapp is installed (then see on_app_installed_*)
     frappe.db.commit()
     """
 	Called after app installation.
@@ -639,6 +640,13 @@ WHATSAPP_MESSAGE_STATUS_FIELDS = {
 	"conversation_id": None, "conversation_origin_type": "Data", "conversation_expiration": "Data",
 	"status_error_code": "Data", "status_meta": "JSON",
 }
+
+
+def on_app_installed_ensure_whatsapp_fields(app_name):
+	"""``after_app_install``: frappe_whatsapp installed after Huf has no status columns until some later migrate;
+	create them as soon as the app arrives."""
+	if app_name == "frappe_whatsapp":
+		ensure_whatsapp_message_status_fields()
 
 
 def ensure_whatsapp_message_status_fields():
