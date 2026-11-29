@@ -65,6 +65,7 @@ def _save_whatsapp_media(event, gateway, frappe=frappe) -> list[str]:
     Never raises: any failure is logged and the text flow continues.
     """
     saved: list[str] = []
+    frappe.flags.gateway_media_skip_reason = None
     try:
         raw = event.raw_payload
         if isinstance(raw, str):
@@ -104,7 +105,9 @@ def _save_whatsapp_media(event, gateway, frappe=frappe) -> list[str]:
         ).insert(ignore_permissions=True)
         saved.append(file_doc.file_url)
     except Exception as exc:
-        frappe.logger("huf").warning(f"WhatsApp media download skipped: {_redact_error_text(str(exc))}")
+        reason = _redact_error_text(str(exc))
+        frappe.flags.gateway_media_skip_reason = reason[:200]
+        frappe.logger("huf").warning(f"WhatsApp media download skipped: {reason}")
     return saved
 
 
