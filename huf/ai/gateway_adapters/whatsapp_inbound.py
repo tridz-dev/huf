@@ -78,13 +78,36 @@ def render_location(loc: Any) -> str:
 		parts.append(f"{cap(lat, 32)},{cap(lng, 32)}")
 	elif lat is not None or lng is not None:
 		parts.append(cap(lat if lat is not None else lng, 32))
-	name = cap(loc.get("name"), _PLACE_CAP)
-	if name:
-		parts.append(f'"{name}"')
-	address = cap(loc.get("address"), _PLACE_CAP)
-	if address:
-		parts.append(address)
+	# PII: place name / address are deliberately not rendered or stored (coordinates only).
 	return f"[Location: {' '.join(parts)}]" if parts else "[Location]"
+
+
+def mask_phone(value: Any) -> str:
+	"""``***`` plus the last four digits; a raw contact number never reaches text or storage."""
+	digits = "".join(ch for ch in str(value or "") if ch.isdigit())
+	return f"***{digits[-4:]}" if digits else ""
+
+
+def scrub_pii(msg: dict) -> dict:
+	"""Copy of an inbound message safe to persist: contact phones masked, location name/address dropped."""
+	out = dict(msg)
+	loc = out.get("location")
+	if isinstance(loc, dict):
+		out["location"] = {k: v for k, v in loc.items() if k in ("latitude", "longitude")}
+	cards = out.get("contacts")
+	if isinstance(cards, list):
+		safe = []
+		for card in cards:
+			if not isinstance(card, dict):
+				continue
+			card = {k: v for k, v in card.items() if k in ("name",) or k == "phones"}
+			card["phones"] = [
+				{"phone": mask_phone(ph.get("phone") or ph.get("wa_id"))}
+				for ph in _list(card.get("phones")) if isinstance(ph, dict)
+			]
+			safe.append(card)
+		out["contacts"] = safe
+	return out
 
 
 def render_contacts(contacts: Any) -> str:
@@ -95,7 +118,7 @@ def render_contacts(contacts: Any) -> str:
 		phones = []
 		for ph in _list(card.get("phones"))[:MAX_PHONES_PER_CONTACT]:
 			if isinstance(ph, dict):
-				num = cap(ph.get("phone") or ph.get("wa_id"), _PHONE_CAP)
+				num = mask_phone(ph.get("phone") or ph.get("wa_id"))
 				if num:
 					phones.append(num)
 		body = " ".join(p for p in [name, " ".join(phones)] if p)
