@@ -853,7 +853,7 @@ def build_send_components(
 		if lto_comp:
 			components.append(lto_comp)
 	elif limited_time_offer not in (None, "", {}, []):
-		errors.append(_e("limited_time_offer_params", "lto_not_expected", "This template has no limited-time offer."))
+		errors.append(_e("limited_time_offer", "lto_not_expected", "This template has no limited-time offer."))
 
 	# buttons
 	buttons_n, berr = send_params.normalize_button_params(button_params)

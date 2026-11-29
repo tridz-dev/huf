@@ -169,7 +169,7 @@ def retry_failed(broadcast: str) -> dict:
 			"language_code": src.language_code, "category": src.category, "send_via": src.send_via,
 			"body_params": src.body_params, "header_params": src.header_params, "button_params": src.button_params,
 			"consent_source": src.consent_source, "consent_attested": 0,
-			"max_recipients": src.max_recipients, "mps": src.mps, "carousel_params": src.carousel_params,
+			"max_recipients": src.max_recipients, "mps": src.mps, "carousel_params": src.carousel_params, "limited_time_offer": src.limited_time_offer,
 			**fallback_config.snapshot(src),
 		}).insert(ignore_permissions=True, ignore_links=True)
 		result = br.prepare(new.name, rows)  # re-applies opt-out / allow-list / marketing policy
