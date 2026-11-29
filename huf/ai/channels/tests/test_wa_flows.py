@@ -134,3 +134,73 @@ class TestWaFlows(IntegrationTestCase):
 		self.assertEqual(len(row), 1)
 		self.assertEqual((row[0].conversation, row[0].flow, row[0].flow_token), (conv.name, flow.name, "huf:F1:abc"))
 		self.assertEqual(json.loads(row[0].response)["city"], "Pune")
+
+
+class TestWaFlowsManage(IntegrationTestCase):
+	"""create_flow / upload_flow_json / validate_flow / publish_flow / draft send (Meta Flows management API)."""
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.addCleanup(frappe.db.rollback)
+		self.creds = {"base": "https://graph.example/v21.0", "waba_id": "waba1", "token": "tok-secret"}
+
+	def _post(self, body, status=200):
+		calls = []
+
+		def http_post(url, data=None, files=None, headers=None):
+			calls.append({"url": url, "data": data, "files": files, "headers": headers})
+			return _resp(body, status)
+
+		return http_post, calls
+
+	def test_create_flow_posts_name_categories(self):
+		post, calls = self._post({"id": "F9"})
+		with patch.object(wa_flows.token_check, "resolve_credentials", return_value=self.creds):
+			out = wa_flows.create_flow_api("gw", "form_single_t1", ["SIGN_UP"], http_post=post)
+		self.assertEqual(out["id"], "F9")
+		self.assertTrue(calls[0]["url"].endswith("/waba1/flows"))
+		self.assertEqual(calls[0]["data"]["name"], "form_single_t1")
+		self.assertEqual(json.loads(calls[0]["data"]["categories"]), ["SIGN_UP"])
+
+	def test_create_flow_refuses_bad_name(self):
+		post, calls = self._post({"id": "F9"})
+		with patch.object(wa_flows.token_check, "resolve_credentials", return_value=self.creds):
+			with self.assertRaises(frappe.ValidationError):
+				wa_flows.create_flow_api("gw", "Bad Name!", ["SIGN_UP"], http_post=post)
+		self.assertEqual(calls, [])
+
+	def test_upload_json_returns_validation_errors(self):
+		post, calls = self._post({"success": True, "validation_errors": [{"error": "X", "message": "bad"}]})
+		with patch.object(wa_flows.token_check, "resolve_credentials", return_value=self.creds):
+			out = wa_flows.upload_flow_json_api("gw", "F9", {"version": "7.0", "screens": []}, http_post=post)
+		self.assertTrue(calls[0]["url"].endswith("/F9/assets"))
+		self.assertEqual(calls[0]["files"]["file"][0], "flow.json")
+		self.assertEqual(calls[0]["data"]["asset_type"], "FLOW_JSON")
+		self.assertEqual(out["validation_errors"][0]["error"], "X")
+		self.assertNotIn("tok-secret", json.dumps(out))
+
+	def test_publish_blocked_when_validation_errors_exist(self):
+		post, calls = self._post({"success": True})
+		with patch.object(wa_flows, "fetch_flow_validation", return_value=[{"error": "X"}]):
+			with patch.object(wa_flows.token_check, "resolve_credentials", return_value=self.creds):
+				with self.assertRaises(frappe.ValidationError):
+					wa_flows.publish_flow_api("gw", "F9", http_post=post)
+		self.assertEqual(calls, [])
+
+	def test_publish_posts(self):
+		post, calls = self._post({"success": True})
+		with patch.object(wa_flows, "fetch_flow_validation", return_value=[]):
+			with patch.object(wa_flows.token_check, "resolve_credentials", return_value=self.creds):
+				self.assertTrue(wa_flows.publish_flow_api("gw", "F9", http_post=post)["success"])
+		self.assertTrue(calls[0]["url"].endswith("/F9/publish"))
+
+	def test_draft_spec_sets_mode(self):
+		spec = wa_flows.build_flow_spec("F9", "Open", "body", draft=True, screen="S1")
+		self.assertEqual(spec["mode"], "draft")
+		self.assertTrue(spec["flow_token"].startswith("huf:F9:"))
+		self.assertNotIn("mode", wa_flows.build_flow_spec("F9", "Open", "body"))
+
+	def test_flow_response_fields_gated_by_optin(self):
+		nfm = {"response_json": json.dumps({"flow_token": "t", "name": "A", "consent": True})}
+		self.assertEqual(wa_flows.parsed_response(nfm)["name"], "A")
+		self.assertTrue(wa_flows.parsed_response(nfm)["consent"])
