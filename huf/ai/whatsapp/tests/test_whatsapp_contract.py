@@ -176,7 +176,7 @@ class TestParseMessages(WhatsAppContractBase):
 
 	def test_location_text_and_window_anchor(self):
 		event = self.parse("location.json").messages[0]
-		self.assertEqual(event.message_text, '[Location: 12.9716,77.5946]')
+		self.assertEqual(event.message_text, '[Location: 12.97,77.59]')
 		self.assertEqual(event.kind, "message")
 		self.assertEqual(event.provider_event_id, WAMID)
 		self.assert_anchors_window(event, "location")
@@ -456,7 +456,7 @@ class TestRecordIncomingMirror(WhatsAppContractBase):
 
 	def test_mirrored_types(self):
 		for fixture, content_type, text in (
-			("location.json", "location", '[Location: 12.9716,77.5946]'),
+			("location.json", "location", '[Location: 12.97,77.59]'),
 			("contacts.json", "contact", None),
 			("order.json", "order", None),
 			("interactive_nfm_reply.json", "interactive", None),

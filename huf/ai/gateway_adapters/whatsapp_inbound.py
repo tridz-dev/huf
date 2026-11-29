@@ -70,16 +70,25 @@ def cap_bytes(text: str, limit: int) -> str:
 	return raw[: limit - 3].decode("utf-8", "ignore") + "..."
 
 
+def coarse_coordinate(value: Any) -> float | None:
+	"""A latitude/longitude rounded to 2 decimals (about 1 km): enough for "near me", not a home address (G4)."""
+	if isinstance(value, bool):
+		return None
+	try:
+		number = float(value)
+	except (TypeError, ValueError):
+		return None
+	return round(number, 2) if number == number and abs(number) != float("inf") else None
+
+
 def render_location(loc: Any) -> str:
 	loc = _dict(loc)
-	parts = []
-	lat, lng = loc.get("latitude"), loc.get("longitude")
+	lat, lng = coarse_coordinate(loc.get("latitude")), coarse_coordinate(loc.get("longitude"))
+	# PII: place name, address and map url are never rendered or stored; the pin is coarse (2 decimals).
 	if lat is not None and lng is not None:
-		parts.append(f"{cap(lat, 32)},{cap(lng, 32)}")
-	elif lat is not None or lng is not None:
-		parts.append(cap(lat if lat is not None else lng, 32))
-	# PII: place name / address are deliberately not rendered or stored (coordinates only).
-	return f"[Location: {' '.join(parts)}]" if parts else "[Location]"
+		return f"[Location: {lat},{lng}]"
+	only = lat if lat is not None else lng
+	return f"[Location: {only}]" if only is not None else "[Location]"
 
 
 def mask_phone(value: Any) -> str:
@@ -115,7 +124,7 @@ def strip_signed_media_urls(value: Any) -> Any:
 
 def scrub_pii(msg: dict) -> dict:
 	"""Copy of an inbound message safe to persist: the sender phone and contact phones masked, location
-	name/address dropped, and any signed media URL removed from the media object (G4)."""
+	name/address/url dropped and the pin rounded to 2 decimals, and any signed media URL removed from the media object (G4)."""
 	out = dict(msg)
 	for key in ("from", "wa_id"):
 		if out.get(key):
@@ -129,7 +138,8 @@ def scrub_pii(msg: dict) -> dict:
 			out[kind] = {k: v for k, v in media.items() if k not in _MEDIA_URL_KEYS}
 	loc = out.get("location")
 	if isinstance(loc, dict):
-		out["location"] = {k: v for k, v in loc.items() if k in ("latitude", "longitude")}
+		coarse = {k: coarse_coordinate(loc.get(k)) for k in ("latitude", "longitude")}
+		out["location"] = {k: v for k, v in coarse.items() if v is not None}
 	cards = out.get("contacts")
 	if isinstance(cards, list):
 		safe = []
