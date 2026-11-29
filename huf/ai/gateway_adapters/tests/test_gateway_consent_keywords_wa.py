@@ -48,6 +48,12 @@ class TestWaConsentKeywords(unittest.TestCase):
 		out.assert_called_once()
 		reply.assert_called_once()
 		self.assertIn("opted out", res["reason"])
+		self.assertNotIn("template", res["reason"])
+
+	def test_stop_after_proactive_template_names_template(self):
+		res, out, _, _ = self._run(_gw("Allow list"), "STOP", known=False, template=True)
+		out.assert_called_once()
+		self.assertIn("proactive template", res["reason"])
 
 	def test_stop_unknown_sender_on_allow_list_stays_silent(self):
 		res, out, _, reply = self._run(_gw("Allow list"), "STOP", known=False)

@@ -853,6 +853,8 @@ def _handle_consent_event(event, gateway, context: dict[str, Any]) -> dict | Non
             _record_opt_out_linked(gateway, event, sender_id, str(context.get("display_name") or "") or None, _normalize_consent_text(text))
             reply = getattr(gateway, "opt_out_reply_text", None) or DEFAULT_OPT_OUT_REPLY
             _send_plain_reply(gateway, sender_id, str(context.get("conversation_id") or "") or sender_id, reply)
+            if getattr(gateway, "direct_policy", None) == "Open":
+                return _reject_event(event, "Sender opted out (STOP) on an Open gateway; no agent run")
             return _reject_event(event, "Sender opted out (STOP) after a proactive template; no agent run")
         if _text_matches_keywords(gateway, text, "opt_out_keywords", DEFAULT_OPT_OUT_KEYWORDS) or _text_matches_keywords(
             gateway, text, "opt_in_keywords", DEFAULT_OPT_IN_KEYWORDS
