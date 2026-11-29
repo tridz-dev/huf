@@ -204,6 +204,26 @@ class TestWhatsAppWebhookSecurity(IntegrationTestCase):
 		self.assertTrue(result["success"])
 		self.assertEqual(frappe.local.response.http_status_code, 200)
 
+	def test_correctly_signed_non_json_post_is_400_and_processes_nothing(self):
+		body = b"{not json"
+		frappe.request = SimpleNamespace(
+			args={"gateway_name": self.gateway.name},
+			method="POST",
+			headers={"Content-Type": "application/json", "X-Hub-Signature-256": _signature(APP_SECRET, body)},
+			content_length=len(body),
+			get_data=lambda: body,
+			url="https://huf.test/api/method/huf.ai.gateway_webhook.receive",
+			path="/api/method/huf.ai.gateway_webhook.receive",
+			query_string=b"",
+		)
+		before = self._gateway_event_count()
+
+		result = gateway_webhook.handle_gateway_webhook()
+
+		self.assertEqual(result, {"success": False, "error": "Invalid payload"})
+		self.assertEqual(frappe.local.response.http_status_code, 400)
+		self.assertEqual(self._gateway_event_count(), before)
+
 	def test_wrongly_signed_post_is_401_and_creates_no_gateway_event(self):
 		body = self._set_post(MESSAGE_PAYLOAD, headers={})
 		frappe.request.headers = {"X-Hub-Signature-256": _signature(WRONG_APP_SECRET, body)}
