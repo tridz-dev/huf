@@ -436,7 +436,10 @@ class TestStaleSweep(unittest.TestCase):
 		captured = {}
 
 		def fake_get_all(doctype, **kw):
-			captured.update(kw)
+			# Only the candidate query is under test; the per-run skip checks and permission lookups call
+			# get_all too and would otherwise overwrite the captured filters.
+			if doctype == "Agent Run":
+				captured.update(kw)
 			return [{"name": n, "conversation": None, "agent_orchestration": None, "execution_mode": "stream",
 				"modified": None} for n in ("A", "B", "C")]
 

@@ -101,6 +101,19 @@ jobs:
         working-directory: frappe-bench
         run: bench get-app --skip-assets huf "${{ github.workspace }}"
 
+      # Huf's WhatsApp gateway runs in "bridge mode" in production (frappe_whatsapp installed). Gateway and
+      # ~25 other test modules build WhatsApp Account / Templates / Message records, so without the app they all
+      # fail at record generation with "DocType WhatsApp Account not found". Pinned to a commit so an upstream
+      # change cannot turn CI red by itself; bump it deliberately.
+      - name: Get frappe_whatsapp
+        working-directory: frappe-bench
+        env:
+          FRAPPE_WHATSAPP_REF: 08bc1f6af2e36022d7a5f77641c8ba2ef8c16aaa
+        run: |
+          git clone https://github.com/shridarpatil/frappe_whatsapp.git "$RUNNER_TEMP/frappe_whatsapp"
+          git -C "$RUNNER_TEMP/frappe_whatsapp" checkout "$FRAPPE_WHATSAPP_REF"
+          bench get-app --skip-assets frappe_whatsapp "$RUNNER_TEMP/frappe_whatsapp"
+
       # Some knowledge tests import pytest, which bench does not install.
       - name: Install pytest
         working-directory: frappe-bench
@@ -111,6 +124,10 @@ jobs:
         run: |
           bench new-site test_site --mariadb-root-password root --admin-password admin --no-mariadb-socket
           bench --site test_site install-app huf
+          bench --site test_site install-app frappe_whatsapp
+          # CI=true lets `bench run-tests` through, but the perf-gate smoke tests (flow W1/W2) read the site's own
+          # allow_tests flag and refuse to seed data without it. This is a throwaway test site.
+          bench --site test_site set-config allow_tests true
 
       # One bench invocation per module so a hanging or crashing module is
       # bounded by MODULE_TIMEOUT, recorded, and does not take the shard down.

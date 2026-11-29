@@ -254,7 +254,10 @@ class TestCompleteSignupDirect(_Base):
 		self.assertNotIn(TOKEN, str(out))
 
 	def test_broker_requires_https(self):
-		configure(mode="broker", broker_url="http://insecure.example/x", tenant_id="acme", broker_api_key=BROKER_KEY)
+		# The settings validator also refuses http outside developer mode, so store the value under developer mode
+		# (as an older or hand-edited row would be) and prove the runtime guard still refuses it with developer mode off.
+		with patch.dict(frappe.conf, {"developer_mode": 1}):
+			configure(mode="broker", broker_url="http://insecure.example/x", tenant_id="acme", broker_api_key=BROKER_KEY)
 		with patch.dict(frappe.conf, {"developer_mode": 0}):
 			with patch_requests(FakeRequests()):
 				with self.assertRaises(frappe.ValidationError):
