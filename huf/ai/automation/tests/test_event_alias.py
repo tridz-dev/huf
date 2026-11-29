@@ -36,6 +36,16 @@ def _todo():
 	)
 
 
+def setUpModule():
+	# Other modules (app seeding fixtures) leave committed Event Aliases that also match every ToDo event, and a CI
+	# shard runs modules one after another on one site. These tests count fires and read the whole alias map, so start
+	# from an empty alias table; modules that need aliases create them in their own setup.
+	frappe.db.delete("Event Alias Source")
+	frappe.db.delete("Event Alias")
+	frappe.db.commit()
+	ea.clear_alias_cache()
+
+
 class TestEventAlias(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.delete("Event Alias Source", {"parent": ["like", f"{APP}.%"]})

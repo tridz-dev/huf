@@ -77,7 +77,14 @@ def make(**kw):
 
 
 def _fx_fresh_auth_cache(self):
-	teams_auth._reset_cache()
+	# Keep the frappe.cache() (Redis) JWKS layer out of these tests: a JWKS cached by an earlier run was signed by a
+	# different per-run key, which fails verification. See test_teams_auth._fx_clean.
+	from unittest.mock import patch
+
+	with patch.object(teams_auth, "_cache_get", return_value=None), patch.object(teams_auth, "_cache_set"):
+		teams_auth._reset_cache()
+		yield
+		teams_auth._reset_cache()
 
 
 # ---- normalize -------------------------------------------------------------------------
