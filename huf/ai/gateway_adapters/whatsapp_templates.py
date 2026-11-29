@@ -116,6 +116,8 @@ _SAMPLE_SEP_RE = re.compile(r"[\s\-().+]")
 
 from huf.ai.gateway_adapters.whatsapp_template_parts import authentication, send_params
 from huf.ai.gateway_adapters.whatsapp_template_parts import carousel as carousel_parts  # noqa: E402  (after constants: parts read them via ``wt``)
+from huf.ai.gateway_adapters.whatsapp_template_parts import limited_offer as lto_parts  # noqa: E402
+from huf.ai.gateway_adapters.whatsapp_template_parts.limited_offer import LTO_MAX_AHEAD_MS  # noqa: E402,F401
 
 
 def _e(field: str, code: str, message: str) -> dict[str, str]:
@@ -420,9 +422,13 @@ def validate_template_spec(payload: dict[str, Any]) -> tuple[dict[str, Any], lis
 	cards, card_errors = carousel_parts._validate_cards(payload, category, bool(header_type), footer, payload.get("buttons"), body)
 	errors.extend(card_errors)
 
+	lto, lto_errors = lto_parts.validate(payload, category, header_type, footer, body, buttons, bool(cards) or bool(payload.get("cards")))
+	errors.extend(lto_errors)
+
 	hvar = (header_pos or header_named or [""])[0] if header_type == "TEXT" else ""
 	spec = {
 		"cards": cards,
+		"limited_time_offer": lto,
 		"body": body,
 		"parameter_format": parameter_format,
 		"sample_values": samples,
@@ -631,6 +637,8 @@ def build_meta_components(spec: dict[str, Any], media_header: dict[str, Any] | N
 			)
 	elif htype == "LOCATION":
 		components.append({"type": "HEADER", "format": "LOCATION"})
+	if spec.get("limited_time_offer"):
+		components.append(lto_parts.build_component(spec["limited_time_offer"]))
 	components.append(body)
 	if spec.get("cards"):
 		components.append(carousel_parts._build_carousel_template(spec["cards"]))
@@ -749,7 +757,9 @@ def _template_view(template: Any) -> dict[str, Any]:
 		for c in (template if isinstance(template, list) else [])
 	)
 	cards = template.get("carousel_cards") if isinstance(template, dict) else carousel_parts.carousel_cards(template)
+	lto = template.get("limited_time_offer") if isinstance(template, dict) else lto_parts.definition(template)
 	return {
+		"lto": lto if isinstance(lto, dict) else None,
 		"fmt": fmt, "body_vars": body_vars, "header_vars": header_vars, "header_type": htype, "auth": is_auth,
 		"carousel": cards if isinstance(cards, list) else None,
 	}
@@ -788,8 +798,13 @@ def build_send_components(
 	header_params: Any = None,
 	button_params: Any = None,
 	carousel_params: Any = None,
+	limited_time_offer: Any = None,
+	now_ms: int | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
 	"""Graph ``template.components`` for a send, validating the raw parameters.
+
+	``limited_time_offer`` is ``{"expiration_time_ms": <future UNIX ms>}`` for a limited-time-offer template (see
+	:mod:`whatsapp_template_parts.limited_offer`); it is refused on any other template.
 
 	``template`` is a validated spec or a Meta ``components`` list (``parameter_format`` is
 	read from the spec, else inferred from the variables). For NAMED templates every body /
@@ -831,6 +846,14 @@ def build_send_components(
 		texts = [send_params.validate_param_text(f"body_params[{i}]", v, errors) for i, v in enumerate(items)]
 		if texts:
 			components.append({"type": "body", "parameters": [{"type": "text", "text": t} for t in texts]})
+
+	# limited-time offer (after the body, before the buttons)
+	if view["lto"] is not None:
+		lto_comp = lto_parts.build_send_component(view["lto"], limited_time_offer, errors, now_ms)
+		if lto_comp:
+			components.append(lto_comp)
+	elif limited_time_offer not in (None, "", {}, []):
+		errors.append(_e("limited_time_offer_params", "lto_not_expected", "This template has no limited-time offer."))
 
 	# buttons
 	buttons_n, berr = send_params.normalize_button_params(button_params)
