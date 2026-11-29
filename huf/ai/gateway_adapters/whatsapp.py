@@ -52,7 +52,7 @@ _TEMPLATE_FIELD_KINDS = {
 _MEDIA_TYPES = inbound.MEDIA_TYPES
 # Webhook fields whose content is ingested; a change on any other field yields zero events.
 _INGESTED_FIELDS = frozenset({"messages", "statuses", "calls"})
-_ACCOUNT_EVENT_FIELDS = frozenset({"account_update", "user_preferences"})
+_ACCOUNT_EVENT_FIELDS = frozenset({"account_update", "user_preferences", "phone_number_quality_update"})
 
 
 def _log_ignored(reason: str) -> None:
