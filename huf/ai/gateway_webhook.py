@@ -9,6 +9,7 @@ adapter package or required credentials are unavailable.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 import frappe
@@ -515,6 +516,17 @@ def _template_update_text(update: dict, name: str) -> str | None:
 	return f"Fallback template {name} is {state}" + (f" ({reason})" if reason and reason != "NONE" else "")
 
 
+_LONG_DIGITS = re.compile(r"\d{7,}")
+
+
+def _masked_error_text(exc: BaseException) -> str:
+	"""Exception text safe for a log line: credentials redacted, long digit runs (phone numbers) cut to the last four."""
+	from huf.ai.gateway_core.redaction import _redact_error_text
+
+	text = re.sub(r"(?i)(access_token|token|secret)=\S+", r"\1=[redacted]", _redact_error_text(str(exc)))
+	return _LONG_DIGITS.sub(lambda m: f"***{m.group(0)[-4:]}", text)[:300]
+
+
 def _warn(text: str) -> None:
 	try:
 		frappe.logger("huf").warning(text)
@@ -787,8 +799,11 @@ def _handle_batched_payload(gateway, adapter, request) -> dict:
 			try:
 				if bridge.forward_status(change):
 					forwarded += 1
-			except Exception:
-				pass  # best effort, never fail the ack
+			except Exception as exc:  # best effort, never fail the ack, but never hide it either
+				_warn(
+					f"WhatsApp gateway {gateway.name}: forwarding a {change.get('field')} change to frappe_whatsapp "
+					f"failed: {type(exc).__name__}: {_masked_error_text(exc)}"
+				)
 
 	if first_transient is not None:
 		raise first_transient

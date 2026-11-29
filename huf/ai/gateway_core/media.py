@@ -59,6 +59,14 @@ def _media_file_name(msg_type: str, media: dict, media_id: str, downloaded: dict
     return name
 
 
+PDF_REFUSED_REASON = "pdf_unreadable_or_unsafe"
+
+
+def _is_pdf(name: str, downloaded: dict) -> bool:
+    mime = str(downloaded.get("mime_type") or "").split(";")[0].strip().lower()
+    return mime == "application/pdf" or name.lower().endswith(".pdf")
+
+
 def _save_whatsapp_media(event, gateway, frappe=frappe) -> list[str]:
     """Best-effort download of inbound WhatsApp media into private Files (A9).
 
@@ -93,7 +101,7 @@ def _save_whatsapp_media(event, gateway, frappe=frappe) -> list[str]:
             account, media_id, credentials=direct, kind=msg_type, filename=(media or {}).get("filename")
         )
         name = _media_file_name(msg_type, media, media_id, downloaded)
-        file_doc = frappe.get_doc(
+        new_file = frappe.get_doc(
             {
                 "doctype": "File",
                 "file_name": name,
@@ -102,7 +110,15 @@ def _save_whatsapp_media(event, gateway, frappe=frappe) -> list[str]:
                 "attached_to_name": event.name,
                 "is_private": 1,
             }
-        ).insert(ignore_permissions=True)
+        )
+        try:
+            file_doc = new_file.insert(ignore_permissions=True)
+        except Exception as exc:
+            if _is_pdf(name, downloaded):
+                # Frappe parses every PDF before saving it and refuses unparsable ones and ones with embedded
+                # script; the raw parser message ("startxref not found") says nothing to an operator.
+                raise ValueError(PDF_REFUSED_REASON) from exc
+            raise
         saved.append(file_doc.file_url)
     except Exception as exc:
         reason = _redact_error_text(str(exc))

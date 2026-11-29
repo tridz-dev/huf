@@ -52,6 +52,19 @@ def _tool(action, **kwargs):
 		return wa_tool.handle_action(action, **kwargs)
 
 
+def _blank_pdf() -> bytes:
+	"""A real one-page PDF (Frappe's File check parses PDFs with pypdf, so a stub body is refused)."""
+	from io import BytesIO
+
+	from pypdf import PdfWriter
+
+	writer = PdfWriter()
+	writer.add_blank_page(72, 72)
+	buf = BytesIO()
+	writer.write(buf)
+	return buf.getvalue()
+
+
 class FakeGraphCase(IntegrationTestCase):
 	"""Shared server + fixtures."""
 
@@ -329,6 +342,44 @@ class TestDirectMode(FakeGraphCase):
 		file_doc = frappe.get_doc("File", {"file_url": saved[0]})
 		self.assertEqual(open(file_doc.get_full_path(), "rb").read(), PNG)
 		self.assertEqual(file_doc.is_private, 1)
+
+	def test_inbound_pdf_document_stores_file_row(self):
+		pdf = _blank_pdf()
+		self.server.add_media("MID-PDF1", "application/pdf", pdf)
+		payload = fake.inbound_media_webhook(
+			self.server.phone_id, SENDER, "wamid.PDF1", "document", "MID-PDF1", "application/pdf", "invoice"
+		)
+		payload["entry"][0]["changes"][0]["value"]["messages"][0]["document"]["filename"] = "Invoice (1).pdf"
+		self.assertTrue(self._deliver_webhook(self.direct_gateway, payload)["success"])
+		event = frappe.get_doc("Gateway Event", frappe.get_all("Gateway Event", filters={"gateway": self.direct_gateway.name, "provider_event_id": "wamid.PDF1"}, pluck="name")[0])
+		saved = gateway_service._save_whatsapp_media(event, self.direct_gateway)
+		self.assertEqual(len(saved), 1, getattr(frappe.flags, "gateway_media_skip_reason", None))
+		file_doc = frappe.get_doc("File", {"file_url": saved[0]})
+		self.assertEqual(file_doc.is_private, 1)
+		self.assertTrue(file_doc.file_name.endswith(".pdf"), file_doc.file_name)
+		self.assertEqual(open(file_doc.get_full_path(), "rb").read(), pdf)
+		self.assertEqual(file_doc.attached_to_name, event.name)
+
+	def _inbound_document(self, wamid, media_id, body, filename="Invoice.pdf"):
+		self.server.add_media(media_id, "application/pdf", body)
+		payload = fake.inbound_media_webhook(self.server.phone_id, SENDER, wamid, "document", media_id, "application/pdf")
+		payload["entry"][0]["changes"][0]["value"]["messages"][0]["document"]["filename"] = filename
+		self.assertTrue(self._deliver_webhook(self.direct_gateway, payload)["success"])
+		return frappe.get_doc("Gateway Event", frappe.get_all("Gateway Event", filters={"gateway": self.direct_gateway.name, "provider_event_id": wamid}, pluck="name")[0])
+
+	def test_unrouted_pdf_is_kept_as_file_row(self):
+		event = self._inbound_document("wamid.PDF2", "MID-PDF2", _blank_pdf())
+		note = gateway_service._keep_unrouted_media(self.direct_gateway, event, "No enabled route matches this message")
+		self.assertIn("inbound media stored", note)
+		self.assertEqual(frappe.db.count("File", {"attached_to_doctype": "Gateway Event", "attached_to_name": event.name}), 1)
+
+	def test_unreadable_pdf_reports_a_clear_reason_not_a_parser_error(self):
+		event = self._inbound_document("wamid.PDF3", "MID-PDF3", b"%PDF-1.4\nnot really a pdf\n")
+		saved = gateway_service._save_whatsapp_media(event, self.direct_gateway)
+		self.assertEqual(saved, [])
+		self.assertEqual(frappe.flags.gateway_media_skip_reason, "pdf_unreadable_or_unsafe")
+		note = gateway_service._keep_unrouted_media(self.direct_gateway, event, "no route")
+		self.assertIn("inbound media not stored: pdf_unreadable_or_unsafe", note)
 
 	def test_media_download_allowlist_is_not_weakened(self):
 		self.server.add_media("MID-X", "image/png", PNG)
