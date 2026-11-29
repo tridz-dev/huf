@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import re
 from typing import Any, Callable
 
 import frappe
 from frappe import _
-from frappe.utils import now_datetime
+from frappe.utils import add_to_date, get_datetime, now_datetime
 
 from huf.ai.channels import run_as
 from huf.ai.channels.pipeline import Decision
@@ -180,11 +182,54 @@ def publish_wa_flow(gateway: str, flow_id: str) -> dict:
 	return publish_flow_api(gateway, flow_id)
 
 
+SIGNED_TOKEN_TTL_HOURS = 24
+
+
+def _token_sig(flow_id: str, event: str, sender_hash: str, exp: int) -> str:
+	from frappe.utils.password import get_encryption_key
+
+	key = str(get_encryption_key()).encode()
+	return hmac.new(key, f"{flow_id}|{event}|{sender_hash}|{exp}".encode(), hashlib.sha256).hexdigest()[:24]
+
+
+def _sender_hash(sender: str) -> str:
+	digits = "".join(ch for ch in str(sender or "") if ch.isdigit()) or str(sender or "")
+	return hashlib.sha256(digits.encode()).hexdigest()[:10]
+
+
+def sign_flow_token(flow_id: str, event: str, sender: str, ttl_hours: int = SIGNED_TOKEN_TTL_HOURS, now=None) -> str:
+	"""Flow token bound to the Gateway Event and sender (hashed, never the number) that expires after ``ttl_hours``:
+	``huf:<flow_id>:<event>.<sender_hash>.<expiry_epoch>.<hmac>``."""
+	exp = int(get_datetime(add_to_date(now or now_datetime(), hours=ttl_hours)).timestamp())
+	sh = _sender_hash(sender)
+	return f"{TOKEN_PREFIX}{flow_id}:{event}.{sh}.{exp}.{_token_sig(flow_id, event, sh, exp)}"
+
+
+def verify_flow_token(token: str, sender: str | None = None, now=None) -> dict | None:
+	"""``{"flow_id", "event", "expires"}`` for an authentic, unexpired signed token (and, when ``sender`` is given,
+	one issued for that sender), else None. The sender identity must come from this check, never from the form."""
+	token = str(token or "")
+	if not token.startswith(TOKEN_PREFIX):
+		return None
+	flow_id, sep, rest = token[len(TOKEN_PREFIX):].partition(":")
+	parts = rest.rsplit(".", 3)
+	if not sep or len(parts) != 4 or not parts[2].isdigit():
+		return None
+	event, sh, exp, sig = parts[0], parts[1], int(parts[2]), parts[3]
+	if not hmac.compare_digest(sig, _token_sig(flow_id, event, sh, exp)):
+		return None
+	if exp < int(get_datetime(now or now_datetime()).timestamp()):
+		return None
+	if sender is not None and not hmac.compare_digest(sh, _sender_hash(sender)):
+		return None
+	return {"flow_id": flow_id, "event": event, "expires": exp}
+
+
 def build_flow_spec(flow_id: str, cta: str, body: str = "", screen: str | None = None, data: Any = None,
-	draft: bool = False) -> dict[str, Any]:
+	draft: bool = False, flow_token: str | None = None) -> dict[str, Any]:
 	spec = {
 		"body": body or cta, "flow_id": flow_id, "flow_cta": cta,
-		"flow_token": f"{TOKEN_PREFIX}{flow_id}:{frappe.generate_hash(length=10)}",
+		"flow_token": flow_token or f"{TOKEN_PREFIX}{flow_id}:{frappe.generate_hash(length=10)}",
 		"screen": screen, "flow_data": data if isinstance(data, dict) else None,
 		"flow_action": "navigate" if (screen or data) else None,
 	}
@@ -203,8 +248,12 @@ def _refused(code: str, message: str) -> str:
 
 
 def send_flow(gateway: str, to: str, flow_name: str, cta: str, body: str = "", screen: str | None = None,
-	data: Any = None, send: Callable[..., Any] | None = None, draft: bool = False) -> dict[str, Any]:
-	"""Send an interactive ``flow`` message from ``gateway`` to ``to`` (opt-out, allow-list and 24h gate apply)."""
+	data: Any = None, send: Callable[..., Any] | None = None, draft: bool = False, flow_token: str | None = None,
+	event: str | None = None) -> dict[str, Any]:
+	"""Send an interactive ``flow`` message from ``gateway`` to ``to`` (opt-out, allow-list and 24h gate apply).
+
+	With ``event`` the flow_token is signed with that Gateway Event and the recipient and expires
+	(``verify_flow_token``); ``flow_token`` overrides it with a caller-built token."""
 	flow = frappe.db.get_value(
 		"WhatsApp Flow Cache", {"gateway": gateway, "flow_name": flow_name}, ["name", "flow_id", "status"], as_dict=True
 	)
@@ -221,7 +270,9 @@ def send_flow(gateway: str, to: str, flow_name: str, cta: str, body: str = "", s
 	gated = mgmt._free_form_gate(gateway, bridge.normalize_phone(to))
 	if gated:
 		return gated
-	spec = build_flow_spec(flow.flow_id, cta, body, screen, data, draft)
+	if not flow_token and event:
+		flow_token = sign_flow_token(flow.flow_id, event, to)
+	spec = build_flow_spec(flow.flow_id, cta, body, screen, data, draft, flow_token)
 	account = mgmt._resolve_account_name(mgmt._gateway_whatsapp_account(gateway))
 	if isinstance(account, dict):
 		return account

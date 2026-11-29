@@ -1979,6 +1979,47 @@ def _unsupported_reply_sent_recently(gateway_name: str, sender_id: str, exclude_
     )
 
 
+UNSUPPORTED_FLOW_CTA_DEFAULT = "Continue"
+_UNSUPPORTED_FLOW_POLICY_REFUSALS = frozenset({"opted_out", "recipient_not_allowlisted", "bsuid_recipient", "blocked_by_hook"})
+_FLOW_REFUSED = "refused"
+
+
+def _send_unsupported_flow_cta(event, gateway, gateway_name: str, sender_id: str) -> str | None:
+    """Send the unsupported-message reply as a Flow call-to-action when the gateway sets
+    ``unsupported_reply_flow`` (a WhatsApp Flow id or name). Returns the sent message id, or None when no
+    Flow is configured or it could not be sent, so the caller falls back to the plain text (the sender is
+    never left without an answer). Goes through ``wa_flows.send_flow``: opt-out, allow-list and the 24h window
+    apply, a DRAFT Flow is sent in draft mode, and the flow_token is signed with the event and sender and expires."""
+    setting = str(getattr(gateway, "unsupported_reply_flow", "") or "").strip()
+    if not setting or gateway.provider != "WhatsApp":
+        return None
+    try:
+        from huf.ai.channels import wa_flows
+
+        flow = frappe.db.get_value(
+            "WhatsApp Flow Cache", {"gateway": gateway_name, "flow_name": setting}, ["flow_name", "status"], as_dict=True
+        ) or frappe.db.get_value(
+            "WhatsApp Flow Cache", {"gateway": gateway_name, "flow_id": setting}, ["flow_name", "status"], as_dict=True
+        )
+        if not flow:
+            frappe.logger("huf").warning("Unsupported reply Flow is not in the synced Flows; sending the plain text")
+            return None
+        cta = str(getattr(gateway, "unsupported_reply_flow_cta", "") or "").strip() or _(UNSUPPORTED_FLOW_CTA_DEFAULT)
+        result = wa_flows.send_flow(
+            gateway_name, sender_id, flow.flow_name, cta[:20],
+            body=_("I can't read this type of message here. Tap to continue."),
+            draft=(flow.status or "").upper() == "DRAFT", event=event.name,
+        )
+        if result.get("success"):
+            return str(result.get("message_id") or "") or "sent"
+        if result.get("error") in _UNSUPPORTED_FLOW_POLICY_REFUSALS:
+            return _FLOW_REFUSED  # opt-out or allow-list said no: no plain text either
+        frappe.logger("huf").warning(f"Unsupported reply Flow not sent ({result.get('error')}); sending the plain text")
+    except Exception as exc:
+        frappe.logger("huf").warning(f"Unsupported reply Flow failed: {_redact_error_text(str(exc))}")
+    return None
+
+
 def _handle_unsupported(event, gateway, gateway_name: str, context: dict[str, Any]) -> dict:
     sender_id = str(context.get("sender_id") or "")
     utype = str(context.get("unsupported_type") or "").lower()
@@ -1989,7 +2030,15 @@ def _handle_unsupported(event, gateway, gateway_name: str, context: dict[str, An
         return _record_event(event, "unsupported_recorded: silent, no reply, no run")
     if _unsupported_reply_sent_recently(gateway_name, sender_id, event.name):
         return _record_event(event, "unsupported_recorded: reply already sent within 24h, no run")
-    delivery = _send_plain_reply(gateway, sender_id, str(context.get("conversation_id") or "") or None, UNSUPPORTED_REPLY)
+    conversation_id = str(context.get("conversation_id") or "") or None
+    flow_sent = _send_unsupported_flow_cta(event, gateway, gateway_name, sender_id)
+    if flow_sent == _FLOW_REFUSED:
+        event.db_set("reply_status", "failed", update_modified=False)
+        return _record_event(event, UNSUPPORTED_REPLY_NOTE)
+    if flow_sent is not None:
+        _record_reply_sent(event, flow_sent)
+        return _record_event(event, UNSUPPORTED_REPLY_NOTE)
+    delivery = _send_plain_reply(gateway, sender_id, conversation_id, UNSUPPORTED_REPLY)
     if delivery is not None:
         _record_reply_sent(event, getattr(delivery, "provider_message_id", None))
     else:
