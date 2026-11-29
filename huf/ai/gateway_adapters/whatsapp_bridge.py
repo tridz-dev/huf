@@ -66,7 +66,7 @@ DEFAULT_MIME_PREFIXES = (
 )
 # Never allowed even though a prefix above would match (active content).
 _BLOCKED_MIME_PREFIXES = ("image/svg", "text/html", "application/xhtml")
-# AUTHENTICATION is intentionally unsupported: Meta requires OTP button components.
+# AUTHENTICATION sends are built by whatsapp_template_parts.authentication (body + copy-code button, one code).
 TEMPLATE_CATEGORIES = ("MARKETING", "UTILITY", "AUTHENTICATION")
 FORWARD_RETRY_DELAY_SECONDS = 5
 _TEMPLATE_NAME_RE = re.compile(r"^[a-z0-9_]+$")
@@ -122,6 +122,20 @@ class BridgeError(Exception):
 	def __init__(self, payload: dict[str, Any]):
 		super().__init__(payload.get("error") or "bridge_error")
 		self.payload = payload
+
+
+def _redact_values(value: Any, secrets: list[str]) -> Any:
+	"""Replace every secret value inside strings (and dict keys) of ``value`` with ``***``."""
+	if isinstance(value, str):
+		for secret in secrets:
+			if secret:
+				value = value.replace(secret, "***")
+		return value
+	if isinstance(value, dict):
+		return {_redact_values(k, secrets): _redact_values(v, secrets) for k, v in value.items()}
+	if isinstance(value, (list, tuple)):
+		return [_redact_values(v, secrets) for v in value]
+	return value
 
 
 def _err(code: str, **extra: Any) -> dict[str, Any]:
@@ -1008,6 +1022,9 @@ def send_template(
 		raise BridgeError(_err(exc.code, message=str(exc))) from exc
 	_pre_send(gateway_name, to, "template", "bridge.send_template")
 
+	if tpl and str(tpl.get("category") or "").upper() == "AUTHENTICATION":
+		# the code must never reach the mirror row: every AUTHENTICATION send is posted to Graph with redacted parameters
+		force_graph = redact_params = True
 	other_buttons, copy_comps, errors = split_copy_code_params(button_params)
 	view = _send_view(tpl) if tpl else _params_template_view(body_params, header_params)
 	header_raw = _header_list(header_params, bool(tpl))
@@ -1079,6 +1096,11 @@ def send_template(
 		try:
 			posted = _post_once()
 		except BridgeError as exc:
+			if redact_params:
+				# Meta's error text can echo a rejected parameter: never hand the code back through the error
+				secrets = [str(p.get("text")) for c in components for p in (c.get("parameters") or []) if p.get("text")]
+				exc.payload = _redact_values(exc.payload, secrets)
+				exc.args = (exc.payload.get("error") or "bridge_error",)
 			if file_ref is None or not _mu.is_expired_media_error(exc.payload, sent_media_id=True):
 				raise
 			# cached media id expired on Meta's side: re-upload once and resend
