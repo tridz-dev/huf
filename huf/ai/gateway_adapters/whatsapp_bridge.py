@@ -3461,6 +3461,70 @@ def get_draft_or_state(ref: str, account: str | None = None) -> dict[str, Any]:
 	return out
 
 
+# Status-callback billing/conversation/error capture (F3). Typed columns are custom fields on frappe_whatsapp's
+# ``WhatsApp Message`` (see install.ensure_whatsapp_message_status_fields); ``status_meta`` holds the same values as
+# JSON so nothing is lost on a site where the typed columns are not installed yet.
+STATUS_BILLING_FIELDS = (
+	"pricing_billable", "pricing_model", "pricing_category", "conversation_id",
+	"conversation_origin_type", "conversation_expiration", "status_error_code",
+)
+
+
+def _text(value: Any, limit: int = 140) -> str | None:
+	if value is None or isinstance(value, (dict, list)):
+		return None
+	text = str(value).strip()
+	return text[:limit] or None
+
+
+def status_billing_fields(status: dict[str, Any]) -> dict[str, str | None]:
+	"""Pure: pricing / conversation / first error code of a Meta status. Absent or malformed blocks give None.
+
+	Only enumerated codes and ids are kept: no error text, no recipient (no PII).
+	"""
+	status = status if isinstance(status, dict) else {}
+	pricing = status.get("pricing") if isinstance(status.get("pricing"), dict) else {}
+	conv = status.get("conversation") if isinstance(status.get("conversation"), dict) else {}
+	origin = conv.get("origin") if isinstance(conv.get("origin"), dict) else {}
+	errors = status.get("errors") if isinstance(status.get("errors"), list) else []
+	first = errors[0] if errors and isinstance(errors[0], dict) else {}
+	billable = pricing.get("billable")
+	return {
+		"pricing_billable": None if billable is None else ("1" if billable in (True, 1, "true", "True", "1") else "0"),
+		"pricing_model": _text(pricing.get("pricing_model")),
+		"pricing_category": _text(pricing.get("category")),
+		"conversation_id": _text(conv.get("id")),
+		"conversation_origin_type": _text(origin.get("type")),
+		"conversation_expiration": _text(conv.get("expiration_timestamp")),
+		"status_error_code": _text(first.get("code")),
+	}
+
+
+def store_status_billing(status: dict[str, Any]) -> bool:
+	"""Write the captured fields onto the ``WhatsApp Message`` row of this wamid. Never raises, never touches ``status``.
+
+	Fields the site lacks go only into the ``status_meta`` JSON (when that exists). True if a write happened.
+	"""
+	try:
+		fields = {k: v for k, v in status_billing_fields(status).items() if v is not None}
+		wamid = status.get("id") if isinstance(status, dict) else None
+		if not fields or not wamid:
+			return False
+		name = frappe.db.get_value("WhatsApp Message", {"message_id": wamid})
+		if not name:
+			return False
+		meta = frappe.get_meta("WhatsApp Message")
+		values = {k: v for k, v in fields.items() if meta.has_field(k)}
+		if meta.has_field("status_meta"):
+			values["status_meta"] = json.dumps(fields, sort_keys=True)
+		if not values:
+			return False
+		frappe.db.set_value("WhatsApp Message", name, values, update_modified=False)
+		return True
+	except Exception:
+		return False
+
+
 def forward_status(change: dict[str, Any], _retry: bool = False) -> bool:
 	"""Forward a status ``change`` to frappe_whatsapp's ``update_status`` (A4).
 
@@ -3478,6 +3542,7 @@ def forward_status(change: dict[str, Any], _retry: bool = False) -> bool:
 				if statuses and not _retry:
 					_enqueue_forward_retry(change)
 				return False
+			store_status_billing(statuses[0])
 			if message_status_regresses(frappe.db.get_value("WhatsApp Message", {"message_id": statuses[0].get("id")}, "status"), statuses[0].get("status")):
 				return False  # stale or replayed callback: keep the later state
 		webhook = importlib.import_module("frappe_whatsapp.utils.webhook")
