@@ -2591,7 +2591,49 @@ def record_template_webhook(update: dict[str, Any], account: str | None = None) 
 
 	result = _record_template_webhook(update, account)
 	pause_on_template_update(update, account)
+	if result:
+		_fire_template_status_changed(result, update)
 	return result
+
+
+_TEMPLATE_HOOK_KEYS = (
+	"kind", "event", "status", "reason", "previous_quality_score", "new_quality_score",
+	"previous_category", "new_category", "message_template_name", "message_template_language",
+)
+
+
+def _template_event_name(update: dict[str, Any]) -> str:
+	kind = update.get("kind") or (
+		"quality" if "new_quality_score" in update else "category" if "new_category" in update else "status"
+	)
+	if kind == "quality":
+		return "QUALITY_UPDATE"
+	if kind == "category":
+		return "CATEGORY_UPDATE"
+	return str(update.get("event") or update.get("status") or "").upper()
+
+
+def _fire_template_status_changed(template: str, update: dict[str, Any]) -> None:
+	"""Call every ``huf_template_status_changed(template, event, payload_masked)`` hook; a hook error is
+	logged and never reaches the webhook caller. The payload keeps only the allow-listed fields and
+	masks the Meta template id."""
+	try:
+		from huf.ai.whatsapp.parts.health_pure import mask_id
+
+		payload_masked = {k: update[k] for k in _TEMPLATE_HOOK_KEYS if k in update}
+		if update.get("message_template_id") not in (None, ""):
+			payload_masked["message_template_id"] = mask_id(update.get("message_template_id"))
+		event = _template_event_name(update)
+		for handler in frappe.get_hooks("huf_template_status_changed") or []:
+			try:
+				frappe.get_attr(handler)(template, event, payload_masked)
+			except Exception:
+				frappe.logger("huf").warning(f"huf_template_status_changed hook {handler} failed", exc_info=True)
+	except Exception:
+		try:
+			frappe.logger("huf").warning("huf_template_status_changed dispatch failed", exc_info=True)
+		except Exception:
+			pass
 
 
 def _record_template_webhook(update: dict[str, Any], account: str | None = None) -> str | None:
@@ -2612,9 +2654,11 @@ def _record_template_webhook(update: dict[str, Any], account: str | None = None)
 				**common,
 				category=str(update.get("new_category") or "").upper() or None,
 				previous_category=str(update.get("previous_category") or "").upper() or None,
-				correct_category="",
 				event="CATEGORY_UPDATE",
 			)
+		if kind != "status":
+			frappe.logger("huf").warning(f"WhatsApp template webhook: unknown field kind {kind!r} ignored")
+			return None
 		info = update.get("rejection_info") if isinstance(update.get("rejection_info"), dict) else {}
 		return record_template_state(
 			**common,
