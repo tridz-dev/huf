@@ -313,6 +313,7 @@ scheduler_events = {
         "huf.ai.automation.scheduler.run_due_automations"
     ],
     "daily": [
+        "huf.ai.whatsapp.whatsapp_phone_health.refresh_all_gateways",
         "huf.ai.knowledge.maintenance.cleanup_orphaned_files",
         "huf.ai.telegram_admin.send_daily_digests",
         "huf.ai.knowledge.maintenance.optimize_indexes",
