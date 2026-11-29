@@ -38,6 +38,9 @@ MAX_COPY_CODE_BUTTONS = 1
 # The coupon docs say the copy-code label "cannot be customized" but do not name it.
 COPY_CODE_LABEL = "Copy offer code"  # unverified (from memory)
 MAX_CAPTION = 1024
+# Meta rejects bodies with too many variables for their length (error 100/2388293). Meta publishes no exact ratio, so this is a
+# conservative pre-check: refuse when the fixed (non-variable) words are fewer than this many per variable.  # unverified (heuristic)
+MIN_WORDS_PER_VARIABLE = 2
 MAX_PARAM_LEN = 1024
 
 # verified: https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/time-to-live (utility 30..43200 s on Cloud API; -1 = 30 days; marketing is
@@ -266,6 +269,19 @@ def validate_template_spec(payload: dict[str, Any]) -> tuple[dict[str, Any], lis
 		errors.append(_e("body", "body_starts_with_variable", "The body cannot start with a variable."))
 	if body_vars and re.search(r"\{\{[^{}]*\}\}$", stripped_body):
 		errors.append(_e("body", "body_ends_with_variable", "The body cannot end with a variable."))
+
+	if body_vars:
+		fixed_words = len(re.sub(r"\{\{[^{}]*\}\}", " ", body).split())
+		if fixed_words < MIN_WORDS_PER_VARIABLE * len(body_vars):
+			errors.append(
+				_e(
+					"body",
+					"too_many_variables_for_length",
+					f"The body has {len(body_vars)} variable(s) but only {fixed_words} other word(s); Meta rejects "
+					f"templates with too many variables for their length (error 2388293). Use at least "
+					f"{MIN_WORDS_PER_VARIABLE} fixed words per variable, i.e. shorten variables or add text.",
+				)
+			)
 
 	# ---- header
 	header_raw = payload.get("header")
