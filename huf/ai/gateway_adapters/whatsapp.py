@@ -431,6 +431,7 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 			kind=kind,
 			reaction_emoji=emoji,
 			reaction_to=reaction_to,
+			detail_source=msg if inbound.structured_detail(msg) else None,
 		)
 
 	# ------------------------------------------------------------------ egress
