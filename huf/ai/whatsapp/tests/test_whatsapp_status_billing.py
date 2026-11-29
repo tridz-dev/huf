@@ -82,6 +82,7 @@ class TestStatusBilling(IntegrationTestCase):
 		webhook = MagicMock()
 		with patch.object(bridge, "is_available", return_value=True), \
 			patch("frappe.db.exists", return_value=True), \
+			patch("frappe.db.get_value", return_value="sent"), \
 			patch.object(bridge, "store_status_billing") as store, \
 			patch.object(bridge.importlib, "import_module", return_value=webhook):
 			self.assertTrue(bridge.forward_status(change))
