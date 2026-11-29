@@ -845,8 +845,11 @@ def _handle_consent_event(event, gateway, context: dict[str, Any]) -> dict | Non
         text = context.get("message_text")
         if _text_matches_keywords(
             gateway, text, "opt_out_keywords", DEFAULT_OPT_OUT_KEYWORDS
-        ) and policy.has_received_template(gateway.name, sender_id):
-            # We messaged this contact first (proactive template): their STOP must be honoured.
+        ) and (
+            getattr(gateway, "direct_policy", None) == "Open" or policy.has_received_template(gateway.name, sender_id)
+        ):
+            # An Open gateway admits strangers, and we may have messaged this contact first (proactive
+            # template): either way their STOP must be honoured, not ignored.
             _record_opt_out_linked(gateway, event, sender_id, str(context.get("display_name") or "") or None, _normalize_consent_text(text))
             reply = getattr(gateway, "opt_out_reply_text", None) or DEFAULT_OPT_OUT_REPLY
             _send_plain_reply(gateway, sender_id, str(context.get("conversation_id") or "") or sender_id, reply)
