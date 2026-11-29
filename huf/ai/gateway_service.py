@@ -1950,6 +1950,46 @@ _SILENT_UNSUPPORTED_CODES = (131060,)
 _RECORD_ONLY_KINDS = ("edit", "revoke", "system", "unknown")
 
 
+UNSUPPORTED_REPLY_NOTE = "unsupported_recorded: fixed reply, no run"
+UNSUPPORTED_REPLY_WINDOW_HOURS = 24
+# Meta delivers these as unsupported.type follow-ons to a message we already answered or ignored.
+_UNSUPPORTED_FOLLOW_ON_TYPES = frozenset({"edit", "reaction", "poll_update", "pin", "keep_in_chat"})
+
+
+def _unsupported_reply_sent_recently(gateway_name: str, sender_id: str, exclude_event: str) -> bool:
+    """True when an earlier event of this sender got the fixed reply within the window (DB lookup,
+    so it survives cache clears and worker restarts)."""
+    since = add_to_date(now_datetime(), hours=-UNSUPPORTED_REPLY_WINDOW_HOURS)
+    return bool(
+        frappe.get_all(
+            "Gateway Event",
+            filters={
+                "gateway": gateway_name,
+                "sender_id": sender_id,
+                "error_message": UNSUPPORTED_REPLY_NOTE,
+                "creation": [">", since],
+                "name": ["!=", exclude_event],
+            },
+            pluck="name",
+            limit_page_length=1,
+        )
+    )
+
+
+def _handle_unsupported(event, gateway, gateway_name: str, context: dict[str, Any]) -> dict:
+    sender_id = str(context.get("sender_id") or "")
+    utype = str(context.get("unsupported_type") or "").lower()
+    if utype in _UNSUPPORTED_FOLLOW_ON_TYPES:
+        return _record_event(event, f"unsupported_recorded: {utype} follow-on, no reply, no run")
+    codes = {str(c) for c in (context.get("provider_error_codes") or [])}
+    if codes & {str(c) for c in _SILENT_UNSUPPORTED_CODES}:
+        return _record_event(event, "unsupported_recorded: silent, no reply, no run")
+    if _unsupported_reply_sent_recently(gateway_name, sender_id, event.name):
+        return _record_event(event, "unsupported_recorded: reply already sent within 24h, no run")
+    _send_plain_reply(gateway, sender_id, str(context.get("conversation_id") or "") or None, UNSUPPORTED_REPLY)
+    return _record_event(event, UNSUPPORTED_REPLY_NOTE)
+
+
 def _pre_route_drop_note(decision) -> str:
     """Event note for a pre-route drop: keeps the hook's coded reason so operators can see why nothing was replied."""
     reason = " ".join(str((getattr(decision, "payload", None) or {}).get("reason") or "").split())
@@ -2194,16 +2234,8 @@ def _continue_ingest(
         _reject_gateway_event(gateway, event, "Rejected", reason)
         return {"event_name": event.name, "status": "Rejected"}
     if kind == "unsupported":
-        # Fixed reply (or silence for the expected 131060), never an LLM turn.
-        codes = {str(c) for c in (context.get("provider_error_codes") or [])}
-        if not codes & {str(c) for c in _SILENT_UNSUPPORTED_CODES}:
-            _send_plain_reply(
-                gateway,
-                str(context.get("sender_id") or ""),
-                str(context.get("conversation_id") or "") or None,
-                UNSUPPORTED_REPLY,
-            )
-        return _record_event(event, "unsupported_recorded: fixed reply, no run")
+        # Fixed reply at most once per sender per 24h (or silence), never an LLM turn.
+        return _handle_unsupported(event, gateway, gateway_name, context)
 
     from huf.ai.channels.commerce.orders import handle_inbound_order
 
