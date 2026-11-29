@@ -36,7 +36,7 @@ from huf.ai.gateway_adapters.whatsapp_parts.bridge_utils import _button_sig, _cl
 from huf.ai.gateway_adapters import whatsapp_messages as wm
 from huf.ai.gateway_adapters.whatsapp_parts.message_status_order import message_status_regresses
 from huf.ai.gateway_adapters import whatsapp_templates as wt
-from huf.ai.gateway_adapters.whatsapp_template_parts import carousel as wt_carousel, send_params as wt_send_params
+from huf.ai.gateway_adapters.whatsapp_template_parts import carousel as wt_carousel, limited_offer as wt_lto, send_params as wt_send_params
 from huf.ai.gateway_adapters.whatsapp_parts import header_upload
 
 GRAPH_HOST = "https://graph.facebook.com"
@@ -813,6 +813,7 @@ def _template_row(docname: str) -> dict[str, Any] | None:
 	row["parameter_format"] = extra.get("parameter_format") or ""
 	row["header_format"] = extra.get("header_format") or ""
 	row["carousel_cards"] = wt_carousel.carousel_cards(extra.get("components_json"))
+	row["limited_time_offer"] = wt_lto.definition(extra.get("components_json"))
 	return row
 
 
@@ -956,6 +957,7 @@ def _send_view(tpl: dict[str, Any]) -> dict[str, Any]:
 		"header_text": (tpl.get("header") or "") if htype == "TEXT" else "",
 		"parameter_format": tpl.get("parameter_format") or "",
 		"carousel_cards": tpl.get("carousel_cards"),
+		"limited_time_offer": tpl.get("limited_time_offer"),
 		"category": tpl.get("category") or "",
 	}
 
@@ -978,8 +980,10 @@ def send_template(
 	marketing_api: bool = False,
 	redact_params: bool = False,
 	carousel_params: Any = None,
+	limited_time_offer: Any = None,
 ) -> dict[str, Any]:
-	"""Send an approved template. ``redact_params`` stores no parameter values in the mirrored ``WhatsApp Message``
+	"""Send an approved template. ``limited_time_offer``: ``{"expiration_time_ms": <future UNIX ms>}`` for a
+	limited-time-offer template. ``redact_params`` stores no parameter values in the mirrored ``WhatsApp Message``
 	(OTP sends; needs ``force_graph``). ``carousel_params``: per-card ``[{"header": {"id"|"link"}, "body": [...],
 	"buttons": [...]}]`` for a media-carousel template. ``force_graph`` always posts to Graph (returns ``wamid`` and ``message_status``),
 	``opaque_ref`` is echoed on status webhooks, ``marketing_api`` uses the Marketing Messages endpoint.
@@ -1028,7 +1032,7 @@ def send_template(
 	other_buttons, copy_comps, errors = split_copy_code_params(button_params)
 	view = _send_view(tpl) if tpl else _params_template_view(body_params, header_params)
 	header_raw = _header_list(header_params, bool(tpl))
-	components, build_errors = wt.build_send_components(view, body_params, header_raw, other_buttons, carousel_params)
+	components, build_errors = wt.build_send_components(view, body_params, header_raw, other_buttons, carousel_params, limited_time_offer)
 	errors += build_errors
 	if tpl:
 		seen = {(e["field"], e["code"]) for e in errors}
@@ -1070,7 +1074,7 @@ def send_template(
 		raise BridgeError(_err("invalid_request", message="marketing_api requires force_graph."))
 	if redact_params and not force_graph:
 		raise BridgeError(_err("invalid_request", message="redact_params requires force_graph."))
-	if force_graph or named or any(c.get("type") in ("header", "button", "carousel") for c in components) or (tpl and _has_dynamic_url(tpl)):
+	if force_graph or named or any(c.get("type") in ("header", "button", "carousel", "limited_time_offer") for c in components) or (tpl and _has_dynamic_url(tpl)):
 		if not _may_bypass(trusted) and not frappe.has_permission("WhatsApp Message", "create"):
 			raise frappe.PermissionError("Not permitted to send WhatsApp messages")
 		template_payload: dict[str, Any] = {
