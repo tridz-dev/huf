@@ -11,7 +11,13 @@ rounded, dropped or masked for the business. Retention is a business setting
 forever and the daily job :func:`purge_expired` erases only rows that carry an explicit expiry.
 
 Rounded / masked copies exist only for technical diagnostics (Gateway Event raw_payload, logs) and are written
-only after the detail row exists. Technical logs and error notes here never contain payload values.
+only after the detail row exists. Technical logs here never contain payload values; an insert failure is flagged on
+the Gateway Event raw_payload (``inbound_detail_error``, error type only) and the original message is kept there.
+
+``expires_on`` semantics: it is fixed when the row is inserted, from the retention in force at that moment. Changing
+the retention affects NEW rows only (nothing is erased or kept longer by surprise). To re-apply a changed retention
+to existing rows run :func:`recompute_expires_on_action` (System Manager / Huf Admin), or from a shell
+``bench --site <site> execute huf.ai.whatsapp.inbound_detail.recompute_expires_on --kwargs "{'gateway_name': '<gateway>'}"``.
 """
 
 from __future__ import annotations
@@ -42,11 +48,33 @@ def retention_days(gateway_name: str | None) -> int | None:
 	return days if days > 0 else None
 
 
+class GatewayMismatch(frappe.ValidationError):
+	"""A detail row for this message id already belongs to another gateway; it is never re-pointed."""
+
+	def __init__(self, row_name: str):
+		super().__init__(f"Inbound detail for this message belongs to another gateway ({row_name})")
+
+
+def _existing_row(gateway: str, provider_event_id: str, for_update: bool = False) -> str | None:
+	"""The row for this wamid if it belongs to ``gateway``; raises GatewayMismatch if it belongs to another."""
+	row = frappe.db.get_value(
+		DOCTYPE, {"provider_event_id": provider_event_id}, ["name", "gateway"], as_dict=True, for_update=for_update
+	)
+	if not row:
+		return None
+	if row.gateway != gateway:
+		raise GatewayMismatch(row.name)
+	return row.name
+
+
 def store_detail(
 	gateway: str, provider_event_id: str, kind: str, payload: dict, sender_id: str = "", conversation_id: str = ""
 ) -> str:
-	"""Insert the detail row for one wamid; idempotent (a replay returns the existing row). Raises on failure."""
-	existing = frappe.db.get_value(DOCTYPE, {"provider_event_id": provider_event_id}, "name")
+	"""Insert the detail row for one wamid; idempotent per gateway (a replay returns the existing row).
+
+	Raises GatewayMismatch when the wamid already has a row on another gateway. Two simultaneous duplicate
+	deliveries are safe: the loser of the unique-key race re-reads the winner's row."""
+	existing = _existing_row(gateway, provider_event_id)
 	if existing:
 		return existing
 	days = retention_days(gateway)
@@ -64,8 +92,38 @@ def store_detail(
 			"payload": json.dumps(payload, ensure_ascii=False),
 		}
 	)
-	doc.insert(ignore_permissions=True)  # signed ingress, internal
+	frappe.db.savepoint("inbound_detail_insert")
+	try:
+		doc.insert(ignore_permissions=True)  # signed ingress, internal
+	except (frappe.UniqueValidationError, frappe.DuplicateEntryError):
+		frappe.db.rollback(save_point="inbound_detail_insert")
+		winner = _existing_row(gateway, provider_event_id, for_update=True)  # locking read sees the committed row
+		if not winner:
+			raise
+		return winner
 	return doc.name
+
+
+def recompute_expires_on(gateway_name: str | None = None) -> int:
+	"""Re-apply the current retention to existing rows (all gateways, or one). Returns the rows updated.
+
+	``expires_on = created_at + retention``; a gateway with no retention gets ``expires_on`` cleared (kept)."""
+	filters = {"gateway": gateway_name} if gateway_name else {}
+	count = 0
+	for row in frappe.get_all(DOCTYPE, filters=filters, fields=["name", "gateway", "created_at", "expires_on"]):
+		days = retention_days(row.gateway)
+		new = add_days(row.created_at, days) if days and row.created_at else None
+		if new != row.expires_on:
+			frappe.db.set_value(DOCTYPE, row.name, "expires_on", new, update_modified=False)
+			count += 1
+	return count
+
+
+@frappe.whitelist()
+def recompute_expires_on_action(gateway_name: str | None = None) -> int:
+	"""Admin action: re-apply a changed retention to existing rows."""
+	frappe.only_for(("System Manager", "Huf Admin"))
+	return recompute_expires_on(gateway_name)
 
 
 def persist_before_scrub(gateway_name: str, event) -> tuple[dict, dict | None, str | None]:
@@ -73,7 +131,7 @@ def persist_before_scrub(gateway_name: str, event) -> tuple[dict, dict | None, s
 
 	Returns ``(raw_payload to store, full message or None, detail name or None)``; the full message travels on
 	``event.detail_source`` and is never part of the raw payload. When the insert fails the stored raw payload keeps the ORIGINAL message (nothing
-	is lost) and an error note without values is recorded."""
+	is lost) and an error type without values is flagged on it."""
 	raw = dict(getattr(event, "raw_payload", None) or {})
 	source = getattr(event, "detail_source", None)
 	if not isinstance(source, dict):
