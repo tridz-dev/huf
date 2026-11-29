@@ -147,7 +147,7 @@ def _broadcast_row(broadcast: str) -> dict[str, Any] | None:
 	return frappe.db.get_value(
 		"WhatsApp Broadcast",
 		broadcast,
-		["gateway", "template", "consent_attested", "body_params", "header_params", "button_params", "carousel_params", "max_recipients"],
+		["gateway", "template", "consent_attested", "body_params", "header_params", "button_params", "carousel_params", "limited_time_offer", "max_recipients"],
 		as_dict=True,
 	)
 
@@ -279,7 +279,7 @@ def _check_params(b: dict[str, Any], broadcast: str, blocking: list[dict[str, An
 	invalid: list[str] = []
 	for raw, count in _queued_params(broadcast):
 		body, header, button = _merge_params(b, {"params": raw})
-		found = send_problems(req, body, header, button, _merge_carousel(b, raw))
+		found = send_problems(req, body, header, button, _merge_carousel(b, raw), b.get("limited_time_offer"))
 		if found["missing"]:
 			n_missing += count
 			missing += found["missing"]

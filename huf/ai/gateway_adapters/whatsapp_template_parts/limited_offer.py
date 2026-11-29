@@ -12,7 +12,9 @@ for the expiry: ``LTO_MAX_AHEAD_MS`` is a HUF sanity cap against a seconds/ms or
 
 from __future__ import annotations
 
+import json
 import time
+from datetime import datetime, timezone
 from typing import Any
 
 from huf.ai.gateway_adapters import whatsapp_templates as wt
@@ -93,35 +95,122 @@ def definition(components: Any) -> dict[str, Any] | None:
 	return None
 
 
+def _check_expiry_ms(value: Any, now: int, errors: list[dict[str, str]], field: str) -> int | None:
+	"""Validate an absolute ``expiration_time_ms`` (future, in ms, within the sanity cap); the value or ``None``."""
+	if isinstance(value, str) and value.strip().isdigit():
+		value = int(value.strip())
+	if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+		errors.append(wt._e(field, "lto_expiry_invalid", "expiration_time_ms must be a positive integer (UNIX time in milliseconds)."))
+	elif value < _MS_FLOOR:
+		errors.append(wt._e(field, "lto_expiry_not_ms", "expiration_time_ms looks like seconds; it must be UNIX time in milliseconds."))
+	elif value <= now:
+		errors.append(wt._e(field, "lto_expiry_past", "expiration_time_ms must be in the future."))
+	elif value - now > LTO_MAX_AHEAD_MS:
+		errors.append(wt._e(field, "lto_expiry_too_far", "expiration_time_ms is more than a year ahead."))
+	else:
+		return value
+	return None
+
+
 def build_send_component(
 	lto_def: dict[str, Any], params: Any, errors: list[dict[str, str]], now_ms: int | None = None
 ) -> dict[str, Any] | None:
 	"""Graph ``limited_time_offer`` send component from ``{"expiration_time_ms": <future UNIX ms>}`` (or the bare number).
 
 	Stable codes: ``lto_expiry_required``, ``lto_expiry_invalid``, ``lto_expiry_not_ms``, ``lto_expiry_past``, ``lto_expiry_too_far``.
-	Returns ``None`` (no component) when the template has ``has_expiration`` false.
+	Errors name the ``limited_time_offer`` argument. Returns ``None`` (no component) when the template has ``has_expiration`` false.
 	"""
-	field = "limited_time_offer_params"
+	field = "limited_time_offer"
 	if not lto_def.get("has_expiration", True):
 		if params not in (None, "", {}, []):
-			errors.append(wt._e(field, "lto_not_expected", "This limited-time offer has no expiration; send no limited_time_offer_params."))
+			errors.append(wt._e(field, "lto_not_expected", "This limited-time offer has no expiration; send no limited_time_offer."))
 		return None
 	value = params.get("expiration_time_ms") if isinstance(params, dict) else params
 	if value in (None, "", [], {}):
 		errors.append(wt._e(f"{field}.expiration_time_ms", "lto_expiry_required", "This template has a limited-time offer; provide expiration_time_ms (UNIX time in milliseconds)."))
 		return None
-	if isinstance(value, str) and value.strip().isdigit():
-		value = int(value.strip())
-	if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-		errors.append(wt._e(f"{field}.expiration_time_ms", "lto_expiry_invalid", "expiration_time_ms must be a positive integer (UNIX time in milliseconds)."))
-		return None
 	now = int(time.time() * 1000) if now_ms is None else now_ms
-	if value < _MS_FLOOR:
-		errors.append(wt._e(f"{field}.expiration_time_ms", "lto_expiry_not_ms", "expiration_time_ms looks like seconds; it must be UNIX time in milliseconds."))
-	elif value <= now:
-		errors.append(wt._e(f"{field}.expiration_time_ms", "lto_expiry_past", "expiration_time_ms must be in the future."))
-	elif value - now > LTO_MAX_AHEAD_MS:
-		errors.append(wt._e(f"{field}.expiration_time_ms", "lto_expiry_too_far", "expiration_time_ms is more than a year ahead."))
-	else:
-		return {"type": "limited_time_offer", "parameters": [{"type": "limited_time_offer", "limited_time_offer": {"expiration_time_ms": value}}]}
+	ms = _check_expiry_ms(value, now, errors, f"{field}.expiration_time_ms")
+	if ms is None:
+		return None
+	return {"type": "limited_time_offer", "parameters": [{"type": "limited_time_offer", "limited_time_offer": {"expiration_time_ms": ms}}]}
+
+
+_EXPIRY_KEYS = ("expiration_time_ms", "expires_at", "expires_in_minutes")
+_MINUTE_MS = 60_000
+
+
+def _site_tz() -> Any:
+	"""Timezone applied to a naive datetime: the site's system timezone (UTC when unreadable)."""
+	try:
+		import frappe
+		from zoneinfo import ZoneInfo
+
+		return ZoneInfo(frappe.utils.get_system_timezone())
+	except Exception:
+		return timezone.utc
+
+
+def _minutes(value: Any) -> float | None:
+	if isinstance(value, bool):
+		return None
+	if isinstance(value, (int, float)):
+		return float(value)
+	if isinstance(value, str):
+		try:
+			return float(value.strip())
+		except ValueError:
+			return None
 	return None
+
+
+def resolve_expiry(value: Any, now_ms: int | None = None) -> tuple[dict[str, int] | None, list[dict[str, str]]]:
+	"""Turn a caller's expiry into ``{"expiration_time_ms": <future UNIX ms>}``, validated; ``(None, [])`` when none was given.
+
+	Accepted (the broadcast config and the agent tool share this): an ISO 8601 datetime string (a naive one is read in the
+	site timezone); a number, or numeric string, of minutes from ``now_ms``; or a dict with exactly one of
+	``expires_at`` (ISO datetime), ``expires_in_minutes`` or ``expiration_time_ms`` (absolute UNIX ms). The relative
+	forms are computed from ``now_ms`` (the real clock by default), so call this at send time. Errors name the
+	``limited_time_offer`` argument; codes: ``lto_invalid``, ``lto_expiry_ambiguous``, plus those of ``build_send_component``.
+	"""
+	field = "limited_time_offer"
+	errors: list[dict[str, str]] = []
+	if value is None or (isinstance(value, (str, list, dict)) and not value) or (isinstance(value, str) and not value.strip()):
+		return None, errors
+	if isinstance(value, str) and value.strip().startswith("{"):
+		try:
+			value = json.loads(value)
+		except ValueError:
+			return None, [wt._e(field, "lto_invalid", "limited_time_offer is not valid JSON.")]
+	now = int(time.time() * 1000) if now_ms is None else now_ms
+	if isinstance(value, dict):
+		unknown = [k for k in value if k not in _EXPIRY_KEYS]
+		given = [k for k in _EXPIRY_KEYS if value.get(k) not in (None, "")]
+		if unknown:
+			return None, [wt._e(field, "lto_invalid", f"Unknown limited_time_offer key(s): {', '.join(sorted(map(str, unknown)))}. Use one of {', '.join(_EXPIRY_KEYS)}.")]
+		if len(given) > 1:
+			return None, [wt._e(field, "lto_expiry_ambiguous", f"Give exactly one of {', '.join(_EXPIRY_KEYS)}.")]
+		if not given:
+			return None, []
+		key, raw = given[0], value[given[0]]
+	else:
+		raw = value
+		key = "expires_in_minutes" if _minutes(value) is not None else "expires_at"
+	sub = f"{field}.{key}"
+	if key == "expiration_time_ms":
+		ms = _check_expiry_ms(raw, now, errors, sub)
+	elif key == "expires_in_minutes":
+		minutes = _minutes(raw)
+		if minutes is None or minutes <= 0 or minutes != minutes or minutes == float("inf"):
+			return None, [wt._e(sub, "lto_expiry_invalid", "Minutes from now must be a positive number.")]
+		ms = _check_expiry_ms(now + int(minutes * _MINUTE_MS), now, errors, sub)
+	else:
+		text = str(raw).strip()
+		try:
+			when = datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text)  # 3.10 has no "Z"
+		except (TypeError, ValueError):
+			return None, [wt._e(sub, "lto_expiry_invalid", "Give an ISO 8601 datetime (e.g. 2026-12-31T18:00:00+05:30) or a number of minutes from now.")]
+		if when.tzinfo is None:
+			when = when.replace(tzinfo=_site_tz())
+		ms = _check_expiry_ms(int(when.timestamp() * 1000), now, errors, sub)
+	return ({"expiration_time_ms": ms} if ms is not None else None), errors
