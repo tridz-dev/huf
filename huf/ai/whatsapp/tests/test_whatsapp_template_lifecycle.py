@@ -92,6 +92,20 @@ class TestPureHelpers(unittest.TestCase):
 		self.assertIsNone(bridge.record_template_webhook({"unexpected": object()}))
 
 
+_HOOK_CALLS: list = []
+
+
+def _record_hook(template, event, payload_masked):
+	_HOOK_CALLS.append((template, event, payload_masked))
+
+
+def _raising_hook(template, event, payload_masked):
+	raise RuntimeError("boom")
+
+
+_HOOK_PATH = f"{__name__}._record_hook"
+
+
 class LifecycleCase(fgc.FakeGraphCase):
 	def setUp(self):
 		super().setUp()
@@ -178,6 +192,42 @@ class TestWebhookState(LifecycleCase):
 		st = self._state("lc_hook-en_US")
 		self.assertEqual((st.status, st.rejected_reason, st.rejection_recommendation), ("APPROVED", "", ""))
 		self.assertEqual(self._statuses()[-1], {"template": "lc_hook-en_US", "status": "APPROVED", "reason": ""})
+
+	def _hooked(self, payload, hooks=None):
+		_HOOK_CALLS.clear()
+		hooks = [_HOOK_PATH] if hooks is None else hooks
+		real = frappe.get_hooks
+		with patch.object(frappe, "get_hooks", lambda k=None, *a, **kw: hooks if k == "huf_template_status_changed" else real(k, *a, **kw)):
+			self._hook(payload)
+		return list(_HOOK_CALLS)
+
+	def test_template_hook_fires_once_per_status_quality_category_event(self):
+		srv, tid = self.server, "900000000000801"
+		calls = self._hooked(fake.template_status_webhook(srv.waba_id, tid, "lc_h", "en_US", "APPROVED"))
+		self.assertEqual([(c[0], c[1]) for c in calls], [("lc_h-en_US", "APPROVED")])
+		self.assertNotEqual(calls[0][2].get("message_template_id"), tid)
+		calls = self._hooked(fake.template_quality_webhook(srv.waba_id, tid, "lc_h", "en_US", "GREEN", "RED"))
+		self.assertEqual([(c[1], c[2]["new_quality_score"]) for c in calls], [("QUALITY_UPDATE", "RED")])
+		self.assertEqual(self._state("lc_h-en_US").quality_score, "RED")
+		self._state("lc_h-en_US").db_set("correct_category", "UTILITY")
+		calls = self._hooked(fake.template_category_webhook(srv.waba_id, tid, "lc_h", "en_US", "UTILITY", "MARKETING"))
+		self.assertEqual([(c[1], c[2]["previous_category"], c[2]["new_category"]) for c in calls], [("CATEGORY_UPDATE", "UTILITY", "MARKETING")])
+		st = self._state("lc_h-en_US")
+		self.assertEqual((st.category, st.previous_category, st.correct_category), ("MARKETING", "UTILITY", "UTILITY"))
+
+	def test_template_hook_error_never_fails_the_webhook(self):
+		args = (self.server.waba_id, "900000000000802", "lc_hx", "en_US", "REJECTED")
+		self._hooked(fake.template_status_webhook(*args), hooks=[f"{__name__}._raising_hook", _HOOK_PATH])
+		self.assertEqual(self._state("lc_hx-en_US").status, "REJECTED")
+		self.assertEqual(len(_HOOK_CALLS), 1)  # the next hook still ran
+
+	def test_paused_still_pauses_broadcasts_and_unknown_kind_is_ignored(self):
+		with patch("huf.ai.whatsapp.broadcast.status.pause_on_template_update") as pause:
+			self._hooked(fake.template_status_webhook(self.server.waba_id, "900000000000803", "lc_hp", "en_US", "PAUSED"))
+		self.assertEqual(pause.call_count, 1)
+		_HOOK_CALLS.clear()
+		self.assertIsNone(bridge.record_template_webhook({"kind": "bogus", "message_template_name": "x"}))
+		self.assertEqual(_HOOK_CALLS, [])
 
 	def test_all_documented_status_events_map_to_status(self):
 		for i, event in enumerate(
