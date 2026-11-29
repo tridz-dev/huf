@@ -4,6 +4,9 @@
 """F7: BSUID-safe sender identity; user_changed_user_id / user_changed_number update the sender mapping (G4, G5)."""
 
 import json
+
+import frappe
+from frappe.tests import IntegrationTestCase
 import unittest
 from unittest.mock import patch
 
@@ -96,3 +99,54 @@ class TestIdentityChange(unittest.TestCase):
 		with patch.object(gs.frappe, "get_all", return_value=rows):
 			self.assertNotIn(OLD_PHONE, gs._whatsapp_linked_sender_ids("GW", PHONE, "WhatsApp"))
 			self.assertNotIn(OLD_PHONE, gs._whatsapp_linked_sender_ids("GW", BSUID, "WhatsApp"))
+
+
+def _change_row(old, new, bsuid=BSUID):
+	raw = json.dumps({"bsuid": bsuid, "identity_change": {"kind": "user_changed_number", "old": old, "new": new}})
+	return {"sender_id": new, "raw_payload": raw}
+
+
+class TestMovedBackAndAway(unittest.TestCase):
+	"""B->A then A->C: the old-holder lookup must decide on the newest change, not on list order."""
+
+	A, B, C = "919000000011", "919000000022", "919000000033"
+
+	def test_b_to_a_then_a_to_c_retires_a(self):
+		b_to_a = {**_change_row(self.B, self.A), "name": "E1", "creation": "2026-01-01 10:00:00"}
+		a_to_c = {**_change_row(self.A, self.C), "name": "E2", "creation": "2026-01-02 10:00:00"}
+		# sender_id query returns the older B->A first, the LIKE "old" query returns A->C afterwards
+		calls = iter([[b_to_a], [a_to_c]])
+		with patch.object(gs.frappe, "get_all", side_effect=lambda *a, **k: next(calls)):
+			self.assertEqual(gs._whatsapp_linked_sender_ids("GW", self.A, "WhatsApp"), [self.A])
+
+	def test_a_reacquired_after_move_inherits_again(self):
+		a_to_c = {**_change_row(self.A, self.C), "name": "E2", "creation": "2026-01-02 10:00:00"}
+		c_to_a = {**_change_row(self.C, self.A), "name": "E3", "creation": "2026-01-03 10:00:00"}
+		calls = iter([[c_to_a], [a_to_c]])
+		with patch.object(gs.frappe, "get_all", side_effect=lambda *a, **k: next(calls)):
+			self.assertIn(BSUID, gs._whatsapp_linked_sender_ids("GW", self.A, "WhatsApp"))
+
+
+class TestMovedBackAndAwayStored(IntegrationTestCase):
+	"""Same scenario against stored Gateway Events (real raw_payload serialisation)."""
+
+	GW = "F7-IDENT-GW"
+	A, B, C = TestMovedBackAndAway.A, TestMovedBackAndAway.B, TestMovedBackAndAway.C
+
+	def _store(self, n, old, new, when):
+		doc = frappe.get_doc({
+			"doctype": "Gateway Event", "gateway": self.GW, "idempotency_key": f"f7-ident-{n}", "sender_id": new,
+			"status": "Recorded", "raw_payload": {"bsuid": BSUID, "identity_change": {"kind": "user_changed_number", "old": old, "new": new}},
+		})
+		doc.flags.ignore_links = doc.flags.ignore_permissions = doc.flags.ignore_mandatory = True
+		doc.insert()
+		frappe.db.set_value("Gateway Event", doc.name, "creation", when, update_modified=False)
+
+	def tearDown(self):
+		frappe.db.rollback()
+
+	def test_stored_b_to_a_then_a_to_c(self):
+		self._store(1, self.B, self.A, "2026-01-01 10:00:00")
+		self._store(2, self.A, self.C, "2026-01-02 10:00:00")
+		self.assertEqual(gs._whatsapp_linked_sender_ids(self.GW, self.A, "WhatsApp"), [self.A])
+		self.assertIn(BSUID, gs._whatsapp_linked_sender_ids(self.GW, self.C, "WhatsApp"))

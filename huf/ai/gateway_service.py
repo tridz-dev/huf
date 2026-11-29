@@ -574,16 +574,30 @@ def _whatsapp_linked_sender_ids(gateway_name: str, primary: str, provider: str) 
         filters = {"gateway": gateway_name, "raw_payload": ["like", f"%{primary}%"]}
     else:
         filters = {"gateway": gateway_name, "sender_id": primary, "raw_payload": ["like", "%bsuid%"]}
-    rows = frappe.get_all(
-        "Gateway Event", filters=filters, fields=["sender_id", "raw_payload"],
-        order_by="creation desc", limit_page_length=20,
-    )  # fmt: skip
-    if not bridge.is_bsuid(primary):  # a previous phone is only named in the change event, filed under the new phone
-        rows = list(rows or []) + list(frappe.get_all(
+    fields = ["name", "sender_id", "raw_payload", "creation"]
+    rows = list(frappe.get_all(
+        "Gateway Event", filters=filters, fields=fields, order_by="creation desc", limit_page_length=20,
+    ) or [])  # fmt: skip
+    if not bridge.is_bsuid(primary):
+        # A previous phone is only named in the change event, filed under the new phone. Match loosely on the
+        # kind + number (no dependence on JSON spacing), then check the parsed change in Python.
+        moved = frappe.get_all(
             "Gateway Event",
-            filters={"gateway": gateway_name, "raw_payload": ["like", f'%"old": "{primary}"%']},
-            fields=["sender_id", "raw_payload"], order_by="creation desc", limit_page_length=20,
-        ) or [])  # fmt: skip
+            filters=[
+                ["gateway", "=", gateway_name],
+                ["raw_payload", "like", "%user_changed_number%"],
+                ["raw_payload", "like", f"%{primary}%"],
+            ],
+            fields=fields, order_by="creation desc", limit_page_length=20,
+        ) or []  # fmt: skip
+        rows += [r for r in moved if primary in (_raw_identity_change(r.get("raw_payload")).get("old"), _raw_identity_change(r.get("raw_payload")).get("new"))]
+    seen, merged = set(), []
+    for row in rows:  # both result sets merged and de-duplicated, then sorted newest first
+        key = row.get("name") or (row.get("sender_id"), str(row.get("raw_payload")))
+        if key not in seen:
+            seen.add(key)
+            merged.append(row)
+    rows = sorted(merged, key=lambda r: str(r.get("creation") or ""), reverse=True)
     for row in rows or []:  # newest first: a number the user moved away from is retired (fail closed)
         change = _raw_identity_change(row.get("raw_payload"))
         if change.get("kind") == "user_changed_number" and change.get("new") != primary:
