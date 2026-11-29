@@ -124,6 +124,20 @@ class BridgeError(Exception):
 		self.payload = payload
 
 
+def _redact_values(value: Any, secrets: list[str]) -> Any:
+	"""Replace every secret value inside strings (and dict keys) of ``value`` with ``***``."""
+	if isinstance(value, str):
+		for secret in secrets:
+			if secret:
+				value = value.replace(secret, "***")
+		return value
+	if isinstance(value, dict):
+		return {_redact_values(k, secrets): _redact_values(v, secrets) for k, v in value.items()}
+	if isinstance(value, (list, tuple)):
+		return [_redact_values(v, secrets) for v in value]
+	return value
+
+
 def _err(code: str, **extra: Any) -> dict[str, Any]:
 	return {"success": False, "error": code, **extra}
 
@@ -1082,6 +1096,11 @@ def send_template(
 		try:
 			posted = _post_once()
 		except BridgeError as exc:
+			if redact_params:
+				# Meta's error text can echo a rejected parameter: never hand the code back through the error
+				secrets = [str(p.get("text")) for c in components for p in (c.get("parameters") or []) if p.get("text")]
+				exc.payload = _redact_values(exc.payload, secrets)
+				exc.args = (exc.payload.get("error") or "bridge_error",)
 			if file_ref is None or not _mu.is_expired_media_error(exc.payload, sent_media_id=True):
 				raise
 			# cached media id expired on Meta's side: re-upload once and resend

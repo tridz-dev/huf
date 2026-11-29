@@ -279,3 +279,20 @@ class TestAuthTemplateGenericPath(TestOtp):
 		self.assertEqual([c["type"] for c in comps], ["body", "button"])
 		self.assertIn("TQ4K7Z", str(self.sent[0]))  # Meta must get it
 		self.assertNotIn("TQ4K7Z", repr(self.mirror.call_args_list))
+
+	def test_generic_send_template_graph_error_never_echoes_the_code(self):
+		self.post.side_effect = _graph_error
+		with self.assertRaises(bridge.BridgeError) as cm:
+			bridge.send_template("ACC", PHONE, "otp_auth", [SENTINEL], None, trusted=True, language_code="en_US")
+		self.assertNotIn(SENTINEL, repr(cm.exception.payload))
+		self.assertNotIn(SENTINEL, str(cm.exception))
+
+	def test_no_template_row_fails_closed_without_posting_or_mirroring(self):
+		with patch.object(bridge, "_template_row", return_value=None), \
+				patch.object(bridge.policy, "enforce_template", side_effect=lambda a, t, row, g=None: bridge.policy.check_template(g, t, row)):
+			with self.assertRaises(bridge.BridgeError) as cm:
+				bridge.send_template("ACC", PHONE, "otp_auth", [SENTINEL], None, trusted=True, language_code="en_US")
+		self.assertEqual(cm.exception.payload["error"], "template_not_approved")
+		self.assertNotIn(SENTINEL, repr(cm.exception.payload))
+		self.post.assert_not_called()
+		self.mirror.assert_not_called()
