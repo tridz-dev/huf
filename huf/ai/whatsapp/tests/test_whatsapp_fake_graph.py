@@ -1199,6 +1199,80 @@ class TestTemplateWizard(FakeGraphCase):
 		self.assertEqual((extra["parameter_format"], extra["ttl_seconds"], extra["created_via"]), ("NAMED", 900, "Huf"))
 
 
+class TestUnsupportedReplyOncePer24h(FakeGraphCase):
+	"""The fixed 'unsupported message' reply goes out at most once per sender per 24h; every event is recorded."""
+
+	MODE = "direct"
+
+	def _unsupported(self, wamid, utype="unknown", code=131051, mtype="unsupported"):
+		payload = fake.inbound_text_webhook(self.server.phone_id, SENDER, wamid, "")
+		msg = payload["entry"][0]["changes"][0]["value"]["messages"][0]
+		msg.pop("text")
+		msg["type"] = mtype
+		msg["unsupported"] = {"type": utype}
+		msg["errors"] = [{"code": code, "title": "Message type is not currently supported"}]
+		result = self._deliver_webhook(self.direct_gateway, payload)
+		self.assertTrue(result["success"], result)
+		return frappe.get_doc(
+			"Gateway Event",
+			frappe.get_all("Gateway Event", filters={"gateway": self.direct_gateway.name, "provider_event_id": wamid}, pluck="name")[0],
+		)
+
+	def _replies(self):
+		return [m for m in self.server.sent if m.get("text", {}).get("body") == gateway_service.UNSUPPORTED_REPLY]
+
+	def test_first_unsupported_gets_one_reply_and_is_recorded(self):
+		event = self._unsupported("wamid.U1")
+		self.assertEqual(event.status, "Recorded")
+		self.assertEqual(event.error_message, "unsupported_recorded: fixed reply, no run")
+		self.assertEqual(len(self._replies()), 1)
+
+	def test_second_within_24h_is_recorded_without_reply(self):
+		self._unsupported("wamid.U1")
+		second = self._unsupported("wamid.U2")  # e.g. an edit of a Message-Event: a new wamid, still type unknown
+		self.assertEqual(second.status, "Recorded")
+		self.assertIn("within 24h", second.error_message)
+		self.assertEqual(len(self._replies()), 1)
+
+	def test_reply_survives_a_cache_clear(self):
+		self._unsupported("wamid.U1")
+		frappe.cache.flushall() if hasattr(frappe.cache, "flushall") else None
+		self._unsupported("wamid.U2")
+		self.assertEqual(len(self._replies()), 1)
+
+	def test_after_24h_a_new_reply_is_sent(self):
+		first = self._unsupported("wamid.U1")
+		old = frappe.utils.add_to_date(frappe.utils.now_datetime(), hours=-25)
+		frappe.db.set_value("Gateway Event", first.name, "creation", old, update_modified=False)
+		self._unsupported("wamid.U2")
+		self.assertEqual(len(self._replies()), 2)
+
+	def test_follow_on_types_are_recorded_without_reply(self):
+		for i, utype in enumerate(("edit", "reaction", "poll_update", "pin", "keep_in_chat")):
+			event = self._unsupported(f"wamid.F{i}", utype=utype)
+			self.assertEqual(event.status, "Recorded", utype)
+			self.assertIn("follow-on", event.error_message, utype)
+		self.assertEqual(self._replies(), [])
+
+	def test_follow_on_does_not_consume_the_reply(self):
+		self._unsupported("wamid.F1", utype="poll_update")
+		self._unsupported("wamid.U1")
+		self.assertEqual(len(self._replies()), 1)
+
+	def test_replay_is_a_noop(self):
+		self._unsupported("wamid.U1")
+		self._unsupported("wamid.U1")
+		self.assertEqual(len(self._replies()), 1)
+		self.assertEqual(frappe.db.count("Gateway Event", {"gateway": self.direct_gateway.name, "provider_event_id": "wamid.U1"}), 1)
+
+	def test_replay_after_expiry_is_still_a_noop(self):
+		first = self._unsupported("wamid.U1")
+		old = frappe.utils.add_to_date(frappe.utils.now_datetime(), hours=-25)
+		frappe.db.set_value("Gateway Event", first.name, "creation", old, update_modified=False)
+		self._unsupported("wamid.U1")
+		self.assertEqual(len(self._replies()), 1)
+
+
 class TestFakeGraphServerEnforcesSchema(unittest.TestCase):
 	"""The fake must itself reject what Meta rejects, otherwise the tests above prove nothing."""
 
