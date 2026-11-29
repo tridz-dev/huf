@@ -127,6 +127,7 @@ def after_install():
     seed_skill_categories()
     from huf.ai.tools.registry import sync_discovered_tools
     sync_discovered_tools(use_cache=False)
+    ensure_whatsapp_message_status_fields()  # no-op until frappe_whatsapp is installed (then see on_app_installed_*)
     frappe.db.commit()
     """
 	Called after app installation.
@@ -286,6 +287,7 @@ def after_migrate():
 		logger.warning(f"Failed to seed WhatsApp HUF App after migrate: {e!s}")
 
 	ensure_whatsapp_message_indexes()
+	ensure_whatsapp_message_status_fields()
 
 	try:
 		from huf.ai.app_seeding.apps_loader import sync_huf_apps
@@ -631,6 +633,41 @@ def ensure_whatsapp_message_indexes():
 					logger.warning(f"Could not add index {name} on {table}: {e!s}")
 	except Exception as e:
 		logger.warning(f"WhatsApp Message index setup skipped: {e!s}")
+
+
+WHATSAPP_MESSAGE_STATUS_FIELDS = {
+	"pricing_billable": "Data", "pricing_model": "Data", "pricing_category": "Data",
+	"conversation_id": None, "conversation_origin_type": "Data", "conversation_expiration": "Data",
+	"status_error_code": "Data", "status_meta": "JSON",
+}
+
+
+def on_app_installed_ensure_whatsapp_fields(app_name):
+	"""``after_app_install``: frappe_whatsapp installed after Huf has no status columns until some later migrate;
+	create them as soon as the app arrives."""
+	if app_name == "frappe_whatsapp":
+		ensure_whatsapp_message_status_fields()
+
+
+def ensure_whatsapp_message_status_fields():
+	"""Idempotent nullable custom fields (read-only) for status-callback pricing/conversation/error capture (F3).
+
+	``conversation_id`` already exists on frappe_whatsapp's DocType, so it is skipped. No-op without the DocType.
+	"""
+	try:
+		if not frappe.db.exists("DocType", "WhatsApp Message"):
+			return
+		from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+		fields = [
+			{"fieldname": name, "label": name.replace("_", " ").title(), "fieldtype": ftype, "read_only": 1, "no_copy": 1}
+			for name, ftype in WHATSAPP_MESSAGE_STATUS_FIELDS.items()
+			if ftype and not frappe.get_meta("WhatsApp Message").has_field(name)
+		]
+		if fields:
+			create_custom_fields({"WhatsApp Message": fields})
+	except Exception as e:
+		logger.warning(f"WhatsApp Message status field setup skipped: {e!s}")
 
 
 def create_image_generation_tool():
