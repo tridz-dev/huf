@@ -73,7 +73,9 @@ class TestSweeperReadsUtc(unittest.TestCase):
 
 		with patch("frappe.get_all", side_effect=spy):
 			park.wake_due_waits()
-		cutoff = seen["filters"]["resume_at"][1]
+		# Filters are a list of [field, op, value] triples (dict form was replaced).
+		clause = next(f for f in seen["filters"] if f[0] == "resume_at" and f[1] == "<=")
+		cutoff = clause[2]
 		utc_now = datetime.now(timezone.utc).replace(tzinfo=None)
 		self.assertLess(abs((cutoff - utc_now).total_seconds()), 5)
 		self.assertIs(real, frappe.get_all)
