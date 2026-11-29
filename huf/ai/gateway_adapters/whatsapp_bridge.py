@@ -3566,13 +3566,24 @@ def status_billing_fields(status: dict[str, Any]) -> dict[str, str | None]:
 	}
 
 
-def store_status_billing(status: dict[str, Any]) -> bool:
+def _existing_status_meta(name: str) -> dict[str, Any]:
+	"""The JSON already in ``status_meta`` (a later callback must add keys, not replace them). {} when absent or bad."""
+	try:
+		old = json.loads(frappe.db.get_value("WhatsApp Message", name, "status_meta") or "{}")
+		return old if isinstance(old, dict) else {}
+	except Exception:
+		return {}
+
+
+def store_status_billing(status: dict[str, Any], with_error: bool = True) -> bool:
 	"""Write the captured fields onto the ``WhatsApp Message`` row of this wamid. Never raises, never touches ``status``.
 
 	Fields the site lacks go only into the ``status_meta`` JSON (when that exists). True if a write happened.
 	"""
 	try:
 		fields = {k: v for k, v in status_billing_fields(status).items() if v is not None}
+		if not with_error:
+			fields.pop("status_error_code", None)
 		wamid = status.get("id") if isinstance(status, dict) else None
 		if not fields or not wamid:
 			return False
@@ -3582,13 +3593,25 @@ def store_status_billing(status: dict[str, Any]) -> bool:
 		meta = frappe.get_meta("WhatsApp Message")
 		values = {k: v for k, v in fields.items() if meta.has_field(k)}
 		if meta.has_field("status_meta"):
-			values["status_meta"] = json.dumps(fields, sort_keys=True)
+			values["status_meta"] = json.dumps({**_existing_status_meta(name), **fields}, sort_keys=True)
 		if not values:
 			return False
 		frappe.db.set_value("WhatsApp Message", name, values, update_modified=False)
 		return True
 	except Exception:
 		return False
+
+
+def _scalar_value_change(change: dict[str, Any]) -> dict[str, Any]:
+	"""Copy of a non-message change whose ``value`` keeps only scalars.
+
+	frappe_whatsapp binds ``value`` as SQL parameters, so nested blocks (``rejection_info``, ``disable_info``) raise
+	TypeError there and the whole template status update is lost.
+	"""
+	value = change.get("value")
+	if not isinstance(value, dict):
+		return change
+	return {**change, "value": {k: v for k, v in value.items() if not isinstance(v, (dict, list))}}
 
 
 def forward_status(change: dict[str, Any], _retry: bool = False) -> bool:
@@ -3608,9 +3631,12 @@ def forward_status(change: dict[str, Any], _retry: bool = False) -> bool:
 				if statuses and not _retry:
 					_enqueue_forward_retry(change)
 				return False
-			store_status_billing(statuses[0])
-			if message_status_regresses(frappe.db.get_value("WhatsApp Message", {"message_id": statuses[0].get("id")}, "status"), statuses[0].get("status")):
+			stale = message_status_regresses(frappe.db.get_value("WhatsApp Message", {"message_id": statuses[0].get("id")}, "status"), statuses[0].get("status"))
+			store_status_billing(statuses[0], with_error=not stale)  # a stale failed must not stamp its error on a delivered row
+			if stale:
 				return False  # stale or replayed callback: keep the later state
+		else:
+			change = _scalar_value_change(change)
 		webhook = importlib.import_module("frappe_whatsapp.utils.webhook")
 		webhook.update_status(change)
 		return True

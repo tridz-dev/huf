@@ -83,6 +83,7 @@ _CODES: dict[int, tuple[str, bool, float | None, str]] = {
 	# --- window / recipient
 	131047: ("window_closed", False, None, "More than 24 hours since the customer's last message. Send an approved template message instead."),  # V
 	131026: ("recipient", False, None, "Message undeliverable: the number is not on WhatsApp, has not accepted the terms, or runs an old client. Do not retry."),  # V
+	131063: ("param", False, None, "Request rejected by Meta (parameter problem). Check the payload and the phone number id."),  # M
 	131030: ("recipient", False, None, "Recipient is not in the allowed list (test numbers). Add the number in the Meta app or use a production number."),  # U
 	131021: ("recipient", False, None, "The recipient is the same as the sender. Use a different recipient."),  # M
 	130472: ("recipient", False, None, "The recipient number is part of a Meta experiment and cannot be messaged right now."),  # M
@@ -97,6 +98,7 @@ _CODES: dict[int, tuple[str, bool, float | None, str]] = {
 	100: ("param", False, None, "Invalid parameter in the request. Check the payload (for example body over 4096 characters or a bad media id)."),  # V
 	33: ("param", False, None, "The referenced object does not exist or is not accessible. Check the phone number id."),  # M
 	# --- template
+	132018: ("template", False, None, "There is a problem with the parameters in the template (for example a variable contains newlines, tabs or too many spaces). Fix the values."),  # M
 	132000: ("template", False, None, "Template parameter count does not match the template definition."),  # V
 	132001: ("template", False, None, "Template does not exist in this language or is not approved."),  # V
 	132005: ("template", False, None, "Translated template text is too long."),  # V
