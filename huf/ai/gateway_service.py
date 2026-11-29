@@ -1878,6 +1878,12 @@ _SILENT_UNSUPPORTED_CODES = (131060,)
 _RECORD_ONLY_KINDS = ("edit", "revoke", "system", "unknown")
 
 
+def _pre_route_drop_note(decision) -> str:
+    """Event note for a pre-route drop: keeps the hook's coded reason so operators can see why nothing was replied."""
+    reason = " ".join(str((getattr(decision, "payload", None) or {}).get("reason") or "").split())
+    return f"pre_route_drop: {reason}"[:140] if reason else "pre_route_drop"
+
+
 def _record_event(event, reason: str, **extra) -> dict:
     """Mark an event Recorded (kept for audit, never routed or run) and log why."""
     event.db_set({"status": "Recorded", "error_message": reason})
@@ -2151,7 +2157,7 @@ def _continue_ingest(
             )
         return _record_event(event, f"pre_route_{pre.action}")
     if pre is not None and pre.action == "drop":
-        return _record_event(event, "pre_route_drop")
+        return _record_event(event, _pre_route_drop_note(pre))
     if pre is not None and pre.action == "route" and (pre.payload or {}).get("target_type"):
         route = {"status": "Queued", "binding": None, **pre.payload}
     else:
