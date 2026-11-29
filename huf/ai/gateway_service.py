@@ -679,20 +679,23 @@ class _consent_send_scope:
         return False
 
 
-def _send_plain_reply(gateway, sender_id: str, conversation_id: str | None, text: str) -> None:
-    """Best-effort text reply through the gateway adapter (never raises)."""
+def _send_plain_reply(gateway, sender_id: str, conversation_id: str | None, text: str):
+    """Best-effort text reply through the gateway adapter (never raises).
+
+    Returns the adapter's delivery when the send succeeded, else None."""
     try:
         from huf.ai.gateway_adapters.types import GatewayReply
         from huf.ai.gateway_webhook import get_gateway_adapter
 
         with _consent_send_scope(gateway, sender_id):
-            get_gateway_adapter(gateway).send_reply(
+            return get_gateway_adapter(gateway).send_reply(
                 GatewayReply(conversation_id=conversation_id or sender_id, text=text)
             )
     except _whatsapp_send_errors(gateway.provider) as exc:
         frappe.logger("huf").warning(f"Consent reply not delivered: {_whatsapp_error_text(exc)}")
     except Exception as exc:
         frappe.logger("huf").warning(f"Failed to send consent reply: {_redact_error_text(str(exc))}")
+    return None
 
 
 # -- opt-out / opt-in -----------------------------------------------------------
@@ -1986,7 +1989,11 @@ def _handle_unsupported(event, gateway, gateway_name: str, context: dict[str, An
         return _record_event(event, "unsupported_recorded: silent, no reply, no run")
     if _unsupported_reply_sent_recently(gateway_name, sender_id, event.name):
         return _record_event(event, "unsupported_recorded: reply already sent within 24h, no run")
-    _send_plain_reply(gateway, sender_id, str(context.get("conversation_id") or "") or None, UNSUPPORTED_REPLY)
+    delivery = _send_plain_reply(gateway, sender_id, str(context.get("conversation_id") or "") or None, UNSUPPORTED_REPLY)
+    if delivery is not None:
+        _record_reply_sent(event, getattr(delivery, "provider_message_id", None))
+    else:
+        event.db_set("reply_status", "failed", update_modified=False)
     return _record_event(event, UNSUPPORTED_REPLY_NOTE)
 
 
@@ -1994,6 +2001,21 @@ def _pre_route_drop_note(decision) -> str:
     """Event note for a pre-route drop: keeps the hook's coded reason so operators can see why nothing was replied."""
     reason = " ".join(str((getattr(decision, "payload", None) or {}).get("reason") or "").split())
     return f"pre_route_drop: {reason}"[:140] if reason else "pre_route_drop"
+
+
+FLOW_RESPONSE_NOTE = "flow_response_recorded"
+
+
+def _is_flow_response(event_name: str) -> bool:
+    """True when the stored inbound payload is a WhatsApp Flow form response (nfm_reply)."""
+    raw = frappe.db.get_value("Gateway Event", event_name, "raw_payload")
+    if isinstance(raw, (str, bytes)):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return False
+    interactive = ((raw or {}).get("message") or {}).get("interactive") if isinstance(raw, dict) else None
+    return isinstance(interactive, dict) and (interactive.get("type") == "nfm_reply" or "nfm_reply" in interactive)
 
 
 def _record_event(event, reason: str, **extra) -> dict:
@@ -2261,6 +2283,9 @@ def _continue_ingest(
             )
         return _record_event(event, f"pre_route_{pre.action}")
     if pre is not None and pre.action == "drop":
+        # A Flow response is stored by flow_response_hook before any later hook drops the route; say so.
+        if _is_flow_response(event.name):
+            return _record_event(event, FLOW_RESPONSE_NOTE)
         return _record_event(event, _pre_route_drop_note(pre))
     if pre is not None and pre.action == "route" and (pre.payload or {}).get("target_type"):
         route = {"status": "Queued", "binding": None, **pre.payload}
