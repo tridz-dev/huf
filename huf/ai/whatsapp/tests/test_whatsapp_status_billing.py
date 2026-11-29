@@ -86,5 +86,5 @@ class TestStatusBilling(IntegrationTestCase):
 			patch.object(bridge, "store_status_billing") as store, \
 			patch.object(bridge.importlib, "import_module", return_value=webhook):
 			self.assertTrue(bridge.forward_status(change))
-		store.assert_called_once_with(V24)
+		store.assert_called_once_with(V24, with_error=True)
 		webhook.update_status.assert_called_once_with(change)
