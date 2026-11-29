@@ -249,11 +249,13 @@ def _refused(code: str, message: str) -> str:
 
 def send_flow(gateway: str, to: str, flow_name: str, cta: str, body: str = "", screen: str | None = None,
 	data: Any = None, send: Callable[..., Any] | None = None, draft: bool = False, flow_token: str | None = None,
-	event: str | None = None) -> dict[str, Any]:
+	event: str | None = None, trusted: bool = False) -> dict[str, Any]:
 	"""Send an interactive ``flow`` message from ``gateway`` to ``to`` (opt-out, allow-list and 24h gate apply).
 
 	With ``event`` the flow_token is signed with that Gateway Event and the recipient and expires
-	(``verify_flow_token``); ``flow_token`` overrides it with a caller-built token."""
+	(``verify_flow_token``); ``flow_token`` overrides it with a caller-built token. ``trusted`` is for the gateway's
+	own automatic replies, which run as Guest: it skips only the WhatsApp Message create permission, never the
+	opt-out, allow-list, window or pre-send gates above."""
 	flow = frappe.db.get_value(
 		"WhatsApp Flow Cache", {"gateway": gateway, "flow_name": flow_name}, ["name", "flow_id", "status"], as_dict=True
 	)
@@ -279,7 +281,7 @@ def send_flow(gateway: str, to: str, flow_name: str, cta: str, body: str = "", s
 	try:
 		res = (
 			send(account, to, "flow", spec) if send
-			else bridge.send_interactive(account, to, "flow", spec, gateway_name=gateway)
+			else bridge.send_interactive(account, to, "flow", spec, trusted=trusted, gateway_name=gateway)
 		)
 	except bridge.BridgeError as exc:
 		return dict(exc.payload, success=False)

@@ -2008,7 +2008,7 @@ def _send_unsupported_flow_cta(event, gateway, gateway_name: str, sender_id: str
         result = wa_flows.send_flow(
             gateway_name, sender_id, flow.flow_name, cta[:20],
             body=_("I can't read this type of message here. Tap to continue."),
-            draft=(flow.status or "").upper() == "DRAFT", event=event.name,
+            draft=(flow.status or "").upper() == "DRAFT", event=event.name, trusted=True,
         )
         if result.get("success"):
             return str(result.get("message_id") or "") or "sent"

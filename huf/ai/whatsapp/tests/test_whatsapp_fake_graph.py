@@ -1337,6 +1337,17 @@ class TestUnsupportedFlowCta(FakeGraphCase):
 		self.assertEqual(event.reply_status, "sent")
 		self.assertTrue(event.reply_message_id)
 
+	def test_flow_cta_is_sent_when_the_webhook_runs_as_guest(self):
+		"""Real webhooks run as Guest, which has no WhatsApp Message create permission: the gateway's own
+		reply must still go out as the Flow (found live: it silently fell back to plain text)."""
+		self._flow()
+		self._configure("FLOW1")
+		frappe.set_user("Guest")
+		self.addCleanup(frappe.set_user, "Administrator")
+		self._unsupported("wamid.U1")
+		frappe.set_user("Administrator")
+		self.assertEqual((len(self._flows()), len(self._texts())), (1, 0))
+
 	def test_flow_can_be_named_by_id(self):
 		self._flow()
 		self._configure("FLOW1")
