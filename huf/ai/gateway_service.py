@@ -546,6 +546,16 @@ def _raw_bsuid(raw: Any) -> str:
     return str(raw.get("bsuid") or "") if isinstance(raw, dict) else ""
 
 
+def _raw_identity_change(raw: Any) -> dict:
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return {}
+    change = raw.get("identity_change") if isinstance(raw, dict) else None
+    return change if isinstance(change, dict) else {}
+
+
 def _linked_sender_ids(gateway_name: str, provider: str | None, sender: str) -> list[str]:
     """The normalised sender id plus the other WhatsApp id (phone <-> BSUID) seen with it on an event."""
     primary = _normalize_sender_for_provider(provider, "Sender", sender)
@@ -564,20 +574,57 @@ def _whatsapp_linked_sender_ids(gateway_name: str, primary: str, provider: str) 
         filters = {"gateway": gateway_name, "raw_payload": ["like", f"%{primary}%"]}
     else:
         filters = {"gateway": gateway_name, "sender_id": primary, "raw_payload": ["like", "%bsuid%"]}
-    rows = frappe.get_all(
-        "Gateway Event", filters=filters, fields=["sender_id", "raw_payload"],
-        order_by="creation desc", limit_page_length=20,
-    )  # fmt: skip
+    fields = ["name", "sender_id", "raw_payload", "creation"]
+    rows = list(frappe.get_all(
+        "Gateway Event", filters=filters, fields=fields, order_by="creation desc", limit_page_length=20,
+    ) or [])  # fmt: skip
+    if not bridge.is_bsuid(primary):
+        # A previous phone is only named in the change event, filed under the new phone. Match loosely on the
+        # kind + number (no dependence on JSON spacing), then check the parsed change in Python.
+        moved = frappe.get_all(
+            "Gateway Event",
+            filters=[
+                ["gateway", "=", gateway_name],
+                ["raw_payload", "like", "%user_changed_number%"],
+                ["raw_payload", "like", f"%{primary}%"],
+            ],
+            fields=fields, order_by="creation desc", limit_page_length=20,
+        ) or []  # fmt: skip
+        rows += [r for r in moved if primary in (_raw_identity_change(r.get("raw_payload")).get("old"), _raw_identity_change(r.get("raw_payload")).get("new"))]
+    seen, merged = set(), []
+    for row in rows:  # both result sets merged and de-duplicated, then sorted newest first
+        key = row.get("name") or (row.get("sender_id"), str(row.get("raw_payload")))
+        if key not in seen:
+            seen.add(key)
+            merged.append(row)
+    rows = sorted(merged, key=lambda r: str(r.get("creation") or ""), reverse=True)
+    for row in rows or []:  # newest first: a number the user moved away from is retired (fail closed)
+        change = _raw_identity_change(row.get("raw_payload"))
+        if change.get("kind") == "user_changed_number" and change.get("new") != primary:
+            if change.get("old") == primary:
+                return [primary]  # a new holder of the old number inherits no consent or 24h window
+        elif change.get("kind") == "user_changed_number":
+            break  # the number was (re)acquired by this user after any older move
     for row in rows or []:
+        raw_bsuid = _raw_bsuid(row.get("raw_payload"))
+        changed = _raw_identity_change(row.get("raw_payload"))
+        if changed.get("kind") == "user_changed_number":
+            changed = {**changed, "old": ""}  # never link the retired number to the user's current identities
         if bridge.is_bsuid(primary):
-            if _raw_bsuid(row.get("raw_payload")) == primary and row.get("sender_id"):
-                other = _normalize_sender_for_provider(provider, "Sender", row["sender_id"])
+            if raw_bsuid == primary and row.get("sender_id"):
+                others = [_normalize_sender_for_provider(provider, "Sender", row["sender_id"])]
             else:
-                continue
+                others = []
+            if primary in (changed.get("old"), changed.get("new")):
+                others += [changed.get("old"), changed.get("new"), row.get("sender_id")]
         else:
-            other = _raw_bsuid(row.get("raw_payload"))
-        if other and other not in ids:
-            ids.append(other)
+            others = [raw_bsuid]
+            if primary in (changed.get("old"), changed.get("new")):
+                others += [changed.get("old"), changed.get("new")]  # a user_changed_number: the previous phone too
+        for other in others:
+            other = _normalize_sender_for_provider(provider, "Sender", other) if other else ""
+            if other and other not in ids:
+                ids.append(other)
     return ids
 
 
