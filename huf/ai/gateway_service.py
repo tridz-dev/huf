@@ -584,9 +584,18 @@ def _whatsapp_linked_sender_ids(gateway_name: str, primary: str, provider: str) 
             filters={"gateway": gateway_name, "raw_payload": ["like", f'%"old": "{primary}"%']},
             fields=["sender_id", "raw_payload"], order_by="creation desc", limit_page_length=20,
         ) or [])  # fmt: skip
+    for row in rows or []:  # newest first: a number the user moved away from is retired (fail closed)
+        change = _raw_identity_change(row.get("raw_payload"))
+        if change.get("kind") == "user_changed_number" and change.get("new") != primary:
+            if change.get("old") == primary:
+                return [primary]  # a new holder of the old number inherits no consent or 24h window
+        elif change.get("kind") == "user_changed_number":
+            break  # the number was (re)acquired by this user after any older move
     for row in rows or []:
         raw_bsuid = _raw_bsuid(row.get("raw_payload"))
         changed = _raw_identity_change(row.get("raw_payload"))
+        if changed.get("kind") == "user_changed_number":
+            changed = {**changed, "old": ""}  # never link the retired number to the user's current identities
         if bridge.is_bsuid(primary):
             if raw_bsuid == primary and row.get("sender_id"):
                 others = [_normalize_sender_for_provider(provider, "Sender", row["sender_id"])]

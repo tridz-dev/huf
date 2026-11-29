@@ -82,4 +82,17 @@ class TestIdentityChange(unittest.TestCase):
 		rows = [{"sender_id": PHONE, "raw_payload": json.dumps({"bsuid": BSUID, "identity_change": {"kind": "user_changed_number", "old": OLD_PHONE, "new": PHONE}})}]
 		with patch.object(gs.frappe, "get_all", return_value=rows):
 			ids = gs._whatsapp_linked_sender_ids("GW", PHONE, "WhatsApp")
-		self.assertEqual(set(ids), {PHONE, BSUID, OLD_PHONE})
+		self.assertEqual(set(ids), {PHONE, BSUID})
+
+	def test_old_number_holder_inherits_nothing(self):
+		raw = json.dumps({"bsuid": BSUID, "identity_change": {"kind": "user_changed_number", "old": OLD_PHONE, "new": PHONE}})
+		rows = [{"sender_id": PHONE, "raw_payload": raw}]
+		with patch.object(gs.frappe, "get_all", return_value=rows):
+			self.assertEqual(gs._whatsapp_linked_sender_ids("GW", OLD_PHONE, "WhatsApp"), [OLD_PHONE])
+
+	def test_new_identity_does_not_link_retired_number(self):
+		raw = json.dumps({"bsuid": BSUID, "identity_change": {"kind": "user_changed_number", "old": OLD_PHONE, "new": PHONE}})
+		rows = [{"sender_id": PHONE, "raw_payload": raw}]
+		with patch.object(gs.frappe, "get_all", return_value=rows):
+			self.assertNotIn(OLD_PHONE, gs._whatsapp_linked_sender_ids("GW", PHONE, "WhatsApp"))
+			self.assertNotIn(OLD_PHONE, gs._whatsapp_linked_sender_ids("GW", BSUID, "WhatsApp"))
