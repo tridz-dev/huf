@@ -21,6 +21,10 @@ huf_gateway_opt_out = ["huf.ai.flow.runs.member.exit_on_opt_out"]
 # Channel outbox (H-W2-15): mirror provider delivery status onto the queued flow send.
 huf_gateway_delivery_status = ["huf.ai.channels.outbound.outbox.on_delivery_status"]
 
+# Template status hook: dotted paths of ``fn(template, event, payload_masked)``, called after a
+# WhatsApp template status/quality/category webhook is stored. Errors are logged, never raised.
+huf_template_status_changed = []
+
 # Apps
 # ------------------
 
@@ -142,6 +146,7 @@ page_renderer = [
 after_install = "huf.install.after_install"
 after_app_install = [
     "huf.install.setup_desktop_icon_as_workspace",
+    "huf.install.on_app_installed_ensure_whatsapp_fields",
     "huf.ai.app_seeding.seeder.on_app_installed",
     "huf.ai.skills.hooks.sync_app_skills",
 ]
@@ -309,6 +314,7 @@ scheduler_events = {
         "huf.ai.automation.scheduler.run_due_automations"
     ],
     "daily": [
+        "huf.ai.whatsapp.whatsapp_phone_health.refresh_all_gateways",
         "huf.ai.knowledge.maintenance.cleanup_orphaned_files",
         "huf.ai.telegram_admin.send_daily_digests",
         "huf.ai.knowledge.maintenance.optimize_indexes",

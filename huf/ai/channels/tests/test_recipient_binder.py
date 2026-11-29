@@ -278,6 +278,8 @@ class TestBodyParams(IntegrationTestCase):
 				patch.object(bridge, "_template_row", return_value={"parameter_format": fmt}),
 				patch.object(bridge, "send_template", return_value={"message_id": "x"}) as send_template,
 				patch.object(management, "_send_authority", return_value=None),
+				# this test is about body format; the binding proof has its own tests (test_outbox_run_bound_send)
+				patch("huf.ai.channels.outbound.send_binding.require", return_value=None),
 			):
 				outbox.whatsapp_transport(row, PHONE, None, values)
 				self.assertEqual(send_template.call_args.args[3], expected)

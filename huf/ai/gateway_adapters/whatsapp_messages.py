@@ -72,6 +72,7 @@ MEDIA_RULES: dict[str, tuple[int, tuple[str, ...]]] = {
 }
 STICKER_STATIC_MAX = 100 * _KB
 STICKER_ANIMATED_MAX = 500 * _KB
+STICKER_SIZE = (512, 512)  # Meta: stickers are exactly 512x512 px (static and animated)
 
 MAX_CAPTION = 1024
 MAX_FILENAME = 240  # unverified (page gives none)
@@ -178,6 +179,29 @@ def webp_is_animated(head: bytes) -> bool:
 	return len(head) >= 21 and head[:4] == b"RIFF" and head[8:12] == b"WEBP" and head[12:16] == b"VP8X" and bool(head[20] & 0x02)
 
 
+def webp_dimensions(head: bytes) -> tuple[int, int] | None:
+	"""``(width, height)`` from a WebP header (VP8X, VP8 lossy or VP8L lossless); None when it cannot be read."""
+	if len(head) < 30 or head[:4] != b"RIFF" or head[8:12] != b"WEBP":
+		return None
+	chunk = head[12:16]
+	if chunk == b"VP8X":
+		return 1 + int.from_bytes(head[24:27], "little"), 1 + int.from_bytes(head[27:30], "little")
+	if chunk == b"VP8 " and head[23:26] == b"\x9d\x01\x2a":
+		return int.from_bytes(head[26:28], "little") & 0x3FFF, int.from_bytes(head[28:30], "little") & 0x3FFF
+	if chunk == b"VP8L" and head[20] == 0x2F:
+		bits = int.from_bytes(head[21:25], "little")
+		return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+	return None
+
+
+def sticker_size_errors(head: bytes) -> list[dict[str, str]]:
+	"""One ``invalid_dimensions`` error when the WebP header declares anything but 512x512 (unreadable headers pass)."""
+	dims = webp_dimensions(head)
+	if dims and dims != STICKER_SIZE:
+		return [err("file", "invalid_dimensions", f"A sticker must be exactly 512x512 pixels (this one is {dims[0]}x{dims[1]}).")]
+	return []
+
+
 def validate_media_file(kind: Any, mime: Any, size: int, head: bytes = b"", voice: bool = False) -> list[dict[str, str]]:
 	"""Check an upload candidate against the per-kind mime and size rules (verified, see module docstring)."""
 	errors: list[dict[str, str]] = []
@@ -200,6 +224,7 @@ def validate_media_file(kind: Any, mime: Any, size: int, head: bytes = b"", voic
 			label = "animated" if animated else "static"
 			errors.append(err("file", "too_large", f"A {label} sticker is at most {limit // _KB} KB."))
 			return errors
+		errors.extend(sticker_size_errors(head))
 	elif size > limit:
 		errors.append(err("file", "too_large", f"{kind} files are at most {limit // _MB} MB."))
 	if voice and kind == "audio":

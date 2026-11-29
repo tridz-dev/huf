@@ -34,6 +34,7 @@ import frappe.utils
 from huf.ai.whatsapp import outbound_policy as policy, pre_send, template_plain
 from huf.ai.gateway_adapters.whatsapp_parts.bridge_utils import _button_sig, _clean_reason, _parse_ts
 from huf.ai.gateway_adapters import whatsapp_messages as wm
+from huf.ai.gateway_adapters.whatsapp_parts.message_status_order import message_status_regresses
 from huf.ai.gateway_adapters import whatsapp_templates as wt
 from huf.ai.gateway_adapters.whatsapp_template_parts import carousel as wt_carousel, send_params as wt_send_params
 from huf.ai.gateway_adapters.whatsapp_parts import header_upload
@@ -65,7 +66,7 @@ DEFAULT_MIME_PREFIXES = (
 )
 # Never allowed even though a prefix above would match (active content).
 _BLOCKED_MIME_PREFIXES = ("image/svg", "text/html", "application/xhtml")
-# AUTHENTICATION is intentionally unsupported: Meta requires OTP button components.
+# AUTHENTICATION sends are built by whatsapp_template_parts.authentication (body + copy-code button, one code).
 TEMPLATE_CATEGORIES = ("MARKETING", "UTILITY", "AUTHENTICATION")
 FORWARD_RETRY_DELAY_SECONDS = 5
 _TEMPLATE_NAME_RE = re.compile(r"^[a-z0-9_]+$")
@@ -121,6 +122,20 @@ class BridgeError(Exception):
 	def __init__(self, payload: dict[str, Any]):
 		super().__init__(payload.get("error") or "bridge_error")
 		self.payload = payload
+
+
+def _redact_values(value: Any, secrets: list[str]) -> Any:
+	"""Replace every secret value inside strings (and dict keys) of ``value`` with ``***``."""
+	if isinstance(value, str):
+		for secret in secrets:
+			if secret:
+				value = value.replace(secret, "***")
+		return value
+	if isinstance(value, dict):
+		return {_redact_values(k, secrets): _redact_values(v, secrets) for k, v in value.items()}
+	if isinstance(value, (list, tuple)):
+		return [_redact_values(v, secrets) for v in value]
+	return value
 
 
 def _err(code: str, **extra: Any) -> dict[str, Any]:
@@ -1007,6 +1022,9 @@ def send_template(
 		raise BridgeError(_err(exc.code, message=str(exc))) from exc
 	_pre_send(gateway_name, to, "template", "bridge.send_template")
 
+	if tpl and str(tpl.get("category") or "").upper() == "AUTHENTICATION":
+		# the code must never reach the mirror row: every AUTHENTICATION send is posted to Graph with redacted parameters
+		force_graph = redact_params = True
 	other_buttons, copy_comps, errors = split_copy_code_params(button_params)
 	view = _send_view(tpl) if tpl else _params_template_view(body_params, header_params)
 	header_raw = _header_list(header_params, bool(tpl))
@@ -1078,6 +1096,11 @@ def send_template(
 		try:
 			posted = _post_once()
 		except BridgeError as exc:
+			if redact_params:
+				# Meta's error text can echo a rejected parameter: never hand the code back through the error
+				secrets = [str(p.get("text")) for c in components for p in (c.get("parameters") or []) if p.get("text")]
+				exc.payload = _redact_values(exc.payload, secrets)
+				exc.args = (exc.payload.get("error") or "bridge_error",)
 			if file_ref is None or not _mu.is_expired_media_error(exc.payload, sent_media_id=True):
 				raise
 			# cached media id expired on Meta's side: re-upload once and resend
@@ -1829,6 +1852,8 @@ def preflight_media_link(kind: str, link: str, http_get: Callable[..., Any] | No
 		label = f"{limit // 1024} KB"
 	if size > limit:
 		raise _link_problem("media_link_too_large", f"The {kind} at this link is larger than WhatsApp allows ({label}).")
+	if kind == "sticker" and (size_errors := wm.sticker_size_errors(peek)):
+		raise _link_problem("media_link_invalid_dimensions", size_errors[0]["message"])
 
 
 def _preflight_link(kind: str, link: str | None, http_get: Callable[..., Any] | None) -> None:
@@ -2590,7 +2615,49 @@ def record_template_webhook(update: dict[str, Any], account: str | None = None) 
 
 	result = _record_template_webhook(update, account)
 	pause_on_template_update(update, account)
+	if result:
+		_fire_template_status_changed(result, update)
 	return result
+
+
+_TEMPLATE_HOOK_KEYS = (
+	"kind", "event", "status", "reason", "previous_quality_score", "new_quality_score",
+	"previous_category", "new_category", "message_template_name", "message_template_language",
+)
+
+
+def _template_event_name(update: dict[str, Any]) -> str:
+	kind = update.get("kind") or (
+		"quality" if "new_quality_score" in update else "category" if "new_category" in update else "status"
+	)
+	if kind == "quality":
+		return "QUALITY_UPDATE"
+	if kind == "category":
+		return "CATEGORY_UPDATE"
+	return str(update.get("event") or update.get("status") or "").upper()
+
+
+def _fire_template_status_changed(template: str, update: dict[str, Any]) -> None:
+	"""Call every ``huf_template_status_changed(template, event, payload_masked)`` hook; a hook error is
+	logged and never reaches the webhook caller. The payload keeps only the allow-listed fields and
+	masks the Meta template id."""
+	try:
+		from huf.ai.whatsapp.parts.health_pure import mask_id
+
+		payload_masked = {k: update[k] for k in _TEMPLATE_HOOK_KEYS if k in update}
+		if update.get("message_template_id") not in (None, ""):
+			payload_masked["message_template_id"] = mask_id(update.get("message_template_id"))
+		event = _template_event_name(update)
+		for handler in frappe.get_hooks("huf_template_status_changed") or []:
+			try:
+				frappe.get_attr(handler)(template, event, payload_masked)
+			except Exception:
+				frappe.logger("huf").warning(f"huf_template_status_changed hook {handler} failed", exc_info=True)
+	except Exception:
+		try:
+			frappe.logger("huf").warning("huf_template_status_changed dispatch failed", exc_info=True)
+		except Exception:
+			pass
 
 
 def _record_template_webhook(update: dict[str, Any], account: str | None = None) -> str | None:
@@ -2611,9 +2678,11 @@ def _record_template_webhook(update: dict[str, Any], account: str | None = None)
 				**common,
 				category=str(update.get("new_category") or "").upper() or None,
 				previous_category=str(update.get("previous_category") or "").upper() or None,
-				correct_category="",
 				event="CATEGORY_UPDATE",
 			)
+		if kind != "status":
+			frappe.logger("huf").warning(f"WhatsApp template webhook: unknown field kind {kind!r} ignored")
+			return None
 		info = update.get("rejection_info") if isinstance(update.get("rejection_info"), dict) else {}
 		return record_template_state(
 			**common,
@@ -3460,6 +3529,93 @@ def get_draft_or_state(ref: str, account: str | None = None) -> dict[str, Any]:
 	return out
 
 
+# Status-callback billing/conversation/error capture (F3). Typed columns are custom fields on frappe_whatsapp's
+# ``WhatsApp Message`` (see install.ensure_whatsapp_message_status_fields); ``status_meta`` holds the same values as
+# JSON so nothing is lost on a site where the typed columns are not installed yet.
+STATUS_BILLING_FIELDS = (
+	"pricing_billable", "pricing_model", "pricing_category", "conversation_id",
+	"conversation_origin_type", "conversation_expiration", "status_error_code",
+)
+
+
+def _text(value: Any, limit: int = 140) -> str | None:
+	if value is None or isinstance(value, (dict, list)):
+		return None
+	text = str(value).strip()
+	return text[:limit] or None
+
+
+def status_billing_fields(status: dict[str, Any]) -> dict[str, str | None]:
+	"""Pure: pricing / conversation / first error code of a Meta status. Absent or malformed blocks give None.
+
+	Only enumerated codes and ids are kept: no error text, no recipient (no PII).
+	"""
+	status = status if isinstance(status, dict) else {}
+	pricing = status.get("pricing") if isinstance(status.get("pricing"), dict) else {}
+	conv = status.get("conversation") if isinstance(status.get("conversation"), dict) else {}
+	origin = conv.get("origin") if isinstance(conv.get("origin"), dict) else {}
+	errors = status.get("errors") if isinstance(status.get("errors"), list) else []
+	first = errors[0] if errors and isinstance(errors[0], dict) else {}
+	billable = pricing.get("billable")
+	return {
+		"pricing_billable": None if billable is None else ("1" if billable in (True, 1, "true", "True", "1") else "0"),
+		"pricing_model": _text(pricing.get("pricing_model")),
+		"pricing_category": _text(pricing.get("category")),
+		"conversation_id": _text(conv.get("id")),
+		"conversation_origin_type": _text(origin.get("type")),
+		"conversation_expiration": _text(conv.get("expiration_timestamp")),
+		"status_error_code": _text(first.get("code")),
+	}
+
+
+def _existing_status_meta(name: str) -> dict[str, Any]:
+	"""The JSON already in ``status_meta`` (a later callback must add keys, not replace them). {} when absent or bad."""
+	try:
+		old = json.loads(frappe.db.get_value("WhatsApp Message", name, "status_meta") or "{}")
+		return old if isinstance(old, dict) else {}
+	except Exception:
+		return {}
+
+
+def store_status_billing(status: dict[str, Any], with_error: bool = True) -> bool:
+	"""Write the captured fields onto the ``WhatsApp Message`` row of this wamid. Never raises, never touches ``status``.
+
+	Fields the site lacks go only into the ``status_meta`` JSON (when that exists). True if a write happened.
+	"""
+	try:
+		fields = {k: v for k, v in status_billing_fields(status).items() if v is not None}
+		if not with_error:
+			fields.pop("status_error_code", None)
+		wamid = status.get("id") if isinstance(status, dict) else None
+		if not fields or not wamid:
+			return False
+		name = frappe.db.get_value("WhatsApp Message", {"message_id": wamid})
+		if not name:
+			return False
+		meta = frappe.get_meta("WhatsApp Message")
+		values = {k: v for k, v in fields.items() if meta.has_field(k)}
+		if meta.has_field("status_meta"):
+			values["status_meta"] = json.dumps({**_existing_status_meta(name), **fields}, sort_keys=True)
+		if not values:
+			return False
+		frappe.db.set_value("WhatsApp Message", name, values, update_modified=False)
+		return True
+	except Exception:
+		return False
+
+
+def _scalar_value_change(change: dict[str, Any]) -> dict[str, Any]:
+	"""Copy of a non-message change whose ``value`` keeps only scalars.
+
+	frappe_whatsapp binds ``value`` as SQL parameters, so nested blocks (``rejection_info``, ``disable_info``) raise
+	TypeError there and the whole template status update is lost.
+	"""
+	value = change.get("value")
+	if not isinstance(value, dict):
+		return change
+	return {**change, "value": {k: v for k, v in value.items() if not isinstance(v, (dict, list))}}
+
+
 def forward_status(change: dict[str, Any], _retry: bool = False) -> bool:
 	"""Forward a status ``change`` to frappe_whatsapp's ``update_status`` (A4).
 
@@ -3477,6 +3633,12 @@ def forward_status(change: dict[str, Any], _retry: bool = False) -> bool:
 				if statuses and not _retry:
 					_enqueue_forward_retry(change)
 				return False
+			stale = message_status_regresses(frappe.db.get_value("WhatsApp Message", {"message_id": statuses[0].get("id")}, "status"), statuses[0].get("status"))
+			store_status_billing(statuses[0], with_error=not stale)  # a stale failed must not stamp its error on a delivered row
+			if stale:
+				return False  # stale or replayed callback: keep the later state
+		else:
+			change = _scalar_value_change(change)
 		webhook = importlib.import_module("frappe_whatsapp.utils.webhook")
 		webhook.update_status(change)
 		return True

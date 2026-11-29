@@ -318,9 +318,9 @@ class TestDeliveryRecheck(IntegrationTestCase):
 			channel="whatsapp", gateway="g", template="t", token_names="[]", header=None,  # noqa: S106
 			language=None, run_id="r", step_key="sk-1",
 		)
-		with patch("huf.ai.whatsapp.management._send_authority", return_value=None), patch.object(
-			bridge, "send_template", return_value={}
-		) as send:
+		with patch("huf.ai.whatsapp.management._send_authority", return_value=None), patch(
+			"huf.ai.channels.outbound.send_binding.require"
+		), patch.object(bridge, "send_template", return_value={}) as send:
 			outbox.whatsapp_transport(row, PHONE, None, {})
 		self.assertEqual(send.call_args.kwargs["opaque_ref"], "sk-1")
 

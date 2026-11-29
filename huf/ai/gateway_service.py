@@ -546,6 +546,16 @@ def _raw_bsuid(raw: Any) -> str:
     return str(raw.get("bsuid") or "") if isinstance(raw, dict) else ""
 
 
+def _raw_identity_change(raw: Any) -> dict:
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return {}
+    change = raw.get("identity_change") if isinstance(raw, dict) else None
+    return change if isinstance(change, dict) else {}
+
+
 def _linked_sender_ids(gateway_name: str, provider: str | None, sender: str) -> list[str]:
     """The normalised sender id plus the other WhatsApp id (phone <-> BSUID) seen with it on an event."""
     primary = _normalize_sender_for_provider(provider, "Sender", sender)
@@ -564,20 +574,57 @@ def _whatsapp_linked_sender_ids(gateway_name: str, primary: str, provider: str) 
         filters = {"gateway": gateway_name, "raw_payload": ["like", f"%{primary}%"]}
     else:
         filters = {"gateway": gateway_name, "sender_id": primary, "raw_payload": ["like", "%bsuid%"]}
-    rows = frappe.get_all(
-        "Gateway Event", filters=filters, fields=["sender_id", "raw_payload"],
-        order_by="creation desc", limit_page_length=20,
-    )  # fmt: skip
+    fields = ["name", "sender_id", "raw_payload", "creation"]
+    rows = list(frappe.get_all(
+        "Gateway Event", filters=filters, fields=fields, order_by="creation desc", limit_page_length=20,
+    ) or [])  # fmt: skip
+    if not bridge.is_bsuid(primary):
+        # A previous phone is only named in the change event, filed under the new phone. Match loosely on the
+        # kind + number (no dependence on JSON spacing), then check the parsed change in Python.
+        moved = frappe.get_all(
+            "Gateway Event",
+            filters=[
+                ["gateway", "=", gateway_name],
+                ["raw_payload", "like", "%user_changed_number%"],
+                ["raw_payload", "like", f"%{primary}%"],
+            ],
+            fields=fields, order_by="creation desc", limit_page_length=20,
+        ) or []  # fmt: skip
+        rows += [r for r in moved if primary in (_raw_identity_change(r.get("raw_payload")).get("old"), _raw_identity_change(r.get("raw_payload")).get("new"))]
+    seen, merged = set(), []
+    for row in rows:  # both result sets merged and de-duplicated, then sorted newest first
+        key = row.get("name") or (row.get("sender_id"), str(row.get("raw_payload")))
+        if key not in seen:
+            seen.add(key)
+            merged.append(row)
+    rows = sorted(merged, key=lambda r: str(r.get("creation") or ""), reverse=True)
+    for row in rows or []:  # newest first: a number the user moved away from is retired (fail closed)
+        change = _raw_identity_change(row.get("raw_payload"))
+        if change.get("kind") == "user_changed_number" and change.get("new") != primary:
+            if change.get("old") == primary:
+                return [primary]  # a new holder of the old number inherits no consent or 24h window
+        elif change.get("kind") == "user_changed_number":
+            break  # the number was (re)acquired by this user after any older move
     for row in rows or []:
+        raw_bsuid = _raw_bsuid(row.get("raw_payload"))
+        changed = _raw_identity_change(row.get("raw_payload"))
+        if changed.get("kind") == "user_changed_number":
+            changed = {**changed, "old": ""}  # never link the retired number to the user's current identities
         if bridge.is_bsuid(primary):
-            if _raw_bsuid(row.get("raw_payload")) == primary and row.get("sender_id"):
-                other = _normalize_sender_for_provider(provider, "Sender", row["sender_id"])
+            if raw_bsuid == primary and row.get("sender_id"):
+                others = [_normalize_sender_for_provider(provider, "Sender", row["sender_id"])]
             else:
-                continue
+                others = []
+            if primary in (changed.get("old"), changed.get("new")):
+                others += [changed.get("old"), changed.get("new"), row.get("sender_id")]
         else:
-            other = _raw_bsuid(row.get("raw_payload"))
-        if other and other not in ids:
-            ids.append(other)
+            others = [raw_bsuid]
+            if primary in (changed.get("old"), changed.get("new")):
+                others += [changed.get("old"), changed.get("new")]  # a user_changed_number: the previous phone too
+        for other in others:
+            other = _normalize_sender_for_provider(provider, "Sender", other) if other else ""
+            if other and other not in ids:
+                ids.append(other)
     return ids
 
 
@@ -845,11 +892,16 @@ def _handle_consent_event(event, gateway, context: dict[str, Any]) -> dict | Non
         text = context.get("message_text")
         if _text_matches_keywords(
             gateway, text, "opt_out_keywords", DEFAULT_OPT_OUT_KEYWORDS
-        ) and policy.has_received_template(gateway.name, sender_id):
-            # We messaged this contact first (proactive template): their STOP must be honoured.
+        ) and (
+            getattr(gateway, "direct_policy", None) == "Open" or policy.has_received_template(gateway.name, sender_id)
+        ):
+            # An Open gateway admits strangers, and we may have messaged this contact first (proactive
+            # template): either way their STOP must be honoured, not ignored.
             _record_opt_out_linked(gateway, event, sender_id, str(context.get("display_name") or "") or None, _normalize_consent_text(text))
             reply = getattr(gateway, "opt_out_reply_text", None) or DEFAULT_OPT_OUT_REPLY
             _send_plain_reply(gateway, sender_id, str(context.get("conversation_id") or "") or sender_id, reply)
+            if getattr(gateway, "direct_policy", None) == "Open":
+                return _reject_event(event, "Sender opted out (STOP) on an Open gateway; no agent run")
             return _reject_event(event, "Sender opted out (STOP) after a proactive template; no agent run")
         if _text_matches_keywords(gateway, text, "opt_out_keywords", DEFAULT_OPT_OUT_KEYWORDS) or _text_matches_keywords(
             gateway, text, "opt_in_keywords", DEFAULT_OPT_IN_KEYWORDS
@@ -1688,6 +1740,78 @@ def resolve_gateway_route(
     return {"status": "Unrouted", "reason": "No enabled route matches this message"}
 
 
+UNROUTED_MEDIA_PENDING = "inbound media pending"
+
+
+def _keep_unrouted_media(gateway, event, reason: str) -> str:
+    """Inbound media on an event that matches no route is still stored (private File on the event).
+
+    Runs on the webhook request, so it only queues the download (``store_unrouted_media``, after commit, one
+    job per wamid) and returns ``reason`` with a pending note; the job rewrites the note with the outcome.
+    Never raises."""
+    try:
+        if not _inbound_media_type(event):
+            return reason
+        try:
+            frappe.enqueue(
+                "huf.ai.gateway_service.store_unrouted_media",
+                queue="default",
+                timeout=300,
+                event_name=event.name,
+                job_id=f"huf_gw_unrouted_media:{getattr(event, 'provider_event_id', '') or event.name}",
+                deduplicate=True,
+                enqueue_after_commit=True,
+            )
+            note = UNROUTED_MEDIA_PENDING
+        except Exception:
+            note = "inbound media not stored: could not queue the download"
+        return f"{reason}; {note}"[:500] if reason else note
+    except Exception:
+        return reason
+
+
+def _store_unrouted_media_now(gateway, event, reason: str) -> str:
+    """Download and store the unrouted inbound media; returns ``reason`` plus where it went or why it was not
+    stored (size/MIME checks live in the download). Never raises."""
+    try:
+        if not _inbound_media_type(event):
+            return reason
+        saved = _save_event_media(event, gateway)
+        if saved:
+            note = f"inbound media stored: {', '.join(saved)}"
+        else:
+            why = getattr(frappe.flags, "gateway_media_skip_reason", None) or "no download hook or no file returned"
+            note = f"inbound media not stored: {why}"
+        return f"{reason}; {note}"[:500] if reason else note[:500]
+    except Exception:
+        return reason
+
+
+def store_unrouted_media(event_name: str) -> None:
+    """Worker job for ``_keep_unrouted_media``. Idempotent: only an event still marked pending is processed, so a
+    replay or duplicate job does nothing. A failure is recorded on the event, never raised."""
+    try:
+        event = frappe.get_doc("Gateway Event", event_name)
+        current = str(getattr(event, "error_message", "") or "")
+        if UNROUTED_MEDIA_PENDING not in current:
+            return
+        base = current.replace(f"; {UNROUTED_MEDIA_PENDING}", "").replace(UNROUTED_MEDIA_PENDING, "")
+        gateway = frappe.get_doc("Gateway", event.gateway)
+        try:
+            note = _store_unrouted_media_now(gateway, event, base)
+        except Exception as exc:
+            note = f"{base}; inbound media not stored: {_redact_error_text(str(exc))[:100]}"[:500]
+        if UNROUTED_MEDIA_PENDING in note:  # nothing was stored or explained
+            note = f"{base}; inbound media not stored: no file returned"[:500]
+        event.db_set("error_message", note)
+        _commit_unless_testing()
+    except Exception:
+        try:
+            frappe.logger("huf").warning(f"Unrouted media job failed for {event_name}")
+        except Exception:
+            pass
+
+
 def _reject_gateway_event(gateway, event, status: str, reason: str) -> dict:
     """Mark an event Rejected/Unrouted and fire ``on_event_rejected``."""
     from huf.ai.gateways import hooks as gw_hooks
@@ -1824,6 +1948,52 @@ UNSUPPORTED_REPLY = (
 )
 _SILENT_UNSUPPORTED_CODES = (131060,)
 _RECORD_ONLY_KINDS = ("edit", "revoke", "system", "unknown")
+
+
+UNSUPPORTED_REPLY_NOTE = "unsupported_recorded: fixed reply, no run"
+UNSUPPORTED_REPLY_WINDOW_HOURS = 24
+# Meta delivers these as unsupported.type follow-ons to a message we already answered or ignored.
+_UNSUPPORTED_FOLLOW_ON_TYPES = frozenset({"edit", "reaction", "poll_update", "pin", "keep_in_chat"})
+
+
+def _unsupported_reply_sent_recently(gateway_name: str, sender_id: str, exclude_event: str) -> bool:
+    """True when an earlier event of this sender got the fixed reply within the window (DB lookup,
+    so it survives cache clears and worker restarts)."""
+    since = add_to_date(now_datetime(), hours=-UNSUPPORTED_REPLY_WINDOW_HOURS)
+    return bool(
+        frappe.get_all(
+            "Gateway Event",
+            filters={
+                "gateway": gateway_name,
+                "sender_id": sender_id,
+                "error_message": UNSUPPORTED_REPLY_NOTE,
+                "creation": [">", since],
+                "name": ["!=", exclude_event],
+            },
+            pluck="name",
+            limit_page_length=1,
+        )
+    )
+
+
+def _handle_unsupported(event, gateway, gateway_name: str, context: dict[str, Any]) -> dict:
+    sender_id = str(context.get("sender_id") or "")
+    utype = str(context.get("unsupported_type") or "").lower()
+    if utype in _UNSUPPORTED_FOLLOW_ON_TYPES:
+        return _record_event(event, f"unsupported_recorded: {utype} follow-on, no reply, no run")
+    codes = {str(c) for c in (context.get("provider_error_codes") or [])}
+    if codes & {str(c) for c in _SILENT_UNSUPPORTED_CODES}:
+        return _record_event(event, "unsupported_recorded: silent, no reply, no run")
+    if _unsupported_reply_sent_recently(gateway_name, sender_id, event.name):
+        return _record_event(event, "unsupported_recorded: reply already sent within 24h, no run")
+    _send_plain_reply(gateway, sender_id, str(context.get("conversation_id") or "") or None, UNSUPPORTED_REPLY)
+    return _record_event(event, UNSUPPORTED_REPLY_NOTE)
+
+
+def _pre_route_drop_note(decision) -> str:
+    """Event note for a pre-route drop: keeps the hook's coded reason so operators can see why nothing was replied."""
+    reason = " ".join(str((getattr(decision, "payload", None) or {}).get("reason") or "").split())
+    return f"pre_route_drop: {reason}"[:140] if reason else "pre_route_drop"
 
 
 def _record_event(event, reason: str, **extra) -> dict:
@@ -2064,16 +2234,8 @@ def _continue_ingest(
         _reject_gateway_event(gateway, event, "Rejected", reason)
         return {"event_name": event.name, "status": "Rejected"}
     if kind == "unsupported":
-        # Fixed reply (or silence for the expected 131060), never an LLM turn.
-        codes = {str(c) for c in (context.get("provider_error_codes") or [])}
-        if not codes & {str(c) for c in _SILENT_UNSUPPORTED_CODES}:
-            _send_plain_reply(
-                gateway,
-                str(context.get("sender_id") or ""),
-                str(context.get("conversation_id") or "") or None,
-                UNSUPPORTED_REPLY,
-            )
-        return _record_event(event, "unsupported_recorded: fixed reply, no run")
+        # Fixed reply at most once per sender per 24h (or silence), never an LLM turn.
+        return _handle_unsupported(event, gateway, gateway_name, context)
 
     from huf.ai.channels.commerce.orders import handle_inbound_order
 
@@ -2099,7 +2261,7 @@ def _continue_ingest(
             )
         return _record_event(event, f"pre_route_{pre.action}")
     if pre is not None and pre.action == "drop":
-        return _record_event(event, "pre_route_drop")
+        return _record_event(event, _pre_route_drop_note(pre))
     if pre is not None and pre.action == "route" and (pre.payload or {}).get("target_type"):
         route = {"status": "Queued", "binding": None, **pre.payload}
     else:
@@ -2109,7 +2271,7 @@ def _continue_ingest(
     if route["status"] == "Triage":
         return _send_triage_prompt(event, gateway, context, route)
     if route["status"] != "Queued":
-        _reject_gateway_event(gateway, event, route["status"], route.get("reason", ""))
+        _reject_gateway_event(gateway, event, route["status"], _keep_unrouted_media(gateway, event, route.get("reason", "")))
         return {"event_name": event.name, **route}
 
     queued = {

@@ -66,12 +66,24 @@ def whitelisted_flow_functions() -> dict:
 	return found
 
 
-def guard_of(fn) -> str | None:
-	"""Name of the ``api_guards`` function the body calls first, or None."""
+def _called_names(fn) -> list[str]:
 	tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
-	for node in ast.walk(tree):
-		if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ALL_GUARDS:
-			return node.func.id
+	return [n.func.id for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)]
+
+
+def guard_of(fn, _depth=1) -> str | None:
+	"""Name of the ``api_guards`` function the body calls, directly or through one same-module ``_helper``, or None."""
+	names = _called_names(fn)
+	for name in names:
+		if name in ALL_GUARDS:
+			return name
+	if _depth:
+		for name in names:
+			helper = getattr(inspect.getmodule(fn), name, None) if name.startswith("_") else None
+			if inspect.isfunction(helper) and helper.__module__ == fn.__module__:
+				guard = guard_of(helper, _depth - 1)
+				if guard:
+					return guard
 	return None
 
 
@@ -129,6 +141,13 @@ class TestApiGuards(IntegrationTestCase):
 		self.assertGreater(len(functions), 40)
 		unclassified = sorted(name for name, fn in functions.items() if guard_of(fn) is None)
 		self.assertEqual(unclassified, [], "whitelisted flow APIs without an api_guards guard")
+
+	def test_runs_api_endpoints_are_classified_app_named(self):
+		from huf.ai.flow.app_scope import runs_api
+
+		for fn in (runs_api.list_app_runs, runs_api.count_app_runs):
+			self.assertEqual(guard_of(inspect.unwrap(fn)), "guard_app_named", fn.__name__)
+		self.assertIn("runs_api", {n.split(".")[-2] for n in whitelisted_flow_functions()})
 
 	def _kwargs(self, fn, flow):
 		kwargs = {}

@@ -78,13 +78,72 @@ def render_location(loc: Any) -> str:
 		parts.append(f"{cap(lat, 32)},{cap(lng, 32)}")
 	elif lat is not None or lng is not None:
 		parts.append(cap(lat if lat is not None else lng, 32))
-	name = cap(loc.get("name"), _PLACE_CAP)
-	if name:
-		parts.append(f'"{name}"')
-	address = cap(loc.get("address"), _PLACE_CAP)
-	if address:
-		parts.append(address)
+	# PII: place name / address are deliberately not rendered or stored (coordinates only).
 	return f"[Location: {' '.join(parts)}]" if parts else "[Location]"
+
+
+def mask_phone(value: Any) -> str:
+	"""``***`` plus the last four digits; a raw contact number never reaches text or storage."""
+	digits = "".join(ch for ch in str(value or "") if ch.isdigit())
+	return f"***{digits[-4:]}" if digits else ""
+
+
+_MEDIA_URL_KEYS = ("url", "link", "media_url")
+
+
+# A signed media URL: Meta's media hosts, or any URL carrying an access token. Ordinary links stay.
+_SIGNED_URL = re.compile(
+	r"https?://(?:[\w-]+\.)*(?:fbsbx\.com|fbcdn\.net|whatsapp\.net)[^\s\"'<>]*|https?://[^\s\"'<>]*[?&]access_token=[^\s\"'<>]*",
+	re.IGNORECASE,
+)
+SIGNED_URL_PLACEHOLDER = "[media-url-removed]"
+
+
+def strip_signed_media_urls(value: Any) -> Any:
+	"""Copy of ``value`` with every signed media URL, at any depth and in any string, replaced by a placeholder.
+
+	Catches media nested where the top-level ``MEDIA_TYPES`` pass does not look (edit/revoke bodies, context,
+	interactive replies, unknown message shapes)."""
+	if isinstance(value, str):
+		return _SIGNED_URL.sub(SIGNED_URL_PLACEHOLDER, value)
+	if isinstance(value, dict):
+		return {k: strip_signed_media_urls(v) for k, v in value.items()}
+	if isinstance(value, (list, tuple)):
+		return [strip_signed_media_urls(v) for v in value]
+	return value
+
+
+def scrub_pii(msg: dict) -> dict:
+	"""Copy of an inbound message safe to persist: the sender phone and contact phones masked, location
+	name/address dropped, and any signed media URL removed from the media object (G4)."""
+	out = dict(msg)
+	for key in ("from", "wa_id"):
+		if out.get(key):
+			out[key] = mask_phone(out[key])
+	ctx = out.get("context")
+	if isinstance(ctx, dict) and ctx.get("from"):
+		out["context"] = {**ctx, "from": mask_phone(ctx["from"])}
+	for kind in MEDIA_TYPES:
+		media = out.get(kind)
+		if isinstance(media, dict):
+			out[kind] = {k: v for k, v in media.items() if k not in _MEDIA_URL_KEYS}
+	loc = out.get("location")
+	if isinstance(loc, dict):
+		out["location"] = {k: v for k, v in loc.items() if k in ("latitude", "longitude")}
+	cards = out.get("contacts")
+	if isinstance(cards, list):
+		safe = []
+		for card in cards:
+			if not isinstance(card, dict):
+				continue
+			card = {k: v for k, v in card.items() if k in ("name",) or k == "phones"}
+			card["phones"] = [
+				{"phone": mask_phone(ph.get("phone") or ph.get("wa_id"))}
+				for ph in _list(card.get("phones")) if isinstance(ph, dict)
+			]
+			safe.append(card)
+		out["contacts"] = safe
+	return strip_signed_media_urls(out)
 
 
 def render_contacts(contacts: Any) -> str:
@@ -95,7 +154,7 @@ def render_contacts(contacts: Any) -> str:
 		phones = []
 		for ph in _list(card.get("phones"))[:MAX_PHONES_PER_CONTACT]:
 			if isinstance(ph, dict):
-				num = cap(ph.get("phone") or ph.get("wa_id"), _PHONE_CAP)
+				num = mask_phone(ph.get("phone") or ph.get("wa_id"))
 				if num:
 					phones.append(num)
 		body = " ".join(p for p in [name, " ".join(phones)] if p)

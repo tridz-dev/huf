@@ -114,6 +114,7 @@ class TestIngestOrder(unittest.TestCase):
 		):
 			fr.get_doc.side_effect = get_doc
 			fr.db.get_value.side_effect = get_value
+			fr.get_all.return_value = []  # no earlier unsupported reply to this sender in 24h
 			self.fr = fr
 			return gateway_service.ingest_gateway_event(
 				"GW", "wamid.NEW", context, verified_sender=True, raw_payload={"x": 1}
