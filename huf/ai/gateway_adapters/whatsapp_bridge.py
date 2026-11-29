@@ -66,7 +66,7 @@ DEFAULT_MIME_PREFIXES = (
 )
 # Never allowed even though a prefix above would match (active content).
 _BLOCKED_MIME_PREFIXES = ("image/svg", "text/html", "application/xhtml")
-# AUTHENTICATION is intentionally unsupported: Meta requires OTP button components.
+# AUTHENTICATION sends are built by whatsapp_template_parts.authentication (body + copy-code button, one code).
 TEMPLATE_CATEGORIES = ("MARKETING", "UTILITY", "AUTHENTICATION")
 FORWARD_RETRY_DELAY_SECONDS = 5
 _TEMPLATE_NAME_RE = re.compile(r"^[a-z0-9_]+$")
@@ -1008,6 +1008,9 @@ def send_template(
 		raise BridgeError(_err(exc.code, message=str(exc))) from exc
 	_pre_send(gateway_name, to, "template", "bridge.send_template")
 
+	if tpl and str(tpl.get("category") or "").upper() == "AUTHENTICATION":
+		# the code must never reach the mirror row: every AUTHENTICATION send is posted to Graph with redacted parameters
+		force_graph = redact_params = True
 	other_buttons, copy_comps, errors = split_copy_code_params(button_params)
 	view = _send_view(tpl) if tpl else _params_template_view(body_params, header_params)
 	header_raw = _header_list(header_params, bool(tpl))
