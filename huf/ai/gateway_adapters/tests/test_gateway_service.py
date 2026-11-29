@@ -1205,6 +1205,51 @@ class TestWhatsAppGatewayService(unittest.TestCase):
         assert doc["attached_to_doctype"] == "Gateway Event"
         assert doc["file_name"] == "pa_ss_wd_.jpg"
 
+    def test_scrub_pii_masks_sender_phone_and_drops_signed_media_url(self):
+        from huf.ai.gateway_adapters import whatsapp_inbound as inbound
+
+        msg = {
+            "from": "919738688741",
+            "id": "wamid.X",
+            "type": "image",
+            "context": {"from": "919738688741", "id": "wamid.Y"},
+            "image": {
+                "id": "MID",
+                "mime_type": "image/jpeg",
+                "url": "https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1&access_token=EAAB123secret",
+            },
+        }
+        out = inbound.scrub_pii(msg)
+        blob = json.dumps(out)
+        assert "919738688741" not in blob
+        assert "access_token" not in blob and "lookaside" not in blob
+        assert out["from"] == "***8741" and out["context"]["from"] == "***8741"
+        assert out["image"] == {"id": "MID", "mime_type": "image/jpeg"}
+        assert msg["from"] == "919738688741"  # input untouched
+
+    @patch("huf.ai.gateway_service.frappe")
+    def test_unrouted_media_is_stored_and_noted(self, mock_frappe):
+        event = self._event(raw_payload={"message": {"type": "image", "image": {"id": "MID"}}})
+        with patch.object(gateway_service, "_save_event_media", return_value=["/private/files/x.jpg"]) as save:
+            note = gateway_service._keep_unrouted_media(gateway(provider="WhatsApp"), event, "no route")
+        save.assert_called_once()
+        assert note == "no route; inbound media stored: /private/files/x.jpg"
+
+    @patch("huf.ai.gateway_service.frappe")
+    def test_unrouted_media_that_cannot_be_stored_records_the_reason(self, mock_frappe):
+        mock_frappe.flags.gateway_media_skip_reason = "media_too_large"
+        event = self._event(raw_payload={"message": {"type": "image", "image": {"id": "MID"}}})
+        with patch.object(gateway_service, "_save_event_media", return_value=[]):
+            note = gateway_service._keep_unrouted_media(gateway(provider="WhatsApp"), event, "no route")
+        assert note == "no route; inbound media not stored: media_too_large"
+
+    @patch("huf.ai.gateway_service.frappe")
+    def test_unrouted_text_event_is_untouched(self, mock_frappe):
+        event = self._event(raw_payload={"message": {"type": "text", "text": {"body": "hi"}}})
+        with patch.object(gateway_service, "_save_event_media") as save:
+            assert gateway_service._keep_unrouted_media(gateway(provider="WhatsApp"), event, "no route") == "no route"
+        save.assert_not_called()
+
     @patch("huf.ai.gateway_service.frappe")
     def test_save_whatsapp_media_failure_is_non_fatal(self, mock_frappe):
         event = self._event(raw_payload={"message": {"type": "image", "image": {"id": "MID"}}})

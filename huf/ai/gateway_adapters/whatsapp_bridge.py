@@ -1852,6 +1852,8 @@ def preflight_media_link(kind: str, link: str, http_get: Callable[..., Any] | No
 		label = f"{limit // 1024} KB"
 	if size > limit:
 		raise _link_problem("media_link_too_large", f"The {kind} at this link is larger than WhatsApp allows ({label}).")
+	if kind == "sticker" and (size_errors := wm.sticker_size_errors(peek)):
+		raise _link_problem("media_link_invalid_dimensions", size_errors[0]["message"])
 
 
 def _preflight_link(kind: str, link: str | None, http_get: Callable[..., Any] | None) -> None:

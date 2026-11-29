@@ -88,9 +88,23 @@ def mask_phone(value: Any) -> str:
 	return f"***{digits[-4:]}" if digits else ""
 
 
+_MEDIA_URL_KEYS = ("url", "link", "media_url")
+
+
 def scrub_pii(msg: dict) -> dict:
-	"""Copy of an inbound message safe to persist: contact phones masked, location name/address dropped."""
+	"""Copy of an inbound message safe to persist: the sender phone and contact phones masked, location
+	name/address dropped, and any signed media URL removed from the media object (G4)."""
 	out = dict(msg)
+	for key in ("from", "wa_id"):
+		if out.get(key):
+			out[key] = mask_phone(out[key])
+	ctx = out.get("context")
+	if isinstance(ctx, dict) and ctx.get("from"):
+		out["context"] = {**ctx, "from": mask_phone(ctx["from"])}
+	for kind in MEDIA_TYPES:
+		media = out.get(kind)
+		if isinstance(media, dict):
+			out[kind] = {k: v for k, v in media.items() if k not in _MEDIA_URL_KEYS}
 	loc = out.get("location")
 	if isinstance(loc, dict):
 		out["location"] = {k: v for k, v in loc.items() if k in ("latitude", "longitude")}
