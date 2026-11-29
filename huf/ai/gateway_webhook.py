@@ -712,6 +712,11 @@ def _handle_batched_payload(gateway, adapter, request) -> dict:
 			continue
 		ingested += 1
 		touch_last_event(gateway)
+		change = (event.raw_payload or {}).get("identity_change")
+		if change:
+			from huf.ai.whatsapp import sender_identity
+
+			sender_identity.emit_change(gateway.name, change)  # masked ids only (G4)
 		if result.get("status") in ("Rejected", "Recorded"):
 			continue  # rejected or record-only (reaction/edit/revoke/system/unknown/unsupported): not mirrored
 		try:  # best-effort mirror into frappe_whatsapp (A4)
