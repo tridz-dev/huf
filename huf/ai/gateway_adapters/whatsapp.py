@@ -376,7 +376,7 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 		context = msg.get("context") if isinstance(msg.get("context"), dict) else {}
 		quoted = str(context.get("id") or "") or None
 		raw: dict[str, Any] = {
-			"message": msg,
+			"message": inbound.scrub_pii(msg),
 			"metadata": dict(metadata),
 			"quoted_message_id": quoted,
 			"reply_to_message_id": quoted,
