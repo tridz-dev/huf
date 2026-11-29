@@ -146,6 +146,7 @@ def upload_flow_json_api(gateway: str, flow_id: str, flow_json: dict | str, http
 
 def fetch_flow_validation(gateway: str, flow_id: str, http_get: Callable[..., Any] | None = None) -> list[dict]:
 	"""Validation errors of the flow's current JSON (``GET /{flow}?fields=validation_errors``)."""
+	_require_admin()
 	creds = token_check.resolve_credentials(gateway)
 	status, body = token_check._call(
 		http_get or _graph_get, f"{creds['base']}/{flow_id}", params={"fields": "validation_errors,status"},
@@ -159,6 +160,7 @@ def fetch_flow_validation(gateway: str, flow_id: str, http_get: Callable[..., An
 
 def publish_flow_api(gateway: str, flow_id: str, http_post=None) -> dict:
 	"""Publish a flow. Permanent: the JSON is immutable afterwards. Refused while validation errors exist."""
+	_require_admin()
 	if fetch_flow_validation(gateway, flow_id):
 		frappe.throw(_("Flow has validation errors; fix them before publishing."))
 	return {"success": bool(_post(gateway, f"{flow_id}/publish", http_post=http_post).get("success"))}

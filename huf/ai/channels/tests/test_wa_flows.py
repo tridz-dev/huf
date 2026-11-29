@@ -200,7 +200,24 @@ class TestWaFlowsManage(IntegrationTestCase):
 		self.assertTrue(spec["flow_token"].startswith("huf:F9:"))
 		self.assertNotIn("mode", wa_flows.build_flow_spec("F9", "Open", "body"))
 
-	def test_flow_response_fields_gated_by_optin(self):
+	def test_parsed_response_keeps_flow_token_and_fields(self):
 		nfm = {"response_json": json.dumps({"flow_token": "t", "name": "A", "consent": True})}
 		self.assertEqual(wa_flows.parsed_response(nfm)["name"], "A")
 		self.assertTrue(wa_flows.parsed_response(nfm)["consent"])
+
+	def _as_nobody(self):
+		user = "flows-nobody@example.com"
+		if not frappe.db.exists("User", user):
+			frappe.get_doc({"doctype": "User", "email": user, "first_name": "N", "send_welcome_email": 0}).insert(ignore_permissions=True)
+		frappe.set_user(user)
+		self.addCleanup(frappe.set_user, "Administrator")
+
+	def test_publish_and_validation_refuse_non_admin_before_any_network(self):
+		self._as_nobody()
+		resolve = MagicMock(return_value=self.creds)
+		with patch.object(wa_flows.token_check, "resolve_credentials", resolve):
+			with self.assertRaises(frappe.PermissionError):
+				wa_flows.fetch_flow_validation("gw", "F9", http_get=MagicMock())
+			with self.assertRaises(frappe.PermissionError):
+				wa_flows.publish_flow_api("gw", "F9", http_post=MagicMock())
+		resolve.assert_not_called()
