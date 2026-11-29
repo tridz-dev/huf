@@ -369,16 +369,41 @@ class TestDirectMode(FakeGraphCase):
 
 	def test_unrouted_pdf_is_kept_as_file_row(self):
 		event = self._inbound_document("wamid.PDF2", "MID-PDF2", _blank_pdf())
-		note = gateway_service._keep_unrouted_media(self.direct_gateway, event, "No enabled route matches this message")
+		note = gateway_service._store_unrouted_media_now(self.direct_gateway, event, "No enabled route matches this message")
 		self.assertIn("inbound media stored", note)
 		self.assertEqual(frappe.db.count("File", {"attached_to_doctype": "Gateway Event", "attached_to_name": event.name}), 1)
+
+	def test_unrouted_media_webhook_returns_before_the_download_and_the_job_stores_it(self):
+		import time
+
+		self.server.add_media("MID-SLOW", "image/png", PNG)
+		payload = fake.inbound_media_webhook(self.server.phone_id, SENDER, "wamid.SLOW1", "image", "MID-SLOW", "image/png")
+		real = bridge.download_media
+
+		def slow(*args, **kwargs):
+			time.sleep(3)
+			return real(*args, **kwargs)
+
+		with patch.object(bridge, "download_media", side_effect=slow) as dl:
+			started = time.monotonic()
+			self.assertTrue(self._deliver_webhook(self.direct_gateway, payload)["success"])
+			elapsed = time.monotonic() - started
+			self.assertLess(elapsed, 2, "the webhook request must not wait for the media download")
+			dl.assert_not_called()
+		event = frappe.get_doc("Gateway Event", {"gateway": self.direct_gateway.name, "provider_event_id": "wamid.SLOW1"})
+		self.assertIn("inbound media pending", event.error_message)
+		self.assertEqual(frappe.db.count("File", {"attached_to_doctype": "Gateway Event", "attached_to_name": event.name}), 0)
+		gateway_service.store_unrouted_media(event.name)
+		gateway_service.store_unrouted_media(event.name)  # a replay changes nothing
+		self.assertEqual(frappe.db.count("File", {"attached_to_doctype": "Gateway Event", "attached_to_name": event.name}), 1)
+		self.assertIn("inbound media stored", frappe.db.get_value("Gateway Event", event.name, "error_message"))
 
 	def test_unreadable_pdf_reports_a_clear_reason_not_a_parser_error(self):
 		event = self._inbound_document("wamid.PDF3", "MID-PDF3", b"%PDF-1.4\nnot really a pdf\n")
 		saved = gateway_service._save_whatsapp_media(event, self.direct_gateway)
 		self.assertEqual(saved, [])
 		self.assertEqual(frappe.flags.gateway_media_skip_reason, "pdf_unreadable_or_unsafe")
-		note = gateway_service._keep_unrouted_media(self.direct_gateway, event, "no route")
+		note = gateway_service._store_unrouted_media_now(self.direct_gateway, event, "no route")
 		self.assertIn("inbound media not stored: pdf_unreadable_or_unsafe", note)
 
 	def test_media_download_allowlist_is_not_weakened(self):

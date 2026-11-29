@@ -1228,10 +1228,31 @@ class TestWhatsAppGatewayService(unittest.TestCase):
         assert msg["from"] == "919738688741"  # input untouched
 
     @patch("huf.ai.gateway_service.frappe")
+    def test_unrouted_media_is_queued_not_downloaded_inline(self, mock_frappe):
+        event = self._event(raw_payload={"message": {"type": "image", "image": {"id": "MID"}}})
+        event.name = "EVT-1"
+        event.provider_event_id = "wamid.A"
+        with patch.object(gateway_service, "_save_event_media", side_effect=AssertionError("inline download")) as save:
+            note = gateway_service._keep_unrouted_media(gateway(provider="WhatsApp"), event, "no route")
+        save.assert_not_called()
+        assert note == "no route; inbound media pending"
+        kwargs = mock_frappe.enqueue.call_args.kwargs
+        assert mock_frappe.enqueue.call_args.args[0] == "huf.ai.gateway_service.store_unrouted_media"
+        assert kwargs["event_name"] == "EVT-1" and kwargs["enqueue_after_commit"] is True
+        assert kwargs["job_id"] == "huf_gw_unrouted_media:wamid.A" and kwargs["deduplicate"] is True
+
+    @patch("huf.ai.gateway_service.frappe")
+    def test_unrouted_media_enqueue_failure_never_raises(self, mock_frappe):
+        mock_frappe.enqueue.side_effect = RuntimeError("redis down")
+        event = self._event(raw_payload={"message": {"type": "image", "image": {"id": "MID"}}})
+        note = gateway_service._keep_unrouted_media(gateway(provider="WhatsApp"), event, "no route")
+        assert note == "no route; inbound media not stored: could not queue the download"
+
+    @patch("huf.ai.gateway_service.frappe")
     def test_unrouted_media_is_stored_and_noted(self, mock_frappe):
         event = self._event(raw_payload={"message": {"type": "image", "image": {"id": "MID"}}})
         with patch.object(gateway_service, "_save_event_media", return_value=["/private/files/x.jpg"]) as save:
-            note = gateway_service._keep_unrouted_media(gateway(provider="WhatsApp"), event, "no route")
+            note = gateway_service._store_unrouted_media_now(gateway(provider="WhatsApp"), event, "no route")
         save.assert_called_once()
         assert note == "no route; inbound media stored: /private/files/x.jpg"
 
@@ -1240,7 +1261,7 @@ class TestWhatsAppGatewayService(unittest.TestCase):
         mock_frappe.flags.gateway_media_skip_reason = "media_too_large"
         event = self._event(raw_payload={"message": {"type": "image", "image": {"id": "MID"}}})
         with patch.object(gateway_service, "_save_event_media", return_value=[]):
-            note = gateway_service._keep_unrouted_media(gateway(provider="WhatsApp"), event, "no route")
+            note = gateway_service._store_unrouted_media_now(gateway(provider="WhatsApp"), event, "no route")
         assert note == "no route; inbound media not stored: media_too_large"
 
     @patch("huf.ai.gateway_service.frappe")
@@ -1249,6 +1270,21 @@ class TestWhatsAppGatewayService(unittest.TestCase):
         with patch.object(gateway_service, "_save_event_media") as save:
             assert gateway_service._keep_unrouted_media(gateway(provider="WhatsApp"), event, "no route") == "no route"
         save.assert_not_called()
+        mock_frappe.enqueue.assert_not_called()
+
+    @patch("huf.ai.gateway_service.frappe")
+    def test_store_unrouted_media_job_is_idempotent_and_never_raises(self, mock_frappe):
+        event = self._event(raw_payload={"message": {"type": "image", "image": {"id": "MID"}}})
+        event.error_message = "no route; inbound media pending"
+        mock_frappe.get_doc.return_value = event
+        with patch.object(gateway_service, "_save_event_media", return_value=["/private/files/x.jpg"]) as save:
+            gateway_service.store_unrouted_media("EVT-1")
+            event.error_message = "no route; inbound media stored: /private/files/x.jpg"
+            gateway_service.store_unrouted_media("EVT-1")  # replay: already finalised
+        assert save.call_count == 1
+        event.db_set.assert_called_once_with("error_message", "no route; inbound media stored: /private/files/x.jpg")
+        mock_frappe.get_doc.side_effect = RuntimeError("gone")
+        gateway_service.store_unrouted_media("EVT-1")  # a failed job is logged, not raised
 
     @patch("huf.ai.gateway_service.frappe")
     def test_save_whatsapp_media_failure_is_non_fatal(self, mock_frappe):
