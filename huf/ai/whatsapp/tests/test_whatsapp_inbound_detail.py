@@ -366,6 +366,81 @@ class TestInboundDetailOnSite(IntegrationTestCase):
 		self.assertFalse(frappe.db.sql("select 1 from `__Auth` where doctype=%s and name=%s", (DT, young)))
 		self.assertTrue(frappe.db.exists(DT, name))
 
+	def _other_gateway(self):
+		suffix = frappe.generate_hash(length=6)
+		return frappe.get_doc(
+			{"doctype": "Gateway", "gateway_name": f"ID Other {suffix}", "provider": "WhatsApp", "is_enabled": 0,
+			 "execution_user": EXEC_USER, "direct_policy": "Allow list"}
+		).insert(ignore_permissions=True)
+
+	def test_store_detail_is_scoped_by_gateway(self):
+		from huf.ai.whatsapp import inbound_detail
+
+		first = inbound_detail.store_detail(self.gateway.name, "wamid.GW1", "location", PIN_PLACE)
+		other = self._other_gateway()
+		with self.assertRaises(inbound_detail.GatewayMismatch):
+			inbound_detail.store_detail(other.name, "wamid.GW1", "location", {"latitude": 1, "longitude": 2})
+		self.assertEqual(frappe.db.get_value(DT, first, "gateway"), self.gateway.name)  # never re-pointed
+		self.assertEqual(inbound_detail.get_for_event(self.gateway.name, "wamid.GW1")["payload"], PIN_PLACE)
+		self.assertEqual(inbound_detail.store_detail(self.gateway.name, "wamid.GW1", "location", PIN_PLACE), first)  # replay
+
+	def test_gateway_mismatch_keeps_original_payload_in_raw(self):
+		from huf.ai.whatsapp import inbound_detail
+
+		inbound_detail.store_detail(self._other_gateway().name, "wamid.GW2", "location", PIN_ONLY)
+		result = self.post([_location_msg("wamid.GW2")])
+		self.assertTrue(result["success"], result)
+		raw = self.event("wamid.GW2").raw_payload
+		raw = raw if isinstance(raw, dict) else json.loads(raw)
+		self.assertEqual(raw["message"]["location"], PIN_PLACE)
+		self.assertIn("inbound_detail_error", raw)
+
+	def test_concurrent_duplicate_insert_rereads_the_row(self):
+		from huf.ai.whatsapp import inbound_detail
+
+		winner = inbound_detail.store_detail(self.gateway.name, "wamid.RACE1", "location", PIN_PLACE)
+		real = frappe.db.get_value
+		calls = {"n": 0}
+
+		def blind_first_lookup(doctype, filters=None, *args, **kwargs):
+			if doctype == DT and calls["n"] == 0:
+				calls["n"] += 1
+				return None  # the other request's row is not visible yet
+			return real(doctype, filters, *args, **kwargs)
+
+		with patch.object(frappe.db, "get_value", side_effect=blind_first_lookup):
+			name = inbound_detail.store_detail(self.gateway.name, "wamid.RACE1", "location", PIN_PLACE)
+		self.assertEqual(name, winner)
+		self.assertEqual(len(self.rows("wamid.RACE1")), 1)
+
+	def test_failed_insert_has_no_error_note_field(self):
+		self.assertFalse(frappe.get_meta(DT).has_field("error_note"))  # the failure marker lives on raw_payload
+
+	def test_recompute_expires_on_applies_a_changed_retention(self):
+		from huf.ai.whatsapp import inbound_detail
+
+		self.post([_location_msg("wamid.RC1")])
+		name = self.rows("wamid.RC1")[0]
+		created = now_datetime() - timedelta(days=10)
+		frappe.db.set_value(DT, name, "created_at", created)
+		self.assertIsNone(frappe.db.get_value(DT, name, "expires_on"))
+		frappe.db.set_value("Gateway", self.gateway.name, "inbound_detail_retention_days", 30)
+		self.assertIsNone(frappe.db.get_value(DT, name, "expires_on"))  # fixed at insert: no silent change
+		self.assertEqual(inbound_detail.recompute_expires_on(self.gateway.name), 1)
+		self.assertEqual(frappe.db.get_value(DT, name, "expires_on").date(), add_days(created, 30).date())
+		frappe.db.set_value("Gateway", self.gateway.name, "inbound_detail_retention_days", 0)
+		inbound_detail.recompute_expires_on(self.gateway.name)
+		self.assertIsNone(frappe.db.get_value(DT, name, "expires_on"))  # empty retention: kept
+
+	def test_recompute_is_admin_only(self):
+		from huf.ai.whatsapp import inbound_detail
+
+		frappe.set_user(self.reader(["Huf Gateway User"]))
+		with self.assertRaises(frappe.PermissionError):
+			inbound_detail.recompute_expires_on_action(self.gateway.name)
+		frappe.set_user("Administrator")
+		self.assertEqual(inbound_detail.recompute_expires_on_action(self.gateway.name), 0)
+
 	def test_malformed_location_is_never_a_5xx(self):
 		for index, loc in enumerate(({"latitude": "abc", "longitude": None}, {}, {"latitude": [1], "longitude": {"a": 1}}, "str", 12)):
 			result = self.post([{"from": SENDER, "id": f"wamid.BAD{index}", "type": "location", "location": loc}])

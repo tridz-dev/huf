@@ -4,7 +4,7 @@
  "creation": "2026-11-29 00:00:00.000000",
  "doctype": "DocType",
  "engine": "InnoDB",
- "field_order": ["gateway", "provider_event_id", "kind", "gateway_event", "whatsapp_message", "sender_id", "conversation_id", "created_at", "expires_on", "error_note", "payload"],
+ "field_order": ["gateway", "provider_event_id", "kind", "gateway_event", "whatsapp_message", "sender_id", "conversation_id", "created_at", "expires_on", "payload"],
  "fields": [
   {"fieldname":"gateway","fieldtype":"Link","in_list_view":1,"label":"Gateway","options":"Gateway","reqd":1,"read_only":1,"search_index":1},
   {"description":"The WhatsApp message id (wamid). One detail row per message.","fieldname":"provider_event_id","fieldtype":"Data","in_list_view":1,"label":"Message ID","length":255,"reqd":1,"read_only":1,"unique":1},
@@ -14,8 +14,7 @@
   {"fieldname":"sender_id","fieldtype":"Data","label":"Sender","length":255,"read_only":1,"search_index":1},
   {"fieldname":"conversation_id","fieldtype":"Data","label":"Conversation","length":255,"read_only":1},
   {"fieldname":"created_at","fieldtype":"Datetime","label":"Received at","read_only":1},
-  {"description":"Set only when the gateway has an Inbound detail retention (days). Empty means kept.","fieldname":"expires_on","fieldtype":"Datetime","label":"Erase after","read_only":1,"search_index":1},
-  {"fieldname":"error_note","fieldtype":"Small Text","label":"Error note","read_only":1},
+  {"description":"Fixed when the row is created from the retention then in force. A later retention change affects new rows only; run recompute_expires_on to re-apply it to existing rows. Empty means kept.","fieldname":"expires_on","fieldtype":"Datetime","label":"Erase after","read_only":1,"search_index":1},
   {"description":"The full structured payload as the sender shared it. Encrypted at rest; read it with get_inbound_detail.","fieldname":"payload","fieldtype":"Password","label":"Payload","read_only":1}
  ],
  "in_create": 1,
