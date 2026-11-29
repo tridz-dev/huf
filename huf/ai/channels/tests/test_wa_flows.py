@@ -135,6 +135,79 @@ class TestWaFlows(IntegrationTestCase):
 		self.assertEqual((row[0].conversation, row[0].flow, row[0].flow_token), (conv.name, flow.name, "huf:F1:abc"))
 		self.assertEqual(json.loads(row[0].response)["city"], "Pune")
 
+	def _nfm_event(self, nfm):
+		conv = frappe.get_doc(
+			{"doctype": "Channel Conversation", "gateway": self.gw.name, "channel": "whatsapp", "contact_handle": "15550004444"}
+		).insert(ignore_permissions=True)
+		event = frappe.get_doc(
+			{
+				"doctype": "Gateway Event", "gateway": self.gw.name, "idempotency_key": frappe.generate_hash(length=12),
+				"status": "Queued", "target_type": "Agent", "target_agent": "Fake", "message_text": "x",
+				"sender_id": "15550004444", "channel_conversation": conv.name,
+				"raw_payload": json.dumps({"message": {"id": "m1", "interactive": {"type": "nfm_reply", "nfm_reply": nfm}}}),
+			}
+		)
+		event.insert(ignore_permissions=True, ignore_links=True)
+		return event
+
+	def test_nfm_reply_answers_scrubbed_from_gateway_event(self):
+		self._flow()
+		answers = {"flow_token": "huf:F1:secrettok1234", "full_name": "Asha Rao", "city": "Pune", "dob": "1990-01-02"}
+		event = self._nfm_event({"name": "flow", "body": "Sent", "response_json": json.dumps(answers)})
+		wa_flows.flow_response_hook({"gateway": self.gw.name, "event": event.name})
+		stored = frappe.db.get_value("Gateway Event", event.name, "raw_payload")
+		for needle in ("Asha Rao", "Pune", "1990-01-02", "secrettok1234"):
+			self.assertNotIn(needle, stored)
+		nfm = json.loads(stored)["message"]["interactive"]["nfm_reply"]
+		red = json.loads(nfm["response_json"])
+		self.assertEqual(red["_redacted"], "see WhatsApp Flow Response")
+		self.assertEqual(red["keys"], ["city", "dob", "full_name"])
+		self.assertTrue(red["flow_token"].startswith("huf:F1:***"))
+		self.assertEqual(json.loads(stored)["message"]["id"], "m1")  # rest of the payload kept
+		self.assertNotIn("body", nfm)
+
+	def test_record_response_receives_full_answers_before_scrub(self):
+		self._flow()
+		answers = {"flow_token": "huf:F1:abc", "full_name": "Asha Rao", "city": "Pune"}
+		event = self._nfm_event({"name": "flow", "response_json": json.dumps(answers)})
+		seen = {}
+		real = wa_flows.record_response
+
+		def spy(gateway, nfm, conversation=None):
+			seen["raw"] = frappe.db.get_value("Gateway Event", event.name, "raw_payload")
+			seen["answers"] = json.loads(nfm["response_json"])
+			return real(gateway, nfm, conversation)
+
+		with patch.object(wa_flows, "record_response", side_effect=spy):
+			wa_flows.flow_response_hook({"gateway": self.gw.name, "event": event.name})
+		self.assertEqual(seen["answers"], answers)
+		self.assertIn("Asha Rao", seen["raw"])  # still unscrubbed when the recorder ran
+		resp = frappe.get_all("WhatsApp Flow Response", {"gateway": self.gw.name}, ["response"])
+		self.assertEqual(json.loads(resp[0].response)["full_name"], "Asha Rao")
+
+	def test_hook_is_idempotent_after_scrub(self):
+		self._flow()
+		event = self._nfm_event({"response_json": json.dumps({"flow_token": "huf:F1:abc", "city": "Pune"})})
+		ctx = {"gateway": self.gw.name, "event": event.name}
+		wa_flows.flow_response_hook(ctx)
+		wa_flows.flow_response_hook(ctx)
+		self.assertEqual(frappe.db.count("WhatsApp Flow Response", {"gateway": self.gw.name}), 1)
+
+	def test_record_failure_leaves_payload_unscrubbed(self):
+		self._flow()
+		event = self._nfm_event({"response_json": json.dumps({"flow_token": "huf:F1:abc", "city": "Pune"})})
+		with patch.object(wa_flows, "record_response", side_effect=RuntimeError("boom")):
+			with self.assertRaises(RuntimeError):
+				wa_flows.flow_response_hook({"gateway": self.gw.name, "event": event.name})
+		self.assertIn("Pune", frappe.db.get_value("Gateway Event", event.name, "raw_payload"))
+
+	def test_other_interactive_types_not_scrubbed(self):
+		event = self._nfm_event(None)
+		raw = {"message": {"interactive": {"type": "button_reply", "button_reply": {"id": "b1", "title": "Yes please"}}}}
+		frappe.db.set_value("Gateway Event", event.name, "raw_payload", json.dumps(raw))
+		wa_flows.flow_response_hook({"gateway": self.gw.name, "event": event.name})
+		self.assertEqual(json.loads(frappe.db.get_value("Gateway Event", event.name, "raw_payload")), raw)
+
 
 class TestWaFlowsManage(IntegrationTestCase):
 	"""create_flow / upload_flow_json / validate_flow / publish_flow / draft send (Meta Flows management API)."""

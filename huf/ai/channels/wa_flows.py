@@ -272,8 +272,41 @@ def record_response(gateway: str, nfm: dict, conversation: str | None = None) ->
 	return doc.name
 
 
+REDACTED_KEY = "_redacted"
+
+
+def _mask_token(token: str) -> str:
+	"""Masked flow_token id: keeps the ``huf:<flow_id>:`` prefix and the last 4 chars of the random part."""
+	if not token:
+		return ""
+	head, sep, tail = token.rpartition(":")
+	return f"{head}{sep}***{tail[-4:]}" if sep else f"***{token[-4:]}"
+
+
+def scrub_nfm_reply(nfm: dict) -> dict:
+	"""Copy of an nfm_reply safe to keep on the Gateway Event: the respondent's answers (``response_json``)
+	and ``body`` are replaced by a placeholder carrying the field names only; the answers live in the
+	``WhatsApp Flow Response`` record."""
+	data = inbound.parse_form_response(nfm)
+	token = str(data.get("flow_token") or "")
+	out = {k: v for k, v in (nfm or {}).items() if k not in ("response_json", "body")}
+	out["response_json"] = json.dumps(
+		{
+			REDACTED_KEY: "see WhatsApp Flow Response",
+			"keys": sorted(k for k in data if k != "flow_token"),
+			"flow_token": _mask_token(token),
+		}
+	)
+	return out
+
+
+def _is_scrubbed(nfm: dict) -> bool:
+	return REDACTED_KEY in inbound.parse_form_response(nfm)
+
+
 def flow_response_hook(context: dict) -> Decision | None:
-	"""Pre-route hook: record nfm_reply form responses. Side effect only; never changes the route."""
+	"""Pre-route hook: record nfm_reply form responses, then scrub the answers from the Gateway Event
+	raw_payload (G4). Side effect only; never changes the route."""
 	event = context.get("event")
 	if not event or not context.get("gateway"):
 		return None
@@ -286,5 +319,10 @@ def flow_response_hook(context: dict) -> Decision | None:
 	interactive = ((raw or {}).get("message") or {}).get("interactive") or {}
 	nfm = interactive.get("nfm_reply")
 	if interactive.get("type") == "nfm_reply" or nfm:
-		record_response(context["gateway"], nfm or {}, row.channel_conversation)
+		if nfm and _is_scrubbed(nfm):
+			return None  # redelivered hook run: already recorded and scrubbed
+		record_response(context["gateway"], nfm or {}, row.channel_conversation)  # full response, before the scrub
+		if nfm:
+			raw["message"]["interactive"]["nfm_reply"] = scrub_nfm_reply(nfm)
+			frappe.db.set_value("Gateway Event", event, "raw_payload", json.dumps(raw, ensure_ascii=False), update_modified=False)
 	return None
