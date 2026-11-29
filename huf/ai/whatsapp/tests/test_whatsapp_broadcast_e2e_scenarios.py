@@ -461,7 +461,13 @@ class TestScenario2Warnings(G2Case):
 
 	def test_api_key_caller_needs_override_but_no_typed_count(self):
 		b = self.ready(8, base=230)
-		with meta("RED", 250), patch.object(frappe, "get_request_header", return_value="token key:secret"):
+		# _is_api_key_caller returns False without a bound request (background jobs), so bind one as well as the header
+		with (
+			meta("RED", 250),
+			patch.object(frappe.local, "request", object(), create=True),
+			patch.object(frappe.local, "request_ip", "127.0.0.1", create=True),  # the start endpoint's rate limiter keys on it
+			patch.object(frappe, "get_request_header", return_value="token key:secret"),
+		):
 			self.assertTrue(bapi._is_api_key_caller())
 			no_override = self.start(b)  # no typed count: allowed for API keys; warnings still must be named
 			self.assertEqual(no_override.get("error"), "warnings_changed", no_override)

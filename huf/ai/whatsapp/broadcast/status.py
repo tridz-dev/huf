@@ -18,10 +18,12 @@ from zoneinfo import ZoneInfo
 
 import frappe
 
+from huf.ai.gateway_adapters import whatsapp_errors as _errors
+
 RECIPIENT = "WhatsApp Broadcast Recipient"
 BROADCAST = "WhatsApp Broadcast"
 _COUNTED = frozenset(("queued", "sending", "sent", "delivered", "read", "failed", "deferred", "unknown", "skipped"))
-PAUSE_ON_FAILURE_CODES = frozenset({135000})
+PAUSE_ON_FAILURE_CODES = _errors._PAUSE_CODES  # one table: 132015/132016/135000/131042
 MARKETING_STOP_CODE = 131050
 PER_USER_LIMIT_CODE = 131049
 PER_USER_LIMIT_REASON = "per_user_marketing_limit"
@@ -158,7 +160,7 @@ def apply_status(
 	if code == MARKETING_STOP_CODE and (new == "failed" or limited):
 		_record_marketing_stop(row)
 	if new == "failed" and code in PAUSE_ON_FAILURE_CODES:
-		_pause(row["broadcast"], f"WhatsApp error {code} (messages dropped by pacing)")
+		_pause(row["broadcast"], f"WhatsApp error {code} (messages dropped by pacing)" if code == 135000 else f"WhatsApp error {code}")
 	from huf.ai.whatsapp.broadcast import progress
 	from huf.ai.whatsapp.broadcast.support import failover
 

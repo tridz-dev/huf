@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 import frappe
 
 from huf.ai.gateway_adapters import whatsapp_bridge as wb
+from huf.ai.gateway_adapters.whatsapp_parts.message_status_order import message_status_regresses
 from huf.ai.gateway_adapters.whatsapp_parts import header_upload
 
 NOW = datetime(2026, 1, 10, 12, 0, 0)
@@ -673,7 +674,9 @@ class TestBridge(unittest.TestCase):
 				self.assertFalse(wb.forward_status(msg_change, _retry=True))
 				enq.assert_not_called()  # the retry never re-enqueues
 			mod.update_status.assert_not_called()
-			with patch.object(frappe.db, "exists", return_value=True):
+			# get_value is patched: an unpatched read would load a DocType meta inside patch.dict(sys.modules) and
+			# leave a re-imported DocField class that later fails to pickle (breaks the send_template tests).
+			with patch.object(frappe.db, "exists", return_value=True), patch.object(frappe.db, "get_value", return_value=None):
 				self.assertTrue(wb.forward_status(msg_change))
 			self.assertTrue(wb.forward_status(tpl_change))
 			mod.update_status.side_effect = RuntimeError("x")
@@ -683,6 +686,29 @@ class TestBridge(unittest.TestCase):
 		with avail():  # module missing -> ImportError swallowed
 			with patch.object(wb.importlib, "import_module", side_effect=ImportError):
 				self.assertFalse(wb.forward_status(tpl_change))
+
+	def test_message_status_regresses_only_backwards(self):
+		for cur, new, expected in [
+			(None, "sent", False), ("", "read", False), ("sent", "delivered", False), ("delivered", "read", False),
+			("read", "delivered", True), ("read", "sent", True), ("read", "read", True), ("read", "failed", True),
+			("delivered", "failed", True), ("sent", "failed", False), ("failed", "sent", True), ("failed", "delivered", False),
+			("failed", "read", False), ("READ", "Delivered", True),
+		]:
+			self.assertEqual(message_status_regresses(cur, new), expected, (cur, new))
+
+	def test_forward_status_drops_a_stale_status(self):
+		"""A failed (or late delivered) callback after read must not reach frappe_whatsapp's last-write-wins update."""
+		mod = ModuleType("frappe_whatsapp.utils.webhook")
+		mod.update_status = MagicMock()
+		change = lambda status: {"field": "messages", "value": {"statuses": [{"id": "w1", "status": status}]}}  # noqa: E731
+		with avail(), patch.dict(sys.modules, {"frappe_whatsapp.utils.webhook": mod}), patch.object(frappe.db, "exists", return_value=True):
+			with patch.object(frappe.db, "get_value", return_value="read"):
+				self.assertFalse(wb.forward_status(change("failed")))
+				self.assertFalse(wb.forward_status(change("delivered")))
+				mod.update_status.assert_not_called()
+			with patch.object(frappe.db, "get_value", return_value="delivered"):
+				self.assertTrue(wb.forward_status(change("read")))
+			mod.update_status.assert_called_once()
 
 	def test_retry_forward_status_waits_then_forwards_once(self):
 		change = {"field": "messages", "value": {"statuses": [{"id": "w1"}]}}
@@ -1039,6 +1065,13 @@ class TestMediaLinkPreflight(unittest.TestCase):
 		resp = LinkResp(ctype="image/webp", content=b"RIFF" + b"\0" * 10, length=101 * 1024)
 		out, _ = self._run({"https://a.example/s.webp": resp}, "sticker", "https://a.example/s.webp")
 		self.assertEqual(out["error"], "media_link_too_large")
+
+	def test_sticker_wrong_dimensions_refused_before_graph(self):
+		head = b"RIFF\x00\x00\x00\x00WEBPVP8 " + b"\x00" * 7 + b"\x9d\x01\x2a\x00\x01\x00\x01" + b"\x00" * 8  # 256x256
+		resp = LinkResp(ctype="image/webp", content=head)
+		out, _ = self._run({"https://a.example/s.webp": resp}, "sticker", "https://a.example/s.webp")
+		self.assertEqual(out["error"], "media_link_invalid_dimensions")
+		self.assertIn("512x512", out["message"])
 
 	def test_redirect_to_private_ip_is_refused_before_fetching_it(self):
 		routes = {"https://a.example/horse.mp3": LinkResp(302, location="https://10.0.0.1/x"), "https://10.0.0.1/x": LinkResp()}
