@@ -10,7 +10,8 @@ from .loaders import (
     upsert_tool,
     upsert_knowledge,
     upsert_agent,
-    upsert_trigger
+    upsert_trigger,
+    upsert_event_alias,
 )
 from .apps_loader import upsert_huf_app
 
@@ -21,11 +22,13 @@ class SeedResult:
     skipped: int
     errors: List[str]
     skipped_records: List[dict] = field(default_factory=list)
+    warnings: List[str] = field(default_factory=list)
 
 # Load order matters for dependency resolution.
 # Apps load last so a manifest may later reference agents/capabilities
 # seeded by the same provider app.
 LOAD_ORDER = [
+    ("event_aliases", upsert_event_alias),
     ("prompts", upsert_prompt),
     ("tools", upsert_tool),
     ("knowledge", upsert_knowledge),
@@ -54,6 +57,8 @@ def seed_app(app_name: str, huf_dir: Path) -> SeedResult:
 
                         if ok:
                             result.seeded += 1
+                            if isinstance(error, dict) and error.get("warnings"):
+                                result.warnings.extend(error["warnings"])
                         else:
                             result.skipped += 1
                             # Use a fallback name if the key isn't standard across all types
@@ -78,7 +83,10 @@ def seed_app(app_name: str, huf_dir: Path) -> SeedResult:
                 except Exception as e:
                     result.skipped += 1
                     result.errors.append(f"Error parsing {file_path.name}: {e}")
-                    frappe.log_error(f"Error parsing seed file {file_path}: {e}", "App Seeding Error")
+                    frappe.log_error(
+                        title="App Seeding Error",
+                        message=f"Error parsing seed file {file_path}: {e}",
+                    )
     finally:
         frappe.flags.in_seeding = False
 
@@ -101,11 +109,35 @@ def on_app_installed(app_name):
         app_path = frappe.get_app_path(app_name)
         huf_dir = Path(app_path) / "huf"
         if huf_dir.is_dir():
+            # Tool Function rows must exist before agents link them.
+            try:
+                from huf.ai.tools.registry import sync_app_tools
+                sync_app_tools(app_name)
+            except Exception as e:
+                frappe.log_error(title="App Seeding Error", message=f"sync_app_tools failed for {app_name}: {e}")
             res = seed_app(app_name, huf_dir)
             if res.errors:
-                frappe.log_error(f"Seeding errors for {app_name}: {res.errors}", "App Seeding")
+                frappe.log_error(title="App Seeding", message=f"Seeding errors for {app_name}: {res.errors}")
     except Exception as e:
-        frappe.log_error(f"Error in on_app_installed for {app_name}: {e}", "App Seeding Error")
+        frappe.log_error(title="App Seeding Error", message=f"Error in on_app_installed for {app_name}: {e}")
+
+def on_migrate():
+    """after_migrate hook: idempotently re-seed external apps.
+
+    Admin edits to seed-owned fields are preserved (see loaders._upsert_doc).
+    """
+    try:
+        from huf.ai.automation.event_alias import sync_hook_aliases
+        sync_hook_aliases()
+    except Exception as e:
+        frappe.log_error(title="App Seeding Error", message=f"Error syncing hook event aliases: {e}")
+    try:
+        for res in seed_all():
+            if res.errors:
+                frappe.log_error(title="App Seeding", message=f"Seeding errors for {res.app}: {res.errors}")
+    except Exception as e:
+        frappe.log_error(title="App Seeding Error", message=f"Error in on_migrate: {e}")
+
 
 @frappe.whitelist()
 def seed_all_apps():

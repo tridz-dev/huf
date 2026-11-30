@@ -1,0 +1,2318 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://huf.internal/spec/graph-ir.schema.json",
+  "title": "HUF Graph IR",
+  "description": "Shared graph intermediate representation for the Procedure profile (Agent Procedure) and the Flow profile (Flow Definition). Profile is selected externally by the containing DocType's validator, which MUST validate against $defs/ProcedureGraph or $defs/FlowGraph -- never against the permissive root schema. The root 'oneOf' exists only for tooling convenience (e.g. a generic linter) and is NOT how profile separation is enforced; see graph-ir.md section 1.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/ProcedureGraph"
+    },
+    {
+      "$ref": "#/$defs/FlowGraph"
+    }
+  ],
+  "$defs": {
+    "NodeId": {
+      "type": "string",
+      "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "Fingerprint": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$",
+      "description": "sha256 hex digest of the graph's canonical form. See graph-ir.md section 7."
+    },
+    "Reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$from"
+      ],
+      "properties": {
+        "$from": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^(input|trigger|row|foreach\\.(item|index)|[a-zA-Z_][a-zA-Z0-9_]*)(\\.[a-zA-Z_][a-zA-Z0-9_]*|\\[[0-9]+\\])*$"
+        }
+      }
+    },
+    "Template": {
+      "description": "String templating: {name} placeholders are replaced from vars ({{ and }} are literal braces). An undeclared placeholder fails the node; a null var renders as the empty string.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$template"
+      ],
+      "properties": {
+        "$template": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "vars": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Value"
+          }
+        }
+      }
+    },
+    "Literal": {
+      "description": "A JSON literal: string, number, boolean, or null. Not an array or object -- those are composed explicitly where allowed (see Value).",
+      "type": [
+        "string",
+        "number",
+        "boolean",
+        "null"
+      ]
+    },
+    "Value": {
+      "description": "Anything that can appear as a node config input: a literal, a structured reference, or an array/object composed of Values.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Reference"
+        },
+        {
+          "$ref": "#/$defs/Template"
+        },
+        {
+          "$ref": "#/$defs/Literal"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Value"
+          }
+        },
+        {
+          "type": "object",
+          "not": {
+            "required": [
+              "$from"
+            ]
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/Value"
+          }
+        }
+      ]
+    },
+    "Expression": {
+      "description": "A restricted-grammar expression string, evaluated by the shared expression evaluator (graph-ir.md section 4). The JSON Schema layer enforces only the syntactic envelope (non-empty, length-capped); the grammar itself (allowed AST nodes) is enforced by the evaluator at compile time and again at run time.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "ToolId": {
+      "description": "A literal, statically-known tool identifier. Never a Reference -- this is what makes the tool closure provable before activation (I3). See graph-ir.md section 6.",
+      "type": "string",
+      "pattern": "^[a-zA-Z_][a-zA-Z0-9_.]*$",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "DocPermission": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "doctype"
+      ],
+      "properties": {
+        "doctype": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Optional column allowlist. Absent means all permitted fields."
+        }
+      }
+    },
+    "PermissionEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "read",
+        "write",
+        "http",
+        "code"
+      ],
+      "properties": {
+        "read": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DocPermission"
+          }
+        },
+        "write": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DocPermission"
+          }
+        },
+        "http": {
+          "description": "'none', or an explicit allowlist of host patterns. Empty envelopes must use 'none', not [].",
+          "oneOf": [
+            {
+              "const": "none"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1
+            }
+          ]
+        },
+        "code": {
+          "description": "'none', or an explicit allowlist of Execution Profile ids this graph may invoke via code.execute (see section 8, extension point, unspecified).",
+          "oneOf": [
+            {
+              "const": "none"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1
+            }
+          ]
+        }
+      }
+    },
+    "ResourceLimits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_nodes",
+        "max_rows",
+        "max_output_bytes",
+        "max_parallel_calls",
+        "max_foreach_iterations",
+        "max_external_calls",
+        "max_writes",
+        "max_wall_time_ms",
+        "fail_closed"
+      ],
+      "properties": {
+        "max_nodes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_rows": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_output_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_parallel_calls": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_foreach_iterations": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_external_calls": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_writes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_wall_time_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "fail_closed": {
+          "const": true,
+          "description": "Always true. Every limit breach aborts the run; there is no soft-limit mode."
+        }
+      }
+    },
+    "Contract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "input_schema",
+        "output_schema",
+        "applies_when",
+        "permission_envelope",
+        "limits"
+      ],
+      "properties": {
+        "input_schema": {
+          "type": "object",
+          "description": "A JSON Schema (draft 2020-12) describing the graph's typed input parameters. Referenced via {\"$from\": \"input.<field>\"}."
+        },
+        "output_schema": {
+          "type": "object",
+          "description": "A JSON Schema (draft 2020-12) the terminal output node's value must satisfy."
+        },
+        "applies_when": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Expression"
+          },
+          "description": "All must evaluate truthy against {input: <input>} before node 0 executes, or the run aborts with RECIPE_NOT_APPLICABLE and no side effects occur. May be empty."
+        },
+        "permission_envelope": {
+          "$ref": "#/$defs/PermissionEnvelope"
+        },
+        "limits": {
+          "$ref": "#/$defs/ResourceLimits"
+        }
+      }
+    },
+    "TransformOp": {
+      "enum": [
+        "select",
+        "filter",
+        "sort",
+        "limit",
+        "group_by",
+        "aggregate",
+        "join",
+        "lookup",
+        "batch",
+        "distinct",
+        "coalesce",
+        "lower",
+        "upper",
+        "trim",
+        "replace",
+        "contains",
+        "starts_with",
+        "split_first",
+        "regex_extract",
+        "concat"
+      ]
+    },
+    "NodeCommon": {
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "config"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/NodeId"
+        },
+        "type": {
+          "type": "string"
+        },
+        "config": {
+          "type": "object"
+        },
+        "next": {
+          "description": "Default successor node id. Absent or null means this node is terminal for its chain.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NodeId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "on_error": {
+          "description": "Node to route to if this node raises. Absent or null means an error here fails the whole run.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NodeId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "ToolCallNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "tool.call"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "tool_id",
+                "input"
+              ],
+              "properties": {
+                "tool_id": {
+                  "$ref": "#/$defs/ToolId"
+                },
+                "input": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/$defs/Value"
+                  }
+                },
+                "timeout_ms": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "recovery": {
+                  "type": "string",
+                  "enum": [
+                    "retry",
+                    "resume",
+                    "abort",
+                    "compensate"
+                  ]
+                },
+                "approved": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "FlowToolCallNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "tool.call"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "tool_id",
+                "input"
+              ],
+              "properties": {
+                "tool_id": {
+                  "$ref": "#/$defs/ToolId"
+                },
+                "input": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/$defs/Value"
+                  }
+                },
+                "timeout_ms": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "approved": {
+                  "type": "boolean"
+                },
+                "retry": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "attempts"
+                  ],
+                  "properties": {
+                    "attempts": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 10
+                    },
+                    "backoff": {
+                      "enum": [
+                        "fixed",
+                        "exponential"
+                      ]
+                    },
+                    "delay_seconds": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "max_delay_seconds": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "TransformNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "transform"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "op",
+                "input"
+              ],
+              "properties": {
+                "op": {
+                  "$ref": "#/$defs/TransformOp"
+                },
+                "input": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/$defs/Value"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ConditionNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "not": {
+            "required": [
+              "next"
+            ]
+          },
+          "properties": {
+            "type": {
+              "const": "condition"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "expression",
+                "on_true",
+                "on_false"
+              ],
+              "properties": {
+                "expression": {
+                  "$ref": "#/$defs/Expression"
+                },
+                "on_true": {
+                  "$ref": "#/$defs/NodeId"
+                },
+                "on_false": {
+                  "$ref": "#/$defs/NodeId"
+                },
+                "fallback_next": {
+                  "$ref": "#/$defs/NodeId"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ForeachNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "foreach"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "items",
+                "body",
+                "max_iterations",
+                "on_item_error",
+                "collect"
+              ],
+              "properties": {
+                "items": {
+                  "$ref": "#/$defs/Reference"
+                },
+                "item_var": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$",
+                  "default": "item"
+                },
+                "index_var": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$",
+                  "default": "index"
+                },
+                "body": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/NodeId"
+                  },
+                  "minItems": 1,
+                  "description": "Node ids, defined at top level of the same graph, that run once per item, in chain order via their own next pointers. These nodes must not be reachable from the main entry chain by any other path."
+                },
+                "max_iterations": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "on_item_error": {
+                  "enum": [
+                    "fail",
+                    "skip"
+                  ]
+                },
+                "collect": {
+                  "$ref": "#/$defs/Reference",
+                  "description": "Reference (typically into a body node's output) evaluated once per item to build the foreach node's output list."
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ParallelNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "parallel"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "branches",
+                "join"
+              ],
+              "properties": {
+                "branches": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "$ref": "#/$defs/NodeId"
+                    }
+                  },
+                  "description": "Each inner array is a chain of node ids, defined at top level, run in sequence within that branch. Branches run concurrently, bounded by max_parallel_calls."
+                },
+                "join": {
+                  "const": "all",
+                  "description": "The only supported join policy: the parallel node completes only once every branch has completed or failed."
+                },
+                "max_parallel_calls": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ValidateNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "validate"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "assertions"
+              ],
+              "properties": {
+                "assertions": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "expression",
+                      "code",
+                      "message"
+                    ],
+                    "properties": {
+                      "expression": {
+                        "$ref": "#/$defs/Expression"
+                      },
+                      "code": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "message": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "OutputNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "not": {
+            "required": [
+              "next"
+            ]
+          },
+          "properties": {
+            "type": {
+              "const": "output"
+            },
+            "next": {
+              "type": "null"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "value"
+              ],
+              "properties": {
+                "value": {
+                  "$ref": "#/$defs/Value"
+                },
+                "outcome": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "Optional result of the run as the business sees it, shown as the run's headline instead of plain 'Finished'. Absent: 'Finished'.",
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60,
+                      "description": "What happened, in a few words: 'Approved', 'Rejected', 'Refund sent'. Placeholders like {trigger.name} are filled in. Absent: 'Finished'."
+                    },
+                    "tone": {
+                      "enum": [
+                        "good",
+                        "neutral",
+                        "bad"
+                      ],
+                      "description": "How it reads: good (green), neutral (grey) or bad (red). Absent: neutral."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ProcedureNode": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ToolCallNode"
+        },
+        {
+          "$ref": "#/$defs/TransformNode"
+        },
+        {
+          "$ref": "#/$defs/ConditionNode"
+        },
+        {
+          "$ref": "#/$defs/ForeachNode"
+        },
+        {
+          "$ref": "#/$defs/ParallelNode"
+        },
+        {
+          "$ref": "#/$defs/ValidateNode"
+        },
+        {
+          "$ref": "#/$defs/OutputNode"
+        }
+      ]
+    },
+    "AgentRunNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "agent.run"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "agent",
+                "prompt"
+              ],
+              "properties": {
+                "agent": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "prompt": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "prompt_bindings": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/$defs/Value"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "RouterLlmNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "not": {
+            "required": [
+              "next"
+            ]
+          },
+          "properties": {
+            "type": {
+              "const": "router.llm"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "prompt",
+                "options",
+                "default"
+              ],
+              "properties": {
+                "prompt": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "options": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "label",
+                      "node_id"
+                    ],
+                    "properties": {
+                      "label": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "node_id": {
+                        "$ref": "#/$defs/NodeId"
+                      }
+                    }
+                  }
+                },
+                "default": {
+                  "$ref": "#/$defs/NodeId"
+                },
+                "model": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Name of the AI Model record the router asks. Absent means the first keyed provider's default chat model."
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "HumanApprovalNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "not": {
+            "required": [
+              "next"
+            ]
+          },
+          "properties": {
+            "type": {
+              "const": "human.approval"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "message",
+                "approve_next",
+                "reject_next",
+                "approver_type"
+              ],
+              "properties": {
+                "message": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "approve_next": {
+                  "$ref": "#/$defs/NodeId"
+                },
+                "reject_next": {
+                  "$ref": "#/$defs/NodeId"
+                },
+                "timeout_next": {
+                  "$ref": "#/$defs/NodeId"
+                },
+                "timeout_ms": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "approver_type": {
+                  "enum": [
+                    "role",
+                    "user"
+                  ],
+                  "description": "Who may decide (required). 'role' requires approver_role; 'user' requires a non-empty approver_users."
+                },
+                "approver_role": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Frappe Role name allowed to approve (approver_type 'role')."
+                },
+                "approver_users": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "User ids (emails) allowed to approve (approver_type 'user')."
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120,
+                  "description": "Optional headline of the approval card (the approver's bell, run page, email and Slack card). Placeholders like {trigger.name} are filled in. Absent: 'Approval needed: <flow name>'."
+                },
+                "details": {
+                  "type": "array",
+                  "maxItems": 6,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "value"
+                    ],
+                    "properties": {
+                      "label": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60,
+                        "description": "What the fact is called on the card. Absent: derived from the field."
+                      },
+                      "value": {
+                        "$ref": "#/$defs/Value"
+                      }
+                    }
+                  },
+                  "description": "Optional 'Show these details to the approver': up to 6 labelled facts on the approval card. Each value is usually a reference such as {\"$from\": \"trigger.amount\"}. Absent: the card picks the few most telling facts of the run's input."
+                }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "required": [
+                      "approver_type"
+                    ],
+                    "properties": {
+                      "approver_type": {
+                        "const": "role"
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "approver_role"
+                    ],
+                    "not": {
+                      "required": [
+                        "approver_users"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "approver_type"
+                    ],
+                    "properties": {
+                      "approver_type": {
+                        "const": "user"
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "approver_users"
+                    ],
+                    "not": {
+                      "required": [
+                        "approver_role"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "TriggerWebhookNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "trigger.webhook"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "method",
+                "secret"
+              ],
+              "properties": {
+                "method": {
+                  "enum": [
+                    "GET",
+                    "POST"
+                  ]
+                },
+                "secret": {
+                  "type": "string",
+                  "minLength": 32,
+                  "maxLength": 256,
+                  "description": "Shared webhook secret (at least 32 characters). The receiver (huf.ai.flow.api) fails closed: a request is accepted only if the X-Huf-Secret header equals this value (constant-time compare)."
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "TriggerUnsetNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "trigger.unset"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false
+            }
+          }
+        }
+      ]
+    },
+    "TriggerAppNode": {
+      "description": "Started only by the named app through start_flow_for_member. No event, schedule or webhook starts it.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "trigger.app"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "app"
+              ],
+              "properties": {
+                "app": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The app that starts this flow. Shown as Started by <app>."
+                },
+                "entry_policy": {
+                  "enum": [
+                    "new_run_each_time",
+                    "resume_if_waiting",
+                    "once_per_member",
+                    "one_active_per_member"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "TriggerScheduleNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "trigger.schedule"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "cron"
+              ],
+              "properties": {
+                "cron": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "time_zone": {
+                  "type": "string",
+                  "description": "IANA time zone the cron is read in, for example Asia/Kolkata. Absent means the site time zone."
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "TriggerDocEventNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "trigger.doc-event"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "doctype",
+                "event"
+              ],
+              "properties": {
+                "doctype": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "event": {
+                  "enum": [
+                    "after_insert",
+                    "on_update",
+                    "on_submit",
+                    "on_cancel",
+                    "on_trash"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "GatewayParam": {
+      "description": "One option of a chat trigger: a key from the gateway trigger registry and its value. Labels, types and choices live in the registry (huf.ai.flow.gateways), never in the flow.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "value"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "maxLength": 64
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 500
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "array",
+              "maxItems": 50,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "GatewayTriggerConfig": {
+      "description": "Shared config of trigger.gateway, trigger.whatsapp and trigger.telegram. 'gateway' names a Gateway record (may be blank in a draft; publishing requires it). It never holds a credential. 'params' are checked against the registry when the flow is made live.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "gateway": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "entry_policy": {
+          "enum": [
+            "new_run_each_time",
+            "resume_if_waiting",
+            "once_per_member",
+            "one_active_per_member"
+          ]
+        },
+        "params": {
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "$ref": "#/$defs/GatewayParam"
+          }
+        }
+      }
+    },
+    "TriggerGatewayNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "trigger.gateway"
+            },
+            "config": {
+              "$ref": "#/$defs/GatewayTriggerConfig"
+            }
+          }
+        }
+      ]
+    },
+    "TriggerWhatsappNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "trigger.whatsapp"
+            },
+            "config": {
+              "$ref": "#/$defs/GatewayTriggerConfig"
+            }
+          }
+        }
+      ]
+    },
+    "TriggerTelegramNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "trigger.telegram"
+            },
+            "config": {
+              "$ref": "#/$defs/GatewayTriggerConfig"
+            }
+          }
+        }
+      ]
+    },
+    "FlowNode": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/FlowToolCallNode"
+        },
+        {
+          "$ref": "#/$defs/TransformNode"
+        },
+        {
+          "$ref": "#/$defs/ConditionNode"
+        },
+        {
+          "$ref": "#/$defs/ForeachNode"
+        },
+        {
+          "$ref": "#/$defs/ValidateNode"
+        },
+        {
+          "$ref": "#/$defs/OutputNode"
+        },
+        {
+          "$ref": "#/$defs/AgentRunNode"
+        },
+        {
+          "$ref": "#/$defs/RouterLlmNode"
+        },
+        {
+          "$ref": "#/$defs/RouterDecisionNode"
+        },
+        {
+          "$ref": "#/$defs/WaitNode"
+        },
+        {
+          "$ref": "#/$defs/HumanApprovalNode"
+        },
+        {
+          "$ref": "#/$defs/TriggerWebhookNode"
+        },
+        {
+          "$ref": "#/$defs/TriggerScheduleNode"
+        },
+        {
+          "$ref": "#/$defs/TriggerDocEventNode"
+        },
+        {
+          "$ref": "#/$defs/TriggerUnsetNode"
+        },
+        {
+          "$ref": "#/$defs/TriggerAppNode"
+        },
+        {
+          "$ref": "#/$defs/TriggerGatewayNode"
+        },
+        {
+          "$ref": "#/$defs/TriggerWhatsappNode"
+        },
+        {
+          "$ref": "#/$defs/TriggerTelegramNode"
+        },
+        {
+          "$ref": "#/$defs/StateGetNode"
+        },
+        {
+          "$ref": "#/$defs/StateSetNode"
+        },
+        {
+          "$ref": "#/$defs/StateDeleteNode"
+        },
+        {
+          "$ref": "#/$defs/DocCreateNode"
+        },
+        {
+          "$ref": "#/$defs/CodeRunNode"
+        },
+        {
+          "$ref": "#/$defs/StopNode"
+        },
+        {
+          "$ref": "#/$defs/DocGetNode"
+        },
+        {
+          "$ref": "#/$defs/DocUpdateNode"
+        },
+        {
+          "$ref": "#/$defs/FlowCallNode"
+        },
+        {
+          "$ref": "#/$defs/MemberSetNode"
+        },
+        {
+          "$ref": "#/$defs/SendMessageNode"
+        },
+        {
+          "$ref": "#/$defs/SplitNode"
+        },
+        {
+          "$ref": "#/$defs/KnowledgeSearchNode"
+        },
+        {
+          "$ref": "#/$defs/HandoffNode"
+        }
+      ]
+    },
+    "ProcedureGraph": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "profile",
+        "fingerprint",
+        "entry",
+        "nodes",
+        "contract"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "profile": {
+          "const": "procedure",
+          "description": "Informational only. The authoritative gate is that this document validates against $defs/ProcedureGraph, whose node enum structurally excludes every Flow-only type -- see graph-ir.md section 1."
+        },
+        "fingerprint": {
+          "$ref": "#/$defs/Fingerprint"
+        },
+        "entry": {
+          "$ref": "#/$defs/NodeId",
+          "description": "Procedure profile has exactly one entry point; there are no triggers."
+        },
+        "nodes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/ProcedureNode"
+          }
+        },
+        "contract": {
+          "$ref": "#/$defs/Contract"
+        }
+      }
+    },
+    "FlowGraph": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "profile",
+        "fingerprint",
+        "entry",
+        "nodes",
+        "contract"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "profile": {
+          "const": "flow",
+          "description": "Informational only. The authoritative gate is that this document validates against $defs/FlowGraph."
+        },
+        "fingerprint": {
+          "$ref": "#/$defs/Fingerprint"
+        },
+        "entry": {
+          "description": "One node id, or (when the graph starts from one or more triggers) an array of trigger node ids.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NodeId"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/NodeId"
+              }
+            }
+          ]
+        },
+        "nodes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/FlowNode"
+          }
+        },
+        "error_handler": {
+          "description": "Optional flow-level handler: the node chain run once, with the failure in context error.*, after a failure no step routed. The run still ends Failed.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "next"
+          ],
+          "properties": {
+            "next": {
+              "$ref": "#/$defs/NodeId"
+            }
+          }
+        },
+        "contract": {
+          "$ref": "#/$defs/Contract"
+        }
+      }
+    },
+    "RouterDecisionNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "not": {
+            "required": [
+              "next"
+            ]
+          },
+          "properties": {
+            "type": {
+              "const": "router.decision"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "options": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "label",
+                      "node_id"
+                    ],
+                    "properties": {
+                      "label": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "node_id": {
+                        "$ref": "#/$defs/NodeId"
+                      },
+                      "expression": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "default": {
+                  "$ref": "#/$defs/NodeId"
+                },
+                "decision": {
+                  "type": "object",
+                  "description": "Let the Decision runtime choose the next step. Leave empty to choose by rules.",
+                  "additionalProperties": false,
+                  "required": [
+                    "candidates",
+                    "uncertain_next"
+                  ],
+                  "properties": {
+                    "candidates": {
+                      "type": "array",
+                      "minItems": 2,
+                      "description": "The steps the decision may choose from.",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "node_id"
+                        ],
+                        "properties": {
+                          "node_id": {
+                            "$ref": "#/$defs/NodeId"
+                          },
+                          "label": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "instructions": {
+                      "type": "string",
+                      "description": "What the decision should pick."
+                    },
+                    "minimum_confidence": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "uncertain_next": {
+                      "$ref": "#/$defs/NodeId",
+                      "description": "Step taken on any doubt or failure."
+                    },
+                    "backend": {
+                      "type": "string",
+                      "description": "Registered Decision backend id."
+                    },
+                    "policy_id": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "object"
+                    }
+                  }
+                }
+              },
+              "anyOf": [
+                {
+                  "required": [
+                    "options",
+                    "default"
+                  ]
+                },
+                {
+                  "required": [
+                    "decision"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "WaitNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "wait"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "mode"
+              ],
+              "properties": {
+                "mode": {
+                  "enum": [
+                    "duration",
+                    "until",
+                    "resume"
+                  ]
+                },
+                "duration": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "value",
+                    "unit"
+                  ],
+                  "properties": {
+                    "value": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "unit": {
+                      "enum": [
+                        "minutes",
+                        "hours",
+                        "days"
+                      ]
+                    }
+                  }
+                },
+                "until": {
+                  "$ref": "#/$defs/Value",
+                  "description": "The date and time to continue at: a literal, a reference, or a template."
+                },
+                "time_zone": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "resume": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "wait_for": {
+                      "enum": [
+                        "token",
+                        "member_reply"
+                      ]
+                    },
+                    "timeout_ms": {
+                      "type": "integer",
+                      "minimum": 60000
+                    },
+                    "timeout_next": {
+                      "$ref": "#/$defs/NodeId"
+                    }
+                  }
+                }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "mode": {
+                        "const": "duration"
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "duration"
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "mode": {
+                        "const": "until"
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "until"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "StateGetNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "state.get"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "key"
+              ],
+              "properties": {
+                "key": {
+                  "$ref": "#/$defs/Value"
+                },
+                "default": {
+                  "$ref": "#/$defs/Value"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "StateSetNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "state.set"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "key",
+                "value"
+              ],
+              "properties": {
+                "key": {
+                  "$ref": "#/$defs/Value"
+                },
+                "value": {
+                  "$ref": "#/$defs/Value"
+                },
+                "ttl_seconds": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2592000
+                    },
+                    {
+                      "$ref": "#/$defs/Value"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "StateDeleteNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "state.delete"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "key"
+              ],
+              "properties": {
+                "key": {
+                  "$ref": "#/$defs/Value"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "DocCreateNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "doc.create"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "doctype",
+                "fields"
+              ],
+              "properties": {
+                "doctype": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Literal doctype; must be in the site allow-list (site config huf_flow_create_doc_doctypes, default [\"ToDo\"])."
+                },
+                "fields": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/$defs/Value"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "CodeRunNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "code.run"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "profile"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Python source run in the sandbox. Read from the published definition only; at most 64 KB (checked at publish)."
+                },
+                "profile": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Name of an Execution Profile (enabled, not Never Allow, no Shared Directory)."
+                },
+                "inputs": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/$defs/Value"
+                  },
+                  "description": "Values handed to the code as the `inputs` variable. Data only: never code, never the profile."
+                },
+                "timeout_s": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Wall-clock limit for this step; at most the profile's own limit."
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "StopNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "stop"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "DocGetNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "doc.get"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "doctype"
+              ],
+              "properties": {
+                "doctype": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "$ref": "#/$defs/Value"
+                },
+                "filters": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/$defs/Value"
+                  }
+                },
+                "fields": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "on_missing": {
+                  "enum": [
+                    "error",
+                    "empty"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "DocUpdateNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "doc.update"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "doctype",
+                "name",
+                "values"
+              ],
+              "properties": {
+                "doctype": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "$ref": "#/$defs/Value"
+                },
+                "values": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/$defs/Value"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "FlowCallNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "flow.call"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "flow_id"
+              ],
+              "properties": {
+                "flow_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "input": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/$defs/Value"
+                  }
+                },
+                "mode": {
+                  "enum": [
+                    "fire_and_forget",
+                    "wait"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "MemberSetNode": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "member.set"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "vars"
+              ],
+              "properties": {
+                "vars": {
+                  "type": "object",
+                  "minProperties": 1,
+                  "additionalProperties": {
+                    "$ref": "#/$defs/Value"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "SendMessageNode": {
+      "description": "Send one message to the run's person. Always passes the pre-send guard chain.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "send.message"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "gateway",
+                "recipient",
+                "category"
+              ],
+              "properties": {
+                "gateway": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Gateway to send from"
+                },
+                "recipient": {
+                  "$ref": "#/$defs/Value"
+                },
+                "template": {
+                  "$ref": "#/$defs/Value"
+                },
+                "text": {
+                  "$ref": "#/$defs/Value"
+                },
+                "variables": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Template token names, bound at send time"
+                },
+                "category": {
+                  "enum": [
+                    "marketing",
+                    "service"
+                  ]
+                },
+                "header": {
+                  "type": "object"
+                },
+                "language": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "SplitNode": {
+      "description": "Weighted branches plus a holdout share, bucketed per member.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "not": {
+            "required": [
+              "next"
+            ]
+          },
+          "properties": {
+            "type": {
+              "const": "split"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "options"
+              ],
+              "properties": {
+                "options": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "label",
+                      "node_id",
+                      "weight"
+                    ],
+                    "properties": {
+                      "label": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "node_id": {
+                        "$ref": "#/$defs/NodeId"
+                      },
+                      "weight": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100
+                      }
+                    }
+                  }
+                },
+                "holdout": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "description": "Percent of members held out from marketing sends"
+                },
+                "salt": {
+                  "type": "string",
+                  "description": "Bucket salt; defaults to the flow version"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "KnowledgeSearchNode": {
+      "description": "Search one knowledge source as the run's user and return the best passages.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "knowledge.search"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "query",
+                "knowledge_source"
+              ],
+              "properties": {
+                "query": {
+                  "$ref": "#/$defs/Value",
+                  "description": "The text to search for."
+                },
+                "knowledge_source": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Knowledge Source name."
+                },
+                "top_k": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 20,
+                  "default": 5
+                },
+                "filters": {
+                  "type": "object",
+                  "description": "Optional metadata filters."
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "HandoffNode": {
+      "description": "Hand the conversation to a person and wait until they release it.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "handoff"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "conversation": {
+                  "$ref": "#/$defs/Value",
+                  "description": "Channel Conversation to hand over."
+                },
+                "gateway": {
+                  "$ref": "#/$defs/Value",
+                  "description": "Channel of the contact (with recipient)."
+                },
+                "recipient": {
+                  "$ref": "#/$defs/Value",
+                  "description": "Contact whose open conversation is handed over."
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "Reason code stored on the run."
+                },
+                "target": {
+                  "type": "string",
+                  "description": "Queue or person to hand to."
+                },
+                "summary": {
+                  "$ref": "#/$defs/Expression",
+                  "description": "Short note for the person taking over."
+                },
+                "priority": {
+                  "type": "string",
+                  "enum": [
+                    "low",
+                    "normal",
+                    "high",
+                    "urgent"
+                  ],
+                  "default": "normal"
+                },
+                "message": {
+                  "type": "string",
+                  "description": "Message sent to the contact on handoff."
+                },
+                "timeout_ms": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "timeout_next": {
+                  "$ref": "#/$defs/NodeId",
+                  "description": "Step taken when nobody releases it in time."
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

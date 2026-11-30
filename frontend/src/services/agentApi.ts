@@ -14,6 +14,8 @@ export type AgentConfigSection =
   | 'knowledge'
   | 'skills'
   | 'permissions'
+  | 'voice'
+  | 'embed'
   | 'advanced';
 
 export interface AgentSectionResponse {
@@ -28,7 +30,7 @@ export async function getAgentSection(
   section: AgentConfigSection,
 ): Promise<AgentSectionResponse> {
   try {
-    const result = await call.get('huf.ai.agent_config_api.get_agent_section', {
+    const result = await call.get('huf.ai.agent.config_api.get_agent_section', {
       agent_name: name,
       section,
     });
@@ -45,7 +47,7 @@ export async function updateAgentSection(
   expectedModified: string,
 ): Promise<AgentSectionResponse> {
   try {
-    const result = await call.post('huf.ai.agent_config_api.update_agent_section', {
+    const result = await call.post('huf.ai.agent.config_api.update_agent_section', {
       agent_name: name,
       section,
       values: JSON.stringify(values),
@@ -54,6 +56,49 @@ export async function updateAgentSection(
     return result.message as AgentSectionResponse;
   } catch (error) {
     handleFrappeError(error, `Error updating ${section} settings for agent ${name}`);
+  }
+}
+
+/**
+ * Desktop access fields. The section endpoint (`update_agent_section`) does not list them, so they
+ * are read and written with ordinary document calls, next to a section save from the Permissions tab.
+ */
+export const DESKTOP_ACCESS_DOC_FIELDS = [
+  'desktop_access_cli',
+  'desktop_access_files',
+  'desktop_access_skills',
+  'desktop_access_local_mcp',
+  'desktop_access_browser',
+  'desktop_access_installs',
+  'desktop_access_processes',
+  'allow_remote_desktop',
+] as const;
+
+export type DesktopAccessDocValues = Pick<AgentDoc, (typeof DESKTOP_ACCESS_DOC_FIELDS)[number]>;
+
+export async function getAgentDesktopAccess(name: string): Promise<Partial<DesktopAccessDocValues>> {
+  try {
+    const rows = await db.getDocList(doctype.Agent, {
+      fields: [...DESKTOP_ACCESS_DOC_FIELDS],
+      filters: [['name', '=', name]],
+      limit: 1,
+    });
+    return ((rows as Partial<DesktopAccessDocValues>[])[0] ?? {}) as Partial<DesktopAccessDocValues>;
+  } catch (error) {
+    handleFrappeError(error, `Error loading desktop access for agent ${name}`);
+  }
+}
+
+/** Writes the desktop access fields and returns the agent's new `modified` (its revision). */
+export async function updateAgentDesktopAccess(
+  name: string,
+  values: Partial<DesktopAccessDocValues>,
+): Promise<string | undefined> {
+  try {
+    const doc = (await db.updateDoc(doctype.Agent, name, values)) as { modified?: string };
+    return doc?.modified;
+  } catch (error) {
+    handleFrappeError(error, `Error saving desktop access for agent ${name}`);
   }
 }
 
@@ -95,6 +140,7 @@ const AGENT_LIST_FIELDS = [
   'agent_prompt',
   'enable_multi_run',
   'enable_prompt_caching',
+  'prompt_cache_mode',
   'allow_guest',
   'is_system',
   'provider_brand',
@@ -400,6 +446,9 @@ export interface AgentTriggerDoc {
   disabled?: 0 | 1;
   scheduled_interval?: string;
   interval_count?: number;
+  /** Only meaningful for Schedule triggers: run the agent instantly (default) or as an
+   * end-of-day batch at lower cost. */
+  execution_mode?: 'Realtime' | 'Batch';
   reference_doctype?: string;
   doc_event?: string;
   condition?: string;
@@ -488,6 +537,95 @@ export async function getRoles(): Promise<Array<{ name: string }>> {
     return (roles as Array<{ name: string }>).sort((a, b) => a.name.localeCompare(b.name));
   } catch (error) {
     handleFrappeError(error, 'Error fetching roles');
+  }
+}
+
+/**
+ * Search enabled Users for the Agent Permissions "Allowed Users" picker.
+ * Excludes system accounts (Administrator, Guest) and disabled users.
+ */
+export async function searchUsers(query: string, limit = 25): Promise<Array<{ name: string }>> {
+  try {
+    const filters: Array<[string, string, unknown]> = [
+      ['enabled', '=', 1],
+      ['name', 'not in', ['Administrator', 'Guest']],
+    ];
+    if (query) {
+      filters.push(['name', 'like', `%${query}%`]);
+    }
+    const users = await db.getDocList('User', {
+      fields: ['name'],
+      filters: filters as Filter<Record<string, unknown>>[],
+      limit,
+      orderBy: { field: 'name', order: 'asc' },
+    });
+    return users as Array<{ name: string }>;
+  } catch (error) {
+    handleFrappeError(error, 'Error searching users');
+    return [];
+  }
+}
+
+/**
+ * Search Roles for the Agent Permissions "Allowed Roles" picker.
+ * Excludes the Guest role, mirroring the previous eager-fetch behavior.
+ */
+export async function searchRoles(query: string, limit = 100): Promise<Array<{ name: string }>> {
+  try {
+    const filters: Array<[string, string, unknown]> = [['name', '!=', 'Guest']];
+    if (query) {
+      filters.push(['name', 'like', `%${query}%`]);
+    }
+    const roles = await db.getDocList('Role', {
+      fields: ['name'],
+      filters: filters as Filter<Record<string, unknown>>[],
+      limit,
+      orderBy: { field: 'name', order: 'asc' },
+    });
+    return roles as Array<{ name: string }>;
+  } catch (error) {
+    handleFrappeError(error, 'Error searching roles');
+    return [];
+  }
+}
+
+/**
+ * Resolve specific User names (e.g. an agent's currently-selected allowed
+ * users) so they render as labeled options even if outside the default/search set.
+ */
+export async function fetchUsersByName(names: string[]): Promise<Array<{ name: string }>> {
+  if (!names.length) {
+    return [];
+  }
+  try {
+    const users = await db.getDocList('User', {
+      fields: ['name'],
+      filters: [['name', 'in', names]] as Filter<Record<string, unknown>>[],
+    });
+    return users as Array<{ name: string }>;
+  } catch (error) {
+    handleFrappeError(error, 'Error fetching users by name');
+    return [];
+  }
+}
+
+/**
+ * Resolve specific Role names (e.g. an agent's currently-selected allowed
+ * roles) so they render as labeled options even if outside the default/search set.
+ */
+export async function fetchRolesByName(names: string[]): Promise<Array<{ name: string }>> {
+  if (!names.length) {
+    return [];
+  }
+  try {
+    const roles = await db.getDocList('Role', {
+      fields: ['name'],
+      filters: [['name', 'in', names]] as Filter<Record<string, unknown>>[],
+    });
+    return roles as Array<{ name: string }>;
+  } catch (error) {
+    handleFrappeError(error, 'Error fetching roles by name');
+    return [];
   }
 }
 
@@ -843,7 +981,7 @@ export async function runAgentTest(params: RunAgentTestParams): Promise<RunAgent
     if (params.now !== undefined) {
       payload.now = params.now;
     }
-    const result = await call.post('huf.ai.agent_integration.run_agent_sync', payload);
+    const result = await call.post('huf.ai.agent.integration.run_agent_sync', payload);
     return result as RunAgentTestResponse;
   } catch (error) {
     handleFrappeError(error, 'Error running agent test');

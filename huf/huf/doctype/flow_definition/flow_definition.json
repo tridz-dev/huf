@@ -9,8 +9,13 @@
   "general_tab",
   "flow_id",
   "flow_name",
+  "description",
+  "category",
   "column_break_gen1",
   "status",
+  "live_send",
+  "solution",
+  "owner_app",
   "version",
   "schema_version",
   "definition_section",
@@ -19,7 +24,12 @@
   "is_system",
   "column_break_set1",
   "updated_by",
-  "updated_at"
+  "updated_at",
+  "procedure_section",
+  "auto_convert_to_procedure",
+  "column_break_proc1",
+  "converted_procedure",
+  "conversion_note"
  ],
  "fields": [
   {
@@ -43,6 +53,16 @@
    "reqd": 1
   },
   {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Description"
+  },
+  {
+   "fieldname": "category",
+   "fieldtype": "Data",
+   "label": "Category"
+  },
+  {
    "fieldname": "column_break_gen1",
    "fieldtype": "Column Break"
   },
@@ -55,6 +75,13 @@
    "options": "Draft\nActive\nArchived"
   },
   {
+   "default": "0",
+   "description": "Off: sends are previewed, nothing goes out. Turned off again on every republish.",
+   "fieldname": "live_send",
+   "fieldtype": "Check",
+   "label": "Live Send"
+  },
+  {
    "default": "1",
    "fieldname": "version",
    "fieldtype": "Int",
@@ -62,9 +89,9 @@
    "read_only": 1
   },
   {
-   "default": "1",
+   "default": "1.0.0",
    "fieldname": "schema_version",
-   "fieldtype": "Int",
+   "fieldtype": "Data",
    "label": "Schema Version",
    "read_only": 1
   },
@@ -74,9 +101,11 @@
    "label": "Flow Definition"
   },
   {
+   "description": "Holds the webhook secret, so only people who may change flows can read it here; everyone else gets it from get_flow_definition with the secret hidden.",
    "fieldname": "definition_json",
    "fieldtype": "JSON",
    "label": "Definition JSON",
+   "permlevel": 1,
    "reqd": 1
   },
   {
@@ -88,7 +117,9 @@
    "default": "0",
    "fieldname": "is_system",
    "fieldtype": "Check",
-   "label": "Is System"
+   "hidden": 1,
+   "label": "Is System",
+   "read_only": 1
   },
   {
    "fieldname": "column_break_set1",
@@ -106,11 +137,57 @@
    "fieldtype": "Datetime",
    "label": "Updated At",
    "read_only": 1
+  },
+  {
+   "fieldname": "procedure_section",
+   "fieldtype": "Section Break",
+   "label": "Deterministic Procedure"
+  },
+  {
+   "default": "0",
+   "description": "On save, if this Flow contains no agent.run / router.llm / human.approval node, create (or refresh) a Draft Agent Procedure compiled from it. Never activates or binds anything automatically — see Agent Procedure Binding to enable it for an Agent.",
+   "fieldname": "auto_convert_to_procedure",
+   "fieldtype": "Check",
+   "label": "Create a Procedure from this Flow on save"
+  },
+  {
+   "fieldname": "column_break_proc1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "converted_procedure",
+   "fieldtype": "Link",
+   "label": "Draft Procedure",
+   "options": "Agent Procedure",
+   "read_only": 1
+  },
+  {
+   "fieldname": "conversion_note",
+   "fieldtype": "Small Text",
+   "label": "Conversion Note",
+   "read_only": 1
+  },
+  {
+   "fieldname": "solution",
+   "fieldtype": "Link",
+   "label": "Solution",
+   "options": "Solution"
+  },
+  {
+   "fieldname": "owner_app",
+   "fieldtype": "Data",
+   "label": "Owner App",
+   "read_only": 1,
+   "search_index": 1,
+   "set_only_once": 1,
+   "no_copy": 1,
+   "permlevel": 1,
+   "description": "The app that created this flow through its server. Set once by the server; empty for Huf flows."
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-02-18 10:00:00.000000",
+ "modified": "2026-11-27 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Flow Definition",
@@ -127,6 +204,18 @@
    "report": 1,
    "role": "System Manager",
    "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "System Manager",
+   "permlevel": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "Huf Manager",
+   "permlevel": 1,
    "write": 1
   },
   {

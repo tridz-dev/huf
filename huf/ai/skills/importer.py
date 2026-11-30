@@ -30,6 +30,8 @@ import yaml
 from frappe import _
 from frappe.exceptions import ValidationError
 
+from huf.ai.prompts.lineage import resolve_prompt_link
+
 SKILL_DOCTYPE = "Skill"
 CATEGORY_DOCTYPE = "Skill Category"
 IMPORT_LOG_DOCTYPE = "Skill Import Log"
@@ -251,8 +253,8 @@ def _ensure_category(category_name: str | None) -> str | None:
 		frappe.db.commit()
 	except Exception as e:
 		frappe.log_error(
-			_("Failed to create Skill Category '{0}': {1}").format(category_name, str(e)),
-			"Skill Import",
+			title="Skill Import",
+			message=_("Failed to create Skill Category '{0}': {1}").format(category_name, str(e)),
 		)
 		return None
 
@@ -311,14 +313,7 @@ def _create_or_update_skill(
 
 	skill_prompts = []
 	for item in manifest.get("prompts", []):
-		prompt_slug = _resolve_link(PROMPT_DOCTYPE, "slug", item, warnings)
-		if not prompt_slug and isinstance(item, dict):
-			# Allow "prompt": "Title" shorthand used in some SKILL.md specs.
-			prompt_slug = _resolve_link(
-				PROMPT_DOCTYPE, "title", item.get("prompt") or item, warnings
-			)
-		if not prompt_slug:
-			prompt_slug = _resolve_link(PROMPT_DOCTYPE, "title", item, warnings)
+		prompt_slug = resolve_prompt_link(item, warnings, PROMPT_DOCTYPE)
 		if prompt_slug:
 			row = {"prompt": prompt_slug}
 			if isinstance(item, dict):
@@ -421,11 +416,12 @@ def _write_import_log(
 
 		if warnings:
 			for warning in warnings[:20]:
-				frappe.log_error(warning, "Skill Import Warning")
+				frappe.log_error(title="Skill Import Warning", message=warning)
 	except Exception:
 		# Import logging is best-effort
 		frappe.log_error(
-			_("Failed to write skill import log for {0}").format(source_url), "Skill Import"
+			title="Skill Import",
+			message=_("Failed to write skill import log for {0}").format(source_url),
 		)
 
 
@@ -609,9 +605,7 @@ def import_skill_from_git(
 					status="Error",
 					error_message=error_msg,
 				)
-				frappe.log_error(
-					f"Failed to import skill from {skills_root}: {error_msg}", "Skill Import"
-				)
+				frappe.log_error(title="Skill Import", message=f"Failed to import skill from {skills_root}: {error_msg}")
 
 			return {
 				"imported": imported,
@@ -652,9 +646,7 @@ def import_skill_from_git(
 					status="Error",
 					error_message=error_msg,
 				)
-				frappe.log_error(
-					f"Failed to import skill from {entry}: {error_msg}", "Skill Import"
-				)
+				frappe.log_error(title="Skill Import", message=f"Failed to import skill from {entry}: {error_msg}")
 
 		return {
 			"imported": imported,
