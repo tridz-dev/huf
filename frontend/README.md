@@ -38,7 +38,7 @@ Visit `http://localhost:5173` to see the app running.
 
 ## 📚 Documentation
 
-- **[Agents.md](./Agents.md)** - Complete platform documentation
+- **[AGENTS.md](./AGENTS.md)** - Frontend-specific agent instructions
 - **[docs/HUF_PERMISSIONS.md](./docs/HUF_PERMISSIONS.md)** - Huf roles and capabilities
 - **[docs/MEMORY_POLICY_CAPTURE_DELEGATION.md](./docs/MEMORY_POLICY_CAPTURE_DELEGATION.md)** - Memory policy capture delegation
 - **[../CONTRIBUTING.md](../CONTRIBUTING.md)** - Contributing guide
