@@ -63,8 +63,13 @@ start at [`docs/context/README.md`](docs/context/README.md).
 - DocType JSON changes are schema changes: include a migration plan and update
   `docs/reference/doctypes.generated.md` (`python3 docs/reference/generate_doctypes.py`).
 - Registering a new integration tool: add it to `huf/ai/tools/_registry.py`, then regenerate
-  `docs/reference/tools.generated.md` (`python3 docs/reference/generate_tools.py`) — don't
-  hand-edit the generated file.
+  `docs/reference/tools.generated.md` using a v16 bench environment. From the repo root, set
+  `HUF_FRAPPE_APP_PATH` to the Frappe app directory and `HUF_BENCH_ROOT` to the bench root, then
+  run:
+  ```sh
+  PYTHONPATH="$PWD:$HUF_FRAPPE_APP_PATH" "$HUF_BENCH_ROOT/env/bin/python" docs/reference/generate_tools.py
+  ```
+  Don't hand-edit the generated file.
 - User-facing frontend text must read as plain product copy — never leak Frappe/DocType/SSE/API
   mechanics into labels, placeholders, or error messages.
 

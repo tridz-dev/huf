@@ -38,7 +38,7 @@ def field_rows(data):
             continue
         fieldname = f.get("fieldname", "")
         fieldtype = f.get("fieldtype", "")
-        options = f.get("options") or ""
+        options = (f.get("options") or "").strip()
         reqd = "required" if f.get("reqd") else ""
         desc = (f.get("description") or f.get("label") or "").replace("\n", " ").replace("|", "\\|")
         target = f" -> {options}" if fieldtype in ("Link", "Table", "Table MultiSelect", "Select") and options else ""
