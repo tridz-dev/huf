@@ -396,6 +396,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
   return {
     loading, ...meta, owner: meta.owner, desktopAccessStatus, status, errorText, errors, setErrors, savedAt, hasUnsaved,
     saveNow: () => saveAll('explicit'), retry, conflict, conflictFields, reloadLatest, reloadFailed, resolveConflict, resolveAllConflicts,
-    persistedAllowChat: baselineRef.current?.allow_chat ?? false, baselineVersion,
+    persistedAllowChat: baselineRef.current?.allow_chat ?? false,
+    persistedMultiRun: baselineRef.current?.enable_multi_run ?? false, baselineVersion,
   };
 }
