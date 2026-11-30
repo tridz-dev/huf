@@ -51,6 +51,14 @@ class CoreBoundaryTests(unittest.TestCase):
             write(self.root, rel, body)
         self.assertEqual(self.edges(), [])
 
+    def test_unrelated_patches_are_scanned(self):
+        write(self.root, "huf/patches/v1/feature_patch.py", "import huf.ai.whatsapp\n")
+        write(self.root, "huf/patches/v1/rewrite_moved_module_paths.py",
+              'OLD = "huf.ai.whatsapp_send_file."\n')
+        self.assertEqual(self.edges(), [
+            "huf/patches/v1/feature_patch.py -> huf.ai.whatsapp",
+        ])
+
     def test_frontend_alias_relative_and_lazy_imports(self):
         write(self.root, "frontend/src/App.tsx",
               "const P = lazy(() => import('./pages/WhatsAppManagePage'));\n")

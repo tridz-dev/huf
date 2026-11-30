@@ -43,7 +43,8 @@ FEATURE_PATHS = (
     "huf/ai/tools/whatsapp.py",
     "huf/huf/doctype/whatsapp_",
     "huf/huf/doctype/solution/",
-    "huf/patches/",
+    # This migration must mention the old WhatsApp module paths it rewrites.
+    "huf/patches/v1/rewrite_moved_module_paths.py",
     "huf/testing/fake_graph_server.py",
     "frontend/src/components/whatsapp/",
     "frontend/src/components/solutions/",
