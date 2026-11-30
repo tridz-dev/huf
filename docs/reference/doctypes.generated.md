@@ -13,15 +13,12 @@
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `agent_name` | Data | required | A unique name for this agent. |
-| `agent_modality` | Select -> Text
-Voice
-Both | required | What this agent talks to users through. 'Text' hides Voice tab and voice/TTS settings. 'Voice' hides the LLM/text-model settings and text-only tabs (Tools, Knowledge, Skills) not used by a realtime voice call. 'Both' shows everything (default, matches prior behavior). |
+| `agent_modality` | Select -> Text, Voice, Both | required | What this agent talks to users through. 'Text' hides Voice tab and voice/TTS settings. 'Voice' hides the LLM/text-model settings and text-only tabs (Tools, Knowledge, Skills) not used by a realtime voice call. 'Both' shows everything (default, matches prior behavior). |
 | `provider` | Link -> AI Provider |  | The AI provider that will power this agent (e.g., OpenAI, OpenRouter). |
 | `model` | Link -> AI Model |  | The specific AI model to use from the selected provider (e.g., gpt-4-turbo). |
 | `tts_model` | Link -> AI Model |  | Specific model for Text-to-Speech (Audio Generation). If unset, defaults to the provider's default TTS model. |
 | `tts_voice` | Data |  | Voice to use for TTS (e.g. alloy, echo, onyx). |
-| `prompt_mode` | Select -> Local
-Template |  | How this agent's prompt is managed. 'Local' uses the instructions field below. 'Template' links to a reusable Agent Prompt. |
+| `prompt_mode` | Select -> Local, Template |  | How this agent's prompt is managed. 'Local' uses the instructions field below. 'Template' links to a reusable Agent Prompt. |
 | `agent_prompt` | Link -> Agent Prompt |  | Link to a reusable prompt template from the Agent Prompt library. |
 | `prompt_version_locked` | Check |  | If checked, this agent will stay on the prompt version it was attached to, ignoring newer versions. |
 | `template_version_at_attach` | Int |  | The version number of the prompt template when it was attached to this agent. |
@@ -48,43 +45,30 @@ Template |  | How this agent's prompt is managed. 'Local' uses the instructions 
 | `persist_conversation` | Check |  | If checked, the conversation history with this agent will be saved and loaded for future sessions. |
 | `agent_knowledge` | Table -> Agent Knowledge |  | Knowledge Sources |
 | `agent_skill` | Table -> Agent Skill |  | Reusable skill bundles attached to this agent. |
-| `context_strategy` | Select -> Summarize
-FIFO
-None |  | Choose 'Summarize' to compress old messages via an LLM, or 'FIFO' to simply drop the oldest messages. |
+| `context_strategy` | Select -> Summarize, FIFO, None |  | Choose 'Summarize' to compress old messages via an LLM, or 'FIFO' to simply drop the oldest messages. |
 | `history_limit` | Int |  | Max messages before strategy triggers. |
 | `summary_ratio` | Float |  | Fraction of history to compress (e.g., 0.7 = 70%). |
 | `summary_model` | Link -> AI Model |  | Dedicated lightweight model for this task. |
-| `summary_prompt_mode` | Select -> Local
-Template |  | How this agent's conversation summary prompt is managed. 'Local' uses the summary prompt field below. 'Template' links to a reusable Agent Summary Prompt. |
+| `summary_prompt_mode` | Select -> Local, Template |  | How this agent's conversation summary prompt is managed. 'Local' uses the summary prompt field below. 'Template' links to a reusable Agent Summary Prompt. |
 | `summary_prompt_template` | Link -> Agent Summary Prompt |  | Link to a reusable summary prompt template from the Agent Summary Prompt library for conversation summarization. |
 | `summary_prompt_version_locked` | Check |  | If checked, this agent will stay on the summary prompt version it was attached to, ignoring newer versions. |
 | `summary_template_version_at_attach` | Int |  | The version number of the summary prompt template when it was attached to this agent. |
 | `summary_prompt` | Code |  | The prompt used to summarize conversation history when the context strategy is 'Summarize'. Leave blank to use the system default. |
 | `max_knowledge_tokens` | Int |  | Maximum tokens to use for injected knowledge context. |
 | `max_turns` | Int |  | Consecutive actions in a single run. |
-| `reasoning_mode` | Select -> Auto
-Off
-On |  | Auto delegates to provider/model defaults. On forces reasoning. Off disables reasoning. |
-| `reasoning_effort` | Select -> Auto
-Low
-Medium
-High |  | Portable effort level for reasoning models (low, medium, high). |
+| `reasoning_mode` | Select -> Auto, Off, On |  | Auto delegates to provider/model defaults. On forces reasoning. Off disables reasoning. |
+| `reasoning_effort` | Select -> Auto, Low, Medium, High |  | Portable effort level for reasoning models (low, medium, high). |
 | `reasoning_budget_tokens` | Int |  | Explicit token budget for thinking models (primarily Anthropic extended thinking). |
-| `reasoning_summary` | Select -> None
-Concise
-Detailed |  | Reasoning summary preference (for supported Response APIs). |
+| `reasoning_summary` | Select -> None, Concise, Detailed |  | Reasoning summary preference (for supported Response APIs). |
 | `description` | Small Text |  | A short summary describing what this agent does or is designed for. |
 | `last_run` | Datetime |  | Last Run |
 | `total_run` | Int |  | Total Run |
 | `persist_user_history` | Check |  | For automations with a Dedicated conversation, keeps a separate conversation per initiating user (the user who made the change, or the run-as user for schedules and webhooks) when checked; otherwise one shared conversation is used. Guest runs always start a new conversation. New and No-UI modes are unaffected. |
 | `provider_brand` | Data |  | Provider Brand |
 | `enable_multi_run` | Check |  | Enables multi-step planning and execution. If enabled, the agent will analyze the request to create a step-by-step plan (or use a Default Plan) and execute them sequentially. |
-| `prompt_cache_mode` | Select -> Auto
-Off
-Advanced |  | How HUF places prompt-cache breakpoints. Auto lets HUF choose the provider-appropriate plan. Off disables all HUF-injected cache controls. Advanced exposes granular per-segment controls. |
+| `prompt_cache_mode` | Select -> Auto, Off, Advanced |  | How HUF places prompt-cache breakpoints. Auto lets HUF choose the provider-appropriate plan. Off disables all HUF-injected cache controls. Advanced exposes granular per-segment controls. |
 | `enable_prompt_caching` | Check |  | Enable prompt caching to cache repeated prompt content and reduce token costs. Only works with supported providers (OpenAI, Anthropic, Bedrock, Deepseek). |
-| `cache_control_type` | Select -> ephemeral
-auto |  | Cache control type: 'ephemeral' for Anthropic (charges for cache writes), 'auto' for OpenAI/Deepseek (automatic caching). |
+| `cache_control_type` | Select -> ephemeral, auto |  | Cache control type: 'ephemeral' for Anthropic (charges for cache writes), 'auto' for OpenAI/Deepseek (automatic caching). |
 | `cache_system_message` | Check |  | Cache the system message/instructions to avoid re-sending them on every request. |
 | `cache_conversation_history` | Check |  | Cache conversation history messages to reduce token usage in multi-turn conversations. |
 | `default_plan` | Table -> Agent Orchestration Plan |  | Default Plan |
@@ -96,8 +80,7 @@ auto |  | Cache control type: 'ephemeral' for Anthropic (charges for cache write
 | `enable_conversation_data` | Check |  | If enabled, the agent can store key-value pairs in the conversation context. |
 | `enable_lazy_tools` | Check |  | Enable lazy discovery of tools to reduce token usage by loading tools on-demand instead of eager loading. |
 | `inject_conversation_data` | Check |  | Auto-injects all active memory items into the LLM system prompt on every turn. Disabling this avoids 'Context Bloat' (saving tokens/cost and improving speed) and allows on-demand access strictly through the 'get_conversation_data' tool. |
-| `conversation_data_api_permission` | Select -> Read
-Write |  | Select API access level. 'Read' allows reading only. 'Write' allows reading and writing. |
+| `conversation_data_api_permission` | Select -> (blank), Read, Write |  | Select API access level. 'Read' allows reading only. 'Write' allows reading and writing. |
 | `enable_memory` | Check |  | Enable long-term, scoped memory for this agent. |
 | `memory_policy` | Link -> Memory Policy |  | Policy governing memory capture and retrieval. |
 | `enable_memory_search_tool` | Check |  | Automatically provide the agent with a tool to search memory records. |
@@ -122,34 +105,17 @@ Write |  | Select API access level. 'Read' allows reading only. 'Write' allows r
 | `source_app` | Data |  | Source App |
 | `source_file` | Data |  | Source File |
 | `is_system` | Check |  | Is System |
-| `conversation_retention_policy` | Select -> allow_hide
-allow_archive
-allow_trash
-allow_delete |  | Maximum destructive action a user may take on their own conversations with this agent. |
+| `conversation_retention_policy` | Select -> allow_hide, allow_archive, allow_trash, allow_delete |  | Maximum destructive action a user may take on their own conversations with this agent. |
 | `trash_retention_days` | Int |  | Days before trashed conversations are auto-purged. 0 = purge immediately, -1 = never auto-purge. |
 | `message_retention_days` | Int |  | -1 = retain forever. |
 | `auto_archive_after_days` | Int |  | 0 = disabled. |
-| `desktop_access_cli` | Select -> off
-ask
-allowed |  | CLI (run commands) |
-| `desktop_access_files` | Select -> off
-ask
-allowed |  | Files |
-| `desktop_access_skills` | Select -> off
-ask
-allowed |  | Local skills |
-| `desktop_access_local_mcp` | Select -> off
-ask
-allowed |  | Local MCP servers |
-| `desktop_access_browser` | Select -> off
-ask
-allowed |  | Browser |
-| `desktop_access_installs` | Select -> off
-ask
-allowed |  | Installs |
-| `desktop_access_processes` | Select -> off
-ask
-allowed |  | Background processes |
+| `desktop_access_cli` | Select -> off, ask, allowed |  | CLI (run commands) |
+| `desktop_access_files` | Select -> off, ask, allowed |  | Files |
+| `desktop_access_skills` | Select -> off, ask, allowed |  | Local skills |
+| `desktop_access_local_mcp` | Select -> off, ask, allowed |  | Local MCP servers |
+| `desktop_access_browser` | Select -> off, ask, allowed |  | Browser |
+| `desktop_access_installs` | Select -> off, ask, allowed |  | Installs |
+| `desktop_access_processes` | Select -> off, ask, allowed |  | Background processes |
 | `allow_remote_desktop` | Check |  | Allow runs started from a web or mobile client (same user) to use this agent's tools on a desktop that has remote control enabled. |
 | `solution` | Link -> Solution |  | Solution this agent belongs to. |
 | `agent_icon` | Data |  | lucide icon name |
@@ -188,28 +154,15 @@ allowed |  | Background processes |
 |---|---|---|---|
 | `conversation` | Link -> Agent Conversation |  | Conversation |
 | `agent_run` | Link -> Agent Run |  | Agent Run |
-| `artifact_type` | Select -> JSON
-File
-Text |  | Artifact Type |
+| `artifact_type` | Select -> JSON, File, Text |  | Artifact Type |
 | `summary` | Small Text |  | Summary |
 | `payload_json` | Code |  | Payload JSON |
 | `payload_file` | Attach |  | Payload File |
 | `payload_bytes` | Int |  | Byte size of the payload at creation (File content length, or the UTF-8 length of the inline/spilled JSON or Text). Denormalized so per-conversation quota checks (T-11b, F-17) do not have to re-read every attached File. |
 | `reference_doctype` | Link -> DocType |  | Reference DocType |
 | `reference_name` | Dynamic Link |  | Reference Name |
-| `visibility` | Select -> user_visible
-model_visible
-ui_only
-audit_only
-developer_only |  | Visibility |
-| `context_policy` | Select -> include_full
-include_summary
-include_reference
-include_on_demand
-exclude
-transient_only
-token_budgeted
-provider_cached |  | Context Policy |
+| `visibility` | Select -> user_visible, model_visible, ui_only, audit_only, developer_only |  | Visibility |
+| `context_policy` | Select -> include_full, include_summary, include_reference, include_on_demand, exclude, transient_only, token_budgeted, provider_cached |  | Context Policy |
 | `token_estimate` | Int |  | Token Estimate |
 | `expires_on` | Datetime |  | Expires On |
 
@@ -222,11 +175,7 @@ provider_cached |  | Context Policy |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `title` | Data |  | Auto-generated title based on the first few interactions of the conversation. |
-| `status` | Select -> Active
-Hidden
-Archived
-Trashed
-Deleted |  | Status |
+| `status` | Select -> Active, Hidden, Archived, Trashed, Deleted |  | Status |
 | `pinned` | Check |  | Pinned |
 | `trashed_at` | Datetime |  | Trashed At |
 | `archived_at` | Datetime |  | Archived At |
@@ -246,8 +195,7 @@ Deleted |  | Status |
 | `channel` | Data |  | The communication channel (e.g., 'API', 'WhatsApp', 'Desk'). |
 | `external_id` | Data |  | Optional external reference ID (e.g., a WhatsApp phone number or external user ID). |
 | `conversation_data` | JSON |  | Persistent memory store for the agent. Contains structured key-value pairs (user preferences, constraints, etc.) that survive summarization. |
-| `execution_host` | Select -> server
-desktop |  | Where this conversation's runs execute. A desktop-hosted conversation always runs on its host device and never falls back to the server. Set at creation, not editable. |
+| `execution_host` | Select -> server, desktop |  | Where this conversation's runs execute. A desktop-hosted conversation always runs on its host device and never falls back to the server. Set at creation, not editable. |
 | `host_device_id` | Data |  | Public id of the desktop (derived from its public key). Never a credential. |
 | `host_workspace_fingerprint` | Data |  | Host Workspace Fingerprint |
 | `host_label` | Data |  | Human label of the host, shown as a badge in conversation lists. |
@@ -261,18 +209,9 @@ desktop |  | Where this conversation's runs execute. A desktop-hosted conversati
 
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
-| `surface` | Select -> Model Routing
-Tool Selection
-Skill Selection
-Procedure Selection
-Context Relevance
-Input Guardrail
-Output Guardrail
-Output Verification | required | Surface |
+| `surface` | Select -> Model Routing, Tool Selection, Skill Selection, Procedure Selection, Context Relevance, Input Guardrail, Output Guardrail, Output Verification | required | Surface |
 | `policy` | Link -> Decision Policy | required | Policy |
-| `mode` | Select -> Off
-Shadow
-Enforce | required | Mode |
+| `mode` | Select -> Off, Shadow, Enforce | required | Mode |
 | `priority` | Int |  | Priority |
 | `enabled` | Check |  | Enabled |
 
@@ -285,14 +224,10 @@ Enforce | required | Mode |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `agent_tool_call` | Link -> Agent Tool Call | required | The agent tool call that is paused pending this approval. |
-| `execution_kind` | Select -> code_execution
-ssh_exec |  | Execution Kind |
+| `execution_kind` | Select -> code_execution, ssh_exec |  | Execution Kind |
 | `requested_capability` | Data |  | The broker capability (dot-string) the sandbox requested, e.g. doc.create or http.request. |
 | `code_ref` | Data |  | Hash / artifact reference of the code to be executed. Never stores raw code. |
-| `status` | Select -> Pending
-Approved
-Rejected
-Expired |  | Status |
+| `status` | Select -> Pending, Approved, Rejected, Expired |  | Status |
 | `expires_on` | Datetime |  | When this approval request expires if left undecided. |
 | `requested_by` | Link -> User |  | The user who requested this execution / triggered the approval request. Used to prevent self-approval. |
 | `approver_role` | Link -> Role |  | Optional role whose members may approve this execution. |
@@ -314,29 +249,14 @@ Expired |  | Status |
 | `flow_version` | Int |  | Flow Version |
 | `pinned_fingerprint` | Data |  | sha256 of the definition content this run pinned at start. Immutable for the life of the run. |
 | `pinned_definition` | JSON |  | The exact graph this run executes, snapshotted at start. |
-| `mode` | Select -> Normal
-Agentic |  | Mode |
-| `status` | Select -> Queued
-Running
-Waiting Approval
-Waiting User
-Waiting Code
-Waiting Timer
-Success
-Failed
-Cancelled |  | Status |
+| `mode` | Select -> Normal, Agentic |  | Mode |
+| `status` | Select -> Queued, Running, Waiting Approval, Waiting User, Waiting Code, Waiting Timer, Success, Failed, Cancelled |  | Status |
 | `resume_at` | Datetime |  | Resume At |
 | `member_key` | Data |  | Member Key |
 | `parent_run` | Link -> Agent Flow Run |  | Parent Run |
 | `parent_node` | Data |  | Parent Node |
-| `trigger_type` | Select -> Manual
-Webhook
-Schedule
-Doc Event
-Gateway
-App |  | Trigger Type |
-| `run_mode` | Select -> Real
-Test |  | A test run reads for real but never sends or changes anything outside the flow. |
+| `trigger_type` | Select -> Manual, Webhook, Schedule, Doc Event, Gateway, App |  | Trigger Type |
+| `run_mode` | Select -> Real, Test |  | A test run reads for real but never sends or changes anything outside the flow. |
 | `current_node_id` | Data |  | Current Node ID |
 | `hop_count` | Int |  | Hop Count |
 | `max_hops` | Int |  | Max Hops |
@@ -347,9 +267,7 @@ Test |  | A test run reads for real but never sends or changes anything outside 
 | `waiting` | JSON |  | Waiting |
 | `last_error` | Small Text |  | Last Error |
 | `outcome_label` | Data |  | What the run came to for the business, from the End step's outcome ('Approved', 'Rejected'...). |
-| `outcome_tone` | Select -> good
-neutral
-bad |  | Outcome Tone |
+| `outcome_tone` | Select -> (blank), good, neutral, bad |  | Outcome Tone |
 | `started_at` | Datetime |  | Started At |
 | `completed_at` | Datetime |  | Completed At |
 | `gateway_event` | Link -> Gateway Event |  | Gateway Event |
@@ -368,13 +286,7 @@ bad |  | Outcome Tone |
 |---|---|---|---|
 | `label` | Data | required | Label |
 | `fieldname` | Data | required | Fieldname |
-| `type` | Select -> string
-integer
-number
-float
-boolean
-object
-array | required | Type |
+| `type` | Select -> string, integer, number, float, boolean, object, array | required | Type |
 | `required` | Check |  | Required |
 | `description` | Small Text |  | Description |
 | `options` | Small Text |  | Options |
@@ -389,8 +301,7 @@ array | required | Type |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `knowledge_source` | Link -> Knowledge Source | required | Knowledge Source |
-| `mode` | Select -> Mandatory
-Optional | required | Mode |
+| `mode` | Select -> Mandatory, Optional | required | Mode |
 | `priority` | Int |  | Priority |
 | `max_chunks` | Int |  | Max Chunks |
 | `token_budget` | Int |  | Token Budget |
@@ -421,28 +332,15 @@ Optional | required | Mode |
 | `user` | Data |  | User |
 | `conversation_index` | Int |  | Index in Conversation |
 | `content` | Code |  | Content |
-| `kind` | Select -> Message
-Tool Call
-Tool Result
-Status
-Error
-Image
-Audio
-Video |  | Kind |
-| `role` | Select -> user
-tool
-agent
-system |  | Role |
+| `kind` | Select -> (blank), Message, Tool Call, Tool Result, Status, Error, Image, Audio, Video |  | Kind |
+| `role` | Select -> user, tool, agent, system |  | Role |
 | `session_id` | Data |  | Session ID |
 | `is_agent_message` | Check |  | Is Agent Message |
 | `provider` | Link -> AI Provider |  | Provider |
 | `model` | Link -> AI Model |  | Model |
 | `agent` | Link -> Agent |  | Agent |
 | `agent_run` | Link -> Agent Run |  | Run |
-| `status` | Select -> Started
-Queued
-Completed
-Failed |  | Status |
+| `status` | Select -> (blank), Started, Queued, Completed, Failed |  | Status |
 | `tool_call` | Link -> Agent Tool Call |  | Tool Calll |
 | `tool_name` | Data |  | Tool Name |
 | `tool_args` | JSON |  | Tool Args |
@@ -450,13 +348,7 @@ Failed |  | Status |
 | `tool_call_id` | Long Text |  | Tool Call ID |
 | `tool_calls` | JSON |  | Tool Calls |
 | `raw_payload` | JSON |  | Raw Provider Payload |
-| `content_type` | Select -> Text
-JSX
-Mermaid
-Markdown
-Artifact
-HTML
-Image |  | Content Type |
+| `content_type` | Select -> (blank), Text, JSX, Mermaid, Markdown, Artifact, HTML, Image |  | Content Type |
 | `generated_image` | Attach Image |  | Generated Image |
 | `generated_audio` | Attach |  | Generated Audio |
 | `generated_video` | Attach |  | Generated Video |
@@ -464,32 +356,12 @@ Image |  | Content Type |
 | `tts_voice` | Data |  | Voice to use for TTS (e.g. alloy, echo, onyx). |
 | `stt_model` | Link -> AI Model |  | AI model used for Speech-to-Text transcription in this audio message. |
 | `voice_message` | Attach |  | Voice Message |
-| `context_policy` | Select -> include_full
-include_summary
-include_reference
-include_on_demand
-exclude
-transient_only
-token_budgeted
-provider_cached |  | Context Policy |
-| `record_kind` | Select -> message
-tool_call
-tool_result
-retrieval_context
-result_snapshot
-artifact
-summary
-status
-error
-debug_trace |  | Record Kind |
+| `context_policy` | Select -> include_full, include_summary, include_reference, include_on_demand, exclude, transient_only, token_budgeted, provider_cached |  | Context Policy |
+| `record_kind` | Select -> message, tool_call, tool_result, retrieval_context, result_snapshot, artifact, summary, status, error, debug_trace |  | Record Kind |
 | `context_summary` | Small Text |  | Context Summary |
 | `reference_doctype` | Data |  | Reference DocType |
 | `reference_name` | Data |  | Reference Name |
-| `visibility` | Select -> user_visible
-model_visible
-ui_only
-audit_only
-developer_only |  | Visibility |
+| `visibility` | Select -> user_visible, model_visible, ui_only, audit_only, developer_only |  | Visibility |
 | `token_estimate` | Int |  | Token Estimate |
 
 ## Agent Orchestration
@@ -501,12 +373,7 @@ developer_only |  | Visibility |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `agent` | Link -> Agent |  | Agent |
-| `status` | Select -> Planned
-Running
-Paused
-Completed
-Failed
-Cancelled |  | Status |
+| `status` | Select -> Planned, Running, Paused, Completed, Failed, Cancelled |  | Status |
 | `current_step` | Int |  | Current Step |
 | `last_run_at` | Datetime |  | Last Run |
 | `error_log` | Small Text |  | Error Log |
@@ -524,10 +391,7 @@ Cancelled |  | Status |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `step_index` | Int |  | Step Index |
-| `status` | Select -> pending
-in_progress
-done
-failed |  | Status |
+| `status` | Select -> pending, in_progress, done, failed |  | Status |
 | `instruction` | Long Text |  | Instruction |
 | `output_ref` | Long Text |  | Output |
 
@@ -542,14 +406,8 @@ failed |  | Status |
 | `procedure_id` | Data | required | Logical identity of the procedure, shared across all its versions. Not unique alone -- the docname (procedure_id-vN) is the unique key. |
 | `procedure_name` | Data | required | Procedure Name |
 | `version` | Int |  | Set automatically on insert: max(version) for this procedure_id, plus one. Immutable after insert -- this row IS that version (I6). |
-| `status` | Select -> Draft
-Testing
-Active
-Disabled
-Archived |  | Status |
-| `tier` | Select -> System
-Compiled
-Draft |  | D12 locking tier. System: admin-only, shipped templates. Compiled: nobody hand-edits, admin activates. Draft: author edits. |
+| `status` | Select -> Draft, Testing, Active, Disabled, Archived |  | Status |
+| `tier` | Select -> System, Compiled, Draft |  | D12 locking tier. System: admin-only, shipped templates. Compiled: nobody hand-edits, admin activates. Draft: author edits. |
 | `schema_version` | Data |  | Graph IR schema_version (spec/graph-ir.md section 2), not this DocType's own change history. |
 | `fingerprint` | Data |  | sha256 hex digest over the canonical form of definition_json (spec/graph-ir.md section 7). Identifies content; never recomputed or edited after insert. |
 | `definition_json` | JSON | required | The full graph document (spec/graph-ir.md section 2), profile="procedure". Immutable after insert -- a content change always produces a new version row (I6), never an update to this one. |
@@ -567,10 +425,7 @@ Draft |  | D12 locking tier. System: admin-only, shipped templates. Compiled: no
 | `is_system` | Check |  | Derived from tier (System/Compiled => 1, Draft => 0) at validate time. Drives huf.ai.system_records locking -- never set directly. |
 | `updated_by` | Link -> User |  | Updated By |
 | `updated_at` | Datetime |  | Updated At |
-| `approval_status` | Select -> Not Requested
-Pending Review
-Approved
-Rejected |  | Manual-approval gate for write Procedures (is_read_only=0). Read-only Procedures don't need this -- they bind directly. Only System Manager/Huf Manager can move this to Approved/Rejected (see huf.ai.procedure.approval_api). |
+| `approval_status` | Select -> Not Requested, Pending Review, Approved, Rejected |  | Manual-approval gate for write Procedures (is_read_only=0). Read-only Procedures don't need this -- they bind directly. Only System Manager/Huf Manager can move this to Approved/Rejected (see huf.ai.procedure.approval_api). |
 | `approved_by` | Link -> User |  | Set by huf.ai.procedure.approval_api.approve_procedure -- never set directly. |
 | `approved_at` | Datetime |  | Set by huf.ai.procedure.approval_api.approve_procedure -- never set directly. |
 | `approval_note` | Small Text |  | Approval Note |
@@ -590,10 +445,7 @@ Rejected |  | Manual-approval gate for write Procedures (is_read_only=0). Read-o
 | `enabled` | Check |  | Only an enabled binding is exposed to the model at runtime. Only one enabled binding may exist per (agent, procedure_id) at a time -- disable the old binding (or let promotion move this one's `procedure` link) rather than adding a second enabled row for the same logical procedure. |
 | `priority` | Int |  | Higher priority bindings are exposed first when an agent's enabled binding count exceeds the per-agent cap (huf.ai.graph.procedure_binding.get_binding_cap). Ties broken by modified time. |
 | `fallback_enabled` | Check |  | Whether T-32's fallback protocol may fall back to the agentic path when this bound procedure's run fails. Does not itself invoke anything -- read by T-32. |
-| `health` | Select -> Unknown
-Healthy
-Degraded
-Unhealthy |  | Rolling health signal for this binding, maintained by T-33's monitoring (out of scope here). Never gates exposure by itself in this wave. |
+| `health` | Select -> Unknown, Healthy, Degraded, Unhealthy |  | Rolling health signal for this binding, maintained by T-33's monitoring (out of scope here). Never gates exposure by itself in this wave. |
 
 ## Agent Procedure Run
 
@@ -605,12 +457,7 @@ Unhealthy |  | Rolling health signal for this binding, maintained by T-33's moni
 |---|---|---|---|
 | `procedure` | Link -> Agent Procedure | required | The specific Agent Procedure version this run executes. |
 | `procedure_id` | Data |  | Denormalized from procedure.procedure_id for grouping/reporting across versions of the same logical procedure. |
-| `status` | Select -> Queued
-Running
-Paused
-Completed
-Failed
-Cancelled |  | Status |
+| `status` | Select -> Queued, Running, Paused, Completed, Failed, Cancelled |  | Status |
 | `agent_run` | Link -> Agent Run |  | Telemetry linkage (I5): Agent Run -> Agent Procedure Run -> many Agent Tool Call. |
 | `automation` | Link -> Automation |  | Set when this run was started by an Automation. |
 | `automation_trigger` | Link -> Automation Trigger |  | Automation Trigger |
@@ -639,12 +486,7 @@ Cancelled |  | Status |
 |---|---|---|---|
 | `node_id` | Data | required | Graph node id this row tracks (spec/graph-ir.md Node.id). |
 | `node_type` | Data |  | Node Type |
-| `status` | Select -> Pending
-Ready
-Running
-Completed
-Failed
-Skipped |  | Per-node state, independent of every other step -- this is the frontier: many rows may be Ready/Running at once (T-30 bounded-parallel scheduler reads/writes this), unlike Flow Run's single current_node_id (GT-02). |
+| `status` | Select -> Pending, Ready, Running, Completed, Failed, Skipped |  | Per-node state, independent of every other step -- this is the frontier: many rows may be Ready/Running at once (T-30 bounded-parallel scheduler reads/writes this), unlike Flow Run's single current_node_id (GT-02). |
 | `attempt` | Int |  | Attempt |
 | `parent_step` | Data |  | node_id of the foreach/parallel node whose body/branch this step belongs to, if any. Null for main-chain steps. |
 | `started_at` | Datetime |  | Started At |
@@ -653,10 +495,7 @@ Skipped |  | Per-node state, independent of every other step -- this is the fron
 | `error` | Small Text |  | Error |
 | `operation_key` | Data |  | Human-legible operation identity, e.g. '<procedure>:<node>:<target>'. Not run-scoped (D5) -- companion to idempotency_key, never used for dedup matching itself. |
 | `idempotency_key` | Data |  | Content-derived dedup key (D5): sha256(procedure version + procedure name + normalised inputs + target document identity). Not run-scoped -- the same key across two different Agent Procedure Runs is what proves cross-run idempotency, not just retry-within-a-run safety. |
-| `recovery_mode` | Select -> retry
-resume
-abort
-compensate |  | Declared in the graph (node.config.recovery), never inferred at runtime (GOAL.md 2.3): retry / resume / abort / compensate. Only set for write-classified tool.call steps. |
+| `recovery_mode` | Select -> (blank), retry, resume, abort, compensate |  | Declared in the graph (node.config.recovery), never inferred at runtime (GOAL.md 2.3): retry / resume / abort / compensate. Only set for write-classified tool.call steps. |
 
 ## Agent Prompt
 
@@ -672,9 +511,7 @@ compensate |  | Declared in the graph (node.config.recovery), never inferred at 
 | `description` | Small Text |  | Description |
 | `is_active` | Check |  | Whether this prompt template is active and available for use. |
 | `is_system` | Check |  | System prompts are managed by HUF and cannot be edited by users. |
-| `visibility` | Select -> Public
-App
-Private |  | Controls who can see and use this prompt template. |
+| `visibility` | Select -> Public, App, Private |  | Controls who can see and use this prompt template. |
 | `tags` | Small Text |  | Comma-separated tags for search and filtering. |
 | `prompt_body` | Code | required | The prompt template content. This is the system prompt or instructions text. |
 | `version` | Int |  | Version number of this prompt. Incremented on each new version. |
@@ -720,10 +557,7 @@ Private |  | Controls who can see and use this prompt template. |
 | `conversation` | Link -> Agent Conversation |  | Conversation |
 | `agent` | Link -> Agent |  | Agent |
 | `prompt_template` | Link -> Agent Prompt |  | Prompt Template |
-| `status` | Select -> Started
-Queued
-Success
-Failed |  | Status |
+| `status` | Select -> (blank), Started, Queued, Success, Failed |  | Status |
 | `error_code` | Data |  | Error Code |
 | `error_message` | Long Text |  | Error Message |
 | `tool_setup_warnings` | Long Text |  | Tool Setup Warnings |
@@ -747,18 +581,11 @@ Failed |  | Status |
 | `cache_skipped_unsupported_model` | Check |  | Cache Skipped (Unsupported Model) |
 | `round_count` | Int |  | Number of LLM completions performed for this run. One Agent Run is not one model call. |
 | `model_context_window` | Int |  | Snapshotted at call time so later AI Model edits cannot rewrite history. |
-| `provider_path` | Select -> litellm
-legacy_fallback |  | Which provider path served this run. legacy_fallback drops cache and cost data. |
-| `execution_mode` | Select -> sync
-stream |  | Whether this run used the sync or streaming completion path. |
+| `provider_path` | Select -> (blank), litellm, legacy_fallback |  | Which provider path served this run. legacy_fallback drops cache and cost data. |
+| `execution_mode` | Select -> (blank), sync, stream |  | Whether this run used the sync or streaming completion path. |
 | `cost` | Float |  | Cost of generating this response. Might not be accurate. |
-| `cost_source` | Select -> unknown
-provider_reported
-custom
-litellm |  | Cost Source |
-| `cost_calculation_status` | Select -> calculated
-unavailable
-failed |  | Cost Calculation Status |
+| `cost_source` | Select -> unknown, provider_reported, custom, litellm |  | Cost Source |
+| `cost_calculation_status` | Select -> calculated, unavailable, failed |  | Cost Calculation Status |
 | `provider` | Link -> AI Provider |  | Provider |
 | `model` | Link -> AI Model |  | Model |
 | `parent_run` | Link -> Agent Run |  | Parent Run |
@@ -778,11 +605,7 @@ failed |  | Cost Calculation Status |
 | `flow_run` | Link -> Agent Flow Run |  | Flow Run |
 | `flow_node_id` | Data |  | Flow Node ID |
 | `flow_id` | Data |  | Flow ID |
-| `run_kind` | Select -> agent
-tool
-orchestrator
-memory_extraction
-draft_test |  | Run Kind |
+| `run_kind` | Select -> agent, tool, orchestrator, memory_extraction, draft_test |  | Run Kind |
 | `gateway` | Link -> Gateway |  | Gateway |
 | `gateway_event` | Link -> Gateway Event |  | Gateway Event |
 | `requester_external_id` | Data |  | Requester external ID |
@@ -798,8 +621,7 @@ draft_test |  | Run Kind |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `bucket_start` | Datetime |  | Bucket Start |
-| `granularity` | Select -> hour
-day |  | Granularity |
+| `granularity` | Select -> hour, day |  | Granularity |
 | `dimension_key` | Data |  | Dimension Key |
 | `agent` | Link -> Agent |  | Agent |
 | `provider` | Link -> AI Provider |  | Provider |
@@ -828,8 +650,7 @@ day |  | Granularity |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `bucket_start` | Datetime |  | Bucket Start |
-| `granularity` | Select -> hour
-day |  | Granularity |
+| `granularity` | Select -> hour, day |  | Granularity |
 | `dimension_key` | Data |  | Dimension Key |
 | `agent` | Link -> Agent |  | Agent |
 | `provider` | Link -> AI Provider |  | Provider |
@@ -858,8 +679,7 @@ day |  | Granularity |
 
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
-| `feedback` | Select -> Thumbs Up
-Thumbs Down |  | Feedback |
+| `feedback` | Select -> (blank), Thumbs Up, Thumbs Down |  | Feedback |
 | `comments` | Small Text |  | Comments |
 | `agent` | Link -> Agent |  | Agent |
 | `provider` | Link -> AI Provider |  | Provider |
@@ -908,8 +728,7 @@ Thumbs Down |  | Feedback |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `skill` | Link -> Skill | required | Skill |
-| `mode` | Select -> Mandatory
-Optional | required | Mode |
+| `mode` | Select -> Mandatory, Optional | required | Mode |
 | `auto_load` | Check |  | Auto Load |
 | `priority` | Int |  | Priority |
 | `description` | Small Text |  | Override the skill description shown to this agent. |
@@ -951,9 +770,7 @@ Optional | required | Mode |
 | `description` | Small Text |  | Description |
 | `is_active` | Check |  | Whether this summary prompt template is active and available for use. |
 | `is_system` | Check |  | System prompts are managed by HUF and cannot be edited by users. |
-| `visibility` | Select -> Public
-App
-Private |  | Controls who can see and use this summary prompt template. |
+| `visibility` | Select -> Public, App, Private |  | Controls who can see and use this summary prompt template. |
 | `tags` | Small Text |  | Comma-separated tags for search and filtering. |
 | `prompt_body` | Code | required | The summary prompt template content. This is the prompt text used to summarize conversation history. |
 | `version` | Int |  | Version number of this summary prompt. Incremented on each new version. |
@@ -1004,10 +821,7 @@ Private |  | Controls who can see and use this summary prompt template. |
 | `call_id` | Long Text |  | Call ID |
 | `error_message` | Small Text |  | Error Message |
 | `execution_kind` | Data |  | Execution Kind |
-| `status` | Select -> Started
-Queued
-Completed
-Failed |  | Status |
+| `status` | Select -> Started, Queued, Completed, Failed |  | Status |
 | `tool` | Data |  | Tool Name |
 | `is_mcp_tool` | Check |  | Is MCP Tool |
 | `mcp_server` | Link -> MCP Server |  | MCP Server |
@@ -1015,11 +829,7 @@ Failed |  | Status |
 | `ssh_connection` | Link -> SSH Connection |  | SSH Connection |
 | `execution_profile_snapshot` | JSON |  | Snapshot of the governing execution policy captured at call time so later edits do not change the audit meaning of this record. |
 | `code_ref` | Data |  | Hash / artifact reference of the executed payload. Never stores the raw command or code inline. |
-| `exit_status` | Select -> Ok
-Timeout
-OOM
-Error
-Killed |  | How the sandboxed execution terminated. |
+| `exit_status` | Select -> (blank), Ok, Timeout, OOM, Error, Killed |  | How the sandboxed execution terminated. |
 | `resource_usage` | JSON |  | Measured resource usage for the run (cpu_s, wall_s, mem_mb_peak, output_bytes). |
 | `limits_hit` | Check |  | Set when the execution hit one or more of its resource limits (wall/CPU/memory/output). |
 
@@ -1033,12 +843,7 @@ Killed |  | How the sandboxed execution terminated. |
 |---|---|---|---|
 | `user` | Link -> User | required | Requesting User |
 | `tool` | Data | required | Tool |
-| `state` | Select -> pending
-approved
-denied
-expired
-executed
-failed |  | State |
+| `state` | Select -> pending, approved, denied, expired, executed, failed |  | State |
 | `conversation` | Data |  | Conversation |
 | `agent_run` | Data |  | Agent Run |
 | `agent` | Data |  | Agent |
@@ -1048,8 +853,7 @@ failed |  | State |
 | `summary` | Code |  | Summary |
 | `redacted_args` | Code |  | Redacted Args |
 | `raw_args` | Long Text |  | Raw Args (cleared after decision) |
-| `decision` | Select -> Approved
-Denied |  | Decision |
+| `decision` | Select -> (blank), Approved, Denied |  | Decision |
 | `decided_by` | Link -> User |  | Decided By |
 | `decided_at` | Datetime |  | Decided At |
 | `result` | Long Text |  | Result |
@@ -1065,47 +869,10 @@ Denied |  | Decision |
 |---|---|---|---|
 | `tool_name` | Data | required | Tool Name |
 | `description` | Small Text | required | Description |
-| `types` | Select -> Get Document
-Get Multiple Documents
-Get List
-Create Document
-Create Multiple Documents
-Update Document
-Update Multiple Documents
-Delete Document
-Delete Multiple Documents
-Submit Document
-Cancel Document
-Get Amended Document
-Custom Function
-App Provided
-Attach File to Document
-Send Email
-Get Report Result
-Get Value
-Set Value
-GET
-POST
-Run Agent
-Client Side Tool
-Get Conversation Data
-Set Conversation Data
-Load Conversation Data
-Perplexity Search
-Code Execution
-Save Memory Record
-Search Memory Records
-Get Memory Record
-Archive Memory Record
-Promote Memory to Knowledge |  | Types |
+| `types` | Select -> (blank), Get Document, Get Multiple Documents, Get List, Create Document, Create Multiple Documents, Update Document, Update Multiple Documents, Delete Document, Delete Multiple Documents, Submit Document, Cancel Document, Get Amended Document, Custom Function, App Provided, Attach File to Document, Send Email, Get Report Result, Get Value, Set Value, GET, POST, Run Agent, Client Side Tool, Get Conversation Data, Set Conversation Data, Load Conversation Data, Perplexity Search, Code Execution, Save Memory Record, Search Memory Records, Get Memory Record, Archive Memory Record, Promote Memory to Knowledge |  | Types |
 | `reference_doctype` | Link -> DocType |  | Reference DocType |
 | `reference_report` | Link -> Report |  | Reference Report |
-| `required_permission` | Select -> read
-write
-create
-delete
-submit
-cancel |  | Permission level required to use this tool |
+| `required_permission` | Select -> (blank), read, write, create, delete, submit, cancel |  | Permission level required to use this tool |
 | `is_read_only` | Check |  | If checked, this tool does not modify data |
 | `allowed_for_guest` | Check |  | If checked, Guest users can use this tool |
 | `requires_confirmation` | Check |  | If checked, a gateway-originated run cannot execute this tool without an explicit confirmation |
@@ -1160,32 +927,12 @@ cancel |  | Permission level required to use this tool |
 |---|---|---|---|
 | `trigger_name` | Data | required | Trigger Name |
 | `agent` | Link -> Agent | required | Agent |
-| `trigger_type` | Select -> Schedule
-Doc Event
-Webhook
-App Event
-Manual |  | Trigger Type |
+| `trigger_type` | Select -> (blank), Schedule, Doc Event, Webhook, App Event, Manual |  | Trigger Type |
 | `disabled` | Check |  | Disabled |
-| `status` | Select -> Draft
-Active
-Disabled
-Error |  | Status |
+| `status` | Select -> (blank), Draft, Active, Disabled, Error |  | Status |
 | `interval_count` | Int |  | Interval Count |
 | `reference_doctype` | Link -> DocType |  | Reference Doctype |
-| `doc_event` | Select -> before_insert
-after_insert
-validate
-before_save
-after_save
-before_submit
-on_submit
-on_update
-after_submit
-on_cancel
-before_rename
-after_rename
-on_trash
-after_delete |  | Doc Event |
+| `doc_event` | Select -> (blank), before_insert, after_insert, validate, before_save, after_save, before_submit, on_submit, on_update, after_submit, on_cancel, before_rename, after_rename, on_trash, after_delete |  | Doc Event |
 | `condition` | Code |  | Condition |
 | `webhook_key` | Password |  | Webhook Key |
 | `webhook_slug` | Data |  | Webhook Slug |
@@ -1197,13 +944,8 @@ after_delete |  | Doc Event |
 | `disabled_reason` | Small Text |  | Disabled Reason |
 | `is_virtual` | Check |  | Is Virtual |
 | `source_system` | Data |  | Source System |
-| `scheduled_interval` | Select -> Hourly
-Daily
-Weekly
-Monthly
-Yearly |  | Scheduled Interval |
-| `execution_mode` | Select -> Realtime
-Batch |  | Batch mode submits the run to the provider's async batch queue instead of running it live: same-day (not instant) turnaround for roughly 50% lower token cost. |
+| `scheduled_interval` | Select -> (blank), Hourly, Daily, Weekly, Monthly, Yearly |  | Scheduled Interval |
+| `execution_mode` | Select -> Realtime, Batch |  | Batch mode submits the run to the provider's async batch queue instead of running it live: same-day (not instant) turnaround for roughly 50% lower token cost. |
 | `prompt_field` | Select |  | Enter the fieldname from the Reference DocType that contains the user's instructions. |
 | `source_app` | Data |  | Source App |
 | `source_file` | Data |  | Source File |
@@ -1217,8 +959,7 @@ Batch |  | Batch mode submits the run to the provider's async batch queue instea
 
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
-| `source_type` | Select -> DocField
-Child Table Field | required | Source Type |
+| `source_type` | Select -> DocField, Child Table Field | required | Source Type |
 | `child_table` | Select |  | Child Table |
 | `field_name` | Data | required | Attach Field Name |
 
@@ -1267,42 +1008,7 @@ Child Table Field | required | Source Type |
 |---|---|---|---|
 | `provider_name` | Data | required | Provider Name |
 | `api_key` | Password |  | API Key |
-| `provider_brand` | Select -> openai
-anthropic
-google
-openrouter
-xai
-groq
-mistral
-deepseek
-perplexity
-cohere
-huggingface
-elevenlabs
-amazon-bedrock
-azure
-alibaba
-togetherai
-meta
-ollama
-lmstudio
-fireworks-ai
-cerebras
-deepinfra
-google-vertex
-nvidia
-moonshot
-ai21
-baseten
-cloudflare-workers-ai
-clarifai
-nomic
-replicate
-sagemaker
-stability-ai
-vllm
-watsonx
-other | required | Provider Brand |
+| `provider_brand` | Select -> openai, anthropic, google, openrouter, xai, groq, mistral, deepseek, perplexity, cohere, huggingface, elevenlabs, amazon-bedrock, azure, alibaba, togetherai, meta, ollama, lmstudio, fireworks-ai, cerebras, deepinfra, google-vertex, nvidia, moonshot, ai21, baseten, cloudflare-workers-ai, clarifai, nomic, replicate, sagemaker, stability-ai, vllm, watsonx, other | required | Provider Brand |
 | `is_local_llm` | Check |  | Is Local LLM |
 | `url` | Data |  | URL |
 | `port` | Int |  | PORT |
@@ -1318,21 +1024,7 @@ other | required | Provider Brand |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `title` | Data |  | Title |
-| `artifact_type` | Select -> code
-document
-markdown
-html
-svg
-mermaid
-chart
-jsx
-video
-image
-web-preview
-text
-frappe-list
-frappe-form
-frappe-report | required | Artifact Type |
+| `artifact_type` | Select -> code, document, markdown, html, svg, mermaid, chart, jsx, video, image, web-preview, text, frappe-list, frappe-form, frappe-report | required | Artifact Type |
 | `language` | Data |  | Language |
 | `conversation` | Link -> Agent Conversation | required | Conversation |
 | `message` | Link -> Agent Message |  | Source Message |
@@ -1351,15 +1043,10 @@ frappe-report | required | Artifact Type |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `automation_name` | Data | required | Automation Name |
-| `status` | Select -> Draft
-Active
-Paused
-Error
-Archived |  | Status |
+| `status` | Select -> Draft, Active, Paused, Error, Archived |  | Status |
 | `disabled` | Check |  | Disabled |
 | `description` | Small Text |  | Description |
-| `target_type` | Select -> Agent
-Agent Procedure |  | Target Type |
+| `target_type` | Select -> Agent, Agent Procedure |  | Target Type |
 | `procedure` | Link -> Agent Procedure |  | The pinned Agent Procedure version this automation runs. Must be Testing or Active before the automation can be Active. |
 | `agent` | Link -> Agent |  | Agent |
 | `model_override` | Link -> AI Model |  | Optional AI Model to use for this automation instead of the Agent's default model. |
@@ -1371,18 +1058,12 @@ Agent Procedure |  | Target Type |
 | `source_system` | Data |  | Source System |
 | `is_virtual` | Check |  | Is Virtual |
 | `metadata` | JSON |  | MetaData |
-| `conversation_mode` | Select -> New
-Dedicated
-No-UI |  | Conversation Mode |
+| `conversation_mode` | Select -> New, Dedicated, No-UI |  | Conversation Mode |
 | `conversation` | Link -> Agent Conversation |  | Conversation |
 | `notify_user` | Check |  | Notify User |
 | `last_run` | Link -> Agent Run |  | Last Run |
 | `last_execution` | Datetime |  | Last Execution |
-| `last_status` | Select -> Draft
-Active
-Paused
-Error
-Archived |  | Last Status |
+| `last_status` | Select -> (blank), Draft, Active, Paused, Error, Archived |  | Last Status |
 | `next_execution` | Datetime |  | Next Execution |
 | `total_runs` | Int |  | Total Runs |
 | `last_error` | Long Text |  | Last Error |
@@ -1399,74 +1080,34 @@ Archived |  | Last Status |
 |---|---|---|---|
 | `trigger_name` | Data | required | Trigger Name |
 | `automation` | Link -> Automation | required | Automation |
-| `status` | Select -> Draft
-Active
-Disabled
-Error |  | Status |
+| `status` | Select -> (blank), Draft, Active, Disabled, Error |  | Status |
 | `disabled` | Check |  | Disabled |
-| `trigger_type` | Select -> Schedule
-Doc Event
-Webhook
-App Event
-Manual |  | Trigger Type |
-| `schedule_type` | Select -> Interval
-Cron
-Once |  | Schedule Type |
+| `trigger_type` | Select -> (blank), Schedule, Doc Event, Webhook, App Event, Manual |  | Trigger Type |
+| `schedule_type` | Select -> (blank), Interval, Cron, Once |  | Schedule Type |
 | `cron_expression` | Data |  | Cron Expression |
 | `run_at` | Datetime |  | Run At |
-| `scheduled_interval` | Select -> Hourly
-Daily
-Weekly
-Monthly
-Yearly |  | Legacy interval field, preserved for migration compatibility. |
+| `scheduled_interval` | Select -> (blank), Hourly, Daily, Weekly, Monthly, Yearly |  | Legacy interval field, preserved for migration compatibility. |
 | `timezone` | Data |  | Timezone |
 | `start_at` | Datetime |  | Start At |
 | `end_at` | Datetime |  | End At |
-| `misfire_policy` | Select -> Skip
-Run Immediately
-Queue |  | Misfire Policy |
+| `misfire_policy` | Select -> (blank), Skip, Run Immediately, Queue |  | Misfire Policy |
 | `interval_count` | Int |  | Legacy interval count field, preserved for migration compatibility. |
-| `execution_mode` | Select -> Realtime
-Batch |  | Batch mode submits the run to the provider's async batch queue instead of running it live: same-day (not instant) turnaround for roughly 50% lower token cost. |
+| `execution_mode` | Select -> Realtime, Batch |  | Batch mode submits the run to the provider's async batch queue instead of running it live: same-day (not instant) turnaround for roughly 50% lower token cost. |
 | `last_execution` | Datetime |  | Last Execution |
 | `next_execution` | Datetime |  | Next Execution |
 | `reference_doctype` | Link -> DocType |  | Reference Doctype |
-| `doc_event` | Select -> before_insert
-after_insert
-validate
-before_save
-after_save
-before_submit
-on_submit
-on_update
-after_submit
-on_cancel
-before_rename
-after_rename
-on_trash
-after_delete |  | Doc Event |
+| `doc_event` | Select -> (blank), before_insert, after_insert, validate, before_save, after_save, before_submit, on_submit, on_update, after_submit, on_cancel, before_rename, after_rename, on_trash, after_delete |  | Doc Event |
 | `prompt_field` | Select |  | Enter the fieldname from the Reference DocType that contains the user's instructions. |
-| `prompt_field_mode` | Select -> Supplement
-Override |  | Prompt Field Mode |
+| `prompt_field_mode` | Select -> (blank), Supplement, Override |  | Prompt Field Mode |
 | `condition` | Code |  | Condition |
 | `file_attachments` | Table -> Automation Trigger Attachment |  | Fetch files from specific DocFields or Child Tables |
 | `webhook_slug` | Data |  | Webhook Slug |
 | `webhook_key` | Password |  | Webhook Key |
-| `allowed_methods` | Select -> GET
-POST
-PUT
-PATCH
-DELETE
-ANY |  | Allowed Methods |
-| `auth_mode` | Select -> None
-Webhook Key
-Signature
-Basic Auth
-Bearer Token |  | Auth Mode |
+| `allowed_methods` | Select -> (blank), GET, POST, PUT, PATCH, DELETE, ANY |  | Allowed Methods |
+| `auth_mode` | Select -> (blank), None, Webhook Key, Signature, Basic Auth, Bearer Token |  | Auth Mode |
 | `signature_header` | Data |  | Signature Header |
 | `secret` | Password |  | Secret |
-| `response_mode` | Select -> Sync
-Async |  | Response Mode |
+| `response_mode` | Select -> (blank), Sync, Async |  | Response Mode |
 | `app_name` | Data |  | App Name |
 | `event_name` | Data |  | Event Name |
 | `event_source` | Data |  | Event Source |
@@ -1484,8 +1125,7 @@ Async |  | Response Mode |
 
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
-| `source_type` | Select -> DocField
-Child Table Field | required | Source Type |
+| `source_type` | Select -> DocField, Child Table Field | required | Source Type |
 | `child_table` | Select |  | Child Table |
 | `field_name` | Data | required | Attach Field Name |
 
@@ -1498,16 +1138,8 @@ Child Table Field | required | Source Type |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `agent` | Link -> Agent | required | Agent |
-| `provider` | Select -> OpenAI
-Anthropic
-Gemini |  | Provider |
-| `status` | Select -> Pending
-Submitted
-In Progress
-Completed
-Failed
-Cancelled
-Expired |  | Status |
+| `provider` | Select -> (blank), OpenAI, Anthropic, Gemini |  | Provider |
+| `status` | Select -> (blank), Pending, Submitted, In Progress, Completed, Failed, Cancelled, Expired |  | Status |
 | `provider_batch_id` | Data |  | Provider Batch ID |
 | `request_count` | Int |  | Request Count |
 | `submitted_at` | Datetime |  | Submitted At |
@@ -1526,18 +1158,11 @@ Expired |  | Status |
 
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
-| `channel` | Select -> sms
-email | required | Channel |
+| `channel` | Select -> sms, email | required | Channel |
 | `recipient` | Data | required | Normalized: digits-only phone for sms, lower-cased address for email. |
-| `value` | Select -> opt_in
-opt_out | required | Value |
-| `scope` | Select -> marketing
-all | required | opt_in always covers marketing. opt_out of 'all' (STOP) blocks every purpose; 'marketing' blocks only marketing. |
-| `source` | Select -> inbound
-import
-api
-manual
-widget |  | Source |
+| `value` | Select -> opt_in, opt_out | required | Value |
+| `scope` | Select -> marketing, all | required | opt_in always covers marketing. opt_out of 'all' (STOP) blocks every purpose; 'marketing' blocks only marketing. |
+| `source` | Select -> inbound, import, api, manual, widget |  | Source |
 | `detail` | Small Text |  | Detail |
 | `attested_by` | Link -> User |  | Attested by |
 | `attestation_note` | Small Text |  | Where and how the opt-in was collected. |
@@ -1552,16 +1177,11 @@ widget |  | Source |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `gateway` | Link -> Gateway | required | Gateway |
-| `channel` | Select -> whatsapp
-telegram
-slack
-teams | required | Channel |
+| `channel` | Select -> whatsapp, telegram, slack, teams | required | Channel |
 | `contact_handle` | Data | required | Contact handle |
 | `contact_name` | Data |  | Contact name |
 | `contact` | Link -> Contact |  | Contact |
-| `status` | Select -> ai
-handed_off
-closed | required | Status |
+| `status` | Select -> ai, handed_off, closed | required | Status |
 | `lead_doctype` | Link -> DocType |  | Lead / customer DocType |
 | `lead_name` | Dynamic Link |  | Lead / customer |
 | `handoff_doctype` | Link -> DocType |  | Handoff DocType |
@@ -1582,9 +1202,7 @@ closed | required | Status |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | Check |  | Enabled |
-| `mode` | Select -> direct
-broker
-broker_server | required | Mode |
+| `mode` | Select -> direct, broker, broker_server | required | Mode |
 | `facebook_app_id` | Data |  | Facebook App ID |
 | `config_id` | Data |  | Embedded Signup Configuration ID |
 | `graph_version` | Data |  | Graph API Version |
@@ -1604,12 +1222,7 @@ broker_server | required | Mode |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `step_key` | Data | required | Step key |
-| `status` | Select -> Queued
-Sending
-Retrying
-Sent
-Failed
-Blocked |  | Status |
+| `status` | Select -> Queued, Sending, Retrying, Sent, Failed, Blocked |  | Status |
 | `run_id` | Data |  | Run |
 | `node_id` | Data |  | Node |
 | `member_key` | Data |  | Member key |
@@ -1667,10 +1280,7 @@ Blocked |  | Status |
 | `contact` | Data | required | Contact |
 | `solution` | Link -> Solution | required | Solution |
 | `expires_at` | Datetime |  | Expires at |
-| `set_by` | Select -> rule
-triage
-handoff
-referral |  | Set by |
+| `set_by` | Select -> rule, triage, handoff, referral |  | Set by |
 | `source_binding` | Link -> Gateway Binding |  | Source binding |
 | `triage_pending_until` | Datetime |  | Triage pending until |
 
@@ -1695,14 +1305,7 @@ referral |  | Set by |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `call_id` | Data | required | Call Id |
-| `status` | Select -> success
-unsupported
-unavailable
-authentication_failed
-invalid_response
-timeout
-rate_limited
-failed | required | Status |
+| `status` | Select -> success, unsupported, unavailable, authentication_failed, invalid_response, timeout, rate_limited, failed | required | Status |
 | `surface` | Data | required | Surface |
 | `policy` | Link -> Decision Policy |  | Policy |
 | `policy_version` | Link -> Decision Policy Version |  | Policy Version |
@@ -1717,8 +1320,7 @@ failed | required | Status |
 | `flow_run` | Link -> Agent Flow Run |  | Flow Run |
 | `flow_node_id` | Data |  | Flow Node Id |
 | `conversation` | Link -> Agent Conversation |  | Conversation |
-| `mode` | Select -> Shadow
-Enforce |  | Mode |
+| `mode` | Select -> Shadow, Enforce |  | Mode |
 | `started_at` | Datetime |  | Started At |
 | `ended_at` | Datetime |  | Ended At |
 | `latency_ms` | Float |  | Latency Ms |
@@ -1836,18 +1438,7 @@ Enforce |  | Mode |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `policy_name` | Data | required | Policy Name |
-| `purpose` | Select -> Generic
-Flow Routing
-Model Routing
-Agent Routing
-Tool Selection
-Skill Selection
-Procedure Selection
-RAG Filtering
-Context Relevance
-Input Guardrail
-Output Guardrail
-Output Verification | required | Purpose |
+| `purpose` | Select -> Generic, Flow Routing, Model Routing, Agent Routing, Tool Selection, Skill Selection, Procedure Selection, RAG Filtering, Context Relevance, Input Guardrail, Output Guardrail, Output Verification | required | Purpose |
 | `default_model` | Link -> Decision Model |  | Default Model |
 | `description` | Small Text |  | Description |
 | `enabled` | Check |  | Enabled |
@@ -1867,9 +1458,7 @@ Output Verification | required | Purpose |
 | `version_key` | Data | required | Version Key |
 | `policy` | Link -> Decision Policy | required | Policy |
 | `version_number` | Int | required | Version Number |
-| `status` | Select -> Draft
-Published
-Retired | required | Status |
+| `status` | Select -> Draft, Published, Retired | required | Status |
 | `definition_json` | Code | required | Definition Json |
 | `schema_version` | Data | required | Schema Version |
 | `fingerprint` | Data | required | Fingerprint |
@@ -1935,11 +1524,7 @@ Retired | required | Status |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `tenant_id` | Data |  | Tenant ID |
-| `outcome` | Select -> Success
-Rejected
-Failed
-Forwarded
-Dropped |  | Outcome |
+| `outcome` | Select -> Success, Rejected, Failed, Forwarded, Dropped |  | Outcome |
 | `reason` | Data |  | Reason |
 | `waba_id` | Data |  | WABA ID |
 | `ip_address` | Data |  | IP Address |
@@ -1981,8 +1566,7 @@ Dropped |  | Outcome |
 | `app` | Data | required | The app that owns this event, for example the app's technical name. Used to group events in pickers. |
 | `key` | Data | required | Short code for the event, unique within the app (letters, numbers, dots, underscores). Automations match on app and key, so avoid renaming it. |
 | `label` | Data | required | The plain-language name people see when choosing this event, for example Customer purchase. |
-| `status` | Select -> Active
-Deprecated |  | Active events fire automations. Deprecated events still fire, with a warning, until you move automations to the replacement. |
+| `status` | Select -> Active, Deprecated |  | Active events fire automations. Deprecated events still fire, with a warning, until you move automations to the replacement. |
 | `version` | Int |  | Goes up by one when a source is removed, so older automations can be spotted. Adding things keeps the version. |
 | `replaced_by` | Link -> Event Alias |  | Set when this event is deprecated: the event automations should use instead. |
 | `description` | Small Text |  | What happens in the business when this event fires, in one or two sentences. |
@@ -2003,12 +1587,7 @@ Deprecated |  | Active events fire automations. Deprecated events still fire, wi
 |---|---|---|---|
 | `enabled` | Check |  | Untick to pause this source without deleting it. |
 | `reference_doctype` | Link -> DocType | required | The kind of document whose change fires this event, for example Sales Invoice. |
-| `doc_event` | Select -> after_insert
-on_update
-on_submit
-on_cancel
-on_trash
-after_delete | required | The moment in the document's life that fires the event. Runs after the change is saved for good. |
+| `doc_event` | Select -> after_insert, on_update, on_submit, on_cancel, on_trash, after_delete | required | The moment in the document's life that fires the event. Runs after the change is saved for good. |
 | `condition` | Small Text |  | Optional rule using the document as doc, for example doc.grand_total > 1000. Leave empty to fire every time. |
 | `payload_mapping` | JSON |  | Maps each payload field to an expression on doc, for example {"customer": "doc.customer"}. Leave empty to send the document type and name only. |
 | `dedupe_key` | Small Text |  | Expression that identifies one real occurrence, for example doc.name. The event fires once per value within a short window. Leave empty to use the document type, name and event. |
@@ -2024,12 +1603,8 @@ after_delete | required | The moment in the document's life that fires the event
 | `profile_name` | Data | required | A unique, human-readable name for this execution profile. |
 | `is_builtin` | Check |  | If checked, this is a built-in profile shipped with Huf. Built-in profiles are reused across agents and snapshotted at execution time. |
 | `disabled` | Check |  | If checked, this profile is disabled and cannot be used for new executions. |
-| `approval_mode` | Select -> Auto Approve
-Ask Every Time
-Never Allow |  | How executions under this profile are approved. 'Ask Every Time' creates an Agent Execution Approval record and pauses the tool call until approved. |
-| `filesystem_policy` | Select -> None
-Scratch Only
-Shared Directory |  | Filesystem access granted to the sandboxed interpreter. |
+| `approval_mode` | Select -> Auto Approve, Ask Every Time, Never Allow |  | How executions under this profile are approved. 'Ask Every Time' creates an Agent Execution Approval record and pauses the tool call until approved. |
+| `filesystem_policy` | Select -> None, Scratch Only, Shared Directory |  | Filesystem access granted to the sandboxed interpreter. |
 | `network_policy` | Link -> Network Access Policy |  | Optional network egress allowlist applied to the sandbox broker's http.request capability. |
 | `allowed_modules` | JSON |  | List of stdlib/library module names the sandboxed interpreter is allowed to import. |
 | `max_wall_time_s` | Int |  | Maximum wall-clock time (seconds) a single execution may run. |
@@ -2062,9 +1637,7 @@ Shared Directory |  | Filesystem access granted to the sandboxed interpreter. |
 | `flow_name` | Data | required | Flow Name |
 | `description` | Small Text |  | Description |
 | `category` | Data |  | Category |
-| `status` | Select -> Draft
-Active
-Archived |  | Status |
+| `status` | Select -> Draft, Active, Archived |  | Status |
 | `live_send` | Check |  | Off: sends are previewed, nothing goes out. Turned off again on every republish. |
 | `version` | Int |  | Version |
 | `schema_version` | Data |  | Schema Version |
@@ -2089,10 +1662,7 @@ Archived |  | Status |
 | `flow` | Link -> Flow Definition | required | Flow |
 | `member_key` | Data | required | Member |
 | `entry_window` | Data |  | Entry Window |
-| `status` | Select -> Active
-Waiting
-Completed
-Exited |  | Status |
+| `status` | Select -> Active, Waiting, Completed, Exited |  | Status |
 | `current_node_id` | Data |  | Current Step |
 | `active_flow_run` | Link -> Agent Flow Run |  | Active Run |
 | `entered_at` | Datetime |  | Entered At |
@@ -2160,15 +1730,7 @@ Exited |  | Status |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `gateway_name` | Data | required | Gateway name |
-| `provider` | Select -> WhatsApp
-Messenger
-Instagram
-Telegram
-Slack
-Email
-Google Chat
-Microsoft Teams
-SMS | required | Channel |
+| `provider` | Select -> WhatsApp, Messenger, Instagram, Telegram, Slack, Email, Google Chat, Microsoft Teams, SMS | required | Channel |
 | `is_enabled` | Check |  | Enabled |
 | `integration_settings` | Link -> Integration Settings |  | Existing integration that owns this channel's credentials. VK and WeCom gateways require it; use its Password credential rows for the adapter's documented keys. |
 | `phone_number_id` | Data |  | Derived from the connected integration's phone_number_id credential. At most one enabled WhatsApp gateway may use a given phone number ID. |
@@ -2176,36 +1738,22 @@ SMS | required | Channel |
 | `agent_allow_proactive` | Check |  | Lets this gateway's agents send free-form messages to numbers with no open 24-hour window. Off by default. |
 | `agent_allow_template_management` | Check |  | Lets this gateway's agents save template drafts for human approval. Off by default. |
 | `agent_auto_submit_templates` | Check |  | Agent-created templates are submitted to Meta without human approval. Off by default. |
-| `agent_recipient_scope` | Select -> Current contact
-Allow-list
-Approved contacts
-Any number |  | Who this gateway's agents may message. Current contact: only the person in the conversation (default, safest). Allow-list: also the numbers below. Approved contacts: also any Approved sender in this gateway's access list. Any number: no recipient limit (use only for trusted agents). |
+| `agent_recipient_scope` | Select -> Current contact, Allow-list, Approved contacts, Any number |  | Who this gateway's agents may message. Current contact: only the person in the conversation (default, safest). Allow-list: also the numbers below. Approved contacts: also any Approved sender in this gateway's access list. Any number: no recipient limit (use only for trusted agents). |
 | `agent_recipient_allowlist` | Small Text |  | Chat IDs or @usernames agents may message besides the current contact (Telegram), or phone numbers (WhatsApp), one per line or comma separated. |
 | `agent_send_cap_per_run` | Int |  | Most messages one agent run may send. 0 means no limit. |
 | `agent_send_cap_per_day` | Int |  | Most messages this gateway's agents may send in any rolling 24 hours. 0 means no limit. |
 | `fallback_template` | Data |  | Optional. Name of an approved WhatsApp template (no variables) sent when a reply is due but the 24-hour customer-service window is closed. If empty, such replies fail with a clear error. |
 | `fallback_template_language` | Data |  | Language code of the fallback template (for example en_US). In connector mode the language of the matching WhatsApp Templates row is used when found. |
 | `fallback_template_params` | Small Text |  | Optional JSON list (or {name: value} map for named variables) of values for the fallback template's body variables, for example ["{{contact_name}}", "Acme"]. {{contact_name}} becomes the contact's WhatsApp profile name (or "there"). Empty fills every variable with the contact name. |
-| `preview_url` | Select -> Default (off)
-On
-Off |  | Link previews in text replies. Default sends no preview. Applies identically with and without frappe_whatsapp. |
-| `voice_reply_mode` | Select -> Off
-Voice only
-Text and voice |  | When the customer sends a voice note, answer with a voice note (the agent's text-to-speech model). Replies longer than 1500 characters, or any failure, are sent as text instead. |
+| `preview_url` | Select -> Default (off), On, Off |  | Link previews in text replies. Default sends no preview. Applies identically with and without frappe_whatsapp. |
+| `voice_reply_mode` | Select -> Off, Voice only, Text and voice |  | When the customer sends a voice note, answer with a voice note (the agent's text-to-speech model). Replies longer than 1500 characters, or any failure, are sent as text instead. |
 | `typing_indicator` | Check |  | Mark the customer's message as read and show the typing indicator while the agent works (best effort). |
 | `telegram_streaming` | Check |  | Show the agent's reply as it is written in private chats, instead of sending it all at the end. This switch alone decides; there is no site-wide override. |
-| `telegram_parse_mode` | Select -> Plain
-HTML
-MarkdownV2 |  | How reply text is formatted in Telegram. HTML is the safest choice. Plain sends no formatting. |
+| `telegram_parse_mode` | Select -> Plain, HTML, MarkdownV2 |  | How reply text is formatted in Telegram. HTML is the safest choice. Plain sends no formatting. |
 | `telegram_protect_content` | Check |  | Stop recipients from forwarding or saving the messages this bot sends. |
 | `telegram_silent_replies` | Check |  | Send replies without a notification sound. |
-| `telegram_business_policy` | Select -> Ignore
-Observe
-Draft
-Reply |  | What the agent does with messages from customers who write to your connected Telegram Business account. Ignore: nothing. Observe: read only. Draft: prepare a reply for you to approve. Reply: answer directly. |
-| `telegram_join_policy` | Select -> Queue
-Decline
-Agent |  | What happens when someone asks to join a group this bot manages. Queue: wait for an admin. Decline: reject. Agent: let the default agent decide. |
+| `telegram_business_policy` | Select -> Ignore, Observe, Draft, Reply |  | What the agent does with messages from customers who write to your connected Telegram Business account. Ignore: nothing. Observe: read only. Draft: prepare a reply for you to approve. Reply: answer directly. |
+| `telegram_join_policy` | Select -> Queue, Decline, Agent |  | What happens when someone asks to join a group this bot manages. Queue: wait for an admin. Decline: reject. Agent: let the default agent decide. |
 | `telegram_inline_feedback_enabled` | Check |  | Tick after sending /setinlinefeedback to BotFather and choosing Enabled. Without it, the inline answer button reads 'Tap to get the answer'. |
 | `telegram_web_access_enabled` | Check |  | Let people who linked their Telegram account to a Huf user open Huf from this bot and be signed in with one tap. They skip the password and two-factor prompts. Only the routes listed below are opened. Opening a page can sign the person out of their other browser session, depending on the site's simultaneous-session setting. |
 | `telegram_web_allowed_paths` | Small Text |  | One route prefix per line, for example /huf. Telegram sign-in can only navigate to these routes. This limits page navigation, not data: API access covers whatever the person's Huf permissions allow within the guard's rules. Leave empty to refuse all. |
@@ -2223,9 +1771,7 @@ Agent |  | What happens when someone asks to join a group this bot manages. Queu
 | `telegram_bot_rate_cap` | Int |  | Most messages accepted from one allowed bot in one chat per minute (1 to 1000). |
 | `telegram_welcome_template` | Link -> Telegram Message Template |  | Template sent to people who start a chat or join a group this bot manages. |
 | `telegram_welcome_cooldown_seconds` | Int |  | Minimum seconds before the same person is welcomed again in the same group. |
-| `telegram_guard_captcha` | Select -> Off
-Arithmetic
-Emoji |  | Verify join requests that use Guard mode on the Huf verification page: Arithmetic or Emoji challenge. Off sends no challenge. This field alone decides; there is no site-wide override. |
+| `telegram_guard_captcha` | Select -> Off, Arithmetic, Emoji |  | Verify join requests that use Guard mode on the Huf verification page: Arithmetic or Emoji challenge. Off sends no challenge. This field alone decides; there is no site-wide override. |
 | `telegram_guard_question_text` | Small Text |  | Optional custom prompt shown on the verification page. |
 | `error_reply_text` | Small Text |  | Optional plain text sent to the customer when the agent run fails (at most once per sender per 10 minutes). Empty means send nothing. Takes precedence over the fallback_reply_text credential row. |
 | `retry_max_attempts` | Int |  | Maximum send attempts (1 to 10) for a reply that hits a temporary error (rate limit, 5xx, timeout). The agent is never rerun. 0 also means the default of 4. |
@@ -2236,15 +1782,9 @@ Emoji |  | Verify join requests that use Guard mode on the Huf verification page
 | `call_reply_audio` | Attach |  | Reply audio (optional) |
 | `call_closing_audio` | Attach |  | Closing audio (optional) |
 | `call_max_seconds` | Int |  | Maximum call length (seconds) |
-| `direct_policy` | Select -> Disabled
-Pairing
-Allow list
-Open |  | Direct messages are denied unless an approved Gateway Access Entry matches. Pairing creates a pending request but never executes the triggering message. |
-| `room_policy` | Select -> Disabled
-Allow list
-Open |  | Rooms/channels are denied unless an approved room access entry matches. |
-| `room_sender_policy` | Select -> Allow list
-Open |  | Applies after room admission. Direct-message pairing never grants room access. |
+| `direct_policy` | Select -> Disabled, Pairing, Allow list, Open |  | Direct messages are denied unless an approved Gateway Access Entry matches. Pairing creates a pending request but never executes the triggering message. |
+| `room_policy` | Select -> Disabled, Allow list, Open |  | Rooms/channels are denied unless an approved room access entry matches. |
+| `room_sender_policy` | Select -> Allow list, Open |  | Applies after room admission. Direct-message pairing never grants room access. |
 | `mention_required` | Check |  | Require mention in rooms |
 | `pairing_ttl_minutes` | Int |  | Pairing request expiry (minutes) |
 | `pairing_reply_enabled` | Check |  | Reply to unknown senders with their pairing code so they know how to get approved. Replies are capped by the daily limit; the pending Gateway Access Entry is created either way. |
@@ -2254,23 +1794,17 @@ Open |  | Applies after room admission. Direct-message pairing never grants room
 | `opt_out_keywords` | Small Text |  | One keyword per line. A message that is exactly one of these (ignoring case and punctuation) opts the sender out. |
 | `opt_in_keywords` | Small Text |  | One keyword per line. Restores a sender who opted out. |
 | `opt_out_reply_text` | Small Text |  | Sent once when a sender opts out. |
-| `default_target_type` | Select -> Agent
-Flow |  | When no route matches, send to |
+| `default_target_type` | Select -> (blank), Agent, Flow |  | When no route matches, send to |
 | `default_agent` | Link -> Agent |  | Default agent |
 | `default_flow` | Link -> Flow Definition |  | Default flow |
 | `last_event_at` | Datetime |  | Last event |
-| `unmapped_policy` | Select -> Ask to link account
-Use service user |  | What happens when a Slack person has not been linked to a Huf user. "Ask to link account" replies with a one-time link so they can connect their account. "Use service user" runs them as the gateway's Run as user. |
-| `private_reply_policy` | Select -> Reply where asked
-Private when marked sensitive
-Always private |  | Where Slack answers go when someone asks in a channel. "Reply where asked" answers in the same place. "Private when marked sensitive" sends answers the agent marked sensitive as a direct message to the asker. "Always private" sends every channel answer as a direct message. Direct messages are unaffected. Needs the im:write Slack permission. |
+| `unmapped_policy` | Select -> Ask to link account, Use service user |  | What happens when a Slack person has not been linked to a Huf user. "Ask to link account" replies with a one-time link so they can connect their account. "Use service user" runs them as the gateway's Run as user. |
+| `private_reply_policy` | Select -> Reply where asked, Private when marked sensitive, Always private |  | Where Slack answers go when someone asks in a channel. "Reply where asked" answers in the same place. "Private when marked sensitive" sends answers the agent marked sensitive as a direct message to the asker. "Always private" sends every channel answer as a direct message. Direct messages are unaffected. Needs the im:write Slack permission. |
 | `show_feedback_buttons` | Check |  | After the assistant answers in Slack, post a small thumbs up / thumbs down question in the same thread. |
 | `last_error` | Small Text |  | Last error |
 | `last_signature_failure_at` | Datetime |  | Last signature failure |
 | `last_verify_ok_at` | Datetime |  | Last webhook verification |
-| `connection_state` | Select -> Connected
-Degraded
-Disconnected |  | Connection |
+| `connection_state` | Select -> Connected, Degraded, Disconnected |  | Connection |
 | `wa_messaging_limit_tier` | Data |  | Messaging limit tier |
 | `wa_quality_rating` | Data |  | Quality rating |
 | `wa_display_phone_number` | Data |  | Display phone number |
@@ -2286,21 +1820,14 @@ Disconnected |  | Connection |
 | `business_hours` | Table -> Gateway Business Hour |  | Business hours |
 | `holidays` | Table -> Gateway Holiday |  | Dates when business hours are closed, regardless of the weekly schedule. |
 | `holiday_list` | Data |  | Optional. Name of an ERPNext/HRMS Holiday List whose dates also close business hours. Ignored when that DocType is not installed. |
-| `after_hours_mode` | Select -> agent_24_7
-away_message
-away_template |  | After hours mode |
+| `after_hours_mode` | Select -> agent_24_7, away_message, away_template |  | After hours mode |
 | `away_message` | Small Text |  | Away message |
 | `away_template` | Data |  | Away template |
-| `handoff_target` | Select -> none
-helpdesk
-crm |  | Handoff target |
+| `handoff_target` | Select -> none, helpdesk, crm |  | Handoff target |
 | `handoff_message` | Small Text |  | Handoff message |
 | `routing_rules` | Table -> Gateway Routing Rule |  | Routing rules |
 | `catalog_id` | Data |  | Meta Commerce catalog id (WhatsApp commerce). ERPNext Items sync to this catalog. |
-| `payment_provider` | Select -> none
-erpnext
-razorpay
-stripe |  | How payment links are created for WhatsApp orders. Credentials come from the connected integration (razorpay_key_id, razorpay_key_secret, razorpay_webhook_secret, stripe_secret_key, stripe_webhook_secret) or site config. |
+| `payment_provider` | Select -> none, erpnext, razorpay, stripe |  | How payment links are created for WhatsApp orders. Credentials come from the connected integration (razorpay_key_id, razorpay_key_secret, razorpay_webhook_secret, stripe_secret_key, stripe_webhook_secret) or site config. |
 | `order_confirmed_template` | Data |  | Utility template sent when an order is paid. Empty: free text inside the 24h window. |
 | `cart_recovery_hours` | Int |  | Send one cart_reminder template for Draft orders still unpaid after this many hours. 0 = off. |
 | `lms_reminder_template` | Data |  | Approved WhatsApp template for LMS lesson reminders. Body variable 1 = course title. Empty = no reminders from this gateway. |
@@ -2314,17 +1841,11 @@ stripe |  | How payment links are created for WhatsApp orders. Credentials come 
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `gateway` | Link -> Gateway | required | Gateway |
-| `entry_type` | Select -> Sender
-Room | required | Applies to |
+| `entry_type` | Select -> Sender, Room | required | Applies to |
 | `provider` | Data | required | Provider |
 | `external_id` | Data | required | Canonical provider ID |
 | `pairing_code` | Data |  | PAIR-XXXXXXXX. Unique among Pending entries of the same gateway. |
-| `state` | Select -> Pending
-Approved
-Revoked
-Blocked
-Opted out
-Expired | required | State |
+| `state` | Select -> Pending, Approved, Revoked, Blocked, Opted out, Expired | required | State |
 | `expires_at` | Datetime |  | Expires at |
 | `display_label` | Data |  | Display label |
 | `approved_by` | Link -> User |  | Approved by |
@@ -2345,10 +1866,7 @@ Expired | required | State |
 |---|---|---|---|
 | `gateway` | Link -> Gateway | required | Gateway |
 | `kind` | Data | required | Kind |
-| `state` | Select -> Pending
-Consumed
-Expired
-Cancelled | required | State |
+| `state` | Select -> Pending, Consumed, Expired, Cancelled | required | State |
 | `expires_at` | Datetime | required | Expires at |
 | `intended_user` | Link -> User |  | Intended user |
 | `intended_slack_user` | Data |  | Intended Slack user |
@@ -2369,25 +1887,15 @@ Cancelled | required | State |
 | `gateway` | Link -> Gateway | required | Gateway |
 | `priority` | Int | required | Priority |
 | `is_enabled` | Check |  | Enabled |
-| `match_type` | Select -> Any conversation
-Direct message
-Room or channel
-Thread
-Sender
-Keyword
-Ad or link tag
-Catch-all | required | When a message comes from |
+| `match_type` | Select -> Any conversation, Direct message, Room or channel, Thread, Sender, Keyword, Ad or link tag, Catch-all | required | When a message comes from |
 | `match_value` | Data |  | Provider identifier to match. Leave blank only for Any conversation. |
-| `target_type` | Select -> Agent
-Flow
-Triage | required | Target |
+| `target_type` | Select -> Agent, Flow, Triage | required | Target |
 | `agent` | Link -> Agent |  | Agent |
 | `flow` | Link -> Flow Definition |  | Flow |
 | `description` | Small Text |  | What this route does |
 | `solution` | Link -> Solution |  | Solution |
 | `cap_per_day` | Int |  | Daily send cap for this route. Can only tighten the gateway cap. |
-| `scope_override` | Select -> Only approved contacts
-Allow list |  | Recipient scope |
+| `scope_override` | Select -> (blank), Only approved contacts, Allow list |  | Recipient scope |
 | `allow_first_message` | Check |  | Allow first message |
 
 ## Gateway Business Hour (child table)
@@ -2398,13 +1906,7 @@ Allow list |  | Recipient scope |
 
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
-| `weekday` | Select -> Monday
-Tuesday
-Wednesday
-Thursday
-Friday
-Saturday
-Sunday | required | Weekday |
+| `weekday` | Select -> Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday | required | Weekday |
 | `start_time` | Time | required | Start time |
 | `end_time` | Time | required | End time |
 
@@ -2418,16 +1920,9 @@ Sunday | required | Weekday |
 |---|---|---|---|
 | `gateway` | Link -> Gateway | required | Gateway |
 | `sender_id` | Data | required | Sender (wa_id or user id) |
-| `category` | Select -> marketing_messages
-template_outreach | required | Category |
-| `value` | Select -> stop
-resume | required | Value |
-| `source` | Select -> user_preferences
-inbound
-import
-api
-manual
-widget |  | Source |
+| `category` | Select -> marketing_messages, template_outreach | required | Category |
+| `value` | Select -> stop, resume | required | Value |
+| `source` | Select -> user_preferences, inbound, import, api, manual, widget |  | Source |
 | `detail` | Small Text |  | Detail |
 | `changed_at` | Datetime |  | Changed at |
 | `meta_timestamp` | Int |  | Meta event time (epoch seconds); orders preferences and dedupes redeliveries. |
@@ -2446,15 +1941,7 @@ widget |  | Source |
 | `gateway` | Link -> Gateway | required | Gateway |
 | `idempotency_key` | Data | required | Idempotency key |
 | `provider_event_id` | Data |  | Provider event ID |
-| `status` | Select -> Received
-Recorded
-Rejected
-Unrouted
-Queued
-Running
-Replying
-Succeeded
-Failed |  | Status |
+| `status` | Select -> Received, Recorded, Rejected, Unrouted, Queued, Running, Replying, Succeeded, Failed |  | Status |
 | `received_at` | Datetime |  | Received at |
 | `verified_sender` | Check |  | Sender verified |
 | `sender_id` | Data |  | Sender |
@@ -2462,8 +1949,7 @@ Failed |  | Status |
 | `thread_id` | Data |  | Provider thread |
 | `message_text` | Small Text |  | Message |
 | `binding` | Link -> Gateway Binding |  | Matched route |
-| `target_type` | Select -> Agent
-Flow |  | Target type |
+| `target_type` | Select -> Agent, Flow |  | Target type |
 | `target_agent` | Link -> Agent |  | Target agent |
 | `target_flow` | Link -> Flow Definition |  | Target flow |
 | `agent_run` | Link -> Agent Run |  | Agent run |
@@ -2503,12 +1989,8 @@ Flow |  | Target type |
 | `team_id` | Data | required | Workspace (team) ID |
 | `external_id` | Data | required | Provider user ID |
 | `user` | Link -> User | required | Huf user |
-| `state` | Select -> Pending
-Linked
-Revoked | required | State |
-| `source` | Select -> Auto email
-Admin
-Self link | required | Source |
+| `state` | Select -> Pending, Linked, Revoked | required | State |
+| `source` | Select -> Auto email, Admin, Self link | required | Source |
 | `display_label` | Data |  | Display label |
 | `linked_at` | Datetime |  | Linked at |
 | `linked_by` | Link -> User |  | Linked by |
@@ -2522,15 +2004,10 @@ Self link | required | Source |
 
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
-| `rule_type` | Select -> keyword
-first_message
-contact_attribute
-fallback | required | Rule type |
+| `rule_type` | Select -> keyword, first_message, contact_attribute, fallback | required | Rule type |
 | `match_value` | Data |  | Match value |
 | `attribute` | Data |  | Attribute |
-| `target_type` | Select -> solution
-agent
-human | required | Target type |
+| `target_type` | Select -> solution, agent, human | required | Target type |
 | `target` | Data |  | Target |
 | `priority` | Int |  | Priority |
 | `enabled` | Check |  | Enabled |
@@ -2545,8 +2022,7 @@ human | required | Target type |
 |---|---|---|---|
 | `gateway` | Link -> Gateway | required | Gateway |
 | `scope` | Data |  | Leave blank for a gateway-wide policy. A channel-scoped policy overrides the gateway-wide one for that conversation. |
-| `mode` | Select -> Allow list
-Deny list | required | Mode |
+| `mode` | Select -> Allow list, Deny list | required | Mode |
 | `tools` | Small Text |  | Tool names, one per line (or comma separated). |
 | `allow_cross_channel_send` | Check |  | Allow Slack send to another channel after a Slack read |
 
@@ -2560,11 +2036,8 @@ Deny list | required | Mode |
 |---|---|---|---|
 | `provider` | Link -> AI Provider |  | Provider |
 | `api_url` | Data |  | API URL |
-| `method` | Select -> POST
-GET |  | Method |
-| `auth_type` | Select -> Bearer Token
-API Key Header
-None |  | Auth Type |
+| `method` | Select -> POST, GET |  | Method |
+| `auth_type` | Select -> Bearer Token, API Key Header, None |  | Auth Type |
 | `file_param` | Data |  | File Param |
 | `model` | Data |  | Model |
 | `enabled` | Check |  | Enabled |
@@ -2581,14 +2054,12 @@ None |  | Auth Type |
 |---|---|---|---|
 | `label` | Data | required | Label |
 | `key_id` | Data |  | Key ID |
-| `status` | Select -> Active
-Revoked | required | Status |
+| `status` | Select -> Active, Revoked | required | Status |
 | `expires_at` | Datetime |  | Expires At |
 | `last_used_at` | Datetime |  | Last Used At |
 | `hashed_secret` | Data |  | Hashed Secret |
 | `scopes` | Small Text |  | Scopes (JSON list) |
-| `agent_restriction_mode` | Select -> all
-selected | required | Agent Restriction Mode |
+| `agent_restriction_mode` | Select -> all, selected | required | Agent Restriction Mode |
 | `restricted_agents` | Small Text |  | Restricted Agents (JSON list) |
 
 ## HUF App
@@ -2604,10 +2075,7 @@ selected | required | Agent Restriction Mode |
 | `description` | Small Text |  | Description |
 | `route` | Data | required | Route |
 | `icon` | Data |  | Icon |
-| `icon_source` | Select -> Path
-Uploaded
-Generated
-Default |  | Icon Source |
+| `icon_source` | Select -> Path, Uploaded, Generated, Default |  | Icon Source |
 | `agent` | Link -> Agent |  | Agent |
 | `alias` | Data |  | Alias |
 | `www_template` | Data |  | Directory name under this app's own www/ (see huf.ai.app_seeding.scanner.find_www_template_dir). When set, HUF serves this app's declared route as a real portal page instead of inert launcher metadata (huf.ai.app_portal_renderer.HufAppPortalRenderer). |
@@ -2618,13 +2086,11 @@ Default |  | Icon Source |
 | `category` | Data |  | Category |
 | `sort_order` | Int |  | Sort Order |
 | `version` | Data |  | Version |
-| `launch_mode` | Select -> Route |  | Launch Mode |
+| `launch_mode` | Select -> (blank), Route |  | Launch Mode |
 | `required_huf_version` | Data |  | Required HUF Version |
 | `permission_method` | Data |  | Permission Method |
 | `is_public` | Check |  | Is Public |
-| `delivery` | Select -> spa-deep-link
-portal
-desk |  | How this HUF App is delivered to users: spa-deep-link (default, launcher tile deep-links into the /huf SPA), portal (served as its own Jinja page under /huf/apps/<alias>, Phase 2), or desk (a classic frappe.ui.Page under /app, Phase 4). Coexists with the SPA tile; does not replace it. |
+| `delivery` | Select -> spa-deep-link, portal, desk |  | How this HUF App is delivered to users: spa-deep-link (default, launcher tile deep-links into the /huf SPA), portal (served as its own Jinja page under /huf/apps/<alias>, Phase 2), or desk (a classic frappe.ui.Page under /app, Phase 4). Coexists with the SPA tile; does not replace it. |
 | `exposed_tables` | Small Text |  | Exposed Tables |
 | `capabilities` | Small Text |  | Capabilities |
 | `enabled` | Check |  | Enabled |
@@ -2632,9 +2098,7 @@ desk |  | How this HUF App is delivered to users: spa-deep-link (default, launch
 | `source_file` | Data |  | Source File |
 | `manifest_hash` | Data |  | Manifest Hash |
 | `last_synced_at` | Datetime |  | Last Synced At |
-| `sync_status` | Select -> Active
-Invalid
-Missing |  | Sync Status |
+| `sync_status` | Select -> (blank), Active, Invalid, Missing |  | Sync Status |
 | `sync_error` | Small Text |  | Sync Error |
 
 ## Huf Data Table
@@ -2647,9 +2111,7 @@ Missing |  | Sync Status |
 |---|---|---|---|
 | `table_name` | Data | required | Table Name |
 | `doctype_name` | Data | required | DocType Name |
-| `autoname_method` | Select -> Autoincrement
-Hash
-By Field |  | Naming Method |
+| `autoname_method` | Select -> Autoincrement, Hash, By Field |  | Naming Method |
 | `title_field_name` | Data |  | Title Field |
 | `description` | Small Text |  | Description |
 | `table_group` | Data |  | Table Group |
@@ -2700,8 +2162,7 @@ By Field |  | Naming Method |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `project_name` | Data | required | Project Name |
-| `status` | Select -> Open
-Archived | required | Status |
+| `status` | Select -> Open, Archived | required | Status |
 | `default_agent` | Link -> Agent |  | Convenience default only — does not imply ownership or access control. |
 | `last_activity` | Datetime |  | Timestamp of the most recent activity (e.g. chat) within this project. |
 | `description` | Small Text |  | Description |
@@ -2730,50 +2191,7 @@ Archived | required | Status |
 
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
-| `capability` | Select -> agent.use
-agent.create
-agent.edit
-agent.delete
-agent.view_all
-chat.use
-chat.view_own
-chat.view_all
-knowledge.use
-knowledge.create
-knowledge.manage
-tools.use
-tools.create
-tools.manage
-flows.use
-flows.create
-flows.manage
-flows.publish_sensitive
-flows.execute_code
-system.providers.manage
-system.models.manage
-system.mcp.manage
-system.integrations.manage
-system.settings.manage
-data.tables.manage
-data.records.create
-data.records.view_own
-data.records.view_all
-data.records.edit_own
-data.records.edit_all
-users.invite
-users.manage
-roles.manage
-execution_profile.manage
-network_access_policy.manage
-execution.approve
-code_execution.run
-ssh_connection.manage
-ssh.run
-ssh.approve
-docker.run
-developer.access
-developer.keys.manage
-channels.reply | required | Capability |
+| `capability` | Select -> agent.use, agent.create, agent.edit, agent.delete, agent.view_all, chat.use, chat.view_own, chat.view_all, knowledge.use, knowledge.create, knowledge.manage, tools.use, tools.create, tools.manage, flows.use, flows.create, flows.manage, flows.publish_sensitive, flows.execute_code, system.providers.manage, system.models.manage, system.mcp.manage, system.integrations.manage, system.settings.manage, data.tables.manage, data.records.create, data.records.view_own, data.records.view_all, data.records.edit_own, data.records.edit_all, users.invite, users.manage, roles.manage, execution_profile.manage, network_access_policy.manage, execution.approve, code_execution.run, ssh_connection.manage, ssh.run, ssh.approve, docker.run, developer.access, developer.keys.manage, channels.reply | required | Capability |
 | `label` | Data |  | Label |
 
 ## Huf Secret Stash
@@ -2832,15 +2250,12 @@ channels.reply | required | Capability |
 | `user` | Data |  | User |
 | `conversation` | Data |  | Conversation |
 | `nonce_hash` | Data |  | Nonce Hash |
-| `claim_kind` | Select -> Nonce
-Guest |  | Claim Kind |
+| `claim_kind` | Select -> Nonce, Guest |  | Claim Kind |
 | `expires_at` | Datetime | required | Expires At |
 | `consumed_at` | Datetime |  | Consumed At |
 | `provider_conversation_id` | Data |  | Provider Conversation ID |
 | `agent_run` | Data |  | Agent Run |
-| `outcome` | Select -> Attributed
-Anonymous
-Rejected |  | Outcome |
+| `outcome` | Select -> (blank), Attributed, Anonymous, Rejected |  | Outcome |
 
 ## Integration Credential (child table)
 
@@ -2876,18 +2291,8 @@ Rejected |  | Outcome |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `service_name` | Data | required | Service Name |
-| `category` | Select -> Communication
-Project Management
-Search
-Data Sources
-Finance
-Google
-Developer
-Cloud
-Media
-Other | required | Category |
-| `surface` | Select -> Integration
-Gateway |  | Which UI surface owns this service: ordinary Integrations, or a messaging Gateway/channel. Deliberately not reqd: pre-existing user-created services predate this field and would fail validation on their next save. Empty is read as Integration. |
+| `category` | Select -> Communication, Project Management, Search, Data Sources, Finance, Google, Developer, Cloud, Media, Other | required | Category |
+| `surface` | Select -> Integration, Gateway |  | Which UI surface owns this service: ordinary Integrations, or a messaging Gateway/channel. Deliberately not reqd: pre-existing user-created services predate this field and would fail validation on their next save. Empty is read as Integration. |
 | `description` | Small Text |  | Description |
 | `documentation_url` | Data |  | Documentation URL |
 | `required_credentials` | JSON |  | JSON array of required credential keys. Example: [{"key": "api_key", "label": "API Key", "required": true}] |
@@ -2915,9 +2320,7 @@ Gateway |  | Which UI surface owns this service: ordinary Integrations, or a mes
 | `telegram_last_webhook_setup` | Datetime |  | Last Webhook Setup |
 | `last_used` | Datetime |  | Last Used |
 | `last_error` | Small Text |  | Last Error |
-| `last_test_status` | Select -> Connected
-Rejected
-Not connected |  | Last Check Result |
+| `last_test_status` | Select -> (blank), Connected, Rejected, Not connected |  | Last Check Result |
 | `last_test_at` | Datetime |  | Last Checked |
 | `last_test_message` | Small Text |  | Last Check Message |
 | `account_label` | Data |  | Connected As |
@@ -2931,18 +2334,8 @@ Not connected |  | Last Check Result |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `knowledge_source` | Link -> Knowledge Source | required | Knowledge Source |
-| `status` | Select -> Queued
-Scanning
-Running
-Completed
-Completed with Errors
-Failed
-Cancelled |  | Status |
-| `source_kind` | Select -> Upload
-Zip
-Directory
-S3
-SFTP |  | Source Kind |
+| `status` | Select -> Queued, Scanning, Running, Completed, Completed with Errors, Failed, Cancelled |  | Status |
+| `source_kind` | Select -> Upload, Zip, Directory, S3, SFTP |  | Source Kind |
 | `source_config` | Small Text |  | Non-secret echo of the import config (e.g. bucket and prefix) |
 | `total_items` | Int |  | Total Items |
 | `submitted_by` | Link -> User |  | Submitted By |
@@ -2962,9 +2355,7 @@ SFTP |  | Source Kind |
 |---|---|---|---|
 | `knowledge_source` | Link -> Knowledge Source | required | Knowledge Source |
 | `ingestion` | Link -> Knowledge Ingestion |  | Ingestion |
-| `input_type` | Select -> File
-Text
-URL | required | Input Type |
+| `input_type` | Select -> File, Text, URL | required | Input Type |
 | `file` | Attach |  | Indexing time depends on file size and your embedding provider's speed. If indexing times out, increase litellm_embedding_timeout in site_config (default: 600s). |
 | `file_name` | Data |  | File Name |
 | `file_type` | Data |  | File Type |
@@ -2974,22 +2365,13 @@ URL | required | Input Type |
 | `external_key` | Data |  | External Key |
 | `external_checksum` | Data |  | External Checksum |
 | `attempts` | Int |  | Attempts |
-| `skip_reason` | Select -> Duplicate
-Unchanged
-No Text
-Too Large
-Unsupported
-Unsafe |  | Skip Reason |
+| `skip_reason` | Select -> (blank), Duplicate, Unchanged, No Text, Too Large, Unsupported, Unsafe |  | Skip Reason |
 | `source_hash` | Data |  | Source Hash |
 | `chunks_created` | Int |  | Chunks Created |
 | `character_count` | Int |  | Character Count |
 | `processed_at` | Datetime |  | Processed At |
 | `error_message` | Small Text |  | Error Message |
-| `status` | Select -> Pending
-Processing
-Indexed
-Error
-Skipped |  | Status |
+| `status` | Select -> Pending, Processing, Indexed, Error, Skipped |  | Status |
 
 ## Knowledge Source
 
@@ -3001,59 +2383,32 @@ Skipped |  | Status |
 |---|---|---|---|
 | `source_name` | Data | required | Source Name |
 | `description` | Small Text |  | Description |
-| `knowledge_type` | Select -> sqlite_fts
-sqlite_vec
-sqlite_hybrid
-chroma
-pgvector
-redis
-zvec
-weaviate
-faiss
-pinecone | required | Knowledge Type |
-| `scope` | Select -> Site
-Workspace
-Agent
-Global | required | Scope |
+| `knowledge_type` | Select -> sqlite_fts, sqlite_vec, sqlite_hybrid, chroma, pgvector, redis, zvec, weaviate, faiss, pinecone | required | Knowledge Type |
+| `scope` | Select -> Site, Workspace, Agent, Global | required | Scope |
 | `embedding_model` | Data |  | LiteLLM model identifier, e.g. openai/text-embedding-3-small |
 | `vector_dimension` | Int |  | Must match the embedding model output dimensionality |
 | `embedding_provider` | Link -> AI Provider |  | AI Provider for API key resolution |
-| `chroma_mode` | Select -> File
-Server |  | File: store on disk. Server: connect to a running Chroma server. |
+| `chroma_mode` | Select -> File, Server |  | File: store on disk. Server: connect to a running Chroma server. |
 | `chroma_host` | Data |  | Hostname or IP of the Chroma server (only used in Server mode) |
 | `chroma_port` | Int |  | Port of the Chroma server (only used in Server mode) |
 | `chroma_ssl` | Check |  | Enable if your Chroma server uses HTTPS |
-| `pgvector_connection_mode` | Select -> External PostgreSQL
-Site PostgreSQL |  | External PostgreSQL is recommended for MariaDB-backed Frappe sites. Site PostgreSQL is only valid when the Frappe site database is PostgreSQL. |
+| `pgvector_connection_mode` | Select -> External PostgreSQL, Site PostgreSQL |  | External PostgreSQL is recommended for MariaDB-backed Frappe sites. Site PostgreSQL is only valid when the Frappe site database is PostgreSQL. |
 | `pgvector_table_name` | Data |  | PGVector table used for this knowledge source. Keep this stable after indexing. |
-| `pgvector_distance_metric` | Select -> cosine
-l2
-inner_product |  | Vector distance metric used for retrieval. |
+| `pgvector_distance_metric` | Select -> cosine, l2, inner_product |  | Vector distance metric used for retrieval. |
 | `pgvector_host` | Data |  | Host |
 | `pgvector_port` | Int |  | Port |
 | `pgvector_database` | Data |  | Database |
 | `pgvector_user` | Data |  | User |
 | `pgvector_password` | Password |  | Password |
-| `pgvector_sslmode` | Select -> prefer
-require
-disable
-allow
-verify-ca
-verify-full |  | SSL Mode |
-| `pgvector_index_type` | Select -> none
-hnsw
-ivfflat |  | Preferred vector index type. Backend implementation may create or validate this later. |
+| `pgvector_sslmode` | Select -> prefer, require, disable, allow, verify-ca, verify-full |  | SSL Mode |
+| `pgvector_index_type` | Select -> none, hnsw, ivfflat |  | Preferred vector index type. Backend implementation may create or validate this later. |
 | `advanced_config` | Code |  | Backend-specific tuning parameters (e.g. HNSW settings). Controlled by the backend schema. |
 | `storage_mode` | Select -> Frappe File | required | Storage Mode |
 | `sqlite_file` | Attach |  | SQLite File |
 | `sqlite_file_path` | Data |  | SQLite File Path |
 | `chunk_size` | Int |  | Chunk Size |
 | `chunk_overlap` | Int |  | Chunk Overlap |
-| `status` | Select -> Pending
-Indexing
-Ready
-Error
-Rebuilding |  | Status |
+| `status` | Select -> Pending, Indexing, Ready, Error, Rebuilding |  | Status |
 | `last_indexed_at` | Datetime |  | Last Indexed At |
 | `total_chunks` | Int |  | Total Chunks |
 | `total_inputs` | Int |  | Total Inputs |
@@ -3077,19 +2432,12 @@ Rebuilding |  | Status |
 | `enabled` | Check |  | Enabled |
 | `tool_namespace` | Data |  | Optional prefix for tool names (e.g., 'gmail' results in 'gmail.send_email') |
 | `timeout_seconds` | Int |  | Request timeout for MCP server calls |
-| `transport_type` | Select -> http
-sse | required | Transport Type |
+| `transport_type` | Select -> http, sse | required | Transport Type |
 | `server_url` | Data | required | MCP server endpoint URL (e.g., 'https://mcp.example.com/mcp') |
-| `auth_type` | Select -> none
-api_key
-bearer_token
-custom_header
-oauth |  | Auth Type |
+| `auth_type` | Select -> none, api_key, bearer_token, custom_header, oauth |  | Auth Type |
 | `auth_header_name` | Data |  | Header name for authentication (e.g., 'Authorization', 'X-API-Key') |
 | `auth_header_value` | Password |  | The API key, bearer token, or header value (stored encrypted) |
-| `oauth_status` | Select -> Not Connected
-Connected
-Token Expired |  | OAuth Status |
+| `oauth_status` | Select -> Not Connected, Connected, Token Expired |  | OAuth Status |
 | `oauth_connect_button` | Button |  | Connect |
 | `oauth_disconnect_button` | Button |  | Disconnect |
 | `oauth_scope` | Small Text |  | Space-separated OAuth scopes (e.g. 'read write'). Leave blank for provider default. |
@@ -3102,10 +2450,7 @@ Token Expired |  | OAuth Status |
 | `oauth_access_token` | Password |  | Set automatically after OAuth flow. Stored encrypted. |
 | `oauth_refresh_token` | Password |  | Set automatically after OAuth flow. Stored encrypted. |
 | `oauth_token_expires_at` | Datetime |  | Token Expires At |
-| `oauth_discovery_status` | Select -> Not Started
-In Progress
-Ready
-Failed |  | Discovery Status |
+| `oauth_discovery_status` | Select -> Not Started, In Progress, Ready, Failed |  | Discovery Status |
 | `oauth_resource_metadata_url` | Data |  | Resource Metadata URL |
 | `oauth_authorization_server` | Data |  | Authorization Server |
 | `oauth_registration_endpoint` | Data |  | Discovered DCR endpoint. |
@@ -3159,14 +2504,7 @@ Failed |  | Discovery Status |
 | `title` | Data |  | Title |
 | `description` | Small Text |  | Description |
 | `participants` | Small Text |  | Participants |
-| `status` | Select -> Draft
-Recording
-Paused
-Stopped
-Transcribing
-Summarizing
-Completed
-Failed |  | Status |
+| `status` | Select -> Draft, Recording, Paused, Stopped, Transcribing, Summarizing, Completed, Failed |  | Status |
 | `started_at` | Datetime |  | Started At |
 | `stopped_at` | Datetime |  | Stopped At |
 | `duration_seconds` | Int |  | Duration (Seconds) |
@@ -3177,10 +2515,7 @@ Failed |  | Status |
 | `summary_agent_run` | Link -> Agent Run |  | Summary Agent Run |
 | `context_prompted_at` | Datetime |  | Context Prompted At |
 | `context_completed` | Check |  | Context Completed |
-| `failed_step` | Select -> Model Not Configured
-Transcription
-Summary
-No Audio Recorded |  | Failed Step |
+| `failed_step` | Select -> (blank), Model Not Configured, Transcription, Summary, No Audio Recorded |  | Failed Step |
 | `last_error` | Small Text |  | Last Error |
 | `error_log` | Long Text |  | Error Log |
 | `is_system_owned` | Check |  | Is System Owned |
@@ -3194,8 +2529,7 @@ No Audio Recorded |  | Failed Step |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `meeting` | Link -> Meeting | required | Meeting |
-| `role` | Select -> user
-assistant | required | Role |
+| `role` | Select -> user, assistant | required | Role |
 | `applied_to_summary` | Check |  | Applied To Summary |
 | `content` | Long Text |  | Content |
 | `error` | Small Text |  | Error |
@@ -3212,11 +2546,7 @@ assistant | required | Role |
 | `meeting` | Link -> Meeting | required | Meeting |
 | `sequence` | Int |  | Sequence |
 | `audio_file` | Attach |  | Audio File |
-| `upload_status` | Select -> Pending
-Uploaded
-Transcribing
-Transcribed
-Failed |  | Upload Status |
+| `upload_status` | Select -> Pending, Uploaded, Transcribing, Transcribed, Failed |  | Upload Status |
 | `client_started_at` | Datetime |  | Client Started At |
 | `duration_seconds` | Float |  | Duration (Seconds) |
 | `transcript_text` | Long Text |  | Transcript Text |
@@ -3236,26 +2566,14 @@ Failed |  | Upload Status |
 | `description` | Small Text |  | What this policy is for and what it does — shown to whoever is choosing a policy for an agent. |
 | `enabled` | Check |  | Enabled |
 | `agent` | Link -> Agent |  | Agent |
-| `scope_type` | Select -> Conversation
-User
-Role
-Agent
-Workspace
-Site
-Global | required | The bucket memory records are grouped under (a single conversation, a user, a role, an agent, a workspace, a site, or globally). Combined with the Allow *Scope Write toggles below to decide who can write into that bucket. |
+| `scope_type` | Select -> Conversation, User, Role, Agent, Workspace, Site, Global | required | The bucket memory records are grouped under (a single conversation, a user, a role, an agent, a workspace, a site, or globally). Combined with the Allow *Scope Write toggles below to decide who can write into that bucket. |
 | `scope_key` | Data |  | Optional fixed scope key. If empty, the runtime context (current user, agent, or site) decides the key at conversation time. |
-| `capture_mode` | Select -> Manual
-Agent Suggested
-Automatic | required | Manual: only explicit user or tool-call writes create memory. Agent Suggested: a background job proposes records after each run and they always land as Draft for approval. Automatic: same background extraction, but records follow this policy's normal Approval Required / Default Status handling below. |
+| `capture_mode` | Select -> Manual, Agent Suggested, Automatic | required | Manual: only explicit user or tool-call writes create memory. Agent Suggested: a background job proposes records after each run and they always land as Draft for approval. Automatic: same background extraction, but records follow this policy's normal Approval Required / Default Status handling below. |
 | `learning_agent` | Link -> Agent |  | Optional dedicated agent that runs background memory extraction (used when Capture Mode is Agent Suggested or Automatic) instead of the conversation's own agent. |
 | `approval_required` | Check |  | When checked, every newly captured record is forced to Draft status regardless of Default Status below, and must be approved by a user before it becomes Active. Turn off to trust captured memory automatically. |
-| `default_status` | Select -> Draft
-Active | required | Status assigned to newly captured records when Approval Required is off. Ignored (records are always Draft) while Approval Required is checked. |
+| `default_status` | Select -> Draft, Active | required | Status assigned to newly captured records when Approval Required is off. Ignored (records are always Draft) while Approval Required is checked. |
 | `allowed_record_types` | Small Text |  | Optional newline-separated list of record types this policy may capture. Each line must exactly match one of Memory Record's Record Type options (currently: Fact, Preference, Research Note, Decision, Extracted Data, State, Summary, Policy Hint, Observation, Insight, Custom). A value that does not match one of those options is never usable: every save attempt using it is silently rejected (the agent's tool call returns a normal failure result, not an error, so nothing looks broken in the UI, and no record is ever created). Leave empty to allow all record types. |
-| `inject_mode` | Select -> Never
-Relevant Only
-Always
-Tool Only | required | Controls whether and how memory is pulled back into the agent's context at read time. Never: memory is never added to the prompt. Relevant Only: only records relevant to the current turn are auto-injected. Always: every active memory record for the scope is auto-injected on every turn. Tool Only: nothing is auto-injected; the agent must call a memory search tool to read it. |
+| `inject_mode` | Select -> Never, Relevant Only, Always, Tool Only | required | Controls whether and how memory is pulled back into the agent's context at read time. Never: memory is never added to the prompt. Relevant Only: only records relevant to the current turn are auto-injected. Always: every active memory record for the scope is auto-injected on every turn. Tool Only: nothing is auto-injected; the agent must call a memory search tool to read it. |
 | `max_records` | Int |  | Maximum number of memory records auto-injected into the prompt for a single turn (only applies when Inject Mode is Relevant Only or Always). 0 means inject nothing. |
 | `token_budget` | Int |  | Maximum tokens of memory content allowed into the prompt per turn (only applies when Inject Mode is Relevant Only or Always). Records are added until this budget is used up, then the rest are dropped. |
 | `allow_agent_write` | Check |  | Lets the agent itself write memory records via a tool call, not just users. If unchecked, every write attempt under this policy is blocked, regardless of the scope toggles below. |
@@ -3279,49 +2597,17 @@ Tool Only | required | Controls whether and how memory is pulled back into the a
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `title` | Data | required | Title |
-| `record_type` | Select -> Fact
-Preference
-Research Note
-Decision
-Extracted Data
-State
-Summary
-Policy Hint
-Observation
-Insight
-Custom | required | Record Type |
-| `status` | Select -> Draft
-Active
-Archived
-Expired
-Superseded
-Rejected | required | Status |
-| `scope_type` | Select -> Conversation
-User
-Role
-Agent
-Workspace
-Site
-Global | required | Scope Type |
+| `record_type` | Select -> Fact, Preference, Research Note, Decision, Extracted Data, State, Summary, Policy Hint, Observation, Insight, Custom | required | Record Type |
+| `status` | Select -> Draft, Active, Archived, Expired, Superseded, Rejected | required | Status |
+| `scope_type` | Select -> Conversation, User, Role, Agent, Workspace, Site, Global | required | Scope Type |
 | `scope_key` | Data | required | Concrete scope identifier. |
-| `visibility` | Select -> Private
-Shared with Agent
-Shared with Role
-Site
-Global | required | Visibility |
+| `visibility` | Select -> Private, Shared with Agent, Shared with Role, Site, Global | required | Visibility |
 | `summary_text` | Text Editor | required | Summary Text |
 | `data_json` | JSON |  | Canonical structured payload for this memory/data record. |
 | `agent` | Link -> Agent |  | Agent |
 | `conversation` | Link -> Agent Conversation |  | Conversation |
 | `run` | Link -> Agent Run |  | Run |
-| `source_type` | Select -> Conversation
-Run
-Manual
-Event
-Scheduled
-Imported
-Tool Output
-Extracted | required | Source Type |
+| `source_type` | Select -> Conversation, Run, Manual, Event, Scheduled, Imported, Tool Output, Extracted | required | Source Type |
 | `source_message` | Data |  | Source Message |
 | `raw_context_excerpt` | Long Text |  | Raw Context Excerpt |
 | `confidence` | Float |  | Confidence |
@@ -3335,11 +2621,7 @@ Extracted | required | Source Type |
 | `promote_to_knowledge` | Check |  | Promote to Knowledge |
 | `knowledge_source` | Link -> Knowledge Source |  | Knowledge Source |
 | `knowledge_input` | Link -> Knowledge Input |  | Knowledge Input |
-| `projection_status` | Select -> Not Indexed
-Queued
-Projected
-Error
-Removed |  | Projection Status |
+| `projection_status` | Select -> Not Indexed, Queued, Projected, Error, Removed |  | Projection Status |
 | `last_projected_at` | Datetime |  | Last Projected At |
 | `projection_error` | Small Text |  | Projection Error |
 
@@ -3364,9 +2646,7 @@ Removed |  | Projection Status |
 |---|---|---|---|
 | `host_or_cidr` | Data | required | Allowed destination hostname, IP address, or CIDR range (e.g. api.example.com or 10.0.0.0/8). |
 | `port_range` | Data |  | Optional allowed port or port range (e.g. 443 or 1000-2000). Leave blank to allow any port. |
-| `protocol` | Select -> https
-http
-tcp |  | Protocol |
+| `protocol` | Select -> https, http, tcp |  | Protocol |
 
 ## OpenAI Settings (single)
 
@@ -3378,11 +2658,8 @@ tcp |  | Protocol |
 |---|---|---|---|
 | `provider` | Link -> AI Provider |  | Provider |
 | `api_url` | Data |  | API URL |
-| `method` | Select -> POST
-GET |  | Method |
-| `auth_type` | Select -> Bearer Token
-API Key Header
-None |  | Auth Type |
+| `method` | Select -> POST, GET |  | Method |
+| `auth_type` | Select -> Bearer Token, API Key Header, None |  | Auth Type |
 | `file_param` | Data |  | File Param |
 | `model` | Data |  | Model |
 | `enabled` | Check |  | Enabled |
@@ -3401,14 +2678,8 @@ None |  | Auth Type |
 | `title` | Data | required | Title |
 | `skill_category` | Link -> Skill Category |  | Skill Category |
 | `description` | Small Text |  | Description |
-| `status` | Select -> Draft
-Active
-Error
-Disabled | required | Status |
-| `source_type` | Select -> Local
-Git
-Common Destination
-App Provided | required | Source Type |
+| `status` | Select -> Draft, Active, Error, Disabled | required | Status |
+| `source_type` | Select -> Local, Git, Common Destination, App Provided | required | Source Type |
 | `auto_load` | Check |  | If checked, this skill is loaded automatically when attached to an agent in Mandatory mode. |
 | `skill_icon` | Data |  | Skill Icon |
 | `source_url` | Data |  | Git URL or common destination URL this skill was imported from. |
@@ -3446,8 +2717,7 @@ App Provided | required | Source Type |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `skill` | Link -> Skill |  | Skill |
-| `status` | Select -> Success
-Error | required | Status |
+| `status` | Select -> Success, Error | required | Status |
 | `source_url` | Data |  | Source URL |
 | `source_ref` | Data |  | Source Ref |
 | `error_message` | Small Text |  | Error Message |
@@ -3461,8 +2731,7 @@ Error | required | Status |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `knowledge_source` | Link -> Knowledge Source | required | Knowledge Source |
-| `mode` | Select -> Mandatory
-Optional | required | Mode |
+| `mode` | Select -> Mandatory, Optional | required | Mode |
 | `max_chunks` | Int |  | Max Chunks |
 | `token_budget` | Int |  | Token Budget |
 | `description` | Small Text |  | Description |
@@ -3487,8 +2756,7 @@ Optional | required | Mode |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `prompt` | Link -> Agent Prompt | required | Prompt |
-| `usage` | Select -> System
-User | required | Usage |
+| `usage` | Select -> System, User | required | Usage |
 
 ## Skill Tool (child table)
 
@@ -3511,20 +2779,12 @@ User | required | Usage |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `title` | Data | required | Title |
-| `purpose` | Select -> answer
-orders
-support
-bookings
-updates
-team
-custom |  | Purpose |
-| `status` | Select -> Live
-Paused |  | Status |
+| `purpose` | Select -> answer, orders, support, bookings, updates, team, custom |  | Purpose |
+| `status` | Select -> Live, Paused |  | Status |
 | `test_mode` | Check |  | A test-mode solution is always kept Paused. |
 | `description` | Small Text |  | Description |
 | `solution_owner` | Link -> User |  | Owner |
-| `primary_target_type` | Select -> Agent
-Flow |  | Primary target |
+| `primary_target_type` | Select -> (blank), Agent, Flow |  | Primary target |
 | `primary_agent` | Link -> Agent |  | Agent |
 | `primary_flow` | Link -> Flow Definition |  | Flow |
 
@@ -3541,8 +2801,7 @@ Flow |  | Primary target |
 | `host` | Data | required | Host |
 | `port` | Int | required | Port |
 | `username` | Data | required | Username |
-| `auth_method` | Select -> Password
-Private Key | required | Auth Method |
+| `auth_method` | Select -> Password, Private Key | required | Auth Method |
 | `password` | Password |  | Password |
 | `private_key` | Password |  | Private Key |
 | `private_key_passphrase` | Password |  | Private Key Passphrase |
@@ -3566,9 +2825,7 @@ Private Key | required | Auth Method |
 |---|---|---|---|
 | `gateway` | Link -> Gateway | required | Gateway |
 | `kind` | Data | required | Kind |
-| `state` | Select -> Open
-Decided
-Expired | required | State |
+| `state` | Select -> Open, Decided, Expired | required | State |
 | `expires_at` | Datetime | required | Expires at |
 | `intended_user` | Link -> User |  | Intended user |
 | `tenant_id` | Data |  | Tenant ID |
@@ -3589,9 +2846,7 @@ Expired | required | State |
 | `gateway` | Link -> Gateway | required | Gateway |
 | `tenant_id` | Data | required | Tenant ID |
 | `conversation_id` | Data | required | Conversation ID |
-| `conversation_type` | Select -> personal
-channel
-groupChat | required | Conversation type |
+| `conversation_type` | Select -> personal, channel, groupChat | required | Conversation type |
 | `installed` | Check |  | Installed |
 | `last_seen_at` | Datetime |  | Last seen at |
 | `service_url` | Data |  | Service URL |
@@ -3612,9 +2867,7 @@ groupChat | required | Conversation type |
 | `allowed_tenants` | Small Text |  | One Microsoft Entra tenant ID (GUID) per line. Leave empty to allow only the bot's home tenant. |
 | `bot_handle` | Data |  | Bot handle |
 | `app_package_version` | Data |  | App package version |
-| `private_output_policy` | Select -> Always private
-Private when records touched
-Channel |  | Private output policy |
+| `private_output_policy` | Select -> Always private, Private when records touched, Channel |  | Private output policy |
 | `help_text_override` | Small Text |  | Help text override |
 
 ## Teams Outbound Message
@@ -3626,14 +2879,8 @@ Channel |  | Private output policy |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `gateway` | Link -> Gateway | required | Gateway |
-| `kind` | Select -> reply
-card
-card_update
-proactive | required | Kind |
-| `status` | Select -> Pending
-Sent
-Failed
-Dead | required | Status |
+| `kind` | Select -> reply, card, card_update, proactive | required | Kind |
+| `status` | Select -> Pending, Sent, Failed, Dead | required | Status |
 | `idempotency_key` | Data | required | Idempotency key |
 | `conversation_ref` | Data |  | Conversation reference |
 | `conversation_id` | Data |  | Conversation ID |
@@ -3678,9 +2925,7 @@ Dead | required | Status |
 | `telegram_user_id` | Data | required | Telegram User ID |
 | `frappe_user` | Link -> User | required | Frappe User |
 | `gateway` | Link -> Gateway | required | Gateway |
-| `role_scope` | Select -> Viewer
-Operator
-Admin | required | Role Scope |
+| `role_scope` | Select -> Viewer, Operator, Admin | required | Role Scope |
 | `is_active` | Check |  | Active |
 | `telegram_username` | Data |  | Telegram Username |
 | `chat_id` | Data |  | Private Chat ID |
@@ -3699,20 +2944,11 @@ Admin | required | Role Scope |
 | `gateway` | Link -> Gateway |  | Limit this template to one Telegram gateway. Leave empty to allow all Telegram gateways. |
 | `is_active` | Check |  | Active |
 | `language` | Data |  | Optional language code, for example en or pt-BR. |
-| `parse_mode` | Select -> Plain
-HTML
-MarkdownV2 |  | Text formatting |
+| `parse_mode` | Select -> Plain, HTML, MarkdownV2 |  | Text formatting |
 | `description` | Small Text |  | What this template is for. Shown to agents choosing a template. |
 | `body` | Long Text |  | The message. Use {{name}} to insert a variable. |
 | `variables` | Table -> Telegram Template Variable |  | Variables |
-| `media_type` | Select -> none
-photo
-video
-animation
-document
-audio
-voice
-sticker |  | Media type |
+| `media_type` | Select -> none, photo, video, animation, document, audio, voice, sticker |  | Media type |
 | `media` | Attach |  | File sent with the message. |
 | `buttons_json` | Code |  | Optional buttons, in the same JSON format agents use for telegram-buttons. |
 | `last_used_at` | Datetime |  | Last used |
@@ -3741,10 +2977,8 @@ sticker |  | Media type |
 | `template` | Data |  | Template |
 | `language` | Data |  | Language |
 | `solution` | Link -> Solution |  | Solution |
-| `kind` | Select -> Owner
-User |  | Kind |
-| `source` | Select -> Declared
-Observed |  | Source |
+| `kind` | Select -> Owner, User |  | Kind |
+| `source` | Select -> Declared, Observed |  | Source |
 
 ## Voice Engine
 
@@ -3756,8 +2990,7 @@ Observed |  | Source |
 |---|---|---|---|
 | `engine_key` | Data | required | Stable identifier the engine registers itself under (e.g. elevenlabs_convai). |
 | `label` | Data | required | Label |
-| `kind` | Select -> composed
-realtime |  | composed = HUF runs the loop over its own STT/TTS. realtime = the provider runs the conversation loop. |
+| `kind` | Select -> (blank), composed, realtime |  | composed = HUF runs the loop over its own STT/TTS. realtime = the provider runs the conversation loop. |
 | `provider` | Link -> AI Provider |  | Provider |
 | `enabled` | Check |  | Enabled |
 
@@ -3778,11 +3011,7 @@ realtime |  | composed = HUF runs the loop over its own STT/TTS. realtime = the 
 | `managed_by_user` | Data |  | The user who created the audience through the external API; only this user (or a System Manager) may change it. |
 | `external_key` | Small Text |  | Recent refresh keys |
 | `consent_source` | Data | required | For example: website sign-up form, checkout opt-in, in-store card. |
-| `consent_basis` | Select -> opt-in form
-checkout
-in-store
-inbound message
-import with attestation | required | How consent was collected |
+| `consent_basis` | Select -> opt-in form, checkout, in-store, inbound message, import with attestation | required | How consent was collected |
 | `purpose_marketing` | Check |  | Marketing messages |
 | `purpose_utility` | Check |  | Updates and utility messages |
 | `purpose_events` | Check |  | Events and reminders |
@@ -3819,14 +3048,7 @@ import with attestation | required | How consent was collected |
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `title` | Data | required | Title |
-| `status` | Select -> Draft
-Scheduled
-Queued
-Running
-Paused
-Completed
-Cancelled
-Failed |  | Status |
+| `status` | Select -> Draft, Scheduled, Queued, Running, Paused, Completed, Cancelled, Failed |  | Status |
 | `pause_reason` | Data |  | Pause reason |
 | `acknowledged_warnings` | Small Text |  | Acknowledged warnings |
 | `resumed_by` | Data |  | Resumed by |
@@ -3836,8 +3058,7 @@ Failed |  | Status |
 | `template_name` | Data |  | Template name |
 | `language_code` | Data |  | Language |
 | `category` | Data |  | MARKETING \| UTILITY \| AUTHENTICATION, snapshot at create/start. |
-| `send_via` | Select -> messages
-marketing_messages |  | marketing_messages = Meta Marketing Messages API (MARKETING templates only; needs MM API onboarding). |
+| `send_via` | Select -> messages, marketing_messages |  | marketing_messages = Meta Marketing Messages API (MARKETING templates only; needs MM API onboarding). |
 | `audiences` | Table -> WhatsApp Broadcast Audience |  | Audiences |
 | `body_params` | JSON |  | Default body params |
 | `header_params` | JSON |  | Default header params |
@@ -3867,8 +3088,7 @@ marketing_messages |  | marketing_messages = Meta Marketing Messages API (MARKET
 | `skipped` | Int |  | Skipped |
 | `fallback_channels` | Small Text |  | Ordered JSON list, e.g. ["sms","email"]. Needs fallback_body. |
 | `fallback_body` | Text |  | Plain text sent on fallback legs (required; never derived from the template). |
-| `fallback_body_kind` | Select -> marketing
-transactional |  | marketing needs an explicit marketing opt-in on each channel; transactional does not. Never otp/utility. |
+| `fallback_body_kind` | Select -> (blank), marketing, transactional |  | marketing needs an explicit marketing opt-in on each channel; transactional does not. Never otp/utility. |
 | `fallback_sms_gateway` | Link -> Gateway |  | Fallback SMS gateway |
 | `fallback_email_gateway` | Link -> Gateway |  | Fallback email gateway |
 
@@ -3881,8 +3101,7 @@ transactional |  | marketing needs an explicit marketing opt-in on each channel;
 | Fieldname | Type | Required | Description |
 |---|---|---|---|
 | `audience` | Link -> WhatsApp Audience | required | Audience |
-| `tag_filter_mode` | Select -> any
-all |  | Tag match |
+| `tag_filter_mode` | Select -> any, all |  | Tag match |
 | `tags` | JSON |  | Tags |
 | `exclude` | Check |  | Exclude these contacts |
 
@@ -3896,15 +3115,7 @@ all |  | Tag match |
 |---|---|---|---|
 | `broadcast` | Link -> WhatsApp Broadcast | required | Broadcast |
 | `recipient` | Data | required | Digits-only E.164 phone, or BSUID. |
-| `status` | Select -> queued
-sending
-sent
-delivered
-read
-failed
-deferred
-unknown
-skipped |  | Status |
+| `status` | Select -> queued, sending, sent, delivered, read, failed, deferred, unknown, skipped |  | Status |
 | `skip_reason` | Data |  | Skip reason |
 | `params` | JSON |  | Overrides Broadcast default params: {body:[...]\|{...}, header:..., buttons:[...]} |
 | `wamid` | Data |  | Message ID (wamid) |
@@ -3923,8 +3134,7 @@ skipped |  | Status |
 | `failed_at` | Datetime |  | Failed at |
 | `fallback_channels` | Small Text |  | Ordered JSON list, e.g. ["sms","email"]. Needs fallback_body. |
 | `fallback_body` | Text |  | Plain text sent on fallback legs (required; never derived from the template). |
-| `fallback_body_kind` | Select -> marketing
-transactional |  | marketing needs an explicit marketing opt-in on each channel; transactional does not. Never otp/utility. |
+| `fallback_body_kind` | Select -> (blank), marketing, transactional |  | marketing needs an explicit marketing opt-in on each channel; transactional does not. Never otp/utility. |
 | `fallback_sms_gateway` | Link -> Gateway |  | Fallback SMS gateway |
 | `fallback_email_gateway` | Link -> Gateway |  | Fallback email gateway |
 | `fallback_email` | Data |  | Fallback email |
@@ -3952,18 +3162,14 @@ transactional |  | marketing needs an explicit marketing opt-in on each channel;
 | `max_attempts` | Data |  | After this many tries a recipient is marked failed. Leave blank to use the default (5). |
 | `auth_defer_seconds` | Data |  | The recipient is retried after this delay. Leave blank to use the default (300). |
 | `gateway_down_defer_seconds` | Data |  | The recipient is retried after this delay. Leave blank to use the default (300). |
-| `held_throttle_enabled` | Select -> On
-Off |  | Cuts speed to a quarter while many messages are held for quality assessment. Leave blank to use the default (True). |
+| `held_throttle_enabled` | Select -> (blank), On, Off |  | Cuts speed to a quarter while many messages are held for quality assessment. Leave blank to use the default (True). |
 | `held_ratio_limit` | Data |  | Share of recent sends held by Meta before sending slows. Leave blank to use the default (0.3). |
 | `held_window` | Data |  | How many recent sends are examined. Leave blank to use the default (50). |
 | `min_held_sample` | Data |  | Avoids slowing on one held message out of two. Leave blank to use the default (10). |
-| `one_active_per_gateway` | Select -> On
-Off |  | On: only one broadcast sends from a gateway at a time. Off: broadcasts run side by side and share the gateway's sending speed and its 24-hour contact budget. Leave blank to use the default (True). |
+| `one_active_per_gateway` | Select -> (blank), On, Off |  | On: only one broadcast sends from a gateway at a time. Off: broadcasts run side by side and share the gateway's sending speed and its 24-hour contact budget. Leave blank to use the default (True). |
 | `concurrent_broadcast_max` | Int |  | Only used when one running broadcast per gateway is off. Blank or 0 = no limit. Otherwise 2 to 50. |
-| `require_typed_count` | Select -> On
-Off |  | The start step asks for the queued count (callers using API keys skip the typing). Leave blank to use the default (True). |
-| `require_consent_attestation` | Select -> On
-Off |  | Meta requires opt-in for business-initiated messages; this box is Huf's record of it. Leave blank to use the default (True). |
+| `require_typed_count` | Select -> (blank), On, Off |  | The start step asks for the queued count (callers using API keys skip the typing). Leave blank to use the default (True). |
+| `require_consent_attestation` | Select -> (blank), On, Off |  | Meta requires opt-in for business-initiated messages; this box is Huf's record of it. Leave blank to use the default (True). |
 | `rate_create_broadcast` | Data |  | Requests allowed per minute for this action, per caller address. Leave blank to use the default (60). |
 | `rate_add_recipients` | Data |  | Requests allowed per minute for this action, per caller address. Leave blank to use the default (60). |
 | `rate_remove_recipient` | Data |  | Requests allowed per minute for this action, per caller address. Leave blank to use the default (120). |
@@ -4031,11 +3237,7 @@ Off |  | Meta requires opt-in for business-initiated messages; this box is Huf's
 | `gateway` | Link -> Gateway | required | Gateway |
 | `conversation` | Link -> Channel Conversation |  | Conversation |
 | `contact_handle` | Data |  | Contact handle |
-| `status` | Select -> Draft
-Confirmed
-Paid
-Cancelled
-Shipped | required | Status |
+| `status` | Select -> Draft, Confirmed, Paid, Cancelled, Shipped | required | Status |
 | `payment_status` | Data |  | Payment status |
 | `items` | Table -> WhatsApp Order Item |  | Items |
 | `total` | Float |  | Total |
@@ -4073,8 +3275,7 @@ Shipped | required | Status |
 | `agent_run` | Data |  | Agent run |
 | `recipient` | Data |  | Recipient |
 | `action` | Data |  | Action |
-| `status` | Select -> Pending
-Sent |  | Status |
+| `status` | Select -> Pending, Sent |  | Status |
 | `message_id` | Data |  | WhatsApp message id |
 | `claimed_at` | Datetime |  | Claimed at |
 | `expires_at` | Datetime |  | Expires at |
@@ -4110,16 +3311,10 @@ Sent |  | Status |
 | `language_code` | Data | required | Language code |
 | `category` | Data |  | Category |
 | `whatsapp_account` | Data |  | WhatsApp Account |
-| `status` | Select -> Draft
-Pending Review
-Submitting
-Approved & Submitted
-Rejected
-Failed |  | Status |
+| `status` | Select -> Draft, Pending Review, Submitting, Approved & Submitted, Rejected, Failed |  | Status |
 | `payload` | JSON |  | Create payload |
 | `requested_by` | Data |  | Requested by |
-| `requested_via` | Select -> User
-Agent run |  | Requested via |
+| `requested_via` | Select -> User, Agent run |  | Requested via |
 | `agent_run` | Data |  | Agent run |
 | `reviewed_by` | Data |  | Reviewed by |
 | `reviewed_at` | Datetime |  | Reviewed at |
@@ -4139,11 +3334,9 @@ Agent run |  | Requested via |
 | `whatsapp_account` | Data |  | WhatsApp Account |
 | `template` | Data | required | Template |
 | `template_id` | Data |  | Meta template ID |
-| `created_via` | Select -> Huf
-Meta sync |  | Created via |
+| `created_via` | Select -> (blank), Huf, Meta sync |  | Created via |
 | `last_synced_at` | Datetime |  | Last synced at |
-| `parameter_format` | Select -> POSITIONAL
-NAMED |  | Parameter format |
+| `parameter_format` | Select -> (blank), POSITIONAL, NAMED |  | Parameter format |
 | `header_format` | Data |  | Full Meta header format (TEXT, IMAGE, VIDEO, DOCUMENT, LOCATION). |
 | `ttl_seconds` | Int |  | Message TTL (seconds) |
 | `named_samples` | JSON |  | Named samples |

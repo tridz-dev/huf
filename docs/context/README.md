@@ -28,7 +28,7 @@ below; if you're browsing directly, match your task's area to the "Read first" c
 | What | File | Regenerate with |
 |---|---|---|
 | DocTypes: fields, types, links | [`reference/doctypes.generated.md`](../reference/doctypes.generated.md) | `python3 docs/reference/generate_doctypes.py` |
-| Integration tools: params, function paths | [`reference/tools.generated.md`](../reference/tools.generated.md) | `python3 docs/reference/generate_tools.py` |
+| Integration tools: params, function paths | [`reference/tools.generated.md`](../reference/tools.generated.md) | See `AGENTS.md` for the v16 bench regeneration command |
 
 **Never hand-edit a `.generated.md` file or copy its content into `AGENTS.md` / an architecture
 doc.** If a field or tool looks wrong, fix the source (schema or registry) and regenerate.
