@@ -50,7 +50,6 @@ export function MessageContentWithArtifacts({ content, messageId }: MessageConte
 					key={`${messageId}-jsx-${idx}`}
 					preview={preview}
 					messageId={messageId}
-					previewContent={parsed}
 				/>
 			))}
 
@@ -63,7 +62,6 @@ export function MessageContentWithArtifacts({ content, messageId }: MessageConte
 					key={`${messageId}-${artifact.id}`}
 					artifact={artifact}
 					messageId={messageId}
-					previewContent={parsed}
 				/>
 			))}
 		</>

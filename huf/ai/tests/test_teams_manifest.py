@@ -251,7 +251,8 @@ class TestModule(SupportCase):
 				assert json.loads(manifest)["bots"][0]["botId"] == APP
 				assert SECRET not in manifest and "app_password" not in manifest
 				assert all(SECRET.encode() not in z.read(n) for n in z.namelist())
-				assert "huf.acme.io" in json.loads(manifest)["validDomains"]
+				valid_domains = json.loads(manifest)["validDomains"]
+				assert "huf.acme.io" in valid_domains
 
 	def test_download_requires_app_id(self):
 		monkeypatch = self.monkeypatch
