@@ -2,7 +2,11 @@
 """Generate docs/reference/tools.generated.md from the live integration tool registry.
 
 Regenerate whenever tools change:
-    python3 docs/reference/generate_tools.py
+    PYTHONPATH="$PWD:$HUF_FRAPPE_APP_PATH" \
+        "$HUF_BENCH_ROOT/env/bin/python" docs/reference/generate_tools.py
+
+Run from the repository root. Set HUF_FRAPPE_APP_PATH to the Frappe app directory
+and HUF_BENCH_ROOT to a v16 bench whose environment has the app dependencies.
 
 Source of truth is huf/ai/tools/_registry.py:ALL_INTEGRATION_TOOLS — this covers the
 per-integration tools (Slack, GitHub, Google, ERPNext, ...). It does NOT cover the small set of
@@ -18,6 +22,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 REGISTRY_PATH = ROOT / "huf" / "ai" / "tools" / "_registry.py"
 OUT = ROOT / "docs" / "reference" / "tools.generated.md"
 
@@ -38,7 +43,8 @@ def render(tools):
         "# Integration tool reference (generated)",
         "",
         "**Generated file — do not hand-edit.** Regenerate with "
-        "`python3 docs/reference/generate_tools.py`. Source of truth is "
+        "`PYTHONPATH=\"$PWD:$HUF_FRAPPE_APP_PATH\" \"$HUF_BENCH_ROOT/env/bin/python\" "
+        "docs/reference/generate_tools.py`. Source of truth is "
         "`huf/ai/tools/_registry.py` (`ALL_INTEGRATION_TOOLS`); if this file and the registry "
         "ever disagree, the registry wins and this file is stale — regenerate it.",
         "",
