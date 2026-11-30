@@ -46,10 +46,10 @@ export function PresetSelector<V extends string = string>({ presets, value, onCh
           return (
             <button key={o.value} ref={(el) => { refs.current[i] = el; }} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1}
               onClick={() => onChange(o.value)} onKeyDown={(e) => onKey(e, i)}
-              className={cn('rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              className={cn('flex flex-col items-start rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 on ? 'border-signal bg-signal/5' : 'border-line bg-panel hover:bg-paper-deep')}>
-              <span className="flex items-center gap-1.5 text-ui-text font-medium text-ink">
-                {o.label}
+              <span className="flex w-full flex-wrap items-baseline gap-x-1.5 text-ui-text font-medium text-ink">
+                <span>{o.label}</span>
                 {o.recommended && <span className="text-meta font-normal text-signal-ink">Recommended</span>}
               </span>
               {o.description && <span className="mt-0.5 block text-micro text-steel">{o.description}</span>}
