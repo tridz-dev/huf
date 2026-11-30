@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useForm, FormProvider } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodFormResolver } from '@/lib/forms/zodFormResolver';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -38,7 +38,7 @@ export function CreateSourceDialog({ open, onOpenChange, agent, initialAddTab }:
   const [linked, setLinked] = useState<unknown>(null);
 
   const form = useForm<KnowledgeSourceFormValues>({
-    resolver: zodResolver(knowledgeSourceFormSchema),
+    resolver: zodFormResolver(knowledgeSourceFormSchema),
     defaultValues: CREATE_SOURCE_DEFAULTS,
     mode: 'onChange',
   });

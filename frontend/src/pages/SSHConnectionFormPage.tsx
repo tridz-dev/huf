@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodFormResolver } from '@/lib/forms/zodFormResolver';
 import { toast } from 'sonner';
 import { Form, FormField, FormItem, FormLabel, FormControl, FormDescription, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
@@ -56,7 +56,7 @@ export function SSHConnectionFormPage() {
   const [connectionDoc, setConnectionDoc] = useState<SSHConnectionDoc | null>(null);
 
   const form = useForm<SSHConnectionFormValues>({
-    resolver: zodResolver(sshConnectionSchema),
+    resolver: zodFormResolver(sshConnectionSchema),
     defaultValues: {
       display_name: '',
       enabled: true,

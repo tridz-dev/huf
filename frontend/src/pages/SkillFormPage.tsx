@@ -2,7 +2,7 @@ import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodFormResolver } from '@/lib/forms/zodFormResolver';
 import { toast } from 'sonner';
 import { Form } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
@@ -123,7 +123,7 @@ export function SkillFormPage() {
   const [mcpOptions, setMcpOptions] = useState<MCPServerDoc[]>([]);
 
   const form = useForm<SkillFormValues>({
-    resolver: zodResolver(skillFormSchema),
+    resolver: zodFormResolver(skillFormSchema),
     defaultValues: mapDocToFormValues({}),
   });
 
