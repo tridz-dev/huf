@@ -132,13 +132,14 @@ class TestModule(SupportCase):
 		assert "could not find that channel" in s and BOT not in s
 
 
-def test_channel_cache_is_per_token(monkeypatch):
-	slack._CHANNEL_CACHE.clear()
-	m = http(monkeypatch, {"ok": True, "channels": [{"id": "C0123456789", "name": "g"}]})
-	slack.fetch_channels(BOT)
-	slack.fetch_channels(BOT)
-	assert m.call_count == 1
-	slack.fetch_channels(USER)
-	assert m.call_count == 2
-	assert set(slack._CHANNEL_CACHE) == {BOT, USER}
-	slack._CHANNEL_CACHE.clear()
+	def test_channel_cache_is_per_token(self):
+		monkeypatch = self.monkeypatch
+		slack._CHANNEL_CACHE.clear()
+		self.addCleanup(slack._CHANNEL_CACHE.clear)
+		m = http(monkeypatch, {"ok": True, "channels": [{"id": "C0123456789", "name": "g"}]})
+		slack.fetch_channels(BOT)
+		slack.fetch_channels(BOT)
+		assert m.call_count == 1
+		slack.fetch_channels(USER)
+		assert m.call_count == 2
+		assert set(slack._CHANNEL_CACHE) == {BOT, USER}
