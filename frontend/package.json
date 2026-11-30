@@ -131,7 +131,8 @@
     "vite": "^6.4.3",
     "react-router": "7.18.3",
     "minimatch": "^11.0.9",
-    "serialize-javascript": "^7.1.4"
+    "serialize-javascript": "^7.1.4",
+    "katex": "0.18.4"
   },
   "//resolutions": "Yarn 1 equivalent of `overrides` above — keep the two in sync. bench get-app runs `yarn install --check-files`, which ignores `overrides` and otherwise resolves vite@8 nested under vitest, failing to link.",
   "resolutions": {
@@ -146,6 +147,7 @@
     "vite": "^6.4.3",
     "react-router": "7.18.3",
     "minimatch": "^11.0.9",
-    "serialize-javascript": "^7.1.4"
+    "serialize-javascript": "^7.1.4",
+    "katex": "0.18.4"
   }
 }
