@@ -3,7 +3,8 @@ Slack integration tools for sending messages and managing channels.
 Uses HUF Integration Settings for credential management.
 """
 
-import hashlib
+import hmac
+import secrets
 import json
 import re
 import time
@@ -74,8 +75,13 @@ class SlackChannelError(Exception):
 	"""A channel could not be resolved; the message is safe to show to users."""
 
 
+# Per-process random key: the cache key is in-memory only (never persisted or compared across
+# processes), so a keyed HMAC avoids a bare hash of the token and needs no migration.
+_CACHE_KEY_SECRET = secrets.token_bytes(32)
+
+
 def _cache_key(token: str) -> str:
-	return hashlib.sha256(token.encode()).hexdigest()[:16]
+	return hmac.new(_CACHE_KEY_SECRET, token.encode(), "sha256").hexdigest()[:16]
 
 
 def fetch_channels(token: str, force: bool = False, timeout: float = 30, deadline: float | None = None) -> list[dict]:
