@@ -1,13 +1,17 @@
 import { FormField, FormItem, FormLabel, FormControl, FormDescription, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Combobox } from '@/components/ui/combobox';
 import { Checkbox } from '@/components/ui/checkbox';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { ChevronDown } from 'lucide-react';
 import { UseFormReturn } from 'react-hook-form';
-import { useMemo } from 'react';
-import { knowledgeTypes, knowledgeScopes, knowledgeStorageModes, chromaModes, isVectorKnowledgeType } from '@/data/knowledge';
+import { useMemo, useState } from 'react';
+import { cn } from '@/lib/utils';
+import { knowledgeTypes, knowledgeScopes, knowledgeTypePresets, chromaModes, isVectorKnowledgeType } from '@/data/knowledge';
+import type { KnowledgeTypePresetId } from '@/data/knowledge';
 import { linkRoutes } from '@/lib/link-routes';
 import type { KnowledgeSourceFormValues } from './types';
 import { AdvancedConfigFields } from './AdvancedConfigFields';
@@ -19,71 +23,124 @@ interface ProviderOption {
 
 interface GeneralTabProps {
   form: UseFormReturn<KnowledgeSourceFormValues>;
-  isNew: boolean;
   providers?: ProviderOption[];
 }
 
-export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
+const scopeDescriptions: Record<string, string> = {
+  Site: 'Only agents and users on this site can query this knowledge base.',
+  Workspace: 'Shared across agents within the same workspace on this site.',
+  Agent: 'Private to a single agent — other agents cannot query it.',
+  Global: 'Available to every agent and site that can reach this instance.',
+};
+
+function presetIdForKnowledgeType(knowledgeType: string | undefined): KnowledgeTypePresetId {
+  const preset = knowledgeTypePresets.find((p) => p.knowledgeType === knowledgeType);
+  return preset ? preset.id : 'custom';
+}
+
+export function GeneralTab({ form, providers = [] }: GeneralTabProps) {
   const watchKnowledgeType = form.watch('knowledge_type');
   const watchChromaMode = form.watch('chroma_mode');
   const watchPGVectorConnectionMode = form.watch('pgvector_connection_mode');
+
+  const [presetId, setPresetId] = useState<KnowledgeTypePresetId>(() =>
+    presetIdForKnowledgeType(form.getValues('knowledge_type')),
+  );
 
   const providerOptions = useMemo(
     () => providers.map((p) => ({ value: p.name, label: p.provider_name || p.name })),
     [providers],
   );
 
+  const handlePresetChange = (id: KnowledgeTypePresetId) => {
+    setPresetId(id);
+    const preset = knowledgeTypePresets.find((p) => p.id === id);
+    if (!preset || preset.knowledgeType === null) return;
+    form.setValue('knowledge_type', preset.knowledgeType, { shouldDirty: true, shouldValidate: true });
+    if ('defaults' in preset && preset.defaults) {
+      if (!form.getValues('embedding_model')?.trim()) {
+        form.setValue('embedding_model', preset.defaults.embedding_model, { shouldDirty: true });
+      }
+      if (!form.getValues('vector_dimension')) {
+        form.setValue('vector_dimension', preset.defaults.vector_dimension, { shouldDirty: true });
+      }
+    }
+  };
+
   return (
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <CardTitle>Configuration</CardTitle>
-          <CardDescription>Basic settings for this knowledge source</CardDescription>
+          <CardTitle>Who can use it</CardTitle>
+          <CardDescription>Choose which agents can search this source</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-6">
-          {isNew && (
-            <FormField
-              control={form.control}
-              name="source_name"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Source Name</FormLabel>
-                  <FormControl>
-                    <Input placeholder="my-knowledge-source" {...field} />
-                  </FormControl>
-                  <FormDescription>Unique identifier for this knowledge source</FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          )}
-
           <FormField
             control={form.control}
-            name="description"
+            name="scope"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Description</FormLabel>
-                <FormControl>
-                  <Textarea
-                    placeholder="What this knowledge source contains"
-                    className="min-h-[80px] resize-y"
-                    {...field}
-                  />
-                </FormControl>
-                <FormDescription>Human-readable description of the knowledge source</FormDescription>
+                <FormLabel>Scope</FormLabel>
+                <Select onValueChange={field.onChange} value={field.value}>
+                  <FormControl>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select scope" />
+                    </SelectTrigger>
+                  </FormControl>
+                  <SelectContent>
+                    {knowledgeScopes.map((scope) => (
+                      <SelectItem key={scope.value} value={scope.value}>
+                        {scope.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <FormDescription>
+                  Controls who can query this knowledge base. {scopeDescriptions[field.value] ?? ''}
+                </FormDescription>
                 <FormMessage />
               </FormItem>
             )}
           />
+        </CardContent>
+      </Card>
 
-          <div className="grid gap-6 sm:grid-cols-2">
+      <Card>
+        <CardHeader>
+          <CardTitle>Search type</CardTitle>
+          <CardDescription>How this knowledge source is indexed and searched</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-6">
+          <RadioGroup
+            value={presetId}
+            onValueChange={(value) => handlePresetChange(value as KnowledgeTypePresetId)}
+            className="grid gap-3 sm:grid-cols-3"
+          >
+            {knowledgeTypePresets.map((preset) => (
+              <label
+                key={preset.id}
+                htmlFor={`knowledge-type-preset-${preset.id}`}
+                className={cn(
+                  'flex cursor-pointer flex-col gap-2 rounded-lg border p-4 text-sm transition-colors',
+                  presetId === preset.id ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted/50',
+                )}
+              >
+                <div className="flex items-center gap-2">
+                  <RadioGroupItem value={preset.id} id={`knowledge-type-preset-${preset.id}`} />
+                  <span className="font-medium">{preset.label}</span>
+                </div>
+                <span className="text-muted-foreground">{preset.description}</span>
+              </label>
+            ))}
+          </RadioGroup>
+
+          {presetId === 'custom' && (
             <FormField
               control={form.control}
               name="knowledge_type"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Knowledge Type</FormLabel>
+                  <FormLabel>Knowledge type</FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl>
                       <SelectTrigger>
@@ -103,64 +160,14 @@ export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
                 </FormItem>
               )}
             />
-
-            <FormField
-              control={form.control}
-              name="scope"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Scope</FormLabel>
-                  <Select onValueChange={field.onChange} value={field.value}>
-                    <FormControl>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select scope" />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                      {knowledgeScopes.map((scope) => (
-                        <SelectItem key={scope.value} value={scope.value}>
-                          {scope.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name="storage_mode"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Storage Mode</FormLabel>
-                  <Select onValueChange={field.onChange} value={field.value}>
-                    <FormControl>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select storage mode" />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                      {knowledgeStorageModes.map((mode) => (
-                        <SelectItem key={mode.value} value={mode.value}>
-                          {mode.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          </div>
+          )}
         </CardContent>
       </Card>
 
       {isVectorKnowledgeType(watchKnowledgeType) && (
         <Card>
           <CardHeader>
-            <CardTitle>Vector Settings</CardTitle>
+            <CardTitle>Vector settings</CardTitle>
             <CardDescription>Configure embedding model for vector-based retrieval</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-6 sm:grid-cols-2">
@@ -169,7 +176,7 @@ export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
               name="embedding_model"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Embedding Model</FormLabel>
+                  <FormLabel>Embedding model</FormLabel>
                   <FormControl>
                     <Input
                       placeholder="text-embedding-3-small"
@@ -188,7 +195,7 @@ export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
               name="vector_dimension"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Vector Dimension</FormLabel>
+                  <FormLabel>Vector dimension</FormLabel>
                   <FormControl>
                     <Input
                       type="number"
@@ -209,7 +216,7 @@ export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
               name="embedding_provider"
               render={({ field }) => (
                 <FormItem className="sm:col-span-2">
-                  <FormLabel>Embedding Provider</FormLabel>
+                  <FormLabel>Embedding provider</FormLabel>
                   <FormControl>
                     <Combobox
                       options={providerOptions}
@@ -233,7 +240,7 @@ export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
       {watchKnowledgeType === 'chroma' && (
         <Card>
           <CardHeader>
-            <CardTitle>Chroma Connection Settings</CardTitle>
+            <CardTitle>Chroma connection settings</CardTitle>
             <CardDescription>Configure how this knowledge source connects to ChromaDB</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-6 sm:grid-cols-2">
@@ -242,7 +249,7 @@ export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
               name="chroma_mode"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Chroma Mode</FormLabel>
+                  <FormLabel>Chroma mode</FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl>
                       <SelectTrigger>
@@ -270,7 +277,7 @@ export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
                   name="chroma_host"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Chroma Host</FormLabel>
+                      <FormLabel>Chroma host</FormLabel>
                       <FormControl>
                         <Input
                           placeholder="localhost"
@@ -289,7 +296,7 @@ export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
                   name="chroma_port"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Chroma Port</FormLabel>
+                      <FormLabel>Chroma port</FormLabel>
                       <FormControl>
                         <Input
                           type="number"
@@ -332,7 +339,7 @@ export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
       {watchKnowledgeType === 'pgvector' && (
         <Card>
           <CardHeader>
-            <CardTitle>PGVector Connection Settings</CardTitle>
+            <CardTitle>PGVector connection settings</CardTitle>
             <CardDescription>Connect HUF Knowledge to PostgreSQL with the pgvector extension</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-6 sm:grid-cols-2">
@@ -341,7 +348,7 @@ export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
               name="pgvector_connection_mode"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Connection Mode</FormLabel>
+                  <FormLabel>Connection mode</FormLabel>
                   <Select onValueChange={field.onChange} value={field.value ?? 'External PostgreSQL'}>
                     <FormControl>
                       <SelectTrigger>
@@ -364,7 +371,7 @@ export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
               name="pgvector_table_name"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Table Name</FormLabel>
+                  <FormLabel>Table name</FormLabel>
                   <FormControl>
                     <Input placeholder="huf_knowledge_vectors" {...field} value={field.value ?? ''} />
                   </FormControl>
@@ -379,7 +386,7 @@ export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
               name="pgvector_distance_metric"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Distance Metric</FormLabel>
+                  <FormLabel>Distance metric</FormLabel>
                   <Select onValueChange={field.onChange} value={field.value ?? 'cosine'}>
                     <FormControl>
                       <SelectTrigger>
@@ -389,7 +396,7 @@ export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
                     <SelectContent>
                       <SelectItem value="cosine">Cosine</SelectItem>
                       <SelectItem value="l2">L2</SelectItem>
-                      <SelectItem value="inner_product">Inner Product</SelectItem>
+                      <SelectItem value="inner_product">Inner product</SelectItem>
                     </SelectContent>
                   </Select>
                   <FormMessage />
@@ -402,7 +409,7 @@ export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
               name="pgvector_index_type"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Index Type</FormLabel>
+                  <FormLabel>Index type</FormLabel>
                   <Select onValueChange={field.onChange} value={field.value ?? 'hnsw'}>
                     <FormControl>
                       <SelectTrigger>
@@ -504,7 +511,7 @@ export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
                   name="pgvector_sslmode"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>SSL Mode</FormLabel>
+                      <FormLabel>SSL mode</FormLabel>
                       <Select onValueChange={field.onChange} value={field.value ?? 'prefer'}>
                         <FormControl>
                           <SelectTrigger>
@@ -517,7 +524,7 @@ export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
                           <SelectItem value="disable">Disable</SelectItem>
                           <SelectItem value="allow">Allow</SelectItem>
                           <SelectItem value="verify-ca">Verify CA</SelectItem>
-                          <SelectItem value="verify-full">Verify Full</SelectItem>
+                          <SelectItem value="verify-full">Verify full</SelectItem>
                         </SelectContent>
                       </Select>
                       <FormMessage />
@@ -553,65 +560,128 @@ export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
       {watchKnowledgeType === 'redis' && (
         <Card>
           <CardHeader>
-            <CardTitle>Redis Connection Settings</CardTitle>
+            <CardTitle>Redis connection settings</CardTitle>
             <CardDescription>
               Connect HUF Knowledge to Redis with RediSearch vector search
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-6">
-
+            <h4 className="text-sm font-medium mb-2">Advanced Configuration</h4>
             <AdvancedConfigFields knowledgeType={watchKnowledgeType} />
           </CardContent>
         </Card>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Chunking Settings</CardTitle>
-          <CardDescription>Control how content is split into chunks for indexing</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-6 sm:grid-cols-2">
-          <FormField
-            control={form.control}
-            name="chunk_size"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Chunk Size</FormLabel>
-                <FormControl>
-                  <Input
-                    type="number"
-                    placeholder="512"
-                    {...field}
-                    onChange={(e) => field.onChange(e.target.value ? Number(e.target.value) : 512)}
-                  />
-                </FormControl>
-                <FormDescription>Number of characters per chunk (minimum 100)</FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
+      {watchKnowledgeType === 'sqlite_hybrid' && (
+        <Card>
+          <CardHeader>
+            <CardTitle>SQLite Hybrid settings</CardTitle>
+            <CardDescription>
+              Combines SQLite FTS keyword search with SQLite Vec similarity search (reciprocal rank fusion)
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-6">
+            <AdvancedConfigFields knowledgeType={watchKnowledgeType} />
+          </CardContent>
+        </Card>
+      )}
 
-          <FormField
-            control={form.control}
-            name="chunk_overlap"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Chunk Overlap</FormLabel>
-                <FormControl>
-                  <Input
-                    type="number"
-                    placeholder="50"
-                    {...field}
-                    onChange={(e) => field.onChange(e.target.value ? Number(e.target.value) : 50)}
-                  />
-                </FormControl>
-                <FormDescription>Overlap between adjacent chunks</FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-        </CardContent>
-      </Card>
+      {watchKnowledgeType === 'weaviate' && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Weaviate connection settings</CardTitle>
+            <CardDescription>Connect HUF Knowledge to a Weaviate vector database</CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-6">
+            <AdvancedConfigFields knowledgeType={watchKnowledgeType} />
+          </CardContent>
+        </Card>
+      )}
+
+      {watchKnowledgeType === 'faiss' && (
+        <Card>
+          <CardHeader>
+            <CardTitle>FAISS settings</CardTitle>
+            <CardDescription>
+              Embedded similarity search index — runs in-process, stores to a local file
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-6">
+            <AdvancedConfigFields knowledgeType={watchKnowledgeType} />
+          </CardContent>
+        </Card>
+      )}
+
+      {watchKnowledgeType === 'pinecone' && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Pinecone connection settings</CardTitle>
+            <CardDescription>Connect HUF Knowledge to a Pinecone vector database</CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-6">
+            <AdvancedConfigFields knowledgeType={watchKnowledgeType} />
+          </CardContent>
+        </Card>
+      )}
+
+      <Collapsible defaultOpen={false}>
+        <Card>
+          <CollapsibleTrigger asChild>
+            <CardHeader className="cursor-pointer select-none">
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle>Advanced settings</CardTitle>
+                  <CardDescription>Control how content is split into chunks for indexing</CardDescription>
+                </div>
+                <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 [[data-state=open]_&]:rotate-180" />
+              </div>
+            </CardHeader>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <CardContent className="grid gap-6 sm:grid-cols-2">
+              <FormField
+                control={form.control}
+                name="chunk_size"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Chunk size</FormLabel>
+                    <FormControl>
+                      <Input
+                        type="number"
+                        placeholder="512"
+                        {...field}
+                        onChange={(e) => field.onChange(e.target.value ? Number(e.target.value) : 512)}
+                      />
+                    </FormControl>
+                    <FormDescription>Number of tokens per chunk (minimum 100)</FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="chunk_overlap"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Chunk overlap</FormLabel>
+                    <FormControl>
+                      <Input
+                        type="number"
+                        placeholder="50"
+                        {...field}
+                        onChange={(e) => field.onChange(e.target.value ? Number(e.target.value) : 50)}
+                      />
+                    </FormControl>
+                    <FormDescription>Overlap between adjacent chunks</FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </CardContent>
+          </CollapsibleContent>
+        </Card>
+      </Collapsible>
     </div>
   );
 }

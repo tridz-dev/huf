@@ -68,9 +68,14 @@ jobs:
       # 11-test setUpClass failure cluster (ConnectionRefusedError on
       # 127.0.0.1:13000) that looked like a fixture bug but was a missing
       # service.
+      # Pin to the version-16 branch. Unpinned, `bench init` clones Frappe's
+      # default branch (develop, v17), which is not what Huf targets and whose
+      # website renderer fails on a --skip-assets bench (bundled_assets is
+      # None in frappe.utils.jinja_globals), breaking every test that renders
+      # a website page (embed headers, telegram web-access guard, ...).
       - name: Init bench
         run: |
-          bench init --skip-redis-config-generation --skip-assets --python "$(which python)" frappe-bench
+          bench init --skip-redis-config-generation --skip-assets --frappe-branch version-16 --python "$(which python)" frappe-bench
           cd frappe-bench
           bench set-mariadb-host 127.0.0.1
           bench set-config -g db_password root
@@ -84,6 +89,11 @@ jobs:
       - name: Get huf app
         working-directory: frappe-bench
         run: bench get-app --skip-assets huf "${{ github.workspace }}"
+
+      # Some knowledge tests import pytest, which bench does not install.
+      - name: Install pytest
+        working-directory: frappe-bench
+        run: ./env/bin/pip install pytest
 
       - name: New site
         working-directory: frappe-bench

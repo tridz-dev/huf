@@ -17,6 +17,10 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+# Stubs must not outlive this module: they are taken out of sys.modules once the
+# code under test is imported, and put back only while these tests run.
+_before = set(sys.modules)
+
 try:
 	import frappe
 except ImportError:  # standalone run outside a bench: install a minimal fake
@@ -105,6 +109,23 @@ from huf.ai.knowledge.backends import llamaindex_base as lb
 from huf.ai.knowledge.backends import weaviate_backend as wb
 from huf.ai.knowledge.backends.weaviate_backend import WeaviateBackend
 
+_stubs = {
+	name: sys.modules.pop(name)
+	for name, module in list(sys.modules.items())
+	if name not in _before and name.split(".")[0] in ("frappe", "llama_index") and not hasattr(module, "__file__")
+}
+_run_patch = patch.dict(sys.modules, _stubs)
+
+
+def setUpModule():
+	if _stubs:
+		_run_patch.start()
+
+
+def tearDownModule():
+	if _stubs:
+		_run_patch.stop()
+
 
 class TestWeaviateBackend(unittest.TestCase):
 	"""Mocked unit tests for WeaviateBackend (no live Weaviate server required)."""
@@ -114,8 +135,12 @@ class TestWeaviateBackend(unittest.TestCase):
 
 		self._previous_site = getattr(frappe.local, "site", None)
 		frappe.local.site = "test_site"
-		# frappe.throw/msgprint and logging need these bound outside a site context.
+		# frappe.throw/msgprint and logging need these bound outside a site context,
+		# and restored because bench run-tests runs inside a real frappe process
+		# whose frappe.local.flags carries state the rest of the suite depends on.
+		self._previous_flags = getattr(frappe.local, "flags", None)
 		frappe.local.flags = frappe._dict()
+		self._previous_message_log = getattr(frappe.local, "message_log", None)
 		frappe.local.message_log = []
 
 		self.patcher_config = patch("huf.ai.knowledge.embedding.resolve_embedding_config")
@@ -145,6 +170,18 @@ class TestWeaviateBackend(unittest.TestCase):
 				del frappe.local.site
 		else:
 			frappe.local.site = self._previous_site
+
+		if self._previous_flags is None:
+			if hasattr(frappe.local, "flags"):
+				del frappe.local.flags
+		else:
+			frappe.local.flags = self._previous_flags
+
+		if self._previous_message_log is None:
+			if hasattr(frappe.local, "message_log"):
+				del frappe.local.message_log
+		else:
+			frappe.local.message_log = self._previous_message_log
 
 	def _initialize(self, config=None, knowledge_source="test_source"):
 		"""Initialize the backend with weaviate-client and the adapter mocked."""
@@ -410,13 +447,14 @@ class TestWeaviateBackend(unittest.TestCase):
 		self.assertEqual(self.backend.delete_chunks("input_1"), 0)
 		self.mock_vector_store.delete_nodes.assert_not_called()
 
-	def test_delete_chunks_error_returns_zero(self):
-		"""A Weaviate failure during delete is logged and reported as 0."""
+	def test_delete_chunks_error_propagates(self):
+		"""A Weaviate failure during delete propagates so re-index never appends duplicates."""
 		self._initialize()
 		self.mock_collection.aggregate.over_all.return_value = SimpleNamespace(total_count=3)
 		self.mock_vector_store.delete_nodes.side_effect = RuntimeError("boom")
 
-		self.assertEqual(self.backend.delete_chunks("input_1"), 0)
+		with self.assertRaises(RuntimeError):
+			self.backend.delete_chunks("input_1")
 
 	def test_clear(self):
 		"""Clear deletes all site+source chunks via the adapter, scoped."""
@@ -521,10 +559,18 @@ class TestWeaviateBackendRegistry(unittest.TestCase):
 
 	def setUp(self):
 		self._clear_registry_cache()
-		# frappe.get_attr consults local.flags outside install/uninstall.
+		# frappe.get_attr consults local.flags outside install/uninstall,
+		# and restored because bench run-tests runs inside a real frappe process.
+		self._previous_flags = getattr(frappe.local, "flags", None)
 		frappe.local.flags = frappe._dict()
 
 	def tearDown(self):
+		if self._previous_flags is None:
+			if hasattr(frappe.local, "flags"):
+				del frappe.local.flags
+		else:
+			frappe.local.flags = self._previous_flags
+
 		self._clear_registry_cache()
 
 	def test_weaviate_is_builtin(self):

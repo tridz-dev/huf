@@ -1,23 +1,27 @@
-import { Link } from 'react-router-dom';
-import { BarChart2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { BrainIcon, ChevronDownIcon } from 'lucide-react';
+import { toast } from 'sonner';
 import { cn } from "@/lib/utils";
-import ChatAvatar from "./ChatAvatar";
-import { getInitials } from "@/utils/getInitials";
-import { useUser } from "@/contexts/UserContext";
-import { DEFAULT_AGENT_COLOR } from "@/data/color";
 import { Message, MessageContent } from '@/components/ai-elements/message';
-import { Tool, ToolHeader, ToolContent, ToolInput, ToolOutput } from '@/components/ai-elements/tool';
+import { Tool, ToolHeader, ToolContent, ToolInput, ToolOutput, ToolGroup, ProcedureRunRow, type ToolGroupCall } from '@/components/ai-elements/tool';
+import { useProcedureRunLookup } from './useProcedureRunLookup';
+import { useProcedureRunSummaries } from './useProcedureRunSummaries';
 import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-elements/reasoning';
+import { Shimmer } from '@/components/ai-elements/shimmer';
 import type { ToolUIPart } from 'ai';
+import { HubAskUser, splitAskUserBlocks } from '../hub/HubAskUser';
 import { MessageActions } from './MessageActions';
+import { ProposeProcedureAction } from './ProposeProcedureAction';
 import { MessageLoadingState } from './MessageLoadingState';
+import { StoppingIndicator } from './composer/StoppingIndicator';
 import { ChatErrorCard } from './ChatErrorCard';
 import { CopyButton } from './CopyButton';
 import { Image } from '@/components/ai-elements/image';
 import { Video } from '@/components/ai-elements/video';
 import { Skeleton } from '@/components/ui/skeleton';
-import { formatTime } from './utils';
 import type { MessageType } from './types';
+import { ToolConfirmationCard } from './confirmation/ToolConfirmationCard';
+import { parseConfirmationRequest, type ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
 import { MessageContentWithArtifacts } from './MessageContentWithArtifacts';
 import { ChatAttachmentCard } from './ChatAttachmentCard';
 import {
@@ -48,41 +52,146 @@ function resolveVideoSrc(src: string): string {
 
 interface ChatMessageProps {
     message: MessageType;
-    agentName: string;
-    agentColor: string | null;
+    /** Model name shown in the assistant action row, e.g. "gpt-4-turbo". */
+    agentModel?: string;
     showToolExecutionDetails?: boolean;
     status: 'submitted' | 'streaming' | 'ready' | 'error';
     loadingType?: LoadingType;
     onFeedback: (feedback: 'Thumbs Up' | 'Thumbs Down', options?: { agentMessageId?: string; comments?: string }) => void;
     scrollToBottomAfterPaint: (instant?: boolean) => void;
+    /** Content of the user turn that produced this assistant message, if known. */
+    precedingUserMessage?: string;
+    /** Re-runs a prior user turn (regenerate / retry). Appends a new turn rather than mutating history. */
+    onRegenerate?: (userContent: string) => void;
+    /** Sends text as a new user message — wired to the ask-user "answer" buttons. */
+    onSendText?: (text: string) => void;
+    /** Latest known confirmation states (realtime / decide results) keyed by confirmation id. */
+    confirmationOverrides?: Record<string, ToolConfirmation>;
+    onConfirmationUpdated?: (confirmation: ToolConfirmation) => void;
+    onConfirmationDecided?: (confirmation: ToolConfirmation) => void;
 }
 
-export function ChatMessage({ 
-    message, 
-    agentName,
-    agentColor,
+export function ChatMessage({
+    message,
     showToolExecutionDetails = true,
     status,
     loadingType = 'default',
     onFeedback,
     scrollToBottomAfterPaint,
+    precedingUserMessage,
+    onRegenerate,
+    onSendText,
+    confirmationOverrides,
+    onConfirmationUpdated,
+    onConfirmationDecided,
 }: ChatMessageProps) {
-    const { user } = useUser();
     const isUser = message.from === 'user';
     const isAssistant = message.from === 'assistant';
     const isEmpty = !message.versions[0]?.content || message.versions[0].content.trim() === '';
-    const timestamp = message.versions[0]?.id ? undefined : undefined; // We'll get timestamp from message if available
-    const timeDisplay = timestamp ? formatTime(timestamp) : '';
-    const userInitials = user?.full_name ? getInitials(user.full_name) : 'You';
     const runId = message.agentRunId || (
         message.key.startsWith('AR-') || message.key.startsWith('run-') ? message.key : undefined
     );
 
-    const showLoading = isAssistant && !message.error && (
+    const isBusy = status === 'submitted' || status === 'streaming';
+    const handleRegenerate = precedingUserMessage && onRegenerate
+        ? () => onRegenerate(precedingUserMessage)
+        : undefined;
+
+    // N06 confirm-before-send approvals are handled by ToolConfirmationCard
+    // (huf.ai.tool_confirmation.decide). Generic tool-call Allow/Deny below has
+    // no backend endpoint; it stays a UI-only stub for non-N06 tool states.
+    const handleToolCallApprove = (toolCallId: string) => {
+        console.warn('tool-call approval API not yet implemented', { toolCallId });
+        toast.info("Approving tool calls isn't wired up yet.");
+    };
+
+    const handleToolCallDeny = (toolCallId: string) => {
+        console.warn('tool-call approval API not yet implemented', { toolCallId });
+        toast.info("Denying tool calls isn't wired up yet.");
+    };
+
+    const isStopping = !!message.stopping && !message.error && message.runStatus !== 'Success';
+    const showLoading = isAssistant && !message.error && !isStopping && (
         ((status === 'submitted' || status === 'streaming') && isEmpty) ||
         message.runStatus === 'Queued' ||
         message.runStatus === 'Started'
     );
+
+    // T-51 / D8: tool calls whose `Agent Tool Call` record carries the same
+    // `agent_procedure_run` came from one deterministic procedure execution,
+    // so they collapse into a single `ProcedureRunRow` instead of N `Tool`
+    // rows — the atomic calls are still all rendered, just folded, when the
+    // row is expanded (invariant I5).
+    const navigate = useNavigate();
+    const toolCallIds = message.tools?.map((tool) => tool.tool_call_id) ?? [];
+    const resolvedProcedureRuns = useProcedureRunLookup(
+        showToolExecutionDetails && (message.tools?.length ?? 0) > 0 ? toolCallIds : []
+    );
+    const procedureRunByToolCallId: Record<string, string> = { ...resolvedProcedureRuns };
+    message.tools?.forEach((tool) => {
+        if (tool.agentProcedureRun) procedureRunByToolCallId[tool.tool_call_id] = tool.agentProcedureRun;
+    });
+    const distinctProcedureRunIds = Array.from(new Set(Object.values(procedureRunByToolCallId)));
+    const procedureRunSummaries = useProcedureRunSummaries(distinctProcedureRunIds);
+
+    type ToolGroupItem = { kind: 'tool'; tool: NonNullable<MessageType['tools']>[number] };
+    type ProcedureGroupItem = { kind: 'procedure'; procedureRunId: string; tools: NonNullable<MessageType['tools']> };
+    const toolGroups: (ToolGroupItem | ProcedureGroupItem)[] = [];
+    (message.tools ?? []).forEach((tool) => {
+        const procedureRunId = procedureRunByToolCallId[tool.tool_call_id];
+        if (procedureRunId) {
+            const existing = toolGroups.find(
+                (group): group is ProcedureGroupItem => group.kind === 'procedure' && group.procedureRunId === procedureRunId
+            );
+            if (existing) existing.tools.push(tool);
+            else toolGroups.push({ kind: 'procedure', procedureRunId, tools: [tool] });
+        } else {
+            toolGroups.push({ kind: 'tool', tool });
+        }
+    });
+    const looseTools = toolGroups.filter((g): g is ToolGroupItem => g.kind === 'tool').map((g) => g.tool);
+    const procedureGroups = toolGroups.filter((g): g is ProcedureGroupItem => g.kind === 'procedure');
+
+    const toToolGroupCall = (tool: NonNullable<MessageType['tools']>[number]): ToolGroupCall => ({
+        callId: tool.tool_call_id,
+        name: tool.name,
+        state: tool.status,
+        input: tool.parameters,
+        output: tool.result,
+        errorText: tool.error,
+        durationMs: tool.durationMs,
+    });
+
+    // Click-through to the graph viewer (D8): most runs execute an Agent Procedure
+    // (this row only renders for procedure-backed runs), so route to the Procedure
+    // detail page, which now exists. Fall back to the Flow canvas only if a run
+    // somehow carries a source Flow id but no procedure id.
+    const openProcedureGraph = (procedureRunId: string) => {
+        const summary = procedureRunSummaries[procedureRunId];
+        if (summary?.procedureId) {
+            navigate(`/procedures/${encodeURIComponent(summary.procedureId)}`);
+        } else {
+            navigate(`/flows/${encodeURIComponent(procedureRunId)}`);
+        }
+    };
+
+    // N06: a persisted `confirmation_request` Tool Result renders as an inline
+    // approval card, regardless of the tool-details toggle (approvals must be seen).
+    if (message.kind === 'Tool Result') {
+        const parsed = parseConfirmationRequest(message.versions[0]?.content)
+            ?? parseConfirmationRequest(message.tools?.[0]?.result);
+        if (parsed) {
+            return (
+                <div className="flex w-full flex-col">
+                    <ToolConfirmationCard
+                        confirmation={confirmationOverrides?.[parsed.id] ?? parsed}
+                        onUpdated={onConfirmationUpdated}
+                        onDecided={onConfirmationDecided}
+                    />
+                </div>
+            );
+        }
+    }
 
     // Skip rendering ALL tool-related messages when tool execution details are hidden
     if (!showToolExecutionDetails) {
@@ -100,67 +209,88 @@ export function ChatMessage({
     }
 
     return (
-        <div className={cn("flex gap-3 group relative", isUser ? "flex-row" : "flex-row")}>
-            <ChatAvatar 
-                variant={isUser ? "chat_user" : "chat_ai"}
-                color={!isUser ? (agentColor || DEFAULT_AGENT_COLOR) : undefined}
-            >
-                {isUser ? userInitials : getInitials(agentName)}
-            </ChatAvatar>
-            <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 mb-1">
-                    <span className="text-sm font-medium text-zinc-900">
-                        {isUser ? "You" : agentName}
-                    </span>
-                    {timeDisplay && (
-                        <span className="text-xs text-zinc-400">
-                            {timeDisplay}
-                        </span>
-                    )}
-                    {message.injected_memories && message.injected_memories.length > 0 && (
-                        <MemoryContextBadge memoryRecordNames={message.injected_memories} />
-                    )}
-                    {!isUser && runId && (
-                        <Link
-                            to={`/executions/${runId}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors ml-auto group/analytics"
-                            title="View context & cache metrics (/executions/:runId)"
-                            aria-label="View context & cache metrics"
-                        >
-                            <BarChart2 className="h-3.5 w-3.5 text-muted-foreground group-hover/analytics:text-foreground" />
-                            <span className="text-[11px] font-medium">Cache metrics</span>
-                        </Link>
-                    )}
-                </div>
-                
-                {showToolExecutionDetails && message.tools && message.tools.length > 0 ? (
-                    message.tools.map((tool, toolIndex) => (
-                        <Tool key={`${message.key}-tool-${toolIndex}`}>
+        <div className="flex flex-col group relative w-full">
+            {showToolExecutionDetails && message.tools && message.tools.length > 0 ? (
+                <div className="flex w-full max-w-chat-measure flex-col gap-px">
+                    {procedureGroups.map((group) => {
+                        const summary = procedureRunSummaries[group.procedureRunId];
+                        return (
+                            <ProcedureRunRow
+                                key={`${message.key}-procedure-${group.procedureRunId}`}
+                                calls={group.tools.map(toToolGroupCall)}
+                                procedureName={summary?.procedureName ?? 'Procedure'}
+                                version={summary?.version}
+                                durationMs={summary?.durationMs}
+                                onOpenGraph={() => openProcedureGraph(group.procedureRunId)}
+                                runStatus={message.runStatus}
+                                isHistorical={!message.runStatus}
+                                onApprove={handleToolCallApprove}
+                                onDeny={handleToolCallDeny}
+                            />
+                        );
+                    })}
+                    {looseTools.length > 1 ? (
+                        <ToolGroup
+                            calls={looseTools.map(toToolGroupCall)}
+                            runStatus={message.runStatus}
+                            isHistorical={!message.runStatus}
+                            onApprove={handleToolCallApprove}
+                            onDeny={handleToolCallDeny}
+                        />
+                    ) : looseTools.length === 1 ? (
+                        <Tool key={`${message.key}-tool-0`}>
                             <ToolHeader
-                                title={tool.name}
-                                type={`tool-${tool.name}` as ToolUIPart['type']}
-                                state={tool.status}
+                                title={looseTools[0].name}
+                                type={`tool-${looseTools[0].name}` as ToolUIPart['type']}
+                                state={looseTools[0].status}
+                                durationMs={looseTools[0].durationMs}
+                                onRetry={handleRegenerate}
+                                onApprove={() => handleToolCallApprove(looseTools[0].tool_call_id)}
+                                onDeny={() => handleToolCallDeny(looseTools[0].tool_call_id)}
                             />
                             <ToolContent>
-                                <ToolInput input={tool.parameters} />
+                                <ToolInput input={looseTools[0].parameters} />
                                 <ToolOutput
-                                    output={tool.result}
-                                    errorText={tool.error}
+                                    output={looseTools[0].result}
+                                    errorText={looseTools[0].error}
                                 />
                             </ToolContent>
                         </Tool>
-                    ))
-                ) : (
-                    <Message from={message.from} className={cn(isUser && "!ml-0", !isUser && "!max-w-full")}>
-                        <MessageContent className={cn(isUser && "!ml-0", !isUser && "w-full")}>
+                    ) : null}
+                    {isAssistant && message.runStatus !== 'Started' && message.runStatus !== 'Queued' && runId && (
+                        <div className="mt-1.5 flex items-center">
+                            <ProposeProcedureAction agentRunName={runId} />
+                        </div>
+                    )}
+                </div>
+            ) : (
+                    <Message from={message.from} className={cn(isUser && "max-w-[68%]", !isUser && "!max-w-full")}>
+                        <MessageContent
+                            className={cn(
+                                isUser
+                                    ? "!rounded-chat-bubble !bg-chat-bubble !px-3 !py-[7px] text-[13px] leading-[1.55]"
+                                    : "w-full max-w-chat-measure text-[13px] leading-[1.65]"
+                            )}
+                        >
                             {isAssistant && message.reasoning && (
-                                <Reasoning isStreaming={!!message.reasoningStreaming} defaultOpen={false}>
-                                    <ReasoningTrigger />
+                                <Reasoning
+                                    isStreaming={!!message.reasoningStreaming}
+                                    defaultOpen={false}
+                                    className="border-l-2 border-line pl-[9px]"
+                                >
+                                    <ReasoningTrigger className="gap-[7px] text-[12px] text-steel data-[state=open]:[&_.reasoning-chevron]:rotate-180">
+                                        <BrainIcon className="size-[14px]" />
+                                        {message.reasoningStreaming ? (
+                                            <Shimmer duration={1}>Thinking...</Shimmer>
+                                        ) : (
+                                            <p>Thought for a few seconds</p>
+                                        )}
+                                        <ChevronDownIcon className="reasoning-chevron size-[13px] transition-transform" />
+                                    </ReasoningTrigger>
                                     <ReasoningContent>{message.reasoning}</ReasoningContent>
                                 </Reasoning>
                             )}
+                            {isStopping && <StoppingIndicator />}
                             {/* Show loading state while message is generating */}
                             {showLoading && (
                                 <MessageLoadingState
@@ -170,7 +300,11 @@ export function ChatMessage({
                                 />
                             )}
                             {message.error ? (
-                                <ChatErrorCard error={message.error} />
+                                <ChatErrorCard
+                                    error={message.error}
+                                    onRetry={handleRegenerate}
+                                    retryDisabled={isBusy}
+                                />
                             ) : message.generatedAudio && message.from === 'assistant' ? (
                                 <div className="w-full max-w-md">
                                     <AudioPlayer>
@@ -199,12 +333,12 @@ export function ChatMessage({
                                         </AudioPlayerControlBar>
                                     </AudioPlayer>
                                     {message.versions[0]?.content && (
-                                        <details className="text-sm rounded-lg border border-black/10 dark:border-white/10 group [&_summary::-webkit-details-marker]:hidden">
-                                            <summary className="font-medium cursor-pointer select-none p-3 hover:bg-black/5 dark:hover:bg-white/5 transition-colors rounded-lg group-open:rounded-b-none list-none flex items-center justify-between opacity-80">
+                                        <details className="text-sm rounded-lg border border-line group [&_summary::-webkit-details-marker]:hidden">
+                                            <summary className="font-medium cursor-pointer select-none p-3 hover:bg-paper-deep transition-colors rounded-lg group-open:rounded-b-none list-none flex items-center justify-between opacity-80">
                                                 <span>Transcript</span>
                                                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="transition-transform group-open:rotate-180 opacity-50"><polyline points="6 9 12 15 18 9"></polyline></svg>
                                             </summary>
-                                            <div className="p-3 pt-0 border-t border-black/10 dark:border-white/10 mt-2 opacity-90">
+                                            <div className="p-3 pt-0 border-t border-line mt-2 opacity-90">
                                                 <MessageContentWithArtifacts
                                                     content={message.versions[0].content}
                                                     messageId={message.versions[0]?.id ?? message.key}
@@ -261,33 +395,68 @@ export function ChatMessage({
                                             className="mb-2 max-w-sm"
                                         />
                                     )}
-                                    <MessageContentWithArtifacts
-                                        content={message.versions[0]?.content || ''}
-                                        messageId={message.versions[0]?.id ?? message.key}
-                                    />
+                                    {isAssistant ? (() => {
+                                        // Extract fenced ```ask-user blocks (from the ask_user tool) so any
+                                        // agent with it attached renders the interactive question widget,
+                                        // not raw fenced markdown — same parsing HubConversationView uses.
+                                        const { text, blocks } = splitAskUserBlocks(message.versions[0]?.content || '');
+                                        return (
+                                            <>
+                                                {text && (
+                                                    <MessageContentWithArtifacts
+                                                        content={text}
+                                                        messageId={message.versions[0]?.id ?? message.key}
+                                                    />
+                                                )}
+                                                {blocks.map((block, blockIndex) => (
+                                                    <HubAskUser
+                                                        key={`${message.key}-ask-${blockIndex}`}
+                                                        payload={block}
+                                                        onSubmit={(answer) =>
+                                                            onSendText?.(`Regarding "${block.question}": ${answer}`)
+                                                        }
+                                                    />
+                                                ))}
+                                            </>
+                                        );
+                                    })() : (
+                                        <MessageContentWithArtifacts
+                                            content={message.versions[0]?.content || ''}
+                                            messageId={message.versions[0]?.id ?? message.key}
+                                        />
+                                    )}
                                 </>
                             )}
                         </MessageContent>
-                        {/* Actions for assistant messages */}
+                        {/* Actions for assistant messages — hidden at rest, revealed on hover
+                            (matches the user-message action row below) so a finished answer
+                            reads as plain prose, not a permanent 5-icon toolbar. */}
                         {message.from === 'assistant' && message.versions[0]?.content && (!message.tools || !showToolExecutionDetails) && (
-                            <div className="opacity-0 transition-opacity group-hover:opacity-100">
+                            <div className="flex flex-wrap items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
                                 <MessageActions
                                     content={message.versions[0].content}
                                     onFeedback={onFeedback}
                                     agentMessageId={message.versions[0].id}
                                     agentRunId={runId}
+                                    onRegenerate={handleRegenerate}
+                                    regenerateDisabled={isBusy}
                                 />
+                                {message.injected_memories && message.injected_memories.length > 0 && (
+                                    <MemoryContextBadge memoryRecordNames={message.injected_memories} />
+                                )}
                             </div>
                         )}
                         {/* Actions for user messages */}
                         {message.from === 'user' && message.versions[0]?.content && (
-                            <div className="opacity-0 transition-opacity group-hover:opacity-100 flex items-center gap-2 text-muted-foreground">
+                            <div className="opacity-0 transition-opacity group-hover:opacity-100 flex items-center gap-2 text-muted-foreground self-end">
                                 <CopyButton content={message.versions[0].content} />
+                                {message.injected_memories && message.injected_memories.length > 0 && (
+                                    <MemoryContextBadge memoryRecordNames={message.injected_memories} />
+                                )}
                             </div>
                         )}
                     </Message>
-                )}
-            </div>
+            )}
         </div>
     );
 }

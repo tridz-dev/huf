@@ -4,6 +4,7 @@ import re
 import frappe
 from frappe import _
 from frappe.model import display_fieldtypes, no_value_fields, table_fields
+from frappe.utils.csvutils import validate_google_sheets_url
 
 from huf.permissions import (
 	DEFAULT_ROLE_CAPABILITIES,
@@ -266,6 +267,10 @@ def update_data_table(
 		registry.icon = icon
 
 	registry.save()
+	if fields is not None:
+		from .rows import resync_table_tools
+
+		resync_table_tools(registry.doctype_name)
 
 	return {"success": True, "data": {"name": registry.name}}
 
@@ -287,6 +292,9 @@ def delete_data_table(name: str) -> dict:
 	except (frappe.DoesNotExistError, frappe.DataError):
 		record_count = 0
 
+	from .rows import remove_table_tools
+
+	remove_table_tools(doctype_name)
 	if frappe.db.exists("DocType", doctype_name):
 		frappe.delete_doc("DocType", doctype_name, force=True)
 
@@ -433,7 +441,11 @@ def start_table_bulk_import(table_id: str, file_url: str) -> dict:
 	registry = frappe.get_doc("Huf Data Table", table_id)
 	doctype_name = registry.doctype_name
 
-	if not frappe.db.exists("File", {"file_url": file_url}):
+	is_google_sheet = "docs.google.com/spreadsheets" in file_url
+	if is_google_sheet:
+		# Let Frappe Data Import fetch and normalize the Sheet URL.
+		validate_google_sheets_url(file_url)
+	elif not frappe.db.exists("File", {"file_url": file_url}):
 		frappe.throw(_("Import file not found: {0}").format(file_url))
 
 	# Older tables predate allow_import; retrofit before Data Import validates.
@@ -444,7 +456,7 @@ def start_table_bulk_import(table_id: str, file_url: str) -> dict:
 			"doctype": "Data Import",
 			"reference_doctype": doctype_name,
 			"import_type": "Insert New Records",
-			"import_file": file_url,
+			"google_sheets_url" if is_google_sheet else "import_file": file_url,
 			"mute_emails": 1,
 		}
 	)
@@ -528,43 +540,26 @@ def get_table_records(
 	search: str | None = None,
 	limit: int = 20,
 	start: int = 0,
-	order_by: str = 'modified desc',
+	order_by: str = 'creation asc',
 ) -> dict:
 	"""Get records for a table with optional search across configured fields."""
 	_require_read()
 
-	if isinstance(fields, str):
-		try:
-			fields = json.loads(fields)
-		except ValueError:
-			fields = [fields]
-	if isinstance(filters, str) and filters:
-		filters = json.loads(filters)
+	from .rows import build_record_query, count_records
 
-	or_filters = []
-	if search and search.strip():
-		search_text = search.strip()
-		meta = frappe.get_meta(doctype_name)
-		if meta.search_fields:
-			for fieldname in meta.search_fields.split(','):
-				or_filters.append([fieldname.strip(), 'like', f'%{search_text}%'])
-		name_field = meta.title_field or 'name'
-		if name_field not in (meta.search_fields or ''):
-			or_filters.append([name_field, 'like', f'%{search_text}%'])
-
+	query = build_record_query(doctype_name, fields, filters, search)
 	records = frappe.get_list(
 		doctype_name,
-		fields=fields,
-		filters=filters,
-		or_filters=or_filters,
 		limit_page_length=limit + 1,
 		limit_start=start,
 		order_by=order_by,
+		**query,
 	)
 	has_more = len(records) > limit
 	if has_more:
 		records = records[:limit]
-	return {'items': records, 'hasMore': has_more}
+	total = count_records(doctype_name, query)
+	return {'items': records, 'hasMore': has_more, 'total': total}
 
 
 # Agent access scaffolding: one deterministic tool set per Huf Data Table.

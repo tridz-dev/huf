@@ -15,7 +15,10 @@ def on_knowledge_source_created(doc, method):
 		backend = backend_class()
 		backend.initialize(doc.name, _build_backend_config(doc))
 	except Exception as e:
-		frappe.log_error(f"Error initializing knowledge source {doc.name}: {e!s}", "Knowledge Source Error")
+		frappe.log_error(
+			title="Knowledge Source Error",
+			message=f"Error initializing knowledge source {doc.name}: {e!s}",
+		)
 
 
 def on_knowledge_source_updated(doc, method):
@@ -48,7 +51,8 @@ def on_knowledge_source_deleted(doc, method):
 				os.remove(wal_path)
 	except Exception as e:
 		frappe.log_error(
-			f"Error cleaning up knowledge source {doc.name}: {e!s}", "Knowledge Source Cleanup Error"
+			title="Knowledge Source Cleanup Error",
+			message=f"Error cleaning up knowledge source {doc.name}: {e!s}",
 		)
 
 
@@ -68,7 +72,32 @@ def on_knowledge_input_deleted(doc, method):
 		from .indexer import update_source_stats
 
 		update_source_stats(source, backend)
+		recompute_source_status(source.name, exclude_input=doc.name)
 	except Exception as e:
 		frappe.log_error(
-			f"Error deleting chunks for input {doc.name}: {e!s}", "Knowledge Input Cleanup Error"
+			title="Knowledge Input Cleanup Error",
+			message=f"Error deleting chunks for input {doc.name}: {e!s}",
 		)
+
+
+def recompute_source_status(source_name, exclude_input=None):
+	"""Derive source status/error from its remaining inputs.
+
+	Error if any other input is in Error (latest message wins), else Ready.
+	Concurrent Indexing/Rebuilding states are left alone. `exclude_input` is
+	the input being deleted (on_trash still sees it).
+	"""
+	status = frappe.db.get_value("Knowledge Source", source_name, "status")
+	if status in ("Indexing", "Rebuilding"):
+		return
+	filters = {"knowledge_source": source_name, "status": "Error"}
+	if exclude_input:
+		filters["name"] = ["!=", exclude_input]
+	failed = frappe.get_all(
+		"Knowledge Input", filters=filters, fields=["error_message"], order_by="modified desc", limit=1
+	)
+	if failed:
+		values = {"status": "Error", "error_message": failed[0].error_message}
+	else:
+		values = {"status": "Ready", "error_message": None}
+	frappe.db.set_value("Knowledge Source", source_name, values)

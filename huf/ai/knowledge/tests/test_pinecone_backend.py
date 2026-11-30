@@ -46,8 +46,12 @@ class TestPineconeBackend(unittest.TestCase):
 
 		self._previous_site = getattr(frappe.local, "site", None)
 		frappe.local.site = "test_site"
-		# frappe.throw/msgprint and logging need these bound outside a site context.
+		# frappe.throw/msgprint and logging need these bound outside a site context;
+		# restored in tearDown because bench run-tests runs inside a real process with
+		# a real frappe.local.flags that the rest of the suite depends on.
+		self._previous_flags = getattr(frappe.local, "flags", None)
 		frappe.local.flags = frappe._dict()
+		self._previous_message_log = getattr(frappe.local, "message_log", None)
 		frappe.local.message_log = []
 
 		self.patcher_config = patch("huf.ai.knowledge.embedding.resolve_embedding_config")
@@ -77,6 +81,18 @@ class TestPineconeBackend(unittest.TestCase):
 				del frappe.local.site
 		else:
 			frappe.local.site = self._previous_site
+
+		if self._previous_flags is None:
+			if hasattr(frappe.local, "flags"):
+				del frappe.local.flags
+		else:
+			frappe.local.flags = self._previous_flags
+
+		if self._previous_message_log is None:
+			if hasattr(frappe.local, "message_log"):
+				del frappe.local.message_log
+		else:
+			frappe.local.message_log = self._previous_message_log
 
 	def _config(self, **overrides):
 		config = {
@@ -386,12 +402,13 @@ class TestPineconeBackend(unittest.TestCase):
 		self.assertEqual(deleted, 0)
 		self.mock_store.delete_nodes.assert_not_called()
 
-	def test_delete_chunks_error_returns_zero(self):
-		"""A Pinecone failure during delete is logged and reported as 0."""
+	def test_delete_chunks_error_propagates(self):
+		"""A Pinecone failure during delete propagates so re-index never appends duplicates."""
 		self._initialize()
 		self.mock_store.get_nodes.side_effect = RuntimeError("boom")
 
-		self.assertEqual(self.backend.delete_chunks("input_1"), 0)
+		with self.assertRaises(RuntimeError):
+			self.backend.delete_chunks("input_1")
 
 	def test_clear(self):
 		"""Clear deletes every vector in this source's namespace."""
@@ -508,10 +525,19 @@ class TestPineconeBackendRegistry(unittest.TestCase):
 
 	def setUp(self):
 		self._clear_registry_cache()
-		# frappe.get_attr consults local.flags outside install/uninstall.
+		# frappe.get_attr consults local.flags outside install/uninstall; restored in
+		# tearDown because bench run-tests runs inside a real process with a real
+		# frappe.local.flags that the rest of the suite depends on.
+		self._previous_flags = getattr(frappe.local, "flags", None)
 		frappe.local.flags = frappe._dict()
 
 	def tearDown(self):
+		if self._previous_flags is None:
+			if hasattr(frappe.local, "flags"):
+				del frappe.local.flags
+		else:
+			frappe.local.flags = self._previous_flags
+
 		self._clear_registry_cache()
 
 	def test_pinecone_is_builtin(self):
