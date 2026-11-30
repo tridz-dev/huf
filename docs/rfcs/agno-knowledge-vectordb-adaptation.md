@@ -7,17 +7,17 @@
 
 ---
 
-> **Status / drift note (2026-07)**: This RFC was written 2026-03-03. Its direction has since been validated and is roughly half-landed on `develop`: `huf/ai/knowledge/embedding.py` provides LiteLLM multi-provider embeddings (OpenAI, Gemini, Cohere, HuggingFace, and any LiteLLM-compatible provider — exactly the "use LiteLLM for embeddings" decision from Phase 1.1); vector backends `chroma_backend.py`, `sqlite_vec_backend.py`, and `sqlite_vec_llamaindex.py` are registered alongside `sqlite_fts` in `backends/__init__.py`; `chunkers/sentence.py` exists as its own module; and new extractors `xlsx.py` and `pptx.py` have landed. More vector backends are in flight in open PRs: #280 (PGVector), #406 (hook-based backend registry / `BACKEND_CONTRACT.md`, depends on #280), #434 (Redis), #435 (zvec), #436 (Weaviate), #437 (FAISS). Section 2 has been updated to reflect this current state; the interface analysis, the "adapt interfaces, not orchestration" principle, and the Apache-2.0 license analysis remain the rationale record and are unchanged. The related RFCs referenced below (#274, #225) are now CLOSED (June 2026).
+> **Status / drift note (verified against `develop` at `33a017690`, 2026-11-30)**: The core direction in this RFC has shipped, and the original implementation plan is now historical. Huf has LiteLLM-backed embeddings, SQLite FTS/vector/hybrid search, Chroma, PGVector, Redis, zvec, Weaviate, FAISS, and Pinecone backends; the backend contract and external-app hook registry are in place. CSV, XLSX, and PPTX extractors and sentence chunking are also present. The remaining gaps are narrower: no configurable chunking-strategy family, no general retriever-level hybrid/reranking pipeline, metadata filters are backend-specific rather than a uniform public search contract, and Qdrant/LanceDB are not registered backends. Earlier PRs #280, #406, and #434–#437 are closed; the current implementation should be assessed from `develop`, not inferred from those PRs. This RFC preserves the design rationale and records what remains; its old week estimates, proposed file paths, and migration steps are not an execution checklist.
 
 ---
 
 ## 1. Executive Summary
 
-**Verdict: Yes — we should adapt Agno's vectordb, embedder, reader, and chunker code for HUF.**
+**Verdict (updated 2026-11):** The adaptation approach has proved useful and is substantially implemented. Continue adapting selectively behind Huf's own interfaces; do not treat the original broad backend-count target as a product requirement.
 
 Agno provides a clean, modular architecture with 18+ vector database backends, 18+ embedder providers, 20+ document readers, and 8 chunking strategies — all behind well-defined interfaces. The code is Apache 2.0 licensed (compatible with HUF), has fully optional dependencies per backend, and follows a consistent pattern that maps well to HUF's existing `KnowledgeBackend` abstraction.
 
-When this RFC was written (2026-03), HUF had SQLite FTS5 only (keyword/BM25 search, no semantic/vector search). This was the single largest gap versus modern AI agent frameworks. Adapting Agno's architecture would:
+When this RFC was written (2026-03), Huf had SQLite FTS5 only. Since then, the implementation has added semantic search, a hybrid backend, optional vector stores, richer extractors, and a backend extension contract. The original goals were:
 
 1. Add **semantic vector search** to HUF's knowledge system
 2. Support **hybrid search** (BM25 + vector with Reciprocal Rank Fusion)
@@ -32,24 +32,25 @@ When this RFC was written (2026-03), HUF had SQLite FTS5 only (keyword/BM25 sear
 
 ## 2. What HUF Has Today
 
-### Current Architecture (as of 2026-07)
+### Current Architecture (verified against `develop`, 2026-11-30)
 ```
 Knowledge Input (DocType)
     ↓
-Extractors (PDF, DOCX, Text, HTML, URL, XLSX, PPTX)
+Extractors (PDF, DOCX, Text/Markdown, HTML, URL, CSV, XLSX, PPTX)
     ↓
 Chunker (chunkers/sentence.py — LlamaIndex SentenceSplitter / fallback)
     ↓
-Backends (backends/__init__.py registry):
-  SQLite FTS5 (keyword) · SQLite-vec (vector) · ChromaDB (vector)
-  Embeddings via embedding.py — LiteLLM multi-provider
+Backends (`backends/__init__.py` built-ins + `huf_knowledge_backends` hook):
+  SQLite FTS5 · SQLite-vec · SQLite hybrid (RRF) · Chroma · PGVector
+  Zvec · Weaviate · FAISS · Pinecone · Redis (hook-registered)
+  Embeddings via `embedding.py` — LiteLLM multi-provider
     ↓
 Retriever (knowledge_search API)
     ↓
 Context Builder (inject into agent prompt)
 ```
 
-### Current Backend Interface (`huf/ai/knowledge/backends/__init__.py`)
+### Current Backend Interface (abbreviated; `huf/ai/knowledge/backends/__init__.py`)
 ```python
 class KnowledgeBackend(ABC):
     def initialize(self, knowledge_source: str, config: Dict) -> None
@@ -60,19 +61,21 @@ class KnowledgeBackend(ABC):
     def get_stats(self) -> Dict
 ```
 
-### Current Limitations (updated 2026-07 — the original 2026-03 version of this table claimed: keyword-only search, 0 vector DBs, 0 embedders, 5 readers, 1 chunking strategy)
+The current contract also includes optional chunk listing and backend configuration-schema methods. The registry resolves built-ins plus app-provided implementations; the small interface excerpt above is not a complete API reference.
+
+### Current Limitations (verified against `develop`, 2026-11-30)
 | Area | Current State | Impact |
 |------|--------------|--------|
-| **Search type** | BM25 keyword + vector (SQLite-vec, ChromaDB) | Hybrid (RRF fusion) still not wired into the retriever |
-| **Vector DBs** | 2 landed (SQLite-vec, ChromaDB); 5+ in flight (PRs #280, #434–#437) | Coverage still thin vs. the 18+ target |
-| **Embedders** | 1 — `embedding.py`, LiteLLM multi-provider (OpenAI, Gemini, Cohere, HuggingFace, …) | The "use LiteLLM for embeddings" decision (Phase 1.1) landed as proposed |
-| **Readers** | 7 (PDF, DOCX, Text, HTML, URL, XLSX, PPTX) | Markdown-aware reader still missing |
-| **Chunking** | 1 (sentence-based) | No code-aware, semantic, or markdown chunking |
-| **Hybrid search** | No | Can't combine keyword + semantic |
-| **Metadata filters** | Reserved (not implemented) | Can't filter by document attributes |
+| **Search type** | Keyword, vector, and a SQLite hybrid backend using RRF | Hybrid is backend-selected; no general search-type setting in the retriever contract |
+| **Backend implementations** | 9 built-ins: SQLite FTS, SQLite-vec, SQLite hybrid, Chroma, PGVector, zvec, Weaviate, FAISS, Pinecone; Redis is hook-registered | Seven built-ins provide vector-only storage; SQLite hybrid combines FTS5 and vectors. Qdrant and LanceDB are not registered. |
+| **Embeddings** | LiteLLM `embedding.py`, configured per Knowledge Source | Provider/model support depends on LiteLLM and configured credentials; no separate Agno-style Embedder class/factory |
+| **Extractors** | PDF, DOCX, text/Markdown, HTML, URL, CSV, XLSX, PPTX | Readers remain Huf extractors; richer structure-preserving Markdown/PDF parsing is not established here |
+| **Chunking** | Sentence-based chunker plus source-level size/overlap settings | No selectable recursive, code-aware, or heading-aware strategy family |
+| **Hybrid retrieval** | SQLite hybrid backend implements reciprocal-rank fusion | No backend-independent hybrid orchestration or reranker pipeline |
+| **Metadata filters** | Supported selectively by some backends | `knowledge_search` describes filters as reserved; there is no uniform cross-backend filter guarantee |
 
 ### What's Working Well
-- Clean `KnowledgeBackend` ABC with pluggable backends — now registered: `sqlite_fts`, `sqlite_vec`, `chroma` (2026-07)
+- `KnowledgeBackend` contract plus collision-safe `huf_knowledge_backends` hook registry; see `huf/ai/knowledge/backends/BACKEND_CONTRACT.md`
 - Frappe-integrated pipeline: Knowledge Source → Knowledge Input → chunks
 - Background job processing with Redis locking
 - Agent integration via Mandatory (auto-inject) and Optional (tool-based) modes
@@ -168,6 +171,8 @@ Instead, we:
 ---
 
 ## 5. Implementation Plan
+
+> **Historical plan:** The phases below capture the proposal as written in March 2026. The embedding integration, vector backends, DocType configuration, extractors, and backend registry have since been implemented in different files and with a different API shape. Do not execute the old file-creation examples or estimates verbatim. The current gaps are summarized in Section 2; any follow-up should start from the current backend contract and current `develop` source.
 
 ### Phase 1: Foundation — Embedder + Vector Backend Interface (Week 1-2)
 
@@ -465,6 +470,8 @@ Add optional reranking after retrieval:
 
 ## 6. Dependency Management
 
+> **Historical proposal:** This section records dependency ideas from March 2026. Several named backends were never added, and the current optional dependencies should be checked in `pyproject.toml` before any packaging change.
+
 ### New Optional Dependencies (in pyproject.toml)
 
 ```toml
@@ -499,56 +506,40 @@ This ensures HUF works without any vector DB dependencies — they're only neede
 
 ## 7. Migration Path
 
-### Existing SQLite FTS Users
-**Zero breaking changes.** SQLite FTS5 remains the default. Existing Knowledge Sources continue working unchanged.
+> **Historical proposal, not current operational instructions.** In particular, Huf does not currently provide a Qdrant backend, and changing a Knowledge Source's backend requires checking current migration/rebuild behavior first.
 
-### Upgrading to Vector Search
-1. Install the desired backend: `pip install qdrant-client`
-2. Edit Knowledge Source → change `knowledge_type` to `qdrant`
-3. Configure embedding model and connection
-4. Click "Rebuild Index" — chunks are re-processed with embeddings
-5. Agents automatically use the new backend for search
+### Existing Knowledge Sources
+SQLite FTS5 remains supported. Existing sources should continue using their configured backend; a backend change is a reindexing/migration decision, not a drop-in switch.
 
-### Recommended Migration
-- **Development**: Use ChromaDB or LanceDB (embedded, no server)
-- **Production**: Use Qdrant Cloud (managed) or self-hosted Qdrant
-- **Keep SQLite FTS5** for simple keyword-only use cases where semantic search isn't needed
+### Configuring a Supported Vector Backend
+Use a backend currently exposed by the Knowledge Source DocType and registered in `huf/ai/knowledge/backends/__init__.py` or through `huf_knowledge_backends`. Install its optional dependency set, configure the required provider/model and backend settings, then validate the index/rebuild procedure in a disposable environment before migrating production data. The supported list can change; do not use the old Qdrant example as an instruction.
+
+### Backend Selection
+Choose among the backends currently shipped and supported by the target deployment. Chroma offers file and server modes; SQLite FTS5 remains available for keyword search. This RFC does not establish a current production recommendation or comparative benchmark among vector stores.
 
 ---
 
-## 8. Architecture Diagram (After Implementation)
+## 8. Current Architecture (verified 2026-11-30)
 
 ```
 Knowledge Input (DocType)
     ↓
-Extractors (PDF, DOCX, Text, HTML, URL, Excel, PPTX)
+Extractors (PDF, DOCX, Text/Markdown, HTML, URL, CSV, XLSX, PPTX)
     ↓
-Chunkers (Sentence, Recursive, Markdown, Code, Fixed)
+Chunker (sentence; configured by chunk size and overlap)
     ↓
-┌──────────────────────┐
-│ if vector backend:   │
-│   Embedder           │
-│   (LiteLLM/OpenAI/   │
-│    Ollama/local)      │
-└──────┬───────────────┘
-       ↓
 ┌──────────────────────────────┐
-│ Backend (user's choice)      │
-│ ┌──────────┐ ┌─────────────┐ │
-│ │SQLite    │ │Qdrant       │ │
-│ │FTS5      │ │(vector+BM25)│ │
-│ ├──────────┤ ├─────────────┤ │
-│ │ChromaDB  │ │LanceDB      │ │
-│ │(embedded)│ │(file-based) │ │
-│ └──────────┘ └─────────────┘ │
+│ Registered KnowledgeBackend │
+│ FTS · SQLite vec/hybrid     │
+│ Chroma · PGVector · Redis   │
+│ zvec · Weaviate · FAISS     │
+│ Pinecone + app hooks        │
 └──────────────────────────────┘
        ↓
-Retriever (keyword / vector / hybrid)
-    ↓
-[Optional Reranker]
-    ↓
-Context Builder → Agent Prompt
+Retriever → Context Builder / knowledge tools → Agent
 ```
+
+The embedder is invoked by vector backends during indexing/search. Hybrid RRF is implemented by the SQLite hybrid backend; there is no general reranker stage in the current retrieval path.
 
 ---
 
@@ -559,8 +550,8 @@ Context Builder → Agent Prompt
 | Agno's `Knowledge` class | Skip | Too coupled to Agno's DB/remote layers; HUF has its own pipeline |
 | Agno's `db` package (13 storage backends) | Skip | HUF uses Frappe's MariaDB/DocType system |
 | Cloud storage loaders (S3, GCS, Azure) | Defer | Can be added later via `input_type` expansion |
-| PgVector backend | ~~Defer~~ → In flight (2026-07): open PR #280, plus #406 hook-based backend registry | Originally deferred (Frappe typically uses MariaDB); now landing via the backend contract |
-| All 18+ vector backends | Partially superseded (2026-07): ChromaDB + SQLite-vec landed; PRs #434 (Redis), #435 (zvec), #436 (Weaviate), #437 (FAISS) open | Started with a small set as planned; more landing on demand |
+| PGVector backend | Implemented on `develop`; backend and connection configuration are registered in Huf | Optional PostgreSQL service/dependency; verify deployment support and credentials for the target site |
+| Broader vector-backend set | Implemented selectively: SQLite-vec/hybrid, Chroma, PGVector, Redis, zvec, Weaviate, FAISS, Pinecone | Qdrant and LanceDB remain absent; add a backend only for a concrete deployment need |
 | Agno's `Agent` class | Skip | HUF has its own agent system |
 | Memory/LearningMachine | Separate RFCs — #274 (scoped memory/knowledge bridge) and #225 (Hindsight evaluation); both now CLOSED (June 2026) | Important but separate from knowledge/RAG |
 | MCP Server exposure | Separate RFC | Valuable but orthogonal |
@@ -568,7 +559,9 @@ Context Builder → Agent Prompt
 
 ---
 
-## 10. Effort Estimate
+## 10. Original Effort Estimate (historical)
+
+The estimates below predate the shipped implementation and are not current sizing guidance. Remaining effort depends on the specific gap selected; the most concrete follow-ups are a uniform filter contract, configurable chunking strategies, and general hybrid/reranking behavior.
 
 | Phase | Scope | Estimated Effort |
 |-------|-------|-----------------|
@@ -595,18 +588,20 @@ For comparison, the code we're adapting from Agno is ~20,000 LOC across all back
 
 ---
 
-## 12. Success Criteria
+## 12. Success Criteria and Current Readout
 
-1. **Existing tests pass** — SQLite FTS5 continues working identically
-2. **A user can create a Qdrant-backed Knowledge Source** from the Frappe Desk form, add documents, and search semantically
-3. **Hybrid search** returns better results than keyword-only for semantic queries
-4. **Zero mandatory new dependencies** — all vector backends are optional extras
-5. **Knowledge Source DocType** has a clean UI for choosing backend + embedding config
-6. **Agent integration** works transparently — agents use whatever backend the Knowledge Source is configured with
+1. **SQLite FTS5 compatibility:** retained; verify with the current suite when changing retrieval.
+2. **Semantic search:** available through configured vector backends, including SQLite-vec, Chroma, PGVector, and others listed in Section 2. Qdrant is not currently available.
+3. **Hybrid search:** available in the SQLite hybrid backend; a cross-backend quality comparison has not been established by this RFC.
+4. **Optional integrations:** vector-store dependencies are optional and backend-specific.
+5. **Knowledge Source configuration:** backend, embedding model/provider, and backend-specific settings are represented in the DocType.
+6. **Agent integration:** mandatory context and optional knowledge tools use the configured source through Huf's retrieval pipeline.
 
 ---
 
-## 13. Files to be Created/Modified
+## 13. Original Files to be Created/Modified (historical)
+
+The list that follows describes the proposed implementation in March 2026. Most paths are now implemented differently; use Section 2 and the current `BACKEND_CONTRACT.md` as the source of truth before planning code changes.
 
 ### New Files
 ```
