@@ -10,7 +10,7 @@ The previous `AGENTS.md` (`### Knowledge System Architecture`, formerly around l
 - **Third-party apps can register additional backends** via a `huf_knowledge_backends` hook (`huf/ai/knowledge/backends/__init__.py:96-168`) — the backend registry was not previously mentioned as extensible.
 - **An embedding module exists** (`huf/ai/knowledge/embedding.py`) providing model-agnostic embeddings via LiteLLM for every vector/hybrid backend — not documented at all previously.
 - `context_builder.py` and `tool.py` also pull in **skill-attached knowledge** (`huf.ai.skills.loader.get_mandatory_skill_knowledge` / `get_agent_skills`), via a `Skill Knowledge` child doctype that mirrors `Agent Knowledge`. The old doc only mentioned `agent.agent_knowledge`.
-- A **mandatory-knowledge failure now aborts the agent run** rather than degrading silently — `huf/ai/agent_integration.py:1406-1434` catches failures building knowledge context and marks the `Agent Run` `Failed` instead of proceeding.
+- A **mandatory-knowledge failure now aborts the agent run** rather than degrading silently — `huf/ai/agent/integration.py:1406-1434` catches failures building knowledge context and marks the `Agent Run` `Failed` instead of proceeding.
 - The directory listing in the old doc omitted `embedding.py`, `hooks.py`, and `maintenance.py`, and it did not mention that `chunkers/` falls back to a simple non-LlamaIndex chunker when `llama-index-core` is unavailable.
 
 ## Directory structure (`huf/ai/knowledge/`)
@@ -33,7 +33,7 @@ The previous `AGENTS.md` (`### Knowledge System Architecture`, formerly around l
 `Knowledge Source`, `Knowledge Input`, `Agent Knowledge`, and `Skill Knowledge` carry the persisted state. Full field tables are generated in `docs/reference/doctypes.generated.md` — this doc covers only behavior. Notable fields:
 
 - `Knowledge Source.knowledge_type` (`huf/huf/doctype/knowledge_source/knowledge_source.json:85-89`) — Select field, one of the nine backend type strings above; this is the value passed to `get_backend()`.
-- `Knowledge Source.scope` (`Site\nWorkspace\nAgent\nGlobal`, default `Site`) — present on the doctype but **not read anywhere in `huf/ai/knowledge/*.py` or `agent_integration.py`**; appears to be reserved/unused at present.
+- `Knowledge Source.scope` (`Site\nWorkspace\nAgent\nGlobal`, default `Site`) — present on the doctype but **not read anywhere in `huf/ai/knowledge/*.py` or `huf/ai/agent/integration.py`**; appears to be reserved/unused at present.
 - `Knowledge Source.chunk_size` / `chunk_overlap` — defaults 512 / 50, consumed by `indexer.py:109-113`.
 - `Knowledge Source.advanced_config` — free-form JSON merged into the backend config (`indexer.py:63-74`), letting each backend expose extra tunables (e.g. FTS tokenizer, BM25 weights — see below).
 - `Agent Knowledge` / `Skill Knowledge` (child tables) — `knowledge_source`, `mode` (`Mandatory`/`Optional`), `priority`, `max_chunks`, `token_budget`. `Agent Knowledge` additionally has a free `priority` used to sort mandatory sources (`retriever.py:154`); `Skill Knowledge` does not.
@@ -104,7 +104,7 @@ This is the backend the old doc described in isolation, and its description ther
 
 `inject_knowledge_context(prompt, knowledge_context)` prepends the context block to the outgoing prompt, separated by `---`.
 
-Call site: `huf/ai/agent_integration.py:1406-1434`, inside `run_agent_sync`. `max_tokens` comes from `agent_doc.max_knowledge_tokens` (default 4000). **Important behavior change from the old doc**: if `build_knowledge_context` raises any of `ImportError, ValueError, TypeError, KeyError, AttributeError, RuntimeError`, or a Frappe `DoesNotExistError`/`ValidationError`/`PermissionError`, the whole agent run is aborted — `run_doc.status` is set to `Failed` and the method returns early — rather than the agent proceeding without knowledge. When injection does succeed, `Agent Run.knowledge_sources_used` and `Agent Run.chunks_injected` are recorded (`agent_integration.py:1510-1519`).
+Call site: `huf/ai/agent/integration.py:1406-1434`, inside `run_agent_sync`. `max_tokens` comes from `agent_doc.max_knowledge_tokens` (default 4000). **Important behavior change from the old doc**: if `build_knowledge_context` raises any of `ImportError, ValueError, TypeError, KeyError, AttributeError, RuntimeError`, or a Frappe `DoesNotExistError`/`ValidationError`/`PermissionError`, the whole agent run is aborted — `run_doc.status` is set to `Failed` and the method returns early — rather than the agent proceeding without knowledge. When injection does succeed, `Agent Run.knowledge_sources_used` and `Agent Run.chunks_injected` are recorded (`huf/ai/agent/integration.py:1510-1519`).
 
 ### Optional knowledge (agent-queried on demand)
 
@@ -113,7 +113,7 @@ Call site: `huf/ai/agent_integration.py:1406-1434`, inside `run_agent_sync`. `ma
 - **`knowledge_search`** (`create_knowledge_search_tool` / `handle_knowledge_search`, `tool.py:63-201`) — parameters `query` (required), `knowledge_source` (optional, must be one of the allowed sources), `top_k`, `filters` (JSON, parsed if passed as a string). Unlike mandatory injection, this path does **not** pass `ignore_permissions` — the current user's own read permission on the `Knowledge Source` is still enforced. Results are formatted as numbered `## Result N` blocks with title, source, score, and text. On an empty result set it appends the first `get_search_diagnostics()` reason.
 - **`get_knowledge_sources`** (`create_get_knowledge_sources_tool` / `handle_get_knowledge_sources`, `tool.py:203-245`) — lists each allowed source with its mode, priority, and (for skill-attached sources) which skill contributed it.
 
-Both tools are attached to the agent's tool list in `agent_integration.py:167-198` (`AgentManager` construction), conditionally — if `create_knowledge_search_tool`/`create_get_knowledge_sources_tool` return `None` (no linked sources), the tool is simply not added, so agents without knowledge sources see no knowledge-related tools at all.
+Both tools are attached to the agent's tool list in `huf/ai/agent/integration.py:167-198` (`AgentManager` construction), conditionally — if `create_knowledge_search_tool`/`create_get_knowledge_sources_tool` return `None` (no linked sources), the tool is simply not added, so agents without knowledge sources see no knowledge-related tools at all.
 
 ## Extractors (`extractors/`)
 

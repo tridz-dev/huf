@@ -39,7 +39,8 @@ start at [`docs/context/README.md`](docs/context/README.md).
 | Knowledge / RAG | [`docs/architecture/knowledge.md`](docs/architecture/knowledge.md) |
 | Conversation memory | [`docs/architecture/memory.md`](docs/architecture/memory.md) |
 | MCP client | [`docs/architecture/mcp.md`](docs/architecture/mcp.md) |
-| Flows (backend engine + frontend builder) | [`docs/architecture/flows.md`](docs/architecture/flows.md) |
+| Flows (backend engine + frontend builder) | [`docs/architecture/flows.md`](docs/architecture/flows.md); use [`docs/flow/FIELD_CONTRACT.md`](docs/flow/FIELD_CONTRACT.md) for the current graph contract |
+| Decision Runtime | [`docs/architecture/decision-runtime.md`](docs/architecture/decision-runtime.md) |
 | Permissions (RBAC) and execution/approval sandboxing | [`docs/architecture/execution.md`](docs/architecture/execution.md) |
 | App seeding | [`docs/architecture/apps.md`](docs/architecture/apps.md) |
 | Custom data tables | [`docs/architecture/data-tables.md`](docs/architecture/data-tables.md) |
@@ -77,7 +78,19 @@ bench --site <site> run-tests --app huf
 npm run typecheck && npm run lint && npm run test
 ```
 
-CI runs the same: `.github/workflows/server-tests.yml`, `.github/workflows/frontend-tests.yml`.
+CI runs backend and frontend checks in `.github/workflows/server-tests.yml` and
+`.github/workflows/frontend-tests.yml`.
+
+## Additional merge gates
+
+- Run `python3 scripts/run_standards.py` before handing off a code change and again before the
+  merge gate. Baselined files under `scripts/baselines/` have a default growth budget of zero;
+  add new logic in a new module instead of raising a baseline. Raising one requires reviewed
+  owner approval.
+- For a UI change (nodes, panels, forms, settings, or lists), verify the rendered feature on a
+  live bench before merge. Check that fields are reachable, defaults and labels are correct,
+  no scaffold values are active, save/reload persists, status states render, and the browser
+  console is clean. Record the checks in the PR.
 
 ## Shared workspace
 

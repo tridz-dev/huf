@@ -1,53 +1,46 @@
 # Security: SSRF Protection and API Key Management
 
-HUF lets agents and flows make outbound HTTP calls and stores third-party LLM/API credentials in the database, so two subsystems carry most of the security weight: a shared URL-validation guard (`validate_url` in `huf/ai/http_handler.py`) that most-but-not-all outbound-call paths run through, and per-provider credential storage built on Frappe's encrypted `Password` field type. Coverage of the SSRF guard is inconsistent across call sites — this doc says explicitly where it is and isn't applied, rather than describing it as uniformly enforced.
+Outbound HTTP uses the SSRF helpers in `huf/ai/outbound/ssrf.py`, exposed through
+`huf/ai/http_handler.py`. Coverage varies by caller: some paths connect to the resolved,
+validated addresses; others use `validate_url()` as a check and then make a separate request.
+Provider credentials are stored using Frappe's encrypted `Password` field type.
 
 ## SSRF Protection
 
-### The guard itself
+### Resolution and connection pinning
 
-`validate_url(url)` in `huf/ai/http_handler.py:64` is the single implementation used everywhere it's called:
+`resolve_public_ips(url)` in `huf/ai/outbound/ssrf.py` accepts only HTTP(S), resolves all A/AAAA
+answers, and rejects the URL if any answer is not public. `validate_url(url)` wraps this check for
+callers that only need a yes/no result. A caller that will make the request should retain the
+resolved addresses and use `_send(method, url, ips, ...)`: the pinned adapter connects to those
+addresses while preserving the hostname for the HTTP Host header and TLS verification. This
+prevents a changed DNS answer between validation and connection on the direct connection path.
+When an environment HTTP proxy is configured, the proxy resolves the hostname itself and address
+pinning does not apply.
 
-- Rejects any scheme other than `http`/`https` (`huf/ai/http_handler.py:73`).
-- Resolves the hostname via `socket.getaddrinfo` and rejects if it doesn't resolve (`huf/ai/http_handler.py:83-86`).
-- Rejects the request if **any** resolved IP is private/internal, using `_is_public_ip` (`huf/ai/http_handler.py:34-61`), which classifies via Python's `ipaddress` module (loopback, private, link-local, reserved, multicast, unspecified) and unwraps IPv4-mapped IPv6 addresses (`::ffff:127.0.0.1`) before classifying them.
-- Fails closed: an unparseable IP or unresolvable hostname is treated as invalid.
+### HTTP tool path
 
-This replaces the old AGENTS.md description of a "private IP regex" — the current implementation resolves DNS and classifies real `ipaddress` objects rather than regex-matching the literal URL string, which is both more correct (catches IPv6, doesn't false-positive on public IPs that merely look like private ones) and has a known gap: **it does not protect against DNS rebinding**. The comment at `huf/ai/http_handler.py:80-81` calls this out directly — validation resolves the hostname once, but the actual request (`requests.request`) re-resolves independently, so a hostname that resolves to a public IP at validation time and a private IP at request time is not caught. This is documented as a known follow-up, not fixed.
+`huf.ai.http_handler.handle_http_request` is the whitelisted HTTP tool entry point. It resolves and
+pins the destination, manually follows redirects after resolving and pinning each next hop, limits
+methods, response size, and timeout, and checks the `agent.use` capability for authenticated users.
+The built-in `http_request` tool delegates to this path; its Guest handling is also explicit in
+`huf.ai.http_handler.http_request`. Flow calls this same tool through
+`huf/ai/flow/tool_executor.py` and the shared tool invocation path, so the current Flow `tool.call`
+path does not have the old raw `requests.request` bypass described in the earlier draft.
 
-### `handle_http_request` (the tool-facing entry point)
+### Call sites and limits
 
-`huf/ai/http_handler.py:96` is the whitelisted RPC (`@frappe.whitelist(allow_guest=True)`) that `Agent Tool Function` HTTP tools call through. On top of `validate_url`, it adds:
+| Call site | Current behavior |
+|---|---|
+| Agent HTTP tools and Flow `tool.call` with `http_request` | Use the HTTP handler's resolved-address connection and guarded redirects. |
+| Sandboxed `http.request` (`huf/ai/tools/execution/broker.py`) | Applies the Execution Profile network policy, then delegates to the HTTP handler. |
+| Media image fetch (`huf/ai/handlers/media.py`) | Uses `_http_request`, which resolves and connects to the validated addresses. |
+| Knowledge URL ingestion (`huf/ai/knowledge/extractors/url.py`) | Calls `validate_url` for the initial URL and redirects, then uses `requests.get`; the request does not use the validated address pins, so a DNS change between check and connect remains a gap. |
+| MCP connection setup (`huf/ai/mcp_connection_resolver.py`) | Calls `validate_url` when checking server/resource URLs. Review the actual MCP transport separately before assuming connection pinning or redirect behavior. |
 
-- **Base URL binding**: if the `Agent Tool Function` doc specifies `base_url`, a relative tool-supplied URL is joined against it (`huf/ai/http_handler.py:142-145`) before validation.
-- **Guest gating**: guest requests are rejected unless the specific tool has `allowed_for_guest` set (`huf/ai/http_handler.py:133-138`).
-- **Manual, re-validated redirect handling**: requests are made with `allow_redirects=False`, and each `Location` header is resolved and re-passed through `validate_url` before being followed, up to 5 hops (`huf/ai/http_handler.py:175-203`). This is a real improvement over just trusting `requests`' built-in redirect following, and it closes the specific "tool redirects to `169.254.169.254`" attack — but it inherits the same DNS-rebinding caveat as above at each hop.
-- **Response size cap**: 10MB, checked against `Content-Length` first and then against actual content length (`huf/ai/http_handler.py:11, 205-221`).
-- **30-second timeout** (`huf/ai/http_handler.py:12`, `DEFAULT_TIMEOUT`).
-
-There is no dedicated "error sanitization" layer beyond `str(e)` on `RequestException` (`huf/ai/http_handler.py:246-253`) — the old AGENTS.md's claim of "clean error messages that don't expose system information" is not backed by anything specific in the code; treat it as aspirational.
-
-### Call sites: where the guard is (and isn't) applied
-
-| Call site | Uses `validate_url` / `handle_http_request`? | Notes |
-|---|---|---|
-| `Agent Tool Function` HTTP tools → `handle_http_request` (`huf/ai/http_handler.py:96`) | Yes | Primary tool-facing path; full redirect re-validation. |
-| Sandboxed code execution `http.request` op (`huf/ai/tools/code_execution.py:1229`) | Yes, plus a separate gate | `_authorize_egress` (`huf/ai/tools/code_execution.py:1029`) checks the calling Execution Profile's `Network Access Policy` (host/CIDR + port + protocol allowlist) **before** `handle_http_request` runs the SSRF guard. Fails closed: no policy attached to the profile means egress is denied outright (`huf/ai/tools/code_execution.py:1036-1037`). This is the most defended path in the codebase. |
-| Knowledge base URL ingestion (`huf/ai/knowledge/extractors/url.py:21`) | Yes | Validates the initial URL and each redirect hop, mirroring the pattern in `http_handler.py`. |
-| `Knowledge Input` doctype validation (`huf/huf/doctype/knowledge_input/knowledge_input.py:25`) | Yes | Validates a submitted URL at save time. |
-| Generic file download helper (`huf/ai/tool_functions.py:429`, `_download_content`) | Yes | Used when a tool result needs to fetch bytes from a URL (e.g. attaching a file). |
-| Media handler image fetch (`huf/ai/handlers/media.py:169-171`) | Yes, via `_http_request` (`huf/ai/http_handler.py:15`) | The lower-level internal helper — same `validate_url` call, no redirect re-validation loop (single request only). |
-| **Flow Engine `http_request` node** (`huf/ai/flow_engine.py:944`, `_exec_http_request`) | **No** | Makes a raw `requests.request(method, url, **kwargs)` call with no call to `validate_url` and no network-policy check. A flow author (or an LLM-driven flow orchestrator picking node config) can point this node at an internal address and it will be fetched. This is a real gap, not a documented limitation in the old AGENTS.md — flag it if working on flow security. |
-| MCP client requests (`huf/ai/mcp_client.py`, `_do_execute_mcp_session`) | No | MCP server URLs come from the `MCP Server` doctype (admin-configured, not agent-supplied per-call), so the risk profile is different, but there is no SSRF guard on `mcp_server.server_url` itself. |
-
-### What's actually protected vs. the old AGENTS.md's claims
-
-The old "Security Enhancements" section (formerly AGENTS.md lines ~1690-1703) described SSRF protection as a settled feature of `http_handler.py` with "header management" and "error sanitization" as named security features. In the current code:
-
-- The core IP-blocking logic is real and is arguably stronger than described (proper `ipaddress`-based classification instead of regex, plus redirect re-validation).
-- "Header Management" in the old doc isn't a security feature — it's just tool-defined headers being merged with request headers (`huf/ai/http_handler.py:156-160`); there's no filtering of dangerous headers (e.g. nothing strips a caller-supplied `Host` or hop-by-hop header).
-- SSRF protection is **not** applied uniformly — the Flow Engine's `http_request` node bypasses it entirely, and MCP server URLs are never checked.
-- DNS rebinding is an acknowledged, unfixed gap in every code path that uses `validate_url`.
+Do not treat `validate_url()` alone as a guarantee that the later connection goes to the checked
+address. For new network paths, use the resolved IPs with `_send` or the guarded HTTP handler,
+and verify how redirects and configured proxies behave.
 
 ## API Key Management
 

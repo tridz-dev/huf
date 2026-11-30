@@ -1,21 +1,11 @@
 # Known incomplete features
 
-**Status doc, not an instruction.** This is a snapshot of what's mid-flight, not durable
-guidance — it can go stale the moment someone finishes or restarts the work. Moved here from
-`AGENTS.md` (2026-08) so root instructions don't carry temporary status; keep this file current
-or delete entries once resolved rather than letting them accumulate.
+This file tracks only gaps that have been checked against the current source. Each entry should
+name the affected behavior and the date/source of its last verification; remove it when resolved.
 
-## Gateways UI not yet user-ready
+## Retired status note: Gateways UI
 
-The Gateways feature (channel inbound adapters) is merged into `develop` but is not yet
-user-ready. The UI navigation and Flow Run trigger are temporarily disabled while the
-provider adapters and connection forms are finished.
-
-- `#473-followup` comments in `frontend/src/services/gatewayApi.ts`,
-  `frontend/src/pages/GatewaysPage.tsx`, `frontend/src/components/app-sidebar.tsx`,
-  `frontend/src/App.tsx`, `huf/huf/doctype/flow_run/flow_run.json`, and
-  `huf/ai/gateway_service.py`.
-- The previous version of this note also pointed at `docs/gateway-todo.md` as a "detailed shame
-  list and restoration checklist" — **that file does not exist in the current tree.** Either it
-  was never committed, got deleted, or the reference was wrong from the start. If a restoration
-  checklist is still needed, recreate it here or in a GitHub issue; don't re-add a dead pointer.
+The 2026-08 note that Gateway navigation and the Flow trigger were disabled is stale. The current
+branch mounts `/gateways` in `frontend/src/App.tsx`, includes the Gateway page and provider setup
+panels, and has gateway ingress and Flow trigger code. Check the provider-specific runbook and
+current tests for readiness; this file does not record an active Gateway blocker.

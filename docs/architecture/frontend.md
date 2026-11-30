@@ -11,8 +11,8 @@ stay accurate; use the structure below plus normal code search.
 
 | Directory | What's there |
 |---|---|
-| `pages/` | Route-level views (~70 files as of 2026-08) — one per top-level dashboard section (Agents, Flows, Knowledge, MCP, Data, Execution Profiles, AI Providers, ...). |
-| `components/` | Shared and page-scoped components, including the Flow builder pieces (`FlowCanvas.tsx`, `FlowNode.tsx`, `FlowRunHistory.tsx`, `FlowRunViewer.tsx`) — see [`flows.md`](flows.md) for the flow builder's data model and backend contract. |
+| `pages/` | Route-level views for dashboard sections such as Agents, Flows, Knowledge, MCP, Data, Execution Profiles, and AI Providers. |
+| `components/` | Shared and page-scoped components, including the Flow builder (`FlowCanvas.tsx`, `FlowNode.tsx`, `FlowRunHistory.tsx`, `FlowRunViewer.tsx`) — see [`flows.md`](flows.md) and the current [`../flow/FIELD_CONTRACT.md`](../flow/FIELD_CONTRACT.md) for its data model and backend contract. |
 | `services/` | API clients per subsystem (e.g. `gatewayApi.ts`). |
 | `contexts/`, `hooks/`, `layouts/`, `lib/`, `utils/`, `config/`, `types/` | Standard app-shell plumbing. |
 | `pwa/` | PWA-specific code (service worker, install prompts, etc.). |
