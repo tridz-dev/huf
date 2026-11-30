@@ -39,6 +39,17 @@ const prettyKey = (key: string): string => {
 
 const HTML_HINT = /<\/?[a-z][^>]*>|&(?:[a-z]+|#\d+|#x[0-9a-f]+);/i;
 
+/** Strip tags until stable so nested input like `<scr<b>ipt>` cannot reassemble a tag. */
+export function stripTags(input: string): string {
+  let prev: string;
+  let out = input;
+  do {
+    prev = out;
+    out = out.replace(/<[^>]*>/g, '');
+  } while (out !== prev);
+  return out;
+}
+
 /** Rich-text field values (ToDo description...) arrive as HTML: plain text with line breaks kept. */
 export function htmlToText(value: string): string {
   if (!HTML_HINT.test(value)) return value;
@@ -47,7 +58,7 @@ export function htmlToText(value: string): string {
   if (typeof DOMParser !== 'undefined') {
     text = new DOMParser().parseFromString(spaced, 'text/html').body.textContent ?? '';
   } else {
-    text = spaced.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+    text = stripTags(spaced).replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
   }
   return text.replace(/\u00a0/g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
