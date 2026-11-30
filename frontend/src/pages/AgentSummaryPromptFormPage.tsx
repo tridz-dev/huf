@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodFormResolver } from '@/lib/zodFormResolver';
 import { toast } from 'sonner';
 import { Form, FormField, FormItem, FormControl, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
@@ -78,7 +78,7 @@ export function AgentSummaryPromptFormPage() {
   const [dialogAction, setDialogAction] = useState<'new-version' | 'fork'>('new-version');
 
   const form = useForm<AgentSummaryPromptFormValues>({
-    resolver: zodResolver(agentSummaryPromptFormSchema),
+    resolver: zodFormResolver(agentSummaryPromptFormSchema),
     defaultValues: {
       title: '',
       slug: '',

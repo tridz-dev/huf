@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useLocation, Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodFormResolver } from '@/lib/zodFormResolver';
 import { toast } from 'sonner';
 import { Form, FormField, FormItem, FormLabel, FormControl, FormDescription, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
@@ -69,7 +69,7 @@ export function ExecutionProfileFormPage() {
   const [loadingDocTypes, setLoadingDocTypes] = useState(true);
 
   const form = useForm<ExecutionProfileFormValues>({
-    resolver: zodResolver(executionProfileSchema),
+    resolver: zodFormResolver(executionProfileSchema),
     defaultValues: {
       profile_name: '',
       disabled: false,

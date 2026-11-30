@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useForm, useFieldArray } from 'react-hook-form';
 import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodFormResolver } from '@/lib/zodFormResolver';
 import { toast } from 'sonner';
 import { Plus, Save, Trash2, ShieldCheck, Loader2 } from 'lucide-react';
 import { UnifiedLayout } from '@/layouts/UnifiedLayout';
@@ -47,7 +47,7 @@ export function NetworkAccessPolicyFormPage() {
   const [policyDoc, setPolicyDoc] = useState<NetworkAccessPolicyDoc | null>(null);
 
   const form = useForm<NetworkAccessPolicyFormValues>({
-    resolver: zodResolver(networkAccessPolicySchema),
+    resolver: zodFormResolver(networkAccessPolicySchema),
     defaultValues: {
       policy_name: '',
       rules: [],

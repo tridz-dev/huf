@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodFormResolver } from '@/lib/zodFormResolver';
 import { toast } from 'sonner';
 import { ShieldCheck, Lock, Save, Loader2 } from 'lucide-react';
 import { UnifiedLayout } from '@/layouts/UnifiedLayout';
@@ -43,7 +43,7 @@ export function HufRoleFormPage() {
   const [existingRoleNames, setExistingRoleNames] = useState<string[]>([]);
 
   const form = useForm<HufRoleFormValues>({
-    resolver: zodResolver(hufRoleSchema),
+    resolver: zodFormResolver(hufRoleSchema),
     defaultValues: {
       role_name: '',
       description: '',

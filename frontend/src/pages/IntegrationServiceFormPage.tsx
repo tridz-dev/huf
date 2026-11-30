@@ -2,7 +2,7 @@ import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodFormResolver } from '@/lib/zodFormResolver';
 import { toast } from 'sonner';
 import { Form } from '@/components/ui/form';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -146,7 +146,7 @@ export function IntegrationServiceFormPage() {
   };
 
   const form = useForm<IntegrationServiceFormValues>({
-    resolver: zodResolver(integrationServiceFormSchema),
+    resolver: zodFormResolver(integrationServiceFormSchema),
     defaultValues: defaultIntegrationServiceFormValues,
   });
 

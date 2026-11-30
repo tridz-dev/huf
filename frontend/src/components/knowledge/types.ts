@@ -18,7 +18,7 @@ export const knowledgeSourceFormSchema = z.object({
 			'pinecone',
 		],
 		{
-			required_error: 'Knowledge type is required',
+			error: 'Knowledge type is required',
 		},
 	),
 	scope: z.enum(['Site', 'Workspace', 'Agent', 'Global']).default('Site'),
@@ -52,7 +52,7 @@ export const knowledgeSourceFormSchema = z.object({
 	pgvector_index_type: z.enum(['none', 'hnsw', 'ivfflat']).default('hnsw').optional(),
 
 	// Backend-specific advanced config (schema-driven, backend declares the shape)
-	advanced_config: z.record(z.unknown()).optional(),
+	advanced_config: z.record(z.string(), z.unknown()).optional(),
 }).superRefine((values, ctx) => {
 	if (isVectorKnowledgeType(values.knowledge_type)) {
 		if (!values.embedding_model?.trim()) {

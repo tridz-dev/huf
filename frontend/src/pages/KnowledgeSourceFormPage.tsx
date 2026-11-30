@@ -1,7 +1,7 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useParams, useNavigate, useBlocker, useSearchParams, type Location } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodFormResolver } from '@/lib/zodFormResolver';
 import { Form } from '../components/ui/form';
 import { toast } from 'sonner';
 import {
@@ -108,7 +108,7 @@ function KnowledgeSourceFormPage() {
   const allowNavigationRef = useRef(false);
 
   const form = useForm<KnowledgeSourceFormValues>({
-    resolver: zodResolver(knowledgeSourceFormSchema),
+    resolver: zodFormResolver(knowledgeSourceFormSchema),
     defaultValues: mapDocToFormValues({}),
   });
 
