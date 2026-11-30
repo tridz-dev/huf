@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBlocker, useLocation, useNavigate, useParams, type Location } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodFormResolver } from '@/lib/forms/zodFormResolver';
 import { Lock } from 'lucide-react';
 import { toast } from 'sonner';
 import { Form } from '@/components/ui/form';
@@ -59,7 +59,7 @@ export function AgentFormPage() {
   const skipBlockRef = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
 
-  const form = useForm<AgentFormValues>({ resolver: zodResolver(agentFormSchema), defaultValues: DEFAULT_FORM_VALUES });
+  const form = useForm<AgentFormValues>({ resolver: zodFormResolver(agentFormSchema), defaultValues: DEFAULT_FORM_VALUES });
   const values = form.watch();
   const modality = values.agent_modality;
   const isVoiceOnly = modality === 'Voice';
