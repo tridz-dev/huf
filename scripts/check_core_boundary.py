@@ -29,8 +29,8 @@ import re
 import sys
 from pathlib import Path
 
-PY_TARGET = re.compile(r"^huf\.ai\.(whatsapp|solutions|gateway_adapters\.whatsapp\w*)(\.|$)")
-PY_STRING = re.compile(r"\bhuf\.ai\.(?:whatsapp|solutions|gateway_adapters\.whatsapp\w*)(?:\.\w+)*")
+PY_TARGET = re.compile(r"^huf\.ai\.(?:whatsapp|solutions|gateway_adapters\.whatsapp\w*)(?:\.|$)")
+PY_STRING = re.compile(r"\bhuf\.ai\.(?:whatsapp|solutions|gateway_adapters\.whatsapp\w*)(?:\.\w+)*\b")
 FE_IMPORT = re.compile(
     r"""(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+)['"]([^'"]+)['"]""", re.MULTILINE)
 FE_TARGET = re.compile(r"(^|/)(components/(whatsapp|solutions)(/|$)|services/(whatsappApi|solutionsApi)$|pages/(WhatsApp\w*|\w*Solutions?\w*Page)$)")
@@ -43,8 +43,6 @@ FEATURE_PATHS = (
     "huf/ai/tools/whatsapp.py",
     "huf/huf/doctype/whatsapp_",
     "huf/huf/doctype/solution/",
-    # This migration must mention the old WhatsApp module paths it rewrites.
-    "huf/patches/v1/rewrite_moved_module_paths.py",
     "huf/testing/fake_graph_server.py",
     "frontend/src/components/whatsapp/",
     "frontend/src/components/solutions/",
@@ -53,6 +51,11 @@ FEATURE_PATHS = (
     "frontend/src/pages/WhatsApp",
     "frontend/src/pages/Solution",
     "frontend/src/pages/NewSolution",
+)
+MIGRATION_PATH = "huf/patches/v1/rewrite_moved_module_paths.py"
+MIGRATION_LITERAL = re.compile(
+    r"^huf\.ai\.whatsapp\.(?:account_events|health|management|outbound_policy|send_file|"
+    r"send_keys|send_scope|token_check|voice_reply)\.$"
 )
 SKIP_DIRS = {"node_modules", "__pycache__", "tests", "test", "__tests__", "dist", "e2e"}
 SKIP_SUFFIXES = (".d.ts", ".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx", "_test.py")
@@ -96,6 +99,8 @@ def py_edges(rel: str, source: str):
             else:  # e.g. "from huf.ai import whatsapp"
                 mods = [f"{base}.{a.name}" for a in node.names]
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if rel == MIGRATION_PATH and MIGRATION_LITERAL.fullmatch(node.value):
+                continue
             mods = [m.group(0) for m in PY_STRING.finditer(node.value)]
         for m in mods:
             if m and PY_TARGET.match(m):

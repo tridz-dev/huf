@@ -52,11 +52,18 @@ class CoreBoundaryTests(unittest.TestCase):
         self.assertEqual(self.edges(), [])
 
     def test_unrelated_patches_are_scanned(self):
-        write(self.root, "huf/patches/v1/feature_patch.py", "import huf.ai.whatsapp\n")
+        write(self.root, "huf/patches/v1/feature_patch.py",
+              'import huf.ai.whatsapp\n'
+              'DESTINATION = "huf.ai.whatsapp.send_file."\n'
+              'LEGACY_LOOKALIKE = "huf.ai.whatsapp_send_file."\n'
+              'PROSE = "huf.ai.solutions_backup is a legacy name"\n')
         write(self.root, "huf/patches/v1/rewrite_moved_module_paths.py",
-              'OLD = "huf.ai.whatsapp_send_file."\n')
+              'DESTINATION = "huf.ai.whatsapp.send_file."\n'
+              'import huf.ai.solutions\n')
         self.assertEqual(self.edges(), [
             "huf/patches/v1/feature_patch.py -> huf.ai.whatsapp",
+            "huf/patches/v1/feature_patch.py -> huf.ai.whatsapp.send_file",
+            "huf/patches/v1/rewrite_moved_module_paths.py -> huf.ai.solutions",
         ])
 
     def test_frontend_alias_relative_and_lazy_imports(self):
