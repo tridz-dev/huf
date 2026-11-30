@@ -59,7 +59,7 @@ Core MCP client logic is split across three files in `huf/ai/`:
 Tool loading is two-layered:
 
 1. **`sdk_tools.create_agent_tools(agent)`** (`huf/ai/sdk_tools.py:71-104`) builds the base list: MCP tools from `agent.agent_mcp_server` first, then native tools from allowed `Agent Tool Function` documents.
-2. **`AgentManager` init** (`huf/ai/agent_integration.py:117-154`) calls `create_agent_tools()` for the base list, then separately merges in tools from **skill-linked** MCP servers: it unions `agent.agent_mcp_server` names with `get_agent_skill_mcp_servers(agent_name)` (`huf/ai/skills/loader.py:80`), calls `create_mcp_tools(agent_doc, mcp_server_names=merged_names)`, and overlays the result onto `self.tools` keyed by tool name (skill/merged tools win on name collision).
+2. **`AgentManager` init** (`huf/ai/agent/integration.py:117-154`) calls `create_agent_tools()` for the base list, then separately merges in tools from **skill-linked** MCP servers: it unions `agent.agent_mcp_server` names with `get_agent_skill_mcp_servers(agent_name)` (`huf/ai/skills/loader.py:80`), calls `create_mcp_tools(agent_doc, mcp_server_names=merged_names)`, and overlays the result onto `self.tools` keyed by tool name (skill/merged tools win on name collision).
 
 Both layers read from the **cached** `MCP Server Tool` child table — no live MCP call happens during tool loading. A server must have been synced (manually or via the hourly auto-sync job) for its tools to appear.
 
@@ -120,7 +120,7 @@ The MCP section of the pre-split `AGENTS.md` (lines 1794-1988) was written for a
 -   **Not LiteLLM's experimental MCP client.** The old doc describes `litellm.experimental_mcp_client.load_mcp_tools()`/`call_openai_tool()` as the primary mechanism with a raw HTTP/JSON-RPC fallback. The current code instead uses the official `mcp` Python SDK directly (`mcp.client.session.ClientSession`, `mcp.client.sse.sse_client`, `mcp.client.streamable_http.streamable_http_client`) for both sync and execution; `requests`-based raw JSON-RPC is used only for the lightweight `test_mcp_connection` reachability check, not as an execution fallback.
 -   **`auth_type` has grown.** The old doc lists `none`, `api_key`, `bearer_token`, `custom_header`. The live schema adds `oauth` as a fifth option, backed by ~25 additional `oauth_*` fields not documented at all in the old file.
 -   **Tool sync is now child-table-backed, not JSON-only.** The old doc implies `available_tools` (JSON) is the only cache; in practice `sync_tools()` also upserts individual rows into the `tools` child table (`MCP Server Tool`), which is what `create_mcp_tools()` actually reads at agent-run time — `available_tools` is a secondary raw cache plus the source used by `get_agent_mcp_servers`/`get_available_mcp_servers` for tool counts.
--   **Skill-linked MCP servers are new.** The old doc's tool loading flow only mentions `agent_mcp_server`; it predates the `Skill MCP Server` child table and the merge logic in `agent_integration.py`.
+-   **Skill-linked MCP servers are new.** The old doc's tool loading flow only mentions `agent_mcp_server`; it predates the `Skill MCP Server` child table and the merge logic in `huf/ai/agent/integration.py`.
 -   The "What HUF Is NOT" framing (not an MCP server/gateway/OAuth broker) is still materially accurate — HUF only ever acts as an OAuth *client* against external MCP servers' own authorization servers, it does not issue its own OAuth tokens or expose an MCP endpoint.
 
 ## See also

@@ -11,7 +11,8 @@ validation commands — start at:
 - **`AGENTS.md`** (repo root) — compact router into the docs below
 - **`docs/context/README.md`** — index of architecture and reference docs
 - **`docs/architecture/`** — agent runtime, tools, knowledge, memory, MCP,
-  flows, execution, apps, data tables, security, frontend
+  flows, decision runtime, execution, apps, data tables, security, frontend
+- **`docs/flow/`** — current Flow graph contract, runtime guarantees, builder guide, and embed mode
 - **`docs/reference/doctypes.generated.md`**, **`docs/reference/tools.generated.md`**
 
 There is currently no Claude-specific guidance beyond what AGENTS.md

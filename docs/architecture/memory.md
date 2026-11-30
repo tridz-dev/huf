@@ -26,11 +26,11 @@ Two `Agent` fields gate this system (`huf/huf/doctype/agent/agent.json:85-93`):
 
 | Field | Type | Default | Effect |
 |---|---|---|---|
-| `enable_conversation_data` | Check | 0 | Master switch. Registers the three tools below and adds the "MEMORY MANAGEMENT" system-prompt block instructing the agent to call `set_conversation_data` proactively (`huf/ai/agent_integration.py:397-410`). |
+| `enable_conversation_data` | Check | 0 | Master switch. Registers the three tools below and adds the "MEMORY MANAGEMENT" system-prompt block instructing the agent to call `set_conversation_data` proactively (`huf/ai/agent/integration.py:397-410`). |
 | `inject_conversation_data` | Check | 1 | Whether the current data snapshot is auto-appended to the system prompt every turn. Defaults to `1` (via `getattr(agent_doc, "inject_conversation_data", 1)`) even on records saved before this field existed. |
 | `conversation_data_api_permission` | Select (`Read`/`Write`) | unset | Governs the external whitelisted API (`api_get_conversation_data` / `api_set_conversation_data`), not the in-conversation tools. |
 
-When both `enable_conversation_data` and `inject_conversation_data` are true and the conversation has data, `AgentManager` builds a system message before each run. It filters out any item with `auto_inject == False` or `inject_mode == "hidden"`, reducing the rest to a flat `{name: value}` map and inserting `CURRENT MEMORY STATE (Conversation Data): {...}` right after the stored summary (or at index 0 if there's none). This injection logic is duplicated verbatim in two call sites: `huf/ai/agent_integration.py:1470-1489` and `huf/ai/agent_integration.py:2619-2642`.
+When both `enable_conversation_data` and `inject_conversation_data` are true and the conversation has data, `AgentManager` builds a system message before each run. It filters out any item with `auto_inject == False` or `inject_mode == "hidden"`, reducing the rest to a flat `{name: value}` map and inserting `CURRENT MEMORY STATE (Conversation Data): {...}` right after the stored summary (or at index 0 if there's none). This injection logic is duplicated verbatim in two call sites: `huf/ai/agent/integration.py:1470-1489` and `huf/ai/agent/integration.py:2619-2642`.
 
 ### Tools
 
@@ -46,7 +46,7 @@ All three require `conversation_id` to be supplied by the caller (the agent runt
 
 There is also a whitelisted external API pair, `api_get_conversation_data` / `api_set_conversation_data` (`huf/ai/conversation_data_tools.py:159-203`), gated separately by `Agent.conversation_data_api_permission` (`Read` allows reads, `Write` allows both) and by standard Frappe doc permissions on `Agent Conversation`. These are distinct from the in-conversation tool calls above — they're for external callers hitting the REST API directly.
 
-The same three tools are also wired into the Flow Engine's deterministic executor as `Get/Set/Load Conversation Data` actions (`huf/ai/flow_tool_executor.py:182-184`), reusing the identical handlers.
+The same three tools are also wired into the Flow Engine's deterministic executor as `Get/Set/Load Conversation Data` actions (`huf/ai/flow/tool_executor.py:182-184`), reusing the identical handlers.
 
 ## Memory Record (scoped, longer-lived memory)
 

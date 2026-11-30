@@ -74,7 +74,7 @@ The old AGENTS.md excerpt described these three triggers correctly; that part of
 
 ## Adjacent but distinct: tool registry sync
 
-Seeded tools (`tools/*.json`, type `App Provided`) are separate from HUF's other tool-discovery mechanism, the `tool_registry` module, which scans installed apps' `huf_tools` hook functions in Python (not JSON) to register dynamically-provided tools — see `sync_discovered_tools` / `sync_app_tools` in `huf/ai/tool_registry.py`. Both run during `after_migrate`, and tool sync runs before app seeding so that agent seeds referencing hook-provided tools resolve correctly (`huf/install.py:176-193`; comment at `huf/ai/app_seeding/hub_orchestrator.py:53-54`).
+Seeded tools (`tools/*.json`, type `App Provided`) are separate from HUF's other tool-discovery mechanism, the `tool_registry` module, which scans installed apps' `huf_tools` hook functions in Python (not JSON) to register dynamically-provided tools — see `sync_discovered_tools` / `sync_app_tools` in `huf/ai/tools/registry.py`. Both run during `after_migrate`, and tool sync runs before app seeding so that agent seeds referencing hook-provided tools resolve correctly (`huf/install.py:176-193`; comment at `huf/ai/app_seeding/hub_orchestrator.py:53-54`).
 
 ## Testing
 
