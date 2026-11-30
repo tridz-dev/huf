@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import { Combobox } from '@/components/ui/combobox';
 import { Plus, Trash2 } from 'lucide-react';
 import { getDocTypeMeta } from '@/services/agentApi';
 
@@ -29,6 +30,7 @@ const STANDARD_FIELDS = ['name', 'owner', 'creation', 'modified', 'docstatus'];
 
 export function TriggerDocEventExtras({ control }: TriggerDocEventExtrasProps) {
   const referenceDoctype = useWatch({ control, name: 'reference_doctype' });
+  const promptField = useWatch({ control, name: 'prompt_field' });
   const fileAttachments = useWatch({ control, name: 'file_attachments' }) || [];
   const [promptFieldOptions, setPromptFieldOptions] = useState<string[]>([]);
   const [childTableOptions, setChildTableOptions] = useState<string[]>([]);
@@ -72,8 +74,13 @@ export function TriggerDocEventExtras({ control }: TriggerDocEventExtrasProps) {
   }, [referenceDoctype]);
 
   const promptOptions = useMemo(
-    () => promptFieldOptions.map((fieldname) => ({ value: fieldname, label: fieldname })),
-    [promptFieldOptions],
+    () => {
+      const options = promptFieldOptions.map((fieldname) => ({ value: fieldname, label: fieldname }));
+      return promptField && !promptFieldOptions.includes(promptField)
+        ? [{ value: promptField, label: promptField }, ...options]
+        : options;
+    },
+    [promptField, promptFieldOptions],
   );
 
   return (
@@ -83,25 +90,19 @@ export function TriggerDocEventExtras({ control }: TriggerDocEventExtrasProps) {
         name="prompt_field"
         render={({ field }) => (
           <FormItem>
-            <FormLabel>Prompt Field</FormLabel>
-            <Select
-              onValueChange={field.onChange}
-              value={field.value || ''}
-              disabled={!referenceDoctype}
-            >
-              <FormControl>
-                <SelectTrigger>
-                  <SelectValue placeholder={referenceDoctype ? 'Select field' : 'Select DocType first'} />
-                </SelectTrigger>
-              </FormControl>
-              <SelectContent>
-                {promptOptions.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <FormLabel>Prompt field</FormLabel>
+            <FormControl>
+              <Combobox
+                options={promptOptions}
+                value={field.value || ''}
+                onValueChange={field.onChange}
+                placeholder={referenceDoctype ? 'Select field' : 'Select DocType first'}
+                searchPlaceholder="Search fields..."
+                emptyText="No field found."
+                shouldFilter
+                disabled={!referenceDoctype}
+              />
+            </FormControl>
             <FormDescription>
               Enter the fieldname from the Reference DocType that contains the user&apos;s instructions.
             </FormDescription>
@@ -110,10 +111,10 @@ export function TriggerDocEventExtras({ control }: TriggerDocEventExtrasProps) {
         )}
       />
 
-      <div className="space-y-3 rounded-none border p-4">
+      <div className="space-y-3 rounded-lg border p-4">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <FormLabel>File Attachments</FormLabel>
+            <FormLabel>File attachments</FormLabel>
             <FormDescription>
               Fetch files from specific DocFields or Child Tables
             </FormDescription>
@@ -139,13 +140,13 @@ export function TriggerDocEventExtras({ control }: TriggerDocEventExtrasProps) {
         )}
 
         {fields.map((row, index) => (
-          <div key={row.id} className="grid gap-3 rounded-none border p-3 sm:grid-cols-2">
+          <div key={row.id} className="grid gap-3 rounded-md border p-3 sm:grid-cols-2">
             <FormField
               control={control}
               name={`file_attachments.${index}.source_type`}
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Source Type</FormLabel>
+                  <FormLabel>Source type</FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl>
                       <SelectTrigger>
@@ -167,7 +168,7 @@ export function TriggerDocEventExtras({ control }: TriggerDocEventExtrasProps) {
               name={`file_attachments.${index}.field_name`}
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Attach Field Name</FormLabel>
+                  <FormLabel>Attach field name</FormLabel>
                   <FormControl>
                     <Input placeholder="e.g. attachment" {...field} />
                   </FormControl>
@@ -182,7 +183,7 @@ export function TriggerDocEventExtras({ control }: TriggerDocEventExtrasProps) {
                 name={`file_attachments.${index}.child_table`}
                 render={({ field }) => (
                   <FormItem className="sm:col-span-2">
-                    <FormLabel>Child Table</FormLabel>
+                    <FormLabel>Child table</FormLabel>
                     <Select onValueChange={field.onChange} value={field.value || ''}>
                       <FormControl>
                         <SelectTrigger>

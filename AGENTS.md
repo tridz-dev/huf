@@ -45,7 +45,7 @@ start at [`docs/context/README.md`](docs/context/README.md).
 | App seeding | [`docs/architecture/apps.md`](docs/architecture/apps.md) |
 | Custom data tables | [`docs/architecture/data-tables.md`](docs/architecture/data-tables.md) |
 | SSRF / credential handling | [`docs/architecture/security.md`](docs/architecture/security.md) |
-| Frontend structure and commands | [`docs/architecture/frontend.md`](docs/architecture/frontend.md), [`frontend/AGENTS.md`](frontend/AGENTS.md) |
+| Frontend structure and commands | [`docs/architecture/frontend.md`](docs/architecture/frontend.md) |
 | Visual design | [`DESIGN.md`](DESIGN.md) |
 
 ## Safety and compatibility
@@ -77,6 +77,12 @@ bench --site <site> run-tests --app huf
 # Frontend (from frontend/)
 npm run typecheck && npm run lint && npm run test
 ```
+
+## Branches and worktrees
+
+- Use the target branch specified by the task. Verify that the branch currently exists on the remote before basing new work on it.
+- Keep integration branches intact: do not delete, rename, or force-push shared branches. Update PRs against their actual base branch.
+- When the shared workspace marks this checkout read-only, make changes in a dedicated worktree under the active workspace track; follow `workspace/AGENTS.md` there.
 
 CI runs backend and frontend checks in `.github/workflows/server-tests.yml` and
 `.github/workflows/frontend-tests.yml`.

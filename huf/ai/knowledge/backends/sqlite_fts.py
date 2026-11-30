@@ -2,7 +2,10 @@
 
 import json
 import os
-import sqlite3
+try:
+    import pysqlite3 as sqlite3
+except ImportError:
+    import sqlite3
 import uuid
 from contextlib import contextmanager
 from typing import Any, ClassVar
@@ -283,6 +286,8 @@ class SQLiteFTSBackend(KnowledgeBackend):
 						metadata = json.loads(row["metadata"])
 					except json.JSONDecodeError:
 						pass
+				# Provenance: expose the owning Knowledge Input (stored as a column).
+				metadata.setdefault("input_id", row["input_id"])
 
 				results.append(
 					ChunkResult(
@@ -310,6 +315,12 @@ class SQLiteFTSBackend(KnowledgeBackend):
 		if len(terms) > 1:
 			return " OR ".join(f'"{term}"' for term in terms if term)
 		return result
+
+	def get_chunks(self, input_id: str, start: int = 0, limit: int = 20):
+		from .chunk_listing import sql_chunks
+
+		with self._get_connection(readonly=True) as conn:
+			return sql_chunks(conn, input_id, start, limit)
 
 	def clear(self) -> None:
 		"""Clear all chunks from the database."""

@@ -6,16 +6,62 @@
 export const knowledgeTypes = [
 	{ label: 'SQLite FTS', value: 'sqlite_fts' },
 	{ label: 'SQLite Vec', value: 'sqlite_vec' },
+	{ label: 'SQLite Hybrid (FTS + Vec)', value: 'sqlite_hybrid' },
 	{ label: 'ChromaDB', value: 'chroma' },
 	{ label: 'PGVector', value: 'pgvector' },
 	{ label: 'zvec (Embedded)', value: 'zvec' },
 	{ label: 'Redis', value: 'redis' },
+	{ label: 'Weaviate', value: 'weaviate' },
+	{ label: 'FAISS', value: 'faiss' },
+	{ label: 'Pinecone', value: 'pinecone' },
 
 ] as const;
 
+/**
+ * Preset options shown on the Knowledge Source form to steer first-time users
+ * away from raw backend names. "Connect my own vector database" reveals the
+ * full `knowledgeTypes` select plus per-backend advanced settings.
+ */
+export const knowledgeTypePresets = [
+	{
+		id: 'keyword',
+		label: 'Keyword search (no setup)',
+		description: 'Fast full-text search out of the box. No embedding model or extra configuration required.',
+		knowledgeType: 'sqlite_fts' as const,
+	},
+	{
+		id: 'semantic',
+		label: 'Semantic search (recommended)',
+		description: 'Understands meaning, not just keywords. Runs in-process with a portable file — no server to run.',
+		knowledgeType: 'zvec' as const,
+		defaults: {
+			embedding_model: 'text-embedding-3-small',
+			vector_dimension: 1536,
+		},
+	},
+	{
+		id: 'custom',
+		label: 'Connect my own vector database',
+		description: 'Choose a specific backend (ChromaDB, PGVector, Redis, Weaviate, FAISS, Pinecone, etc.) and configure its connection directly.',
+		knowledgeType: null,
+	},
+] as const;
+
+export type KnowledgeTypePresetId = (typeof knowledgeTypePresets)[number]['id'];
+
 export type KnowledgeTypeOption = (typeof knowledgeTypes)[number]['value'];
 
-export const VECTOR_KNOWLEDGE_TYPES = ['sqlite_vec', 'chroma', 'pgvector', 'redis', 'zvec'] as const;
+export const VECTOR_KNOWLEDGE_TYPES = [
+	'sqlite_vec',
+	'sqlite_hybrid',
+	'chroma',
+	'pgvector',
+	'redis',
+	'zvec',
+	'weaviate',
+	'faiss',
+	'pinecone',
+] as const;
 
 
 export function isVectorKnowledgeType(type: string): boolean {
@@ -25,10 +71,14 @@ export function isVectorKnowledgeType(type: string): boolean {
 export const knowledgeTypeLabels: Record<string, string> = {
 	sqlite_fts: 'FTS',
 	sqlite_vec: 'Vec',
+	sqlite_hybrid: 'Hybrid',
 	chroma: 'Chroma',
 	pgvector: 'PGVector',
 	zvec: 'zvec',
 	redis: 'Redis',
+	weaviate: 'Weaviate',
+	faiss: 'FAISS',
+	pinecone: 'Pinecone',
 
 };
 
@@ -96,7 +146,7 @@ export type KnowledgeModeOption = (typeof knowledgeModes)[number]['value'];
  * Includes an "All" option plus source-level statuses and disabled.
  */
 export const knowledgeSourceFilterStatuses = [
-	{ label: 'All Status', value: 'all' },
+	{ label: 'All status', value: 'all' },
 	{ label: 'Ready', value: 'ready' },
 	{ label: 'Pending', value: 'pending' },
 	{ label: 'Indexing', value: 'indexing' },

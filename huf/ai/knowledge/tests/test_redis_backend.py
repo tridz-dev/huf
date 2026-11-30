@@ -25,8 +25,12 @@ class TestRedisBackend(unittest.TestCase):
 
 		self._previous_site = getattr(frappe.local, "site", None)
 		frappe.local.site = "test_site"
-		# frappe.throw/msgprint and logging need these bound outside a site context.
+		# frappe.throw/msgprint and logging need these bound outside a site context,
+		# and restored because bench run-tests runs inside a real frappe process
+		# whose frappe.local.flags carries state the rest of the suite depends on.
+		self._previous_flags = getattr(frappe.local, "flags", None)
 		frappe.local.flags = frappe._dict()
+		self._previous_message_log = getattr(frappe.local, "message_log", None)
 		frappe.local.message_log = []
 
 		self.patcher_config = patch("huf.ai.knowledge.embedding.resolve_embedding_config")
@@ -56,6 +60,18 @@ class TestRedisBackend(unittest.TestCase):
 				del frappe.local.site
 		else:
 			frappe.local.site = self._previous_site
+
+		if self._previous_flags is None:
+			if hasattr(frappe.local, "flags"):
+				del frappe.local.flags
+		else:
+			frappe.local.flags = self._previous_flags
+
+		if self._previous_message_log is None:
+			if hasattr(frappe.local, "message_log"):
+				del frappe.local.message_log
+		else:
+			frappe.local.message_log = self._previous_message_log
 
 	def _initialize(self, config=None):
 		"""Initialize the backend with the redis client and SearchIndex mocked."""
@@ -285,6 +301,16 @@ class TestRedisBackend(unittest.TestCase):
 		# implementation path calls. Deletion goes through ft().search + delete.
 		self.mock_index.query.assert_not_called()
 
+	def test_delete_chunks_error_propagates(self):
+		"""A RediSearch failure during delete propagates so re-index never appends duplicates."""
+		self._initialize()
+		mock_ft = MagicMock()
+		mock_ft.search.side_effect = RuntimeError("boom")
+		self.mock_redis_client.ft.return_value = mock_ft
+
+		with self.assertRaises(RuntimeError):
+			self.backend.delete_chunks("input_1")
+
 	def test_delete_chunks_escapes_tag_query(self):
 		"""Non-alphanumeric characters in the input_id are escaped for the tag query."""
 		self.assertEqual(rb._escape_tag("KI-0001/abc"), "KI\\-0001\\/abc")
@@ -372,10 +398,18 @@ class TestRedisBackendRegistry(unittest.TestCase):
 
 	def setUp(self):
 		self._clear_registry_cache()
-		# frappe.get_attr consults local.flags outside install/uninstall.
+		# frappe.get_attr consults local.flags outside install/uninstall,
+		# and restored because bench run-tests runs inside a real frappe process.
+		self._previous_flags = getattr(frappe.local, "flags", None)
 		frappe.local.flags = frappe._dict()
 
 	def tearDown(self):
+		if self._previous_flags is None:
+			if hasattr(frappe.local, "flags"):
+				del frappe.local.flags
+		else:
+			frappe.local.flags = self._previous_flags
+
 		self._clear_registry_cache()
 
 	@patch("huf.ai.knowledge.backends.frappe.get_installed_apps")
