@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useForm, useFieldArray } from 'react-hook-form';
 import { z } from 'zod';
-import { zodFormResolver } from '@/lib/zodFormResolver';
+import { zodFormResolver } from '@/lib/forms/zodFormResolver';
 import { toast } from 'sonner';
 import { Plus, Save, Trash2, ShieldCheck, Loader2 } from 'lucide-react';
 import { UnifiedLayout } from '@/layouts/UnifiedLayout';

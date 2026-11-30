@@ -2,7 +2,7 @@ import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
-import { zodFormResolver } from '@/lib/zodFormResolver';
+import { zodFormResolver } from '@/lib/forms/zodFormResolver';
 import { toast } from 'sonner';
 import { Form } from '@/components/ui/form';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';

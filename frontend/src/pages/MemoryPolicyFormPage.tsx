@@ -2,7 +2,7 @@ import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
-import { zodFormResolver } from '@/lib/zodFormResolver';
+import { zodFormResolver } from '@/lib/forms/zodFormResolver';
 import { toast } from 'sonner';
 import { ArrowLeft, Save, Trash2 } from 'lucide-react';
 import { Form } from '@/components/ui/form';

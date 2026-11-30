@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBlocker, useLocation, useNavigate, useParams, type Location } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
-import { zodFormResolver } from '@/lib/zodFormResolver';
+import { zodFormResolver } from '@/lib/forms/zodFormResolver';
 import { Lock } from 'lucide-react';
 import { toast } from 'sonner';
 import { Form } from '@/components/ui/form';
