@@ -1,5 +1,5 @@
 import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { BookOpen } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -16,6 +16,8 @@ import { LibraryEmptyState } from '../components/knowledge/library/LibraryEmptyS
 import { RenameSourceDialog } from '../components/knowledge/library/RenameSourceDialog';
 import { useLibraryStats } from '../components/knowledge/library/useLibraryStats';
 import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { ErrorState } from '@/components/ui/resource-state';
 import { HEALTH_LABEL, computeHealth, type SourceHealth } from '../components/agent/knowledge/sourceHealth';
 import type { KnowledgeSourceDoc } from '../types/knowledge.types';
 
@@ -94,7 +96,7 @@ function KnowledgeSourcesPage() {
     autoLoad: true,
   });
 
-  const { countsFor, agentsFor } = useLibraryStats(`${statsKey}:${sources.length}`);
+  const { countsFor, agentsFor, statsFailed, retryStats } = useLibraryStats(`${statsKey}:${sources.length}`);
   const visible = useMemo(
     () => (healthFilter === 'all' ? sources : sources.filter((x) => computeHealth(x, countsFor(x.name)) === healthFilter)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -111,15 +113,6 @@ function KnowledgeSourcesPage() {
       toast.error(getFrappeErrorMessage(e) || 'Could not update this knowledge source');
     }
   };
-
-  useEffect(() => {
-    if (error) {
-      toast.error('Failed to load knowledge sources', {
-        description: error.message || 'An error occurred while fetching knowledge sources.',
-        duration: 5000,
-      });
-    }
-  }, [error]);
 
   return (
     <PageFrame
@@ -140,19 +133,24 @@ function KnowledgeSourcesPage() {
       }
     >
       {error && !initialLoading && (
-        <div className="text-center py-12">
-          <p className="text-destructive mb-4">Failed to load knowledge sources</p>
-          <p className="text-sm text-steel mb-4">
-            {error.message || 'An error occurred while fetching knowledge sources.'}
-          </p>
+        <ErrorState
+          title="Could not load your knowledge sources"
+          error={error.message || 'Check your connection and try again.'}
+          onRetry={() => void reset()}
+        />
+      )}
+      {statsFailed && !error && (
+        <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-4 py-3 text-sm text-steel">
+          <span>Document counts could not be loaded, so status may be out of date.</span>
+          <Button size="sm" variant="outline" onClick={retryStats}>Retry</Button>
         </div>
       )}
       <GridView
-        items={visible}
+        items={error ? [] : visible}
         columns={{ sm: 1, md: 2, lg: 3 }}
         loading={initialLoading}
         emptyState={
-          filtered ? (
+          error ? null : filtered ? (
             <EmptyState
               variant="no-results"
               icon={BookOpen}
@@ -197,7 +195,7 @@ function KnowledgeSourcesPage() {
       {!hasMore && sources.length > 0 && (
         <div className="text-center py-4 text-sm font-body text-steel">
           {total !== undefined
-            ? `Showing all ${total} knowledge sources`
+            ? `Showing all ${total} knowledge ${total === 1 ? 'source' : 'sources'}`
             : 'No more knowledge sources to load'}
         </div>
       )}
@@ -209,7 +207,7 @@ function KnowledgeSourcesPage() {
         description={
           <>
             This removes the source and all of its documents. Agents using it will lose access. This cannot be undone.
-            {deleteTarget && countsFor(deleteTarget.name).total > 0 && (
+            {deleteTarget && (statsFailed || countsFor(deleteTarget.name).total > 0) && (
               <Input
                 className="mt-3"
                 placeholder={`Type "${deleteTarget.source_name || deleteTarget.name}" to confirm`}
@@ -221,7 +219,7 @@ function KnowledgeSourcesPage() {
         }
         confirmDisabled={
           !!deleteTarget &&
-          countsFor(deleteTarget.name).total > 0 &&
+          (statsFailed || countsFor(deleteTarget.name).total > 0) &&
           typedName.trim() !== (deleteTarget.source_name || deleteTarget.name)
         }
         confirmLabel="Delete source"

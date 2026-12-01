@@ -49,7 +49,7 @@ export function AgentKnowledgeModal({
   const [maxChunks, setMaxChunks] = useState(5);
   const [tokenBudget, setTokenBudget] = useState(2000);
   const [description, setDescription] = useState('');
-  const { sources, loading } = useAttachableSources(open);
+  const { sources, loading, error: sourcesError, reload: reloadSources } = useAttachableSources(open);
 
   useEffect(() => {
     if (open && initialData) {
@@ -99,7 +99,14 @@ export function AgentKnowledgeModal({
         <DialogScrollBody className="space-y-4 py-2">
           <div className="space-y-2">
             <Label>Knowledge source *</Label>
-            {!loading && sources.length === 0 ? (
+            {!loading && sourcesError ? (
+              <div role="alert" className="flex flex-col items-center gap-3 rounded-lg border border-dashed py-6 text-center">
+                <p className="text-sm text-steel">Could not load your knowledge sources.</p>
+                <Button type="button" size="sm" variant="outline" onClick={reloadSources}>
+                  Try again
+                </Button>
+              </div>
+            ) : !loading && sources.length === 0 ? (
               <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed py-6 text-center">
                 <p className="text-sm text-steel">No knowledge sources yet</p>
                 {onCreateNew && (
