@@ -34,7 +34,8 @@ def _run(results, **kw):
 	with patch.object(retriever.frappe, "get_doc", return_value=_fake_source()), \
 		patch.object(retriever.frappe, "has_permission", return_value=True), \
 		patch.object(retriever, "get_backend", return_value=lambda: backend), \
-		patch.object(retriever, "_build_backend_config", return_value={}):
+		patch.object(retriever, "_build_backend_config", return_value={}), \
+		patch.object(retriever, "_input_labels", return_value={}):
 		return retriever.run_search("q", ["KS"], **kw)
 
 
@@ -107,6 +108,7 @@ def test_summarize_and_p95_and_missed():
 	assert missed[0]["query"] == "b" and missed[0]["count"] == 2 and missed[0]["top_score"] is None
 
 
+@patch.object(overview, "_", new=lambda text, *a: text)
 def test_compute_health_counts_and_problem_reasons():
 	sources = [
 		{"name": "A", "status": "Ready", "disabled": 0},
