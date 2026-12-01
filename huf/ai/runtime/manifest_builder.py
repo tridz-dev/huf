@@ -68,6 +68,17 @@ _WRITE_TYPES = {
 }
 
 
+# Execution Profile.approval_mode options -> manifest approval modes.
+_PROFILE_APPROVAL = {
+	"auto approve": "none",
+	"ask every time": "ask",
+	"never allow": "always",  # most restrictive mode the manifest can express
+	"none": "none",
+	"ask": "ask",
+	"always": "always",
+}
+
+
 def _get(doc: Any, key: str, default: Any = None) -> Any:
 	if doc is None:
 		return default
@@ -137,8 +148,8 @@ def build_manifest_from_docs(
 		for k in ("temperature", "top_p", "reasoning_mode", "reasoning_effort", "reasoning_budget_tokens")
 		if _get(agent, k) not in (None, "")
 	}
-	approval_mode = (_get(profile, "approval_mode", "") or "").lower()
-	if approval_mode not in ("none", "ask", "always"):
+	approval_mode = _PROFILE_APPROVAL.get((_get(profile, "approval_mode", "") or "").strip().lower(), "")
+	if not approval_mode:
 		approval_mode = "ask" if any(t.requires_approval for t in tools) else "none"
 	knowledge = [
 		_get(k, "knowledge_source")

@@ -267,7 +267,7 @@ class TestBuilder(unittest.TestCase):
 			agent_knowledge=[{"knowledge_source": "KB1"}], enable_memory=1, memory_policy="Default"
 		)
 		profile = SimpleNamespace(
-			approval_mode="Always", network_policy="egress-none", isolation_tier="Restricted"
+			approval_mode="Never Allow", network_policy="egress-none", isolation_tier="Restricted"
 		)
 		data = self.build(agent=agent, tools=[HTTP_TOOL], profile=profile, attempt=3)
 		self.assertEqual(data["context"]["knowledge_refs"], ["KB1"])
@@ -281,6 +281,23 @@ class TestBuilder(unittest.TestCase):
 		bad = {**HTTP_TOOL, "description": "use key sk-abcdefghijklmnopqrstuvwxyz"}
 		with self.assertRaises(m.ManifestError):
 			build_manifest_from_docs(run_doc(), agent_doc(), [bad])
+
+	def test_profile_approval_mapping(self):
+		for raw, want in (("Auto Approve", "none"), ("Ask Every Time", "ask"), ("Never Allow", "always")):
+			data = self.build(profile=SimpleNamespace(approval_mode=raw))
+			self.assertEqual(data["policies"]["approval_mode"], want, raw)
+
+	def test_secret_in_ref_value_detected(self):
+		with self.assertRaises(m.ManifestError):
+			m.assert_no_secrets({"callback": {"run_token_ref": "sk-abcdefghijklmnopqrstuvwxyz"}})
+
+	def test_verify_malformed_header_raises_manifest_error(self):
+		env = m.sign(fixture("manifest_v1_0.json"), KEY, 1, "runner-a", now=NOW)
+		for field, bad in (("kid", [1]), ("kid", "1"), ("expires_at", "soon"), ("expires_at", None)):
+			e = copy.deepcopy(env)
+			e["header"][field] = bad
+			with self.subTest(field=field, bad=bad), self.assertRaises(m.ManifestError):
+				m.verify(e, {1: KEY}, "runner-a", now=NOW)
 
 	def test_effect_class_flags(self):
 		self.assertEqual(effect_class_for({"types": "Custom Function", "is_read_only": 1}), "read")

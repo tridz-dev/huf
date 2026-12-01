@@ -250,6 +250,11 @@ def find_secrets(obj: Any, path: str = "") -> list[str]:
 		for k, v in obj.items():
 			p = f"{path}.{k}" if path else str(k)
 			if k in _REF_KEYS:
+				# Refs are pointers: skip the key-name test but still scan string values.
+				if isinstance(v, str) and _SECRET_VALUE_RE.search(v):
+					hits.append(p)
+				elif isinstance(v, (dict, list)):
+					hits.extend(find_secrets(v, p))
 				continue
 			# json_schema property names describe parameters, not values.
 			if k == "json_schema":
@@ -394,7 +399,9 @@ def verify(
 	header, data, sig = envelope.get("header"), envelope.get("manifest"), envelope.get("sig")
 	_req(isinstance(header, dict) and isinstance(data, dict) and isinstance(sig, str), "malformed envelope")
 	_req(header.get("alg") == SIGNATURE_ALG, "unsupported signature alg")
-	key = keys.get(header.get("kid"))
+	kid = header.get("kid")
+	_req(isinstance(kid, int) and not isinstance(kid, bool), "invalid kid")
+	key = keys.get(kid)
 	_req(key is not None, "unknown kid")
 	expected = _b64(hmac.new(key, _signing_input(header, data), hashlib.sha256).digest())
 	_req(hmac.compare_digest(expected, sig), "bad signature")
@@ -402,7 +409,10 @@ def verify(
 	_req(header.get("attempt") == data.get("attempt", 1), "attempt mismatch")
 	_req(header.get("runner_id") == runner_id, "wrong runner")
 	ts = now if now is not None else time.time()
-	_req(ts < int(header.get("expires_at", 0)), "signature expired")
+	expires_at = header.get("expires_at")
+	_req(isinstance(expires_at, int) and not isinstance(expires_at, bool), "invalid expires_at")
+	_req(ts < expires_at, "signature expired")
+	_req(isinstance(header.get("nonce"), str) and header["nonce"], "nonce required")
 	manifest = ExecutionManifest.from_dict(data)
 	if replay_cache is not None:
 		replay_key = f"{header['run_id']}:{header['attempt']}:{header['nonce']}"
