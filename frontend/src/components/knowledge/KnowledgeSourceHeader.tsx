@@ -81,7 +81,7 @@ export function KnowledgeSourceHeader({
   const name = form.watch('source_name');
   return (
     <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-      <div className="flex flex-1 flex-wrap items-center gap-3">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
         {isNew ? (
           <Input
             value={name}
@@ -99,7 +99,7 @@ export function KnowledgeSourceHeader({
         {health && <HealthBadge health={health} />}
         {!isNew && id && <AgentUsageLink knowledgeSource={id} onConnect={onConnectAgent} refreshKey={usageKey} />}
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {fromAgent && onCancel && (
           <Button size="sm" variant="outline" onClick={onCancel} type="button" disabled={saving}>
             Cancel

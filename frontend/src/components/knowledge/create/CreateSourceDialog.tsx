@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useForm, FormProvider } from 'react-hook-form';
 import { zodFormResolver } from '@/lib/forms/zodFormResolver';
@@ -12,7 +12,7 @@ import {
   DialogScrollHeader,
 } from '@/components/ui/dialog-scroll';
 import { Button } from '@/components/ui/button';
-import { createKnowledgeSource } from '@/services/knowledgeApi';
+import { createKnowledgeSource, knowledgeSourceNameExists } from '@/services/knowledgeApi';
 import { linkKnowledgeToAgent } from '@/services/agentApi';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import type { KnowledgeSourceDoc } from '@/types/knowledge.types';
@@ -69,9 +69,20 @@ export function CreateSourceDialog({ open, onOpenChange, agent, initialAddTab }:
     }
   };
 
+  const submitting = useRef(false);
   const submit = form.handleSubmit(async (v) => {
+    if (submitting.current) return; // double-click / Enter guard
+    submitting.current = true;
     setBusy(true);
     try {
+      try {
+        if (await knowledgeSourceNameExists(v.source_name)) {
+          form.setError('source_name', { message: 'A source with this name already exists. Choose another name.' });
+          return;
+        }
+      } catch {
+        // Lookup failed: let the server's uniqueness check decide.
+      }
       const doc = await createKnowledgeSource(buildCreatePayload(v));
       if (agent) {
         try {
@@ -87,6 +98,7 @@ export function CreateSourceDialog({ open, onOpenChange, agent, initialAddTab }:
     } catch (e) {
       toast.error(getFrappeErrorMessage(e) || 'Could not create this knowledge source');
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   });

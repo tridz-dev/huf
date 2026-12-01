@@ -43,7 +43,7 @@ describe('SourceDocuments', () => {
     expect(screen.getByText('b.pdf')).toBeTruthy();
     expect(screen.getByText('We could not read this file.', { exact: false })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
-    expect(screen.getByText('1 documents could not be added.')).toBeTruthy();
+    expect(screen.getByText('1 document could not be added.')).toBeTruthy();
   });
 
   it('hides the banner when nothing failed', () => {
