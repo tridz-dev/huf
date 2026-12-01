@@ -136,3 +136,12 @@ class TestSynthesisAndCli(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class TestHardening(unittest.TestCase):
+	def test_non_ascii_digits_rejected(self):
+		self.assertIsNone(mf.parse_semver("\u0661.\u0660.\u0660"))
+
+	def test_non_string_dependency_key_does_not_crash(self):
+		m = good(depends_on={"plugins": {5: "1.0.0"}})
+		self.assertIn("bad_id", codes(mf.validate(m, capabilities=CAPS)))

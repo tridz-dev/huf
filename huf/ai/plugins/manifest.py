@@ -22,7 +22,7 @@ KNOWN_KEYS = {
 	"provides", "hooks", "signature",
 }
 _ID_RE = re.compile(r"^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$")
-_SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$")
+_SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$", re.ASCII)
 _PROVIDES = ("tools", "skills", "prompts", "knowledge", "agents", "apps", "flows")
 _CAP_LISTS = ("capabilities", "network_origins", "doctypes_read", "doctypes_write", "secrets")
 
@@ -165,7 +165,7 @@ def validate(
 				for dep, rng in plugs.items():
 					if dep == pid:
 						issues.append(_issue("error", "self_dependency", f"depends_on.plugins.{dep}", "plugin depends on itself"))
-					if not _ID_RE.match(dep):
+					if not isinstance(dep, str) or not _ID_RE.match(dep):
 						issues.append(_issue("error", "bad_id", f"depends_on.plugins.{dep}", "invalid plugin id"))
 					if parse_range(rng) is None:
 						issues.append(_issue("error", "bad_range", f"depends_on.plugins.{dep}", "invalid version range"))
