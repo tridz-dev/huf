@@ -1,12 +1,14 @@
 import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BookOpen } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageFrame } from '@/layouts/PageFrame';
 import { FilterBar, GridView, LoadMoreButton, EmptyState } from '../components/dashboard';
-import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
-import { deleteKnowledgeSource, getKnowledgeSources, updateKnowledgeSource } from '../services/knowledgeApi';
+import { useLibrary } from '../components/knowledge/library/useLibrary';
+import { LibrarySummaryBar } from '../components/knowledge/library/LibrarySummaryBar';
+import type { LibrarySort } from '../services/knowledge/libraryApi';
+import { deleteKnowledgeSource, updateKnowledgeSource } from '../services/knowledgeApi';
 import { getFrappeErrorMessage } from '../lib/frappe-error';
 import { CreateSourceDialog } from '../components/knowledge/create/CreateSourceDialog';
 import { ConfirmActionDialog } from '../components/knowledge/import/ConfirmActionDialog';
@@ -16,9 +18,8 @@ import { LibraryEmptyState } from '../components/knowledge/library/LibraryEmptyS
 import { RenameSourceDialog } from '../components/knowledge/library/RenameSourceDialog';
 import { useLibraryStats } from '../components/knowledge/library/useLibraryStats';
 import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
 import { ErrorState } from '@/components/ui/resource-state';
-import { HEALTH_LABEL, computeHealth, type SourceHealth } from '../components/agent/knowledge/sourceHealth';
+import { HEALTH_LABEL, type SourceHealth } from '../components/agent/knowledge/sourceHealth';
 import type { KnowledgeSourceDoc } from '../types/knowledge.types';
 
 const HEALTH_FILTERS = [
@@ -57,52 +58,23 @@ function KnowledgeSourcesPage() {
   const [addTarget, setAddTarget] = useState<KnowledgeSourceDoc | null>(null);
   const [renameTarget, setRenameTarget] = useState<KnowledgeSourceDoc | null>(null);
   const [renaming, setRenaming] = useState(false);
-  const [healthFilter, setHealthFilter] = useState('all');
+  const [health, setHealth] = useState<SourceHealth | 'all'>('all');
+  const [sort, setSort] = useState<LibrarySort>('attention');
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
   const [statsKey, setStatsKey] = useState(0);
 
-  const {
-    items: sources,
-    hasMore,
-    initialLoading,
-    loadingMore,
-    search,
-    setSearch,
-    loadMore,
-    reset,
-    total,
-    error,
-  } = useInfiniteScroll<
-    { status?: string; page?: number; limit?: number; start?: number; search?: string },
-    KnowledgeSourceDoc
-  >({
-    fetchFn: async (params) => {
-      const response = await getKnowledgeSources({
-        page: params.page,
-        limit: params.limit,
-        start: params.start,
-        search: params.search,
-        status: params.status,
-      });
+  useEffect(() => {
+    const t = setTimeout(() => setSearch(searchInput.trim()), 300);
+    return () => clearTimeout(t);
+  }, [searchInput]);
 
-      return {
-        data: response.items,
-        hasMore: response.hasMore,
-        total: response.total,
-      };
-    },
-    initialParams: {},
-    pageSize: 20,
-    debounceMs: 300,
-    autoLoad: true,
-  });
-
-  const { countsFor, agentsFor, statsFailed, retryStats } = useLibraryStats(`${statsKey}:${sources.length}`);
-  const visible = useMemo(
-    () => (healthFilter === 'all' ? sources : sources.filter((x) => computeHealth(x, countsFor(x.name)) === healthFilter)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sources, healthFilter, statsKey, countsFor],
-  );
-  const filtered = !!search || healthFilter !== 'all';
+  const { items: sources, summary, hasMore, initialLoading, loadingMore, total, error, reload, loadMore } =
+    useLibrary({ search, health, sort });
+  const { agentsFor } = useLibraryStats(`${statsKey}:${sources.length}`);
+  const countsFor = (name: string) => sources.find((x) => x.name === name)?.counts ?? { total: 0, indexed: 0, pending: 0, failed: 0 };
+  const filtered = !!search || health !== 'all';
+  const reset = reload;
 
   const toggleDisabled = async (src: KnowledgeSourceDoc) => {
     try {
@@ -119,14 +91,14 @@ function KnowledgeSourcesPage() {
       filters={
         <FilterBar
           searchPlaceholder="Search knowledge sources..."
-          searchValue={search}
-          onSearchChange={setSearch}
+          searchValue={searchInput}
+          onSearchChange={setSearchInput}
           filters={[
             {
               label: 'Status',
-              value: healthFilter,
+              value: health,
               options: HEALTH_FILTERS,
-              onChange: (value: string) => setHealthFilter(value),
+              onChange: (value: string) => setHealth(value as SourceHealth | 'all'),
             },
           ]}
         />
@@ -139,14 +111,13 @@ function KnowledgeSourcesPage() {
           onRetry={() => void reset()}
         />
       )}
-      {statsFailed && !error && (
-        <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-4 py-3 text-sm text-steel">
-          <span>Document counts could not be loaded, so status may be out of date.</span>
-          <Button size="sm" variant="outline" onClick={retryStats}>Retry</Button>
+      {summary && !error && summary.total > 0 && (
+        <div className="mb-4">
+          <LibrarySummaryBar summary={summary} health={health} sort={sort} onHealth={setHealth} onSort={setSort} />
         </div>
       )}
       <GridView
-        items={error ? [] : visible}
+        items={error ? [] : sources}
         columns={{ sm: 1, md: 2, lg: 3 }}
         loading={initialLoading}
         emptyState={
@@ -159,8 +130,8 @@ function KnowledgeSourcesPage() {
               secondaryAction={{
                 label: 'Clear filters',
                 onClick: () => {
-                  setSearch('');
-                  setHealthFilter('all');
+                  setSearchInput('');
+                  setHealth('all');
                 },
               }}
             />
@@ -171,7 +142,6 @@ function KnowledgeSourcesPage() {
         renderItem={(source) => (
           <SourceCard
             source={source}
-            counts={countsFor(source.name)}
             agentCount={agentsFor(source.name)}
             onOpen={() => navigate(`/knowledge/${source.name}`)}
             onTest={() => navigate(`/knowledge/${source.name}#test`)}
@@ -190,7 +160,7 @@ function KnowledgeSourcesPage() {
         hasMore={hasMore}
         loading={loadingMore}
         onLoadMore={loadMore}
-        disabled={!!search || initialLoading}
+        disabled={initialLoading}
       />
       {!hasMore && sources.length > 0 && (
         <div className="text-center py-4 text-sm font-body text-steel">
@@ -207,7 +177,7 @@ function KnowledgeSourcesPage() {
         description={
           <>
             This removes the source and all of its documents. Agents using it will lose access. This cannot be undone.
-            {deleteTarget && (statsFailed || countsFor(deleteTarget.name).total > 0) && (
+            {deleteTarget && countsFor(deleteTarget.name).total > 0 && (
               <Input
                 className="mt-3"
                 placeholder={`Type "${deleteTarget.source_name || deleteTarget.name}" to confirm`}
@@ -219,7 +189,7 @@ function KnowledgeSourcesPage() {
         }
         confirmDisabled={
           !!deleteTarget &&
-          (statsFailed || countsFor(deleteTarget.name).total > 0) &&
+          countsFor(deleteTarget.name).total > 0 &&
           typedName.trim() !== (deleteTarget.source_name || deleteTarget.name)
         }
         confirmLabel="Delete source"

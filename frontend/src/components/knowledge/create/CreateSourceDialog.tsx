@@ -12,7 +12,8 @@ import {
   DialogScrollHeader,
 } from '@/components/ui/dialog-scroll';
 import { Button } from '@/components/ui/button';
-import { createKnowledgeSource, knowledgeSourceNameExists } from '@/services/knowledgeApi';
+import { createKnowledgeSource } from '@/services/knowledgeApi';
+import { knowledgeSourceNameExists } from '@/services/knowledge/libraryApi';
 import { linkKnowledgeToAgent } from '@/services/agentApi';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import type { KnowledgeSourceDoc } from '@/types/knowledge.types';

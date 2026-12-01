@@ -88,16 +88,6 @@ export async function getKnowledgeSources(
   }
 }
 
-/** True when a source with this exact name (case-insensitive) already exists. */
-export async function knowledgeSourceNameExists(name: string): Promise<boolean> {
-  const wanted = name.trim().toLowerCase();
-  if (!wanted) return false;
-  const res = await getKnowledgeSources({ search: name.trim(), limit: 50 });
-  return res.items.some(
-    (s) => (s.source_name || s.name).trim().toLowerCase() === wanted || s.name.toLowerCase() === wanted,
-  );
-}
-
 export async function getKnowledgeSource(name: string): Promise<KnowledgeSourceDoc> {
   try {
     const doc = await db.getDoc(doctype['Knowledge Source'], name);
