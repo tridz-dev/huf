@@ -11,6 +11,8 @@
         "priority",
         "max_chunks",
         "token_budget",
+        "min_score",
+        "search_mode",
         "description"
     ],
     "fields": [
@@ -53,6 +55,21 @@
             "fieldtype": "Int",
             "label": "Token Budget",
             "non_negative": 1
+        },
+        {
+            "description": "Drop retrieved chunks scoring below this. Empty keeps all.",
+            "fieldname": "min_score",
+            "fieldtype": "Float",
+            "label": "Min Score",
+            "non_negative": 1,
+            "precision": "3"
+        },
+        {
+            "description": "Applied only where the backend supports the mode.",
+            "fieldname": "search_mode",
+            "fieldtype": "Select",
+            "label": "Search Mode",
+            "options": "\nKeyword\nVector\nHybrid"
         },
         {
             "fieldname": "description",
