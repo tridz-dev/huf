@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { Cloud, FolderOpen, Loader2, Server, ChevronLeft } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
@@ -26,7 +26,7 @@ import {
 } from '@/services/knowledgeApi';
 import type { KnowledgeInputDoc } from '@/types/knowledge.types';
 import { UploadPanel } from './UploadPanel';
-import { MAX_FILE_MB, EMPTY_REMOTE, isZip, stageFiles, type RemoteValues, type StagedFile } from './importHelpers';
+import { MAX_FILE_MB, EMPTY_REMOTE, friendlyUploadError, isZip, stageFiles, type RemoteValues, type StagedFile } from './importHelpers';
 import { EMPTY_DIRECT, TextPanel, WebPagePanel, type DirectValues } from './DirectInputPanels';
 import { DirectoryPanel, S3Panel, SftpPanel } from './RemoteSourcePanels';
 
@@ -134,7 +134,10 @@ export function AddContentDialog({
       (tab === 's3' && !!options?.s3_configured && remote.bucket.trim().length > 0) ||
       (tab === 'sftp' && !!remote.sshConnection && remote.rootPath.trim().length > 0));
 
+  const submitting = useRef(false);
   const submit = async () => {
+    if (submitting.current) return; // double-click / Enter guard
+    submitting.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -158,14 +161,33 @@ export function AddContentDialog({
       let kind: SourceKind;
       let config: ImportConfig;
       if (tab === 'upload') {
+        const patch = (id: string, change: Partial<StagedFile>) =>
+          setStaged((list) => list.map((x) => (x.id === id ? { ...x, ...change } : x)));
         const names: string[] = [];
+        let failedCount = 0;
+        // Upload each file on its own: one failure must not lose the others, and a
+        // retry only re-sends files that have not uploaded yet.
         for (const s of accepted) {
-          setStaged((list) => list.map((x) => (x.id === s.id ? { ...x, progress: 0 } : x)));
-          const name = await uploadPrivate(s.file, (pct) =>
-            setStaged((list) => list.map((x) => (x.id === s.id ? { ...x, progress: pct } : x))),
+          if (s.uploaded) {
+            names.push(s.uploaded);
+            continue;
+          }
+          patch(s.id, { progress: 0, failed: undefined });
+          try {
+            const name = await uploadPrivate(s.file, (pct) => patch(s.id, { progress: pct }));
+            patch(s.id, { progress: 100, uploaded: name });
+            names.push(name);
+          } catch (err) {
+            failedCount += 1;
+            patch(s.id, { progress: undefined, failed: friendlyUploadError(err) });
+          }
+        }
+        if (failedCount > 0) {
+          setError(
+            `${failedCount} of ${accepted.length} ${accepted.length === 1 ? 'file' : 'files'} could not be uploaded. ` +
+              'Press the button again to retry only those.',
           );
-          setStaged((list) => list.map((x) => (x.id === s.id ? { ...x, progress: 100 } : x)));
-          names.push(name);
+          return;
         }
         if (accepted.length === 1 && isZip(accepted[0].file)) {
           kind = 'Zip';
@@ -189,8 +211,9 @@ export function AddContentDialog({
       onStarted(result.ingestion);
     } catch (e) {
       setError(getFrappeErrorMessage(e) || 'We could not start the import. Please try again.');
-      setStaged((list) => list.map((x) => ({ ...x, progress: undefined })));
+      setStaged((list) => list.map((x) => ({ ...x, progress: x.uploaded ? 100 : undefined })));
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   };

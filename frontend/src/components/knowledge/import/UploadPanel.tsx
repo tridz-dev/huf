@@ -28,11 +28,20 @@ export function UploadPanel({ staged, allowedExtensions, maxMb = MAX_FILE_MB, di
       <div
         data-testid="upload-dropzone"
         className={cn(
-          'flex cursor-pointer flex-col items-center justify-center gap-2 rounded-md border border-dashed p-8 text-center transition-colors',
+          'flex cursor-pointer flex-col focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring items-center justify-center gap-2 rounded-md border border-dashed p-8 text-center transition-colors',
           dragOver ? 'border-primary bg-primary/5' : 'border-input',
           disabled && 'pointer-events-none opacity-60',
         )}
+        role="button"
+        tabIndex={disabled ? -1 : 0}
+        aria-label="Choose files to upload, or drop files here"
         onClick={() => inputRef.current?.click()}
+        onKeyDown={(e) => {
+          if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            inputRef.current?.click();
+          }
+        }}
         onDragOver={(e) => {
           e.preventDefault();
           setDragOver(true);
@@ -73,8 +82,8 @@ export function UploadPanel({ staged, allowedExtensions, maxMb = MAX_FILE_MB, di
                 <Icon className="h-4 w-4 flex-shrink-0 text-steel-soft" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm">{s.file.name}</p>
-                  {s.rejected ? (
-                    <p className="text-xs text-destructive">{s.rejected}</p>
+                  {s.rejected || s.failed ? (
+                    <p className="text-xs text-destructive">{s.rejected ?? s.failed}</p>
                   ) : s.progress !== undefined ? (
                     <Progress value={s.progress} className="mt-1 h-1" />
                   ) : (
