@@ -26,6 +26,12 @@ LOG_FIELDS = [
 ]
 
 
+def one_line(text, limit: int = 160) -> str:
+	"""Collapse a multi-line error to one readable reason line."""
+	flat = " ".join(str(text or "").replace("*", " ").split())
+	return flat if len(flat) <= limit else flat[: limit - 1].rstrip() + "…"
+
+
 def unavailable(reason: str) -> Dict[str, Any]:
 	return {"available": False, "reason": reason}
 
@@ -50,7 +56,7 @@ def compute_health(sources: List[Dict[str, Any]], failed_inputs: Dict[str, Dict[
 			counts["paused"] += 1
 		elif s["status"] == "Error":
 			counts["not_working"] += 1
-			problems.append({"source": name, "label": label, "pill": "Not working", "reason": s.get("error_message") or _("Search is unavailable.")})
+			problems.append({"source": name, "label": label, "pill": "Not working", "reason": one_line(s.get("error_message")) or _("Search is unavailable.")})
 		elif s["status"] in ("Pending", "Indexing", "Rebuilding"):
 			counts["indexing"] += 1
 		else:
@@ -59,7 +65,7 @@ def compute_health(sources: List[Dict[str, Any]], failed_inputs: Dict[str, Dict[
 			if bad:
 				problems.append({
 					"source": name, "label": label, "pill": "Needs attention",
-					"reason": _("{0} document(s) could not be read. {1}").format(bad["count"], bad["error"] or "").strip(),
+					"reason": _("{0} document(s) could not be read. {1}").format(bad["count"], one_line(bad["error"])).strip(),
 				})
 	return {**counts, "problems": problems}
 
@@ -91,7 +97,7 @@ def _ingestion() -> Dict[str, Any]:
 	counts = {"running": 0, "failed": 0}
 	for r in frappe.get_list(
 		"Knowledge Input", filters={"status": ["in", ["Pending", "Processing", "Error"]]},
-		fields=["status", "count(name) as n"], group_by="status", limit_page_length=0,
+		fields=["status", {"COUNT": "name", "as": "n"}], group_by="status", limit_page_length=0,
 	):
 		counts["failed" if r["status"] == "Error" else "running"] += r["n"]
 	return {

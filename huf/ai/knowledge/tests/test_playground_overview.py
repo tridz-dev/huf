@@ -51,6 +51,17 @@ def test_run_search_document_filter_and_per_source_threshold():
 	assert out["stats"]["dropped_by_filter"] == 1
 
 
+def test_document_filter_matches_input_label_not_just_chunk_title():
+	r = ChunkResult(chunk_id="c", text="x", title="Pasted Text", score=0.9, metadata={"input_id": "KI-1"})
+	assert retriever._matches_document_filter(r, "reorder", {"KI-1": "Reorder level guide.md"})
+	assert not retriever._matches_document_filter(r, "valuation", {"KI-1": "Reorder level guide.md"})
+
+
+def test_one_line_flattens_noisy_errors():
+	assert overview.one_line("\n*****\n  Resource 'x' not found.\n  Please download.") == "Resource 'x' not found. Please download."
+	assert len(overview.one_line("a" * 500)) == 160
+
+
 def test_run_search_skips_not_ready_source():
 	with patch.object(retriever.frappe, "get_doc", return_value=_fake_source(status="Error")):
 		out = retriever.run_search("q", ["KS"])

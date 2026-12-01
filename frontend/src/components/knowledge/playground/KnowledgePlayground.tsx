@@ -46,13 +46,17 @@ export function KnowledgePlayground({ knowledgeSource, sourceLabel, initialQuery
   }, [initialQuery]);
 
   const supported = useMemo<SearchMode[] | null>(() => (s.runA ? s.runA.modes[knowledgeSource] ?? [] : null), [s.runA, knowledgeSource]);
+  const scoreMax = useMemo(() => {
+    const top = s.runA ? Math.max(0, ...[...s.runA.results, ...s.runA.excluded].map((r) => r.score)) : 0;
+    return top > 1 ? Math.ceil(top) : 1;
+  }, [s.runA]);
   const summary = s.runA ? summarizeRun(s.runA.results) : null;
   const ranAgo = s.ranAt ? 'Just ran' : null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row" data-testid="knowledge-playground">
       <aside className="w-full flex-none border-b border-line bg-panel lg:w-[300px] lg:border-b-0 lg:border-r">
-        <PlaygroundControls state={s} sourceOptions={options} supportedModes={supported} />
+        <PlaygroundControls state={s} sourceOptions={options} supportedModes={supported} scoreMax={scoreMax} />
       </aside>
       <section className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-center gap-2.5 border-b border-line bg-panel px-5 py-3.5">

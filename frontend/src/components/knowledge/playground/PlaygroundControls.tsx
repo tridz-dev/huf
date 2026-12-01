@@ -22,7 +22,7 @@ function Label({ children, value }: { children: string; value?: string }) {
   );
 }
 
-function VariantFields({ v, onChange, idPrefix, supported }: { v: Variant; onChange: (v: Variant) => void; idPrefix: string; supported: SearchMode[] | null }) {
+function VariantFields({ v, onChange, idPrefix, supported, scoreMax }: { v: Variant; onChange: (v: Variant) => void; idPrefix: string; supported: SearchMode[] | null; scoreMax: number }) {
   return (
     <div className="space-y-3">
       <div>
@@ -50,11 +50,11 @@ function VariantFields({ v, onChange, idPrefix, supported }: { v: Variant; onCha
           <Slider min={1} max={20} step={1} value={[v.topK]} onValueChange={([k]) => onChange({ ...v, topK: k })} aria-label="Top K" />
         </div>
         <div>
-          <Label value={v.minScore == null ? 'Off' : v.minScore.toFixed(2)}>Min score</Label>
+          <Label value={v.minScore == null ? 'Off' : v.minScore.toFixed(scoreMax > 1 ? 1 : 2)}>Min score</Label>
           <Slider
             min={0}
-            max={1}
-            step={0.05}
+            max={scoreMax}
+            step={scoreMax > 1 ? 0.5 : 0.05}
             value={[v.minScore ?? 0]}
             onValueChange={([s]) => onChange({ ...v, minScore: s === 0 ? null : s })}
             aria-label="Min score"
@@ -70,9 +70,11 @@ export interface PlaygroundControlsProps {
   sourceOptions: Array<{ value: string; label: string }>;
   /** Modes the primary source's backend runs, or null before the first run. */
   supportedModes: SearchMode[] | null;
+  /** 1 for similarity scores; the top score rounded up when the backend scores open-ended (keyword/BM25). */
+  scoreMax: number;
 }
 
-export function PlaygroundControls({ state: s, sourceOptions, supportedModes }: PlaygroundControlsProps) {
+export function PlaygroundControls({ state: s, sourceOptions, supportedModes, scoreMax }: PlaygroundControlsProps) {
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     void s.run();
@@ -103,7 +105,7 @@ export function PlaygroundControls({ state: s, sourceOptions, supportedModes }: 
           searchPlaceholder="Find a source"
         />
       </div>
-      <VariantFields v={s.a} onChange={s.setA} idPrefix="a" supported={supportedModes} />
+      <VariantFields v={s.a} onChange={s.setA} idPrefix="a" supported={supportedModes} scoreMax={scoreMax} />
       <div>
         <Label>Document filter</Label>
         <Input
@@ -120,7 +122,7 @@ export function PlaygroundControls({ state: s, sourceOptions, supportedModes }: 
         </div>
         {s.compare && (
           <div className="mt-3">
-            <VariantFields v={s.b} onChange={s.setB} idPrefix="b" supported={supportedModes} />
+            <VariantFields v={s.b} onChange={s.setB} idPrefix="b" supported={supportedModes} scoreMax={scoreMax} />
           </div>
         )}
       </div>

@@ -59,11 +59,20 @@ def _per_source(value, source_name):
 	return value.get(source_name) if isinstance(value, dict) else value
 
 
-def _matches_document_filter(result, document_filter: str) -> bool:
+def _input_labels(source_name: str) -> Dict[str, str]:
+	"""Knowledge Input id -> searchable label (title and file name) for one source."""
+	rows = frappe.get_all(
+		"Knowledge Input", filters={"knowledge_source": source_name}, fields=["name", "title", "file_name"], limit_page_length=0
+	)
+	return {r["name"]: f"{r.get('title') or ''} {r.get('file_name') or ''}" for r in rows}
+
+
+def _matches_document_filter(result, document_filter: str, labels: Dict[str, str]) -> bool:
+	"""Case-insensitive "name contains" over the chunk title, its input's title/file name and its source title."""
 	needle = document_filter.strip().lower()
 	meta = result.metadata or {}
-	haystack = " ".join(str(x or "") for x in (result.title, meta.get("source_title"), meta.get("file_name")))
-	return needle in haystack.lower()
+	parts = [result.title, meta.get("source_title"), meta.get("file_name"), labels.get(meta.get("input_id") or "")]
+	return needle in " ".join(str(x or "") for x in parts).lower()
 
 
 def run_search(
@@ -107,10 +116,11 @@ def run_search(
 			backend = get_backend(source.knowledge_type)()
 			backend.initialize(source_name, _build_backend_config(source))
 			threshold = _per_source(min_score, source_name)
+			labels = _input_labels(source_name) if document_filter else {}
 
 			for result in backend.search(query, top_k=top_k, filters=filters):
 				info["hits"] += 1
-				if document_filter and not _matches_document_filter(result, document_filter):
+				if document_filter and not _matches_document_filter(result, document_filter, labels):
 					dropped_by_filter += 1
 					continue
 				row = {
