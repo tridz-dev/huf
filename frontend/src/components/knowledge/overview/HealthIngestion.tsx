@@ -46,6 +46,8 @@ export function HealthPanel({ health }: { health: OverviewData['health'] }) {
   );
 }
 
+const QUEUE_ROWS = 8;
+
 export function IngestionPanel({ ingestion, onRetry, retrying }: { ingestion: OverviewData['ingestion']; onRetry: (inputs?: string[]) => void; retrying: boolean }) {
   const { counts, rows } = ingestion;
   return (
@@ -64,7 +66,7 @@ export function IngestionPanel({ ingestion, onRetry, retrying }: { ingestion: Ov
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              {rows.slice(0, QUEUE_ROWS).map((r) => (
                 <tr key={r.name} className="border-t border-line">
                   <td className="max-w-[10rem] truncate py-1.5 pr-2 text-ink">{r.document}</td>
                   <td className="max-w-[8rem] truncate py-1.5 pr-2 text-steel">{r.source}</td>
@@ -87,6 +89,7 @@ export function IngestionPanel({ ingestion, onRetry, retrying }: { ingestion: Ov
           </table>
         </div>
       )}
+      {rows.length > QUEUE_ROWS && <p className="pt-2 text-micro text-steel">+ {n(rows.length - QUEUE_ROWS)} more in the queue</p>}
       {counts.failed > 0 && (
         <div className="flex justify-end pt-3">
           <Button size="sm" disabled={retrying} onClick={() => onRetry()}>Retry failed ({n(counts.failed)})</Button>

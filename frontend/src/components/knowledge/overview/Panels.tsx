@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 
 export function Panel({ title, aside, children, className }: { title: string; aside?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={cn('rounded-xl border border-line bg-panel p-4', className)}>
+    <section className={cn('min-w-0 rounded-xl border border-line bg-panel p-4', className)}>
       <h2 className="mb-3 flex items-center justify-between text-eyebrow uppercase text-steel">
         <span>{title}</span>
         {aside && <span className="normal-case tracking-normal">{aside}</span>}
