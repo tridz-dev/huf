@@ -107,6 +107,14 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 			# Malware scan BEFORE any extractor touches the file
 			quarantined = _scan_before_extract(doc)
 			if quarantined:
+				# Do not leave the source stuck in "Indexing" after a quarantine.
+				if source.status != "Rebuilding":
+					source.status = "Ready"
+					source.save(ignore_permissions=True)
+					from .hooks import recompute_source_status
+
+					recompute_source_status(source.name)
+					frappe.db.commit()
 				return quarantined
 
 			# Extract text
