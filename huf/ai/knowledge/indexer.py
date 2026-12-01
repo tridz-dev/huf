@@ -9,6 +9,7 @@ from frappe.utils import now_datetime
 
 from .backends import get_backend
 from .chunkers.sentence import chunk_text
+from .ocr_fallback import apply_ocr_fallback
 from .pages import chunk_metadata
 from .extractors import ExtractedText, TextExtractor
 
@@ -319,7 +320,9 @@ def _extract_text(doc) -> ExtractedText:
 
 		# Get appropriate extractor
 		extractor = TextExtractor.get_extractor(doc.file_type)
-		return extractor.extract(file_path)
+		extracted = extractor.extract(file_path)
+		# Scanned PDFs have no text layer: read them with the OCR model when one exists.
+		return apply_ocr_fallback(extracted, file_doc.name, doc.file_type, doc.file_name)
 
 	elif doc.input_type == "URL":
 			extractor = TextExtractor.get_extractor("url")
