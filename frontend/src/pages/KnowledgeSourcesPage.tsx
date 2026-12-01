@@ -94,6 +94,10 @@ function KnowledgeSourcesPage() {
     autoLoad: true,
   });
 
+  // `/knowledge?q=...` (command palette `/knowledge <query>`) opens the library already filtered.
+  const urlQuery = searchParams.get('q');
+  useEffect(() => { if (urlQuery) setSearch(urlQuery); }, [urlQuery]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const { countsFor, agentsFor } = useLibraryStats(`${statsKey}:${sources.length}`);
   const visible = useMemo(
     () => (healthFilter === 'all' ? sources : sources.filter((x) => computeHealth(x, countsFor(x.name)) === healthFilter)),
