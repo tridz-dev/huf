@@ -89,6 +89,10 @@ CAPABILITIES: dict[str, str] = {
 	# --- Developer Platform ---
 	"developer.access": "Access Developer Platform",
 	"developer.keys.manage": "Manage Developer API Keys",
+	# --- Evaluations ---
+	"evals.read": "View Evaluation Datasets",
+	"evals.write": "Edit Evaluation Datasets",
+	"evals.run": "Run Evaluations",
 }
 
 # Capabilities granted to each default Huf Role.
@@ -131,6 +135,9 @@ DEFAULT_ROLE_CAPABILITIES: dict[str, list[str]] = {
 		"docker.run",
 		"developer.access",
 		"developer.keys.manage",
+		"evals.read",
+		"evals.write",
+		"evals.run",
 	],
 	"Huf User": [
 		"agent.use",
