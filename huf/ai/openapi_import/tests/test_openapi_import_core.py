@@ -236,3 +236,15 @@ class TestLimitsAndSafety(unittest.TestCase):
 				parse_openapi(doc)
 			except OpenAPIImportError:
 				pass
+
+
+class TestPathItemRefAndSecurity(unittest.TestCase):
+	def test_path_item_ref_resolved_and_null_security(self):
+		doc = {
+			"openapi": "3.0.0",
+			"x-shared": {"get": {"operationId": "shared", "security": None, "responses": {}}},
+			"paths": {"/a": {"$ref": "#/x-shared"}},
+		}
+		ops = parse_openapi(doc)
+		self.assertEqual([o.operation_id for o in ops], ["shared"])
+		self.assertEqual(ops[0].security, [])

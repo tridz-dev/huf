@@ -116,6 +116,8 @@ def _normalize(doc: dict) -> list[OperationSpec]:
 	count = 0
 
 	for path, item in paths.items():
+		if isinstance(item, dict) and isinstance(item.get("$ref"), str):
+			item = res.resolve(item)
 		if not isinstance(item, dict) or not str(path).startswith("/"):
 			continue
 		item_servers = [
@@ -159,7 +161,7 @@ def _normalize(doc: dict) -> list[OperationSpec]:
 					params=_merge_params(item.get("parameters") or [], op.get("parameters") or [], res),
 					request_body=body,
 					response_schema=_pick_response(op.get("responses"), res),
-					security=op.get("security") if "security" in op else root_security,
+					security=(op["security"] if "security" in op else root_security) or [],
 					servers=[
 						s.get("url") for s in op.get("servers") or [] if isinstance(s, dict) and s.get("url")
 					]
