@@ -11,7 +11,7 @@ import { getAgentRuns } from '@/services/agentRunApi';
 import { checkCacheableModels } from '@/services/agentApi';
 import { db } from '@/lib/frappe-sdk';
 import { RunKnowledgeCard } from '@/components/knowledge/RunKnowledgeCard';
-import { useRunKnowledge } from '@/lib/knowledge/useRunKnowledge';
+import { hasKnowledge, useRunKnowledge } from '@/lib/knowledge/useRunKnowledge';
 import { doctype } from '@/data/doctypes';
 import { handleFrappeError } from '@/lib/frappe-error';
 import { calculateDuration, formatTimeAgo } from '@/utils/time';
@@ -423,7 +423,7 @@ function AgentRunDetailPage() {
           </div>
         </div>
 
-        {runKnowledge && <RunKnowledgeCard knowledge={runKnowledge} />}
+        {runKnowledge && hasKnowledge(runKnowledge) && <RunKnowledgeCard knowledge={runKnowledge} />}
 
         {contextMetrics?.segment_tokens && (
           <Card>

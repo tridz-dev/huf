@@ -22,7 +22,7 @@ export function KnowledgePaletteGroups({ hits, query, canCreate, showNew, onGo }
   return (
     <>
       {hits.length > 0 && (
-        <CommandGroup heading={`Knowledge sources · ${hits.length}`}>
+        <CommandGroup forceMount heading={`Knowledge sources · ${hits.length}`}>
           {hits.map((h) => (
             <CommandItem key={h.name} value={`knowledge source ${h.label} ${h.name}`} forceMount onSelect={() => onGo(src(h.name))}>
               <BookOpen className="h-4 w-4 shrink-0" strokeWidth={1.6} />
@@ -34,7 +34,7 @@ export function KnowledgePaletteGroups({ hits, query, canCreate, showNew, onGo }
         </CommandGroup>
       )}
       {(top || showNew) && (
-        <CommandGroup heading="Knowledge actions">
+        <CommandGroup forceMount heading="Knowledge actions">
           {top && (
             <>
               <CommandItem value={`test ${top.label}`} forceMount onSelect={() => onGo(`${src(top.name)}/test`)}>
@@ -67,7 +67,7 @@ export function KnowledgePaletteGroups({ hits, query, canCreate, showNew, onGo }
 /** `/knowledge <query>`: one item that opens the library already filtered. */
 export function KnowledgeSlashItem({ query, onGo }: { query: string; onGo: (url: string) => void }) {
   return (
-    <CommandGroup heading="Knowledge">
+    <CommandGroup forceMount heading="Knowledge">
       <CommandItem value={`/knowledge ${query}`} forceMount
         onSelect={() => onGo(query ? `/knowledge?q=${encodeURIComponent(query)}` : '/knowledge')}>
         <Search className="h-4 w-4 shrink-0" strokeWidth={1.6} />

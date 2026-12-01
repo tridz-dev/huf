@@ -9,11 +9,13 @@ interface Props {
   value: string;
   onChange: (name: string) => void;
   loading?: boolean;
+  /** Sources that cannot be picked, with the reason (e.g. already linked to this agent). */
+  disabledReasons?: Record<string, string>;
 }
 
 /** Ready sources first and selectable; broken ones listed last, disabled, each with its reason (mockup c09). */
-export function KnowledgeSourcePicker({ sources, value, onChange, loading }: Props) {
-  const usable = sources.filter((s) => isAttachable(s.health) || s.name === value);
+export function KnowledgeSourcePicker({ sources, value, onChange, loading, disabledReasons = {} }: Props) {
+  const usable = sources.filter((s) => !disabledReasons[s.name] && (isAttachable(s.health) || s.name === value));
   const blocked = sources.filter((s) => !usable.includes(s));
   const row = (s: AttachableSource, ok: boolean) => {
     const docs = s.counts.total;
@@ -30,12 +32,12 @@ export function KnowledgeSourcePicker({ sources, value, onChange, loading }: Pro
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="truncate text-sm font-medium">{s.label}</span>
-            <Badge variant={HEALTH_BADGE[s.health]} className="shrink-0">{HEALTH_LABEL[s.health]}</Badge>
+            <Badge variant={disabledReasons[s.name] ? 'pill-neutral' : HEALTH_BADGE[s.health]} className="shrink-0">{disabledReasons[s.name] ? 'Added' : HEALTH_LABEL[s.health]}</Badge>
           </div>
           {ok ? (
             <p className="text-xs text-steel">{docs} {docs === 1 ? 'document' : 'documents'} · {searchMethodLabel(s.knowledgeType)}</p>
           ) : (
-            <p className="text-xs text-destructive">{HEALTH_HINT[s.health]}</p>
+            <p className="text-xs text-destructive">{disabledReasons[s.name] ?? HEALTH_HINT[s.health]}</p>
           )}
           {ok && s.health === 'attention' && <p className="text-xs text-steel">Some documents could not be read; the rest are searchable.</p>}
         </div>

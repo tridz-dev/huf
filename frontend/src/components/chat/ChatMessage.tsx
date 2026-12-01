@@ -12,6 +12,7 @@ import type { ToolUIPart } from 'ai';
 import { HubAskUser, splitAskUserBlocks } from '../hub/HubAskUser';
 import { MessageActions } from './MessageActions';
 import { SourcesFooter } from '@/components/knowledge/SourcesFooter';
+import { useRunKnowledge } from '@/lib/knowledge/useRunKnowledge';
 import { ProposeProcedureAction } from './ProposeProcedureAction';
 import { MessageLoadingState } from './MessageLoadingState';
 import { StoppingIndicator } from './composer/StoppingIndicator';
@@ -94,6 +95,8 @@ export function ChatMessage({
     );
 
     const isBusy = status === 'submitted' || status === 'streaming';
+    const runDone = isAssistant && !!runId && message.runStatus !== 'Started' && message.runStatus !== 'Queued';
+    const { data: runKnowledge } = useRunKnowledge(runDone ? runId : undefined);
     const handleRegenerate = precedingUserMessage && onRegenerate
         ? () => onRegenerate(precedingUserMessage)
         : undefined;
@@ -263,9 +266,6 @@ export function ChatMessage({
                             <ProposeProcedureAction agentRunName={runId} />
                         </div>
                     )}
-                    {isAssistant && message.runStatus !== 'Started' && message.runStatus !== 'Queued' && runId && (
-                        <SourcesFooter runId={runId} />
-                    )}
                 </div>
             ) : (
                     <Message from={message.from} className={cn(isUser && "max-w-[68%]", !isUser && "!max-w-full")}>
@@ -410,6 +410,7 @@ export function ChatMessage({
                                                     <MessageContentWithArtifacts
                                                         content={text}
                                                         messageId={message.versions[0]?.id ?? message.key}
+                                                        citations={runKnowledge?.citations}
                                                     />
                                                 )}
                                                 {blocks.map((block, blockIndex) => (
@@ -432,6 +433,7 @@ export function ChatMessage({
                                 </>
                             )}
                         </MessageContent>
+                        {runDone && runId && <SourcesFooter runId={runId} />}
                         {/* Actions for assistant messages — hidden at rest, revealed on hover
                             (matches the user-message action row below) so a finished answer
                             reads as plain prose, not a permanent 5-icon toolbar. */}

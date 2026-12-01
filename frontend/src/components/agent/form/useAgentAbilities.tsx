@@ -213,7 +213,7 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
         })) as MCPServerDoc[]}
         onAddServers={addMcpServers}
         onCreateNew={() => requireAgent('MCP servers', '/mcp/new')} />
-      <AgentKnowledgeModal open={showKnowledge} onOpenChange={setShowKnowledge} onSave={saveKnowledge} agentName={agentId}
+      <AgentKnowledgeModal open={showKnowledge} onOpenChange={setShowKnowledge} onSave={saveKnowledge} agentName={agentId} attached={knowledge.map((k) => k.knowledge_source)}
         initialData={knowledgeIndex !== null ? knowledge[knowledgeIndex] : null}
         onCreateNew={() => requireAgent('knowledge', '/knowledge/new')} />
       <ToolFormModal open={showToolForm} onOpenChange={(o) => { setShowToolForm(o); if (!o) { setEditingToolId(null); setToolForm(null); } }}

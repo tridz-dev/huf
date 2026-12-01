@@ -1,35 +1,46 @@
 import { useState } from 'react';
 import { BookOpen } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { SourcesDrawer } from '@/components/knowledge/SourcesDrawer';
-import { useRunKnowledge } from '@/lib/knowledge/useRunKnowledge';
+import { groupBySource } from '@/lib/knowledge/citations';
+import { hasKnowledge, useRunKnowledge } from '@/lib/knowledge/useRunKnowledge';
+import { useAgentKnows } from '@/components/knowledge/mention/useAgentKnows';
 
-/** Sources(n) footer under an assistant answer, with a hover preview and the full drawer. Renders nothing without citations. */
+/**
+ * Under an assistant answer (mockup c11): "Sources (n)" opens the drawer, "Grounded in X" names the source that backed
+ * the answer, and an answer that used none says so when the agent does have knowledge. Renders nothing otherwise.
+ */
 export function SourcesFooter({ runId }: { runId: string }) {
   const { data } = useRunKnowledge(runId);
   const [open, setOpen] = useState(false);
-  const citations = data?.citations ?? [];
-  if (!citations.length) return null;
+  const knows = useAgentKnows(data && !hasKnowledge(data) ? data.agent : undefined);
+  if (!data) return null;
+  const citations = data.citations;
+  if (!hasKnowledge(data)) {
+    if (!knows.length) return null;
+    return (
+      <div className="mt-1.5" data-testid="no-sources-note">
+        <span className="inline-flex items-center rounded-full border border-warning/30 bg-warning-tint px-2.5 py-0.5 text-[11px] text-warning">
+          No sources used &middot; from general model knowledge
+        </span>
+      </div>
+    );
+  }
+  const grounded = data.sourcesUsed.length ? data.sourcesUsed : groupBySource(citations).map((g) => g.source);
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-1.5" data-testid="sources-footer">
-      <HoverCard openDelay={150} closeDelay={0}>
-        <HoverCardTrigger asChild>
-          <Button type="button" variant="outline" size="sm" className="gap-1.5 rounded-full text-xs" onClick={() => setOpen(true)}>
-            <BookOpen className="h-3.5 w-3.5" />
-            Sources ({citations.length})
-          </Button>
-        </HoverCardTrigger>
-        <HoverCardContent className="w-80 space-y-2 p-3">
-          {citations.slice(0, 3).map((c) => (
-            <div key={c.n}>
-              <p className="text-ui-text font-medium text-ink">[{c.n}] {c.title}</p>
-              <p className="line-clamp-2 text-xs text-steel">{c.snippet}</p>
-            </div>
-          ))}
-          {citations.length > 3 && <p className="text-xs text-steel-soft">and {citations.length - 3} more. Click to open all.</p>}
-        </HoverCardContent>
-      </HoverCard>
+      {citations.length > 0 && (
+        <Button type="button" variant="outline" size="sm" className="gap-1.5 rounded-full border-signal/30 bg-signal/5 text-xs text-signal-ink" onClick={() => setOpen(true)}>
+          <BookOpen className="h-3.5 w-3.5" />
+          Sources ({citations.length})
+        </Button>
+      )}
+      {grounded.length > 0 && (
+        <span data-testid="grounded-in" className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-xs text-steel">
+          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-good" />
+          Grounded in <b className="font-semibold text-ink">{grounded[0]}</b>{grounded.length > 1 ? ` +${grounded.length - 1}` : ''}
+        </span>
+      )}
       <SourcesDrawer open={open} onOpenChange={setOpen} citations={citations} />
     </div>
   );

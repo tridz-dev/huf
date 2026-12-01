@@ -338,7 +338,7 @@ export default function HubSimplePage() {
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: 0.05 + i * 0.05 }}
                         onClick={() => handlePromptClick(prompt)}
-                        className="p-3 text-left rounded-lg border border-line hover:border-steel-soft hover:bg-paper-deep transition-all group"
+                        className={`p-3 text-left rounded-lg border transition-all group ${prompt.prefill ? 'border-signal/40 bg-signal/5 hover:border-signal' : 'border-line hover:border-steel-soft hover:bg-paper-deep'}`}
                       >
                         <p className="flex items-center justify-between gap-2 text-xs text-steel group-hover:text-ink transition-colors line-clamp-2">
                           <span>{prompt.label}</span>

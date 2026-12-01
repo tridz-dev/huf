@@ -28,6 +28,8 @@ interface AgentKnowledgeModalProps {
   onCreateNew?: () => void;
   /** Name shown in the subtitle. */
   agentName?: string;
+  /** Sources this agent already links to (not selectable again). */
+  attached?: string[];
   /** False when the agent is not saved yet, so the link is stored with it later. */
   savesImmediately?: boolean;
 }
@@ -44,6 +46,7 @@ export function AgentKnowledgeModal({
   initialData,
   onCreateNew,
   agentName,
+  attached = [],
   savesImmediately = true,
 }: AgentKnowledgeModalProps) {
   const [knowledgeSource, setKnowledgeSource] = useState('');
@@ -111,7 +114,8 @@ export function AgentKnowledgeModal({
                 )}
               </div>
             ) : (
-              <KnowledgeSourcePicker sources={sources} value={knowledgeSource} onChange={setKnowledgeSource} loading={loading} />
+              <KnowledgeSourcePicker sources={sources} value={knowledgeSource} onChange={setKnowledgeSource} loading={loading}
+                disabledReasons={Object.fromEntries(attached.filter((n) => n !== initialData?.knowledge_source).map((n) => [n, 'Already added to this agent.']))} />
             )}
             {sources.length > 0 && onCreateNew && (
               <Button type="button" variant="link" className="h-auto p-0 text-xs" onClick={onCreateNew}>
