@@ -119,3 +119,10 @@ def test_compute_health_counts_and_problem_reasons():
 	assert (h["sources"], h["working"], h["not_working"], h["indexing"], h["paused"]) == (5, 2, 1, 1, 1)
 	assert [p["source"] for p in h["problems"]] == ["B", "E"]
 	assert h["problems"][0]["reason"] == "Invalid API key" and h["problems"][1]["pill"] == "Needs attention"
+
+
+def test_daily_series_covers_every_day_including_today():
+	rows = [{"creation": "2026-12-01 10:00:00", "result_count": 1, "top_score": 0.8, "latency_ms": 5}]
+	series = overview.daily_series(rows, "2026-11-25 00:00:00", 7)
+	assert [d["day"] for d in series][0] == "2026-11-25" and series[-1]["day"] == "2026-12-01"
+	assert series[-1]["searches"] == 1 and series[0]["avg_top_score"] is None

@@ -16,7 +16,9 @@ export function RetrievalPanel({ retrieval }: { retrieval: OverviewData['retriev
   const dSearch = deltaLabel(c.searches, p.searches, 'count');
   const dScore = deltaLabel(c.avg_top_score, p.avg_top_score, 'score');
   const dZero = deltaLabel(c.zero_result_rate, p.zero_result_rate, 'rate-bad');
-  const scoreLine = sparkPoints(series.map((d) => d.avg_top_score), 400, 90);
+  // Keyword (BM25) scores are open-ended: scale the line to the period's best day so it stays on the chart.
+  const scoreMax = Math.max(1, ...series.map((d) => d.avg_top_score ?? 0));
+  const scoreLine = sparkPoints(series.map((d) => (d.avg_top_score == null ? null : d.avg_top_score / scoreMax)), 400, 90);
   const zeroLine = sparkPoints(series.map((d) => d.zero_result_rate), 400, 90);
   return (
     <Panel title="Retrieval quality">
@@ -26,9 +28,15 @@ export function RetrievalPanel({ retrieval }: { retrieval: OverviewData['retriev
         <Stat value={formatPct(c.zero_result_rate)} label="zero-result" note={dZero?.text} tone={dZero?.tone === 'bad' ? 'bad' : undefined} />
         <Stat value={formatPct(c.low_score_rate)} label={`top score under ${retrieval.low_score_threshold}`} note={c.p95_latency_ms != null ? `p95 ${n(c.p95_latency_ms)} ms` : null} />
       </div>
-      <svg viewBox="0 0 400 90" preserveAspectRatio="none" className="mt-4 h-32 w-full" role="img" aria-label="Average top score and zero-result rate per day">
+      <svg viewBox="-8 -8 416 106" preserveAspectRatio="none" className="mt-4 h-32 w-full" role="img" aria-label="Average top score and zero-result rate per day">
         <polyline fill="none" className="stroke-signal" strokeWidth="2" points={scoreLine} />
         <polyline fill="none" className="stroke-destructive" strokeWidth="1.5" strokeDasharray="3 3" points={zeroLine} />
+        {[scoreLine, zeroLine].map((pts, k) =>
+          pts.split(' ').filter(Boolean).map((pt) => {
+            const [x, y] = pt.split(',');
+            return <circle key={`${k}-${pt}`} cx={x} cy={y} r="3" className={k === 0 ? 'fill-signal' : 'fill-destructive'} />;
+          }),
+        )}
       </svg>
       <div className="mt-1 flex gap-4 text-micro text-steel">
         <span className="text-signal-ink">avg top score</span>

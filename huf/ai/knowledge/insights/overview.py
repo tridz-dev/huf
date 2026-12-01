@@ -12,7 +12,7 @@ from typing import Any, Dict, List
 
 import frappe
 from frappe import _
-from frappe.utils import add_to_date, getdate, now_datetime
+from frappe.utils import add_days, add_to_date, get_datetime, getdate
 
 LOW_SCORE = 0.5
 MAX_LOG_ROWS = 50000
@@ -104,7 +104,7 @@ def _ingestion() -> Dict[str, Any]:
 		"counts": counts,
 		"rows": [
 			{"name": r["name"], "document": r["title"] or r["file_name"] or r["name"], "source": r["knowledge_source"],
-			 "status": r["status"], "error": r["error_message"]}
+			 "status": r["status"], "error": one_line(r["error_message"], 100) or None}
 			for r in rows
 		],
 	}
@@ -201,9 +201,9 @@ def get_overview(days: int = 7) -> Dict[str, Any]:
 	if not frappe.has_permission("Knowledge Source", "read"):
 		frappe.throw(_("Not permitted to view knowledge"), frappe.PermissionError)
 	days = clamp_days(days)
-	end = now_datetime()
-	since = add_to_date(end, days=-days)
-	prior_since = add_to_date(end, days=-2 * days)
+	# Whole calendar days, today included: the window starts at midnight (days - 1) days ago.
+	since = get_datetime(add_days(getdate(), -(days - 1)))
+	prior_since = add_to_date(since, days=-days)
 
 	out: Dict[str, Any] = {"days": days, "health": _health(), "ingestion": _ingestion()}
 	if frappe.has_permission("Knowledge Retrieval Log", "read"):
