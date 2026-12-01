@@ -1,4 +1,4 @@
-# ruff: noqa: TRY003, TRY301
+# ruff: noqa: TRY003
 """Turn a loaded OpenAPI document into a list of normalized OperationSpec."""
 
 from __future__ import annotations
