@@ -5,6 +5,7 @@ from typing import Optional
 
 from huf.ai.gateways.safety import CITATION_RULE, untrusted_preamble, wrap_untrusted
 from .citations import MAX_PERSISTED, reserve_citations
+from .scope import apply_scope, current_run_scope
 from .retriever import knowledge_search, get_search_diagnostics
 
 
@@ -37,7 +38,7 @@ def _get_allowed_knowledge_sources(agent_name: str) -> list[str]:
 	except Exception:
 		pass
 
-	return allowed_sources
+	return apply_scope(allowed_sources)
 
 
 def _format_available_knowledge_sources(agent_name: str) -> list[str]:
@@ -77,7 +78,10 @@ def create_knowledge_search_tool(agent_name: str) -> Optional[dict]:
 	if not allowed_sources:
 		return None
 
-	available_sources = _format_available_knowledge_sources(agent_name)
+	available_sources = [
+		a for a in _format_available_knowledge_sources(agent_name) if a.split(" (")[0] in allowed_sources
+	]
+	scoped = bool(current_run_scope())
 
 	# Build tool definition
 	return {
@@ -85,6 +89,7 @@ def create_knowledge_search_tool(agent_name: str) -> Optional[dict]:
 		"description": f"""Search the agent's knowledge base for relevant information.
 
 Available knowledge sources: {', '.join(available_sources)}
+{'The user limited this question to the sources above with a # mention; do not answer from anything else.' if scoped else ''}
 
 Use this tool when you need to find specific information from the knowledge base.
 Always cite the source when using information from search results.""",

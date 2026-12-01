@@ -161,3 +161,11 @@ class TestKnowledgeTool(IntegrationTestCase):
         headings = [int(n) for n in re.findall(r"## Result (\d+)", last)]
         self.assertLessEqual(max(headings, default=0), MAX_PERSISTED)
         self.assertEqual(len(json.loads(persisted["v"])), MAX_PERSISTED)
+
+    def test_hash_mention_limits_the_tool_to_that_source(self):
+        with patch("huf.ai.knowledge.scope.current_run_scope", return_value=[self.source_2]), \
+            patch("huf.ai.knowledge.tool.current_run_scope", return_value=[self.source_2]):
+            desc = create_knowledge_search_tool(self.agent_name)["description"]
+            self.assertIn(self.source_2, desc)
+            self.assertNotIn(self.source_1, desc)
+            self.assertIn("not available", handle_knowledge_search(self.agent_name, "q", self.source_1))

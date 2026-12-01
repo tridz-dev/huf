@@ -4,6 +4,7 @@ from typing import List, Dict, Any
 import frappe
 
 from .retriever import knowledge_search, get_mandatory_knowledge
+from .scope import MENTION_RE, parse_mentions
 
 
 def build_knowledge_context(
@@ -31,7 +32,13 @@ def build_knowledge_context(
 		mandatory_sources += get_mandatory_skill_knowledge(agent_name)
 	except Exception:
 		pass
-	
+
+	# A `#[Source]` mention limits this question to that source: only inject matching Mandatory ones.
+	scope = parse_mentions(user_query)
+	if scope:
+		mandatory_sources = [s for s in mandatory_sources if s["knowledge_source"] in scope]
+		user_query = MENTION_RE.sub("", user_query).strip() or user_query
+
 	if not mandatory_sources:
 		return {
 			"context_text": "",
