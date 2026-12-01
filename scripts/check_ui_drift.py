@@ -7,6 +7,12 @@ Rules (counted per file):
   text_px       text-[Npx] arbitrary font sizes
   hex_colour    #rgb/#rrggbb(aa) literals inside strings of .tsx files
   inline_style  style={{ ... }}
+  left_accent   border-l-N (or border-l-[Npx]) combined with a status colour
+                (destructive/primary/good/warning/danger/error/success/info)
+                in one class string: status is a pill + a reason line instead.
+                Allowlisted: sonner toast block (index.css, not scanned) and the
+                signal lamp on active nav / selected rows / quote guides
+                (border-signal is not a status colour).
 
 The committed baseline (scripts/baselines/ui_drift.json) records today's counts.
 The check fails when any file's count rises or a new file has non-zero counts.
@@ -30,13 +36,14 @@ REPO = Path(__file__).resolve().parent.parent
 SRC_DEFAULT = REPO / "frontend" / "src"
 BASELINE_DEFAULT = REPO / "scripts" / "baselines" / "ui_drift.json"
 
-RULES = ("raw_element", "fixed_height", "text_px", "hex_colour", "inline_style")
+RULES = ("raw_element", "fixed_height", "text_px", "hex_colour", "inline_style", "left_accent")
 RULE_HELP = {
     "raw_element": "raw <label|input|select|textarea>: use ui/field, ui/input, ui/select, ui/textarea, ui/label",
     "fixed_height": "h-6..h-11 on a control: use the control size prop / h-control-* tokens",
     "text_px": "text-[Npx]: use the type tokens (text-micro, text-ui-text, ...)",
     "hex_colour": "hex colour literal: use a design token / CSS variable",
     "inline_style": "style={{ }}: use classes or tokens (dynamic geometry may need a baseline entry)",
+    "left_accent": "left-border accent + status colour: use a pill and one reason line (DESIGN.md 1)",
 }
 
 EXTS = {".ts", ".tsx", ".jsx"}
@@ -46,6 +53,10 @@ RAW_EL = re.compile(r"<(?:label|input|select|textarea)(?=[\s/>])")
 TEXT_PX = re.compile(r"text-\[\d+px\]")
 HEX = re.compile(r"(?<![\w&])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})(?![\w-])")
 STYLE = re.compile(r"\bstyle=\{\{")
+LEFT_BORDER = re.compile(r"(?<![\w-])border-l(?:-\d+|-\[\d+px\])(?![\w-])")
+STATUS_BORDER = re.compile(
+    r"(?<![\w-])border-(?:destructive|primary|good|warning|danger|error|success|info|red|green|amber|yellow|orange)(?:[-/\w.\[\]]*)(?![\w-])"
+)
 STRING = re.compile(r"""'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`""", re.S)
 BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.S)
 LINE_COMMENT = re.compile(r"(?m)(?:^|(?<=\s))//.*$")
@@ -93,6 +104,16 @@ def count_hex(text: str) -> int:
     return sum(len(HEX.findall(s.group(0))) for s in STRING.finditer(text))
 
 
+def count_left_accent(text: str) -> int:
+    """Class strings holding a left-border width plus a status border colour."""
+    total = 0
+    for m in STRING.finditer(text):
+        body = m.group(0)
+        if LEFT_BORDER.search(body) and STATUS_BORDER.search(body):
+            total += 1
+    return total
+
+
 def scan_text(text: str, rel: str) -> dict[str, int]:
     text = strip_comments(text)
     in_ui = rel.startswith("components/ui/")
@@ -102,6 +123,7 @@ def scan_text(text: str, rel: str) -> dict[str, int]:
         "text_px": len(TEXT_PX.findall(text)),
         "hex_colour": count_hex(text) if rel.endswith((".tsx", ".jsx")) else 0,
         "inline_style": len(STYLE.findall(text)),
+        "left_accent": count_left_accent(text) if rel.endswith((".tsx", ".jsx")) else 0,
     }
     return {k: v for k, v in out.items() if v}
 

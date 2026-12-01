@@ -37,6 +37,19 @@ class ScanTextTests(unittest.TestCase):
         self.assertEqual(d.scan_text(src, "a.tsx"), {"hex_colour": 2})
         self.assertEqual(d.scan_text(src, "a.ts"), {})
 
+    def test_left_accent_with_status_colour_fails(self):
+        for cls in ("border-l-2 border-destructive", "rounded-r border-l-4 border-primary bg-primary/5", "border-l-[3px] border-good/40"):
+            self.assertEqual(d.scan_text(f'<div className="{cls}" />', "a.tsx"), {"left_accent": 1}, cls)
+
+    def test_left_accent_pass_fixtures(self):
+        for cls in ("border border-destructive/30", "border-l-2 border-line", "border-l px-2 text-steel", "border-t-2 border-primary",
+                    "data-[active=true]:border-l-2 data-[active=true]:border-signal", "my-1 border-l-2 border-signal pl-2"):
+            self.assertEqual(d.scan_text(f'<div className="{cls}" />', "a.tsx"), {}, cls)
+
+    def test_left_accent_ignored_in_css_and_ts(self):
+        src = '"border-l-2 border-destructive"'
+        self.assertEqual(d.scan_text(src, "a.ts"), {})
+
     def test_comments_ignored(self):
         src = "// <label> text-[10px]\n/* <input style={{}} */\n<div/>"
         self.assertEqual(d.scan_text(src, "a.tsx"), {})

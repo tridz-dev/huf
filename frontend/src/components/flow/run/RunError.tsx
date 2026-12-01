@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { connectPath, notConnectedService } from '@/lib/flow/flowIntegrations';
 import { notConnectedName } from '@/lib/flow-run/story/headline';
@@ -19,8 +20,11 @@ export function RunError({ reason, stepId, canManage, onOpenStep }: RunErrorProp
   const name = notConnectedName(reason);
   const providers = canManage && /\bAI Providers\b/.test(reason);
   return (
-    <div className="mt-2 rounded-r-md border-l-2 border-destructive bg-destructive/5 px-3 py-2" data-testid="flow-run-error">
-      <p className="text-sm text-ink" data-testid={stepId ? `flow-run-step-error-${stepId}` : 'flow-run-error-text'}>{reason}</p>
+    <div className="mt-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2" data-testid="flow-run-error">
+      <div className="flex items-start gap-2">
+        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
+        <p className="text-sm text-ink" data-testid={stepId ? `flow-run-step-error-${stepId}` : 'flow-run-error-text'}>{reason}</p>
+      </div>
       {(stepId || service || providers) && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {stepId && onOpenStep && (
