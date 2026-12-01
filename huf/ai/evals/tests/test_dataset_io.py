@@ -41,6 +41,8 @@ class TestValidation(unittest.TestCase):
 		self.assertTrue(io.validate_case_dict(case(max_latency_ms="abc")))
 		self.assertTrue(io.validate_case_dict(case(max_cost_usd="-1")))
 		self.assertTrue(io.validate_case_dict(case(origin="Nope")))
+		self.assertTrue(io.validate_case_dict(case(max_cost_usd="nan")))
+		self.assertTrue(io.validate_case_dict(case(max_cost_usd="inf")))
 		self.assertEqual(io.validate_case_dict(case(max_latency_ms="100", max_cost_usd="0.5")), [])
 
 

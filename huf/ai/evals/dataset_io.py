@@ -9,6 +9,7 @@ unit-tested without a bench. ``import_cases`` / ``export_cases`` touch the DB.
 import csv
 import io
 import json
+import math
 import re
 
 import frappe
@@ -133,7 +134,7 @@ def validate_case_dict(row: dict) -> list[str]:
 			number = cast(value) if not isinstance(value, bool) else None
 		except (ValueError, TypeError):
 			number = None
-		if number is None or number < 0:
+		if number is None or not math.isfinite(number) or number < 0:
 			errors.append(f"{field} must be a non-negative number")
 
 	origin = row.get("origin")
