@@ -1,3 +1,4 @@
+# ruff: noqa: BLE001
 """Shared conformance suite for knowledge backends.
 
 A backend test module adds a few lines::

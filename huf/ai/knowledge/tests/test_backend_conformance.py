@@ -1,4 +1,4 @@
-# ruff: noqa: RUF012
+# ruff: noqa: RUF012, BLE001
 """Run the shared conformance suite against every backend runnable offline.
 
 Run with: python -m unittest huf.ai.knowledge.tests.test_backend_conformance -v
@@ -90,7 +90,7 @@ class TestFaissConformance(BackendConformance, unittest.TestCase):
 		"delete_idempotent": True,
 		"score_descending": True,
 	}
-	known_failures = {  # noqa: RUF012
+	known_failures = {
 		"readd_idempotent": (
 			"FAISS appends a new vector for an existing chunk_id instead of replacing it "
 			"(latent backend bug, follow-up)"
