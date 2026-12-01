@@ -46,7 +46,7 @@ export function ChunkPreviewDialog(props: ChunkPreviewDialogProps) {
   const { open, knowledgeSource, sourceLabel, items, busy, error, onBack, onCancel, onIndex } = props;
   const [settings, setSettings] = useState<ChunkSettings | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const { states, runOcr, ocring } = useChunkPreview(knowledgeSource, open ? items : [], settings);
+  const { states, runOcr, ocring, ocrTried } = useChunkPreview(knowledgeSource, open ? items : [], settings);
 
   useEffect(() => {
     if (open) {
@@ -121,7 +121,9 @@ export function ChunkPreviewDialog(props: ChunkPreviewDialogProps) {
                     ? 'This looks like a scanned image. Read it with OCR to get text, or it will be skipped.'
                     : 'This looks like a scanned image. It will be skipped unless an OCR model is set up under AI Models.'}
                 </p>
-                {activeState.data.ocr_available && active && (
+                {active && ocrTried.has(active.id) && !ocring.has(active.id) ? (
+                  <p className="mt-2 text-steel" data-testid="ocr-no-text">OCR found no readable text either. This item will be skipped.</p>
+                ) : activeState.data.ocr_available && active && (
                   <Button type="button" size="sm" className="mt-2" disabled={ocring.has(active.id)} onClick={() => runOcr(active.id)}>
                     {ocring.has(active.id) ? 'Reading…' : 'Read with OCR'}
                   </Button>

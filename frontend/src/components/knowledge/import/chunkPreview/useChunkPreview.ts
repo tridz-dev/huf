@@ -17,7 +17,15 @@ export interface ChunkSettings {
 export function useChunkPreview(knowledgeSource: string, items: PreviewItem[], settings: ChunkSettings | null) {
   const [states, setStates] = useState<Record<string, PreviewState>>({});
   const [ocrIds, setOcrIds] = useState<Set<string>>(new Set());
+  const [ocrPending, setOcrPending] = useState<Set<string>>(new Set());
   const run = useRef(0);
+  const settle = (id: string) =>
+    setOcrPending((cur) => {
+      if (!cur.has(id)) return cur;
+      const next = new Set(cur);
+      next.delete(id);
+      return next;
+    });
 
   useEffect(() => {
     if (items.length === 0) return;
@@ -35,11 +43,14 @@ export function useChunkPreview(knowledgeSource: string, items: PreviewItem[], s
           use_ocr: ocrIds.has(item.id),
         })
           .then((data) => {
-            if (run.current === mine) setStates((cur) => ({ ...cur, [item.id]: { status: 'ready', data } }));
+            if (run.current !== mine) return;
+            setStates((cur) => ({ ...cur, [item.id]: { status: 'ready', data } }));
+            settle(item.id);
           })
           .catch((e) => {
-            if (run.current === mine)
-              setStates((cur) => ({ ...cur, [item.id]: { status: 'error', message: getFrappeErrorMessage(e) || 'Could not preview this content' } }));
+            if (run.current !== mine) return;
+            setStates((cur) => ({ ...cur, [item.id]: { status: 'error', message: getFrappeErrorMessage(e) || 'Could not preview this content' } }));
+            settle(item.id);
           });
       });
     }, DEBOUNCE_MS);
@@ -47,6 +58,10 @@ export function useChunkPreview(knowledgeSource: string, items: PreviewItem[], s
   }, [knowledgeSource, items, settings?.size, settings?.overlap, ocrIds]);
 
   /** Read a scanned file with the OCR model, then re-split it. */
-  const runOcr = (id: string) => setOcrIds((cur) => new Set(cur).add(id));
-  return { states, runOcr, ocring: ocrIds };
+  const runOcr = (id: string) => {
+    setOcrPending((cur) => new Set(cur).add(id));
+    setOcrIds((cur) => new Set(cur).add(id));
+  };
+  /** `ocring`: OCR request in flight. `ocrTried`: OCR already ran for this item. */
+  return { states, runOcr, ocring: ocrPending, ocrTried: ocrIds };
 }
