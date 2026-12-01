@@ -1,0 +1,110 @@
+"""Bench-less tests for the retrieval playground and Knowledge Overview helpers."""
+
+from unittest.mock import MagicMock, patch
+
+from huf.ai.knowledge import retriever
+from huf.ai.knowledge.insights import overview, playground
+from huf.ai.knowledge.insights import retrieval_log as rl
+from huf.ai.knowledge.backends import ChunkResult
+
+
+def test_query_hash_ignores_case_and_whitespace():
+	assert rl.query_hash("  How  do I? ") == rl.query_hash("how do i?")
+	assert rl.query_hash("a") != rl.query_hash("b")
+
+
+def test_resolve_mode_reports_unavailable_instead_of_faking():
+	assert rl.resolve_mode("sqlite_hybrid", "hybrid") == ("hybrid", None)
+	assert rl.resolve_mode("sqlite_fts", "vector") == ("keyword", rl.NOT_AVAILABLE)
+	assert rl.resolve_mode("weaviate", "hybrid") == (None, rl.NOT_AVAILABLE)
+	assert rl.resolve_mode("sqlite_vec", None) == ("vector", None)
+
+
+def _result(score, title="doc.md"):
+	return ChunkResult(chunk_id=f"c{score}", text="x" * 40, title=title, score=score, metadata={})
+
+
+def _fake_source(status="Ready", ktype="sqlite_hybrid", disabled=0):
+	return MagicMock(status=status, knowledge_type=ktype, disabled=disabled)
+
+
+def _run(results, **kw):
+	backend = MagicMock()
+	backend.search.return_value = results
+	with patch.object(retriever.frappe, "get_doc", return_value=_fake_source()), \
+		patch.object(retriever.frappe, "has_permission", return_value=True), \
+		patch.object(retriever, "get_backend", return_value=lambda: backend), \
+		patch.object(retriever, "_build_backend_config", return_value={}):
+		return retriever.run_search("q", ["KS"], **kw)
+
+
+def test_run_search_drops_below_min_score_but_reports_them():
+	out = _run([_result(0.9), _result(0.7), _result(0.4)], top_k=5, min_score=0.65)
+	assert [r["score"] for r in out["results"]] == [0.9, 0.7]
+	assert [r["score"] for r in out["excluded"]] == [0.4]
+	assert out["stats"]["dropped_by_min_score"] == 1
+
+
+def test_run_search_document_filter_and_per_source_threshold():
+	out = _run([_result(0.9, "stock.md"), _result(0.8, "buying.md")], top_k=5, document_filter="stock", min_score={"KS": 0.85})
+	assert [r["title"] for r in out["results"]] == ["stock.md"]
+	assert out["stats"]["dropped_by_filter"] == 1
+
+
+def test_run_search_skips_not_ready_source():
+	with patch.object(retriever.frappe, "get_doc", return_value=_fake_source(status="Error")):
+		out = retriever.run_search("q", ["KS"])
+	assert out["results"] == [] and out["stats"]["per_source"][0]["skipped"] == "not_ready"
+
+
+def test_knowledge_search_logs_once_per_searched_source():
+	with patch.object(retriever, "run_search") as rs, patch.object(retriever, "write_log") as wl:
+		rs.return_value = {
+			"results": [{"source": "KS", "score": 0.8}],
+			"excluded": [{"source": "KS", "score": 0.2}],
+			"stats": {"per_source": [{"source": "KS", "skipped": None, "latency_ms": 12}, {"source": "X", "skipped": "not_ready", "latency_ms": 1}]},
+		}
+		out = retriever.knowledge_search("hello", knowledge_sources=["KS", "X"], top_k=3, min_score=0.5, agent="Bot")
+	assert len(out) == 1
+	wl.assert_called_once()
+	kw = wl.call_args.kwargs
+	assert kw["source"] == "KS" and kw["result_count"] == 1 and kw["top_score"] == 0.8 and kw["below_threshold"] == 1 and kw["agent"] == "Bot"
+
+
+def test_token_preview_cuts_at_budget():
+	rows = [{"text": "a" * 400, "title": "t"}, {"text": "b" * 400, "title": "t"}]
+	tp = playground.token_preview(rows, budget=150)
+	assert tp["used"] == 100 and [s["included"] for s in tp["segments"]] == [True, False]
+
+
+def test_parse_sources_keeps_primary_first_and_dedupes():
+	assert playground.parse_sources("A", '["B","A"]') == ["A", "B"]
+	assert playground.parse_sources("A", None) == ["A"]
+
+
+def test_summarize_and_p95_and_missed():
+	rows = [
+		{"result_count": 3, "top_score": 0.9, "latency_ms": 100, "query_hash": "a", "query_text": "a", "knowledge_source": "KS"},
+		{"result_count": 0, "top_score": None, "latency_ms": 300, "query_hash": "b", "query_text": "b", "knowledge_source": "KS"},
+		{"result_count": 2, "top_score": 0.3, "latency_ms": 200, "query_hash": "c", "query_text": "c", "knowledge_source": "KS"},
+		{"result_count": 0, "top_score": None, "latency_ms": 50, "query_hash": "b", "query_text": "b", "knowledge_source": "KS"},
+	]
+	s = overview.summarize(rows)
+	assert s["searches"] == 4 and s["zero_result_rate"] == 0.5 and s["low_score_rate"] == 0.25 and s["avg_top_score"] == 0.6
+	assert overview.summarize([])["searches"] == 0 and overview.summarize([])["avg_top_score"] is None
+	missed = overview.top_missed(rows)
+	assert missed[0]["query"] == "b" and missed[0]["count"] == 2 and missed[0]["top_score"] is None
+
+
+def test_compute_health_counts_and_problem_reasons():
+	sources = [
+		{"name": "A", "status": "Ready", "disabled": 0},
+		{"name": "B", "status": "Error", "disabled": 0, "error_message": "Invalid API key"},
+		{"name": "C", "status": "Indexing", "disabled": 0},
+		{"name": "D", "status": "Ready", "disabled": 1},
+		{"name": "E", "status": "Ready", "disabled": 0},
+	]
+	h = overview.compute_health(sources, {"E": {"count": 2, "error": "No text"}})
+	assert (h["sources"], h["working"], h["not_working"], h["indexing"], h["paused"]) == (5, 2, 1, 1, 1)
+	assert [p["source"] for p in h["problems"]] == ["B", "E"]
+	assert h["problems"][0]["reason"] == "Invalid API key" and h["problems"][1]["pill"] == "Needs attention"

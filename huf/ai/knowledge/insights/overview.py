@@ -1,0 +1,238 @@
+"""Knowledge > Overview endpoints: health, ingestion queue, retrieval quality, usage, missed queries.
+
+Read endpoints are permission-scoped (frappe.get_list applies the caller's rules).
+Anything a backend or contract cannot supply is returned as
+``{"available": False, "reason": ...}`` so the UI says so instead of showing 0.
+"""
+
+import statistics
+from collections import defaultdict
+from datetime import timedelta
+from typing import Any, Dict, List
+
+import frappe
+from frappe import _
+from frappe.utils import add_to_date, getdate, now_datetime
+
+LOW_SCORE = 0.5
+MAX_LOG_ROWS = 50000
+MAX_MISSED = 5
+QUEUE_LIMIT = 20
+RETRYABLE = "Error"
+
+LOG_FIELDS = [
+	"creation", "knowledge_source", "agent", "run_id", "query_hash", "query_text",
+	"result_count", "top_score", "latency_ms",
+]
+
+
+def unavailable(reason: str) -> Dict[str, Any]:
+	return {"available": False, "reason": reason}
+
+
+def clamp_days(days) -> int:
+	try:
+		return max(1, min(int(days), 90))
+	except (TypeError, ValueError):
+		return 7
+
+
+# ---- health ----------------------------------------------------------------
+
+def compute_health(sources: List[Dict[str, Any]], failed_inputs: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+	"""Count sources by state and list the ones that need a fix, with one reason line each."""
+	counts = {"sources": len(sources), "working": 0, "not_working": 0, "indexing": 0, "paused": 0}
+	problems = []
+	for s in sources:
+		name = s["name"]
+		label = s.get("source_name") or name
+		if s.get("disabled"):
+			counts["paused"] += 1
+		elif s["status"] == "Error":
+			counts["not_working"] += 1
+			problems.append({"source": name, "label": label, "pill": "Not working", "reason": s.get("error_message") or _("Search is unavailable.")})
+		elif s["status"] in ("Pending", "Indexing", "Rebuilding"):
+			counts["indexing"] += 1
+		else:
+			counts["working"] += 1
+			bad = failed_inputs.get(name)
+			if bad:
+				problems.append({
+					"source": name, "label": label, "pill": "Needs attention",
+					"reason": _("{0} document(s) could not be read. {1}").format(bad["count"], bad["error"] or "").strip(),
+				})
+	return {**counts, "problems": problems}
+
+
+def _health() -> Dict[str, Any]:
+	sources = frappe.get_list(
+		"Knowledge Source", fields=["name", "source_name", "status", "disabled", "error_message"], limit_page_length=0
+	)
+	failed: Dict[str, Dict[str, Any]] = {}
+	for r in frappe.get_list(
+		"Knowledge Input", filters={"status": "Error"}, fields=["knowledge_source", "error_message"],
+		order_by="modified desc", limit_page_length=2000,
+	):
+		slot = failed.setdefault(r["knowledge_source"], {"count": 0, "error": r["error_message"]})
+		slot["count"] += 1
+	return compute_health(sources, failed)
+
+
+# ---- ingestion -------------------------------------------------------------
+
+def _ingestion() -> Dict[str, Any]:
+	rows = frappe.get_list(
+		"Knowledge Input",
+		filters={"status": ["in", ["Pending", "Processing", "Error"]]},
+		fields=["name", "title", "file_name", "knowledge_source", "status", "error_message"],
+		order_by="modified desc",
+		limit_page_length=QUEUE_LIMIT,
+	)
+	counts = {"running": 0, "failed": 0}
+	for r in frappe.get_list(
+		"Knowledge Input", filters={"status": ["in", ["Pending", "Processing", "Error"]]},
+		fields=["status", "count(name) as n"], group_by="status", limit_page_length=0,
+	):
+		counts["failed" if r["status"] == "Error" else "running"] += r["n"]
+	return {
+		"counts": counts,
+		"rows": [
+			{"name": r["name"], "document": r["title"] or r["file_name"] or r["name"], "source": r["knowledge_source"],
+			 "status": r["status"], "error": r["error_message"]}
+			for r in rows
+		],
+	}
+
+
+# ---- retrieval quality -----------------------------------------------------
+
+def p95(values: List[int]):
+	if not values:
+		return None
+	vals = sorted(values)
+	return vals[min(len(vals) - 1, int(round(0.95 * (len(vals) - 1))))]
+
+
+def summarize(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+	n = len(rows)
+	if not n:
+		return {"searches": 0, "avg_top_score": None, "zero_result_rate": None, "low_score_rate": None, "p95_latency_ms": None}
+	scored = [r["top_score"] for r in rows if r.get("top_score") is not None]
+	zero = sum(1 for r in rows if not r["result_count"])
+	low = sum(1 for r in rows if r["result_count"] and (r.get("top_score") or 0) < LOW_SCORE)
+	return {
+		"searches": n,
+		"avg_top_score": round(statistics.fmean(scored), 3) if scored else None,
+		"zero_result_rate": round(zero / n, 4),
+		"low_score_rate": round(low / n, 4),
+		"p95_latency_ms": p95([r["latency_ms"] for r in rows if r.get("latency_ms") is not None]),
+	}
+
+
+def daily_series(rows: List[Dict[str, Any]], start, days: int) -> List[Dict[str, Any]]:
+	by_day: Dict[Any, List[Dict[str, Any]]] = defaultdict(list)
+	for r in rows:
+		by_day[getdate(r["creation"])].append(r)
+	out = []
+	for i in range(days):
+		day = getdate(start) + timedelta(days=i)
+		s = summarize(by_day.get(day, []))
+		out.append({"day": str(day), "searches": s["searches"], "avg_top_score": s["avg_top_score"], "zero_result_rate": s["zero_result_rate"]})
+	return out
+
+
+def top_missed(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+	groups: Dict[str, Dict[str, Any]] = {}
+	for r in rows:
+		if r["result_count"] and (r.get("top_score") or 0) >= LOW_SCORE:
+			continue
+		g = groups.setdefault(r["query_hash"], {"query": r["query_text"], "source": r["knowledge_source"], "count": 0, "top_score": None})
+		g["count"] += 1
+		if r.get("top_score") is not None:
+			g["top_score"] = max(g["top_score"] or 0, r["top_score"])
+	return sorted(groups.values(), key=lambda g: -g["count"])[:MAX_MISSED]
+
+
+def usage_by_agent(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+	runs_by_agent: Dict[str, set] = defaultdict(set)
+	searches: Dict[str, int] = defaultdict(int)
+	for r in rows:
+		if not r.get("agent"):
+			continue
+		searches[r["agent"]] += 1
+		if r.get("run_id"):
+			runs_by_agent[r["agent"]].add(r["run_id"])
+	all_runs = sorted({run for s in runs_by_agent.values() for run in s})
+	cost_by_run: Dict[str, float] = {}
+	for i in range(0, len(all_runs), 500):
+		for r in frappe.get_all("Agent Run", filters={"name": ["in", all_runs[i : i + 500]]}, fields=["name", "cost"]):
+			cost_by_run[r["name"]] = float(r["cost"] or 0)
+	agents = [
+		{"agent": a, "searches": n, "cost": round(sum(cost_by_run.get(x, 0) for x in runs_by_agent[a]), 4)}
+		for a, n in sorted(searches.items(), key=lambda kv: -kv[1])
+	]
+	return {
+		"available": True,
+		"agents": agents,
+		"total_searches": sum(searches.values()),
+		"total_cost": round(sum(a["cost"] for a in agents), 4),
+		"cost_note": _("Cost is the total of Agent Runs that searched knowledge, not the search alone."),
+	}
+
+
+def _log_rows(since, until=None) -> List[Dict[str, Any]]:
+	filters = [["creation", ">=", since]]
+	if until:
+		filters.append(["creation", "<", until])
+	return frappe.get_list(
+		"Knowledge Retrieval Log", filters=filters, fields=LOG_FIELDS, order_by="creation asc", limit_page_length=MAX_LOG_ROWS
+	)
+
+
+@frappe.whitelist()
+def get_overview(days: int = 7) -> Dict[str, Any]:
+	"""Everything the Knowledge Overview tab shows, for the last ``days`` days."""
+	if not frappe.has_permission("Knowledge Source", "read"):
+		frappe.throw(_("Not permitted to view knowledge"), frappe.PermissionError)
+	days = clamp_days(days)
+	end = now_datetime()
+	since = add_to_date(end, days=-days)
+	prior_since = add_to_date(end, days=-2 * days)
+
+	out: Dict[str, Any] = {"days": days, "health": _health(), "ingestion": _ingestion()}
+	if frappe.has_permission("Knowledge Retrieval Log", "read"):
+		rows = _log_rows(since)
+		prior = _log_rows(prior_since, since)
+		out["retrieval"] = {"available": True, "current": summarize(rows), "prior": summarize(prior), "series": daily_series(rows, since, days), "low_score_threshold": LOW_SCORE}
+		out["usage"] = usage_by_agent(rows)
+		out["missed"] = {"available": True, "rows": top_missed(rows)}
+	else:
+		reason = _("You do not have access to retrieval logs.")
+		out["retrieval"], out["usage"], out["missed"] = unavailable(reason), unavailable(reason), unavailable(reason)
+	out["citations"] = unavailable(_("Needs the citations contract (cited chunks per run), which is not shipped yet."))
+	return out
+
+
+@frappe.whitelist(methods=["POST"])
+def retry_failed_inputs(knowledge_source: str | None = None, inputs=None) -> Dict[str, Any]:
+	"""Re-queue every failed Knowledge Input the caller may write (optionally for one source)."""
+	if not frappe.has_permission("Knowledge Input", "write"):
+		frappe.throw(_("Not permitted to retry Knowledge Inputs"), frappe.PermissionError)
+	filters: Dict[str, Any] = {"status": RETRYABLE}
+	if knowledge_source:
+		filters["knowledge_source"] = knowledge_source
+	if inputs:
+		filters["name"] = ["in", frappe.parse_json(inputs) if isinstance(inputs, str) else list(inputs)]
+	queued, failed = [], []
+	for row in frappe.get_list("Knowledge Input", filters=filters, pluck="name", limit_page_length=500):
+		try:
+			doc = frappe.get_doc("Knowledge Input", row)
+			doc.check_permission("write")
+			doc.status = "Pending"
+			doc.error_message = None
+			doc.save()
+			doc.queue_processing()
+			queued.append(row)
+		except Exception as e:
+			failed.append({"name": row, "error": str(e)})
+	return {"queued": queued, "failed": failed}
