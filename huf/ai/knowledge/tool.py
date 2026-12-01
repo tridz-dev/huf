@@ -4,6 +4,7 @@ import frappe
 from typing import Optional
 
 from huf.ai.gateways.safety import CITATION_RULE, untrusted_preamble, wrap_untrusted
+from .citations import build_citations, persist_citations
 from .retriever import knowledge_search, get_search_diagnostics
 
 
@@ -173,6 +174,9 @@ def handle_knowledge_search(
 						msg += f" (current status: {diag['status']})"
 			return msg
 
+		# Structured citations: persisted on the run, numbered like the headings below.
+		persist_citations(build_citations(results))
+
 		# Format results
 		output = []
 		if knowledge_source:
@@ -180,6 +184,7 @@ def handle_knowledge_search(
 		else:
 			output.append(f"Search results across sources: {', '.join(target_sources)}")
 		output.append(untrusted_preamble() + " " + CITATION_RULE)
+		output.append("Cite a result inline with its number in square brackets, for example [1].")
 		output.append("")
 
 		for i, result in enumerate(results, 1):
