@@ -59,8 +59,22 @@ except ImportError:  # pragma: no cover - plain-python usage
 	pass
 
 
+def sign(package_dir: str, key_file: str, publisher_id: str) -> dict:
+	"""Sign ``package_dir/huf-plugin.json`` in place (Ed25519). Returns the signed manifest."""
+	from huf.ai.plugins.signing import _cli_sign
+
+	return _cli_sign(package_dir, key_file, publisher_id)
+
+
 def main(argv: list[str] | None = None) -> int:
 	args = list(argv if argv is not None else sys.argv[1:])
+	if args and args[0] == "sign":
+		if len(args) != 4:
+			print("usage: python -m huf.ai.plugins.cli sign <package_dir> <key_file> <publisher_id>", file=sys.stderr)
+			return 2
+		sign(*args[1:])
+		print(f"signed {args[1]} as {args[3]}")
+		return 0
 	strict = "--strict" in args
 	args = [a for a in args if a != "--strict"]
 	if len(args) != 1:

@@ -234,3 +234,15 @@ class TestPackageIO(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class TestPathAmbiguity(unittest.TestCase):
+	def test_ambiguous_paths_rejected(self):
+		for bad in ("a//b", "./a", "a/./b", "/abs", "../x", ""):
+			with self.assertRaises(ValueError):
+				sg.canonical_digest({bad: b"x"}, {"id": "x"})
+
+	def test_cli_sign_entrypoint(self):
+		from huf.ai.plugins import cli
+
+		self.assertTrue(callable(cli.sign))

@@ -67,7 +67,7 @@ def manifest_bytes(manifest: Mapping[str, Any]) -> bytes:
 
 def _normalise_path(path: str) -> str:
 	norm = path.replace(os.sep, "/")
-	if norm.startswith("/") or ".." in norm.split("/") or not norm:
+	if not norm or norm.startswith("/") or any(seg in ("", ".", "..") for seg in norm.split("/")):
 		raise ValueError(f"unsafe package path: {path!r}")
 	return norm
 
