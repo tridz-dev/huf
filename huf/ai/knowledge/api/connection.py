@@ -1,0 +1,49 @@
+"""Test the search-database connection from the create dialog, before anything is saved."""
+
+import json
+import time
+from types import SimpleNamespace
+
+import frappe
+from frappe import _
+
+from huf.ai.knowledge.backends import get_backend
+from huf.ai.knowledge.indexer import _build_backend_config
+from huf.ai.knowledge.library.reasons import friendly_reason
+
+PROBE_SOURCE = "__connection_test__"
+FIELDS = (
+	"knowledge_type embedding_model vector_dimension embedding_provider chroma_mode chroma_host chroma_port chroma_ssl "
+	"pgvector_connection_mode pgvector_table_name pgvector_distance_metric pgvector_index_type pgvector_host "
+	"pgvector_port pgvector_database pgvector_user pgvector_sslmode advanced_config chunk_size chunk_overlap"
+).split()
+
+
+@frappe.whitelist(methods=["POST"])
+def test_connection(values) -> dict:
+	"""Connect with the typed settings and report ``{ok, ms, message}``. Never echoes raw errors."""
+	if not frappe.has_permission("Knowledge Source", "create"):
+		frappe.throw(_("Not permitted to create knowledge sources"), frappe.PermissionError)
+	v = frappe.parse_json(values) if isinstance(values, str) else (values or {})
+	ktype = v.get("knowledge_type")
+	if not ktype:
+		frappe.throw(_("Choose a search database first"))
+	password = v.get("pgvector_password") or ""
+	adv = v.get("advanced_config")
+	src = SimpleNamespace(
+		name=PROBE_SOURCE,
+		chunk_size=int(v.get("chunk_size") or 512),
+		chunk_overlap=int(v.get("chunk_overlap") or 50),
+		get_password=lambda _f, _p=password: _p,
+		**{f: v.get(f) for f in FIELDS if f not in ("chunk_size", "chunk_overlap", "advanced_config")},
+		advanced_config=adv if isinstance(adv, str) else json.dumps(adv or {}),
+	)
+	started = time.monotonic()
+	try:
+		backend = get_backend(ktype)()
+		backend.initialize(PROBE_SOURCE, _build_backend_config(src))
+		ok, _detail = backend.health_check() if hasattr(backend, "health_check") else (True, "")
+		message = "" if ok else friendly_reason(_detail, source=True)
+	except Exception as exc:  # noqa: BLE001 - surfaced as a friendly sentence
+		ok, message = False, friendly_reason(str(exc), source=True)
+	return {"ok": bool(ok), "ms": int((time.monotonic() - started) * 1000), "message": message}

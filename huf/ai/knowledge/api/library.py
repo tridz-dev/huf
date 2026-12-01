@@ -14,6 +14,8 @@ from huf.ai.knowledge.library.health import (
 )
 
 MAX_PAGE_SIZE = 100
+MAX_SOURCES = 5000
+LIGHT_FIELDS = ["name", "source_name", "status", "disabled", "modified", "error_message"]
 SOURCE_FIELDS = [
 	"name",
 	"source_name",
@@ -27,6 +29,11 @@ SOURCE_FIELDS = [
 	"modified",
 	"creation",
 ]
+
+
+def _like_escape(term: str) -> str:
+	"""Escape LIKE wildcards so a search for "100%" or "a_b" matches literally."""
+	return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _failure_reasons(failing: set[str]) -> dict[str, str]:
@@ -75,26 +82,36 @@ def get_library(search: str = "", health: str = "all", sort: str = "attention", 
 	start = max(int(start or 0), 0)
 	limit = min(max(int(limit or 20), 1), MAX_PAGE_SIZE)
 
-	filters = {"source_name": ["like", f"%{search.strip()}%"]} if search and search.strip() else {}
-	sources = frappe.get_list("Knowledge Source", filters=filters, fields=SOURCE_FIELDS, limit_page_length=0)
-	count_rows = frappe.get_list(
-		"Knowledge Input",
-		fields=["knowledge_source", "status", {"COUNT": "name", "as": "count"}],
-		group_by="knowledge_source, status",
-		limit_page_length=0,
-	)
+	filters = {"source_name": ["like", f"%{_like_escape(search.strip())}%"]} if search and search.strip() else {}
+	# Lightweight pass over every matching source: enough to compute health and the summary.
+	light = frappe.get_list("Knowledge Source", filters=filters, fields=LIGHT_FIELDS, limit_page_length=MAX_SOURCES)
+	names = [s["name"] for s in light]
 	grouped: dict[str, list] = {}
-	for r in count_rows:
-		grouped.setdefault(r["knowledge_source"], []).append(r)
+	if names:
+		# One row per (source, status), restricted to the sources found above.
+		count_rows = frappe.get_list(
+			"Knowledge Input",
+			filters={"knowledge_source": ["in", names]},
+			fields=["knowledge_source", "status", {"COUNT": "name", "as": "count"}],
+			group_by="knowledge_source, status",
+			limit_page_length=MAX_SOURCES * 8,
+		)
+		for r in count_rows:
+			grouped.setdefault(r["knowledge_source"], []).append(r)
 
 	rows = []
-	for s in sources:
+	for s in light:
 		counts = fold_counts(grouped.get(s["name"], []))
 		rows.append({**s, "counts": counts, "health": evaluate_health(s.get("disabled"), s.get("status"), counts)})
 
 	summary = summarize(rows)
 	matching = rows if health == "all" else [r for r in rows if r["health"] == health]
 	page = sort_rows(matching, sort)[start : start + limit]
+	# Heavy columns (description etc.) are fetched for the visible page only.
+	full = {r["name"]: r for r in frappe.get_list(
+		"Knowledge Source", filters={"name": ["in", [r["name"] for r in page]]}, fields=SOURCE_FIELDS, limit_page_length=limit
+	)} if page else {}
+	page = [{**full.get(r["name"], {}), **r} for r in page]
 	reasons = _failure_reasons({r["name"] for r in page if r["health"] == "attention"})
 	for r in page:
 		r["reason"] = _reason(r, reasons)
