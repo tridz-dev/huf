@@ -37,11 +37,25 @@ def build_citations(results: list[dict], start: int = 1) -> list[dict]:
 
 
 def merge_citations(existing: list[dict], new: list[dict]) -> list[dict]:
-	"""Append ``new`` after ``existing``, renumbering so ``n`` stays unique per run."""
-	merged = list(existing)
-	for c in new:
-		merged.append({**c, "n": len(merged) + 1})
-	return merged[:MAX_PERSISTED]
+	"""Append ``new`` after ``existing``, keeping each ``n`` as numbered for the model."""
+	return (list(existing) + list(new))[:MAX_PERSISTED]
+
+
+def next_citation_start() -> int:
+	"""First ``n`` for the next knowledge_search call in the current run.
+
+	Tool output headings and persisted citations share this offset, so ``[n]``
+	means the same chunk to the model and to the UI across several searches.
+	"""
+	run_id = getattr(frappe.flags, "huf_current_agent_run_id", None)
+	if not run_id:
+		return 1
+	try:
+		raw = frappe.db.get_value("Agent Run", run_id, "knowledge_citations")
+		existing = json.loads(raw) if raw else []
+		return max((int(c.get("n") or 0) for c in existing), default=0) + 1
+	except Exception:
+		return 1
 
 
 def persist_citations(new: list[dict]) -> None:

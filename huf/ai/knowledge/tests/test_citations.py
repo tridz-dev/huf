@@ -16,8 +16,8 @@ class TestCitations(TestCase):
 		self.assertEqual(out[0]["title"], "Untitled")
 		self.assertIsNone(out[0]["ref"])
 
-	def test_merge_renumbers_across_calls(self):
+	def test_merge_keeps_numbers_shared_with_tool_output(self):
 		a = build_citations([{"text": "a", "source": "S"}])
-		b = build_citations([{"text": "b", "source": "S"}, {"text": "c", "source": "S"}])
+		b = build_citations([{"text": "b", "source": "S"}, {"text": "c", "source": "S"}], start=2)
 		merged = merge_citations(a, b)
 		self.assertEqual([c["n"] for c in merged], [1, 2, 3])
