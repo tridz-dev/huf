@@ -8,7 +8,7 @@ import frappe
 from frappe import _
 
 from huf.ai.knowledge.chunkers.sentence import chunk_text
-from huf.ai.knowledge.ocr_fallback import apply_ocr_fallback, has_text, ocr_available
+from huf.ai.knowledge.ingestion.ocr import apply_ocr_fallback, has_text, ocr_available
 
 MAX_PREVIEW_CHUNKS = 40
 MAX_TEXT_CHARS = 2_000_000
@@ -74,7 +74,7 @@ def _extract_file(file_name: str, use_ocr: bool):
 	file_type = file_doc.file_type or file_doc.file_name
 	extracted = TextExtractor.get_extractor(file_type).extract(file_doc.get_full_path())
 	if use_ocr and not has_text(extracted.text):
-		extracted = apply_ocr_fallback(extracted, file_doc.name, "pdf" if file_doc.file_name.lower().endswith(".pdf") else file_type, file_doc.file_name)
+		extracted = apply_ocr_fallback(extracted, file_doc.name, file_type, file_doc.file_name)
 	return extracted
 
 

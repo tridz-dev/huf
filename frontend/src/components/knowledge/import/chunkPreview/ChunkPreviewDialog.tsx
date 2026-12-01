@@ -8,6 +8,7 @@ import {
   DialogScrollHeader,
 } from '@/components/ui/dialog-scroll';
 import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
 import { cn } from '@/lib/utils';
 import {
@@ -153,7 +154,7 @@ export function ChunkPreviewDialog(props: ChunkPreviewDialogProps) {
           <aside className="space-y-4" aria-label="Chunking">
             <p className="text-xs font-medium uppercase tracking-wide text-steel">Chunking</p>
             <div>
-              <div className="flex justify-between text-sm"><label id="chunk-size-label">Chunk size</label><span className="font-mono text-steel">{size} tokens</span></div>
+              <div className="flex justify-between text-sm"><Label id="chunk-size-label" weight="normal">Chunk size</Label><span className="font-mono text-steel">{size} tokens</span></div>
               <Slider
                 aria-labelledby="chunk-size-label"
                 min={SIZE_MIN} max={SIZE_MAX} step={SIZE_STEP} value={[Math.min(Math.max(size, SIZE_MIN), SIZE_MAX)]}
@@ -163,7 +164,7 @@ export function ChunkPreviewDialog(props: ChunkPreviewDialogProps) {
               <p className="mt-1 text-xs text-steel">Smaller chunks give precise matches; larger ones keep more context.</p>
             </div>
             <div>
-              <div className="flex justify-between text-sm"><label id="chunk-overlap-label">Overlap</label><span className="font-mono text-steel">{overlap} tokens</span></div>
+              <div className="flex justify-between text-sm"><Label id="chunk-overlap-label" weight="normal">Overlap</Label><span className="font-mono text-steel">{overlap} tokens</span></div>
               <Slider
                 aria-labelledby="chunk-overlap-label"
                 min={0} max={maxOverlap(size)} step={10} value={[Math.min(overlap, maxOverlap(size))]}

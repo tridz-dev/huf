@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from huf.ai.knowledge import ocr_fallback
+from huf.ai.knowledge.ingestion import ocr as ocr_fallback
 from huf.ai.knowledge.api import preview
 
 
@@ -67,3 +67,34 @@ class TestOcrFallback(unittest.TestCase):
 			out = ocr_fallback.apply_ocr_fallback(self._extracted(""), "/f", "application/pdf", "a.pdf")
 		self.assertEqual(out.text, "")
 		self.assertNotIn("ocr", out.metadata)
+
+
+class TestDirectIngestion(unittest.TestCase):
+	def setUp(self):
+		from datetime import datetime, timedelta
+
+		from huf.ai.knowledge.ingestion import direct as direct_ingestion
+
+		self.di = direct_ingestion
+		self.now = datetime(2026, 1, 10, 12, 0)
+		self.td = timedelta
+
+	def test_status_mapping(self):
+		self.assertEqual(self.di.ingestion_status_for({"status": "success"}), ("Completed", None))
+		status, err = self.di.ingestion_status_for({"status": "error", "error": "boom"})
+		self.assertEqual((status, err), ("Failed", "boom"))
+
+	def test_only_web_and_text_are_recorded(self):
+		self.assertTrue(self.di.should_record("URL", None, False))
+		self.assertTrue(self.di.should_record("Text", "Text", True))
+		self.assertFalse(self.di.should_record("File", None, False))
+		self.assertFalse(self.di.should_record("URL", "Upload", True))
+
+	def test_resync_due(self):
+		self.assertFalse(self.di.is_due(None, None, self.now))
+		self.assertFalse(self.di.is_due("", None, self.now))
+		self.assertTrue(self.di.is_due("Daily", None, self.now))
+		self.assertFalse(self.di.is_due("Daily", self.now - self.td(hours=5), self.now))
+		self.assertTrue(self.di.is_due("Daily", self.now - self.td(hours=24), self.now))
+		self.assertFalse(self.di.is_due("Weekly", self.now - self.td(days=3), self.now))
+		self.assertTrue(self.di.is_due("Weekly", self.now - self.td(days=7), self.now))
