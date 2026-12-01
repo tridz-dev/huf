@@ -90,7 +90,7 @@ Checked against the code on the integration branch (2026-12-01):
 |---|---|---|---|
 | Interactive MCP client (Claude Desktop, Cursor) | Frappe OAuth (#869 `oauth.py`) | OAuth user | publication + Frappe perms |
 | Server/automation | Frappe API token (`token key:secret`) | token user | publication + Frappe perms |
-| CLI-driven MCP server / proxy | `X-Huf-Api-Key` (decided here) | key owner | key scopes (`mcp:read` to list; run scopes such as `procedures:run`, `flows:run` to call) + publication + Frappe perms |
+| CLI-driven MCP server / proxy | `X-Huf-Api-Key` (decided here) | key owner | key scopes (`mcp:read` to list; run scopes such as `procedures:run`, `flows:run` to call; none of these exist yet in `ALLOWED_SCOPES`, see open question 3) + publication + Frappe perms |
 | Session cookie | not accepted on the MCP endpoint | - | - |
 
 A call must pass all three gates: credential valid, capability published and
