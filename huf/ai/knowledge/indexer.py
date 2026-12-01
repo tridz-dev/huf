@@ -104,6 +104,11 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 				source.save(ignore_permissions=True)
 				frappe.db.commit()
 
+			# Malware scan BEFORE any extractor touches the file
+			quarantined = _scan_before_extract(doc)
+			if quarantined:
+				return quarantined
+
 			# Extract text
 			extracted = _extract_text(doc)
 
@@ -301,6 +306,44 @@ def rebuild_knowledge_index(knowledge_source: str) -> dict:
 			"status": "error",
 			"error": str(e),
 		}
+
+
+def _scan_before_extract(doc) -> dict | None:
+	"""ClamAV gate for File inputs. Returns a result dict when the input was
+	quarantined, raises when blocked (fail-closed), None to continue."""
+	if doc.input_type != "File":
+		return None
+	from .security import malware
+
+	cfg = malware.get_config()
+	if not cfg["enabled"]:
+		return None
+	file_doc = frappe.get_doc("File", {"file_url": doc.file})
+	verdict, result = malware.check_file(file_doc.get_full_path(), cfg)
+	doc.scanned_at = now_datetime()
+	if verdict == "quarantine":
+		doc.scan_status = "Suspicious"
+		doc.scan_signature = (result.signature or "")[:140]
+		doc.status = "Skipped"
+		doc.skip_reason = "Quarantined"
+		doc.error_message = None
+		doc.save(ignore_permissions=True)
+		frappe.db.commit()
+		frappe.log_error(
+			title="Knowledge Input quarantined",
+			message=f"{doc.name}: signature {result.signature}",
+		)
+		return {"status": "quarantined", "signature": result.signature}
+	if verdict == "block":
+		doc.scan_status = "Scan Error"
+		doc.save(ignore_permissions=True)
+		frappe.db.commit()
+		raise frappe.ValidationError(
+			_("Malware scan unavailable and fail mode is closed: {0}").format(result.error or "scanner error")
+		)
+	doc.scan_status = "Clean" if result.status == "clean" else "Scan Error"
+	doc.save(ignore_permissions=True)
+	return None
 
 
 def _extract_text(doc) -> ExtractedText:

@@ -24,7 +24,10 @@
   "chunks_created",
   "character_count",
   "processed_at",
-  "error_message"
+  "error_message",
+  "scan_status",
+  "scan_signature",
+  "scanned_at"
  ],
  "fields": [
   {
@@ -116,7 +119,7 @@
    "fieldname": "skip_reason",
    "fieldtype": "Select",
    "label": "Skip Reason",
-   "options": "\nDuplicate\nUnchanged\nNo Text\nToo Large\nUnsupported\nUnsafe"
+   "options": "\nDuplicate\nUnchanged\nNo Text\nToo Large\nUnsupported\nUnsafe\nQuarantined"
   },
   {
    "fieldname": "source_hash",
@@ -148,6 +151,26 @@
    "fieldname": "error_message",
    "fieldtype": "Small Text",
    "label": "Error Message",
+   "read_only": 1
+  },
+  {
+   "fieldname": "scan_status",
+   "fieldtype": "Select",
+   "label": "Scan Status",
+   "options": "Not Scanned\nClean\nSuspicious\nScan Error",
+   "default": "Not Scanned",
+   "read_only": 1
+  },
+  {
+   "fieldname": "scan_signature",
+   "fieldtype": "Data",
+   "label": "Scan Signature",
+   "read_only": 1
+  },
+  {
+   "fieldname": "scanned_at",
+   "fieldtype": "Datetime",
+   "label": "Scanned At",
    "read_only": 1
   },
   {

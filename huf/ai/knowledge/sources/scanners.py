@@ -90,6 +90,8 @@ class ScanContext:
 			# A zero-byte file cannot become a File doc (Frappe rejects it with
 			# "File does not exist"); record it as skipped instead of failing the scan.
 			return self.add_skip(key, "No Text")
+		if not self._scan_ok(key, content):
+			return
 		file_doc = make_private_file(self.knowledge_source, filename, content)
 		self.created_files.append(file_doc.name)
 		self.entries.append(
@@ -101,6 +103,17 @@ class ScanContext:
 			}
 		)
 		self.heartbeat()
+
+	def _scan_ok(self, key: str, content: bytes) -> bool:
+		"""ClamAV gate for fetched files and archive members (before any File is
+		created). Infected -> Quarantined skip; scanner error + closed -> Unsafe skip."""
+		from huf.ai.knowledge.security import malware
+
+		verdict, _result = malware.check_content(content)
+		if verdict == "allow":
+			return True
+		self.add_skip(key, "Quarantined" if verdict == "quarantine" else "Unsafe")
+		return False
 
 	def add_local(self, key: str, filename: str, path: str, size: int) -> None:
 		reason = classify(filename, size, self.limits)
