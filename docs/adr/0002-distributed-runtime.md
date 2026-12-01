@@ -102,9 +102,11 @@ off). `Agent Run.status` gains no new values in any stage.
 | Restricted | Limits user mistakes, not adversaries. | same-host restricted Python (`local_python`), dedicated restricted container |
 | Untrusted | Assumes hostile code. | hardened container provider (T01-PR10+), later microVM |
 
-A profile satisfies a requirement when its tier is at least as strong in
-isolation as required (Untrusted-capable > Restricted > Trusted for running
-hostile code; Trusted is the only tier allowed to reach host control).
+Two orderings apply. For running hostile code, isolation strength is
+Untrusted-capable > Restricted > Trusted. Separately, host-control tools (SSH,
+Docker CLI, desktop) require exactly Trusted, so a Restricted or Untrusted
+profile never satisfies them. `satisfies(profile_tier, required)` (T01-PR2)
+implements both rules from the table below.
 
 ### Minimum tier per tool kind
 
