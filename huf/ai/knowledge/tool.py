@@ -4,7 +4,7 @@ import frappe
 from typing import Optional
 
 from huf.ai.gateways.safety import CITATION_RULE, untrusted_preamble, wrap_untrusted
-from .citations import build_citations, next_citation_start, persist_citations
+from .citations import MAX_PERSISTED, reserve_citations
 from .retriever import knowledge_search, get_search_diagnostics
 
 
@@ -17,6 +17,8 @@ def _get_allowed_knowledge_sources(agent_name: str) -> list[str]:
 		agent = frappe.get_doc("Agent", agent_name)
 		for ak in agent.get("agent_knowledge", []):
 			name = ak.knowledge_source
+			if not ak.get("enabled", 1):
+				continue  # turned off: linked but not used
 			if name and name not in seen:
 				seen.add(name)
 				allowed_sources.append(name)
@@ -44,6 +46,8 @@ def _format_available_knowledge_sources(agent_name: str) -> list[str]:
 	try:
 		agent = frappe.get_doc("Agent", agent_name)
 		for ak in agent.get("agent_knowledge", []):
+			if not ak.get("enabled", 1):
+				continue
 			available_sources.append(f"{ak.knowledge_source} ({ak.mode})")
 	except Exception:
 		pass
@@ -174,9 +178,14 @@ def handle_knowledge_search(
 						msg += f" (current status: {diag['status']})"
 			return msg
 
-		# Structured citations: persisted on the run, numbered like the headings below.
-		start = next_citation_start()
-		persist_citations(build_citations(results, start))
+		# Structured citations: reserved atomically per run, so headings below always have a persisted source.
+		citations = reserve_citations(results)
+		if not citations:
+			return (
+				f"Citation limit reached: this run already returned {MAX_PERSISTED} numbered results. "
+				"Answer from the results you already have instead of searching again."
+			)
+		results = results[: len(citations)]
 
 		# Format results
 		output = []
@@ -188,8 +197,8 @@ def handle_knowledge_search(
 		output.append("Cite a result inline with its number in square brackets, for example [1].")
 		output.append("")
 
-		for i, result in enumerate(results, start):
-			output.append(f"## Result {i}")
+		for citation, result in zip(citations, results):
+			output.append(f"## Result {citation['n']}")
 			output.append(f"Score: {result['score']:.3f}")
 			output.append(
 				wrap_untrusted(
@@ -237,6 +246,8 @@ def handle_get_knowledge_sources(agent_name: str) -> str:
 		sources = []
 
 		for ak in agent.get("agent_knowledge", []):
+			if not ak.get("enabled", 1):
+				continue
 			sources.append(f"- {ak.knowledge_source} (Mode: {ak.mode}, Priority: {ak.priority})")
 
 		from huf.ai.skills.loader import get_agent_skills

@@ -2,7 +2,7 @@
  * Abilities state for the agent form: tools, MCP servers, knowledge and skills are local
  * until the page saves them with their sections. Also owns the modals those lists open.
  */
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { SelectToolsModal, SelectMCPServersModal } from '@/components/tools';
 import { ToolFormModal } from '@/components/tools/ToolFormModal';
@@ -14,6 +14,8 @@ import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import type { AgentKnowledgeRow, AgentToolFunctionRef, ToolType } from '@/types/agent.types';
 import type { AgentSkillRow } from '@/types/skill.types';
 import { knowledgeRows, mcpRows, sig, skillRows, toolRows } from './agentFormModel';
+import { attachMessage } from './attachFeedback';
+import type { SaveOutcome } from './useAgentSections';
 
 export interface AbilitiesSnapshot {
   tools: AgentToolFunctionRef[];
@@ -41,6 +43,8 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
   const [toolForm, setToolForm] = useState<Partial<ToolFormData> | null>(null);
   const [showToolForm, setShowToolForm] = useState(false);
   const [loadingTool, setLoadingTool] = useState(false);
+  /** Set by the page once the sections hook exists: saves right now and reports what was stored. */
+  const persistRef = useRef<(() => Promise<SaveOutcome>) | null>(null);
 
   const dirty = useMemo(() => ({
     tools: toolsSig(tools, mcp) !== toolsSig(saved.tools, saved.mcp),
@@ -139,17 +143,51 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
     setMcp((cur) => [...cur, ...rows]);
   };
 
-  const saveKnowledge = (row: AgentKnowledgeRow) =>
-    setKnowledge((cur) => (knowledgeIndex !== null ? cur.map((k, i) => (i === knowledgeIndex ? row : k)) : [...cur, row]));
+  /** Autosave a knowledge change immediately and tell the user exactly what was stored. */
+  const commitKnowledge = async (source: string, verb: string) => {
+    await new Promise((r) => window.setTimeout(r, 0)); // let the state update render so the save sees it
+    const persist = persistRef.current;
+    const out: SaveOutcome = persist ? await persist() : { saved: [], local: true };
+    const m = attachMessage(source, verb, out);
+    const opts = {
+      description: m.description,
+      ...(m.retry ? { action: { label: 'Retry', onClick: () => void commitKnowledge(source, verb) } } : {}),
+    };
+    if (m.kind === 'success') toast.success(m.title, opts);
+    else if (m.kind === 'error') toast.error(m.title, opts);
+    else toast(m.title, opts);
+  };
+
+  const saveKnowledge = (row: AgentKnowledgeRow) => {
+    const editing = knowledgeIndex !== null;
+    setKnowledge((cur) => (editing ? cur.map((k, i) => (i === knowledgeIndex ? row : k)) : [...cur, row]));
+    void commitKnowledge(row.knowledge_source, editing ? 'updated' : 'added to this agent');
+  };
+  const removeKnowledge = (i: number) => {
+    const name = knowledge[i]?.knowledge_source ?? 'Source';
+    setKnowledge((cur) => cur.filter((_, j) => j !== i));
+    void commitKnowledge(name, 'removed from this agent');
+  };
+  const toggleKnowledge = (i: number, on: boolean) => {
+    const name = knowledge[i]?.knowledge_source ?? 'Source';
+    setKnowledge((cur) => cur.map((k, j) => (j === i ? { ...k, enabled: on ? 1 : 0 } : k)));
+    void commitKnowledge(name, on ? 'turned on' : 'turned off (still linked)');
+  };
+  const changeKnowledgeMode = (i: number, mode: AgentKnowledgeRow['mode']) => {
+    const name = knowledge[i]?.knowledge_source ?? 'Source';
+    setKnowledge((cur) => cur.map((k, j) => (j === i ? { ...k, mode } : k)));
+    void commitKnowledge(name, mode === 'Mandatory' ? 'set to always include' : 'set to search when relevant');
+  };
 
   /** Props for AbilitiesTab (minus statuses and skill options, which the page owns). */
   const tabProps = {
     knowledgeSources: knowledge,
     onAddKnowledge: () => { setKnowledgeIndex(null); setShowKnowledge(true); },
     onEditKnowledge: (i: number) => { setKnowledgeIndex(i); setShowKnowledge(true); },
-    onRemoveKnowledge: (i: number) => setKnowledge((cur) => cur.filter((_, j) => j !== i)),
+    onRemoveKnowledge: removeKnowledge,
+    onToggleKnowledge: toggleKnowledge,
     onCreateKnowledge: () => requireAgent('knowledge', '/knowledge/new'),
-    onKnowledgeModeChange: (i: number, mode: AgentKnowledgeRow['mode']) => setKnowledge((cur) => cur.map((k, j) => (j === i ? { ...k, mode } : k))),
+    onKnowledgeModeChange: changeKnowledgeMode,
     selectedTools: tools,
     onAddTools: () => setShowTools(true),
     onRemoveTool: (id: string) => setTools((cur) => cur.filter((t) => t.name !== id)),
@@ -175,7 +213,7 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
         })) as MCPServerDoc[]}
         onAddServers={addMcpServers}
         onCreateNew={() => requireAgent('MCP servers', '/mcp/new')} />
-      <AgentKnowledgeModal open={showKnowledge} onOpenChange={setShowKnowledge} onSave={saveKnowledge}
+      <AgentKnowledgeModal open={showKnowledge} onOpenChange={setShowKnowledge} onSave={saveKnowledge} agentName={agentId}
         initialData={knowledgeIndex !== null ? knowledge[knowledgeIndex] : null}
         onCreateNew={() => requireAgent('knowledge', '/knowledge/new')} />
       <ToolFormModal open={showToolForm} onOpenChange={(o) => { setShowToolForm(o); if (!o) { setEditingToolId(null); setToolForm(null); } }}
@@ -184,5 +222,5 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
     </>
   );
 
-  return { tools, mcp, knowledge, skills, dirty, hydrate, markSaved, addLinkedKnowledge, addLinkedMcp, tabProps, modals };
+  return { tools, mcp, knowledge, skills, dirty, persistRef, hydrate, markSaved, addLinkedKnowledge, addLinkedMcp, tabProps, modals };
 }

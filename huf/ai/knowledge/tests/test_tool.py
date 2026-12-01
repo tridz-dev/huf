@@ -132,3 +132,32 @@ class TestKnowledgeTool(IntegrationTestCase):
         self.assertIn("Mandatory", res)
         self.assertIn(self.source_2, res)
         self.assertIn("Optional", res)
+
+    def test_turned_off_link_is_not_used(self):
+        agent = frappe.get_doc("Agent", self.agent_name)
+        agent.agent_knowledge[1].enabled = 0
+        agent.save(ignore_permissions=True)
+        self.assertNotIn(self.source_2, create_knowledge_search_tool(self.agent_name)["description"])
+        self.assertIn("not available", handle_knowledge_search(self.agent_name, "q", self.source_2))
+        self.assertNotIn(self.source_2, handle_get_knowledge_sources(self.agent_name))
+        from huf.ai.knowledge.retriever import get_optional_knowledge
+        self.assertEqual(get_optional_knowledge(self.agent_name), [])
+
+    def test_headings_stop_at_the_persisted_citation_cap(self):
+        from huf.ai.knowledge.citations import MAX_PERSISTED
+        results = [{"text": f"R{i}", "title": "D", "score": 0.5, "source": self.source_1} for i in range(8)]
+        persisted = {}
+        frappe.flags.huf_current_agent_run_id = "RUN-CAP-TEST"
+        try:
+            with patch("huf.ai.knowledge.tool.knowledge_search", return_value=results), \
+                patch("huf.ai.knowledge.citations._load_existing", return_value=[]), \
+                patch.object(frappe.db, "set_value", side_effect=lambda d, n, f, v: persisted.__setitem__("v", v)):
+                last = ""
+                for _ in range((MAX_PERSISTED // 8) + 2):
+                    last = handle_knowledge_search(self.agent_name, "q", self.source_1)
+        finally:
+            frappe.flags.huf_current_agent_run_id = None
+        import json, re
+        headings = [int(n) for n in re.findall(r"## Result (\d+)", last)]
+        self.assertLessEqual(max(headings, default=0), MAX_PERSISTED)
+        self.assertEqual(len(json.loads(persisted["v"])), MAX_PERSISTED)
