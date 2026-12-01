@@ -16,6 +16,7 @@ import { LibraryEmptyState } from '../components/knowledge/library/LibraryEmptyS
 import { RenameSourceDialog } from '../components/knowledge/library/RenameSourceDialog';
 import { useLibraryStats } from '../components/knowledge/library/useLibraryStats';
 import { Input } from '@/components/ui/input';
+import { KnowledgeTabs } from '../components/knowledge/overview/KnowledgeTabs';
 import { HEALTH_LABEL, computeHealth, type SourceHealth } from '../components/agent/knowledge/sourceHealth';
 import type { KnowledgeSourceDoc } from '../types/knowledge.types';
 
@@ -123,6 +124,7 @@ function KnowledgeSourcesPage() {
 
   return (
     <PageFrame
+      tabs={<KnowledgeTabs active="sources" />}
       filters={
         <FilterBar
           searchPlaceholder="Search knowledge sources..."
@@ -176,7 +178,7 @@ function KnowledgeSourcesPage() {
             counts={countsFor(source.name)}
             agentCount={agentsFor(source.name)}
             onOpen={() => navigate(`/knowledge/${source.name}`)}
-            onTest={() => navigate(`/knowledge/${source.name}#test`)}
+            onTest={() => navigate(`/knowledge/${encodeURIComponent(source.name)}/test`)}
             onAddFiles={access.canCreate ? () => setAddTarget(source) : undefined}
             onRename={() => setRenameTarget(source)}
             onToggleDisabled={() => void toggleDisabled(source)}

@@ -18,6 +18,7 @@ import { AgentSummaryPromptsHeaderActions } from './components/AgentSummaryPromp
 import { ExecutionProfilesHeaderActions } from './components/ExecutionProfilesHeaderActions';
 import { SSHConnectionsHeaderActions } from './components/SSHConnectionsHeaderActions';
 import { PageLoader } from './components/PageLoader';
+import { KnowledgeOverviewRoute, KnowledgePlaygroundRoute } from './components/knowledge/KnowledgeInsightsRoutes';
 import { LinkAccountRoute } from './components/gateway/gatewayRoutes';
 import { DataHeaderActions } from './components/DataHeaderActions';
 import { MeetingsHeaderActions } from './components/meetings/MeetingsHeaderActions';
@@ -725,6 +726,8 @@ function AppShell() {
             }
           />
           <Route path="/knowledge/new" element={<ProtectedRoute><NewKnowledgeRedirect /></ProtectedRoute>} />
+          <Route path="/knowledge/overview" element={KnowledgeOverviewRoute} />
+          <Route path="/knowledge/:id/test" element={KnowledgePlaygroundRoute} />
           <Route
             path="/knowledge/:id"
             element={
