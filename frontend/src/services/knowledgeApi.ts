@@ -188,6 +188,7 @@ export interface AdvancedConfigSchemaEntry {
   min?: number;
   max?: number;
   visible_when?: Record<string, unknown>;
+  secret?: boolean;
 }
 
 export async function getAdvancedConfigSchema(

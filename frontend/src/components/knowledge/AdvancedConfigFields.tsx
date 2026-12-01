@@ -6,6 +6,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { getAdvancedConfigSchema, type AdvancedConfigSchemaEntry } from '@/services/knowledgeApi';
 import type { KnowledgeSourceFormValues } from './types';
+import { isEntryVisible } from './visibleWhen';
 
 interface AdvancedConfigFieldsProps {
   knowledgeType: string;
@@ -72,13 +73,7 @@ function SchemaField({ entry, control }: SchemaFieldProps) {
   const watchedValues = useWatch({ control });
   const { setValue } = useFormContext<KnowledgeSourceFormValues>();
 
-  if (entry.visible_when) {
-    const hidden = Object.entries(entry.visible_when).some(([field, expected]) => {
-      const actual = watchedValues[field as keyof KnowledgeSourceFormValues];
-      return actual !== expected;
-    });
-    if (hidden) return null;
-  }
+  if (!isEntryVisible(entry, watchedValues as Record<string, unknown>)) return null;
 
   const fieldName = `advanced_config.${entry.key}` as `advanced_config.${string}`;
 
@@ -169,7 +164,12 @@ function SchemaField({ entry, control }: SchemaFieldProps) {
             <FormItem>
               <FormLabel>{entry.label}</FormLabel>
               <FormControl>
-                <Input {...field} value={String(field.value ?? entry.default ?? '')} />
+                <Input
+                  {...field}
+                  type={entry.secret ? 'password' : 'text'}
+                  autoComplete={entry.secret ? 'new-password' : undefined}
+                  value={String(field.value ?? entry.default ?? '')}
+                />
               </FormControl>
               {entry.help_text && <FormDescription>{entry.help_text}</FormDescription>}
               <FormMessage />
