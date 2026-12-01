@@ -14,9 +14,10 @@ export type PreviewState =
   | { status: 'error'; message: string }
   | { status: 'ready'; data: ChunkPreview };
 
-export const SIZE_MIN = 64;
+export const SIZE_MIN = 100;
+export const OVERLAP_MIN = 10;
 export const SIZE_MAX = 2048;
-export const SIZE_STEP = 32;
+export const SIZE_STEP = 10;
 
 /** Overlap can never reach half the chunk size (the server clamps the same way). */
 export function maxOverlap(size: number): number {
@@ -24,7 +25,7 @@ export function maxOverlap(size: number): number {
 }
 
 export function clampOverlap(size: number, overlap: number): number {
-  return Math.min(Math.max(overlap, 0), maxOverlap(size));
+  return Math.min(Math.max(overlap, OVERLAP_MIN), maxOverlap(size));
 }
 
 export function isEmptyResult(s: PreviewState | undefined): boolean {

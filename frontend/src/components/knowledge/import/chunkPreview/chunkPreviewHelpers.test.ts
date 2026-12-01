@@ -14,7 +14,7 @@ const items: PreviewItem[] = [
 describe('chunk preview helpers', () => {
   it('clamps overlap to half the chunk size', () => {
     expect(clampOverlap(100, 80)).toBe(50);
-    expect(clampOverlap(100, -3)).toBe(0);
+    expect(clampOverlap(100, -3)).toBe(10);
   });
 
   it('summarizes ready, no-text, failed and loading items', () => {

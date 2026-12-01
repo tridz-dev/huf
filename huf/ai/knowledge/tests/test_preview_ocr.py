@@ -14,10 +14,11 @@ class TestClampSettings(unittest.TestCase):
 
 	def test_bounds(self):
 		self.assertEqual(preview.clamp_settings(10, 9999), (preview.MIN_CHUNK_SIZE, preview.MIN_CHUNK_SIZE // 2))
-		self.assertEqual(preview.clamp_settings(99999, 0), (preview.MAX_CHUNK_SIZE, 0))
+		self.assertEqual(preview.clamp_settings(99999, 1), (preview.MAX_CHUNK_SIZE, preview.MIN_OVERLAP))
 
-	def test_zero_overlap_is_respected(self):
-		self.assertEqual(preview.clamp_settings(256, 0, 512, 50), (256, 0))
+	def test_zero_overlap_is_not_offered(self):
+		# The doctype would store 0 as 50, so the preview raises it to the minimum.
+		self.assertEqual(preview.clamp_settings(256, 0, 512, 50), (256, preview.MIN_OVERLAP))
 
 
 class TestSplitPreview(unittest.TestCase):
@@ -29,13 +30,13 @@ class TestSplitPreview(unittest.TestCase):
 	def test_smaller_size_gives_more_chunks(self):
 		text = " ".join(f"Sentence number {i} is here." for i in range(200))
 		big = preview.split_preview(text, 512, 20)
-		small = preview.split_preview(text, 64, 8)
+		small = preview.split_preview(text, 100, 10)
 		self.assertGreater(small["total_chunks"], big["total_chunks"])
 		self.assertTrue(all(c["tokens"] > 0 for c in small["chunks"]))
 
 	def test_shown_chunks_are_capped(self):
 		text = " ".join(f"Sentence number {i} is here." for i in range(2000))
-		out = preview.split_preview(text, 64, 0)
+		out = preview.split_preview(text, 100, 10)
 		self.assertLessEqual(len(out["chunks"]), preview.MAX_PREVIEW_CHUNKS)
 		self.assertGreater(out["total_chunks"], preview.MAX_PREVIEW_CHUNKS)
 

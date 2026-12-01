@@ -12,6 +12,7 @@ import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
 import { cn } from '@/lib/utils';
 import {
+  OVERLAP_MIN,
   SIZE_MAX,
   SIZE_MIN,
   SIZE_STEP,
@@ -67,7 +68,7 @@ export function ChunkPreviewDialog(props: ChunkPreviewDialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={(next) => (!next && !busy ? onCancel() : undefined)}>
-      <DialogScrollContent className="max-w-5xl" data-testid="chunk-preview-dialog">
+      <DialogScrollContent className="sm:max-w-5xl" data-testid="chunk-preview-dialog">
         <DialogScrollHeader>
           <DialogTitle>Preview chunks{sourceLabel ? ` for "${sourceLabel}"` : ''}</DialogTitle>
           <DialogDescription>
@@ -167,7 +168,7 @@ export function ChunkPreviewDialog(props: ChunkPreviewDialogProps) {
               <div className="flex justify-between text-sm"><Label id="chunk-overlap-label" weight="normal">Overlap</Label><span className="font-mono text-steel">{overlap} tokens</span></div>
               <Slider
                 aria-labelledby="chunk-overlap-label"
-                min={0} max={maxOverlap(size)} step={10} value={[Math.min(overlap, maxOverlap(size))]}
+                min={OVERLAP_MIN} max={maxOverlap(size)} step={10} value={[Math.min(overlap, maxOverlap(size))]}
                 onValueChange={([v]) => setSettings({ size, overlap: v })}
                 className="mt-2"
               />

@@ -12,7 +12,10 @@ from huf.ai.knowledge.ingestion.ocr import apply_ocr_fallback, has_text, ocr_ava
 
 MAX_PREVIEW_CHUNKS = 40
 MAX_TEXT_CHARS = 2_000_000
-MIN_CHUNK_SIZE, MAX_CHUNK_SIZE = 64, 4096
+# The Knowledge Source doctype rejects a size under 100 and turns an overlap of 0 into 50,
+# so the preview offers only what indexing will really use.
+MIN_CHUNK_SIZE, MAX_CHUNK_SIZE = 100, 4096
+MIN_OVERLAP = 10
 CACHE_SECONDS = 600
 DEFAULT_SIZE, DEFAULT_OVERLAP = 512, 50
 
@@ -35,7 +38,7 @@ def clamp_settings(chunk_size, chunk_overlap, default_size=DEFAULT_SIZE, default
 	size = int(chunk_size or default_size or DEFAULT_SIZE)
 	size = min(max(size, MIN_CHUNK_SIZE), MAX_CHUNK_SIZE)
 	overlap = int(default_overlap if chunk_overlap in (None, "") else chunk_overlap)
-	overlap = min(max(overlap, 0), size // 2)
+	overlap = min(max(overlap, MIN_OVERLAP), size // 2)
 	return size, overlap
 
 
