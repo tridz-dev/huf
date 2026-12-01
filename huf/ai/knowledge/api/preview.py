@@ -66,12 +66,18 @@ def split_preview(text: str, chunk_size: int, chunk_overlap: int) -> dict:
 	}
 
 
-def _extract_file(file_name: str, use_ocr: bool):
+def _check_file(file_name: str):
+	"""Read access to the File record, and only uploads meant for knowledge (checked on every call, cached or not)."""
 	if not frappe.has_permission("File", "read", doc=file_name):
 		_deny(_("Not permitted to read this file"))
 	file_doc = frappe.get_doc("File", file_name)
 	if file_doc.attached_to_doctype not in (None, "", "Knowledge Source", "Knowledge Input"):
 		_deny(_("This file cannot be previewed here"))
+	return file_doc
+
+
+def _extract_file(file_name: str, use_ocr: bool):
+	file_doc = _check_file(file_name)
 	from huf.ai.knowledge.extractors import TextExtractor
 
 	file_type = file_doc.file_type or file_doc.file_name
@@ -119,6 +125,7 @@ def preview_chunks(
 	want_ocr = bool(int(use_ocr or 0))
 
 	if file:
+		_check_file(file)
 		modified = frappe.db.get_value("File", file, "modified")
 		key = f"knowledge_preview:{frappe.session.user}:{file}:{modified}:{int(want_ocr)}"
 		loaded = _cached_text(key, lambda: _extract_file(file, want_ocr))

@@ -96,11 +96,13 @@ def queue_resync(knowledge_input: str) -> None:
 
 
 def resync_due_urls() -> int:
-	"""Scheduler entry (daily): fetch Web page inputs again when their re-sync interval has passed."""
+	"""Scheduler entry (daily): fetch Web page inputs again when their re-sync interval has passed.
+
+	Inputs already queued (Pending) or running (Processing) are left alone."""
 	now = now_datetime()
 	rows = frappe.get_all(
 		"Knowledge Input",
-		filters={"input_type": "URL", "resync_frequency": ("in", list(RESYNC_INTERVALS)), "status": ("!=", "Processing")},
+		filters={"input_type": "URL", "resync_frequency": ("in", list(RESYNC_INTERVALS)), "status": ("not in", ("Pending", "Processing"))},
 		fields=["name", "resync_frequency", "processed_at", "knowledge_source"],
 		order_by="processed_at asc",
 		limit=MAX_RESYNC_PER_RUN * 3,
