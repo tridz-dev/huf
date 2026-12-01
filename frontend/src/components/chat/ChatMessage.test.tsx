@@ -47,7 +47,7 @@ vi.mock('sonner', () => ({
 // (the duplicate-id test below).
 vi.mock('@/lib/frappe-sdk', () => ({
 	call: { post: vi.fn(), get: vi.fn() },
-	db: { getDoc: vi.fn(), getDocList: vi.fn().mockResolvedValue([]) },
+	db: { getDoc: vi.fn().mockResolvedValue({}), getDocList: vi.fn().mockResolvedValue([]) },
 	auth: { getLoggedInUser: vi.fn() },
 	frappe: {},
 }));

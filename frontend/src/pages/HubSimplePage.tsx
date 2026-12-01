@@ -9,6 +9,10 @@ import { AutoGrowTextarea } from '@/components/hub/AutoGrowTextarea';
 import { HubRecentChats } from '@/components/hub/HubRecentChats';
 import { SlashCommandMenu } from '@/components/hub/SlashCommandMenu';
 import { Button } from '@/components/ui/button';
+import { KnowsChips } from '@/components/knowledge/mention/KnowsChips';
+import { useAgentKnows } from '@/components/knowledge/mention/useAgentKnows';
+import { useAttachableSources } from '@/components/agent/knowledge/useAttachableSources';
+import { isAttachable } from '@/components/agent/knowledge/sourceHealth';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { getHubReadiness, HubReadiness } from '@/services/hubApi';
 import { getConversationMessages } from '@/services/chatApi';
@@ -23,6 +27,10 @@ interface Message { role: 'user' | 'assistant'; content: string; _key?: string; 
 
 interface StarterPrompt {
   label: string;
+  /** Small right-aligned note, e.g. "4 sources". */
+  hint?: string;
+  /** Puts this text in the composer instead of sending. */
+  prefill?: string;
   route?: string;
   message?: string;
 }
@@ -48,6 +56,17 @@ const STARTER_PROMPTS: Record<string, StarterPrompt[]> = {
   ],
 };
 
+/** "Ask your documents" replaces the last generic suggestion once at least one source is ready (mockup c14). */
+function withDocumentsChip(prompts: StarterPrompt[], readySources: number): StarterPrompt[] {
+  if (readySources === 0) return prompts;
+  const chip: StarterPrompt = {
+    label: 'Ask your documents',
+    hint: `${readySources} ${readySources === 1 ? 'source' : 'sources'}`,
+    prefill: 'Search my documents for ',
+  };
+  return [...prompts.slice(0, -1), chip];
+}
+
 export default function HubSimplePage() {
   const navigate = useNavigate();
   const { hufRole } = usePermissions();
@@ -63,6 +82,10 @@ export default function HubSimplePage() {
   const [slashQuery, setSlashQuery] = useState('');
   const [isInputFocused, setIsInputFocused] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const hubKnows = useAgentKnows('Hub Orchestrator');
+  const { sources: knowledgeSources } = useAttachableSources(true);
+  const readySources = knowledgeSources.filter((x) => isAttachable(x.health)).length;
 
   const [hasProvider, setHasProvider] = useState<boolean | null>(null);
   const [readiness, setReadiness] = useState<HubReadiness | null>(null);
@@ -186,6 +209,11 @@ export default function HubSimplePage() {
   };
 
   const handlePromptClick = (prompt: StarterPrompt) => {
+    if (prompt.prefill) {
+      setInputValue(prompt.prefill);
+      textareaRef.current?.focus();
+      return;
+    }
     if (prompt.route) {
       navigate(prompt.route);
       return;
@@ -268,6 +296,8 @@ export default function HubSimplePage() {
                   </h1>
                 </div>
 
+                {hubKnows.length > 0 && <div className="mb-3 w-full max-w-2xl"><KnowsChips sources={hubKnows} /></div>}
+
                 {/* Input composer */}
                 <div className="w-full max-w-2xl">
                   <div className={`relative bg-panel border transition-all duration-200 ${
@@ -301,7 +331,7 @@ export default function HubSimplePage() {
                     transition={{ duration: 0.15 }}
                     className={`mt-5 grid grid-cols-2 gap-2 ${showSlashMenu ? 'pointer-events-none' : ''}`}
                   >
-                    {(STARTER_PROMPTS[role] || STARTER_PROMPTS.admin).map((prompt, i) => (
+                    {withDocumentsChip(STARTER_PROMPTS[role] || STARTER_PROMPTS.admin, readySources).map((prompt, i) => (
                       <motion.button
                         key={prompt.label}
                         initial={{ opacity: 0, y: 4 }}
@@ -310,7 +340,10 @@ export default function HubSimplePage() {
                         onClick={() => handlePromptClick(prompt)}
                         className="p-3 text-left rounded-lg border border-line hover:border-steel-soft hover:bg-paper-deep transition-all group"
                       >
-                        <p className="text-xs text-steel group-hover:text-ink transition-colors line-clamp-2">{prompt.label}</p>
+                        <p className="flex items-center justify-between gap-2 text-xs text-steel group-hover:text-ink transition-colors line-clamp-2">
+                          <span>{prompt.label}</span>
+                          {prompt.hint && <span className="shrink-0 text-[11px] text-steel-soft">{prompt.hint}</span>}
+                        </p>
                       </motion.button>
                     ))}
                   </motion.div>
