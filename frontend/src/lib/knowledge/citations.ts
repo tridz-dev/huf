@@ -70,3 +70,19 @@ export function citationLabel(source: string | undefined): string {
     return source;
   }
 }
+
+/** Parse Agent Run.knowledge_sources_skipped: [{source, reason}]. Never throws. */
+export function parseSkipped(raw: unknown): { source: string; reason: string }[] {
+  let value: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((c): c is Record<string, unknown> => !!c && typeof c === 'object')
+    .map((c) => ({ source: String(c.source ?? ''), reason: String(c.reason ?? 'Skipped.') }));
+}

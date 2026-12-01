@@ -37,6 +37,15 @@ export function RunKnowledgeCard({ knowledge }: { knowledge: RunKnowledge }) {
               </li>
             );
           })}
+          {knowledge.skipped.map((k) => (
+            <li key={`skip-${k.source}`} className="space-y-0.5 text-ui-text">
+              <div className="flex items-center justify-between gap-3">
+                <span className="truncate text-ink">{k.source}</span>
+                <Badge variant="outline" className="rounded-full">Skipped</Badge>
+              </div>
+              <p className="text-xs text-steel">{k.reason}</p>
+            </li>
+          ))}
         </ul>
         {searched > 0 && (
           <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>

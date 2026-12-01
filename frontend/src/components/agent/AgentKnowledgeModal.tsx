@@ -82,7 +82,7 @@ export function AgentKnowledgeModal({
       token_budget: tokenBudget,
       description: description || undefined,
     });
-    toast.success(initialData ? 'Knowledge link updated. Click Save on the agent to keep it.' : 'Knowledge source added. Click Save on the agent to link it permanently.');
+    toast.success(initialData ? 'Knowledge link updated. Save the agent to keep it.' : 'Knowledge source added. Save the agent to keep the link.');
     onOpenChange(false);
   };
 
@@ -119,7 +119,7 @@ export function AgentKnowledgeModal({
           </div>
 
           <div className="space-y-2">
-            <Label>Mode *</Label>
+            <Label>How should it use this source? *</Label>
             <Select value={mode} onValueChange={(v) => setMode(v as 'Mandatory' | 'Optional')}>
               <SelectTrigger>
                 <SelectValue placeholder="Select mode" />
@@ -133,7 +133,7 @@ export function AgentKnowledgeModal({
               </SelectContent>
             </Select>
             <p className="text-xs text-steel-soft">
-              Mandatory: context injected into every prompt. Optional: agent queries via search tool.
+              {knowledgeModes.find((m) => m.value === mode)?.hint}
             </p>
           </div>
 

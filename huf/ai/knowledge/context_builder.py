@@ -41,6 +41,7 @@ def build_knowledge_context(
 	
 	all_chunks = []
 	sources_used = []
+	skipped_sources = []  # warn-and-skip: a failing Mandatory source never aborts the run
 	
 	for source_config in mandatory_sources:
 		source_name = source_config["knowledge_source"]
@@ -53,6 +54,7 @@ def build_knowledge_context(
 				frappe.logger("huf").debug(
 					f"Knowledge injection skipped: user {frappe.session.user} lacks read on {source_name}"
 				)
+				skipped_sources.append({"source": source_name, "reason": "No permission to read this source."})
 				continue
 
 			results = knowledge_search(
@@ -68,12 +70,14 @@ def build_knowledge_context(
 				
 		except Exception as e:
 			frappe.log_error(title=frappe.get_traceback(), message=f"Knowledge context error for {source_name}")
+			skipped_sources.append({"source": source_name, "reason": "Search failed, so this source was skipped."})
 	
 	if not all_chunks:
 		return {
 			"context_text": "",
 			"sources_used": [],
 			"chunks_used": [],
+			"skipped_sources": skipped_sources,
 		}
 	
 	# Build context text with source attribution
@@ -112,6 +116,7 @@ def build_knowledge_context(
 		"context_text": "".join(context_parts),
 		"sources_used": sources_used,
 		"chunks_used": chunks_used,
+		"skipped_sources": skipped_sources,
 	}
 
 

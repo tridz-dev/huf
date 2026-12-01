@@ -56,6 +56,7 @@
   "knowledge_sources_used",
   "chunks_injected",
   "knowledge_citations",
+  "knowledge_sources_skipped",
   "flow_section",
   "flow_run",
   "flow_node_id",
@@ -448,6 +449,12 @@
    "fieldname": "knowledge_citations",
    "fieldtype": "JSON",
    "label": "Knowledge Citations",
+   "read_only": 1
+  },
+  {
+   "fieldname": "knowledge_sources_skipped",
+   "fieldtype": "JSON",
+   "label": "Knowledge Sources Skipped",
    "read_only": 1
   },
   {

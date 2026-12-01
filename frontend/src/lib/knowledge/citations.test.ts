@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { citationLabel, groupBySource, parseCitations, parseSourcesUsed } from './citations';
+import { parseSkipped, citationLabel, groupBySource, parseCitations, parseSourcesUsed } from './citations';
 
 describe('citations', () => {
   it('parses JSON strings and tolerates garbage', () => {
@@ -19,5 +19,9 @@ describe('citations', () => {
   });
   it('parseSourcesUsed accepts strings and objects', () => {
     expect(parseSourcesUsed('["A",{"name":"B"}]')).toEqual(['A', 'B']);
+  });
+  it('parseSkipped reads reason lines', () => {
+    expect(parseSkipped('[{"source":"A","reason":"Search failed"}]')).toEqual([{ source: 'A', reason: 'Search failed' }]);
+    expect(parseSkipped('x')).toEqual([]);
   });
 });
