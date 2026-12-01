@@ -4,7 +4,7 @@ import frappe
 from typing import Optional
 
 from huf.ai.gateways.safety import CITATION_RULE, untrusted_preamble, wrap_untrusted
-from .retriever import knowledge_search, get_search_diagnostics
+from .retriever import _knowledge_search, get_search_diagnostics
 
 
 def _get_allowed_knowledge_sources(agent_name: str) -> list[str]:
@@ -169,7 +169,7 @@ def handle_knowledge_search(
 				filters = None
 
 		min_score, mode = _agent_search_settings(agent_name, target_sources)
-		results = knowledge_search(
+		results = _knowledge_search(
 			query=query,
 			knowledge_sources=target_sources,
 			top_k=top_k,

@@ -97,8 +97,9 @@ export function applySearchSettings(p: {
     agent: p.agent,
     knowledge_source: p.knowledgeSource,
     top_k: p.topK,
-    min_score: p.minScore ?? undefined,
-    mode: p.mode ?? undefined,
+    // Playground sends its whole variant: null means "clear" (empty string); omitted would leave the agent's value.
+    min_score: p.minScore ?? '',
+    mode: p.mode ?? '',
   });
 }
 

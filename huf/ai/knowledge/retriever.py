@@ -5,6 +5,8 @@ from typing import List, Dict, Any, Optional
 import frappe
 from frappe import _
 
+from huf.ai.api_support import require_permission
+
 from .backends import get_backend, ChunkResult
 from .indexer import _build_backend_config
 from .insights.retrieval_log import resolve_mode, write_log
@@ -158,8 +160,7 @@ def run_search(
 	}
 
 
-@frappe.whitelist(methods=["POST"])
-def knowledge_search(
+def _knowledge_search(
 	query: str,
 	knowledge_source: Optional[str] = None,
 	knowledge_sources: Optional[List[str]] = None,
@@ -171,25 +172,12 @@ def knowledge_search(
 	agent: Optional[str] = None,
 	log: bool = True,
 ) -> List[Dict[str, Any]]:
-	"""
-	Search for relevant knowledge chunks.
-
-	This is the main retrieval contract used by agents.
+	"""Internal search used by the agent tool and adapters (trusted callers only).
 
 	Args:
-		query: The search query
-		knowledge_source: Single knowledge source to search
-		knowledge_sources: Multiple knowledge sources to search
-		top_k: Maximum results per source
-		filters: Metadata filters passed to the backend
-		ignore_permissions: When True (e.g. from agent context), skip permission check
-		min_score: Drop chunks scoring below this (a number, or ``{source: number}``)
-		mode: keyword / vector / hybrid, only where the backend supports it
-		agent: Agent name, recorded in the retrieval log
-		log: Write a Knowledge Retrieval Log row per searched source
-
-	Returns:
-		List of chunk results with text, title, score, and source
+		ignore_permissions: skip the Knowledge Source read check (agent context)
+		agent: agent name recorded in the retrieval log
+		log: write a Knowledge Retrieval Log row per searched source
 	"""
 	if not query or not query.strip():
 		return []
@@ -207,6 +195,38 @@ def knowledge_search(
 	if log:
 		_log_outcome(query, outcome, top_k, min_score, agent)
 	return outcome["results"]
+
+
+@frappe.whitelist(methods=["POST"])
+def knowledge_search(
+	query: str,
+	knowledge_source: Optional[str] = None,
+	knowledge_sources: Optional[List[str]] = None,
+	top_k: int = 5,
+	filters: Optional[Dict[str, Any]] = None,
+	min_score=None,
+	mode=None,
+) -> List[Dict[str, Any]]:
+	"""Search for relevant knowledge chunks (HTTP entry point).
+
+	Always runs with the caller's permissions and always logs without an agent:
+	a client cannot pick the logged agent, skip permissions or skip logging.
+	"""
+	names = [knowledge_source] if knowledge_source else list(knowledge_sources or [])
+	for name in names:
+		require_permission(frappe.has_permission("Knowledge Source", "read", name), "Not permitted to read this Knowledge Source")
+	return _knowledge_search(
+		query,
+		knowledge_source=knowledge_source,
+		knowledge_sources=knowledge_sources,
+		top_k=top_k,
+		filters=filters,
+		ignore_permissions=False,
+		min_score=min_score,
+		mode=mode,
+		agent=None,
+		log=True,
+	)
 
 
 def _log_outcome(query, outcome, top_k, min_score, agent) -> None:

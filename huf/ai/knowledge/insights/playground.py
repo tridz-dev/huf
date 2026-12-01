@@ -138,10 +138,13 @@ def apply_to_agent(agent: str, knowledge_source: str, top_k=None, min_score=None
 	row = next((r for r in doc.get("agent_knowledge", []) if r.knowledge_source == knowledge_source), None)
 	if not row:
 		frappe.throw(_("{0} is not attached to agent {1}").format(knowledge_source, agent))
+	# Partial apply: only fields the caller sent are written; everything else is left alone.
 	if top_k not in (None, ""):
 		row.max_chunks = max(1, min(int(top_k), MAX_TOP_K))
-	row.min_score = float(min_score) if min_score not in (None, "") else 0
-	mode = (mode or "").strip().capitalize()
-	row.search_mode = mode if mode in ("Keyword", "Vector", "Hybrid") else ""
+	if min_score is not None:
+		row.min_score = float(min_score) if min_score != "" else 0
+	if mode is not None:
+		mode = str(mode).strip().capitalize()
+		row.search_mode = mode if mode in ("Keyword", "Vector", "Hybrid") else ""
 	doc.save()
 	return {"agent": agent, "max_chunks": row.max_chunks, "min_score": row.min_score, "search_mode": row.search_mode}

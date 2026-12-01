@@ -1,5 +1,6 @@
 """Bench-less tests for the retrieval playground and Knowledge Overview helpers."""
 
+import pytest
 from unittest.mock import MagicMock, patch
 
 from huf.ai.knowledge import retriever
@@ -76,7 +77,7 @@ def test_knowledge_search_logs_once_per_searched_source():
 			"excluded": [{"source": "KS", "score": 0.2}],
 			"stats": {"per_source": [{"source": "KS", "skipped": None, "latency_ms": 12}, {"source": "X", "skipped": "not_ready", "latency_ms": 1}]},
 		}
-		out = retriever.knowledge_search("hello", knowledge_sources=["KS", "X"], top_k=3, min_score=0.5, agent="Bot")
+		out = retriever._knowledge_search("hello", knowledge_sources=["KS", "X"], top_k=3, min_score=0.5, agent="Bot")
 	assert len(out) == 1
 	wl.assert_called_once()
 	kw = wl.call_args.kwargs
@@ -128,3 +129,43 @@ def test_daily_series_covers_every_day_including_today():
 	series = overview.daily_series(rows, "2026-11-25 00:00:00", 7)
 	assert [d["day"] for d in series][0] == "2026-11-25" and series[-1]["day"] == "2026-12-01"
 	assert series[-1]["searches"] == 1 and series[0]["avg_top_score"] is None
+
+
+def test_whitelisted_knowledge_search_cannot_forge_agent_or_skip_permissions():
+	import inspect
+
+	params = inspect.signature(retriever.knowledge_search).parameters
+	assert not {"agent", "log", "ignore_permissions"} & set(params)
+	with patch.object(retriever, "_knowledge_search", return_value=[]) as inner:
+		retriever.knowledge_search("q", knowledge_source="KS")
+	kw = inner.call_args.kwargs
+	assert kw["agent"] is None and kw["ignore_permissions"] is False and kw["log"] is True
+
+
+def test_whitelisted_knowledge_search_rejects_forged_kwargs():
+	with pytest.raises(TypeError):
+		retriever.knowledge_search("q", knowledge_source="KS", agent="Victim", ignore_permissions=True, log=False)
+
+
+def _agent_with_row(**row_vals):
+	row = MagicMock(knowledge_source="KS", max_chunks=5, min_score=0.4, search_mode="Hybrid")
+	for k, v in row_vals.items():
+		setattr(row, k, v)
+	doc = MagicMock()
+	doc.get.return_value = [row]
+	return doc, row
+
+
+def test_apply_to_agent_partial_keeps_unspecified_fields():
+	doc, row = _agent_with_row()
+	with patch.object(playground.frappe, "get_doc", return_value=doc):
+		out = playground.apply_to_agent("A", "KS", top_k=8)
+	assert (row.max_chunks, row.min_score, row.search_mode) == (8, 0.4, "Hybrid")
+	assert out["search_mode"] == "Hybrid" and doc.save.called
+
+
+def test_apply_to_agent_empty_string_clears_explicitly():
+	doc, row = _agent_with_row()
+	with patch.object(playground.frappe, "get_doc", return_value=doc):
+		playground.apply_to_agent("A", "KS", min_score="", mode="")
+	assert (row.max_chunks, row.min_score, row.search_mode) == (5, 0, "")

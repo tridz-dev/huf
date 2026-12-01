@@ -215,7 +215,7 @@ def get_overview(days: int = 7) -> Dict[str, Any]:
 	else:
 		reason = _("You do not have access to retrieval logs.")
 		out["retrieval"], out["usage"], out["missed"] = unavailable(reason), unavailable(reason), unavailable(reason)
-	out["citations"] = unavailable(_("Needs the citations contract (cited chunks per run), which is not shipped yet."))
+	out["citations"] = unavailable(_("Runs will record retrieved chunks, but which ones the answer cited is not captured yet."))
 	return out
 
 
