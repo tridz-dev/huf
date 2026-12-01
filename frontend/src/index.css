@@ -4,8 +4,6 @@
 @tailwind utilities;
 
 @layer utilities {
-  /* steel-soft as TEXT must clear 4.5:1; the raw swatch stays for rules/scrollbars. */
-  .text-steel-soft { color: var(--steel-soft-ink); }
   .scrollbar-hidden {
     -ms-overflow-style: none;
     scrollbar-width: none;

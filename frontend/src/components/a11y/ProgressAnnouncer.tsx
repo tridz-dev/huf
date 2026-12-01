@@ -19,6 +19,8 @@ export function ProgressAnnouncer({ label, percent, doneText, step = 10 }: Progr
   useEffect(() => {
     if (doneText) {
       setText(doneText);
+      // A finished run must not leak its last bucket into the next one.
+      last.current = null;
       return;
     }
     if (percent === undefined) {

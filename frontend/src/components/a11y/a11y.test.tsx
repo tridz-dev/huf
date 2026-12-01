@@ -30,6 +30,20 @@ describe('ProgressAnnouncer', () => {
     rerender(<ProgressAnnouncer label="Importing" percent={100} doneText="Import finished" />);
     expect(screen.getByRole('status')).toHaveTextContent('Import finished');
   });
+  it('resets step state when doneText is cleared, so a new run announces again', () => {
+    const { rerender } = render(<ProgressAnnouncer label="Importing" percent={50} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Importing: 50%');
+    rerender(<ProgressAnnouncer label="Importing" percent={50} doneText="Import finished" />);
+    expect(screen.getByRole('status')).toHaveTextContent('Import finished');
+    rerender(<ProgressAnnouncer label="Importing" percent={50} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Importing: 50%');
+  });
+  it('resets an unknown-amount run too', () => {
+    const { rerender } = render(<ProgressAnnouncer label="Importing" />);
+    rerender(<ProgressAnnouncer label="Importing" doneText="Done" />);
+    rerender(<ProgressAnnouncer label="Importing" />);
+    expect(screen.getByRole('status')).toHaveTextContent('Importing…');
+  });
 });
 
 describe('no left-border accents', () => {
