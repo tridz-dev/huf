@@ -93,7 +93,8 @@ def playground_search(
 	results, excluded, stats = outcome["results"], outcome["excluded"], outcome["stats"]
 
 	skipped = [i for i in stats["per_source"] if i["skipped"]]
-	diagnostics = get_search_diagnostics([i["source"] for i in skipped]) if skipped else []
+	errored = {i["source"] for i in skipped if i["skipped"] == "error"}
+	diagnostics = get_search_diagnostics([i["source"] for i in skipped], errored=errored) if skipped else []
 	if not results and not excluded and not skipped:
 		diagnostics = get_search_diagnostics(names)
 
