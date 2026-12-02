@@ -190,7 +190,12 @@ class TestOnBench(unittest.TestCase):
 			self.assertEqual(json.loads(d["advanced_config"])["pinecone_api_key"], PLACEHOLDER)
 
 	def test_internal_attribute_stays_plaintext(self):
-		self.assertIn("SUPERSECRET", frappe.get_doc("Knowledge Source", self.name).advanced_config)
+		# The column is masked now; backends get the real value from the encrypted store.
+		from huf.huf.doctype.knowledge_source.advanced_secrets import full_advanced_config
+
+		doc = frappe.get_doc("Knowledge Source", self.name)
+		self.assertNotIn("SUPERSECRET", doc.advanced_config)
+		self.assertIn("SUPERSECRET", full_advanced_config(doc))
 
 	def test_read_only_user_cannot_read_field_via_client_paths(self):
 		frappe.set_user(self.reader)
@@ -222,14 +227,16 @@ class TestOnBench(unittest.TestCase):
 		doc2 = frappe.get_doc("Knowledge Source", self.name)
 		doc2.update(payload)
 		doc2.save()
-		stored = json.loads(frappe.db.get_value("Knowledge Source", self.name, "advanced_config"))
+		from huf.huf.doctype.knowledge_source.advanced_secrets import full_advanced_config
+
+		stored = json.loads(full_advanced_config(frappe.get_doc("Knowledge Source", self.name)))
 		self.assertEqual(stored["pinecone_api_key"], "SUPERSECRET")
 		self.assertEqual(stored["hnsw_m"], 24)
 		doc3 = frappe.get_doc("Knowledge Source", self.name)
 		doc3.advanced_config = json.dumps({"pinecone_api_key": "ROTATED"})
 		doc3.save()
 		self.assertEqual(
-			json.loads(frappe.db.get_value("Knowledge Source", self.name, "advanced_config"))["pinecone_api_key"], "ROTATED"
+			json.loads(full_advanced_config(frappe.get_doc("Knowledge Source", self.name)))["pinecone_api_key"], "ROTATED"
 		)
 
 	def test_test_connection_and_rebuild_need_write_and_never_leak(self):

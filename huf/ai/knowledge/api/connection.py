@@ -8,6 +8,7 @@ import frappe
 from frappe import _
 from frappe.utils import strip_html
 
+from huf.ai.knowledge.api.secret_mask import PLACEHOLDER, is_secret_key, is_server_key
 from huf.ai.knowledge.backends import get_backend
 from huf.ai.knowledge.indexer import _build_backend_config
 from huf.ai.knowledge.library.reasons import friendly_reason
@@ -24,8 +25,7 @@ FIELDS = (
 LOCAL_TYPES = {"sqlite_fts", "sqlite_vec", "sqlite_hybrid", "faiss", "zvec"}
 # Advanced keys that would point a probe at a local path instead of a server.
 PATH_KEYS = {"persist_directory", "db_path", "path", "persist_dir"}
-# Advanced keys that name a server; they get the same host check as the typed host fields.
-URL_KEYS = {"host", "hostname", "url", "endpoint", "redis_url", "connection_string", "dsn", "uri"}
+# Advanced keys that name a server (see ``secret_mask.is_server_key``) get the same host check as the typed host fields.
 # Backends whose server comes from an advanced key; a blank one means localhost, so it is always checked.
 HOST_KEY_BY_TYPE = {"weaviate": "weaviate_host", "redis": "redis_host"}
 TIMED_OUT = "The server did not answer in time. Check the address and that it is reachable."
@@ -118,7 +118,7 @@ def host_allowed(host: str | None) -> bool:
 
 
 def _names_server(key: str) -> bool:
-	return key in URL_KEYS or key.endswith(("_host", "_url", "_uri", "_endpoint"))
+	return is_server_key(key)
 
 
 def _plain(raw: str) -> str:
@@ -154,6 +154,8 @@ def test_connection(values) -> dict:
 	if isinstance(adv, str):
 		adv = parse_json_arg(adv, _("advanced_config"), kind=dict, default={})
 	adv = {k: val for k, val in (adv or {}).items() if k not in PATH_KEYS} if isinstance(adv, dict) else {}
+	# A hidden-secret placeholder is never a real key: never send it (or look up a stored key) for a typed server.
+	adv = {k: ("" if is_secret_key(k) and isinstance(val, str) and PLACEHOLDER in val else val) for k, val in adv.items()}
 	if ktype in HOST_KEY_BY_TYPE and adv.get(HOST_KEY_BY_TYPE[ktype]) is not None:
 		if not isinstance(adv[HOST_KEY_BY_TYPE[ktype]], str):
 			frappe.throw(_("{0} must be text").format(HOST_KEY_BY_TYPE[ktype]), frappe.ValidationError)

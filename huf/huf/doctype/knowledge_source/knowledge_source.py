@@ -16,18 +16,20 @@ PGVECTOR_SSLMODES = {"prefer", "require", "disable", "allow", "verify-ca", "veri
 
 class KnowledgeSource(Document):
 	def before_validate(self):
+		from huf.huf.doctype.knowledge_source import advanced_secrets
+
 		self.set_defaults()
-		self._keep_stored_secrets()
+		advanced_secrets.before_validate(self)
 
-	def _keep_stored_secrets(self):
-		"""Saving the masked placeholder keeps the stored secret; any other value replaces it."""
-		from huf.ai.knowledge.api.secret_mask import merge_placeholders
+	def on_update(self):
+		from huf.huf.doctype.knowledge_source import advanced_secrets
 
-		if not self.advanced_config:
-			return
-		before = None if self.is_new() else self.get_doc_before_save()
-		old = before.advanced_config if before else None
-		self.advanced_config = merge_placeholders(self.advanced_config, old)
+		advanced_secrets.on_update(self)
+
+	def get_advanced_secrets(self) -> dict:
+		from huf.huf.doctype.knowledge_source import advanced_secrets
+
+		return advanced_secrets.load_secrets(self.name)
 
 	def as_dict(self, *args, **kwargs):
 		"""API responses (get, getdoc, save) never carry stored secrets; backends read the attribute directly."""
@@ -154,7 +156,10 @@ class KnowledgeSource(Document):
 			)
 
 	def before_save(self):
+		from huf.huf.doctype.knowledge_source import advanced_secrets
+
 		self.set_defaults()
+		advanced_secrets.before_save(self)
 
 	def on_trash(self):
 		# Delete SQLite artifact file
