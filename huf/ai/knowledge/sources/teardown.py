@@ -53,8 +53,14 @@ def run_teardown(snapshot: dict) -> list[str]:
 	failures: list[str] = []
 	log = frappe.logger("huf")
 
+	from huf.ai.knowledge.ingestion.storage_names import is_local_storage, owns_local_files
+
+	owns_files = owns_local_files(snapshot)  # False: another source claims the same file names
+
 	# 1. Ask the backend (covers external stores: collection / namespace / table rows).
-	if snapshot.get("config") is not None and snapshot.get("knowledge_type"):
+	if snapshot.get("config") is not None and snapshot.get("knowledge_type") and (
+		owns_files or not is_local_storage(snapshot)
+	):
 		try:
 			from huf.ai.knowledge.backends import get_backend
 
@@ -67,6 +73,8 @@ def run_teardown(snapshot: dict) -> list[str]:
 
 	# 2. Safety net for local files, independent of whether the backend could open.
 	try:
+		if not owns_files:
+			return failures
 		base = os.path.join(get_files_path(is_private=True), "knowledge")
 		remove_sqlite_files(os.path.join(base, f"{frappe.scrub(name)}.sqlite3"))
 		for path in _local_paths(name):

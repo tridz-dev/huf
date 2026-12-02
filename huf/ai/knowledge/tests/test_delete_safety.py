@@ -162,6 +162,8 @@ class TestBackendDestroy(unittest.TestCase):
 		b.client = MagicMock()
 		b.collection = MagicMock()
 		b.collection.name = "huf_x"
+		b.collection.get.return_value = {"ids": [], "metadatas": []}  # nothing else in the collection
+		b.collection.count.return_value = 0
 		b.destroy()
 		b.client.delete_collection.assert_called_once_with("huf_x")
 		self.assertFalse(os.path.exists(d))
@@ -171,8 +173,12 @@ class TestBackendDestroy(unittest.TestCase):
 
 		b = RedisBackend()
 		b.index = MagicMock()
+		b.knowledge_source = "Docs"
+		b.redis_client = MagicMock()
+		b.redis_client.ft.return_value.search.return_value.docs = []
+		b.redis_client.ft.return_value.info.return_value = {"num_docs": 0}  # nothing else in the index
 		b.destroy()
-		b.index.delete.assert_called_once_with(drop=True)
+		b.index.delete.assert_called_once_with(drop=False)
 
 	def test_default_destroy_clears_external_store(self):
 		from huf.ai.knowledge.backends.pinecone_backend import PineconeBackend

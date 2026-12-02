@@ -8,6 +8,7 @@ from frappe import _
 from frappe.model.document import Document
 
 VECTOR_KNOWLEDGE_TYPES = {"sqlite_vec", "chroma", "pgvector", "redis", "zvec", "weaviate", "faiss", "pinecone"}
+EXTERNAL_NAME_TYPES = {"chroma", "pgvector", "redis", "weaviate", "pinecone"}
 
 PGVECTOR_DISTANCE_METRICS = {"cosine", "l2", "inner_product"}
 PGVECTOR_INDEX_TYPES = {"none", "hnsw", "ivfflat"}
@@ -19,6 +20,9 @@ class KnowledgeSource(Document):
 		self.set_defaults()
 
 	def validate(self):
+		from huf.ai.knowledge.ingestion.storage_names import check_storage_name
+
+		check_storage_name(self)
 		self.validate_chunk_settings()
 		self.validate_vector_settings()
 		self.validate_pgvector_settings()
@@ -156,6 +160,10 @@ class KnowledgeSource(Document):
 		from huf.ai.knowledge.sources.teardown import rename_local_storage
 
 		rename_local_storage(old, new)
+		if self.knowledge_type in EXTERNAL_NAME_TYPES:
+			frappe.logger("huf").warning(
+				f"Knowledge Source renamed {old} -> {new}: its external index keeps the old name."
+			)
 
 
 @frappe.whitelist()

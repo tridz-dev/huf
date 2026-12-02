@@ -9,6 +9,7 @@ import frappe
 
 from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
 from .llamaindex_base import LLAMAINDEX_AVAILABLE, LlamaIndexBackend
+from .scoped_destroy import chroma_destroy_scoped
 
 try:
 	import chromadb
@@ -126,7 +127,10 @@ class ChromaBackend(LlamaIndexBackend, KnowledgeBackend):
 
 	@property
 	def _excluded_metadata_keys(self) -> set[str]:
-		return {"chunk_id", "source_title", "knowledge_source"}
+		return {"chunk_id", "source_title", "knowledge_source", "site_name"}
+
+	def _build_chunk_metadata(self, chunk: dict[str, Any], chunk_id: str) -> dict[str, Any]:
+		return {**super()._build_chunk_metadata(chunk, chunk_id), "site_name": frappe.local.site}
 
 	def delete_chunks(self, input_id: str) -> int:
 		if not self._initialized or not self.collection:
@@ -149,9 +153,9 @@ class ChromaBackend(LlamaIndexBackend, KnowledgeBackend):
 
 		if self.client is not None and self.collection is not None:
 			try:
-				self.client.delete_collection(self.collection.name)
+				chroma_destroy_scoped(self.collection, self.client, frappe.local.site, self.knowledge_source)
 			except Exception as exc:  # noqa: BLE001
-				frappe.logger().warning(f"Chroma delete_collection error for {self.knowledge_source}: {exc!s}")
+				frappe.logger().warning(f"Chroma scoped destroy error for {self.knowledge_source}: {exc!s}")
 		remove_path(self.config.get("persist_directory"))
 		self.collection = None
 		self._initialized = False
