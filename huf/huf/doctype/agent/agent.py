@@ -609,10 +609,11 @@ class Agent(Document):
             )
 
     
-    def has_permission(self, permission_type=None, verbose=False):
+    def has_permission(self, permission_type=None, verbose=False, *, debug=False, user=None, **kwargs):
+        # Frappe calls doc.has_permission(ptype, debug=..., user=...); accept them instead of raising TypeError.
         from huf.ai.agent.access import check_agent_access
         from huf.permissions import has_capability
-        user = frappe.session.user
+        user = user or frappe.session.user
 
         # System Manager always has full access
         if "System Manager" in frappe.get_roles(user):
