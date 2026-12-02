@@ -1256,6 +1256,9 @@ def _apply_result(
 		# arguments and results are deliberately NOT recorded on the audit row.
 		"broker_calls": {key: int(value) for key, value in sorted((broker_calls or {}).items())},
 	}
+	cost_usd = getattr(result, "cost_usd", None)  # cloud providers (T01-PR15) meter spend
+	if cost_usd is not None:
+		call.resource_usage["cost_usd"] = float(cost_usd)
 	# Match the codebase convention of wrapping scalar tool output as
 	# {"output": "..."} (see ``agent_integration.process_tool_call``).
 	if flow:

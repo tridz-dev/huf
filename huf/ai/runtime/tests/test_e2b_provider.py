@@ -300,3 +300,18 @@ class TestProfileIntegration(unittest.TestCase):
 		snap = ce._build_profile_snapshot(d)
 		self.assertEqual(snap["provider"], "e2b")
 		self.assertEqual(snap["provider_config"], {"template": "t1"})
+
+	def test_cost_recorded_in_resource_usage(self):
+		from unittest.mock import MagicMock
+
+		from huf.ai.tools import code_execution as ce
+		from huf.ai.tools.execution_sandbox import ExecutionResult
+
+		res = ExecutionResult(
+			exit_status="Ok", stdout="x", stderr="", cpu_s=0.0, wall_s=1.0,
+			mem_mb_peak=None, output_bytes=1, limits_hit=False, output_truncated=False,
+		)
+		res.cost_usd = 0.0123
+		call = MagicMock()
+		ce._apply_result(call, res, 1000)
+		self.assertEqual(call.resource_usage["cost_usd"], 0.0123)
