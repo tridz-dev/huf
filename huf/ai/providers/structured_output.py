@@ -202,9 +202,11 @@ def complete_structured_json(
 			"cost": cost,
 		}
 	except Exception as exc:  # boundary exception handler: external provider boundary
+		from huf.ai.graph.error_copy import describe_exception
+
 		return {
 			"ok": False,
-			"error": str(exc),
+			"error": describe_exception(exc),
 			"reason_code": "llm_error",
 			"response": "",
 			"input_tokens": 0,
