@@ -56,6 +56,15 @@ def huf_queues() -> list[str]:
 	names = set(DEFAULT_QUEUE_MAP.values())
 	for kind in DEFAULT_QUEUE_MAP:
 		names.add(resolve_queue(kind)[0])
+	try:  # pool queues are validated by the router and covered by the doctor (T01-PR3)
+		from huf.ai.runtime.pools import load_pool
+
+		for pn in frappe.get_all("Runtime Pool", filters={"disabled": 0}, pluck="name"):
+			pool = load_pool(pn)
+			if pool and pool.queue:
+				names.add(pool.queue)
+	except Exception:
+		pass
 	return sorted(names)
 
 

@@ -1783,6 +1783,7 @@ def run_agent_sync(
             timeout=600,
             is_async=True,
             enqueue_after_commit=True,
+            pool=_pool_for_agent(getattr(agent_doc, "name", None)),
             conversation_id=conversation.name,
         )
         _emit_run_lifecycle_event(run_doc, conversation, "queued")
@@ -3112,8 +3113,19 @@ def _enqueue_drain(conversation_id: str):
         "huf.ai.agent.integration._run_queued_agent",
         timeout=_QUEUE_LOCK_TTL,
         is_async=True,
+        pool=_pool_for_agent(frappe.db.get_value(
+            "Agent Run", {"conversation": conversation_id, "status": "Queued"}, "agent")),
         conversation_id=conversation_id,
     )
+
+
+def _pool_for_agent(agent_name):
+    """Runtime Pool for an agent (T01-PR3); None keeps today's queue routing."""
+    if not agent_name:
+        return None
+    from huf.ai.runtime.pools import resolve_pool
+
+    return resolve_pool(agent_name)
 
 
 def _reset_run_to_queued(run_id: str, error_message: str = None):
@@ -3131,8 +3143,9 @@ def _reset_run_to_queued(run_id: str, error_message: str = None):
 class _RunHeartbeat:
     """Keep the conversation lock alive while a run executes."""
 
-    def __init__(self, lock_key: str, interval: int = _QUEUE_HEARTBEAT_INTERVAL):
+    def __init__(self, lock_key: str, interval: int = _QUEUE_HEARTBEAT_INTERVAL, on_beat=None):
         self.lock_key = lock_key
+        self.on_beat = on_beat  # extra renewal (pool admission membership)
         self.interval = interval
         self._stop = threading.Event()
         self._thread = None
@@ -3150,6 +3163,8 @@ class _RunHeartbeat:
         while not self._stop.wait(self.interval):
             try:
                 frappe.cache().expire(self.lock_key, _QUEUE_LOCK_TTL)
+                if self.on_beat:
+                    self.on_beat()
             except Exception as exc:  # worker-thread heartbeat: must never kill the heartbeat thread
                 frappe.logger("huf").debug(f"Lock heartbeat renewal failed for {self.lock_key}: {exc!s}")
 
@@ -3235,6 +3250,7 @@ def _run_queued_agent(lock_attempt=0, **kwargs):
         return
 
     last_result = None
+    deferred = False
     # One RQ job (timeout _QUEUE_LOCK_TTL) drains every queued run of the conversation: the
     # runs share one desktop wait budget so together they cannot reach the job timeout.
     _begin_desktop_job_budget(conversation_id)
@@ -3247,6 +3263,11 @@ def _run_queued_agent(lock_attempt=0, **kwargs):
             if run_doc.status != "Queued":
                 continue
             last_result = _drain_run(run_doc, lock_key)
+            if last_result is _POOL_DEFERRED:
+                # Pool at capacity: leave the run Queued; a finishing pooled run
+                # (or the recovery scheduler) wakes it. Do not spin or re-enqueue.
+                deferred = True
+                return None
         return last_result
     except Exception:
         # Background queue drainer boundary: log full traceback.
@@ -3261,11 +3282,14 @@ def _run_queued_agent(lock_attempt=0, **kwargs):
         # Re-check after releasing lock. If a submit happened between our last
         # SELECT and the delete, enqueue a sweeper so the run is not orphaned.
         try:
-            if _has_queued_runs(conversation_id):
+            if not deferred and _has_queued_runs(conversation_id):
                 _enqueue_drain(conversation_id)
         except Exception as exc:
             # Defensive finally cleanup: must not suppress the original exception.
             frappe.logger("huf").warning(f"Post-release drain enqueue failed for {conversation_id}: {exc!s}")
+
+
+_POOL_DEFERRED = object()
 
 
 def _drain_run(run_doc, lock_key: str):
@@ -3277,7 +3301,20 @@ def _drain_run(run_doc, lock_key: str):
         if not _guarded_fail_queued_run(run_doc.name, CANCELLED_BY_USER):
             _fail_queued_run(run_doc.name, CANCELLED_BY_USER)
         return None
-    heartbeat = _RunHeartbeat(lock_key)
+    from huf.ai.runtime import admission as _adm
+    from huf.ai.runtime.pools import admit_run, quota_error, wake_waiting
+
+    outcome, pool = admit_run(run_doc.name, run_doc.agent, getattr(run_doc, "owner", None))
+    if outcome == _adm.WAIT:
+        return _POOL_DEFERRED
+    if outcome == _adm.QUOTA:
+        _fail_queued_run(run_doc.name, quota_error(pool))
+        return None
+    tenant = getattr(run_doc, "owner", None) or "Guest"
+    heartbeat = _RunHeartbeat(
+        lock_key,
+        on_beat=(lambda: _adm.refresh(pool.name, run_doc.name, tenant)) if pool else None,
+    )
     heartbeat.start()
     try:
         context = frappe.parse_json(run_doc.runtime_context or "{}")
@@ -3337,6 +3374,12 @@ def _drain_run(run_doc, lock_key: str):
         frappe.log_error(f"Queued agent run failed: {frappe.get_traceback()}", "Huf")
     finally:
         heartbeat.stop()
+        if pool:
+            _adm.release(pool.name, run_doc.name, tenant)
+            try:
+                wake_waiting(pool.name)
+            except Exception as exc:  # advisory wake-up: the recovery scheduler is the backstop
+                frappe.logger("huf").debug(f"Pool wake-up failed for {pool.name}: {exc!s}")
 
 
 def _conversation_owner(conversation_id):
@@ -3392,6 +3435,19 @@ def _fail_queued_run(run_id, error_message):
         frappe.logger("huf").warning(f"Failed to mark run {run_id} as Failed: {exc!s}")
 
 
+def _sweep_runtime_pools():
+    """Self-heal pool admission state (drop expired/finished runs) and wake waiters."""
+    try:
+        from huf.ai.runtime.admission import sweep
+        from huf.ai.runtime.pools import wake_waiting
+
+        for pool_name in frappe.get_all("Runtime Pool", filters={"disabled": 0}, pluck="name"):
+            sweep(pool_name)
+            wake_waiting(pool_name)
+    except Exception as exc:  # advisory: must never block run recovery
+        frappe.logger("huf").debug(f"Runtime pool sweep failed: {exc!s}")
+
+
 def recover_stalled_agent_runs():
     """Scheduler entry point: recover runs left behind by crashed workers.
 
@@ -3400,6 +3456,7 @@ def recover_stalled_agent_runs():
     lock are also re-drained. Live runs are protected by the heartbeat, which
     keeps the Redis lock alive.
     """
+    _sweep_runtime_pools()
     try:
         # Stale Started runs: if the worker is alive, it still holds the lock.
         # Group in Python rather than in the query so EVERY stale Started run

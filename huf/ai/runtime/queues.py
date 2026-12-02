@@ -38,6 +38,9 @@ DEFAULT_QUEUE_MAP: dict[str, str] = {
 	KIND_HOUSEKEEPING: "default",
 }
 
+# Job kinds a Runtime Pool may re-route.
+POOL_KINDS = frozenset({KIND_AGENT_RUN_INTERACTIVE, KIND_AGENT_RUN_BACKGROUND})
+
 QUEUE_NAME_RE = re.compile(r"^[a-z0-9-]{1,40}$")
 
 
@@ -57,7 +60,7 @@ def _load_conf_map() -> dict:
 	return raw if isinstance(raw, dict) else {}
 
 
-def resolve_queue(kind: str, agent=None, profile=None, legacy_queue: str | None = None) -> tuple[str, int | None]:
+def resolve_queue(kind: str, agent=None, profile=None, legacy_queue: str | None = None, pool=None) -> tuple[str, int | None]:
 	"""Return ``(queue, timeout_floor)`` for a job kind.
 
 	Invalid kinds/names fall back to the legacy queue. ``legacy_queue``
@@ -65,6 +68,11 @@ def resolve_queue(kind: str, agent=None, profile=None, legacy_queue: str | None 
 	queue (e.g. flow code uses ``huf_flow_code_queue``).
 	"""
 	legacy = legacy_queue or DEFAULT_QUEUE_MAP.get(kind, "default")
+	if pool is not None and kind in POOL_KINDS:
+		# A pool wins only when set (T01-PR3). Invalid names fall back below.
+		if valid_queue_name(pool.queue):
+			return pool.queue, None
+		frappe.log_error(f"Invalid pool queue {pool.queue!r} for pool {pool.name}; ignoring pool", "Huf Queue Router")
 	entry = _load_conf_map().get(kind)
 	timeout = None
 	if isinstance(entry, dict):
@@ -89,10 +97,10 @@ def _queue_has_workers(queue: str) -> bool:
 	return is_registered(queue) and worker_count(queue) > 0
 
 
-def enqueue_job(kind: str, method, *, legacy_queue: str | None = None, **kw):
+def enqueue_job(kind: str, method, *, legacy_queue: str | None = None, pool=None, **kw):
 	"""Drop-in for ``frappe.enqueue`` that routes by job kind."""
 	legacy = legacy_queue or DEFAULT_QUEUE_MAP.get(kind, "default")
-	queue, floor = resolve_queue(kind, legacy_queue=legacy)
+	queue, floor = resolve_queue(kind, legacy_queue=legacy, pool=pool)
 	if queue != legacy:
 		try:
 			has_workers = _queue_has_workers(queue)

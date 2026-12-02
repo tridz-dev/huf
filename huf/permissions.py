@@ -71,6 +71,7 @@ CAPABILITIES: dict[str, str] = {
 	"roles.manage": "Manage Roles",
 	# --- Code Execution ---
 	"execution_profile.manage": "Manage Execution Profiles",
+	"runtime_pool.manage": "Manage Runtime Pools",
 	"network_access_policy.manage": "Manage Network Access Policies",
 	"execution.approve": "Approve Code Executions",
 	"code_execution.run": "Run Code Execution Tool",
@@ -115,6 +116,7 @@ DEFAULT_ROLE_CAPABILITIES: dict[str, list[str]] = {
 		"data.records.view_all",
 		"data.records.edit_all",
 		"execution_profile.manage",
+		"runtime_pool.manage",
 		"network_access_policy.manage",
 		"execution.approve",
 		"code_execution.run",

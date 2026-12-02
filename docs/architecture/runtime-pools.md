@@ -164,3 +164,36 @@ queue (including `code-execution` and anything in `huf_queue_map`) needs:
 
 in addition to `bench worker --queue <name>`. The doctor flags unregistered
 queues, and the router treats them like worker-less queues (fallback/strict).
+
+## Runtime Pools (T01-PR3)
+
+A **Runtime Pool** doctype declares a named worker pool: `queue_name`,
+`priority`, `max_concurrency`, `default_deadline_s`, `required_capabilities`
+(gpu/browser/docker/ssh), `tenant_quota`, `workspace_affinity`,
+`failure_policy` (stored; consumed by T01-PR4), `autoscaling_hint`
+(informational) and `disabled`. Managing pools needs `runtime_pool.manage`
+(Huf Admin, Huf Manager, System Manager).
+
+- Resolution: `Agent.runtime_pool` > `Execution Profile.pool` > site conf
+  `huf_default_runtime_pool`. No pool (default) or a disabled pool means today's
+  routing, byte for byte.
+- Queue: a pool re-routes `agent_run_interactive`/`agent_run_background` jobs
+  to `queue_name` (+ `-high`/`-low` for priority; RQ has no native priority, so
+  priority is a separate queue). The name is validated by the PR1 router and the
+  pool queues appear in the queue doctor. The queue must be registered under
+  `workers` and have a worker, otherwise PR1 fallback/strict applies.
+- Admission: when a queued run is about to execute, `ai/runtime/admission.py`
+  adds it to a Redis sorted set (score = expiry) per pool and per tenant
+  (tenant = run owner), atomically in one Lua call. At cap the run stays
+  `Queued` (no new `Agent Run.status` values; the reason is `pools.queue_reason`)
+  and is woken when a pooled run finishes or by the recovery scheduler. A tenant
+  over `tenant_quota` (`{"per_user": N, "roles": {"Role": N}}`, tightest wins)
+  fails fast with a typed error. Membership is refreshed by the run heartbeat and
+  expires by TTL, so crashed workers self-heal; the recovery sweep also removes
+  members whose run is no longer Started/Queued. The store is fail-open: if Redis
+  is unavailable the run is admitted rather than lost.
+- API: `huf.ai.runtime.api.list_pools` (read-only status).
+
+Plan corrections: `queue_reason` is not an `Agent Run` field (adding one would be
+a schema change outside this PR), so the reason is cached per run in Redis. The
+frontend pool selector / Executions status table is deferred to a follow-up UI PR.
