@@ -72,6 +72,7 @@ CAPABILITIES: dict[str, str] = {
 	# --- Code Execution ---
 	"execution_profile.manage": "Manage Execution Profiles",
 	"runtime_pool.manage": "Manage Runtime Pools",
+	"runner.manage": "Manage Runners and Runner Tokens",
 	"network_access_policy.manage": "Manage Network Access Policies",
 	"execution.approve": "Approve Code Executions",
 	"code_execution.run": "Run Code Execution Tool",
