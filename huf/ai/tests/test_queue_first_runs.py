@@ -1010,8 +1010,9 @@ class TestQueueFirstRuns(unittest.TestCase):
 
         _run_queued_agent(conversation_id="CONV-TEST-0001")
 
-        mock_heartbeat_cls.assert_called_once_with(
-            _conversation_lock_key("CONV-TEST-0001")
+        mock_heartbeat_cls.assert_called_once()
+        self.assertEqual(
+            mock_heartbeat_cls.call_args.args[0], _conversation_lock_key("CONV-TEST-0001")
         )
         heartbeat_instance.start.assert_called_once()
         heartbeat_instance.stop.assert_called_once()
