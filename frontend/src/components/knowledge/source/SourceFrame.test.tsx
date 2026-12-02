@@ -3,13 +3,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
+import type { KnowledgeSourceFormValues } from '../types';
 import { PermissionsContext } from '@/contexts/PermissionsContext';
 import { SourceFrame, type SourceFrameProps } from './SourceFrame';
 
 const counts = (o: Partial<SourceFrameProps['counts']> = {}) => ({ total: 5, ready: 5, failed: 0, skipped: 0, inProgress: 0, ...o });
 
 function Host(p: Partial<SourceFrameProps>) {
-  const form = useForm<any>({ defaultValues: { source_name: 'Docs' } });
+  const form = useForm<KnowledgeSourceFormValues>({ defaultValues: { source_name: 'Docs' } as KnowledgeSourceFormValues });
   return (
     <MemoryRouter>
       <SourceFrame

@@ -112,6 +112,7 @@ class RedisBackend(KnowledgeBackend):
 				"key": "redis_password",
 				"label": "Redis Password",
 				"type": "text",
+				"secret": True,
 				"default": "",
 				"help_text": (
 					"Optional Redis password. Warning: stored in plain text inside "

@@ -33,6 +33,9 @@ export const CREATE_SOURCE_DEFAULTS: KnowledgeSourceFormValues = {
 
 /** Known embedding model output sizes (matched by substring, longest first). */
 const KNOWN_DIMENSIONS: Array<[string, number]> = [
+  ['gemini-embedding-001', 3072],
+  ['text-embedding-005', 768],
+  ['embed-english-light-v3', 384],
   ['text-embedding-3-large', 3072],
   ['text-embedding-3-small', 1536],
   ['text-embedding-ada-002', 1536],
@@ -85,4 +88,15 @@ export function buildCreatePayload(v: KnowledgeSourceFormValues): Partial<Knowle
     pgvector_sslmode: v.pgvector_sslmode,
     advanced_config: JSON.stringify(v.advanced_config || {}),
   } as Partial<KnowledgeSourceDoc>;
+}
+
+/** The three choices of "How should we search?". */
+export type SearchMode = 'keyword' | 'smart' | 'external';
+
+/** Backends that need a connection to a database you run (or a hosted one). */
+export const EXTERNAL_BACKENDS = ['chroma', 'pgvector', 'redis', 'weaviate', 'pinecone'] as const;
+
+export function searchModeOf(type: string | undefined): SearchMode {
+  if (!type || type === 'sqlite_fts') return 'keyword';
+  return (EXTERNAL_BACKENDS as readonly string[]).includes(type) ? 'external' : 'smart';
 }

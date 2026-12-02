@@ -318,6 +318,7 @@ scheduler_events = {
         "huf.ai.knowledge.maintenance.cleanup_orphaned_files",
         "huf.ai.telegram_admin.send_daily_digests",
         "huf.ai.knowledge.maintenance.optimize_indexes",
+        "huf.ai.knowledge.ingestion.direct.resync_due_urls",
         "huf.ai.memory_tools.expire_stale_memory_records",
         "huf.ai.agent.chat.purge_trashed_conversations",
         "huf.ai.agent.agent_form_api.purge_draft_test_records",

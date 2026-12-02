@@ -188,6 +188,7 @@ export interface AdvancedConfigSchemaEntry {
   min?: number;
   max?: number;
   visible_when?: Record<string, unknown>;
+  secret?: boolean;
 }
 
 export async function getAdvancedConfigSchema(
@@ -315,6 +316,8 @@ const SOURCES_API = 'huf.ai.knowledge.bulk_sources_api';
 const BULK_API = 'huf.ai.knowledge.bulk_api';
 
 export type SourceKind = 'Upload' | 'Zip' | 'Directory' | 'S3' | 'SFTP';
+/** Ingestion headers also exist for Web page and Text inputs (P2-4); they are never imported from the dialog. */
+export type IngestionSourceKind = SourceKind | 'URL' | 'Text';
 
 export type IngestionStatus =
   | 'Scanning'
@@ -361,7 +364,7 @@ export interface IngestionHeader {
   error_message?: string | null;
   modified?: string;
   /** Not returned by older backends. */
-  source_kind?: SourceKind | null;
+  source_kind?: IngestionSourceKind | null;
   source_config?: Partial<{ bucket: string; prefix: string; ssh_connection: string; root_path: string; path: string }> | null;
 }
 
