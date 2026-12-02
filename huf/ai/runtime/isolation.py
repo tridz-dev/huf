@@ -185,6 +185,7 @@ HARD_BLOCK_MARKERS = (
 	"--privileged is not allowed",
 	"mounting the docker socket is not allowed",
 	"mounting the host root is not allowed",
+	"compose config is not renderable",
 )
 
 _DANGEROUS_CAPS = {
@@ -203,15 +204,54 @@ def _cap_values(norm: list[str], i: int) -> str | None:
 	return None
 
 
-def _sensitive_source(vol: str) -> bool:
-	src = vol.split(":", 1)[0]
-	if "source=" in vol or "src=" in vol:
-		m = [p.split("=", 1)[1] for p in vol.split(",") if p.startswith(("source=", "src="))]
-		src = m[0] if m else src
-	if not src.startswith("/"):
-		return False
-	src = "/" + src.strip("/")
-	return any(src == d or src.startswith(d + "/") for d in _SENSITIVE_HOST_DIRS)
+def _normalize_host_path(path: str) -> str:
+	"""Collapse //, /./, trailing slashes and .. so policy compares canonical paths."""
+	import posixpath
+
+	path = path.strip().strip("\"'")
+	if not path.startswith("/"):
+		return path
+	return "/" + posixpath.normpath("/" + path.lstrip("/")).lstrip("/")
+
+
+def _mount_sources(spec: str, is_mount: bool) -> list[tuple[str, str]]:
+	"""Parse a -v/--volume or --mount value into [(source, target)] key/value style."""
+	spec = spec.strip()
+	if is_mount:
+		kv: dict[str, str] = {}
+		for part in spec.split(","):
+			k, _, v = part.partition("=")
+			kv[k.strip().lower()] = v.strip()
+		src = kv.get("source", kv.get("src", ""))
+		dst = kv.get("target", kv.get("destination", kv.get("dst", "")))
+		if kv.get("type", "bind").lower() == "volume" and not src.startswith("/"):
+			return []
+		return [(src, dst)]
+	parts = spec.split(":")
+	return [(parts[0], parts[1] if len(parts) > 1 else "")]
+
+
+def _sensitive_source(vol: str, is_mount: bool = False) -> bool:
+	for src, _dst in _mount_sources(vol, is_mount):
+		src = _normalize_host_path(src)
+		if src.startswith("/") and any(
+			src == d or src.startswith(d + "/") for d in _SENSITIVE_HOST_DIRS
+		):
+			return True
+	return False
+
+
+def _is_host_root(vol: str, is_mount: bool) -> bool:
+	return any(_normalize_host_path(src) == "/" for src, _ in _mount_sources(vol, is_mount))
+
+
+def _has_docker_sock(vol: str, is_mount: bool) -> bool:
+	if "docker.sock" in vol.lower():
+		return True
+	return any(
+		_normalize_host_path(x).endswith("/docker.sock")
+		for x in [s for s, _ in _mount_sources(vol, is_mount)]
+	)
 
 
 def reject_docker_args(args: list[str]) -> str | None:
@@ -240,19 +280,92 @@ def reject_docker_args(args: list[str]) -> str | None:
 		if low == "--device" or low.startswith("--device=") or low.startswith("--device-cgroup-rule"):
 			return "host device passthrough is not allowed"
 		vol = None
+		is_mount = False
 		if low in ("-v", "--volume"):
-			vol = nxt
+			vol = norm[i + 1] if i + 1 < len(norm) else ""
 		elif low.startswith("--volume="):
-			vol = low.split("=", 1)[1]
-		elif low.startswith("--mount"):
-			vol = (low.split("=", 1)[1] if "=" in low else nxt)
+			vol = a.split("=", 1)[1]
+		elif low.startswith("-v") and not low.startswith("--") and len(low) > 2:
+			vol = a[2:]
+		elif low == "--mount":
+			vol, is_mount = (norm[i + 1] if i + 1 < len(norm) else ""), True
+		elif low.startswith("--mount="):
+			vol, is_mount = a.split("=", 1)[1], True
 		if vol:
-			if "docker.sock" in vol:
+			if _has_docker_sock(vol, is_mount):
 				return "mounting the docker socket is not allowed"
-			if vol.startswith("/:") or vol == "/" or "source=/," in vol or "src=/," in vol or vol.endswith("source=/"):
+			if _is_host_root(vol, is_mount):
 				return "mounting the host root is not allowed"
-			if _sensitive_source(vol):
+			if _sensitive_source(vol, is_mount):
 				return "mounting sensitive host directories is not allowed"
+	return None
+
+
+_ROOT_USERS = {"", "0", "root", "0:0", "root:root", "0:root", "root:0"}
+
+
+def reject_exec_args(args: list[str]) -> str | None:
+	"""Policy for ``docker exec`` argv (everything before the container name)."""
+	norm = [str(a) for a in args]
+	for i, a in enumerate(norm):
+		low = a.lower()
+		if low in ("--privileged", "--privileged=true") or (
+			low.startswith("-") and not low.startswith("--") and "privileged" in low
+		):
+			return "--privileged is not allowed"
+		if low in ("-u", "--user") or low.startswith("--user="):
+			val = low.split("=", 1)[1] if low.startswith("--user=") else (
+				norm[i + 1].lower() if i + 1 < len(norm) else ""
+			)
+			if val.strip() in _ROOT_USERS:
+				return "exec as root (--user) is not allowed"
+	return None
+
+
+def reject_compose_config(config: dict) -> str | None:
+	"""Apply the docker-run policy to every service of a rendered compose config.
+
+	``config`` is the output of ``docker compose config --format json``.
+	"""
+	if not isinstance(config, dict):
+		return "compose config is not renderable"
+	services = config.get("services")
+	if not isinstance(services, dict):
+		return "compose config has no services"
+	for name, svc in services.items():
+		if not isinstance(svc, dict):
+			return f"service {name}: malformed definition"
+		pref = f"service {name}: "
+		if svc.get("privileged"):
+			return pref + "--privileged is not allowed"
+		for key in ("pid", "ipc", "uts", "userns_mode", "cgroup"):
+			if str(svc.get(key, "")).lower() == "host":
+				return pref + f"{key}=host is not allowed"
+		if str(svc.get("network_mode", "")).lower() == "host":
+			return pref + "--network=host is not allowed"
+		if svc.get("devices") or svc.get("device_cgroup_rules"):
+			return pref + "host device passthrough is not allowed"
+		for cap in svc.get("cap_add") or []:
+			if str(cap).lower().removeprefix("cap_") in _DANGEROUS_CAPS:
+				return pref + f"--cap-add={str(cap).upper()} is not allowed"
+		for opt in svc.get("security_opt") or []:
+			if "unconfined" in str(opt).lower():
+				return pref + "weakening --security-opt is not allowed"
+		for vol in svc.get("volumes") or []:
+			if isinstance(vol, str):
+				spec, is_mount = vol, False
+			elif isinstance(vol, dict):
+				if str(vol.get("type", "bind")).lower() != "bind":
+					continue
+				spec, is_mount = f"type=bind,source={vol.get('source', '')},target={vol.get('target', '')}", True
+			else:
+				return pref + "malformed volume"
+			if _has_docker_sock(spec, is_mount):
+				return pref + "mounting the docker socket is not allowed"
+			if _is_host_root(spec, is_mount):
+				return pref + "mounting the host root is not allowed"
+			if _sensitive_source(spec, is_mount):
+				return pref + "mounting sensitive host directories is not allowed"
 	return None
 
 

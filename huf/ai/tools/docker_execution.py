@@ -160,6 +160,25 @@ def _check_image_allowlist(image, strict):
     return None
 
 
+def _check_compose_policy(kwargs, up_args, ssh_connection, timeout):
+    """Render `docker compose config --format json` and enforce the policy; None if OK."""
+    from huf.ai.runtime.isolation import reject_compose_config
+
+    # Reuse the global compose flags (project dir, -f, -p) of the up command.
+    base = up_args[: up_args.index("up")] + ["config", "--format", "json"]
+    try:
+        if ssh_connection:
+            result = _run_via_ssh_connection(ssh_connection, "docker " + shlex.join(base), timeout=timeout)
+        else:
+            result = _run_subprocess(_build_docker_base_cmd(kwargs) + base, timeout=timeout)
+        if not result.get("success"):
+            return "compose config is not renderable"
+        config = json.loads(result.get("output") or "")
+    except Exception:
+        return "compose config is not renderable"
+    return reject_compose_config(config)
+
+
 def _agent_profile(agent_doc):
     name = getattr(agent_doc, "execution_profile", None) if agent_doc is not None else None
     if not name:
@@ -268,9 +287,16 @@ def _handle_action(**kwargs):
                 args.extend(shlex.split(kwargs["command"]))
         elif action == "exec_container":
             args = ["exec"]
+            if kwargs.get("privileged"):
+                args.append("--privileged")
+            if kwargs.get("user"):
+                args.extend(["--user", str(kwargs["user"])])
             if kwargs.get("workdir"):
                 args.extend(["--workdir", kwargs["workdir"]])
-            args.extend([_require_value(kwargs, "container")])
+            container = _require_value(kwargs, "container")
+            if str(container).startswith("-"):
+                return {"success": False, "error": "Rejected by isolation policy: invalid container name"}
+            args.extend([container])
             args.extend(shlex.split(_require_value(kwargs, "command")))
         else:
             return {"success": False, "error": f"Unknown action: {action}"}
@@ -308,6 +334,19 @@ def _handle_action(**kwargs):
                 return {"success": False, "error": f"Rejected by isolation policy: {reason}"}
             frappe.logger("huf").warning(f"[isolation-tier] WARN docker argv: {reason}")
             frappe.log_error(title="Huf docker argv hardening (strict=0, warn-only)", message=reason)
+
+    if action == "exec_container":
+        from huf.ai.runtime.isolation import reject_exec_args
+
+        reason = reject_exec_args(args[1:args.index(kwargs["container"])])
+        if reason:
+            return {"success": False, "error": f"Rejected by isolation policy: {reason}"}
+
+    if action == "compose_up":
+        # Fail closed: render the effective config and apply the run policy per service.
+        compose_error = _check_compose_policy(kwargs, args, ssh_connection, timeout)
+        if compose_error:
+            return {"success": False, "error": f"Rejected by isolation policy: {compose_error}"}
 
     if ssh_connection:
         cmd_str = "docker " + shlex.join(args)
