@@ -11,6 +11,8 @@ Each entry is a dict with:
 from huf.ai.tools import telegram_admin_spec, telegram_tool_spec
 from huf.ai.tools.integration.registry_entries import with_service as _with_service
 from huf.ai.tools.s3.registry import S3_TOOLS
+from huf.ai.tools.registry_defs.params import p as _p
+from huf.ai.tools.registry_defs.side_effects import SIDE_EFFECT_NONE_TOOLS, SIDE_EFFECT_OVERRIDES, _with_side_effect, side_effect_classified  # noqa: F401,E501
 from huf.ai.tools.messaging.outbound_actions import flag_outbound as _flag_outbound
 from huf.ai.tools.channel_specs import CHANNEL_TOOLS, COMMERCE_TOOLS, HANDOFF_TOOLS, LMS_TOOLS  # noqa: F401 (re-exported)
 
@@ -33,16 +35,6 @@ def array_items_schema(fieldname, function_path=None):
 	if function_path is not None and not is_registry_function_path(function_path):
 		return {"type": "string"}
 	return {"type": "object"} if fieldname in OBJECT_ARRAY_PARAMS else {"type": "string"}
-
-
-def _p(name, type="string", required=False, description=""):
-	return {
-		"label": name.replace("_", " ").title(),
-		"fieldname": name,
-		"type": type,
-		"required": int(required),
-		"description": description,
-	}
 
 
 def _ask_user_description():
@@ -2849,55 +2841,6 @@ ALL_INTEGRATION_TOOLS = (
 	+ FRAPPE_CLOUD_TOOLS  # entries already declare service="frappe_cloud"
 )
 ALL_INTEGRATION_TOOLS = _flag_outbound((*ALL_INTEGRATION_TOOLS, *CHANNEL_TOOLS))
-
-
-# ---------------------------------------------------------------------------
-# Side-effect metadata (T04): none | read | write | external.
-# Used by the evaluation sandbox (huf.ai.evals.sandbox). A tool that is not
-# classified defaults to ``write`` (default-deny in eval mode); a test fails
-# when a registered tool is missing from the classification below.
-# ---------------------------------------------------------------------------
-SIDE_EFFECT_NONE_TOOLS = frozenset(
-	"render_mermaid render_chart show_artifact ask_user list_tool_groups search_tools "
-	"describe_tool_group load_tools".split()
-)
-# Tools not in flow/testrun/effects.py, classified here.
-SIDE_EFFECT_OVERRIDES = {
-	"s3_list_objects": "read", "s3_search_objects": "read", "s3_get_object_text": "read",
-	"handoff_to_human": "external", "create_lead": "write", "setup_gateway": "write",
-	"test_gateway_health": "read", "list_pairing_requests": "read", "approve_pairing_code": "write",
-	"erp_lookup_customer": "read", "erp_create_order": "write", "erp_order_status": "read",
-	"create_ticket": "write", "send_products": "external", "send_wa_flow": "external",
-	"lms_list_courses": "read", "lms_enroll": "write", "lms_my_progress": "read",
-	"lms_send_certificate": "external",
-}
-
-
-def side_effect_classified(tool_name):
-	from huf.ai.flow.testrun.effects import TOOL_EFFECTS
-
-	return (
-		tool_name in SIDE_EFFECT_NONE_TOOLS
-		or tool_name in SIDE_EFFECT_OVERRIDES
-		or tool_name in TOOL_EFFECTS
-	)
-
-
-def _with_side_effect(tools):
-	from huf.ai.flow.testrun.effects import TOOL_EFFECTS
-
-	mapping = {"reads": "read", "changes": "write", "sends": "external"}
-	out = []
-	for tool in tools:
-		name = tool.get("tool_name")
-		if name in SIDE_EFFECT_NONE_TOOLS:
-			effect = "none"
-		elif name in SIDE_EFFECT_OVERRIDES:
-			effect = SIDE_EFFECT_OVERRIDES[name]
-		else:
-			effect = mapping.get(TOOL_EFFECTS.get(name), "write")
-		out.append({**tool, "side_effect": tool.get("side_effect", effect)})
-	return out
 
 
 ALL_INTEGRATION_TOOLS = _with_side_effect(ALL_INTEGRATION_TOOLS)

@@ -1,7 +1,9 @@
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import type { KeyboardEvent } from 'react';
+import type { CSSProperties, KeyboardEvent } from 'react';
 import type { TraceNode } from './buildTree';
 import { formatMs } from './buildTree';
+
+const indentStyle = (depth: number): CSSProperties => ({ paddingLeft: depth * 16 });
 
 interface Props {
   rows: TraceNode[];
@@ -36,8 +38,8 @@ export function TraceTree({ rows, expanded, selectedId, onSelect, onToggle }: Pr
             tabIndex={selectedId === n.span.id || (!selectedId && i === 0) ? 0 : -1}
             onClick={() => onSelect(n.span.id)}
             onKeyDown={(e) => onKey(e, i)}
-            style={{ paddingLeft: n.depth * 16 }}
-            className={`flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-[13px] ${selectedId === n.span.id ? 'bg-paper-deep' : 'hover:bg-paper-deep'}`}
+            style={indentStyle(n.depth)}
+            className={`flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-ui-text ${selectedId === n.span.id ? 'bg-paper-deep' : 'hover:bg-paper-deep'}`}
           >
             <button
               type="button"

@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Textarea } from '@/components/ui/textarea';
+import { NativeSelect } from '@/components/ui/select';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Link } from 'react-router-dom';
 import { PageFrame } from '@/layouts/PageFrame';
 import { Button } from '@/components/ui/button';
@@ -16,7 +19,7 @@ import {
   type EvalResult,
   type EvalRun,
   type ImportReport,
-} from '@/services/evalApi';
+} from '@/services/eval/evalApi';
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const pct = (n?: number) => `${(n ?? 0).toFixed(1)}%`;
@@ -112,13 +115,13 @@ function DatasetsTab({ onViewRuns }: { onViewRuns: (dataset: string) => void }) 
           </div>
           <div className="space-y-2">
             <h3 className="font-medium">Import cases</h3>
-            <select aria-label="Format" value={fmt} onChange={(e) => setFmt(e.target.value as 'json' | 'csv')}>
+            <NativeSelect aria-label="Format" value={fmt} onChange={(e) => setFmt(e.target.value as 'json' | 'csv')}>
               <option value="json">JSON</option>
               <option value="csv">CSV</option>
-            </select>
-            <textarea
+            </NativeSelect>
+            <Textarea
               aria-label="Import content"
-              className="w-full rounded-md border p-2 font-mono text-xs"
+              className="font-mono text-xs"
               rows={6}
               value={content}
               onChange={(e) => setContent(e.target.value)}
@@ -216,11 +219,10 @@ function RunsTab({ dataset, compareIds, onToggleCompare }: {
             {runs.map((r) => (
               <tr key={r.name}>
                 <td>
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     aria-label={`Compare ${r.name}`}
                     checked={compareIds.includes(r.name)}
-                    onChange={() => onToggleCompare(r.name)}
+                    onCheckedChange={() => onToggleCompare(r.name)}
                   />
                 </td>
                 <td>

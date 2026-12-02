@@ -157,3 +157,39 @@ def check_parallel_nodes(
 				)
 			)
 	return errors
+
+
+def check_parallel_mode(nodes: list[dict], nodes_by_id: dict[str, dict], profile: str) -> list[ValidationError]:
+	"""Flow ``parallel`` branches and ``foreach`` ``mode: parallel`` (T05-PR2): flag on, and only thread-safe steps inside.
+
+	A Procedure's foreach is always sequential; a ``parallel`` node in a Flow is already refused by the node-type
+	allow-list while the setting is off.
+	"""
+	from huf.ai.flow.parallel import safety
+
+	errors: list[ValidationError] = []
+	if profile != "flow":
+		for node in nodes:
+			if isinstance(node, dict) and safety.is_parallel_foreach(node):
+				errors.append(
+					ValidationError(
+						"PARALLEL_BRANCH_UNSAFE", node.get("id"), "config.mode",
+						"A loop in a procedure always runs one item at a time. Remove the parallel mode.",
+					)
+				)
+		return errors
+	if not safety.uses_parallel(nodes):
+		return errors
+	if not safety.parallel_enabled():
+		return [
+			ValidationError(
+				"PARALLEL_DISABLED", node.get("id"), "config.mode",
+				"Parallel loops are turned off. Ask an admin to turn on parallel flows, or use a plain loop.",
+			)
+			for node in nodes
+			if isinstance(node, dict) and safety.is_parallel_foreach(node)
+		]
+	return [
+		ValidationError("PARALLEL_BRANCH_UNSAFE", owner, field, message[:1].upper() + message[1:] + ".")
+		for owner, field, message in safety.check_branch_nodes(nodes, nodes_by_id)
+	]

@@ -79,7 +79,7 @@ from typing import Any
 from huf.ai.graph import transforms
 from huf.ai.graph.expressions import ExpressionError, parse_expression
 from huf.ai.graph.validation import step_checks
-from huf.ai.graph.validation.parallel_checks import check_parallel_nodes
+from huf.ai.graph.validation.parallel_checks import check_parallel_mode, check_parallel_nodes
 from huf.ai.graph.checks.flow_step_checks import _check_app_trigger_on_error, _check_split_weights
 from huf.ai.graph.validation.result import GraphValidationError, ValidationError, ValidationResult
 from huf.ai.graph.validation.schema_stage import (  # noqa: F401 -- re-exported: other modules import these from here
@@ -241,7 +241,7 @@ def validate_graph(
 	errors.extend(_check_app_trigger_on_error(nodes))
 	errors.extend(_check_acyclic(graph, nodes_by_id))
 	errors.extend(check_parallel_nodes(nodes, nodes_by_id))
-	errors.extend(_check_parallel_mode(nodes, nodes_by_id, profile))
+	errors.extend(check_parallel_mode(nodes, nodes_by_id, profile))
 	errors.extend(step_checks.check_tool_ids_literal(nodes))
 	errors.extend(step_checks.check_app_node_validators(nodes, profile))
 	errors.extend(_check_transform_ops(nodes))
@@ -266,42 +266,6 @@ def validate_graph(
 			errors.extend(_check_envelope_covers_closure(graph, envelope))
 
 	return ValidationResult(ok=not errors, profile=profile, errors=tuple(errors), envelope=envelope if not errors else None)
-
-
-def _check_parallel_mode(nodes: list[dict], nodes_by_id: dict[str, dict], profile: str) -> list[ValidationError]:
-	"""Flow ``parallel`` branches and ``foreach`` ``mode: parallel`` (T05-PR2): flag on, and only thread-safe steps inside.
-
-	A Procedure's foreach is always sequential; a ``parallel`` node in a Flow is already refused by the node-type
-	allow-list while the setting is off.
-	"""
-	from huf.ai.flow.parallel import safety
-
-	errors: list[ValidationError] = []
-	if profile != "flow":
-		for node in nodes:
-			if isinstance(node, dict) and safety.is_parallel_foreach(node):
-				errors.append(
-					ValidationError(
-						"PARALLEL_BRANCH_UNSAFE", node.get("id"), "config.mode",
-						"A loop in a procedure always runs one item at a time. Remove the parallel mode.",
-					)
-				)
-		return errors
-	if not safety.uses_parallel(nodes):
-		return errors
-	if not safety.parallel_enabled():
-		return [
-			ValidationError(
-				"PARALLEL_DISABLED", node.get("id"), "config.mode",
-				"Parallel loops are turned off. Ask an admin to turn on parallel flows, or use a plain loop.",
-			)
-			for node in nodes
-			if isinstance(node, dict) and safety.is_parallel_foreach(node)
-		]
-	return [
-		ValidationError("PARALLEL_BRANCH_UNSAFE", owner, field, message[:1].upper() + message[1:] + ".")
-		for owner, field, message in safety.check_branch_nodes(nodes, nodes_by_id)
-	]
 
 
 def validate_procedure_graph(graph: dict, **kwargs: Any) -> ValidationResult:

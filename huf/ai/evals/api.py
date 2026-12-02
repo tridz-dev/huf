@@ -107,7 +107,7 @@ def _api_key_context():
 	return _resolve_api_key(frappe.request)
 
 
-def _ci_user(agent: str | None = None) -> str:
+def _verify_ci_credentials(agent: str | None = None) -> str:
 	"""Authenticate a CI caller: an API key with ``evals:run`` (and agent access), or a logged-in session."""
 	require_evals_enabled()
 	ctx = _api_key_context()
@@ -148,7 +148,7 @@ def run_evaluation(
 	"""
 	from huf.huf.doctype.evaluation_schedule.evaluation_schedule import MAX_COST_BUDGET_USD
 
-	user = _ci_user(agent)
+	user = _verify_ci_credentials(agent)
 	if not has_capability(user, "evals.write"):
 		frappe.throw(_("You do not have the {0} capability.").format("evals.write"), frappe.PermissionError)
 	wait_flag = frappe.parse_json(wait) if isinstance(wait, str) else wait
@@ -183,8 +183,8 @@ def get_evaluation_status(run: str) -> dict:
 	from huf.ai.evals.scheduler import summarize_run
 
 	agent = frappe.db.get_value("Evaluation Run", run, "agent")
-	user = _ci_user(agent)
-	if agent and not frappe.has_permission("Evaluation Run", "read", run, user=user):
+	user = _verify_ci_credentials(agent)
+	if frappe.db.exists("Evaluation Run", run) and not frappe.has_permission("Evaluation Run", "read", run, user=user):
 		frappe.throw(_("You do not have access to this evaluation run."), frappe.PermissionError)
 	original = frappe.session.user
 	frappe.set_user(user)

@@ -2,7 +2,7 @@
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
-import type { TraceContract } from '@/services/traceApi';
+import type { TraceContract } from '@/services/trace/traceApi';
 import { TraceViewer } from './TraceViewer';
 
 const base: TraceContract = { schema_version: 1, trace_id: 't', legacy: false, truncated: false, total: 2, root_id: 'a', focus_id: 'b', spans: [
