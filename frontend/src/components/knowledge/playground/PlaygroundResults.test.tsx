@@ -24,6 +24,13 @@ describe('PlaygroundResults', () => {
     expect(screen.getByText(/1 below threshold/)).toBeInTheDocument();
   });
 
+  it('labels the ordering honestly for one source versus several', () => {
+    const { rerender } = render(<PlaygroundResults {...base} minScore={null} run={response([chunk('a', 0.9)], [])} />);
+    expect(screen.getByText(/ranked by score/)).toBeInTheDocument();
+    rerender(<PlaygroundResults {...base} showSource minScore={null} run={response([chunk('a', 0.9)], [])} />);
+    expect(screen.getByText(/ranked across sources/)).toBeInTheDocument();
+  });
+
   it('shows no line without a threshold', () => {
     render(<PlaygroundResults {...base} minScore={null} run={response([chunk('a', 0.9)], [])} />);
     expect(screen.queryByTestId('threshold-line')).toBeNull();

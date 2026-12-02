@@ -77,7 +77,7 @@ export function PlaygroundResults({ run, running, error, minScore, mode, marks, 
     <div>
       <div className="mb-2.5 flex items-center gap-2 text-micro text-steel">
         <b className="font-semibold text-ink">Results</b>
-        <span>{applied ? `${MODE_LABEL[applied]} ` : mode ? 'Backend default ' : ''}· ranked by score</span>
+        <span>{applied ? `${MODE_LABEL[applied]} ` : mode ? 'Backend default ' : ''}· {showSource ? 'ranked across sources' : 'ranked by score'}</span>
       </div>
       {run.results.length === 0 && run.excluded.length === 0 ? (
         <p className="text-ui-text text-steel" data-testid="no-results">No passages came back. See the diagnostics on the right for why.</p>
