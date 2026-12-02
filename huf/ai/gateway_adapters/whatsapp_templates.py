@@ -110,10 +110,8 @@ _NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _PHONE_CLEAN_RE = re.compile(r"[\s\-().]")
 _PHONE_RE = re.compile(r"^\+[1-9]\d{4,18}$")
 _BAD_PARAM_RE = re.compile(r"[\n\r\t]| {4,}")
-_EMAIL_RE = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
-_DIGIT_RUN_RE = re.compile(r"\d{7,}")
-_SAMPLE_SEP_RE = re.compile(r"[\s\-().+]")
 
+from huf.ai.gateway_adapters.whatsapp_parts.whatsapp_template_samples import _parse_named_samples, _personal_data  # noqa: E402,F401
 from huf.ai.gateway_adapters.whatsapp_template_parts import authentication, send_params
 from huf.ai.gateway_adapters.whatsapp_template_parts import carousel as carousel_parts  # noqa: E402  (after constants: parts read them via ``wt``)
 from huf.ai.gateway_adapters.whatsapp_template_parts import limited_offer as lto_parts  # noqa: E402
@@ -181,39 +179,6 @@ def _split_samples(raw: Any) -> list[str]:
 
 def normalize_button_type(raw: Any) -> str | None:
 	return _BUTTON_ALIASES.get(str(raw or "").strip().upper().replace("-", "_"))
-
-
-def _parse_named_samples(field: str, raw: Any, errors: list[dict[str, str]]) -> dict[str, str] | None:
-	"""``{name: example}`` dict, or list of ``{name, example}`` -> ordered dict; None when absent."""
-	if raw in (None, "", [], {}):
-		return None
-	out: dict[str, str] = {}
-	if isinstance(raw, dict):
-		items = [{"name": k, "example": v} for k, v in raw.items()]
-	elif isinstance(raw, (list, tuple)):
-		items = list(raw)
-	else:
-		errors.append(_e(field, "invalid", "Named samples must be a list of {name, example} or a name->example map."))
-		return None
-	for i, item in enumerate(items):
-		if not isinstance(item, dict):
-			errors.append(_e(f"{field}[{i}]", "invalid", "Each named sample must be {name, example}."))
-			continue
-		name = str(item.get("name") or item.get("param_name") or "").strip()
-		example = item.get("example") if item.get("example") is not None else item.get("value")
-		if not name:
-			errors.append(_e(f"{field}[{i}].name", "required", "Named sample needs a name."))
-			continue
-		out[name] = str(example if example is not None else "").strip()
-	return out
-
-
-def _personal_data(field: str, value: str, errors: list[dict[str, str]]) -> None:
-	# Meta asks for examples without real customer data. The exact detector is ours.  # unverified (from memory)
-	if _EMAIL_RE.search(value) or _DIGIT_RUN_RE.search(_SAMPLE_SEP_RE.sub("", value)):
-		errors.append(
-			_e(field, "sample_looks_like_personal_data", "Samples must not look like a phone number or email address.")
-		)
 
 
 def _ttl_value(payload: dict[str, Any]) -> Any:
