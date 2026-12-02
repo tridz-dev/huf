@@ -39,6 +39,7 @@ from huf.ai.reasoning import (
 	ReasoningResolution,
 	build_reasoning_kwargs,
 	detect_model_capabilities,
+	merge_thinking_block_fragments,
 	rejects_sampling_params,
 	resolve_reasoning,
 )
@@ -2959,8 +2960,9 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                                 "content": streaming_content,
                                 "tool_calls": tool_calls_list,
                             }
-                            if accumulated_thinking_blocks:
-                                assistant_msg["thinking_blocks"] = accumulated_thinking_blocks
+                            merged_thinking = merge_thinking_block_fragments(accumulated_thinking_blocks)
+                            if merged_thinking:
+                                assistant_msg["thinking_blocks"] = merged_thinking
                             if accumulated_reasoning_content:
                                 assistant_msg["reasoning_content"] = accumulated_reasoning_content
 
