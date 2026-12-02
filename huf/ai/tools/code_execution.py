@@ -163,6 +163,9 @@ def _build_profile_snapshot(profile) -> dict:
 		"profile_name": profile.profile_name,
 		"is_builtin": bool(profile.is_builtin),
 		"approval_mode": profile.approval_mode,
+		"isolation_tier": getattr(profile, "isolation_tier", None) or "Restricted",
+		"provider": getattr(profile, "provider", None) or "local_python",
+		"pool": getattr(profile, "pool", None) or None,
 		"filesystem_policy": profile.filesystem_policy,
 		"network_policy": profile.network_policy or None,
 		"allowed_modules": _parse_json_field(profile.allowed_modules, []),
@@ -619,6 +622,9 @@ def _dispatch(
 	this one call.
 	"""
 	# 5/6. Snapshot + code hash (raw code is never stored on the audit row).
+	from huf.ai.runtime.isolation import KIND_PYTHON, assert_tier
+
+	assert_tier(profile, KIND_PYTHON, context={"tool": "code_execution"})
 	snapshot = _build_profile_snapshot(profile)
 	if wall_cap_s:
 		# A Flow step may ask for less time than its profile allows, never more.

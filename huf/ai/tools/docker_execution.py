@@ -145,7 +145,30 @@ def _run_via_ssh_connection(ssh_connection, cmd_str, timeout=DEFAULT_TIMEOUT_SEC
     finally:
         transport.close()
 
+def _agent_profile(agent_doc):
+    name = getattr(agent_doc, "execution_profile", None) if agent_doc is not None else None
+    if not name:
+        return None
+    try:
+        return frappe.get_doc("Execution Profile", name)
+    except Exception:
+        return None
+
+
 def handle_action(**kwargs):
+    # ``agent_doc`` is injected by the trusted tool builder (sdk_tools), never the model.
+    agent_doc = kwargs.pop("agent_doc", None)
+    from huf.ai.runtime.isolation import (
+        KIND_DOCKER_CLI,
+        IsolationTierError,
+        assert_tier,
+        enforcement_enabled,
+    )
+
+    try:
+        assert_tier(_agent_profile(agent_doc), KIND_DOCKER_CLI, context={"tool": "docker_execution"})
+    except IsolationTierError as exc:
+        return {"success": False, "error": str(exc)}
     action = kwargs.get("action")
     ssh_connection = kwargs.get("ssh_connection")
     if (action in DESTRUCTIVE_ACTIONS or action in COMPOSE_DESTRUCTIVE_ACTIONS) and not kwargs.get("confirm_destructive"):
@@ -232,6 +255,16 @@ def handle_action(**kwargs):
         "remove_container", "pull_image", "run_container", "exec_container",
     }:
         return {"success": False, "error": f"Unknown action: {action}"}
+
+    if action == "run_container":
+        from huf.ai.runtime.isolation import reject_docker_args
+
+        reason = reject_docker_args(args)
+        if reason:
+            if enforcement_enabled():
+                return {"success": False, "error": f"Rejected by isolation policy: {reason}"}
+            frappe.logger("huf").warning(f"[isolation-tier] WARN docker argv: {reason}")
+            frappe.log_error(title="Huf docker argv hardening (warn-only)", message=reason)
 
     if ssh_connection:
         cmd_str = "docker " + shlex.join(args)

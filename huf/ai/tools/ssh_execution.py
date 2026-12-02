@@ -133,6 +133,7 @@ def _build_policy_snapshot(agent, connection_doc, timeout_seconds: int | None) -
 	execution_timeout = int(timeout_seconds or DEFAULT_EXECUTION_TIMEOUT_S)
 	return {
 		"approval_mode": getattr(profile, "approval_mode", None) or "Ask Every Time",
+		"isolation_tier": getattr(profile, "isolation_tier", None) or "Restricted",
 		"network_policy": getattr(profile, "network_policy", None) or None,
 		"limits": {
 			"connection_timeout_seconds": DEFAULT_CONNECTION_TIMEOUT_S,
@@ -308,6 +309,9 @@ def run_ssh_command(
 		frappe.throw("A non-empty SSH command is required.", frappe.ValidationError)
 
 	agent, connection_doc, acting_user = _validate_agent_and_connection(agent_doc, connection)
+	from huf.ai.runtime.isolation import KIND_SSH, assert_tier
+
+	assert_tier(_profile_for_ssh(agent), KIND_SSH, context={"tool": "ssh", "connection": connection_doc.name})
 	policy_snapshot = _build_policy_snapshot(agent, connection_doc, timeout_seconds)
 	denial = _authorize_ssh_target(
 		connection_doc.host,

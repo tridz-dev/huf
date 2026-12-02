@@ -54,6 +54,7 @@ export function ExecutionProfileFormPage() {
       profile_name: '',
       disabled: false,
       approval_mode: 'Ask Every Time',
+      isolation_tier: 'Restricted',
       filesystem_policy: 'None',
       network_policy: '',
       allowed_modules: '["math", "json", "re", "datetime", "random", "typing"]',
@@ -132,6 +133,7 @@ export function ExecutionProfileFormPage() {
           profile_name: profile.profile_name || profile.name,
           disabled: profile.disabled === 1,
           approval_mode: profile.approval_mode || 'Ask Every Time',
+          isolation_tier: profile.isolation_tier || 'Restricted',
           filesystem_policy: profile.filesystem_policy || 'None',
           network_policy: profile.network_policy || '',
           allowed_modules: profile.allowed_modules || '[]',
@@ -225,6 +227,7 @@ export function ExecutionProfileFormPage() {
         profile_name: values.profile_name,
         disabled: values.disabled ? 1 : 0,
         approval_mode: values.approval_mode,
+        isolation_tier: values.isolation_tier,
         filesystem_policy: values.filesystem_policy,
         network_policy: values.network_policy || undefined,
         allowed_modules: values.allowed_modules,
@@ -379,6 +382,29 @@ export function ExecutionProfileFormPage() {
                         </SelectContent>
                       </Select>
                       <FormDescription>Determines whether user confirmation is required before code executes.</FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="isolation_tier"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Isolation tier</FormLabel>
+                      <Select onValueChange={field.onChange} value={field.value}>
+                        <FormControl>
+                          <SelectTrigger>
+                            <SelectValue placeholder="Select isolation tier" />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value="Trusted">Trusted</SelectItem>
+                          <SelectItem value="Restricted">Restricted</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <FormDescription>SSH and Docker tools require a Trusted profile. Untrusted needs a hardened container provider.</FormDescription>
                       <FormMessage />
                     </FormItem>
                   )}
