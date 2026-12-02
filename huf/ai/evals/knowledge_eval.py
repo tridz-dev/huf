@@ -183,7 +183,11 @@ def evaluate_case(
 		with impersonate(exp["as_user"], allowlist, run):
 			results = search(query, knowledge_sources=list(sources), top_k=k)
 	except frappe.PermissionError:
-		raise
+		# The search entry point refuses a user who cannot read the source. For a
+		# case that expects denial that refusal is the correct outcome, not an error.
+		if exp["expect"] != "denied":
+			raise
+		results = []
 	except Exception as exc:  # noqa: BLE001
 		return {"status": "Error", "metrics": {}, "failure_reasons": [str(exc)], "latency_ms": 0}
 	latency_ms = int((time.monotonic() - started) * 1000)
