@@ -23,6 +23,7 @@
   "blocking",
   "header_section",
   "http_headers",
+  "auth_profile",
   "section_break_ajuk",
   "required_permission",
   "is_read_only",
@@ -169,6 +170,13 @@
    "fieldtype": "Table",
    "label": "HTTP Headers",
    "options": "Agent Tool HTTP Header"
+  },
+  {
+   "description": "Reusable, origin-bound credential. Sent only to the profile's base URL origin.",
+   "fieldname": "auth_profile",
+   "fieldtype": "Link",
+   "label": "HTTP Auth Profile",
+   "options": "HTTP Auth Profile"
   },
   {
    "depends_on": "eval:doc.types == 'GET' || doc.types == 'POST'",
