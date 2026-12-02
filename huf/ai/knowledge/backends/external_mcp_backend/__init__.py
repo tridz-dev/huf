@@ -31,8 +31,8 @@ from frappe import _
 from huf.ai import mcp_client
 from huf.ai.knowledge.filters import NO_FILTERS, FilterSpec, check_supported, combine_scope
 
-from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
-from .external_http_backend import (
+from .. import BackendNotInitializedError, ChunkResult, KnowledgeBackend
+from ..external_http_backend import (
 	NotSupportedError,
 	_first,
 	_parse_path,

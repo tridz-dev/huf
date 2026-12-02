@@ -150,9 +150,9 @@ class TestRetrieverRerank(IntegrationTestCase):
 		_make_source(SRC_A, **_rerank_kw())
 		frappe.set_user("Guest")
 		with patch("litellm.rerank") as m:
-			out = retriever.knowledge_search("q", knowledge_source=SRC_A, top_k=2)
+			with self.assertRaises(frappe.PermissionError):
+				retriever.knowledge_search("q", knowledge_source=SRC_A, top_k=2)
 		m.assert_not_called()
-		self.assertEqual(out, [])
 
 	def test_agent_override_off_disables(self):
 		_make_source(SRC_A, **_rerank_kw())
