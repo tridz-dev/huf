@@ -130,6 +130,19 @@ class TestToolCallRows(IntegrationTestCase):
 
 
 class TestChainEndToEnd(IntegrationTestCase):
+	def setUp(self):
+		# run creation commits inside the engine, so remove what these tests wrote (other suites count rows)
+		self.addCleanup(self._purge, {n: frappe.db.count(n) for n in ("Agent Run", "Agent Flow Run")})
+
+	@staticmethod
+	def _purge(before):
+		for dt in ("Agent Run", "Agent Flow Run"):
+			extra = frappe.db.count(dt) - before[dt]
+			if extra > 0:
+				for name in frappe.get_all(dt, order_by="creation desc", limit=extra, pluck="name"):
+					frappe.db.delete(dt, {"name": name})
+		frappe.db.commit()
+
 	def test_flow_to_subflow_to_agent_run_share_trace(self):
 		from huf.ai.flow import engine
 

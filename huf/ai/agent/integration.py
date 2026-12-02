@@ -2098,17 +2098,17 @@ def _execute_agent_run(
 
     desktop_sessions.assert_hosted_pin(conversation, desktop_ctx)
     run_doc = frappe.get_doc("Agent Run", run_id)
-    from huf.ai.observability import propagation as _trace_propagation
-
-    _trace_scope = _trace_propagation.adopt_row("Agent Run", run_doc.name)
-    _trace_scope.__enter__()
-
     # Reconstruct and cache the budget (ST-09.2)
     budget = RunBudget.from_run_doc(run_doc)
     set_current_budget(budget)
     # Mark the run for its duration (ST-09.5 point a)
     frappe.flags.huf_current_agent_run_id = run_doc.name
 
+    from huf.ai.observability import propagation as _trace_propagation
+
+    # entered immediately before the try so the finally always exits it (RQ threads are reused)
+    _trace_scope = _trace_propagation.adopt_row("Agent Run", run_doc.name)
+    _trace_scope.__enter__()
     try:
         if run_doc.status in ("Queued", "Failed"):
             # Queued pickup: transition atomically. A Stop that failed the run after the drainer's
