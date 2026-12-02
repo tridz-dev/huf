@@ -183,6 +183,14 @@ export const APPROVAL_TIMEOUT_HELP =
 export const LOOP_HELP =
   "Runs the steps on the 'For each item' path once for every entry of a list, one after the other, then continues on 'When done'. Inside the loop, pick the current entry with Use data.";
 
+export const LOOP_MODE_HELP =
+  'One after the other keeps the order and can use any step. At the same time is faster for long lists, but only simple steps (transform, condition, validate) may be inside the loop.';
+
+// ─── Run in parallel ────────────────────────────────────────────────────
+
+export const PARALLEL_HELP =
+  "Every path leaving this step runs at the same time. Only simple steps (transform, condition, validate) may be inside a path. The step continues on 'When done' once the rule you choose is met.";
+
 // ─── Integrations ───────────────────────────────────────────────────────
 
 export const INTEGRATION_NEEDS: Record<string, string> = {

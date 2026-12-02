@@ -5,6 +5,7 @@ import { FieldHint } from '../../FieldHint';
 import { type ActionFormProps, Section, str } from '../formKit';
 import { useFlowContext } from '../../../../contexts/FlowContext';
 import { edgeRoute } from '../../../../services/flowSerializer';
+import { PARALLEL_HELP } from '@/lib/flow/flowHelp';
 import { PARALLEL_MAX_CONCURRENCY, parallelProblems } from '@/lib/flow-steps/parallelConfig';
 
 /** Parses a number box; an empty box is undefined so the saved setting is simply left out. */
@@ -23,7 +24,7 @@ export function ParallelForm({ nodeId, cfg, patch, f, Err }: ActionFormProps) {
   const onError = str(cfg.on_branch_error) || 'fail';
 
   return (
-    <Section title="Run in parallel" hint="All paths leaving this step run at the same time. The step continues once the rule below is met.">
+    <Section title="Run in parallel" hint={PARALLEL_HELP}>
       <div className="space-y-1" data-testid="flow-parallel-branches-count">
         <Label size="sm">Paths that run at once</Label>
         <p className="text-xs text-muted-foreground" data-testid="flow-parallel-count">

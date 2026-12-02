@@ -38,6 +38,7 @@ export type DocEventName =
 
 export type ApproverType = 'role' | 'user';
 export type ForeachItemError = 'fail' | 'skip';
+export type ForeachMode = 'sequential' | 'parallel';
 
 /** transform.op enum (huf.ai.graph.transforms.REGISTRY). */
 export type TransformOp =
@@ -225,6 +226,9 @@ export interface ForeachActionConfig {
   max_iterations?: number;
   on_item_error?: ForeachItemError;
   collect?: FlowReference;
+  /** `parallel` runs the items on worker threads (needs the parallel switch); absent means one after the other. */
+  mode?: ForeachMode;
+  max_concurrency?: number;
   item_var?: string;
   index_var?: string;
 }

@@ -22,6 +22,7 @@ import { TriggerConfig, ActionConfig } from '../../types/flow.types';
 import type { ActionOption } from '../../types/modal.types';
 import { generateWebhookSecret } from '../../lib/flow-graph/flowWebhookUi';
 import { DEFAULT_PICKER, pickerToCron } from '../../lib/flow-graph/flowSchedule';
+import { PARALLEL_ACTION, useParallelEnabled } from '../../lib/flow-graph/useParallelEnabled';
 import { CODE_RUN_ACTION } from '../../lib/flow-graph/codeFlow';
 import { defaultActionConfig } from '../../lib/flow-history/actionDefaults';
 import { useCodeFlowStatus } from '../../lib/flow-graph/useCodeFlowStatus';
@@ -57,6 +58,8 @@ export function NodeSelectionModal({
   const { status: codeStatus } = useCodeFlowStatus();
   const { canExecuteCode } = useFlowPermissions();
   const codeAvailable = Boolean(codeStatus?.available) && canExecuteCode;
+  // Run in parallel is only offered while the server's parallel switch is on.
+  const parallelOn = useParallelEnabled();
   // The channels are only needed (and only readable by flow editors) while the trigger chooser is open.
   const { types: appTypes } = useAppNodeTypes();
   const { registry } = useGatewayRegistry(open && mode === 'trigger');
@@ -86,6 +89,7 @@ export function NodeSelectionModal({
       isActionAllowed(action.id) &&
       (!actionCategory || action.category === actionCategory) &&
       (action.id !== CODE_RUN_ACTION || codeAvailable) &&
+      (action.id !== PARALLEL_ACTION || parallelOn) &&
       matches([action.name, action.description, ...(action.keywords ?? [])])
   );
 

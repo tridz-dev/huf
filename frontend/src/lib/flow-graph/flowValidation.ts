@@ -235,6 +235,8 @@ export function validateNode(node: NodeLike, edges: EdgeLike[]): FlowIssue[] {
       if (refProblem(c.items)) add('items', 'Choose the list to go through.');
       if (typeof c.max_iterations !== 'number' || c.max_iterations < 0) add('max_iterations', 'Enter the most items to go through.');
       if (c.on_item_error !== 'fail' && c.on_item_error !== 'skip') add('on_item_error', 'Choose what happens when an item fails.');
+      if (c.mode !== undefined && c.mode !== 'sequential' && c.mode !== 'parallel') add('mode', 'Choose how the items run.');
+      if (c.mode === 'parallel' && c.max_concurrency !== undefined && (!Number.isInteger(c.max_concurrency) || (c.max_concurrency as number) < 1 || (c.max_concurrency as number) > 10)) add('max_concurrency', 'Enter a whole number from 1 to 10.');
       if (refProblem(c.collect)) add('collect', 'Choose which result to collect from each item.');
       missingBranches(node, out, c, add);
       break;

@@ -10,6 +10,7 @@ import { actionOptions } from '@/data/actions';
 import { appActionOptions, useAppNodeTypes } from '@/lib/flow-graph/appNodeTypes';
 import { paletteIcon, cardIcon } from '@/components/nodes/nodeIcons';
 import { CODE_RUN_ACTION } from '@/lib/flow-graph/codeFlow';
+import { PARALLEL_ACTION, useParallelEnabled } from '@/lib/flow-graph/useParallelEnabled';
 import { useCodeFlowStatus } from '@/lib/flow-graph/useCodeFlowStatus';
 import { insertSpot } from '@/lib/flow-history/insertStep';
 import { readClipboard } from '@/lib/flow-history/flowClipboard';
@@ -66,8 +67,9 @@ export function FlowCommandPalette({ open, onOpenChange, getSelectedIds, onOpenH
   const spot = useMemo(() => (activeFlow ? insertSpot({ nodes: activeFlow.nodes, edges: activeFlow.edges }, afterId) : null), [activeFlow, afterId]);
   const afterNode = spot ? nodes.find((n) => n.id === spot.sourceId) : undefined;
   const codeAvailable = Boolean(codeStatus?.available) && canExecuteCode;
+  const parallelOn = useParallelEnabled();
   const { types: appTypes } = useAppNodeTypes();
-  const addable = [...actionOptions, ...appActionOptions(appTypes)].filter((a) => isActionAllowed(a.id) && (a.id !== CODE_RUN_ACTION || codeAvailable));
+  const addable = [...actionOptions, ...appActionOptions(appTypes)].filter((a) => isActionAllowed(a.id) && (a.id !== CODE_RUN_ACTION || codeAvailable) && (a.id !== PARALLEL_ACTION || parallelOn));
   const ordered = addable;
   const isLive = activeFlow?.status === 'active';
   const clip = open ? readClipboard() : null;

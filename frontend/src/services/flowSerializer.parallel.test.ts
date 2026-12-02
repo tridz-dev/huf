@@ -42,3 +42,20 @@ describe('parallel node round-trip', () => {
     expect(node.data.actionConfig).not.toHaveProperty('branches');
   });
 });
+
+describe('foreach parallel mode round-trip', () => {
+  it('keeps mode and max_concurrency on a loop', () => {
+    const g = {
+      schema_version: '1.0.0', profile: 'flow', fingerprint: 'x', entry: ['t'], contract: {},
+      nodes: [
+        { id: 't', type: 'trigger.webhook', config: { method: 'POST', secret: 's' }, next: 'l' },
+        { id: 'l', type: 'foreach', config: { items: { $from: 'input.xs' }, max_iterations: 10, on_item_error: 'skip', mode: 'parallel', max_concurrency: 3, body: ['b'] }, next: 'o' },
+        { id: 'b', type: 'transform', config: { op: 'set' } },
+        { id: 'o', type: 'output', config: {} },
+      ],
+    } as unknown as BackendFlowGraph;
+    const flow = deserializeFlow('f', 'F', 'Draft', g);
+    const out = serializeFlow(flow as Flow).nodes.find((n) => n.id === 'l')!;
+    expect(out.config).toMatchObject({ mode: 'parallel', max_concurrency: 3, on_item_error: 'skip', body: ['b'] });
+  });
+});
