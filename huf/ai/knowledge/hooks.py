@@ -31,14 +31,12 @@ def on_knowledge_source_updated(doc, method):
 
 def on_knowledge_input_deleted(doc, method):
 	"""Remove chunks when input is deleted."""
-	from .backends import get_backend
+	from .backend_factory import open_backend
 
 	try:
 		source = frappe.get_doc("Knowledge Source", doc.knowledge_source)
 
-		backend_class = get_backend(source.knowledge_type)
-		backend = backend_class()
-		backend.initialize(source.name, {})
+		backend = open_backend(source)
 		backend.delete_chunks(doc.name)
 
 		# Update source stats
