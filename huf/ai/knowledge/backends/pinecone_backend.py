@@ -12,6 +12,7 @@ from frappe import _
 
 from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
 from .llamaindex_base import LLAMAINDEX_AVAILABLE, LlamaIndexBackend
+from huf.ai.knowledge.library.pinecone_host import index_host_for, normalize_pinecone_host
 
 try:
 	from llama_index.vector_stores.pinecone import PineconeVectorStore
@@ -63,6 +64,7 @@ class PineconeBackend(LlamaIndexBackend, KnowledgeBackend):
 		self.dimension = 1536
 		self.cloud = "aws"
 		self.region = "us-east-1"
+		self.host = None
 		self._client = None
 
 	@classmethod
@@ -89,6 +91,17 @@ class PineconeBackend(LlamaIndexBackend, KnowledgeBackend):
 					"Pinecone serverless index name: lowercase letters, numbers, and "
 					"hyphens only (max 45 characters). Created automatically with this "
 					"source's vector dimension and cosine metric if it does not exist."
+				),
+			},
+			{
+				"key": "pinecone_host",
+				"label": "Pinecone host",
+				"type": "text",
+				"default": "",
+				"help_text": (
+					"Optional. Leave empty for Pinecone cloud. Set to host:port or "
+					"http(s)://host:port for Pinecone Local or a private endpoint "
+					"(e.g. http://localhost:5080)."
 				),
 			},
 			{
@@ -152,6 +165,7 @@ class PineconeBackend(LlamaIndexBackend, KnowledgeBackend):
 				)
 			)
 
+		self.host = normalize_pinecone_host(self.config.get("pinecone_host"))
 		self.namespace = self.config.get("pinecone_namespace") or self._default_namespace()
 
 		self.dimension = int(self.config.get("vector_dimension") or 1536)
@@ -168,12 +182,18 @@ class PineconeBackend(LlamaIndexBackend, KnowledgeBackend):
 		return f"{frappe.scrub(frappe.local.site)}_{frappe.scrub(self.knowledge_source)}"
 
 	def _create_vector_store(self) -> Any:
-		self._client = Pinecone(api_key=self.api_key)
+		self._client = Pinecone(api_key=self.api_key, **({"host": self.host} if self.host else {}))
 		self._ensure_index()
 		return PineconeVectorStore(
-			pinecone_index=self._client.Index(self.index_name),
+			pinecone_index=self._open_index(),
 			namespace=self.namespace,
 		)
+
+	def _open_index(self) -> Any:
+		if not self.host:
+			return self._client.Index(self.index_name)
+		described = _stat_get(self._client.describe_index(self.index_name), "host", None)
+		return self._client.Index(host=index_host_for(self.host, described) or self.host)
 
 	def _ensure_index(self) -> None:
 		"""Create the serverless index if missing; validate dimension if present."""

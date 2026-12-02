@@ -85,7 +85,10 @@ def _readonly_probe(ktype: str, config: dict) -> tuple[bool, str] | None:
 		key = (config.get("pinecone_api_key") or "").strip()
 		if not key:
 			frappe.throw(_("Pinecone API key is required"))
-		Pinecone(api_key=key).list_indexes()
+		from huf.ai.knowledge.library.pinecone_host import normalize_pinecone_host
+
+		host = normalize_pinecone_host(config.get("pinecone_host"))
+		Pinecone(api_key=key, **({"host": host} if host else {})).list_indexes()
 		return True, "Healthy"
 	return None
 

@@ -500,6 +500,7 @@ class TestPineconeBackend(unittest.TestCase):
 				"pinecone_namespace",
 				"pinecone_cloud",
 				"pinecone_region",
+				"pinecone_host",
 			},
 		)
 		for entry in schema:
