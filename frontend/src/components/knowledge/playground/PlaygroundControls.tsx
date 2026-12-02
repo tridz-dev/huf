@@ -1,0 +1,148 @@
+/** Left pane of the retrieval playground: query, sources, mode, Top K, min score, document filter, compare. */
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label as FieldLabel } from '@/components/ui/label';
+import { Slider } from '@/components/ui/slider';
+import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
+import type { SearchMode } from '@/services/knowledge/insightsApi';
+import { MODE_LABEL, type Variant } from './playgroundLogic';
+import type { PlaygroundState } from './usePlayground';
+
+const MODES: SearchMode[] = ['vector', 'keyword', 'hybrid'];
+
+function Label({ children, value }: { children: string; value?: string }) {
+  return (
+    <div className="mb-1.5 flex items-center justify-between text-eyebrow uppercase text-steel">
+      <span>{children}</span>
+      {value && <span className="font-mono text-meta text-ink">{value}</span>}
+    </div>
+  );
+}
+
+export function VariantFields({ v, onChange, idPrefix, supported, scoreMax, appliedMode = null }: { v: Variant; onChange: (v: Variant) => void; idPrefix: string; supported: SearchMode[] | null; scoreMax: number; appliedMode?: SearchMode | null }) {
+  // With no explicit pick the backend chooses; show the mode it actually ran so one segment is always selected.
+  const shown = v.mode ?? appliedMode;
+  return (
+    <div className="space-y-3">
+      <div>
+        <Label>Mode</Label>
+        <ToggleGroup
+          type="single"
+          value={shown ?? ''}
+          onValueChange={(m) => {
+            // Radix sends '' when the selected item is clicked again. Never drop back to an implicit
+            // default here (the button would stay lit while Run sends null); the clicked mode becomes the pick. Reset clears it.
+            const next = (m || shown) as SearchMode | null;
+            if (next && next !== v.mode) onChange({ ...v, mode: next });
+          }}
+          className="w-full"
+          aria-label="Search mode"
+        >
+          {MODES.map((m) => (
+            <ToggleGroupItem key={m} value={m} className="flex-1 border border-line data-[state=on]:border-ink data-[state=on]:bg-ink data-[state=on]:text-paper" data-testid={`${idPrefix}-mode-${m}`}>
+              {MODE_LABEL[m]}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        {supported && v.mode && !supported.includes(v.mode) && (
+          <p className="mt-1 text-micro text-steel">Not available for this backend. It runs {supported.length ? supported.map((s) => MODE_LABEL[s]).join(', ') : 'its default mode'}.</p>
+        )}
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <Label value={String(v.topK)}>Top K</Label>
+          <Slider min={1} max={20} step={1} value={[v.topK]} onValueChange={([k]) => onChange({ ...v, topK: k })} aria-label="Top K" />
+        </div>
+        <div>
+          <Label value={v.minScore == null ? 'Off' : v.minScore.toFixed(scoreMax > 1 ? 1 : 2)}>Min score</Label>
+          <Slider
+            min={0}
+            max={scoreMax}
+            step={scoreMax > 1 ? 0.5 : 0.05}
+            value={[v.minScore ?? 0]}
+            onValueChange={([s]) => onChange({ ...v, minScore: s === 0 ? null : s })}
+            aria-label="Min score"
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export interface PlaygroundControlsProps {
+  state: PlaygroundState;
+  sourceOptions: Array<{ value: string; label: string }>;
+  /** Modes the primary source's backend runs, or null before the first run. */
+  supportedModes: SearchMode[] | null;
+  /** 1 for similarity scores; the top score rounded up when the backend scores open-ended (keyword/BM25). */
+  scoreMax: number;
+}
+
+export function PlaygroundControls({ state: s, sourceOptions, supportedModes, scoreMax }: PlaygroundControlsProps) {
+  const appliedModeA = s.runA?.stats.per_source[0]?.mode_applied ?? null;
+  const appliedModeB = s.runB?.stats.per_source[0]?.mode_applied ?? null;
+  const onSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void s.run();
+  };
+  return (
+    <form onSubmit={onSubmit} className="flex h-full flex-col gap-4 p-4" aria-label="Playground settings">
+      <div>
+        <Label>Query</Label>
+        <Textarea
+          value={s.query}
+          onChange={(e) => s.setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) s.run();
+          }}
+          rows={3}
+          placeholder="Ask what an agent would ask"
+          aria-label="Query"
+          data-testid="playground-query"
+        />
+      </div>
+      <div>
+        <Label value={`${s.sources.length} of ${sourceOptions.length}`}>Sources</Label>
+        <MultiSelectCombobox
+          options={sourceOptions}
+          values={s.sources}
+          onValuesChange={(v) => s.setSources(v.length ? v : s.sources)}
+          placeholder="Choose sources"
+          searchPlaceholder="Find a source"
+        />
+      </div>
+      <VariantFields v={s.a} onChange={s.setA} idPrefix="a" supported={supportedModes} appliedMode={appliedModeA} scoreMax={scoreMax} />
+      <div>
+        <Label>Document filter</Label>
+        <Input
+          value={s.documentFilter}
+          onChange={(e) => s.setDocumentFilter(e.target.value)}
+          placeholder="Name contains"
+          aria-label="Document name contains"
+        />
+      </div>
+      <div className="rounded-lg border border-line bg-paper-deep p-3">
+        <div className="flex items-center justify-between">
+          <FieldLabel htmlFor="compare-b" className="text-ui-text font-medium text-ink">Compare variant B</FieldLabel>
+          <Switch id="compare-b" checked={s.compare} onCheckedChange={s.setCompare} />
+        </div>
+        {s.compare && (
+          <div className="mt-3">
+            <VariantFields v={s.b} onChange={s.setB} idPrefix="b" supported={supportedModes} appliedMode={appliedModeB} scoreMax={scoreMax} />
+          </div>
+        )}
+      </div>
+      <div className="mt-auto flex gap-2">
+        <Button type="submit" className="flex-1" disabled={s.running || !s.query.trim()} data-testid="run-test">
+          {s.running ? 'Running' : 'Run test'}
+        </Button>
+        <Button type="button" variant="outline" onClick={s.reset}>
+          Reset
+        </Button>
+      </div>
+    </form>
+  );
+}

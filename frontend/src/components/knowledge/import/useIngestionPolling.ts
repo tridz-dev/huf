@@ -36,6 +36,7 @@ export function useIngestionPolling(
   const [data, setData] = useState<IngestionStatusResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lost, setLost] = useState(false);
+  const [restartKey, setRestartKey] = useState(0);
   const failuresRef = useRef(0);
   const finishedRef = useRef(onFinished);
   finishedRef.current = onFinished;
@@ -87,9 +88,12 @@ export function useIngestionPolling(
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [ingestion, refresh]);
+  }, [ingestion, refresh, restartKey]);
 
-  return { data, error, refresh, lost, lostMessage: lost ? LOST_TRACK_MESSAGE : null };
+  /** Resume polling after it gave up (the Retry button on the lost-track message). */
+  const retry = useCallback(() => setRestartKey((n) => n + 1), []);
+
+  return { data, error, refresh, retry, lost, lostMessage: lost ? LOST_TRACK_MESSAGE : null };
 }
 
 /** Finds the active ingestion for a source (refresh-safe resume); re-checked when `bump` changes. */
