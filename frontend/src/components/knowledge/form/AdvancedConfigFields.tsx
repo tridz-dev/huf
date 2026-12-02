@@ -208,6 +208,7 @@ function NumberInput({ entry, value, onChange }: { entry: AdvancedConfigSchemaEn
           type="number"
           min={entry.min}
           max={entry.max}
+          placeholder={hasDefault ? String(entry.default) : undefined}
           value={raw}
           onChange={(e) => {
             setRaw(e.target.value);
