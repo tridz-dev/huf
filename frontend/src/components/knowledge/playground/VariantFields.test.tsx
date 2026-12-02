@@ -65,4 +65,10 @@ describe('VariantFields mode control', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ minScore: 0.45 }));
   });
+  it('works without any backend score meta (older server): all modes enabled, no hint', () => {
+    render(<VariantFields {...props} v={DEFAULT_VARIANT} />);
+    expect(screen.getByTestId('a-mode-vector')).not.toBeDisabled();
+    expect(screen.getByTestId('a-mode-keyword')).not.toBeDisabled();
+    expect(screen.queryByTestId('a-suggested-min')).toBeNull();
+  });
 });
