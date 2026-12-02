@@ -287,7 +287,7 @@ function ExecutionsRunsTab() {
             <div
               className={cn(
                 'text-right font-mono text-xs tabular-nums',
-                isZero ? 'text-steel-soft/60' : 'text-steel'
+                isZero ? 'text-steel-soft' : 'text-steel'
               )}
             >
               {typeof cached === 'number' ? cached.toLocaleString() : '0'}

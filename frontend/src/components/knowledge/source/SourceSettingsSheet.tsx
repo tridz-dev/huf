@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Form } from '@/components/ui/form';
 import type { AIProvider } from '@/types/agent.types';
 import type { KnowledgeSourceDoc } from '@/types/knowledge.types';
-import { BasicsFields } from '../BasicsFields';
+import { BasicsFields } from '../form/BasicsFields';
 import { GeneralTab } from '../GeneralTab';
 import type { KnowledgeSourceFormValues } from '../types';
 

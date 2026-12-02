@@ -194,7 +194,7 @@ export function SourceDocuments({
           <ResourceListSlot>
             <AttentionBanner
               count={counts.failed}
-              message={`${counts.failed.toLocaleString()} documents could not be added.`}
+              message={`${counts.failed.toLocaleString()} ${counts.failed === 1 ? 'document' : 'documents'} could not be added.`}
               action={{ label: 'Retry all', onClick: () => void retryAll(), busy: retrying }}
               secondary={{ label: 'Show them', onClick: () => onFilterChange('attention') }}
             />
