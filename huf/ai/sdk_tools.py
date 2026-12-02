@@ -665,20 +665,9 @@ def create_agent_tools(agent, model_name: str = None, desktop_ctx: dict | None =
         from huf.ai.skills.loader import load_all_skill_tools
         skill_tools = load_all_skill_tools(agent, frappe.session.user)
         if skill_tools:
-            # Skill-attached tools must not bypass the desktop ctx gate.
-            from huf.ai.tools._registry import DESKTOP_DYNAMIC_TOOL_PREFIXES, DESKTOP_TOOL_NAMES
-            # Skip names already present (an agent can attach a tool directly and
-            # via a skill); duplicate names make Anthropic reject the whole request
-            # with "tools: Tool names must be unique."
-            seen_names = {getattr(t, "name", None) for t in tools}
-            for t in skill_tools:
-                t_name = getattr(t, "name", "")
-                if t_name in DESKTOP_TOOL_NAMES or str(t_name).startswith(DESKTOP_DYNAMIC_TOOL_PREFIXES):
-                    continue
-                if t_name in seen_names:
-                    continue
-                seen_names.add(t_name)
-                tools.append(t)
+            # Skill-attached tools must not bypass the desktop ctx gate or duplicate names.
+            from huf.ai.skill_tool_merge import merge_skill_tools
+            merge_skill_tools(tools, skill_tools)
     except Exception as e:
         frappe.log_error(
             title="Skill Tool Loading Error",

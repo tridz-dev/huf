@@ -24,6 +24,7 @@ bodies cannot be set here; an administrator finishes those in the canvas.
 from __future__ import annotations
 
 import copy
+import json
 import re
 from typing import Any
 
@@ -404,12 +405,40 @@ _OPS = {
 OP_NAMES = tuple(_OPS)
 
 
+def coerce_ops(ops: Any) -> Any:
+	"""Accept what a model really sends: a list, a JSON string of a list, or a list of JSON-string items.
+
+	Anything that cannot be decoded raises :class:`PatchError` ``INVALID_OP`` with the item index.
+	"""
+	if isinstance(ops, str):
+		try:
+			ops = json.loads(ops)
+		except ValueError:
+			raise PatchError("INVALID_OP", "'ops' must be a list of operation objects (or a JSON-encoded list).") from None
+		if isinstance(ops, dict):
+			ops = [ops]
+	if not isinstance(ops, (list, tuple)):
+		return ops
+	out = []
+	for index, item in enumerate(ops):
+		if isinstance(item, str):
+			try:
+				item = json.loads(item)
+			except ValueError:
+				exc = PatchError("INVALID_OP", f"Operation {index} is a string that is not valid JSON; send an object like {{\"op\": \"add_node\", ...}}.")
+				exc.op_index = index
+				raise exc from None
+		out.append(item)
+	return out
+
+
 def apply_ops(graph: dict, ops: list, schemas: dict) -> tuple[dict, list[dict]]:
 	"""Apply ``ops`` to a deep copy of ``graph``; return ``(new_graph, applied)``.
 
 	``schemas`` is ``build_node_schemas()``. Raises :class:`PatchError` (with the failing op's index) on the first
 	problem; the caller's ``graph`` is never modified, so a failed patch changes nothing.
 	"""
+	ops = coerce_ops(ops)
 	if not isinstance(ops, list) or not ops:
 		raise PatchError("NO_OPS", "Send at least one operation.")
 	if len(ops) > MAX_OPS:

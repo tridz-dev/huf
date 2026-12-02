@@ -252,3 +252,37 @@ class TestSchemaContract(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class TestStringifiedOps(unittest.TestCase):
+	OP = {"op": "add_node", "type": "output", "id": "o", "config": {"value": "ok"}}
+
+	def test_json_string_items_are_parsed(self):
+		import json
+
+		graph, applied = apply_ops(base(), [json.dumps(self.OP)], SCHEMAS)
+		self.assertEqual(applied[0]["op"], "add_node")
+		self.assertTrue(any(n["id"] == "o" for n in graph["nodes"]))
+
+	def test_single_json_string_for_whole_list(self):
+		import json
+
+		graph, _ = apply_ops(base(), json.dumps([self.OP]), SCHEMAS)
+		self.assertTrue(any(n["id"] == "o" for n in graph["nodes"]))
+
+	def test_unparseable_item_gives_clear_error_with_index(self):
+		with self.assertRaises(PatchError) as ctx:
+			apply_ops(base(), [self.OP, "not json"], SCHEMAS)
+		self.assertEqual(code(ctx), "INVALID_OP")
+		self.assertEqual(ctx.exception.op_index, 1)
+		self.assertIn("not valid JSON", str(ctx.exception))
+
+	def test_unparseable_list_string_is_invalid_op(self):
+		with self.assertRaises(PatchError) as ctx:
+			apply_ops(base(), "{broken", SCHEMAS)
+		self.assertEqual(code(ctx), "INVALID_OP")
+
+	def test_non_object_json_item_still_invalid(self):
+		with self.assertRaises(PatchError) as ctx:
+			apply_ops(base(), ["42"], SCHEMAS)
+		self.assertEqual(code(ctx), "INVALID_OP")

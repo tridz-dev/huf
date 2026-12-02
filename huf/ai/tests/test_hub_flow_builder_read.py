@@ -211,6 +211,24 @@ class TestDiscoveryIntegration(IntegrationTestCase):
 		types = [item["type"] for item in first["items"]]
 		self.assertEqual(types, sorted(types))
 
+	def test_known_category_filters_case_insensitively(self):
+		with patch.object(frappe, "get_roles", return_value=["System Manager"]):
+			everything = flow_builder.list_flow_node_types()
+			category = everything["items"][0]["category"]
+			filtered = flow_builder.list_flow_node_types(category=category.upper())
+		self.assertTrue(filtered["items"])
+		self.assertTrue(all(i["category"] == category for i in filtered["items"]))
+
+	def test_unknown_category_is_an_error_listing_valid_ones(self):
+		with patch.object(frappe, "get_roles", return_value=["System Manager"]):
+			valid = {i["category"] for i in flow_builder.list_flow_node_types()["items"]}
+			with self.assertRaises(frappe.ValidationError) as ctx:
+				flow_builder.list_flow_node_types(category="no-such-category")
+		message = str(ctx.exception)
+		self.assertIn("no-such-category", message)
+		for name in valid:
+			self.assertIn(name, message)
+
 
 class TestFlowBuilderRegistration(IntegrationTestCase):
 	def test_every_read_tool_is_registered_with_a_handler(self):
