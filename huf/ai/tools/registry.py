@@ -464,6 +464,8 @@ def sync_discovered_tools(apps_to_scan=None, use_cache=True):
             }
             if d.get("required_roles"):
                 payload["required_roles"] = d["required_roles"]
+            if d.get("requires_confirmation"):
+                payload["requires_confirmation"] = 1
             
             if tool_name in existing_tools:
                 to_update.append((existing_tools[tool_name], payload))

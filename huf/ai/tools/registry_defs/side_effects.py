@@ -20,6 +20,9 @@ SIDE_EFFECT_OVERRIDES = {
 	"create_ticket": "write", "send_products": "external", "send_wa_flow": "external",
 	"lms_list_courses": "read", "lms_enroll": "write", "lms_my_progress": "read",
 	"lms_send_certificate": "external",
+	# Flow Builder write tools create or change Flow documents (eval mode must deny them).
+	"create_flow_draft": "write", "update_flow_draft": "write", "fork_flow_to_draft": "write",
+	"preview_flow_publish": "read", "publish_flow_draft": "write",
 }
 
 

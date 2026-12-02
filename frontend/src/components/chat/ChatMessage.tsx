@@ -24,6 +24,7 @@ import { Video } from '@/components/ai-elements/video';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { MessageType } from './types';
 import { ToolConfirmationCard } from './confirmation/ToolConfirmationCard';
+import { renderFlowBuilderResult } from './flow-builder-cards';
 import { parseConfirmationRequest, type ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
 import { MessageContentWithArtifacts } from './MessageContentWithArtifacts';
 import { ChatAttachmentCard } from './ChatAttachmentCard';
@@ -185,6 +186,9 @@ export function ChatMessage({
     // N06: a persisted `confirmation_request` Tool Result renders as an inline
     // approval card, regardless of the tool-details toggle (approvals must be seen).
     if (message.kind === 'Tool Result') {
+        const flowCard = renderFlowBuilderResult(message.versions[0]?.content)
+            ?? renderFlowBuilderResult(message.tools?.[0]?.result);
+        if (flowCard) return <div className="flex w-full flex-col">{flowCard}</div>;
         const parsed = parseConfirmationRequest(message.versions[0]?.content)
             ?? parseConfirmationRequest(message.tools?.[0]?.result);
         if (parsed) {
