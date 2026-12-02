@@ -105,7 +105,9 @@ class TestJsProgram(unittest.TestCase):
 		self.assertEqual(ce.split_js_output(proc.stdout, "MK:"), ("hi\n", {"n": 42}, True))
 
 
-class TestJsRules(CodeFlowBase):
+class JsSiteConfig(CodeFlowBase):
+	"""Base: JavaScript + docker switches on for the test, restored afterwards (no tests of its own)."""
+
 	def setUp(self):
 		super().setUp()
 		self._js_before = frappe.conf.get("huf_js_execution_enabled")
@@ -122,6 +124,8 @@ class TestJsRules(CodeFlowBase):
 		frappe.conf.huf_docker_image_allowlist = self._allow_before
 		super().tearDown()
 
+
+class TestJsRules(JsSiteConfig):
 	def test_js_switch_off_by_default(self):
 		frappe.conf.huf_js_execution_enabled = None
 		self.assertFalse(code_node.js_switch_on())
@@ -234,7 +238,7 @@ class TestJsRules(CodeFlowBase):
 
 
 @unittest.skipUnless(_docker_node_ready(), "docker or the node image is not available")
-class TestJavaScriptLive(TestJsRules):
+class TestJavaScriptLive(JsSiteConfig):
 	"""End to end on a real bench with real node containers."""
 
 	def test_js_step_returns_result_and_stdout(self):
