@@ -328,6 +328,13 @@ class SQLiteFTSBackend(KnowledgeBackend):
 			conn.execute("DELETE FROM chunks")
 			conn.execute("INSERT INTO chunks_fts(chunks_fts) VALUES('rebuild')")
 
+	def destroy(self) -> None:
+		"""Delete the SQLite file(s) including WAL/SHM side files."""
+		from .storage_cleanup import remove_sqlite_files
+
+		remove_sqlite_files(self.db_path)
+
+
 	def get_stats(self) -> dict[str, Any]:
 		"""Get database statistics."""
 		stats = {

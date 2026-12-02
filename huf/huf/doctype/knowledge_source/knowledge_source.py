@@ -137,17 +137,25 @@ class KnowledgeSource(Document):
 		self.set_defaults()
 
 	def on_trash(self):
-		# Delete SQLite artifact file
-		if self.sqlite_file:
-			try:
-				file_doc = frappe.get_doc("File", {"file_url": self.sqlite_file})
-				# System-level cleanup during knowledge source deletion; permissions were already verified by Frappe controller lifecycle.
-				file_doc.delete(ignore_permissions=True)
-			except Exception:
-				pass
+		# Frappe runs on_trash BEFORE the link check: stay non-destructive, only snapshot.
+		from huf.ai.knowledge.teardown import snapshot_teardown
 
-		# Delete all related inputs
-		frappe.db.delete("Knowledge Input", {"knowledge_source": self.name})
+		self.flags.teardown_snapshot = snapshot_teardown(self)
+
+	def after_delete(self):
+		# Reached only once the delete is certain (links checked, row removed).
+		from huf.ai.knowledge.teardown import delete_dependents, delete_index_file, run_teardown
+
+		delete_dependents(self.name)
+		delete_index_file(self)
+		snapshot = self.flags.get("teardown_snapshot")
+		if snapshot:
+			run_teardown(snapshot)
+
+	def after_rename(self, old, new, merge=False):
+		from huf.ai.knowledge.teardown import rename_local_storage
+
+		rename_local_storage(old, new)
 
 
 @frappe.whitelist()

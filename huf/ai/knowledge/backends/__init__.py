@@ -85,6 +85,14 @@ class KnowledgeBackend(ABC):
 		"""Clear all chunks from the backend."""
 		pass
 
+	def destroy(self) -> None:
+		"""Remove the source's index entirely (chunk text and vectors).
+
+		Default: clear the backend's data. Local-file backends delete their files or
+		directory; external stores drop only this source's collection/namespace/rows.
+		"""
+		self.clear()
+
 	@abstractmethod
 	def get_stats(self) -> dict[str, Any]:
 		"""Get backend statistics (chunk count, size, etc.)."""
