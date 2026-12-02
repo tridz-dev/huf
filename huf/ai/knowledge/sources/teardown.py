@@ -11,14 +11,14 @@ import os
 import frappe
 from frappe.utils import get_files_path
 
-from .backends.storage_cleanup import remove_path, remove_sqlite_files
+from huf.ai.knowledge.backends.storage_cleanup import remove_path, remove_sqlite_files
 
 
 def snapshot_teardown(source) -> dict:
 	"""Capture what cleanup needs while the document and its secrets still exist."""
 	config = None
 	try:
-		from .indexer import _build_backend_config
+		from huf.ai.knowledge.indexer import _build_backend_config
 
 		config = _build_backend_config(source)
 	except Exception as exc:
@@ -56,7 +56,7 @@ def run_teardown(snapshot: dict) -> list[str]:
 	# 1. Ask the backend (covers external stores: collection / namespace / table rows).
 	if snapshot.get("config") is not None and snapshot.get("knowledge_type"):
 		try:
-			from .backends import get_backend
+			from huf.ai.knowledge.backends import get_backend
 
 			backend = get_backend(snapshot["knowledge_type"])()
 			backend.initialize(name, snapshot["config"])
