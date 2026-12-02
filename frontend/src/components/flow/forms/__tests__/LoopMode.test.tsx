@@ -6,7 +6,10 @@ vi.mock('@/contexts/FlowContext', async () => (await import('./formTestKit')).co
 vi.mock('@/hooks/flow/useFlowPermissions', async () => (await import('./formTestKit')).permissionsMock());
 vi.mock('@/services/flow/catalogApi', async () => (await import('./formTestKit')).catalogMock());
 const getAgentSettings = vi.fn();
-vi.mock('@/services/agentSettingsApi', () => ({ getAgentSettings: (...a: unknown[]) => getAgentSettings(...a) }));
+vi.mock('@/lib/frappe-sdk', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  call: { get: (...a: unknown[]) => getAgentSettings(...a) },
+}));
 
 import { resetParallelEnabled } from '@/lib/flow-graph/useParallelEnabled';
 import { LoopForm } from '../LoopForm';
@@ -22,7 +25,7 @@ afterEach(() => {
 
 describe('LoopForm mode toggle', () => {
   it('is hidden while the parallel switch is off', async () => {
-    getAgentSettings.mockResolvedValue({ flow_parallel_enabled: 0 });
+    getAgentSettings.mockResolvedValue({ message: { enabled: false } });
     renderForm(LoopForm, { type: 'foreach' });
     await screen.findByTestId('flow-hint-loop-items');
     expect(screen.queryByTestId('flow-loop-mode-group')).toBeNull();
@@ -36,7 +39,7 @@ describe('LoopForm mode toggle', () => {
   });
 
   it('switches to parallel with a concurrency box and back to sequential', async () => {
-    getAgentSettings.mockResolvedValue({ flow_parallel_enabled: 1 });
+    getAgentSettings.mockResolvedValue({ message: { enabled: true } });
     renderForm(LoopForm, { type: 'foreach' });
     const par = await screen.findByTestId('flow-loop-mode-parallel');
     expect(screen.getByTestId('flow-loop-mode-sequential').getAttribute('aria-checked')).toBe('true');
@@ -50,7 +53,7 @@ describe('LoopForm mode toggle', () => {
   });
 
   it('keeps showing the choice for a loop that is already parallel', async () => {
-    getAgentSettings.mockResolvedValue({ flow_parallel_enabled: 0 });
+    getAgentSettings.mockResolvedValue({ message: { enabled: false } });
     renderForm(LoopForm, { type: 'foreach', mode: 'parallel' });
     expect((await screen.findByTestId('flow-loop-mode-parallel')).getAttribute('aria-checked')).toBe('true');
   });
