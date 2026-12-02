@@ -77,11 +77,11 @@ export function useFlowHeaderActions() {
     setShowPublish(true);
   };
 
-  const confirmPublish = async () => {
+  const confirmPublish = async (note?: string) => {
     if (!activeFlow) return;
     setIsPublishing(true);
     try {
-      await setFlowPublished(activeFlow.id, true);
+      await setFlowPublished(activeFlow.id, true, note);
       const trigger = activeFlow.nodes.find((n) => n.data.nodeType === 'trigger')?.data.triggerConfig;
       const toastText = publishedToast(startSummary(trigger, activeFlow.id, window.location.origin));
       toast.success(toastText.title, { description: toastText.description });

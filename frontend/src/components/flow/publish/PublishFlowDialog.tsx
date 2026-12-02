@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { DialogScrollBody, DialogScrollContent, DialogScrollFooter, DialogScrollHeader } from '@/components/ui/dialog-scroll';
 import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
 import { CopyField } from '@/components/ui/copy-field';
 import { connectPath, integrationForTool, toolLabel, useIntegrationStatus } from '@/lib/flow/flowIntegrations';
 import { startSummary } from '@/lib/flow-list/flowPublishSummary';
@@ -25,7 +27,8 @@ interface PublishFlowDialogProps {
   /** Steps that are not finished or have a problem. */
   problems: PublishProblem[];
   publishing: boolean;
-  onConfirm: () => void;
+  /** Receives the optional version note (trimmed; undefined when left empty). */
+  onConfirm: (note?: string) => void;
 }
 
 /**
@@ -35,6 +38,7 @@ interface PublishFlowDialogProps {
 export function PublishFlowDialog({
   open, onOpenChange, flowId, flowName, trigger, steps, problems, publishing, onConfirm,
 }: PublishFlowDialogProps) {
+  const [note, setNote] = useState('');
   const status = useIntegrationStatus();
   const start = startSummary(trigger, flowId, window.location.origin);
 
@@ -79,6 +83,19 @@ export function PublishFlowDialog({
             </p>
           </div>
 
+          <div className="grid gap-1.5">
+            <label htmlFor="flow-publish-note" className="text-sm font-medium text-foreground">Version note (optional)</label>
+            <Textarea
+              id="flow-publish-note"
+              value={note}
+              maxLength={1000}
+              rows={2}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="What changed in this version?"
+              data-testid="flow-publish-note"
+            />
+          </div>
+
           {hasWarnings && (
             <div className="grid gap-2 rounded-lg border border-warning/40 bg-warning-tint p-3" role="alert" data-testid="flow-publish-warnings">
               <p className="flex items-center gap-2 text-sm font-medium text-foreground">
@@ -108,7 +125,7 @@ export function PublishFlowDialog({
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)} disabled={publishing} data-testid="flow-publish-cancel">
             Cancel
           </Button>
-          <Button size="sm" className="gap-2" onClick={onConfirm} disabled={publishing} data-testid="flow-publish-confirm">
+          <Button size="sm" className="gap-2" onClick={() => onConfirm(note.trim() || undefined)} disabled={publishing} data-testid="flow-publish-confirm">
             {publishing && <Loader2 className="h-4 w-4 animate-spin" />}
             {hasWarnings ? 'Publish anyway' : 'Publish'}
           </Button>

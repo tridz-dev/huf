@@ -310,9 +310,9 @@ export async function getTriggerDoctypeInfo(doctype: string): Promise<{ doctype:
 }
 
 /** Publish a flow (status Active): its triggers start firing. */
-export async function publishFlow(flowId: string): Promise<{ flow_id: string; status: string }> {
+export async function publishFlow(flowId: string, note?: string): Promise<{ flow_id: string; status: string }> {
     try {
-        const result = await call.post('huf.ai.flow.api.publish_flow', { flow_id: flowId });
+        const result = await call.post('huf.ai.flow.api.publish_flow', note ? { flow_id: flowId, note } : { flow_id: flowId });
         return result.message as { flow_id: string; status: string };
     } catch (error) {
         handleFrappeError(error, `Error publishing flow ${flowId}`);

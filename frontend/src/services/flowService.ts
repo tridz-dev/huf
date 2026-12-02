@@ -227,10 +227,10 @@ class FlowService {
   }
 
   /** Publish (status Active) or unpublish (back to Draft) a flow, then mirror the status in the cache. */
-  async setPublished(id: string, published: boolean): Promise<Flow | null> {
+  async setPublished(id: string, published: boolean, note?: string): Promise<Flow | null> {
     if (published) {
       try {
-        await apiPublishFlow(id);
+        await apiPublishFlow(id, note);
       } catch (error) {
         reportToHost('guest.error', { code: 'publish_refused', flow_id: id });
         throw error;
