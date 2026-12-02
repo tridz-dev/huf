@@ -80,7 +80,7 @@ _CHANGES = (
 ).split()
 
 # Names not in the lists above that still read: flow tools that only look at a run.
-_READS += ["get_flow_run", "propose_procedure"]
+_READS += ["get_flow_run", "propose_procedure", "get_flow_run_trace", "diagnose_flow_run", "get_agent_run_trace"]
 
 TOOL_EFFECTS: dict[str, str] = {
 	**dict.fromkeys(_CHANGES, CHANGES),

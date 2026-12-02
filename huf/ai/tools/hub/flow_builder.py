@@ -259,3 +259,176 @@ def _agent_gap(agent_name):
 	except (frappe.DoesNotExistError, frappe.PermissionError):
 		return "AGENT_NOT_ACCESSIBLE"
 	return "AGENT_DISABLED" if agent.get("disabled") else None
+
+
+TRACE_ROWS = 50
+TRACE_TEXT = 300
+
+
+def _json_graph(raw) -> dict:
+	graph = frappe.parse_json(raw) if isinstance(raw, str) and raw else (raw or {})
+	return graph if isinstance(graph, dict) else {}
+
+
+def _readable_run(flow_run_id):
+	"""The run when the caller may read it (same guards as ``get_flow_run``); otherwise "not found" or refused."""
+	from huf.ai.flow.app_scope.api_guards import guard_run
+	from huf.ai.flow.runs.access import require_run_access
+
+	if not flow_run_id or not frappe.db.exists("Agent Flow Run", flow_run_id):
+		frappe.throw(_("Run not found"), frappe.DoesNotExistError)
+	guard_run(flow_run_id, "view")
+	require_run_access(flow_run_id, "read")
+	return frappe.get_doc("Agent Flow Run", flow_run_id)
+
+
+def _run_tool_calls(flow_run_id) -> list[dict]:
+	"""This run's tool-call rows, earliest first, bounded. Arguments and results are never read."""
+	return frappe.get_all(
+		"Agent Tool Call",
+		filters={"flow_run": flow_run_id},
+		fields=["flow_node_id", "tool", "status", "error_message", "effect_class", "exit_status", "duration_ms"],
+		order_by="started_at asc, creation asc",
+		limit_page_length=TRACE_ROWS,
+	)
+
+
+def _clip(text) -> str | None:
+	from huf.ai.flow.support.pii import mask_text
+
+	if not text:
+		return None
+	masked = mask_text(str(text)) or ""
+	return masked if len(masked) <= TRACE_TEXT else masked[: TRACE_TEXT - 1] + "…"
+
+
+def _run_summary(doc) -> dict:
+	return {
+		"flow_run_id": doc.name,
+		"flow_id": doc.flow_id,
+		"flow_version": doc.flow_version,
+		"status": doc.status,
+		"run_mode": doc.run_mode,
+		"trigger_type": doc.trigger_type,
+		"current_node_id": doc.current_node_id,
+		"started_at": str(doc.started_at) if doc.started_at else None,
+		"completed_at": str(doc.completed_at) if doc.completed_at else None,
+		"last_error": _clip(doc.last_error),
+	}
+
+
+def get_flow_run_trace(flow_run_id=None, **_kwargs):
+	"""Run summary plus the per-step tool-call trace (status, effect, duration, masked error). Read-only."""
+	_require_flow_builder()
+	doc = _readable_run(flow_run_id)
+	titles = _step_titles(doc.flow_id)
+	steps = [
+		{
+			"node_id": row.flow_node_id,
+			"step": titles.get(row.flow_node_id) or row.flow_node_id,
+			"tool": row.tool,
+			"status": row.status,
+			"effect_class": row.effect_class,
+			"exit_status": row.exit_status,
+			"duration_ms": row.duration_ms,
+			"error": _clip(row.error_message),
+		}
+		for row in _run_tool_calls(doc.name)
+	]
+	return {"ok": True, "run": _run_summary(doc), "steps": steps, "truncated": len(steps) >= TRACE_ROWS}
+
+
+def _step_titles(flow_id) -> dict:
+	from huf.ai.graph.error_copy import step_title
+
+	raw = frappe.db.get_value("Flow Definition", flow_id, "definition_json") if flow_id else None
+	graph = _json_graph(raw)
+	nodes = graph.get("nodes") if isinstance(graph.get("nodes"), list) else []
+	return {n["id"]: step_title(n, n["id"]) for n in nodes if isinstance(n, dict) and n.get("id")}
+
+
+def diagnose_flow_run(flow_run_id=None, **_kwargs):
+	"""Why a run failed: failed step, plain cause, evidence, and a fix only when exact. Proposed ops are validated
+	against the flow before they are offered. Read-only; nothing is applied."""
+	from huf.ai.flow.builder import diagnosis
+	from huf.ai.flow.builder import patch as patch_engine
+	from huf.ai.flow.support.node_schemas import build_node_schemas
+
+	_require_flow_builder()
+	doc = _readable_run(flow_run_id)
+	graph = _json_graph(frappe.db.get_value("Flow Definition", doc.flow_id, "definition_json"))
+	run = {
+		"name": doc.name,
+		"status": doc.status,
+		"last_error": _clip(doc.last_error),
+		"current_node_id": doc.current_node_id,
+	}
+	calls = [
+		{
+			"flow_node_id": row.flow_node_id,
+			"tool": row.tool,
+			"status": row.status,
+			"error_message": _clip(row.error_message),
+		}
+		for row in _run_tool_calls(doc.name)
+	]
+	result = diagnosis.diagnose(run, calls, graph)
+	ops = result["suggested_patch"]["ops"]
+	if ops:
+		try:
+			patch_engine.apply_ops(graph, ops, build_node_schemas())
+		except patch_engine.PatchError:
+			ops = []
+	result["suggested_patch"] = {"ops": ops}
+	result["flow_run_id"] = doc.name
+	return result
+
+
+AGENT_RUN_ROWS = 50
+
+
+def get_agent_run_trace(run_id=None, **_kwargs):
+	"""An Agent Run's status, error and its tool calls (masked, bounded). Same visibility rule as ``get_agent_run_status``."""
+	from huf.ai.agent.access import assert_agent_access
+	from huf.permissions import has_capability
+
+	_require_flow_builder()
+	if not run_id or not frappe.db.exists("Agent Run", run_id):
+		frappe.throw(_("Agent run not found"), frappe.DoesNotExistError)
+	run = frappe.get_doc("Agent Run", run_id)
+	assert_agent_access(frappe.get_doc("Agent", run.agent), user=frappe.session.user)
+	owner = frappe.db.get_value("Agent Conversation", run.conversation, "owner") if run.conversation else run.owner
+	caller = frappe.session.user
+	if caller != owner and "System Manager" not in frappe.get_roles(caller) and not has_capability(caller, "agent.view_all"):
+		frappe.throw(_("Not permitted to view this run"), frappe.PermissionError)
+	calls = frappe.get_all(
+		"Agent Tool Call",
+		filters={"agent_run": run.name},
+		fields=["tool", "status", "error_message", "exit_status", "duration_ms"],
+		order_by="started_at asc, creation asc",
+		limit_page_length=AGENT_RUN_ROWS,
+	)
+	return {
+		"ok": True,
+		"run": {
+			"agent_run_id": run.name,
+			"agent": run.agent,
+			"status": run.status,
+			"error_code": run.error_code,
+			"error": _clip(run.error_message),
+			"round_count": run.round_count,
+			"start_time": str(run.start_time) if run.start_time else None,
+			"end_time": str(run.end_time) if run.end_time else None,
+		},
+		"tool_calls": [
+			{
+				"tool": c.tool,
+				"status": c.status,
+				"exit_status": c.exit_status,
+				"duration_ms": c.duration_ms,
+				"error": _clip(c.error_message),
+			}
+			for c in calls
+		],
+		"truncated": len(calls) >= AGENT_RUN_ROWS,
+	}

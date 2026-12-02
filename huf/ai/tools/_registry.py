@@ -2562,6 +2562,40 @@ FLOW_BUILDER_TEST_TOOLS = [
 	},
 ]
 
+# Flow diagnosis (T06-PR8): read-only traces of a failed run and a validated fix proposal. Nothing is applied here.
+FLOW_BUILDER_DIAGNOSIS_TOOLS = [
+	{
+		"tool_name": "get_flow_run_trace",
+		"description": (
+			"Get a flow run's summary and its per-step tool trace (status, effect, duration, masked error), "
+			"up to 50 steps. Needs read access to the run. Read-only."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.get_flow_run_trace",
+		"category": "Flow Builder",
+		"parameters": [_p("flow_run_id", required=True, description="Flow run id")],
+	},
+	{
+		"tool_name": "diagnose_flow_run",
+		"description": (
+			"Explain why a flow run failed: the failed step, a plain cause, the evidence, and a suggested "
+			"update_flow_draft operation only when the fix is exact. Says so when there is no automatic fix. Read-only."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.diagnose_flow_run",
+		"category": "Flow Builder",
+		"parameters": [_p("flow_run_id", required=True, description="Flow run id")],
+	},
+	{
+		"tool_name": "get_agent_run_trace",
+		"description": (
+			"Get an agent run's status, error and tool calls (masked, up to 50). Visible to the run's owner, "
+			"System Managers and users with agent.view_all. Read-only."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.get_agent_run_trace",
+		"category": "Flow Builder",
+		"parameters": [_p("run_id", required=True, description="Agent Run id")],
+	},
+]
+
 SOLUTION_ASSET_TOOLS = [
 	{
 		"tool_name": "propose_procedure",
@@ -3081,6 +3115,7 @@ ALL_INTEGRATION_TOOLS = (
 	+ BUILDER_TOOLS
 	+ FLOW_BUILDER_READ_TOOLS
 	+ FLOW_BUILDER_WRITE_TOOLS
+	+ FLOW_BUILDER_DIAGNOSIS_TOOLS
 	+ FLOW_BUILDER_TEST_TOOLS
 	+ SOLUTION_ASSET_TOOLS
 	+ FLOW_BUILDER_PUBLISH_TOOLS
