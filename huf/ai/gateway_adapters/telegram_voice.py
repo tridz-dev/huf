@@ -19,7 +19,7 @@ from typing import Any
 import frappe
 
 from huf.ai.whatsapp import send_file
-from huf.ai.whatsapp import voice_reply as wv
+from huf.ai.whatsapp.support import voice_reply as wv
 
 VOICE_ONLY = wv.VOICE_ONLY
 TEXT_AND_VOICE = wv.TEXT_AND_VOICE
