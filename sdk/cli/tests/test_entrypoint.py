@@ -9,8 +9,9 @@ def test_module_entrypoint_version():
 
 def test_timeout_exit_code_from_cause():
     import httpx
-    from huf_cli.output import TIMEOUT, exit_code_for
     from huf_sdk.errors import HufConnectionError
+
+    from huf_cli.output import TIMEOUT, exit_code_for
 
     exc = HufConnectionError("ReadTimeout")
     exc.__cause__ = httpx.ReadTimeout("")
