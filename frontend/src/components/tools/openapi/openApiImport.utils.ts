@@ -1,4 +1,4 @@
-import type { OpenApiKind, OpenApiOperation } from '@/services/openApiImportApi';
+import type { OpenApiKind, OpenApiOperation } from '@/services/openapi/openApiImportApi';
 
 export const UNTAGGED = 'untagged';
 

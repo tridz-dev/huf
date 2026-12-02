@@ -12,7 +12,7 @@ import {
   type CatalogueEntry,
   type CatalogueResponse,
   type InstalledPlugin,
-} from '@/services/extensionsApi';
+} from '@/services/extensions/extensionsApi';
 
 export { ExtensionsPage };
 export default ExtensionsPage;

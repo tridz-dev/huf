@@ -11,7 +11,7 @@ vi.mock('@/lib/frappe-sdk', async (orig) => ({
   call: { get: (...a: unknown[]) => getAgentSettings(...a) },
 }));
 
-import { resetParallelEnabled } from '@/lib/flow-graph/useParallelEnabled';
+import { resetParallelEnabled } from '@/hooks/flow/useParallelEnabled';
 import { LoopForm } from '../LoopForm';
 import { latest, renderForm } from './formTestKit';
 

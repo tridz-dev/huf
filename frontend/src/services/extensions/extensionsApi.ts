@@ -38,7 +38,7 @@ const M = 'huf.ai.plugins';
 
 export async function getCatalogue(refresh = false): Promise<CatalogueResponse> {
   try {
-    const r = await call.get(`${M}.catalogue.get_catalogue`, { refresh: refresh ? 1 : 0 });
+    const r = await call.post(`${M}.catalogue.get_catalogue`, { refresh: refresh ? 1 : 0 });
     return r.message as CatalogueResponse;
   } catch (e) {
     return handleFrappeError(e, 'Load extensions catalogue');

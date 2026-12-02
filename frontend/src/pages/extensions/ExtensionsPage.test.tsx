@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CatalogueEntry, CatalogueResponse } from '@/services/extensionsApi';
+import type { CatalogueEntry, CatalogueResponse } from '@/services/extensions/extensionsApi';
 
 const entry = (o: Partial<CatalogueEntry>): CatalogueEntry => ({
   id: 'a.b', type: 'integration_package', version: '1.0.0', revoked: false, compatible: true,
@@ -9,7 +9,7 @@ const entry = (o: Partial<CatalogueEntry>): CatalogueEntry => ({
 });
 const state: { cat: CatalogueResponse } = { cat: { configured: true, plugins: [], install_mode: 'warn_unsigned', installs_enabled: true } };
 const install = vi.fn(() => Promise.resolve({}));
-vi.mock('@/services/extensionsApi', () => ({
+vi.mock('@/services/extensions/extensionsApi', () => ({
   getCatalogue: vi.fn(() => Promise.resolve(state.cat)),
   getInstalledPlugins: vi.fn(() => Promise.resolve([{ name: 'x.y', plugin_type: 'integration_package', version: '1.0.0', status: 'Pending Approval', source: 'catalogue' }])),
   installFromCatalogue: (...a: unknown[]) => (install as (...x: unknown[]) => unknown)(...a),

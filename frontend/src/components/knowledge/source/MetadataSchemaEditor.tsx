@@ -1,4 +1,8 @@
 import { useEffect, useState } from 'react';
+import { Textarea } from '@/components/ui/textarea';
+import { NativeSelect } from '@/components/ui/select';
+import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Plus, Save, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -74,16 +78,16 @@ export function MetadataSchemaEditor({ knowledgeSource, canWrite }: Props) {
         <div key={i} className="grid gap-2 rounded-md border p-3 sm:grid-cols-3" data-testid="metadata-field-row">
           <Input aria-label="Field name" placeholder="field_name" value={f.fieldname} disabled={!canWrite}
             onChange={(e) => update(i, { fieldname: e.target.value })} />
-          <select aria-label="Type" className="h-9 rounded-md border bg-background px-2 text-sm" value={f.type} disabled={!canWrite}
+          <NativeSelect aria-label="Type" value={f.type} disabled={!canWrite}
             onChange={(e) => update(i, { type: e.target.value as MetadataField['type'], allowed_values: [], operators: [] })}>
             {FIELD_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-          </select>
+          </NativeSelect>
           <div className="flex items-center gap-2">
-            <label className="flex items-center gap-1 text-sm">
-              <input type="checkbox" checked={!!f.required} disabled={!canWrite}
-                onChange={(e) => update(i, { required: e.target.checked ? 1 : 0 })} />
+            <Label className="flex items-center gap-1">
+              <Checkbox checked={!!f.required} disabled={!canWrite}
+                onCheckedChange={(v) => update(i, { required: v === true ? 1 : 0 })} />
               Required
-            </label>
+            </Label>
             {canWrite && (
               <Button type="button" variant="ghost" size="icon" aria-label="Remove field"
                 onClick={() => setFields(fields.filter((_, idx) => idx !== i))}>
@@ -92,7 +96,7 @@ export function MetadataSchemaEditor({ knowledgeSource, canWrite }: Props) {
             )}
           </div>
           {f.type === 'enum' && (
-            <textarea aria-label="Allowed values" className="rounded-md border bg-background p-2 text-sm sm:col-span-3"
+            <Textarea aria-label="Allowed values" className="sm:col-span-3"
               placeholder="One allowed value per line" rows={3} disabled={!canWrite}
               defaultValue={f.allowed_values.join('\n')}
               onChange={(e) => update(i, { allowed_values: parseAllowedValues(e.target.value) })} />
@@ -103,10 +107,10 @@ export function MetadataSchemaEditor({ knowledgeSource, canWrite }: Props) {
       ))}
       {canWrite && (
         <>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={enforce} onChange={(e) => setEnforce(e.target.checked)} />
+          <Label className="flex items-center gap-2">
+            <Checkbox checked={enforce} onCheckedChange={(v) => setEnforce(v === true)} />
             Reject documents and filters that use other fields
-          </label>
+          </Label>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <div className="flex gap-2">
             <Button type="button" variant="outline" size="sm" onClick={() => setFields([...fields, emptyField()])}>
