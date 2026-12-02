@@ -1,4 +1,4 @@
-"""Catalogue, knowledge, config, monitoring and device-login resources.
+"""Catalogue, knowledge, config, monitoring, device-login and approval resources.
 
 Each operation is described once as a `(method, path, kwargs, model)` spec; the
 sync and async classes only differ in whether the transport call is awaited.
@@ -168,6 +168,15 @@ class _Specs:
                                   "expires_in_days": expires_in_days}.items() if v is not None}
         return ("POST", "/auth/device/approve", {"json": body}, m.DeviceApproval)
 
+    # -- approvals -------------------------------------------------------------
+    @staticmethod
+    def appr_list(source=None, limit=None): return _list("/approvals", m.ApprovalList, source=source, limit=limit)
+
+    @staticmethod
+    def appr_decide(approval_id, decision, comment=None):
+        body = {"decision": decision, **({"comment": comment} if comment is not None else {})}
+        return ("POST", f"/approvals/{seg(approval_id)}/decision", {"json": body}, m.ApprovalDecision)
+
 
 S = _Specs
 
@@ -196,6 +205,7 @@ _CATALOGUE = {
                   "search": "kn_search", "get_import": "kn_import_get", "cancel_import": "kn_import_cancel"},
     "Monitoring": {"health": "mon_health", "failed_runs": "mon_failed"},
     "DeviceAuth": {"code": "dev_code", "token": "dev_token", "lookup": "dev_lookup", "approve": "dev_approve"},
+    "Approvals": {"list": "appr_list", "decide": "appr_decide"},
 }
 
 for _name, _methods in _CATALOGUE.items():
@@ -217,6 +227,7 @@ NAMESPACES = {
     "flows": "Flows", "gateways": "Gateways", "mcp_servers": "McpServers", "procedures": "Procedures",
     "providers": "Providers", "skills": "Skills", "tools": "Tools", "knowledge": "Knowledge",
     "monitoring": "Monitoring", "device_auth": "DeviceAuth", "config": "Config",
+    "approvals": "Approvals",
 }
 
 

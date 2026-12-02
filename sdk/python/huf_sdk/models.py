@@ -26,6 +26,50 @@ class AgentList(BaseModel):
     next_cursor: str | None = None
 
 
+class Source(Enum):
+    agent_execution = 'agent_execution'
+    agent_tool_confirmation = 'agent_tool_confirmation'
+
+
+class Approval(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    agent_id: str | None = None
+    expires_at: str | None = None
+    id: str | None = None
+    requested_by: str | None = None
+    source: Source | None = None
+    status: str | None = None
+    summary: dict[str, Any] | None = None
+
+
+class Decision(Enum):
+    approve = 'approve'
+    deny = 'deny'
+
+
+class ApprovalDecision(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    decided_by: str | None = None
+    decision: Decision | None = None
+    id: str | None = None
+    idempotent_replay: bool | None = None
+    source: str | None = None
+    status: str | None = None
+
+
+class ApprovalList(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    items: list[Approval] | None = None
+    limit: int | None = None
+    next_cursor: str | None = None
+
+
 class ConfigApplyResult(BaseModel):
     model_config = ConfigDict(
         extra='allow',
@@ -105,16 +149,16 @@ class CreateResponseRequest(BaseModel):
     stream: bool | None = False
 
 
+class DecideApprovalRequest(BaseModel):
+    comment: str | None = None
+    decision: Decision
+
+
 class DeviceApproval(BaseModel):
     model_config = ConfigDict(
         extra='allow',
     )
     status: str | None = None
-
-
-class Decision(Enum):
-    approve = 'approve'
-    deny = 'deny'
 
 
 class DeviceApproveRequest(BaseModel):

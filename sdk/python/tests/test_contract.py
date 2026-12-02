@@ -56,6 +56,8 @@ CALLS = {
     "deviceToken": lambda c: c.device_auth.token("d"),
     "deviceLookup": lambda c: c.device_auth.lookup("U"),
     "deviceApprove": lambda c: c.device_auth.approve("U"),
+    "listApprovals": lambda c: c.approvals.list(),
+    "decideApproval": lambda c: c.approvals.decide("a", "approve"),
 }
 # the OpenAPI document endpoint is deliberately not wrapped (use `httpx` directly)
 UNWRAPPED = {"getOpenApi"}
