@@ -184,6 +184,8 @@ def get_evaluation_status(run: str) -> dict:
 
 	agent = frappe.db.get_value("Evaluation Run", run, "agent")
 	user = _ci_user(agent)
+	if agent and not frappe.has_permission("Evaluation Run", "read", run, user=user):
+		frappe.throw(_("You do not have access to this evaluation run."), frappe.PermissionError)
 	original = frappe.session.user
 	frappe.set_user(user)
 	try:
