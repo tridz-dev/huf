@@ -32,7 +32,12 @@ export function VariantFields({ v, onChange, idPrefix, supported, scoreMax, appl
         <ToggleGroup
           type="single"
           value={shown ?? ''}
-          onValueChange={(m) => onChange({ ...v, mode: ((m || (v.mode ? null : shown)) || null) as SearchMode | null })}
+          onValueChange={(m) => {
+            // Radix sends '' when the selected item is clicked again. Never drop back to an implicit
+            // default here (the button would stay lit while Run sends null); the clicked mode becomes the pick. Reset clears it.
+            const next = (m || shown) as SearchMode | null;
+            if (next && next !== v.mode) onChange({ ...v, mode: next });
+          }}
           className="w-full"
           aria-label="Search mode"
         >
