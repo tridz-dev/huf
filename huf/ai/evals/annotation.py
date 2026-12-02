@@ -77,6 +77,7 @@ def _log(doc, event: str, **extra) -> None:
 
 def _save(doc) -> None:
 	doc.flags.ignore_permissions = True
+	doc.flags.annotation_workflow = True
 	doc.save()
 
 

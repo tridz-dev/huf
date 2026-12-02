@@ -220,3 +220,23 @@ class TestAnnotationBench(IntegrationTestCase):
 		ensure_reviewer_role()
 		ensure_reviewer_role()
 		self.assertEqual(frappe.db.count("Role", {"name": "Huf Reviewer"}), 1)
+
+	def test_direct_edit_of_workflow_fields_blocked(self):
+		frappe.set_user(self.reviewer)
+		doc = frappe.get_doc("Agent Run Feedback", self.fb)
+		doc.review_status = "Approved"
+		with self.assertRaises(frappe.PermissionError):
+			doc.save()
+
+	def test_insert_with_workflow_fields_blocked(self):
+		frappe.set_user(self.submitter)
+		with self.assertRaises(frappe.PermissionError):
+			frappe.get_doc(
+				{
+					"doctype": "Agent Run Feedback",
+					"feedback": "Thumbs Down",
+					"agent_message": self.a,
+					"agent": self.agent,
+					"review_status": "Approved",
+				}
+			).insert()
