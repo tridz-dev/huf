@@ -64,6 +64,18 @@ class TestReindexOnEdit(unittest.TestCase):
 			r.queue_if_edited(d)
 		d.queue_processing.assert_not_called()
 
+	def test_worker_status_writes_never_requeue(self):
+		# The indexer saves the doc Processing -> Indexed (and Error on failure);
+		# each save runs validate + on_update with the content untouched.
+		state = dict(BASE, status="Pending")
+		for status in ("Processing", "Indexed", "Error"):
+			d = _doc(state, status=status, chunks_created=3, error_message=None)
+			r.mark_updating(d)
+			r.queue_if_edited(d)
+			d.queue_processing.assert_not_called()
+			self.assertFalse(getattr(d.flags, "huf_reindex", False))
+			state = dict(state, status=status)
+
 
 if __name__ == "__main__":
 	unittest.main()
