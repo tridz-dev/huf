@@ -5,7 +5,7 @@ Helpers from gateway_service are imported inside the functions so patches on tha
 
 from __future__ import annotations
 
-import frappe
+from huf.ai.gateway_parts.service_frappe import frappe
 
 UNROUTED_MEDIA_PENDING = "inbound media pending"
 

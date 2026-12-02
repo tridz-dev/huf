@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-import frappe
+from huf.ai.gateway_parts.service_frappe import frappe
 
 
 _SOLUTION_MATCH_TYPES = ("Keyword", "Ad or link tag", "Catch-all")
