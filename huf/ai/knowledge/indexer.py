@@ -8,7 +8,6 @@ from frappe import _
 from frappe.utils import now_datetime
 
 from .backends import get_backend
-from .chunkers.sentence import chunk_text
 from .pages import chunk_metadata
 from .extractors import ExtractedText, TextExtractor
 
@@ -322,44 +321,33 @@ def _run_ingestion_pipeline(doc, source):
 		pdoc.character_count = extracted.character_count
 
 	def default_chunk(pdoc):
-		if getattr(source, "chunking_strategy", None) == "Parent-Child":
-			_parent_child_chunk(pdoc, source, doc)
-			return
-		for chunk in chunk_text(text=pdoc.text, chunk_size=chunk_size, chunk_overlap=chunk_overlap):
+		from .chunkers.registry import chunker_key_for_source, get_chunker
+		from .pipeline.base import PipelineChunk
+
+		key = chunker_key_for_source(source)
+		out = get_chunker(key).chunk(
+			pdoc.text,
+			chunk_size=chunk_size,
+			chunk_overlap=chunk_overlap,
+			parent_size=getattr(source, "parent_chunk_size", None) or 2048,
+			child_size=getattr(source, "child_chunk_size", None) or 512,
+			child_overlap=0,
+			scope=doc.name,
+		)
+		pdoc.parents = out.parents
+		for c in out.chunks:
 			pdoc.chunks.append(
-				PipelineChunk(chunk.text, chunk.chunk_index, chunk.char_start, chunk.char_end)
+				PipelineChunk(c.text, c.chunk_index, c.char_start, c.char_end, dict(c.metadata))
 			)
 
 	pdoc = run_pipeline(specs, ctx, default_extract, default_chunk)
 	return pdoc, compute_pipeline_hash(specs, chunk_size, chunk_overlap, chunking_signature(source))
 
 
-def _parent_child_chunk(pdoc, source, doc):
-	"""Fill pdoc.chunks with children (carrying parent_id) and pdoc.parents."""
-	from .chunkers.hierarchical import build_hierarchy
-	from .pipeline.base import PipelineChunk
-
-	h = build_hierarchy(
-		pdoc.text,
-		parent_size=source.parent_chunk_size or 2048,
-		child_size=source.child_chunk_size or 512,
-		child_overlap=0,
-		scope=doc.name,
-	)
-	pdoc.parents = h.parents
-	for c in h.children:
-		pdoc.chunks.append(
-			PipelineChunk(
-				c.text, c.chunk_index, c.char_start, c.char_end,
-				{"parent_id": c.parent_id, "parent_index": c.parent_index},
-			)
-		)  # fmt: skip
-
-
 def _write_parents(source, doc, pdoc) -> None:
 	from . import parent_store
 
-	if getattr(source, "chunking_strategy", None) == "Parent-Child" and pdoc.parents:
+	if pdoc.parents:
 		offsets = (pdoc.metadata or {}).get("page_offsets")
 		rows = parent_store.parent_rows(pdoc.parents, offsets)
 		parent_store.write_parents(source.name, doc.name, rows)

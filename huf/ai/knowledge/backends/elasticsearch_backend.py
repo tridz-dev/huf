@@ -701,7 +701,7 @@ class ElasticsearchBackend(SearchEngineBackend):
 			frappe.throw(
 				_(
 					"The elasticsearch client is required for elasticsearch knowledge sources. "
-					"Install it with: pip install 'elasticsearch>=8.13,<9'"
+					"Install it with: pip install 'elasticsearch>=8.13,<9' (or the huf extra: pip install 'huf[search-engines]')"
 				)
 			)
 
