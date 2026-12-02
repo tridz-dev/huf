@@ -14,12 +14,14 @@ class TestConnectionHostGuard(unittest.TestCase):
 	def _call(self, values, resolved=("93.184.216.34",), conf=None):
 		with (
 			patch.object(connection.frappe, "has_permission", return_value=True),
+			patch.object(connection.frappe, "get_roles", return_value=["Guest"]),
 			patch.object(connection.frappe, "conf", conf or {}, create=True),
 			patch(
 				"huf.ai.outbound.ssrf.socket.getaddrinfo",
 				return_value=[(2, 1, 6, "", (ip, 0)) for ip in resolved],
 			),
 			patch.object(connection, "get_backend") as gb,
+			patch.object(connection, "_readonly_probe", return_value=None),  # real probes are covered in test_connection_probe
 		):
 			gb.return_value.return_value.health_check.return_value = (True, "")
 			return connection.test_connection(values), gb

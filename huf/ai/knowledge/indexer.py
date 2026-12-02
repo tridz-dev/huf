@@ -64,9 +64,11 @@ def _build_backend_config(source) -> dict:
 		)
 
 	# Merge backend-specific advanced config; core fields above take precedence.
-	advanced_config = getattr(source, "advanced_config", None) or "{}"
+	from huf.huf.doctype.knowledge_source.advanced_secrets import full_advanced_config
+
+	advanced_config = full_advanced_config(source)
 	try:
-		advanced_values = json.loads(advanced_config)
+		advanced_values = json.loads(advanced_config) if isinstance(advanced_config, str) else advanced_config
 	except json.JSONDecodeError:
 		advanced_values = {}
 

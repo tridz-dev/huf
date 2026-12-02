@@ -132,6 +132,7 @@ class TestPermissionsAPISelfTargetingAndCapabilities(IntegrationTestCase):
 		"data.records.edit_all",
 		"execution_profile.manage",
 		"network_access_policy.manage",
+		"workspace.manage",
 		"execution.approve",
 		"code_execution.run",
 		"ssh_connection.manage",
