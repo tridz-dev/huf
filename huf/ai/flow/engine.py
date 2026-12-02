@@ -1269,6 +1269,9 @@ def _make_node_handler(flow_run, settings):
 			flow_run.status = "Cancelled"
 			return Outcome.paused(PauseRequest(kind="user", status_label="Cancelled"))
 		raw = _with_step_key(flow_run, node.raw, settings)
+		stopped = _debug_before_step(flow_run, raw, settings)  # test runs only: snapshot, breakpoint
+		if stopped is not None:
+			return stopped
 		if node.type == "send.message":
 			decided = _decided_send(flow_run, raw, settings)
 			if decided is not None:
@@ -1300,6 +1303,20 @@ def _make_node_handler(flow_run, settings):
 		return _with_reason_code(outcome)
 
 	return handler
+
+
+def _debug_before_step(flow_run, node: dict, settings):
+	"""Test-run debugger hook (T05-PR10): a no-op for real runs. Never breaks a run: a debugger fault is logged."""
+	from huf.ai.flow.debug import inspector, runtime
+
+	if not inspector.is_debuggable(flow_run):
+		return None
+	try:
+		ctx = _context_of(flow_run, settings)
+		return runtime.before_step(flow_run, node, dump_context(ctx), lambda: _persist_context(flow_run, ctx, settings))
+	except Exception:
+		log_flow_error(frappe.get_traceback(), "Flow debugger")
+		return None
 
 
 def _with_reason_code(outcome: Outcome) -> Outcome:
