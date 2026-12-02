@@ -29,6 +29,10 @@ import { UploadPanel } from './UploadPanel';
 import { MAX_FILE_MB, EMPTY_REMOTE, friendlyUploadError, uploadErrorDetail, isZip, stageFiles, type RemoteValues, type StagedFile } from './importHelpers';
 import { EMPTY_DIRECT, TextPanel, WebPagePanel, type DirectValues } from './DirectInputPanels';
 import { DirectoryPanel, S3Panel, SftpPanel } from './RemoteSourcePanels';
+import { ChunkPreviewDialog } from './chunkPreview/ChunkPreviewDialog';
+import type { PreviewItem } from './chunkPreview/chunkPreviewHelpers';
+import type { ChunkSettings } from './chunkPreview/useChunkPreview';
+import { applyChunkSettings } from '@/services/knowledge/previewApi';
 
 type Primary = 'upload' | 'url' | 'text' | 'storage';
 type StorageKind = 'directory' | 's3' | 'sftp';
@@ -89,6 +93,8 @@ export function AddContentDialog({
   const [direct, setDirect] = useState<DirectValues>(EMPTY_DIRECT);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Preview step (n06): uploaded File names are kept so Index does not upload twice.
+  const [previewItems, setPreviewItems] = useState<PreviewItem[] | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -108,6 +114,7 @@ export function AddContentDialog({
       setStorageKind(null);
       setDragOver(false);
       setBusy(false);
+      setPreviewItems(null);
     }
   }, [open]);
 
@@ -135,6 +142,50 @@ export function AddContentDialog({
       (tab === 'sftp' && !!remote.sshConnection && remote.rootPath.trim().length > 0));
 
   const submitting = useRef(false);
+  const canPreview = !busy && ((tab === 'upload' && accepted.length > 0) || (tab === 'text' && direct.text.trim().length > 0));
+
+  const startPreview = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      let items: PreviewItem[];
+      if (tab === 'text') {
+        items = [{ id: 'text', label: direct.title.trim() || 'Pasted text', text: direct.text }];
+      } else {
+        const names: Record<string, string> = {};
+        for (const s of accepted) {
+          if (s.uploaded) {
+            names[s.id] = s.uploaded;
+            continue;
+          }
+          const name = await uploadPrivate(s.file, () => undefined);
+          names[s.id] = name;
+          setStaged((list) => list.map((x) => (x.id === s.id ? { ...x, uploaded: name } : x)));
+        }
+        items = accepted.filter((s) => !isZip(s.file)).map((s) => ({ id: s.id, label: s.file.name, file: names[s.id] }));
+        if (items.length === 0) throw new Error('Zip archives cannot be previewed. Add them directly.');
+      }
+      setPreviewItems(items);
+    } catch (e) {
+      setError(getFrappeErrorMessage(e) || 'We could not prepare the preview. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const indexFromPreview = async (chunk: ChunkSettings | null) => {
+    setError(null);
+    if (chunk) {
+      try {
+        await applyChunkSettings(knowledgeSource, chunk.size, chunk.overlap);
+      } catch (e) {
+        setError(getFrappeErrorMessage(e) || 'We could not save the chunk settings.');
+        return;
+      }
+    }
+    await submit();
+  };
+
   const submit = async () => {
     if (submitting.current) return; // double-click / Enter guard
     submitting.current = true;
@@ -255,7 +306,8 @@ export function AddContentDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => (busy ? undefined : onOpenChange(next))}>
+    <>
+    <Dialog open={open && !previewItems} onOpenChange={(next) => (busy ? undefined : onOpenChange(next))}>
       <DialogScrollContent className="max-w-2xl">
         <DialogScrollHeader>
           <DialogTitle>Add content{sourceLabel ? ` to "${sourceLabel}"` : ''}</DialogTitle>
@@ -351,6 +403,11 @@ export function AddContentDialog({
           )}
         </DialogScrollBody>
         <DialogScrollFooter>
+          {canPreview && (
+            <Button type="button" variant="ghost" onClick={() => void startPreview()} data-testid="preview-chunks">
+              Preview chunks
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -373,5 +430,17 @@ export function AddContentDialog({
         </DialogScrollFooter>
       </DialogScrollContent>
     </Dialog>
+    <ChunkPreviewDialog
+      open={open && !!previewItems}
+      knowledgeSource={knowledgeSource}
+      sourceLabel={sourceLabel}
+      items={previewItems ?? []}
+      busy={busy}
+      error={error}
+      onBack={() => setPreviewItems(null)}
+      onCancel={() => onOpenChange(false)}
+      onIndex={(chunk) => void indexFromPreview(chunk)}
+    />
+    </>
   );
 }
