@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "huf-sdk"
+dynamic = ["version"]
+description = "Python client for the Huf public developer API (v1)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "AGPL-3.0-or-later" }
+dependencies = ["httpx>=0.25,<1", "pydantic>=2.5,<3"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff", "datamodel-code-generator>=0.25"]
+
+[tool.setuptools.dynamic]
+version = { attr = "huf_sdk._version.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["huf_sdk*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+extend-exclude = ["huf_sdk/models.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]
+ignore = ["E501"]
