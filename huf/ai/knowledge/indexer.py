@@ -8,6 +8,8 @@ from frappe import _
 from frappe.utils import now_datetime
 
 from .backends import get_backend
+from .ingestion import direct as direct_ingestion
+from .ingestion.ocr import apply_ocr_fallback, has_text
 from .pages import chunk_metadata
 from .extractors import ExtractedText, TextExtractor
 
@@ -201,9 +203,13 @@ def process_single_input(knowledge_input: str, wait_seconds: int = 240, poll_sec
 	import time
 
 	deadline = time.monotonic() + wait_seconds
+	started_at = now_datetime()
 	while True:
 		result = process_knowledge_input(knowledge_input)
 		if result.get("status") != "busy":
+			# A run that wrote nothing is Skipped / No Text, and Web/Text runs leave an ingestion record.
+			direct_ingestion.mark_no_text(knowledge_input, result)
+			direct_ingestion.record_direct_ingestion(knowledge_input, result, started_at)
 			return result
 		if time.monotonic() >= deadline:
 			frappe.db.set_value(
@@ -321,6 +327,10 @@ def _run_ingestion_pipeline(doc, source):
 		pdoc.character_count = extracted.character_count
 
 	def default_chunk(pdoc):
+		# A blank extraction (scanned PDF, empty page) must index nothing: the splitter
+		# would otherwise return one whitespace chunk and the input would read "Ready".
+		if not has_text(pdoc.text):
+			return
 		from .chunkers.registry import chunker_key_for_source, get_chunker
 		from .pipeline.base import PipelineChunk
 
@@ -453,7 +463,9 @@ def _extract_text(doc) -> ExtractedText:
 
 		# Get appropriate extractor
 		extractor = TextExtractor.get_extractor(doc.file_type)
-		return extractor.extract(file_path)
+		extracted = extractor.extract(file_path)
+		# Scanned PDFs have no text layer: read them with the OCR model when one exists.
+		return apply_ocr_fallback(extracted, file_doc.name, doc.file_type, doc.file_name)
 
 	elif doc.input_type == "URL":
 			extractor = TextExtractor.get_extractor("url")

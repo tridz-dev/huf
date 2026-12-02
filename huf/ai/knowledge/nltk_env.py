@@ -82,7 +82,8 @@ def ensure_writable_nltk_data() -> None:
 		if not _is_populated(private_root, bundled_root):
 			shutil.rmtree(private_root, ignore_errors=True)
 			shutil.copytree(bundled_root, private_root, copy_function=shutil.copy)
-		# NLTK also refuses data that group/world can write, so make the copy owner-only.
+		# NLTK refuses data that group/world can write, so make the copy owner-only.
+		# Idempotent: also repairs a copy made by an earlier version.
 		_make_owner_only(private_root)
 
 		# Must come before any GlobalsHelper access (its lookup ignores
@@ -136,6 +137,37 @@ def _has_multiply_linked_file(root) -> bool:
 			except OSError:
 				continue
 	return False
+
+
+def _strip_group_other_write(root) -> None:
+	"""chmod go-w the whole tree.
+
+	`shutil.copy` preserves the source mode, and LlamaIndex's bundled corpora
+	are 0664 on umask-002 hosts. NLTK's pathsec refuses to load data that is
+	writable by other accounts ("Resource 'stopwords' not found ... Refused,
+	writable by other accounts"), so the private copy must not be.
+	"""
+	import os
+	import stat
+
+	for dirpath, dirnames, filenames in os.walk(root):
+		for name in [*dirnames, *filenames]:
+			path = os.path.join(dirpath, name)
+			try:
+				mode = os.lstat(path).st_mode
+				# Never chmod through a symlink: it could point outside the tree.
+				if stat.S_ISLNK(mode):
+					continue
+				if mode & (stat.S_IWGRP | stat.S_IWOTH):
+					os.chmod(path, mode & ~(stat.S_IWGRP | stat.S_IWOTH))
+			except OSError:
+				continue
+	try:
+		mode = os.lstat(root).st_mode
+		if not stat.S_ISLNK(mode):
+			os.chmod(root, mode & ~(stat.S_IWGRP | stat.S_IWOTH))
+	except OSError:
+		pass
 
 
 def _is_populated(private_root, bundled_root) -> bool:

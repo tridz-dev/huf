@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import { compareRuns, scoreLevel, summarizeRun, thresholdIndex, DEFAULT_VARIANT, variantBFrom } from './playgroundLogic';
+import type { PlaygroundChunk } from '@/services/knowledge/insightsApi';
+
+const chunk = (id: string, score: number): PlaygroundChunk => ({ chunk_id: id, score, text: id, source: 'KS' });
+
+describe('playgroundLogic', () => {
+  it('summarizes a run: count and average score', () => {
+    expect(summarizeRun([chunk('a', 0.9), chunk('b', 0.7)])).toEqual({ count: 2, avg: 0.8 });
+    expect(summarizeRun([])).toEqual({ count: 0, avg: null });
+  });
+
+  it('compares run B against A by chunk id', () => {
+    const a = [chunk('a', 0.9), chunk('b', 0.8)];
+    const b = [chunk('a', 0.88), chunk('c', 0.57), chunk('d', 0.55)];
+    const c = compareRuns(a, b);
+    expect(c.shared).toBe(1);
+    expect(c.onlyB.map((x) => x.score)).toEqual([0.57, 0.55]);
+    expect(c.onlyA.map((x) => x.chunk_id)).toEqual(['b']);
+  });
+
+  it('classifies scores against the threshold, relative when scores exceed 1', () => {
+    expect(scoreLevel(0.91, [0.91, 0.5])).toBe('good');
+    expect(scoreLevel(0.6, [0.91, 0.6])).toBe('mid');
+    expect(scoreLevel(0.2, [0.91, 0.2])).toBe('low');
+    // keyword (open-ended) scores use the share of the best score
+    expect(scoreLevel(12, [12, 10, 3])).toBe('good');
+    expect(scoreLevel(3, [12, 10, 3])).toBe('low');
+  });
+
+  it('finds where the min-score line sits in a score-ordered list', () => {
+    expect(thresholdIndex([0.9, 0.7, 0.4], 0.65)).toBe(2);
+    expect(thresholdIndex([0.9, 0.7], 0.65)).toBe(2);
+    expect(thresholdIndex([0.9, 0.7], null)).toBe(-1);
+  });
+
+  it('derives variant B from A with a looser threshold', () => {
+    const b = variantBFrom({ ...DEFAULT_VARIANT, mode: 'hybrid', topK: 8, minScore: 0.65 });
+    expect(b.mode).toBe('vector');
+    expect(b.minScore).toBeCloseTo(0.55);
+    expect(b.topK).toBe(8);
+  });
+});

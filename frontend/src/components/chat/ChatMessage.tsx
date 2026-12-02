@@ -1,3 +1,4 @@
+import { KNOWLEDGE_SEARCH_TOOL, toolTitle } from './stream/streamTools';
 import { useNavigate } from 'react-router-dom';
 import { BrainIcon, ChevronDownIcon } from 'lucide-react';
 import { toast } from 'sonner';
@@ -11,6 +12,8 @@ import { Shimmer } from '@/components/ai-elements/shimmer';
 import type { ToolUIPart } from 'ai';
 import { HubAskUser, splitAskUserBlocks } from '../hub/HubAskUser';
 import { MessageActions } from './MessageActions';
+import { SourcesFooter } from '@/components/knowledge/run/SourcesFooter';
+import { useRunKnowledge } from '@/lib/knowledge/useRunKnowledge';
 import { ProposeProcedureAction } from './ProposeProcedureAction';
 import { MessageLoadingState } from './MessageLoadingState';
 import { StoppingIndicator } from './composer/StoppingIndicator';
@@ -94,6 +97,10 @@ export function ChatMessage({
     );
 
     const isBusy = status === 'submitted' || status === 'streaming';
+    const runDone = isAssistant && !!runId && message.runStatus !== 'Started' && message.runStatus !== 'Queued';
+    const { data: runKnowledge, settled: knowledgeSettled } = useRunKnowledge(runDone ? runId : undefined);
+    // Hide raw [n] markers only while citations may still arrive; once the load settles (even empty or failed) show the text as is.
+    const citationsPending = !!message.tools?.some((t) => t.name === KNOWLEDGE_SEARCH_TOOL) && (runDone ? !knowledgeSettled : isBusy);
     const handleRegenerate = precedingUserMessage && onRegenerate
         ? () => onRegenerate(precedingUserMessage)
         : undefined;
@@ -155,7 +162,7 @@ export function ChatMessage({
 
     const toToolGroupCall = (tool: NonNullable<MessageType['tools']>[number]): ToolGroupCall => ({
         callId: tool.tool_call_id,
-        name: tool.name,
+        name: toolTitle(tool.name, tool.status),
         state: tool.status,
         input: tool.parameters,
         output: tool.result,
@@ -244,7 +251,7 @@ export function ChatMessage({
                     ) : looseTools.length === 1 ? (
                         <Tool key={`${message.key}-tool-0`}>
                             <ToolHeader
-                                title={looseTools[0].name}
+                                title={toolTitle(looseTools[0].name, looseTools[0].status)}
                                 type={`tool-${looseTools[0].name}` as ToolUIPart['type']}
                                 state={looseTools[0].status}
                                 durationMs={looseTools[0].durationMs}
@@ -264,6 +271,19 @@ export function ChatMessage({
                     {isAssistant && message.runStatus !== 'Started' && message.runStatus !== 'Queued' && runId && (
                         <div className="mt-1.5 flex items-center">
                             <ProposeProcedureAction agentRunName={runId} />
+                        </div>
+                    )}
+                    {/* A live run merges its tool calls and its final answer into one message; without this
+                        the answer stayed invisible until the conversation was reloaded. */}
+                    {isAssistant && !isEmpty && !message.error && message.kind !== 'Tool Result' && message.kind !== 'Tool Call' && (
+                        <div className="mt-2 w-full max-w-chat-measure text-ui-text font-normal leading-[1.65]" data-testid="live-answer-with-tools">
+                            <MessageContentWithArtifacts
+                                content={message.versions[0]?.content || ''}
+                                messageId={message.versions[0]?.id ?? message.key}
+                                citations={runKnowledge?.citations}
+                                hideMarkers={citationsPending}
+                            />
+                            {runDone && runId && <SourcesFooter runId={runId} />}
                         </div>
                     )}
                 </div>
@@ -410,6 +430,7 @@ export function ChatMessage({
                                                     <MessageContentWithArtifacts
                                                         content={text}
                                                         messageId={message.versions[0]?.id ?? message.key}
+                                                        citations={runKnowledge?.citations}
                                                     />
                                                 )}
                                                 {blocks.map((block, blockIndex) => (
@@ -432,6 +453,7 @@ export function ChatMessage({
                                 </>
                             )}
                         </MessageContent>
+                        {runDone && runId && <SourcesFooter runId={runId} />}
                         {/* Actions for assistant messages — hidden at rest, revealed on hover
                             (matches the user-message action row below) so a finished answer
                             reads as plain prose, not a permanent 5-icon toolbar. */}
