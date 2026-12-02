@@ -9,6 +9,8 @@ from typing import Any
 
 import frappe
 
+from .ingestion.embedding_usage import record_response
+
 # Maximum texts per batch request (most APIs cap at 2048, we use conservative default)
 DEFAULT_BATCH_SIZE = 100
 
@@ -46,6 +48,7 @@ def get_embedding(
 	kwargs["request_timeout"] = timeout
 
 	response = litellm.embedding(**kwargs)
+	record_response(response, model)
 	return response.data[0]["embedding"]
 
 
@@ -110,6 +113,7 @@ def get_embeddings(
 			else:
 				raise
 
+		record_response(response, model)
 		# Sort by index to guarantee order matches input
 		sorted_data = sorted(response.data, key=lambda x: x["index"])
 		batch_embeddings = [item["embedding"] for item in sorted_data]

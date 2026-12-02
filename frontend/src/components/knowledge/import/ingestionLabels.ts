@@ -34,15 +34,44 @@ const SKIP_REASON_TEXT: Record<string, string> = {
 };
 
 // Mirrors huf/ai/knowledge/library/reasons.py so file rows and library cards agree.
+export const MODEL_NOT_FOUND_REASON = 'That embedding model was not found for this provider.';
+const MODEL_NOT_FOUND =
+  /notfounderror|model_not_found|no such model|models?\/[\w.:-]+ (is )?not found|model [^.]{0,80}(not found|does not exist|not available)|not found for api version/;
+const SIZE_MISMATCH = /embedding size \((\d+)\) does not match this source \((\d+)\)/;
+
 const ERROR_REASONS: Array<[RegExp, string]> = [
-  [/401|unauthori[sz]ed|invalid api key|authentication/, 'Invalid API key or credentials.'],
+  [/401|unauthori[sz]ed|invalid api key|api key not valid|api_key_invalid|authentication/, 'Invalid API key or credentials.'],
   [/403|forbidden|permission/, 'Access was denied. Check the credentials and permissions.'],
-  [/429|rate limit|too many requests|quota/, 'Rate limited by the provider. Try again in a few minutes.'],
-  [/dimension|expects \d+/, 'The embedding model changed. Rebuild the search index.'],
+  [/429|rate limit|too many requests|quota|resource.?exhausted/, 'Rate limited by the provider. Try again in a few minutes.'],
+  [/dimension|expects \d+|assertionerror|vector size/, 'The embedding size does not match this source. Change the dimension in Settings and rebuild.'],
   [/encrypted|password.protected/, 'This file is protected with a password.'],
   [/unsupported|not supported|unknown file/, 'This file type is not supported.'],
   [/empty|no text/, 'No readable text was found in this file.'],
 ];
+
+/** Plain-language reason for a raw error message (file row, readiness panel). Never raw text. */
+export function errorReason(message?: string | null): string {
+  const raw = (message || '').toLowerCase();
+  const sizes = SIZE_MISMATCH.exec(raw);
+  if (sizes) {
+    return `The embedding size (${sizes[1]}) does not match this source (${sizes[2]}). Change the dimension in Settings and rebuild.`;
+  }
+  if (MODEL_NOT_FOUND.test(raw)) return MODEL_NOT_FOUND_REASON;
+  if (raw.includes('worker died') || raw.includes('timed out') || raw.includes('timeout')) {
+    return 'Processing was interrupted. Try again.';
+  }
+  if (raw.includes('modified after you have opened')) {
+    return 'Processing was interrupted. Try again.';
+  }
+  if (raw.includes('needs a sign-in')) {
+    return 'This address is private. Share the Google Sheet or page publicly, then try again.';
+  }
+  if (raw.includes('fetch url') || raw.includes('404') || raw.includes('resolve')) {
+    return 'We could not reach that address.';
+  }
+  for (const [pattern, reason] of ERROR_REASONS) if (pattern.test(raw)) return reason;
+  return 'We could not read this file.';
+}
 
 /** Plain-language reason for a skipped or failed item. Never shows raw internals. */
 export function itemReason(item: Pick<IngestionItem, 'status' | 'skip_reason' | 'error_message'>): string {
@@ -50,21 +79,7 @@ export function itemReason(item: Pick<IngestionItem, 'status' | 'skip_reason' | 
     return (item.skip_reason && SKIP_REASON_TEXT[item.skip_reason]) || 'This file was skipped.';
   }
   if (item.status === 'Error') {
-    const raw = (item.error_message || '').toLowerCase();
-    if (raw.includes('worker died') || raw.includes('timed out') || raw.includes('timeout')) {
-      return 'Processing was interrupted. Try again.';
-    }
-    if (raw.includes('modified after you have opened')) {
-      return 'Processing was interrupted. Try again.';
-    }
-    if (raw.includes('needs a sign-in')) {
-      return 'This address is private. Share the Google Sheet or page publicly, then try again.';
-    }
-    if (raw.includes('fetch url') || raw.includes('404') || raw.includes('resolve')) {
-      return 'We could not reach that address.';
-    }
-    for (const [pattern, reason] of ERROR_REASONS) if (pattern.test(raw)) return reason;
-    return 'We could not read this file.';
+    return errorReason(item.error_message);
   }
   return '';
 }
