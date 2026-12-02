@@ -9,7 +9,7 @@ export function KnowsChips({ sources, max = 3, onPick }: Props) {
   const shown = sources.slice(0, max);
   const more = sources.length - shown.length;
   return (
-    <div data-testid="knows-chips" className="flex flex-wrap items-center gap-1.5 text-[12px] text-steel">
+    <div data-testid="knows-chips" className="flex flex-wrap items-center gap-1.5 text-micro text-steel">
       <span>Knows:</span>
       {shown.map((s) => (
         <button key={s.name} type="button" disabled={!onPick} onClick={() => onPick?.(s.name)} title={s.via ? `Via skill ${s.via}` : undefined}

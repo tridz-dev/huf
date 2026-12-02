@@ -37,13 +37,13 @@ export function KnowledgePaletteGroups({ hits, query, canCreate, showNew, onGo }
         <CommandGroup forceMount heading="Knowledge actions">
           {top && (
             <>
-              <CommandItem value={`test ${top.label}`} forceMount onSelect={() => onGo(`${src(top.name)}/test`)}>
+              <CommandItem className="gap-2" value={`test ${top.label}`} forceMount onSelect={() => onGo(`${src(top.name)}/test`)}>
                 <TestTube2 className="h-4 w-4 shrink-0" strokeWidth={1.6} />
                 <span className="truncate">Test {top.label}</span>
                 <span className="ml-auto shrink-0 text-xs text-steel">Run a sample query</span>
               </CommandItem>
               {canCreate && (
-                <CommandItem value={`add content to ${top.label}`} forceMount onSelect={() => onGo(`${src(top.name)}?upload=1`)}>
+                <CommandItem className="gap-2" value={`add content to ${top.label}`} forceMount onSelect={() => onGo(`${src(top.name)}?upload=1`)}>
                   <Upload className="h-4 w-4 shrink-0" strokeWidth={1.6} />
                   <span className="truncate">Add content to {top.label}</span>
                   <span className="ml-auto shrink-0 text-xs text-steel">Upload, URL or paste</span>
@@ -52,7 +52,7 @@ export function KnowledgePaletteGroups({ hits, query, canCreate, showNew, onGo }
             </>
           )}
           {showNew && canCreate && (
-            <CommandItem value={`new knowledge source ${query}`} forceMount onSelect={() => onGo('/knowledge?new=1')}>
+            <CommandItem className="gap-2" value={`new knowledge source ${query}`} forceMount onSelect={() => onGo('/knowledge?new=1')}>
               <Plus className="h-4 w-4 shrink-0" strokeWidth={1.6} />
               <span>New knowledge source</span>
               <span className="ml-auto shrink-0 text-xs text-steel">Create and connect data</span>

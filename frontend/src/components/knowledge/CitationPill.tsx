@@ -7,7 +7,7 @@ import type { Citation } from '@/lib/knowledge/citations';
 export function CitationPill({ n, citation }: { n: number; citation?: Citation }) {
   const pill = (
     <span data-testid="citation-pill"
-      className="mx-0.5 inline-flex h-[18px] min-w-[18px] cursor-default items-center justify-center rounded-full bg-signal/15 px-1 align-baseline text-[11px] font-semibold text-signal-ink hover:bg-signal hover:text-paper">
+      className="mx-0.5 inline-flex h-[18px] min-w-[18px] cursor-default items-center justify-center rounded-full bg-signal/15 px-1 align-baseline text-micro font-semibold text-signal-ink hover:bg-signal hover:text-paper">
       {n}
     </span>
   );
@@ -18,10 +18,10 @@ export function CitationPill({ n, citation }: { n: number; citation?: Citation }
       <HoverCardContent className="w-80 space-y-2 p-3">
         <div className="flex items-start justify-between gap-2">
           <p className="min-w-0 truncate text-ui-text font-semibold text-ink">{citation.title}</p>
-          <span className="shrink-0 rounded bg-good-tint px-1.5 font-mono text-[11px] text-good">{citation.score.toFixed(2)}</span>
+          <span className="shrink-0 rounded bg-good-tint px-1.5 font-mono text-micro text-good">{citation.score.toFixed(2)}</span>
         </div>
         {citation.snippet && <p className="rounded-md bg-paper-deep px-2.5 py-2 text-xs leading-relaxed text-ink">&ldquo;{citation.snippet}&rdquo;</p>}
-        <div className="flex items-center justify-between gap-2 text-[11px] text-steel">
+        <div className="flex items-center justify-between gap-2 text-micro text-steel">
           <span className="truncate">{[citation.source, citation.ref].filter(Boolean).join(' · ')}</span>
           {citation.source && (
             <Link to={`/knowledge/${encodeURIComponent(citation.source)}`} className="inline-flex shrink-0 items-center gap-1 font-medium text-signal-ink">

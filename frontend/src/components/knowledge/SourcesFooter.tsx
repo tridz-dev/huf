@@ -20,7 +20,7 @@ export function SourcesFooter({ runId }: { runId: string }) {
     if (!knows.length) return null;
     return (
       <div className="mt-1.5" data-testid="no-sources-note">
-        <span className="inline-flex items-center rounded-full border border-warning/30 bg-warning-tint px-2.5 py-0.5 text-[11px] text-warning">
+        <span className="inline-flex items-center rounded-full border border-warning/30 bg-warning-tint px-2.5 py-0.5 text-micro text-warning">
           No sources used &middot; from general model knowledge
         </span>
       </div>

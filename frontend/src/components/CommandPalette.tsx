@@ -81,6 +81,17 @@ export function CommandPalette() {
   const slash = canSeeKnowledge ? parseKnowledgeCommand(search) : null
   const hits = useMemo(() => (slash ? [] : matchSources(sources, search)), [sources, search, slash])
 
+  // Filtering is ours (cmdk would reorder the knowledge rows and hide their forced-in actions).
+  const query = search.trim().toLowerCase()
+  const visibleGroups = useMemo(
+    () => groups
+      .map((g) => ({ ...g, items: query ? g.items.filter((i) => i.title.toLowerCase().includes(query)) : g.items }))
+      .filter((g) => g.items.length > 0),
+    [groups, query],
+  )
+  const showNewSource = query.length >= 2 && isKnowledgeTerm(search, hits.length)
+  const nothingFound = !slash && visibleGroups.length === 0 && hits.length === 0 && !(showNewSource && knowledgeAccess.canCreate)
+
   const handleSelect = (url: string) => {
     setOpen(false)
     setSearch("")
@@ -91,16 +102,16 @@ export function CommandPalette() {
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) setSearch("") }}>
       <DialogContent className="overflow-hidden p-0">
         <DialogTitle className="sr-only">Command palette</DialogTitle>
-        <Command shouldFilter={!slash} className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-group]]:px-2">
+        <Command shouldFilter={false} className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-group]]:px-2">
           <CommandInput value={search} onValueChange={setSearch} placeholder="Jump to a page or find a knowledge source..." />
           <CommandList>
-            <CommandEmpty>No results found.</CommandEmpty>
+            {nothingFound && <CommandEmpty>No results found.</CommandEmpty>}
             {slash && <KnowledgeSlashItem query={slash.query} onGo={handleSelect} />}
             {!slash && canSeeKnowledge && (
               <KnowledgePaletteGroups hits={hits} query={search.trim()} canCreate={knowledgeAccess.canCreate}
-                showNew={search.trim().length >= 2 && isKnowledgeTerm(search, hits.length)} onGo={handleSelect} />
+                showNew={showNewSource} onGo={handleSelect} />
             )}
-            {!slash && groups.map((group) => (
+            {!slash && visibleGroups.map((group) => (
               <CommandGroup key={group.label} heading={group.label}>
                 {group.items.map((item) => (
                   <CommandItem

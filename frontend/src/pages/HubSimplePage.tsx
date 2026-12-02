@@ -342,7 +342,7 @@ export default function HubSimplePage() {
                       >
                         <p className="flex items-center justify-between gap-2 text-xs text-steel group-hover:text-ink transition-colors line-clamp-2">
                           <span>{prompt.label}</span>
-                          {prompt.hint && <span className="shrink-0 text-[11px] text-steel-soft">{prompt.hint}</span>}
+                          {prompt.hint && <span className="shrink-0 text-micro text-steel-soft">{prompt.hint}</span>}
                         </p>
                       </motion.button>
                     ))}
