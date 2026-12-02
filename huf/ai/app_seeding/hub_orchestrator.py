@@ -15,6 +15,7 @@ Entry points:
 """
 
 import json
+import re
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -95,6 +96,9 @@ BUILDER_TOOL_NAMES = (
     "create_procedure_from_proposal",
     "draft_skill",
     "propose_eval_cases",
+    "get_solution_plan",
+    "test_solution",
+    "deploy_solution_plan",
     "preview_flow_publish",
     "publish_flow_draft",
     "resolve_recent_resource",
@@ -267,21 +271,54 @@ def create_hub_orchestrator_agent() -> bool:
 INSTRUCTIONS_MARKER = "HUB DELEGATE v1"
 
 
+_PLAYBOOK_RE = re.compile(r"\[FLOW BUILDER PLAYBOOK v(\d+)\].*?\[/FLOW BUILDER PLAYBOOK v\d+\]", re.DOTALL)
+
+
+def _playbook_block(text: str):
+    """The marked FLOW BUILDER playbook block in ``text`` as (block, version), or (None, 0)."""
+    match = _PLAYBOOK_RE.search(text or "")
+    return (match.group(0), int(match.group(1))) if match else (None, 0)
+
+
+def _merge_playbook(current: str, seeded: str):
+    """``current`` with the seeded playbook block added or upgraded; everything else stays as the admin left it.
+
+    Returns None when nothing changes (no block in the seed, or the site already has this version or newer).
+    """
+    block, version = _playbook_block(seeded)
+    if not block:
+        return None
+    old_block, old_version = _playbook_block(current)
+    if old_block:
+        if old_version >= version:
+            return None
+        return current.replace(old_block, block, 1)
+    return current.rstrip("\n") + "\n\n" + block + "\n"
+
+
 def ensure_hub_orchestrator_instructions() -> bool:
     """Push the seeded instructions onto an existing Hub Orchestrator.
 
     The generic provisioning never re-reads the seed file, so already-installed
-    sites would keep the pre-triage prompt. The agent is a locked system record,
-    so it is refreshed only while it lacks the current marker; idempotent.
+    sites would keep the pre-triage prompt. The agent is a locked system record.
+    Instructions lacking the full-refresh marker are replaced by the seed (legacy
+    behaviour). Instructions that carry it are never replaced: only the marked
+    FLOW BUILDER playbook block is appended or upgraded, so admin edits survive.
+    Idempotent.
     """
     if not frappe.db.exists("Agent", HUB_AGENT_NAME):
         return False
     current = frappe.db.get_value("Agent", HUB_AGENT_NAME, "instructions") or ""
-    if INSTRUCTIONS_MARKER in current:
-        return False
     seeded = _load_seed_data().get("instructions")
     if not seeded or seeded == current:
         return False
+    if INSTRUCTIONS_MARKER in current:
+        merged = _merge_playbook(current, seeded)
+        if merged is None:
+            return False
+        frappe.db.set_value("Agent", HUB_AGENT_NAME, "instructions", merged)
+        logger.info("Hub Orchestrator flow builder playbook updated.")
+        return True
     frappe.db.set_value("Agent", HUB_AGENT_NAME, "instructions", seeded)
     logger.info("Hub Orchestrator instructions refreshed from seed.")
     return True

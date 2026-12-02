@@ -2596,6 +2596,43 @@ FLOW_BUILDER_DIAGNOSIS_TOOLS = [
 	},
 ]
 
+SOLUTION_MANIFEST_TOOLS = [
+	{
+		"tool_name": "get_solution_plan",
+		"description": (
+			"Show everything built in this conversation as one solution: agents, flows, apps, tools and tables. "
+			"Pass flow_ids to add flows to the solution (preview unless confirm=true). Writes nothing otherwise."
+		),
+		"function_path": "huf.ai.flow.builder.solution.get_solution_plan",
+		"category": "Flow Builder",
+		"parameters": [
+			_p("conversation_id", required=True, description="The current conversation id"),
+			_p("flow_ids", type="array", description="Flow ids to add to the solution"),
+			_p("confirm", type="boolean", description="true = add flow_ids; false (default) = preview"),
+		],
+	},
+	{
+		"tool_name": "test_solution",
+		"description": (
+			"Check the whole solution: validate every flow, dry-run flows in test mode (sends and changes are "
+			"simulated), check agents are configured and app capabilities are valid. Nothing is published or run for real."
+		),
+		"function_path": "huf.ai.flow.builder.solution.test_solution",
+		"category": "Flow Builder",
+		"parameters": [_p("conversation_id", required=True, description="The current conversation id")],
+	},
+	{
+		"tool_name": "deploy_solution_plan",
+		"description": (
+			"List the ordered steps to put the solution live (publish agents, publish flows, install apps), each with "
+			"the tool and gate that runs it. Executes nothing; run each step yourself, one at a time."
+		),
+		"function_path": "huf.ai.flow.builder.solution.deploy_solution_plan",
+		"category": "Flow Builder",
+		"parameters": [_p("conversation_id", required=True, description="The current conversation id")],
+	},
+]
+
 SOLUTION_ASSET_TOOLS = [
 	{
 		"tool_name": "propose_procedure",
@@ -3118,6 +3155,7 @@ ALL_INTEGRATION_TOOLS = (
 	+ FLOW_BUILDER_DIAGNOSIS_TOOLS
 	+ FLOW_BUILDER_TEST_TOOLS
 	+ SOLUTION_ASSET_TOOLS
+	+ SOLUTION_MANIFEST_TOOLS
 	+ FLOW_BUILDER_PUBLISH_TOOLS
 	+ SSH_TOOLS
 	+ DOCKER_TOOLS
