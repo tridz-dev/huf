@@ -60,7 +60,7 @@ class TestEverySkipReason(unittest.TestCase):
 		with (
 			patch.object(context_builder, "get_mandatory_knowledge", return_value=[{"knowledge_source": "S1", "max_chunks": 3}]),
 			patch.object(context_builder.frappe, "has_permission", return_value=True),
-			patch.object(context_builder, "_knowledge_search", fake),
+			patch.object(context_builder, "knowledge_search", fake),
 			patch.object(context_builder.frappe, "flags", SimpleNamespace(), create=True),
 		):
 			out = context_builder.build_knowledge_context("Agent A", "q")
@@ -73,7 +73,7 @@ class TestInjectedCitations(unittest.TestCase):
 		with (
 			patch.object(context_builder, "get_mandatory_knowledge", return_value=[{"knowledge_source": "S1", "max_chunks": 3}]),
 			patch.object(context_builder.frappe, "has_permission", return_value=True),
-			patch.object(context_builder, "_knowledge_search", lambda **kw: [CHUNK]),
+			patch.object(context_builder, "knowledge_search", lambda **kw: [CHUNK]),
 			patch.object(context_builder.frappe, "flags", SimpleNamespace(), create=True),
 			patch.object(citations, "reserve_citations", wraps=citations.reserve_citations) as spy,
 		):

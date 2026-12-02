@@ -3,7 +3,8 @@
 from typing import List, Dict, Any
 import frappe
 
-from .retriever import _knowledge_search, get_mandatory_knowledge
+from .retriever import _knowledge_search as knowledge_search  # internal entry, accepts agent/ignore_permissions
+from .retriever import get_mandatory_knowledge
 from .scope import MENTION_RE, parse_mentions
 
 
@@ -76,7 +77,7 @@ def build_knowledge_context(
 			# Internal entry: the HTTP knowledge_search() takes no ignore_permissions/agent arguments, and calling it
 			# with them raised a TypeError that was swallowed below, so every Mandatory source was silently skipped.
 			not_searched = []
-			results = _knowledge_search(
+			results = knowledge_search(
 				query=user_query,
 				knowledge_source=source_name,
 				top_k=max_chunks,
