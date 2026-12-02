@@ -40,6 +40,7 @@ from typing import Any
 import frappe
 from frappe.utils.data import add_to_date, now_datetime
 
+from huf.ai.observability import propagation
 from huf.ai.runtime.queues import enqueue_job
 
 
@@ -714,6 +715,9 @@ def _dispatch(
 			"execution_profile": profile.name,
 			"execution_profile_snapshot": snapshot,
 			"code_ref": code_ref,
+			**propagation.tool_call_fields(
+				flow_run=(flow_ref or {}).get("flow_run"), flow_node_id=(flow_ref or {}).get("node_id")
+			),
 		}
 	)
 	call.insert(ignore_permissions=True)
@@ -1019,6 +1023,22 @@ def _remove_flow_scratch(path: str) -> None:
 		pass
 
 
+def _stamp_ended(call_name: str) -> None:
+	"""Record when the sandboxed call finished (``ended_at``/``duration_ms``). Never raises."""
+	try:
+		fresh = frappe.get_doc("Agent Tool Call", call_name)
+		propagation.finish_tool_call(fresh)
+		if fresh.get("ended_at"):
+			frappe.db.set_value(
+				"Agent Tool Call",
+				call_name,
+				{"ended_at": fresh.ended_at, "duration_ms": fresh.duration_ms},
+				update_modified=False,
+			)
+	except Exception:  # noqa: BLE001, S110 - telemetry only
+		pass
+
+
 def _run_job(
 	agent_tool_call_name: str,
 	code: str,
@@ -1119,6 +1139,7 @@ def _run_job(
 			message=f"execute_job failed for {agent_tool_call_name}: {exc}",
 		)
 	finally:
+		_stamp_ended(call.name)
 		if shared_ctx is not None:
 			_finalize_shared_dir(call, shared_ctx)
 		if scratch_dir is not None:

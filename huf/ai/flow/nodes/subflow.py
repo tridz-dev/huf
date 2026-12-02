@@ -92,13 +92,17 @@ def exec_flow_call(flow_run, node: dict, config: dict, settings: dict, context) 
 	if gate.is_test_run(flow_run):  # a test never starts another run
 		return {"status": "success", "output": {"flow_id": flow_id, "run": None, "note": "Test run: the other flow was not started."}}
 
-	child = engine.create_flow_run(
-		flow_id=flow_id,
-		payload=payload,
-		trigger_type="Manual",
-		ignore_permissions=True,
-		member_key=getattr(flow_run, "member_key", None),
-	)
+	from huf.ai.observability import propagation
+
+	# the child joins the parent's trace (parent_span_id = the parent run's span) even when no span is current
+	with propagation.adopt_row("Agent Flow Run", flow_run.name):
+		child = engine.create_flow_run(
+			flow_id=flow_id,
+			payload=payload,
+			trigger_type="Manual",
+			ignore_permissions=True,
+			member_key=getattr(flow_run, "member_key", None),
+		)
 	values = {"parent_run": flow_run.name, "parent_node": node.get("id")}
 	# a held-out member stays held out in the child: written after create_flow_run stripped reserved keys from the
 	# input, and the child's own splits never overwrite it (first split wins)

@@ -171,6 +171,21 @@ def _agent_profile(agent_doc):
 
 
 def handle_action(**kwargs):
+    """Run a docker action inside a ``docker_exec`` trace span (action/exit status only, no argv)."""
+    from huf.ai.observability.spans import recorded_span
+
+    attrs = {"action": kwargs.get("action"), "via_ssh": bool(kwargs.get("ssh_connection")),
+             "profile": getattr(kwargs.get("agent_doc"), "execution_profile", None)}
+    with recorded_span("docker_exec", f"docker.{kwargs.get('action') or 'unknown'}", attrs) as span:
+        result = _handle_action(**kwargs)
+        if isinstance(result, dict):
+            span.set_attr("exit_status", result.get("exit_code", 0 if result.get("success") else None))
+            if not result.get("success"):
+                span.set_status("error")
+        return result
+
+
+def _handle_action(**kwargs):
     # ``agent_doc`` is injected by the trusted tool builder (sdk_tools), never the model.
     agent_doc = kwargs.pop("agent_doc", None)
     from huf.ai.runtime.isolation import (

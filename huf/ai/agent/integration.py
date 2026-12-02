@@ -66,6 +66,8 @@ from huf.ai.agent.integration_parts.runtime_hooks import (  # noqa: F401  moved 
     _idempotency_stamp,
     _pool_for_agent,
     _sweep_runtime_pools,
+    _tool_trace_fields,
+    _trace_ids_for_new_run,
 )
 
 
@@ -1011,6 +1013,7 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
                 "status": "Queued",
                 "call_id": tool_call_id,
                 **_idempotency_stamp(agent_run, tool_call_id),
+                **_tool_trace_fields(is_mcp_tool),
             })
             if not frappe.has_permission("Agent Tool Call", "create"):
                 frappe.throw(
@@ -1566,6 +1569,7 @@ def run_agent_sync(
         "agent_orchestration": orchestration_id,
         "sequence": sequence,
         "runtime_context": frappe.as_json(runtime_context),
+        **_trace_ids_for_new_run(parent_run_id),
     }
 
     # Compute and persist budget fields (ST-09.2)
@@ -1951,13 +1955,17 @@ def _execute_agent_run(
 
     desktop_sessions.assert_hosted_pin(conversation, desktop_ctx)
     run_doc = frappe.get_doc("Agent Run", run_id)
-
     # Reconstruct and cache the budget (ST-09.2)
     budget = RunBudget.from_run_doc(run_doc)
     set_current_budget(budget)
     # Mark the run for its duration (ST-09.5 point a)
     frappe.flags.huf_current_agent_run_id = run_doc.name
 
+    from huf.ai.observability import propagation as _trace_propagation
+
+    # entered immediately before the try so the finally always exits it (RQ threads are reused)
+    _trace_scope = _trace_propagation.adopt_row("Agent Run", run_doc.name)
+    _trace_scope.__enter__()
     try:
         if run_doc.status in ("Queued", "Failed"):
             # Queued pickup: transition atomically. A Stop that failed the run after the drainer's
@@ -2830,6 +2838,7 @@ def _execute_agent_run(
     finally:
         # Clear the run context flag (ST-09.5 point a)
         frappe.flags.huf_current_agent_run_id = None
+        _trace_scope.__exit__(None, None, None)
 
 
 # Conversation-scoped execution lock for queued runs. Serializes workers of
