@@ -152,16 +152,7 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 			chunks_added = backend.add_chunks(chunk_data)
 
 			# Update input status
-			reindex_on_edit.save_final_status(
-				doc,
-				{
-					"status": "Indexed",
-					"chunks_created": chunks_added,
-					"character_count": extracted.character_count,
-					"processed_at": now_datetime(),
-					"error_message": None,
-				},
-			)
+			reindex_on_edit.save_indexed(doc, chunks_added, extracted.character_count, now_datetime())
 
 			# Update source stats
 			update_source_stats(source, backend)
@@ -187,7 +178,6 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 		finally:
 			if owns_lock:
 				frappe.cache().delete(lock_key)
-				owns_lock = False
 
 	except Exception as e:
 		if reindex_on_edit.is_edit_conflict(e):

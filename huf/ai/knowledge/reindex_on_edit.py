@@ -79,6 +79,19 @@ def save_final_status(doc, values: dict) -> None:
 	doc.update(values)
 
 
+def save_indexed(doc, chunks_added, character_count, processed_at) -> None:
+	save_final_status(
+		doc,
+		{
+			"status": "Indexed",
+			"chunks_created": chunks_added,
+			"character_count": character_count,
+			"processed_at": processed_at,
+			"error_message": None,
+		},
+	)
+
+
 def finish_or_rerun(name) -> bool:
 	"""After the final write: re-index once more if the input was edited meanwhile."""
 	cache = frappe.cache()

@@ -91,8 +91,8 @@ class World:
 			indexer, "chunk_text", lambda **k: [types.SimpleNamespace(chunk_index=0, text="x", char_start=0, char_end=1)]
 		), patch.object(
 			indexer, "update_source_stats"
-		), patch.object(indexer, "now_datetime", lambda: 0), patch.object(indexer, "record_embedding_usage"), patch.object(
-			indexer, "pop_usage", lambda: None
+		), patch.object(indexer, "now_datetime", lambda: 0), patch.object(indexer, "record_embedding_usage", create=True), patch.object(
+			indexer, "pop_usage", lambda: None, create=True
 		), patch("huf.ai.knowledge.hooks.recompute_source_status"):
 			out = indexer.process_knowledge_input("KI-1")
 		self.job = "finished"
