@@ -31,8 +31,14 @@ def _read_file(file_url: str, fmt: str) -> str:
 
 
 @frappe.whitelist(methods=["POST"])
-def import_dataset(dataset: str, fmt: str = "json", content: str | None = None, file_url: str | None = None,
-		mode: str = "upsert", dry_run: int | str | bool = 1) -> dict:
+def import_dataset(
+	dataset: str,
+	fmt: str = "json",
+	content: str | None = None,
+	file_url: str | None = None,
+	mode: str = "upsert",
+	dry_run: int | str | bool = 1,
+) -> dict:
 	"""Import cases from inline ``content`` or an uploaded ``file_url``. Dry-run by default."""
 	_require("evals.write")
 	fmt = (fmt or "").lower()
@@ -61,3 +67,27 @@ def validate_case(case: str | dict) -> dict:
 		frappe.throw(_("case must be an object"))
 	errors = dataset_io.validate_case_dict(data)
 	return {"valid": not errors, "errors": errors}
+
+
+@frappe.whitelist(methods=["POST"])
+def promote_to_case(
+	source_doctype: str, source_name: str, dataset: str, include_tools: int | str = 1, redact: int | str = 1
+) -> dict:
+	"""Promote an Agent Message (assistant reply) or Agent Run Feedback (thumbs-down) into a case.
+
+	Idempotent: promoting the same source into the same dataset returns the existing case.
+	"""
+	from huf.ai.evals import promote
+
+	_require("evals.write")
+	flag_tools = bool(frappe.parse_json(include_tools) if isinstance(include_tools, str) else include_tools)
+	flag_redact = bool(frappe.parse_json(redact) if isinstance(redact, str) else redact)
+	if source_doctype == "Agent Message":
+		return promote.promote_message_to_case(
+			source_name, dataset, include_tools=flag_tools, redact=flag_redact
+		)
+	if source_doctype == "Agent Run Feedback":
+		return promote.promote_feedback_to_case(
+			source_name, dataset, include_tools=flag_tools, redact=flag_redact
+		)
+	frappe.throw(_("source_doctype must be Agent Message or Agent Run Feedback"))
