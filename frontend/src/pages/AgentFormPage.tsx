@@ -180,6 +180,8 @@ export function AgentFormPage() {
 
   const modelName = options.allModels.find((m) => m.name === values.model)?.model_name || values.model;
   const starters = (values.starter_prompts ?? []).map((s) => s.prompt_text?.trim()).filter(Boolean) as string[];
+  // Draft tests use the saved run mode until the Channels changes are saved.
+  const canTryDraft = !isVoiceOnly && !values.enable_multi_run && !sections.persistedMultiRun;
   const title = values.agent_name || agentId || 'Agent';
 
   return (
@@ -196,13 +198,13 @@ export function AgentFormPage() {
             <AlertDescription>You don't have permission to edit this agent. You can use it, but changes won't be saved.</AlertDescription></Alert>
         )}
 
-        <BuilderLayout asideLabel="Try it" asideSize="lg" aside={
-          <AgentTryPanel agentName={agentId} getDraftOverrides={getDraftOverrides} starters={starters} modelLabel={modelName ? `Model: ${modelName}` : undefined}
+        <BuilderLayout asideLabel="Try it" asideSize="lg" aside={canTryDraft && (
+          <AgentTryPanel agentName={agentId} chatEnabled={values.allow_chat} getDraftOverrides={getDraftOverrides} starters={starters} modelLabel={modelName ? `Model: ${modelName}` : undefined}
             badge={values.disabled ? 'Draft · not published' : 'Published'}
             renderBanner={(last) => last && !last.errored && last.toolNames.length === 0 && abilities.tools.length > 0 ? (
               <AttentionBanner message="That answer did not use any of its actions." action={{ label: 'Fix in Abilities', onClick: () => setActiveTab('abilities') }} />
             ) : null} />
-        }>
+        )}>
           <AgentHeader
             title={title} disabled={!!values.disabled} modelLabel={isVoiceOnly ? undefined : modelName || 'Model'}
             isSystem={sections.isSystem} locked={locked}
