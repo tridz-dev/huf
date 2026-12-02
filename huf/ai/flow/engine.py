@@ -42,6 +42,7 @@ What changed in T-22, and why (defect ids are from the track plan):
   here. Exactly one record per atomic operation.
 """
 
+import contextlib
 import json
 import re
 import threading
@@ -1428,11 +1429,43 @@ def _execute_node(flow_run, node: dict, settings: dict) -> dict:
 		simulated = test_gate.simulate_node(node, _context_of(flow_run, settings).resolve)
 		if simulated is not None:
 			return simulated
-	try:
-		return executor(flow_run, node, config, settings)
-	except TemplateError as exc:
-		# Authoring error in a {"$template": ...} value: fail this node (so on_error applies).
-		return {"status": "failed", "error": plain_error(str(exc))}
+	with _step_span(flow_run, node) as span:
+		try:
+			result = executor(flow_run, node, config, settings)
+		except TemplateError as exc:
+			# Authoring error in a {"$template": ...} value: fail this node (so on_error applies).
+			result = {"status": "failed", "error": plain_error(str(exc))}
+		return _with_step_trace(result, span)
+
+
+#: Step spans per flow run in this process (T05-PR12). Bounds span volume in very large foreach loops.
+STEP_SPAN_LIMIT = 200
+
+
+@contextlib.contextmanager
+def _step_span(flow_run, node: dict):
+	"""A ``flow_step`` span for one node, a child of the current span (the run, a subflow or an enclosing foreach step).
+
+	Sampled: after :data:`STEP_SPAN_LIMIT` spans for the same run document, steps run untraced. Yields the no-op span
+	when observability is off, so a disabled flag changes nothing.
+	"""
+	from huf.ai.observability import context as trace_context
+
+	count = getattr(flow_run, "_trace_step_spans", 0) if flow_run is not None else STEP_SPAN_LIMIT
+	if count >= STEP_SPAN_LIMIT:
+		yield trace_context.NULL_SPAN
+		return
+	if flow_run is not None:
+		flow_run._trace_step_spans = count + 1
+	with trace_context.start_span("flow_step", str(node.get("id") or ""), {"node_type": node.get("type")}) as span:
+		yield span
+
+
+def _with_step_trace(result, span):
+	"""Carry the step's span ids on its result (``trace``), only when a span was recorded."""
+	if isinstance(result, dict) and getattr(span, "is_recording", False):
+		return {**result, "trace": span.ids()}
+	return result
 
 
 def _exec_trigger_webhook(flow_run, node: dict, config: dict, settings: dict) -> dict:
