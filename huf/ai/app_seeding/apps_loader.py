@@ -451,6 +451,27 @@ def compute_manifest_hash(normalized: dict) -> str:
 	return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def check_required_huf_version(spec: str) -> str | None:
+	"""Compat gate for ``required_huf_version`` (T08-PR9).
+
+	Enforced only when ``huf_plugin_registry_enabled`` is on. A bare version
+	means ">=" that version. Unparsable specs are tolerated (no gate). Returns
+	an error message when the running HUF version is outside the range.
+	"""
+	spec = (spec or "").strip()
+	if not spec or not frappe.conf.get("huf_plugin_registry_enabled"):
+		return None
+	from huf.ai.plugins import manifest as plugin_manifest
+	from huf.ai.plugins.lifecycle import running_huf_version
+
+	if plugin_manifest.parse_semver(spec):
+		spec = f">={spec}"
+	running = running_huf_version()
+	if plugin_manifest.satisfies(running, spec) is False:
+		return f"requires HUF {spec}, running {running}"
+	return None
+
+
 def upsert_huf_app(data: dict, source_app: str, source_file: str) -> tuple:
 	"""
 	Loader for the seeding LOAD_ORDER. Validates one manifest and inserts or
@@ -462,6 +483,10 @@ def upsert_huf_app(data: dict, source_app: str, source_file: str) -> tuple:
 	"""
 	normalized, error = validate_manifest(data)
 	if error:
+		_record_invalid_manifest(data, error, source_app, source_file)
+		return False, error
+
+	if error := check_required_huf_version(normalized["required_huf_version"]):
 		_record_invalid_manifest(data, error, source_app, source_file)
 		return False, error
 
