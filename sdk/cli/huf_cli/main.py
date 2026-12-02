@@ -50,12 +50,28 @@ def _root(
 
 
 def _register() -> None:
-    from .commands import agents, auth, conversations, run, runs
+    from .commands import (
+        agents,
+        apply,
+        approvals,
+        auth,
+        catalogue,
+        conversations,
+        knowledge,
+        monitoring,
+        run,
+        runs,
+    )
 
     app.add_typer(auth.app, name="auth", help="Log in, log out, show identity.")
     app.add_typer(agents.app, name="agents", help="List and inspect agents.")
     app.add_typer(conversations.app, name="conversations", help="Conversations and messages.")
     app.add_typer(runs.app, name="runs", help="Inspect runs and their events.")
+    app.add_typer(knowledge.app, name="knowledge", help="Knowledge sources, imports and search.")
+    app.add_typer(approvals.app, name="approvals", help="List and decide pending approvals.")
+    app.add_typer(monitoring.app, name="monitoring", help="Health and recent failures.")
+    catalogue.register(app)
+    apply.register(app)
     run.register(app)
 
 
