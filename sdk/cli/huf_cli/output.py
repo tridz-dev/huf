@@ -6,6 +6,7 @@ import json
 import sys
 from typing import Any
 
+import httpx
 from huf_sdk import errors as e
 
 (
@@ -44,8 +45,10 @@ def exit_code_for(exc: BaseException) -> int:
         return CONFLICT
     if isinstance(exc, e.HufStreamError):
         return RUN_FAILED
-    if isinstance(exc, e.HufConnectionError) and "timed out" in str(exc).lower():
-        return TIMEOUT
+    if isinstance(exc, e.HufConnectionError):
+        text = str(exc).lower()
+        if isinstance(exc.__cause__, httpx.TimeoutException) or "timed out" in text or "timeout" in text:
+            return TIMEOUT
     return GENERIC
 
 
