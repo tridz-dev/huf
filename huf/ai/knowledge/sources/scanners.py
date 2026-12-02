@@ -25,6 +25,7 @@ from frappe.utils import now_datetime
 
 from ..bulk_api import enqueue_first_slice
 from ..bulk_runner import serialize_manifest
+from .file_checks import unusable_reason
 from .safety import (
 	SourceSafetyError,
 	classify,
@@ -86,11 +87,15 @@ class ScanContext:
 		if self.full:
 			self.truncated = True
 			return
-		if not content:
-			# A zero-byte file cannot become a File doc (Frappe rejects it with
-			# "File does not exist"); record it as skipped instead of failing the scan.
-			return self.add_skip(key, "No Text")
-		file_doc = make_private_file(self.knowledge_source, filename, content)
+		# Empty or fake-extension files, and files Frappe refuses to store (e.g. a
+		# damaged PDF), are skipped one by one instead of failing the whole scan.
+		reason = unusable_reason(filename, content)
+		if reason:
+			return self.add_skip(key, reason)
+		try:
+			file_doc = make_private_file(self.knowledge_source, filename, content)
+		except Exception:  # noqa: BLE001
+			return self.add_skip(key, "Damaged")
 		self.created_files.append(file_doc.name)
 		self.entries.append(
 			{
@@ -106,8 +111,12 @@ class ScanContext:
 		reason = classify(filename, size, self.limits)
 		if reason:
 			return self.add_skip(key, reason)
-		with open(path, "rb") as handle:
-			self.add_content(key, filename, handle.read())
+		try:
+			with open(path, "rb") as handle:
+				content = handle.read()
+		except OSError:
+			return self.add_skip(key, "Damaged")
+		self.add_content(key, filename, content)
 
 	def touch(self, force: bool = False) -> None:
 		"""Bump the header's ``modified`` (throttled to once per interval unless forced)."""
@@ -218,6 +227,9 @@ def scan_file_doc(ctx: ScanContext, file_doc, force_zip: bool = False) -> None:
 			return
 		content = file_doc.get_content()
 		content = content.encode() if isinstance(content, str) else content
+		reason = unusable_reason(name, content)
+		if reason:
+			return ctx.add_skip(upload_key, reason)
 		ctx.entries.append(
 			{
 				"file": file_doc.name,

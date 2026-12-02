@@ -13,6 +13,7 @@ import os
 import posixpath
 import stat
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 
 # Extensions the knowledge extractors can actually read.
@@ -26,6 +27,10 @@ COPY_CHUNK = 1024 * 256
 
 class SourceSafetyError(ValueError):
 	"""A source violated a safety rule (zip-slip, bomb, escape, ...)."""
+
+
+class CorruptMember(SourceSafetyError):
+	"""One zip member is damaged; the rest of the archive is still usable."""
 
 
 @dataclass
@@ -198,7 +203,11 @@ def expand_zip(zip_path: str, dest_dir: str, limits: Limits, prefix: str = "", d
 				result.blocked.append((info.filename, "path escapes destination"))
 				continue
 			os.makedirs(os.path.dirname(target), exist_ok=True)
-			written = _stream_member(zf, info, target, budget)
+			try:
+				written = _stream_member(zf, info, target, budget)
+			except CorruptMember:  # one damaged member must not fail the whole archive
+				result.files.append(Extracted(key, None, info.file_size, "Damaged"))
+				continue
 			if is_nested_zip:
 				nested = expand_zip(target, target + ".d", limits, f"{key}/", depth + 1, budget, on_progress)
 				result.files.extend(nested.files)
@@ -215,10 +224,10 @@ def _stream_member(zf: zipfile.ZipFile, info: zipfile.ZipInfo, target: str, budg
 		while True:
 			try:
 				chunk = src.read(COPY_CHUNK)
-			except zipfile.BadZipFile as e:
+			except (zipfile.BadZipFile, zlib.error) as e:
 				# zipfile rejects a member whose data disagrees with its header
 				# (e.g. a lying size): treat as an unsafe archive.
-				raise SourceSafetyError(f"Corrupt or inconsistent zip member {info.filename!r}: {e}") from e
+				raise CorruptMember(f"Corrupt or inconsistent zip member {info.filename!r}: {e}") from e
 			if not chunk:
 				break
 			written += len(chunk)
