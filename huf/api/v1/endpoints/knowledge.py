@@ -224,7 +224,8 @@ def handle_get_import(context: RequestContext, import_id: str) -> dict:
 	form = _body()
 	include_items = 1 if str(form.get("include_items") or "0") in ("1", "true", "True") else 0
 	with _frappe_errors():
-		status = get_ingestion_status(import_id, include_items=include_items, limit=form.get("limit") or 50, start=form.get("offset") or 0)
+		limit, offset = _page()
+		status = get_ingestion_status(import_id, include_items=include_items, limit=limit, start=offset)
 	header = status["ingestion"] or {}
 	out = {
 		"id": header.get("name", import_id),
