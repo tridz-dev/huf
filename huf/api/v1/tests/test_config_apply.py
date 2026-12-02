@@ -256,6 +256,13 @@ class TestConfigApplyLive(IntegrationTestCase):
 		item = next(i for i in plan["items"] if i["kind"] == "McpServer")
 		assert item["error"]["code"] == "validation_error" and "does_not_exist" in item["error"]["message"]
 
+	def test_core_site_config_key_cannot_be_referenced(self):
+		bundle = self._bundle()
+		bundle[2]["spec"]["auth"]["secretRef"] = "db_password"
+		plan = engine.plan(_parse(*bundle))
+		item = next(i for i in plan["items"] if i["kind"] == "McpServer")
+		assert item["action"] == "error" and "huf_" in item["error"]["message"]
+
 	def test_missing_reference_errors_in_plan(self):
 		plan = engine.plan(_parse(_m("Agent", "cfg-agent", {"skills": [{"skill": "nope-skill"}]})))
 		assert plan["items"][0]["action"] == "error"

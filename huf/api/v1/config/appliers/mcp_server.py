@@ -15,6 +15,7 @@ from huf.api.v1.config.schemas import FieldSpec
 from huf.api.v1.errors import ValidationError
 
 STR, INT, BOOL = FieldSpec("str"), FieldSpec("int"), FieldSpec("bool")
+SECRET_PREFIX = "huf_"
 _AUTH_TYPES_WITH_SECRET = ("api_key", "bearer_token", "custom_header")
 
 
@@ -73,6 +74,11 @@ class McpServerApplier(Applier):
 	def prepare(self, manifest):
 		if not (ref := self._secret_ref(manifest)):
 			return
+		if not ref.startswith(SECRET_PREFIX):
+			raise ValidationError(
+				f"{manifest.label}: secretRef '{ref}' must start with '{SECRET_PREFIX}' "
+				"(core site config keys cannot be referenced)."
+			)
 		value = frappe.conf.get(ref)
 		if not value or not isinstance(value, str):
 			raise ValidationError(f"{manifest.label}: secretRef '{ref}' is not set in the site config.")
