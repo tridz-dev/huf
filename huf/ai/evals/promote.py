@@ -65,7 +65,7 @@ def _check_source_read(conversation, message) -> None:
 		frappe.throw(_("Only System Manager can promote gateway conversations."), frappe.PermissionError)
 
 
-def _context_messages(message) -> list[dict]:
+def _context_messages(message, redact: bool = True) -> list[dict]:
 	"""Last user turn and bounded prior context, oldest first."""
 	rows = frappe.get_all(
 		"Agent Message",
@@ -81,10 +81,11 @@ def _context_messages(message) -> list[dict]:
 	budget = CONTEXT_CHARS
 	picked: list[dict] = []
 	for row in rows:
-		text, _changed = redact_text(row.content or "")
-		budget -= len(text)
-		if budget < 0:
+		text = redact_text(row.content or "")[0] if redact else (row.content or "")
+		if budget <= 0:
 			break
+		text = text[:budget]
+		budget -= len(text)
 		picked.append({"role": row.role, "content": text})
 	return list(reversed(picked))
 
@@ -188,11 +189,9 @@ def promote_message_to_case(
 	if existing:
 		return {"created": False, "case": existing}
 
-	context = _context_messages(message)
+	context = _context_messages(message, redact)
 	expected, changed = redact_text(message.content or "") if redact else (message.content or "", False)
 	tools = _tool_expectations(message, include_tools)
-	if redact:
-		tools = [strip_secret_args(t) for t in tools]
 	provenance = {
 		"conversation": message.conversation,
 		"run": message.agent_run,

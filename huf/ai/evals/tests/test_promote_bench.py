@@ -106,3 +106,23 @@ class TestPromoteBench(IntegrationTestCase):
 		frappe.set_user(self.owner)
 		with self.assertRaises(frappe.ValidationError):
 			promote.promote_feedback_to_case(up.name, self.ds.name)
+
+	def test_feedback_thumbs_down_promotes_and_dedupes_with_direct(self):
+		frappe.set_user("Administrator")
+		down = frappe.get_doc(
+			{"doctype": "Agent Run Feedback", "feedback": "Thumbs Down", "agent_message": self.reply}
+		).insert(ignore_mandatory=True)
+		frappe.set_user("Administrator")
+		res = promote.promote_feedback_to_case(down.name, self.ds.name)
+		self.assertTrue(res["created"])
+		self.assertEqual(frappe.db.get_value("Evaluation Case", res["case"], "origin"), "Feedback")
+		again = promote.promote_message_to_case(self.reply, self.ds.name)
+		self.assertFalse(again["created"])
+		self.assertEqual(again["case"], res["case"])
+
+	def test_long_last_turn_is_truncated_not_dropped(self):
+		long_idx = self._msg("user", "x " * 4000, 3)
+		reply = self._msg("agent", "ok", 4)
+		frappe.set_user("Administrator")
+		res = promote.promote_message_to_case(reply, self.ds.name)
+		self.assertTrue(frappe.db.get_value("Evaluation Case", res["case"], "input_prompt").strip())
