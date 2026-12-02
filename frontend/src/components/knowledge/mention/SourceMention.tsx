@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type RefObject } from 'react';
 import { Hash } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { detectMention, filterSources, insertMention, type MentionTrigger } from './mentionParse';
+import { detectMention, filterSources, insertMention, unlinkedMentions, type MentionTrigger } from './mentionParse';
 import type { KnownSource } from './useAgentKnows';
 
 interface Props {
@@ -59,7 +59,16 @@ export function SourceMention({ textareaRef, value, onChange, sources }: Props) 
     return () => el.removeEventListener('keydown', onKey);
   }, [textareaRef, open, items, index, choose, trigger?.start]);
 
-  if (!open) return null;
+  const unlinked = useMemo(() => (sources.length ? unlinkedMentions(value, sources) : []), [value, sources]);
+  if (!open) {
+    if (!unlinked.length) return null;
+    return (
+      <p role="status" data-testid="unlinked-mention" className="px-1 pb-2 text-micro text-steel">
+        This agent is not linked to {unlinked.map((n) => `"${n}"`).join(', ')}, so it will not search {unlinked.length > 1 ? 'those sources' : 'that source'}.
+        Link {unlinked.length > 1 ? 'them' : 'it'} in the agent&apos;s knowledge settings, or remove the # mention.
+      </p>
+    );
+  }
   return (
     <div className="relative h-0">
       <div role="listbox" aria-label="Knowledge sources" data-testid="source-mention"

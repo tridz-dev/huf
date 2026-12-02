@@ -19,11 +19,11 @@ vi.mock('../KnowledgeActivityTab', () => ({ KnowledgeActivityTab: () => <div>act
 // @vitest-environment jsdom
 function Harness({ dirty, onDelete }: { dirty: boolean; onDelete: () => void }) {
 // @vitest-environment jsdom
-  const form = useForm<any>({ defaultValues: { source_name: 'Docs', description: '', disabled: 0 } });
+  const form = useForm<Record<string, unknown>>({ defaultValues: { source_name: 'Docs', description: '', disabled: 0 } });
 // @vitest-environment jsdom
   return (
 // @vitest-environment jsdom
-    <SourceSettingsSheet open onOpenChange={() => {}} form={form} source={{ name: 's1', source_name: 'Docs' } as any}
+    <SourceSettingsSheet open onOpenChange={() => {}} form={form} source={{ name: 's1', source_name: 'Docs' } as never}
 // @vitest-environment jsdom
       providers={[]} documentCount={1241} dirty={dirty} saving={false} onSave={() => {}} onDelete={onDelete} />
 // @vitest-environment jsdom

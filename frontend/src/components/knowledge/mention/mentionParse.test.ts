@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectMention, filterSources, insertMention, mentionedSources } from './mentionParse';
+import { detectMention, filterSources, insertMention, mentionedSources, unlinkedMentions } from './mentionParse';
 
 describe('mentionParse', () => {
   it('detects a # at a word start with the typed query', () => {
@@ -21,5 +21,13 @@ describe('mentionParse', () => {
   });
   it('filters by name', () => {
     expect(filterSources([{ name: 'Help Center' }, { name: 'Refund Policy' }], 'ref')).toEqual([{ name: 'Refund Policy' }]);
+  });
+});
+
+
+describe('unlinkedMentions', () => {
+  it('lists mentioned sources the agent is not linked to', () => {
+    expect(unlinkedMentions('see #[A] and #[B]', [{ name: 'A' }])).toEqual(['B']);
+    expect(unlinkedMentions('no mention', [{ name: 'A' }])).toEqual([]);
   });
 });

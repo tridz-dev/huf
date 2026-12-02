@@ -11,7 +11,7 @@ import { Shimmer } from '@/components/ai-elements/shimmer';
 import type { ToolUIPart } from 'ai';
 import { HubAskUser, splitAskUserBlocks } from '../hub/HubAskUser';
 import { MessageActions } from './MessageActions';
-import { SourcesFooter } from '@/components/knowledge/SourcesFooter';
+import { SourcesFooter } from '@/components/knowledge/run/SourcesFooter';
 import { useRunKnowledge } from '@/lib/knowledge/useRunKnowledge';
 import { ProposeProcedureAction } from './ProposeProcedureAction';
 import { MessageLoadingState } from './MessageLoadingState';

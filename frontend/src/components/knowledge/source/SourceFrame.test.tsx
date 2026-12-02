@@ -9,7 +9,7 @@ import { SourceFrame, type SourceFrameProps } from './SourceFrame';
 const counts = (o: Partial<SourceFrameProps['counts']> = {}) => ({ total: 5, ready: 5, failed: 0, skipped: 0, inProgress: 0, ...o });
 
 function Host(p: Partial<SourceFrameProps>) {
-  const form = useForm<any>({ defaultValues: { source_name: 'Docs' } });
+  const form = useForm<Record<string, unknown>>({ defaultValues: { source_name: 'Docs' } });
   return (
     <MemoryRouter>
       <SourceFrame

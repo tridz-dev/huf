@@ -23,3 +23,9 @@ export function filterSources<T extends { name: string }>(sources: T[], query: s
   const q = query.toLowerCase();
   return q ? sources.filter((s) => s.name.toLowerCase().includes(q)) : sources;
 }
+
+/** Mentioned source names the agent is not linked to (case-sensitive, as the server matches). */
+export function unlinkedMentions(text: string, sources: { name: string }[]): string[] {
+  const known = new Set(sources.map((s) => s.name));
+  return mentionedSources(text).filter((n) => !known.has(n));
+}

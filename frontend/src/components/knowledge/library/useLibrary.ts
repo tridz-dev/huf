@@ -16,7 +16,7 @@ export function useLibrary(query: Omit<LibraryQuery, 'start' | 'limit'>) {
   const load = useCallback(
     async (start: number) => {
       const mine = ++seq.current;
-      start === 0 ? setLoading(true) : setLoadingMore(true);
+      if (start === 0) setLoading(true); else setLoadingMore(true);
       try {
         const r = await getLibrary({ search, health, sort, start, limit: PAGE });
         if (mine !== seq.current) return;

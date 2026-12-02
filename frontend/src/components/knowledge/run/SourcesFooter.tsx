@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { BookOpen } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { SourcesDrawer } from '@/components/knowledge/SourcesDrawer';
+import { SourcesDrawer } from '@/components/knowledge/run/SourcesDrawer';
 import { groupBySource } from '@/lib/knowledge/citations';
 import { hasKnowledge, useRunKnowledge } from '@/lib/knowledge/useRunKnowledge';
 import { useAgentKnows } from '@/components/knowledge/mention/useAgentKnows';

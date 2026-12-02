@@ -12,7 +12,7 @@ import { hasWebPreviews } from '@/utils/webPreviewParser';
 import { hasJSXPreviews } from '@/utils/jsxPreviewParser';
 import { parseMessagePreviewContent, unwrapJsonWrappedAnswer } from '@/utils/messageContentParser';
 import { decodeHtmlEntities } from '@/utils/decodeHtmlEntities';
-import { CitationPill } from '@/components/knowledge/CitationPill';
+import { CitationPill } from '@/components/knowledge/run/CitationPill';
 import { CITE_PREFIX, linkCitations } from '@/lib/knowledge/linkCitations';
 import type { Citation } from '@/lib/knowledge/citations';
 

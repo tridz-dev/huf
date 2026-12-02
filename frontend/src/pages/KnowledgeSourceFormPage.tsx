@@ -22,7 +22,7 @@ import { Button } from '../components/ui/button';
 import { classifySourceLoadError, type SourceLoadError } from '../components/knowledge/sourceLoadError';
 import { KnowledgeSourceHeader } from '../components/knowledge/KnowledgeSourceHeader';
 import { GeneralTab } from '../components/knowledge/GeneralTab';
-import { BasicsFields } from '../components/knowledge/BasicsFields';
+import { BasicsFields } from '../components/knowledge/form/BasicsFields';
 import { KnowledgeSourceView } from '../components/knowledge/KnowledgeSourceView';
 import {
   knowledgeSourceFormSchema,

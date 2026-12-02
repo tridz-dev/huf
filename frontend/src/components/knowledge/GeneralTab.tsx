@@ -14,7 +14,7 @@ import { knowledgeTypes, knowledgeScopes, knowledgeTypePresets, chromaModes, isV
 import type { KnowledgeTypePresetId } from '@/data/knowledge';
 import { linkRoutes } from '@/lib/link-routes';
 import type { KnowledgeSourceFormValues } from './types';
-import { AdvancedConfigFields } from './AdvancedConfigFields';
+import { AdvancedConfigFields } from './form/AdvancedConfigFields';
 
 interface ProviderOption {
   name: string;

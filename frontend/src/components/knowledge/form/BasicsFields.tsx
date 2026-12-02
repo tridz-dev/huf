@@ -4,7 +4,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import type { KnowledgeSourceFormValues } from './types';
+import type { KnowledgeSourceFormValues } from '../types';
 
 interface BasicsFieldsProps {
   form: UseFormReturn<KnowledgeSourceFormValues>;

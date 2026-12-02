@@ -1,7 +1,7 @@
 import { PageFrame } from '@/layouts/PageFrame';
-import { KnowledgeTabs } from '@/components/knowledge/KnowledgeTabs';
-import { ProblemsView } from '@/components/knowledge/problems/ProblemsView';
-import { useProblemCount } from '@/components/knowledge/problems/useProblems';
+import { KnowledgeTabs } from '../KnowledgeTabs';
+import { ProblemsView } from './ProblemsView';
+import { useProblemCount } from './useProblems';
 
 export default function KnowledgeProblemsPage() {
   const count = useProblemCount(true);

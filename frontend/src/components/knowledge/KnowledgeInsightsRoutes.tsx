@@ -3,6 +3,7 @@ import { lazy, Suspense } from 'react';
 import { PageLoader } from '@/components/PageLoader';
 import { ProtectedRoute } from '@/components/ProtectedRoute';
 import { UnifiedLayout } from '@/layouts/UnifiedLayout';
+import { KnowledgeHeaderActions } from '@/components/KnowledgeHeaderActions';
 
 const OverviewPage = lazy(() => import('./overview/KnowledgeOverviewPage'));
 const PlaygroundPage = lazy(() => import('./playground/KnowledgePlaygroundPage'));
@@ -22,5 +23,17 @@ export const KnowledgePlaygroundRoute = (
     <Suspense fallback={<PageLoader />}>
       <PlaygroundPage />
     </Suspense>
+  </ProtectedRoute>
+);
+
+const ProblemsPage = lazy(() => import('./problems/KnowledgeProblemsPage'));
+
+export const KnowledgeProblemsRoute = (
+  <ProtectedRoute>
+    <UnifiedLayout headerActions={<KnowledgeHeaderActions />}>
+      <Suspense fallback={<PageLoader />}>
+        <ProblemsPage />
+      </Suspense>
+    </UnifiedLayout>
   </ProtectedRoute>
 );

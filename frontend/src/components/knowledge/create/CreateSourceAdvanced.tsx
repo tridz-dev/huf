@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { knowledgeTypes, knowledgeScopes } from '@/data/knowledge';
 import type { KnowledgeSourceFormValues } from '../types';
-import { AdvancedConfigFields } from '../AdvancedConfigFields';
+import { AdvancedConfigFields } from '../form/AdvancedConfigFields';
 import { CREATE_SOURCE_DEFAULTS, isSmartSearch } from './createSourceHelpers';
 
 type Name = keyof KnowledgeSourceFormValues;

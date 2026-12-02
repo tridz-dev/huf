@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { InlineEditName } from '@/components/common/InlineEditName';
 import { ConfirmActionDialog } from './import/ConfirmActionDialog';
-import { AgentUsageLink } from './AgentUsageLink';
+import { AgentUsageLink } from './run/AgentUsageLink';
 import { HealthBadge } from './import/DocumentsSummary';
 import type { Health } from './import/ingestionLabels';
 import type { KnowledgeSourceFormValues } from './types';
