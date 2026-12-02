@@ -8,6 +8,7 @@ from frappe import _
 from huf.ai.api_support import require_permission
 
 from .backends import get_backend, ChunkResult
+from .score_merge import merge_rank
 from .indexer import _build_backend_config
 from .insights.retrieval_log import resolve_mode, write_log
 
@@ -153,7 +154,9 @@ def run_search(
 		finally:
 			info["latency_ms"] = int((time.monotonic() - t0) * 1000)
 
-	kept.sort(key=lambda x: x["score"], reverse=True)
+	for info in per_source:
+		info["kept"] = sum(1 for r in kept if r["source"] == info["source"])
+	kept = merge_rank(kept, sources)
 	excluded.sort(key=lambda x: x["score"], reverse=True)
 	return {
 		"results": kept[:top_k],
@@ -250,14 +253,15 @@ def _log_outcome(query, outcome, top_k, min_score, agent) -> None:
 			continue
 		scores = by_source.get(info["source"], [])
 		threshold = _per_source(min_score, info["source"])
-		kept = [x for x in scores if threshold is None or x >= float(threshold)]
+		kept = [0] * info["kept"] if "kept" in info else [x for x in scores if threshold is None or x >= float(threshold)]
+		below = sum(1 for r in outcome["excluded"] if r["source"] == info["source"]) if "kept" in info else len(scores) - len(kept)
 		write_log(
 			query=query,
 			source=info["source"],
 			result_count=len(kept),
 			top_score=max(scores) if scores else None,
 			latency_ms=info["latency_ms"],
-			below_threshold=len(scores) - len(kept),
+			below_threshold=below,
 			min_score=float(threshold) if threshold is not None else None,
 			top_k=int(top_k),
 			agent=agent,

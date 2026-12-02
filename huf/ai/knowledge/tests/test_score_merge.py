@@ -1,0 +1,39 @@
+"""Bench-less tests for cross-source score normalisation."""
+
+import unittest
+
+from huf.ai.knowledge.score_merge import merge_rank
+
+
+def rows(source, scores):
+	return [{"source": source, "score": s, "chunk_id": f"{source}{i}"} for i, s in enumerate(scores)]
+
+
+class TestMergeRank(unittest.TestCase):
+	def test_three_sources_mismatched_scales_all_contribute(self):
+		bm25, cos, rrf = rows("bm25", [3.2, 2.9, 2.5]), rows("cos", [0.43, 0.4]), rows("rrf", [0.033, 0.03])
+		top = merge_rank(bm25 + cos + rrf, ["bm25", "cos", "rrf"])[:3]
+		self.assertEqual({r["source"] for r in top}, {"bm25", "cos", "rrf"})
+
+	def test_raw_scores_untouched(self):
+		out = merge_rank(rows("a", [3.0]) + rows("b", [0.03]), ["a", "b"])
+		self.assertEqual(sorted(r["score"] for r in out), [0.03, 3.0])
+
+	def test_single_source_sorted_by_raw_score(self):
+		out = merge_rank(rows("a", [0.1, 0.9, 0.5]), ["a"])
+		self.assertEqual([r["score"] for r in out], [0.9, 0.5, 0.1])
+
+	def test_ties_follow_source_order(self):
+		out = merge_rank(rows("b", [1.0]) + rows("a", [1.0]), ["a", "b"])
+		self.assertEqual([r["source"] for r in out], ["a", "b"])
+
+	def test_empty(self):
+		self.assertEqual(merge_rank([], ["a"]), [])
+
+	def test_empty_source_ignored(self):
+		out = merge_rank(rows("a", [0.2, 0.9]) + [], ["a", "b"])
+		self.assertEqual([r["score"] for r in out], [0.9, 0.2])
+
+	def test_within_source_order_preserved(self):
+		out = merge_rank(rows("a", [3, 2, 1]) + rows("b", [0.3, 0.2]), ["a", "b"])
+		self.assertEqual([r["chunk_id"] for r in out if r["source"] == "a"], ["a0", "a1", "a2"])
