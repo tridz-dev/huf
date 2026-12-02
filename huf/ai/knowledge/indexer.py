@@ -368,13 +368,34 @@ def _write_parents(source, doc, pdoc) -> None:
 		parent_store.delete_parents_for_input(doc.name)
 
 
+def _input_metadata(doc) -> dict:
+	"""Per-input business metadata (``metadata_json``) as a dict; invalid values are ignored."""
+	from .metadata_schema import RESERVED_KEYS
+
+	raw = doc.get("metadata_json")
+	if not raw:
+		return {}
+	try:
+		data = json.loads(raw) if isinstance(raw, str) else raw
+	except ValueError:
+		return {}
+	if not isinstance(data, dict):
+		return {}
+	return {k: v for k, v in data.items() if str(k).lower() not in RESERVED_KEYS}
+
+
 def _build_chunk_data(doc, pdoc) -> list[dict]:
 	title = (doc.get("title") or "").strip() or pdoc.title or doc.file_name
+	input_meta = _input_metadata(doc)
 	chunk_data = []
 	for chunk in pdoc.chunks:
 		metadata = chunk_metadata(pdoc.metadata, chunk.char_start, chunk.char_end)
 		if chunk.metadata:
 			metadata = {**(metadata or {}), **chunk.metadata}
+		if input_meta:
+			# Business metadata wins over extracted values; reserved keys are
+			# rejected at validation so it cannot clobber page/offset fields.
+			metadata = {**(metadata or {}), **input_meta}
 		chunk_data.append(
 			{
 				"input_id": doc.name,

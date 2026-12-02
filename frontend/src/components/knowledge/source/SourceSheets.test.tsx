@@ -13,6 +13,7 @@ import { SourceHistorySheet } from './SourceHistorySheet';
 // @vitest-environment jsdom
 vi.mock('../GeneralTab', () => ({ GeneralTab: () => <div>general</div> }));
 // @vitest-environment jsdom
+vi.mock('./MetadataSchemaEditor', () => ({ MetadataSchemaEditor: () => <div>metadata</div> }));
 vi.mock('../KnowledgeActivityTab', () => ({ KnowledgeActivityTab: () => <div>activity</div> }));
 // @vitest-environment jsdom
 

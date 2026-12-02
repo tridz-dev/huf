@@ -77,7 +77,10 @@
 		"source_file",
 		"ingestion_pipeline_section",
 		"pipeline_stages",
-		"pipeline_version"
+		"pipeline_version",
+		"metadata_schema_section",
+		"enforce_schema",
+		"metadata_fields"
 	],
 	"fields": [
 		{
@@ -575,6 +578,25 @@
 			"read_only": 1,
 			"no_copy": 1,
 			"description": "Hash of the stage list and chunking settings."
+		},
+		{
+			"fieldname": "metadata_schema_section",
+			"fieldtype": "Section Break",
+			"label": "Metadata Schema",
+			"collapsible": 1
+		},
+		{
+			"fieldname": "enforce_schema",
+			"fieldtype": "Check",
+			"label": "Enforce Schema",
+			"default": "0",
+			"description": "Reject documents and agent filters that use fields outside the schema. Off keeps free-form metadata and filters."
+		},
+		{
+			"fieldname": "metadata_fields",
+			"fieldtype": "Table",
+			"label": "Metadata Fields",
+			"options": "Knowledge Metadata Field"
 		}
 	],
 	"index_web_pages_for_search": 1,

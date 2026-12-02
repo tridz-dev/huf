@@ -24,7 +24,13 @@ class KnowledgeSource(Document):
 		self.validate_pgvector_settings()
 		self.validate_rerank_settings()
 		self.validate_pipeline_stages()
+		self.validate_metadata_schema()
 		self._warn_if_embedding_changed()
+
+	def validate_metadata_schema(self):
+		from huf.ai.knowledge.api.metadata import apply_schema_to_doc
+
+		apply_schema_to_doc(self)
 
 	def validate_pipeline_stages(self):
 		from huf.ai.knowledge.pipeline.runner import source_pipeline_hash

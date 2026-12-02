@@ -29,7 +29,8 @@
   "scan_signature",
   "scanned_at",
   "pipeline_config_hash",
-  "stage_trace"
+  "stage_trace",
+  "metadata_json"
  ],
  "fields": [
   {
@@ -196,6 +197,13 @@
    "label": "Stage Trace",
    "read_only": 1,
    "no_copy": 1
+  },
+  {
+   "fieldname": "metadata_json",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "label": "Metadata",
+   "description": "Business metadata merged into every chunk of this document. Validated against the source's metadata schema."
   }
  ],
  "index_web_pages_for_search": 1,

@@ -146,6 +146,26 @@ def _unsupported_filter_message(spec, source_names):
 	return None
 
 
+def _schema_filter_message(spec, source_names):
+	"""Error string when ``spec`` violates the metadata schema of a target source.
+
+	Only sources with a schema and ``enforce_schema`` set are checked; others keep
+	free-form filters.
+	"""
+	from huf.ai.knowledge.api.metadata import get_schema
+	from huf.ai.knowledge.metadata_schema import MetadataSchemaError, validate_filter
+
+	for name in source_names:
+		schema, enforce = get_schema(name)
+		if not schema or not enforce:
+			continue
+		try:
+			validate_filter(spec, schema)
+		except MetadataSchemaError as e:
+			return f"The filter does not match the metadata schema of '{name}': {e}"
+	return None
+
+
 def format_below_threshold_message(excluded: int, best: Optional[dict]) -> str:
 	"""Explicit no-result response when every hit fell below the score threshold.
 
@@ -206,6 +226,9 @@ def handle_knowledge_search(
 			unsupported = _unsupported_filter_message(spec, target_sources)
 			if unsupported:
 				return f"Error: {unsupported}"
+			schema_error = _schema_filter_message(spec, target_sources)
+			if schema_error:
+				return f"Error: {schema_error}"
 
 		frappe.local.knowledge_search_stats = None
 		results = knowledge_search(
@@ -277,9 +300,27 @@ def create_get_knowledge_sources_tool(agent_name: str) -> Optional[dict]:
 		return None
 	return {
 		"tool_name": "get_knowledge_sources",
-		"description": "List all knowledge sources available to this agent.",
+		"description": (
+			"List all knowledge sources available to this agent, with the metadata fields, types, "
+			"operators and values that can be used in knowledge_search filters."
+		),
 		"parameters": [],
 	}
+
+
+def _metadata_sections(source_names: list[str]) -> str:
+	"""Filterable field listing for sources that declare a metadata schema."""
+	from huf.ai.knowledge.api.metadata import describe_for_agent
+
+	parts = []
+	for name in source_names:
+		try:
+			text = describe_for_agent(name)
+		except Exception:
+			continue
+		if text:
+			parts.append(f"\n\n{name}\n{text}")
+	return "".join(parts)
 
 
 def handle_get_knowledge_sources(agent_name: str) -> str:
@@ -306,7 +347,9 @@ def handle_get_knowledge_sources(agent_name: str) -> str:
 		if not sources:
 			return "No knowledge sources assigned to this agent."
 
-		return "Available Knowledge Sources:\n" + "\n".join(sources)
+		output = "Available Knowledge Sources:\n" + "\n".join(sources)
+		output += _metadata_sections(_get_allowed_knowledge_sources(agent_name))
+		return output
 
 	except Exception as e:
 		return f"Error retrieving knowledge sources: {str(e)}"

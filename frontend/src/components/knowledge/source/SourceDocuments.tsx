@@ -99,7 +99,9 @@ export function SourceDocuments({
   const [openName, setOpenName] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const selectable = useResourceAccess('knowledge').canDelete && !!onBulkDeleted;
+  const access = useResourceAccess('knowledge');
+  const writable = access.canWrite;
+  const selectable = access.canDelete && !!onBulkDeleted;
 
   const retryAll = async () => {
     setRetrying(true);
@@ -260,7 +262,11 @@ export function SourceDocuments({
           }}
         />
       )}
-      <DocumentDetailSheet input={inputs.find((i) => i.name === openName) ?? null} onOpenChange={(o) => !o && setOpenName(null)} />
+      <DocumentDetailSheet
+        input={inputs.find((i) => i.name === openName) ?? null}
+        onOpenChange={(o) => !o && setOpenName(null)}
+        canWrite={writable}
+      />
       <ConfirmActionDialog
         open={removeTarget !== null}
         onOpenChange={(o) => !o && setRemoveTarget(null)}

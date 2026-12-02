@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 
 import frappe
 
@@ -68,12 +69,16 @@ def materialize(ingestion_name: str, entries: list) -> dict:
 				"Knowledge Input",
 				{"knowledge_source": source_name, "external_key": external_key},
 			)
-			existing_status = existing_checksum = None
+			existing_status = existing_checksum = existing_meta = None
 			if existing_name:
-				existing_status, existing_checksum = frappe.db.get_value(
-					"Knowledge Input", existing_name, ["status", "external_checksum"]
+				existing_status, existing_checksum, existing_meta = frappe.db.get_value(
+					"Knowledge Input", existing_name, ["status", "external_checksum", "metadata_json"]
 				)
 			decision = decide_idempotency(existing_status, existing_checksum, checksum)
+			meta_json = _metadata_json(entry)
+			if decision == "skip_unchanged" and meta_json and meta_json != _canonical(existing_meta):
+				# Same file, new metadata: re-index so chunk metadata does not drift.
+				decision = "reset_pending"
 
 			if decision == "create":
 				# Rule 4: within one ingestion, a second entry with identical
@@ -110,6 +115,7 @@ def materialize(ingestion_name: str, entries: list) -> dict:
 						"ingestion": ingestion_name,
 						"external_checksum": checksum,
 						"file": entry.get("file_url"),
+						**({"metadata_json": meta_json} if meta_json else {}),
 						"status": "Pending",
 						"skip_reason": None,
 						"error_message": None,
@@ -146,6 +152,20 @@ def materialize(ingestion_name: str, entries: list) -> dict:
 		frappe.flags.huf_bulk_ingestion = prev_flag
 
 
+def _canonical(raw) -> str | None:
+	if not raw:
+		return None
+	try:
+		return json.dumps(json.loads(raw) if isinstance(raw, str) else raw, sort_keys=True, default=str)
+	except ValueError:
+		return None
+
+
+def _metadata_json(entry: dict) -> str | None:
+	meta = entry.get("metadata")
+	return json.dumps(meta, sort_keys=True, default=str) if meta else None
+
+
 def _file_checksum(file_name: str | None) -> str | None:
 	"""Server-side SHA-256 of the File content when the caller sent none, so
 	re-submitting unchanged files is skipped instead of re-embedded. Computed
@@ -172,6 +192,7 @@ def _insert_input(ingestion_name: str, source_name: str, entry: dict, status: st
 			"ingestion": ingestion_name,
 			"external_key": entry.get("external_key"),
 			"external_checksum": entry.get("checksum") or None,
+			"metadata_json": _metadata_json(entry),
 			"status": status,
 			# NOTE: empty string, never None -- Frappe v16 get_default_value()
 			# substitutes the FIRST option of a Select when the value is

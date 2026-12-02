@@ -11,9 +11,26 @@ from frappe import _
 class KnowledgeInput(Document):
 	def validate(self):
 		self.validate_input()
+		self.validate_metadata()
 		self.compute_source_hash()
 		self.check_duplicate()
 	
+	def validate_metadata(self):
+		"""Validate metadata_json against the source schema; reserved keys always rejected."""
+		from huf.ai.knowledge.api.metadata import get_schema
+		from huf.ai.knowledge.metadata_schema import MetadataSchemaError, validate_metadata
+
+		if not self.metadata_json:
+			return
+		schema, enforce = get_schema(self.knowledge_source) if self.knowledge_source else ([], False)
+		try:
+			clean = validate_metadata(self.metadata_json, schema, enforce=enforce)
+		except MetadataSchemaError as exc:
+			frappe.throw(_("Invalid metadata: {0}").format(exc))
+		import json
+
+		self.metadata_json = json.dumps(clean, sort_keys=True, default=str)
+
 	def validate_input(self):
 		if self.input_type == "File" and not self.file:
 			frappe.throw(_("File is required for File input type"))
