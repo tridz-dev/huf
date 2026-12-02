@@ -1,5 +1,7 @@
+import { methodUrl, toQueryParams } from '@/lib/api';
+
 /** Thumbnails for image-indexed passages, served through the permission-checked proxy. */
-const IMAGE_ENDPOINT = '/api/method/huf.ai.knowledge.api.images.get_image';
+const IMAGE_METHOD = 'huf.ai.knowledge.api.images.get_image';
 
 export interface ImageRef {
   input: string;
@@ -14,7 +16,7 @@ export function imageRefOf(metadata: unknown): ImageRef | null {
 }
 
 export function imageUrl(ref: ImageRef): string {
-  return `${IMAGE_ENDPOINT}?knowledge_input=${encodeURIComponent(ref.input)}${ref.page ? `&page=${ref.page}` : ''}`;
+  return `${methodUrl(IMAGE_METHOD)}?${toQueryParams({ knowledge_input: ref.input, page: ref.page || undefined })}`;
 }
 
 export function ImageThumbs({ metadata }: { metadata: unknown }) {

@@ -30,6 +30,7 @@ import {
   ExecutionProfilePermissionCard,
   type ExecutionProfilePermissionFormRow,
 } from '@/components/execution-profile/ExecutionProfilePermissionCard';
+import { IsolationTierField } from '@/components/execution-profile/IsolationTierField';
 
 type ExecutionProfileFormValues = z.infer<typeof executionProfileSchema>;
 
@@ -387,29 +388,7 @@ export function ExecutionProfileFormPage() {
                   )}
                 />
 
-                <FormField
-                  control={form.control}
-                  name="isolation_tier"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Isolation tier</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value}>
-                        <FormControl>
-                          <SelectTrigger>
-                            <SelectValue placeholder="Select isolation tier" />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          <SelectItem value="Trusted">Trusted</SelectItem>
-                          <SelectItem value="Restricted">Restricted</SelectItem>
-                        </SelectContent>
-                      </Select>
-                      <FormDescription>SSH and Docker tools require a Trusted profile. Untrusted needs a hardened container provider.</FormDescription>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
+                <IsolationTierField control={form.control} />
                 <FormField
                   control={form.control}
                   name="filesystem_policy"

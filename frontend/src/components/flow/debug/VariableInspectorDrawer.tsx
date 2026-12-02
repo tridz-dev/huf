@@ -10,7 +10,7 @@ import {
   setBreakpoint,
   type DebugSnapshot,
   type DebugStep,
-} from '@/services/flowDebugApi';
+} from '@/services/trace/flowDebugApi';
 
 interface VariableInspectorDrawerProps {
   open: boolean;

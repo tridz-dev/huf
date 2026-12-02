@@ -5,7 +5,7 @@ import { RunFlowDialog } from './RunFlowDialog';
 
 const getFlowDefinition = vi.fn();
 const getLastWebhookRequest = vi.fn();
-vi.mock('@/services/flowDebugApi', () => ({ getDebugSteps: vi.fn().mockResolvedValue([]), getBreakpoints: vi.fn().mockResolvedValue([]), getDebugSnapshot: vi.fn(), setBreakpoint: vi.fn(), continueFromBreakpoint: vi.fn(), rewindRun: vi.fn() }));
+vi.mock('@/services/trace/flowDebugApi', () => ({ getDebugSteps: vi.fn().mockResolvedValue([]), getBreakpoints: vi.fn().mockResolvedValue([]), getDebugSnapshot: vi.fn(), setBreakpoint: vi.fn(), continueFromBreakpoint: vi.fn(), rewindRun: vi.fn() }));
 vi.mock('@/services/flowApi', () => ({ getFlowDefinition: (...a: unknown[]) => getFlowDefinition(...a) }));
 vi.mock('@/services/flow/triggerApi', () => ({ getLastWebhookRequest: (...a: unknown[]) => getLastWebhookRequest(...a) }));
 

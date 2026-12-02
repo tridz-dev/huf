@@ -122,8 +122,8 @@ class TestRetrieverThresholds(IntegrationTestCase):
 
 	def test_permission_denied_user_gets_nothing_and_backend_untouched(self):
 		frappe.set_user("Guest")
-		out = self._search(min_score=0.1)
-		self.assertEqual(out, [])
+		with self.assertRaises(frappe.PermissionError):
+			self._search(min_score=0.1)
 		self.assertEqual(_FakeBackend.calls, [])
 
 

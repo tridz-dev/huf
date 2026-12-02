@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { type ActionFormProps, BranchRows, Section, str } from './formKit';
 import { ValueField } from './fields';
 import { PARALLEL_MAX_CONCURRENCY } from '@/lib/flow-steps/parallelConfig';
-import { useParallelEnabled } from '@/lib/flow-graph/useParallelEnabled';
+import { useParallelEnabled } from '@/hooks/flow/useParallelEnabled';
 
 export function LoopForm({ nodeId, cfg, patch, f, Err, title }: ActionFormProps) {
   const parallelOn = useParallelEnabled();

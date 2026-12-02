@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Label } from '@/components/ui/label';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -84,7 +85,7 @@ export function PublishFlowDialog({
           </div>
 
           <div className="grid gap-1.5">
-            <label htmlFor="flow-publish-note" className="text-sm font-medium text-foreground">Version note (optional)</label>
+            <Label htmlFor="flow-publish-note">Version note (optional)</Label>
             <Textarea
               id="flow-publish-note"
               value={note}

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { NativeSelect } from '@/components/ui/select';
 import { useSearchParams } from 'react-router-dom';
 import { Terminal } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -154,9 +155,9 @@ function DeviceApprovalPage() {
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="expiry">Key expires after</Label>
-                    <select
+                    <NativeSelect
                       id="expiry"
-                      className="block w-full rounded-md border bg-background px-3 py-2 text-sm"
+                      className="block w-full"
                       value={days}
                       onChange={(e) => setDays(Number(e.target.value))}
                     >
@@ -165,7 +166,7 @@ function DeviceApprovalPage() {
                           {d} days
                         </option>
                       ))}
-                    </select>
+                    </NativeSelect>
                   </div>
                   <div className="flex gap-2">
                     <Button onClick={() => decide('approve')} disabled={busy || scopes.length === 0}>

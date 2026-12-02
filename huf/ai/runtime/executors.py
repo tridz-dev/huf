@@ -249,11 +249,19 @@ def resolve(executor_id: str, user: str | None = None, op: str | None = None) ->
 	return info
 
 
+def _require_executor_access() -> None:
+	"""Signed-in users only; per-executor read permission is enforced row by row in list_executors."""
+	if frappe.session.user == "Guest":
+		frappe.throw(_("Not permitted"), frappe.PermissionError)
+
+
 @frappe.whitelist()
 def list_my_executors(kind: str | None = None) -> list[dict]:
+	_require_executor_access()
 	return list_executors(frappe.session.user, kind)
 
 
 @frappe.whitelist()
 def describe_executor(executor_id: str) -> dict:
+	_require_executor_access()
 	return describe(executor_id, frappe.session.user)

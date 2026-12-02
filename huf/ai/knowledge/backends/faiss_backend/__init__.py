@@ -37,8 +37,18 @@ from frappe.utils import get_files_path
 
 from huf.ai.knowledge.filters import NO_FILTERS, FilterCapabilities, FilterSpec, UnsupportedFilterError
 
-from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
-from .llamaindex_base import LLAMAINDEX_AVAILABLE, LlamaIndexBackend
+from .. import BackendNotInitializedError, ChunkResult, KnowledgeBackend
+from ..llamaindex_base import LLAMAINDEX_AVAILABLE, LlamaIndexBackend
+from .helpers import (  # noqa: F401  (re-exported for tests and callers)
+	FILTER_MODE_ERROR,
+	FILTER_MODE_KEY,
+	FILTER_MODE_WARN_IGNORE,
+	_INDEX_FILENAME,
+	_INDEX_TYPES,
+	_SIDECAR_FILENAME,
+	advanced_config_schema,
+	get_unsupported_filter_mode,
+)
 
 try:
 	# Imported last so the llama-index-core names above stay bound (and
@@ -52,26 +62,6 @@ try:
 	FAISS_DEPS_AVAILABLE = True
 except ImportError:
 	FAISS_DEPS_AVAILABLE = False
-
-
-# Index file name inside the persist directory. Matches the LlamaIndex
-# adapter's ``from_persist_dir`` convention (``default__vector_store.json``),
-# so both ``from_persist_path`` and ``from_persist_dir`` can load it.
-_INDEX_FILENAME = "default__vector_store.json"
-_SIDECAR_FILENAME = "chunks.pkl"
-
-_INDEX_TYPES = {"flat", "ivf"}
-
-
-FILTER_MODE_KEY = "knowledge_filter_unsupported_mode"
-FILTER_MODE_ERROR = "error"
-FILTER_MODE_WARN_IGNORE = "warn_ignore"
-
-
-def get_unsupported_filter_mode() -> str:
-	"""``error`` (default) or ``warn_ignore`` (legacy, one release) from site_config."""
-	mode = str(frappe.conf.get(FILTER_MODE_KEY) or FILTER_MODE_ERROR).strip().lower()
-	return FILTER_MODE_WARN_IGNORE if mode == FILTER_MODE_WARN_IGNORE else FILTER_MODE_ERROR
 
 
 class FaissBackend(LlamaIndexBackend, KnowledgeBackend):
@@ -103,35 +93,7 @@ class FaissBackend(LlamaIndexBackend, KnowledgeBackend):
 
 	@classmethod
 	def get_advanced_config_schema(cls) -> list[dict[str, Any]]:
-		return [
-			{
-				"key": "faiss_index_type",
-				"label": "FAISS Index Type",
-				"type": "select",
-				"default": "flat",
-				"options": ["flat", "ivf"],
-				"help_text": (
-					"flat: exact brute-force L2 search (best recall, slower on large data). "
-					"ivf: approximate inverted-file index (faster on large data, small recall loss). "
-					"Only applies when the index is first created. Note: FAISS does not support "
-					"metadata filtering; searches always cover the whole knowledge source."
-				),
-			},
-			{
-				"key": "faiss_nlist",
-				"label": "IVF Clusters (nlist)",
-				"type": "number",
-				"default": 100,
-				"min": 1,
-				"max": 65536,
-				"help_text": (
-					"Number of Voronoi cells for the IVF index. More cells speed up search on "
-					"large indexes but need enough chunks to train well. Only applies when the "
-					"index is first created."
-				),
-				"visible_when": {"faiss_index_type": "ivf"},
-			},
-		]
+		return advanced_config_schema()
 
 	def _check_dependencies(self) -> None:
 		if not LLAMAINDEX_AVAILABLE or not FAISS_DEPS_AVAILABLE:
@@ -440,7 +402,7 @@ class FaissBackend(LlamaIndexBackend, KnowledgeBackend):
 			raise
 
 	def get_chunks(self, input_id: str, start: int = 0, limit: int = 20):
-		from .chunk_listing import page_chunks, to_result
+		from ..chunk_listing import page_chunks, to_result
 
 		if not self._initialized:
 			raise BackendNotInitializedError
