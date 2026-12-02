@@ -8,6 +8,15 @@ from .retriever import get_mandatory_knowledge
 from .scope import MENTION_RE, parse_mentions
 
 
+SKIP_REASONS = {
+	"not_ready": "Not ready yet: its index is still building or failed.",
+	"disabled": "This source is turned off.",
+	"permission": "No permission to read this source.",
+	"missing": "This source no longer exists.",
+	"error": "Search failed, so this source was skipped.",
+}
+
+
 def build_knowledge_context(
 	agent_name: str,
 	user_query: str,
@@ -67,14 +76,18 @@ def build_knowledge_context(
 
 			# Internal entry: the HTTP knowledge_search() takes no ignore_permissions/agent arguments, and calling it
 			# with them raised a TypeError that was swallowed below, so every Mandatory source was silently skipped.
+			not_searched = []
 			results = knowledge_search(
 				query=user_query,
 				knowledge_source=source_name,
 				top_k=max_chunks,
 				ignore_permissions=False,
 				agent=agent_name,
+				skipped_out=not_searched,
 			)
-			
+			for row in not_searched:
+				skipped_sources.append({"source": row["source"], "reason": SKIP_REASONS.get(row["why"], SKIP_REASONS["error"])})
+
 			if results:
 				all_chunks.extend(results)
 				sources_used.append(source_name)
@@ -123,10 +136,20 @@ def build_knowledge_context(
 		
 		estimated_tokens += chunk_tokens
 	
+	# Persist the injected passages with the same contract the search tool uses, so the Sources drawer works.
+	from .citations import reserve_citations
+
+	used_ids = {c["chunk_id"] for c in chunks_used}
+	try:
+		citations = reserve_citations([c for c in all_chunks if c["chunk_id"] in used_ids])
+	except Exception:  # noqa: BLE001 - provenance is best effort; never abort the run for it
+		citations = []
+
 	return {
 		"context_text": "".join(context_parts),
 		"sources_used": sources_used,
 		"chunks_used": chunks_used,
+		"citations": citations,
 		"skipped_sources": skipped_sources,
 	}
 

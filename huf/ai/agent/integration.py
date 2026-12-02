@@ -13,6 +13,7 @@ from frappe.rate_limiter import rate_limit
 from frappe.utils import add_to_date, now_datetime
 from litellm import token_counter
 
+from huf.ai.agent.run_stats import live_run_stats, mark_run_citations, resolve_cost_source
 from huf.ai import run_delivery
 from huf.ai.agent.access import (
 	TRIGGER_DIRECT_API,
@@ -1856,11 +1857,9 @@ def _update_agent_run_stats(agent_name):
     fail a user run.
     """
     try:
-        total_runs = frappe.db.count("Agent Run", filters={"agent": agent_name, "run_kind": ["!=", "draft_test"]})
-        last_run_time = frappe.db.get_value("Agent Run", {"agent": agent_name, "run_kind": ["!=", "draft_test"]}, "start_time", order_by="start_time DESC")
         frappe.db.sql(
             "UPDATE `tabAgent` SET `total_run`=%s, `last_run`=%s WHERE `name`=%s",
-            (total_runs, last_run_time, agent_name),
+            (*live_run_stats(agent_name), agent_name),
         )
     except frappe.TimestampMismatchError:
         pass
@@ -2568,7 +2567,7 @@ def _execute_agent_run(
                     "round_prompt_tokens": round_prompt_tokens,
                     "composition_reconciliation": composition_reconciliation,
                 }),
-                "cost_source": "provider_reported" if getattr(result, "cost", None) is not None else "unknown",
+                "cost_source": resolve_cost_source(resolved_model, cost),
                 "cost_calculation_status": "calculated" if cost is not None else "unavailable",
             })
 
@@ -2611,6 +2610,7 @@ def _execute_agent_run(
             },
         )
         safe_commit()
+        mark_run_citations(run_doc.name, final_output)
         transaction_checkpoint(reason="agent_streaming_progress")
 
         # Handle Sub-Agent Success Lifecycle Hook
@@ -3861,8 +3861,7 @@ async def _run_agent_stream_impl(
             yield {"type": "desktop_tools", **desktop_status}
 
         # Update agent stats
-        total_runs = frappe.db.count("Agent Run", filters={"agent": agent_name, "run_kind": ["!=", "draft_test"]})
-        last_run_time = frappe.db.get_value("Agent Run", {"agent": agent_name, "run_kind": ["!=", "draft_test"]}, "start_time", order_by="start_time DESC")
+        total_runs, last_run_time = live_run_stats(agent_name)
 
         frappe.db.set_value("Agent", agent_name, {
             "total_run": total_runs,
@@ -4359,7 +4358,7 @@ async def _run_agent_stream_impl(
                             "round_prompt_tokens": round_prompt_tokens,
                             "composition_reconciliation": composition_reconciliation,
                         }),
-                        "cost_source": "provider_reported" if chunk.get("cost") is not None else "unknown",
+                        "cost_source": resolve_cost_source(resolved_model, cost),
                         "cost_calculation_status": "calculated" if cost is not None else "unavailable",
                         "end_time": now_datetime()
                     }
@@ -4370,6 +4369,7 @@ async def _run_agent_stream_impl(
                         run_doc.name, "Success", **{k: v for k, v in stream_run_update.items() if k != "status"}
                     )
                     safe_commit()
+                    mark_run_citations(run_doc.name, full_response)
                     if not _finalized_here:
                         # A sweep/cancel already finalized this run: no success `done`, no post-run side effects.
                         yield {

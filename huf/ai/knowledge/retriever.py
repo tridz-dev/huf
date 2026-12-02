@@ -183,6 +183,7 @@ def _knowledge_search(
 	mode=None,
 	agent: str | None = None,
 	log: bool = True,
+	skipped_out: list | None = None,
 ) -> list[dict[str, Any]]:
 	"""Internal search used by the agent tool and adapters (trusted callers only).
 
@@ -215,6 +216,10 @@ def _knowledge_search(
 		span.set_attr("top_score", max((r.get("score") or 0 for r in results), default=None))
 	if log:
 		_log_outcome(query, outcome, top_k, min_score, agent)
+	if skipped_out is not None:
+		skipped_out.extend(
+			{"source": i["source"], "why": i["skipped"]} for i in outcome["stats"]["per_source"] if i["skipped"]
+		)
 	return outcome["results"]
 
 
