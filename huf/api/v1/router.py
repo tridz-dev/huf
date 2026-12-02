@@ -12,6 +12,7 @@ the `RequestContext`, calls the matched handler, and wraps the result
 (or any `ApiError`) in the standard response envelope.
 """
 
+import hmac
 import json
 
 import frappe
@@ -20,7 +21,7 @@ from frappe.website.page_renderers.base_renderer import BaseRenderer
 from huf.api.v1 import registry
 from huf.api.v1.auth import resolve_principal
 from huf.api.v1.context import AuthMode, RequestContext
-from huf.api.v1.errors import ApiError, NotFoundError, RateLimitError, ValidationError, error_response
+from huf.api.v1.errors import ApiError, AuthorizationError, NotFoundError, RateLimitError, ValidationError, error_response
 from huf.api.v1.responses import success_response, version_headers
 
 ROUTE_PREFIX = "huf/api/v1/"
@@ -82,6 +83,27 @@ def _enforce_rate_limit(context: RequestContext, requires_auth: bool) -> None:
 		_hit_rate_limit("huf-api-v1-ip", UNAUTHENTICATED_IP_RATE_LIMIT_PER_MINUTE, ip_based=True)
 
 
+UNSAFE_METHODS = frozenset(("POST", "PUT", "PATCH", "DELETE"))
+
+
+def _enforce_session_csrf(context: RequestContext) -> None:
+	"""Defense in depth: cookie-authenticated mutating requests must carry the session CSRF token.
+
+	Frappe's ``HTTPRequest.validate_csrf_token`` already runs for every request, but it skips the
+	check when the session has no token and accepts a same-site Referer/Origin instead. For the
+	public API (e.g. ``/auth/device/approve``) we fail closed: the ``X-Frappe-CSRF-Token`` header
+	must match the session token. API-key and OAuth requests carry no ambient cookie and are exempt.
+	"""
+	if context.auth_mode != AuthMode.SESSION or not context.user or context.user == "Guest":
+		return
+	if _request_method() not in UNSAFE_METHODS or frappe.conf.get("ignore_csrf"):
+		return
+	saved = (getattr(getattr(frappe.local, "session", None), "data", None) or {}).get("csrf_token")
+	supplied = frappe.get_request_header("X-Frappe-CSRF-Token") or ""
+	if not saved or not hmac.compare_digest(str(saved).encode(), str(supplied).encode()):
+		raise AuthorizationError("Invalid or missing CSRF token")
+
+
 def _request_method() -> str | None:
 	return getattr(frappe.request, "method", None) if frappe.request else None
 
@@ -125,6 +147,7 @@ class ApiV1Router(BaseRenderer):
 
 		try:
 			context = self._build_context(requires_auth)
+			_enforce_session_csrf(context)
 			previous_user = frappe.session.user
 			try:
 				switch_user = _resolve_switch_user(context, previous_user)
