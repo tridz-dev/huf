@@ -255,3 +255,18 @@ class TestRenameWarning(_SiteCase):
 
 	def test_local_backend_is_silent(self):
 		self._rename("faiss").assert_not_called()
+
+
+class TestRedisDeleteNoProgress(unittest.TestCase):
+	def test_stale_index_entries_do_not_loop_forever(self):
+		from unittest import mock
+
+		from huf.ai.knowledge.backends.scoped_destroy import redis_delete_scoped
+
+		doc = mock.Mock(id="k1")
+		client = mock.Mock()
+		client.ft.return_value.search.return_value.docs = [doc]
+		client.delete.return_value = 0
+		with mock.patch.dict("sys.modules", {"redis.commands.search.query": mock.Mock()}):
+			self.assertEqual(redis_delete_scoped(client, "idx", "s", "src", lambda v: v), 0)
+		self.assertEqual(client.delete.call_count, 1)

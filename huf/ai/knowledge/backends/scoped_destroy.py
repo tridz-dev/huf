@@ -48,9 +48,11 @@ def redis_delete_scoped(redis_client, index_name: str, site: str, source: str, e
 		docs = redis_client.ft(index_name).search(Query(query_text).paging(0, PAGE).no_content()).docs
 		if not docs:
 			return removed
-		for doc in docs:
-			redis_client.delete(doc.id)
-		removed += len(docs)
+		deleted = sum(int(redis_client.delete(doc.id) or 0) for doc in docs)
+		if not deleted:
+			# The index still lists keys that no longer exist: stop instead of looping forever.
+			return removed
+		removed += deleted
 
 
 def redis_drop_if_empty(redis_client, index) -> bool:
