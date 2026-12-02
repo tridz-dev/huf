@@ -13,6 +13,8 @@ from .base import Reranker
 
 _BUILTIN_RERANKERS = {
 	"litellm": "huf.ai.knowledge.rerank.litellm_reranker.LiteLLMReranker",
+	"bge_local": "huf.ai.knowledge.rerank.bge_local.BGELocalReranker",
+	"decision": "huf.ai.knowledge.rerank.decision_reranker.DecisionReranker",
 }
 
 
