@@ -436,6 +436,11 @@ def _skip_reason(r, fg_cutoff, bg_cutoff, alive):
 	"""Why a Started run is NOT swept (None when it is stale). Single source for select/explain."""
 	name = _row_get(r, "name")
 	mode = _row_get(r, "execution_mode")
+	if _row_get(r, "lease_owner"):
+		from huf.ai.runtime import leases
+
+		if leases.enabled():  # T01-PR4: a leased run is owned by lease-expiry recovery
+			return "leased run (recovered by lease expiry)" if not leases.lease_live(r) else "lease live"
 	if mode != "stream" and _row_get(r, "modified") and _row_get(r, "modified") >= bg_cutoff:
 		return f"non-stream run (execution_mode={mode!r}) within the background threshold"
 	if alive(name):
@@ -459,7 +464,10 @@ def _stale_candidates(minutes, now):
 	rows = frappe.get_all(
 		"Agent Run",
 		filters={"status": "Started", "modified": ["<", cutoff]},
-		fields=["name", "conversation", "agent_orchestration", "execution_mode", "modified"],
+		fields=[
+			"name", "conversation", "agent_orchestration", "execution_mode", "modified",
+			"lease_owner", "lease_expires_at",
+		],
 		limit_page_length=500,
 	)
 	return rows, cutoff, add_to_date(now, minutes=-bg_min)

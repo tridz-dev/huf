@@ -75,7 +75,17 @@
   "trace_section",
   "trace_id",
   "span_id",
-  "parent_span_id"
+  "parent_span_id",
+  "attempt_section",
+  "attempt",
+  "max_attempts",
+  "lease_owner",
+  "lease_expires_at",
+  "last_heartbeat_at",
+  "column_break_attempt",
+  "runtime_pool",
+  "queue_name",
+  "deadline_at"
  ],
  "fields": [
   {
@@ -555,12 +565,74 @@
    "length": 16,
    "no_copy": 1,
    "read_only": 1
+  },
+  {
+   "fieldname": "attempt_section",
+   "fieldtype": "Section Break",
+   "label": "Attempts & Lease",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "attempt",
+   "fieldtype": "Int",
+   "label": "Attempt",
+   "read_only": 1,
+   "description": "Execution attempt number (T01-PR4). 0/empty = never leased."
+  },
+  {
+   "fieldname": "max_attempts",
+   "fieldtype": "Int",
+   "label": "Max Attempts",
+   "read_only": 1,
+   "description": "Snapshot of the retry policy taken when the first attempt started."
+  },
+  {
+   "fieldname": "lease_owner",
+   "fieldtype": "Data",
+   "label": "Lease Owner",
+   "read_only": 1,
+   "description": "Worker id (hostname:pid) holding the lease; not a credential."
+  },
+  {
+   "fieldname": "lease_expires_at",
+   "fieldtype": "Datetime",
+   "label": "Lease Expires At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_heartbeat_at",
+   "fieldtype": "Datetime",
+   "label": "Last Heartbeat At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_attempt",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "runtime_pool",
+   "fieldtype": "Link",
+   "options": "Runtime Pool",
+   "label": "Runtime Pool",
+   "read_only": 1
+  },
+  {
+   "fieldname": "queue_name",
+   "fieldtype": "Data",
+   "label": "Queue Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "deadline_at",
+   "fieldtype": "Datetime",
+   "label": "Deadline At",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-01 00:00:00.000000",
+ "modified": "2026-12-02 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Agent Run",

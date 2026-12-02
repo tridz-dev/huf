@@ -142,6 +142,7 @@ import frappe
 import redis
 
 from huf.ai.desktop import policy as desktop_policy
+from huf.ai.runtime.ledger import call_sig, ledger_entry
 
 PROTOCOL_VERSION = 1
 
@@ -1834,13 +1835,7 @@ def _current_job_id(conversation_id):
 # Per-run call ledger (N5, N7): advisory bookkeeping, never raises.
 
 
-def _call_sig(op, params):
-	"""Hash of (op, canonical params): identifies WHAT a call does, independent of its id."""
-	try:
-		canonical = json.dumps(params, sort_keys=True, separators=(",", ":"), default=str)
-	except (TypeError, ValueError):
-		canonical = repr(params)
-	return hashlib.sha256(f"{op}\0{canonical}".encode("utf-8")).hexdigest()
+_call_sig = call_sig  # pure move to huf.ai.runtime.ledger (T01-PR4)
 
 
 def _ledger_get(agent_run_id, call_id):
@@ -2354,12 +2349,7 @@ def dispatch(
 			_ledger_put(
 				agent_run_id,
 				call_id,
-				{
-					"sig": sig,
-					"op": op,
-					"at": _now_ms(),
-					"final": _compact_final(final) if op in MUTATING_OPS else None,
-				},
+				ledger_entry(sig, op, _now_ms(), _compact_final(final) if op in MUTATING_OPS else None),
 			)
 	return final
 

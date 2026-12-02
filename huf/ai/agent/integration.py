@@ -333,6 +333,11 @@ class AgentManager:
             self.tools = [t for t in self.tools if getattr(t, "name", None) in allowed]
             self.tool_sources = {k: v for k, v in self.tool_sources.items() if k in allowed}
 
+        # T01-PR4: idempotent replay of write/external calls on a retried attempt (flag-gated).
+        from huf.ai.runtime.idempotency import wrap_tools
+
+        wrap_tools(self.tools)
+
     def _setup_client(self):
         """Configure OpenAI provider from the AI Provider doc"""
         api_key = self.settings.get_password("api_key")
@@ -862,6 +867,16 @@ def _resolve_mcp_server_for_run(agent_run, tool_name):
         return None
 
 
+def _idempotency_stamp(agent_run, tool_call_id):
+    """Ledger fields (T01-PR4) recorded by the replay guard before this row existed."""
+    try:
+        from huf.ai.runtime.idempotency import take_pending
+
+        return take_pending(agent_run, tool_call_id)
+    except Exception:
+        return {}
+
+
 def process_tool_call(agent_run, conversation, name=None, args=None, result=None, error=None, is_output=False, tool_call_id=None):
     """Process tool call - handle requests (insert) and outputs (update) separately"""
     try:
@@ -991,7 +1006,8 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
                 "tool_result": result_val,
                 "error_message": error,
                 "status": "Queued",
-                "call_id": tool_call_id
+                "call_id": tool_call_id,
+                **_idempotency_stamp(agent_run, tool_call_id),
             })
             if not frappe.has_permission("Agent Tool Call", "create"):
                 frappe.throw(
@@ -3311,10 +3327,17 @@ def _drain_run(run_doc, lock_key: str):
         _fail_queued_run(run_doc.name, quota_error(pool))
         return None
     tenant = getattr(run_doc, "owner", None) or "Guest"
-    heartbeat = _RunHeartbeat(
-        lock_key,
-        on_beat=(lambda: _adm.refresh(pool.name, run_doc.name, tenant)) if pool else None,
-    )
+    leased = _begin_run_attempt(run_doc.name, pool)
+
+    def _on_beat():
+        if pool:
+            _adm.refresh(pool.name, run_doc.name, tenant)
+        if leased:
+            from huf.ai.runtime.leases import renew
+
+            renew(run_doc.name)
+
+    heartbeat = _RunHeartbeat(lock_key, on_beat=_on_beat if (pool or leased) else None)
     heartbeat.start()
     try:
         context = frappe.parse_json(run_doc.runtime_context or "{}")
@@ -3374,12 +3397,33 @@ def _drain_run(run_doc, lock_key: str):
         frappe.log_error(f"Queued agent run failed: {frappe.get_traceback()}", "Huf")
     finally:
         heartbeat.stop()
+        if leased:
+            try:
+                from huf.ai.runtime.leases import release
+
+                release(run_doc.name)
+            except Exception as exc:  # an expired lease is reclaimed by recovery anyway
+                frappe.logger("huf").debug(f"Lease release failed for {run_doc.name}: {exc!s}")
         if pool:
             _adm.release(pool.name, run_doc.name, tenant)
             try:
                 wake_waiting(pool.name)
             except Exception as exc:  # advisory wake-up: the recovery scheduler is the backstop
                 frappe.logger("huf").debug(f"Pool wake-up failed for {pool.name}: {exc!s}")
+
+
+def _begin_run_attempt(run_id, pool) -> bool:
+    """Start a leased attempt (T01-PR4) when ``huf_run_leases`` is on; False keeps today's path."""
+    try:
+        from huf.ai.runtime import idempotency, leases
+
+        if not leases.enabled():
+            return False
+        idempotency.reset_attempt(run_id)
+        return leases.begin_attempt(run_id, pool) > 0
+    except Exception as exc:  # leasing is additive: never block the run on it
+        frappe.logger("huf").warning(f"Run attempt/lease start failed for {run_id}: {exc!s}")
+        return False
 
 
 def _conversation_owner(conversation_id):
@@ -3457,6 +3501,13 @@ def recover_stalled_agent_runs():
     keeps the Redis lock alive.
     """
     _sweep_runtime_pools()
+    from huf.ai.runtime import leases as _leases
+
+    if _leases.enabled():
+        try:  # T01-PR4: leased runs are recovered by lease expiry + retry policy
+            _leases.recover_expired(on_requeue=_enqueue_drain)
+        except Exception as exc:
+            frappe.logger("huf").warning(f"Lease recovery failed: {exc!s}")
     try:
         # Stale Started runs: if the worker is alive, it still holds the lock.
         # Group in Python rather than in the query so EVERY stale Started run
@@ -3466,10 +3517,12 @@ def recover_stalled_agent_runs():
         stale_started = frappe.db.get_all(
             "Agent Run",
             filters={"status": "Started", "modified": ("<", started_cutoff)},
-            fields=["name", "conversation"],
+            fields=["name", "conversation", "lease_owner"],
         )
         stale_by_conversation = {}
         for run in stale_started:
+            if run.get("lease_owner") and _leases.enabled():
+                continue  # leased: handled by lease expiry above, never by lock heuristics
             stale_by_conversation.setdefault(run.conversation, []).append(run)
 
         drained_conversations = set()

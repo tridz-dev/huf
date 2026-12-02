@@ -27,7 +27,12 @@
   "trace_section",
   "trace_id",
   "span_id",
-  "parent_span_id"
+  "parent_span_id",
+  "idempotency_section",
+  "idempotency_key",
+  "effect_class",
+  "attempt",
+  "replayed"
  ],
  "fields": [
   {
@@ -196,12 +201,46 @@
    "length": 16,
    "no_copy": 1,
    "read_only": 1
+  },
+  {
+   "fieldname": "idempotency_section",
+   "fieldtype": "Section Break",
+   "label": "Idempotency",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "idempotency_key",
+   "fieldtype": "Data",
+   "label": "Idempotency Key",
+   "read_only": 1,
+   "search_index": 1,
+   "description": "sha256(run, tool, hashed args, ordinal): stable across attempts of the same run."
+  },
+  {
+   "fieldname": "effect_class",
+   "fieldtype": "Select",
+   "options": "\nread\nwrite\nexternal",
+   "label": "Effect Class",
+   "read_only": 1
+  },
+  {
+   "fieldname": "attempt",
+   "fieldtype": "Int",
+   "label": "Attempt",
+   "read_only": 1
+  },
+  {
+   "fieldname": "replayed",
+   "fieldtype": "Check",
+   "label": "Replayed",
+   "read_only": 1,
+   "description": "Result answered from an earlier attempt's ledger row instead of re-executing."
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-01 00:00:00.000000",
+ "modified": "2026-12-02 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Agent Tool Call",
