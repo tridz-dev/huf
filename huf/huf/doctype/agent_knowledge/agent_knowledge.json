@@ -12,7 +12,8 @@
         "max_chunks",
         "token_budget",
         "description",
-        "rerank_enabled"
+        "rerank_enabled",
+        "expand_parents"
     ],
     "fields": [
         {
@@ -66,6 +67,13 @@
             "label": "Reranking",
             "options": "\nOn\nOff",
             "description": "Blank inherits the Knowledge Source setting; On/Off overrides it for this agent."
+        },
+        {
+            "fieldname": "expand_parents",
+            "fieldtype": "Select",
+            "label": "Parent Expansion",
+            "options": "\nOn\nOff",
+            "description": "Blank inherits the Knowledge Source setting (Parent-Child sources expand to parent text); Off disables expansion for this agent."
         }
     ],
     "grid_page_length": 50,

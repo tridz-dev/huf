@@ -17,7 +17,7 @@ def _fx_env(self):
 		lambda agent: [{"knowledge_source": n, "max_chunks": 3} for n in ("KS-A", "KS-B")],
 	)
 
-	def search(query, knowledge_source, top_k, ignore_permissions=False):
+	def search(query, knowledge_source, top_k, ignore_permissions=False, agent_name=None):
 		calls.append((knowledge_source, ignore_permissions))
 		return [{"text": f"secret-{knowledge_source}", "title": "t", "score": 1.0, "chunk_id": "1",
 			"source": knowledge_source, "metadata": {}}]

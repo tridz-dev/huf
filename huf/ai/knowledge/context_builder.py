@@ -60,6 +60,7 @@ def build_knowledge_context(
 				knowledge_source=source_name,
 				top_k=max_chunks,
 				ignore_permissions=False,
+				agent_name=agent_name,
 			)
 			
 			if results:
@@ -104,8 +105,10 @@ def build_knowledge_context(
 			"chunk_id": chunk["chunk_id"],
 			"source": chunk["source"],
 			"title": chunk.get("title"),
+			"parent_id": (chunk.get("metadata") or {}).get("parent_id"),
 		})
 		
+		# Parent-expanded hits carry parent text, so this counts the expanded length.
 		estimated_tokens += chunk_tokens
 	
 	return {
