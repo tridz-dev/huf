@@ -935,6 +935,7 @@
       "config:apply",
       "conversations:read",
       "conversations:write",
+      "evals:run",
       "files:read",
       "files:write",
       "flows:read",
