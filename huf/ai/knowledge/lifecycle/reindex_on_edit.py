@@ -114,7 +114,7 @@ def finish_or_rerun(name) -> bool:
 		"Knowledge Input", name, {"status": "Pending", "error_message": None}, update_modified=False
 	)
 	frappe.db.commit()
-	from .indexer import process_single_input
+	from huf.ai.knowledge.indexer import process_single_input
 
 	frappe.enqueue(
 		process_single_input,
