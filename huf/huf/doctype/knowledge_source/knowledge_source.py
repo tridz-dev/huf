@@ -48,6 +48,7 @@ class KnowledgeSource(Document):
 		self.validate_chunk_settings()
 		self.validate_vector_settings()
 		self.validate_pgvector_settings()
+		self.validate_pinecone_index_name()
 		self._warn_if_embedding_changed()
 
 	def set_defaults(self):
@@ -105,6 +106,22 @@ class KnowledgeSource(Document):
 		changed = self.is_new() or self.has_value_changed("embedding_model") or self.has_value_changed("embedding_provider")
 		if changed and not self.embedding_provider and needs_provider(self.embedding_model):
 			frappe.throw(_(NO_PROVIDER_MESSAGE))
+
+	def validate_pinecone_index_name(self):
+		if self.knowledge_type != "pinecone":
+			return
+		import json
+
+		from huf.ai.knowledge.backends.pinecone_backend import INDEX_NAME_RULE_MESSAGE, is_valid_index_name
+
+		config = self.advanced_config or {}
+		if isinstance(config, str):
+			try:
+				config = json.loads(config or "{}")
+			except ValueError:
+				return
+		if not is_valid_index_name((config or {}).get("pinecone_index_name")):
+			frappe.throw(_(INDEX_NAME_RULE_MESSAGE))
 
 	def validate_pgvector_settings(self):
 		if self.knowledge_type != "pgvector":

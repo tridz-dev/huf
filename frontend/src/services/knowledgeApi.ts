@@ -189,6 +189,8 @@ export interface AdvancedConfigSchemaEntry {
   max?: number;
   visible_when?: Record<string, unknown>;
   secret?: boolean;
+  pattern?: string;
+  pattern_message?: string;
 }
 
 export async function getAdvancedConfigSchema(

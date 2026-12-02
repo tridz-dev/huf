@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { getAdvancedConfigSchema, type AdvancedConfigSchemaEntry } from '@/services/knowledgeApi';
 import type { KnowledgeSourceFormValues } from '../types';
 import { isEntryVisible } from './visibleWhen';
+import { patternError, PatternError } from './patternError';
 
 interface AdvancedConfigFieldsProps {
   knowledgeType: string;
@@ -151,6 +152,7 @@ function SchemaField({ entry, control }: SchemaFieldProps) {
                 )}
               </FormControl>
               {entry.help_text && <FormDescription>{entry.help_text}</FormDescription>}
+              
               <FormMessage />
             </FormItem>
           )}

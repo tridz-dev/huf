@@ -27,6 +27,15 @@ except ImportError:
 # Pinecone index names: lowercase alphanumerics and hyphens, 1-45 chars,
 # starting and ending with an alphanumeric.
 VALID_INDEX_NAME = re.compile(r"^[a-z0-9]([a-z0-9-]{0,43}[a-z0-9])?$")
+INDEX_NAME_RULE_MESSAGE = (
+	"Index names use lowercase letters, numbers and hyphens, up to 45 characters, "
+	"and cannot start or end with a hyphen."
+)
+
+
+def is_valid_index_name(name: Any) -> bool:
+	"""True if ``name`` satisfies Pinecone's index naming rule."""
+	return isinstance(name, str) and bool(VALID_INDEX_NAME.match(name))
 
 # Clouds supported by Pinecone's ServerlessSpec.
 PINECONE_CLOUDS = ("aws", "gcp", "azure")
@@ -67,6 +76,9 @@ class PineconeBackend(LlamaIndexBackend, KnowledgeBackend):
 		self.region = "us-east-1"
 		self.host = None
 		self._client = None
+		# Teardown sets this False so destroying a source never creates an index.
+		self.create_index_if_missing = True
+		self._index_missing = False
 
 	@classmethod
 	def get_advanced_config_schema(cls) -> list[dict[str, Any]]:
@@ -88,6 +100,8 @@ class PineconeBackend(LlamaIndexBackend, KnowledgeBackend):
 				"label": "Pinecone Index Name",
 				"type": "text",
 				"default": "",
+				"pattern": VALID_INDEX_NAME.pattern,
+				"pattern_message": INDEX_NAME_RULE_MESSAGE,
 				"help_text": (
 					"Pinecone serverless index name: lowercase letters, numbers, and "
 					"hyphens only (max 45 characters). Created automatically with this "
@@ -158,13 +172,8 @@ class PineconeBackend(LlamaIndexBackend, KnowledgeBackend):
 			)
 
 		self.index_name = self.config.get("pinecone_index_name")
-		if not self.index_name or not VALID_INDEX_NAME.match(self.index_name):
-			frappe.throw(
-				_(
-					"Pinecone index name must be 1-45 characters of lowercase letters, "
-					"numbers, and hyphens, starting and ending with a letter or number."
-				)
-			)
+		if not is_valid_index_name(self.index_name):
+			frappe.throw(_(INDEX_NAME_RULE_MESSAGE))
 
 		self.host = normalize_pinecone_host(self.config.get("pinecone_host"))
 		self.namespace = self.config.get("pinecone_namespace") or self._default_namespace()
@@ -184,6 +193,9 @@ class PineconeBackend(LlamaIndexBackend, KnowledgeBackend):
 
 	def _create_vector_store(self) -> Any:
 		self._client = Pinecone(api_key=self.api_key, **({"host": self.host} if self.host else {}))
+		if not self.create_index_if_missing and not self._client.has_index(self.index_name):
+			self._index_missing = True
+			return None
 		self._ensure_index()
 		return PineconeVectorStore(
 			pinecone_index=self._open_index(),
@@ -216,6 +228,23 @@ class PineconeBackend(LlamaIndexBackend, KnowledgeBackend):
 					"recreate the index) so the dimensions match."
 				).format(self.index_name, existing_dimension, self.dimension)
 			)
+
+	def _prepare_document(self, document: Any, chunk: dict[str, Any]) -> None:
+		"""Link the vector to its input so the store records a real doc id, not 'None'."""
+		from llama_index.core.schema import NodeRelationship, RelatedNodeInfo
+
+		document.relationships[NodeRelationship.SOURCE] = RelatedNodeInfo(node_id=str(chunk["input_id"]))
+
+	def destroy(self) -> None:
+		"""Empty this source's namespace; a missing index means there is nothing to remove."""
+		if self._index_missing or self.vector_store is None:
+			return
+		try:
+			self.clear()
+		except Exception as exc:
+			if "not found" in str(exc).lower() or getattr(exc, "status", None) == 404:
+				return
+			raise
 
 	def _build_chunk_metadata(self, chunk: dict[str, Any], chunk_id: str) -> dict[str, Any]:
 		return {
