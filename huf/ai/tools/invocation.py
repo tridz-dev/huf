@@ -202,7 +202,7 @@ def build_extra_args(tool_doc: dict) -> dict:
 		# to None) so a model-supplied ``agent_doc`` is overwritten, never kept.
 		extra["agent_doc"] = tool_doc.get("agent_doc")
 
-	if types in ("GET", "POST"):
+	if types in ("GET", "POST", "HTTP Operation"):
 		extra["tool_name"] = tool_doc.get("tool_name") or tool_doc.get("name")
 
 	return extra

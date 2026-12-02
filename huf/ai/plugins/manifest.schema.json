@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://huf.dev/schemas/huf-plugin.manifest.v1.json",
+  "title": "HUF plugin manifest (v1)",
+  "type": "object",
+  "required": ["manifest_version", "id", "type", "name", "version"],
+  "properties": {
+    "manifest_version": {"const": 1},
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"},
+    "type": {"enum": ["skill", "integration_package", "frappe_app"]},
+    "name": {"type": "string", "minLength": 1},
+    "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+([-+][0-9A-Za-z.+-]+)?$"},
+    "description": {"type": "string"},
+    "author": {"type": "string"},
+    "license": {"type": "string"},
+    "homepage": {"type": "string"},
+    "huf_compat": {"type": "string"},
+    "frappe_compat": {"type": "string"},
+    "depends_on": {
+      "type": "object",
+      "properties": {
+        "plugins": {"type": "object", "additionalProperties": {"type": "string"}},
+        "frappe_apps": {"type": "array", "items": {"type": "string"}},
+        "python_packages": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "capabilities_required": {
+      "type": "object",
+      "properties": {
+        "capabilities": {"type": "array", "items": {"type": "string"}},
+        "network_origins": {"type": "array", "items": {"type": "string"}},
+        "doctypes_read": {"type": "array", "items": {"type": "string"}},
+        "doctypes_write": {"type": "array", "items": {"type": "string"}},
+        "secrets": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "provides": {
+      "type": "object",
+      "properties": {
+        "tools": {"type": "array", "items": {"type": "string"}},
+        "skills": {"type": "array", "items": {"type": "string"}},
+        "prompts": {"type": "array", "items": {"type": "string"}},
+        "knowledge": {"type": "array", "items": {"type": "string"}},
+        "agents": {"type": "array", "items": {"type": "string"}},
+        "apps": {"type": "array", "items": {"type": "string"}},
+        "flows": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "hooks": {
+      "type": "object",
+      "properties": {
+        "on_install": {"type": "array", "items": {"type": "string"}},
+        "on_uninstall": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "signature": {"type": "object"}
+  }
+}

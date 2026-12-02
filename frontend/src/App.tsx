@@ -117,6 +117,7 @@ const TelegramManagePage = lazy(() => import('./pages/TelegramManagePage'));
 const AgentSettingsPage = lazy(() => import('./pages/AgentSettingsPage'));
 const GeneralSettingsPage = lazy(() => import('./pages/GeneralSettingsPage'));
 const DeveloperSettingsPage = lazy(() => import('./pages/DeveloperSettingsPage'));
+const ExtensionsPage = lazy(() => import('./pages/extensions/ExtensionsPage'));
 const DeviceApprovalPage = lazy(() => import('./pages/cli/DeviceApprovalPage'));
 
 import { useEffect } from 'react';
@@ -584,6 +585,7 @@ function AppShell() {
           <Route path="/settings" element={<GuardedPage requiredCapability={PAGE_ACCESS.settings} pageName="Settings"><AgentSettingsPage /></GuardedPage>} />
           <Route path="/settings/general" element={<GuardedPage requiredCapability={PAGE_ACCESS_ANY} pageName="Settings"><GeneralSettingsPage /></GuardedPage>} />
           <Route path="/cli-login" element={<GuardedPage requiredCapability="developer.keys.manage" pageName="CLI login"><DeviceApprovalPage /></GuardedPage>} />
+          <Route path="/settings/extensions" element={<GuardedPage requiredCapability={PAGE_ACCESS_ANY} pageName="Settings"><ExtensionsPage /></GuardedPage>} />
           <Route path="/settings/developer" element={<GuardedPage requiredCapability={PAGE_ACCESS_ANY} pageName="Settings"><DeveloperSettingsPage /></GuardedPage>} />
           <Route
             path="/knowledge"

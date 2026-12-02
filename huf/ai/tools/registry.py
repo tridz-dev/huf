@@ -3,6 +3,7 @@ import frappe
 from frappe import _
 from huf.ai.tools.support.scan_cache import _get_apps_to_scan, _update_cached_scans
 from huf.ai.transaction import commit_if_background
+from huf.ai.tools.http_operation import http_operation_allowed
 
 logger = frappe.logger("huf")
 
@@ -33,7 +34,8 @@ class PermissionAwareToolRegistry:
         "Delete Document", "Delete Multiple Documents",
         "Submit Document", "Cancel Document",
         "Set Value", "POST", "Run Agent",
-        "Attach File to Document", "Builder", "Send Email"
+        "Attach File to Document", "Builder", "Send Email",
+        "HTTP Operation",
     }
 
     @classmethod
@@ -50,6 +52,7 @@ class PermissionAwareToolRegistry:
 
                 if (
                     cls._can_use_tool(tool_doc, user)
+                    and http_operation_allowed(tool_doc)
                     and cls._allows_code_execution(tool_doc, agent_doc, user)
                     and cls._allows_ssh_execution(tool_doc, agent_doc, user)
                     and cls._allows_docker_execution(tool_doc, user)
