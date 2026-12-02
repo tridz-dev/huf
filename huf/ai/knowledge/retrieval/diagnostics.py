@@ -42,3 +42,5 @@ def get_search_diagnostics(source_names: List[str], errored=()) -> List[Dict[str
 			diagnostics.append({"source": source_name, "status": None, "reason": _("source does not exist")})
 		except Exception as e:
 			diagnostics.append({"source": source_name, "status": None, "reason": str(e)})
+
+	return diagnostics

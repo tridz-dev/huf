@@ -389,7 +389,6 @@ export function ExecutionProfileFormPage() {
                 />
 
                 <IsolationTierField control={form.control} />
-
                 <FormField
                   control={form.control}
                   name="filesystem_policy"

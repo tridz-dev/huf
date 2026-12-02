@@ -258,7 +258,7 @@ class TestFlowRefusedForContainer(unittest.TestCase):
 			patch.object(ce.frappe, "get_doc", return_value=call),
 			patch.object(ce, "_approval_blocks", return_value=None),
 			patch.object(ce, "_make_broker_handler", return_value=MagicMock()),
-			patch.object(ce, "_stamp_ended"),
+			patch.object(ce, "_stamp_ended", create=True),  # defined once _run_job stamps ended_at
 			patch.object(ce, "_run_in_provider") as run,
 			patch.object(ce.frappe, "log_error"),
 		):

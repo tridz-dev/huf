@@ -112,7 +112,7 @@ class TestContextBudgetUsesExpandedText(unittest.TestCase):
 		}]
 		with patch.object(context_builder, "get_mandatory_knowledge", return_value=[
 			{"knowledge_source": "S1", "max_chunks": 5, "token_budget": 2000, "priority": 0}
-		]), patch.object(context_builder, "_knowledge_search", return_value=expanded), patch(
+		]), patch.object(context_builder, "knowledge_search", return_value=expanded), patch(
 			"frappe.has_permission", return_value=True
 		), patch("frappe.session") as session:
 			session.user = "tester"
@@ -120,7 +120,7 @@ class TestContextBudgetUsesExpandedText(unittest.TestCase):
 		self.assertEqual(ctx["chunks_used"], [])  # 100 tokens exceed the 50-token budget
 		with patch.object(context_builder, "get_mandatory_knowledge", return_value=[
 			{"knowledge_source": "S1", "max_chunks": 5, "token_budget": 2000, "priority": 0}
-		]), patch.object(context_builder, "_knowledge_search", return_value=expanded), patch(
+		]), patch.object(context_builder, "knowledge_search", return_value=expanded), patch(
 			"frappe.has_permission", return_value=True
 		), patch("frappe.session") as session:
 			session.user = "tester"

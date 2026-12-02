@@ -25,7 +25,9 @@ def _agent_rerank_overrides(agent_name: Optional[str]) -> Dict[str, str]:
 
 def _resolve_rerank(sources: List[str], agent_name: Optional[str]) -> RerankConfig:
 	"""Effective rerank config for this query (disabled unless a readable source opts in)."""
-	overrides = _agent_rerank_overrides(agent_name)
+	from huf.ai.knowledge import retriever  # late lookup: ``retriever._agent_rerank_overrides`` is the override seam
+
+	overrides = retriever._agent_rerank_overrides(agent_name)
 	pairs = []
 	for name in _ordered_by_agent_idx(sources, agent_name):
 		try:

@@ -151,6 +151,15 @@ from huf.ai.output_budget import OutputBudget, OutputBudgetExceeded, enforce_out
 from huf.ai.tools.invocation import RunContext
 from huf.ai.transaction import commit_if_background
 
+from huf.ai.flow.engine_parts.foreach_node import (  # noqa: F401  moved out of this module
+    _exec_foreach,
+    _run_sub_chain,
+)
+from huf.ai.flow.engine_parts.parallel_nodes import (  # noqa: F401  moved out of this module
+    _exec_parallel,
+    _pure_node_runner,
+)
+
 DEFAULT_MAX_HOPS = 100
 
 RUN_LOCK_STEP_SECONDS = 90
