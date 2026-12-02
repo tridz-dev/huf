@@ -5,6 +5,7 @@ import json
 import frappe
 
 from huf.ai.knowledge.library.host_guard import ensure_host_allowed, guard_s3_client
+from huf.ai.knowledge.library.pinned_s3 import pin_s3_client
 from huf.ai.tools.credentials import require_credential, update_last_error
 from huf.ai.tools.integration.provider_errors import ProviderCredentialError, not_connected_message
 
@@ -64,6 +65,7 @@ def get_s3_client(credential: str | None = None):
 	)
 	if endpoint_url:
 		guard_s3_client(client)
+		pin_s3_client(client, endpoint_url)  # connect to the validated IP, not a re-resolved name
 	return client
 
 
