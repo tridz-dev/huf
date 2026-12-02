@@ -9,7 +9,6 @@ import { KnowledgeTabs } from '@/components/knowledge/KnowledgeTabs';
 export default function KnowledgeOverviewPage() {
   return (
     <PageFrame
-      title="Knowledge"
       tabs={<KnowledgeTabs />}
       actions={
         <Button asChild size="sm">

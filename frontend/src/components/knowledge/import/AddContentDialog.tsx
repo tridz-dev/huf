@@ -158,12 +158,17 @@ export function AddContentDialog({
             names[s.id] = s.uploaded;
             continue;
           }
-          const name = await uploadPrivate(s.file, () => undefined);
-          names[s.id] = name;
-          setStaged((list) => list.map((x) => (x.id === s.id ? { ...x, uploaded: name } : x)));
+          try {
+            const name = await uploadPrivate(s.file, () => undefined);
+            names[s.id] = name;
+            setStaged((list) => list.map((x) => (x.id === s.id ? { ...x, uploaded: name } : x)));
+          } catch (err) {
+            // One bad file must not block the preview of the others, and never leaks the raw exception.
+            setStaged((list) => list.map((x) => (x.id === s.id ? { ...x, failed: friendlyUploadError(err), detail: uploadErrorDetail(err) } : x)));
+          }
         }
-        items = accepted.filter((s) => !isZip(s.file)).map((s) => ({ id: s.id, label: s.file.name, file: names[s.id] }));
-        if (items.length === 0) throw new Error('Zip archives cannot be previewed. Add them directly.');
+        items = accepted.filter((s) => !isZip(s.file) && names[s.id]).map((s) => ({ id: s.id, label: s.file.name, file: names[s.id] }));
+        if (items.length === 0) throw new Error(accepted.some((s) => !isZip(s.file)) ? 'None of these files could be read. Remove the ones marked below, or replace them.' : 'Zip archives cannot be previewed. Add them directly.');
       }
       setPreviewItems(items);
     } catch (e) {

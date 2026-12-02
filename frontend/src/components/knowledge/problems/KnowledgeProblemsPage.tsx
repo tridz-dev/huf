@@ -4,7 +4,7 @@ import { ProblemsView } from './ProblemsView';
 
 export default function KnowledgeProblemsPage() {
   return (
-    <PageFrame title="Knowledge" tabs={<KnowledgeTabs />}>
+    <PageFrame tabs={<KnowledgeTabs />}>
       <ProblemsView />
     </PageFrame>
   );
