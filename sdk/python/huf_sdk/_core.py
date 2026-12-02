@@ -5,8 +5,8 @@ from __future__ import annotations
 import random
 import re
 import uuid
-from urllib.parse import quote
 from typing import Any
+from urllib.parse import quote
 
 from . import models
 from ._version import API_MAJOR, __version__

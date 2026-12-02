@@ -6,7 +6,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class Agent(BaseModel):
@@ -24,6 +24,35 @@ class AgentList(BaseModel):
     items: list[Agent] | None = None
     limit: int | None = None
     next_cursor: str | None = None
+
+
+class ConfigApplyResult(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    applied: bool | None = None
+    atomic: bool | None = None
+    items: list[dict[str, Any]] | None = None
+    ok: bool | None = None
+    summary: dict[str, int] | None = None
+
+
+class ConfigManifestRequest(BaseModel):
+    atomic: bool | None = None
+    dry_run: bool | None = None
+    manifest: dict[str, Any] | None = None
+    manifests: list[dict[str, Any]] | None = None
+    yaml: str | None = None
+
+
+class ConfigPlan(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    dry_run: bool | None = None
+    items: list[dict[str, Any]] | None = None
+    ok: bool | None = None
+    summary: dict[str, int] | None = None
 
 
 class Conversation(BaseModel):
@@ -49,11 +78,87 @@ class CreateConversationRequest(BaseModel):
     title: str | None = None
 
 
+class KnowledgeType(Enum):
+    sqlite_fts = 'sqlite_fts'
+    sqlite_vec = 'sqlite_vec'
+    sqlite_hybrid = 'sqlite_hybrid'
+
+
+class Scope(Enum):
+    Site = 'Site'
+    Workspace = 'Workspace'
+    Agent = 'Agent'
+    Global = 'Global'
+
+
+class CreateKnowledgeSourceRequest(BaseModel):
+    description: str | None = None
+    knowledge_type: KnowledgeType | None = None
+    scope: Scope | None = None
+    source_name: str
+
+
 class CreateResponseRequest(BaseModel):
     agent_id: str
     conversation_id: str | None = None
     input: str
     stream: bool | None = False
+
+
+class DeviceApproval(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    status: str | None = None
+
+
+class Decision(Enum):
+    approve = 'approve'
+    deny = 'deny'
+
+
+class DeviceApproveRequest(BaseModel):
+    decision: Decision | None = None
+    expires_in_days: int | None = None
+    label: str | None = None
+    scopes: list[str] | None = None
+    user_code: str
+
+
+class DeviceCode(BaseModel):
+    device_code: str | None = None
+    expires_in: int | None = None
+    interval: int | None = None
+    user_code: str | None = None
+    verification_uri: str | None = None
+    verification_uri_complete: str | None = None
+
+
+class DeviceCodeRequest(BaseModel):
+    client_name: str | None = None
+    scopes: list[str] | None = None
+
+
+class DeviceLogin(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    client_name: str | None = None
+    expires_at: str | None = None
+    requested_scopes: list[str] | None = None
+
+
+class DeviceToken(BaseModel):
+    api_key: str | None = Field(None, description='Shown once; send as X-Huf-Api-Key.')
+    expires_at: str | None = None
+    key_id: str | None = None
+    scopes: list[str] | None = None
+    token_type: str | None = None
+    user: str | None = None
+
+
+class DeviceTokenRequest(BaseModel):
+    device_code: str
 
 
 class Error(BaseModel):
@@ -64,6 +169,103 @@ class Error(BaseModel):
 
 class ErrorEnvelope(BaseModel):
     error: Error
+
+
+class FailedRun(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    id: str | None = None
+
+
+class FailedRunList(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    items: list[FailedRun] | None = None
+    limit: int | None = None
+    next_cursor: str | None = None
+
+
+class Flow(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    id: str | None = None
+
+
+class FlowList(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    items: list[Flow] | None = None
+    limit: int | None = None
+    next_cursor: str | None = None
+
+
+class Gateway(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    id: str | None = None
+
+
+class GatewayList(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    items: list[Gateway] | None = None
+    limit: int | None = None
+    next_cursor: str | None = None
+
+
+class KnowledgeImport(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    id: str | None = None
+    progress: float | None = None
+    status: str | None = None
+
+
+class KnowledgeSearchResult(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+
+
+class KnowledgeSource(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    id: str | None = None
+    name: str | None = None
+    status: str | None = None
+
+
+class KnowledgeSourceList(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    cursor: int | None = None
+    has_more: bool | None = None
+    sources: list[KnowledgeSource] | None = None
+
+
+class McpServer(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    id: str | None = None
+
+
+class McpServerList(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    items: list[McpServer] | None = None
+    limit: int | None = None
+    next_cursor: str | None = None
 
 
 class Message(BaseModel):
@@ -90,6 +292,13 @@ class Meta(BaseModel):
     )
 
 
+class MonitoringHealth(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    id: str | None = None
+
+
 class OpenApiDocument(BaseModel):
     model_config = ConfigDict(
         extra='allow',
@@ -109,9 +318,36 @@ class Principal(BaseModel):
     user: str | None = None
 
 
-class Decision(Enum):
-    approve = 'approve'
-    deny = 'deny'
+class Procedure(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    id: str | None = None
+
+
+class ProcedureList(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    items: list[Procedure] | None = None
+    limit: int | None = None
+    next_cursor: str | None = None
+
+
+class Provider(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    id: str | None = None
+
+
+class ProviderList(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    items: list[Provider] | None = None
+    limit: int | None = None
+    next_cursor: str | None = None
 
 
 class ResumeRunRequest(BaseModel):
@@ -163,5 +399,55 @@ class RunList(BaseModel):
         extra='allow',
     )
     items: list[Run] | None = None
+    limit: int | None = None
+    next_cursor: str | None = None
+
+
+class SearchKnowledgeRequest(BaseModel):
+    query: str
+    top_k: int | None = None
+
+
+class Skill(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    id: str | None = None
+
+
+class SkillList(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    items: list[Skill] | None = None
+    limit: int | None = None
+    next_cursor: str | None = None
+
+
+class SourceKind(Enum):
+    Upload = 'Upload'
+    Zip = 'Zip'
+    Directory = 'Directory'
+    S3 = 'S3'
+    SFTP = 'SFTP'
+
+
+class StartKnowledgeImportRequest(BaseModel):
+    config: dict[str, Any]
+    source_kind: SourceKind
+
+
+class Tool(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    id: str | None = None
+
+
+class ToolList(BaseModel):
+    model_config = ConfigDict(
+        extra='allow',
+    )
+    items: list[Tool] | None = None
     limit: int | None = None
     next_cursor: str | None = None

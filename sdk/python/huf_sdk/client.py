@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 
-from . import _core, resources
+from . import _core, catalogue, resources
 from .auth import resolve_api_key
 from .errors import HufConnectionError
 from .streaming import StreamEvent, aparse_sse, parse_sse
@@ -53,6 +53,7 @@ class Huf(_Base):
         self.conversations = resources.Conversations(self)
         self.runs = resources.Runs(self)
         self.responses = resources.Responses(self)
+        catalogue.attach(self, False)
 
     def close(self) -> None: self._http.close()
     def __enter__(self): return self
@@ -116,6 +117,7 @@ class AsyncHuf(_Base):
         self.conversations = resources.AsyncConversations(self)
         self.runs = resources.AsyncRuns(self)
         self.responses = resources.AsyncResponses(self)
+        catalogue.attach(self, True)
 
     async def aclose(self) -> None: await self._http.aclose()
     async def __aenter__(self): return self
