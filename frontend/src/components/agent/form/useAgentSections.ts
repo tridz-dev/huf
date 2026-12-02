@@ -30,6 +30,9 @@ import { useDefaultPlanStatus } from './useDefaultPlanStatus';
 type Revisions = Partial<Record<AgentConfigSection, string>>;
 type SaveMode = 'auto' | 'explicit';
 
+/** What one save pass did, so callers can tell the user exactly what is and is not stored. */
+export interface SaveOutcome { saved: AgentConfigSection[]; failed?: { section: AgentConfigSection | 'form'; message: string }; local?: boolean }
+
 function flattenErrors(errors: FieldErrors<AgentFormValues>, prefix = ''): FormError[] {
   const out: FormError[] = [];
   for (const [key, value] of Object.entries(errors as Record<string, unknown>)) {
@@ -182,11 +185,11 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
   const hasUnsaved = explicitDirty.length > 0 || saving;
 
   // ---------- save ----------
-  const saveAll = useCallback(async (mode: SaveMode) => {
+  const saveAll = useCallback(async (mode: SaveMode): Promise<SaveOutcome> => {
     const target0 = idRef.current;
-    if (!target0 || isNew || !baselineRef.current || !canSave) return;
-    if (conflictRef.current.length > 0) return; // unresolved conflicts: never overwrite the other user's change
-    if (savingRef.current) { if (mode === 'explicit' || !pendingRef.current) pendingRef.current = mode; return; }
+    if (!target0 || isNew || !baselineRef.current || !canSave) return { saved: [], local: true };
+    if (conflictRef.current.length > 0) return { saved: [], failed: { section: 'form', message: 'Resolve the conflicting changes first.' } }; // never overwrite the other user's change
+    if (savingRef.current) { if (mode === 'explicit' || !pendingRef.current) pendingRef.current = mode; return { saved: [] }; }
     if (mode === 'explicit') {
       // Validate before anything else: a clean-but-invalid form (e.g. empty instructions) must still report and focus the error.
       const ok = await form.trigger();
@@ -196,14 +199,14 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
           setErrors(errs);
           onTabWithError(tabForField(errs[0].fieldId.split('.')[0]));
           toast.error(errs.length === 1 ? 'One thing needs fixing before it can save' : `${errs.length} things need fixing before it can save`);
-          return;
+          return { saved: [], failed: { section: 'form', message: 'A field needs fixing first.' } };
         }
       }
     } else if (Object.keys(form.formState.errors).length > 0) await form.trigger();
     const dirty = dirtySections(mode);
     if (dirty.length === 0) {
       if (Object.keys(form.formState.errors).length === 0) setErrors([]);
-      return;
+      return { saved: [] };
     }
     const valid = await form.trigger();
     if (!valid) {
@@ -215,7 +218,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
           onTabWithError(tabForField(errs[0].fieldId.split('.')[0]));
           toast.error(errs.length === 1 ? 'One thing needs fixing before it can save' : `${errs.length} things need fixing before it can save`);
         }
-        return;
+        return { saved: [], failed: { section: 'form', message: 'A field needs fixing first.' } };
       }
     }
     setErrors([]);
@@ -230,9 +233,12 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
     const snap = { tools: [...ab.tools], mcp: [...ab.mcp], knowledge: [...ab.knowledge], skills: [...ab.skills] };
     let target = target0;
     let revision: string | undefined;
+    const outcome: SaveOutcome = { saved: [] };
+    let current_section: AgentConfigSection | undefined;
     const setAllRevisions = (rev: string) => { revision = rev; revisionsRef.current = Object.fromEntries(ALL_SECTIONS.map((s) => [s, rev])); };
     try {
       for (const section of dirty) {
+        current_section = section;
         const expected = revision ?? revisionsRef.current[section];
         if (!expected) throw new Error('This section is not ready to save. Reload the agent and try again.');
         const fields = fieldsFor(section, mode).filter((f) => !isDesktopField(f) && !(f === 'default_plan' && planUntouched));
@@ -262,6 +268,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
         else if (section === 'skills') abilitiesRef.current.markSaved({ skills: snap.skills });
         else if (section === 'advanced') writeToolDetailsSetting(target, !!current.show_tool_execution_details);
         setBaselineVersion((v) => v + 1);
+        outcome.saved.push(section);
       }
       setSavedAt(new Date());
       if (target !== target0) onRenamed(target);
@@ -269,6 +276,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
       console.error('Error saving agent:', error);
       const message = getFrappeErrorMessage(error) || (error as Error)?.message || "Couldn't save";
       setSaveError(message);
+      outcome.failed = { section: current_section ?? 'form', message };
       toast.error(`Couldn't save: ${message}`);
       // A concurrent edit (TimestampMismatchError): fetch the latest now so the banner offers Keep mine / Use theirs at once.
       if (/modified|timestamp|changed|conflict/i.test(message)) {
@@ -279,9 +287,15 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
       setSaving(false);
       if (pendingRef.current) { const next = pendingRef.current; pendingRef.current = null; window.setTimeout(() => void saveRef.current(next), 0); }
     }
+    return outcome;
   }, [ab.tools, ab.mcp, ab.knowledge, ab.skills, canSave, desktopAccessStatus, dirtySections, fieldsFor, form, isNew, onRenamed, onTabWithError]);
   const saveRef = useRef(saveAll);
   saveRef.current = saveAll;
+  /** Save right now (no debounce) after an attach action: waits out an in-flight save, only validates what is dirty. */
+  const persistNow = useCallback(async (): Promise<SaveOutcome> => {
+    for (let i = 0; i < 60 && savingRef.current; i++) await new Promise((r) => window.setTimeout(r, 100));
+    return saveRef.current('auto');
+  }, []);
   const reloadRef = useRef<() => Promise<ReloadResult>>(async () => ({ conflicts: [], partial: false }));
 
   // Debounced autosave: waits for a pause in editing, never loops on an error (it only re-arms on a change).
@@ -395,7 +409,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
 
   return {
     loading, ...meta, owner: meta.owner, desktopAccessStatus, status, errorText, errors, setErrors, savedAt, hasUnsaved,
-    saveNow: () => saveAll('explicit'), retry, conflict, conflictFields, reloadLatest, reloadFailed, resolveConflict, resolveAllConflicts,
+    saveNow: async () => { await saveAll('explicit'); }, persistNow, retry, conflict, conflictFields, reloadLatest, reloadFailed, resolveConflict, resolveAllConflicts,
     persistedAllowChat: baselineRef.current?.allow_chat ?? false,
     persistedMultiRun: baselineRef.current?.enable_multi_run ?? false, baselineVersion,
   };

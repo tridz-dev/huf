@@ -4,7 +4,9 @@ import frappe
 from typing import Optional
 
 from huf.ai.gateways.safety import CITATION_RULE, untrusted_preamble, wrap_untrusted
-from .retriever import knowledge_search, get_search_diagnostics
+from .citations import MAX_PERSISTED, reserve_citations
+from .scope import apply_scope, current_run_scope
+from .retriever import _knowledge_search, get_search_diagnostics
 
 
 def _get_allowed_knowledge_sources(agent_name: str) -> list[str]:
@@ -16,6 +18,8 @@ def _get_allowed_knowledge_sources(agent_name: str) -> list[str]:
 		agent = frappe.get_doc("Agent", agent_name)
 		for ak in agent.get("agent_knowledge", []):
 			name = ak.knowledge_source
+			if not ak.get("enabled", 1):
+				continue  # turned off: linked but not used
 			if name and name not in seen:
 				seen.add(name)
 				allowed_sources.append(name)
@@ -34,7 +38,7 @@ def _get_allowed_knowledge_sources(agent_name: str) -> list[str]:
 	except Exception:
 		pass
 
-	return allowed_sources
+	return apply_scope(allowed_sources)
 
 
 def _format_available_knowledge_sources(agent_name: str) -> list[str]:
@@ -43,6 +47,8 @@ def _format_available_knowledge_sources(agent_name: str) -> list[str]:
 	try:
 		agent = frappe.get_doc("Agent", agent_name)
 		for ak in agent.get("agent_knowledge", []):
+			if not ak.get("enabled", 1):
+				continue
 			available_sources.append(f"{ak.knowledge_source} ({ak.mode})")
 	except Exception:
 		pass
@@ -61,6 +67,22 @@ def _format_available_knowledge_sources(agent_name: str) -> list[str]:
 	return available_sources
 
 
+def _agent_search_settings(agent_name: str, sources: list[str]) -> tuple[dict, dict]:
+	"""Per-source ``min_score`` / ``search_mode`` set on the agent's knowledge rows (the playground's Apply to agent)."""
+	min_score, mode = {}, {}
+	try:
+		for ak in frappe.get_doc("Agent", agent_name).get("agent_knowledge", []):
+			if ak.knowledge_source not in sources:
+				continue
+			if getattr(ak, "min_score", None):
+				min_score[ak.knowledge_source] = float(ak.min_score)
+			if getattr(ak, "search_mode", None):
+				mode[ak.knowledge_source] = ak.search_mode
+	except Exception:  # noqa: BLE001, S110
+		pass
+	return min_score, mode
+
+
 def create_knowledge_search_tool(agent_name: str) -> Optional[dict]:
 	"""
 	Create a knowledge_search tool definition for an agent.
@@ -72,7 +94,10 @@ def create_knowledge_search_tool(agent_name: str) -> Optional[dict]:
 	if not allowed_sources:
 		return None
 
-	available_sources = _format_available_knowledge_sources(agent_name)
+	available_sources = [
+		a for a in _format_available_knowledge_sources(agent_name) if a.split(" (")[0] in allowed_sources
+	]
+	scoped = bool(current_run_scope())
 
 	# Build tool definition
 	return {
@@ -80,6 +105,7 @@ def create_knowledge_search_tool(agent_name: str) -> Optional[dict]:
 		"description": f"""Search the agent's knowledge base for relevant information.
 
 Available knowledge sources: {', '.join(available_sources)}
+{'The user limited this question to the sources above with a # mention; do not answer from anything else.' if scoped else ''}
 
 Use this tool when you need to find specific information from the knowledge base.
 Always cite the source when using information from search results.""",
@@ -152,11 +178,15 @@ def handle_knowledge_search(
 			except json.JSONDecodeError:
 				filters = None
 
-		results = knowledge_search(
+		min_score, mode = _agent_search_settings(agent_name, target_sources)
+		results = _knowledge_search(
 			query=query,
 			knowledge_sources=target_sources,
 			top_k=top_k,
 			filters=filters,
+			min_score=min_score,
+			mode=mode,
+			agent=agent_name,
 		)
 
 		if not results:
@@ -173,6 +203,15 @@ def handle_knowledge_search(
 						msg += f" (current status: {diag['status']})"
 			return msg
 
+		# Structured citations: reserved atomically per run, so headings below always have a persisted source.
+		citations = reserve_citations(results)
+		if not citations:
+			return (
+				f"Citation limit reached: this run already returned {MAX_PERSISTED} numbered results. "
+				"Answer from the results you already have instead of searching again."
+			)
+		results = results[: len(citations)]
+
 		# Format results
 		output = []
 		if knowledge_source:
@@ -180,10 +219,11 @@ def handle_knowledge_search(
 		else:
 			output.append(f"Search results across sources: {', '.join(target_sources)}")
 		output.append(untrusted_preamble() + " " + CITATION_RULE)
+		output.append("Cite a result inline with its number in square brackets, for example [1].")
 		output.append("")
 
-		for i, result in enumerate(results, 1):
-			output.append(f"## Result {i}")
+		for citation, result in zip(citations, results, strict=False):
+			output.append(f"## Result {citation['n']}")
 			output.append(f"Score: {result['score']:.3f}")
 			output.append(
 				wrap_untrusted(
@@ -231,6 +271,8 @@ def handle_get_knowledge_sources(agent_name: str) -> str:
 		sources = []
 
 		for ak in agent.get("agent_knowledge", []):
+			if not ak.get("enabled", 1):
+				continue
 			sources.append(f"- {ak.knowledge_source} (Mode: {ak.mode}, Priority: {ak.priority})")
 
 		from huf.ai.skills.loader import get_agent_skills
