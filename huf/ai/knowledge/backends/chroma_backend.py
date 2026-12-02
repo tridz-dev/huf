@@ -143,6 +143,20 @@ class ChromaBackend(LlamaIndexBackend, KnowledgeBackend):
 			# Propagate: swallowing would let add_chunks append duplicates on re-index.
 			raise
 
+	def destroy(self) -> None:
+		"""Drop the collection (server mode) and remove the persist directory (file mode)."""
+		from .storage_cleanup import remove_path
+
+		if self.client is not None and self.collection is not None:
+			try:
+				self.client.delete_collection(self.collection.name)
+			except Exception as exc:
+				frappe.logger().warning(f"Chroma delete_collection error for {self.knowledge_source}: {exc!s}")
+		remove_path(self.config.get("persist_directory"))
+		self.collection = None
+		self._initialized = False
+
+
 	def get_chunks(self, input_id: str, start: int = 0, limit: int = 20):
 		from .chunk_listing import page_chunks, to_result
 

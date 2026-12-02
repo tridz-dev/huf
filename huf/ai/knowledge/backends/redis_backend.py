@@ -384,6 +384,11 @@ class RedisBackend(KnowledgeBackend):
 		# Recreate the index so it exists for subsequent operations.
 		self.index = self._create_index()
 
+	def destroy(self) -> None:
+		"""Drop this source's RediSearch index and documents without recreating it."""
+		if self.index is not None:
+			self.index.delete(drop=True)
+
 	def get_stats(self) -> dict[str, Any]:
 		stats = {
 			"backend_type": "redis",
