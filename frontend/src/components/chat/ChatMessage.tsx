@@ -1,3 +1,4 @@
+import { KNOWLEDGE_SEARCH_TOOL, toolTitle } from './streamTools';
 import { useNavigate } from 'react-router-dom';
 import { BrainIcon, ChevronDownIcon } from 'lucide-react';
 import { toast } from 'sonner';
@@ -158,7 +159,7 @@ export function ChatMessage({
 
     const toToolGroupCall = (tool: NonNullable<MessageType['tools']>[number]): ToolGroupCall => ({
         callId: tool.tool_call_id,
-        name: tool.name,
+        name: toolTitle(tool.name, tool.status),
         state: tool.status,
         input: tool.parameters,
         output: tool.result,
@@ -244,7 +245,7 @@ export function ChatMessage({
                     ) : looseTools.length === 1 ? (
                         <Tool key={`${message.key}-tool-0`}>
                             <ToolHeader
-                                title={looseTools[0].name}
+                                title={toolTitle(looseTools[0].name, looseTools[0].status)}
                                 type={`tool-${looseTools[0].name}` as ToolUIPart['type']}
                                 state={looseTools[0].status}
                                 durationMs={looseTools[0].durationMs}
@@ -274,6 +275,7 @@ export function ChatMessage({
                                 content={message.versions[0]?.content || ''}
                                 messageId={message.versions[0]?.id ?? message.key}
                                 citations={runKnowledge?.citations}
+                                hideMarkers={!runKnowledge && !!message.tools?.some((t) => t.name === KNOWLEDGE_SEARCH_TOOL)}
                             />
                             {runDone && runId && <SourcesFooter runId={runId} />}
                         </div>

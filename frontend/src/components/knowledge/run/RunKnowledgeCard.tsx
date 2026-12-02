@@ -24,7 +24,8 @@ function Stat({ label, value }: { label: string; value: string | number }) {
 export function RunKnowledgeCard({ knowledge }: { knowledge: RunKnowledge }) {
   const [open, setOpen] = useState(false);
   const groups = groupBySource(knowledge.citations);
-  const names = knowledge.sourcesUsed.length ? knowledge.sourcesUsed : groups.map((g) => g.source);
+  const skippedNames = new Set(knowledge.skipped.map((k) => k.source));
+  const names = (knowledge.sourcesUsed.length ? knowledge.sourcesUsed : groups.map((g) => g.source)).filter((n) => !skippedNames.has(n));
   const retrieved = knowledge.citations.length;
   const cited = citedNumbers(knowledge.response, knowledge.citations.map((c) => c.n));
   return (
@@ -35,7 +36,7 @@ export function RunKnowledgeCard({ knowledge }: { knowledge: RunKnowledge }) {
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap gap-x-8 gap-y-3">
-          <Stat label="Sources searched" value={names.length + knowledge.skipped.length} />
+          <Stat label="Sources searched" value={names.length} />
           <Stat label="Passages retrieved" value={retrieved} />
           {knowledge.chunksInjected > 0 && <Stat label="Passages injected" value={knowledge.chunksInjected} />}
           {retrieved > 0 && <Stat label="Cited in answer" value={`${cited.length} of ${retrieved}`} />}
