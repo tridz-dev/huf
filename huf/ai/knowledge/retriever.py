@@ -38,7 +38,10 @@ def get_search_diagnostics(source_names: List[str], errored=()) -> List[Dict[str
 		try:
 			source = frappe.get_doc("Knowledge Source", source_name)
 			reason = None
-			if source.status != "Ready":
+			if isinstance(errored, dict) and errored.get(source_name):
+				# This search just failed (and may have flagged the source Error): show why.
+				reason = errored[source_name]
+			elif source.status != "Ready":
 				reason = _("status is {0} (index not ready). Run 'Rebuild Index' or ensure Knowledge Inputs are processed.").format(
 					source.status
 				)

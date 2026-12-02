@@ -221,3 +221,17 @@ class TestPlaygroundAndTestSearch(_SearchCase):
 			patch.object(playground, "get_search_diagnostics", return_value=[]),
 		):
 			self.assertEqual(ks.test_search("S1", "q"), [])
+
+
+class TestDiagnosticsAfterFlag(unittest.TestCase):
+	def test_errored_reason_wins_over_error_status(self):
+		from unittest.mock import MagicMock, patch
+
+		from huf.ai.knowledge import retriever
+		from huf.ai.knowledge.library.reasons import SEARCH_AUTH
+
+		src = MagicMock(status="Error", disabled=0)
+		with patch.object(retriever.frappe, "get_doc", return_value=src):
+			diag = retriever.get_search_diagnostics(["S"], errored={"S": SEARCH_AUTH})
+		self.assertEqual(diag[0]["reason"], SEARCH_AUTH)
+
