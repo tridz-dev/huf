@@ -36,4 +36,33 @@ describe('VariantFields mode control', () => {
     fireEvent.click(screen.getByTestId('a-mode-hybrid'));
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ mode: 'hybrid' }));
   });
+
+  it('disables modes the source does not run, with a tooltip, from supported_modes', () => {
+    const meta = { kind: null, suggestedMin: null, supportedModes: ['keyword' as const] };
+    render(<VariantFields {...props} v={DEFAULT_VARIANT} meta={meta} />);
+    expect(screen.getByTestId('a-mode-vector')).toBeDisabled();
+    expect(screen.getByTestId('a-mode-keyword')).not.toBeDisabled();
+    expect(screen.getByTestId('a-mode-vector').parentElement).toHaveAttribute('title', 'This source only supports Keyword');
+  });
+  it('keeps every mode enabled for several sources', () => {
+    const meta = { kind: null, suggestedMin: null, supportedModes: ['keyword' as const] };
+    render(<VariantFields {...props} v={DEFAULT_VARIANT} meta={meta} multiSource />);
+    expect(screen.getByTestId('a-mode-vector')).not.toBeDisabled();
+  });
+  it('uses fine slider steps for rank_fusion', () => {
+    const meta = { kind: 'rank_fusion' as const, suggestedMin: null, supportedModes: null };
+    render(<VariantFields {...props} v={{ ...DEFAULT_VARIANT, minScore: 0.02 }} meta={meta} />);
+    const thumb = screen.getAllByRole('slider')[1];
+    expect(thumb).toHaveAttribute('aria-valuemax', '0.05');
+    expect(screen.getByText('0.020')).toBeInTheDocument();
+  });
+  it('offers the suggested minimum as a hint and applies it only on click', () => {
+    const onChange = vi.fn();
+    const meta = { kind: 'cosine' as const, suggestedMin: 0.45, supportedModes: null };
+    render(<VariantFields {...props} onChange={onChange} v={DEFAULT_VARIANT} meta={meta} />);
+    expect(screen.getByTestId('a-suggested-min')).toHaveTextContent('Suggested minimum: 0.45');
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ minScore: 0.45 }));
+  });
 });

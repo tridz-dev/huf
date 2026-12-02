@@ -9,6 +9,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
 import type { SearchMode } from '@/services/knowledge/insightsApi';
 import { MODE_LABEL, type Variant } from './playgroundLogic';
+import { fmtThreshold, sliderScale, sourceMeta, type SourceMeta } from './scoreScale';
 import type { PlaygroundState } from './usePlayground';
 
 const MODES: SearchMode[] = ['vector', 'keyword', 'hybrid'];
@@ -22,7 +23,10 @@ function Label({ children, value }: { children: string; value?: string }) {
   );
 }
 
-export function VariantFields({ v, onChange, idPrefix, supported, scoreMax, appliedMode = null }: { v: Variant; onChange: (v: Variant) => void; idPrefix: string; supported: SearchMode[] | null; scoreMax: number; appliedMode?: SearchMode | null }) {
+export function VariantFields({ v, onChange, idPrefix, supported, scoreMax, appliedMode = null, meta = null, multiSource = false }: { v: Variant; onChange: (v: Variant) => void; idPrefix: string; supported: SearchMode[] | null; scoreMax: number; appliedMode?: SearchMode | null; meta?: SourceMeta | null; multiSource?: boolean }) {
+  const modes = meta?.supportedModes ?? supported;
+  const scale = sliderScale(multiSource ? null : meta?.kind ?? null, scoreMax);
+  const suggested = multiSource ? null : meta?.suggestedMin ?? null;
   // With no explicit pick the backend chooses; show the mode it actually ran so one segment is always selected.
   const shown = v.mode ?? appliedMode;
   return (
@@ -41,14 +45,21 @@ export function VariantFields({ v, onChange, idPrefix, supported, scoreMax, appl
           className="w-full"
           aria-label="Search mode"
         >
-          {MODES.map((m) => (
-            <ToggleGroupItem key={m} value={m} className="flex-1 border border-line data-[state=on]:border-ink data-[state=on]:bg-ink data-[state=on]:text-paper" data-testid={`${idPrefix}-mode-${m}`}>
-              {MODE_LABEL[m]}
-            </ToggleGroupItem>
-          ))}
+          {MODES.map((m) => {
+            // Each backend runs only its native mode; with several sources the mix is real, so all stay enabled.
+            const off = !multiSource && !!modes?.length && !modes.includes(m);
+            const tip = off ? `This source only supports ${modes!.map((x) => MODE_LABEL[x]).join(', ')}` : undefined;
+            return (
+              <span key={m} className="flex flex-1" title={tip}>
+                <ToggleGroupItem value={m} disabled={off} className="flex-1 border border-line data-[state=on]:border-ink data-[state=on]:bg-ink data-[state=on]:text-paper" data-testid={`${idPrefix}-mode-${m}`}>
+                  {MODE_LABEL[m]}
+                </ToggleGroupItem>
+              </span>
+            );
+          })}
         </ToggleGroup>
-        {supported && v.mode && !supported.includes(v.mode) && (
-          <p className="mt-1 text-micro text-steel">Not available for this backend. It runs {supported.length ? supported.map((s) => MODE_LABEL[s]).join(', ') : 'its default mode'}.</p>
+        {!multiSource && modes && v.mode && !modes.includes(v.mode) && (
+          <p className="mt-1 text-micro text-steel">Not available for this backend. It runs {modes.length ? modes.map((s) => MODE_LABEL[s]).join(', ') : 'its default mode'}.</p>
         )}
       </div>
       <div className="grid grid-cols-2 gap-3">
@@ -57,15 +68,23 @@ export function VariantFields({ v, onChange, idPrefix, supported, scoreMax, appl
           <Slider min={1} max={20} step={1} value={[v.topK]} onValueChange={([k]) => onChange({ ...v, topK: k })} aria-label="Top K" />
         </div>
         <div>
-          <Label value={v.minScore == null ? 'Off' : v.minScore.toFixed(scoreMax > 1 ? 1 : 2)}>Min score</Label>
+          <Label value={v.minScore == null ? 'Off' : (scale.decimals === 3 ? v.minScore.toFixed(3) : fmtThreshold(v.minScore))}>Min score</Label>
           <Slider
             min={0}
-            max={scoreMax}
-            step={scoreMax > 1 ? 0.5 : 0.05}
+            max={scale.max}
+            step={scale.step}
             value={[v.minScore ?? 0]}
             onValueChange={([s]) => onChange({ ...v, minScore: s === 0 ? null : s })}
             aria-label="Min score"
           />
+          {suggested != null && v.minScore !== suggested && (
+            <p className="mt-1.5 flex items-center gap-1.5 text-micro text-steel" data-testid={`${idPrefix}-suggested-min`}>
+              <span>Suggested minimum: <span className="font-mono text-ink">{fmtThreshold(suggested)}</span></span>
+              <Button type="button" size="sm" variant="outline" className="px-2 text-micro" onClick={() => onChange({ ...v, minScore: suggested })}>
+                Apply
+              </Button>
+            </p>
+          )}
         </div>
       </div>
     </div>
@@ -84,6 +103,9 @@ export interface PlaygroundControlsProps {
 export function PlaygroundControls({ state: s, sourceOptions, supportedModes, scoreMax }: PlaygroundControlsProps) {
   const appliedModeA = s.runA?.stats.per_source[0]?.mode_applied ?? null;
   const appliedModeB = s.runB?.stats.per_source[0]?.mode_applied ?? null;
+  const multiSource = s.sources.length > 1;
+  const metaA = sourceMeta(s.runA, s.sources[0]);
+  const metaB = sourceMeta(s.runB ?? s.runA, s.sources[0]);
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     void s.run();
@@ -114,7 +136,7 @@ export function PlaygroundControls({ state: s, sourceOptions, supportedModes, sc
           searchPlaceholder="Find a source"
         />
       </div>
-      <VariantFields v={s.a} onChange={s.setA} idPrefix="a" supported={supportedModes} appliedMode={appliedModeA} scoreMax={scoreMax} />
+      <VariantFields v={s.a} onChange={s.setA} idPrefix="a" supported={supportedModes} appliedMode={appliedModeA} scoreMax={scoreMax} meta={metaA} multiSource={multiSource} />
       <div>
         <Label>Document filter</Label>
         <Input
@@ -131,7 +153,7 @@ export function PlaygroundControls({ state: s, sourceOptions, supportedModes, sc
         </div>
         {s.compare && (
           <div className="mt-3">
-            <VariantFields v={s.b} onChange={s.setB} idPrefix="b" supported={supportedModes} appliedMode={appliedModeB} scoreMax={scoreMax} />
+            <VariantFields v={s.b} onChange={s.setB} idPrefix="b" supported={supportedModes} appliedMode={appliedModeB} scoreMax={scoreMax} meta={metaB} multiSource={multiSource} />
           </div>
         )}
       </div>

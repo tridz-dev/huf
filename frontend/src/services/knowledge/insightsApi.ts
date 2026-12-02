@@ -27,6 +27,8 @@ export interface PlaygroundChunk {
   ref?: string | null;
   input_id?: string | null;
   input_title?: string | null;
+  /** Other sources that returned the same passage (merged away). */
+  also_in?: string[] | null;
 }
 
 export interface SourceStat {

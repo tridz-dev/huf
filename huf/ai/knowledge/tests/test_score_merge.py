@@ -37,3 +37,29 @@ class TestMergeRank(unittest.TestCase):
 	def test_within_source_order_preserved(self):
 		out = merge_rank(rows("a", [3, 2, 1]) + rows("b", [0.3, 0.2]), ["a", "b"])
 		self.assertEqual([r["chunk_id"] for r in out if r["source"] == "a"], ["a0", "a1", "a2"])
+
+
+def chunk(source, score, title, text, i=0):
+	return {"source": source, "score": score, "chunk_id": f"{source}{i}", "title": title, "text": text}
+
+
+class TestMergeDedupAndTies(unittest.TestCase):
+	def test_same_passage_from_two_sources_fills_one_slot(self):
+		a = [chunk("a", 0.9, "Doc", "Same passage text.")]
+		b = [chunk("b", 0.8, "Doc", "same  passage TEXT"), chunk("b", 0.5, "Other", "different", 1)]
+		out = merge_rank(a + b, ["a", "b"])
+		self.assertEqual(len(out), 2)
+		self.assertEqual(out[0]["source"], "a")
+		self.assertEqual(out[0]["also_in"], ["b"])
+
+	def test_rank1_tie_goes_to_the_stronger_normalised_score(self):
+		weak = [chunk("weak", 0.02, "W", "w text")]  # RRF scale: tiny
+		strong = [chunk("strong", 0.91, "S", "s text")]  # cosine: very close
+		out = merge_rank(weak + strong, ["weak", "strong"])
+		self.assertEqual(out[0]["source"], "strong")
+
+	def test_tie_break_respects_explicit_score_kinds(self):
+		a = [chunk("a", 0.033, "A", "a text")]  # near-perfect RRF
+		b = [chunk("b", 0.2, "B", "b text")]  # poor cosine
+		out = merge_rank(a + b, ["b", "a"], score_kinds={"a": "rank_fusion", "b": "cosine"})
+		self.assertEqual(out[0]["source"], "a")
