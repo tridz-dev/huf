@@ -289,6 +289,10 @@
         "batch",
         "distinct",
         "coalesce",
+        "coalesce_non_empty",
+        "concat_lists",
+        "merge_object",
+        "branch_map",
         "lower",
         "upper",
         "trim",
@@ -588,6 +592,19 @@
                 "collect": {
                   "$ref": "#/$defs/Reference",
                   "description": "Reference (typically into a body node's output) evaluated once per item to build the foreach node's output list."
+                },
+                "mode": {
+                  "enum": [
+                    "sequential",
+                    "parallel"
+                  ],
+                  "description": "Flow profile only. sequential (default): one item after another. parallel: items run at once on worker threads (needs the Flow parallel setting; every body step must be a step that can run off the main thread)."
+                },
+                "max_concurrency": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10,
+                  "description": "Only with mode parallel: items running at once (default 4, at most 10)."
                 }
               }
             }
@@ -626,8 +643,29 @@
                   "description": "Each inner array is a chain of node ids, defined at top level, run in sequence within that branch. Branches run concurrently, bounded by max_parallel_calls."
                 },
                 "join": {
-                  "const": "all",
-                  "description": "The only supported join policy: the parallel node completes only once every branch has completed or failed."
+                  "enum": [
+                    "all",
+                    "any",
+                    "first_n"
+                  ],
+                  "description": "Join policy. all: wait for every branch (default behaviour). any: finish as soon as one branch succeeds. first_n: finish as soon as first_n branches succeed; remaining branches are skipped."
+                },
+                "first_n": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Required when join is first_n: number of successful branches that satisfies the join."
+                },
+                "max_concurrency": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Optional cap on branches running at once (default: all branches at once, within max_parallel_calls)."
+                },
+                "on_branch_error": {
+                  "enum": [
+                    "fail",
+                    "continue"
+                  ],
+                  "description": "fail (default): the first branch failure fails the node. continue: failures are tolerated and the node is judged by its join quorum."
                 },
                 "max_parallel_calls": {
                   "type": "integer",
@@ -1305,6 +1343,9 @@
           "$ref": "#/$defs/ForeachNode"
         },
         {
+          "$ref": "#/$defs/ParallelNode"
+        },
+        {
           "$ref": "#/$defs/ValidateNode"
         },
         {
@@ -1390,6 +1431,9 @@
         },
         {
           "$ref": "#/$defs/HandoffNode"
+        },
+        {
+          "$ref": "#/$defs/LlmExtractNode"
         }
       ]
     },
@@ -1875,6 +1919,14 @@
                   "minLength": 1,
                   "description": "Python source run in the sandbox. Read from the published definition only; at most 64 KB (checked at publish)."
                 },
+                "language": {
+                  "type": "string",
+                  "enum": [
+                    "python",
+                    "javascript"
+                  ],
+                  "description": "Language of `code`; default python. javascript needs site config huf_js_execution_enabled and a docker_local profile."
+                },
                 "profile": {
                   "type": "string",
                   "minLength": 1,
@@ -2309,6 +2361,147 @@
                   "description": "Step taken when nobody releases it in time."
                 }
               }
+            }
+          }
+        }
+      ]
+    },
+    "LlmExtractNode": {
+      "description": "Extract structured fields from text using an LLM and validate against a JSON Schema.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "llm.extract"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "oneOf": [
+                {
+                  "required": [
+                    "fields"
+                  ]
+                },
+                {
+                  "required": [
+                    "schema"
+                  ]
+                }
+              ],
+              "properties": {
+                "text": {
+                  "$ref": "#/$defs/Value",
+                  "description": "Input text to extract structured fields from."
+                },
+                "fields": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 30,
+                  "description": "Typed fields to extract (mutually exclusive with schema).",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "name",
+                      "type"
+                    ],
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,63}$"
+                      },
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "string",
+                          "number",
+                          "integer",
+                          "boolean",
+                          "array",
+                          "object"
+                        ]
+                      },
+                      "description": {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "required": {
+                        "type": "boolean",
+                        "default": true
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "type": "object",
+                  "minProperties": 1,
+                  "description": "Raw JSON Schema object (mutually exclusive with fields)."
+                },
+                "model": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Optional AI Model name; defaults to the site's default chat model."
+                },
+                "instructions": {
+                  "$ref": "#/$defs/Value",
+                  "description": "Optional extraction instructions added to the system prompt."
+                },
+                "temperature": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 2
+                },
+                "strict": {
+                  "type": "boolean",
+                  "default": true
+                },
+                "source": {
+                  "$ref": "#/$defs/Value",
+                  "description": "Input text (alias of text)."
+                },
+                "instruction": {
+                  "$ref": "#/$defs/Value",
+                  "description": "Alias of instructions."
+                },
+                "on_invalid": {
+                  "type": "string",
+                  "enum": [
+                    "fail",
+                    "retry",
+                    "partial"
+                  ],
+                  "default": "fail"
+                },
+                "max_retries": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 2
+                },
+                "redact_input": {
+                  "type": "boolean",
+                  "default": false
+                }
+              },
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "text"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "source"
+                      ]
+                    }
+                  ]
+                }
+              ]
             }
           }
         }
