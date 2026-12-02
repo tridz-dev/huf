@@ -11,7 +11,7 @@ import os
 import frappe
 from frappe.utils import get_files_path
 
-from huf.ai.knowledge.backends.storage_cleanup import remove_path, remove_sqlite_files
+from huf.ai.knowledge.sources.storage_cleanup import remove_path, remove_sqlite_files
 
 
 def snapshot_teardown(source) -> dict:

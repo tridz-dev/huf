@@ -12,7 +12,8 @@ import zipfile
 from types import SimpleNamespace as NS
 from unittest.mock import MagicMock, patch
 
-from huf.ai.knowledge import bulk_dedupe, bulk_materialize
+from huf.ai.knowledge import bulk_materialize
+from huf.ai.knowledge.ingestion import bulk_dedupe
 from huf.ai.knowledge.ingestion import file_cleanup
 from huf.ai.knowledge.sources import scanners, teardown
 from huf.ai.knowledge.sources.file_checks import unusable_reason
