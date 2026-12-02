@@ -33,7 +33,7 @@ def _src(size):
 class TestDimensionsPassThrough(unittest.TestCase):
 	def _call(self, fn, model, dims):
 		with patch("litellm.embedding", return_value=_resp()) as m, patch.object(
-			emb, "record_response"
+			emb, "record_response", create=True
 		), patch.object(frappe, "conf", {}):
 			if fn == "one":
 				emb.get_embedding("t", model, dimensions=dims)
