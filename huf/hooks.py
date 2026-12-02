@@ -382,6 +382,9 @@ scheduler_events = {
 scheduler_events["daily"].append("huf.ai.memory.purge.purge_expired_memory")
 # <<< H-W5-05
 
+# T01-PR14: workspace snapshot retention
+scheduler_events["daily"].append("huf.ai.runtime.snapshots.purge_expired_snapshots")
+
 # Testing
 # -------
 
