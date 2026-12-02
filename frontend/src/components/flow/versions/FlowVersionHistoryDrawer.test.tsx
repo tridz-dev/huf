@@ -39,6 +39,24 @@ const open = (props = {}) =>
   render(<FlowVersionHistoryDrawer flowId="f1" open onOpenChange={vi.fn()} canManage onApplied={vi.fn()} {...props} />);
 
 describe('FlowVersionHistoryDrawer', () => {
+  it('shows rollback of only for a real source version and formats the time', async () => {
+    api.listFlowVersions.mockResolvedValue([
+      { name: 'v3', flow: 'f1', version_number: 3, rolled_back_from: 1, published_at: '2026-01-02 03:04:05' },
+      { name: 'v2', flow: 'f1', version_number: 2, rolled_back_from: 0, published_at: '2026-01-01 03:04:05' },
+    ]);
+    open();
+    expect(await screen.findByTestId('flow-version-row-3')).toHaveTextContent('rollback of 1');
+    expect(screen.getByTestId('flow-version-row-2')).not.toHaveTextContent('rollback of');
+    expect(screen.getByTestId('flow-version-row-3')).not.toHaveTextContent('2026-01-02 03:04:05');
+  });
+
+  it('hides UI-only fields from the changed list', () => {
+    render(<FlowVersionDiffView diff={{ ...diff, changed: [{ id: 'n2', fields: ['_icon', '_position.x', 'config.x'] }] }} />);
+    const changed = screen.getByTestId('flow-version-diff-changed');
+    expect(changed).toHaveTextContent('config.x');
+    expect(changed).not.toHaveTextContent('_position');
+  });
+
   it('lists versions and shows the diff of the picked one', async () => {
     open();
     await userEvent.click(await screen.findByTestId('flow-version-row-1'));
