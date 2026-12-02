@@ -610,6 +610,7 @@ class SearchEngineBackend(KnowledgeBackend):
 			score=float(score),
 			source=src.get("input_id"),
 			metadata=metadata,
+			score_kind=self.score_kind,
 		)
 
 	# ------------------------------------------------------------------
