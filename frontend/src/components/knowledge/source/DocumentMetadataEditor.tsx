@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { parseMetadataText, setInputMetadata } from './metadataSchema';
@@ -45,7 +46,7 @@ export function DocumentMetadataEditor({ knowledgeInput, value, canWrite, onSave
   return (
     <div className="mt-4 space-y-2" data-testid="document-metadata">
       <p className="text-sm font-medium">Metadata</p>
-      <textarea aria-label="Document metadata" className="w-full rounded-md border bg-background p-2 font-mono text-xs"
+      <Textarea aria-label="Document metadata" className="font-mono text-xs"
         rows={5} value={text} readOnly={!canWrite} placeholder='{"year": 2024}' onChange={(e) => setText(e.target.value)} />
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {canWrite && (

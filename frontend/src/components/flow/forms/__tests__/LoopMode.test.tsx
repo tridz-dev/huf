@@ -8,7 +8,7 @@ vi.mock('@/services/flow/catalogApi', async () => (await import('./formTestKit')
 const getAgentSettings = vi.fn();
 vi.mock('@/services/agentSettingsApi', () => ({ getAgentSettings: (...a: unknown[]) => getAgentSettings(...a) }));
 
-import { resetParallelEnabled } from '@/lib/flow-graph/useParallelEnabled';
+import { resetParallelEnabled } from '@/hooks/flow/useParallelEnabled';
 import { LoopForm } from '../LoopForm';
 import { latest, renderForm } from './formTestKit';
 

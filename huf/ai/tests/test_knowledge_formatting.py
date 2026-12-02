@@ -14,7 +14,7 @@ def _fx_run(self):
 	monkeypatch.setattr(cb, "get_mandatory_knowledge", lambda a: [{"knowledge_source": "KS", "max_chunks": 5}])
 
 	def go(chunks, **kw):
-		monkeypatch.setattr(cb, "_knowledge_search", lambda **k: chunks)
+		monkeypatch.setattr(cb, "knowledge_search", lambda **k: chunks)
 		return cb.build_knowledge_context("ag", "q", **kw)
 
 	return go

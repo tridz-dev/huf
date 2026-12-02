@@ -5,8 +5,8 @@ from __future__ import annotations
 import frappe
 from frappe.utils import now_datetime
 
-from .chunkers.hierarchical import MAX_PARENT_TEXT_CHARS
-from .pages import page_for_offset
+from ..chunkers.hierarchical import MAX_PARENT_TEXT_CHARS
+from ..pages import page_for_offset
 
 DOCTYPE = "Knowledge Parent Chunk"
 _FIELDS = [

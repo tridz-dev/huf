@@ -232,8 +232,7 @@ def has_executing_approval(tool_name: str, args: dict, user: str) -> bool:
 
 def flow_publish_summary(args: dict, user: str | None = None) -> dict:
 	"""Confirmation card text for ``publish_flow_draft`` (``confirmation_summary_path``)."""
-	args = args or {}
-	flow = str(args.get("flow_id") or "")
+	flow = str((args := args or {}).get("flow_id") or "")
 	return {
 		"action": f"Publish flow {flow}".strip(),
 		"recipient_count": None,

@@ -1,4 +1,4 @@
-import type { TraceSpan } from '@/services/traceApi';
+import type { TraceSpan } from '@/services/trace/traceApi';
 
 export interface TraceNode {
   span: TraceSpan;

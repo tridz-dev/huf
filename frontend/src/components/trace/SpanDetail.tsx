@@ -1,16 +1,16 @@
 import { Link } from 'react-router-dom';
-import type { TraceSpan } from '@/services/traceApi';
+import type { TraceSpan } from '@/services/trace/traceApi';
 import { formatMs, spanHref } from './buildTree';
 
 export function SpanDetail({ span }: { span: TraceSpan | null }) {
-  if (!span) return <p className="text-[13px] text-steel-soft">Select a step to see its details.</p>;
+  if (!span) return <p className="text-ui-text text-steel-soft">Select a step to see its details.</p>;
   if (span.redacted) {
-    return <p className="text-[13px] text-steel" data-testid="span-redacted">You do not have access to this step.</p>;
+    return <p className="text-ui-text text-steel" data-testid="span-redacted">You do not have access to this step.</p>;
   }
   const href = spanHref(span);
   const attrs = Object.entries(span.attrs ?? {});
   return (
-    <div className="space-y-3 text-[13px]" data-testid="span-detail">
+    <div className="space-y-3 text-ui-text" data-testid="span-detail">
       <div className="font-[600] text-ink">{span.name}</div>
       <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
         <dt className="text-steel">Kind</dt><dd>{span.kind}</dd>

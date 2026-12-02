@@ -1,5 +1,8 @@
+import type { CSSProperties } from 'react';
 import type { TraceNode } from './buildTree';
 import { waterfallBars } from './buildTree';
+
+const barStyle = (b: { left: number; width: number }): CSSProperties => ({ left: `${b.left}%`, width: `${b.width}%` });
 
 export function TraceWaterfall({ rows, selectedId, onSelect }: { rows: TraceNode[]; selectedId: string | null; onSelect: (id: string) => void }) {
   const bars = waterfallBars(rows);
@@ -11,11 +14,11 @@ export function TraceWaterfall({ rows, selectedId, onSelect }: { rows: TraceNode
           role="listitem"
           key={n.span.id}
           onClick={() => onSelect(n.span.id)}
-          className={`relative block h-6 w-full rounded text-left text-[12px] ${selectedId === n.span.id ? 'bg-paper-deep' : ''}`}
+          className={`relative block h-6 w-full rounded text-left text-micro ${selectedId === n.span.id ? 'bg-paper-deep' : ''}`}
         >
           <span
             className={`absolute top-1 h-4 rounded ${n.span.status === 'error' || n.span.status === 'Failed' ? 'bg-destructive/60' : 'bg-primary/50'}`}
-            style={{ left: `${bars[i].left}%`, width: `${bars[i].width}%` }}
+            style={barStyle(bars[i])}
           />
           <span className="relative px-2 text-ink">{n.span.redacted ? 'Restricted' : n.span.name}</span>
         </button>

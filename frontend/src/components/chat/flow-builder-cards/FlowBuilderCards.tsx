@@ -8,7 +8,7 @@ type Data = Record<string, unknown>;
 
 function Shell({ label, title, flowId, children }: { label: string; title: string; flowId?: string; children: ReactNode }) {
 	return (
-		<section aria-label={label} className="w-full max-w-chat-measure rounded-lg border bg-card p-3 text-[13px]">
+		<section aria-label={label} className="w-full max-w-chat-measure rounded-lg border bg-card p-3 text-ui-text">
 			<header className="mb-2 flex items-center justify-between gap-2">
 				<h4 className="font-medium">{title}</h4>
 				{flowId ? (
