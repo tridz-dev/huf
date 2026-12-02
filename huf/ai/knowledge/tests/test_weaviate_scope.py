@@ -59,8 +59,8 @@ class _Collection:
 		props = [SimpleNamespace(name=n, tokenization=tokenization) for n in wb.SCOPE_PROPS]
 		self.config = SimpleNamespace(get=lambda: SimpleNamespace(properties=props))
 
-	def add(self, uuid, source, input_id, text="t"):
-		props = {"site_name": SITE, "knowledge_source": source, "input_id": input_id, "text": text}
+	def add(self, uuid, source, input_id, text="t", site=SITE):
+		props = {"site_name": site, "knowledge_source": source, "input_id": input_id, "text": text}
 		self.objects.append({"uuid": uuid, "props": props})
 
 	def matches(self, name, value, props):
@@ -82,7 +82,7 @@ class _Collection:
 		self.objects = [o for o in self.objects if o not in doomed]
 
 	def _count(self, filters=None, total_count=True):
-		return SimpleNamespace(total_count=sum(1 for o in self.objects if filters.test(self, o)))
+		return SimpleNamespace(total_count=sum(1 for o in self.objects if filters is None or filters.test(self, o)))
 
 
 class _Store:
@@ -239,5 +239,5 @@ class TestHybridAlpha(unittest.TestCase):
 		return backend._hybrid_alpha()
 
 	def test_values(self):
-		for raw, expected in ((0, 0.0), (0.3, 0.3), (1, 1.0), ("0", 0.0), ("", 0.5), (None, 0.5), ("missing", 0.5), (" ", 0.5)):
+		for raw, expected in ((0, 0.0), (0.3, 0.3), (1, 1.0), ("0", 0.0), ("", 0.75), (None, 0.75), ("missing", 0.75), (" ", 0.75)):
 			self.assertEqual(self._alpha(raw), expected, raw)

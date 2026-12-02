@@ -160,7 +160,7 @@ def run_search(
 			search_health.record_success(source_name, flagged)
 		except (frappe.DoesNotExistError, frappe.ValidationError):
 			info["skipped"] = "missing"
-		except Exception as exc:
+		except Exception as exc:  # noqa: BLE001
 			info["skipped"] = "error"
 			info["error"] = search_health.reason_for(exc)
 			errors.append({"source": source_name, "reason": info["error"]})

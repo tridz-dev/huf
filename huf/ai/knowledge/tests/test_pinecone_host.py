@@ -7,15 +7,11 @@ from unittest.mock import MagicMock, patch
 import frappe
 
 from huf.ai.knowledge.api import connection
+from huf.ai.knowledge.api.secret_mask import PLACEHOLDER, is_secret_key, mask_config, merge_placeholders
 from huf.ai.knowledge.backends import pinecone_backend as pb
 from huf.ai.knowledge.backends.pinecone_backend import PineconeBackend
 from huf.ai.knowledge.library.pinecone_host import index_host_for, normalize_pinecone_host
 from huf.ai.knowledge.tests.test_connection_probe import _call
-
-try:  # secret masking ships in the security PR; the masking test below runs once it lands
-	from huf.ai.knowledge.api.secret_mask import PLACEHOLDER, is_secret_key, mask_config, merge_placeholders
-except ImportError:
-	mask_config = None
 
 
 class FakeIndex:
@@ -36,7 +32,7 @@ class FakeIndex:
 class FakePinecone:
 	"""Records constructor args; mimics the Pinecone Local split between control and index hosts."""
 
-	instances = []
+	instances = []  # noqa: RUF012
 
 	def __init__(self, api_key=None, host=None, **kw):
 		self.api_key, self.host = api_key, host
@@ -147,13 +143,15 @@ class TestBackendHost(unittest.TestCase):
 	def test_fake_index_ops(self):
 		c = self._store(pinecone_host="http://localhost:5080")
 		idx = c.index
-		idx.upsert(vectors=[]); idx.query(vector=[0.1]); idx.delete(ids=["a"])
+		idx.upsert(vectors=[])
+		idx.query(vector=[0.1])
+		idx.delete(ids=["a"])
 		self.assertEqual(idx.calls, ["upsert", "query", "delete"])
 
 
 class TestConnectionAndMasking(unittest.TestCase):
 	def _values(self, host):
-		return {"knowledge_type": "pinecone", "advanced_config": {"pinecone_api_key": "sk-secret", "pinecone_index_name": "my-index", "pinecone_host": host}}
+		return {"knowledge_type": "pinecone", "advanced_config": {"pinecone_api_key": "sk-secret", "pinecone_host": host, "pinecone_index_name": "huf-test"}}
 
 	def test_probe_uses_host_and_is_read_only(self):
 		FakePinecone.instances = []
@@ -180,7 +178,6 @@ class TestConnectionAndMasking(unittest.TestCase):
 			out, _gb = _call(self._values("ftp://pc.example.com"))
 		self.assertFalse(out["ok"])
 
-	@unittest.skipIf(mask_config is None, "secret_mask not present (security PR)")
 	def test_key_stays_masked_host_stays_visible(self):
 		self.assertTrue(is_secret_key("pinecone_api_key"))
 		self.assertFalse(is_secret_key("pinecone_host"))

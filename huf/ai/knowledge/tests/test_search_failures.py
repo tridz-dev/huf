@@ -31,7 +31,7 @@ class _Down:
 		pass
 
 	def search(self, *_a, **_k):
-		raise ConnectionError("Connection refused to 10.0.0.1:8080")
+		raise ConnectionError("Connection refused to 10.0.0.1:8080")  # noqa: TRY003
 
 
 class _Up(_Down):

@@ -212,7 +212,7 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 					"properties": [*NODE_SCHEMA, *extra],
 				}
 			)
-		except Exception as exc:
+		except Exception as exc:  # noqa: BLE001
 			# The adapter creates a default collection; searches then use the exact post-filter path.
 			frappe.logger().warning(f"Weaviate exact-scope collection not created: {exc!s}")
 
@@ -226,7 +226,7 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 					for p in config.properties
 				}
 				self._exact_scope = all(tokens.get(name) == "field" for name in SCOPE_PROPS)
-			except Exception:
+			except Exception:  # noqa: BLE001
 				self._exact_scope = False
 		return self._exact_scope
 
@@ -304,7 +304,7 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 			collection = self.client.collections.get(self.index_name)
 			result = collection.aggregate.over_all(filters=self._scope_filter(input_id), total_count=True)
 			return int(getattr(result, "total_count", 0) or 0)
-		except Exception as exc:
+		except Exception as exc:  # noqa: BLE001
 			frappe.logger().warning(f"Weaviate count failed for {self.knowledge_source}: {exc!s}")
 			return 0
 
@@ -374,9 +374,9 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 		return results
 
 	def _hybrid_alpha(self) -> float:
-		"""Alpha 0 (keyword only) is valid: only a missing/blank value falls back to 0.5."""
+		"""Alpha 0 (keyword only) is valid: only a missing/blank value falls back to the default."""
 		raw = self.config.get("weaviate_hybrid_alpha")
-		return 0.5 if raw is None or (isinstance(raw, str) and not raw.strip()) else float(raw)
+		return DEFAULT_HYBRID_ALPHA if raw is None or (isinstance(raw, str) and not raw.strip()) else float(raw)
 
 	def delete_chunks(self, input_id: str) -> int:
 		if not self._initialized:

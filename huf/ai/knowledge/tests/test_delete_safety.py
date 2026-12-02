@@ -184,6 +184,7 @@ class TestBackendDestroy(unittest.TestCase):
 		from huf.ai.knowledge.backends.pinecone_backend import PineconeBackend
 
 		b = PineconeBackend()
+		b.vector_store = MagicMock()  # destroy() returns early on a backend that never initialised
 		with patch.object(PineconeBackend, "clear") as clear:
 			b.destroy()
 		clear.assert_called_once()

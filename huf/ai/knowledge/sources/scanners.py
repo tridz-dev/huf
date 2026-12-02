@@ -308,9 +308,11 @@ SCANNERS = {
 
 def scan_failure_reason(exc: Exception) -> str:
 	"""Plain sentence for a failed scan. Raw storage text names endpoints and paths, so it is never shown."""
+	from frappe.exceptions import ValidationError
+
 	from huf.ai.knowledge.library.external_errors import STORAGE_OTHER, storage_reason
 
-	if isinstance(exc, frappe.ValidationError):  # written for people (e.g. "That host is not allowed")
+	if isinstance(exc, ValidationError):  # written for people (e.g. "That host is not allowed")
 		frappe.clear_messages()
 		return frappe.utils.strip_html(str(exc))[:300] or STORAGE_OTHER
 	return storage_reason(exc) or STORAGE_OTHER

@@ -92,7 +92,7 @@ class TestPgvectorMessages(unittest.TestCase):
 
 	def test_test_connection_maps_pgvector_failure(self):
 		def boom(_config):
-			raise Exception(RAW["password"])
+			raise Exception(RAW["password"])  # noqa: TRY002
 
 		values = {"knowledge_type": "pgvector", "pgvector_host": "db.example.com"}
 		with (

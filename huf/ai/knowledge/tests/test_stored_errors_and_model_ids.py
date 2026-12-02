@@ -230,7 +230,7 @@ class TestWiring(unittest.TestCase):
 
 		d = MagicMock(spec=KnowledgeSource)
 		d.knowledge_type, d.embedding_model, d.vector_dimension = "sqlite_hybrid", "gemini-embedding-001", 768
-		with patch(
+		with patch("huf.ai.knowledge.library.embedding_dimensions.apply_embedding_size"), patch(
 			"huf.huf.doctype.knowledge_source.knowledge_source.VECTOR_KNOWLEDGE_TYPES", ["sqlite_hybrid"]
 		), patch("frappe.throw", side_effect=RuntimeError):
 			KnowledgeSource.validate_vector_settings(d)
