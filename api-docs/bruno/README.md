@@ -12,3 +12,8 @@ This collection uses Bruno environment variables for sensitive values.
    - `API_KEY` — a sample AI provider API key for testing
 
 Do not commit real credentials to this repository.
+
+## Public API v1
+
+`huf_apis/v1/` holds requests for the versioned developer API (`/huf/api/v1`). Add a `HUF_API_KEY`
+environment variable (an API key with the needed scopes). See `docs/developer/quickstart.md`.

@@ -1,0 +1,76 @@
+name: SDK release
+
+on:
+  pull_request:
+    paths: ["sdk/**", "huf/api/v1/tests/openapi_snapshot.json", ".github/workflows/sdk.yml"]
+  push:
+    tags: ["sdk-python-v*", "sdk-cli-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        pkg: [python, cli]
+    defaults:
+      run:
+        working-directory: sdk/${{ matrix.pkg }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e "../python[dev]" -e ".[dev]" build
+      - run: ruff check .
+      - run: pytest -q
+      - run: python -m build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.pkg }}
+          path: sdk/${{ matrix.pkg }}/dist
+
+  typescript:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk/typescript
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - run: npm run check:generated
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  publish:
+    needs: [python, typescript]
+    if: startsWith(github.ref, 'refs/tags/sdk-')
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve package and verify tag matches version
+        id: pkg
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          case "$tag" in
+            sdk-python-v*) pkg=python; ver="${tag#sdk-python-v}"; file=sdk/python/huf_sdk/_version.py ;;
+            sdk-cli-v*) pkg=cli; ver="${tag#sdk-cli-v}"; file=sdk/cli/huf_cli/_version.py ;;
+            *) echo "unknown tag $tag"; exit 1 ;;
+          esac
+          found=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$file")
+          [ "$found" = "$ver" ] || { echo "tag $ver != $file $found"; exit 1; }
+          echo "pkg=$pkg" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-${{ steps.pkg.outputs.pkg }}
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1

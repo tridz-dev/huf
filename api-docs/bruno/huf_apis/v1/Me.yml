@@ -1,0 +1,18 @@
+info:
+  name: Me
+  type: http
+  seq: 2
+
+http:
+  method: GET
+  url: '{{BASE_URL}}/huf/api/v1/me'
+  headers:
+    - name: X-Huf-Api-Key
+      value: '{{HUF_API_KEY}}'
+  auth: none
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

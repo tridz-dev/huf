@@ -1,0 +1,18 @@
+info:
+  name: Cancel Run
+  type: http
+  seq: 7
+
+http:
+  method: POST
+  url: '{{BASE_URL}}/huf/api/v1/runs/RUN_ID/cancel'
+  headers:
+    - name: X-Huf-Api-Key
+      value: '{{HUF_API_KEY}}'
+  auth: none
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

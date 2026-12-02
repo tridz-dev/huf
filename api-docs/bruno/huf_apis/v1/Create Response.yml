@@ -1,0 +1,24 @@
+info:
+  name: Create Response
+  type: http
+  seq: 10
+
+http:
+  method: POST
+  url: '{{BASE_URL}}/huf/api/v1/responses'
+  headers:
+    - name: X-Huf-Api-Key
+      value: '{{HUF_API_KEY}}'
+    - name: Idempotency-Key
+      value: '{{$guid}}'
+  body:
+    type: json
+    data: |-
+      {"agent": "my-agent", "input": "hello"}
+  auth: none
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

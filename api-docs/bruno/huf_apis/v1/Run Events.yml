@@ -1,0 +1,18 @@
+info:
+  name: Run Events
+  type: http
+  seq: 6
+
+http:
+  method: GET
+  url: '{{BASE_URL}}/huf/api/v1/runs/RUN_ID/events'
+  headers:
+    - name: X-Huf-Api-Key
+      value: '{{HUF_API_KEY}}'
+  auth: none
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
