@@ -1276,6 +1276,20 @@ def _accumulate_tool_exchange_tokens(usage_totals: dict, pricing_model: str, new
         usage_totals["tool_exchange_tokens"] += count
 
 
+def _record_round_span(context, model, started_at, round_usage, round_cost, finish_reason, stream):
+	"""Best-effort ``llm_call`` span for one provider round (ids/counts only; never raises)."""
+	try:
+		from huf.ai.observability.spans import record_llm_round
+
+		record_llm_round(
+			context, model=model, started_at=started_at, ended_at=time.time(), usage=round_usage,
+			cost=round_cost, finish_reason=finish_reason if isinstance(finish_reason, str) else None,
+			stream=stream,
+		)
+	except Exception:  # noqa: BLE001, S110 - observability must never fail a run
+		pass
+
+
 async def run(agent, enhanced_prompt, provider, model, context=None):
     """
     Unified LiteLLM provider implementation.
@@ -1530,6 +1544,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
         for round_num in range(MAX_ROUNDS):
             if is_run_cancelled(run_id):
                 break  # Stop pressed: the caller finalizes the run as cancelled.
+            _round_t0 = time.time()
             # Check deadline at the top of each round (ST-09.3)
             try:
                 budget = get_current_budget()
@@ -1906,6 +1921,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
             )
             total_usage["round_prompt_tokens"].append(round_usage["input_tokens"])
 
+            round_cost = None
             try:
                 round_cost, _cost_source = calculate_cost(
                     model_name=model,
@@ -1919,6 +1935,11 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
             except (ValueError, TypeError, AttributeError, KeyError):
                 # Cost calculation is best-effort; ignore rounding failures.
                 pass
+
+            _record_round_span(
+                context, model, _round_t0, round_usage, round_cost,
+                getattr(response.choices[0], "finish_reason", None), False,
+            )
 
             assistant_message = {
                 "role": "assistant",
@@ -2578,6 +2599,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
         stream_total_cost = 0.0
 
         for round_num in range(MAX_ROUNDS):
+            _round_t0 = time.time()
             # Check deadline at the top of each round (ST-09.3)
             try:
                 budget = get_current_budget()
@@ -2999,6 +3021,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                 )
                 stream_total_usage["round_prompt_tokens"].append(round_usage["input_tokens"])
 
+                round_cost = None
                 try:
                     round_cost, _cost_source = calculate_cost(
                         model_name=model,
@@ -3011,6 +3034,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                 except (ValueError, TypeError, AttributeError, KeyError):
                     # Cost calculation is best-effort; ignore rounding failures.
                     pass
+                _record_round_span(context, model, _round_t0, round_usage, round_cost, locals().get("finish_reason"), True)
 
                 if is_stop:
                     break

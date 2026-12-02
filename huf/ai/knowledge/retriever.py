@@ -61,6 +61,28 @@ def knowledge_search(
 	filters: Optional[Dict[str, Any]] = None,
 	ignore_permissions: bool = False,
 ) -> List[Dict[str, Any]]:
+	"""Search for relevant knowledge chunks (see ``_knowledge_search``); records a trace span."""
+	from huf.ai.observability.redact import content_hash
+	from huf.ai.observability.spans import recorded_span
+
+	names = [knowledge_source] if knowledge_source else list(knowledge_sources or [])
+	attrs = {"sources": names[:20], "top_k": top_k, "query_len": len(query or ""),
+		"query_hash": content_hash(query or "")}
+	with recorded_span("knowledge_retrieval", "knowledge_search", attrs) as span:
+		results = _knowledge_search(query, knowledge_source, knowledge_sources, top_k, filters, ignore_permissions)
+		span.set_attr("result_count", len(results))
+		span.set_attr("top_score", max((r.get("score") or 0 for r in results), default=None))
+		return results
+
+
+def _knowledge_search(
+	query: str,
+	knowledge_source: Optional[str] = None,
+	knowledge_sources: Optional[List[str]] = None,
+	top_k: int = 5,
+	filters: Optional[Dict[str, Any]] = None,
+	ignore_permissions: bool = False,
+) -> List[Dict[str, Any]]:
 	"""
 	Search for relevant knowledge chunks.
 

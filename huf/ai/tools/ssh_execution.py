@@ -362,6 +362,15 @@ def enqueue_approved_execution(approval_doc, payload: dict) -> None:
 	clear_pending_execution(approval_doc.name)
 
 
+def _trace_fields() -> dict:
+	try:
+		from huf.ai.observability import propagation
+
+		return propagation.tool_call_fields("ssh_exec")
+	except Exception:  # noqa: BLE001
+		return {}
+
+
 def run_ssh_command(
 	connection: str,
 	command: str,
@@ -402,6 +411,7 @@ def run_ssh_command(
 			"ssh_connection": connection_doc.name,
 			"execution_profile_snapshot": policy_snapshot,
 			"code_ref": command_ref,
+			**_trace_fields(),
 		}
 	)
 	call.insert(ignore_permissions=True)
@@ -681,6 +691,36 @@ def _run_exec_over_transport(
 
 
 def execute_job(
+	agent_tool_call_name: str,
+	command: str,
+	policy_snapshot: dict,
+	acting_user: str | None = None,
+	connection_name: str | None = None,
+	agent_name: str | None = None,
+) -> None:
+	"""Run the queued command inside an ``ssh_exec`` trace span (no command text is recorded)."""
+	from huf.ai.observability import propagation
+	from huf.ai.observability.spans import recorded_span
+
+	row = frappe.db.get_value("Agent Tool Call", agent_tool_call_name, ["agent_run", "ssh_connection"], as_dict=True) or {}
+	attrs = {"host_alias": connection_name or row.get("ssh_connection"), "tool_call": agent_tool_call_name,
+		"profile": (policy_snapshot or {}).get("profile") or (policy_snapshot or {}).get("name")}
+	with propagation.adopt_row("Agent Tool Call", agent_tool_call_name), recorded_span(
+		"ssh_exec", "ssh_exec", attrs, agent_run=row.get("agent_run")
+	) as span:
+		try:
+			_execute_job(agent_tool_call_name, command, policy_snapshot, acting_user, connection_name, agent_name)
+		finally:
+			result = frappe.db.get_value(
+				"Agent Tool Call", agent_tool_call_name, ["status", "exit_status", "limits_hit"], as_dict=True
+			) or {}
+			span.set_attr("exit_status", result.get("exit_status"))
+			span.set_attr("truncated", bool(result.get("limits_hit")))
+			if result.get("status") == "Failed":
+				span.set_status("error")
+
+
+def _execute_job(
 	agent_tool_call_name: str,
 	command: str,
 	policy_snapshot: dict,
