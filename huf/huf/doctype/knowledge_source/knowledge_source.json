@@ -44,6 +44,10 @@
 		"chunking_settings_section",
 		"chunk_size",
 		"chunk_overlap",
+		"retrieval_settings_section",
+		"score_threshold_mode",
+		"column_break_retrieval",
+		"default_min_score",
 		"status_section",
 		"status",
 		"last_indexed_at",
@@ -327,6 +331,29 @@
 			"fieldname": "chunk_overlap"
 		},
 		{
+			"fieldname": "retrieval_settings_section",
+			"fieldtype": "Section Break",
+			"label": "Retrieval"
+		},
+		{
+			"description": "How the minimum score is applied. Normalized compares a 0..1 score that is comparable across backends (BM25 is query-relative and approximate). Blank or Raw uses the backend's native score.",
+			"fieldname": "score_threshold_mode",
+			"fieldtype": "Select",
+			"label": "Score Threshold Mode",
+			"options": "\nraw\nnormalized"
+		},
+		{
+			"fieldname": "column_break_retrieval",
+			"fieldtype": "Column Break"
+		},
+		{
+			"description": "Results scoring below this are dropped (0 or empty = off). Interpreted per Score Threshold Mode.",
+			"fieldname": "default_min_score",
+			"fieldtype": "Float",
+			"label": "Default Minimum Score",
+			"non_negative": 1
+		},
+		{
 			"fieldname": "status_section",
 			"fieldtype": "Section Break",
 			"label": "Status"
@@ -413,7 +440,7 @@
 	],
 	"index_web_pages_for_search": 1,
 	"links": [],
-	"modified": "2026-07-26 00:00:00.000000",
+	"modified": "2026-12-02 00:00:00.000000",
 	"modified_by": "Administrator",
 	"module": "Huf",
 	"name": "Knowledge Source",

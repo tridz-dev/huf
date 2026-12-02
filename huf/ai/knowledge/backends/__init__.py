@@ -40,6 +40,36 @@ _BUILTIN_BACKENDS = {
 	"qdrant": "huf.ai.knowledge.backends.qdrant_backend.QdrantBackend",
 }
 
+# What each built-in backend's ``ChunkResult.score`` means (see ``ai/knowledge/scoring.py``).
+# Hooked backends declare a ``score_kind`` class attribute instead.
+BUILTIN_SCORE_KINDS = {
+	"sqlite_fts": "bm25",
+	"sqlite_vec": "distance",
+	"sqlite_hybrid": "rrf",
+	"chroma": "cosine",
+	"pgvector": "cosine",
+	"zvec": "cosine",
+	"weaviate": "cosine",
+	"faiss": "distance",
+	"pinecone": "cosine",
+	"qdrant": "cosine",
+}
+
+
+def score_kind_for(knowledge_type: str | None, config: dict[str, Any] | None = None, backend_class=None) -> str:
+	"""Score kind of results from ``knowledge_type``; ``unknown`` when it cannot be established."""
+	config = config or {}
+	if knowledge_type == "pgvector" and (config.get("distance_metric") or "cosine") != "cosine":
+		return "unknown"
+	if knowledge_type == "zvec":
+		metric = (config.get("zvec_metric_type") or "cosine").lower()
+		return {"cosine": "cosine", "l2": "distance"}.get(metric, "unknown")
+	if knowledge_type in BUILTIN_SCORE_KINDS:
+		return BUILTIN_SCORE_KINDS[knowledge_type]
+	declared = getattr(backend_class, "score_kind", None)
+	return declared if isinstance(declared, str) and declared else "unknown"
+
+
 _SAFE_FILTER_KEY = re.compile(r"^[A-Za-z0-9_]+$")
 
 
@@ -62,6 +92,8 @@ class ChunkResult:
 	source: str | None = None
 	metadata: dict[str, Any] | None = None
 	ref: str | None = None  # record/URL reference for citations
+	score_kind: str | None = None  # cosine|distance|bm25|rrf|rerank|unknown (see scoring.py)
+	norm_score: float | None = None  # 0..1, comparable across kinds (None = not comparable)
 
 
 class BackendNotInitializedError(RuntimeError):

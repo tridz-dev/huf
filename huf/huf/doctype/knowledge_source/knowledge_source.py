@@ -31,6 +31,9 @@ class KnowledgeSource(Document):
 			self.chunk_overlap = 50
 		if not self.status:
 			self.status = "Pending"
+		if self.is_new() and not self.score_threshold_mode:
+			# New sources get comparable scores; existing rows stay blank (= raw).
+			self.score_threshold_mode = "normalized"
 		if self.knowledge_type == "pgvector":
 			if not self.pgvector_connection_mode:
 				self.pgvector_connection_mode = "External PostgreSQL"

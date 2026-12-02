@@ -146,6 +146,27 @@ def _unsupported_filter_message(spec, source_names):
 	return None
 
 
+def format_below_threshold_message(excluded: int, best: Optional[dict]) -> str:
+	"""Explicit no-result response when every hit fell below the score threshold.
+
+	The weak chunks themselves are deliberately not returned to the model.
+	"""
+	msg = (
+		f"No sufficiently relevant results found; {excluded} result(s) were below the "
+		"relevance threshold and were withheld. Do not answer from this search; tell the "
+		"user the knowledge base has no relevant information, or try a different query."
+	)
+	if best:
+		if best.get("mode") == "normalized" and best.get("norm_score") is not None:
+			msg += f"\nBest score: {best['norm_score']:.3f} (normalized"
+			if best.get("score_kind") == "bm25":
+				msg += ", approximate, relative to this query"
+			msg += ")"
+		elif best.get("score") is not None:
+			msg += f"\nBest score: {best['score']:.3f} (raw)"
+	return msg
+
+
 def handle_knowledge_search(
 	agent_name: str,
 	query: str,
@@ -186,6 +207,7 @@ def handle_knowledge_search(
 			if unsupported:
 				return f"Error: {unsupported}"
 
+		frappe.local.knowledge_search_stats = None
 		results = knowledge_search(
 			query=query,
 			knowledge_sources=target_sources,
@@ -194,6 +216,9 @@ def handle_knowledge_search(
 		)
 
 		if not results:
+			stats = getattr(frappe.local, "knowledge_search_stats", None) or {}
+			if stats.get("excluded"):
+				return format_below_threshold_message(stats["excluded"], stats.get("best_excluded"))
 			if knowledge_source:
 				msg = f"No relevant results found for your query in '{knowledge_source}'."
 			else:

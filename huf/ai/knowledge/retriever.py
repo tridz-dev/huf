@@ -4,7 +4,8 @@ from typing import List, Dict, Any, Optional
 import frappe
 from frappe import _
 
-from .backends import get_backend, ChunkResult
+from .backends import get_backend, ChunkResult, score_kind_for
+from .scoring import apply_normalization, order_results, passes_threshold, resolve_threshold_mode
 from .indexer import _build_backend_config
 
 
@@ -60,28 +61,61 @@ def knowledge_search(
 	top_k: int = 5,
 	filters: Optional[Dict[str, Any]] = None,
 	ignore_permissions: bool = False,
+	min_score: Optional[float] = None,
+	threshold_mode: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
 	"""Whitelisted search API; Knowledge Source read permission is always enforced.
+
+	``min_score`` / ``threshold_mode`` (``raw`` | ``normalized``) override each source's
+	``default_min_score`` / ``score_threshold_mode``.
 
 	``ignore_permissions`` is accepted for backwards compatibility only and is ignored
 	(deprecated; scheduled for removal in the next release). There is no permission
 	bypass in this module: in-process callers never passed it.
 	"""
-	from huf.ai.observability.redact import content_hash
-	from huf.ai.observability.spans import recorded_span
-
 	if ignore_permissions:
 		frappe.logger("huf.knowledge").warning(
 			"knowledge_search: ignore_permissions is deprecated and ignored; permissions are enforced"
 		)
+	return knowledge_search_detailed(
+		query, knowledge_source, knowledge_sources, top_k, filters, min_score, threshold_mode
+	)["results"]
+
+
+def knowledge_search_detailed(
+	query: str,
+	knowledge_source: Optional[str] = None,
+	knowledge_sources: Optional[List[str]] = None,
+	top_k: int = 5,
+	filters: Optional[Dict[str, Any]] = None,
+	min_score: Optional[float] = None,
+	threshold_mode: Optional[str] = None,
+) -> Dict[str, Any]:
+	"""Like ``knowledge_search`` but also reports what the score threshold excluded.
+
+	Returns ``{"results", "excluded", "best_excluded"}`` where ``excluded`` counts hits
+	dropped by the threshold and ``best_excluded`` is the best dropped hit's
+	``{"score", "norm_score", "score_kind", "mode"}`` (or ``None``).
+	"""
+	from huf.ai.observability.redact import content_hash
+	from huf.ai.observability.spans import recorded_span
+
 	names = [knowledge_source] if knowledge_source else list(knowledge_sources or [])
 	attrs = {"sources": names[:20], "top_k": top_k, "query_len": len(query or ""),
 		"query_hash": content_hash(query or "")}
 	with recorded_span("knowledge_retrieval", "knowledge_search", attrs) as span:
-		results = _knowledge_search(query, knowledge_source, knowledge_sources, top_k, filters)
+		out = _knowledge_search(
+			query, knowledge_source, knowledge_sources, top_k, filters, min_score, threshold_mode
+		)
+		results = out["results"]
 		span.set_attr("result_count", len(results))
 		span.set_attr("top_score", max((r.get("score") or 0 for r in results), default=None))
-		return results
+		span.set_attr("excluded_count", out["excluded"])
+		# Side channel for callers that go through ``knowledge_search`` (list contract).
+		frappe.local.knowledge_search_stats = {
+			"excluded": out["excluded"], "best_excluded": out["best_excluded"]
+		}
+		return out
 
 
 def _knowledge_search(
@@ -90,27 +124,18 @@ def _knowledge_search(
 	knowledge_sources: Optional[List[str]] = None,
 	top_k: int = 5,
 	filters: Optional[Dict[str, Any]] = None,
-) -> List[Dict[str, Any]]:
+	min_score: Optional[float] = None,
+	threshold_mode: Optional[str] = None,
+) -> Dict[str, Any]:
+	"""Search for relevant knowledge chunks (the main retrieval contract used by agents).
+
+	Each result carries ``score`` (raw, backend-native), ``score_kind`` and ``norm_score``
+	(0..1 or None). Raw scores of different kinds are never compared with each other.
 	"""
-	Search for relevant knowledge chunks.
-
-	This is the main retrieval contract used by agents.
-
-	Args:
-		query: The search query
-		knowledge_source: Single knowledge source to search
-		knowledge_sources: Multiple knowledge sources to search
-		top_k: Maximum results per source
-		filters: Additional filters (reserved for future use)
-
-	Returns:
-		List of chunk results with text, title, score, and source
-	"""
+	empty = {"results": [], "excluded": 0, "best_excluded": None}
 	if not query or not query.strip():
-		return []
+		return empty
 
-	# Determine sources to search
-	sources = []
 	if knowledge_source:
 		sources = [knowledge_source]
 	elif knowledge_sources:
@@ -118,57 +143,73 @@ def _knowledge_search(
 	else:
 		frappe.throw(_("Either knowledge_source or knowledge_sources is required"))
 
-	# Collect results from all sources
-	all_results = []
+	per_source: Dict[str, List[Dict[str, Any]]] = {}
+	excluded = 0
+	best_excluded = None
 
 	for source_name in sources:
 		try:
 			source = frappe.get_doc("Knowledge Source", source_name)
 
-			# Check if source is ready
 			if source.status != "Ready":
 				continue
 
 			if source.disabled:
 				continue
 
-			# Ensure user has access to this Knowledge Source (unless agent context)
 			if not frappe.has_permission("Knowledge Source", "read", source_name):
 				continue
 
-			# Initialize backend
+			config = _build_backend_config(source)
 			backend_class = get_backend(source.knowledge_type)
 			backend = backend_class()
-			backend.initialize(source_name, _build_backend_config(source))
-			
-			# Search
+			backend.initialize(source_name, config)
+
 			results = backend.search(query, top_k=top_k, filters=filters)
-			
-			# Add source information
+			apply_normalization(results, score_kind_for(source.knowledge_type, config, backend_class))
+
+			mode = resolve_threshold_mode(threshold_mode or getattr(source, "score_threshold_mode", None))
+			floor = min_score if min_score is not None else getattr(source, "default_min_score", None)
+
+			rows = []
 			for result in results:
-				all_results.append({
+				item = {
 					"text": result.text,
 					"title": result.title,
 					"score": result.score,
+					"score_kind": result.score_kind,
+					"norm_score": result.norm_score,
 					"chunk_id": result.chunk_id,
 					"source": source_name,
 					"metadata": result.metadata,
 					"ref": _chunk_ref(result),
-				})
-				
+				}
+				if passes_threshold(item, floor, mode):
+					rows.append(item)
+				else:
+					excluded += 1
+					key = "norm_score" if mode == "normalized" else "score"
+					if best_excluded is None or (item[key] or 0) > best_excluded[key]:
+						best_excluded = {
+							"score": item["score"],
+							"norm_score": item["norm_score"],
+							"score_kind": item["score_kind"],
+							"mode": mode,
+						}
+			per_source[source_name] = rows
+
 		except (frappe.DoesNotExistError, frappe.ValidationError):
-			# Source doesn't exist or is invalid, just skip
 			continue
-			
-		except Exception as e:
+
+		except Exception:
 			frappe.log_error(title=frappe.get_traceback(), message=f"Knowledge search error for {source_name}")
 			continue
-	
-	# Sort by score across all sources
-	all_results.sort(key=lambda x: x["score"], reverse=True)
-	
-	# Limit to top_k total
-	return all_results[:top_k]
+
+	return {
+		"results": order_results(per_source, top_k),
+		"excluded": excluded,
+		"best_excluded": best_excluded,
+	}
 
 
 def get_mandatory_knowledge(agent_name: str) -> List[Dict[str, Any]]:
