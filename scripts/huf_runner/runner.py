@@ -8,6 +8,7 @@ lease expiry and requeue. Stdlib + litellm only; never imports ``frappe``.
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import signal
@@ -37,7 +38,9 @@ class Runner:
 		heartbeat_s: float = HEARTBEAT_S,
 		claim_wait_s: int = CLAIM_WAIT_S,
 		loop_kwargs: dict | None = None,
+		executor=None,
 	):
+		self.executor = executor  # optional headless ops executor (T01-PR12)
 		self.client, self.concurrency, self.llm = client, max(1, concurrency), llm
 		self.model_prefix, self.api_base = model_prefix, api_base
 		self.heartbeat_s, self.claim_wait_s = heartbeat_s, claim_wait_s
@@ -48,7 +51,10 @@ class Runner:
 		self.results: list = []
 
 	def capabilities(self) -> dict:
-		return {"max_concurrency": self.concurrency}
+		caps = {"max_concurrency": self.concurrency}
+		if self.executor is not None:
+			caps.update(self.executor.capabilities())
+		return caps
 
 	# -- lifecycle --------------------------------------------------------
 	def start(self) -> None:
@@ -150,6 +156,18 @@ def parse_args(argv=None):
 		help="prepended to the manifest model for litellm, e.g. 'openai/'",
 	)
 	p.add_argument("--api-base", default=os.environ.get("HUF_RUNNER_API_BASE"))
+	p.add_argument(
+		"--executor",
+		choices=["headless"],
+		default=None,
+		help="also act as a headless executor: advertise and serve workspace ops (needs --workspace)",
+	)
+	p.add_argument(
+		"--workspace", default=os.environ.get("HUF_RUNNER_WORKSPACE"), help="confined workspace root"
+	)
+	p.add_argument(
+		"--mcp-config", default=None, help="JSON file {name: {command, args}} of allowed MCP servers"
+	)
 	p.add_argument("--insecure-dev", action="store_true", help="allow plain http (local development only)")
 	p.add_argument("-v", "--verbose", action="store_true")
 	return p.parse_args(argv)
@@ -170,8 +188,25 @@ def main(argv=None) -> int:
 	except ValueError as exc:
 		print(f"error: {exc}", file=sys.stderr)
 		return 2
+	executor = None
+	if args.executor == "headless":
+		if not args.workspace:
+			print("--executor headless requires --workspace (or HUF_RUNNER_WORKSPACE)", file=sys.stderr)
+			return 2
+		from .ops import Executor
+
+		try:
+			servers = json.load(open(args.mcp_config)) if args.mcp_config else {}
+			executor = Executor(args.workspace, mcp_servers=servers)
+		except (ValueError, OSError) as exc:
+			print(f"error: {exc}", file=sys.stderr)
+			return 2
 	runner = Runner(
-		client, concurrency=args.concurrency, model_prefix=args.model_prefix, api_base=args.api_base
+		client,
+		concurrency=args.concurrency,
+		model_prefix=args.model_prefix,
+		api_base=args.api_base,
+		executor=executor,
 	)
 	for sig in (signal.SIGINT, signal.SIGTERM):
 		signal.signal(sig, lambda *_: runner.stop.set())
