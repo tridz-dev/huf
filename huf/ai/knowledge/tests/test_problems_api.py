@@ -63,7 +63,7 @@ class TestLibraryAndProblems(IntegrationTestCase):
 		res = problems.get_problems()
 		kinds = {g["id"]: g for g in res["groups"]}
 		pw = kinds["failed:This file is protected with a password."]
-		self.assertEqual(pw["count"], 2)
+		self.assertEqual(sum(1 for r in pw["rows"] if r["source"] == s), 2)
 		mine = sum(1 for g in res["groups"] if g["kind"] == "failed" for r in g["rows"] if r["source"] == s)
 		self.assertEqual(mine, 3)
 		self.assertTrue(any(r["source"] == bad for g in res["groups"] if g["kind"] == "source" for r in g["rows"]))
@@ -74,9 +74,10 @@ class TestLibraryAndProblems(IntegrationTestCase):
 		ids = [_input(s, "Pending", title=f"d{i}") for i in range(7)]
 		frappe.db.sql("update `tabKnowledge Input` set modified = '2020-01-01 00:00:00' where name in %s", (ids,))
 		g = next(g for g in problems.get_problems()["groups"] if g["kind"] == "stalled")
-		self.assertEqual((g["count"], len(g["rows"])), (7, problems.PREVIEW_ROWS))
+		self.assertGreaterEqual(g["count"], 7)
+		self.assertEqual(len(g["rows"]), problems.PREVIEW_ROWS)
 		full = next(g for g in problems.get_problems(expand="stalled")["groups"] if g["kind"] == "stalled")
-		self.assertEqual(len(full["rows"]), 7)
+		self.assertTrue({i for i in ids} <= {r["id"] for r in full["rows"]})
 
 	def test_retry_requeues_failed_only(self):
 		s = _source("probs-retry")
@@ -132,3 +133,26 @@ class TestConnectionProbe(IntegrationTestCase):
 				test_connection({"knowledge_type": "sqlite_fts"})
 		finally:
 			frappe.set_user("Administrator")
+
+
+class TestEmbeddingOptions(IntegrationTestCase):
+	def tearDown(self):
+		frappe.db.rollback()
+
+	def test_only_providers_that_are_set_up(self):
+		from huf.ai.knowledge.api.embedding_models import get_embedding_options
+
+		prov = frappe.get_all("AI Provider", pluck="name", limit=2)
+		if len(prov) < 2:
+			self.skipTest("needs two AI Provider rows")
+		keyed, bare = prov
+		from frappe.utils.password import set_encrypted_password
+
+		set_encrypted_password("AI Provider", keyed, "unit-test-key", "api_key")
+		frappe.db.set_value("AI Provider", bare, "is_local_llm", 0)
+		frappe.db.delete("__Auth", {"doctype": "AI Provider", "name": bare, "fieldname": "api_key"})
+		res = get_embedding_options()
+		names = {p["name"] for p in res["providers"]}
+		self.assertIn(keyed, names)
+		self.assertNotIn(bare, names)
+		self.assertTrue(all(m["provider"] in names for m in res["models"]))

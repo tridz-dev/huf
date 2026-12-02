@@ -11,12 +11,19 @@ from huf.ai.knowledge.backends import get_backend
 from huf.ai.knowledge.indexer import _build_backend_config
 from huf.ai.knowledge.library.reasons import friendly_reason
 
-PROBE_SOURCE = "__connection_test__"
+PROBE_SOURCE = "connectiontest"
+GENERIC = "Could not connect. Check the connection details and try again."
 FIELDS = (
 	"knowledge_type embedding_model vector_dimension embedding_provider chroma_mode chroma_host chroma_port chroma_ssl "
 	"pgvector_connection_mode pgvector_table_name pgvector_distance_metric pgvector_index_type pgvector_host "
 	"pgvector_port pgvector_database pgvector_user pgvector_sslmode advanced_config chunk_size chunk_overlap"
 ).split()
+
+
+def _plain(raw: str) -> str:
+	"""Known causes get their plain sentence; anything else a connection-specific fallback (never raw text)."""
+	msg = friendly_reason(raw, source=True)
+	return GENERIC if msg.startswith("Search is unavailable") else msg
 
 
 @frappe.whitelist(methods=["POST"])
@@ -43,7 +50,7 @@ def test_connection(values) -> dict:
 		backend = get_backend(ktype)()
 		backend.initialize(PROBE_SOURCE, _build_backend_config(src))
 		ok, _detail = backend.health_check() if hasattr(backend, "health_check") else (True, "")
-		message = "" if ok else friendly_reason(_detail, source=True)
+		message = "" if ok else _plain(_detail)
 	except Exception as exc:  # noqa: BLE001 - surfaced as a friendly sentence
-		ok, message = False, friendly_reason(str(exc), source=True)
+		ok, message = False, _plain(str(exc))
 	return {"ok": bool(ok), "ms": int((time.monotonic() - started) * 1000), "message": message}
