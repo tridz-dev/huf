@@ -32,7 +32,13 @@
   "idempotency_key",
   "effect_class",
   "attempt",
-  "replayed"
+  "replayed",
+  "flow_run",
+  "flow_node_id",
+  "started_at",
+  "ended_at",
+  "duration_ms",
+  "span_kind"
  ],
  "fields": [
   {
@@ -235,6 +241,51 @@
    "label": "Replayed",
    "read_only": 1,
    "description": "Result answered from an earlier attempt's ledger row instead of re-executing."
+  },
+  {
+   "fieldname": "flow_run",
+   "fieldtype": "Link",
+   "label": "Flow Run",
+   "options": "Agent Flow Run",
+   "read_only": 1,
+   "no_copy": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "flow_node_id",
+   "fieldtype": "Data",
+   "label": "Flow Node ID",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "started_at",
+   "fieldtype": "Datetime",
+   "label": "Started At",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "ended_at",
+   "fieldtype": "Datetime",
+   "label": "Ended At",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "duration_ms",
+   "fieldtype": "Int",
+   "label": "Duration (ms)",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "span_kind",
+   "fieldtype": "Select",
+   "label": "Span Kind",
+   "options": "\ntool_call\nmcp_call\nssh_exec\ndocker_exec",
+   "read_only": 1,
+   "no_copy": 1
   }
  ],
  "grid_page_length": 50,

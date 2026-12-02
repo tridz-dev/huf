@@ -27,6 +27,7 @@
   "otel_enabled",
   "otel_endpoint",
   "otel_headers",
+  "otel_sample_rate",
   "otel_capture_content"
  ],
  "fields": [
@@ -165,6 +166,14 @@
    "fieldtype": "Password",
    "label": "OTLP Headers",
    "length": 1000
+  },
+  {
+   "default": "1",
+   "depends_on": "otel_enabled",
+   "description": "Fraction (0-1) of successful spans exported, decided per trace. Error spans are always exported.",
+   "fieldname": "otel_sample_rate",
+   "fieldtype": "Float",
+   "label": "OTLP Sample Rate"
   },
   {
    "default": "0",

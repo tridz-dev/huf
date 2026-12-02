@@ -397,10 +397,19 @@ async def execute_mcp_tool(
             return {"error": f"Permission denied: You do not have access to MCP Server {server_name}", "success": False}
 
         mcp_server = frappe.get_doc("MCP Server", server_name)
-        
-        return await _execute_mcp_tool_via_sdk(
-            mcp_server, tool_name, arguments, approved=approved
-        )
+
+        from huf.ai.observability.redact import content_hash
+        from huf.ai.observability.spans import recorded_span
+
+        attrs = {"server": server_name, "tool": tool_name, "approved": bool(approved),
+                 "args_len": len(str(arguments or "")), "args_hash": content_hash(arguments or "")}
+        with recorded_span("mcp_call", f"mcp.{tool_name}", attrs) as span:
+            result = await _execute_mcp_tool_via_sdk(
+                mcp_server, tool_name, arguments, approved=approved
+            )
+            if isinstance(result, dict) and (result.get("error") or result.get("success") is False):
+                span.set_status("error")
+            return result
             
     except Exception as e:
         frappe.log_error(

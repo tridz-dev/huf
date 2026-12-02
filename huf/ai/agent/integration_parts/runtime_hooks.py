@@ -1,4 +1,4 @@
-"""Run-time hooks: idempotency stamp, runtime-pool routing, run attempts and pool sweeps.
+"""Run-time hooks: idempotency stamp, trace ids, runtime-pool routing, run attempts and pool sweeps.
 
 Moved out of ``huf.ai.agent.integration`` unchanged; that module re-exports these names. Its globals (``frappe`` ...)
 are reached through a function-level ``from huf.ai.agent import integration`` so patches on it still apply.
@@ -16,6 +16,19 @@ def _idempotency_stamp(agent_run, tool_call_id):
 		return take_pending(agent_run, tool_call_id)
 	except Exception:
 		return {}
+
+
+def _trace_ids_for_new_run(parent_run_id=None) -> dict:
+	"""Trace ids for a new Agent Run: current span, else the parent run's row, else a new root trace."""
+	from huf.ai.observability import propagation
+
+	return propagation.child_ids("Agent Run", parent_run_id)
+
+
+def _tool_trace_fields(is_mcp_tool) -> dict:
+	from huf.ai.observability import propagation
+
+	return propagation.tool_call_fields("mcp_call" if is_mcp_tool else "tool_call")
 
 
 def _pool_for_agent(agent_name):

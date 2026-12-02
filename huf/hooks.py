@@ -327,6 +327,7 @@ scheduler_events = {
         "huf.ai.whatsapp.inbound_detail.purge_expired",
         "huf.ai.gateway_service.cleanup_stale_access_entries",
         "huf.ai.flow.state.purge_expired",
+        "huf.ai.observability.retention.prune_trace_spans",
         "huf.ai.flow.runs.member.purge_inactive",
         "huf.ai.flow.policy.frequency_cap.purge_expired",
         "huf.ai.flow.code_node.purge_scratch",  # leftover Execute-code scratch folders (killed workers)
@@ -382,6 +383,9 @@ scheduler_events = {
 # >>> H-W5-05 AI memory retention (site config huf_ai_memory_retention_days; unset keeps everything)
 scheduler_events["daily"].append("huf.ai.memory.purge.purge_expired_memory")
 # <<< H-W5-05
+
+# T03-PR6: optional OTLP span export (no-op unless Agent Settings.otel_enabled)
+scheduler_events["all"].append("huf.ai.observability.otel_export.enqueue_export")
 
 # T01-PR14: workspace snapshot retention
 scheduler_events["daily"].append("huf.ai.runtime.snapshots.purge_expired_snapshots")
