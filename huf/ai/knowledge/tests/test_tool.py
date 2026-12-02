@@ -184,7 +184,8 @@ class TestKnowledgeTool(IntegrationTestCase):
             seen["sources"] = list(sources)
             return outcome
 
-        with patch("huf.ai.knowledge.tool.current_run_scope", return_value=[self.source_2]), \
+        with patch("huf.ai.knowledge.scope.current_run_scope", return_value=[self.source_2]), \
+            patch("huf.ai.knowledge.tool.current_run_scope", return_value=[self.source_2]), \
             patch.object(retriever, "run_search", side_effect=fake_run), \
             patch.object(retriever, "write_log", side_effect=lambda **kw: logged.append(kw)), \
             patch("huf.ai.knowledge.tool.reserve_citations",

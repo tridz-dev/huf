@@ -24,7 +24,7 @@ export function KnowledgePaletteGroups({ hits, query, canCreate, showNew, onGo }
       {hits.length > 0 && (
         <CommandGroup forceMount heading={`Knowledge sources · ${hits.length}`}>
           {hits.map((h) => (
-            <CommandItem key={h.name} value={`knowledge source ${h.label} ${h.name}`} forceMount onSelect={() => onGo(src(h.name))}>
+            <CommandItem className="gap-2" key={h.name} value={`knowledge source ${h.label} ${h.name}`} forceMount onSelect={() => onGo(src(h.name))}>
               <BookOpen className="h-4 w-4 shrink-0" strokeWidth={1.6} />
               <span className="truncate">{h.label}</span>
               <span aria-hidden="true" className={cn('h-1.5 w-1.5 shrink-0 rounded-full', DOT[h.dot])} />

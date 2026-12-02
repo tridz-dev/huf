@@ -15,7 +15,9 @@ interface Props {
 
 /** Ready sources first and selectable; broken ones listed last, disabled, each with its reason (mockup c09). */
 export function KnowledgeSourcePicker({ sources, value, onChange, loading, disabledReasons = {} }: Props) {
-  const usable = sources.filter((s) => !disabledReasons[s.name] && (isAttachable(s.health) || s.name === value));
+  const usable = sources
+    .filter((s) => !disabledReasons[s.name] && (isAttachable(s.health) || s.name === value))
+    .sort((a, b) => Number(b.health === 'ready') - Number(a.health === 'ready'));
   const blocked = sources.filter((s) => !usable.includes(s));
   const row = (s: AttachableSource, ok: boolean) => {
     const docs = s.counts.total;
@@ -49,7 +51,7 @@ export function KnowledgeSourcePicker({ sources, value, onChange, loading, disab
       <CommandInput placeholder="Search knowledge sources..." />
       <CommandList className="max-h-56">
         <CommandEmpty>{loading ? 'Loading...' : 'No knowledge sources found.'}</CommandEmpty>
-        {usable.length > 0 && <CommandGroup heading={`READY · ${usable.length}`}>{usable.map((s) => row(s, true))}</CommandGroup>}
+        {usable.length > 0 && <CommandGroup heading={`AVAILABLE · ${usable.length}`}>{usable.map((s) => row(s, true))}</CommandGroup>}
         {blocked.length > 0 && <CommandGroup heading={`UNAVAILABLE · ${blocked.length}`}>{blocked.map((s) => row(s, false))}</CommandGroup>}
       </CommandList>
     </Command>
