@@ -12,7 +12,7 @@ CHUNK = {"chunk_id": "c1", "text": "Refunds take 14 days.", "score": 0.9, "sourc
 
 
 def _source(status="Ready", disabled=0):
-	return SimpleNamespace(status=status, disabled=disabled, knowledge_type="zvec")
+	return SimpleNamespace(status=status, disabled=disabled, knowledge_type="zvec", get=lambda key, default=None: default)
 
 
 class TestEverySkipReason(unittest.TestCase):
