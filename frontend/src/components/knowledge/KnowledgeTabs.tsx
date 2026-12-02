@@ -1,12 +1,17 @@
 import { NavLink } from 'react-router-dom';
 import { cn } from '@/lib/utils';
+import { useProblemCount } from './problems/useProblems';
 
-/** Sources | Needs attention. The count is the same number as the sidebar badge. */
-export function KnowledgeTabs({ problems }: { problems: number }) {
+/** Overview | Sources | Needs attention. The count is the same number as the sidebar badge. */
+export function KnowledgeTabs() {
+  const problems = useProblemCount(true);
   const tab = ({ isActive }: { isActive: boolean }) =>
-    cn('flex items-center gap-1.5 border-b-2 pb-2 text-sm', isActive ? 'border-ink font-semibold text-ink' : 'border-transparent text-steel hover:text-ink');
+    cn('flex items-center gap-1.5 border-b-2 pb-2.5 text-ui-text', isActive ? 'border-ink font-semibold text-ink' : 'border-transparent text-steel hover:text-ink');
   return (
-    <nav className="mb-4 flex gap-5 border-b border-border" aria-label="Knowledge sections">
+    <nav className="flex gap-5 border-b border-line" aria-label="Knowledge sections">
+      <NavLink to="/knowledge/overview" className={tab}>
+        Overview
+      </NavLink>
       <NavLink to="/knowledge" end className={tab}>
         Sources
       </NavLink>

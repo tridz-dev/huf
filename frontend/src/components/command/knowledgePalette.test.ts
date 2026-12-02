@@ -4,7 +4,7 @@ import type { AttachableSource } from '@/components/agent/knowledge/useAttachabl
 
 const src = (label: string, health: AttachableSource['health'], indexed = 12, total = 12): AttachableSource => ({
   name: label.toLowerCase().replace(/\s+/g, '-'), label, health, knowledgeType: 'sqlite_fts',
-  counts: { total, indexed, pending: total - indexed, failed: 0 },
+  counts: { total, indexed, pending: total - indexed, failed: 0, skipped: 0 },
 });
 
 describe('parseKnowledgeCommand', () => {

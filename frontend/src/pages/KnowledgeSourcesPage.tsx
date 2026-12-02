@@ -17,11 +17,9 @@ import { SourceCard } from '../components/knowledge/library/SourceCard';
 import { LibraryEmptyState } from '../components/knowledge/library/LibraryEmptyState';
 import { RenameSourceDialog } from '../components/knowledge/library/RenameSourceDialog';
 import { KnowledgeTabs } from '../components/knowledge/KnowledgeTabs';
-import { useProblemCount } from '../components/knowledge/problems/useProblems';
 import { useLibraryStats } from '../components/knowledge/library/useLibraryStats';
 import { Input } from '@/components/ui/input';
 import { ErrorState } from '@/components/ui/resource-state';
-import { KnowledgeTabs } from '../components/knowledge/overview/KnowledgeTabs';
 import { HEALTH_LABEL, type SourceHealth } from '../components/agent/knowledge/sourceHealth';
 import type { KnowledgeSourceDoc } from '../types/knowledge.types';
 
@@ -76,7 +74,6 @@ function KnowledgeSourcesPage() {
     useLibrary({ search, health, sort });
   const { agentsFor } = useLibraryStats(`${statsKey}:${sources.length}`);
   const countsFor = (name: string) => sources.find((x) => x.name === name)?.counts ?? { total: 0, indexed: 0, pending: 0, failed: 0 };
-  const problemCount = useProblemCount(true);
   const filtered = !!search || health !== 'all';
   const reset = reload;
 
@@ -96,7 +93,7 @@ function KnowledgeSourcesPage() {
 
   return (
     <PageFrame
-      tabs={<KnowledgeTabs active="sources" />}
+      tabs={<KnowledgeTabs />}
       filters={
         <FilterBar
           searchPlaceholder="Search knowledge sources..."
@@ -113,7 +110,6 @@ function KnowledgeSourcesPage() {
         />
       }
     >
-      <KnowledgeTabs problems={problemCount} />
       {error && !initialLoading && (
         <ErrorState
           title="Could not load your knowledge sources"
