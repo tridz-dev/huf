@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import frappe
 from frappe import _
+from frappe.utils import strip_html
 
 from huf.ai.knowledge.backends import get_backend
 from huf.ai.knowledge.indexer import _build_backend_config
@@ -51,6 +52,11 @@ def test_connection(values) -> dict:
 		backend.initialize(PROBE_SOURCE, _build_backend_config(src))
 		ok, _detail = backend.health_check() if hasattr(backend, "health_check") else (True, "")
 		message = "" if ok else _plain(_detail)
+	except frappe.ValidationError as exc:
+		# frappe.throw text is written for people (e.g. "Pinecone API key is required"), so it is safe to show.
+		frappe.clear_messages()
+		ok, message = False, strip_html(str(exc))[:200] or GENERIC
 	except Exception as exc:  # noqa: BLE001 - surfaced as a friendly sentence
+		frappe.clear_messages()
 		ok, message = False, _plain(str(exc))
 	return {"ok": bool(ok), "ms": int((time.monotonic() - started) * 1000), "message": message}

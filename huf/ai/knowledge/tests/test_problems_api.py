@@ -156,3 +156,13 @@ class TestEmbeddingOptions(IntegrationTestCase):
 		self.assertIn(keyed, names)
 		self.assertNotIn(bare, names)
 		self.assertTrue(all(m["provider"] in names for m in res["models"]))
+
+
+class TestConnectionMessages(IntegrationTestCase):
+	def test_authored_validation_message_is_shown_and_not_queued(self):
+		from huf.ai.knowledge.api.connection import test_connection
+
+		res = test_connection({"knowledge_type": "pinecone", "embedding_model": "x", "vector_dimension": 8})
+		self.assertFalse(res["ok"])
+		self.assertIn("API key", res["message"])
+		self.assertEqual(frappe.local.message_log, [])
