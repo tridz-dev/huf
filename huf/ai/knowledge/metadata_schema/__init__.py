@@ -17,7 +17,7 @@ import re
 from datetime import date, datetime
 from typing import Any
 
-from .filters import (
+from ..filters import (
 	FilterSpec,
 	Group,
 	InvalidFilterError,

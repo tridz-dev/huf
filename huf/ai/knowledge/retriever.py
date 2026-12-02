@@ -12,7 +12,25 @@ from .indexer import _build_backend_config
 from .insights.retrieval_log import resolve_mode, write_log
 from .pipeline.stages.enrich_questions import collapse_question_hits
 from .ranking.score_merge import merge_rank
-from .rerank import RerankConfig, apply_rerank, config_from_source, resolve_rerank_config
+from .retrieval.diagnostics import get_search_diagnostics  # noqa: F401
+from .retrieval.parent_expansion import (  # noqa: F401
+	DEFAULT_MAX_PARENT_CHARS,
+	EXPAND_OVERRIDE_OFF,
+	EXPAND_OVERRIDE_ON,
+	PARENT_CHILD_STRATEGY,
+	_agent_expand_overrides,
+	_apply_parent_expansion,
+	expand_parent_results,
+	expand_parents_enabled,
+	fetch_parents,
+)
+from .retrieval.rerank_step import (  # noqa: F401
+	_agent_rerank_overrides,
+	_ordered_by_agent_idx,
+	_rerank_blocked_reason,
+	_resolve_rerank,
+	_run_rerank,
+)
 from .scoring import apply_normalization, order_results, passes_threshold, resolve_threshold_mode
 
 
@@ -52,163 +70,6 @@ def images_for_result(metadata, can_read=None) -> list[dict]:
 	]
 
 
-DEFAULT_MAX_PARENT_CHARS = 4000
-PARENT_CHILD_STRATEGY = "Parent-Child"
-EXPAND_OVERRIDE_ON = "On"
-EXPAND_OVERRIDE_OFF = "Off"
-
-
-def expand_parents_enabled(chunking_strategy: Optional[str], override: Optional[str] = None) -> bool:
-	"""Whether a source's hits are expanded to parent text.
-
-	Parent expansion only exists for Parent-Child sources (Sentence sources have no parents, so
-	this is a no-op for them). ``override`` is the agent-level Agent Knowledge setting: ``Off``
-	disables expansion for that agent, blank or ``On`` inherits the source default.
-	"""
-	if chunking_strategy != PARENT_CHILD_STRATEGY:
-		return False
-	return override != EXPAND_OVERRIDE_OFF
-
-
-def _agent_expand_overrides(agent_name: Optional[str]) -> Dict[str, str]:
-	"""``{knowledge_source: "On"|"Off"}`` from the agent's Agent Knowledge rows (blank = inherit)."""
-	if not agent_name:
-		return {}
-	try:
-		rows = frappe.get_all(
-			"Agent Knowledge",
-			filters={"parent": agent_name, "parenttype": "Agent"},
-			fields=["knowledge_source", "expand_parents", "idx"],
-			order_by="idx asc",
-		)
-	except Exception:  # noqa: BLE001
-		return {}
-	overrides: Dict[str, str] = {}
-	for r in rows:
-		if r.get("expand_parents"):
-			overrides.setdefault(r.knowledge_source, r.expand_parents)
-	return overrides
-
-
-def expand_parent_results(
-	results: List[Dict[str, Any]],
-	parents: Dict[tuple, Dict[str, Any]],
-	max_chars: int = DEFAULT_MAX_PARENT_CHARS,
-	expandable: Optional[set] = None,
-) -> List[Dict[str, Any]]:
-	"""Replace matched child text with its parent text (pure; no DB access).
-
-	``results`` must be ordered best-first. ``parents`` maps ``(source, parent_id)`` to
-	``{"text", "page_start", "page_end"}``. Only results from ``expandable`` sources (all when
-	``None``) carrying a known ``metadata.parent_id`` are changed. Each parent is emitted once,
-	at the rank of its best child (so its score is the best child's score). Citation fields
-	(``chunk_id``, ``ref``, ``title``, ``score``) are unchanged; the matched child is kept in
-	``metadata.matched_child_text``; the child's page refs win over the parent's.
-	"""
-	out: List[Dict[str, Any]] = []
-	emitted: set = set()
-	for item in results:
-		meta = dict(item.get("metadata") or {})
-		pid = meta.get("parent_id")
-		source = item.get("source")
-		key = (source, pid)
-		if not pid or (expandable is not None and source not in expandable) or key not in parents:
-			out.append(item)
-			continue
-		if key in emitted:
-			continue
-		emitted.add(key)
-		parent = parents[key]
-		meta.setdefault("page", parent.get("page_start"))
-		meta.setdefault("page_end", parent.get("page_end"))
-		meta["matched_child_text"] = item.get("text")
-		meta["parent_id"] = pid
-		meta["parent_expanded"] = True
-		new_item = dict(item)
-		new_item["text"] = (parent.get("text") or "")[:max_chars]
-		new_item["metadata"] = meta
-		out.append(new_item)
-	return out
-
-
-def fetch_parents(pairs: List[tuple]) -> Dict[tuple, Dict[str, Any]]:
-	"""Load parents for ``(source, parent_id)`` pairs with one query.
-
-	Callers must have checked read permission on each source already; parents are derived
-	from that source, so they are read without a second per-row permission check.
-	"""
-	if not pairs:
-		return {}
-	sources = sorted({s for s, _ in pairs})
-	pids = sorted({p for _, p in pairs})
-	rows = frappe.get_all(
-		"Knowledge Parent Chunk",
-		filters={"knowledge_source": ["in", sources], "parent_id": ["in", pids]},
-		fields=["knowledge_source", "parent_id", "text", "page_start", "page_end"],
-		ignore_permissions=True,
-	)
-	wanted = set(pairs)
-	return {
-		(r.knowledge_source, r.parent_id): {"text": r.text, "page_start": r.page_start, "page_end": r.page_end}
-		for r in rows
-		if (r.knowledge_source, r.parent_id) in wanted
-	}
-
-
-def _apply_parent_expansion(results: List[Dict[str, Any]], expandable: set) -> List[Dict[str, Any]]:
-	"""Expand the final hits of the ``expandable`` sources (one parent query per search)."""
-	if not expandable or not results:
-		return results
-	pairs = []
-	for r in results:
-		pid = (r.get("metadata") or {}).get("parent_id")
-		if pid and r.get("source") in expandable:
-			pairs.append((r["source"], pid))
-	if not pairs:
-		return results
-	parents = fetch_parents(pairs)
-	return expand_parent_results(results, parents, DEFAULT_MAX_PARENT_CHARS, expandable)
-
-
-def get_search_diagnostics(source_names: List[str], errored=()) -> List[Dict[str, Any]]:
-	"""
-	Return diagnostic info for why sources were skipped during search.
-	Used when search returns empty to provide actionable feedback.
-	`errored` names sources whose backend search raised (logged to Error Log).
-	"""
-	diagnostics = []
-	for source_name in source_names:
-		try:
-			source = frappe.get_doc("Knowledge Source", source_name)
-			reason = None
-			if source.status != "Ready":
-				reason = _("status is {0} (index not ready). Run 'Rebuild Index' or ensure Knowledge Inputs are processed.").format(
-					source.status
-				)
-			elif source.disabled:
-				reason = _("knowledge source is disabled")
-			elif not frappe.has_permission("Knowledge Source", "read", source_name):
-				reason = _("permission denied (requires read access to Knowledge Source)")
-			elif source_name in errored:
-				reason = _("search failed for this source (see Error Log)")
-			elif (source.get("total_chunks") or 0) > 0:
-				reason = _("no passage matched this query and its filters (the index has {0} chunks)").format(
-					source.get("total_chunks")
-				)
-			else:
-				reason = _("index may be empty (no chunks)")
-			diagnostics.append({
-				"source": source_name,
-				"status": source.status,
-				"reason": reason,
-			})
-		except (frappe.DoesNotExistError, frappe.ValidationError):
-			diagnostics.append({"source": source_name, "status": None, "reason": _("source does not exist")})
-		except Exception as e:
-			diagnostics.append({"source": source_name, "status": None, "reason": str(e)})
-	return diagnostics
-
-
 def _per_source(value, source_name):
 	"""A setting may be a scalar for every source or a ``{source: value}`` dict."""
 	return value.get(source_name) if isinstance(value, dict) else value
@@ -230,97 +91,6 @@ def _matches_document_filter(result, document_filter: str, labels: Dict[str, str
 	return needle in " ".join(str(x or "") for x in parts).lower()
 
 
-def _agent_rerank_overrides(agent_name: Optional[str]) -> Dict[str, str]:
-	"""``{knowledge_source: "On"|"Off"}`` from the agent's Agent Knowledge rows (blank = inherit)."""
-	if not agent_name:
-		return {}
-	try:
-		rows = frappe.get_all(
-			"Agent Knowledge",
-			filters={"parent": agent_name, "parenttype": "Agent"},
-			fields=["knowledge_source", "rerank_enabled", "idx"],
-			order_by="idx asc",
-		)
-	except Exception:  # noqa: BLE001
-		return {}
-	return {r.knowledge_source: r.rerank_enabled for r in rows if r.get("rerank_enabled")}
-
-
-def _resolve_rerank(sources: List[str], agent_name: Optional[str]) -> RerankConfig:
-	"""Effective rerank config for this query (disabled unless a readable source opts in)."""
-	overrides = _agent_rerank_overrides(agent_name)
-	pairs = []
-	for name in _ordered_by_agent_idx(sources, agent_name):
-		try:
-			if not frappe.has_permission("Knowledge Source", "read", name):
-				continue
-			doc = frappe.get_doc("Knowledge Source", name)
-			if doc.disabled or doc.status != "Ready":
-				continue
-			pairs.append((name, config_from_source(doc, name)))
-		except Exception:  # noqa: BLE001
-			continue
-	return resolve_rerank_config(pairs, overrides)
-
-
-def _ordered_by_agent_idx(sources: List[str], agent_name: Optional[str]) -> List[str]:
-	if not agent_name:
-		return list(sources)
-	try:
-		order = frappe.get_all(
-			"Agent Knowledge", filters={"parent": agent_name, "parenttype": "Agent"},
-			fields=["knowledge_source", "idx"], order_by="idx asc",
-		)
-	except Exception:  # noqa: BLE001
-		return list(sources)
-	rank = {}
-	for r in order:
-		rank.setdefault(r.knowledge_source, r.idx)
-	return sorted(sources, key=lambda n: rank.get(n, 10**9))
-
-
-def _rerank_blocked_reason(config: RerankConfig) -> Optional[str]:
-	"""Why this config must not run (data egress policy), else ``None``."""
-	if not config.model:
-		return "no_model"
-	local = False
-	if config.provider:
-		local = bool(frappe.db.get_value("AI Provider", config.provider, "is_local_llm"))
-	if not local and not config.allow_external:
-		return "external_not_allowed"
-	return None
-
-
-def _run_rerank(query: str, merged: List[Dict[str, Any]], config: RerankConfig, top_k: int) -> Dict[str, Any]:
-	"""Rerank merged candidates; never raises. Returns ``{"items", "info", "dropped"}``."""
-	from huf.ai.observability.spans import recorded_span
-
-	from .rerank.registry import get_reranker
-
-	info = {"applied": False, "source": config.source, "provider": config.provider,
-		"model": config.model, "skipped_reason": None}
-	blocked = _rerank_blocked_reason(config)
-	if blocked:
-		info["skipped_reason"] = blocked
-		return {"items": merged[:top_k], "info": info, "dropped": 0}
-	attrs = {"model": config.model, "provider": config.provider, "candidates": len(merged),
-		"config_source": config.source}
-	try:
-		with recorded_span("knowledge_retrieval", "rerank", attrs) as span:
-			reranker = get_reranker(config.reranker)
-			reranker.configure(config)
-			outcome = apply_rerank(query, merged, config, reranker, top_k)
-			span.set_attr("applied", outcome.applied)
-			span.set_attr("skipped_reason", outcome.skipped_reason)
-			span.set_attr("latency_ms", outcome.latency_ms)
-			span.set_attr("cost_estimate", outcome.cost_estimate)
-	except Exception:  # noqa: BLE001  (rerank must never break search)
-		frappe.log_error(title=frappe.get_traceback(), message="Knowledge rerank error")
-		info["skipped_reason"] = "error"
-		return {"items": merged[:top_k], "info": info, "dropped": 0}
-	info.update(applied=outcome.applied, skipped_reason=outcome.skipped_reason,
-		latency_ms=outcome.latency_ms, cost_estimate=outcome.cost_estimate)
-	return {"items": outcome.items, "info": info, "dropped": outcome.dropped_below_min}
 
 
 def _order_merged(per_source: Dict[str, List[Dict[str, Any]]], sources: List[str], limit: int) -> List[Dict[str, Any]]:
