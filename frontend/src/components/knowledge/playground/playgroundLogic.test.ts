@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareRuns, scoreLevel, summarizeRun, thresholdIndex, DEFAULT_VARIANT, variantBFrom } from './playgroundLogic';
+import { compareRuns, scoreLevel, summarizeRun, thresholdIndex, DEFAULT_VARIANT, variantBFrom, clampQuery, MAX_QUERY_CHARS } from './playgroundLogic';
 import type { PlaygroundChunk } from '@/services/knowledge/insightsApi';
 
 const chunk = (id: string, score: number): PlaygroundChunk => ({ chunk_id: id, score, text: id, source: 'KS' });
@@ -39,5 +39,12 @@ describe('playgroundLogic', () => {
     expect(b.mode).toBe('vector');
     expect(b.minScore).toBeCloseTo(0.55);
     expect(b.topK).toBe(8);
+  });
+
+  it('clamps search text to the server limit', () => {
+    expect(MAX_QUERY_CHARS).toBe(2000);
+    expect(clampQuery('x'.repeat(2000))).toHaveLength(2000);
+    expect(clampQuery('x'.repeat(2001))).toHaveLength(2000);
+    expect(clampQuery('hi')).toBe('hi');
   });
 });

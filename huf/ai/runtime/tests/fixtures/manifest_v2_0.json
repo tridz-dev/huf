@@ -1,0 +1,1 @@
+{"manifest_version": "2.0", "run_id": "RUN-0003", "agent": {"name": "Helper"}, "model": {"provider": "OpenAI", "model": "gpt-4o"}}

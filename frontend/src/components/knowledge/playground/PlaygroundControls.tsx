@@ -8,7 +8,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
 import type { SearchMode } from '@/services/knowledge/insightsApi';
-import { MODE_LABEL, type Variant } from './playgroundLogic';
+import { MAX_QUERY_CHARS, MODE_LABEL, type Variant } from './playgroundLogic';
 import { effectiveMode } from './effectiveMode';
 import type { PlaygroundState } from './usePlayground';
 
@@ -102,7 +102,7 @@ export function PlaygroundControls({ state: s, sourceOptions, supportedModes, sc
   return (
     <form onSubmit={onSubmit} className="flex h-full flex-col gap-4 p-4" aria-label="Playground settings">
       <div>
-        <Label>Query</Label>
+        <Label value={`${s.query.length} / ${MAX_QUERY_CHARS}`}>Query</Label>
         <Textarea
           value={s.query}
           onChange={(e) => s.setQuery(e.target.value)}
@@ -110,6 +110,7 @@ export function PlaygroundControls({ state: s, sourceOptions, supportedModes, sc
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) s.run();
           }}
           rows={3}
+          maxLength={MAX_QUERY_CHARS}
           placeholder="Ask what an agent would ask"
           aria-label="Query"
           data-testid="playground-query"

@@ -6,10 +6,8 @@ Follows the same `BaseRenderer` pattern as `huf.ai.agent.stream_renderer
 on a clean `/huf/api/v1/<endpoint>` path (no `/api/method/...` prefix)
 and gives Phase 2+ endpoints a single dispatch point to add to.
 
-Each endpoint is a plain callable `(context: RequestContext) -> dict`.
-Static (parameter-free) routes are looked up in `_STATIC_ENDPOINTS`;
-path-templated routes (e.g. `/agents/{agent_id}`) are matched in order
-against `_PATH_ENDPOINTS`. The renderer resolves the principal, builds
+Routes are declared in `huf.api.v1.registry.ROUTES` (path template, method,
+scope, handler); this module only dispatches. The renderer resolves the principal, builds
 the `RequestContext`, calls the matched handler, and wraps the result
 (or any `ApiError`) in the standard response envelope.
 """
@@ -19,89 +17,20 @@ import json
 import frappe
 from frappe.website.page_renderers.base_renderer import BaseRenderer
 
+from huf.api.v1 import registry
 from huf.api.v1.auth import resolve_principal
 from huf.api.v1.context import AuthMode, RequestContext
-from huf.api.v1.endpoints.agents import handle_get_agent, handle_list_agents
-from huf.api.v1.endpoints.conversations import (
-	handle_create_conversation,
-	handle_get_conversation,
-	handle_list_conversations,
-	handle_list_messages,
-)
-from huf.api.v1.endpoints.identity import handle_me
-from huf.api.v1.endpoints.responses import handle_create_response
-from huf.api.v1.endpoints.responses_stream import handle_stream_response
-from huf.api.v1.endpoints.runs import handle_get_run
-from huf.api.v1.errors import ApiError, NotFoundError, ValidationError, error_response
-from huf.api.v1.responses import success_response
+from huf.api.v1.errors import ApiError, NotFoundError, RateLimitError, ValidationError, error_response
+from huf.api.v1.responses import success_response, version_headers
 
 ROUTE_PREFIX = "huf/api/v1/"
 
-
-def _handle_ping(context: RequestContext) -> dict:
-	"""GET /huf/api/v1/ping - unauthenticated health check."""
-	return {"status": "ok", "version": "v1"}
-
-
-def _handle_conversations(context: RequestContext) -> dict:
-	"""POST creates a conversation, GET lists the caller's own conversations."""
-	if frappe.request and frappe.request.method == "POST":
-		payload = frappe.local.form_dict
-		agent_id = payload.get("agent_id") or payload.get("agent")
-		if not agent_id:
-			raise ValidationError("agent_id is required to create a conversation.")
-		return handle_create_conversation(context, agent_id=agent_id, title=payload.get("title"))
-	return handle_list_conversations(context, agent_id=frappe.local.form_dict.get("agent_id"))
-
-
-def _handle_responses(context: RequestContext) -> dict:
-	"""POST /huf/api/v1/responses - run an agent turn (sync, queue-first)."""
-	payload = frappe.local.form_dict
-	agent_id = payload.get("agent_id") or payload.get("agent")
-	input_text = payload.get("input") or payload.get("input_text") or payload.get("prompt")
-	if not agent_id:
-		raise ValidationError("agent_id is required.")
-	if not input_text:
-		raise ValidationError("input is required.")
-	return handle_create_response(
-		context, agent_id=agent_id, input_text=input_text, conversation_id=payload.get("conversation_id")
-	)
-
-
-# Static (parameter-free) endpoints: route suffix -> (handler, requires_auth).
-# Every handler is called as `handler(context)`.
-_STATIC_ENDPOINTS = {
-	"ping": (_handle_ping, False),
-	"me": (lambda context: handle_me(context), True),
-	"agents": (lambda context: handle_list_agents(context), True),
-	"conversations": (_handle_conversations, True),
-	"responses": (_handle_responses, True),
-}
-
-# Path-templated routes, matched in order after the static table misses.
-# Each entry: (matcher(segments) -> bool, handler(context, segments) -> dict, requires_auth).
-_PATH_ENDPOINTS = [
-	(
-		lambda s: len(s) == 3 and s[0] == "conversations" and s[2] == "messages",
-		lambda context, s: handle_list_messages(context, s[1]),
-		True,
-	),
-	(
-		lambda s: len(s) == 2 and s[0] == "conversations",
-		lambda context, s: handle_get_conversation(context, s[1]),
-		True,
-	),
-	(
-		lambda s: len(s) == 2 and s[0] == "agents",
-		lambda context, s: handle_get_agent(context, s[1]),
-		True,
-	),
-	(
-		lambda s: len(s) == 2 and s[0] == "runs",
-		lambda context, s: handle_get_run(context, s[1]),
-		True,
-	),
-]
+# Rate limits. Authenticated API-key requests are limited per key
+# (`Huf API Key.rate_limit_per_minute`, default below); unauthenticated routes
+# are limited per client IP. Session-authenticated requests are not limited here.
+DEFAULT_KEY_RATE_LIMIT_PER_MINUTE = 120
+UNAUTHENTICATED_IP_RATE_LIMIT_PER_MINUTE = 60
+RATE_LIMIT_WINDOW_SECONDS = 60
 
 
 def _wants_stream(payload) -> bool:
@@ -122,21 +51,52 @@ def _resolve_switch_user(context: RequestContext, current_user: str):
 	return None
 
 
+def _hit_rate_limit(counter: str, limit: int, ip_based: bool) -> None:
+	"""Count one request against `counter`; raise `RateLimitError` when over `limit`.
+
+	Thin wrapper over `frappe.rate_limiter.rate_limit` (redis-backed fixed
+	window) so tests can patch a single seam.
+	"""
+	from frappe.rate_limiter import rate_limit
+
+	try:
+		rate_limit(
+			limit=limit,
+			seconds=RATE_LIMIT_WINDOW_SECONDS,
+			ip_based=ip_based,
+			user_based=not ip_based,
+			endpoint=counter,
+		)(lambda: None)()
+	except frappe.RateLimitExceededError:
+		raise RateLimitError(retry_after=RATE_LIMIT_WINDOW_SECONDS)
+
+
+def _enforce_rate_limit(context: RequestContext, requires_auth: bool) -> None:
+	"""Apply the per-key (API key) or per-IP (unauthenticated) limit."""
+	if context.auth_mode == AuthMode.API_KEY and context.credential_id:
+		limit = context.credential_rate_limit
+		if not isinstance(limit, int) or limit <= 0:
+			limit = DEFAULT_KEY_RATE_LIMIT_PER_MINUTE
+		_hit_rate_limit(f"huf-api-v1-key:{context.credential_id}", limit, ip_based=False)
+	elif not requires_auth:
+		_hit_rate_limit("huf-api-v1-ip", UNAUTHENTICATED_IP_RATE_LIMIT_PER_MINUTE, ip_based=True)
+
+
+def _request_method() -> str | None:
+	return getattr(frappe.request, "method", None) if frappe.request else None
+
+
 def _match_route(endpoint: str):
 	"""Resolve `endpoint` (the path after ROUTE_PREFIX) to a (handler, requires_auth) pair.
 
 	`handler` is always callable as `handler(context)`. Returns None if no route matches.
 	"""
-	static_entry = _STATIC_ENDPOINTS.get(endpoint)
-	if static_entry is not None:
-		return static_entry
-
-	segments = [s for s in endpoint.split("/") if s]
-	for matches, handler, requires_auth in _PATH_ENDPOINTS:
-		if matches(segments):
-			return (lambda context, _h=handler, _s=segments: _h(context, _s)), requires_auth
-
-	return None
+	matched = registry.match(endpoint, _request_method())
+	if matched is None:
+		return None
+	route, params = matched
+	handler = route.resolve_handler()
+	return (lambda context, _h=handler, _p=params: _h(context, **_p)), route.requires_auth
 
 
 class ApiV1Router(BaseRenderer):
@@ -171,22 +131,17 @@ class ApiV1Router(BaseRenderer):
 				if switch_user:
 					frappe.set_user(switch_user)
 
-				if endpoint == "responses" and _wants_stream(frappe.local.form_dict):
-					payload = frappe.local.form_dict
-					agent_id = payload.get("agent_id") or payload.get("agent")
-					input_text = payload.get("input") or payload.get("input_text") or payload.get("prompt")
-					if not agent_id:
-						raise ValidationError("agent_id is required.")
-					if not input_text:
-						raise ValidationError("input is required.")
-					return handle_stream_response(
-						context,
-						agent_id=agent_id,
-						input_text=input_text,
-						conversation_id=payload.get("conversation_id"),
-					)
+				# After the user switch so the per-key counter is attributed to the key.
+				_enforce_rate_limit(context, requires_auth)
+
+				matched = registry.match(endpoint, _request_method())
+				route_def = matched[0] if matched else None
+				if route_def is not None and route_def.streaming_variant and _wants_stream(frappe.local.form_dict):
+					return registry.handle_responses_stream(context)
 
 				data = handler(context)
+				if route_def is not None and route_def.raw_response:
+					return self._render_raw(data)
 				return self._render_success(data, context.request_id)
 			finally:
 				if frappe.session.user != previous_user:
@@ -213,12 +168,19 @@ class ApiV1Router(BaseRenderer):
 
 	def _render_success(self, data: dict, request_id: str):
 		body = success_response(data, request_id)
-		headers = {"Content-Type": "application/json; charset=utf-8"}
+		headers = {"Content-Type": "application/json; charset=utf-8", **version_headers()}
 		return self.build_response(json.dumps(body), headers=headers)
+
+	def _render_raw(self, document: dict):
+		"""Render `document` as-is (no envelope), e.g. the OpenAPI spec."""
+		headers = {"Content-Type": "application/json; charset=utf-8", **version_headers()}
+		return self.build_response(json.dumps(document), headers=headers)
 
 	def _render_error(self, exc: ApiError, request_id: str = None):
 		body = error_response(exc, request_id=request_id)
-		headers = {"Content-Type": "application/json; charset=utf-8"}
+		headers = {"Content-Type": "application/json; charset=utf-8", **version_headers()}
+		if isinstance(exc, RateLimitError):
+			headers["Retry-After"] = str(exc.retry_after)
 		return self.build_response(
 			json.dumps(body), headers=headers, http_status_code=exc.status_code
 		)

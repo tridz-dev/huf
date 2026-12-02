@@ -208,6 +208,7 @@ def _execute_procedure(automation, trigger_name, trigger_context, commit=True):
 	procedure runtime (run_agent_procedure_run) as the current (already
 	run-as-switched) user, then do the same bookkeeping as the Agent branch."""
 	from huf.ai.graph.procedure_runtime import run_agent_procedure_run
+	from huf.ai.observability.propagation import child_ids
 
 	result = None
 	error_message = None
@@ -220,6 +221,7 @@ def _execute_procedure(automation, trigger_name, trigger_context, commit=True):
 				"automation": automation.name,
 				"automation_trigger": trigger_name,
 				"input_payload": json.dumps(_procedure_input_payload(trigger_context), default=str),
+				**child_ids(),
 			}
 		)
 		run.insert(ignore_permissions=True)

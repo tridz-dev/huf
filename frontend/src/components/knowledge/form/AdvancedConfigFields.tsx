@@ -153,12 +153,36 @@ function SchemaField({ entry, control }: SchemaFieldProps) {
   }
 }
 
-/** Masked by default, with a Show toggle. */
-const SecretInput = forwardRef<HTMLInputElement, ComponentProps<typeof Input>>(function SecretInput(props, ref) {
+/** The server sends this instead of a stored secret; sending it back keeps the stored value. */
+const SECRET_PLACEHOLDER = '********';
+
+/** Masked by default, with a Show toggle. A saved secret is never sent to the page: leave the box empty to keep it. */
+const SecretInput = forwardRef<HTMLInputElement, ComponentProps<typeof Input>>(function SecretInput(
+  { value, onChange, ...rest },
+  ref,
+) {
   const [shown, setShown] = useState(false);
+  const isSaved = value === SECRET_PLACEHOLDER;
+  const [draft, setDraft] = useState('');
   return (
     <div className="relative">
-      <Input {...props} ref={ref} type={shown ? 'text' : 'password'} autoComplete="new-password" className="pr-16" />
+      <Input
+        {...rest}
+        ref={ref}
+        type={shown ? 'text' : 'password'}
+        autoComplete="new-password"
+        className="pr-16"
+        value={isSaved ? draft : value}
+        placeholder={isSaved ? 'Saved. Type to replace.' : rest.placeholder}
+        onChange={(e) => {
+          if (isSaved) {
+            setDraft(e.target.value);
+            if (e.target.value !== '') onChange?.(e);
+            return;
+          }
+          onChange?.(e);
+        }}
+      />
       <button
         type="button"
         onClick={() => setShown((v) => !v)}

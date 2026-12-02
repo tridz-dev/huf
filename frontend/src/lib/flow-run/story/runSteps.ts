@@ -31,6 +31,8 @@ export interface StoryStep {
   /** Loop: how many times the body ran, what each round produced, and the body steps. */
   iterations?: { count: number; results: unknown[] };
   children?: StoryStep[];
+  /** Sub-flow step: the child Agent Flow Run name, for deep-linking into its trace. */
+  childRunId?: string;
   /** The data the run started with, shown inside the first step. */
   receivedData?: unknown;
 }
@@ -214,6 +216,7 @@ export function buildRunStory(run: FlowRunDetail, { titleOf, currentUser }: Buil
       else if (status === 'done' && isObj(output) && 'run' in output && 'flow_id' in output) step.phrase = `Started ${flowName}`;
       else if (status === 'done') step.phrase = `${flowName} finished`;
     }
+    if (type === 'flow.call' && isObj(output) && typeof output.run === 'string' && output.run) step.childRunId = output.run;
     if (stopped && byPerson) {
       step.reason = `Stopped by ${whoWords(byPerson.by, currentUser)}. ${byPerson.why}`;
       step.output = undefined;
