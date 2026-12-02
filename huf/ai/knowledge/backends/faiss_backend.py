@@ -430,6 +430,9 @@ class FaissBackend(LlamaIndexBackend, KnowledgeBackend):
 			"vector_dimension": self.dimension,
 			"index_type": self.index_type,
 			"chunk_count": len(self._chunk_store),
+			"input_count": len(
+				{(r.get("metadata") or {}).get("input_id") for r in self._chunk_store.values()} - {None}
+			),
 			"size_bytes": 0,
 		}
 
