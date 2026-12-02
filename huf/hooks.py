@@ -383,6 +383,9 @@ scheduler_events = {
 scheduler_events["daily"].append("huf.ai.memory.purge.purge_expired_memory")
 # <<< H-W5-05
 
+# T03-PR6: optional OTLP span export (no-op unless Agent Settings.otel_enabled)
+scheduler_events["all"].append("huf.ai.observability.otel_export.enqueue_export")
+
 # T01-PR14: workspace snapshot retention
 scheduler_events["daily"].append("huf.ai.runtime.snapshots.purge_expired_snapshots")
 

@@ -73,6 +73,11 @@ dependencies = [
 # the sidecar is a standalone ASGI process an operator opts into running, not
 # something a normal huf install under gunicorn needs. Install with
 # `pip install -e ".[realtime]"` on the bench that runs the sidecar.
+# Optional OTLP trace export (huf/ai/observability/otel_export.py), imported lazily.
+otel = [
+    "opentelemetry-sdk",
+    "opentelemetry-exporter-otlp-proto-http",
+]
 realtime = [
     "fastapi",
     "uvicorn[standard]",
