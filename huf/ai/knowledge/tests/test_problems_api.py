@@ -84,11 +84,15 @@ class TestLibraryAndProblems(IntegrationTestCase):
 		bad = _input(s, "Error", "timeout")
 		ok = _input(s, "Indexed")
 		with patch.object(frappe, "enqueue") as enq, patch.object(frappe.db, "commit"):
-			res = problems.retry_problems()
+			res = problems.retry_problems(knowledge_source=s)
 		self.assertGreaterEqual(res["retried"], 1)
 		self.assertEqual(frappe.db.get_value("Knowledge Input", bad, "status"), "Pending")
 		self.assertEqual(frappe.db.get_value("Knowledge Input", ok, "status"), "Indexed")
 		self.assertTrue(enq.called)
+
+	def test_retry_needs_a_scope_or_confirmation(self):
+		with self.assertRaises(frappe.ValidationError):
+			problems.retry_problems()
 
 	def test_retry_denied_without_permission(self):
 		frappe.set_user("Guest")
