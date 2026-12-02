@@ -193,6 +193,7 @@ def list_node_types(category: str | None = None) -> dict:
 	for type_id, node_type in sorted(registered_types().items()):
 		if type_id not in known:
 			items.append(_app_type_summary(node_type))
+	items.sort(key=lambda item: item["type"])
 	if category:
 		categories = sorted({item["category"] for item in items})
 		wanted = str(category).strip().lower()
