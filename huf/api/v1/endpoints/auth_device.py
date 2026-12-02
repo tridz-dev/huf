@@ -283,9 +283,17 @@ def _mint_key(row) -> tuple[str, str, object]:
 	key.expires_at = expires_at
 	key.status = "Active"
 	key._raw_secret = raw_secret
-	key.insert(ignore_permissions=True)
-	# The key belongs to the approving user, not the guest poller.
-	key.db_set("owner", row.approved_by, update_modified=False)
+	# `Huf API Key.has_permission` ignores the ignore_permissions flag, and the
+	# poller is a Guest. Insert as the approving user instead: the key is owned
+	# by them and their `developer.keys.manage` capability is re-checked now.
+	previous_user = frappe.session.user
+	frappe.set_user(row.approved_by)
+	try:
+		key.insert()
+	except frappe.PermissionError:
+		raise AccessDenied("The approving user can no longer manage API keys.")
+	finally:
+		frappe.set_user(previous_user)
 	return key.name, raw_secret, expires_at
 
 

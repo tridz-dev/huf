@@ -76,8 +76,13 @@ class TestDeviceLogin(IntegrationTestCase):
 		return dev.handle_device_code(_guest())
 
 	def _poll(self, device_code):
+		# Real CLIs poll as Guest; running as Administrator hid a permission bug.
+		frappe.set_user("Guest")  # resets form_dict, so set the form after
 		self._form(device_code=device_code)
-		return dev.handle_device_token(_guest())
+		try:
+			return dev.handle_device_token(_guest())
+		finally:
+			frappe.set_user("Administrator")
 
 	def _approve(self, user_code, user=APPROVER, **kw):
 		self._form(user_code=user_code, **kw)
