@@ -20,6 +20,7 @@ import frappe
 from frappe import _
 
 from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
+from .scoped_destroy import redis_delete_scoped, redis_drop_if_empty
 
 try:
 	import redis
@@ -377,12 +378,20 @@ class RedisBackend(KnowledgeBackend):
 			raise RuntimeError("Backend not initialized. Call initialize() first.")
 
 		try:
-			self.index.delete(drop=True)
+			redis_delete_scoped(
+				self.redis_client, self.index_name, frappe.local.site, self.knowledge_source, _escape_tag
+			)
 		except Exception as exc:
 			frappe.logger().warning(f"Redis clear error: {exc!s}")
+			raise
 
-		# Recreate the index so it exists for subsequent operations.
-		self.index = self._create_index()
+	def destroy(self) -> None:
+		"""Remove this site's documents of the source; drop the shared index only when empty."""
+		if self.index is not None:
+			redis_delete_scoped(
+				self.redis_client, self.index_name, frappe.local.site, self.knowledge_source, _escape_tag
+			)
+			redis_drop_if_empty(self.redis_client, self.index)
 
 	def get_stats(self) -> dict[str, Any]:
 		stats = {

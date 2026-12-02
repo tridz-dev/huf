@@ -1,7 +1,5 @@
 """Document event hooks for knowledge system."""
 
-import os
-
 import frappe
 
 
@@ -31,41 +29,14 @@ def on_knowledge_source_updated(doc, method):
 			frappe.msgprint("Chunking settings changed. Consider rebuilding the index.", alert=True)
 
 
-def on_knowledge_source_deleted(doc, method):
-	"""Cleanup when knowledge source is deleted."""
-	# Delete SQLite file
-	from frappe.utils import get_files_path
-
-	try:
-		files_path = get_files_path(is_private=True)
-		safe_name = frappe.scrub(doc.name)
-		db_path = os.path.join(files_path, "knowledge", f"{safe_name}.sqlite3")
-
-		if os.path.exists(db_path):
-			os.remove(db_path)
-
-		# Also remove WAL and SHM files if they exist
-		for ext in ["-wal", "-shm"]:
-			wal_path = db_path + ext
-			if os.path.exists(wal_path):
-				os.remove(wal_path)
-	except Exception as e:
-		frappe.log_error(
-			title="Knowledge Source Cleanup Error",
-			message=f"Error cleaning up knowledge source {doc.name}: {e!s}",
-		)
-
-
 def on_knowledge_input_deleted(doc, method):
 	"""Remove chunks when input is deleted."""
-	from .backends import get_backend
+	from .backends.factory import open_backend
 
 	try:
 		source = frappe.get_doc("Knowledge Source", doc.knowledge_source)
 
-		backend_class = get_backend(source.knowledge_type)
-		backend = backend_class()
-		backend.initialize(source.name, {})
+		backend = open_backend(source)
 		backend.delete_chunks(doc.name)
 
 		# Update source stats

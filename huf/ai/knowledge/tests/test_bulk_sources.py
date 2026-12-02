@@ -134,8 +134,10 @@ class TestZipSafety:
 			return infos
 
 		with patch.object(zipfile.ZipFile, "infolist", lying):
-			with pytest.raises(SourceSafetyError):
-				expand_zip(str(z), str(tmp_path / "out"), Limits(max_uncompressed_bytes=10_000))
+			# The reader stops at the declared size, so nothing over the cap is written;
+			# the inconsistent member is skipped as damaged instead of failing the archive.
+			res = expand_zip(str(z), str(tmp_path / "out"), Limits(max_uncompressed_bytes=10_000))
+		assert [(f.skip_reason, f.path) for f in res.files] == [("Damaged", None)]
 
 	def test_nested_zip_expanded_with_prefix(self, tmp_path):
 		inner = io.BytesIO()
@@ -249,7 +251,7 @@ class TestS3Scan:
 			{"objects": [{"key": "a.pdf", "size": 10}, {"key": "b.exe", "size": 5}], "next_token": "t1"},
 			{"objects": [{"key": "c.txt", "size": 5000}, {"key": "d/e.md", "size": 3}], "next_token": None},
 		]
-		mod, calls = self._install_s3(pages, {"a.pdf": b"PDF", "d/e.md": b"# e"})
+		mod, calls = self._install_s3(pages, {"a.pdf": b"%PDF-1.4 x", "d/e.md": b"# e"})
 		bulk_sources, ctx = _scan_ctx()
 		with patch.dict(sys.modules, {"huf.ai.tools.s3": mod}), patch.object(
 			bulk_sources, "make_private_file", side_effect=lambda *a: _fake_file()

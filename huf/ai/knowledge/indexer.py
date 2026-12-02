@@ -13,6 +13,8 @@ from .ingestion import direct as direct_ingestion
 from .ingestion.ocr import apply_ocr_fallback, has_text
 from .pages import chunk_metadata
 from .extractors import ExtractedText, TextExtractor
+from .ingestion.embedding_usage import pop_usage, stored_error
+from .ingestion.usage import record_embedding_usage
 
 
 def _build_backend_config(source) -> dict:
@@ -141,6 +143,7 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 				)
 
 			# Initialize backend and add chunks
+			pop_usage()  # only this input's embeddings are billed to the source
 			backend_class = get_backend(source.knowledge_type)
 			backend = backend_class()
 			backend.initialize(source.name, _build_backend_config(source))
@@ -150,6 +153,7 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 
 			# Add new chunks
 			chunks_added = backend.add_chunks(chunk_data)
+			embed_usage = pop_usage()
 
 			# Update input status
 			doc.status = "Indexed"
@@ -171,6 +175,7 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 
 				recompute_source_status(source.name)
 
+			record_embedding_usage(source.name, embed_usage)  # SQL increment, after the saves
 			frappe.db.commit()
 
 			return {
@@ -188,12 +193,13 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 
 		doc.reload()
 		doc.status = "Error"
-		doc.error_message = str(e)[:500]
+		plain = stored_error(e, source.vector_dimension)
+		doc.error_message = plain
 		doc.save(ignore_permissions=True)
 
 		source.reload()
 		source.status = "Error"
-		source.error_message = str(e)[:500]
+		source.error_message = plain
 		source.save(ignore_permissions=True)
 
 		frappe.db.commit()
@@ -202,7 +208,7 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 
 		return {
 			"status": "error",
-			"error": str(e),
+			"error": plain,
 		}
 
 
@@ -305,7 +311,7 @@ def rebuild_knowledge_index(knowledge_source: str) -> dict:
 
 		source.reload()
 		source.status = "Error"
-		source.error_message = str(e)[:500]
+		source.error_message = stored_error(e, None)
 		source.save(ignore_permissions=True)
 		frappe.db.commit()
 
@@ -313,7 +319,7 @@ def rebuild_knowledge_index(knowledge_source: str) -> dict:
 
 		return {
 			"status": "error",
-			"error": str(e),
+			"error": source.error_message,
 		}
 
 

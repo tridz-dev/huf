@@ -28,6 +28,7 @@ from frappe import _
 from frappe.utils import get_files_path
 
 from . import ChunkResult, KnowledgeBackend
+from .storage_cleanup import destroy_paths
 
 try:
 	import zvec
@@ -439,6 +440,8 @@ class ZvecBackend(KnowledgeBackend):
 		self.collection.destroy()
 		self.collection = zvec.create_and_open(path=self.db_path, schema=self._build_schema())
 
+	def destroy(self) -> None:
+		destroy_paths(self, self.db_path)
 	def get_stats(self) -> dict[str, Any]:
 		stats = {
 			"backend_type": "zvec",
