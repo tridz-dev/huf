@@ -23,8 +23,9 @@ Running a worker for the queue (operator note)::
 
     bench --site <site> worker --queue code-execution
 
-``huf/hooks.py`` does not need to declare the queue — ``frappe.enqueue(...,
-queue="code-execution")`` is sufficient as long as a worker listens on it.
+Frappe rejects queues it does not know: declare it once in
+``common_site_config.json`` (``"workers": {"code-execution": {"timeout": 1800}}``)
+and run a worker on it. ``huf.ai.runtime.api.queue_health`` reports both.
 """
 
 from __future__ import annotations
@@ -38,6 +39,8 @@ from typing import Any
 
 import frappe
 from frappe.utils.data import add_to_date, now_datetime
+
+from huf.ai.runtime.queues import enqueue_job
 
 
 def get_files_path(is_private: bool = True) -> str:
@@ -842,9 +845,10 @@ def enqueue_execution(
 	if flow_ref:
 		queue = str(frappe.conf.get("huf_flow_code_queue") or "long")
 		kwargs["enqueue_after_commit"] = True
-	frappe.enqueue(
+	enqueue_job(
+		"code_execution",
 		"huf.ai.tools.code_execution.execute_job",
-		queue=queue,
+		legacy_queue=queue,
 		timeout=wall + RQ_WALL_GRACE_S,
 		agent_tool_call_name=agent_tool_call_name,
 		code=code,

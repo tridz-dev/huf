@@ -24,6 +24,7 @@ import frappe
 import paramiko
 from frappe.utils import add_to_date, now_datetime
 
+from huf.ai.runtime.queues import enqueue_job
 from huf.permissions import has_capability
 
 _TOOL_NAME = "run_ssh_command"
@@ -411,9 +412,9 @@ def enqueue_execution(
 ) -> None:
 	limits = (policy_snapshot or {}).get("limits") or {}
 	timeout = int(limits.get("execution_timeout_seconds") or DEFAULT_EXECUTION_TIMEOUT_S) + 15
-	frappe.enqueue(
+	enqueue_job(
+		"code_execution",
 		"huf.ai.tools.ssh_execution.execute_job",
-		queue="code-execution",
 		timeout=timeout,
 		agent_tool_call_name=agent_tool_call_name,
 		command=command,

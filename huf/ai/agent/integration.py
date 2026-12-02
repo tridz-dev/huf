@@ -7,49 +7,54 @@ from types import SimpleNamespace
 
 import frappe
 import litellm
-from litellm import token_counter
 from agents import Agent, ModelSettings, OpenAIProvider, Runner, Tool, function_tool
 from frappe import _
+from frappe.rate_limiter import rate_limit
 from frappe.utils import add_to_date, now_datetime
+from litellm import token_counter
+
 from huf.ai import run_delivery
-from huf.ai.tools.functions import (
-	create_document,
-    get_document,
-	get_list,
-	update_document,
-    submit_document,
-    cancel_document,
-	delete_document,
+from huf.ai.agent.access import (
+	TRIGGER_DIRECT_API,
+	assert_agent_access,
+	resolve_run_identity_and_authorize,
+)
+from huf.ai.agent.access import (
+	check_agent_access as _check_agent_access,
 )
 from huf.ai.agent.agent_form_api import apply_draft_overrides
 from huf.ai.conversation_manager import ConversationManager, safe_history_slice, safe_history_split
-from huf.ai.run import RunProvider
 from huf.ai.knowledge.context_builder import build_knowledge_context, inject_knowledge_context
-from huf.ai.providers.litellm import _normalize_model_name, ProviderUnavailableError
-from huf.ai.providers.errors import ProviderError, classify_status, redact_text
-from huf.ai.transaction import safe_commit, transaction_checkpoint
-from huf.ai.run_control import touch_run_alive
-from huf.ai.agent.access import (
-    assert_agent_access,
-    check_agent_access as _check_agent_access,
-    resolve_run_identity_and_authorize,
-    TRIGGER_DIRECT_API,
-)
-from frappe.rate_limiter import rate_limit
-from huf.ai.usage_extraction import extract_round_usage, normalise_usage_payload
 from huf.ai.model_metadata import resolve_model_context_window
-from huf.permissions import has_capability
-from huf.ai.tools.serializer import serialize_tools
+from huf.ai.providers.errors import ProviderError, classify_status, redact_text
+from huf.ai.providers.litellm import ProviderUnavailableError, _normalize_model_name
+from huf.ai.run import RunProvider
 from huf.ai.run_budget import (
-    AI_DISABLED,
-    AIDisabled,
-    RunBudget,
-    RunBudgetExceeded,
-    estimate_run_cost,
-    get_current_budget,
-    peek_current_budget,
-    set_current_budget,
+	AI_DISABLED,
+	AIDisabled,
+	RunBudget,
+	RunBudgetExceeded,
+	estimate_run_cost,
+	get_current_budget,
+	peek_current_budget,
+	set_current_budget,
 )
+from huf.ai.run_control import touch_run_alive
+from huf.ai.runtime.queues import enqueue_job
+from huf.ai.tools.functions import (
+	cancel_document,
+	create_document,
+	delete_document,
+	get_document,
+	get_list,
+	submit_document,
+	update_document,
+)
+from huf.ai.tools.serializer import serialize_tools
+from huf.ai.transaction import safe_commit, transaction_checkpoint
+from huf.ai.usage_extraction import extract_round_usage, normalise_usage_payload
+from huf.permissions import has_capability
+
 
 class _LazyLogger:
 	"""Defer frappe.logger() until first use so test discovery can import this module."""
@@ -1250,7 +1255,8 @@ def _resolve_desktop_request(desktop_executor_id, desktop_lease_secret=None, age
     if not desktop_executor_id:
         return None, None
     try:
-        from huf.ai.desktop import policy as desktop_policy, sessions as desktop_sessions
+        from huf.ai.desktop import policy as desktop_policy
+        from huf.ai.desktop import sessions as desktop_sessions
         from huf.ai.desktop.executor import lease_remote_control, origin_for, resolve_desktop_ctx
 
         ctx = resolve_desktop_ctx(desktop_executor_id, user=frappe.session.user)
@@ -1771,9 +1777,9 @@ def run_agent_sync(
         # two accepted requests for the same conversation cannot interleave
         # into each other's history. The prompt travels on the run itself.
         safe_commit()
-        frappe.enqueue(
+        enqueue_job(
+            "agent_run_interactive",
             "huf.ai.agent.integration._run_queued_agent",
-            queue="default",
             timeout=600,
             is_async=True,
             enqueue_after_commit=True,
@@ -1982,9 +1988,9 @@ def _notify_sub_agent_failure(agent_name, error_msg, parent_conversation_id, inv
         silent_trigger = f"[SILENT_TRIGGER] The sub-agent '{agent_name}' encountered an error during its background task.\nError:\n{error_msg}"
         # NOTE: no ``now=1`` — the direct path can deadlock against the
         # parent conversation lock.
-        frappe.enqueue(
+        enqueue_job(
+            "agent_run_background",
             "huf.ai.agent.integration.run_agent_sync",
-            queue="default",
             timeout=300,
             is_async=True,
             agent_name=invoked_by_agent,
@@ -2722,9 +2728,9 @@ def _execute_agent_run(
                 # direct path would fail to acquire the lock and the awaken
                 # would be lost (deadlock). Going through the queue-first
                 # drainer lets the post-release sweep pick it up.
-                frappe.enqueue(
+                enqueue_job(
+                    "agent_run_background",
                     "huf.ai.agent.integration.run_agent_sync",
-                    queue="default",
                     timeout=300,
                     is_async=True,
                     agent_name=invoked_by_agent,
@@ -2765,9 +2771,9 @@ def _execute_agent_run(
                 or conv_title.startswith("Conversation with")
                 or conv_title.startswith("Streaming chat with")
             ):
-                frappe.enqueue(
+                enqueue_job(
+                    "housekeeping",
                     "huf.ai.agent.integration.generate_conversation_title",
-                    queue="default",
                     conversation_name=conversation.name,
                     agent_name=agent_name
                 )
@@ -2775,9 +2781,9 @@ def _execute_agent_run(
         if context_strategy == "Summarize":
             current_history_len = len(history)
             if current_history_len >= history_limit:
-                 frappe.enqueue(
+                 enqueue_job(
+                    "housekeeping",
                     "huf.ai.agent.integration.run_background_summarization",
-                    queue="default",
                     conversation_name=conversation.name,
                     agent_name=agent_name
                 )
@@ -2890,9 +2896,9 @@ def _execute_agent_run(
                 silent_trigger = f"[SILENT_TRIGGER] The sub-agent '{agent_name}' encountered an error during its background task.\nError:\n{error_msg}"
                 # NOTE: no ``now=1`` — see the success hook above; the direct
                 # path can deadlock against the parent conversation lock.
-                frappe.enqueue(
+                enqueue_job(
+                    "agent_run_background",
                     "huf.ai.agent.integration.run_agent_sync",
-                    queue="default",
                     timeout=300,
                     is_async=True,
                     agent_name=invoked_by_agent,
@@ -3101,9 +3107,9 @@ def _has_queued_runs(conversation_id: str, exclude_run_id: str = None) -> bool:
 
 def _enqueue_drain(conversation_id: str):
     """Wake a drainer for this conversation. Safe to call repeatedly."""
-    frappe.enqueue(
+    enqueue_job(
+        "agent_run_interactive",
         "huf.ai.agent.integration._run_queued_agent",
-        queue="default",
         timeout=_QUEUE_LOCK_TTL,
         is_async=True,
         conversation_id=conversation_id,
@@ -4423,9 +4429,9 @@ async def _run_agent_stream_impl(
                         # Silent Auto-Awaken Trigger
                         try:
                             silent_trigger = f"[SILENT_TRIGGER] The sub-agent '{agent_name}' has responded. IMPORTANT: DO NOT assume this means the task was successful. Read the result carefully and appropriately relay it to the user.\nResult:\n{full_response}"
-                            frappe.enqueue(
+                            enqueue_job(
+                                "agent_run_background",
                                 "huf.ai.agent.integration.run_agent_sync",
-                                queue="default",
                                 timeout=300,
                                 is_async=True,
                                 agent_name=invoked_by_agent,
@@ -4462,9 +4468,9 @@ async def _run_agent_stream_impl(
                         if agent_doc.autonaming_of_conversation_title:
                             conv_title = frappe.db.get_value("Agent Conversation", conversation.name, "title")
                             if conv_title and (conv_title.startswith("Chat with") or conv_title.startswith("Conversation with") or conv_title.startswith("Streaming chat with")):
-                                frappe.enqueue(
+                                enqueue_job(
+                                    "housekeeping",
                                     "huf.ai.agent.integration.generate_conversation_title",
-                                    queue="default",
                                     conversation_name=conversation.name,
                                     agent_name=agent_name
                                 )
@@ -4475,9 +4481,9 @@ async def _run_agent_stream_impl(
 
                     if context_strategy == "Summarize":
                         if len(history) >= history_limit:
-                            frappe.enqueue(
+                            enqueue_job(
+                                "housekeeping",
                                 "huf.ai.agent.integration.run_background_summarization",
-                                queue="default",
                                 conversation_name=conversation.name,
                                 agent_name=agent_name
                             )
@@ -4562,9 +4568,9 @@ async def _run_agent_stream_impl(
                         # Silent Auto-Awaken Trigger
                         try:
                             silent_trigger = f"[SILENT_TRIGGER] The sub-agent '{agent_name}' encountered an error during its background task.\nError:\n{error_msg}"
-                            frappe.enqueue(
+                            enqueue_job(
+                                "agent_run_background",
                                 "huf.ai.agent.integration.run_agent_sync",
-                                queue="default",
                                 timeout=300,
                                 is_async=True,
                                 agent_name=invoked_by_agent,
@@ -4672,9 +4678,9 @@ async def _run_agent_stream_impl(
                 # Silent Auto-Awaken Trigger
                 try:
                     silent_trigger = f"[SILENT_TRIGGER] The sub-agent '{agent_name}' encountered an error during its background task.\nError:\n{error_msg}"
-                    frappe.enqueue(
+                    enqueue_job(
+                        "agent_run_background",
                         "huf.ai.agent.integration.run_agent_sync",
-                        queue="default",
                         timeout=300,
                         is_async=True,
                         agent_name=invoked_by_agent,
@@ -4799,10 +4805,10 @@ async def _run_agent_stream_impl(
 
 # Re-exported: hooks.py and tests import these from this module.
 from huf.ai.agent.permission_conditions import (  # noqa: E402
-    get_conversation_permission_conditions,
-    get_message_permission_conditions,
-    get_context_artifact_permission_conditions,
-    get_run_permission_conditions,
-    get_tool_call_permission_conditions,
-    get_prompt_snapshot_permission_conditions,
+	get_context_artifact_permission_conditions,
+	get_conversation_permission_conditions,
+	get_message_permission_conditions,
+	get_prompt_snapshot_permission_conditions,
+	get_run_permission_conditions,
+	get_tool_call_permission_conditions,
 )

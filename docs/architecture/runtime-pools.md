@@ -114,3 +114,53 @@ Redis access are Huf Runners (Stage 3), not pool workers.
 A pool runs jobs under its Execution Profile's isolation tier (ADR 0002).
 Do not put Untrusted-tier work on a pool whose workers run on a host that also
 holds site credentials, unless the job goes through a hardened provider.
+
+## Queue router and queue doctor (T01-PR1)
+
+Every agent, flow, automation and code-execution job is enqueued through
+`huf.ai.runtime.queues.enqueue_job(kind, method, ...)`. Without configuration
+the queue is exactly what was hard-coded before:
+
+| kind | default queue |
+|---|---|
+| `agent_run_interactive`, `agent_run_background`, `flow_step`, `knowledge`, `housekeeping` | `default` |
+| `automation` (scheduled agents) | `long` |
+| `code_execution` (Python + SSH tools) | `code-execution` |
+
+Opt in per site in `site_config.json`:
+
+```json
+{
+  "huf_queue_map": {
+    "agent_run_interactive": "huf-interactive",
+    "code_execution": {"queue": "huf-code", "timeout": 900}
+  },
+  "huf_queue_strict": 0
+}
+```
+
+Queue names must match `^[a-z0-9-]{1,40}$`; invalid entries are ignored with a
+log. If a mapped queue has no worker, the job falls back to its legacy queue
+and an error is logged (`huf_queue_strict: 1` makes enqueue throw instead).
+The map timeout is a floor; it never lowers a call site's own timeout.
+
+The `code-execution` queue needs a worker. The stock docker
+`compose.fast.yml` now runs `bench worker --queue short,default,code-execution`;
+elsewhere run `bench worker --queue code-execution` (see
+`docker/compose.queues.yml` for a dedicated service example).
+
+Doctor: `huf.ai.runtime.api.queue_health` (System Manager only) returns queue
+length, worker count and oldest job age per queue and warns on worker-less
+queues.
+
+Plan correction (T01-PR1): a worker alone is not enough. Frappe's
+`frappe.enqueue` rejects any queue other than `short`, `default`, `long` and
+those declared under `workers` in `common_site_config.json`. Every non-stock
+queue (including `code-execution` and anything in `huf_queue_map`) needs:
+
+```json
+{"workers": {"code-execution": {"timeout": 1800}, "huf-interactive": {"timeout": 1800}}}
+```
+
+in addition to `bench worker --queue <name>`. The doctor flags unregistered
+queues, and the router treats them like worker-less queues (fallback/strict).
