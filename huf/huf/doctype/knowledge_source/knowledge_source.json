@@ -44,6 +44,9 @@
 		"chunking_settings_section",
 		"chunk_size",
 		"chunk_overlap",
+		"chunking_strategy",
+		"parent_chunk_size",
+		"child_chunk_size",
 		"retrieval_settings_section",
 		"score_threshold_mode",
 		"column_break_retrieval",
@@ -338,6 +341,30 @@
 			"label": "Chunk Overlap",
 			"non_negative": 1,
 			"fieldname": "chunk_overlap"
+		},
+		{
+			"default": "Sentence",
+			"fieldname": "chunking_strategy",
+			"fieldtype": "Select",
+			"label": "Chunking Strategy",
+			"options": "Sentence\nParent-Child",
+			"description": "Parent-Child indexes small child chunks and stores larger parents (Knowledge Parent Chunk) for later context expansion."
+		},
+		{
+			"default": "2048",
+			"depends_on": "eval:doc.chunking_strategy=='Parent-Child'",
+			"fieldname": "parent_chunk_size",
+			"fieldtype": "Int",
+			"label": "Parent Chunk Size",
+			"non_negative": 1
+		},
+		{
+			"default": "512",
+			"depends_on": "eval:doc.chunking_strategy=='Parent-Child'",
+			"fieldname": "child_chunk_size",
+			"fieldtype": "Int",
+			"label": "Child Chunk Size",
+			"non_negative": 1
 		},
 		{
 			"fieldname": "retrieval_settings_section",

@@ -133,6 +133,7 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 
 			# Add new chunks
 			chunks_added = backend.add_chunks(chunk_data)
+			_write_parents(source, doc, pdoc)
 
 			# Update input status
 			doc.status = "Indexed"
@@ -243,6 +244,9 @@ def rebuild_knowledge_index(knowledge_source: str) -> dict:
 			backend = backend_class()
 			backend.initialize(source.name, _build_backend_config(source))
 			backend.clear()
+			from .parent_store import delete_parents_for_source
+
+			delete_parents_for_source(source.name)
 
 			# Reset all input statuses
 			frappe.db.sql(
@@ -303,7 +307,7 @@ def rebuild_knowledge_index(knowledge_source: str) -> dict:
 def _run_ingestion_pipeline(doc, source):
 	"""Execute the source's configured stages. Returns ``(PipelineDoc, config_hash)``."""
 	from .pipeline.base import PipelineChunk, StageContext
-	from .pipeline.runner import compute_pipeline_hash, resolve_stages, run_pipeline
+	from .pipeline.runner import chunking_signature, compute_pipeline_hash, resolve_stages, run_pipeline
 
 	chunk_size = source.chunk_size or 512
 	chunk_overlap = source.chunk_overlap or 50
@@ -318,13 +322,50 @@ def _run_ingestion_pipeline(doc, source):
 		pdoc.character_count = extracted.character_count
 
 	def default_chunk(pdoc):
+		if getattr(source, "chunking_strategy", None) == "Parent-Child":
+			_parent_child_chunk(pdoc, source, doc)
+			return
 		for chunk in chunk_text(text=pdoc.text, chunk_size=chunk_size, chunk_overlap=chunk_overlap):
 			pdoc.chunks.append(
 				PipelineChunk(chunk.text, chunk.chunk_index, chunk.char_start, chunk.char_end)
 			)
 
 	pdoc = run_pipeline(specs, ctx, default_extract, default_chunk)
-	return pdoc, compute_pipeline_hash(specs, chunk_size, chunk_overlap)
+	return pdoc, compute_pipeline_hash(specs, chunk_size, chunk_overlap, chunking_signature(source))
+
+
+def _parent_child_chunk(pdoc, source, doc):
+	"""Fill pdoc.chunks with children (carrying parent_id) and pdoc.parents."""
+	from .chunkers.hierarchical import build_hierarchy
+	from .pipeline.base import PipelineChunk
+
+	h = build_hierarchy(
+		pdoc.text,
+		parent_size=source.parent_chunk_size or 2048,
+		child_size=source.child_chunk_size or 512,
+		child_overlap=0,
+		scope=doc.name,
+	)
+	pdoc.parents = h.parents
+	for c in h.children:
+		pdoc.chunks.append(
+			PipelineChunk(
+				c.text, c.chunk_index, c.char_start, c.char_end,
+				{"parent_id": c.parent_id, "parent_index": c.parent_index},
+			)
+		)  # fmt: skip
+
+
+def _write_parents(source, doc, pdoc) -> None:
+	from . import parent_store
+
+	if getattr(source, "chunking_strategy", None) == "Parent-Child" and pdoc.parents:
+		offsets = (pdoc.metadata or {}).get("page_offsets")
+		rows = parent_store.parent_rows(pdoc.parents, offsets)
+		parent_store.write_parents(source.name, doc.name, rows)
+	else:
+		# Sentence strategy (or strategy switched back): leave no stale parents.
+		parent_store.delete_parents_for_input(doc.name)
 
 
 def _build_chunk_data(doc, pdoc) -> list[dict]:

@@ -71,7 +71,7 @@ def _get(row, key, default=None):
 	return getattr(row, key, default)
 
 
-def compute_pipeline_hash(specs: list[dict], chunk_size=None, chunk_overlap=None) -> str:
+def compute_pipeline_hash(specs: list[dict], chunk_size=None, chunk_overlap=None, chunking=None) -> str:
 	"""Stable hash of everything that changes how a document is processed."""
 	payload = {
 		"stages": [
@@ -80,14 +80,27 @@ def compute_pipeline_hash(specs: list[dict], chunk_size=None, chunk_overlap=None
 		"chunk_size": chunk_size,
 		"chunk_overlap": chunk_overlap,
 	}
+	if chunking:  # only for non-default strategies, so Sentence hashes are unchanged
+		payload["chunking"] = chunking
 	blob = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
 	return hashlib.sha256(blob.encode()).hexdigest()[:32]
+
+
+def chunking_signature(source) -> dict | None:
+	"""Hash input for a non-default chunking strategy (None for Sentence)."""
+	if _get(source, "chunking_strategy") != "Parent-Child":
+		return None
+	return {
+		"strategy": "Parent-Child",
+		"parent": int(_get(source, "parent_chunk_size") or 2048),
+		"child": int(_get(source, "child_chunk_size") or 512),
+	}
 
 
 def source_pipeline_hash(source) -> str:
 	specs = resolve_stages(_get(source, "pipeline_stages"))
 	return compute_pipeline_hash(
-		specs, _get(source, "chunk_size") or 512, _get(source, "chunk_overlap") or 50
+		specs, _get(source, "chunk_size") or 512, _get(source, "chunk_overlap") or 50, chunking_signature(source)
 	)
 
 

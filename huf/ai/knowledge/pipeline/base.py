@@ -50,6 +50,7 @@ class PipelineDoc:
 	metadata: dict = field(default_factory=dict)
 	images: list = field(default_factory=list)
 	chunks: list[PipelineChunk] = field(default_factory=list)
+	parents: list = field(default_factory=list)  # Parent-Child strategy: ParentChunk rows
 	character_count: int = 0
 	trace: list[dict] = field(default_factory=list)
 

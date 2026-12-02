@@ -54,6 +54,9 @@ def _delete_input(name: str, backend) -> None:
 	"""Remove an input's chunks, then the document (its own on_trash cleanup is deferred)."""
 	doc = frappe.get_doc("Knowledge Input", name)
 	backend.delete_chunks(name)
+	from huf.ai.knowledge.parent_store import delete_parents_for_input
+
+	delete_parents_for_input(name)
 	_run_other_trash_hooks(doc)
 	frappe.delete_doc("Knowledge Input", name, ignore_on_trash=True)
 

@@ -61,6 +61,17 @@ class KnowledgeSource(Document):
 			frappe.throw(_("Chunk size must be at least 100 characters"))
 		if self.chunk_overlap and self.chunk_overlap >= self.chunk_size:
 			frappe.throw(_("Chunk overlap must be less than chunk size"))
+		if self.get("chunking_strategy") == "Parent-Child":
+			if not self.parent_chunk_size:
+				self.parent_chunk_size = 2048
+			if not self.child_chunk_size:
+				self.child_chunk_size = 512
+			if self.child_chunk_size < 50:
+				frappe.throw(_("Child chunk size must be at least 50"))
+			if self.parent_chunk_size <= self.child_chunk_size:
+				frappe.throw(_("Parent chunk size must be larger than child chunk size"))
+			if self.parent_chunk_size > 8192:
+				frappe.throw(_("Parent chunk size must be at most 8192"))
 
 	def validate_vector_settings(self):
 		if self.knowledge_type in VECTOR_KNOWLEDGE_TYPES:
