@@ -7,6 +7,7 @@ seam must dispatch through ``_execute_node``.
 Run: bench --site <site> run-tests --app huf --module huf.ai.flow.tests.test_flow_executor_registration
 """
 
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from frappe.tests import IntegrationTestCase
@@ -31,6 +32,7 @@ _EXPECTED_BUILTIN_TYPES = (
 	"condition",
 	"transform",
 	"foreach",
+	"parallel",
 	"validate",
 	"output",
 	"state.get",
@@ -117,6 +119,8 @@ class TestExecuteNodeDispatch(IntegrationTestCase):
 
 	def test_registered_type_dispatches_to_its_executor(self):
 		calls = []
+		# A run document stand-in: _step_span records its span count as an attribute on the run, so a bare str no longer works.
+		run = SimpleNamespace()
 
 		def recorder(flow_run, node, config, settings):
 			calls.append((flow_run, node["id"], config))
@@ -124,10 +128,11 @@ class TestExecuteNodeDispatch(IntegrationTestCase):
 
 		with patch.dict(engine._NODE_EXECUTORS, clear=False):
 			engine.register_executor("test.recorder", recorder)
-			result = self._run("test.recorder", flow_run="RUN")
+			result = self._run("test.recorder", flow_run=run)
 
-		self.assertEqual(result, {"status": "success", "output": "ok"})
-		self.assertEqual(calls, [("RUN", "n1", {"k": "v"})])
+		# The engine adds a "trace" entry to a step result; the executor's own keys must come through unchanged.
+		self.assertEqual({k: v for k, v in result.items() if k != "trace"}, {"status": "success", "output": "ok"})
+		self.assertEqual(calls, [(run, "n1", {"k": "v"})])
 
 	def test_builtin_type_still_dispatches_to_builtin(self):
 		with patch.dict(engine._NODE_EXECUTORS, clear=False):
