@@ -44,6 +44,7 @@ export const doctype = {
   "Network Access Policy": "Network Access Policy",
   "Network Access Policy Rule": "Network Access Policy Rule",
   Skill: "Skill",
+  "HUF Plugin": "HUF Plugin",
   "Skill Category": "Skill Category",
   "Agent Skill": "Agent Skill",
   "Huf Data Table": "Huf Data Table",

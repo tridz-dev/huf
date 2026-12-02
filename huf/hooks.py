@@ -149,6 +149,7 @@ after_app_install = [
     "huf.install.on_app_installed_ensure_whatsapp_fields",
     "huf.ai.app_seeding.seeder.on_app_installed",
     "huf.ai.skills.hooks.sync_app_skills",
+    "huf.ai.plugins.lifecycle.sync_app_plugins",
 ]
 after_migrate = [
     "huf.install.after_migrate",
@@ -157,6 +158,7 @@ after_migrate = [
     "huf.install.seed_voice_engines",
     "huf.ai.channels.run_as.ensure_all_audit_fields",
     "huf.ai.flow.app_scope.docperms.sync_app_flow_docperms",
+    "huf.ai.plugins.lifecycle.sync_app_plugins",
 ]
 
 # Uninstallation
@@ -182,7 +184,10 @@ after_uninstall = [
 # Name of the app being uninstalled is passed as an argument
 
 # before_app_uninstall = "huf.utils.before_app_uninstall"
-after_app_uninstall = "huf.ai.app_seeding.apps_loader.on_app_uninstalled"
+after_app_uninstall = [
+    "huf.ai.plugins.lifecycle.on_app_uninstalled",
+    "huf.ai.app_seeding.apps_loader.on_app_uninstalled",
+]
 
 # Desk Notifications
 # ------------------
