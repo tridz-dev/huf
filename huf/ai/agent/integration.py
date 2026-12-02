@@ -11,8 +11,7 @@ from litellm import token_counter
 from agents import Agent, ModelSettings, OpenAIProvider, Runner, Tool, function_tool
 from frappe import _
 from frappe.utils import add_to_date, now_datetime
-from huf.ai.cost_source import resolve_cost_source
-from huf.ai.agent.run_stats import live_run_stats
+from huf.ai.agent.run_stats import live_run_stats, mark_run_citations, resolve_cost_source
 from huf.ai import run_delivery
 from huf.ai.tools.functions import (
 	create_document,
@@ -1963,10 +1962,9 @@ def _update_agent_run_stats(agent_name):
     fail a user run.
     """
     try:
-        total_runs, last_run_time = live_run_stats(agent_name)
         frappe.db.sql(
             "UPDATE `tabAgent` SET `total_run`=%s, `last_run`=%s WHERE `name`=%s",
-            (total_runs, last_run_time, agent_name),
+            (*live_run_stats(agent_name), agent_name),
         )
     except frappe.TimestampMismatchError:
         pass
@@ -2713,7 +2711,6 @@ def _execute_agent_run(
             },
         )
         safe_commit()
-        from huf.ai.knowledge.citations.postcheck import mark_run_citations
         mark_run_citations(run_doc.name, final_output)
         transaction_checkpoint(reason="agent_streaming_progress")
 
@@ -4414,7 +4411,6 @@ async def _run_agent_stream_impl(
                         run_doc.name, "Success", **{k: v for k, v in stream_run_update.items() if k != "status"}
                     )
                     safe_commit()
-                    from huf.ai.knowledge.citations.postcheck import mark_run_citations
                     mark_run_citations(run_doc.name, full_response)
                     if not _finalized_here:
                         # A sweep/cancel already finalized this run: no success `done`, no post-run side effects.

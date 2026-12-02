@@ -8,6 +8,8 @@ show "Last run never - 0 runs". The header reads the live numbers instead; rows 
 
 import frappe
 
+from huf.ai.providers.cost_source import resolve_cost_source  # noqa: F401  (re-export)
+
 
 def live_run_stats(agent_name: str) -> tuple[int, object]:
 	"""(count, newest timestamp) of the agent's real runs, excluding draft tests."""
@@ -27,3 +29,10 @@ def reconcile_stats(stored_total, stored_last, live_total, live_last) -> tuple[i
 	if live_last and (not stored_last or str(live_last) > str(stored_last)):
 		last = live_last
 	return total, last
+
+
+def mark_run_citations(run_name, answer):
+	"""Lazy wrapper: the citation post-check imports knowledge modules, so import on use."""
+	from huf.ai.knowledge.citations.postcheck import mark_run_citations as _mark
+
+	return _mark(run_name, answer)
