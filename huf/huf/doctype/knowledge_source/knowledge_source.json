@@ -301,14 +301,16 @@
 			"label": "Advanced Config",
 			"default": "{}",
 			"description": "Backend-specific tuning parameters (e.g. HNSW settings). Controlled by the backend schema.",
-			"depends_on": "eval:['pgvector', 'pinecone', 'external_http', 'external_mcp'].includes(doc.knowledge_type)"
+			"depends_on": "eval:['pgvector', 'pinecone', 'external_http', 'external_mcp'].includes(doc.knowledge_type)",
+			"permlevel": 1
 		},
 		{
 			"fieldname": "external_secret",
 			"fieldtype": "Password",
 			"label": "External Secret",
 			"description": "Credential for the external HTTP service (token, API key or basic-auth password). Never put it in Advanced Config.",
-			"depends_on": "eval:doc.knowledge_type === 'external_http'"
+			"depends_on": "eval:doc.knowledge_type === 'external_http'",
+			"permlevel": 1
 		},
 		{
 			"fieldname": "storage_settings_section",
@@ -659,6 +661,18 @@
 			"role": "Huf User",
 			"share": 1,
 			"write": 0
+		},
+		{
+			"read": 1,
+			"permlevel": 1,
+			"role": "System Manager",
+			"write": 1
+		},
+		{
+			"read": 1,
+			"permlevel": 1,
+			"role": "Huf Manager",
+			"write": 1
 		}
 	],
 	"row_format": "Dynamic",

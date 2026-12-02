@@ -15,8 +15,15 @@ vi.mock('@/services/knowledgeApi', () => ({
     ]),
 }));
 
-function Harness() {
-  const form = useForm({ defaultValues: CREATE_SOURCE_DEFAULTS });
+let latest: () => unknown = () => undefined;
+
+function Harness({ saved = false }: { saved?: boolean }) {
+  const form = useForm({
+    defaultValues: saved
+      ? { ...CREATE_SOURCE_DEFAULTS, advanced_config: { pinecone_api_key: '********' } }
+      : CREATE_SOURCE_DEFAULTS,
+  });
+  latest = () => form.getValues('advanced_config');
   return (
     <FormProvider {...form}>
       <AdvancedConfigFields knowledgeType="pinecone" />
@@ -50,5 +57,17 @@ describe('AdvancedConfigFields', () => {
     expect(screen.queryByLabelText('Alpha')).toBeNull();
     fireEvent.click(screen.getByRole('checkbox'));
     expect(await screen.findByLabelText('Alpha')).toBeTruthy();
+  });
+
+  it('never shows a saved secret, keeps it when untouched and replaces it when typed over', async () => {
+    render(<Harness saved />);
+    const input = (await screen.findByLabelText('API key')) as HTMLInputElement;
+    expect(input.value).toBe('');
+    expect(input.placeholder).toMatch(/saved/i);
+    expect((latest() as Record<string, unknown>).pinecone_api_key).toBe('********');
+    fireEvent.change(input, { target: { value: '' } });
+    expect((latest() as Record<string, unknown>).pinecone_api_key).toBe('********');
+    fireEvent.change(input, { target: { value: 'new-key' } });
+    expect((latest() as Record<string, unknown>).pinecone_api_key).toBe('new-key');
   });
 });

@@ -193,6 +193,7 @@ def list_node_types(category: str | None = None) -> dict:
 	for type_id, node_type in sorted(registered_types().items()):
 		if type_id not in known:
 			items.append(_app_type_summary(node_type))
+	items.sort(key=lambda item: item["type"])  # one stable order across built-in and app-supplied types
 	if category:
 		items = [item for item in items if item["category"] == category]
 	return _result(items[:MAX_ROWS], truncated=len(items) > MAX_ROWS)

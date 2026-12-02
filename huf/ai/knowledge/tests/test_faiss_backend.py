@@ -412,7 +412,15 @@ class TestFaissBackend(unittest.TestCase):
 		self.assertEqual(stats["vector_dimension"], 1536)
 		self.assertEqual(stats["index_type"], "flat")
 		self.assertEqual(stats["chunk_count"], 2)
+		self.assertEqual(stats["input_count"], 1)
 		self.assertEqual(stats["faiss_ntotal"], 2)
+
+	def test_get_stats_counts_distinct_inputs(self):
+		"""input_count feeds Knowledge Source.total_inputs, so it counts inputs, not chunks."""
+		self._initialize()
+		self.backend.add_chunks(self._chunks(2, input_id="a") + self._chunks(1, input_id="b"))
+
+		self.assertEqual(self.backend.get_stats()["input_count"], 2)
 
 	def test_health_check(self):
 		"""Health check verifies initialization and the persist directory."""
