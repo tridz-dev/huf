@@ -279,6 +279,7 @@ export function ChatMessage({
                                 content={message.versions[0]?.content || ''}
                                 messageId={message.versions[0]?.id ?? message.key}
                                 citations={runKnowledge?.citations}
+                                metadata={(message as { metadata?: unknown }).metadata}
                                 hideMarkers={citationsPending}
                             />
                             {runDone && runId && <SourcesFooter runId={runId} />}
@@ -429,6 +430,7 @@ export function ChatMessage({
                                                         content={text}
                                                         messageId={message.versions[0]?.id ?? message.key}
                                                         citations={runKnowledge?.citations}
+                                metadata={(message as { metadata?: unknown }).metadata}
                                                     />
                                                 )}
                                                 {blocks.map((block, blockIndex) => (

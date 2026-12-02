@@ -8,6 +8,7 @@ from frappe import _
 from frappe.utils import now_datetime
 
 from .backends import get_backend
+from .ingestion.source_stats import update_source_stats
 from .ingestion import direct as direct_ingestion
 from .ingestion.ocr import apply_ocr_fallback, has_text
 from .pages import chunk_metadata
@@ -62,9 +63,11 @@ def _build_backend_config(source) -> dict:
 		)
 
 	# Merge backend-specific advanced config; core fields above take precedence.
-	advanced_config = getattr(source, "advanced_config", None) or "{}"
+	from huf.huf.doctype.knowledge_source.advanced_secrets import full_advanced_config
+
+	advanced_config = full_advanced_config(source)
 	try:
-		advanced_values = json.loads(advanced_config)
+		advanced_values = json.loads(advanced_config) if isinstance(advanced_config, str) else advanced_config
 	except json.JSONDecodeError:
 		advanced_values = {}
 
@@ -473,15 +476,3 @@ def _extract_text(doc) -> ExtractedText:
 	
 	else:
 		frappe.throw(_("Unsupported input type: {0}").format(doc.input_type))
-
-
-def update_source_stats(source, backend):
-	"""Update knowledge source statistics from backend."""
-	try:
-		stats = backend.get_stats()
-		source.total_chunks = stats.get("chunk_count", 0)
-		source.total_inputs = stats.get("input_count", 0)
-		source.index_size_bytes = stats.get("size_bytes", 0)
-		source.save(ignore_permissions=True)
-	except Exception as e:
-		frappe.logger().warning(f"Failed to update knowledge source stats: {e!s}")
