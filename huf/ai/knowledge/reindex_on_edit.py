@@ -1,7 +1,8 @@
 """Re-index a Knowledge Input when the user edits what it indexes."""
 
 import frappe
-from frappe.utils.background_jobs import is_job_enqueued
+from frappe.utils.background_jobs import get_job_status
+from rq.job import JobStatus
 
 # Fields whose value is embedded or labels the stored chunks. The title is
 # stored in every chunk's metadata (source_title), so a rename re-indexes too.
@@ -56,11 +57,15 @@ def _job_id(name, n=0):
 
 
 def mark_rerun_if_running(doc) -> bool:
-	"""True (and flag the input) when a processing job for it is queued or running."""
-	if not any(is_job_enqueued(_job_id(doc.name, n)) for n in range(MAX_RERUNS + 1)):
-		return False
-	frappe.cache().set_value(_flag_key(doc.name), 1, expires_in_sec=FLAG_TTL)
-	return True
+	"""True when a processing job for it is queued or running; flag it only if running.
+
+	A queued job has not read the doc yet, so it indexes the edit itself.
+	"""
+	statuses = {get_job_status(_job_id(doc.name, n)) for n in range(MAX_RERUNS + 1)}
+	if JobStatus.STARTED in statuses:
+		frappe.cache().set_value(_flag_key(doc.name), 1, expires_in_sec=FLAG_TTL)
+		return True
+	return JobStatus.QUEUED in statuses
 
 
 def is_edit_conflict(exc) -> bool:

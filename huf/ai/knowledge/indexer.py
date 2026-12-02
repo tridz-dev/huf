@@ -93,6 +93,7 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 	lock_key = f"knowledge_index_{source.name}"
 	if not skip_lock and not frappe.cache().set(lock_key, 1, ex=300, nx=True):
 		return {"status": "busy", "knowledge_input": knowledge_input}
+	owns_lock = not skip_lock
 
 	try:
 		# Update status
@@ -184,11 +185,14 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 			}
 
 		finally:
-			if not skip_lock:
+			if owns_lock:
 				frappe.cache().delete(lock_key)
+				owns_lock = False
 
 	except Exception as e:
 		if reindex_on_edit.is_edit_conflict(e):
+			if owns_lock:  # conflict on the Processing save: free the lock for the rerun
+				frappe.cache().delete(lock_key)
 			reindex_on_edit.handle_edit_conflict(doc)
 			return {"status": "edited", "knowledge_input": knowledge_input}
 		frappe.db.rollback()

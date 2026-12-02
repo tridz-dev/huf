@@ -28,7 +28,7 @@ class TestReindexOnEdit(unittest.TestCase):
 		p = patch.object(r.frappe, "flags", types.SimpleNamespace(huf_bulk_ingestion=False))
 		p.start()
 		self.addCleanup(p.stop)
-		q = patch.object(r, "is_job_enqueued", return_value=False)
+		q = patch.object(r, "get_job_status", return_value=None)
 		q.start()
 		self.addCleanup(q.stop)
 
@@ -111,7 +111,7 @@ class TestEditWhileRunning(unittest.TestCase):
 		d = _doc(BASE, text="new")
 		d.name = "KI-1"
 		r.mark_updating(d)
-		with patch.object(r, "is_job_enqueued", return_value=running):
+		with patch.object(r, "get_job_status", return_value=r.JobStatus.STARTED if running else None):
 			r.queue_if_edited(d)
 		return d
 
