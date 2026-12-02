@@ -7,8 +7,8 @@ Initializing with an empty config makes external backends fall back to defaults
 
 def open_backend(source):
 	"""Return an initialized backend for ``source`` (a Knowledge Source doc)."""
-	from .backends import get_backend
-	from .indexer import _build_backend_config
+	from huf.ai.knowledge.backends import get_backend
+	from huf.ai.knowledge.indexer import _build_backend_config
 
 	backend = get_backend(source.knowledge_type)()
 	backend.initialize(source.name, _build_backend_config(source))
