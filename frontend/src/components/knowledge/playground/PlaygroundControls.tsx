@@ -22,20 +22,22 @@ function Label({ children, value }: { children: string; value?: string }) {
   );
 }
 
-function VariantFields({ v, onChange, idPrefix, supported, scoreMax }: { v: Variant; onChange: (v: Variant) => void; idPrefix: string; supported: SearchMode[] | null; scoreMax: number }) {
+export function VariantFields({ v, onChange, idPrefix, supported, scoreMax, appliedMode = null }: { v: Variant; onChange: (v: Variant) => void; idPrefix: string; supported: SearchMode[] | null; scoreMax: number; appliedMode?: SearchMode | null }) {
+  // With no explicit pick the backend chooses; show the mode it actually ran so one segment is always selected.
+  const shown = v.mode ?? appliedMode;
   return (
     <div className="space-y-3">
       <div>
         <Label>Mode</Label>
         <ToggleGroup
           type="single"
-          value={v.mode ?? ''}
-          onValueChange={(m) => onChange({ ...v, mode: (m || null) as SearchMode | null })}
+          value={shown ?? ''}
+          onValueChange={(m) => onChange({ ...v, mode: ((m || (v.mode ? null : shown)) || null) as SearchMode | null })}
           className="w-full"
           aria-label="Search mode"
         >
           {MODES.map((m) => (
-            <ToggleGroupItem key={m} value={m} className="flex-1" data-testid={`${idPrefix}-mode-${m}`}>
+            <ToggleGroupItem key={m} value={m} className="flex-1 border border-line data-[state=on]:border-ink data-[state=on]:bg-ink data-[state=on]:text-paper" data-testid={`${idPrefix}-mode-${m}`}>
               {MODE_LABEL[m]}
             </ToggleGroupItem>
           ))}
@@ -75,6 +77,8 @@ export interface PlaygroundControlsProps {
 }
 
 export function PlaygroundControls({ state: s, sourceOptions, supportedModes, scoreMax }: PlaygroundControlsProps) {
+  const appliedModeA = s.runA?.stats.per_source[0]?.mode_applied ?? null;
+  const appliedModeB = s.runB?.stats.per_source[0]?.mode_applied ?? null;
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     void s.run();
@@ -105,7 +109,7 @@ export function PlaygroundControls({ state: s, sourceOptions, supportedModes, sc
           searchPlaceholder="Find a source"
         />
       </div>
-      <VariantFields v={s.a} onChange={s.setA} idPrefix="a" supported={supportedModes} scoreMax={scoreMax} />
+      <VariantFields v={s.a} onChange={s.setA} idPrefix="a" supported={supportedModes} appliedMode={appliedModeA} scoreMax={scoreMax} />
       <div>
         <Label>Document filter</Label>
         <Input
@@ -122,7 +126,7 @@ export function PlaygroundControls({ state: s, sourceOptions, supportedModes, sc
         </div>
         {s.compare && (
           <div className="mt-3">
-            <VariantFields v={s.b} onChange={s.setB} idPrefix="b" supported={supportedModes} scoreMax={scoreMax} />
+            <VariantFields v={s.b} onChange={s.setB} idPrefix="b" supported={supportedModes} appliedMode={appliedModeB} scoreMax={scoreMax} />
           </div>
         )}
       </div>
