@@ -170,6 +170,7 @@ def publish_flow_api(gateway: str, flow_id: str, http_post=None) -> dict:
 
 @frappe.whitelist(methods=["POST"])
 def create_wa_flow(gateway: str, name: str, categories: str, flow_json: str | None = None) -> dict:
+	_require_admin()
 	cats = json.loads(categories) if isinstance(categories, str) else categories
 	out = create_flow_api(gateway, name, cats)
 	if flow_json and out["id"]:
