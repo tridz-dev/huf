@@ -124,7 +124,9 @@ def run_search(
 			info["knowledge_type"] = source.knowledge_type
 			info["mode_applied"], info["mode_note"] = resolve_mode(source.knowledge_type, _per_source(mode, source_name))
 			backend = get_backend(source.knowledge_type)()
-			backend.initialize(source_name, _build_backend_config(source))
+			config = _build_backend_config(source)
+			backend.initialize(source_name, config)
+			info["metric"] = config.get("zvec_metric_type") if source.knowledge_type == "zvec" else None
 			threshold = _per_source(min_score, source_name)
 			labels = _input_labels(source_name) if document_filter else {}
 
@@ -243,7 +245,7 @@ def knowledge_search(
 	)
 
 
-def _log_outcome(query, outcome, top_k, min_score, agent) -> None:
+def _log_outcome(query, outcome, top_k, min_score, agent, channel: str = "agent") -> None:
 	run_id = getattr(frappe.flags, "huf_current_agent_run_id", None)
 	by_source: dict[str, list[float]] = {}
 	for row in outcome["results"] + outcome["excluded"]:
@@ -266,6 +268,7 @@ def _log_outcome(query, outcome, top_k, min_score, agent) -> None:
 			top_k=int(top_k),
 			agent=agent,
 			run_id=run_id,
+			channel=channel,
 		)
 
 

@@ -20,6 +20,7 @@ BACKEND_MODES = {
 MODES = ("keyword", "vector", "hybrid")
 NOT_AVAILABLE = "Not available for this backend"
 QUERY_TEXT_LEN = 200
+CHANNELS = ("agent", "playground")
 
 
 def normalize_query(query: str) -> str:
@@ -62,6 +63,7 @@ def write_log(
 	top_k: int | None = None,
 	agent: str | None = None,
 	run_id: str | None = None,
+	channel: str = "agent",
 ) -> None:
 	"""Insert one log row. Logging must never break a search, so every error is swallowed."""
 	try:
@@ -71,6 +73,7 @@ def write_log(
 				"knowledge_source": source,
 				"agent": agent,
 				"run_id": run_id,
+				"channel": channel if channel in CHANNELS else "agent",
 				"query_hash": query_hash(query),
 				"query_text": normalize_query(query)[:QUERY_TEXT_LEN],
 				"result_count": int(result_count),

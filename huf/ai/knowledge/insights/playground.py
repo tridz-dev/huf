@@ -12,7 +12,7 @@ import frappe
 from frappe import _
 
 from ..ranking.score_scale import score_scale
-from ..retriever import get_search_diagnostics, run_search
+from ..retriever import _log_outcome, get_search_diagnostics, run_search
 from .retrieval_log import NOT_AVAILABLE, modes_for
 
 DEFAULT_TOKEN_BUDGET = 4000
@@ -91,6 +91,7 @@ def playground_search(
 		mode=mode or None,
 		document_filter=(document_filter or "").strip() or None,
 	)
+	_log_outcome(query, outcome, top_k, min_score, None, channel="playground")
 	results, excluded, stats = outcome["results"], outcome["excluded"], outcome["stats"]
 
 	skipped = [i for i in stats["per_source"] if i["skipped"]]
@@ -99,7 +100,7 @@ def playground_search(
 	if not results and not excluded and not skipped:
 		diagnostics = get_search_diagnostics(names)
 
-	scales = {i["source"]: score_scale(i.get("knowledge_type")) for i in stats["per_source"]}
+	scales = {i["source"]: score_scale(i.get("knowledge_type"), i.get("metric")) for i in stats["per_source"]}
 	for i in stats["per_source"]:
 		i["score_kind"] = scales[i["source"]]["kind"]
 		i["suggested_min_score"] = scales[i["source"]]["suggested_min"]

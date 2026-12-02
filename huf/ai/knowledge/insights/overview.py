@@ -340,8 +340,11 @@ def _citation_stats(since) -> dict[str, Any]:
 	return compute_citation_stats(runs)
 
 
-def _log_rows(since, until=None) -> list[dict[str, Any]]:
+def _log_rows(since, until=None, include_playground: bool = False) -> list[dict[str, Any]]:
 	filters = [["creation", ">=", since]]
+	if not include_playground:
+		# "!=" is NULL-safe in frappe (ifnull), so rows written before the channel field still count.
+		filters.append(["channel", "!=", "playground"])
 	if until:
 		filters.append(["creation", "<", until])
 	return frappe.get_list(
@@ -358,7 +361,7 @@ def _source_types() -> dict[str, str]:
 
 
 @frappe.whitelist()
-def get_overview(days: int = 7) -> dict[str, Any]:
+def get_overview(days: int = 7, include_playground=0) -> dict[str, Any]:
 	"""Everything the Knowledge Overview tab shows, for the last ``days`` days."""
 	if not frappe.has_permission("Knowledge Source", "read"):
 		frappe.throw(_("Not permitted to view knowledge"), frappe.PermissionError)
@@ -369,8 +372,9 @@ def get_overview(days: int = 7) -> dict[str, Any]:
 
 	out: dict[str, Any] = {"days": days, "health": _health(), "ingestion": _ingestion()}
 	if frappe.has_permission("Knowledge Retrieval Log", "read"):
-		rows = _log_rows(since)
-		prior = _log_rows(prior_since, since)
+		with_pg = cint(include_playground) == 1
+		rows = _log_rows(since, include_playground=with_pg)
+		prior = _log_rows(prior_since, since, include_playground=with_pg)
 		out["retrieval"] = {
 			"available": True,
 			"current": summarize(rows),

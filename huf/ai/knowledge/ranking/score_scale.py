@@ -20,10 +20,16 @@ SCORE_SCALES = {
 	"weaviate": _COSINE,
 	"redis": _COSINE,
 }
+_INNER = {"kind": "inner_product", "label": "Inner product, higher is closer, not bounded to 1", "max": None, "step": 0.05}
 UNKNOWN_SCALE = {"kind": "unknown", "label": "Backend specific score", "max": None, "step": 0.05}
 
 
-def score_scale(knowledge_type: str | None) -> dict:
+def score_scale(knowledge_type: str | None, metric: str | None = None) -> dict:
+	"""``metric`` is the backend's configured distance metric; zvec scores follow it
+	(cosine -> 1 - d, l2 -> 1 / (1 + d), ip -> raw inner product)."""
+	if knowledge_type == "zvec":
+		base = {"l2": _INV_L2, "ip": _INNER}.get((metric or "cosine").lower(), _COSINE)
+		return {"suggested_min": None, **base}
 	return {"suggested_min": None, **SCORE_SCALES.get(knowledge_type or "", UNKNOWN_SCALE)}
 
 
