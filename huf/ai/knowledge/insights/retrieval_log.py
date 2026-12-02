@@ -26,8 +26,13 @@ def normalize_query(query: str) -> str:
 	return re.sub(r"\s+", " ", (query or "").strip().lower())
 
 
+def group_key(query: str) -> str:
+	"""Case, punctuation and whitespace insensitive form: 'Refund timing?' == 'refund timing'."""
+	return " ".join(re.sub(r"[\W_]+", " ", (query or "").lower()).split())
+
+
 def query_hash(query: str) -> str:
-	return hashlib.sha1(normalize_query(query).encode("utf-8")).hexdigest()[:16]  # noqa: S324
+	return hashlib.sha1(group_key(query).encode("utf-8")).hexdigest()[:16]  # noqa: S324
 
 
 def modes_for(knowledge_type: str | None) -> list[str]:

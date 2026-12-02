@@ -16,7 +16,9 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, add_to_date, cint, get_datetime, getdate
 
+from huf.ai.knowledge.insights.retrieval_log import group_key
 from huf.ai.knowledge.library.reasons import friendly_reason
+from huf.ai.knowledge.ranking.score_scale import miss_below
 
 LOW_SCORE = 0.5
 MAX_LOG_ROWS = 50000
@@ -203,19 +205,44 @@ def daily_series(rows: list[dict[str, Any]], start, days: int) -> list[dict[str,
 	return out
 
 
-def top_missed(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def top_missed(rows: list[dict[str, Any]], types: dict[str, str] | None = None) -> list[dict[str, Any]]:
+	"""Queries that came back empty or weak, grouped by normalised query across sources.
+
+	A search is a miss when it returned nothing, or when its top score is under that backend's
+	own floor (``miss_below``): BM25, rank-fusion and unknown scales have no absolute floor, so
+	only empty results count for them. ``types`` maps source name to knowledge type.
+	"""
+	types = types or {}
 	groups: dict[str, dict[str, Any]] = {}
 	for r in rows:
-		if r["result_count"] and (r.get("top_score") or 0) >= LOW_SCORE:
+		floor = miss_below(types.get(r["knowledge_source"]))
+		empty = not r["result_count"]
+		if not empty and (floor is None or (r.get("top_score") or 0) >= floor):
 			continue
 		g = groups.setdefault(
-			r["query_hash"],
-			{"query": r["query_text"], "source": r["knowledge_source"], "count": 0, "top_score": None},
+			group_key(r["query_text"]),
+			{"query": r["query_text"], "sources": {}, "count": 0, "empty": 0, "top_score": None},
 		)
 		g["count"] += 1
-		if r.get("top_score") is not None:
+		g["empty"] += empty
+		g["sources"][r["knowledge_source"]] = g["sources"].get(r["knowledge_source"], 0) + 1
+		if not empty and r.get("top_score") is not None:
 			g["top_score"] = max(g["top_score"] or 0, r["top_score"])
-	return sorted(groups.values(), key=lambda g: -g["count"])[:MAX_MISSED]
+	out = []
+	for g in sorted(groups.values(), key=lambda g: -g["count"])[:MAX_MISSED]:
+		names = sorted(g["sources"], key=lambda n: (-g["sources"][n], n))
+		out.append(
+			{
+				"query": g["query"],
+				"source": names[0],
+				"sources": names,
+				"count": g["count"],
+				# Scores of different backends are not comparable: only report one for a single source.
+				"top_score": g["top_score"] if len(names) == 1 else None,
+				"kind": "no_results" if g["empty"] == g["count"] else "low_score",
+			}
+		)
+	return out
 
 
 def usage_by_agent(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -326,6 +353,10 @@ def _log_rows(since, until=None) -> list[dict[str, Any]]:
 	)
 
 
+def _source_types() -> dict[str, str]:
+	return {r["name"]: r["knowledge_type"] for r in frappe.get_list("Knowledge Source", fields=["name", "knowledge_type"], limit_page_length=0)}
+
+
 @frappe.whitelist()
 def get_overview(days: int = 7) -> dict[str, Any]:
 	"""Everything the Knowledge Overview tab shows, for the last ``days`` days."""
@@ -348,7 +379,7 @@ def get_overview(days: int = 7) -> dict[str, Any]:
 			"low_score_threshold": LOW_SCORE,
 		}
 		out["usage"] = usage_by_agent(rows)
-		out["missed"] = {"available": True, "rows": top_missed(rows)}
+		out["missed"] = {"available": True, "rows": top_missed(rows, _source_types())}
 	else:
 		reason = _("You do not have access to retrieval logs.")
 		out["retrieval"], out["usage"], out["missed"] = (
