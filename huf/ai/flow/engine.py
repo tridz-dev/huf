@@ -77,6 +77,8 @@ from huf.ai.flow.engine_parts.state_nodes import (  # noqa: F401  moved out of t
 	_state_node,
 )
 from huf.ai.flow.integrations import friendly_tool_error
+from huf.ai.flow.engine_parts.foreach_node import _exec_foreach, _run_sub_chain  # noqa: F401  moved out of this module
+from huf.ai.flow.engine_parts.parallel_nodes import _exec_parallel, _pure_node_runner  # noqa: F401  moved out of this module
 from huf.ai.flow.extract.node import exec_llm_extract as _exec_llm_extract
 from huf.ai.flow.parallel import executor as parallel_exec
 from huf.ai.flow.parallel import safety as parallel_safety

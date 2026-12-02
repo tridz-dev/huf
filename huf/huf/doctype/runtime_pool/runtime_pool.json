@@ -19,6 +19,8 @@
   "failure_policy",
   "retry_count",
   "workspace_affinity",
+  "credential_section",
+  "allow_raw_provider_key_lease",
   "caps_section",
   "required_capabilities",
   "hint_section",
@@ -131,6 +133,18 @@
    "fieldtype": "JSON",
    "label": "Autoscaling Hint",
    "description": "Informational only; no autoscaler runs here."
+  },
+  {
+   "fieldname": "credential_section",
+   "fieldtype": "Section Break",
+   "label": "Credentials"
+  },
+  {
+   "fieldname": "allow_raw_provider_key_lease",
+   "fieldtype": "Check",
+   "label": "Allow Raw Provider Key Lease",
+   "default": "0",
+   "description": "DANGEROUS. When on, runners of this pool may receive the provider's permanent API key via lease_credential. A compromised runner can exfiltrate it and use it after the lease expires. Leave off: runners should use the HUF model proxy path instead."
   }
  ],
  "modified": "2026-07-12 04:30:00.000000",

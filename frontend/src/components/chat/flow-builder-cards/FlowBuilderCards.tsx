@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ToolConfirmationCard } from '../confirmation/ToolConfirmationCard';
 import { parseConfirmationRequest, type ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
-import { asList, flowCanvasPath, parseFlowRenderEnvelope, str, type FlowRenderEnvelope } from './envelope';
+import { asList, flowCanvasPath, parseFlowRenderEnvelope, str, toolResultText, type FlowRenderEnvelope } from './envelope';
 
 type Data = Record<string, unknown>;
 
@@ -84,7 +84,7 @@ export interface FlowBuilderCardProps {
 	/** Optional pending approval for the publish step (decided server-side through the existing endpoint). */
 	confirmation?: ToolConfirmation | null;
 	onUpdated?: (c: ToolConfirmation) => void;
-	onDecided?: (c: ToolConfirmation) => void;
+	onDecided?: (c: ToolConfirmation) => void | Promise<void>;
 }
 
 export function FlowBuilderCard({ envelope, confirmation, onUpdated, onDecided }: FlowBuilderCardProps) {
@@ -99,9 +99,42 @@ export function FlowBuilderCard({ envelope, confirmation, onUpdated, onDecided }
 	);
 }
 
-/** Returns the card for a tool-result payload, or null so the caller keeps its generic JSON rendering. */
-export function renderFlowBuilderResult(raw: unknown): ReactNode | null {
+export interface ToolCardOptions {
+	/** Latest known state per approval id (a decided request must not render as pending again). */
+	confirmationOverrides?: Record<string, ToolConfirmation>;
+	onUpdated?: (c: ToolConfirmation) => void;
+	onDecided?: (c: ToolConfirmation) => void | Promise<void>;
+}
+
+const confirmationOf = (raw: unknown, overrides?: Record<string, ToolConfirmation>): ToolConfirmation | null => {
+	const text = toolResultText(raw);
+	const parsed = text ? parseConfirmationRequest(text) : null;
+	return parsed ? (overrides?.[parsed.id] ?? parsed) : null;
+};
+
+/** Returns the flow-builder card for a tool-result payload, or null so the caller keeps its generic rendering. */
+export function renderFlowBuilderResult(raw: unknown, options: ToolCardOptions = {}): ReactNode | null {
 	const envelope = parseFlowRenderEnvelope(raw);
 	if (!envelope) return null;
-	return <FlowBuilderCard envelope={envelope} confirmation={parseConfirmationRequest(raw)} />;
+	return (
+		<FlowBuilderCard
+			envelope={envelope}
+			confirmation={confirmationOf(raw, options.confirmationOverrides)}
+			onUpdated={options.onUpdated}
+			onDecided={options.onDecided}
+		/>
+	);
+}
+
+/** Flow-builder card for a result, or the approval card when the result is a bare approval request. */
+export function renderToolResultCard(raw: unknown, options: ToolCardOptions = {}): ReactNode | null {
+	const flow = renderFlowBuilderResult(raw, options);
+	if (flow) return flow;
+	const confirmation = confirmationOf(raw, options.confirmationOverrides);
+	if (!confirmation) return null;
+	return (
+		<div className="flex w-full flex-col">
+			<ToolConfirmationCard confirmation={confirmation} onUpdated={options.onUpdated} onDecided={options.onDecided} />
+		</div>
+	);
 }

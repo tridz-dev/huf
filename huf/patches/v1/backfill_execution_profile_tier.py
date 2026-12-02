@@ -14,7 +14,11 @@ def execute():
 		return
 	for row in frappe.get_all("Execution Profile", fields=["name", "isolation_tier", "provider", "is_builtin"]):
 		updates = {}
-		if not row.isolation_tier:
+		# Adding the column backfills existing rows with its default ("Restricted"), so an
+		# existing built-in Trusted profile arrives here as Restricted, not blank.
+		if row.is_builtin and row.name == "Trusted" and row.isolation_tier in (None, "", "Restricted"):
+			updates["isolation_tier"] = "Trusted"
+		elif not row.isolation_tier:
 			updates["isolation_tier"] = "Trusted" if (row.is_builtin and row.name == "Trusted") else "Restricted"
 		if not row.provider:
 			updates["provider"] = "local_python"

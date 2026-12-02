@@ -7,6 +7,9 @@ interface Props {
 }
 
 /** A step-level summary of what differs between two versions. */
+/** Fields that only hold editor layout or decoration, not behaviour. */
+const UI_ONLY = /(^|\.)(_icon|_position)(\.|$)/;
+
 export function FlowVersionDiffView({ diff, stepName }: Props) {
   const name = (id: string) => stepName?.(id) || id;
   if (diff.identical) {
@@ -31,7 +34,7 @@ export function FlowVersionDiffView({ diff, stepName }: Props) {
           <h4 className="font-medium text-warning">Changed ({diff.changed.length})</h4>
           <ul className="list-disc pl-5">
             {diff.changed.map((s) => (
-              <li key={s.id}>{name(s.id)}: <span className="text-muted-foreground">{s.fields.join(', ')}</span></li>
+              <li key={s.id}>{name(s.id)}: <span className="text-muted-foreground">{s.fields.filter((f) => !UI_ONLY.test(f)).join(', ') || 'layout only'}</span></li>
             ))}
           </ul>
         </section>

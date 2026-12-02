@@ -94,6 +94,16 @@ class TestFlowBuilderWrite(IntegrationTestCase):
 		self.assertEqual(doc.status, "Draft")
 		self.assertEqual(_stored(fid)["entry"], "empty_trigger")
 
+	def test_ops_as_json_strings_are_accepted(self):
+		op = {"op": "add_node", "type": "output", "id": "end", "config": {"value": "ok"}}
+		as_items = flow_builder.create_flow_draft(name="T06 str items", ops=[json.dumps(op)], confirm=False)
+		self.assertTrue(as_items["ok"], as_items)
+		as_whole = flow_builder.create_flow_draft(name="T06 str list", ops=json.dumps([op]), confirm=False)
+		self.assertTrue(as_whole["ok"], as_whole)
+		bad = flow_builder.create_flow_draft(name="T06 bad", ops=["{nope"], confirm=False)
+		self.assertFalse(bad["ok"])
+		self.assertEqual(bad["error"]["code"], "INVALID_OP")
+
 	def test_build_flow_in_few_calls_and_version_increments(self):
 		fid = self._create()
 		v0 = frappe.db.get_value("Flow Definition", fid, "version")

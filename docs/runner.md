@@ -8,7 +8,8 @@ runner API (`huf.api.runner.*`, PR7/PR8). It has no database or Redis access and
 ## Run it
 
 1. On the site: `huf_runner_api_enabled=1`, `huf_runner_pools=["<pool>"]`, and for provider keys
-   `huf_runner_credential_lease=1`.
+   `huf_runner_credential_lease=1` and tick **Allow Raw Provider Key Lease** on the Runtime Pool
+   (off by default; see the limitation below).
 2. Create a runner (admin): `huf.api.runner.create_runner(runner_name, pool)`; the token
    (`<token_id>.<secret>`) is shown once.
 3. Start it:
@@ -48,6 +49,21 @@ development only.
   HUF after `complete`.
 - Every manifest tool is proxied to HUF. Local-only tools (shell, fs) are not shipped yet.
 - Runner-local provider keys are not supported; only the leased credential is used.
+
+## Limitation: the leased credential is the provider's permanent key
+
+`lease_credential` does not mint a scoped or expiring token. It returns the provider's permanent
+API key; only the *right to ask* expires with the lease. A compromised or malicious runner can keep
+the key after the lease ends. For that reason releasing it is an explicit per-pool opt-in
+(`Runtime Pool.allow_raw_provider_key_lease`, default off) on top of `huf_runner_credential_lease`.
+When off, `lease_credential` fails with a PermissionError that tells the runner to use the HUF model
+proxy path. That proxy (HUF makes the model call on the runner's behalf, so the key never leaves
+the server) is the intended safe design but is not implemented in this release; until it is, a pool
+that needs the reference runner's model loop must opt in and should only contain runners you fully
+trust. Every lease and every denial is audited.
+
+Runner request signing keys are stored masked with the site encryption key (pepper), so a database
+read alone no longer yields a usable signing key.
 - The manifest signature is not verified by the runner: the signing key is the site secret, which a
   runner must not hold. Authenticity comes from TLS plus the signed, pool-scoped runner request.
 - Model name: the runner passes the manifest `model` to litellm unchanged; use `--model-prefix`

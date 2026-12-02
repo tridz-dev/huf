@@ -353,3 +353,103 @@ def compile_sqlite(
 
 
 SQLITE_CAPABILITIES = FULL_FILTERS
+
+
+# --- LlamaIndex compiler ---------------------------------------------------
+
+def compile_llamaindex(
+	spec: FilterSpec | Any,
+	*,
+	scope_pairs: Any = (),
+	backend: str = "backend",
+	typed_date: bool = False,
+	emulate_in: bool = False,
+	guard: Any = None,
+):
+	"""Translate the shared filter contract to LlamaIndex ``MetadataFilters``.
+
+	``scope_pairs`` are equality pairs AND-ed in first (mandatory scope). A flat AND of
+	leaves stays a flat list; OR groups stay nested under the scope AND so they cannot
+	escape it. ``emulate_in`` expands IN/NIN for adapters that lack them. ``guard`` is an
+	optional ``(field, value)`` callable that may raise for values an adapter cannot bind.
+	``not`` groups and the ``exists``/``contains`` operators raise ``UnsupportedFilterError``.
+	Returns ``None`` when there is neither scope nor filter. Imports LlamaIndex lazily.
+	"""
+	from llama_index.core.vector_stores.types import (
+		ExactMatchFilter,
+		FilterCondition,
+		FilterOperator,
+		MetadataFilter,
+		MetadataFilters,
+	)
+
+	spec = FilterSpec.parse(spec)
+
+	def leaf(lf: Leaf):
+		op, value = lf.op, lf.value
+		values = value if isinstance(value, tuple) else (value,)
+		for v in values:
+			if v is None:
+				raise UnsupportedFilterError(f"{backend} does not support null filter values")
+			if guard is not None:
+				guard(lf.field, v)
+		if op in _RANGE_OPS or op == "between":
+			for v in values:
+				if isinstance(v, str) and not typed_date:
+					raise UnsupportedFilterError(
+						f"{backend} range filters require numeric values (got text for '{lf.field}')"
+					)
+				if isinstance(v, bool):
+					raise UnsupportedFilterError("Range filters do not accept booleans")
+		key = lf.field
+		if op == "eq":
+			return ExactMatchFilter(key=key, value=value)
+		if op in ("ne", "gt", "gte", "lt", "lte"):
+			operator = {
+				"ne": FilterOperator.NE, "gt": FilterOperator.GT, "gte": FilterOperator.GTE,
+				"lt": FilterOperator.LT, "lte": FilterOperator.LTE,
+			}[op]
+			return MetadataFilter(key=key, value=value, operator=operator)
+		if op == "between":
+			return MetadataFilters(
+				filters=[
+					MetadataFilter(key=key, value=value[0], operator=FilterOperator.GTE),
+					MetadataFilter(key=key, value=value[1], operator=FilterOperator.LTE),
+				],
+				condition=FilterCondition.AND,
+			)
+		if op in _LIST_OPS:
+			if emulate_in:
+				if op == "in":
+					return MetadataFilters(
+						filters=[ExactMatchFilter(key=key, value=v) for v in value],
+						condition=FilterCondition.OR,
+					)
+				return MetadataFilters(
+					filters=[MetadataFilter(key=key, value=v, operator=FilterOperator.NE) for v in value],
+					condition=FilterCondition.AND,
+				)
+			return MetadataFilter(
+				key=key, value=list(value),
+				operator=FilterOperator.IN if op == "in" else FilterOperator.NIN,
+			)
+		raise UnsupportedFilterError(f"{backend} does not support filter operator '{op}'")
+
+	def node(n: Node):
+		if isinstance(n, Leaf):
+			return leaf(n)
+		if n.kind == "not":
+			raise UnsupportedFilterError(f"{backend} does not support 'not' filters")
+		return MetadataFilters(
+			filters=[node(c) for c in n.children],
+			condition=FilterCondition.AND if n.kind == "and" else FilterCondition.OR,
+		)
+
+	out: list[Any] = [ExactMatchFilter(key=k, value=v) for k, v in scope_pairs]
+	root = spec.root
+	if root is not None:
+		if isinstance(root, Group) and root.kind == "and":
+			out.extend(node(c) for c in root.children)
+		else:
+			out.append(node(root))
+	return MetadataFilters(filters=out) if out else None

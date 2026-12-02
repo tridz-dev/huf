@@ -665,13 +665,9 @@ def create_agent_tools(agent, model_name: str = None, desktop_ctx: dict | None =
         from huf.ai.skills.loader import load_all_skill_tools
         skill_tools = load_all_skill_tools(agent, frappe.session.user)
         if skill_tools:
-            # Skill-attached tools must not bypass the desktop ctx gate.
-            from huf.ai.tools._registry import DESKTOP_DYNAMIC_TOOL_PREFIXES, DESKTOP_TOOL_NAMES
-            tools.extend(
-                t for t in skill_tools
-                if getattr(t, "name", "") not in DESKTOP_TOOL_NAMES
-                and not str(getattr(t, "name", "")).startswith(DESKTOP_DYNAMIC_TOOL_PREFIXES)
-            )
+            # Skill-attached tools must not bypass the desktop ctx gate or duplicate names.
+            from huf.ai.skills.tool_merge import merge_skill_tools
+            merge_skill_tools(tools, skill_tools)
     except Exception as e:
         frappe.log_error(
             title="Skill Tool Loading Error",

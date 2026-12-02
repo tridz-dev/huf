@@ -356,3 +356,24 @@ A backend registered this way must pass the read-only conformance subset: writes
 `NotSupportedError`, `search` honours `top_k`, and unsupported filters raise
 `UnsupportedFilterError` rather than being dropped. Keep credentials in the source's secret
 field or in an MCP Server, never in `advanced_config`.
+
+## Why elasticsearch/opensearch do not use `llamaindex_base`
+
+`LlamaIndexBackend` fits stores whose LlamaIndex adapter owns the index: it embeds chunks,
+wraps them in `Document`s, and filters through `VectorStoreQuery` + `MetadataFilters`. The
+`elasticsearch` and `opensearch` backends deliberately use their raw Python clients instead:
+
+- They are hybrid engines: one query combines kNN vector search with BM25 text relevance
+  (`supports_hybrid_search`). `VectorStoreQuery` modes cannot express the engine-side score
+  fusion, per-field boosts or the lexical-only fallback these backends need.
+- Filters compile to the engine's native bool/term/range DSL, so the full typed contract
+  (`or`, `not`, `exists`, `contains`, date ranges) is honoured. The LlamaIndex
+  `MetadataFilters` translator (`filters.compile_llamaindex`) rejects `not`, `exists` and
+  `contains`, which would silently narrow what these engines can do.
+- Index mappings (dense-vector dimension, analyzers, lucene/faiss/nmslib engine choice,
+  shard settings) and bulk-write semantics are managed explicitly; the adapters hide them.
+- Elasticsearch and OpenSearch have separate client libraries and wire differences, so they
+  share a small raw-client base (`SearchEngineBackend`) rather than a LlamaIndex one.
+
+Both client libraries are optional (`pip install 'huf[search-engines]'`); initialising either
+backend without its client raises an error carrying the install hint.

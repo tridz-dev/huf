@@ -62,7 +62,7 @@ class OpenSearchBackend(SearchEngineBackend):
 			frappe.throw(
 				_(
 					"opensearch-py is required for opensearch knowledge sources. "
-					"Install it with: pip install 'opensearch-py>=2.4'"
+					"Install it with: pip install 'opensearch-py>=2.4,<4' (or the huf extra: pip install 'huf[search-engines]')"
 				)
 			)
 

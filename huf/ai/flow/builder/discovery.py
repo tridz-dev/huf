@@ -193,9 +193,19 @@ def list_node_types(category: str | None = None) -> dict:
 	for type_id, node_type in sorted(registered_types().items()):
 		if type_id not in known:
 			items.append(_app_type_summary(node_type))
-	items.sort(key=lambda item: item["type"])  # one stable order across built-in and app-supplied types
+	items.sort(key=lambda item: item["type"])
 	if category:
-		items = [item for item in items if item["category"] == category]
+		categories = sorted({item["category"] for item in items})
+		wanted = str(category).strip().lower()
+		matched = [item for item in items if item["category"].lower() == wanted]
+		if not matched:
+			frappe.throw(
+				_("Unknown step category '{0}'. Valid categories: {1}. Omit category to list every step type.").format(
+					category, ", ".join(categories)
+				),
+				frappe.ValidationError,
+			)
+		items = matched
 	return _result(items[:MAX_ROWS], truncated=len(items) > MAX_ROWS)
 
 

@@ -8,6 +8,7 @@ documents and permissions, the scheduler tick, Flow Run dedup query, flow_webhoo
 
 import json
 import unittest
+from unittest.mock import patch
 from datetime import datetime
 from pathlib import Path
 
@@ -118,7 +119,8 @@ class TestDocEventIndex(unittest.TestCase):
 
 class TestNodeSchemas(unittest.TestCase):
 	def setUp(self):
-		self.out = flow_api.build_node_schemas(SCHEMA)
+		with patch("huf.ai.flow.parallel.safety.parallel_enabled", return_value=False):
+			self.out = flow_api.build_node_schemas(SCHEMA)
 
 	def test_all_flow_node_types_advertised(self):
 		defs = SCHEMA["$defs"]

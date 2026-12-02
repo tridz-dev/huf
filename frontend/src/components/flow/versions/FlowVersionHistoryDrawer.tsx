@@ -24,6 +24,14 @@ interface Props {
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong');
 
+/** A readable local date and time, or the raw text when it is not a date. */
+function formatPublishedAt(value?: string | null): string | null {
+  if (!value) return null;
+  const d = new Date(value.includes('T') ? value : value.replace(' ', 'T'));
+  if (Number.isNaN(d.getTime())) return value;
+  return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
 /** Publication history of a flow: compare any version with the current flow, restore it to the draft, or roll back and publish it. */
 export function FlowVersionHistoryDrawer({ flowId, open, onOpenChange, canManage, onApplied, stepName }: Props) {
   const [versions, setVersions] = useState<FlowVersionSummary[] | null>(null);
@@ -116,9 +124,9 @@ export function FlowVersionHistoryDrawer({ flowId, open, onOpenChange, canManage
                     onClick={() => void compare(v.version_number)}
                   >
                     <span className="font-medium">Version {v.version_number}</span>
-                    {v.rolled_back_from != null && <span className="text-muted-foreground"> (rollback of {v.rolled_back_from})</span>}
+                    {Boolean(v.rolled_back_from) && <span className="text-muted-foreground"> (rollback of {v.rolled_back_from})</span>}
                     <span className="block text-xs text-muted-foreground">
-                      {[v.published_by, v.published_at, v.node_count != null ? `${v.node_count} steps` : null].filter(Boolean).join(' · ')}
+                      {[v.published_by, formatPublishedAt(v.published_at), v.node_count != null ? `${v.node_count} steps` : null].filter(Boolean).join(' · ')}
                     </span>
                     {v.note && <span className="block text-xs">{v.note}</span>}
                   </button>
