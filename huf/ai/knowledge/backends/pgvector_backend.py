@@ -10,6 +10,8 @@ from typing import Any, ClassVar
 import frappe
 from frappe import _
 
+from huf.ai.knowledge.library.external_errors import DB_EXTENSION, database_reason
+
 from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
 from .llamaindex_base import LLAMAINDEX_AVAILABLE, LlamaIndexBackend
 
@@ -252,13 +254,9 @@ class PGVectorBackend(LlamaIndexBackend, KnowledgeBackend):
 			with engine.begin() as conn:
 				conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
 		except Exception as exc:
-			frappe.throw(
-				_(
-					"Unable to ensure PostgreSQL pgvector extension. "
-					"Create it manually with `CREATE EXTENSION IF NOT EXISTS vector;` "
-					"or grant the database user permission. Error: {0}"
-				).format(str(exc))
-			)
+			# Plain sentence only: the driver text names the host, port and user.
+			frappe.logger().warning(f"PGVector extension check failed: {type(exc).__name__}")
+			frappe.throw(database_reason(exc) or DB_EXTENSION)
 
 	def _build_chunk_metadata(self, chunk: dict[str, Any], chunk_id: str) -> dict[str, Any]:
 		return {

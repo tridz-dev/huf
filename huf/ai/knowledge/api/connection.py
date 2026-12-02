@@ -12,7 +12,10 @@ from huf.ai.knowledge.api.secret_mask import PLACEHOLDER, is_secret_key, is_serv
 from huf.ai.knowledge.api.safe_input import parse_int_arg, parse_json_arg, run_with_deadline
 from huf.ai.knowledge.backends import get_backend
 from huf.ai.knowledge.indexer import _build_backend_config
+from huf.ai.knowledge.library.allowlist import fresh_allowed_hosts
+from huf.ai.knowledge.library.external_errors import database_reason
 from huf.ai.knowledge.library.reasons import friendly_reason
+from huf.ai.knowledge.library.readonly_probes import PROBES
 
 PROBE_SOURCE = "connectiontest"
 GENERIC = "Could not connect. Check the connection details and try again."
@@ -79,6 +82,8 @@ def _readonly_probe(ktype: str, config: dict) -> tuple[bool, str] | None:
 		client = chromadb.HttpClient(host=config["host"], port=config["port"], ssl=config.get("ssl", False))
 		client.heartbeat()
 		return True, "Healthy"
+	if ktype in PROBES:
+		return PROBES[ktype](config)
 	if ktype == "pinecone":
 		from pinecone import Pinecone
 
@@ -102,6 +107,7 @@ def _allowed_hosts() -> set[str]:
 	raw = frappe.conf.get("huf_knowledge_allowed_hosts") or []
 	if isinstance(raw, str):
 		raw = [h for h in raw.replace(",", " ").split() if h]
+	raw = [*raw, *fresh_allowed_hosts()]  # the file is read fresh, so set-config needs no restart
 	return {str(h).strip().lower() for h in raw if str(h).strip()}
 
 
@@ -200,5 +206,5 @@ def test_connection(values) -> dict:
 		ok, message = False, strip_html(str(exc))[:200] or GENERIC
 	except Exception as exc:  # noqa: BLE001 - surfaced as a friendly sentence
 		frappe.clear_messages()
-		ok, message = False, _plain(str(exc))
+		ok, message = False, (database_reason(exc) if ktype == "pgvector" else None) or _plain(str(exc))
 	return {"ok": bool(ok), "ms": int((time.monotonic() - started) * 1000), "message": message}

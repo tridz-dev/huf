@@ -2,6 +2,8 @@
 
 import re
 
+from huf.ai.knowledge.library.external_errors import DB_REASONS, database_reason, looks_like_postgres
+
 # (pattern, reason) checked in order against the lower-cased raw message.
 NO_PROVIDER = "Choose an AI provider for this embedding model."
 MODEL_NOT_FOUND = "That embedding model was not found for this provider."
@@ -46,7 +48,7 @@ SEARCH_NOT_FOUND = "The search index was not found. Rebuild the search index."
 SEARCH_UNREACHABLE = "The search store is not reachable right now."
 SEARCH_BUSY = "The search store is busy. Try again in a moment."
 SEARCH_FAILED = "This source could not be searched right now. Try again in a moment."
-SEARCH_REASONS = frozenset({SEARCH_AUTH, SEARCH_NOT_FOUND, SEARCH_UNREACHABLE, SEARCH_BUSY, SEARCH_FAILED, DIMENSION_MISMATCH})
+SEARCH_REASONS = DB_REASONS | frozenset({SEARCH_AUTH, SEARCH_NOT_FOUND, SEARCH_UNREACHABLE, SEARCH_BUSY, SEARCH_FAILED, DIMENSION_MISMATCH})
 
 # (pattern, reason) for a failed search, checked in order. Never echo the raw text.
 _SEARCH_PATTERNS: list[tuple[str, str]] = [
@@ -70,6 +72,8 @@ def search_reason(exc: BaseException | str) -> str:
 	"""Plain reason a search failed. The one mapper for search, the agent tool and the library card."""
 	text = exc if isinstance(exc, str) else f"{type(exc).__name__} {exc}"
 	low = text.lower()
+	if looks_like_postgres(low) and (db := database_reason(text)):
+		return db
 	for pattern, reason in _SEARCH_PATTERNS:
 		if re.search(pattern, low):
 			return reason
