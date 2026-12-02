@@ -11,16 +11,14 @@ from huf.ai.flow.parallel import status
 
 class TestParallelStatus(unittest.TestCase):
 	def test_returns_only_the_boolean(self):
-		with patch("huf.ai.flow.app_scope.api_guards.guard_huf_only"), patch.object(
-			frappe.session, "user", "someone@example.com"
-		):
+		with patch("huf.ai.flow.app_scope.api_guards.guard_huf_only"), patch("frappe.has_permission", return_value=True):
 			for flag in (True, False):
 				with patch.object(status, "parallel_enabled", return_value=flag):
 					self.assertEqual(status.get_parallel_status(), {"enabled": flag})
 
-	def test_guest_is_refused(self):
-		with patch("huf.ai.flow.app_scope.api_guards.guard_huf_only"), patch.object(frappe.session, "user", "Guest"):
-			with self.assertRaises(frappe.AuthenticationError):
+	def test_user_without_flow_read_is_refused(self):
+		with patch("huf.ai.flow.app_scope.api_guards.guard_huf_only"), patch("frappe.has_permission", return_value=False):
+			with self.assertRaises(frappe.PermissionError):
 				status.get_parallel_status()
 
 	def test_is_whitelisted_without_guest_access(self):
