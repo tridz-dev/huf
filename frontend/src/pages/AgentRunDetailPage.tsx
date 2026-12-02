@@ -19,22 +19,8 @@ import { getAgentRunStatusVariant } from '@/utils/status';
 import { getRunContextMetrics } from '@/services/runContextMetricsApi';
 import type { RunContextMetricsResponse } from '@/types/runContextMetrics.types';
 import { ContextBar } from '@/components/ui/context-bar';
-import {
-  ColumnDef,
-  flexRender,
-  getCoreRowModel,
-  getSortedRowModel,
-  SortingState,
-  useReactTable,
-} from '@tanstack/react-table';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
+import { ColumnDef, flexRender, getCoreRowModel, getSortedRowModel, SortingState, useReactTable } from '@tanstack/react-table';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { getFlowStepLabels } from '@/services/flowApi';
 import { ContextStat, CopyableTextPanel, DefinitionColumn, DefinitionRow } from '@/components/executions/RunDetailParts';
 import { RunTraceSection } from '@/components/trace/RunTraceSection';
