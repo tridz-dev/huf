@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getTrace, type TraceContract, type TraceRunDoctype } from '@/services/traceApi';
+import { getTrace, type TraceContract, type TraceRunDoctype } from '@/services/trace/traceApi';
 
 export interface UseTraceResult {
   trace: TraceContract | null;

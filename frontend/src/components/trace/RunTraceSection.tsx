@@ -1,6 +1,6 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { useTrace } from '@/hooks/useTrace';
-import type { TraceRunDoctype } from '@/services/traceApi';
+import { useTrace } from '@/components/trace/useTrace';
+import type { TraceRunDoctype } from '@/services/trace/traceApi';
 import { TraceViewer } from './TraceViewer';
 
 /** Trace card for a run page. Renders nothing when the trace API is unavailable so the old views stay. */
