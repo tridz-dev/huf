@@ -45,4 +45,7 @@ def fuse_rows(vector_ids: list, keyword_ids: list, use_keyword: bool) -> list:
 
 def similarity_from_distance(distance: float | None) -> float:
 	"""Same 0..1 scale as the sqlite_vec and faiss backends, so min-score means the same thing."""
-	return 1.0 / (1.0 + float(distance or 0.0))
+	# Unknown distance (no vector row) must not read as a perfect match and slip past min-score.
+	if distance is None:
+		return 0.0
+	return 1.0 / (1.0 + float(distance))

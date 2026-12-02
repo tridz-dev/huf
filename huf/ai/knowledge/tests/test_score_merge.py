@@ -34,6 +34,17 @@ class TestMergeRank(unittest.TestCase):
 		out = merge_rank(rows("a", [0.2, 0.9]), ["a", "b"])
 		self.assertEqual([r["score"] for r in out], [0.9, 0.2])
 
+	def test_backend_rank_beats_raw_score_within_a_source(self):
+		# sqlite_hybrid fuses keyword hits ahead of a higher-similarity row; the score must not undo it.
+		r = rows("a", [0.4, 0.6, 0.5])
+		for i, row in enumerate(r):
+			row["backend_rank"] = i
+		self.assertEqual([x["chunk_id"] for x in merge_rank(r, ["a"])], ["a0", "a1", "a2"])
+		b = rows("b", [0.9])
+		b[0]["backend_rank"] = 0
+		out = merge_rank(r + b, ["a", "b"])
+		self.assertEqual([x["chunk_id"] for x in out if x["source"] == "a"], ["a0", "a1", "a2"])
+
 	def test_within_source_order_preserved(self):
 		out = merge_rank(rows("a", [3, 2, 1]) + rows("b", [0.3, 0.2]), ["a", "b"])
 		self.assertEqual([r["chunk_id"] for r in out if r["source"] == "a"], ["a0", "a1", "a2"])

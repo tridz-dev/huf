@@ -56,7 +56,7 @@ class TestFuseRows(unittest.TestCase):
 
 	def test_similarity_scale(self):
 		self.assertEqual(hf.similarity_from_distance(0.0), 1.0)
-		self.assertEqual(hf.similarity_from_distance(None), 1.0)
+		self.assertEqual(hf.similarity_from_distance(None), 0.0)
 		self.assertAlmostEqual(hf.similarity_from_distance(1.0), 0.5)
 
 

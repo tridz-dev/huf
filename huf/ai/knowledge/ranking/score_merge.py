@@ -43,7 +43,12 @@ def merge_rank(rows: list[dict], source_order: list[str] | None = None, score_ki
 	for row in rows:
 		by_source.setdefault(row["source"], []).append(row)
 	for group in by_source.values():
-		group.sort(key=_raw, reverse=True)
+		# A backend that ranks by something other than its displayed score (sqlite_hybrid: fused order,
+		# similarity score) tags rows with "backend_rank"; keep that order instead of re-sorting.
+		if group and all("backend_rank" in r for r in group):
+			group.sort(key=lambda r: r["backend_rank"])
+		else:
+			group.sort(key=_raw, reverse=True)
 	if len(by_source) <= 1:
 		return [r for g in by_source.values() for r in g]
 

@@ -130,7 +130,7 @@ def run_search(
 			threshold = _per_source(min_score, source_name)
 			labels = _input_labels(source_name) if document_filter else {}
 
-			for result in backend.search(query, top_k=top_k, filters=filters):
+			for backend_rank, result in enumerate(backend.search(query, top_k=top_k, filters=filters)):
 				info["hits"] += 1
 				if document_filter and not _matches_document_filter(result, document_filter, labels):
 					dropped_by_filter += 1
@@ -143,6 +143,7 @@ def run_search(
 					"source": source_name,
 					"metadata": result.metadata,
 					"ref": _chunk_ref(result),
+					"backend_rank": backend_rank,
 				}
 				if threshold is not None and (result.score or 0) < float(threshold):
 					excluded.append(row)
@@ -159,6 +160,8 @@ def run_search(
 	for info in per_source:
 		info["kept"] = sum(1 for r in kept if r["source"] == info["source"])
 	kept = merge_rank(kept, sources)
+	for row in kept + excluded:
+		row.pop("backend_rank", None)
 	excluded.sort(key=lambda x: x["score"], reverse=True)
 	return {
 		"results": kept[:top_k],
