@@ -129,9 +129,9 @@ def _unb64(text: str) -> bytes:
 
 
 def lease_key() -> bytes:
-	from huf.ai.runtime.core.manifest import derive_key
-
 	from frappe.utils.password import get_encryption_key
+
+	from huf.ai.runtime.core.manifest import derive_key
 
 	return derive_key(get_encryption_key(), 1, info=b"huf-runner-lease-v1")
 
