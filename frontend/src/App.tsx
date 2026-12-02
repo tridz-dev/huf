@@ -28,6 +28,7 @@ import { CommandPalette } from './components/CommandPalette';
 import { isEmbedPath } from './embed/bridge';
 import { EMBED_PATHS, EmbedRoute } from './embed/EmbedRoute';
 
+const EvalDashboardPage = lazy(() => import('./pages/EvalDashboardPage'));
 const HomePage = lazy(() => import('./pages/HomePage'));
 const AppsPage = lazy(() => import('./pages/AppsPage'));
 const AgentsPage = lazy(() => import('./pages/AgentsPage'));
@@ -578,6 +579,18 @@ function AppShell() {
                 <UnifiedLayout>
                   <Suspense fallback={<PageLoader />}>
                     <Executions />
+                  </Suspense>
+                </UnifiedLayout>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/evaluations"
+            element={
+              <ProtectedRoute>
+                <UnifiedLayout>
+                  <Suspense fallback={<PageLoader />}>
+                    <EvalDashboardPage />
                   </Suspense>
                 </UnifiedLayout>
               </ProtectedRoute>
