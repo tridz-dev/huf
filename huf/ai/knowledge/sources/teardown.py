@@ -65,6 +65,7 @@ def run_teardown(snapshot: dict) -> list[str]:
 			from huf.ai.knowledge.backends import get_backend
 
 			backend = get_backend(snapshot["knowledge_type"])()
+			backend.create_index_if_missing = False  # destroying must never create a store
 			backend.initialize(name, snapshot["config"])
 			backend.destroy()
 		except Exception as exc:
