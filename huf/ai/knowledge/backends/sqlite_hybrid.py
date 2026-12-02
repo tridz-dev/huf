@@ -8,7 +8,7 @@ except ImportError:
     import sqlite3
 import uuid
 from contextlib import contextmanager
-from typing import Any, Dict, List, Optional
+from typing import Any, Optional
 
 import frappe
 from frappe import _
@@ -17,8 +17,8 @@ from frappe.utils import get_files_path
 from . import ChunkResult, KnowledgeBackend
 from .fts_query import build_fts_query
 from huf.ai.knowledge.ranking.hybrid_fusion import (
-	KEYWORD_RRF_WEIGHT,  # noqa: F401  (re-exported for callers/tests)
-	VECTOR_RRF_WEIGHT,  # noqa: F401
+	KEYWORD_RRF_WEIGHT,
+	VECTOR_RRF_WEIGHT,
 	fuse_rows,
 	keyword_gate_open,
 	similarity_from_distance,
@@ -106,7 +106,7 @@ class SQLiteHybridBackend(KnowledgeBackend):
 		self.dimension = 1536
 		self._config = {}
 
-	def initialize(self, knowledge_source: str, config: Dict[str, Any]) -> None:
+	def initialize(self, knowledge_source: str, config: dict[str, Any]) -> None:
 		self.knowledge_source = knowledge_source
 		self._config = config
 		self.dimension = int(config.get("vector_dimension") or 1536)
@@ -175,7 +175,7 @@ class SQLiteHybridBackend(KnowledgeBackend):
 		except Exception as exc:
 			frappe.throw(_("Failed to load sqlite-vec extension: {0}").format(exc))
 
-	def add_chunks(self, chunks: List[Dict[str, Any]]) -> int:
+	def add_chunks(self, chunks: list[dict[str, Any]]) -> int:
 		if not chunks:
 			return 0
 
@@ -255,8 +255,8 @@ class SQLiteHybridBackend(KnowledgeBackend):
 		self,
 		query: str,
 		top_k: int = 5,
-		filters: Optional[Dict[str, Any]] = None,
-	) -> List[ChunkResult]:
+		filters: dict[str, Any] | None = None,
+	) -> list[ChunkResult]:
 		if not query or not query.strip():
 			return []
 
@@ -283,9 +283,9 @@ class SQLiteHybridBackend(KnowledgeBackend):
 				WHERE v.embedding MATCH ? AND k = {CANDIDATES} {where_sql}
 				ORDER BY v.distance ASC
 				""",
-				[json.dumps(query_embedding)] + filter_values,
+				[json.dumps(query_embedding), *filter_values],
 			).fetchall()
-			kw_ids: List[int] = []
+			kw_ids: list[int] = []
 			if fts_query is not None:
 				# ORDER BY before LIMIT: keep the best BM25 matches, not an arbitrary 100.
 				kw_ids = [
@@ -298,7 +298,7 @@ class SQLiteHybridBackend(KnowledgeBackend):
 						ORDER BY bm25_score ASC
 						LIMIT {CANDIDATES}
 						""",
-						[fts_query] + filter_values,
+						[fts_query, *filter_values],
 					).fetchall()
 				]
 			distances = {r["rowid"]: r["distance"] for r in vec_rows}
@@ -307,7 +307,7 @@ class SQLiteHybridBackend(KnowledgeBackend):
 			return self._chunk_results(conn, order, distances)
 
 	@staticmethod
-	def _filter_sql(filters: Optional[Dict[str, Any]]):
+	def _filter_sql(filters: dict[str, Any] | None):
 		"""(join, extra where, values). Filters are applied inside both candidate queries."""
 		if not filters:
 			return "", "", []
@@ -325,9 +325,9 @@ class SQLiteHybridBackend(KnowledgeBackend):
 		return "JOIN chunks c ON c.rowid = v.rowid", " AND " + " AND ".join(clauses), values
 
 	@staticmethod
-	def _distances_for(conn, query_embedding, rowids: List[int]) -> Dict[int, float]:
+	def _distances_for(conn, query_embedding, rowids: list[int]) -> dict[int, float]:
 		"""Vector distance for keyword-only hits that fell outside the vector candidates."""
-		out: Dict[int, float] = {}
+		out: dict[int, float] = {}
 		for rid in rowids:
 			row = conn.execute(
 				"SELECT vec_distance_L2(embedding, ?) AS d FROM chunks_vec WHERE rowid = ?",
@@ -338,15 +338,15 @@ class SQLiteHybridBackend(KnowledgeBackend):
 		return out
 
 	@staticmethod
-	def _chunk_results(conn, order: List[int], distances: Dict[int, float]) -> List[ChunkResult]:
-		results: List[ChunkResult] = []
+	def _chunk_results(conn, order: list[int], distances: dict[int, float]) -> list[ChunkResult]:
+		results: list[ChunkResult] = []
 		for rid in order:
 			row = conn.execute(
 				"SELECT chunk_id, text, source_title, input_id, metadata FROM chunks WHERE rowid = ?", (rid,)
 			).fetchone()
 			if row is None:
 				continue
-			metadata: Dict[str, Any] = {}
+			metadata: dict[str, Any] = {}
 			if row["metadata"]:
 				try:
 					metadata = json.loads(row["metadata"])
@@ -386,7 +386,7 @@ class SQLiteHybridBackend(KnowledgeBackend):
 		remove_sqlite_files(self.db_path)
 
 
-	def get_stats(self) -> Dict[str, Any]:
+	def get_stats(self) -> dict[str, Any]:
 		stats = {
 			"chunk_count": 0,
 			"input_count": 0,

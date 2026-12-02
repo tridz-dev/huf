@@ -42,10 +42,10 @@ def test_single_source_keeps_score_and_mixed_drops_it():
 
 def test_playground_per_source_carries_contract_fields():
 	stats = {"per_source": [
-		{"source": "F", "knowledge_type": "faiss", "skipped": None},
-		{"source": "H", "knowledge_type": "sqlite_hybrid", "skipped": None},
-		{"source": "K", "knowledge_type": "sqlite_fts", "skipped": None},
-		{"source": "C", "knowledge_type": "chroma", "skipped": None},
+		{"source": "F", "knowledge_type": "faiss", "skipped": None, "latency_ms": 1},
+		{"source": "H", "knowledge_type": "sqlite_hybrid", "skipped": None, "latency_ms": 1},
+		{"source": "K", "knowledge_type": "sqlite_fts", "skipped": None, "latency_ms": 1},
+		{"source": "C", "knowledge_type": "chroma", "skipped": None, "latency_ms": 1},
 	]}
 	with patch.object(playground.frappe, "has_permission", return_value=True), patch.object(
 		playground, "run_search", return_value={"results": [], "excluded": [], "stats": stats}
