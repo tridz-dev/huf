@@ -69,6 +69,12 @@ interface SchemaFieldProps {
   control: ReturnType<typeof useFormContext<KnowledgeSourceFormValues>>['control'];
 }
 
+/** Browsers reject fractions without a step: 0..1 ranges (alpha) step by 0.05, other fractional defaults accept any. */
+function numberStep(entry: AdvancedConfigSchemaEntry): number | 'any' | undefined {
+  if (entry.max !== undefined && entry.max <= 1) return 0.05;
+  return typeof entry.default === 'number' && !Number.isInteger(entry.default) ? 'any' : undefined;
+}
+
 function SchemaField({ entry, control }: SchemaFieldProps) {
   const watchedValues = useWatch({ control });
 
@@ -232,6 +238,7 @@ function NumberInput({ entry, value, onChange }: { entry: AdvancedConfigSchemaEn
           type="number"
           min={entry.min}
           max={entry.max}
+          step={numberStep(entry)}
           placeholder={hasDefault ? String(entry.default) : undefined}
           value={raw}
           onChange={(e) => {
