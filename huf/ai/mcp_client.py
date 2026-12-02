@@ -39,6 +39,7 @@ from huf.ai.mcp_support.errors import (
     _is_retryable_status,
     _is_timeout_error,
 )
+from huf.ai.mcp_support.sync_helpers import MCPToolError, call_mcp_tool_sync, extract_tool_payload  # noqa: F401
 from huf.ai.transaction import commit_if_background
 
 if TYPE_CHECKING:

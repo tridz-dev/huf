@@ -14,7 +14,11 @@
         "token_budget",
         "min_score",
         "search_mode",
-        "description"
+        "description",
+        "rerank_enabled",
+        "expand_parents",
+        "auto_filter",
+        "auto_filter_fallback"
     ],
     "fields": [
         {
@@ -84,6 +88,35 @@
             "fieldname": "description",
             "fieldtype": "Small Text",
             "label": "Description"
+        },
+        {
+            "fieldname": "rerank_enabled",
+            "fieldtype": "Select",
+            "label": "Reranking",
+            "options": "\nOn\nOff",
+            "description": "Blank inherits the Knowledge Source setting; On/Off overrides it for this agent."
+        },
+        {
+            "fieldname": "expand_parents",
+            "fieldtype": "Select",
+            "label": "Parent Expansion",
+            "options": "\nOn\nOff",
+            "description": "Blank inherits the Knowledge Source setting (Parent-Child sources expand to parent text); Off disables expansion for this agent."
+        },
+        {
+            "default": "0",
+            "fieldname": "auto_filter",
+            "fieldtype": "Check",
+            "label": "Infer Metadata Filters",
+            "description": "Mandatory retrieval only: ask the model to derive metadata filters from the question. Inferred filters are validated against the source schema and never replace permission scope. Off by default."
+        },
+        {
+            "default": "1",
+            "fieldname": "auto_filter_fallback",
+            "fieldtype": "Check",
+            "label": "Retry Unfiltered When Filters Match Nothing",
+            "depends_on": "eval:doc.auto_filter",
+            "description": "If an inferred filter returns no chunks, retry the search without it so a wrong guess cannot hide the answer."
         }
     ],
     "grid_page_length": 50,

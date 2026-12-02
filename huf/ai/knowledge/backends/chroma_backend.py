@@ -7,8 +7,10 @@ from typing import Any
 
 import frappe
 
-from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
-from .llamaindex_base import LLAMAINDEX_AVAILABLE, LlamaIndexBackend
+from huf.ai.knowledge.filters import FilterCapabilities
+
+from . import BackendNotInitializedError, KnowledgeBackend
+from .llamaindex_base import COMPARISON_OPERATORS, LLAMAINDEX_AVAILABLE, LlamaIndexBackend
 
 try:
 	import chromadb
@@ -27,6 +29,10 @@ class ChromaBackend(LlamaIndexBackend, KnowledgeBackend):
 	"""
 
 	_backend_type = "chroma"
+	# Chroma `where`: comparison ops with numeric ranges, $and/$or, no NOT, shallow nesting.
+	_filter_capabilities = FilterCapabilities(
+		operators=COMPARISON_OPERATORS, max_depth=2, supports_or=True, typed_numeric=True,
+	)
 
 	@classmethod
 	def get_advanced_config_schema(cls) -> list[dict[str, Any]]:

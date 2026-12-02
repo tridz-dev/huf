@@ -54,6 +54,9 @@ def _delete_input(name: str, backend) -> None:
 	"""Remove an input's chunks, then the document (its own on_trash cleanup is deferred)."""
 	doc = frappe.get_doc("Knowledge Input", name)
 	backend.delete_chunks(name)
+	from huf.ai.knowledge.parent_store import delete_parents_for_input
+
+	delete_parents_for_input(name)
 	_run_other_trash_hooks(doc)
 	frappe.delete_doc("Knowledge Input", name, ignore_on_trash=True)
 
@@ -136,3 +139,22 @@ def get_input_chunks(knowledge_input: str, start: int = 0, limit: int = DEFAULT_
 		for i, c in enumerate(page)
 	]
 	return {"supported": True, "chunks": chunks, "total": int(total), "start": start, "limit": limit}
+
+
+@frappe.whitelist()
+def get_pipeline_status(knowledge_source: str) -> dict:
+	"""Pipeline version of a source and how many indexed inputs were processed with a different one."""
+	if not frappe.has_permission("Knowledge Source", "read", doc=knowledge_source):
+		_deny(_("Not permitted to read this Knowledge Source"))
+	from huf.ai.knowledge.pipeline.runner import is_stale, source_pipeline_hash
+
+	source = frappe.get_doc("Knowledge Source", knowledge_source)
+	current = source_pipeline_hash(source)
+	rows = frappe.get_all(
+		"Knowledge Input",
+		filters={"knowledge_source": knowledge_source, "status": "Indexed"},
+		fields=["name", "pipeline_config_hash"],
+		limit_page_length=0,
+	)
+	stale = [r.name for r in rows if is_stale(r.pipeline_config_hash, current)]
+	return {"pipeline_version": current, "stale_count": len(stale), "stale_inputs": stale[:100]}

@@ -7,7 +7,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
-VECTOR_KNOWLEDGE_TYPES = {"sqlite_vec", "chroma", "pgvector", "redis", "zvec", "weaviate", "faiss", "pinecone"}
+VECTOR_KNOWLEDGE_TYPES = {"sqlite_vec", "chroma", "pgvector", "redis", "zvec", "weaviate", "faiss", "pinecone", "qdrant", "elasticsearch", "opensearch"}
 
 PGVECTOR_DISTANCE_METRICS = {"cosine", "l2", "inner_product"}
 PGVECTOR_INDEX_TYPES = {"none", "hnsw", "ivfflat"}
@@ -38,13 +38,34 @@ class KnowledgeSource(Document):
 		data = super().as_dict(*args, **kwargs)
 		if data.get("advanced_config"):
 			data["advanced_config"] = mask_config(data["advanced_config"])
+		if data.get("external_secret"):
+			# Encrypted Password field: the client only ever sees a placeholder, never the stored credential.
+			data["external_secret"] = "*" * 8
 		return data
 
 	def validate(self):
 		self.validate_chunk_settings()
 		self.validate_vector_settings()
 		self.validate_pgvector_settings()
+		self.validate_external_http_settings()
+		self.validate_external_mcp_settings()
+		self.validate_rerank_settings()
+		self.validate_pipeline_stages()
+		self.validate_metadata_schema()
 		self._warn_if_embedding_changed()
+
+	def validate_metadata_schema(self):
+		from huf.ai.knowledge.api.metadata import apply_schema_to_doc
+
+		apply_schema_to_doc(self)
+
+	def validate_pipeline_stages(self):
+		from huf.ai.knowledge.pipeline.runner import source_pipeline_hash
+
+		try:
+			self.pipeline_version = source_pipeline_hash(self)
+		except ValueError as exc:
+			frappe.throw(_("Invalid ingestion pipeline: {0}").format(exc))
 
 	def set_defaults(self):
 		if not self.chunk_size:
@@ -53,6 +74,9 @@ class KnowledgeSource(Document):
 			self.chunk_overlap = 50
 		if not self.status:
 			self.status = "Pending"
+		if self.is_new() and not self.score_threshold_mode:
+			# New sources get comparable scores; existing rows stay blank (= raw).
+			self.score_threshold_mode = "normalized"
 		if self.knowledge_type == "pgvector":
 			if not self.pgvector_connection_mode:
 				self.pgvector_connection_mode = "External PostgreSQL"
@@ -70,6 +94,17 @@ class KnowledgeSource(Document):
 			frappe.throw(_("Chunk size must be at least 100 characters"))
 		if self.chunk_overlap and self.chunk_overlap >= self.chunk_size:
 			frappe.throw(_("Chunk overlap must be less than chunk size"))
+		if self.get("chunking_strategy") == "Parent-Child":
+			if not self.parent_chunk_size:
+				self.parent_chunk_size = 2048
+			if not self.child_chunk_size:
+				self.child_chunk_size = 512
+			if self.child_chunk_size < 50:
+				frappe.throw(_("Child chunk size must be at least 50"))
+			if self.parent_chunk_size <= self.child_chunk_size:
+				frappe.throw(_("Parent chunk size must be larger than child chunk size"))
+			if self.parent_chunk_size > 8192:
+				frappe.throw(_("Parent chunk size must be at most 8192"))
 
 	def validate_vector_settings(self):
 		if self.knowledge_type in VECTOR_KNOWLEDGE_TYPES:
@@ -89,6 +124,59 @@ class KnowledgeSource(Document):
 						"Or use sqlite_fts for keyword search."
 					)
 				)
+
+	def validate_rerank_settings(self):
+		if not self.get("rerank_enabled"):
+			return
+		if not self.get("rerank_model"):
+			frappe.throw(_("Rerank Model is required when reranking is enabled"))
+		min_score = self.get("rerank_min_score") or 0
+		if min_score < 0 or min_score > 1:
+			frappe.throw(_("Rerank Minimum Score must be between 0 and 1"))
+		if (self.get("rerank_candidates") or 0) > 200:
+			frappe.throw(_("Rerank Candidates cannot exceed 200"))
+		local = bool(
+			self.get("rerank_provider")
+			and frappe.db.get_value("AI Provider", self.rerank_provider, "is_local_llm")
+		)
+		if not local and not self.get("rerank_allow_external"):
+			frappe.throw(
+				_(
+					"Reranking sends chunk text to the rerank provider. Tick 'Allow Sending Chunks to "
+					"External Provider' or use a local provider."
+				)
+			)
+
+	def validate_external_http_settings(self):
+		if self.knowledge_type != "external_http":
+			return
+		import json
+
+		from huf.ai.knowledge.backends.external_http_backend import ExternalHTTPBackend
+
+		try:
+			config = json.loads(self.advanced_config or "{}")
+			ExternalHTTPBackend.validate_config(config)
+		except (ValueError, TypeError) as exc:
+			frappe.throw(_("Invalid External HTTP configuration: {0}").format(exc))
+		# Nothing is indexed locally, so a read-only source is queryable straight away.
+		if self.status in (None, "", "Pending"):
+			self.status = "Ready"
+
+	def validate_external_mcp_settings(self):
+		if self.knowledge_type != "external_mcp":
+			return
+		import json
+
+		from huf.ai.knowledge.backends.external_mcp_backend import ExternalMCPBackend
+
+		try:
+			config = json.loads(self.advanced_config or "{}")
+			ExternalMCPBackend.validate_config(config)
+		except (ValueError, TypeError) as exc:
+			frappe.throw(_("Invalid External MCP configuration: {0}").format(exc))
+		if self.status in (None, "", "Pending"):
+			self.status = "Ready"
 
 	def validate_pgvector_settings(self):
 		if self.knowledge_type != "pgvector":
@@ -313,6 +401,28 @@ def test_connection(knowledge_source: str):
 			results["pgvector"] = {"status": "ok", "chunk_count": stats.get("chunk_count", 0)}
 		except Exception as e:
 			results["pgvector"] = {"status": "error", "message": _safe_probe_message(e)}
+
+	if doc.knowledge_type == "external_http":
+		try:
+			from huf.ai.knowledge.backends.external_http_backend import ExternalHTTPBackend
+			from huf.ai.knowledge.indexer import _build_backend_config
+
+			backend = ExternalHTTPBackend()
+			backend.initialize(knowledge_source, _build_backend_config(doc))
+			ok, message = backend.test_connection()
+			results["external_http"] = {"status": "ok" if ok else "error", "message": message[:300]}
+		except Exception as e:
+			results["external_http"] = {"status": "error", "message": str(e)[:300]}
+
+	if doc.knowledge_type == "external_mcp":
+		try:
+			from huf.ai.knowledge.backends.external_mcp_backend import ExternalMCPBackend
+			from huf.ai.knowledge.indexer import _build_backend_config
+
+			ExternalMCPBackend().initialize(knowledge_source, _build_backend_config(doc))
+			results["external_mcp"] = {"status": "ok", "message": "MCP server found; configuration valid"}
+		except Exception as e:
+			results["external_mcp"] = {"status": "error", "message": str(e)[:300]}
 
 	# Test embedding config
 	if doc.embedding_model:

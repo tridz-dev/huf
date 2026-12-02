@@ -19,7 +19,6 @@ building, and health/supports hooks.
 
 import json
 import os
-import re
 import uuid
 from typing import Any
 
@@ -27,7 +26,25 @@ import frappe
 from frappe import _
 from frappe.utils import get_files_path
 
-from . import ChunkResult, KnowledgeBackend
+from huf.ai.knowledge.filters import (
+	FilterCapabilities,
+	_is_spec_dict,
+	check_supported,
+	combine_scope,
+)
+
+from .. import ChunkResult, KnowledgeBackend
+from .helpers import (  # noqa: F401  (re-exported: tests and chunk_listing import these from here)
+	VALID_FILTER_KEY,
+	ZVEC_FILTER_CAPABILITIES,
+	_FILTERABLE_FIELDS,
+	_METRIC_TYPES,
+	_RETURN_FIELDS,
+	_quote_filter_value,
+	_zvec_leaf_expression,
+	advanced_config_schema,
+	zvec_expression_from_spec,
+)
 
 try:
 	import zvec
@@ -35,44 +52,6 @@ try:
 	ZVEC_AVAILABLE = True
 except ImportError:
 	ZVEC_AVAILABLE = False
-
-
-# Filter field names must be plain identifiers; values are quoted separately.
-VALID_FILTER_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-
-# Fields returned by vector searches and mapped onto ChunkResult.
-_RETURN_FIELDS = [
-	"text",
-	"source_title",
-	"input_id",
-	"input_type",
-	"chunk_index",
-	"metadata_json",
-]
-
-# Scalar fields callers may filter on (all are declared in the schema).
-_FILTERABLE_FIELDS = {"source_title", "input_id", "input_type", "chunk_index"}
-
-_METRIC_TYPES = {"cosine": "COSINE", "l2": "L2", "ip": "IP"}
-
-
-def _quote_filter_value(value: Any) -> str:
-	"""Render a filter value as a safe zvec filter-expression literal.
-
-	Strings are wrapped in single quotes with embedded quotes backslash-
-	escaped (``o'brien`` -> ``'o\\'brien'``). zvec's filter lexer treats a
-	backslash as literal except when it precedes the closing quote, so a
-	string ending in a backslash cannot be represented and is rejected.
-	"""
-	if isinstance(value, bool):
-		return "true" if value else "false"
-	if isinstance(value, (int, float)):
-		return repr(value)
-	if not isinstance(value, str):
-		frappe.throw(_("zvec filter values must be strings, numbers, or booleans"))
-	if value.endswith("\\"):
-		frappe.throw(_("zvec filter values may not end with a backslash"))
-	return "'" + value.replace("'", "\\'") + "'"
 
 
 class ZvecBackend(KnowledgeBackend):
@@ -100,57 +79,7 @@ class ZvecBackend(KnowledgeBackend):
 
 	@classmethod
 	def get_advanced_config_schema(cls) -> list[dict[str, Any]]:
-		return [
-			{
-				"key": "zvec_metric_type",
-				"label": "Distance Metric",
-				"type": "select",
-				"default": "cosine",
-				"options": ["cosine", "l2", "ip"],
-				"help_text": (
-					"Similarity metric for the HNSW vector index. Choose based on how "
-					"your embedding model was trained (cosine works for most models). "
-					"Only applies when the collection is first created."
-				),
-			},
-			{
-				"key": "zvec_hnsw_m",
-				"label": "HNSW M",
-				"type": "number",
-				"default": 16,
-				"min": 2,
-				"max": 100,
-				"help_text": (
-					"Number of bi-directional links created for each node. Higher "
-					"improves recall at the cost of memory. Only applies when the "
-					"collection is first created."
-				),
-			},
-			{
-				"key": "zvec_hnsw_ef_construction",
-				"label": "HNSW ef_construction",
-				"type": "number",
-				"default": 200,
-				"min": 10,
-				"max": 2000,
-				"help_text": (
-					"Index-time candidate pool size. Higher improves index quality "
-					"and recall but slows indexing. Only applies when the collection "
-					"is first created."
-				),
-			},
-			{
-				"key": "zvec_hnsw_ef",
-				"label": "HNSW ef (query)",
-				"type": "number",
-				"default": 300,
-				"min": 1,
-				"max": 2000,
-				"help_text": (
-					"Query-time candidate pool size. Higher improves recall at the cost of query latency."
-				),
-			},
-		]
+		return advanced_config_schema()
 
 	def _check_dependencies(self) -> None:
 		if not ZVEC_AVAILABLE:
@@ -333,6 +262,14 @@ class ZvecBackend(KnowledgeBackend):
 			return 1.0 / (1.0 + raw_score)
 		return raw_score
 
+	def filter_capabilities(self) -> FilterCapabilities:
+		return ZVEC_FILTER_CAPABILITIES
+
+	def search_with_filter(self, query: str, top_k: int = 5, spec: Any = None, scope: Any = None):
+		combined = combine_scope(scope, spec)
+		check_supported(combined, self.filter_capabilities(), type(self).__name__)
+		return self._run_search(query, top_k, zvec_expression_from_spec(combined))
+
 	def search(
 		self,
 		query: str,
@@ -340,6 +277,11 @@ class ZvecBackend(KnowledgeBackend):
 		filters: dict[str, Any] | None = None,
 	) -> list[ChunkResult]:
 		"""Embed the query via HUF and run approximate nearest-neighbor search."""
+		if isinstance(filters, dict) and _is_spec_dict(filters):
+			return self.search_with_filter(query, top_k, filters)
+		return self._run_search(query, top_k, self._build_filter_expression(filters))
+
+	def _run_search(self, query: str, top_k: int, filter_expr: str | None) -> list[ChunkResult]:
 		if not query or not query.strip():
 			return []
 		if not self._initialized:
@@ -366,7 +308,6 @@ class ZvecBackend(KnowledgeBackend):
 			"topk": top_k,
 			"output_fields": list(_RETURN_FIELDS),
 		}
-		filter_expr = self._build_filter_expression(filters)
 		if filter_expr:
 			query_kwargs["filter"] = filter_expr
 
@@ -427,7 +368,7 @@ class ZvecBackend(KnowledgeBackend):
 			raise
 
 	def get_chunks(self, input_id: str, start: int = 0, limit: int = 20):
-		from .chunk_listing import zvec_chunks
+		from ..chunk_listing import zvec_chunks
 
 		return zvec_chunks(self, input_id, start, limit)
 

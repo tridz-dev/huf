@@ -6,6 +6,7 @@ import type { KnowledgeInputDoc } from '@/types/knowledge.types';
 import { itemReason, itemStatusLabel } from './import/ingestionLabels';
 import { inputOrigin, inputTitle } from './inputDisplay';
 import { IndexedText } from './source/IndexedText';
+import { DocumentMetadataEditor } from './source/DocumentMetadataEditor';
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -51,9 +52,11 @@ function OriginalLink({ input }: { input: KnowledgeInputDoc }) {
 interface DocumentDetailSheetProps {
   input: KnowledgeInputDoc | null;
   onOpenChange: (open: boolean) => void;
+  /** Write access; gates metadata editing. */
+  canWrite?: boolean;
 }
 
-export function DocumentDetailSheet({ input, onOpenChange }: DocumentDetailSheetProps) {
+export function DocumentDetailSheet({ input, onOpenChange, canWrite = false }: DocumentDetailSheetProps) {
   const reason = input ? itemReason(input) : '';
   return (
     <Sheet open={input !== null} onOpenChange={onOpenChange}>
@@ -76,6 +79,7 @@ export function DocumentDetailSheet({ input, onOpenChange }: DocumentDetailSheet
                 <OriginalLink input={input} />
               </Row>
             </dl>
+            <DocumentMetadataEditor key={input.name} knowledgeInput={input.name} value={input.metadata_json} canWrite={canWrite} />
             <IndexedText
               knowledgeInput={input.name}
               version={`${input.status}:${input.processed_at ?? ''}:${input.chunks_created ?? 0}`}
