@@ -1,5 +1,7 @@
+import importlib.util
 import json
 import time
+import unittest
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -9,6 +11,9 @@ from frappe.tests import IntegrationTestCase
 from huf.ai.observability import otel_export as ox
 from huf.ai.observability.ids import new_span_id, new_trace_id
 
+HAS_OTEL = importlib.util.find_spec("opentelemetry.sdk") is not None and importlib.util.find_spec(
+	"opentelemetry.exporter.otlp.proto.http"
+) is not None
 DT = "Agent Trace Span"
 PUBLIC = lambda host, port: [(2, 1, 6, "", ("93.184.216.34", 0))]  # noqa: E731
 
@@ -35,6 +40,7 @@ class Collect:
 		return SpanExportResult.SUCCESS if self.ok else SpanExportResult.FAILURE
 
 
+@unittest.skipUnless(HAS_OTEL, "optional huf[otel] extra not installed")
 class TestOtelMapping(IntegrationTestCase):
 	def test_genai_attributes(self):
 		a = ox.map_attributes(_row(), False)
@@ -115,6 +121,7 @@ class TestOtelEndpointSSRF(IntegrationTestCase):
 		self.assertEqual(ox.validate_endpoint("https://otel.example.com/v1/traces", resolver=PUBLIC), "https://otel.example.com/v1/traces")
 
 
+@unittest.skipUnless(HAS_OTEL, "optional huf[otel] extra not installed")
 class TestOtelExportJob(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.delete(DT)
