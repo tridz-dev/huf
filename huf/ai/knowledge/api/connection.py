@@ -19,6 +19,10 @@ FIELDS = (
 	"pgvector_connection_mode pgvector_table_name pgvector_distance_metric pgvector_index_type pgvector_host "
 	"pgvector_port pgvector_database pgvector_user pgvector_sslmode advanced_config chunk_size chunk_overlap"
 ).split()
+# Stored in this site's private files: nothing to connect to, and probing would create files on disk.
+LOCAL_TYPES = {"sqlite_fts", "sqlite_vec", "sqlite_hybrid", "faiss", "zvec"}
+# Advanced keys that would point a probe at a local path instead of a server.
+PATH_KEYS = {"persist_directory", "db_path", "path", "persist_dir"}
 
 
 def _plain(raw: str) -> str:
@@ -36,15 +40,20 @@ def test_connection(values) -> dict:
 	ktype = v.get("knowledge_type")
 	if not ktype:
 		frappe.throw(_("Choose a search database first"))
+	if ktype in LOCAL_TYPES or (ktype == "chroma" and (v.get("chroma_mode") or "File") != "Server"):
+		return {"ok": True, "ms": 0, "message": ""}
 	password = v.get("pgvector_password") or ""
 	adv = v.get("advanced_config")
+	if isinstance(adv, str):
+		adv = frappe.parse_json(adv) if adv.strip() else {}
+	adv = {k: val for k, val in (adv or {}).items() if k not in PATH_KEYS} if isinstance(adv, dict) else {}
 	src = SimpleNamespace(
 		name=PROBE_SOURCE,
 		chunk_size=int(v.get("chunk_size") or 512),
 		chunk_overlap=int(v.get("chunk_overlap") or 50),
 		get_password=lambda _f, _p=password: _p,
 		**{f: v.get(f) for f in FIELDS if f not in ("chunk_size", "chunk_overlap", "advanced_config")},
-		advanced_config=adv if isinstance(adv, str) else json.dumps(adv or {}),
+		advanced_config=json.dumps(adv),
 	)
 	started = time.monotonic()
 	try:
