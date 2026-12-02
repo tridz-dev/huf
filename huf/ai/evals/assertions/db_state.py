@@ -88,7 +88,7 @@ def _query(spec: dict) -> list:
 		doctype,
 		filters=spec.get("filters") or {},
 		fields=fields,
-		limit_page_length=MAX_ROWS,
+		limit_page_length=MAX_ROWS + 1,
 		order_by="name asc",
 	)
 
@@ -109,6 +109,8 @@ def db_state(spec, obs):
 	except (frappe.ValidationError, frappe.DoesNotExistError) as exc:
 		return AssertionResult("db_state", False, str(exc))
 	n = len(rows)
+	if n > MAX_ROWS and set(spec) & {"expect_count", "expect_max_count", "expect_fields"}:
+		return AssertionResult("db_state", False, f"more than {MAX_ROWS} rows matched; narrow the filters")
 	if "expect_count" in spec and n != spec["expect_count"]:
 		return AssertionResult("db_state", False, f"found {n} rows, expected {spec['expect_count']}")
 	if "expect_min_count" in spec and n < spec["expect_min_count"]:
