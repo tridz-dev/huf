@@ -10,6 +10,7 @@ import hashlib
 
 import frappe
 
+from .ingestion import upload_identity
 from .ingestion.bulk_dedupe import already_added
 from .bulk_runner import (
 	decide_idempotency,
@@ -69,6 +70,8 @@ def materialize(ingestion_name: str, entries: list) -> dict:
 				"Knowledge Input",
 				{"knowledge_source": source_name, "external_key": external_key},
 			)
+			if not existing_name:
+				existing_name = upload_identity.adopt_legacy_row(source_name, external_key, entry.get("file"))
 			existing_status = existing_checksum = None
 			if existing_name:
 				existing_status, existing_checksum = frappe.db.get_value(
@@ -104,6 +107,8 @@ def materialize(ingestion_name: str, entries: list) -> dict:
 				)
 				stats["skipped_unchanged"] += 1
 			elif decision == "reset_pending":
+				if upload_identity.is_name_key(external_key):
+					upload_identity.purge_stale_chunks(source_name, existing_name)
 				frappe.db.set_value(
 					"Knowledge Input",
 					existing_name,
