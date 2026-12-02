@@ -22,8 +22,8 @@ class AuthMode(str, Enum):
 	"""
 
 	SESSION = "session"
-	API_KEY = "api_key"  # noqa: not implemented yet
-	OAUTH = "oauth"  # noqa: not implemented yet
+	API_KEY = "api_key"
+	OAUTH = "oauth"
 
 
 @dataclass

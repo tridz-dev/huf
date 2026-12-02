@@ -41,12 +41,12 @@ def _resolve_switch_user(context: RequestContext, current_user: str):
 	"""Return the user `frappe.set_user` should switch to for this request,
 	or None if no switch is needed.
 
-	Only API-key-authenticated requests are switched: session-authenticated
+	Only API-key and OAuth-bearer requests are switched: session-authenticated
 	requests already carry the correct `frappe.session.user` from the
 	cookie lookup, and unauthenticated (Guest) requests to allow_guest
 	endpoints must keep `frappe.session.user == "Guest"`.
 	"""
-	if context.auth_mode == AuthMode.API_KEY and context.user and context.user != current_user:
+	if context.auth_mode in (AuthMode.API_KEY, AuthMode.OAUTH) and context.user and context.user != current_user:
 		return context.user
 	return None
 
@@ -140,6 +140,8 @@ class ApiV1Router(BaseRenderer):
 					return registry.handle_responses_stream(context)
 
 				data = handler(context)
+				if hasattr(data, "iter_encoded") or hasattr(data, "get_data"):
+					return data  # pre-built werkzeug Response (e.g. run-event SSE)
 				if route_def is not None and route_def.raw_response:
 					return self._render_raw(data)
 				return self._render_success(data, context.request_id)
