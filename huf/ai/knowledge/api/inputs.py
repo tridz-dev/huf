@@ -31,12 +31,9 @@ def _parse_names(inputs) -> list[str]:
 
 
 def _open_backend(source):
-	from huf.ai.knowledge.backends import get_backend
-	from huf.ai.knowledge.indexer import _build_backend_config
+	from huf.ai.knowledge.backend_factory import open_backend
 
-	backend = get_backend(source.knowledge_type)()
-	backend.initialize(source.name, _build_backend_config(source))
-	return backend
+	return open_backend(source)
 
 
 def _run_other_trash_hooks(doc) -> None:
