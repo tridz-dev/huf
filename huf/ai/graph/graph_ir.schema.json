@@ -588,6 +588,19 @@
                 "collect": {
                   "$ref": "#/$defs/Reference",
                   "description": "Reference (typically into a body node's output) evaluated once per item to build the foreach node's output list."
+                },
+                "mode": {
+                  "enum": [
+                    "sequential",
+                    "parallel"
+                  ],
+                  "description": "Flow profile only. sequential (default): one item after another. parallel: items run at once on worker threads (needs the Flow parallel setting; every body step must be a step that can run off the main thread)."
+                },
+                "max_concurrency": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10,
+                  "description": "Only with mode parallel: items running at once (default 4, at most 10)."
                 }
               }
             }
@@ -1324,6 +1337,9 @@
         },
         {
           "$ref": "#/$defs/ForeachNode"
+        },
+        {
+          "$ref": "#/$defs/ParallelNode"
         },
         {
           "$ref": "#/$defs/ValidateNode"

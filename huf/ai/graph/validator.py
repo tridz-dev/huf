@@ -141,12 +141,16 @@ FLOW_ONLY_NODE_TYPES: frozenset[str] = frozenset(
 	}
 ) | {"trigger.gateway", "trigger.whatsapp", "trigger.telegram"}  # chat triggers: huf/ai/flow/gateways
 
-# ``parallel`` is a Procedure-only node: Flow has no concurrent branches.
+# ``parallel`` is not in the static Flow set: a Flow may use it only while ``Agent Settings.flow_parallel_enabled`` is
+# on (T05-PR2), which :func:`get_flow_node_types` adds at validation time. Flag off, every Flow behaves as before.
 FLOW_NODE_TYPES: frozenset[str] = (PROCEDURE_NODE_TYPES - {"parallel"}) | FLOW_ONLY_NODE_TYPES
 
 def get_flow_node_types() -> frozenset[str]:
 	"""Built-in Flow step types plus those installed apps register through the ``huf_flow_nodes`` hook."""
-	return FLOW_NODE_TYPES | step_checks.registered_node_types()
+	types = FLOW_NODE_TYPES | step_checks.registered_node_types()
+	from huf.ai.flow.parallel.safety import parallel_enabled
+
+	return types | {"parallel"} if parallel_enabled() else types
 
 
 # Policy ceilings for contract.limits (requirement 6: "within policy", not merely "present").
@@ -237,6 +241,7 @@ def validate_graph(
 	errors.extend(_check_app_trigger_on_error(nodes))
 	errors.extend(_check_acyclic(graph, nodes_by_id))
 	errors.extend(check_parallel_nodes(nodes, nodes_by_id))
+	errors.extend(_check_parallel_mode(nodes, nodes_by_id, profile))
 	errors.extend(step_checks.check_tool_ids_literal(nodes))
 	errors.extend(step_checks.check_app_node_validators(nodes, profile))
 	errors.extend(_check_transform_ops(nodes))
@@ -261,6 +266,42 @@ def validate_graph(
 			errors.extend(_check_envelope_covers_closure(graph, envelope))
 
 	return ValidationResult(ok=not errors, profile=profile, errors=tuple(errors), envelope=envelope if not errors else None)
+
+
+def _check_parallel_mode(nodes: list[dict], nodes_by_id: dict[str, dict], profile: str) -> list[ValidationError]:
+	"""Flow ``parallel`` branches and ``foreach`` ``mode: parallel`` (T05-PR2): flag on, and only thread-safe steps inside.
+
+	A Procedure's foreach is always sequential; a ``parallel`` node in a Flow is already refused by the node-type
+	allow-list while the setting is off.
+	"""
+	from huf.ai.flow.parallel import safety
+
+	errors: list[ValidationError] = []
+	if profile != "flow":
+		for node in nodes:
+			if isinstance(node, dict) and safety.is_parallel_foreach(node):
+				errors.append(
+					ValidationError(
+						"PARALLEL_BRANCH_UNSAFE", node.get("id"), "config.mode",
+						"A loop in a procedure always runs one item at a time. Remove the parallel mode.",
+					)
+				)
+		return errors
+	if not safety.uses_parallel(nodes):
+		return errors
+	if not safety.parallel_enabled():
+		return [
+			ValidationError(
+				"PARALLEL_DISABLED", node.get("id"), "config.mode",
+				"Parallel loops are turned off. Ask an admin to turn on parallel flows, or use a plain loop.",
+			)
+			for node in nodes
+			if isinstance(node, dict) and safety.is_parallel_foreach(node)
+		]
+	return [
+		ValidationError("PARALLEL_BRANCH_UNSAFE", owner, field, message[:1].upper() + message[1:] + ".")
+		for owner, field, message in safety.check_branch_nodes(nodes, nodes_by_id)
+	]
 
 
 def validate_procedure_graph(graph: dict, **kwargs: Any) -> ValidationResult:

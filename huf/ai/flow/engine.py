@@ -77,6 +77,8 @@ from huf.ai.flow.engine_parts.state_nodes import (  # noqa: F401  moved out of t
 )
 from huf.ai.flow.integrations import friendly_tool_error
 from huf.ai.flow.extract.node import exec_llm_extract as _exec_llm_extract
+from huf.ai.flow.parallel import executor as parallel_exec
+from huf.ai.flow.parallel import safety as parallel_safety
 from huf.ai.flow.nodes import adapters, subflow
 from huf.ai.flow.nodes.routing.condition import exec_facts_condition
 from huf.ai.flow.nodes.error_handler import first_error, run_error_handler
@@ -1983,6 +1985,16 @@ def _exec_foreach(flow_run, node: dict, config: dict, settings: dict) -> dict:
 			"error": f'{step_ref(node, True)} got {len(items)} items, but its limit is {effective_cap}. Raise the limit or send fewer items.',
 		}
 
+	if config.get("mode") == parallel_safety.FOREACH_MODE_PARALLEL:
+		# Worker threads run only allow-listed steps; every DB access stays on this thread (see flow/parallel).
+		return parallel_exec.exec_parallel_foreach(
+			flow_run, node, config, ctx, items,
+			by_id=_flow_nodes_by_id(settings),
+			run_node=_pure_node_runner(settings),
+			is_cancelled=lambda: run_cancelled(flow_run.name),
+			enabled=parallel_safety.parallel_enabled,
+		)
+
 	body_ids = config.get("body") or []
 	collect_ref = config.get("collect")
 	on_item_error = config.get("on_item_error", "fail")
@@ -2024,6 +2036,46 @@ def _exec_foreach(flow_run, node: dict, config: dict, settings: dict) -> dict:
 
 	_persist_context(flow_run, ctx, settings)
 	return {"status": "success", "result": results, "output": results, "skipped": skipped}
+
+
+def _pure_node_runner(settings):
+	"""``run_node(node, branch_context)`` for the parallel executors: one allow-listed step over a private context.
+
+	Only :data:`parallel_safety.THREAD_SAFE_TYPES` are reachable; the run context is rebuilt around the branch's own
+	:class:`GraphContext`, and no ``flow_run`` is passed, so a step that reached for the run document would fail
+	closed instead of touching shared state from a worker thread.
+	"""
+	run_ctx = _run_context(settings)
+	base = dict(settings or {})
+	version = run_ctx.version if run_ctx is not None else None
+
+	def run_node(node, branch_ctx: GraphContext) -> dict:
+		executor = _PURE_EXECUTORS.get(node.get("type"))
+		if executor is None or node.get("type") not in parallel_safety.THREAD_SAFE_TYPES:
+			return {"status": "failed", "error": "This step cannot run inside a parallel branch."}
+		if is_turned_off(node):
+			return turned_off_result()
+		branch_settings = FlowRunContext(base, flow_run=None, version=version, context=branch_ctx)
+		try:
+			return executor(None, node, node.get("config") or {}, branch_settings)
+		except TemplateError as exc:
+			return {"status": "failed", "error": plain_error(str(exc))}
+
+	return run_node
+
+
+def _exec_parallel(flow_run, node: dict, config: dict, settings: dict):
+	"""Execute a ``parallel`` node: its branches run at once on worker threads (``Agent Settings.flow_parallel_enabled``)."""
+	run_ctx = _run_context(settings)
+	limits = ((run_ctx.definition.get("contract") or {}).get("limits") or {}) if run_ctx is not None else {}
+	return parallel_exec.exec_parallel(
+		flow_run, node, config, _context_of(flow_run, settings),
+		by_id=_flow_nodes_by_id(settings),
+		run_node=_pure_node_runner(settings),
+		is_cancelled=lambda: run_cancelled(flow_run.name),
+		enabled=parallel_safety.parallel_enabled,
+		limits=limits,
+	)
 
 
 def _exec_validate(flow_run, node: dict, config: dict, settings: dict) -> dict:
@@ -2140,6 +2192,7 @@ register_executor("human.approval", _exec_human_approval)
 register_executor("condition", _exec_condition)
 register_executor("transform", _exec_transform)
 register_executor("foreach", _exec_foreach)
+register_executor("parallel", _exec_parallel)
 register_executor("validate", _exec_validate)
 register_executor("output", _exec_output)
 register_executor("state.get", _exec_state_get)
@@ -2157,6 +2210,9 @@ register_executor("flow.call", _exec_flow_call)
 register_executor("knowledge.search", _exec_knowledge_search)
 register_executor("handoff", _exec_handoff)
 register_executor("llm.extract", _exec_llm_extract)
+
+#: The executors a parallel branch may call on a worker thread (see ``huf/ai/flow/parallel/safety.py``).
+_PURE_EXECUTORS = {"transform": _exec_transform, "condition": _exec_condition, "validate": _exec_validate}
 
 _NODE_TYPES = tuple(_NODE_EXECUTORS)
 

@@ -32,6 +32,7 @@ _NODE_DISPLAY = {
 	"split": ("Split / holdout", "Split", "control"),
 	"condition": ("Condition (IF)", "GitFork", "control"),
 	"foreach": ("Loop", "RotateCw", "control"),
+	"parallel": ("Run in parallel", "GitFork", "control"),
 	"validate": ("Validate", "ShieldCheck", "control"),
 	"output": ("End", "CheckCircle2", "control"),
 	"transform": ("Transform Data", "Repeat", "transform"),
@@ -191,11 +192,19 @@ def build_node_schemas(schema: dict | None = None) -> dict:
 	schema = schema or _graph_schema()
 	defs = schema["$defs"]
 	out: dict = {}
+	parallel_on = None  # read once, and only when the schema lists a parallel step
 	for entry in defs["FlowNode"]["oneOf"]:
 		node_def = defs[_ref_name(entry)]
 		node_type, config, forbids_next = _node_config_schema(node_def)
 		if not node_type:
 			continue
+		if node_type == "parallel":
+			if parallel_on is None:
+				from huf.ai.flow.parallel.safety import parallel_enabled
+
+				parallel_on = parallel_enabled()
+			if not parallel_on:  # flag off: the step type is not offered at all
+				continue
 		if node_type == "router.decision":
 			config = _with_decision(config)
 		out[node_type] = _descriptor(node_type, node_def.get("description"), config, forbids_next)
