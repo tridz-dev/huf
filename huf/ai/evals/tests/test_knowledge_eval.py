@@ -72,6 +72,20 @@ class TestEvaluateCase(unittest.TestCase):
 		self.assertEqual(ke.evaluate_case("q", exp, ["S"], search=lambda *a, **k: [res("1", "x", 1)])["status"], "Fail")
 		self.assertEqual(ke.evaluate_case("q", exp, ["S"], search=lambda *a, **k: [])["status"], "Pass")
 
+	def test_permission_error_passes_when_denial_expected(self):
+		def refuse(*a, **k):
+			raise frappe.PermissionError("no read on source")
+
+		exp = {"permission": {"expect": "denied"}}
+		self.assertEqual(ke.evaluate_case("q", exp, ["S"], search=refuse)["status"], "Pass")
+
+	def test_permission_error_still_raises_when_allowed_expected(self):
+		def refuse(*a, **k):
+			raise frappe.PermissionError("no read on source")
+
+		with self.assertRaises(frappe.PermissionError):
+			ke.evaluate_case("q", {"must_include": ["x"]}, ["S"], search=refuse)
+
 	def test_search_error_is_error(self):
 		def boom(*a, **k):
 			raise ValueError("down")

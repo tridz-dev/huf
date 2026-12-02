@@ -410,6 +410,9 @@ def apply_ops(graph: dict, ops: list, schemas: dict) -> tuple[dict, list[dict]]:
 	``schemas`` is ``build_node_schemas()``. Raises :class:`PatchError` (with the failing op's index) on the first
 	problem; the caller's ``graph`` is never modified, so a failed patch changes nothing.
 	"""
+	from huf.ai.flow.builder.ops_input import coerce_ops
+
+	ops = coerce_ops(ops)
 	if not isinstance(ops, list) or not ops:
 		raise PatchError("NO_OPS", "Send at least one operation.")
 	if len(ops) > MAX_OPS:

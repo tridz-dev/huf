@@ -31,8 +31,6 @@ dependencies = [
     "llama-index-vector-stores-postgres>=0.9.0",
     "llama-index-vector-stores-weaviate",
     "llama-index-vector-stores-qdrant>=0.3,<1",
-    "elasticsearch>=8.13,<9",
-    "opensearch-py>=2.4,<4",
     "llama-index-vector-stores-pinecone",
     "redisvl>=0.5",
     "zvec>=0.2.1",
@@ -72,6 +70,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Search-engine knowledge backends (huf/ai/knowledge/backends/elasticsearch_backend.py,
+# opensearch_backend.py). Imported lazily; the backends raise an install hint when missing.
+search-engines = [
+    "elasticsearch>=8.13,<9",
+    "opensearch-py>=2.4,<4",
+]
 # Realtime voice sidecar (huf/ai/voice/sidecar/app.py). Deliberately optional:
 # the sidecar is a standalone ASGI process an operator opts into running, not
 # something a normal huf install under gunicorn needs. Install with

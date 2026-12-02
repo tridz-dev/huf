@@ -20,12 +20,10 @@ from huf.ai.knowledge.filters import (
 	LEGACY_EQUALITY,
 	FilterCapabilities,
 	FilterSpec,
-	Group,
-	Leaf,
-	UnsupportedFilterError,
 	_is_spec_dict,
 	check_supported,
 	combine_scope,
+	compile_llamaindex,
 )
 
 from . import ChunkResult, KnowledgeBackend
@@ -35,9 +33,6 @@ try:
 	from llama_index.core.vector_stores import VectorStoreQuery
 	from llama_index.core.vector_stores.types import (
 		ExactMatchFilter,
-		FilterCondition,
-		FilterOperator,
-		MetadataFilter,
 		MetadataFilters,
 	)
 
@@ -195,83 +190,20 @@ class LlamaIndexBackend(KnowledgeBackend, ABC):
 	def _guard_filter_value(self, key: str, value: Any) -> None:
 		"""Hook: reject values the adapter cannot bind safely. Default: accept."""
 
-	def _llama_leaf(self, leaf: Leaf) -> Any:
-		"""Translate one typed leaf to LlamaIndex ``MetadataFilter`` objects."""
-		caps = self.filter_capabilities()
-		op, value = leaf.op, leaf.value
-		values = value if isinstance(value, tuple) else (value,)
-		for v in values:
-			if v is None:
-				raise UnsupportedFilterError(f"{self._backend_type} does not support null filter values")
-			self._guard_filter_value(leaf.field, v)
-		if op in ("gt", "gte", "lt", "lte", "between"):
-			for v in values:
-				if isinstance(v, str) and not caps.typed_date:
-					raise UnsupportedFilterError(
-						f"{self._backend_type} range filters require numeric values "
-						f"(got text for '{leaf.field}')"
-					)
-				if isinstance(v, bool):
-					raise UnsupportedFilterError("Range filters do not accept booleans")
-		key = leaf.field
-		if op == "eq":
-			return ExactMatchFilter(key=key, value=value)
-		if op in ("ne", "gt", "gte", "lt", "lte"):
-			operator = {
-				"ne": FilterOperator.NE, "gt": FilterOperator.GT, "gte": FilterOperator.GTE,
-				"lt": FilterOperator.LT, "lte": FilterOperator.LTE,
-			}[op]
-			return MetadataFilter(key=key, value=value, operator=operator)
-		if op == "between":
-			return MetadataFilters(
-				filters=[
-					MetadataFilter(key=key, value=value[0], operator=FilterOperator.GTE),
-					MetadataFilter(key=key, value=value[1], operator=FilterOperator.LTE),
-				],
-				condition=FilterCondition.AND,
-			)
-		if op in ("in", "nin"):
-			if getattr(self, "_emulate_in_filters", False):
-				# Adapter lacks IN/NIN: expand to OR of eq / AND of ne.
-				if op == "in":
-					return MetadataFilters(
-						filters=[ExactMatchFilter(key=key, value=v) for v in value],
-						condition=FilterCondition.OR,
-					)
-				return MetadataFilters(
-					filters=[MetadataFilter(key=key, value=v, operator=FilterOperator.NE) for v in value],
-					condition=FilterCondition.AND,
-				)
-			return MetadataFilter(
-				key=key, value=list(value),
-				operator=FilterOperator.IN if op == "in" else FilterOperator.NIN,
-			)
-		raise UnsupportedFilterError(f"{self._backend_type} does not support filter operator '{op}'")
-
-	def _llama_node(self, node: Any) -> Any:
-		if isinstance(node, Leaf):
-			return self._llama_leaf(node)
-		if node.kind == "not":
-			raise UnsupportedFilterError(f"{self._backend_type} does not support 'not' filters")
-		return MetadataFilters(
-			filters=[self._llama_node(c) for c in node.children],
-			condition=FilterCondition.AND if node.kind == "and" else FilterCondition.OR,
-		)
-
 	def _spec_to_llama_filters(self, spec: FilterSpec) -> MetadataFilters | None:
 		"""Translate the typed AST to ``MetadataFilters``, adding mandatory scope.
 
-		A flat AND of leaves stays a flat list (identical to the legacy output); OR
-		groups stay nested under the scope AND so they cannot escape it.
+		Delegates to :func:`huf.ai.knowledge.filters.compile_llamaindex`, the shared
+		translator for the filter contract.
 		"""
-		out: list[Any] = [ExactMatchFilter(key=k, value=v) for k, v in self._mandatory_scope_pairs()]
-		root = spec.root
-		if root is not None:
-			if isinstance(root, Group) and root.kind == "and":
-				out.extend(self._llama_node(c) for c in root.children)
-			else:
-				out.append(self._llama_node(root))
-		return MetadataFilters(filters=out) if out else None
+		return compile_llamaindex(
+			spec,
+			scope_pairs=self._mandatory_scope_pairs(),
+			backend=self._backend_type,
+			typed_date=self.filter_capabilities().typed_date,
+			emulate_in=bool(getattr(self, "_emulate_in_filters", False)),
+			guard=self._guard_filter_value,
+		)
 
 	def _build_search_filters(self, filters: Any) -> MetadataFilters | None:
 		"""Build LlamaIndex metadata filters for a search query.

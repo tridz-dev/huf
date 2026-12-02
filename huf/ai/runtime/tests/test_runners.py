@@ -133,7 +133,8 @@ class TestRunnerIntegration(unittest.TestCase):
 		secret = self.token.split(".", 1)[1]
 		row = frappe.db.get_value("Runner Token", self.token_id, "*", as_dict=True)
 		self.assertNotIn(secret, " ".join(str(v) for v in row.values()))
-		self.assertEqual(row.token_hash, rn.hash_secret(secret))
+		self.assertNotEqual(row.token_hash, rn.hash_secret(secret))
+		self.assertEqual(rn.unwrap_verifier(row.token_hash, row.token_id, rn._pepper()), rn.hash_secret(secret))
 		self.assertEqual(row.pool, self.pool)
 
 	def test_auth_ok_returns_pool_scope(self):

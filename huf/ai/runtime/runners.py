@@ -62,6 +62,38 @@ def hash_secret(secret: str) -> str:
 	return hashlib.sha256(secret.encode()).hexdigest()
 
 
+WRAP_PREFIX = "p1:"
+
+
+def _mask(pepper: bytes, token_id: str) -> bytes:
+	return hmac.new(pepper, b"huf-runner-verifier\x00" + token_id.encode(), hashlib.sha256).digest()
+
+
+def wrap_verifier(verifier_hex: str, token_id: str, pepper: bytes) -> str:
+	"""Store form of the HMAC key: XOR-masked with a server-side pepper keyed on token_id.
+
+	A database-only leak (or a SQL read of ``token_hash``) no longer yields a usable signing key;
+	the site secret is also required.
+	"""
+	raw = bytes.fromhex(verifier_hex)
+	return WRAP_PREFIX + bytes(a ^ b for a, b in zip(raw, _mask(pepper, token_id), strict=True)).hex()
+
+
+def unwrap_verifier(stored: str, token_id: str, pepper: bytes) -> str:
+	"""Inverse of ``wrap_verifier``; legacy un-prefixed values pass through (pre-patch rows)."""
+	stored = stored or ""
+	if not stored.startswith(WRAP_PREFIX):
+		return stored
+	raw = bytes.fromhex(stored[len(WRAP_PREFIX):])
+	return bytes(a ^ b for a, b in zip(raw, _mask(pepper, token_id), strict=True)).hex()
+
+
+def _pepper() -> bytes:
+	from frappe.utils.password import get_encryption_key
+
+	return str(get_encryption_key()).encode()
+
+
 def new_token() -> tuple[str, str, str]:
 	"""(token_id, secret, verifier). The secret is returned to the caller once and never stored."""
 	token_id = "hrt_" + secrets.token_hex(6)
@@ -160,7 +192,7 @@ def authenticate(token_id, ts, nonce, signature, method, path, body: bytes = b""
 	row = frappe.db.get_value(
 		"Runner Token",
 		str(token_id),
-		["name", "runner", "pool", "scopes", "expires_on", "revoked", "token_hash"],
+		["name", "runner", "pool", "scopes", "expires_on", "revoked", "token_hash", "token_id"],
 		as_dict=True,
 	)
 	if not row:
@@ -171,7 +203,7 @@ def authenticate(token_id, ts, nonce, signature, method, path, body: bytes = b""
 		_deny("token expired")
 	if SCOPE_RUNNER not in (row.scopes or "").split(","):
 		_deny("token lacks runner scope")
-	expected = sign_request(row.token_hash or "", method, path, ts_i, str(nonce), body)
+	expected = sign_request(unwrap_verifier(row.token_hash or "", str(token_id), _pepper()), method, path, ts_i, str(nonce), body)
 	if not hmac.compare_digest(expected, str(signature)):
 		_deny("bad signature")
 	runner = frappe.db.get_value("Runner", row.runner, ["name", "pool", "disabled"], as_dict=True)
@@ -285,7 +317,7 @@ def _issue_token(runner: str, pool: str, ttl_days: int | None = None) -> tuple[s
 			"runner": runner,
 			"pool": pool,
 			"scopes": SCOPE_RUNNER,
-			"token_hash": verifier,
+			"token_hash": wrap_verifier(verifier, token_id, _pepper()),
 			"expires_on": add_to_date(now_datetime(), days=ttl_days) if ttl_days else None,
 		}
 	)
