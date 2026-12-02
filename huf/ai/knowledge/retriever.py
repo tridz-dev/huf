@@ -189,7 +189,7 @@ def _knowledge_search(
 				else:
 					excluded += 1
 					key = "norm_score" if mode == "normalized" else "score"
-					if best_excluded is None or (item[key] or 0) > best_excluded[key]:
+					if best_excluded is None or (item[key] or 0) > (best_excluded[key] or 0):
 						best_excluded = {
 							"score": item["score"],
 							"norm_score": item["norm_score"],
