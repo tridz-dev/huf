@@ -14,7 +14,7 @@ vi.mock('@/layouts/PageFrame', () => ({
 }));
 
 import { EvalDashboardPage } from './EvalDashboardPage';
-import { compareResults } from '@/services/evalApi';
+import { compareResults } from '@/services/eval/evalApi';
 
 const runs = [
   { name: 'R1', agent: 'a', status: 'Completed', pass_rate: 100, total_cost: 0 },
