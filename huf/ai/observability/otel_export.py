@@ -18,6 +18,7 @@ Off by default (``Agent Settings.otel_enabled``). Runs only in a background job
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import ipaddress
 import json
@@ -43,6 +44,16 @@ OPERATION_BY_KIND = {
 	"tool_call": "execute_tool",
 	"mcp_call": "execute_tool",
 	"knowledge_retrieval": "retrieval",
+}
+
+
+LANGFUSE_HOST = "https://cloud.langfuse.com"
+LANGFUSE_OTLP_PATH = "/api/public/otel/v1/traces"
+LANGFUSE_TYPE_BY_OPERATION = {
+	"chat": "generation",
+	"invoke_agent": "agent",
+	"execute_tool": "tool",
+	"retrieval": "retriever",
 }
 
 
@@ -125,6 +136,61 @@ def mask_headers(headers: dict) -> dict:
 	return {k: "***" for k in headers}
 
 
+# --- Langfuse preset ---------------------------------------------------------------------------
+
+
+def langfuse_preset(public_key: str, secret_key: str, host: str = LANGFUSE_HOST) -> dict:
+	"""Agent Settings values that send spans to Langfuse's OTLP endpoint (no Langfuse SDK).
+
+	Returns ``otel_enabled``, ``otel_endpoint`` and ``otel_headers`` (Basic auth built from the key
+	pair). The header value is a secret: store it in the Password field only, never log it.
+	"""
+	pk, sk = (public_key or "").strip(), (secret_key or "").strip()
+	if not pk.startswith("pk-lf-") or not sk.startswith("sk-lf-"):
+		raise ValueError("Langfuse keys must be a pk-lf-... / sk-lf-... pair")
+	base = (host or LANGFUSE_HOST).strip().rstrip("/")
+	if not base.startswith("https://") or "@" in base:
+		raise ValueError("Langfuse host must be an https URL without credentials")
+	token = base64.b64encode(f"{pk}:{sk}".encode()).decode()
+	return {
+		"otel_enabled": 1,
+		"otel_endpoint": base + LANGFUSE_OTLP_PATH,
+		"otel_headers": f"Authorization=Basic {token}",
+	}
+
+
+def apply_langfuse_preset(public_key: str, secret_key: str, host: str = LANGFUSE_HOST) -> dict:
+	"""Write the Langfuse preset into Agent Settings (run via ``bench execute``). Keys are never returned.
+
+	The header value (which carries the key pair) is stored with ``set_encrypted_password``.
+	"""
+	values = langfuse_preset(public_key, secret_key, host)
+	from frappe.utils.password import set_encrypted_password
+
+	frappe.db.set_single_value("Agent Settings", "otel_enabled", 1)
+	frappe.db.set_single_value("Agent Settings", "otel_endpoint", values["otel_endpoint"])
+	set_encrypted_password("Agent Settings", "Agent Settings", values["otel_headers"], "otel_headers")
+	frappe.db.commit()  # noqa: FBT003 - explicit operator action
+	return {"status": "ok", "endpoint": values["otel_endpoint"], "headers": "***"}
+
+
+def is_langfuse_endpoint(endpoint: str) -> bool:
+	"""True when the endpoint is a Langfuse OTLP path, so Langfuse hints are added automatically."""
+	parsed = urlparse((endpoint or "").strip())
+	path = parsed.path.rstrip("/")
+	return path.endswith("/api/public/otel/v1/traces") or path.endswith("/api/public/otel")
+
+
+def langfuse_attributes(attrs: dict) -> dict:
+	"""Optional ``langfuse.*`` hints layered on top of ``map_attributes`` output. Pure."""
+	operation = attrs.get("gen_ai.operation.name")
+	out = {"langfuse.observation.type": LANGFUSE_TYPE_BY_OPERATION.get(operation, "span")}
+	session = attrs.get("huf.flow_run") or attrs.get("huf.agent_run")
+	if session:
+		out["langfuse.session.id"] = str(session)
+	return out
+
+
 # --- mapping ---------------------------------------------------------------------------------
 
 
@@ -202,7 +268,14 @@ def keep_for_export(row: dict, rate: float) -> bool:
 	return bucket < rate
 
 
-def build_readable_span(row: dict, capture_content: bool = False):
+def _span_attributes(row: dict, capture_content: bool, langfuse: bool) -> dict:
+	attrs = map_attributes(row, capture_content)
+	if langfuse:
+		attrs.update(langfuse_attributes(attrs))
+	return attrs
+
+
+def build_readable_span(row: dict, capture_content: bool = False, langfuse: bool = False):
 	"""Convert a stored row into an SDK ``ReadableSpan`` carrying the stored trace/span ids."""
 	try:
 		from opentelemetry.sdk.resources import Resource
@@ -226,7 +299,7 @@ def build_readable_span(row: dict, capture_content: bool = False):
 		context=ctx(row["trace_id"], row["span_id"]),
 		parent=parent,
 		resource=Resource.create({"service.name": "huf"}),
-		attributes=map_attributes(row, capture_content),
+		attributes=_span_attributes(row, capture_content, langfuse),
 		kind=SpanKind.CLIENT if row.get("kind") == "llm_call" else SpanKind.INTERNAL,
 		status=status,
 		start_time=start,
@@ -304,6 +377,7 @@ def export_spans(batch_size: int = BATCH_SIZE, exporter=None) -> dict:
 			return {**result, "status": "backoff"}
 		endpoint = validate_endpoint(_setting("otel_endpoint", ""))
 		capture = bool(int(_setting("otel_capture_content", 0) or 0))
+		langfuse = is_langfuse_endpoint(endpoint)
 		try:
 			rate = float(_setting("otel_sample_rate", 1.0))
 		except (TypeError, ValueError):
@@ -328,7 +402,7 @@ def export_spans(batch_size: int = BATCH_SIZE, exporter=None) -> dict:
 
 				headers = parse_headers(get_decrypted_password("Agent Settings", "Agent Settings", "otel_headers", raise_exception=False))
 				exporter = _make_exporter(endpoint, headers)
-			outcome = exporter.export([build_readable_span(r, capture) for r in keep])
+			outcome = exporter.export([build_readable_span(r, capture, langfuse) for r in keep])
 			if getattr(outcome, "name", str(outcome)) != "SUCCESS":
 				raise RuntimeError("OTLP collector rejected the batch")
 
