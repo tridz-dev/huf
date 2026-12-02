@@ -1008,6 +1008,7 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
                 "status": "Queued",
                 "call_id": tool_call_id,
                 **_idempotency_stamp(agent_run, tool_call_id),
+                **_tool_trace_fields(is_mcp_tool),
             })
             if not frappe.has_permission("Agent Tool Call", "create"):
                 frappe.throw(
@@ -1324,6 +1325,19 @@ def _resolve_desktop_for_run(agent_doc, conversation, desktop_executor_id, deskt
         return desktop_sessions.resolve_hosted_run(conversation, agent_doc, desktop_lease_secret)
     ctx, status = _resolve_desktop_request(desktop_executor_id, desktop_lease_secret, agent_doc)
     return ctx, status, None
+
+
+def _trace_ids_for_new_run(parent_run_id=None) -> dict:
+    """Trace ids for a new Agent Run: current span, else the parent run's row, else a new root trace."""
+    from huf.ai.observability import propagation
+
+    return propagation.child_ids("Agent Run", parent_run_id)
+
+
+def _tool_trace_fields(is_mcp_tool) -> dict:
+    from huf.ai.observability import propagation
+
+    return propagation.tool_call_fields("mcp_call" if is_mcp_tool else "tool_call")
 
 
 def _desktop_runtime_context(desktop_ctx, conversation_id=None, run=None, sign=True):
@@ -1698,6 +1712,7 @@ def run_agent_sync(
         "agent_orchestration": orchestration_id,
         "sequence": sequence,
         "runtime_context": frappe.as_json(runtime_context),
+        **_trace_ids_for_new_run(parent_run_id),
     }
 
     # Compute and persist budget fields (ST-09.2)
@@ -2083,6 +2098,10 @@ def _execute_agent_run(
 
     desktop_sessions.assert_hosted_pin(conversation, desktop_ctx)
     run_doc = frappe.get_doc("Agent Run", run_id)
+    from huf.ai.observability import propagation as _trace_propagation
+
+    _trace_scope = _trace_propagation.adopt_row("Agent Run", run_doc.name)
+    _trace_scope.__enter__()
 
     # Reconstruct and cache the budget (ST-09.2)
     budget = RunBudget.from_run_doc(run_doc)
@@ -2959,6 +2978,7 @@ def _execute_agent_run(
     finally:
         # Clear the run context flag (ST-09.5 point a)
         frappe.flags.huf_current_agent_run_id = None
+        _trace_scope.__exit__(None, None, None)
 
 
 # Conversation-scoped execution lock for queued runs. Serializes workers of

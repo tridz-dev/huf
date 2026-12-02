@@ -679,6 +679,7 @@ def create_flow_run(
 	member_key = member_key or flow_member.key_for_new_run(trigger_type, payload, mode)
 	if member_key:
 		fields["member_key"] = member_key
+	fields.update(_trace_ids())  # T03-PR2: joins the current trace (subflow/agent tool), else a new root
 
 	flow_run = frappe.get_doc(fields)
 	# Authenticated callers are already verified by the public API.
@@ -697,6 +698,18 @@ def create_flow_run(
 	commit_if_background()
 
 	return flow_run
+
+
+def _trace_ids(parent_doctype: str | None = None, parent_name: str | None = None) -> dict:
+	from huf.ai.observability import propagation
+
+	return propagation.child_ids(parent_doctype, parent_name)
+
+
+def _tool_trace_fields(span_kind: str, flow_run_name: str, node_id: str | None) -> dict:
+	from huf.ai.observability import propagation
+
+	return propagation.tool_call_fields(span_kind, flow_run=flow_run_name, flow_node_id=node_id)
 
 
 def _has_pin_columns() -> bool:
@@ -721,7 +734,14 @@ def run_flow(flow_run_name: str):
 		# writer is exactly the race F-4 describes.
 		return
 
+	from contextlib import ExitStack
+
+	from huf.ai.observability import propagation
+
+	trace_scope = ExitStack()
 	try:
+		# durable: the trace is read from the row (also on resume after a park), never from the queue payload
+		trace_scope.enter_context(propagation.adopt_row("Agent Flow Run", flow_run_name))
 		flow_run = frappe.get_doc("Agent Flow Run", flow_run_name)
 		if flow_run.status in TERMINAL_STATUSES:
 			return  # finished or cancelled while this job was queued: never revive it
@@ -755,6 +775,7 @@ def run_flow(flow_run_name: str):
 			_fail_flow_run(flow_run, describe_exception(e))
 			log_flow_error(f"Flow engine error: {frappe.get_traceback()}", "Flow Engine")
 	finally:
+		trace_scope.close()
 		_release_run_lock(flow_run_name)
 
 
@@ -1603,6 +1624,7 @@ def _exec_tool_call(flow_run, node: dict, config: dict, settings: dict) -> dict:
 	invocation_ctx = RunContext(
 		conversation_id=_conversation_of(flow_run, run_ctx),
 		agent_run_id=getattr(run_doc, "name", None),
+		extra={"flow_run": flow_run.name, "flow_node_id": node.get("id")},
 	)
 
 	tool_call_doc = None
@@ -1619,6 +1641,7 @@ def _exec_tool_call(flow_run, node: dict, config: dict, settings: dict) -> dict:
 			"tool_args": json.dumps(args, default=str) if args else None,
 			"status": "Started",
 			"call_id": f"call_{uuid4().hex[:12]}",
+			**_tool_trace_fields("mcp_call", flow_run.name, node.get("id")),
 		})
 		tool_call_doc.insert(ignore_permissions=True)
 
@@ -2214,6 +2237,7 @@ def _create_flow_agent_run(flow_run, node: dict, run_kind: str, prompt: str = ""
 			"flow_id": flow_run.flow_id,
 			"run_kind": run_kind,
 			"start_time": now_datetime(),
+			**_trace_ids("Agent Flow Run", flow_run.name),
 		}
 	)
 	# Agent Run records are internal execution logs. Authenticated users
