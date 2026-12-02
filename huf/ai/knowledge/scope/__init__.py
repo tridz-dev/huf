@@ -34,7 +34,7 @@ def current_run_scope() -> list[str]:
 		return []
 	try:
 		return parse_mentions(frappe.db.get_value("Agent Run", run_id, "prompt"))
-	except Exception:
+	except Exception:  # noqa: BLE001
 		return []
 
 

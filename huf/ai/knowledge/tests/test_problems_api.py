@@ -18,7 +18,13 @@ def _source(name: str, status: str = "Ready") -> str:
 
 def _input(source: str, status: str, error: str | None = None, title: str = "doc") -> str:
 	doc = frappe.get_doc(
-		{"doctype": "Knowledge Input", "knowledge_source": source, "input_type": "Text", "title": title, "text": "x"}
+		{
+			"doctype": "Knowledge Input",
+			"knowledge_source": source,
+			"input_type": "Text",
+			"title": title,
+			"text": "x",
+		}
 	)
 	doc.flags.ignore_validate = True
 	doc.insert(ignore_permissions=True)
@@ -66,13 +72,17 @@ class TestLibraryAndProblems(IntegrationTestCase):
 		self.assertEqual(sum(1 for r in pw["rows"] if r["source"] == s), 2)
 		mine = sum(1 for g in res["groups"] if g["kind"] == "failed" for r in g["rows"] if r["source"] == s)
 		self.assertEqual(mine, 3)
-		self.assertTrue(any(r["source"] == bad for g in res["groups"] if g["kind"] == "source" for r in g["rows"]))
+		self.assertTrue(
+			any(r["source"] == bad for g in res["groups"] if g["kind"] == "source" for r in g["rows"])
+		)
 		self.assertEqual(problems.get_problem_count(), res["totals"]["problems"])
 
 	def test_stalled_detected_and_preview_trimmed(self):
 		s = _source("probs-stall")
 		ids = [_input(s, "Pending", title=f"d{i}") for i in range(7)]
-		frappe.db.sql("update `tabKnowledge Input` set modified = '2020-01-01 00:00:00' where name in %s", (ids,))
+		frappe.db.sql(
+			"update `tabKnowledge Input` set modified = '2020-01-01 00:00:00' where name in %s", (ids,)
+		)
 		g = next(g for g in problems.get_problems()["groups"] if g["kind"] == "stalled")
 		self.assertGreaterEqual(g["count"], 7)
 		self.assertEqual(len(g["rows"]), problems.PREVIEW_ROWS)

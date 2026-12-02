@@ -15,7 +15,10 @@ class TestConnectionHostGuard(unittest.TestCase):
 		with (
 			patch.object(connection.frappe, "has_permission", return_value=True),
 			patch.object(connection.frappe, "conf", conf or {}, create=True),
-			patch("huf.ai.outbound.ssrf.socket.getaddrinfo", return_value=[(2, 1, 6, "", (ip, 0)) for ip in resolved]),
+			patch(
+				"huf.ai.outbound.ssrf.socket.getaddrinfo",
+				return_value=[(2, 1, 6, "", (ip, 0)) for ip in resolved],
+			),
 			patch.object(connection, "get_backend") as gb,
 		):
 			gb.return_value.return_value.health_check.return_value = (True, "")
@@ -33,17 +36,23 @@ class TestConnectionHostGuard(unittest.TestCase):
 		gb.assert_not_called()
 
 	def test_chroma_private_host_and_advanced_url_refused(self):
-		out, _gb = self._call({"knowledge_type": "chroma", "chroma_mode": "Server", "chroma_host": "db.internal"}, resolved=("10.1.1.1",))
+		out, _gb = self._call(
+			{"knowledge_type": "chroma", "chroma_mode": "Server", "chroma_host": "db.internal"},
+			resolved=("10.1.1.1",),
+		)
 		self.assertFalse(out["ok"])
 		out, gb = self._call(
-			{"knowledge_type": "weaviate", "advanced_config": '{"url": "http://169.254.169.254"}'}, resolved=("169.254.169.254",)
+			{"knowledge_type": "weaviate", "advanced_config": '{"url": "http://169.254.169.254"}'},
+			resolved=("169.254.169.254",),
 		)
 		self.assertFalse(out["ok"])
 		gb.assert_not_called()
 
 	def test_weaviate_and_redis_host_keys_are_checked(self):
 		for ktype, key in (("weaviate", "weaviate_host"), ("redis", "redis_host")):
-			out, gb = self._call({"knowledge_type": ktype, "advanced_config": {key: "10.0.0.7"}}, resolved=("10.0.0.7",))
+			out, gb = self._call(
+				{"knowledge_type": ktype, "advanced_config": {key: "10.0.0.7"}}, resolved=("10.0.0.7",)
+			)
 			self.assertFalse(out["ok"], ktype)
 			gb.assert_not_called()
 			out, gb = self._call({"knowledge_type": ktype}, resolved=("127.0.0.1",))
@@ -59,12 +68,18 @@ class TestConnectionHostGuard(unittest.TestCase):
 
 	def test_admin_allowlist_permits_private_host(self):
 		conf = {"huf_knowledge_allowed_hosts": ["pg.internal"]}
-		out, _gb = self._call({"knowledge_type": "pgvector", "pgvector_host": "pg.internal"}, resolved=("10.0.0.9",), conf=conf)
+		out, _gb = self._call(
+			{"knowledge_type": "pgvector", "pgvector_host": "pg.internal"}, resolved=("10.0.0.9",), conf=conf
+		)
 		self.assertTrue(out["ok"])
 
 	def test_site_postgres_mode_has_no_host_to_check(self):
 		out, _gb = self._call(
-			{"knowledge_type": "pgvector", "pgvector_connection_mode": "Site PostgreSQL", "pgvector_host": "127.0.0.1"},
+			{
+				"knowledge_type": "pgvector",
+				"pgvector_connection_mode": "Site PostgreSQL",
+				"pgvector_host": "127.0.0.1",
+			},
 			resolved=("127.0.0.1",),
 		)
 		self.assertTrue(out["ok"])
@@ -124,5 +139,7 @@ class TestUrlPreviewCache(unittest.TestCase):
 		cache = MagicMock()
 		cache.get_value.return_value = None
 		with patch.object(preview.frappe, "cache", return_value=cache):
-			preview._cached_text("k", lambda: SimpleNamespace(text="hi", metadata={}), ttl=preview.URL_CACHE_SECONDS)
+			preview._cached_text(
+				"k", lambda: SimpleNamespace(text="hi", metadata={}), ttl=preview.URL_CACHE_SECONDS
+			)
 		self.assertEqual(cache.set_value.call_args.kwargs["expires_in_sec"], preview.URL_CACHE_SECONDS)

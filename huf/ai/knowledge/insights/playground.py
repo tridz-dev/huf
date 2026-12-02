@@ -6,7 +6,7 @@ tuned setting can be applied to.
 """
 
 import json
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional  # noqa: UP035
 
 import frappe
 from frappe import _
@@ -40,7 +40,7 @@ def parse_json(value, default=None):
 	return value if value is not None else default
 
 
-def parse_sources(knowledge_source: str, sources) -> List[str]:
+def parse_sources(knowledge_source: str, sources) -> list[str]:
 	names = parse_json(sources, None) or []
 	if isinstance(names, str):
 		names = [names]
@@ -49,13 +49,15 @@ def parse_sources(knowledge_source: str, sources) -> List[str]:
 	return list(dict.fromkeys(n for n in names if n))
 
 
-def token_preview(results: List[Dict[str, Any]], budget: int) -> Dict[str, Any]:
+def token_preview(results: list[dict[str, Any]], budget: int) -> dict[str, Any]:
 	"""Segments the agent would see, in order, cut where the budget runs out."""
 	used, segments = 0, []
 	for i, row in enumerate(results, 1):
 		tokens = estimate_tokens(row["text"])
 		fits = used + tokens <= budget
-		segments.append({"rank": i, "tokens": tokens, "included": fits, "title": row.get("title"), "text": row["text"]})
+		segments.append(
+			{"rank": i, "tokens": tokens, "included": fits, "title": row.get("title"), "text": row["text"]}
+		)
 		if fits:
 			used += tokens
 	return {"budget": budget, "used": used, "segments": segments, "estimated": True}
@@ -65,13 +67,13 @@ def playground_search(
 	knowledge_source: str,
 	query: str,
 	top_k: int = 5,
-	mode: Optional[str] = None,
-	min_score: Optional[float] = None,
+	mode: str | None = None,
+	min_score: float | None = None,
 	filters=None,
 	sources=None,
-	document_filter: Optional[str] = None,
-	token_budget: Optional[int] = None,
-) -> Dict[str, Any]:
+	document_filter: str | None = None,
+	token_budget: int | None = None,
+) -> dict[str, Any]:
 	names = parse_sources(knowledge_source, sources)
 	for name in names:
 		if not frappe.has_permission("Knowledge Source", "read", name):
@@ -114,7 +116,7 @@ def playground_search(
 	}
 
 
-def attached_agents(knowledge_source: str) -> List[Dict[str, Any]]:
+def attached_agents(knowledge_source: str) -> list[dict[str, Any]]:
 	"""Agents that have this source in their knowledge table, with current settings."""
 	if not frappe.has_permission("Knowledge Source", "read", knowledge_source):
 		return []
@@ -128,11 +130,19 @@ def attached_agents(knowledge_source: str) -> List[Dict[str, Any]]:
 	for r in rows:
 		if frappe.has_permission("Agent", "write", r["parent"]):
 			label = frappe.db.get_value("Agent", r["parent"], "agent_name") or r["parent"]
-			out.append({"agent": r["parent"], "label": label, **{k: r[k] for k in ("max_chunks", "min_score", "search_mode", "token_budget")}})
+			out.append(
+				{
+					"agent": r["parent"],
+					"label": label,
+					**{k: r[k] for k in ("max_chunks", "min_score", "search_mode", "token_budget")},
+				}
+			)
 	return out
 
 
-def apply_to_agent(agent: str, knowledge_source: str, top_k=None, min_score=None, mode=None) -> Dict[str, Any]:
+def apply_to_agent(
+	agent: str, knowledge_source: str, top_k=None, min_score=None, mode=None
+) -> dict[str, Any]:
 	doc = frappe.get_doc("Agent", agent)
 	doc.check_permission("write")
 	row = next((r for r in doc.get("agent_knowledge", []) if r.knowledge_source == knowledge_source), None)
@@ -147,4 +157,9 @@ def apply_to_agent(agent: str, knowledge_source: str, top_k=None, min_score=None
 		mode = str(mode).strip().capitalize()
 		row.search_mode = mode if mode in ("Keyword", "Vector", "Hybrid") else ""
 	doc.save()
-	return {"agent": agent, "max_chunks": row.max_chunks, "min_score": row.min_score, "search_mode": row.search_mode}
+	return {
+		"agent": agent,
+		"max_chunks": row.max_chunks,
+		"min_score": row.min_score,
+		"search_mode": row.search_mode,
+	}

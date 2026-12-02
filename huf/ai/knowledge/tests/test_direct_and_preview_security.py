@@ -10,7 +10,11 @@ from frappe.utils import now_datetime
 from huf.ai.knowledge.api import preview
 from huf.ai.knowledge.ingestion import direct
 
-ON_BENCH = bool(getattr(frappe, "db", None)) and hasattr(frappe, "get_doc") and not hasattr(frappe.get_doc, "assert_called")
+ON_BENCH = (
+	bool(getattr(frappe, "db", None))
+	and hasattr(frappe, "get_doc")
+	and not hasattr(frappe.get_doc, "assert_called")
+)
 
 
 def _user(email, role):
@@ -33,7 +37,7 @@ class _Base(unittest.TestCase):
 	@classmethod
 	def setUpClass(cls):
 		if not frappe.db:
-			raise unittest.SkipTest("needs a bench")
+			raise unittest.SkipTest("needs a bench")  # noqa: TRY003
 		frappe.set_user("Administrator")
 		cls.source = frappe.get_doc(
 			{
@@ -60,7 +64,12 @@ class _Base(unittest.TestCase):
 		frappe.db.commit()
 
 	def _input(self, **kw):
-		doc = {"doctype": "Knowledge Input", "knowledge_source": self.source.name, "input_type": "URL", "url": "https://example.com/a"}
+		doc = {
+			"doctype": "Knowledge Input",
+			"knowledge_source": self.source.name,
+			"input_type": "URL",
+			"url": "https://example.com/a",
+		}
 		doc.update(kw)
 		return frappe.get_doc(doc).insert(ignore_permissions=True)
 
@@ -73,7 +82,9 @@ class TestResync(_Base):
 		never = self._input(url="https://example.com/never")
 		weekly = self._input(resync_frequency="Weekly", url="https://example.com/weekly")
 		frappe.db.set_value("Knowledge Input", due.name, {"processed_at": old, "status": "Indexed"})
-		frappe.db.set_value("Knowledge Input", fresh.name, {"processed_at": now_datetime(), "status": "Indexed"})
+		frappe.db.set_value(
+			"Knowledge Input", fresh.name, {"processed_at": now_datetime(), "status": "Indexed"}
+		)
 		frappe.db.set_value("Knowledge Input", never.name, {"processed_at": old, "status": "Indexed"})
 		frappe.db.set_value("Knowledge Input", weekly.name, {"processed_at": old, "status": "Indexed"})
 		with patch.object(direct, "queue_resync") as q:
@@ -105,7 +116,9 @@ class TestRecords(_Base):
 	def test_record_written_for_url_and_failure_status(self):
 		doc = self._input()
 		name = direct.record_direct_ingestion(doc.name, {"status": "error", "error": "boom"})
-		row = frappe.db.get_value("Knowledge Ingestion", name, ["status", "source_kind", "error_message"], as_dict=True)
+		row = frappe.db.get_value(
+			"Knowledge Ingestion", name, ["status", "source_kind", "error_message"], as_dict=True
+		)
 		self.assertEqual((row.status, row.source_kind, row.error_message), ("Failed", "URL", "boom"))
 		self.assertEqual(frappe.db.get_value("Knowledge Input", doc.name, "ingestion"), name)
 
@@ -123,7 +136,12 @@ class TestPreviewIsolation(_Base):
 		bob = _user("rag-d2-bob@example.com", "Huf Manager")
 		frappe.set_user(alice)
 		f = frappe.get_doc(
-			{"doctype": "File", "file_name": "secret.txt", "content": b"alice secret text " * 20, "is_private": 1}
+			{
+				"doctype": "File",
+				"file_name": "secret.txt",
+				"content": b"alice secret text " * 20,
+				"is_private": 1,
+			}
 		).insert()
 		frappe.set_user(bob)
 		try:
@@ -137,7 +155,12 @@ class TestPreviewIsolation(_Base):
 		frappe.set_user(alice)
 		try:
 			own = frappe.get_doc(
-				{"doctype": "File", "file_name": "mine.txt", "content": b"hello world sentence. " * 30, "is_private": 1}
+				{
+					"doctype": "File",
+					"file_name": "mine.txt",
+					"content": b"hello world sentence. " * 30,
+					"is_private": 1,
+				}
 			).insert()
 			out = preview.preview_chunks(self.source.name, file=own.name)
 			self.assertFalse(out["no_text"])
@@ -162,7 +185,12 @@ class TestPreviewIsolation(_Base):
 		frappe.set_user(alice)
 		try:
 			f = frappe.get_doc(
-				{"doctype": "File", "file_name": "cached.txt", "content": b"cached sentence here. " * 30, "is_private": 1}
+				{
+					"doctype": "File",
+					"file_name": "cached.txt",
+					"content": b"cached sentence here. " * 30,
+					"is_private": 1,
+				}
 			).insert()
 			self.assertFalse(preview.preview_chunks(self.source.name, file=f.name)["no_text"])  # seeds cache
 			# Lose access without touching `modified`, so the cache key still matches.

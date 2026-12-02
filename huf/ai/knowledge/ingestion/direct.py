@@ -32,10 +32,15 @@ def should_record(input_type: str | None, current_ingestion_kind: str | None, ha
 	return not has_ingestion or current_ingestion_kind in DIRECT_KINDS.values()
 
 
-def record_direct_ingestion(knowledge_input: str, result: dict, started_at: datetime | None = None) -> str | None:
+def record_direct_ingestion(
+	knowledge_input: str, result: dict, started_at: datetime | None = None
+) -> str | None:
 	"""Write the finished Knowledge Ingestion header for one Web/Text run. Returns its name."""
 	row = frappe.db.get_value(
-		"Knowledge Input", knowledge_input, ["input_type", "knowledge_source", "ingestion", "chunks_created"], as_dict=True
+		"Knowledge Input",
+		knowledge_input,
+		["input_type", "knowledge_source", "ingestion", "chunks_created"],
+		as_dict=True,
 	)
 	if not row:
 		return None
@@ -64,7 +69,9 @@ def record_direct_ingestion(knowledge_input: str, result: dict, started_at: date
 def mark_no_text(knowledge_input: str, result: dict) -> bool:
 	"""Honesty rule (same as the bulk runner): a run that wrote 0 chunks is Skipped / No Text."""
 	if result.get("status") == "success" and not result.get("chunks_created"):
-		frappe.db.set_value("Knowledge Input", knowledge_input, {"status": "Skipped", "skip_reason": "No Text"})
+		frappe.db.set_value(
+			"Knowledge Input", knowledge_input, {"status": "Skipped", "skip_reason": "No Text"}
+		)
 		frappe.db.commit()
 		return True
 	return False
@@ -102,7 +109,11 @@ def resync_due_urls() -> int:
 	now = now_datetime()
 	rows = frappe.get_all(
 		"Knowledge Input",
-		filters={"input_type": "URL", "resync_frequency": ("in", list(RESYNC_INTERVALS)), "status": ("not in", ("Pending", "Processing"))},
+		filters={
+			"input_type": "URL",
+			"resync_frequency": ("in", list(RESYNC_INTERVALS)),
+			"status": ("not in", ("Pending", "Processing")),
+		},
 		fields=["name", "resync_frequency", "processed_at", "knowledge_source"],
 		order_by="processed_at asc",
 		limit=MAX_RESYNC_PER_RUN * 3,
@@ -125,12 +136,14 @@ def resync_due_urls() -> int:
 @frappe.whitelist(methods=["POST"])
 def resync_input(knowledge_input: str) -> dict:
 	"""Fetch a Web page input again now. Needs write permission on the input and its source."""
-	row = frappe.db.get_value("Knowledge Input", knowledge_input, ["input_type", "knowledge_source", "status"], as_dict=True)
+	row = frappe.db.get_value(
+		"Knowledge Input", knowledge_input, ["input_type", "knowledge_source", "status"], as_dict=True
+	)
 	if not row:
 		frappe.throw(_("Knowledge Input {0} not found").format(knowledge_input), frappe.DoesNotExistError)
-	if not frappe.has_permission("Knowledge Input", "write", doc=knowledge_input) or not frappe.has_permission(
-		"Knowledge Source", "write", doc=row.knowledge_source
-	):
+	if not frappe.has_permission(
+		"Knowledge Input", "write", doc=knowledge_input
+	) or not frappe.has_permission("Knowledge Source", "write", doc=row.knowledge_source):
 		frappe.throw(_("Not permitted to re-sync this document"), frappe.PermissionError)
 	if row.input_type != "URL":
 		frappe.throw(_("Only web pages can be re-synced"))

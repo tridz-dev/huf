@@ -162,16 +162,16 @@ def run_search(
 
 def _knowledge_search(
 	query: str,
-	knowledge_source: Optional[str] = None,
-	knowledge_sources: Optional[List[str]] = None,
+	knowledge_source: str | None = None,
+	knowledge_sources: list[str] | None = None,
 	top_k: int = 5,
-	filters: Optional[Dict[str, Any]] = None,
+	filters: dict[str, Any] | None = None,
 	ignore_permissions: bool = False,
 	min_score=None,
 	mode=None,
-	agent: Optional[str] = None,
+	agent: str | None = None,
 	log: bool = True,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
 	"""Internal search used by the agent tool and adapters (trusted callers only).
 
 	Args:
@@ -200,13 +200,13 @@ def _knowledge_search(
 @frappe.whitelist(methods=["POST"])
 def knowledge_search(
 	query: str,
-	knowledge_source: Optional[str] = None,
-	knowledge_sources: Optional[Union[List[str], str]] = None,
+	knowledge_source: str | None = None,
+	knowledge_sources: list[str] | str | None = None,
 	top_k: int = 5,
-	filters: Optional[Union[Dict[str, Any], str]] = None,
+	filters: dict[str, Any] | str | None = None,
 	min_score=None,
 	mode=None,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
 	"""Search for relevant knowledge chunks (HTTP entry point).
 
 	Always runs with the caller's permissions and always logs without an agent:
@@ -235,7 +235,7 @@ def knowledge_search(
 
 def _log_outcome(query, outcome, top_k, min_score, agent) -> None:
 	run_id = getattr(frappe.flags, "huf_current_agent_run_id", None)
-	by_source: Dict[str, List[float]] = {}
+	by_source: dict[str, list[float]] = {}
 	for row in outcome["results"] + outcome["excluded"]:
 		by_source.setdefault(row["source"], []).append(row["score"])
 	for info in outcome["stats"]["per_source"]:
@@ -258,7 +258,7 @@ def _log_outcome(query, outcome, top_k, min_score, agent) -> None:
 		)
 
 
-def get_mandatory_knowledge(agent_name: str) -> List[Dict[str, Any]]:
+def get_mandatory_knowledge(agent_name: str) -> list[dict[str, Any]]:
 	"""
 	Get mandatory knowledge sources for an agent.
 	
@@ -282,7 +282,7 @@ def get_mandatory_knowledge(agent_name: str) -> List[Dict[str, Any]]:
 	return mandatory_sources
 
 
-def get_optional_knowledge(agent_name: str) -> List[Dict[str, Any]]:
+def get_optional_knowledge(agent_name: str) -> list[dict[str, Any]]:
 	"""
 	Get optional knowledge sources for an agent.
 	

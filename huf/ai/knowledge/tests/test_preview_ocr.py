@@ -4,8 +4,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from huf.ai.knowledge.ingestion import ocr as ocr_fallback
 from huf.ai.knowledge.api import preview
+from huf.ai.knowledge.ingestion import ocr as ocr_fallback
 
 
 class TestClampSettings(unittest.TestCase):
@@ -13,7 +13,9 @@ class TestClampSettings(unittest.TestCase):
 		self.assertEqual(preview.clamp_settings(None, None, 300, 20), (300, 20))
 
 	def test_bounds(self):
-		self.assertEqual(preview.clamp_settings(10, 9999), (preview.MIN_CHUNK_SIZE, preview.MIN_CHUNK_SIZE // 2))
+		self.assertEqual(
+			preview.clamp_settings(10, 9999), (preview.MIN_CHUNK_SIZE, preview.MIN_CHUNK_SIZE // 2)
+		)
 		self.assertEqual(preview.clamp_settings(99999, 1), (preview.MAX_CHUNK_SIZE, preview.MIN_OVERLAP))
 
 	def test_zero_overlap_is_not_offered(self):

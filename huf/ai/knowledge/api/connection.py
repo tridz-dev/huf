@@ -81,7 +81,10 @@ def test_connection(values) -> dict:
 	hosts = []
 	if ktype == "chroma":
 		hosts.append(v.get("chroma_host"))
-	if ktype == "pgvector" and (v.get("pgvector_connection_mode") or "External PostgreSQL") == "External PostgreSQL":
+	if (
+		ktype == "pgvector"
+		and (v.get("pgvector_connection_mode") or "External PostgreSQL") == "External PostgreSQL"
+	):
 		hosts.append(v.get("pgvector_host"))
 	password = v.get("pgvector_password") or ""
 	adv = v.get("advanced_config")

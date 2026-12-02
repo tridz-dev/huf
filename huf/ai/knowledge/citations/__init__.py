@@ -77,7 +77,7 @@ def reserve_citations(results: list[dict]) -> list[dict]:
 			while len(_RUN_STATE) > _MAX_TRACKED_RUNS:
 				_RUN_STATE.popitem(last=False)
 			frappe.db.set_value("Agent Run", run_id, "knowledge_citations", json.dumps(state))
-			return new
-		except Exception:
+			return new  # noqa: TRY300
+		except Exception:  # noqa: BLE001
 			frappe.log_error(title="Knowledge citations persist failed", message=frappe.get_traceback())
 			return build_citations(results, 1)

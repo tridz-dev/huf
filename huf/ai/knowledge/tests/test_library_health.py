@@ -2,8 +2,8 @@
 
 import unittest
 
-from huf.ai.knowledge.library.reasons import friendly_reason
 from huf.ai.knowledge.library.health import evaluate_health, fold_counts, sort_rows, summarize
+from huf.ai.knowledge.library.reasons import friendly_reason
 
 
 def counts(total=0, indexed=0, pending=0, failed=0):
@@ -51,5 +51,7 @@ class TestReasons(unittest.TestCase):
 	def test_never_leaks_raw_text(self):
 		raw = "Traceback (most recent call last): File x.py line 3 KeyError 'foo'"
 		self.assertEqual(friendly_reason(raw), "We could not read this file.")
-		self.assertEqual(friendly_reason(raw, source=True), "Search is unavailable. Open the source to see why.")
+		self.assertEqual(
+			friendly_reason(raw, source=True), "Search is unavailable. Open the source to see why."
+		)
 		self.assertEqual(friendly_reason(None), "We could not read this file.")

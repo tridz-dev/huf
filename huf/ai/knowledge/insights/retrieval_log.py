@@ -27,7 +27,7 @@ def normalize_query(query: str) -> str:
 
 
 def query_hash(query: str) -> str:
-	return hashlib.sha1(normalize_query(query).encode("utf-8")).hexdigest()[:16]
+	return hashlib.sha1(normalize_query(query).encode("utf-8")).hexdigest()[:16]  # noqa: S324
 
 
 def modes_for(knowledge_type: str | None) -> list[str]:
@@ -76,5 +76,5 @@ def write_log(
 				"top_k": top_k,
 			}
 		).insert(ignore_permissions=True)
-	except Exception:
+	except Exception:  # noqa: BLE001
 		frappe.log_error(title="Knowledge Retrieval Log write failed", message=frappe.get_traceback())

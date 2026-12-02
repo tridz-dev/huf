@@ -3,15 +3,15 @@
 import frappe
 from frappe import _
 
-from huf.ai.knowledge.library.reasons import friendly_reason
 from huf.ai.knowledge.library.health import (
-	SORTS,
 	HEALTH_ORDER,
+	SORTS,
 	evaluate_health,
 	fold_counts,
 	sort_rows,
 	summarize,
 )
+from huf.ai.knowledge.library.reasons import friendly_reason
 
 MAX_PAGE_SIZE = 100
 MAX_SOURCES = 5000
@@ -68,7 +68,9 @@ def _reason(row: dict, reasons: dict[str, str]) -> str:
 
 
 @frappe.whitelist()
-def get_library(search: str = "", health: str = "all", sort: str = "attention", start: int = 0, limit: int = 20):
+def get_library(
+	search: str = "", health: str = "all", sort: str = "attention", start: int = 0, limit: int = 20
+):
 	"""Sources with health, plus summary counts for the (search-filtered) whole library.
 
 	``summary`` ignores the ``health`` filter on purpose so the chips stay honest.
@@ -82,9 +84,13 @@ def get_library(search: str = "", health: str = "all", sort: str = "attention", 
 	start = max(int(start or 0), 0)
 	limit = min(max(int(limit or 20), 1), MAX_PAGE_SIZE)
 
-	filters = {"source_name": ["like", f"%{_like_escape(search.strip())}%"]} if search and search.strip() else {}
+	filters = (
+		{"source_name": ["like", f"%{_like_escape(search.strip())}%"]} if search and search.strip() else {}
+	)
 	# Lightweight pass over every matching source: enough to compute health and the summary.
-	light = frappe.get_list("Knowledge Source", filters=filters, fields=LIGHT_FIELDS, limit_page_length=MAX_SOURCES)
+	light = frappe.get_list(
+		"Knowledge Source", filters=filters, fields=LIGHT_FIELDS, limit_page_length=MAX_SOURCES
+	)
 	names = [s["name"] for s in light]
 	grouped: dict[str, list] = {}
 	if names:
@@ -102,15 +108,27 @@ def get_library(search: str = "", health: str = "all", sort: str = "attention", 
 	rows = []
 	for s in light:
 		counts = fold_counts(grouped.get(s["name"], []))
-		rows.append({**s, "counts": counts, "health": evaluate_health(s.get("disabled"), s.get("status"), counts)})
+		rows.append(
+			{**s, "counts": counts, "health": evaluate_health(s.get("disabled"), s.get("status"), counts)}
+		)
 
 	summary = summarize(rows)
 	matching = rows if health == "all" else [r for r in rows if r["health"] == health]
 	page = sort_rows(matching, sort)[start : start + limit]
 	# Heavy columns (description etc.) are fetched for the visible page only.
-	full = {r["name"]: r for r in frappe.get_list(
-		"Knowledge Source", filters={"name": ["in", [r["name"] for r in page]]}, fields=SOURCE_FIELDS, limit_page_length=limit
-	)} if page else {}
+	full = (
+		{
+			r["name"]: r
+			for r in frappe.get_list(
+				"Knowledge Source",
+				filters={"name": ["in", [r["name"] for r in page]]},
+				fields=SOURCE_FIELDS,
+				limit_page_length=limit,
+			)
+		}
+		if page
+		else {}
+	)
 	page = [{**full.get(r["name"], {}), **r} for r in page]
 	reasons = _failure_reasons({r["name"] for r in page if r["health"] == "attention"})
 	for r in page:

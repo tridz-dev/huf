@@ -10,7 +10,9 @@ from huf.ai.knowledge.citations import MAX_PERSISTED, build_citations, reserve_c
 
 class TestCitations(TestCase):
 	def test_build_numbers_from_one_and_truncates(self):
-		out = build_citations([{"text": "x" * 500, "source": "Docs", "title": "A", "ref": "r1", "score": 0.91234}])
+		out = build_citations(
+			[{"text": "x" * 500, "source": "Docs", "title": "A", "ref": "r1", "score": 0.91234}]
+		)
 		self.assertEqual(out[0]["n"], 1)
 		self.assertEqual(len(out[0]["snippet"]), 240)
 		self.assertEqual(out[0]["score"], 0.912)
@@ -24,9 +26,10 @@ class TestCitations(TestCase):
 	def _reserve(self, run_id, batches, existing=None):
 		store = {"v": json.dumps(existing) if existing else None}
 		flags = types.SimpleNamespace(huf_current_agent_run_id=run_id)
-		with patch.object(citations.frappe, "flags", flags), patch.object(
-			citations.frappe, "db", new_callable=MagicMock
-		) as db:
+		with (
+			patch.object(citations.frappe, "flags", flags),
+			patch.object(citations.frappe, "db", new_callable=MagicMock) as db,
+		):
 			db.get_value.side_effect = lambda *a, **k: store["v"]
 			db.set_value.side_effect = lambda d, n, f, v: store.__setitem__("v", v)
 			out = [reserve_citations([{"text": "t", "source": "S"}] * n) for n in batches]
@@ -48,7 +51,10 @@ class TestCitations(TestCase):
 	def test_concurrent_calls_get_disjoint_numbers(self):
 		flags = types.SimpleNamespace(huf_current_agent_run_id="RUN-C")
 		store = {"v": None}
-		with patch.object(citations.frappe, "flags", flags), patch.object(citations.frappe, "db", new_callable=MagicMock) as db:
+		with (
+			patch.object(citations.frappe, "flags", flags),
+			patch.object(citations.frappe, "db", new_callable=MagicMock) as db,
+		):
 			db.get_value.side_effect = lambda *a, **k: store["v"]
 			db.set_value.side_effect = lambda d, n, f, v: store.__setitem__("v", v)
 			with ThreadPoolExecutor(8) as pool:

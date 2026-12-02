@@ -30,7 +30,7 @@ def find_ocr_model() -> dict | None:
 			continue
 		try:
 			key = frappe.get_doc("AI Provider", row.provider).get_password("api_key", raise_exception=False)
-		except Exception:  # noqa: BLE001 - a broken provider row must not hide a working one
+		except Exception:  # noqa: BLE001, S112
 			continue
 		if key:
 			return {"name": row.name, "model_name": row.model_name, "provider": row.provider}

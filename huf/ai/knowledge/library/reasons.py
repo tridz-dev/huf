@@ -8,9 +8,15 @@ _PATTERNS: list[tuple[str, str]] = [
 	(r"403|forbidden|permission", "Access was denied. Check the credentials and permissions."),
 	(r"429|rate limit|too many requests|quota", "Rate limited by the provider. Try again in a few minutes."),
 	(r"dimension|expects \d+", "The embedding model changed. Rebuild the search index."),
-	(r"collection.*(missing|not found|deleted)|index.*(missing|not found)", "The search index is missing. Rebuild it."),
+	(
+		r"collection.*(missing|not found|deleted)|index.*(missing|not found)",
+		"The search index is missing. Rebuild it.",
+	),
 	(r"timed out|timeout|worker died", "Processing was interrupted. Try again."),
-	(r"connection (refused|reset)|unreachable|could not connect|resolve|name or service", "Could not connect to the search store."),
+	(
+		r"connection (refused|reset)|unreachable|could not connect|resolve|name or service",
+		"Could not connect to the search store.",
+	),
 	(r"needs a sign-in", "This address is private. Make it public, then try again."),
 	(r"encrypted|password.protected", "This file is protected with a password."),
 	(r"unsupported|not supported|unknown file", "This file type is not supported."),

@@ -95,7 +95,10 @@ def _cached_text(key: str, loader, ttl: int = CACHE_SECONDS) -> dict:
 	if hit:
 		return hit
 	extracted = loader()
-	value = {"text": (extracted.text or "")[:MAX_TEXT_CHARS], "ocr": bool((extracted.metadata or {}).get("ocr"))}
+	value = {
+		"text": (extracted.text or "")[:MAX_TEXT_CHARS],
+		"ocr": bool((extracted.metadata or {}).get("ocr")),
+	}
 	cache.set_value(key, value, expires_in_sec=ttl)
 	return value
 
@@ -122,7 +125,12 @@ def preview_chunks(
 	if sum(bool(v) for v in (file, text, url)) != 1:
 		frappe.throw(_("Pass exactly one of file, text or url"))
 
-	src = frappe.db.get_value("Knowledge Source", knowledge_source, ["chunk_size", "chunk_overlap"], as_dict=True) or {}
+	src = (
+		frappe.db.get_value(
+			"Knowledge Source", knowledge_source, ["chunk_size", "chunk_overlap"], as_dict=True
+		)
+		or {}
+	)
 	size, overlap = clamp_settings(chunk_size, chunk_overlap, src.get("chunk_size"), src.get("chunk_overlap"))
 	want_ocr = bool(int(use_ocr or 0))
 
@@ -153,7 +161,9 @@ def preview_chunks(
 			"chunk_size": size,
 			"chunk_overlap": overlap,
 			"source_chunk_size": src.get("chunk_size") or DEFAULT_SIZE,
-			"source_chunk_overlap": src.get("chunk_overlap") if src.get("chunk_overlap") is not None else DEFAULT_OVERLAP,
+			"source_chunk_overlap": src.get("chunk_overlap")
+			if src.get("chunk_overlap") is not None
+			else DEFAULT_OVERLAP,
 			"used_ocr": loaded["ocr"],
 			"ocr_available": ocr_available() if result["no_text"] else False,
 			"truncated": result["total_chunks"] > MAX_PREVIEW_CHUNKS,

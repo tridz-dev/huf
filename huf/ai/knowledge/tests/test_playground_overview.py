@@ -1,12 +1,13 @@
+# ruff: noqa: S101
 """Bench-less tests for the retrieval playground and Knowledge Overview helpers."""
 
 import unittest
 from unittest.mock import MagicMock, patch
 
 from huf.ai.knowledge import retriever
+from huf.ai.knowledge.backends import ChunkResult
 from huf.ai.knowledge.insights import overview, playground
 from huf.ai.knowledge.insights import retrieval_log as rl
-from huf.ai.knowledge.backends import ChunkResult
 
 
 def test_query_hash_ignores_case_and_whitespace():
@@ -32,11 +33,13 @@ def _fake_source(status="Ready", ktype="sqlite_hybrid", disabled=0):
 def _run(results, **kw):
 	backend = MagicMock()
 	backend.search.return_value = results
-	with patch.object(retriever.frappe, "get_doc", return_value=_fake_source()), \
-		patch.object(retriever.frappe, "has_permission", return_value=True), \
-		patch.object(retriever, "get_backend", return_value=lambda: backend), \
-		patch.object(retriever, "_build_backend_config", return_value={}), \
-		patch.object(retriever, "_input_labels", return_value={}):
+	with (
+		patch.object(retriever.frappe, "get_doc", return_value=_fake_source()),
+		patch.object(retriever.frappe, "has_permission", return_value=True),
+		patch.object(retriever, "get_backend", return_value=lambda: backend),
+		patch.object(retriever, "_build_backend_config", return_value={}),
+		patch.object(retriever, "_input_labels", return_value={}),
+	):
 		return retriever.run_search("q", ["KS"], **kw)
 
 
@@ -48,7 +51,12 @@ def test_run_search_drops_below_min_score_but_reports_them():
 
 
 def test_run_search_document_filter_and_per_source_threshold():
-	out = _run([_result(0.9, "stock.md"), _result(0.8, "buying.md")], top_k=5, document_filter="stock", min_score={"KS": 0.85})
+	out = _run(
+		[_result(0.9, "stock.md"), _result(0.8, "buying.md")],
+		top_k=5,
+		document_filter="stock",
+		min_score={"KS": 0.85},
+	)
 	assert [r["title"] for r in out["results"]] == ["stock.md"]
 	assert out["stats"]["dropped_by_filter"] == 1
 
@@ -60,7 +68,10 @@ def test_document_filter_matches_input_label_not_just_chunk_title():
 
 
 def test_one_line_flattens_noisy_errors():
-	assert overview.one_line("\n*****\n  Resource 'x' not found.\n  Please download.") == "Resource 'x' not found. Please download."
+	assert (
+		overview.one_line("\n*****\n  Resource 'x' not found.\n  Please download.")
+		== "Resource 'x' not found. Please download."
+	)
 	assert len(overview.one_line("a" * 500)) == 160
 
 
@@ -75,13 +86,26 @@ def test_knowledge_search_logs_once_per_searched_source():
 		rs.return_value = {
 			"results": [{"source": "KS", "score": 0.8}],
 			"excluded": [{"source": "KS", "score": 0.2}],
-			"stats": {"per_source": [{"source": "KS", "skipped": None, "latency_ms": 12}, {"source": "X", "skipped": "not_ready", "latency_ms": 1}]},
+			"stats": {
+				"per_source": [
+					{"source": "KS", "skipped": None, "latency_ms": 12},
+					{"source": "X", "skipped": "not_ready", "latency_ms": 1},
+				]
+			},
 		}
-		out = retriever._knowledge_search("hello", knowledge_sources=["KS", "X"], top_k=3, min_score=0.5, agent="Bot")
+		out = retriever._knowledge_search(
+			"hello", knowledge_sources=["KS", "X"], top_k=3, min_score=0.5, agent="Bot"
+		)
 	assert len(out) == 1
 	wl.assert_called_once()
 	kw = wl.call_args.kwargs
-	assert kw["source"] == "KS" and kw["result_count"] == 1 and kw["top_score"] == 0.8 and kw["below_threshold"] == 1 and kw["agent"] == "Bot"
+	assert (
+		kw["source"] == "KS"
+		and kw["result_count"] == 1
+		and kw["top_score"] == 0.8
+		and kw["below_threshold"] == 1
+		and kw["agent"] == "Bot"
+	)
 
 
 def test_token_preview_cuts_at_budget():
@@ -97,13 +121,46 @@ def test_parse_sources_keeps_primary_first_and_dedupes():
 
 def test_summarize_and_p95_and_missed():
 	rows = [
-		{"result_count": 3, "top_score": 0.9, "latency_ms": 100, "query_hash": "a", "query_text": "a", "knowledge_source": "KS"},
-		{"result_count": 0, "top_score": None, "latency_ms": 300, "query_hash": "b", "query_text": "b", "knowledge_source": "KS"},
-		{"result_count": 2, "top_score": 0.3, "latency_ms": 200, "query_hash": "c", "query_text": "c", "knowledge_source": "KS"},
-		{"result_count": 0, "top_score": None, "latency_ms": 50, "query_hash": "b", "query_text": "b", "knowledge_source": "KS"},
+		{
+			"result_count": 3,
+			"top_score": 0.9,
+			"latency_ms": 100,
+			"query_hash": "a",
+			"query_text": "a",
+			"knowledge_source": "KS",
+		},
+		{
+			"result_count": 0,
+			"top_score": None,
+			"latency_ms": 300,
+			"query_hash": "b",
+			"query_text": "b",
+			"knowledge_source": "KS",
+		},
+		{
+			"result_count": 2,
+			"top_score": 0.3,
+			"latency_ms": 200,
+			"query_hash": "c",
+			"query_text": "c",
+			"knowledge_source": "KS",
+		},
+		{
+			"result_count": 0,
+			"top_score": None,
+			"latency_ms": 50,
+			"query_hash": "b",
+			"query_text": "b",
+			"knowledge_source": "KS",
+		},
 	]
 	s = overview.summarize(rows)
-	assert s["searches"] == 4 and s["zero_result_rate"] == 0.5 and s["low_score_rate"] == 0.25 and s["avg_top_score"] == 0.6
+	assert (
+		s["searches"] == 4
+		and s["zero_result_rate"] == 0.5
+		and s["low_score_rate"] == 0.25
+		and s["avg_top_score"] == 0.6
+	)
 	assert overview.summarize([])["searches"] == 0 and overview.summarize([])["avg_top_score"] is None
 	missed = overview.top_missed(rows)
 	assert missed[0]["query"] == "b" and missed[0]["count"] == 2 and missed[0]["top_score"] is None
@@ -127,7 +184,7 @@ def test_compute_health_counts_and_problem_reasons():
 def test_daily_series_covers_every_day_including_today():
 	rows = [{"creation": "2026-12-01 10:00:00", "result_count": 1, "top_score": 0.8, "latency_ms": 5}]
 	series = overview.daily_series(rows, "2026-11-25 00:00:00", 7)
-	assert [d["day"] for d in series][0] == "2026-11-25" and series[-1]["day"] == "2026-12-01"
+	assert next(d["day"] for d in series) == "2026-11-25" and series[-1]["day"] == "2026-12-01"
 	assert series[-1]["searches"] == 1 and series[0]["avg_top_score"] is None
 
 
@@ -144,7 +201,9 @@ def test_whitelisted_knowledge_search_cannot_forge_agent_or_skip_permissions():
 
 def test_whitelisted_knowledge_search_rejects_forged_kwargs():
 	with unittest.TestCase().assertRaises(TypeError):
-		retriever.knowledge_search("q", knowledge_source="KS", agent="Victim", ignore_permissions=True, log=False)
+		retriever.knowledge_search(
+			"q", knowledge_source="KS", agent="Victim", ignore_permissions=True, log=False
+		)
 
 
 def _agent_with_row(**row_vals):

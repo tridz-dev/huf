@@ -157,7 +157,9 @@ class TestKnowledgeTool(IntegrationTestCase):
                     last = handle_knowledge_search(self.agent_name, "q", self.source_1)
         finally:
             frappe.flags.huf_current_agent_run_id = None
-        import json, re
+        import json
+        import re
+
         headings = [int(n) for n in re.findall(r"## Result (\d+)", last)]
         self.assertLessEqual(max(headings, default=0), MAX_PERSISTED)
         self.assertEqual(len(json.loads(persisted["v"])), MAX_PERSISTED)
@@ -199,7 +201,9 @@ class TestKnowledgeTool(IntegrationTestCase):
 
     def test_public_endpoint_cannot_forge_agent(self):
         import inspect
+
         from huf.ai.knowledge import retriever
+
         self.assertNotIn("agent", inspect.signature(retriever.knowledge_search).parameters)
         with patch.object(retriever, "_knowledge_search", return_value=[]) as m, \
             patch.object(frappe, "has_permission", return_value=True):

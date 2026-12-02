@@ -29,12 +29,19 @@ def _agents_by_source(sources: set[str]) -> dict[str, list[str]]:
 		limit_page_length=SCAN_LIMIT,
 	)
 	names = {r["parent"] for r in rows}
-	labels = {
-		a["name"]: a.get("agent_name") or a["name"]
-		for a in frappe.get_all(
-			"Agent", filters={"name": ["in", list(names)]}, fields=["name", "agent_name"], limit_page_length=SCAN_LIMIT
-		)
-	} if names else {}
+	labels = (
+		{
+			a["name"]: a.get("agent_name") or a["name"]
+			for a in frappe.get_all(
+				"Agent",
+				filters={"name": ["in", list(names)]},
+				fields=["name", "agent_name"],
+				limit_page_length=SCAN_LIMIT,
+			)
+		}
+		if names
+		else {}
+	)
 	out: dict[str, list[str]] = {}
 	for r in rows:
 		label = labels.get(r["parent"], r["parent"])
@@ -47,7 +54,10 @@ def _source_labels(names: set[str]) -> dict[str, str]:
 	if not names:
 		return {}
 	rows = frappe.get_list(
-		"Knowledge Source", filters={"name": ["in", list(names)]}, fields=["name", "source_name"], limit_page_length=SCAN_LIMIT
+		"Knowledge Source",
+		filters={"name": ["in", list(names)]},
+		fields=["name", "source_name"],
+		limit_page_length=SCAN_LIMIT,
 	)
 	return {r["name"]: r["source_name"] or r["name"] for r in rows}
 
@@ -56,7 +66,9 @@ def _doc_label(r: dict) -> str:
 	return r.get("file_name") or r.get("title") or r.get("url") or r["name"]
 
 
-def _group(gid: str, kind: str, title: str, detail: str, rows: list[dict], unit: str, action: dict | None) -> dict:
+def _group(
+	gid: str, kind: str, title: str, detail: str, rows: list[dict], unit: str, action: dict | None
+) -> dict:
 	return {
 		"id": gid,
 		"kind": kind,
@@ -115,11 +127,31 @@ def _collect() -> list[dict]:
 		reason = friendly_reason(r.get("error_message"))
 		by_reason.setdefault(reason, []).append(doc_row(r, reason))
 	for reason, rows in sorted(by_reason.items(), key=lambda kv: -len(kv[1])):
-		groups.append(_group(f"failed:{reason}", "failed", reason, _("These documents could not be read."), rows, "documents", {"type": "retry", "label": _("Retry these")}))
+		groups.append(
+			_group(
+				f"failed:{reason}",
+				"failed",
+				reason,
+				_("These documents could not be read."),
+				rows,
+				"documents",
+				{"type": "retry", "label": _("Retry these")},
+			)
+		)
 
 	if stalled:
 		rows = [doc_row(r, _("Waiting since {0}").format(r["modified"])) for r in stalled]
-		groups.append(_group("stalled", "stalled", _("Ingestion stalled: no worker picked up the job"), _("Queued for over {0} minutes. The background worker may be offline.").format(STALL_MINUTES), rows, "documents", {"type": "retry", "label": _("Requeue")}))
+		groups.append(
+			_group(
+				"stalled",
+				"stalled",
+				_("Ingestion stalled: no worker picked up the job"),
+				_("Queued for over {0} minutes. The background worker may be offline.").format(STALL_MINUTES),
+				rows,
+				"documents",
+				{"type": "retry", "label": _("Requeue")},
+			)
+		)
 
 	by_broken: dict[str, list[dict]] = {}
 	for b in broken:
@@ -136,7 +168,17 @@ def _collect() -> list[dict]:
 			}
 		)
 	for reason, rows in by_broken.items():
-		groups.append(_group(f"source:{reason}", "source", reason, _("Searching and indexing both fail until this is fixed."), rows, "sources", {"type": "open", "label": _("Open source")}))
+		groups.append(
+			_group(
+				f"source:{reason}",
+				"source",
+				reason,
+				_("Searching and indexing both fail until this is fixed."),
+				rows,
+				"sources",
+				{"type": "open", "label": _("Open source")},
+			)
+		)
 	return groups
 
 
@@ -169,9 +211,27 @@ def get_problem_count() -> int:
 	if not frappe.has_permission("Knowledge Source", "read"):
 		return 0
 	cutoff = add_to_date(now_datetime(), minutes=-STALL_MINUTES)
-	failed = len(frappe.get_list("Knowledge Input", filters={"status": "Error"}, pluck="name", limit_page_length=SCAN_LIMIT))
-	stalled = len(frappe.get_list("Knowledge Input", filters={"status": ["in", list(ACTIVE)], "modified": ["<", cutoff]}, pluck="name", limit_page_length=SCAN_LIMIT))
-	broken = len(frappe.get_list("Knowledge Source", filters={"status": "Error", "disabled": 0}, pluck="name", limit_page_length=SCAN_LIMIT))
+	failed = len(
+		frappe.get_list(
+			"Knowledge Input", filters={"status": "Error"}, pluck="name", limit_page_length=SCAN_LIMIT
+		)
+	)
+	stalled = len(
+		frappe.get_list(
+			"Knowledge Input",
+			filters={"status": ["in", list(ACTIVE)], "modified": ["<", cutoff]},
+			pluck="name",
+			limit_page_length=SCAN_LIMIT,
+		)
+	)
+	broken = len(
+		frappe.get_list(
+			"Knowledge Source",
+			filters={"status": "Error", "disabled": 0},
+			pluck="name",
+			limit_page_length=SCAN_LIMIT,
+		)
+	)
 	return failed + stalled + broken
 
 
@@ -191,7 +251,13 @@ def retry_problems(group: str = "", knowledge_source: str = "", confirm_all=0) -
 	from huf.ai.knowledge.bulk_api import retry_ingestion
 	from huf.ai.knowledge.indexer import process_knowledge_input
 
-	rows = [r for g in _collect() if g["kind"] in ("failed", "stalled") and (not group or g["id"] == group) for r in g["rows"] if not knowledge_source or r["source"] == knowledge_source]
+	rows = [
+		r
+		for g in _collect()
+		if g["kind"] in ("failed", "stalled") and (not group or g["id"] == group)
+		for r in g["rows"]
+		if not knowledge_source or r["source"] == knowledge_source
+	]
 	remaining = max(0, len(rows) - MAX_RETRY)
 	rows = rows[:MAX_RETRY]
 	retried, skipped = 0, []
@@ -204,8 +270,12 @@ def retry_problems(group: str = "", knowledge_source: str = "", confirm_all=0) -
 		if ing:
 			ingestions.setdefault(ing, []).append(r["id"])
 			continue
-		frappe.db.set_value("Knowledge Input", r["id"], {"status": "Pending", "error_message": None, "attempts": 0})
-		frappe.enqueue(process_knowledge_input, queue="long", enqueue_after_commit=True, knowledge_input=r["id"])
+		frappe.db.set_value(
+			"Knowledge Input", r["id"], {"status": "Pending", "error_message": None, "attempts": 0}
+		)
+		frappe.enqueue(
+			process_knowledge_input, queue="long", enqueue_after_commit=True, knowledge_input=r["id"]
+		)
 		retried += 1
 	for ing, ids in ingestions.items():
 		try:

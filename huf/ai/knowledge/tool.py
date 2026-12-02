@@ -78,7 +78,7 @@ def _agent_search_settings(agent_name: str, sources: list[str]) -> tuple[dict, d
 				min_score[ak.knowledge_source] = float(ak.min_score)
 			if getattr(ak, "search_mode", None):
 				mode[ak.knowledge_source] = ak.search_mode
-	except Exception:
+	except Exception:  # noqa: BLE001, S110
 		pass
 	return min_score, mode
 
@@ -222,7 +222,7 @@ def handle_knowledge_search(
 		output.append("Cite a result inline with its number in square brackets, for example [1].")
 		output.append("")
 
-		for citation, result in zip(citations, results):
+		for citation, result in zip(citations, results, strict=False):
 			output.append(f"## Result {citation['n']}")
 			output.append(f"Score: {result['score']:.3f}")
 			output.append(
