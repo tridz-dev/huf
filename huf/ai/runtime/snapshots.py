@@ -244,7 +244,7 @@ def delete_archive(snap) -> None:
 # ------------------------------------------------------------ public API
 
 
-def _authorize(workspace: str, user: str | None = None):
+def _require_workspace_access(workspace: str, user: str | None = None):
 	user = user or frappe.session.user
 	ws = frappe.db.get_value(
 		workspaces.WORKSPACE_DOCTYPE,
@@ -261,7 +261,7 @@ def _authorize(workspace: str, user: str | None = None):
 
 def create_snapshot(workspace: str, retention_days: int | None = None, user: str | None = None):
 	"""Archive ``workspace`` into a new versioned ``Workspace Snapshot`` row."""
-	ws, user = _authorize(workspace, user)
+	ws, user = _require_workspace_access(workspace, user)
 	if ws.disabled:
 		raise SnapshotError(_("Workspace {0} is disabled").format(workspace))
 	if ws.backing != "site_files":
@@ -312,7 +312,7 @@ def create_snapshot(workspace: str, retention_days: int | None = None, user: str
 def restore_snapshot(snapshot: str, workspace_name: str | None = None, user: str | None = None):
 	"""Restore ``snapshot`` into a NEW ``site_files`` workspace owned by ``user``."""
 	snap = frappe.get_doc(SNAPSHOT_DOCTYPE, snapshot)
-	_ws, user = _authorize(snap.workspace, user)
+	_ws, user = _require_workspace_access(snap.workspace, user)
 	if snap.status != "Ready":
 		raise SnapshotError(_("Snapshot {0} is not ready").format(snapshot))
 	manifest = json.loads(snap.manifest or "{}")
@@ -360,9 +360,9 @@ def purge_expired_snapshots() -> int:
 	return n
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def create_snapshot_api(workspace: str, retention_days: int | None = None, background: int = 0):
-	_authorize(workspace)
+	_require_workspace_access(workspace)
 	if int(background):
 		frappe.enqueue(
 			"huf.ai.runtime.snapshots.create_snapshot",
@@ -375,6 +375,6 @@ def create_snapshot_api(workspace: str, retention_days: int | None = None, backg
 	return create_snapshot(workspace, retention_days).as_dict()
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def restore_snapshot_api(snapshot: str, workspace_name: str | None = None):
 	return {"workspace": restore_snapshot(snapshot, workspace_name).name}

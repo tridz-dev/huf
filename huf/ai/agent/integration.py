@@ -55,6 +55,21 @@ from huf.ai.transaction import safe_commit, transaction_checkpoint
 from huf.ai.usage_extraction import extract_round_usage, normalise_usage_payload
 from huf.permissions import has_capability
 
+from huf.ai.agent.integration_parts.desktop_pin import (  # noqa: F401  moved out of this module
+    _desktop_ctx_from_runtime_context,
+    _desktop_runtime_context,
+    _sign_run_desktop_pin,
+)
+from huf.ai.agent.integration_parts.runtime_hooks import (  # noqa: F401  moved out of this module
+    _POOL_DEFERRED,
+    _begin_run_attempt,
+    _idempotency_stamp,
+    _pool_for_agent,
+    _sweep_runtime_pools,
+    _tool_trace_fields,
+    _trace_ids_for_new_run,
+)
+
 
 class _LazyLogger:
 	"""Defer frappe.logger() until first use so test discovery can import this module."""
@@ -867,16 +882,6 @@ def _resolve_mcp_server_for_run(agent_run, tool_name):
         return None
 
 
-def _idempotency_stamp(agent_run, tool_call_id):
-    """Ledger fields (T01-PR4) recorded by the replay guard before this row existed."""
-    try:
-        from huf.ai.runtime.idempotency import take_pending
-
-        return take_pending(agent_run, tool_call_id)
-    except Exception:
-        return {}
-
-
 def process_tool_call(agent_run, conversation, name=None, args=None, result=None, error=None, is_output=False, tool_call_id=None):
     """Process tool call - handle requests (insert) and outputs (update) separately"""
     try:
@@ -1325,154 +1330,6 @@ def _resolve_desktop_for_run(agent_doc, conversation, desktop_executor_id, deskt
         return desktop_sessions.resolve_hosted_run(conversation, agent_doc, desktop_lease_secret)
     ctx, status = _resolve_desktop_request(desktop_executor_id, desktop_lease_secret, agent_doc)
     return ctx, status, None
-
-
-def _trace_ids_for_new_run(parent_run_id=None) -> dict:
-    """Trace ids for a new Agent Run: current span, else the parent run's row, else a new root trace."""
-    from huf.ai.observability import propagation
-
-    return propagation.child_ids("Agent Run", parent_run_id)
-
-
-def _tool_trace_fields(is_mcp_tool) -> dict:
-    from huf.ai.observability import propagation
-
-    return propagation.tool_call_fields("mcp_call" if is_mcp_tool else "tool_call")
-
-
-def _desktop_runtime_context(desktop_ctx, conversation_id=None, run=None, sign=True):
-    """Persistable pin for ``runtime_context['desktop']`` (identifiers only, no secrets).
-
-    ``origin``, ``device_id`` and ``agent_policy`` are covered by ``sig``: ``runtime_context`` is
-    writable by a Huf User, so the worker honours them only from a verified pin. With ``run`` the
-    signature also binds the pin to that Agent Run (name, conversation, agent, creation, prompt), so
-    it cannot be replayed in another run. ``sign=False`` returns the pin without a signature (the
-    run does not exist yet; :func:`_sign_run_desktop_pin` signs it right after the insert).
-    """
-    if not desktop_ctx:
-        return None
-    from huf.ai.desktop.executor import sign_pin
-
-    pin = {
-        "executor_id": desktop_ctx.get("executor_id"),
-        "fingerprint": desktop_ctx.get("fingerprint"),
-        "user": desktop_ctx.get("user"),
-        "label": desktop_ctx.get("label"),
-    }
-    # The local-capability catalog the lease published at send time: tools are built from
-    # this snapshot for the whole run (a later change only affects new runs).
-    if desktop_ctx.get("catalog_hash"):
-        pin["catalog_hash"] = desktop_ctx["catalog_hash"]
-    if desktop_ctx.get("origin"):
-        pin["origin"] = desktop_ctx["origin"]
-    if desktop_ctx.get("device_id"):
-        pin["device_id"] = desktop_ctx["device_id"]
-    if desktop_ctx.get("agent_policy"):
-        pin["agent_policy"] = desktop_ctx["agent_policy"]
-    if desktop_ctx.get("origin") == "remote" and desktop_ctx.get("origin_ip"):
-        pin["origin_ip"] = desktop_ctx["origin_ip"]
-    if sign:
-        pin["sig"] = sign_pin(pin, conversation_id, run)
-    return pin
-
-
-def _sign_run_desktop_pin(run_doc, runtime_context, conversation_id):
-    """Sign the desktop pin of a just-inserted run, bound to that run, and store it.
-
-    The run name and creation time exist only after the insert, so the pin is written unsigned and
-    signed in the same transaction (nothing can drain the run before it commits). An unsigned pin
-    is treated as remote, so a failure here fails closed."""
-    from huf.ai.desktop.executor import sign_pin
-
-    pin = dict((runtime_context or {}).get("desktop") or {})
-    if not pin:
-        return
-    pin.pop("sig", None)
-    pin["sig"] = sign_pin(pin, conversation_id, run_doc)
-    runtime_context["desktop"] = pin
-    frappe.db.set_value(
-        "Agent Run", run_doc.name, "runtime_context", frappe.as_json(runtime_context), update_modified=False
-    )
-
-
-def _desktop_ctx_from_runtime_context(
-    context, run_owner=None, conversation_owner=None, conversation_id=None, run=None
-):
-    """Re-resolve a pinned desktop ctx in the worker.
-
-    The identity comes from the run OWNER, never from the session user (a queued run
-    drained by the stale-run sweeper has session user Administrator). The pin is
-    honoured only if ALL hold, otherwise the run proceeds without desktop tools:
-
-    * ``pinned.user`` equals the run owner (Frappe sets ``owner``; a user cannot
-      forge it, unlike ``runtime_context`` which a Huf User can write on insert);
-    * the conversation, when known, is owned by the same user;
-    * the lease is still live and owned by that user.
-
-    The returned ctx keeps the ORIGINAL pinned fingerprint, so a workspace switch
-    after the send is still detected.
-    """
-    pinned = (context or {}).get("desktop")
-    if not pinned or not isinstance(pinned, dict):
-        return None
-    if not run_owner or pinned.get("user") != run_owner:
-        frappe.logger("huf").warning("Dropping desktop pin: pinned user is not the run owner")
-        return None
-    if conversation_owner and conversation_owner != run_owner:
-        frappe.logger("huf").warning("Dropping desktop pin: conversation belongs to another user")
-        return None
-    try:
-        from huf.ai.desktop.executor import resolve_desktop_ctx
-
-        live = resolve_desktop_ctx(pinned.get("executor_id"), user=run_owner)
-    except Exception as exc:
-        frappe.logger("huf").warning(f"desktop ctx re-resolution failed: {exc!s}")
-        return None
-    if not live or live.get("user") != run_owner:
-        return None
-    resolved = {**live, "fingerprint": pinned.get("fingerprint") or live.get("fingerprint")}
-    # The catalog is the PINNED one, never the lease's current one.
-    resolved.pop("catalog_hash", None)
-    if pinned.get("catalog_hash"):
-        resolved["catalog_hash"] = pinned["catalog_hash"]
-    # Origin and the agent policy are honoured only from a pin the server signed. An unsigned or
-    # altered pin (a forged Agent Run) is treated as REMOTE with no policy, which the dispatcher
-    # refuses unless remote control is on for the desktop and the agent.
-    try:
-        from huf.ai.desktop.executor import pin_is_fresh, verify_pin
-
-        # The signature must be FOR THIS RUN (name, conversation, agent, creation, prompt): a pin
-        # copied out of another run, or kept while the run is rewritten and re-queued, fails it. With
-        # no run to bind to, nothing verifies.
-        signed = run is not None and verify_pin(pinned, conversation_id, run) and pin_is_fresh(run)
-    except Exception:
-        signed = False
-    if signed:
-        resolved["origin"] = pinned.get("origin") if pinned.get("origin") in ("desktop", "remote") else "remote"
-        if pinned.get("agent_policy"):
-            resolved["agent_policy"] = pinned["agent_policy"]
-        if pinned.get("origin_ip"):
-            resolved["origin_ip"] = pinned["origin_ip"]
-        if pinned.get("device_id") and live.get("device_id") != pinned["device_id"]:
-            frappe.logger("huf").warning("Dropping desktop pin: the executor now belongs to another device")
-            return None
-        if resolved["origin"] == "desktop":
-            # Desktop origin is single-use: only the execution that claims the pin gets it. A run
-            # that is executed again (re-queued by a client, or drained again after a lost lease) is
-            # a fresh server decision, REMOTE, against the agent's current policy.
-            from huf.ai.desktop.executor import claim_desktop_pin, replay_policy
-
-            if not claim_desktop_pin(run.get("name") if isinstance(run, dict) else run.name):
-                frappe.logger("huf").warning("Desktop pin already used: run is executed again as remote")
-                resolved["origin"] = "remote"
-                resolved["agent_policy"] = replay_policy(run.get("agent") if isinstance(run, dict) else run.agent)
-                if not resolved["agent_policy"]:
-                    resolved.pop("agent_policy")
-                resolved.pop("origin_ip", None)
-    else:
-        resolved["origin"] = "remote"
-        resolved.pop("agent_policy", None)
-    return resolved
 
 
 def _with_desktop_status(result, status):
@@ -3158,15 +3015,6 @@ def _enqueue_drain(conversation_id: str):
     )
 
 
-def _pool_for_agent(agent_name):
-    """Runtime Pool for an agent (T01-PR3); None keeps today's queue routing."""
-    if not agent_name:
-        return None
-    from huf.ai.runtime.pools import resolve_pool
-
-    return resolve_pool(agent_name)
-
-
 def _reset_run_to_queued(run_id: str, error_message: str = None):
     """Recover a run that was lost by a dead worker."""
     try:
@@ -3328,9 +3176,6 @@ def _run_queued_agent(lock_attempt=0, **kwargs):
             frappe.logger("huf").warning(f"Post-release drain enqueue failed for {conversation_id}: {exc!s}")
 
 
-_POOL_DEFERRED = object()
-
-
 def _drain_run(run_doc, lock_key: str):
     """Execute a single queued run while keeping the conversation lock alive."""
     from huf.ai.run_control import CANCELLED_BY_USER, is_run_cancelled
@@ -3439,20 +3284,6 @@ def _drain_run(run_doc, lock_key: str):
                 frappe.logger("huf").debug(f"Pool wake-up failed for {pool.name}: {exc!s}")
 
 
-def _begin_run_attempt(run_id, pool) -> bool:
-    """Start a leased attempt (T01-PR4) when ``huf_run_leases`` is on; False keeps today's path."""
-    try:
-        from huf.ai.runtime import idempotency, leases
-
-        if not leases.enabled():
-            return False
-        idempotency.reset_attempt(run_id)
-        return leases.begin_attempt(run_id, pool) > 0
-    except Exception as exc:  # leasing is additive: never block the run on it
-        frappe.logger("huf").warning(f"Run attempt/lease start failed for {run_id}: {exc!s}")
-        return False
-
-
 def _conversation_owner(conversation_id):
     """Owner of an Agent Conversation, or None when unknown (never raises)."""
     if not conversation_id:
@@ -3504,19 +3335,6 @@ def _fail_queued_run(run_id, error_message):
             frappe.db.commit()
     except Exception as exc:  # top-level recovery helper
         frappe.logger("huf").warning(f"Failed to mark run {run_id} as Failed: {exc!s}")
-
-
-def _sweep_runtime_pools():
-    """Self-heal pool admission state (drop expired/finished runs) and wake waiters."""
-    try:
-        from huf.ai.runtime.admission import sweep
-        from huf.ai.runtime.pools import wake_waiting
-
-        for pool_name in frappe.get_all("Runtime Pool", filters={"disabled": 0}, pluck="name"):
-            sweep(pool_name)
-            wake_waiting(pool_name)
-    except Exception as exc:  # advisory: must never block run recovery
-        frappe.logger("huf").debug(f"Runtime pool sweep failed: {exc!s}")
 
 
 def recover_stalled_agent_runs():
