@@ -3,7 +3,7 @@ Knowledge Backend Abstraction
 
 This module provides a unified interface for knowledge storage backends.
 Built-in backends (keys of ``_BUILTIN_BACKENDS``): sqlite_fts (keyword), sqlite_vec and sqlite_hybrid (RRF),
-chroma, pgvector, zvec, weaviate, faiss and pinecone (vector). The redis backend is registered in
+chroma, pgvector, zvec, weaviate, faiss, pinecone and qdrant (vector). The redis backend is registered in
 ``huf/hooks.py`` (``huf_knowledge_backends``), not in ``_BUILTIN_BACKENDS``.
 
 """
@@ -37,6 +37,7 @@ _BUILTIN_BACKENDS = {
 	"weaviate": "huf.ai.knowledge.backends.weaviate_backend.WeaviateBackend",
 	"faiss": "huf.ai.knowledge.backends.faiss_backend.FaissBackend",
 	"pinecone": "huf.ai.knowledge.backends.pinecone_backend.PineconeBackend",
+	"qdrant": "huf.ai.knowledge.backends.qdrant_backend.QdrantBackend",
 }
 
 _SAFE_FILTER_KEY = re.compile(r"^[A-Za-z0-9_]+$")
