@@ -592,7 +592,7 @@ if __name__ == "__main__":
 class TestPineconeNamesAndDestroy(unittest.TestCase):
 	"""Index-name rule, vector ids, and destroy-never-creates (lane L18)."""
 
-	BAD = ["My_Index", "a" * 46, "-bad", "bad-", "", None]
+	BAD = ["My_Index", "a" * 46, "-bad", "bad-", "", None, "my-index\n", 7]
 	GOOD = ["my-index", "a", "a" * 45, "idx-2"]
 
 	def test_helper_accepts_and_rejects(self):

@@ -35,7 +35,7 @@ INDEX_NAME_RULE_MESSAGE = (
 
 def is_valid_index_name(name: Any) -> bool:
 	"""True if ``name`` satisfies Pinecone's index naming rule."""
-	return isinstance(name, str) and bool(VALID_INDEX_NAME.match(name))
+	return isinstance(name, str) and bool(VALID_INDEX_NAME.fullmatch(name))
 
 # Clouds supported by Pinecone's ServerlessSpec.
 PINECONE_CLOUDS = ("aws", "gcp", "azure")
