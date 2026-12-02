@@ -126,11 +126,13 @@ def run_search(
 			info["knowledge_type"] = source.knowledge_type
 			info["mode_applied"], info["mode_note"] = resolve_mode(source.knowledge_type, _per_source(mode, source_name))
 			backend = get_backend(source.knowledge_type)()
-			backend.initialize(source_name, _build_backend_config(source))
+			config = _build_backend_config(source)
+			backend.initialize(source_name, config)
+			info["metric"] = config.get("zvec_metric_type") if source.knowledge_type == "zvec" else None
 			threshold = _per_source(min_score, source_name)
 			labels = _input_labels(source_name) if document_filter else {}
 
-			for result in backend.search(query, top_k=top_k, filters=filters):
+			for backend_rank, result in enumerate(backend.search(query, top_k=top_k, filters=filters)):
 				info["hits"] += 1
 				if document_filter and not _matches_document_filter(result, document_filter, labels):
 					dropped_by_filter += 1
@@ -143,6 +145,7 @@ def run_search(
 					"source": source_name,
 					"metadata": result.metadata,
 					"ref": _chunk_ref(result),
+					"backend_rank": backend_rank,
 				}
 				if threshold is not None and (result.score or 0) < float(threshold):
 					excluded.append(row)
@@ -159,6 +162,8 @@ def run_search(
 	for info in per_source:
 		info["kept"] = sum(1 for r in kept if r["source"] == info["source"])
 	kept = merge_rank(kept, sources)
+	for row in kept + excluded:
+		row.pop("backend_rank", None)
 	excluded.sort(key=lambda x: x["score"], reverse=True)
 	return {
 		"results": kept[:top_k],
@@ -258,7 +263,7 @@ def knowledge_search(
 	)
 
 
-def _log_outcome(query, outcome, top_k, min_score, agent) -> None:
+def _log_outcome(query, outcome, top_k, min_score, agent, channel: str = "agent") -> None:
 	run_id = getattr(frappe.flags, "huf_current_agent_run_id", None)
 	by_source: dict[str, list[float]] = {}
 	for row in outcome["results"] + outcome["excluded"]:
@@ -281,6 +286,7 @@ def _log_outcome(query, outcome, top_k, min_score, agent) -> None:
 			top_k=int(top_k),
 			agent=agent,
 			run_id=run_id,
+			channel=channel,
 		)
 
 
