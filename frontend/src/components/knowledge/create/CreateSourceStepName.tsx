@@ -37,6 +37,14 @@ export function CreateSourceStepName() {
           </FormItem>
         )}
       />
+    </div>
+  );
+}
+
+/** Step 2: how to search, plus the advanced options. */
+export function CreateSourceStepSearch() {
+  return (
+    <div className="space-y-5">
       <SearchSetup />
       <Accordion type="single" collapsible>
         <AccordionItem value="advanced" className="border-b-0">
