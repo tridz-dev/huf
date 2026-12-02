@@ -269,7 +269,7 @@ export function ChatMessage({
                     {/* A live run merges its tool calls and its final answer into one message; without this
                         the answer stayed invisible until the conversation was reloaded. */}
                     {isAssistant && !isEmpty && !message.error && message.kind !== 'Tool Result' && message.kind !== 'Tool Call' && (
-                        <div className="mt-2 w-full max-w-chat-measure text-ui-text leading-[1.65]" data-testid="live-answer-with-tools">
+                        <div className="mt-2 w-full max-w-chat-measure text-ui-text font-normal leading-[1.65]" data-testid="live-answer-with-tools">
                             <MessageContentWithArtifacts
                                 content={message.versions[0]?.content || ''}
                                 messageId={message.versions[0]?.id ?? message.key}
