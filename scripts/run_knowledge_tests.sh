@@ -6,7 +6,7 @@
 # such modules as green). Here every module runs on its own, prints "Ran N" and FAILS when N is 0.
 #
 # Modes (picked per module):
-#   pytest-style (has top-level `def test_`)  -> python -m pytest, site bound through HUF_TEST_SITE
+#   pytest-style (top-level `def test_` or a plain `class TestX:` with no unittest base)  -> python -m pytest, site bound through HUF_TEST_SITE
 #   everything else (unittest / IntegrationTestCase) -> bench --site <site> run-tests --module <dotted>
 #     ... but only when the bench's apps/huf IS this checkout. `bench run-tests` imports huf from apps/huf, so
 #     from a lane worktree it would silently test another checkout (and miss new files). In that case these
@@ -43,7 +43,7 @@ printf '%-42s %-8s %6s  %s\n' MODULE MODE RAN RESULT
 for f in "${files[@]}"; do
   mod="$(basename "$f" .py)"; dotted="huf.ai.knowledge.tests.$mod"
   cd "$BENCH_DIR" || exit 2
-  if [ "$UNIT_MODE" = pytest-site ] || grep -q '^\(async \)\?def test_' "$TESTS/$mod.py"; then
+  if [ "$UNIT_MODE" = pytest-site ] || grep -Eq '^(async )?def test_|^class Test[A-Za-z0-9_]*[[:space:]]*(\([[:space:]]*(object)?[[:space:]]*\))?:' "$TESTS/$mod.py"; then
     mode=pytest; [ "$UNIT_MODE" = pytest-site ] && mode=pytest-site
     out="$(locked "$BENCH_DIR/env/bin/python" -W ignore -m pytest -c "$REPO/pyproject.toml" --rootdir="$REPO" \
       "$TESTS/$mod.py" -q --no-header -p no:cacheprovider 2>&1)"; rc=$?
