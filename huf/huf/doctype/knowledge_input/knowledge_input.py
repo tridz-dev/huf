@@ -7,12 +7,18 @@ import frappe
 from frappe.model.document import Document
 from frappe import _
 
+from huf.ai.knowledge.reindex_on_edit import mark_updating, queue_if_edited
+
 
 class KnowledgeInput(Document):
 	def validate(self):
 		self.validate_input()
 		self.compute_source_hash()
 		self.check_duplicate()
+		mark_updating(self)
+
+	def on_update(self):
+		queue_if_edited(self)
 	
 	def validate_input(self):
 		if self.input_type == "File" and not self.file:
