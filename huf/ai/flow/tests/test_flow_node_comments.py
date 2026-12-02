@@ -58,6 +58,7 @@ class _Base(unittest.TestCase):
 		frappe.ValidationError = Invalid
 		patchers = {
 			"exists": patch("frappe.db.exists", return_value=True),
+			"tz": patch("frappe.utils.get_system_timezone", return_value="UTC"),
 			"get_value": patch("frappe.db.get_value", return_value=GRAPH),
 			"has_permission": patch("frappe.has_permission", return_value=True),
 			"throw": patch("frappe.throw", side_effect=_throw),
