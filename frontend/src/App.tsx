@@ -78,6 +78,7 @@ const MeetingsPage = lazy(() => import('./pages/MeetingsPage'));
 const MeetingRecorderPage = lazy(() => import('./pages/MeetingRecorderPage'));
 const MeetingDetailPageWrapper = lazy(() => import('./pages/MeetingDetailPageWrapper'));
 const KnowledgeSourcesPage = lazy(() => import('./pages/KnowledgeSourcesPage'));
+const KnowledgeProblemsPage = lazy(() => import('./pages/KnowledgeProblemsPage'));
 const KnowledgeSourceFormPageWrapper = lazy(() => import('./pages/KnowledgeSourceFormPageWrapper'));
 const MemoryPage = lazy(() => import('./pages/MemoryPage'));
 const MemoryPolicyFormPageWrapper = lazy(() => import('./pages/MemoryPolicyFormPageWrapper'));
@@ -707,6 +708,18 @@ function AppShell() {
                 <UnifiedLayout headerActions={<KnowledgeHeaderActions />}>
                   <Suspense fallback={<PageLoader />}>
                     <KnowledgeSourcesPage />
+                  </Suspense>
+                </UnifiedLayout>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/knowledge/needs-attention"
+            element={
+              <ProtectedRoute>
+                <UnifiedLayout headerActions={<KnowledgeHeaderActions />}>
+                  <Suspense fallback={<PageLoader />}>
+                    <KnowledgeProblemsPage />
                   </Suspense>
                 </UnifiedLayout>
               </ProtectedRoute>
