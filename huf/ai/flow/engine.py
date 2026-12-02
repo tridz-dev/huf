@@ -2111,38 +2111,49 @@ _WRITES_KEY = "_doc_create_count"
 _exec_doc_create = adapters.exec_doc_create
 
 
-_NODE_EXECUTORS = {
-	"trigger.webhook": _exec_trigger_webhook,
-	"trigger.schedule": _exec_trigger_schedule,
-	"trigger.unset": _exec_trigger_unset,
-	"trigger.doc-event": _exec_trigger_doc_event,
-	**dict.fromkeys(("trigger.gateway", "trigger.whatsapp", "trigger.telegram"), _exec_trigger_webhook),
-	"agent.run": _exec_agent_run,
-	"tool.call": _exec_tool_call,
-	"router.llm": _exec_router_llm,
-	"router.decision": _exec_router_decision,
-	"split": _exec_split,
-	"human.approval": _exec_human_approval,
-	"condition": _exec_condition,
-	"transform": _exec_transform,
-	"foreach": _exec_foreach,
-	"validate": _exec_validate,
-	"output": _exec_output,
-	"state.get": _exec_state_get,
-	"state.set": _exec_state_set,
-	"state.delete": _exec_state_delete,
-	"doc.create": _exec_doc_create,
-	"code.run": _exec_code_run,
-	"wait": exec_wait,
-	"stop": _exec_stop,
-	"member.set": _exec_member_set,
-	"send.message": _exec_send_message,
-	"doc.get": _exec_doc_get,
-	"doc.update": _exec_doc_update,
-	"flow.call": _exec_flow_call,
-	"knowledge.search": _exec_knowledge_search,
-	"handoff": _exec_handoff,
-}
+_NODE_EXECUTORS: dict = {}
+
+
+def register_executor(node_type: str, executor) -> None:
+	"""Register the executor for a built-in node type.
+
+	This is the seam new built-in node types plug into: one call per type, in this module.
+	Registration order is the order of :data:`_NODE_TYPES`.
+	"""
+	_NODE_EXECUTORS[node_type] = executor
+
+
+register_executor("trigger.webhook", _exec_trigger_webhook)
+register_executor("trigger.schedule", _exec_trigger_schedule)
+register_executor("trigger.unset", _exec_trigger_unset)
+register_executor("trigger.doc-event", _exec_trigger_doc_event)
+for _node_type in ("trigger.gateway", "trigger.whatsapp", "trigger.telegram"):
+	register_executor(_node_type, _exec_trigger_webhook)
+register_executor("agent.run", _exec_agent_run)
+register_executor("tool.call", _exec_tool_call)
+register_executor("router.llm", _exec_router_llm)
+register_executor("router.decision", _exec_router_decision)
+register_executor("split", _exec_split)
+register_executor("human.approval", _exec_human_approval)
+register_executor("condition", _exec_condition)
+register_executor("transform", _exec_transform)
+register_executor("foreach", _exec_foreach)
+register_executor("validate", _exec_validate)
+register_executor("output", _exec_output)
+register_executor("state.get", _exec_state_get)
+register_executor("state.set", _exec_state_set)
+register_executor("state.delete", _exec_state_delete)
+register_executor("doc.create", _exec_doc_create)
+register_executor("code.run", _exec_code_run)
+register_executor("wait", exec_wait)
+register_executor("stop", _exec_stop)
+register_executor("member.set", _exec_member_set)
+register_executor("send.message", _exec_send_message)
+register_executor("doc.get", _exec_doc_get)
+register_executor("doc.update", _exec_doc_update)
+register_executor("flow.call", _exec_flow_call)
+register_executor("knowledge.search", _exec_knowledge_search)
+register_executor("handoff", _exec_handoff)
 
 _NODE_TYPES = tuple(_NODE_EXECUTORS)
 
