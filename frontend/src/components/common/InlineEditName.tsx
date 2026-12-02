@@ -98,7 +98,7 @@ export function InlineEditName({
 
   return (
     <div className={cn('inline-flex items-center gap-2 max-w-md min-w-0', className)}>
-      <h1 className="font-display text-title text-ink min-w-0 max-w-full truncate">
+      <h1 className="font-display text-title text-ink min-w-0 max-w-full truncate" title={value || undefined}>
         {value || placeholder}
       </h1>
       {editButton}

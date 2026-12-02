@@ -1,0 +1,54 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { FormProvider, useForm } from 'react-hook-form';
+import { CREATE_SOURCE_DEFAULTS } from '../create/createSourceHelpers';
+import { AdvancedConfigFields } from './AdvancedConfigFields';
+
+vi.mock('@/services/knowledgeApi', () => ({
+  getAdvancedConfigSchema: () =>
+    Promise.resolve([
+      { key: 'pinecone_api_key', label: 'API key', type: 'text', secret: true, default: '' },
+      { key: 'nlist', label: 'Clusters', type: 'number', default: 100 },
+      { key: 'hybrid_search', label: 'Hybrid', type: 'boolean', default: false },
+      { key: 'alpha', label: 'Alpha', type: 'number', default: 0.5, visible_when: { hybrid_search: true } },
+    ]),
+}));
+
+function Harness() {
+  const form = useForm({ defaultValues: CREATE_SOURCE_DEFAULTS });
+  return (
+    <FormProvider {...form}>
+      <AdvancedConfigFields knowledgeType="pinecone" />
+    </FormProvider>
+  );
+}
+
+describe('AdvancedConfigFields', () => {
+  it('masks secrets with a Show toggle', async () => {
+    render(<Harness />);
+    const input = (await screen.findByLabelText('API key')) as HTMLInputElement;
+    expect(input.type).toBe('password');
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+    expect(input.type).toBe('text');
+  });
+
+  it('keeps a cleared number empty instead of snapping back, and offers Reset', async () => {
+    render(<Harness />);
+    const input = (await screen.findByLabelText('Clusters')) as HTMLInputElement;
+    expect(input.value).toBe('100');
+    fireEvent.change(input, { target: { value: '' } });
+    expect(input.value).toBe('');
+    fireEvent.change(input, { target: { value: '250' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset to 100' }));
+    await waitFor(() => expect(input.value).toBe('100'));
+  });
+
+  it('shows visible_when fields once their condition is met', async () => {
+    render(<Harness />);
+    await screen.findByLabelText('Clusters');
+    expect(screen.queryByLabelText('Alpha')).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect(await screen.findByLabelText('Alpha')).toBeTruthy();
+  });
+});
