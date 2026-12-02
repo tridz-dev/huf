@@ -47,6 +47,7 @@ LEGACY_ALLOWED_SCOPES = {
 }
 
 NEW_SCOPES = {
+	"evals:run",
 	"runs:read",
 	"runs:cancel",
 	"knowledge:read",

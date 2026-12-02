@@ -20,6 +20,8 @@
   "skills_section",
   "skill_destinations",
   "last_skill_scans",
+  "evals_section",
+  "huf_evals_enabled",
   "observability_section",
   "observability_enabled",
   "observability_span_sample_rate",
@@ -125,6 +127,18 @@
    "fieldtype": "JSON",
    "hidden": 1,
    "label": "Last Skill Scans"
+  },
+  {
+   "fieldname": "evals_section",
+   "fieldtype": "Section Break",
+   "label": "Evaluations"
+  },
+  {
+   "fieldname": "huf_evals_enabled",
+   "fieldtype": "Check",
+   "label": "Enable Evaluations",
+   "default": "0",
+   "description": "Feature flag for the evaluation framework (datasets, cases, runs). Off by default."
   },
   {
    "collapsible": 1,

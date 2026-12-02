@@ -30,7 +30,7 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 
-from huf.ai.flow.testrun.gate import agent_tool_gate
+from huf.ai.mcp_support.call_gate import gate_mcp_call
 from huf.ai.mcp_support.errors import (
     _extract_retry_after_seconds,
     _format_mcp_error,
@@ -330,8 +330,8 @@ def _create_mcp_function_tool(mcp_server, tool_def: dict, seen_names: set[str] |
                     ctx = None
                 
                 args_dict = json.loads(args_json or "{}")
-                if (simulated := agent_tool_gate(original_tool_name, args_dict, ctx)) is not None:
-                    return simulated  # a test run never calls an MCP tool that could send or change something
+                if (held := gate_mcp_call(server_name, original_tool_name, args_dict, ctx)) is not None:
+                    return held
                 result = await execute_mcp_tool(
                     server_name=server_name,
                     tool_name=original_tool_name,

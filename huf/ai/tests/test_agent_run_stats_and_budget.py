@@ -5,7 +5,7 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 
-from huf.ai.agent.run_stats import reconcile_stats  # noqa: E402
+from huf.ai.agent.run_stats import live_run_stats, reconcile_stats  # noqa: E402
 from huf.ai.run_budget import RunBudget  # noqa: E402
 
 
@@ -20,6 +20,18 @@ class TestStats(unittest.TestCase):
 
 	def test_no_runs(self):
 		self.assertEqual(reconcile_stats(None, None, 0, None), (0, None))
+
+
+class TestLiveRunStats(unittest.TestCase):
+	def test_draft_test_and_eval_runs_are_excluded(self):
+		from unittest.mock import patch
+
+		with patch("huf.ai.agent.run_stats.frappe.db.sql", return_value=[(3, "2026-01-01")]) as sql:
+			self.assertEqual(live_run_stats("A1"), (3, "2026-01-01"))
+		query, params = sql.call_args.args
+		self.assertIn("not in", query)
+		self.assertEqual(params[0], "A1")
+		self.assertEqual(set(params[1]), {"draft_test", "eval"})
 
 
 class TestBudgetNullDeadline(unittest.TestCase):

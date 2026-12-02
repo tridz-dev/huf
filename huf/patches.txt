@@ -50,4 +50,5 @@ huf.patches.v1.backfill_execution_profile_tier
 huf.patches.v1.backfill_flow_versions
 huf.patches.v1.backfill_agent_procedure_binding_target_type
 huf.patches.v1.add_comment_node_id_field
+huf.patches.v1.add_huf_reviewer_role
 huf.patches.v1.knowledge_source_move_secrets

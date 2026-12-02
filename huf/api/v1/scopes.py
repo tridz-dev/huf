@@ -32,6 +32,7 @@ ALLOWED_SCOPES = frozenset(
 		"voice:use",
 		"ocr:use",
 		"channels:reply",
+		"evals:run",
 		# Reserved for upcoming v1 endpoints (T07 PR2-PR6, PR10+).
 		"runs:read",
 		"runs:cancel",
