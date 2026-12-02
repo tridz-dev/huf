@@ -75,6 +75,7 @@ CAPABILITIES: dict[str, str] = {
 	"runner.manage": "Manage Runners and Runner Tokens",
 	"executor.manage": "Manage Executors (own entries)",
 	"network_access_policy.manage": "Manage Network Access Policies",
+	"workspace.manage": "Manage Workspaces and Bindings",
 	"execution.approve": "Approve Code Executions",
 	"code_execution.run": "Run Code Execution Tool",
 	# --- SSH Execution ---
@@ -121,6 +122,7 @@ DEFAULT_ROLE_CAPABILITIES: dict[str, list[str]] = {
 		"execution_profile.manage",
 		"runtime_pool.manage",
 		"network_access_policy.manage",
+		"workspace.manage",
 		"execution.approve",
 		"code_execution.run",
 		"ssh_connection.manage",

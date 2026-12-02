@@ -376,7 +376,7 @@ def _write_back_artifacts(call, shared_dir: str, names: list) -> tuple:
 	return written, None
 
 
-def _prepare_shared_dir(call) -> dict | None:
+def _prepare_shared_dir(call, acting_user: str | None = None) -> dict | None:
 	"""Resolve, cap-check, seed and snapshot the per-conversation shared dir.
 
 	Returns a context dict for :func:`_finalize_shared_dir` when execution may
@@ -410,9 +410,30 @@ def _prepare_shared_dir(call) -> dict | None:
 		_fail_call(call, str(exc), limits_hit=False)
 		return None
 
-	limit_bytes = limit_mb * 1024 * 1024
+	# T01-PR13: a bound persistent workspace replaces the legacy per-conversation dir.
+	# No binding -> legacy behaviour unchanged. Every mount re-checks permissions.
+	from huf.ai.runtime import workspaces
+
+	mount = None
+	lock_token = None
 	try:
-		shared_dir = _shared_dir_for_conversation(conversation)
+		mount = workspaces.resolve_mount(conversation, acting_user or call.owner or frappe.session.user)
+		if mount and mount["backing"] != "site_files" and mount["backing"] != "docker_volume":
+			raise workspaces.WorkspaceError(f"Backing {mount['backing']!r} is not supported for code execution.")
+		if mount and mount["mode"] == "rw":
+			lock_token = workspaces.acquire_lock(mount["workspace"])
+	except Exception as exc:  # noqa: BLE001 - fail closed
+		_fail_call(call, f"Workspace mount denied: {type(exc).__name__}: {exc}", limits_hit=False)
+		return None
+	if mount and mount.get("size_cap_mb"):
+		limit_mb = mount["size_cap_mb"]
+
+	limit_bytes = limit_mb * 1024 * 1024
+	if mount and mount["backing"] == "docker_volume":
+		# Volume is mounted into the container by the provider; no host dir to cap-check.
+		return {"dir": None, "before": {}, "limit_bytes": limit_bytes, "mount": mount, "lock": lock_token}
+	try:
+		shared_dir = mount["path"] if mount else _shared_dir_for_conversation(conversation)
 		# Pre-dispatch cap check: the persistent dir may already be over cap
 		# from earlier runs or uploads.
 		check_dir_caps(shared_dir, limit_bytes, MAX_SHARED_DIR_FILES)
@@ -421,6 +442,7 @@ def _prepare_shared_dir(call) -> dict | None:
 		check_dir_caps(shared_dir, limit_bytes, MAX_SHARED_DIR_FILES)
 		before = snapshot_dir(shared_dir)
 	except DirCapExceeded as exc:
+		_release_workspace_lock(mount, lock_token)
 		_fail_call(
 			call,
 			f"Shared directory cap exceeded before execution: {exc}. No files were deleted; "
@@ -429,6 +451,7 @@ def _prepare_shared_dir(call) -> dict | None:
 		)
 		return None
 	except Exception as exc:  # noqa: BLE001 - storage/seed errors fail closed
+		_release_workspace_lock(mount, lock_token)
 		frappe.log_error(
 			title="Huf Code Execution",
 			message=f"shared dir preparation failed for {call.name}: {exc}",
@@ -440,7 +463,20 @@ def _prepare_shared_dir(call) -> dict | None:
 		)
 		return None
 
-	return {"dir": shared_dir, "before": before, "limit_bytes": limit_bytes}
+	return {
+		"dir": shared_dir,
+		"before": before,
+		"limit_bytes": limit_bytes,
+		"mount": mount,
+		"lock": lock_token,
+	}
+
+
+def _release_workspace_lock(mount, token) -> None:
+	if mount and token:
+		from huf.ai.runtime import workspaces
+
+		workspaces.release_lock(mount["workspace"], token)
 
 
 def _finalize_shared_dir(call, ctx: dict) -> None:
@@ -457,6 +493,9 @@ def _finalize_shared_dir(call, ctx: dict) -> None:
 	Never raises: a finalizer bug must not mask the run's own outcome — it
 	marks the call Failed with the error and logs instead.
 	"""
+	if ctx.get("dir") is None:  # docker_volume: nothing on the host to measure
+		_release_workspace_lock(ctx.get("mount"), ctx.get("lock"))
+		return
 	try:
 		total_bytes, _count = measure_dir(ctx["dir"])
 		artifacts_written = 0
@@ -472,6 +511,9 @@ def _finalize_shared_dir(call, ctx: dict) -> None:
 		if failure is None:
 			after = snapshot_dir(ctx["dir"])
 			new_names, changed_names = diff_dir_snapshots(ctx["before"], after)
+			if (ctx.get("mount") or {}).get("mode") == "ro" and (new_names or changed_names):
+				failure = "Read-only workspace was modified by the execution; changes were not recorded."
+				new_names, changed_names = [], []
 			artifacts_written, artifact_error = _write_back_artifacts(
 				call, ctx["dir"], new_names + changed_names
 			)
@@ -499,6 +541,8 @@ def _finalize_shared_dir(call, ctx: dict) -> None:
 			title="Huf Code Execution",
 			message=f"shared dir finalization failed for {call.name}: {exc}",
 		)
+	finally:
+		_release_workspace_lock(ctx.get("mount"), ctx.get("lock"))
 
 
 # ---------------------------------------------------------------------------
@@ -1149,12 +1193,14 @@ def _run_job(
 	scratch_dir = None
 	flow_scratch = None
 	shared_ctx = None
+	ws_mount = None
 	if filesystem_policy == "Shared Directory":
-		shared_ctx = _prepare_shared_dir(call)
+		shared_ctx = _prepare_shared_dir(call, acting_user)
 		if shared_ctx is None:
 			# Audit row already marked Failed (fail closed) — do not run.
 			return
 		mount_dir = shared_ctx["dir"]
+		ws_mount = shared_ctx.get("mount")
 	elif filesystem_policy == "Scratch Only":
 		if flow_ref:
 			flow_scratch = _flow_scratch_dir(flow_ref)
@@ -1167,6 +1213,10 @@ def _run_job(
 
 	try:
 		container_provider = (profile_snapshot or {}).get("provider")
+		if ws_mount and ws_mount.get("backing") == "docker_volume" and container_provider != "docker_local":
+			from huf.ai.runtime.providers import ProviderError
+
+			raise ProviderError("A docker_volume workspace requires the docker_local provider.")
 		if container_provider in ("docker_local", "docker_remote", "e2b"):
 			if flow_ref or inputs:
 				# Container provider has no input/result channel: fail closed, never drop silently.
@@ -1174,7 +1224,13 @@ def _run_job(
 
 				raise ProviderError(f"{container_provider} does not support flow inputs/results.")
 			result: ExecutionResult = _run_in_provider(
-				container_provider, call.name, code, profile_snapshot, limits, allowed_modules
+				container_provider,
+				call.name,
+				code,
+				profile_snapshot,
+				limits,
+				allowed_modules,
+				workspace=_provider_workspace(ws_mount),
 			)
 		else:
 			result = run_sandboxed(
@@ -1212,8 +1268,20 @@ def _run_job(
 			_remove_flow_scratch(flow_scratch)
 
 
+def _provider_workspace(mount: dict | None) -> dict | None:
+	if mount and mount.get("backing") == "docker_volume":
+		return {"volume": mount["volume"], "mode": mount["mode"]}
+	return None
+
+
 def _run_in_provider(
-	provider_name: str, run_id: str, code: str, snapshot: dict, limits: dict, allowed_modules: list
+	provider_name: str,
+	run_id: str,
+	code: str,
+	snapshot: dict,
+	limits: dict,
+	allowed_modules: list,
+	workspace: dict | None = None,
 ) -> ExecutionResult:
 	"""Run via a non-default SandboxProvider (T01-PR10); fails closed, never falls back."""
 	from huf.ai.runtime.providers import SandboxRequest, get_provider
@@ -1226,6 +1294,7 @@ def _run_in_provider(
 		network_policy=snapshot.get("network_policy"),
 		needs_broker=bool(snapshot.get("permissions")),
 		provider_config=snapshot.get("provider_config"),
+		workspace=workspace,
 	)
 	return get_provider(provider_name).run(request)
 

@@ -36,6 +36,8 @@ class SandboxRequest:
 	target: str | None = None
 	# Provider-specific validated config (T01-PR15), e.g. E2B template / cost_limit.
 	provider_config: dict | None = None
+	# Persistent workspace mount (T01-PR13): {"volume": "huf-ws-<id>", "mode": "rw"|"ro"}.
+	workspace: dict | None = None
 
 
 @dataclass(frozen=True)

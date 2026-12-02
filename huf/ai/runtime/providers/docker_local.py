@@ -41,6 +41,8 @@ DEFAULT_MEMORY_MB = 256
 DEFAULT_MAX_OUTPUT = 100_000
 
 _RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+_VOLUME_RE = re.compile(r"^huf-ws-[a-z0-9][a-z0-9_-]{0,62}$")
+WORKSPACE_MOUNT = "/workspace"
 _IMAGE_RE = re.compile(r"^[a-z0-9][a-z0-9._/-]{0,127}(:[A-Za-z0-9._-]{1,128})?(@sha256:[a-f0-9]{64})?$")
 
 
@@ -92,6 +94,7 @@ def build_argv(
 	runtime: str | None = None,
 	command: tuple = DEFAULT_COMMAND,
 	docker_bin: str = "docker",
+	workspace: dict | None = None,
 ) -> list[str]:
 	"""Pure, deterministic argv builder. ``image``/``run_id`` must be pre-validated."""
 	validate_run_id(run_id)
@@ -137,6 +140,12 @@ def build_argv(
 	cpu = _pos_int(limits.get("max_cpu_seconds"), 0)
 	if cpu:
 		argv += ["--ulimit", f"cpu={cpu}"]
+	if workspace:
+		volume = workspace.get("volume") or ""
+		if not _VOLUME_RE.fullmatch(volume):
+			raise ProviderError("Invalid workspace volume name.")
+		ro = ",readonly" if workspace.get("mode") == "ro" else ""
+		argv += ["--mount", f"type=volume,src={volume},dst={WORKSPACE_MOUNT}{ro}"]
 	if runtime:
 		argv += ["--runtime", runtime]
 	argv += [image, *command]
@@ -177,6 +186,27 @@ class DockerLocalProvider(SandboxProvider):
 		if runtime and runtime not in installed:
 			raise ProviderError(f"Docker runtime {runtime!r} is not available on this host.")
 
+	def _prepare_volume(self, workspace: dict, image: str) -> None:
+		"""Create the named volume and hand it to the sandbox uid (volumes start root-owned)."""
+		volume = workspace.get("volume") or ""
+		if not _VOLUME_RE.fullmatch(volume):
+			raise ProviderError("Invalid workspace volume name.")
+		proc = _docker(["volume", "create", volume], docker_bin=self.docker_bin)
+		if proc.returncode != 0:
+			raise ProviderError("Could not create workspace volume.")
+		proc = _docker(
+			[
+				"run", "--rm", "--network", "none", "--user", "0:0", "--cap-drop", "ALL",
+				"--cap-add", "CHOWN", "--security-opt", "no-new-privileges",
+				"--mount", f"type=volume,src={volume},dst={WORKSPACE_MOUNT}",
+				image, "chown", "65534:65534", WORKSPACE_MOUNT,
+			],
+			timeout=60,
+			docker_bin=self.docker_bin,
+		)  # fmt: skip
+		if proc.returncode != 0:
+			raise ProviderError("Could not prepare workspace volume.")
+
 	def run(self, request: SandboxRequest):
 		from huf.ai.tools.execution_sandbox import ExecutionResult
 
@@ -185,8 +215,16 @@ class DockerLocalProvider(SandboxProvider):
 		self.prepare(request.runtime)
 		allowlist = _conf("huf_docker_image_allowlist", []) or []
 		image = validate_image(request.image, allowlist, _conf("huf_docker_default_image", DEFAULT_IMAGE))
+		if request.workspace:
+			self._prepare_volume(request.workspace, image)
 		argv = build_argv(
-			request.run_id, image, request.limits, request.runtime, self.command, self.docker_bin
+			request.run_id,
+			image,
+			request.limits,
+			request.runtime,
+			self.command,
+			self.docker_bin,
+			workspace=request.workspace,
 		)
 		limits = request.limits or {}
 		wall = _pos_int(limits.get("max_wall_time_s"), DEFAULT_WALL_S)
@@ -237,9 +275,7 @@ class DockerLocalProvider(SandboxProvider):
 
 	def _ids_by_label(self, run_id: str) -> list[str]:
 		validate_run_id(run_id)
-		proc = _docker(
-			["ps", "-aq", "--filter", f"label={LABEL_KEY}={run_id}"], docker_bin=self.docker_bin
-		)
+		proc = _docker(["ps", "-aq", "--filter", f"label={LABEL_KEY}={run_id}"], docker_bin=self.docker_bin)
 		return proc.stdout.split() if proc.returncode == 0 else []
 
 	def cancel(self, run_id: str) -> bool:
