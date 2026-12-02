@@ -29,7 +29,8 @@ const SKIP_REASON_TEXT: Record<string, string> = {
   Unsupported: 'This file type is not supported.',
   Unsafe: 'Blocked for safety (unsafe path, link or encrypted file inside the zip).',
   'Too Large': 'This file is larger than the size limit.',
-  Duplicate: 'Same content as another file in this import.',
+  Duplicate: 'Already added: this content is already in this source.',
+  Damaged: 'This file looks damaged or is not a real document, so it was skipped.',
   Unchanged: 'Already added and has not changed.',
 };
 

@@ -10,6 +10,7 @@ import hashlib
 
 import frappe
 
+from .bulk_dedupe import already_added
 from .bulk_runner import (
 	decide_idempotency,
 	should_adopt_row,
@@ -78,7 +79,7 @@ def materialize(ingestion_name: str, entries: list) -> dict:
 			if decision == "create":
 				# Rule 4: within one ingestion, a second entry with identical
 				# external_checksum -> Skipped / Duplicate.
-				if checksum and checksum in seen_checksums:
+				if checksum and (checksum in seen_checksums or already_added(source_name, checksum)):
 					_insert_input(
 						ingestion_name,
 						source_name,
