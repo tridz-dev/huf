@@ -69,6 +69,8 @@ def _resolve_api_key(request) -> Optional[RequestContext]:
 		user=key_doc.owner,
 		auth_mode=AuthMode.API_KEY,
 		credential_scopes=key_doc._get_scopes_list(),
+		credential_id=key_doc.name,
+		credential_rate_limit=getattr(key_doc, "rate_limit_per_minute", None),
 		credential_agent_restriction={
 			"mode": key_doc.agent_restriction_mode,
 			"agents": key_doc._get_restricted_agents_list(),
