@@ -308,7 +308,7 @@ class SQLiteVecBackend(KnowledgeBackend):
 
 	def destroy(self) -> None:
 		"""Delete the SQLite file(s) including WAL/SHM side files."""
-		from .storage_cleanup import remove_sqlite_files
+		from huf.ai.knowledge.sources.storage_cleanup import remove_sqlite_files
 
 		remove_sqlite_files(self.db_path)
 
