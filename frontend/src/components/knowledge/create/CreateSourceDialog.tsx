@@ -56,6 +56,7 @@ export function CreateSourceDialog({ open, onOpenChange, agent, initialAddTab }:
       setCreated(null);
       setLinked(null);
       setPhase('name');
+      advancing.current = false;
       setTested(false);
       setAttachAgent(agent ?? '');
       setAttachMode('Optional');
@@ -74,10 +75,12 @@ export function CreateSourceDialog({ open, onOpenChange, agent, initialAddTab }:
   const edited = (['chunk_size', 'chunk_overlap'] as const).filter((k) => values[k] !== CREATE_SOURCE_DEFAULTS[k]).length;
   const footNote = blockReason ?? (edited > 0 ? `${edited} ${edited === 1 ? 'change' : 'changes'} in advanced options` : null);
 
+  const advancing = useRef(false);
   const finish = () => {
-    if (!created) return;
-    if (phase === 'content') setPhase('test');
-    else finishWith(null);
+    // The content step reports "done" through several callbacks; only the first advances.
+    if (!created || advancing.current) return;
+    advancing.current = true;
+    setPhase('test');
   };
   const finishWith = (to: string | null) => {
     if (!created) return;
@@ -136,7 +139,10 @@ export function CreateSourceDialog({ open, onOpenChange, agent, initialAddTab }:
     return (
       <AddContentDialog
         open={open}
-        onOpenChange={(o) => !o && finishWith(null)}
+        onOpenChange={(o) => {
+          // A finished step may report its close before its done-callback: wait a tick to tell them apart.
+          if (!o) setTimeout(() => !advancing.current && finishWith(null), 0);
+        }}
         knowledgeSource={created.name}
         sourceLabel={created.source_name || created.name}
         onStarted={finish}

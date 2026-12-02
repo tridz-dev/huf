@@ -31,7 +31,7 @@ function readiness(doc: KnowledgeSourceDoc): Ready[] {
     doc.status === 'Error'
       ? { label: 'Index', value: doc.error_message || 'Indexing failed', ok: false }
       : chunks > 0
-        ? { label: 'Index', value: `${chunks.toLocaleString()} chunks, ready`, ok: true }
+        ? { label: 'Index', value: `${chunks.toLocaleString()} ${chunks === 1 ? 'chunk' : 'chunks'}, ready`, ok: true }
         : { label: 'Index', value: indexing ? 'Still indexing, results appear when it finishes' : 'Empty, add content first', ok: indexing ? null : false },
     { label: 'Reranker', value: 'Not configured, optional', ok: null },
   ];
@@ -97,19 +97,24 @@ export function CreateTestStep({ source, onResult }: Props) {
       </div>
       <div className="space-y-2">
         <h3 className="text-sm font-semibold text-ink">Try a question</h3>
-        <form
-          className="flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run();
-          }}
-        >
-          <Input aria-label="Test question" placeholder="Ask something your documents should answer" value={query} onChange={(e) => setQuery(e.target.value)} />
-          <Button type="submit" disabled={busy || !query.trim() || blocked} title={blocked ? 'Fix the readiness items above first' : undefined}>
+        <div className="flex gap-2">
+          <Input
+            aria-label="Test question"
+            placeholder="Ask something your documents should answer"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault(); // inside the wizard form: Enter runs the test, it does not advance
+                void run();
+              }
+            }}
+          />
+          <Button type="button" onClick={() => void run()} disabled={busy || !query.trim() || blocked} title={blocked ? 'Fix the readiness items above first' : undefined}>
             {busy && <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden />}
             Run test
           </Button>
-        </form>
+        </div>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {results && results.length === 0 && <p className="text-sm text-steel">No passages matched. Try different words, or add more content.</p>}
         {results && results.length > 0 && (
@@ -119,7 +124,7 @@ export function CreateTestStep({ source, onResult }: Props) {
                 <li key={r.chunk_id} className="rounded-xl border border-border bg-card p-3 text-sm">
                   <div className="mb-1 flex items-center justify-between gap-2 text-xs text-steel">
                     <span className="truncate font-medium text-ink">{r.input_title || r.title || r.source}</span>
-                    <span className="tabular-nums">{r.score.toFixed(2)}</span>
+                    {r.score > 0.005 && <span className="tabular-nums">{r.score.toFixed(2)}</span>}
                   </div>
                   <p className="line-clamp-3 text-steel">{r.text}</p>
                 </li>
