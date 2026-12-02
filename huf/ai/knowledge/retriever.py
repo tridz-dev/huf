@@ -212,7 +212,7 @@ def knowledge_search(
 	query: str,
 	knowledge_source: str | None = None,
 	knowledge_sources: list[str] | str | None = None,
-	top_k: int = 5,
+	top_k=5,  # untyped on purpose: parse_int_arg answers a bad value with a ValidationError, not Frappe's type error
 	filters: dict[str, Any] | str | None = None,
 	min_score=None,
 	mode=None,
