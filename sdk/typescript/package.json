@@ -1,0 +1,23 @@
+{
+  "name": "@huf/sdk",
+  "version": "0.1.0",
+  "description": "TypeScript client for the Huf public developer API (v1)",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist"],
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "generate": "openapi-typescript ../../huf/api/v1/tests/openapi_snapshot.json -o src/generated/schema.d.ts",
+    "check:generated": "node scripts/check-generated.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "devDependencies": {
+    "openapi-typescript": "7.4.4",
+    "typescript": "5.6.3",
+    "vitest": "2.1.8",
+    "@types/node": "20.17.10"
+  }
+}
