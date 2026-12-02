@@ -15,7 +15,7 @@ _LINK_EXTENSIONS = {
 	"sticker": (".webp",),
 }
 _LINK_MIME_PREFIX = {"image": "image/", "video": "video/", "audio": "audio/", "sticker": "image/"}
-_GENERIC_MIMES = ("application/octet-stream", "binary/octet-stream", "")
+_GENERIC_MIMES = ("", "application/octet-stream")  # same value the original module-level lookup resolved to
 
 
 def _link_mime_ok(kind: str, mime: str, path: str) -> bool:
