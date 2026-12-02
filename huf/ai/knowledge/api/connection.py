@@ -11,6 +11,7 @@ from frappe.utils import strip_html
 from huf.ai.knowledge.backends import get_backend
 from huf.ai.knowledge.indexer import _build_backend_config
 from huf.ai.knowledge.library.reasons import friendly_reason
+from huf.ai.knowledge.api.safe_input import parse_int_arg, parse_json_arg, run_with_deadline
 
 PROBE_SOURCE = "connectiontest"
 GENERIC = "Could not connect. Check the connection details and try again."
@@ -27,6 +28,7 @@ PATH_KEYS = {"persist_directory", "db_path", "path", "persist_dir"}
 URL_KEYS = {"host", "hostname", "url", "endpoint", "redis_url", "connection_string", "dsn", "uri"}
 # Backends whose server comes from an advanced key; a blank one means localhost, so it is always checked.
 HOST_KEY_BY_TYPE = {"weaviate": "weaviate_host", "redis": "redis_host"}
+TIMED_OUT = "The server did not answer in time. Check the address and that it is reachable."
 BLOCKED = "That host is not allowed. Use a public database address, or ask an administrator to allow it."
 
 
@@ -72,13 +74,16 @@ def test_connection(values) -> dict:
 	"""Connect with the typed settings and report ``{ok, ms, message}``. Never echoes raw errors."""
 	if not frappe.has_permission("Knowledge Source", "create"):
 		frappe.throw(_("Not permitted to create knowledge sources"), frappe.PermissionError)
-	v = frappe.parse_json(values) if isinstance(values, str) else (values or {})
+	v = parse_json_arg(values, _("values"), kind=dict, default={})
 	ktype = v.get("knowledge_type")
-	if not ktype:
+	if not ktype or not isinstance(ktype, str):
 		frappe.throw(_("Choose a search database first"))
 	if ktype in LOCAL_TYPES or (ktype == "chroma" and (v.get("chroma_mode") or "File") != "Server"):
 		return {"ok": True, "ms": 0, "message": ""}
 	hosts = []
+	for field in ("chroma_host", "pgvector_host"):
+		if v.get(field) is not None and not isinstance(v.get(field), str):
+			frappe.throw(_("{0} must be text").format(field), frappe.ValidationError)
 	if ktype == "chroma":
 		hosts.append(v.get("chroma_host"))
 	if (
@@ -89,8 +94,11 @@ def test_connection(values) -> dict:
 	password = v.get("pgvector_password") or ""
 	adv = v.get("advanced_config")
 	if isinstance(adv, str):
-		adv = frappe.parse_json(adv) if adv.strip() else {}
+		adv = parse_json_arg(adv, _("advanced_config"), kind=dict, default={})
 	adv = {k: val for k, val in (adv or {}).items() if k not in PATH_KEYS} if isinstance(adv, dict) else {}
+	if ktype in HOST_KEY_BY_TYPE and adv.get(HOST_KEY_BY_TYPE[ktype]) is not None:
+		if not isinstance(adv[HOST_KEY_BY_TYPE[ktype]], str):
+			frappe.throw(_("{0} must be text").format(HOST_KEY_BY_TYPE[ktype]), frappe.ValidationError)
 	if ktype in HOST_KEY_BY_TYPE:
 		hosts.append(adv.get(HOST_KEY_BY_TYPE[ktype]))
 	hosts += [val for k, val in adv.items() if _names_server(k) and isinstance(val, str)]
@@ -98,18 +106,23 @@ def test_connection(values) -> dict:
 		return {"ok": False, "ms": 0, "message": BLOCKED}
 	src = SimpleNamespace(
 		name=PROBE_SOURCE,
-		chunk_size=int(v.get("chunk_size") or 512),
-		chunk_overlap=int(v.get("chunk_overlap") or 50),
+		chunk_size=parse_int_arg(v.get("chunk_size"), "chunk_size", 512, 1, 100000),
+		chunk_overlap=parse_int_arg(v.get("chunk_overlap"), "chunk_overlap", 50, 0, 100000),
 		get_password=lambda _f, _p=password: _p,
 		**{f: v.get(f) for f in FIELDS if f not in ("chunk_size", "chunk_overlap", "advanced_config")},
 		advanced_config=json.dumps(adv),
 	)
 	started = time.monotonic()
 	try:
-		backend = get_backend(ktype)()
-		backend.initialize(PROBE_SOURCE, _build_backend_config(src))
-		ok, _detail = backend.health_check() if hasattr(backend, "health_check") else (True, "")
+		def probe():
+			backend = get_backend(ktype)()
+			backend.initialize(PROBE_SOURCE, _build_backend_config(src))
+			return backend.health_check() if hasattr(backend, "health_check") else (True, "")
+
+		ok, _detail = run_with_deadline(probe)
 		message = "" if ok else _plain(_detail)
+	except TimeoutError:
+		ok, message = False, TIMED_OUT
 	except frappe.ValidationError as exc:
 		# frappe.throw text is written for people (e.g. "Pinecone API key is required"), so it is safe to show.
 		frappe.clear_messages()
