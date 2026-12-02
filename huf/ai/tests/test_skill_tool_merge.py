@@ -1,8 +1,8 @@
-"""Unit tests (no bench) for huf.ai.skill_tool_merge."""
+"""Unit tests (no bench) for huf.ai.skills.tool_merge."""
 import unittest
 from types import SimpleNamespace
 
-from huf.ai.skill_tool_merge import merge_skill_tools
+from huf.ai.skills.tool_merge import merge_skill_tools
 
 
 def tool(name):

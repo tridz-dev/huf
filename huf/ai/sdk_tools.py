@@ -666,7 +666,7 @@ def create_agent_tools(agent, model_name: str = None, desktop_ctx: dict | None =
         skill_tools = load_all_skill_tools(agent, frappe.session.user)
         if skill_tools:
             # Skill-attached tools must not bypass the desktop ctx gate or duplicate names.
-            from huf.ai.skill_tool_merge import merge_skill_tools
+            from huf.ai.skills.tool_merge import merge_skill_tools
             merge_skill_tools(tools, skill_tools)
     except Exception as e:
         frappe.log_error(
