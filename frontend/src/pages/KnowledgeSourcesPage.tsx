@@ -21,6 +21,7 @@ import { useProblemCount } from '../components/knowledge/problems/useProblems';
 import { useLibraryStats } from '../components/knowledge/library/useLibraryStats';
 import { Input } from '@/components/ui/input';
 import { ErrorState } from '@/components/ui/resource-state';
+import { KnowledgeTabs } from '../components/knowledge/overview/KnowledgeTabs';
 import { HEALTH_LABEL, type SourceHealth } from '../components/agent/knowledge/sourceHealth';
 import type { KnowledgeSourceDoc } from '../types/knowledge.types';
 
@@ -95,6 +96,7 @@ function KnowledgeSourcesPage() {
 
   return (
     <PageFrame
+      tabs={<KnowledgeTabs active="sources" />}
       filters={
         <FilterBar
           searchPlaceholder="Search knowledge sources..."
@@ -152,7 +154,7 @@ function KnowledgeSourcesPage() {
             source={source}
             agentCount={agentsFor(source.name)}
             onOpen={() => navigate(`/knowledge/${source.name}`)}
-            onTest={() => navigate(`/knowledge/${source.name}#test`)}
+            onTest={() => navigate(`/knowledge/${encodeURIComponent(source.name)}/test`)}
             onAddFiles={access.canCreate ? () => setAddTarget(source) : undefined}
             onRename={() => setRenameTarget(source)}
             onToggleDisabled={() => void toggleDisabled(source)}

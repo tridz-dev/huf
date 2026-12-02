@@ -1,0 +1,150 @@
+"""Retrieval playground backend: one search, with the knobs and the reasons.
+
+Runs ``retriever.run_search``, the same code path the agent tool uses, and adds
+diagnostics, a token preview of what the agent would receive and the agents a
+tuned setting can be applied to.
+"""
+
+import json
+from typing import Any, Dict, List, Optional
+
+import frappe
+from frappe import _
+
+from ..retriever import get_search_diagnostics, run_search
+from .retrieval_log import NOT_AVAILABLE, modes_for
+
+DEFAULT_TOKEN_BUDGET = 4000
+MAX_TOP_K = 50
+CHARS_PER_TOKEN = 4
+
+SKIP_REASONS = {
+	"not_ready": "Index is not ready",
+	"disabled": "Source is disabled",
+	"permission": "No read access",
+	"missing": "Source does not exist",
+	"error": "Search failed",
+}
+
+
+def estimate_tokens(text: str) -> int:
+	return -(-len(text or "") // CHARS_PER_TOKEN)
+
+
+def parse_json(value, default=None):
+	if isinstance(value, str):
+		try:
+			return json.loads(value) if value.strip() else default
+		except ValueError:
+			return default
+	return value if value is not None else default
+
+
+def parse_sources(knowledge_source: str, sources) -> List[str]:
+	names = parse_json(sources, None) or []
+	if isinstance(names, str):
+		names = [names]
+	if knowledge_source:
+		names = [knowledge_source, *names]
+	return list(dict.fromkeys(n for n in names if n))
+
+
+def token_preview(results: List[Dict[str, Any]], budget: int) -> Dict[str, Any]:
+	"""Segments the agent would see, in order, cut where the budget runs out."""
+	used, segments = 0, []
+	for i, row in enumerate(results, 1):
+		tokens = estimate_tokens(row["text"])
+		fits = used + tokens <= budget
+		segments.append({"rank": i, "tokens": tokens, "included": fits, "title": row.get("title"), "text": row["text"]})
+		if fits:
+			used += tokens
+	return {"budget": budget, "used": used, "segments": segments, "estimated": True}
+
+
+def playground_search(
+	knowledge_source: str,
+	query: str,
+	top_k: int = 5,
+	mode: Optional[str] = None,
+	min_score: Optional[float] = None,
+	filters=None,
+	sources=None,
+	document_filter: Optional[str] = None,
+	token_budget: Optional[int] = None,
+) -> Dict[str, Any]:
+	names = parse_sources(knowledge_source, sources)
+	for name in names:
+		if not frappe.has_permission("Knowledge Source", "read", name):
+			frappe.throw(_("Not permitted to read Knowledge Source {0}").format(name), frappe.PermissionError)
+
+	top_k = max(1, min(int(top_k or 5), MAX_TOP_K))
+	min_score = float(min_score) if min_score not in (None, "") else None
+	outcome = run_search(
+		query,
+		names,
+		top_k=top_k,
+		filters=parse_json(filters, None) or None,
+		min_score=min_score,
+		mode=mode or None,
+		document_filter=(document_filter or "").strip() or None,
+	)
+	results, excluded, stats = outcome["results"], outcome["excluded"], outcome["stats"]
+
+	skipped = [i for i in stats["per_source"] if i["skipped"]]
+	diagnostics = get_search_diagnostics([i["source"] for i in skipped]) if skipped else []
+	if not results and not excluded and not skipped:
+		diagnostics = get_search_diagnostics(names)
+
+	budget = int(token_budget or 0) or DEFAULT_TOKEN_BUDGET
+	return {
+		"results": results,
+		"excluded": excluded,
+		"diagnostics": diagnostics,
+		"stats": {
+			**stats,
+			"top_k": top_k,
+			"min_score": min_score,
+			"mode_requested": mode or None,
+			"not_available": NOT_AVAILABLE,
+			"returned": len(results),
+			"skip_labels": {i["source"]: SKIP_REASONS.get(i["skipped"], i["skipped"]) for i in skipped},
+		},
+		"modes": {i["source"]: modes_for(i.get("knowledge_type")) for i in stats["per_source"]},
+		"token_preview": token_preview(results, budget),
+	}
+
+
+def attached_agents(knowledge_source: str) -> List[Dict[str, Any]]:
+	"""Agents that have this source in their knowledge table, with current settings."""
+	if not frappe.has_permission("Knowledge Source", "read", knowledge_source):
+		return []
+	rows = frappe.get_all(
+		"Agent Knowledge",
+		filters={"knowledge_source": knowledge_source, "parenttype": "Agent"},
+		fields=["parent", "max_chunks", "min_score", "search_mode", "token_budget"],
+		limit_page_length=100,
+	)
+	out = []
+	for r in rows:
+		if frappe.has_permission("Agent", "write", r["parent"]):
+			label = frappe.db.get_value("Agent", r["parent"], "agent_name") or r["parent"]
+			out.append({"agent": r["parent"], "label": label, **{k: r[k] for k in ("max_chunks", "min_score", "search_mode", "token_budget")}})
+	return out
+
+
+def apply_to_agent(agent: str, knowledge_source: str, top_k=None, min_score=None, mode=None) -> Dict[str, Any]:
+	doc = frappe.get_doc("Agent", agent)
+	doc.check_permission("write")
+	row = next((r for r in doc.get("agent_knowledge", []) if r.knowledge_source == knowledge_source), None)
+	if not row:
+		frappe.throw(_("{0} is not attached to agent {1}").format(knowledge_source, agent))
+	# Partial apply: only fields the caller sent are written; everything else is left alone.
+	if top_k not in (None, ""):
+		row.max_chunks = max(1, min(int(top_k), MAX_TOP_K))
+	if min_score is not None:
+		row.min_score = float(min_score) if min_score != "" else 0
+	if mode is not None:
+		mode = str(mode).strip().capitalize()
+		row.search_mode = mode if mode in ("Keyword", "Vector", "Hybrid") else ""
+	doc.save()
+	return {"agent": agent, "max_chunks": row.max_chunks, "min_score": row.min_score, "search_mode": row.search_mode}

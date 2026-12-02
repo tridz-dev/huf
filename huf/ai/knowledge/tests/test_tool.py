@@ -100,7 +100,7 @@ class TestKnowledgeTool(IntegrationTestCase):
 
     def test_handle_knowledge_search_allowed_sources(self):
         # Mock actual search to avoid backend calls
-        with patch("huf.ai.knowledge.tool.knowledge_search") as mock_search:
+        with patch("huf.ai.knowledge.tool._knowledge_search") as mock_search:
             mock_search.return_value = [{"text": "Result 1", "title": "Doc 1", "score": 0.9, "source": self.source_1}]
             
             # Test explicit search in Mandatory source (now allowed)

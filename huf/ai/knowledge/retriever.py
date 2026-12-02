@@ -1,11 +1,15 @@
 """Knowledge retrieval system."""
 
+import time
 from typing import List, Dict, Any, Optional
 import frappe
 from frappe import _
 
+from huf.ai.api_support import require_permission
+
 from .backends import get_backend, ChunkResult
 from .indexer import _build_backend_config
+from .insights.retrieval_log import resolve_mode, write_log
 
 
 def _chunk_ref(result) -> str | None:
@@ -52,72 +56,76 @@ def get_search_diagnostics(source_names: List[str]) -> List[Dict[str, Any]]:
 	return diagnostics
 
 
-@frappe.whitelist()
-def knowledge_search(
+def _per_source(value, source_name):
+	"""A setting may be a scalar for every source or a ``{source: value}`` dict."""
+	return value.get(source_name) if isinstance(value, dict) else value
+
+
+def _input_labels(source_name: str) -> Dict[str, str]:
+	"""Knowledge Input id -> searchable label (title and file name) for one source."""
+	rows = frappe.get_all(
+		"Knowledge Input", filters={"knowledge_source": source_name}, fields=["name", "title", "file_name"], limit_page_length=0
+	)
+	return {r["name"]: f"{r.get('title') or ''} {r.get('file_name') or ''}" for r in rows}
+
+
+def _matches_document_filter(result, document_filter: str, labels: Dict[str, str]) -> bool:
+	"""Case-insensitive "name contains" over the chunk title, its input's title/file name and its source title."""
+	needle = document_filter.strip().lower()
+	meta = result.metadata or {}
+	parts = [result.title, meta.get("source_title"), meta.get("file_name"), labels.get(meta.get("input_id") or "")]
+	return needle in " ".join(str(x or "") for x in parts).lower()
+
+
+def run_search(
 	query: str,
-	knowledge_source: Optional[str] = None,
-	knowledge_sources: Optional[List[str]] = None,
+	sources: List[str],
 	top_k: int = 5,
 	filters: Optional[Dict[str, Any]] = None,
 	ignore_permissions: bool = False,
-) -> List[Dict[str, Any]]:
+	min_score=None,
+	mode=None,
+	document_filter: Optional[str] = None,
+) -> Dict[str, Any]:
+	"""Search sources and report what was kept and dropped.
+
+	The single code path behind the agent tool (via ``knowledge_search``) and the
+	playground. ``results`` are what an agent would receive; ``excluded`` are chunks
+	cut by ``min_score``. ``stats`` carries per-source timing and diagnostics.
 	"""
-	Search for relevant knowledge chunks.
-
-	This is the main retrieval contract used by agents.
-
-	Args:
-		query: The search query
-		knowledge_source: Single knowledge source to search
-		knowledge_sources: Multiple knowledge sources to search
-		top_k: Maximum results per source
-		filters: Additional filters (reserved for future use)
-		ignore_permissions: When True (e.g. from agent context), skip permission check
-
-	Returns:
-		List of chunk results with text, title, score, and source
-	"""
-	if not query or not query.strip():
-		return []
-
-	# Determine sources to search
-	sources = []
-	if knowledge_source:
-		sources = [knowledge_source]
-	elif knowledge_sources:
-		sources = knowledge_sources
-	else:
-		frappe.throw(_("Either knowledge_source or knowledge_sources is required"))
-
-	# Collect results from all sources
-	all_results = []
+	started = time.monotonic()
+	kept, excluded, per_source = [], [], []
+	dropped_by_filter = 0
 
 	for source_name in sources:
+		info = {"source": source_name, "hits": 0, "skipped": None, "latency_ms": 0, "mode_applied": None, "mode_note": None}
+		per_source.append(info)
+		t0 = time.monotonic()
 		try:
 			source = frappe.get_doc("Knowledge Source", source_name)
-
-			# Check if source is ready
 			if source.status != "Ready":
+				info["skipped"] = "not_ready"
 				continue
-
 			if source.disabled:
+				info["skipped"] = "disabled"
+				continue
+			if not ignore_permissions and not frappe.has_permission("Knowledge Source", "read", source_name):
+				info["skipped"] = "permission"
 				continue
 
-			# Ensure user has access to this Knowledge Source (unless agent context)
-			if not ignore_permissions and not frappe.has_permission("Knowledge Source", "read", source_name):
-				continue
-			
-			# Initialize backend
-			backend_class = get_backend(source.knowledge_type)
-			backend = backend_class()
+			info["knowledge_type"] = source.knowledge_type
+			info["mode_applied"], info["mode_note"] = resolve_mode(source.knowledge_type, _per_source(mode, source_name))
+			backend = get_backend(source.knowledge_type)()
 			backend.initialize(source_name, _build_backend_config(source))
-			
-			# Search
-			results = backend.search(query, top_k=top_k, filters=filters)
-			
-			# Add source information
-			for result in results:
-				all_results.append({
+			threshold = _per_source(min_score, source_name)
+			labels = _input_labels(source_name) if document_filter else {}
+
+			for result in backend.search(query, top_k=top_k, filters=filters):
+				info["hits"] += 1
+				if document_filter and not _matches_document_filter(result, document_filter, labels):
+					dropped_by_filter += 1
+					continue
+				row = {
 					"text": result.text,
 					"title": result.title,
 					"score": result.score,
@@ -125,21 +133,125 @@ def knowledge_search(
 					"source": source_name,
 					"metadata": result.metadata,
 					"ref": _chunk_ref(result),
-				})
-				
+				}
+				if threshold is not None and (result.score or 0) < float(threshold):
+					excluded.append(row)
+				else:
+					kept.append(row)
 		except (frappe.DoesNotExistError, frappe.ValidationError):
-			# Source doesn't exist or is invalid, just skip
-			continue
-			
-		except Exception as e:
+			info["skipped"] = "missing"
+		except Exception:
+			info["skipped"] = "error"
 			frappe.log_error(title=frappe.get_traceback(), message=f"Knowledge search error for {source_name}")
+		finally:
+			info["latency_ms"] = int((time.monotonic() - t0) * 1000)
+
+	kept.sort(key=lambda x: x["score"], reverse=True)
+	excluded.sort(key=lambda x: x["score"], reverse=True)
+	return {
+		"results": kept[:top_k],
+		"excluded": excluded,
+		"stats": {
+			"latency_ms": int((time.monotonic() - started) * 1000),
+			"per_source": per_source,
+			"dropped_by_min_score": len(excluded),
+			"dropped_by_filter": dropped_by_filter,
+		},
+	}
+
+
+def _knowledge_search(
+	query: str,
+	knowledge_source: Optional[str] = None,
+	knowledge_sources: Optional[List[str]] = None,
+	top_k: int = 5,
+	filters: Optional[Dict[str, Any]] = None,
+	ignore_permissions: bool = False,
+	min_score=None,
+	mode=None,
+	agent: Optional[str] = None,
+	log: bool = True,
+) -> List[Dict[str, Any]]:
+	"""Internal search used by the agent tool and adapters (trusted callers only).
+
+	Args:
+		ignore_permissions: skip the Knowledge Source read check (agent context)
+		agent: agent name recorded in the retrieval log
+		log: write a Knowledge Retrieval Log row per searched source
+	"""
+	if not query or not query.strip():
+		return []
+
+	if knowledge_source:
+		sources = [knowledge_source]
+	elif knowledge_sources:
+		sources = knowledge_sources
+	else:
+		frappe.throw(_("Either knowledge_source or knowledge_sources is required"))
+
+	outcome = run_search(
+		query, sources, top_k=top_k, filters=filters, ignore_permissions=ignore_permissions, min_score=min_score, mode=mode
+	)
+	if log:
+		_log_outcome(query, outcome, top_k, min_score, agent)
+	return outcome["results"]
+
+
+@frappe.whitelist(methods=["POST"])
+def knowledge_search(
+	query: str,
+	knowledge_source: Optional[str] = None,
+	knowledge_sources: Optional[List[str]] = None,
+	top_k: int = 5,
+	filters: Optional[Dict[str, Any]] = None,
+	min_score=None,
+	mode=None,
+) -> List[Dict[str, Any]]:
+	"""Search for relevant knowledge chunks (HTTP entry point).
+
+	Always runs with the caller's permissions and always logs without an agent:
+	a client cannot pick the logged agent, skip permissions or skip logging.
+	"""
+	names = [knowledge_source] if knowledge_source else list(knowledge_sources or [])
+	for name in names:
+		require_permission(frappe.has_permission("Knowledge Source", "read", name), "Not permitted to read this Knowledge Source")
+	return _knowledge_search(
+		query,
+		knowledge_source=knowledge_source,
+		knowledge_sources=knowledge_sources,
+		top_k=top_k,
+		filters=filters,
+		ignore_permissions=False,
+		min_score=min_score,
+		mode=mode,
+		agent=None,
+		log=True,
+	)
+
+
+def _log_outcome(query, outcome, top_k, min_score, agent) -> None:
+	run_id = getattr(frappe.flags, "huf_current_agent_run_id", None)
+	by_source: Dict[str, List[float]] = {}
+	for row in outcome["results"] + outcome["excluded"]:
+		by_source.setdefault(row["source"], []).append(row["score"])
+	for info in outcome["stats"]["per_source"]:
+		if info["skipped"]:
 			continue
-	
-	# Sort by score across all sources
-	all_results.sort(key=lambda x: x["score"], reverse=True)
-	
-	# Limit to top_k total
-	return all_results[:top_k]
+		scores = by_source.get(info["source"], [])
+		threshold = _per_source(min_score, info["source"])
+		kept = [x for x in scores if threshold is None or x >= float(threshold)]
+		write_log(
+			query=query,
+			source=info["source"],
+			result_count=len(kept),
+			top_score=max(scores) if scores else None,
+			latency_ms=info["latency_ms"],
+			below_threshold=len(scores) - len(kept),
+			min_score=float(threshold) if threshold is not None else None,
+			top_k=int(top_k),
+			agent=agent,
+			run_id=run_id,
+		)
 
 
 def get_mandatory_knowledge(agent_name: str) -> List[Dict[str, Any]]:

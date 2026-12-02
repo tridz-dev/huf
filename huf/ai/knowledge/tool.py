@@ -6,7 +6,7 @@ from typing import Optional
 from huf.ai.gateways.safety import CITATION_RULE, untrusted_preamble, wrap_untrusted
 from .citations import MAX_PERSISTED, reserve_citations
 from .scope import apply_scope, current_run_scope
-from .retriever import knowledge_search, get_search_diagnostics
+from .retriever import _knowledge_search, get_search_diagnostics
 
 
 def _get_allowed_knowledge_sources(agent_name: str) -> list[str]:
@@ -65,6 +65,22 @@ def _format_available_knowledge_sources(agent_name: str) -> list[str]:
 		pass
 
 	return available_sources
+
+
+def _agent_search_settings(agent_name: str, sources: list[str]) -> tuple[dict, dict]:
+	"""Per-source ``min_score`` / ``search_mode`` set on the agent's knowledge rows (the playground's Apply to agent)."""
+	min_score, mode = {}, {}
+	try:
+		for ak in frappe.get_doc("Agent", agent_name).get("agent_knowledge", []):
+			if ak.knowledge_source not in sources:
+				continue
+			if getattr(ak, "min_score", None):
+				min_score[ak.knowledge_source] = float(ak.min_score)
+			if getattr(ak, "search_mode", None):
+				mode[ak.knowledge_source] = ak.search_mode
+	except Exception:
+		pass
+	return min_score, mode
 
 
 def create_knowledge_search_tool(agent_name: str) -> Optional[dict]:
@@ -162,11 +178,15 @@ def handle_knowledge_search(
 			except json.JSONDecodeError:
 				filters = None
 
-		results = knowledge_search(
+		min_score, mode = _agent_search_settings(agent_name, target_sources)
+		results = _knowledge_search(
 			query=query,
 			knowledge_sources=target_sources,
 			top_k=top_k,
 			filters=filters,
+			min_score=min_score,
+			mode=mode,
+			agent=agent_name,
 		)
 
 		if not results:
