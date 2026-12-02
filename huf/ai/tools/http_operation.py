@@ -288,6 +288,13 @@ def invoke_http_operation(tool_name, **args):
 	except HTTPOperationError as e:
 		return {"success": False, "error": str(e)}
 
+	from huf.ai.plugins.boundary import check_runtime_origin
+
+	# Restricted trust boundary (T08-PR11): a declarative plugin's tool may only reach the
+	# origins a System Manager approved for that plugin, re-checked on every call.
+	if denial := check_runtime_origin(tool_doc, request["url"]):
+		return {"success": False, "error": denial, "denied": True}
+
 	from huf.ai.http_handler import _run_http_request
 
 	raw = _run_http_request(
