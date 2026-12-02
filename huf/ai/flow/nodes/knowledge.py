@@ -17,6 +17,7 @@ from __future__ import annotations
 import frappe
 
 from huf.ai.flow.support.pii_mask import mask_pii
+from huf.ai.knowledge.api.safe_input import MAX_QUERY_CHARS
 from huf.ai.knowledge.retriever import knowledge_search
 from huf.ai.run_budget import AI_DISABLED, AIDisabled, RunBudgetExceeded, assert_ai_enabled
 
@@ -81,6 +82,7 @@ def exec_knowledge_search(node: dict, config: dict, context, run_ctx) -> dict:
 	query = context.resolve(config["query"])
 	if not isinstance(query, str) or not query.strip():
 		return _failed("The search text is empty. Check the value this step searches for.")
+	query = query[:MAX_QUERY_CHARS]  # longer text is cut, as for the agent tool
 	filters = context.resolve(config["filters"]) if "filters" in config else None
 	if filters is not None and not isinstance(filters, dict):
 		return _failed("Set the search filters as field and value pairs.")
@@ -171,8 +173,10 @@ def _apply_guard(flow_id: str, knowledge_source: str) -> dict:
 @frappe.whitelist()
 def preview_flow_stages(flow_id: str, knowledge_source: str) -> list[dict]:
 	"""The stage rows this flow would write; nothing is saved."""
+	from huf.ai.flow.app_scope.api_guards import guard_huf_only
 	from huf.ai.knowledge.pipeline.flow_compile import FlowCompileError, compile_flow_to_stage_rows
 
+	guard_huf_only()  # knowledge sources are Huf-wide, not part of any app's flows
 	graph = _apply_guard(flow_id, knowledge_source)
 	try:
 		return compile_flow_to_stage_rows(graph)

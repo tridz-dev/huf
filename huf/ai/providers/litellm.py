@@ -27,13 +27,14 @@ import frappe
 import litellm
 from litellm import APIError, BadRequestError, ContextWindowExceededError, InternalServerError, RateLimitError
 from litellm.utils import trim_messages
+from huf.ai.providers.stream_usage import drain_trailing_usage
 
 from huf.ai import run_delivery
 from huf.ai.conversation_manager import repair_message_sequence
 from huf.ai.cost_calculator import calculate_cost
 from huf.ai.prompt_cache.capabilities import resolve_capabilities
 from huf.ai.prompt_cache_capabilities import model_supports_prompt_caching
-from huf.ai.reasoning import ReasoningPolicy, ReasoningResolution, build_reasoning_kwargs, detect_model_capabilities, rejects_sampling_params, resolve_reasoning
+from huf.ai.reasoning import ReasoningPolicy, ReasoningResolution, build_reasoning_kwargs, detect_model_capabilities, merge_thinking_block_fragments, rejects_sampling_params, resolve_reasoning
 from huf.ai.providers.unavailable import (  # noqa: F401
     ProviderUnavailableError,
     _raise_provider_unavailable,
@@ -2692,13 +2693,9 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                     chunk_usage = getattr(chunk, "usage", None)
                     if not chunk_usage and isinstance(chunk, dict):
                         chunk_usage = chunk.get("usage")
-                        
                     if chunk_usage:
                         stream_usage = chunk_usage
-                
                     if not chunk.choices:
-                        if chunk_usage:
-                             stream_usage = chunk_usage
                         continue
 
                     delta = chunk.choices[0].delta
@@ -2772,6 +2769,8 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                         # buffered tool calls at the end of a generation.
                         if current_tool_calls and finish_reason in ("tool_calls", "stop"):
                             had_tool_calls = True
+                            # include_usage sends usage in a trailing chunk after finish_reason
+                            stream_usage = drain_trailing_usage(stream, stream_usage)
                             # Yield tool calls
                             tool_calls_list = list(current_tool_calls.values())
 
@@ -2958,8 +2957,9 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                                 "content": streaming_content,
                                 "tool_calls": tool_calls_list,
                             }
-                            if accumulated_thinking_blocks:
-                                assistant_msg["thinking_blocks"] = accumulated_thinking_blocks
+                            merged_thinking = merge_thinking_block_fragments(accumulated_thinking_blocks)
+                            if merged_thinking:
+                                assistant_msg["thinking_blocks"] = merged_thinking
                             if accumulated_reasoning_content:
                                 assistant_msg["reasoning_content"] = accumulated_reasoning_content
 

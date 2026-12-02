@@ -16,7 +16,32 @@ PGVECTOR_SSLMODES = {"prefer", "require", "disable", "allow", "verify-ca", "veri
 
 class KnowledgeSource(Document):
 	def before_validate(self):
+		from huf.huf.doctype.knowledge_source import advanced_secrets
+
 		self.set_defaults()
+		advanced_secrets.before_validate(self)
+
+	def on_update(self):
+		from huf.huf.doctype.knowledge_source import advanced_secrets
+
+		advanced_secrets.on_update(self)
+
+	def get_advanced_secrets(self) -> dict:
+		from huf.huf.doctype.knowledge_source import advanced_secrets
+
+		return advanced_secrets.load_secrets(self.name)
+
+	def as_dict(self, *args, **kwargs):
+		"""API responses (get, getdoc, save) never carry stored secrets; backends read the attribute directly."""
+		from huf.ai.knowledge.api.secret_mask import mask_config
+
+		data = super().as_dict(*args, **kwargs)
+		if data.get("advanced_config"):
+			data["advanced_config"] = mask_config(data["advanced_config"])
+		if data.get("external_secret"):
+			# Encrypted Password field: the client only ever sees a placeholder, never the stored credential.
+			data["external_secret"] = "*" * 8
+		return data
 
 	def validate(self):
 		self.validate_chunk_settings()
@@ -219,7 +244,10 @@ class KnowledgeSource(Document):
 			)
 
 	def before_save(self):
+		from huf.huf.doctype.knowledge_source import advanced_secrets
+
 		self.set_defaults()
+		advanced_secrets.before_save(self)
 
 	def on_trash(self):
 		# Delete SQLite artifact file
@@ -235,12 +263,13 @@ class KnowledgeSource(Document):
 		frappe.db.delete("Knowledge Input", {"knowledge_source": self.name})
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def rebuild_index(knowledge_source: str):
-	"""Trigger a full index rebuild for the knowledge source."""
+	"""Trigger a full index rebuild for the knowledge source (POST only: it changes data)."""
 	from huf.ai.knowledge.indexer import rebuild_knowledge_index
 
 	doc = frappe.get_doc("Knowledge Source", knowledge_source)
+	doc.check_permission("write")
 	doc.status = "Rebuilding"
 	doc.save()
 
@@ -273,10 +302,12 @@ def test_search(
 	payload: results, excluded chunks, diagnostics, token preview and stats.
 	"""
 	from huf.ai.api_support import require_permission
+	from huf.ai.knowledge.api.safe_input import require_query
 	from huf.ai.knowledge.insights.playground import playground_search
 
 	require_permission(frappe.has_permission("Knowledge Source", "read", knowledge_source), "Not permitted to read this Knowledge Source")
-	if not query or not query.strip():
+	query = require_query(query)
+	if not query.strip():
 		return {"results": [], "excluded": [], "diagnostics": [], "stats": {}, "modes": {}, "token_preview": None} if int(detailed) else []
 	out = playground_search(
 		knowledge_source, query, top_k=top_k, mode=mode, min_score=min_score, filters=filters,
@@ -340,27 +371,36 @@ def _add_input_info(results, knowledge_source: str):
 	return results
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def test_connection(knowledge_source: str):
-	"""Test pgvector connection and embedding config for a Knowledge Source."""
+	"""Test pgvector connection and embedding config for a Knowledge Source.
+
+	Needs write permission on the source (it spends the stored embedding key). Failures are summarised in
+	plain words; raw exceptions (hosts, DSNs, keys) are never returned.
+	"""
+	from huf.ai.knowledge.api.safe_input import run_with_deadline
+
 	doc = frappe.get_doc("Knowledge Source", knowledge_source)
+	doc.check_permission("write")
 
 	results = {}
 
 	# Test pgvector connection
 	if doc.knowledge_type == "pgvector":
-		try:
-			from huf.ai.knowledge.backends.pgvector_backend import PGVectorBackend
 
-			backend = PGVectorBackend()
+		def probe_pgvector():
+			from huf.ai.knowledge.backends.pgvector_backend import PGVectorBackend
 			from huf.ai.knowledge.indexer import _build_backend_config
 
-			config = _build_backend_config(doc)
-			backend.initialize(knowledge_source, config)
-			stats = backend.get_stats()
+			backend = PGVectorBackend()
+			backend.initialize(knowledge_source, _build_backend_config(doc))
+			return backend.get_stats()
+
+		try:
+			stats = run_with_deadline(probe_pgvector)
 			results["pgvector"] = {"status": "ok", "chunk_count": stats.get("chunk_count", 0)}
 		except Exception as e:
-			results["pgvector"] = {"status": "error", "message": str(e)[:300]}
+			results["pgvector"] = {"status": "error", "message": _safe_probe_message(e)}
 
 	if doc.knowledge_type == "external_http":
 		try:
@@ -386,19 +426,23 @@ def test_connection(knowledge_source: str):
 
 	# Test embedding config
 	if doc.embedding_model:
-		try:
+
+		def probe_embedding():
 			from huf.ai.knowledge.embedding import get_embedding, resolve_embedding_config
 
 			config = resolve_embedding_config(knowledge_source)
-			embedding = get_embedding(
+			return get_embedding(
 				"connection test",
 				model=config["model"],
 				api_key=config.get("api_key"),
 				api_base=config.get("api_base"),
 			)
+
+		try:
+			embedding = run_with_deadline(probe_embedding)
 			results["embedding"] = {"status": "ok", "dimension": len(embedding)}
 		except Exception as e:
-			results["embedding"] = {"status": "error", "message": str(e)[:300]}
+			results["embedding"] = {"status": "error", "message": _safe_probe_message(e)}
 
 	all_ok = all(v["status"] == "ok" for v in results.values())
 	return {
@@ -406,3 +450,11 @@ def test_connection(knowledge_source: str):
 		"results": results,
 		"message": _("All connections OK") if all_ok else _("One or more connections failed — see details"),
 	}
+
+
+def _safe_probe_message(exc: Exception) -> str:
+	"""A plain sentence for a failed probe; the raw error goes to the error log, not to the caller."""
+	from huf.ai.knowledge.library.reasons import friendly_reason
+
+	frappe.log_error(title="Knowledge connection test failed", message=frappe.get_traceback())
+	return friendly_reason(str(exc), source=True)
