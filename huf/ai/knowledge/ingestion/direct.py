@@ -21,7 +21,10 @@ MAX_RESYNC_PER_RUN = 100
 def ingestion_status_for(result: dict) -> tuple[str, str | None]:
 	"""Map an indexer result to the header's terminal status and error message."""
 	if result.get("status") == "error":
-		return "Failed", str(result.get("error") or "")[:500] or None
+		from huf.ai.knowledge.ingestion.stored_reason import plain_reason
+
+		raw = str(result.get("error") or "")
+		return "Failed", (plain_reason(Exception(raw)) if raw else None)
 	return "Completed", None
 
 
