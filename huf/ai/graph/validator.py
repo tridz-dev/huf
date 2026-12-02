@@ -79,6 +79,7 @@ from typing import Any
 from huf.ai.graph import transforms
 from huf.ai.graph.expressions import ExpressionError, parse_expression
 from huf.ai.graph.validation import step_checks
+from huf.ai.graph.validation.parallel_checks import check_parallel_nodes
 from huf.ai.graph.checks.flow_step_checks import _check_app_trigger_on_error, _check_split_weights
 from huf.ai.graph.validation.result import GraphValidationError, ValidationError, ValidationResult
 from huf.ai.graph.validation.schema_stage import (  # noqa: F401 -- re-exported: other modules import these from here
@@ -235,6 +236,7 @@ def validate_graph(
 	errors.extend(_check_reachability(graph, nodes_by_id))
 	errors.extend(_check_app_trigger_on_error(nodes))
 	errors.extend(_check_acyclic(graph, nodes_by_id))
+	errors.extend(check_parallel_nodes(nodes, nodes_by_id))
 	errors.extend(step_checks.check_tool_ids_literal(nodes))
 	errors.extend(step_checks.check_app_node_validators(nodes, profile))
 	errors.extend(_check_transform_ops(nodes))

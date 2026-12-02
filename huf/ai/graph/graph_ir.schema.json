@@ -626,8 +626,29 @@
                   "description": "Each inner array is a chain of node ids, defined at top level, run in sequence within that branch. Branches run concurrently, bounded by max_parallel_calls."
                 },
                 "join": {
-                  "const": "all",
-                  "description": "The only supported join policy: the parallel node completes only once every branch has completed or failed."
+                  "enum": [
+                    "all",
+                    "any",
+                    "first_n"
+                  ],
+                  "description": "Join policy. all: wait for every branch (default behaviour). any: finish as soon as one branch succeeds. first_n: finish as soon as first_n branches succeed; remaining branches are skipped."
+                },
+                "first_n": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Required when join is first_n: number of successful branches that satisfies the join."
+                },
+                "max_concurrency": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Optional cap on branches running at once (default: all branches at once, within max_parallel_calls)."
+                },
+                "on_branch_error": {
+                  "enum": [
+                    "fail",
+                    "continue"
+                  ],
+                  "description": "fail (default): the first branch failure fails the node. continue: failures are tolerated and the node is judged by its join quorum."
                 },
                 "max_parallel_calls": {
                   "type": "integer",
