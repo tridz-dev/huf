@@ -5,7 +5,7 @@
 
 from requests.exceptions import RequestException
 
-from huf.ai.outbound.ssrf import _close_response, _send, resolve_public_ips
+from huf.ai.outbound.ssrf import _close_response
 
 
 def fetch_limited_bytes(url, max_bytes, timeout=15):
@@ -14,14 +14,14 @@ def fetch_limited_bytes(url, max_bytes, timeout=15):
 	Redirects are not followed and no credentials are attached. Raises ``ValueError`` with a
 	user-safe message on SSRF rejection, non-2xx, redirect, timeout or an oversized body.
 	"""
-	from huf.ai.http_handler import _clamp_timeout
+	from huf.ai import http_handler  # late lookup: resolve_public_ips/_send are patched on http_handler
 
-	ips, error_msg = resolve_public_ips(url)
+	ips, error_msg = http_handler.resolve_public_ips(url)
 	if error_msg:
 		raise ValueError(error_msg)
 	try:
-		response = _send(
-			"GET", url, ips, timeout=_clamp_timeout(timeout), stream=True, allow_redirects=False,
+		response = http_handler._send(
+			"GET", url, ips, timeout=http_handler._clamp_timeout(timeout), stream=True, allow_redirects=False,
 			headers={"Accept": "application/json, application/yaml, text/yaml, */*;q=0.5"},
 		)
 	except RequestException as e:
