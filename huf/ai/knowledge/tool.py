@@ -213,6 +213,7 @@ def handle_knowledge_search(
 			knowledge_sources=target_sources,
 			top_k=top_k,
 			filters=filters,
+			agent_name=agent_name,
 		)
 
 		if not results:

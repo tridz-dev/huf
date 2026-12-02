@@ -48,6 +48,17 @@
 		"score_threshold_mode",
 		"column_break_retrieval",
 		"default_min_score",
+		"rerank_section",
+		"rerank_enabled",
+		"rerank_provider",
+		"rerank_model",
+		"rerank_allow_external",
+		"column_break_rerank",
+		"rerank_candidates",
+		"rerank_top_k",
+		"rerank_min_score",
+		"rerank_timeout_ms",
+		"rerank_max_cost_per_query",
 		"status_section",
 		"status",
 		"last_indexed_at",
@@ -90,7 +101,6 @@
 			"fieldtype": "Select",
 			"label": "Knowledge Type",
 			"options": "sqlite_fts\nsqlite_vec\nsqlite_hybrid\nchroma\npgvector\nredis\nzvec\nweaviate\nfaiss\npinecone\nqdrant\nelasticsearch\nopensearch",
-
 			"reqd": 1
 		},
 		{
@@ -106,7 +116,6 @@
 			"fieldtype": "Section Break",
 			"label": "Vector Settings",
 			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
-
 		},
 		{
 			"fieldname": "embedding_model",
@@ -115,7 +124,6 @@
 			"description": "LiteLLM model identifier, e.g. openai/text-embedding-3-small",
 			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)",
 			"mandatory_depends_on": "eval:['sqlite_vec', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
-
 		},
 		{
 			"fieldname": "vector_dimension",
@@ -126,7 +134,6 @@
 			"description": "Must match the embedding model output dimensionality",
 			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)",
 			"mandatory_depends_on": "eval:['sqlite_vec', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
-
 		},
 		{
 			"fieldname": "column_break_vector",
@@ -139,7 +146,6 @@
 			"options": "AI Provider",
 			"description": "AI Provider for API key resolution",
 			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
-
 		},
 		{
 			"fieldname": "chroma_server_section",
@@ -352,6 +358,88 @@
 			"fieldtype": "Float",
 			"label": "Default Minimum Score",
 			"non_negative": 1
+		},
+		{
+			"fieldname": "rerank_section",
+			"fieldtype": "Section Break",
+			"label": "Reranking",
+			"collapsible": 1,
+			"description": "Optional second-stage rerank of merged candidates. Off by default; adds latency and sends chunk text to the rerank provider."
+		},
+		{
+			"default": "0",
+			"fieldname": "rerank_enabled",
+			"fieldtype": "Check",
+			"label": "Enable Reranking"
+		},
+		{
+			"depends_on": "eval:doc.rerank_enabled",
+			"fieldname": "rerank_provider",
+			"fieldtype": "Link",
+			"label": "Rerank Provider",
+			"options": "AI Provider",
+			"description": "AI Provider used for the API key and base URL."
+		},
+		{
+			"depends_on": "eval:doc.rerank_enabled",
+			"fieldname": "rerank_model",
+			"fieldtype": "Data",
+			"label": "Rerank Model",
+			"description": "LiteLLM rerank model id, e.g. cohere/rerank-english-v3.0"
+		},
+		{
+			"default": "0",
+			"depends_on": "eval:doc.rerank_enabled",
+			"fieldname": "rerank_allow_external",
+			"fieldtype": "Check",
+			"label": "Allow Sending Chunks to External Provider",
+			"description": "Required unless the provider is a local LLM: chunk text leaves this site."
+		},
+		{
+			"fieldname": "column_break_rerank",
+			"fieldtype": "Column Break"
+		},
+		{
+			"default": "30",
+			"depends_on": "eval:doc.rerank_enabled",
+			"fieldname": "rerank_candidates",
+			"fieldtype": "Int",
+			"label": "Rerank Candidates",
+			"non_negative": 1,
+			"description": "Candidates fetched before reranking."
+		},
+		{
+			"depends_on": "eval:doc.rerank_enabled",
+			"fieldname": "rerank_top_k",
+			"fieldtype": "Int",
+			"label": "Rerank Top K",
+			"non_negative": 1,
+			"description": "Final results kept (0 = the requested top_k)."
+		},
+		{
+			"depends_on": "eval:doc.rerank_enabled",
+			"fieldname": "rerank_min_score",
+			"fieldtype": "Float",
+			"label": "Rerank Minimum Score",
+			"non_negative": 1,
+			"description": "Drop reranked results scoring below this (0..1, 0 = off)."
+		},
+		{
+			"default": "3000",
+			"depends_on": "eval:doc.rerank_enabled",
+			"fieldname": "rerank_timeout_ms",
+			"fieldtype": "Int",
+			"label": "Rerank Timeout (ms)",
+			"non_negative": 1,
+			"description": "On timeout the original order is kept."
+		},
+		{
+			"depends_on": "eval:doc.rerank_enabled",
+			"fieldname": "rerank_max_cost_per_query",
+			"fieldtype": "Float",
+			"label": "Max Rerank Cost per Query (USD)",
+			"non_negative": 1,
+			"description": "Optional; rerank is skipped when the estimate exceeds it (0 = no cap)."
 		},
 		{
 			"fieldname": "status_section",

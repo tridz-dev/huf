@@ -11,7 +11,8 @@
         "priority",
         "max_chunks",
         "token_budget",
-        "description"
+        "description",
+        "rerank_enabled"
     ],
     "fields": [
         {
@@ -58,6 +59,13 @@
             "fieldname": "description",
             "fieldtype": "Small Text",
             "label": "Description"
+        },
+        {
+            "fieldname": "rerank_enabled",
+            "fieldtype": "Select",
+            "label": "Reranking",
+            "options": "\nOn\nOff",
+            "description": "Blank inherits the Knowledge Source setting; On/Off overrides it for this agent."
         }
     ],
     "grid_page_length": 50,

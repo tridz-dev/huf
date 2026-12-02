@@ -7,6 +7,7 @@ from frappe import _
 from .backends import get_backend, ChunkResult, score_kind_for
 from .scoring import apply_normalization, order_results, passes_threshold, resolve_threshold_mode
 from .indexer import _build_backend_config
+from .rerank import RerankConfig, apply_rerank, config_from_source, resolve_rerank_config
 
 
 def _chunk_ref(result) -> str | None:
@@ -53,6 +54,99 @@ def get_search_diagnostics(source_names: List[str]) -> List[Dict[str, Any]]:
 	return diagnostics
 
 
+def _agent_rerank_overrides(agent_name: Optional[str]) -> Dict[str, str]:
+	"""``{knowledge_source: "On"|"Off"}`` from the agent's Agent Knowledge rows (blank = inherit)."""
+	if not agent_name:
+		return {}
+	try:
+		rows = frappe.get_all(
+			"Agent Knowledge",
+			filters={"parent": agent_name, "parenttype": "Agent"},
+			fields=["knowledge_source", "rerank_enabled", "idx"],
+			order_by="idx asc",
+		)
+	except Exception:  # noqa: BLE001
+		return {}
+	return {r.knowledge_source: r.rerank_enabled for r in rows if r.get("rerank_enabled")}
+
+
+def _resolve_rerank(sources: List[str], agent_name: Optional[str]) -> RerankConfig:
+	"""Effective rerank config for this query (disabled unless a readable source opts in)."""
+	overrides = _agent_rerank_overrides(agent_name)
+	pairs = []
+	for name in _ordered_by_agent_idx(sources, agent_name):
+		try:
+			if not frappe.has_permission("Knowledge Source", "read", name):
+				continue
+			doc = frappe.get_doc("Knowledge Source", name)
+			if doc.disabled or doc.status != "Ready":
+				continue
+			pairs.append((name, config_from_source(doc, name)))
+		except Exception:  # noqa: BLE001
+			continue
+	return resolve_rerank_config(pairs, overrides)
+
+
+def _ordered_by_agent_idx(sources: List[str], agent_name: Optional[str]) -> List[str]:
+	if not agent_name:
+		return list(sources)
+	try:
+		order = frappe.get_all(
+			"Agent Knowledge", filters={"parent": agent_name, "parenttype": "Agent"},
+			fields=["knowledge_source", "idx"], order_by="idx asc",
+		)
+	except Exception:  # noqa: BLE001
+		return list(sources)
+	rank = {}
+	for r in order:
+		rank.setdefault(r.knowledge_source, r.idx)
+	return sorted(sources, key=lambda n: rank.get(n, 10**9))
+
+
+def _rerank_blocked_reason(config: RerankConfig) -> Optional[str]:
+	"""Why this config must not run (data egress policy), else ``None``."""
+	if not config.model:
+		return "no_model"
+	local = False
+	if config.provider:
+		local = bool(frappe.db.get_value("AI Provider", config.provider, "is_local_llm"))
+	if not local and not config.allow_external:
+		return "external_not_allowed"
+	return None
+
+
+def _run_rerank(query: str, merged: List[Dict[str, Any]], config: RerankConfig, top_k: int) -> Dict[str, Any]:
+	"""Rerank merged candidates; never raises. Returns ``{"items", "info", "dropped"}``."""
+	from huf.ai.observability.spans import recorded_span
+
+	from .rerank.registry import get_reranker
+
+	info = {"applied": False, "source": config.source, "provider": config.provider,
+		"model": config.model, "skipped_reason": None}
+	blocked = _rerank_blocked_reason(config)
+	if blocked:
+		info["skipped_reason"] = blocked
+		return {"items": merged[:top_k], "info": info, "dropped": 0}
+	attrs = {"model": config.model, "provider": config.provider, "candidates": len(merged),
+		"config_source": config.source}
+	try:
+		with recorded_span("knowledge_retrieval", "rerank", attrs) as span:
+			reranker = get_reranker(config.reranker)
+			reranker.configure(config)
+			outcome = apply_rerank(query, merged, config, reranker, top_k)
+			span.set_attr("applied", outcome.applied)
+			span.set_attr("skipped_reason", outcome.skipped_reason)
+			span.set_attr("latency_ms", outcome.latency_ms)
+			span.set_attr("cost_estimate", outcome.cost_estimate)
+	except Exception:  # noqa: BLE001  (rerank must never break search)
+		frappe.log_error(title=frappe.get_traceback(), message="Knowledge rerank error")
+		info["skipped_reason"] = "error"
+		return {"items": merged[:top_k], "info": info, "dropped": 0}
+	info.update(applied=outcome.applied, skipped_reason=outcome.skipped_reason,
+		latency_ms=outcome.latency_ms, cost_estimate=outcome.cost_estimate)
+	return {"items": outcome.items, "info": info, "dropped": outcome.dropped_below_min}
+
+
 @frappe.whitelist()
 def knowledge_search(
 	query: str,
@@ -63,6 +157,7 @@ def knowledge_search(
 	ignore_permissions: bool = False,
 	min_score: Optional[float] = None,
 	threshold_mode: Optional[str] = None,
+	agent_name: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
 	"""Whitelisted search API; Knowledge Source read permission is always enforced.
 
@@ -78,7 +173,7 @@ def knowledge_search(
 			"knowledge_search: ignore_permissions is deprecated and ignored; permissions are enforced"
 		)
 	return knowledge_search_detailed(
-		query, knowledge_source, knowledge_sources, top_k, filters, min_score, threshold_mode
+		query, knowledge_source, knowledge_sources, top_k, filters, min_score, threshold_mode, agent_name
 	)["results"]
 
 
@@ -90,6 +185,7 @@ def knowledge_search_detailed(
 	filters: Optional[Dict[str, Any]] = None,
 	min_score: Optional[float] = None,
 	threshold_mode: Optional[str] = None,
+	agent_name: Optional[str] = None,
 ) -> Dict[str, Any]:
 	"""Like ``knowledge_search`` but also reports what the score threshold excluded.
 
@@ -105,12 +201,13 @@ def knowledge_search_detailed(
 		"query_hash": content_hash(query or "")}
 	with recorded_span("knowledge_retrieval", "knowledge_search", attrs) as span:
 		out = _knowledge_search(
-			query, knowledge_source, knowledge_sources, top_k, filters, min_score, threshold_mode
+			query, knowledge_source, knowledge_sources, top_k, filters, min_score, threshold_mode, agent_name
 		)
 		results = out["results"]
 		span.set_attr("result_count", len(results))
 		span.set_attr("top_score", max((r.get("score") or 0 for r in results), default=None))
 		span.set_attr("excluded_count", out["excluded"])
+		span.set_attr("rerank_applied", bool((out.get("rerank") or {}).get("applied")))
 		# Side channel for callers that go through ``knowledge_search`` (list contract).
 		frappe.local.knowledge_search_stats = {
 			"excluded": out["excluded"], "best_excluded": out["best_excluded"]
@@ -126,13 +223,14 @@ def _knowledge_search(
 	filters: Optional[Dict[str, Any]] = None,
 	min_score: Optional[float] = None,
 	threshold_mode: Optional[str] = None,
+	agent_name: Optional[str] = None,
 ) -> Dict[str, Any]:
 	"""Search for relevant knowledge chunks (the main retrieval contract used by agents).
 
 	Each result carries ``score`` (raw, backend-native), ``score_kind`` and ``norm_score``
 	(0..1 or None). Raw scores of different kinds are never compared with each other.
 	"""
-	empty = {"results": [], "excluded": 0, "best_excluded": None}
+	empty = {"results": [], "excluded": 0, "best_excluded": None, "rerank": None}
 	if not query or not query.strip():
 		return empty
 
@@ -142,6 +240,9 @@ def _knowledge_search(
 		sources = knowledge_sources
 	else:
 		frappe.throw(_("Either knowledge_source or knowledge_sources is required"))
+
+	rerank_config = _resolve_rerank(sources, agent_name)
+	fetch_k = max(top_k, rerank_config.candidates) if rerank_config.enabled else top_k
 
 	per_source: Dict[str, List[Dict[str, Any]]] = {}
 	excluded = 0
@@ -165,7 +266,7 @@ def _knowledge_search(
 			backend = backend_class()
 			backend.initialize(source_name, config)
 
-			results = backend.search(query, top_k=top_k, filters=filters)
+			results = backend.search(query, top_k=fetch_k, filters=filters)
 			apply_normalization(results, score_kind_for(source.knowledge_type, config, backend_class))
 
 			mode = resolve_threshold_mode(threshold_mode or getattr(source, "score_threshold_mode", None))
@@ -205,10 +306,22 @@ def _knowledge_search(
 			frappe.log_error(title=frappe.get_traceback(), message=f"Knowledge search error for {source_name}")
 			continue
 
+	if not rerank_config.enabled:
+		return {
+			"results": order_results(per_source, top_k),
+			"excluded": excluded,
+			"best_excluded": best_excluded,
+			"rerank": None,
+		}
+
+	# Rerank once, after the cross-source merge.
+	merged = order_results(per_source, fetch_k)
+	reranked = _run_rerank(query, merged, rerank_config, top_k)
 	return {
-		"results": order_results(per_source, top_k),
-		"excluded": excluded,
+		"results": reranked["items"],
+		"excluded": excluded + reranked["dropped"],
 		"best_excluded": best_excluded,
+		"rerank": reranked["info"],
 	}
 
 

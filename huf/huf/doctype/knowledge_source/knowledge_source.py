@@ -22,6 +22,7 @@ class KnowledgeSource(Document):
 		self.validate_chunk_settings()
 		self.validate_vector_settings()
 		self.validate_pgvector_settings()
+		self.validate_rerank_settings()
 		self._warn_if_embedding_changed()
 
 	def set_defaults(self):
@@ -70,6 +71,28 @@ class KnowledgeSource(Document):
 						"Or use sqlite_fts for keyword search."
 					)
 				)
+
+	def validate_rerank_settings(self):
+		if not self.get("rerank_enabled"):
+			return
+		if not self.get("rerank_model"):
+			frappe.throw(_("Rerank Model is required when reranking is enabled"))
+		min_score = self.get("rerank_min_score") or 0
+		if min_score < 0 or min_score > 1:
+			frappe.throw(_("Rerank Minimum Score must be between 0 and 1"))
+		if (self.get("rerank_candidates") or 0) > 200:
+			frappe.throw(_("Rerank Candidates cannot exceed 200"))
+		local = bool(
+			self.get("rerank_provider")
+			and frappe.db.get_value("AI Provider", self.rerank_provider, "is_local_llm")
+		)
+		if not local and not self.get("rerank_allow_external"):
+			frappe.throw(
+				_(
+					"Reranking sends chunk text to the rerank provider. Tick 'Allow Sending Chunks to "
+					"External Provider' or use a local provider."
+				)
+			)
 
 	def validate_pgvector_settings(self):
 		if self.knowledge_type != "pgvector":
