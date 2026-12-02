@@ -11,9 +11,18 @@ interface Props {
   onSaved?: () => void;
 }
 
+function prettyMetadata(value?: string | null): string {
+  if (!value) return '';
+  try {
+    return JSON.stringify(JSON.parse(value), null, 2);
+  } catch {
+    return value;
+  }
+}
+
 /** Edit one document's metadata as JSON; the server validates against the source schema. */
 export function DocumentMetadataEditor({ knowledgeInput, value, canWrite, onSaved }: Props) {
-  const [text, setText] = useState(value ? JSON.stringify(JSON.parse(value), null, 2) : '');
+  const [text, setText] = useState(() => prettyMetadata(value));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
