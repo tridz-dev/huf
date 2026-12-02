@@ -122,6 +122,12 @@ class TestRunEventsUnit(unittest.TestCase):
 		self.assertEqual(runs._to_public_shape(_d(d, {"status": "Started"}))["status"], "running")
 		self.assertEqual(runs._to_public_shape(_d(d, {"status": "Queued"}))["status"], "queued")
 
+	def test_public_shape_is_json_serializable(self):
+		import datetime
+
+		d = frappe._dict(name="R", agent="A", conversation="C", response=None, status="Success", creation=datetime.datetime(2026, 1, 2, 3, 4, 5))
+		self.assertEqual(json.loads(json.dumps(runs._to_public_shape(d)))["created_at"], "2026-01-02 03:04:05")
+
 	def test_scope_denied_for_key_without_scope(self):
 		ctx = RequestContext(user="u@example.com", auth_mode=AuthMode.API_KEY, credential_scopes=["agents:read"])
 		for fn, args in ((runs.handle_list_runs, ()), (runs.handle_cancel_run, ("R",)),

@@ -70,7 +70,7 @@ def _to_public_shape(run_doc) -> dict:
 		"conversation_id": run_doc.conversation,
 		"status": canonical_status,
 		"output": run_doc.response,
-		"created_at": run_doc.creation,
+		"created_at": str(run_doc.creation) if run_doc.creation else None,
 	}
 
 
@@ -270,6 +270,7 @@ def _resume_agent_run(context: RequestContext, run_doc, payload) -> dict:
 
 def _resume_flow_run(context: RequestContext, flow_run: str, payload) -> dict:
 	from huf.ai.flow.api import resume_flow_run
+	from huf.ai.flow.engine import FlowDefinitionGone
 
 	if not frappe.has_permission("Agent Flow Run", "read", flow_run):
 		raise NotFoundError(f"Run '{flow_run}' was not found.")
@@ -280,6 +281,8 @@ def _resume_flow_run(context: RequestContext, flow_run: str, payload) -> dict:
 		result = resume_flow_run(flow_run, payload.get("input"))
 	except frappe.PermissionError:
 		raise NotFoundError(f"Run '{flow_run}' was not found.")
+	except FlowDefinitionGone as exc:
+		raise ConflictError(str(exc))
 	except frappe.ValidationError as exc:
 		raise ValidationError(str(exc))
 	return {"id": result["flow_run_id"], "kind": "flow", "status": (result.get("status") or "").lower(), "current_node_id": result.get("current_node_id"), "resumed": True}
