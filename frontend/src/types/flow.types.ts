@@ -43,7 +43,7 @@ export type ForeachMode = 'sequential' | 'parallel';
 /** transform.op enum (huf.ai.graph.transforms.REGISTRY). */
 export type TransformOp =
   | 'select' | 'filter' | 'sort' | 'limit' | 'group_by' | 'aggregate' | 'join'
-  | 'lookup' | 'batch' | 'distinct' | 'coalesce' | 'lower' | 'upper' | 'trim'
+  | 'lookup' | 'batch' | 'distinct' | 'coalesce' | 'coalesce_non_empty' | 'concat_lists' | 'merge_object' | 'branch_map' | 'lower' | 'upper' | 'trim'
   | 'replace' | 'contains' | 'starts_with' | 'split_first' | 'regex_extract' | 'concat';
 
 /**

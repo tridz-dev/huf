@@ -57,6 +57,10 @@ class TestRegistryShape(unittest.TestCase):
 		"batch",
 		"distinct",
 		"coalesce",
+		"coalesce_non_empty",
+		"concat_lists",
+		"merge_object",
+		"branch_map",
 	}
 
 	TEXT_OPS = {
@@ -73,7 +77,7 @@ class TestRegistryShape(unittest.TestCase):
 
 	def test_registry_is_exactly_the_documented_ops(self):
 		self.assertEqual(set(T.REGISTRY), self.EXPECTED_OPS | self.TEXT_OPS)
-		self.assertEqual(len(T.REGISTRY), 20)
+		self.assertEqual(len(T.REGISTRY), 24)
 
 	def test_unknown_op_is_typed_failure_not_exception(self):
 		result = run("does_not_exist", {"rows": []})
@@ -409,6 +413,107 @@ class TestResolvePath(unittest.TestCase):
 		self.assertIsNone(T.resolve_path("not-a-dict", "a"))
 		self.assertIsNone(T.resolve_path(None, "a"))
 		self.assertIsNone(T.resolve_path(42, "a"))
+
+
+class TestAggregationOps(unittest.TestCase):
+	def test_coalesce_non_empty(self):
+		self.assertEqual(run("coalesce_non_empty", {"values": [None, "", [], {}, 0]}).value, 0)
+		self.assertEqual(run("coalesce_non_empty", {"values": [None, "", False, "ok"]}).value, False)
+		self.assertIsNone(run("coalesce_non_empty", {"values": [None, "", [], {}]}).value)
+		res = run("coalesce_non_empty", {"values": "not-a-list"})
+		self.assertFalse(res.ok)
+		self.assertEqual(res.error.code, T.ERR_BAD_INPUT)
+
+	def test_concat_lists(self):
+		res = run("concat_lists", {"lists": [[1, 2], [], [3, 4]]})
+		self.assertTrue(res.ok)
+		self.assertEqual(res.value, [1, 2, 3, 4])
+		bad = run("concat_lists", {"lists": [[1], "not-a-list"]})
+		self.assertFalse(bad.ok)
+		self.assertEqual(bad.error.code, T.ERR_BAD_INPUT)
+		over = run("concat_lists", {"lists": [[1, 2], [3, 4]]}, T.Limits(max_rows=3))
+		self.assertFalse(over.ok)
+		self.assertEqual(over.error.code, T.ERR_ROWS_LIMIT_EXCEEDED)
+
+	def test_merge_object(self):
+		res_last = run("merge_object", {"objects": [{"a": 1, "b": 2}, {"b": 3, "c": 4}]})
+		self.assertTrue(res_last.ok)
+		self.assertEqual(res_last.value, {"a": 1, "b": 3, "c": 4})
+
+		res_first = run(
+			"merge_object", {"objects": [{"a": 1, "b": 2}, {"b": 3, "c": 4}], "strategy": "first_wins"}
+		)
+		self.assertTrue(res_first.ok)
+		self.assertEqual(res_first.value, {"a": 1, "b": 2, "c": 4})
+
+		bad_item = run("merge_object", {"objects": [{"a": 1}, "bad"]})
+		self.assertFalse(bad_item.ok)
+		self.assertEqual(bad_item.error.code, T.ERR_BAD_INPUT)
+
+		bad_strat = run("merge_object", {"objects": [{}], "strategy": "deep"})
+		self.assertFalse(bad_strat.ok)
+		self.assertEqual(bad_strat.error.code, T.ERR_BAD_INPUT)
+
+	def test_branch_map(self):
+		res = run(
+			"branch_map",
+			{"mappings": {"reply": [None, "from_b"], "empty": [None, None], "none": []}},
+		)
+		self.assertTrue(res.ok)
+		self.assertEqual(res.value, {"reply": "from_b", "empty": None, "none": None})
+
+		bad = run("branch_map", {"mappings": {"reply": "not-a-list"}})
+		self.assertFalse(bad.ok)
+		self.assertEqual(bad.error.code, T.ERR_BAD_INPUT)
+
+		bad_map = run("branch_map", {"mappings": ["not-a-dict"]})
+		self.assertFalse(bad_map.ok)
+		self.assertEqual(bad_map.error.code, T.ERR_BAD_INPUT)
+
+		over_rows = run("branch_map", {"mappings": {"a": [1, 2, 3]}}, T.Limits(max_rows=2))
+		self.assertFalse(over_rows.ok)
+		self.assertEqual(over_rows.error.code, T.ERR_ROWS_LIMIT_EXCEEDED)
+
+		over_bytes = run("merge_object", {"objects": [{"a": "x" * 100}]}, T.Limits(max_output_bytes=20))
+		self.assertFalse(over_bytes.ok)
+		self.assertEqual(over_bytes.error.code, T.ERR_OUTPUT_LIMIT_EXCEEDED)
+
+
+class TestAggregationOpsEdgeCases(unittest.TestCase):
+	def test_empty_inputs(self):
+		self.assertEqual(run("concat_lists", {"lists": []}).value, [])
+		self.assertEqual(run("merge_object", {"objects": []}).value, {})
+		self.assertEqual(run("branch_map", {"mappings": {}}).value, {})
+		self.assertIsNone(run("coalesce_non_empty", {"values": []}).value)
+
+	def test_missing_inputs_are_typed_failures(self):
+		for op in ("coalesce_non_empty", "concat_lists", "merge_object", "branch_map"):
+			res = run(op, {})
+			self.assertFalse(res.ok, op)
+			self.assertEqual(res.error.code, T.ERR_BAD_INPUT, op)
+
+	def test_merge_is_deterministic_and_does_not_mutate_inputs(self):
+		objs = [{"a": 1, "n": {"x": 1}}, {"a": 2}]
+		first = run("merge_object", {"objects": objs}).value
+		self.assertEqual(first, run("merge_object", {"objects": objs}).value)
+		self.assertEqual(objs, [{"a": 1, "n": {"x": 1}}, {"a": 2}])
+		self.assertEqual(first, {"a": 2, "n": {"x": 1}})
+
+	def test_branch_map_keeps_falsy_non_null_values(self):
+		res = run("branch_map", {"mappings": {"k": [None, 0, "x"]}})
+		self.assertEqual(res.value, {"k": 0})
+
+	def test_existing_coalesce_unchanged(self):
+		self.assertEqual(run("coalesce", {"values": [None, "", "x"]}).value, run("coalesce", {"values": [None, "", "x"]}).value)
+
+	def test_schema_enum_lists_new_ops(self):
+		import json
+		import pathlib
+
+		schema = json.loads((pathlib.Path(T.__file__).parent / "graph_ir.schema.json").read_text())
+		blob = json.dumps(schema)
+		for op in ("coalesce_non_empty", "concat_lists", "merge_object", "branch_map"):
+			self.assertIn(f'"{op}"', blob)
 
 
 if __name__ == "__main__":

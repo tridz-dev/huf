@@ -62,6 +62,10 @@ export const TRANSFORM_HELP: Record<string, TransformHelp> = {
   batch: { summary: 'Splits rows into groups of a fixed size.', example: 'Size 2 on 5 rows gives groups of 2, 2 and 1.' },
   distinct: { summary: 'Removes duplicate rows (compares one field, or the whole row).', example: 'Distinct on "email" keeps one row per email.' },
   coalesce: { summary: 'Gives the first value in the list that is not empty.', example: 'Trying (empty), (empty) and "backup" gives "backup".' },
+  coalesce_non_empty: { summary: 'Gives the first value that is not null, blank text, [] or {}.', example: 'Trying "", [], 0 gives 0.' },
+  concat_lists: { summary: 'Flattens several lists into a single list in order.', example: '[1, 2] and [3] become [1, 2, 3].' },
+  merge_object: { summary: 'Shallow-merges a list of objects into one object.', example: '{"a": 1} and {"a": 2, "b": 3} give {"a": 2, "b": 3}.' },
+  branch_map: { summary: 'Maps each output key to the first non-null branch candidate.', example: '{"reply": [null, "Done"]} gives {"reply": "Done"}.' },
 };
 
 export interface ParamHelp {
@@ -100,6 +104,10 @@ const PARAMS: Record<string, ParamHelp> = {
   as: { label: 'Save the match as', hint: 'The new field that gets the matching row.', placeholder: 'customer' },
   size: { label: 'Group size', hint: 'How many rows in each group.', placeholder: '10' },
   values: { label: 'Values to try', hint: 'The first one that is not empty is used, so put the best choice first.', placeholder: 'A value' },
+  lists: { label: 'Lists to combine', hint: 'Lists to flatten into one list, in order.', placeholder: 'Choose a list with + Use data' },
+  objects: { label: 'Objects to merge', hint: 'Objects to combine into one object, in order.', placeholder: 'Choose an object with + Use data' },
+  strategy: { label: 'Conflict strategy', hint: 'last_wins (default) keeps later keys; first_wins keeps earlier keys.', placeholder: 'last_wins' },
+  mappings: { label: 'Branch mappings', hint: 'Object mapping each output key to a list of candidate branch values.', placeholder: '{"reply": [{"$from": "branch_a"}, {"$from": "branch_b"}]}' },
 };
 
 /** Per-operation wording where the same field name means something different. */

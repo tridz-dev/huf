@@ -65,6 +65,8 @@ export const REQUIRED_CONFIG_KEYS: Partial<Record<string, string[]>> = {
     'member.set': ['vars'],
     'send.message': ['gateway', 'category'],
     'code.run': ['code', 'profile'],
+    'knowledge.search': ['query', 'knowledge_source'],
+    'llm.extract': ['text'],
     'transform': ['op'],
 };
 
@@ -120,6 +122,7 @@ export function getDefaultLabel(backendType: string): string {
         'parallel': 'Run in parallel',
         'knowledge.search': 'Search knowledge',
         'handoff': 'Hand to a person',
+        'llm.extract': 'Extract data',
         'output': 'End',
     };
     return labels[backendType] || backendType;
@@ -142,6 +145,7 @@ export function getDefaultIcon(backendType: string): string {
         'router.decision': 'Split',
         'knowledge.search': 'BookOpen',
         'handoff': 'UserRound',
+        'llm.extract': 'Sparkles',
         'wait': 'Hourglass',
         'human.approval': 'UserCheck',
         'condition': 'GitBranch',
