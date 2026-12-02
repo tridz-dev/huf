@@ -9,6 +9,7 @@ from frappe.utils import now_datetime
 
 from .backends import get_backend
 from .chunkers.sentence import chunk_text
+from . import reindex_on_edit
 from .ingestion import direct as direct_ingestion
 from .ingestion.ocr import apply_ocr_fallback, has_text
 from .pages import chunk_metadata
@@ -150,12 +151,16 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 			chunks_added = backend.add_chunks(chunk_data)
 
 			# Update input status
-			doc.status = "Indexed"
-			doc.chunks_created = chunks_added
-			doc.character_count = extracted.character_count
-			doc.processed_at = now_datetime()
-			doc.error_message = None
-			doc.save(ignore_permissions=True)
+			reindex_on_edit.save_final_status(
+				doc,
+				{
+					"status": "Indexed",
+					"chunks_created": chunks_added,
+					"character_count": extracted.character_count,
+					"processed_at": now_datetime(),
+					"error_message": None,
+				},
+			)
 
 			# Update source stats
 			update_source_stats(source, backend)
@@ -170,6 +175,7 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 				recompute_source_status(source.name)
 
 			frappe.db.commit()
+			reindex_on_edit.finish_or_rerun(doc.name)
 
 			return {
 				"status": "success",
@@ -182,6 +188,9 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 				frappe.cache().delete(lock_key)
 
 	except Exception as e:
+		if reindex_on_edit.is_edit_conflict(e):
+			reindex_on_edit.handle_edit_conflict(doc)
+			return {"status": "edited", "knowledge_input": knowledge_input}
 		frappe.db.rollback()
 
 		doc.reload()

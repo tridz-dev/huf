@@ -1,6 +1,7 @@
 """Re-index a Knowledge Input when the user edits what it indexes."""
 
 import frappe
+from frappe.utils.background_jobs import is_job_enqueued
 
 # Fields whose value is embedded or labels the stored chunks. The title is
 # stored in every chunk's metadata (source_title), so a rename re-indexes too.
@@ -31,4 +32,85 @@ def queue_if_edited(doc) -> None:
 	doc.flags.huf_reindex = False
 	if getattr(frappe.flags, "huf_bulk_ingestion", False):
 		return
+	if mark_rerun_if_running(doc):
+		return  # enqueue(deduplicate) would drop it; the running job re-queues on completion
 	doc.queue_processing()  # job_id + deduplicate collapse bulk edits
+
+
+# --- edits that land while the processing job is running -------------------
+
+MAX_RERUNS = 3
+FLAG_TTL = 6 * 60 * 60
+
+
+def _flag_key(name):
+	return f"knowledge_input_rerun:{name}"
+
+
+def _count_key(name):
+	return f"knowledge_input_reruns:{name}"
+
+
+def _job_id(name, n=0):
+	return f"process_input_{name}" if n == 0 else f"process_input_{name}_rerun{n}"
+
+
+def mark_rerun_if_running(doc) -> bool:
+	"""True (and flag the input) when a processing job for it is queued or running."""
+	if not any(is_job_enqueued(_job_id(doc.name, n)) for n in range(MAX_RERUNS + 1)):
+		return False
+	frappe.cache().set_value(_flag_key(doc.name), 1, expires_in_sec=FLAG_TTL)
+	return True
+
+
+def is_edit_conflict(exc) -> bool:
+	"""The worker saved a stale doc because the user edited it meanwhile."""
+	return isinstance(exc, frappe.TimestampMismatchError)
+
+
+def save_final_status(doc, values: dict) -> None:
+	"""Write worker results straight to the DB so a concurrent edit cannot clash."""
+	frappe.db.set_value("Knowledge Input", doc.name, values, update_modified=False)
+	doc.update(values)
+
+
+def finish_or_rerun(name) -> bool:
+	"""After the final write: re-index once more if the input was edited meanwhile."""
+	cache = frappe.cache()
+	if not cache.get_value(_flag_key(name)):
+		cache.delete_value(_count_key(name))
+		return False
+	cache.delete_value(_flag_key(name))  # clear first: no loops
+	n = (cache.get_value(_count_key(name)) or 0) + 1
+	if n > MAX_RERUNS:
+		cache.delete_value(_count_key(name))
+		frappe.db.set_value(
+			"Knowledge Input", name,
+			{"status": "Error", "error_message": "Edited repeatedly while indexing; please Reprocess"},
+			update_modified=False,
+		)
+		frappe.db.commit()
+		return False
+	cache.set_value(_count_key(name), n, expires_in_sec=FLAG_TTL)
+	frappe.db.set_value(
+		"Knowledge Input", name, {"status": "Pending", "error_message": None}, update_modified=False
+	)
+	frappe.db.commit()
+	from .indexer import process_single_input
+
+	frappe.enqueue(
+		process_single_input,
+		queue="default",
+		knowledge_input=name,
+		job_id=_job_id(name, n),  # the running job still owns the base id
+		deduplicate=True,
+		enqueue_after_commit=True,
+	)
+	return True
+
+
+def handle_edit_conflict(doc) -> None:
+	"""Edited while indexing: no Error on input or source; index the new content."""
+	frappe.db.rollback()
+	frappe.cache().set_value(_flag_key(doc.name), 1, expires_in_sec=FLAG_TTL)
+	finish_or_rerun(doc.name)
