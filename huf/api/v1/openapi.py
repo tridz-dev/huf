@@ -230,6 +230,38 @@ SCHEMAS: dict[str, dict] = {
 		"properties": {"query": {"type": "string"}, "top_k": {"type": "integer"}},
 	},
 	"KnowledgeSearchResult": {"type": "object", "additionalProperties": True},
+	"ConfigManifestRequest": {
+		"type": "object",
+		"description": "Provide one of manifests (list), manifest (object) or yaml (string).",
+		"properties": {
+			"manifests": {"type": "array", "items": {"type": "object", "additionalProperties": True}},
+			"manifest": {"type": "object", "additionalProperties": True},
+			"yaml": {"type": "string"},
+			"dry_run": {"type": "boolean"},
+			"atomic": {"type": "boolean"},
+		},
+	},
+	"ConfigPlan": {
+		"type": "object",
+		"properties": {
+			"ok": {"type": "boolean"},
+			"dry_run": {"type": "boolean"},
+			"summary": {"type": "object", "additionalProperties": {"type": "integer"}},
+			"items": {"type": "array", "items": {"type": "object", "additionalProperties": True}},
+		},
+		"additionalProperties": True,
+	},
+	"ConfigApplyResult": {
+		"type": "object",
+		"properties": {
+			"ok": {"type": "boolean"},
+			"applied": {"type": "boolean"},
+			"atomic": {"type": "boolean"},
+			"summary": {"type": "object", "additionalProperties": {"type": "integer"}},
+			"items": {"type": "array", "items": {"type": "object", "additionalProperties": True}},
+		},
+		"additionalProperties": True,
+	},
 	"ToolList": _list_of("Tool"),
 	"SkillList": _list_of("Skill"),
 	"McpServerList": _list_of("McpServer"),

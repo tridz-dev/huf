@@ -367,6 +367,25 @@ def _catalogue_routes() -> tuple[Route, ...]:
 
 ROUTES = ROUTES + _catalogue_routes()
 
+# --- declarative config plan/apply (T07-PR6) ------------------------------------
+
+ROUTES = ROUTES + (
+	Route(
+		"POST", "/config/plan", "planConfig",
+		"Diff declarative manifests against live state (writes nothing)",
+		_ep_no_params("config_apply", "handle_plan"),
+		scope="config:apply", tags=("config",),
+		request_schema="ConfigManifestRequest", response_schema="ConfigPlan",
+	),
+	Route(
+		"POST", "/config/apply", "applyConfig",
+		"Idempotently apply declarative manifests (dry_run and atomic options)",
+		_ep_no_params("config_apply", "handle_apply"),
+		scope="config:apply", tags=("config",),
+		request_schema="ConfigManifestRequest", response_schema="ConfigApplyResult",
+	),
+)
+
 # Extra action -> scope pairs that are not backed by a route in this PR.
 EXTRA_ACTION_SCOPES = {"responses:stream": "agents:run", "channels:reply": "channels:reply"}
 
