@@ -9,6 +9,7 @@ import {
   streamingAvailable,
   setStreamingAvailable,
 } from "@/services/streamChatApi";
+import { streamToolHandlers, toolsUpdater, type ToolsUpdater } from "./streamTools";
 import { transcribeAudio, prepareMessageWithFile, uploadFileAttachment } from "@/services/chatApi";
 import type { PrepareMessageWithFileFile, TranscribeAudioResponse, ClientToolCallPayload } from "@/services/chatApi";
 import { executeClientToolCallsFromResponse } from "@/lib/clientToolDispatcher";
@@ -240,6 +241,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             assistantMessageId: string;
             updateAssistantContent: (content: string) => void;
             updateAssistantReasoning?: (reasoning: string) => void;
+            updateAssistantTools?: ToolsUpdater;
             skipUserMessage?: boolean;
             files?: PrepareMessageWithFileFile[];
             signal?: AbortSignal;
@@ -276,6 +278,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                         useStreaming,
                         onDelta: useStreaming ? trackActivity : undefined,
                         onReasoningDelta: useStreaming ? trackReasoningActivity : undefined,
+                        ...(useStreaming ? streamToolHandlers(params.updateAssistantTools) : {}),
                         skipUserMessage: params.skipUserMessage,
                         files: params.files,
                         signal: params.signal,
@@ -434,6 +437,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             scrollToBottomAfterPaint?.(false);
         };
 
+        const updateAssistantTools = toolsUpdater(setMessages, assistantMessageId);
         let assistantKey = assistantMessageId;
         try {
             if (!chatId) isCreatingConversationRef.current = true;
@@ -443,6 +447,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 assistantMessageId,
                 updateAssistantContent,
                 updateAssistantReasoning,
+                updateAssistantTools,
                 signal: controller.signal,
             });
             if (runTimedOutRef.current) {

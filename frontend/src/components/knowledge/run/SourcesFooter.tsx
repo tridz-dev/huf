@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { SourcesDrawer } from '@/components/knowledge/run/SourcesDrawer';
 import { groupBySource } from '@/lib/knowledge/citations';
 import { hasKnowledge, useRunKnowledge } from '@/lib/knowledge/useRunKnowledge';
+import { SkippedSourcesNote } from './SkippedSourcesNote';
 import { useAgentKnows } from '@/components/knowledge/mention/useAgentKnows';
 
 /**
@@ -41,6 +42,7 @@ export function SourcesFooter({ runId }: { runId: string }) {
           Grounded in <b className="font-semibold text-ink">{grounded[0]}</b>{grounded.length > 1 ? ` +${grounded.length - 1}` : ''}
         </span>
       )}
+      <SkippedSourcesNote skipped={data.skipped} />
       <SourcesDrawer open={open} onOpenChange={setOpen} citations={citations} />
     </div>
   );
