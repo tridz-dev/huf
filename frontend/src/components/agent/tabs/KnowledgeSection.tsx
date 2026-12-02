@@ -107,10 +107,10 @@ export function KnowledgeSection(p: KnowledgeSectionProps) {
             return (
               <div key={ks.name || `ks-${i}`} data-testid="toggle-row" data-state={off ? 'off' : 'on'}
                 className={cn('border-b border-line px-4 py-3 last:border-b-0', failed && 'bg-warning-tint/40')}>
-                <div className={cn('flex items-center gap-3', off && 'opacity-60')}>
+                <div className={cn('flex items-center gap-2 sm:gap-3', off && 'opacity-60')}>
                   <BookOpen aria-hidden="true" className="h-4 w-4 shrink-0 text-steel" />
                   <div className="min-w-0 flex-1">
-                    <Label htmlFor={`${budgetId}-${i}`} className="font-medium text-ink">{ks.knowledge_source}</Label>
+                    <Label htmlFor={`${budgetId}-${i}`} className="break-words font-medium text-ink">{ks.knowledge_source}</Label>
                     <p className="text-micro text-steel">{off ? 'Turned off. Kept linked, not used.' : knowledgeModeLabel(ks.mode)}</p>
                     {!off && <StatusLines st={st} fallback="" />}
                   </div>
@@ -119,7 +119,7 @@ export function KnowledgeSection(p: KnowledgeSectionProps) {
                     { label: 'Edit', icon: Edit, onSelect: () => p.onEdit(i) },
                   ]} />
                   <Button type="button" variant="outline" size="sm" aria-label={`Remove ${ks.knowledge_source}`} onClick={() => p.onRemove(i)}>
-                    <Trash2 className="mr-1 h-3.5 w-3.5" />Remove
+                    <Trash2 className="h-3.5 w-3.5 sm:mr-1" /><span className="hidden sm:inline">Remove</span>
                   </Button>
                   <Switch id={`${budgetId}-${i}`} checked={!off} aria-label={`Use ${ks.knowledge_source}`}
                     onCheckedChange={(on) => p.onToggle?.(i, on)} disabled={!p.onToggle} />
@@ -131,10 +131,10 @@ export function KnowledgeSection(p: KnowledgeSectionProps) {
           {inherited.map((k) => {
             const st = p.knowledgeStatus?.[k.knowledgeSource];
             return (
-              <div key={`${k.skill}:${k.knowledgeSource}`} data-testid="inherited-row" className="flex items-center gap-3 border-b border-line bg-paper-deep/40 px-4 py-3 last:border-b-0">
+              <div key={`${k.skill}:${k.knowledgeSource}`} data-testid="inherited-row" className="flex flex-wrap items-center gap-3 border-b border-line bg-paper-deep/40 px-4 py-3 last:border-b-0">
                 <BookOpen aria-hidden="true" className="h-4 w-4 shrink-0 text-steel" />
-                <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-center gap-2 font-medium text-ink">
+                <div className="min-w-0 flex-1 basis-40">
+                  <p className="flex min-w-0 flex-wrap items-center gap-2 break-words font-medium text-ink">
                     {k.knowledgeSource}
                     <Badge variant="pill-info">Inherited from skill: {k.skillLabel}</Badge>
                   </p>
