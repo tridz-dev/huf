@@ -31,6 +31,7 @@ READ_TOOL_NAMES = (
 	"list_flow_step_tools",
 	"describe_doctype_for_flow",
 	"get_flow_data_catalog",
+	"validate_flow_draft",
 )
 SECRET = "whsec-" + "d" * 40
 

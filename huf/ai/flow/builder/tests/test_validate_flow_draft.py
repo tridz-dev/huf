@@ -130,3 +130,31 @@ class TestPermissionPreflight(IntegrationTestCase):
 		draft = flow_builder.validate_flow_draft(flow_id=created["flow_id"], mode="draft")
 		self.assertEqual(draft["permission_gaps"], [])
 		self.assertTrue([w for w in draft["warnings"] if w["code"] == "AGENT_NOT_ACCESSIBLE"])
+
+
+class TestPermissionGapRows(IntegrationTestCase):
+	"""Direct checks of ``permission_gaps`` on hand-built graphs (no flow save needed)."""
+
+	def setUp(self):
+		super().setUp()
+		frappe.set_user("Administrator")
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		super().tearDown()
+
+	def test_unknown_doctype_trigger_is_not_accessible(self):
+		graph = {"nodes": [{"id": "t", "type": "trigger.doc-event", "config": {"doctype": "No Such DT T06"}}]}
+		rows = flow_builder.permission_gaps(frappe._dict(owner="Administrator"), graph)
+		self.assertEqual([r["code"] for r in rows], ["DOCTYPE_NOT_ACCESSIBLE"])
+		self.assertEqual(rows[0]["field"], "config.doctype")
+		self.assertIsNone(rows[0]["fix"])
+
+	def test_unknown_tool_is_reported(self):
+		graph = {"nodes": [{"id": "c", "type": "tool.call", "config": {"tool_id": "no-such-tool-t06"}}]}
+		rows = flow_builder.permission_gaps(frappe._dict(owner="Administrator"), graph)
+		self.assertEqual([r["code"] for r in rows], ["TOOL_NOT_FOUND"])
+
+	def test_malformed_nodes_are_skipped(self):
+		graph = {"nodes": ["x", {"id": "a", "type": "agent.run", "config": "bad"}]}
+		self.assertEqual(flow_builder.permission_gaps(frappe._dict(owner="Administrator"), graph), [])

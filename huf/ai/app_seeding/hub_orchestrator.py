@@ -82,6 +82,7 @@ BUILDER_TOOL_NAMES = (
     "list_flow_step_tools",
     "describe_doctype_for_flow",
     "get_flow_data_catalog",
+    "validate_flow_draft",
     "create_flow_draft",
     "update_flow_draft",
     "fork_flow_to_draft",

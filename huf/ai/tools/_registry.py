@@ -2442,6 +2442,20 @@ FLOW_BUILDER_READ_TOOLS = [
 			_p("node_id", required=True, description="Step id inside the flow"),
 		],
 	},
+	{
+		"tool_name": "validate_flow_draft",
+		"description": (
+			"Check a flow in one report: structure, unfinished steps, sensitive steps, permission gaps and preflight. "
+			"Each row names the step and field and, where safe, a fix operation for update_flow_draft. "
+			"mode 'publish' (default) is strict; 'draft' treats unfinished work as warnings. Read-only."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.validate_flow_draft",
+		"category": "Flow Builder",
+		"parameters": [
+			_p("flow_id", required=True, description="Flow id"),
+			_p("mode", description="'publish' (default) or 'draft'"),
+		],
+	},
 ]
 
 FLOW_BUILDER_WRITE_TOOLS = [
