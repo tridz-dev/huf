@@ -76,7 +76,7 @@ class KnowledgeSource(Document):
 			frappe.throw(_("Chunk overlap must be less than chunk size"))
 
 	def validate_vector_settings(self):
-		from huf.ai.knowledge.embedding_dimensions import apply_embedding_size
+		from huf.ai.knowledge.library.embedding_dimensions import apply_embedding_size
 
 		apply_embedding_size(self)
 		if self.knowledge_type in VECTOR_KNOWLEDGE_TYPES:

@@ -9,7 +9,7 @@ import frappe
 from huf.ai.knowledge import embedding as emb
 from huf.ai.knowledge.backends import pgvector_backend as pb
 from huf.ai.knowledge.backends.pgvector_backend import PGVectorBackend
-from huf.ai.knowledge.embedding_dimensions import (
+from huf.ai.knowledge.library.embedding_dimensions import (
 	check_embedding_dimensions,
 	supports_dimensions,
 )
@@ -102,7 +102,7 @@ class TestPgvectorSearchNote(unittest.TestCase):
 		self.b.dimension = dim
 		with patch.object(
 			PGVectorBackend, "_get_existing_embedding_column_type", return_value=existing
-		), patch("huf.ai.knowledge.search_note.set_search_note") as note:
+		), patch("huf.ai.knowledge.library.search_note.set_search_note") as note:
 			self.b._get_connection_params()
 		return note
 

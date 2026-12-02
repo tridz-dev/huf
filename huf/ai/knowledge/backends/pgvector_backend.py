@@ -144,7 +144,7 @@ class PGVectorBackend(LlamaIndexBackend, KnowledgeBackend):
 				else:
 					skip_index = True
 
-			from huf.ai.knowledge.search_note import exact_scan_note, set_search_note
+			from huf.ai.knowledge.library.search_note import exact_scan_note, set_search_note
 
 			set_search_note(self.knowledge_source, exact_scan_note(self.dimension) if skip_index else None)
 			if skip_index:

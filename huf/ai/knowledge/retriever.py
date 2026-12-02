@@ -11,7 +11,7 @@ from .api.safe_input import MAX_QUERY_CHARS
 from .backends import get_backend, ChunkResult
 from .ranking.score_merge import merge_rank
 from .indexer import _build_backend_config
-from . import search_health
+from .library import search_health
 from .insights.retrieval_log import resolve_mode, write_log
 
 
