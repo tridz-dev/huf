@@ -242,10 +242,10 @@ def list_node_types(app: str | None = None) -> list[dict]:
 	rows = [
 		{
 			"type": t.type, "label": t.label, "category": t.category, "icon": t.icon, "description": t.description,
-			"config_schema": t.config_schema, "routing": t.routing, "outputs": list(t.outputs), "app": t.app, "builtin": False,
+			"config_schema": t.config_schema, "routing": t.routing, "outputs": list(t.outputs), "app": t.app, "builtin": False, "generated": t.generated,
 		}
 		for t in node_registry.registered_types().values()
-		if not scoped or t.app == app
+		if not scoped or (t.app == app and not t.generated)
 	]
 	if scoped:
 		rows += [{"type": t, "builtin": True} for t in node_registry.embed_builtin_types()]

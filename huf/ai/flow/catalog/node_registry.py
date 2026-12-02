@@ -89,6 +89,7 @@ class NodeType:
 	test_simulate: str = "skip"
 	validate: str | None = None
 	profiles: tuple = ("flow",)
+	generated: bool = False  # built in by huf from a registry (knowledge stages), not declared by an app hook
 
 	@property
 	def routing_mode(self) -> RoutingMode:
@@ -172,6 +173,13 @@ def registered_types() -> dict[str, NodeType]:
 				node_type = _normalize(raw, app, builtins)
 				if node_type and node_type.type not in found:
 					found[node_type.type] = node_type
+	try:
+		from huf.ai.flow.nodes.knowledge import generated_node_types
+
+		for type_id, node_type in generated_node_types().items():
+			found.setdefault(type_id, node_type)
+	except Exception:
+		log_flow_error(frappe.get_traceback(), "Knowledge stage node types failed to load")
 	return found
 
 
