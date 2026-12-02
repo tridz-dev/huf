@@ -2712,6 +2712,8 @@ def _execute_agent_run(
             },
         )
         safe_commit()
+        from huf.ai.knowledge.citations.postcheck import mark_run_citations
+        mark_run_citations(run_doc.name, final_output)
         transaction_checkpoint(reason="agent_streaming_progress")
 
         # Handle Sub-Agent Success Lifecycle Hook
@@ -4412,6 +4414,8 @@ async def _run_agent_stream_impl(
                         run_doc.name, "Success", **{k: v for k, v in stream_run_update.items() if k != "status"}
                     )
                     safe_commit()
+                    from huf.ai.knowledge.citations.postcheck import mark_run_citations
+                    mark_run_citations(run_doc.name, full_response)
                     if not _finalized_here:
                         # A sweep/cancel already finalized this run: no success `done`, no post-run side effects.
                         yield {
