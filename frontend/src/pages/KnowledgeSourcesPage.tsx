@@ -93,6 +93,7 @@ function KnowledgeSourcesPage() {
 
   return (
     <PageFrame
+      title="Knowledge"
       tabs={<KnowledgeTabs />}
       filters={
         <FilterBar
@@ -175,6 +176,7 @@ function KnowledgeSourcesPage() {
             : 'No more knowledge sources to load'}
         </div>
       )}
+      <div className="h-20 sm:hidden" aria-hidden />
       <CreateSourceDialog initialAddTab={createTab} open={createOpen} onOpenChange={setCreateOpen} agent={searchParams.get('agent')} />
       <ConfirmActionDialog
         open={deleteTarget !== null}

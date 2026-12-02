@@ -158,10 +158,13 @@ export function SourceFrame(props: SourceFrameProps) {
             onCommit={props.onRenameCommit}
             onCancelEdit={props.onRenameCancel}
             placeholder="e.g. Product documentation"
+            className="max-w-full"
           />
         }
         meta={
+          <span className="[&>span]:flex-nowrap [&>span]:whitespace-nowrap">
           <StatusLine counts={counts} disabled={disabled} sourceStatus={sourceStatus} indexing={indexing} importing={importing} agents={agents} onReview={props.onReview} onConnectAgent={props.onConnectAgent} />
+          </span>
         }
         actions={
           <>

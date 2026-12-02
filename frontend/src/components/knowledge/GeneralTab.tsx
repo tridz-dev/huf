@@ -115,7 +115,7 @@ export function GeneralTab({ form, providers = [] }: GeneralTabProps) {
           <RadioGroup
             value={presetId}
             onValueChange={(value) => handlePresetChange(value as KnowledgeTypePresetId)}
-            className="grid gap-3 sm:grid-cols-3"
+            className="grid grid-cols-1 gap-3"
           >
             {knowledgeTypePresets.map((preset) => (
               <label
