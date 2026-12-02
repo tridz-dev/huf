@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { FileArchive, FileText, Upload, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -18,6 +18,7 @@ interface UploadPanelProps {
 export function UploadPanel({ staged, allowedExtensions, maxMb = MAX_FILE_MB, disabled, onChange }: UploadPanelProps) {
   const [dragOver, setDragOver] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const labelId = useId();
 
   const add = (list: FileList | File[] | null) => {
     if (!list || list.length === 0 || disabled) return;
@@ -42,7 +43,7 @@ export function UploadPanel({ staged, allowedExtensions, maxMb = MAX_FILE_MB, di
         )}
         role="button"
         tabIndex={disabled ? -1 : 0}
-        aria-label="Drop files anywhere here, or choose files"
+        aria-labelledby={labelId}
         onClick={() => inputRef.current?.click()}
         onKeyDown={(e) => {
           if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
@@ -62,7 +63,7 @@ export function UploadPanel({ staged, allowedExtensions, maxMb = MAX_FILE_MB, di
         }}
       >
         <Upload className="h-6 w-6 text-steel-soft" />
-        <p className="text-sm">
+        <p id={labelId} className="text-sm">
           Drop files anywhere here, or <span className="text-signal-ink underline">choose files</span>
         </p>
         <p className="text-xs text-steel-soft">
@@ -72,6 +73,7 @@ export function UploadPanel({ staged, allowedExtensions, maxMb = MAX_FILE_MB, di
           ref={inputRef}
           type="file"
           multiple
+          aria-label="Choose files"
           className="hidden"
           data-testid="upload-input"
           onChange={(e) => {

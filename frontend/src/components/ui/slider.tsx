@@ -3,12 +3,18 @@ import * as SliderPrimitive from '@radix-ui/react-slider';
 
 import { cn } from '@/lib/utils';
 
+/** A slider must be named: tsc rejects one with neither aria-label nor aria-labelledby. */
+export type SliderName =
+  | { 'aria-label': string; 'aria-labelledby'?: string }
+  | { 'aria-labelledby': string; 'aria-label'?: string };
+
 const Slider = React.forwardRef<
   React.ElementRef<typeof SliderPrimitive.Root>,
-  React.ComponentPropsWithoutRef<typeof SliderPrimitive.Root> & {
-    /** Spoken value, e.g. "Off" for 0. Defaults to the number. */
-    valueText?: (value: number) => string;
-  }
+  Omit<React.ComponentPropsWithoutRef<typeof SliderPrimitive.Root>, 'aria-label' | 'aria-labelledby'> &
+    SliderName & {
+      /** Spoken value, e.g. "Off" for 0. Defaults to the number. */
+      valueText?: (value: number) => string;
+    }
 >(({ className, 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledBy, valueText, ...props }, ref) => {
   // Radix puts role=slider on each Thumb, not the Root, so the name and value text belong on the Thumbs.
   const values = props.value ?? props.defaultValue ?? [props.min ?? 0];

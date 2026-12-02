@@ -9,6 +9,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
 import type { SearchMode } from '@/services/knowledge/insightsApi';
 import { MODE_LABEL, type Variant } from './playgroundLogic';
+import { effectiveMode } from './effectiveMode';
 import type { PlaygroundState } from './usePlayground';
 
 const MODES: SearchMode[] = ['vector', 'keyword', 'hybrid'];
@@ -24,7 +25,7 @@ function Label({ children, value }: { children: string; value?: string }) {
 
 export function VariantFields({ v, onChange, idPrefix, supported, scoreMax, appliedMode = null }: { v: Variant; onChange: (v: Variant) => void; idPrefix: string; supported: SearchMode[] | null; scoreMax: number; appliedMode?: SearchMode | null }) {
   // With no explicit pick the backend chooses; show the mode it actually ran so one segment is always selected.
-  const shown = v.mode ?? appliedMode;
+  const shown = effectiveMode(v.mode, appliedMode, supported);
   return (
     <div className="space-y-3">
       <div>

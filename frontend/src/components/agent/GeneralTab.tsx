@@ -419,6 +419,7 @@ export function GeneralTab({
                       min={0}
                       max={2}
                       step={0.1}
+                      aria-label="Temperature"
                       value={[field.value]}
                       onValueChange={(vals) => field.onChange(vals[0])}
                     />
@@ -444,6 +445,7 @@ export function GeneralTab({
                       min={0}
                       max={1}
                       step={0.05}
+                      aria-label="Top P"
                       value={[field.value]}
                       onValueChange={(vals) => field.onChange(vals[0])}
                     />
