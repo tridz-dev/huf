@@ -1,4 +1,5 @@
 import { FormField, FormItem, FormLabel, FormControl, FormDescription, FormMessage } from '@/components/ui/form';
+import { ClearableNumberInput } from './form/ClearableNumberInput';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -197,13 +198,7 @@ export function GeneralTab({ form, providers = [] }: GeneralTabProps) {
                 <FormItem>
                   <FormLabel>Vector dimension</FormLabel>
                   <FormControl>
-                    <Input
-                      type="number"
-                      placeholder="1536"
-                      {...field}
-                      value={field.value ?? 1536}
-                      onChange={(e) => field.onChange(e.target.value ? Number(e.target.value) : undefined)}
-                    />
+                    <ClearableNumberInput name={field.name} placeholder="1536" value={field.value} onChange={field.onChange} />
                   </FormControl>
                   <FormDescription>Must match the embedding model output dimensionality</FormDescription>
                   <FormMessage />
@@ -298,13 +293,7 @@ export function GeneralTab({ form, providers = [] }: GeneralTabProps) {
                     <FormItem>
                       <FormLabel>Chroma port</FormLabel>
                       <FormControl>
-                        <Input
-                          type="number"
-                          placeholder="8000"
-                          {...field}
-                          value={field.value ?? 8000}
-                          onChange={(e) => field.onChange(e.target.value ? Number(e.target.value) : undefined)}
-                        />
+                        <ClearableNumberInput name={field.name} placeholder="8000" value={field.value} onChange={field.onChange} />
                       </FormControl>
                       <FormDescription>Port of the Chroma server</FormDescription>
                       <FormMessage />
@@ -450,13 +439,7 @@ export function GeneralTab({ form, providers = [] }: GeneralTabProps) {
                     <FormItem>
                       <FormLabel>Port</FormLabel>
                       <FormControl>
-                        <Input
-                          type="number"
-                          placeholder="5432"
-                          {...field}
-                          value={field.value ?? 5432}
-                          onChange={(e) => field.onChange(e.target.value ? Number(e.target.value) : undefined)}
-                        />
+                        <ClearableNumberInput name={field.name} placeholder="5432" value={field.value} onChange={field.onChange} />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
