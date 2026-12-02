@@ -39,7 +39,7 @@ export interface StreamChunk {
   session_id?: string;
   provider?: string;
   error?: string;
-  tool_call?: { function?: { name?: string } };
+  tool_call?: { id?: string; function?: { name?: string; arguments?: unknown } };
   /** Set on a synthesized error chunk when the gateway answered 502/503/504. */
   gateway_status?: number;
   /** Set on a recovered result when the run was still open after the recovery deadline. */
@@ -212,6 +212,9 @@ export interface SendMessageOptions {
   useStreaming: boolean;
   onDelta?: (text: string) => void;
   onReasoningDelta?: (text: string) => void;
+  /** A tool was announced (it runs next); `onToolsSettled` fires when the model moves on or completes. */
+  onToolCall?: (call: NonNullable<StreamChunk['tool_call']>) => void;
+  onToolsSettled?: () => void;
   skipUserMessage?: boolean;
   files?: StreamAgentFile[];
   /** User-triggered cancellation signal for the streaming path (SSE only). */
@@ -234,7 +237,7 @@ export async function sendMessage(
   },
   options: SendMessageOptions
 ): Promise<ChatResult> {
-  const { useStreaming, onDelta, onReasoningDelta, skipUserMessage, files, signal } = options;
+  const { useStreaming, onDelta, onReasoningDelta, onToolCall, onToolsSettled, skipUserMessage, files, signal } = options;
   const streamSkip = params.skipUserMessage ?? skipUserMessage;
   const streamFiles = params.files ?? files;
 
@@ -266,6 +269,8 @@ export async function sendMessage(
           setStreamRunId(runId);
           continue;
         }
+        if (chunk.type === 'tool_call' && chunk.tool_call) onToolCall?.(chunk.tool_call);
+        if (chunk.type === 'delta' || chunk.type === 'complete') onToolsSettled?.();
         if (chunk.type === 'delta' && chunk.full_response !== undefined) {
           lastPartialResponse = chunk.full_response;
           onDelta?.(chunk.full_response);

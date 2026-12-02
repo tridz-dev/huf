@@ -3,6 +3,8 @@ import ChatAvatar from './ChatAvatar';
 import { getInitials } from '@/utils/getInitials';
 import { DEFAULT_AGENT_COLOR } from '@/data/color';
 import type { AgentStarterPromptRow } from '@/types/agent.types';
+import { KnowsChips } from '@/components/knowledge/mention/KnowsChips';
+import { useAgentKnows } from '@/components/knowledge/mention/useAgentKnows';
 
 interface ColdStartHeroProps {
     agentName: string;
@@ -18,8 +20,10 @@ export function ColdStartHero({
     agentColor,
 }: ColdStartHeroProps) {
     const displayName = agentDisplayName || agentName;
+    const knows = useAgentKnows(agentName);
 
     return (
+        <div className="flex flex-col gap-[10px]">
         <div className="flex items-center gap-[11px]">
             <ChatAvatar
                 variant="listing_ai"
@@ -37,6 +41,8 @@ export function ColdStartHero({
                     <div className="truncate text-[12px] text-steel">{agentDescription}</div>
                 )}
             </div>
+        </div>
+        <KnowsChips sources={knows} />
         </div>
     );
 }

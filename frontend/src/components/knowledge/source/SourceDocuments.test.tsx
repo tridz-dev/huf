@@ -43,7 +43,7 @@ describe('SourceDocuments', () => {
     expect(screen.getByText('b.pdf')).toBeTruthy();
     expect(screen.getByText('We could not read this file.', { exact: false })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
-    expect(screen.getByText('1 documents could not be added.')).toBeTruthy();
+    expect(screen.getByText('1 document could not be added.')).toBeTruthy();
   });
 
   it('hides the banner when nothing failed', () => {
@@ -52,7 +52,7 @@ describe('SourceDocuments', () => {
   });
 
   it('builds the drop zone copy from import options', () => {
-    const c = dropZoneCopy({ allowed_extensions: ['.pdf', 'TXT'], max_file_mb: 25 } as any);
+    const c = dropZoneCopy({ allowed_extensions: ['.pdf', 'TXT'], max_file_mb: 25 } as unknown as Parameters<typeof dropZoneCopy>[0]);
     expect(c.accept).toBe('.pdf,.txt');
     expect(c.hint).toBe('PDF, TXT. Up to 25 MB each.');
     expect(dropZoneCopy(null)).toEqual({});
