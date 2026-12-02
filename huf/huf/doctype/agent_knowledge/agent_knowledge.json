@@ -7,10 +7,13 @@
     "engine": "InnoDB",
     "field_order": [
         "knowledge_source",
+        "enabled",
         "mode",
         "priority",
         "max_chunks",
         "token_budget",
+        "min_score",
+        "search_mode",
         "description",
         "rerank_enabled",
         "expand_parents",
@@ -25,6 +28,14 @@
             "label": "Knowledge Source",
             "options": "Knowledge Source",
             "reqd": 1
+        },
+        {
+            "default": "1",
+            "description": "Turn off to keep the link but stop the agent using this source.",
+            "fieldname": "enabled",
+            "fieldtype": "Check",
+            "in_list_view": 1,
+            "label": "Enabled"
         },
         {
             "default": "Optional",
@@ -57,6 +68,21 @@
             "fieldtype": "Int",
             "label": "Token Budget",
             "non_negative": 1
+        },
+        {
+            "description": "Drop retrieved chunks scoring below this. Empty keeps all.",
+            "fieldname": "min_score",
+            "fieldtype": "Float",
+            "label": "Min Score",
+            "non_negative": 1,
+            "precision": "3"
+        },
+        {
+            "description": "Applied only where the backend supports the mode.",
+            "fieldname": "search_mode",
+            "fieldtype": "Select",
+            "label": "Search Mode",
+            "options": "\nKeyword\nVector\nHybrid"
         },
         {
             "fieldname": "description",

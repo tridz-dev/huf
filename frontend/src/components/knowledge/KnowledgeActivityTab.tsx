@@ -20,6 +20,7 @@ function statusVariant(status: string): 'pill-success' | 'pill-info' | 'pill-war
 export function KnowledgeActivityTab({ knowledgeSource, refreshKey }: { knowledgeSource: string; refreshKey?: number }) {
   const [rows, setRows] = useState<IngestionHeader[] | null>(null);
   const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [details, setDetails] = useState<string | null>(null);
 
   useEffect(() => {
@@ -30,9 +31,16 @@ export function KnowledgeActivityTab({ knowledgeSource, refreshKey }: { knowledg
     return () => {
       alive = false;
     };
-  }, [knowledgeSource, refreshKey]);
+  }, [knowledgeSource, refreshKey, attempt]);
 
-  if (error) return <p className="py-8 text-center text-sm text-destructive">We could not load recent activity. Try again.</p>;
+  if (error) {
+    return (
+      <div role="alert" className="flex flex-col items-center gap-3 py-8 text-center text-sm text-steel">
+        <p>We could not load recent activity.</p>
+        <Button size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}>Retry</Button>
+      </div>
+    );
+  }
   if (!rows) {
     return (
       <div className="flex justify-center py-8">

@@ -59,7 +59,7 @@ class TestMandatoryContextAutoFilter(IntegrationTestCase):
 	def test_default_off_never_infers_and_searches_unfiltered(self):
 		with (
 			patch.object(cb, "infer_filters") as infer,
-			patch.object(cb, "knowledge_search", return_value=[CHUNK]) as search,
+			patch.object(cb, "_knowledge_search", return_value=[CHUNK]) as search,
 		):
 			out = cb.build_knowledge_context(AGENT, "hr leave policy?")
 		infer.assert_not_called()
@@ -71,7 +71,7 @@ class TestMandatoryContextAutoFilter(IntegrationTestCase):
 		_set_auto(1)
 		with (
 			patch.object(cb, "infer_filters", return_value=InferredFilters(spec=SPEC, confidence=0.9)),
-			patch.object(cb, "knowledge_search", return_value=[CHUNK]) as search,
+			patch.object(cb, "_knowledge_search", return_value=[CHUNK]) as search,
 		):
 			out = cb.build_knowledge_context(AGENT, "what does HR say?")
 		self.assertEqual(search.call_count, 1)
@@ -83,7 +83,7 @@ class TestMandatoryContextAutoFilter(IntegrationTestCase):
 		_set_auto(1, fallback=1)
 		with (
 			patch.object(cb, "infer_filters", return_value=InferredFilters(spec=SPEC, confidence=0.9)),
-			patch.object(cb, "knowledge_search", side_effect=[[], [CHUNK]]) as search,
+			patch.object(cb, "_knowledge_search", side_effect=[[], [CHUNK]]) as search,
 		):
 			out = cb.build_knowledge_context(AGENT, "what does HR say?")
 		self.assertEqual(search.call_count, 2)
@@ -95,7 +95,7 @@ class TestMandatoryContextAutoFilter(IntegrationTestCase):
 		_set_auto(1, fallback=0)
 		with (
 			patch.object(cb, "infer_filters", return_value=InferredFilters(spec=SPEC, confidence=0.9)),
-			patch.object(cb, "knowledge_search", return_value=[]) as search,
+			patch.object(cb, "_knowledge_search", return_value=[]) as search,
 		):
 			out = cb.build_knowledge_context(AGENT, "what does HR say?")
 		self.assertEqual(search.call_count, 1)
@@ -105,7 +105,7 @@ class TestMandatoryContextAutoFilter(IntegrationTestCase):
 		_set_auto(1)
 		with (
 			patch.object(cb, "infer_filters", side_effect=RuntimeError("llm down")),
-			patch.object(cb, "knowledge_search", return_value=[CHUNK]) as search,
+			patch.object(cb, "_knowledge_search", return_value=[CHUNK]) as search,
 		):
 			out = cb.build_knowledge_context(AGENT, "what does HR say?")
 		self.assertNotIn("filters", search.call_args.kwargs)
@@ -116,7 +116,7 @@ class TestMandatoryContextAutoFilter(IntegrationTestCase):
 		with (
 			patch.object(frappe, "has_permission", return_value=False),
 			patch.object(cb, "infer_filters") as infer,
-			patch.object(cb, "knowledge_search") as search,
+			patch.object(cb, "_knowledge_search") as search,
 		):
 			out = cb.build_knowledge_context(AGENT, "what does HR say?")
 		infer.assert_not_called()
@@ -127,8 +127,8 @@ class TestMandatoryContextAutoFilter(IntegrationTestCase):
 		_set_auto(1)
 		with (
 			patch.object(cb, "infer_filters", return_value=InferredFilters(spec=SPEC, confidence=0.9)),
-			patch.object(cb, "knowledge_search", return_value=[CHUNK]) as search,
+			patch.object(cb, "_knowledge_search", return_value=[CHUNK]) as search,
 		):
 			cb.build_knowledge_context(AGENT, "what does HR say?")
 		self.assertFalse(search.call_args.kwargs["ignore_permissions"])
-		self.assertEqual(search.call_args.kwargs["agent_name"], AGENT)
+		self.assertEqual(search.call_args.kwargs["agent"], AGENT)

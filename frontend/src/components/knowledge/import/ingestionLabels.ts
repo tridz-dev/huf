@@ -33,6 +33,17 @@ const SKIP_REASON_TEXT: Record<string, string> = {
   Unchanged: 'Already added and has not changed.',
 };
 
+// Mirrors huf/ai/knowledge/library/reasons.py so file rows and library cards agree.
+const ERROR_REASONS: Array<[RegExp, string]> = [
+  [/401|unauthori[sz]ed|invalid api key|authentication/, 'Invalid API key or credentials.'],
+  [/403|forbidden|permission/, 'Access was denied. Check the credentials and permissions.'],
+  [/429|rate limit|too many requests|quota/, 'Rate limited by the provider. Try again in a few minutes.'],
+  [/dimension|expects \d+/, 'The embedding model changed. Rebuild the search index.'],
+  [/encrypted|password.protected/, 'This file is protected with a password.'],
+  [/unsupported|not supported|unknown file/, 'This file type is not supported.'],
+  [/empty|no text/, 'No readable text was found in this file.'],
+];
+
 /** Plain-language reason for a skipped or failed item. Never shows raw internals. */
 export function itemReason(item: Pick<IngestionItem, 'status' | 'skip_reason' | 'error_message'>): string {
   if (item.status === 'Skipped') {
@@ -52,6 +63,7 @@ export function itemReason(item: Pick<IngestionItem, 'status' | 'skip_reason' | 
     if (raw.includes('fetch url') || raw.includes('404') || raw.includes('resolve')) {
       return 'We could not reach that address.';
     }
+    for (const [pattern, reason] of ERROR_REASONS) if (pattern.test(raw)) return reason;
     return 'We could not read this file.';
   }
   return '';

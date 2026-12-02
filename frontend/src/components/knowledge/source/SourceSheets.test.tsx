@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 // @vitest-environment jsdom
 import { useForm } from 'react-hook-form';
+import type { KnowledgeSourceFormValues } from '../types';
 // @vitest-environment jsdom
 import { SourceSettingsSheet } from './SourceSettingsSheet';
 // @vitest-environment jsdom
@@ -20,11 +21,11 @@ vi.mock('../KnowledgeActivityTab', () => ({ KnowledgeActivityTab: () => <div>act
 // @vitest-environment jsdom
 function Harness({ dirty, onDelete }: { dirty: boolean; onDelete: () => void }) {
 // @vitest-environment jsdom
-  const form = useForm<any>({ defaultValues: { source_name: 'Docs', description: '', disabled: 0 } });
+  const form = useForm<KnowledgeSourceFormValues>({ defaultValues: { source_name: 'Docs', description: '', disabled: 0 } as unknown as KnowledgeSourceFormValues });
 // @vitest-environment jsdom
   return (
 // @vitest-environment jsdom
-    <SourceSettingsSheet open onOpenChange={() => {}} form={form} source={{ name: 's1', source_name: 'Docs' } as any}
+    <SourceSettingsSheet open onOpenChange={() => {}} form={form} source={{ name: 's1', source_name: 'Docs' } as never}
 // @vitest-environment jsdom
       providers={[]} documentCount={1241} dirty={dirty} saving={false} onSave={() => {}} onDelete={onDelete} />
 // @vitest-environment jsdom

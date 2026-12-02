@@ -124,7 +124,13 @@ class SQLiteVecBackend(KnowledgeBackend):
 		try:
 			import sqlite_vec  # type: ignore
 
-			sqlite_vec.load(conn)
+			# sqlite_vec.load() does not enable extension loading itself (Python's default is off), so
+			# without this every connection failed with 'not authorized'.
+			conn.enable_load_extension(True)
+			try:
+				sqlite_vec.load(conn)
+			finally:
+				conn.enable_load_extension(False)
 		except ImportError:
 			frappe.throw(
 				_("sqlite-vec package is required for sqlite_vec knowledge type. "
