@@ -47,6 +47,10 @@ export const TRANSFORM_OPS: TransformOpSpec[] = [
   { name: 'join', label: 'Combine two lists', group: 'rows', section: 'group-combine', params: ['left', 'right', 'left_key', 'right_key', 'how'], optional: ['how'] },
   { name: 'lookup', label: 'Add matching details', group: 'rows', section: 'group-combine', params: ['rows', 'from', 'key', 'on', 'as'], optional: ['on'] },
   { name: 'coalesce', label: 'First value that is not empty', group: 'rows', section: 'values', params: ['values'] },
+  { name: 'coalesce_non_empty', label: 'First non-empty value', group: 'rows', section: 'values', params: ['values'] },
+  { name: 'concat_lists', label: 'Combine multiple lists', group: 'rows', section: 'group-combine', params: ['lists'] },
+  { name: 'merge_object', label: 'Merge objects together', group: 'rows', section: 'group-combine', params: ['objects', 'strategy'], optional: ['strategy'] },
+  { name: 'branch_map', label: 'Pick branch outputs by key', group: 'rows', section: 'values', params: ['mappings'] },
 ];
 
 export const TRANSFORM_OP_NAMES: string[] = TRANSFORM_OPS.map((o) => o.name);

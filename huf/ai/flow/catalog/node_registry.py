@@ -50,7 +50,7 @@ _TEST_MODES = ("skip", "run")
 #: (``code.run``, ``tool.call``, ``doc.create``, ``doc.update``) stay out; a new built-in is excluded until added here.
 EMBED_BUILTIN_TYPES = (
 	"trigger.unset", "trigger.schedule", "trigger.doc-event", "trigger.app", "condition", "router.decision", "transform", "foreach",
-	"wait", "stop", "output", "human.approval", "member.set", "send.message", "knowledge.search", "split",
+	"wait", "stop", "output", "human.approval", "member.set", "send.message", "knowledge.search", "llm.extract", "split",
 	# Member-only in an app flow: see huf/ai/flow/app_scope/targets.py.
 	"handoff",
 )

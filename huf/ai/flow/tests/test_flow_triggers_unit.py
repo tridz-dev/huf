@@ -125,8 +125,9 @@ class TestNodeSchemas(unittest.TestCase):
 		expected = set()
 		for entry in defs["FlowNode"]["oneOf"]:
 			expected.add(flow_api._node_config_schema(defs[entry["$ref"].rsplit("/", 1)[-1]])[0])
+		expected.discard("parallel")  # T05-PR2: offered only while Agent Settings.flow_parallel_enabled is on
 		self.assertEqual(set(self.out), expected)
-		self.assertEqual(len(expected), 33)  # every FlowNode.oneOf entry (incl. trigger.app, send.message, split, knowledge.search, handoff)
+		self.assertEqual(len(expected), 34)  # every FlowNode.oneOf entry (incl. trigger.app, send.message, split, knowledge.search, handoff)
 
 	def test_fields_match_schema_exactly(self):
 		for node_type, desc in self.out.items():

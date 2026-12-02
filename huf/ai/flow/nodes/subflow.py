@@ -95,7 +95,9 @@ def exec_flow_call(flow_run, node: dict, config: dict, settings: dict, context) 
 	from huf.ai.observability import propagation
 
 	# the child joins the parent's trace (parent_span_id = the parent run's span) even when no span is current
-	with propagation.adopt_row("Agent Flow Run", flow_run.name):
+	from huf.ai.observability import context as trace_context
+
+	with propagation.adopt_row("Agent Flow Run", flow_run.name), trace_context.start_span("flow_subflow", str(flow_id)):
 		child = engine.create_flow_run(
 			flow_id=flow_id,
 			payload=payload,

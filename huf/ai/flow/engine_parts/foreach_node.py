@@ -124,6 +124,20 @@ def _exec_foreach(flow_run, node: dict, config: dict, settings: dict) -> dict:
 			"error": f"{engine.step_ref(node, True)} got {len(items)} items, but its limit is {effective_cap}. Raise the limit or send fewer items.",
 		}
 
+	if config.get("mode") == engine.parallel_safety.FOREACH_MODE_PARALLEL:
+		# Worker threads run only allow-listed steps; every DB access stays on this thread (see flow/parallel).
+		return engine.parallel_exec.exec_parallel_foreach(
+			flow_run,
+			node,
+			config,
+			ctx,
+			items,
+			by_id=engine._flow_nodes_by_id(settings),
+			run_node=engine._pure_node_runner(settings),
+			is_cancelled=lambda: engine.run_cancelled(flow_run.name),
+			enabled=engine.parallel_safety.parallel_enabled,
+		)
+
 	body_ids = config.get("body") or []
 	collect_ref = config.get("collect")
 	on_item_error = config.get("on_item_error", "fail")
