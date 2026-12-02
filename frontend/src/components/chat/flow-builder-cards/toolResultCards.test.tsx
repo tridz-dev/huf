@@ -61,6 +61,24 @@ describe('renderToolResultCard', () => {
 	});
 });
 
+describe('ChatMessage persisted run group', () => {
+	it('renders the diff, validation and approval cards of one grouped Tool Result message', () => {
+		const rows = [persisted(validationResult), persisted(diffResult), persisted(approval)];
+		const message: MessageType = {
+			key: 'grp', from: 'assistant', kind: 'Tool Result', versions: [{ id: 'g1', content: rows[0] }],
+			tools: rows.map((r, i) => ({ tool_call_id: `t${i}`, name: 'x', description: 'x', status: 'output-available' as const, parameters: {}, result: r, error: undefined })),
+		};
+		render(
+			<MemoryRouter>
+				<ChatMessage message={message} status="ready" onFeedback={() => {}} scrollToBottomAfterPaint={() => {}} />
+			</MemoryRouter>,
+		);
+		expect(screen.getByLabelText('Flow validation')).toBeTruthy();
+		expect(screen.getByLabelText('Flow changes')).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
+	});
+});
+
 describe('ChatMessage with several tool calls', () => {
 	const tool = (id: string, name: string, result: unknown) => ({
 		tool_call_id: id, name, description: name, status: 'output-available' as const, parameters: {}, result: typeof result === 'string' ? result : JSON.stringify(result), error: undefined,

@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { KNOWLEDGE_SEARCH_TOOL, toolTitle } from './stream/streamTools';
 import { useNavigate } from 'react-router-dom';
 import { BrainIcon, ChevronDownIcon } from 'lucide-react';
@@ -23,9 +24,8 @@ import { Image } from '@/components/ai-elements/image';
 import { Video } from '@/components/ai-elements/video';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { MessageType } from './types';
-import { ToolConfirmationCard } from './confirmation/ToolConfirmationCard';
-import { renderFlowBuilderResult } from './flow-builder-cards';
-import { parseConfirmationRequest, type ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
+import { renderFlowBuilderResult, renderToolResultCard } from './flow-builder-cards';
+import { type ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
 import { MessageContentWithArtifacts } from './MessageContentWithArtifacts';
 import { ChatAttachmentCard } from './ChatAttachmentCard';
 import {
@@ -193,22 +193,12 @@ export function ChatMessage({
     // N06: a persisted `confirmation_request` Tool Result renders as an inline
     // approval card, regardless of the tool-details toggle (approvals must be seen).
     if (message.kind === 'Tool Result') {
-        const flowCard = [message.versions[0]?.content, ...(message.tools ?? []).map((t) => t.result)]
-            .map((raw) => renderFlowBuilderResult(raw, cardOptions)).find(Boolean);
-        if (flowCard) return <div className="flex w-full flex-col">{flowCard}</div>;
-        const parsed = parseConfirmationRequest(message.versions[0]?.content)
-            ?? parseConfirmationRequest(message.tools?.[0]?.result);
-        if (parsed) {
-            return (
-                <div className="flex w-full flex-col">
-                    <ToolConfirmationCard
-                        confirmation={confirmationOverrides?.[parsed.id] ?? parsed}
-                        onUpdated={onConfirmationUpdated}
-                        onDecided={onConfirmationDecided}
-                    />
-                </div>
-            );
-        }
+        // Persisted history groups a run's Tool Result rows into one message with several tools: show every card.
+        const sources = (message.tools ?? []).map((t) => t.result).filter(Boolean);
+        const cards = (sources.length ? sources : [message.versions[0]?.content])
+            .map((raw) => renderToolResultCard(raw, cardOptions))
+            .filter(Boolean);
+        if (cards.length) return <div className="flex w-full flex-col gap-2">{cards.map((card, i) => <Fragment key={i}>{card}</Fragment>)}</div>;
     }
 
     // Skip rendering ALL tool-related messages when tool execution details are hidden

@@ -4,7 +4,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ChatMessage } from '@/services/chatApi';
 import type { HubReadiness } from '@/services/hubApi';
-import { describeSendFailure, hubMessagesFromRows, NOT_CONFIGURED_MESSAGE, toolResultsOfLastTurn } from './hubTurn';
+import { describeSendFailure, hubMessagesFromRows, NOT_CONFIGURED_MESSAGE } from './hubTurn';
 import { HubConversationView } from './HubConversationView';
 
 vi.mock('sonner', () => ({ toast: { info: vi.fn(), success: vi.fn(), error: vi.fn() } }));
@@ -18,16 +18,6 @@ const diffText = 'Requesting Tool: preview_flow_publish\n\n**Tool Result:**\n' +
 const readiness = (present: boolean): HubReadiness => ({
 	orchestrator: { present, disabled: false, provider_configured: true },
 	providers_with_keys: 1, models_available: 1, ready: present, remediation: [],
-});
-
-describe('toolResultsOfLastTurn', () => {
-	it('returns only tool results after the latest user message', () => {
-		const rows = [
-			row('1', 'Message', false, 'first'), row('2', 'Tool Result', false, 'old'), row('3', 'Message', true, 'ok'),
-			row('4', 'Message', false, 'second'), row('5', 'Tool Call', true, 'call'), row('6', 'Tool Result', false, 'new1'), row('7', 'Tool Result', false, 'new2'),
-		];
-		expect(toolResultsOfLastTurn(rows)).toEqual(['new1', 'new2']);
-	});
 });
 
 describe('hubMessagesFromRows', () => {

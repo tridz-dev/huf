@@ -11,14 +11,6 @@ export interface HubMessage {
 }
 
 const TOOL_RESULT = 'Tool Result';
-const isToolRow = (m: ChatMessage) => m.kind === TOOL_RESULT || m.kind === 'Tool Call';
-
-/** Tool results recorded after the latest user message: what the turn that just finished produced. */
-export function toolResultsOfLastTurn(rows: ChatMessage[]): string[] {
-  let lastUser = -1;
-  rows.forEach((m, i) => { if (!m.isAgent && !isToolRow(m)) lastUser = i; });
-  return rows.slice(lastUser + 1).filter((m) => m.kind === TOOL_RESULT).map((m) => m.content);
-}
 
 /** Saved conversation rows to Hub messages: tool results fold into the assistant message that follows them. */
 export function hubMessagesFromRows(rows: ChatMessage[]): HubMessage[] {
