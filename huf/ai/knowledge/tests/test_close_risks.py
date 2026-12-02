@@ -41,6 +41,17 @@ class TestConnectionHostGuard(unittest.TestCase):
 		self.assertFalse(out["ok"])
 		gb.assert_not_called()
 
+	def test_weaviate_and_redis_host_keys_are_checked(self):
+		for ktype, key in (("weaviate", "weaviate_host"), ("redis", "redis_host")):
+			out, gb = self._call({"knowledge_type": ktype, "advanced_config": {key: "10.0.0.7"}}, resolved=("10.0.0.7",))
+			self.assertFalse(out["ok"], ktype)
+			gb.assert_not_called()
+			out, gb = self._call({"knowledge_type": ktype}, resolved=("127.0.0.1",))
+			self.assertFalse(out["ok"], f"{ktype} blank host is localhost")
+			gb.assert_not_called()
+			out, gb = self._call({"knowledge_type": ktype, "advanced_config": {key: "db.example.com"}})
+			self.assertTrue(out["ok"], ktype)
+
 	def test_public_host_connects(self):
 		out, gb = self._call({"knowledge_type": "pgvector", "pgvector_host": "db.example.com"})
 		self.assertTrue(out["ok"])

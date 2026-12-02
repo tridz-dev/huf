@@ -25,6 +25,8 @@ LOCAL_TYPES = {"sqlite_fts", "sqlite_vec", "sqlite_hybrid", "faiss", "zvec"}
 PATH_KEYS = {"persist_directory", "db_path", "path", "persist_dir"}
 # Advanced keys that name a server; they get the same host check as the typed host fields.
 URL_KEYS = {"host", "hostname", "url", "endpoint", "redis_url", "connection_string", "dsn", "uri"}
+# Backends whose server comes from an advanced key; a blank one means localhost, so it is always checked.
+HOST_KEY_BY_TYPE = {"weaviate": "weaviate_host", "redis": "redis_host"}
 BLOCKED = "That host is not allowed. Use a public database address, or ask an administrator to allow it."
 
 
@@ -55,6 +57,10 @@ def host_allowed(host: str | None) -> bool:
 	return bool(name) and validate_url(url)[0]
 
 
+def _names_server(key: str) -> bool:
+	return key in URL_KEYS or key.endswith(("_host", "_url", "_uri", "_endpoint"))
+
+
 def _plain(raw: str) -> str:
 	"""Known causes get their plain sentence; anything else a connection-specific fallback (never raw text)."""
 	msg = friendly_reason(raw, source=True)
@@ -82,7 +88,9 @@ def test_connection(values) -> dict:
 	if isinstance(adv, str):
 		adv = frappe.parse_json(adv) if adv.strip() else {}
 	adv = {k: val for k, val in (adv or {}).items() if k not in PATH_KEYS} if isinstance(adv, dict) else {}
-	hosts += [val for k, val in adv.items() if k in URL_KEYS and isinstance(val, str)]
+	if ktype in HOST_KEY_BY_TYPE:
+		hosts.append(adv.get(HOST_KEY_BY_TYPE[ktype]))
+	hosts += [val for k, val in adv.items() if _names_server(k) and isinstance(val, str)]
 	if not all(host_allowed(h) for h in hosts):
 		return {"ok": False, "ms": 0, "message": BLOCKED}
 	src = SimpleNamespace(
