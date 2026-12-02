@@ -127,7 +127,7 @@ def test_more_specific_conversation_route_wins_over_detail():
 def test_unknown_and_extra_segment_paths_do_not_match():
 	assert registry.match("nope") is None
 	assert registry.match("agents/a/b") is None
-	assert registry.match("runs") is None
+	assert registry.match("runs/a/b/c") is None
 	assert registry.match("") is None
 
 
@@ -147,7 +147,9 @@ def test_trailing_and_duplicate_slashes_are_tolerated():
 
 
 def test_action_scopes_unchanged_from_legacy_table():
-	assert ACTION_SCOPES == LEGACY_ACTION_SCOPES
+	# T07-PR2 intentionally adds the run lifecycle actions; every legacy pair is unchanged.
+	assert {k: v for k, v in ACTION_SCOPES.items() if k in LEGACY_ACTION_SCOPES} == LEGACY_ACTION_SCOPES
+	assert set(ACTION_SCOPES) - set(LEGACY_ACTION_SCOPES) == {"runs:list", "runs:events", "runs:cancel", "runs:resume"}
 
 
 def test_allowed_scopes_superset_of_legacy_plus_new():

@@ -85,6 +85,41 @@ SCHEMAS: dict[str, dict] = {
 		},
 		"additionalProperties": True,
 	},
+	"RunList": _list_of("Run"),
+	"RunEvent": {
+		"type": "object",
+		"required": ["id", "type", "data"],
+		"properties": {
+			"id": {"type": "string"},
+			"type": {
+				"type": "string",
+				"enum": [
+					"run.started", "message.delta", "tool.call", "tool.result",
+					"approval.required", "run.completed", "run.failed",
+				],
+			},
+			"created_at": {"type": ["string", "null"]},
+			"data": {"type": "object", "additionalProperties": True},
+		},
+	},
+	"RunEventList": {
+		"type": "object",
+		"properties": {
+			"run_id": {"type": "string"},
+			"items": {"type": "array", "items": {"$ref": "#/components/schemas/RunEvent"}},
+			"last_event_id": {"type": ["string", "null"]},
+			"terminal": {"type": "boolean"},
+		},
+		"additionalProperties": True,
+	},
+	"ResumeRunRequest": {
+		"type": "object",
+		"properties": {
+			"decision": {"type": "string", "enum": ["approve", "deny"]},
+			"approval_id": {"type": "string"},
+			"input": {"type": ["object", "string"]},
+		},
+	},
 	"CreateConversationRequest": {
 		"type": "object",
 		"required": ["agent_id"],

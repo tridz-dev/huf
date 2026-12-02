@@ -227,6 +227,30 @@ ROUTES: tuple[Route, ...] = (
 		_ep("runs", "handle_get_run", "run_id"),
 		scope="conversations:read", action="runs:get", tags=("runs",), response_schema="Run",
 	),
+	Route(
+		"GET", "/runs", "listRuns", "List the caller's runs (filter, cursor-paginated)",
+		_ep_no_params("runs", "handle_list_runs"),
+		scope="runs:read", action="runs:list", tags=("runs",),
+		query_params=("agent_id", "status", "since", "limit", "cursor"), response_schema="RunList",
+	),
+	Route(
+		"GET", "/runs/{run_id}/events", "listRunEvents",
+		"Replay a run's events (JSON, or SSE with Accept: text/event-stream); resume with Last-Event-ID or ?after=",
+		_ep("runs_events", "handle_run_events", "run_id"),
+		scope="runs:read", action="runs:events", tags=("runs",),
+		query_params=("after",), response_schema="RunEventList",
+	),
+	Route(
+		"POST", "/runs/{run_id}/cancel", "cancelRun", "Request cooperative cancellation of a run (idempotent)",
+		_ep("runs", "handle_cancel_run", "run_id"),
+		scope="runs:cancel", action="runs:cancel", tags=("runs",), response_schema="Run",
+	),
+	Route(
+		"POST", "/runs/{run_id}/resume", "resumeRun", "Resume a waiting run (approve/deny a tool, or flow input)",
+		_ep("runs", "handle_resume_run", "run_id"),
+		scope="agents:run", action="runs:resume", tags=("runs",),
+		request_schema="ResumeRunRequest", response_schema="Run",
+	),
 )
 
 # Extra action -> scope pairs that are not backed by a route in this PR.

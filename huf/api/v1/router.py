@@ -140,6 +140,8 @@ class ApiV1Router(BaseRenderer):
 					return registry.handle_responses_stream(context)
 
 				data = handler(context)
+				if hasattr(data, "iter_encoded") or hasattr(data, "get_data"):
+					return data  # pre-built werkzeug Response (e.g. run-event SSE)
 				if route_def is not None and route_def.raw_response:
 					return self._render_raw(data)
 				return self._render_success(data, context.request_id)
