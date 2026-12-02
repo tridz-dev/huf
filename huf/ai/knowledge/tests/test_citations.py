@@ -76,6 +76,6 @@ class TestStreamSetsRunFlag(TestCase):
 
 		from huf.ai.agent import integration
 
-		src = inspect.getsource(integration.run_agent_stream)
+		src = inspect.getsource(integration._run_agent_stream_impl)
 		self.assertIn("frappe.flags.huf_current_agent_run_id = run_doc.name", src)
 		self.assertIn("frappe.flags.huf_current_agent_run_id = None", src)
