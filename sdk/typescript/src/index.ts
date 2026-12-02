@@ -1,4 +1,4 @@
-export * from "./client";
-export { HufApiError } from "./errors";
-export { parseSse } from "./sse";
-export type { paths, components } from "./generated/schema";
+export * from "./client.js";
+export { HufApiError } from "./errors.js";
+export { parseSse } from "./sse.js";
+export type { paths, components } from "./generated/schema.js";

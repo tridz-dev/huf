@@ -5,14 +5,19 @@
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "files": ["dist"],
-  "engines": { "node": ">=18" },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "generate": "openapi-typescript ../../huf/api/v1/tests/openapi_snapshot.json -o src/generated/schema.d.ts",
     "check:generated": "node scripts/check-generated.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "build": "tsc -p tsconfig.build.json"
+    "build": "tsc -p tsconfig.build.json",
+    "test:dist": "npm run build && node -e \"import(\\\"./dist/index.js\\\").then(m=>{if(!m.HufClient)process.exit(1)})\""
   },
   "devDependencies": {
     "openapi-typescript": "7.4.4",

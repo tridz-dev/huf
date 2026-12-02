@@ -1,6 +1,6 @@
-import type { components } from "./generated/schema";
-import { HufApiError } from "./errors";
-import { parseSse } from "./sse";
+import type { components } from "./generated/schema.js";
+import { HufApiError } from "./errors.js";
+import { parseSse } from "./sse.js";
 
 export type Agent = components["schemas"]["Agent"];
 export type Run = components["schemas"]["Run"];
