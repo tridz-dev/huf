@@ -214,10 +214,12 @@ def test_search(
 	payload: results, excluded chunks, diagnostics, token preview and stats.
 	"""
 	from huf.ai.api_support import require_permission
+	from huf.ai.knowledge.api.safe_input import require_query
 	from huf.ai.knowledge.insights.playground import playground_search
 
 	require_permission(frappe.has_permission("Knowledge Source", "read", knowledge_source), "Not permitted to read this Knowledge Source")
-	if not query or not query.strip():
+	query = require_query(query)
+	if not query.strip():
 		return {"results": [], "excluded": [], "diagnostics": [], "stats": {}, "modes": {}, "token_preview": None} if int(detailed) else []
 	out = playground_search(
 		knowledge_source, query, top_k=top_k, mode=mode, min_score=min_score, filters=filters,

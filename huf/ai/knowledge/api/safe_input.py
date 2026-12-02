@@ -15,6 +15,8 @@ MAX_QUERY_CHARS = 2000
 MAX_TOP_K = 50
 MAX_JSON_ARG_CHARS = 20000
 MAX_FILTER_KEYS = 50
+MAX_SOURCES = 20
+MAX_DOCUMENT_FILTER_CHARS = 200
 PROBE_TIMEOUT_SECONDS = 8
 
 
@@ -73,6 +75,25 @@ def cap_query(query: Any) -> str:
 	if not isinstance(query, str):
 		invalid(_("query must be text"))
 	return query[:MAX_QUERY_CHARS]
+
+
+def require_query(query: Any) -> str:
+	"""Typed search text (playground, previews): must be text and at most ``MAX_QUERY_CHARS``; longer is rejected.
+
+	Length is checked before anything reads the text, so an oversized query costs nothing.
+	"""
+	if not isinstance(query, str):
+		invalid(_("Search text must be text."))
+	if len(query) > MAX_QUERY_CHARS:
+		invalid(_("Search text is too long (limit {0} characters).").format(MAX_QUERY_CHARS))
+	return query
+
+
+def cap_names(names: list, name: str = "knowledge_sources") -> list:
+	"""At most ``MAX_SOURCES`` source names, each a string."""
+	if len(names) > MAX_SOURCES or not all(isinstance(n, str) for n in names):
+		invalid(_("Too many or invalid knowledge sources (limit {0}).").format(MAX_SOURCES))
+	return names
 
 
 def run_with_deadline(fn, seconds: int = PROBE_TIMEOUT_SECONDS):
