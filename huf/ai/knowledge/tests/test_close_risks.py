@@ -125,8 +125,10 @@ class TestRetryCaps(unittest.TestCase):
 			patch.object(overview.frappe, "has_permission", return_value=True),
 			patch.object(overview.frappe, "get_list", return_value=["A", "B"]) as gl,
 			patch.object(overview.frappe, "get_doc", side_effect=lambda _dt, n: docs[n]),
+			patch.object(overview.frappe, "log_error") as log_error,
 		):
 			out = overview.retry_failed_inputs(inputs='["A", "B"]')
+		log_error.assert_called_once()  # the real exception is logged, the user only sees friendly text
 		self.assertEqual(out["queued"], ["B"])
 		self.assertEqual(out["failed"][0]["name"], "A")
 		bad.queue_processing.assert_not_called()
