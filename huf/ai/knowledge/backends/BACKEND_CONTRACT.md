@@ -240,7 +240,7 @@ huf_knowledge_backends = {
 
 * The class must be importable.
 * The class must subclass `KnowledgeBackend`.
-* Hook-provided type keys **cannot override built-in backends** (`sqlite_fts`, `sqlite_vec`, `sqlite_hybrid`, `chroma`, `pgvector`, `zvec`, `weaviate`, `faiss`, `pinecone`, `qdrant`; the same check as `_BUILTIN_BACKENDS` in `backends/__init__.py`). `redis` is shipped via `huf/hooks.py` and is not a built-in key. Collisions are skipped and logged as a warning.
+* Hook-provided type keys **cannot override built-in backends** (`sqlite_fts`, `sqlite_vec`, `sqlite_hybrid`, `chroma`, `pgvector`, `zvec`, `weaviate`, `faiss`, `pinecone`, `qdrant`, `elasticsearch`, `opensearch`; the same check as `_BUILTIN_BACKENDS` in `backends/__init__.py`). `redis` is shipped via `huf/hooks.py` and is not a built-in key. Collisions are skipped and logged as a warning.
 
 * Duplicate type keys across apps keep the first registration encountered and warn on subsequent ones.
 * Malformed hook entries (non-dict values) are skipped with a warning.
@@ -286,6 +286,8 @@ Before a new backend is considered production-ready, it must pass:
 | zvec | same | yes | no | only `input_id`, `input_type`, `source_title`, `chunk_index`; ranges on `chunk_index` |
 | redis | eq ne in nin | yes | no | only tag fields `input_id`, `input_type`, `chunk_id`, `source_title` |
 | qdrant | same | yes | no | range values must be numeric; site+source payload filters always AND-ed (shared collection safe) |
+| elasticsearch | same + or/not | yes | yes (`elasticsearch_search_mode=hybrid`, client-side RRF) | range values must be numeric; site+source term filters pre-filter the kNN (shared index safe); `score_kind` cosine/bm25/rrf |
+| opensearch | same as elasticsearch | yes | yes (`opensearch_search_mode=hybrid`, client-side RRF) | same dialect; Lucene or Faiss k-NN engine |
 | faiss | none | no | no | any filter raises `UnsupportedFilterError` |
 
 Mandatory scope (site/source tags) is always AND-ed in; user `or` groups stay nested beneath it.
