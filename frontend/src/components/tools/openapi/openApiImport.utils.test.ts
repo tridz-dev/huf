@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { OpenApiOperation } from '@/services/openApiImportApi';
+import type { OpenApiOperation } from '@/services/openapi/openApiImportApi';
 import {
   defaultSelection,
   filterOperations,

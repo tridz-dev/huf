@@ -337,7 +337,7 @@ def install_integration_package(file_url: str | None = None) -> dict:
 	raise NotImplementedError  # pragma: no cover - unreachable until PR11 lifts the gate
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def uninstall_integration_package(plugin_id: str) -> dict:
 	_require_admin()
 	return uninstall_package(plugin_id)

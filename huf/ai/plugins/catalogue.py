@@ -322,7 +322,7 @@ def _require_admin() -> None:
 	frappe.only_for("System Manager")
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def get_catalogue(url: str | None = None, refresh: int | str = 0) -> dict:
 	_require_admin()
 	if not (url or default_index_url()):

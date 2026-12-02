@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Label } from '@/components/ui/label';
+import { NativeSelect } from '@/components/ui/select';
 import { toast } from 'sonner';
-import { Dialog, DialogDescription, DialogTitle } from '../ui/dialog';
-import { DialogScrollContent, DialogScrollFooter, DialogScrollHeader } from '../ui/dialog-scroll';
-import { Button } from '../ui/button';
-import { Input } from '../ui/input';
-import { Textarea } from '../ui/textarea';
-import { Badge } from '../ui/badge';
-import { Checkbox } from '../ui/checkbox';
-import { Alert, AlertDescription } from '../ui/alert';
+import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { DialogScrollContent, DialogScrollFooter, DialogScrollHeader } from '@/components/ui/dialog-scroll';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import {
   commitOpenApi,
@@ -18,7 +20,7 @@ import {
   type OpenApiKind,
   type OpenApiPreview,
   type OpenApiSourceType,
-} from '@/services/openApiImportApi';
+} from '@/services/openapi/openApiImportApi';
 import {
   defaultSelection,
   effectiveKind,
@@ -128,7 +130,7 @@ export function OpenApiImportDialog({ open, onOpenChange, onImported }: Props) {
               ) : (
                 <>
                   {sourceType === 'Upload' && (
-                    <input aria-label="Spec file" type="file" accept=".json,.yaml,.yml" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setSpecText(await f.text()); }} />
+                    <Input aria-label="Spec file" type="file" accept=".json,.yaml,.yml" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setSpecText(await f.text()); }} />
                   )}
                   <Textarea aria-label="Spec content" rows={10} className="font-mono text-xs" value={specText} onChange={(e) => setSpecText(e.target.value)} />
                 </>
@@ -154,9 +156,9 @@ export function OpenApiImportDialog({ open, onOpenChange, onImported }: Props) {
                         {unsupported ? <Badge variant="outline" title={op.unsupported.join('; ')}>unsupported</Badge> : (
                           <>
                             <Badge variant={KIND_BADGE[kind]} title={op.reasons.join('; ')}>{kind}</Badge>
-                            <select aria-label={`Risk for ${op.operation_id}`} className="rounded border border-line bg-transparent text-xs" value={kind} onChange={(e) => setOverrides((o) => setOverride(o, op, e.target.value as OpenApiKind))}>
+                            <NativeSelect size="sm" aria-label={`Risk for ${op.operation_id}`} value={kind} onChange={(e) => setOverrides((o) => setOverride(o, op, e.target.value as OpenApiKind))}>
                               {KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
-                            </select>
+                            </NativeSelect>
                           </>
                         )}
                       </div>
@@ -169,16 +171,16 @@ export function OpenApiImportDialog({ open, onOpenChange, onImported }: Props) {
 
           {step === 'commit' && (
             <>
-              <label className="block text-sm">Base URL
+              <Label className="block">Base URL
                 <Input aria-label="Base URL" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} list="openapi-servers" />
                 <datalist id="openapi-servers">{preview?.servers.map((s) => <option key={s} value={s} />)}</datalist>
-              </label>
-              <label className="block text-sm">Auth profile
-                <select aria-label="Auth profile" className="mt-1 w-full rounded border border-line bg-transparent p-2" value={authProfile} onChange={(e) => setAuthProfile(e.target.value)}>
+              </Label>
+              <Label className="block">Auth profile
+                <NativeSelect aria-label="Auth profile" className="mt-1 w-full" value={authProfile} onChange={(e) => setAuthProfile(e.target.value)}>
                   <option value="">None</option>
                   {profiles.map((p) => <option key={p.name} value={p.name}>{p.name}{p.base_url_origin ? ` (${p.base_url_origin})` : ''}</option>)}
-                </select>
-              </label>
+                </NativeSelect>
+              </Label>
               <p className="text-xs text-steel">Write and destructive tools will require confirmation when an agent calls them.</p>
             </>
           )}

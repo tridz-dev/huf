@@ -329,25 +329,25 @@ def install_app_plugin(app: str) -> dict:
 	return sync_app_plugins(app)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def uninstall_plugin(plugin_id: str) -> dict:
 	_require_admin()
 	return uninstall(plugin_id)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def disable_plugin(plugin_id: str) -> dict:
 	_require_admin()
 	return disable(plugin_id)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def enable_plugin(plugin_id: str) -> dict:
 	_require_admin()
 	return enable(plugin_id)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def approve_plugin_capabilities(plugin_id: str) -> dict:
 	_require_admin()
 	return approve_capabilities(plugin_id)

@@ -3,7 +3,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-vi.mock('@/services/openApiImportApi', () => ({
+vi.mock('@/services/openapi/openApiImportApi', () => ({
   previewOpenApi: vi.fn(),
   commitOpenApi: vi.fn(),
   testOpenApiOperation: vi.fn(),
@@ -11,7 +11,7 @@ vi.mock('@/services/openApiImportApi', () => ({
 }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
-import * as api from '@/services/openApiImportApi';
+import * as api from '@/services/openapi/openApiImportApi';
 import { OpenApiImportDialog } from './OpenApiImportDialog';
 
 const previewResult = {
