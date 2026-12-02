@@ -3318,7 +3318,11 @@ def _drain_run(run_doc, lock_key: str):
             _fail_queued_run(run_doc.name, CANCELLED_BY_USER)
         return None
     from huf.ai.runtime import admission as _adm
+    from huf.ai.runtime.dispatcher import defer_to_runner
     from huf.ai.runtime.pools import admit_run, quota_error, wake_waiting
+
+    if defer_to_runner(run_doc.agent):
+        return _POOL_DEFERRED  # T01-PR8: a runner of this pool claims it
 
     outcome, pool = admit_run(run_doc.name, run_doc.agent, getattr(run_doc, "owner", None))
     if outcome == _adm.WAIT:

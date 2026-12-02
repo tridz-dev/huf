@@ -63,7 +63,22 @@ class TestPrimitives(unittest.TestCase):
 			if isinstance(n, ast.FunctionDef)
 			and any("allow_guest=True" in ast.unparse(d) for d in n.decorator_list)
 		}
-		self.assertEqual(guest, {"register", "heartbeat", "describe"})
+		self.assertEqual(
+			guest,
+			{
+				"register",
+				"heartbeat",
+				"describe",
+				"claim_job",
+				"renew_lease",
+				"lease_state",
+				"post_events",
+				"request_tool",
+				"checkpoint",
+				"lease_credential",
+				"complete",
+			},
+		)
 
 	def test_no_endpoint_accepts_user_identity(self):
 		import huf.api.runner as api

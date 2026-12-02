@@ -1,4 +1,4 @@
-"""Runner API (T01-PR7): register, heartbeat, describe + admin create/rotate/revoke/list.
+"""Runner API (T01-PR7/PR8): register, heartbeat, describe, job protocol + admin endpoints.
 
 The three runner endpoints are ``allow_guest`` because a runner has no Frappe session: each
 request is authenticated by an HMAC signature over method, path, timestamp, nonce and body
@@ -9,7 +9,7 @@ Dark unless site config ``huf_runner_api_enabled`` is truthy. Admin endpoints ne
 
 import frappe
 
-from huf.ai.runtime import runners
+from huf.ai.runtime import dispatcher, runners
 
 
 def _auth() -> runners.AuthContext:
@@ -54,6 +54,68 @@ def heartbeat():
 def describe():
 	ctx = _auth()
 	return runners.describe(ctx)
+
+
+# --------------------------------------------------------------------------
+# Job protocol (T01-PR8). Every run-scoped call needs the per-claim lease_token in
+# addition to the signed runner request; identity is never taken from the payload.
+# --------------------------------------------------------------------------
+
+
+def _job_auth() -> runners.AuthContext:
+	ctx = _auth()
+	proto = frappe.request.headers.get(dispatcher.PROTOCOL_HEADER)
+	if proto and str(proto) != str(dispatcher.PROTOCOL):
+		frappe.throw("Unsupported runner protocol", dispatcher.ProtocolError)
+	return ctx
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def claim_job(max_jobs=1, wait_s=0):
+	return dispatcher.claim_job(_job_auth(), max_jobs, wait_s)
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def renew_lease(run_id, lease_token):
+	return dispatcher.renew_lease(_job_auth(), run_id, lease_token)
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def lease_state(run_id, lease_token):
+	return dispatcher.lease_state(_job_auth(), run_id, lease_token)
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def post_events(run_id, lease_token, events, idempotency_key):
+	return dispatcher.post_events(_job_auth(), run_id, lease_token, events, idempotency_key)
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def request_tool(run_id, lease_token, call):
+	return dispatcher.request_tool(_job_auth(), run_id, lease_token, call)
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def checkpoint(run_id, lease_token, state_blob_ref):
+	return dispatcher.checkpoint(_job_auth(), run_id, lease_token, state_blob_ref)
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def lease_credential(run_id, lease_token):
+	return dispatcher.lease_credential(_job_auth(), run_id, lease_token)
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def complete(run_id, lease_token, result, usage=None):
+	return dispatcher.complete(_job_auth(), run_id, lease_token, result, usage)
+
+
+@frappe.whitelist(methods=["POST"])
+def decide_tool_call(run_id, call_id, approve):
+	"""Run owner (or System Manager) approves/rejects a runner tool call awaiting approval."""
+	if not dispatcher.enabled():
+		frappe.throw("Not found", frappe.DoesNotExistError)
+	return dispatcher.decide_tool_call(run_id, call_id, frappe.utils.cint(approve) == 1)
 
 
 @frappe.whitelist(methods=["POST"])
