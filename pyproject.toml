@@ -81,6 +81,10 @@ otel = [
     "opentelemetry-sdk",
     "opentelemetry-exporter-otlp-proto-http",
 ]
+# Local cross-encoder reranker (huf/ai/knowledge/rerank/bge_local.py), imported lazily.
+rerank-local = [
+    "sentence-transformers",
+]
 realtime = [
     "fastapi",
     "uvicorn[standard]",
