@@ -14,7 +14,10 @@ class TestKnowledgeSearchEndpoint(IntegrationTestCase):
 			frappe.get_doc({"doctype": "User", "email": USER, "first_name": "Sec", "send_welcome_email": 0, "roles": [{"role": "Guest"}]}).insert(
 				ignore_permissions=True
 			)
-		self.source = frappe.db.get_value("Knowledge Source", {"status": "Ready"}, "name")
+		# Keyword sources need no embedding provider, so the search (and its log row) works on any site.
+		self.source = frappe.db.get_value(
+			"Knowledge Source", {"status": "Ready", "knowledge_type": "sqlite_fts"}, "name"
+		)
 		frappe.set_user(USER)
 
 	def tearDown(self):
@@ -28,6 +31,18 @@ class TestKnowledgeSearchEndpoint(IntegrationTestCase):
 			self.skipTest("no Ready Knowledge Source on this site")
 		with self.assertRaises(frappe.PermissionError):
 			retriever.knowledge_search("tax", knowledge_source=self.source)
+
+	def test_json_string_sources_from_http_are_parsed_not_split(self):
+		# Over HTTP, lists arrive as JSON strings; they must not be iterated character by character.
+		import json
+		from unittest.mock import patch
+
+		with patch.object(retriever, "_knowledge_search", return_value=[]) as inner, patch.object(
+			frappe, "has_permission", return_value=True
+		) as perm:
+			retriever.knowledge_search("tax", knowledge_sources=json.dumps(["Alpha", "Beta"]))
+		self.assertEqual([c.args[2] for c in perm.call_args_list], ["Alpha", "Beta"])
+		self.assertEqual(inner.call_args.kwargs.get("knowledge_sources", inner.call_args.args[2:3]), ["Alpha", "Beta"])
 
 	def test_forged_agent_and_flags_are_ignored_over_http_dispatch(self):
 		# frappe drops request args that are not in the function signature, so these never reach the code

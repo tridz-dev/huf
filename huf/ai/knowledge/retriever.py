@@ -1,7 +1,7 @@
 """Knowledge retrieval system."""
 
 import time
-from typing import List, Dict, Any, Optional
+from typing import Any, Dict, List, Optional, Union
 import frappe
 from frappe import _
 
@@ -201,9 +201,9 @@ def _knowledge_search(
 def knowledge_search(
 	query: str,
 	knowledge_source: Optional[str] = None,
-	knowledge_sources: Optional[List[str]] = None,
+	knowledge_sources: Optional[Union[List[str], str]] = None,
 	top_k: int = 5,
-	filters: Optional[Dict[str, Any]] = None,
+	filters: Optional[Union[Dict[str, Any], str]] = None,
 	min_score=None,
 	mode=None,
 ) -> List[Dict[str, Any]]:
