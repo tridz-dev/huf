@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import frappe
+from frappe import _
 
 from huf.ai.knowledge.extractors import TextExtractor
 from huf.ai.transaction import commit_if_background
