@@ -35,31 +35,33 @@ import frappe
 from frappe import _
 from frappe.utils import get_files_path
 
-from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
-from .llamaindex_base import LLAMAINDEX_AVAILABLE, LlamaIndexBackend
+from huf.ai.knowledge.filters import NO_FILTERS, FilterCapabilities, FilterSpec, UnsupportedFilterError
+
+from .. import BackendNotInitializedError, ChunkResult, KnowledgeBackend
+from ..llamaindex_base import LLAMAINDEX_AVAILABLE, LlamaIndexBackend
+from .helpers import (  # noqa: F401  (re-exported for tests and callers)
+	FILTER_MODE_ERROR,
+	FILTER_MODE_KEY,
+	FILTER_MODE_WARN_IGNORE,
+	_INDEX_FILENAME,
+	_INDEX_TYPES,
+	_SIDECAR_FILENAME,
+	advanced_config_schema,
+	get_unsupported_filter_mode,
+)
 
 try:
+	# Imported last so the llama-index-core names above stay bound (and
+	# patchable in tests) when only the faiss packages are missing.
+	import faiss
 	import numpy as np
 	from llama_index.core import Document, StorageContext
 	from llama_index.core.vector_stores import VectorStoreQuery
 	from llama_index.vector_stores.faiss import FaissVectorStore
 
-	# Imported last so the llama-index-core names above stay bound (and
-	# patchable in tests) when only the faiss packages are missing.
-	import faiss
-
 	FAISS_DEPS_AVAILABLE = True
 except ImportError:
 	FAISS_DEPS_AVAILABLE = False
-
-
-# Index file name inside the persist directory. Matches the LlamaIndex
-# adapter's ``from_persist_dir`` convention (``default__vector_store.json``),
-# so both ``from_persist_path`` and ``from_persist_dir`` can load it.
-_INDEX_FILENAME = "default__vector_store.json"
-_SIDECAR_FILENAME = "chunks.pkl"
-
-_INDEX_TYPES = {"flat", "ivf"}
 
 
 class FaissBackend(LlamaIndexBackend, KnowledgeBackend):
@@ -91,35 +93,7 @@ class FaissBackend(LlamaIndexBackend, KnowledgeBackend):
 
 	@classmethod
 	def get_advanced_config_schema(cls) -> list[dict[str, Any]]:
-		return [
-			{
-				"key": "faiss_index_type",
-				"label": "FAISS Index Type",
-				"type": "select",
-				"default": "flat",
-				"options": ["flat", "ivf"],
-				"help_text": (
-					"flat: exact brute-force L2 search (best recall, slower on large data). "
-					"ivf: approximate inverted-file index (faster on large data, small recall loss). "
-					"Only applies when the index is first created. Note: FAISS does not support "
-					"metadata filtering; searches always cover the whole knowledge source."
-				),
-			},
-			{
-				"key": "faiss_nlist",
-				"label": "IVF Clusters (nlist)",
-				"type": "number",
-				"default": 100,
-				"min": 1,
-				"max": 65536,
-				"help_text": (
-					"Number of Voronoi cells for the IVF index. More cells speed up search on "
-					"large indexes but need enough chunks to train well. Only applies when the "
-					"index is first created."
-				),
-				"visible_when": {"faiss_index_type": "ivf"},
-			},
-		]
+		return advanced_config_schema()
 
 	def _check_dependencies(self) -> None:
 		if not LLAMAINDEX_AVAILABLE or not FAISS_DEPS_AVAILABLE:
@@ -282,6 +256,39 @@ class FaissBackend(LlamaIndexBackend, KnowledgeBackend):
 		self._persist()
 		return len(chunks)
 
+	def filter_capabilities(self) -> FilterCapabilities:
+		"""FAISS cannot evaluate any metadata filter."""
+		return NO_FILTERS
+
+	def _enforce_user_filters(self, filters: Any) -> None:
+		"""Fail loudly on a non-empty user filter (``warn_ignore`` restores the legacy ignore)."""
+		if not filters:
+			return
+		if get_unsupported_filter_mode() == FILTER_MODE_WARN_IGNORE:
+			frappe.logger().warning(
+				f"FAISS backend for {self.knowledge_source} ignores search filters "
+				f"({FILTER_MODE_KEY}=warn_ignore): metadata filtering is not supported."
+			)
+			return
+		raise UnsupportedFilterError(
+			f"The FAISS backend (knowledge source {self.knowledge_source}) cannot apply metadata "
+			"filters, so the search was not run. Remove the filters, or use a backend with filter "
+			f"support (pgvector, chroma, pinecone, weaviate, zvec, redis or sqlite). "
+			f"Site config '{FILTER_MODE_KEY}': '{FILTER_MODE_WARN_IGNORE}' temporarily restores the "
+			"old behaviour of ignoring them."
+		)
+
+	def search_with_filter(self, query: str, top_k: int = 5, spec: Any = None, scope: Any = None):
+		"""A mandatory scope can never be ignored (cross-tenant risk), whatever the mode."""
+		if not FilterSpec.parse(scope).is_empty:
+			raise UnsupportedFilterError(
+				"The FAISS backend cannot enforce a mandatory scope filter and will not search "
+				"without it (the 'warn_ignore' mode does not apply to scope filters)."
+			)
+		user_spec = FilterSpec.parse(spec)
+		self._enforce_user_filters(None if user_spec.is_empty else True)
+		return self.search(query, top_k=top_k)
+
 	def search(
 		self,
 		query: str,
@@ -290,20 +297,17 @@ class FaissBackend(LlamaIndexBackend, KnowledgeBackend):
 	) -> list[ChunkResult]:
 		"""Embed the query via HUF and run nearest-neighbor search.
 
-		``filters`` are accepted for contract compatibility but ignored: FAISS
-		cannot evaluate metadata filters. Each knowledge source has its own
-		index, so results are already scoped to the source.
+		Non-empty ``filters`` raise ``UnsupportedFilterError`` (site_config
+		``knowledge_filter_unsupported_mode=warn_ignore`` restores the legacy
+		ignore). Each knowledge source has its own index, so results are already
+		scoped to the source.
 		"""
 		if not query or not query.strip():
 			return []
 		if not self._initialized:
 			raise RuntimeError("Backend not initialized. Call initialize() first.")
 
-		if filters:
-			frappe.logger().debug(
-				f"FAISS backend for {self.knowledge_source} ignores search filters "
-				"(metadata filtering is not supported)."
-			)
+		self._enforce_user_filters(filters)
 
 		from huf.ai.knowledge.embedding import get_embedding, resolve_embedding_config
 
@@ -398,7 +402,7 @@ class FaissBackend(LlamaIndexBackend, KnowledgeBackend):
 			raise
 
 	def get_chunks(self, input_id: str, start: int = 0, limit: int = 20):
-		from .chunk_listing import page_chunks, to_result
+		from ..chunk_listing import page_chunks, to_result
 
 		if not self._initialized:
 			raise BackendNotInitializedError
