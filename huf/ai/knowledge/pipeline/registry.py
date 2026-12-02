@@ -25,6 +25,7 @@ class NoopStage(Stage):
 
 
 from .stages.dedupe_chunks import DedupeChunksStage  # noqa: E402
+from .stages.enrich_questions import EnrichQuestionsStage  # noqa: E402
 from .stages.doc_type import DocTypeStage  # noqa: E402
 from .stages.extract_ocr import ExtractOcrStage  # noqa: E402
 from .stages.extract_vision import ExtractVisionStage  # noqa: E402
@@ -47,6 +48,7 @@ _BUILTINS: dict[str, type[Stage]] = {
 			LanguageDetectStage,
 			DocTypeStage,
 			DedupeChunksStage,
+			EnrichQuestionsStage,
 			TableToMarkdownStage,
 		)
 	},

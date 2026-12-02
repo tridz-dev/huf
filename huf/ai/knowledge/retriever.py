@@ -7,6 +7,7 @@ from frappe import _
 from .backends import get_backend, ChunkResult, score_kind_for
 from .scoring import apply_normalization, order_results, passes_threshold, resolve_threshold_mode
 from .indexer import _build_backend_config
+from .pipeline.stages.enrich_questions import collapse_question_hits
 from .rerank import RerankConfig, apply_rerank, config_from_source, resolve_rerank_config
 
 
@@ -417,6 +418,7 @@ def _knowledge_search(
 							"score_kind": item["score_kind"],
 							"mode": mode,
 						}
+			rows = collapse_question_hits(rows)
 			per_source[source_name] = rows
 			if expand_parents_enabled(getattr(source, "chunking_strategy", None), expand_overrides.get(source_name)):
 				expandable.add(source_name)
