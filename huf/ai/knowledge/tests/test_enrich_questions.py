@@ -166,12 +166,12 @@ class TestQuestionHitSubstitution(unittest.TestCase):
 		out = collapse_question_hits(
 			[_hit("A  B", 0.2), _hit("q1", 0.8, kind="question", parent_text="a b"), _hit("other", 0.1)]
 		)
-		self.assertEqual([r["text"] for r in out], ["a b", "other"])
+		self.assertEqual([r["text"] for r in out], ["A  B", "other"])
 
-	def test_collapse_keeps_order_of_first_occurrence(self):
+	def test_collapse_keeps_distinct_real_rows_in_order(self):
 		out = collapse_question_hits([_hit("first", 0.1), _hit("second", 0.9), _hit("first", 0.5)])
-		self.assertEqual([r["text"] for r in out], ["first", "second"])
-		self.assertEqual(out[0]["score"], 0.5)
+		# real (non-question) rows are never merged with each other
+		self.assertEqual([r["text"] for r in out], ["first", "second", "first"])
 
 	def test_no_question_text_survives_collapse(self):
 		items = [

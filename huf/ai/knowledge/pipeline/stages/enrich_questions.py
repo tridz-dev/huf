@@ -113,21 +113,41 @@ def _text_key(text: str) -> str:
 
 
 def collapse_question_hits(items: list[dict]) -> list[dict]:
-	"""Map question hits to parent text, then keep one row per distinct text (max score)."""
-	best: dict[str, dict] = {}
-	order: list[str] = []
+	"""Map question hits to parent text and merge them into the matching real hit.
+
+	Real (non-question) hits are never merged with each other, so unrelated rows
+	with identical text keep their own entries. A question hit is merged into a
+	row with the same text (max score) or, failing that, kept as its parent text.
+	"""
+	if not any(is_question_hit(i.get("metadata")) for i in items):
+		return items
+	entries: list[tuple[dict, bool]] = []
+	real_idx: dict[str, int] = {}
 	for item in items:
 		mapped = question_hit_to_parent(item)
 		if mapped is None:
 			continue
+		is_q = mapped is not item
+		if not is_q:
+			real_idx.setdefault(_text_key(mapped["text"]), len(entries))
+		entries.append((mapped, is_q))
+	merged: dict[int, dict] = {}
+	q_idx: dict[str, int] = {}
+	drop: set[int] = set()
+	for i, (mapped, is_q) in enumerate(entries):
+		if not is_q:
+			continue
 		key = _text_key(mapped["text"])
-		current = best.get(key)
-		if current is None:
-			best[key] = mapped
-			order.append(key)
-		elif (mapped.get("score") or 0) > (current.get("score") or 0):
-			best[key] = mapped
-	return [best[k] for k in order]
+		target = real_idx.get(key)
+		if target is None:
+			target = q_idx.setdefault(key, i)
+		if target == i:
+			continue
+		drop.add(i)
+		base = merged.get(target, entries[target][0])
+		if (mapped.get("score") or 0) > (base.get("score") or 0):
+			merged[target] = {**base, "score": mapped["score"], "norm_score": mapped.get("norm_score")}
+	return [merged.get(i, e[0]) for i, e in enumerate(entries) if i not in drop]
 
 
 class EnrichQuestionsStage(Stage):
