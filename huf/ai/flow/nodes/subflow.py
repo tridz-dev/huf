@@ -23,6 +23,7 @@ from huf.ai.flow.nodes.split import SPLIT_KEY
 from huf.ai.flow.runs import park
 from huf.ai.flow.runs.park import ParkRequest
 from huf.ai.flow.support.pii import log_flow_error
+from huf.ai.runtime.queues import enqueue_job
 from huf.ai.transaction import commit_if_background
 
 MAX_DEPTH = 5
@@ -108,13 +109,13 @@ def exec_flow_call(flow_run, node: dict, config: dict, settings: dict, context) 
 	commit_if_background()  # the worker must read the flag: commit before the child is enqueued
 
 	if mode == "fire_and_forget":
-		frappe.enqueue("huf.ai.flow.engine.run_flow", queue="default", flow_run_name=child.name)
+		enqueue_job("flow_step", "huf.ai.flow.engine.run_flow", flow_run_name=child.name)
 		return {"status": "success", "output": {"flow_id": flow_id, "run": child.name}}
 
 	engine._persist_context(flow_run, context, settings)
 	outcome = park.park_run(flow_run, node, ParkRequest(reason="child", resume_at=None, extra={"child": child.name}))
 	# only now may the child run: it can finish (and wake this run) at any moment
-	frappe.enqueue("huf.ai.flow.engine.run_flow", queue="default", flow_run_name=child.name)
+	enqueue_job("flow_step", "huf.ai.flow.engine.run_flow", flow_run_name=child.name)
 	return outcome
 
 

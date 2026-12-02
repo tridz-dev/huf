@@ -346,6 +346,7 @@ scheduler_events = {
             "huf.ai.flow.runs.park.wake_due_waits",
             "huf.ai.flow.code_node.sweep_code_waits",  # runs parked on Execute code: continue finished, give up lost
             "huf.ai.knowledge.bulk_recovery.recover_stalled_ingestions",  # bulk ingestion safety net
+            "huf.ai.runtime.runners.mark_offline_runners",  # T01-PR7: runners that stopped heartbeating
         ],
         "*/10 * * * *": [
             "huf.ai.gateway_service.reap_stuck_gateway_events",
@@ -381,6 +382,9 @@ scheduler_events = {
 # >>> H-W5-05 AI memory retention (site config huf_ai_memory_retention_days; unset keeps everything)
 scheduler_events["daily"].append("huf.ai.memory.purge.purge_expired_memory")
 # <<< H-W5-05
+
+# T01-PR14: workspace snapshot retention
+scheduler_events["daily"].append("huf.ai.runtime.snapshots.purge_expired_snapshots")
 
 # Testing
 # -------

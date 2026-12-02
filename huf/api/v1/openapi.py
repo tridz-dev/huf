@@ -1,79 +1,194 @@
-"""Minimal OpenAPI 3.0 scaffold for the Huf public developer API (v1).
+"""OpenAPI 3.1 generator for the Huf public developer API (v1).
 
-This is intentionally not a full spec generator - just enough structure
-so paths can be added per-endpoint as later phases add real endpoints.
+The document is built entirely from `huf.api.v1.registry.ROUTES`, so adding
+a route to the registry is all it takes to document it. Schemas referenced
+by name from routes live in `SCHEMAS` below.
 """
+
+from __future__ import annotations
+
+import copy
+
+from huf.api.v1.registry import API_PREFIX, ROUTES, Route
+from huf.api.v1.scopes import ALLOWED_SCOPES
+
+OPENAPI_VERSION = "3.1.0"
+
+_OBJECT = {"type": "object", "additionalProperties": True}
+
+
+def _list_of(item_ref: str) -> dict:
+	return {
+		"type": "object",
+		"properties": {
+			"items": {"type": "array", "items": {"$ref": f"#/components/schemas/{item_ref}"}},
+			"limit": {"type": "integer"},
+			"next_cursor": {"type": ["string", "null"]},
+		},
+		"additionalProperties": True,
+	}
+
+
+SCHEMAS: dict[str, dict] = {
+	"Meta": {"type": "object", "additionalProperties": True},
+	"ErrorEnvelope": {
+		"type": "object",
+		"required": ["error"],
+		"properties": {
+			"error": {
+				"type": "object",
+				"required": ["code", "message"],
+				"properties": {
+					"code": {"type": "string"},
+					"message": {"type": "string"},
+					"request_id": {"type": ["string", "null"]},
+				},
+			}
+		},
+	},
+	"Ping": {
+		"type": "object",
+		"properties": {"status": {"type": "string"}, "version": {"type": "string"}},
+	},
+	"OpenApiDocument": {"type": "object", "additionalProperties": True},
+	"Principal": {
+		"type": "object",
+		"properties": {"user": {"type": "string"}, "auth_mode": {"type": "string"}},
+		"additionalProperties": True,
+	},
+	"Agent": {
+		"type": "object",
+		"properties": {"id": {"type": "string"}, "name": {"type": "string"}},
+		"additionalProperties": True,
+	},
+	"AgentList": _list_of("Agent"),
+	"Conversation": {
+		"type": "object",
+		"properties": {"id": {"type": "string"}, "agent_id": {"type": "string"}, "title": {"type": "string"}},
+		"additionalProperties": True,
+	},
+	"ConversationList": _list_of("Conversation"),
+	"Message": {
+		"type": "object",
+		"properties": {"id": {"type": "string"}, "role": {"type": "string"}, "content": {"type": "string"}},
+		"additionalProperties": True,
+	},
+	"MessageList": _list_of("Message"),
+	"Run": {
+		"type": "object",
+		"properties": {
+			"id": {"type": "string"},
+			"agent_id": {"type": "string"},
+			"conversation_id": {"type": ["string", "null"]},
+			"status": {"type": "string"},
+			"output": {"type": ["string", "null"]},
+		},
+		"additionalProperties": True,
+	},
+	"CreateConversationRequest": {
+		"type": "object",
+		"required": ["agent_id"],
+		"properties": {"agent_id": {"type": "string"}, "title": {"type": "string"}},
+	},
+	"CreateResponseRequest": {
+		"type": "object",
+		"required": ["agent_id", "input"],
+		"properties": {
+			"agent_id": {"type": "string"},
+			"input": {"type": "string"},
+			"conversation_id": {"type": "string"},
+			"stream": {"type": "boolean", "default": False},
+		},
+	},
+}
+
+_ERROR_RESPONSES = {
+	"400": "The request was invalid.",
+	"401": "Authentication required.",
+	"403": "The credential lacks the required scope or agent access.",
+	"404": "The resource was not found.",
+	"429": "Rate limit exceeded; see the Retry-After header.",
+}
+
+
+def _ref(name: str) -> dict:
+	return {"$ref": f"#/components/schemas/{name}"}
+
+
+def _response_schema(route: Route) -> dict:
+	if route.raw_response:
+		return _ref(route.response_schema) if route.response_schema else _OBJECT
+	data = _ref(route.response_schema) if route.response_schema else _OBJECT
+	return {
+		"type": "object",
+		"required": ["data", "request_id"],
+		"properties": {"data": data, "request_id": {"type": "string"}, "meta": _ref("Meta")},
+	}
+
+
+def _operation(route: Route) -> dict:
+	params = [
+		{"name": p, "in": "path", "required": True, "schema": {"type": "string"}}
+		for p in route.path_params
+	] + [
+		{"name": q, "in": "query", "required": False, "schema": {"type": "string"}}
+		for q in route.query_params
+	]
+	ok_content = {"application/json": {"schema": _response_schema(route)}}
+	if route.streaming_variant:
+		ok_content["text/event-stream"] = {"schema": {"type": "string"}}
+	responses = {"200": {"description": "Success.", "content": ok_content}}
+	for status, description in _ERROR_RESPONSES.items():
+		if status in ("401", "403") and not route.requires_auth:
+			continue
+		if status == "404" and not route.path_params:
+			continue
+		responses[status] = {
+			"description": description,
+			"content": {"application/json": {"schema": _ref("ErrorEnvelope")}},
+		}
+
+	op = {
+		"operationId": route.operation_id,
+		"summary": route.summary,
+		"tags": list(route.tags),
+		"responses": responses,
+		"security": [{"ApiKeyAuth": []}, {"SessionAuth": []}] if route.requires_auth else [],
+	}
+	if route.scope:
+		op["x-huf-scope"] = route.scope
+	if params:
+		op["parameters"] = params
+	if route.request_schema:
+		op["requestBody"] = {
+			"required": True,
+			"content": {"application/json": {"schema": _ref(route.request_schema)}},
+		}
+	return op
 
 
 def get_openapi_spec() -> dict:
-	"""Return the (currently minimal) OpenAPI 3.0 spec for the v1 API."""
+	"""Return the OpenAPI 3.1 document generated from the route registry."""
+	paths: dict[str, dict] = {}
+	for route in ROUTES:
+		paths.setdefault(f"{API_PREFIX}{route.path}", {})[route.method.lower()] = _operation(route)
+
 	return {
-		"openapi": "3.0.0",
+		"openapi": OPENAPI_VERSION,
 		"info": {
 			"title": "Huf Developer API",
 			"version": "v1",
+			"description": "Public developer API for Huf. Responses use a `{data, request_id, meta}` "
+			"envelope; errors use `{error: {code, message, request_id}}`.",
 		},
-		"paths": {
-			"/huf/api/v1/ping": {
-				"get": {
-					"summary": "Health check",
-					"operationId": "ping",
-					"security": [],
-					"responses": {
-						"200": {
-							"description": "Service is healthy.",
-							"content": {
-								"application/json": {
-									"schema": {
-										"type": "object",
-										"properties": {
-											"data": {
-												"type": "object",
-												"properties": {
-													"status": {"type": "string"},
-													"version": {"type": "string"},
-												},
-											},
-											"request_id": {"type": "string"},
-											"meta": {"type": "object"},
-										},
-									}
-								}
-							},
-						}
-					},
-				}
+		"servers": [{"url": "/"}],
+		"paths": paths,
+		"components": {
+			"schemas": copy.deepcopy(SCHEMAS),
+			"securitySchemes": {
+				"ApiKeyAuth": {"type": "apiKey", "in": "header", "name": "X-Huf-Api-Key"},
+				"SessionAuth": {"type": "apiKey", "in": "cookie", "name": "sid"},
 			},
-			"/huf/api/v1/me": {
-				"get": {
-					"summary": "Resolved principal for the current request",
-					"operationId": "me",
-					"security": [{"session": []}],
-					"responses": {
-						"200": {
-							"description": "The authenticated principal.",
-							"content": {
-								"application/json": {
-									"schema": {
-										"type": "object",
-										"properties": {
-											"data": {
-												"type": "object",
-												"properties": {
-													"user": {"type": "string"},
-													"request_id": {"type": "string"},
-												},
-											},
-											"request_id": {"type": "string"},
-											"meta": {"type": "object"},
-										},
-									}
-								}
-							},
-						},
-						"401": {"description": "Authentication required."},
-					},
-				}
-			},
+			"x-huf-scopes": sorted(ALLOWED_SCOPES),
 		},
 	}

@@ -971,7 +971,7 @@ class TestDrainSkipsCancelledRun(unittest.TestCase):
 	def test_not_cancelled_still_executes(self):
 		import huf.ai.agent.integration as ai
 
-		run = SimpleNamespace(name="R1", conversation="C1", runtime_context="{}")
+		run = SimpleNamespace(name="R1", conversation="C1", runtime_context="{}", agent="A")
 		with patch.object(rc, "is_run_cancelled", return_value=False), patch.object(
 			ai, "_guarded_fail_queued_run"
 		) as fq, patch.object(ai, "_execute_agent_run", return_value={"ok": 1}) as execute, patch.object(
