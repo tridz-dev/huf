@@ -57,6 +57,7 @@ class KnowledgeSource(Document):
 		if self.knowledge_type in VECTOR_KNOWLEDGE_TYPES:
 			if not self.embedding_model:
 				frappe.throw(_("Embedding Model is required for vector knowledge types"))
+			self.require_embedding_provider()
 			if not self.vector_dimension or self.vector_dimension <= 0:
 				frappe.throw(_("Vector Dimension must be a positive integer for vector knowledge types"))
 
@@ -71,6 +72,14 @@ class KnowledgeSource(Document):
 						"Or use sqlite_fts for keyword search."
 					)
 				)
+
+	def require_embedding_provider(self):
+		"""A bare model name with no provider is sent to the wrong service. Existing sources stay as they are."""
+		from huf.ai.knowledge.ingestion.embedding_model_id import NO_PROVIDER_MESSAGE, needs_provider
+
+		changed = self.is_new() or self.has_value_changed("embedding_model") or self.has_value_changed("embedding_provider")
+		if changed and not self.embedding_provider and needs_provider(self.embedding_model):
+			frappe.throw(_(NO_PROVIDER_MESSAGE))
 
 	def validate_pgvector_settings(self):
 		if self.knowledge_type != "pgvector":

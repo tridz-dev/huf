@@ -48,7 +48,7 @@ def get_embedding_options() -> dict:
 		p = by_name.get(m["provider"]) or {}
 		try:
 			m["model_id"] = effective_embedding_model(
-				m["model_name"], p.get("provider_name"), p.get("provider_brand")
+				m["model_name"], p.get("provider_name"), p.get("provider_brand"), p.get("api_base_url") or None
 			)
 		except EmbeddingModelError:
 			continue  # e.g. Anthropic: no embeddings, so never offered
