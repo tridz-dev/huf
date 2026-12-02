@@ -12,6 +12,10 @@ from huf.ai.tools import telegram_admin_spec, telegram_tool_spec
 from huf.ai.tools.integration.registry_entries import with_service as _with_service
 from huf.ai.tools.s3.registry import S3_TOOLS
 from huf.ai.tools.registry_defs.params import p as _p
+from huf.ai.tools.registry_defs.flow_builder_tools import (  # noqa: F401 (re-exported)
+	FLOW_BUILDER_DIAGNOSIS_TOOLS, FLOW_BUILDER_PUBLISH_TOOLS, FLOW_BUILDER_READ_TOOLS, FLOW_BUILDER_TEST_TOOLS,
+	FLOW_BUILDER_TOOLS, FLOW_BUILDER_WRITE_TOOLS, SOLUTION_ASSET_TOOLS, SOLUTION_MANIFEST_TOOLS,
+)
 from huf.ai.tools.registry_defs.side_effects import SIDE_EFFECT_NONE_TOOLS, SIDE_EFFECT_OVERRIDES, _with_side_effect, side_effect_classified  # noqa: F401,E501
 from huf.ai.tools.messaging.outbound_actions import flag_outbound as _flag_outbound
 from huf.ai.tools.channel_specs import CHANNEL_TOOLS, COMMERCE_TOOLS, HANDOFF_TOOLS, LMS_TOOLS  # noqa: F401 (re-exported)
@@ -2806,6 +2810,7 @@ ALL_INTEGRATION_TOOLS = (
 	+ ERPNEXT_REPORT_TOOLS
 	+ FRAPPE_GENERIC_TOOLS
 	+ BUILDER_TOOLS
+	+ FLOW_BUILDER_TOOLS
 	+ SSH_TOOLS
 	+ DOCKER_TOOLS
 	+ DOCUMENT_ARTIFACT_TOOLS
@@ -2841,6 +2846,4 @@ ALL_INTEGRATION_TOOLS = (
 	+ FRAPPE_CLOUD_TOOLS  # entries already declare service="frappe_cloud"
 )
 ALL_INTEGRATION_TOOLS = _flag_outbound((*ALL_INTEGRATION_TOOLS, *CHANNEL_TOOLS))
-
-
 ALL_INTEGRATION_TOOLS = _with_side_effect(ALL_INTEGRATION_TOOLS)
