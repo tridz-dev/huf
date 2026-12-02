@@ -250,6 +250,48 @@ ROUTES: tuple[Route, ...] = (
 		_ep("runs", "handle_resume_run", "run_id"),
 		scope="agents:run", action="runs:resume", tags=("runs",),
 		request_schema="ResumeRunRequest", response_schema="Run",
+		"GET", "/knowledge/sources", "listKnowledgeSources", "List knowledge sources the caller can read",
+		_ep_no_params("knowledge", "handle_list_sources"),
+		scope="knowledge:read", tags=("knowledge",),
+		query_params=("limit", "offset"), response_schema="KnowledgeSourceList",
+	),
+	Route(
+		"POST", "/knowledge/sources", "createKnowledgeSource", "Create a credential-free knowledge source",
+		_ep_no_params("knowledge", "handle_create_source"),
+		scope="knowledge:write", tags=("knowledge",),
+		request_schema="CreateKnowledgeSourceRequest", response_schema="KnowledgeSource",
+	),
+	Route(
+		"GET", "/knowledge/sources/{source_id}", "getKnowledgeSource", "Get one knowledge source",
+		_ep("knowledge", "handle_get_source", "source_id"),
+		scope="knowledge:read", tags=("knowledge",),
+		response_schema="KnowledgeSource",
+	),
+	Route(
+		"POST", "/knowledge/sources/{source_id}/imports", "startKnowledgeImport",
+		"Start a bulk import (Upload, Zip, Directory, S3 or SFTP)",
+		_ep("knowledge", "handle_start_import", "source_id"),
+		scope="knowledge:write", tags=("knowledge",),
+		request_schema="StartKnowledgeImportRequest", response_schema="KnowledgeImport",
+	),
+	Route(
+		"POST", "/knowledge/sources/{source_id}/search", "searchKnowledgeSource",
+		"Search one knowledge source",
+		_ep("knowledge", "handle_search_source", "source_id"),
+		scope="knowledge:read", tags=("knowledge",),
+		request_schema="SearchKnowledgeRequest", response_schema="KnowledgeSearchResult",
+	),
+	Route(
+		"GET", "/knowledge/imports/{import_id}", "getKnowledgeImport", "Import status and progress",
+		_ep("knowledge", "handle_get_import", "import_id"),
+		scope="knowledge:read", tags=("knowledge",),
+		query_params=("include_items", "limit", "offset"), response_schema="KnowledgeImport",
+	),
+	Route(
+		"POST", "/knowledge/imports/{import_id}/cancel", "cancelKnowledgeImport", "Cancel an active import",
+		_ep("knowledge", "handle_cancel_import", "import_id"),
+		scope="knowledge:write", tags=("knowledge",),
+		response_schema="KnowledgeImport",
 	),
 )
 

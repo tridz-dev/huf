@@ -120,6 +120,53 @@ SCHEMAS: dict[str, dict] = {
 			"input": {"type": ["object", "string"]},
 		},
 	},
+	"KnowledgeSource": {
+		"type": "object",
+		"properties": {"id": {"type": "string"}, "name": {"type": "string"}, "status": {"type": "string"}},
+		"additionalProperties": True,
+	},
+	"KnowledgeSourceList": {
+		"type": "object",
+		"properties": {
+			"sources": {"type": "array", "items": {"$ref": "#/components/schemas/KnowledgeSource"}},
+			"has_more": {"type": "boolean"},
+			"cursor": {"type": ["integer", "null"]},
+		},
+		"additionalProperties": True,
+	},
+	"CreateKnowledgeSourceRequest": {
+		"type": "object",
+		"required": ["source_name"],
+		"properties": {
+			"source_name": {"type": "string"},
+			"description": {"type": "string"},
+			"knowledge_type": {"type": "string", "enum": ["sqlite_fts", "sqlite_vec", "sqlite_hybrid"]},
+			"scope": {"type": "string", "enum": ["Site", "Workspace", "Agent", "Global"]},
+		},
+	},
+	"StartKnowledgeImportRequest": {
+		"type": "object",
+		"required": ["source_kind", "config"],
+		"properties": {
+			"source_kind": {"type": "string", "enum": ["Upload", "Zip", "Directory", "S3", "SFTP"]},
+			"config": {"type": "object", "additionalProperties": True},
+		},
+	},
+	"KnowledgeImport": {
+		"type": "object",
+		"properties": {
+			"id": {"type": "string"},
+			"status": {"type": "string"},
+			"progress": {"type": "number"},
+		},
+		"additionalProperties": True,
+	},
+	"SearchKnowledgeRequest": {
+		"type": "object",
+		"required": ["query"],
+		"properties": {"query": {"type": "string"}, "top_k": {"type": "integer"}},
+	},
+	"KnowledgeSearchResult": {"type": "object", "additionalProperties": True},
 	"CreateConversationRequest": {
 		"type": "object",
 		"required": ["agent_id"],
