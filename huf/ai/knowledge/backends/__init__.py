@@ -16,6 +16,16 @@ from typing import Any
 import frappe
 from frappe import _
 
+from huf.ai.knowledge.filters import (  # noqa: F401  (re-exported for backends)
+	LEGACY_EQUALITY,
+	FilterCapabilities,
+	FilterSpec,
+	InvalidFilterError,
+	UnsupportedFilterError,
+	check_supported,
+	combine_scope,
+)
+
 # Built-in backend registry. Hooked backends are merged on top per request.
 _BUILTIN_BACKENDS = {
 	"sqlite_fts": "huf.ai.knowledge.backends.sqlite_fts.SQLiteFTSBackend",
@@ -34,6 +44,7 @@ _SAFE_FILTER_KEY = re.compile(r"^[A-Za-z0-9_]+$")
 
 def validate_filter_key(key: str) -> str:
 	"""Validate metadata filter keys before they are interpolated into SQL JSON paths."""
+	key = key if isinstance(key, str) else None
 	if not _SAFE_FILTER_KEY.match(key or ""):
 		raise ValueError(f"Invalid filter key: {key!r}")
 	return key
@@ -91,6 +102,40 @@ class KnowledgeBackend(ABC):
 	def get_stats(self) -> dict[str, Any]:
 		"""Get backend statistics (chunk count, size, etc.)."""
 		pass
+
+	def filter_capabilities(self) -> FilterCapabilities:
+		"""Advertise which metadata filters this backend honours.
+
+		Default is the legacy contract: flat equality only. Override to widen
+		(or return ``NO_FILTERS`` when filters are ignored).
+		"""
+		return LEGACY_EQUALITY
+
+	def supports_filters(self) -> bool:
+		return self.filter_capabilities().supports_filters
+
+	def supports_hybrid_search(self) -> bool:
+		return False
+
+	def search_with_filter(
+		self,
+		query: str,
+		top_k: int = 5,
+		spec: Any = None,
+		scope: Any = None,
+	) -> list[ChunkResult]:
+		"""Search with a typed filter and an optional mandatory ``scope``.
+
+		``scope`` (permission/tenant restrictions) is AND-ed with the user ``spec`` and
+		can never be widened by it. Filters the backend cannot honour raise
+		``UnsupportedFilterError``; they are never silently dropped. The default
+		implementation serves flat-equality combinations through ``search(filters=...)``.
+		"""
+		combined = combine_scope(scope, spec)
+		check_supported(combined, self.filter_capabilities(), type(self).__name__)
+		if not combined.is_flat_equality():
+			raise UnsupportedFilterError(f"{type(self).__name__} only supports flat equality filters")
+		return self.search(query, top_k=top_k, filters=combined.to_flat_dict() or None)
 
 	def get_chunks(
 		self, input_id: str, start: int = 0, limit: int = 20

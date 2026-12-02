@@ -1,9 +1,12 @@
 """Knowledge search tool for agent use."""
 
-import frappe
+import json
 from typing import Optional
 
+import frappe
+
 from huf.ai.gateways.safety import CITATION_RULE, untrusted_preamble, wrap_untrusted
+from .filters import FilterSpec, InvalidFilterError, UnsupportedFilterError, check_supported
 from .retriever import knowledge_search, get_search_diagnostics
 
 
@@ -110,10 +113,37 @@ Always cite the source when using information from search results.""",
 				"fieldname": "filters",
 				"type": "json",
 				"required": False,
-				"description": "Optional dictionary of metadata filters (e.g. {\"author\": \"safwan\"}). Keys can match columns or custom metadata fields.",
+				"description": (
+					"Optional metadata filters. Simple form: {\"author\": \"safwan\"} (all keys must equal). "
+					"Typed form: {\"and\": [{\"field\": \"year\", \"op\": \"gte\", \"value\": 2024}, "
+					"{\"not\": {\"field\": \"status\", \"op\": \"eq\", \"value\": \"draft\"}}]}. "
+					"Operators: eq, ne, in, nin, gt, gte, lt, lte, between ([lo, hi]), exists (bool), contains (substring). "
+					"Combine with and / or / not (max depth 4, 50 conditions). Not every backend supports every operator; "
+					"unsupported filters return an error."
+				),
 			},
 		],
 	}
+
+
+def _unsupported_filter_message(spec, source_names):
+	"""Return an error string when any target source's backend cannot honour ``spec``."""
+	import frappe
+
+	from huf.ai.knowledge.backends import get_backend
+
+	for name in source_names:
+		try:
+			ktype = frappe.db.get_value("Knowledge Source", name, "knowledge_type")
+			if not ktype:
+				continue
+			backend = get_backend(ktype)()
+			check_supported(spec, backend.filter_capabilities(), ktype)
+		except UnsupportedFilterError as e:
+			return f"The filter is not supported for knowledge source '{name}': {e}"
+		except Exception:
+			continue
+	return None
 
 
 def handle_knowledge_search(
@@ -145,12 +175,16 @@ def handle_knowledge_search(
 	# Knowledge Source; the agent linkage alone is not sufficient to bypass
 	# permission checks.
 	try:
+		try:
+			spec = FilterSpec.parse(filters)
+		except InvalidFilterError as e:
+			return f"Error: invalid filters: {e}"
 		if isinstance(filters, str):
-			import json
-			try:
-				filters = json.loads(filters)
-			except json.JSONDecodeError:
-				filters = None
+			filters = json.loads(filters) if filters.strip() else None
+		if not spec.is_empty:
+			unsupported = _unsupported_filter_message(spec, target_sources)
+			if unsupported:
+				return f"Error: {unsupported}"
 
 		results = knowledge_search(
 			query=query,
