@@ -212,6 +212,10 @@ def knowledge_search(
 	Always runs with the caller's permissions and always logs without an agent:
 	a client cannot pick the logged agent, skip permissions or skip logging.
 	"""
+	if isinstance(knowledge_sources, str):
+		knowledge_sources = frappe.parse_json(knowledge_sources)
+	if isinstance(filters, str):
+		filters = frappe.parse_json(filters)
 	names = [knowledge_source] if knowledge_source else list(knowledge_sources or [])
 	for name in names:
 		require_permission(frappe.has_permission("Knowledge Source", "read", name), "Not permitted to read this Knowledge Source")
