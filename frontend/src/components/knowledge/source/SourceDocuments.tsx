@@ -177,7 +177,7 @@ export function SourceDocuments({
   return (
     <>
       <ResourceList label="Documents">
-        {slot}
+        {slot && <ResourceListSlot>{slot}</ResourceListSlot>}
         {selectable && rows.length > 0 && (
           <ResourceListSlot>
             <div className="flex items-center gap-3 border-b border-line px-4 py-2 text-meta text-steel">

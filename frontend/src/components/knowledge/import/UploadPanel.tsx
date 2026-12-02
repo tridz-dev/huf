@@ -3,6 +3,7 @@ import { FileArchive, FileText, Upload, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
+import { ProgressAnnouncer } from '@/components/a11y/ProgressAnnouncer';
 import { cn } from '@/lib/utils';
 import { MAX_FILE_MB, formatSize, isZip, stageFiles, type StagedFile } from './importHelpers';
 
@@ -23,8 +24,15 @@ export function UploadPanel({ staged, allowedExtensions, maxMb = MAX_FILE_MB, di
     onChange([...staged, ...stageFiles(Array.from(list), allowedExtensions, staged)]);
   };
 
+  const uploading = staged.filter((x) => x.progress !== undefined && !x.uploaded && !x.failed && !x.rejected);
+  const ok = staged.filter((x) => x.uploaded).length;
+  const bad = staged.filter((x) => x.failed || x.rejected).length;
+  const doneText = staged.length > 0 && uploading.length === 0 && (ok > 0 || bad > 0)
+    ? `${ok} ${ok === 1 ? 'file' : 'files'} ready${bad > 0 ? `, ${bad} failed` : ''}.` : undefined;
+  const percent = uploading.length ? Math.round(uploading.reduce((a, x) => a + (x.progress ?? 0), 0) / uploading.length) : undefined;
   return (
     <div className="space-y-3">
+      <ProgressAnnouncer label="Uploading files" percent={percent} doneText={doneText} />
       <div
         data-testid="upload-dropzone"
         className={cn(
@@ -34,7 +42,7 @@ export function UploadPanel({ staged, allowedExtensions, maxMb = MAX_FILE_MB, di
         )}
         role="button"
         tabIndex={disabled ? -1 : 0}
-        aria-label="Choose files to upload, or drop files here"
+        aria-label="Drop files anywhere here, or choose files"
         onClick={() => inputRef.current?.click()}
         onKeyDown={(e) => {
           if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
@@ -95,7 +103,7 @@ export function UploadPanel({ staged, allowedExtensions, maxMb = MAX_FILE_MB, di
                   ) : s.uploaded ? (
                     <p className="text-xs text-good">Ready · {formatSize(s.file.size)}</p>
                   ) : s.progress !== undefined ? (
-                    <Progress value={s.progress} className="mt-1 h-1" />
+                    <Progress value={s.progress} aria-label={`Uploading ${s.file.name}`} className="mt-1 h-1" />
                   ) : (
                     <p className="text-xs text-steel-soft">
                       {formatSize(s.file.size)}
