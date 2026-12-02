@@ -1,5 +1,6 @@
 """Capability handshake on GET /me (bench-less unit tests)."""
 
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -77,3 +78,11 @@ def test_api_version_constant_matches_contract():
 def test_legacy_auth_flags_remain_advertised(flag):
 	# Regression guard: removing these would break existing device-secret clients.
 	assert flag in identity.FEATURES
+
+
+def test_auth_matrix_documents_every_advertised_feature():
+	# Docs drift guard: each flag served by GET /me must be listed in the auth matrix.
+	doc = Path(__file__).resolve().parents[4] / "docs" / "developer" / "auth-matrix.md"
+	text = doc.read_text(encoding="utf-8")
+	for feature in identity.FEATURES:
+		assert f"`{feature}`" in text
