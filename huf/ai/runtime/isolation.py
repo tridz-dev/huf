@@ -41,7 +41,7 @@ TIER_VALUES = tuple(t.value for t in Tier)
 DEFAULT_TIER = Tier.RESTRICTED
 
 PROVIDERS = ("local_python", "ssh", "docker_local", "docker_remote", "desktop")
-IMPLEMENTED_PROVIDERS = ("local_python", "ssh")
+IMPLEMENTED_PROVIDERS = ("local_python", "ssh", "docker_local")
 DEFAULT_PROVIDER = "local_python"
 
 KIND_PYTHON = "python"

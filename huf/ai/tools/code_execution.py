@@ -624,7 +624,19 @@ def _dispatch(
 	# 5/6. Snapshot + code hash (raw code is never stored on the audit row).
 	from huf.ai.runtime.isolation import KIND_PYTHON, assert_tier
 
-	assert_tier(profile, KIND_PYTHON, context={"tool": "code_execution"})
+	from huf.ai.runtime.isolation import KIND_SANDBOX_CONTAINER
+
+	is_container = (getattr(profile, "provider", None) or "") == "docker_local"
+	if is_container:
+		from huf.ai.runtime.providers.docker_local import provider_enabled
+
+		if not provider_enabled():
+			frappe.throw("The docker_local provider is disabled on this site.", frappe.PermissionError)
+	assert_tier(
+		profile,
+		KIND_SANDBOX_CONTAINER if is_container else KIND_PYTHON,
+		context={"tool": "code_execution"},
+	)
 	snapshot = _build_profile_snapshot(profile)
 	if wall_cap_s:
 		# A Flow step may ask for less time than its profile allows, never more.
@@ -1150,17 +1162,22 @@ def _run_job(
 		mount_dir = None
 
 	try:
-		result: ExecutionResult = run_sandboxed(
-			code,
-			limits=limits,
-			scratch_dir=mount_dir,
-			allowed_modules=allowed_modules,
-			broker_handler=broker_handler,
-			broker_thread_start=broker_handler.thread_start,
-			broker_thread_end=broker_handler.thread_end,
-			inputs=(inputs or {}) if flow_ref else None,
-			capture_result=bool(flow_ref),
-		)
+		if (profile_snapshot or {}).get("provider") == "docker_local":
+			result: ExecutionResult = _run_in_provider(
+				"docker_local", call.name, code, profile_snapshot, limits, allowed_modules
+			)
+		else:
+			result = run_sandboxed(
+				code,
+				limits=limits,
+				scratch_dir=mount_dir,
+				allowed_modules=allowed_modules,
+				broker_handler=broker_handler,
+				broker_thread_start=broker_handler.thread_start,
+				broker_thread_end=broker_handler.thread_end,
+				inputs=(inputs or {}) if flow_ref else None,
+				capture_result=bool(flow_ref),
+			)
 		_apply_result(
 			call, result, max_output, broker_calls=broker_handler.call_counts, flow=bool(flow_ref)
 		)
@@ -1183,6 +1200,23 @@ def _run_job(
 			shutil.rmtree(scratch_dir, ignore_errors=True)
 		if flow_scratch is not None:
 			_remove_flow_scratch(flow_scratch)
+
+
+def _run_in_provider(
+	provider_name: str, run_id: str, code: str, snapshot: dict, limits: dict, allowed_modules: list
+) -> ExecutionResult:
+	"""Run via a non-default SandboxProvider (T01-PR10); fails closed, never falls back."""
+	from huf.ai.runtime.providers import SandboxRequest, get_provider
+
+	request = SandboxRequest(
+		run_id=run_id.replace(" ", "-"),
+		code=code,
+		limits=limits,
+		allowed_modules=allowed_modules,
+		network_policy=snapshot.get("network_policy"),
+		needs_broker=bool(snapshot.get("permissions")),
+	)
+	return get_provider(provider_name).run(request)
 
 
 def _apply_result(
