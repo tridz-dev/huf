@@ -2533,6 +2533,71 @@ FLOW_BUILDER_TEST_TOOLS = [
 	},
 ]
 
+SOLUTION_ASSET_TOOLS = [
+	{
+		"tool_name": "propose_procedure",
+		"description": (
+			"Preview turning a flow (flow_id) or a finished agent run (agent_run) into a deterministic Draft procedure. "
+			"Read-only; says why a flow cannot be converted."
+		),
+		"function_path": "huf.ai.tools.hub.solution_assets.propose_procedure",
+		"category": "Flow Builder",
+		"parameters": [
+			_p("flow_id", description="Flow id (use this or agent_run)"),
+			_p("agent_run", description="Agent run id (use this or flow_id)"),
+		],
+	},
+	{
+		"tool_name": "create_procedure_from_proposal",
+		"description": (
+			"Create the Draft procedure for a proposal from propose_procedure. confirm=false (default) previews. "
+			"Never activates it; returns the validation check result."
+		),
+		"function_path": "huf.ai.tools.hub.solution_assets.create_procedure_from_proposal",
+		"category": "Flow Builder",
+		"parameters": [
+			_p("flow_id", description="Flow id (use this or agent_run)"),
+			_p("agent_run", description="Agent run id (use this or flow_id)"),
+			_p("procedure_id", description="Optional procedure id"),
+			_p("procedure_name", description="Optional name (agent run source)"),
+			_p("procedure_graph", type="object", description="Optional edited graph from the proposal (agent run source)"),
+			_p("confirm", type="boolean", description="true = create; false (default) = preview"),
+		],
+	},
+	{
+		"tool_name": "draft_skill",
+		"description": (
+			"Create a Draft skill from instructions and existing tools. Skills hold text and tool names only, never code. "
+			"confirm=false (default) previews."
+		),
+		"function_path": "huf.ai.tools.hub.solution_assets.draft_skill",
+		"category": "Flow Builder",
+		"parameters": [
+			_p("name", required=True, description="Skill title"),
+			_p("instructions", required=True, description="What the skill tells the agent to do"),
+			_p("tools", type="array", description="Existing tool names to attach"),
+			_p("description", description="Short description"),
+			_p("confirm", type="boolean", description="true = create; false (default) = preview"),
+		],
+	},
+	{
+		"tool_name": "propose_eval_cases",
+		"description": (
+			"Make regression test cases for a flow or agent as data (input plus pass/fail criteria). Saved only when "
+			"you name an existing evaluation dataset and pass confirm=true."
+		),
+		"function_path": "huf.ai.tools.hub.solution_assets.propose_eval_cases",
+		"category": "Flow Builder",
+		"parameters": [
+			_p("flow_id", description="Flow id (use this or agent)"),
+			_p("agent", description="Agent name (use this or flow_id)"),
+			_p("n", type="integer", description="How many cases (default 5, max 20)"),
+			_p("dataset", description="Existing evaluation dataset to save into"),
+			_p("confirm", type="boolean", description="true = save into dataset; false (default) = preview"),
+		],
+	},
+]
+
 # ---------------------------------------------------------------------------
 # Desktop Workspace Tools — file and command execution in the Huf Desktop
 # context. These tools are injected only when the run is pinned to a live
@@ -2988,6 +3053,7 @@ ALL_INTEGRATION_TOOLS = (
 	+ FLOW_BUILDER_READ_TOOLS
 	+ FLOW_BUILDER_WRITE_TOOLS
 	+ FLOW_BUILDER_TEST_TOOLS
+	+ SOLUTION_ASSET_TOOLS
 	+ SSH_TOOLS
 	+ DOCKER_TOOLS
 	+ DOCUMENT_ARTIFACT_TOOLS
