@@ -5,6 +5,7 @@ import { RunFlowDialog } from './RunFlowDialog';
 
 const getFlowDefinition = vi.fn();
 const getLastWebhookRequest = vi.fn();
+vi.mock('@/services/flowDebugApi', () => ({ getDebugSteps: vi.fn().mockResolvedValue([]), getBreakpoints: vi.fn().mockResolvedValue([]), getDebugSnapshot: vi.fn(), setBreakpoint: vi.fn(), continueFromBreakpoint: vi.fn(), rewindRun: vi.fn() }));
 vi.mock('@/services/flowApi', () => ({ getFlowDefinition: (...a: unknown[]) => getFlowDefinition(...a) }));
 vi.mock('@/services/flow/triggerApi', () => ({ getLastWebhookRequest: (...a: unknown[]) => getLastWebhookRequest(...a) }));
 
@@ -118,5 +119,28 @@ describe('RunFlowDialog', () => {
     fireEvent.change(box, { target: { value: '{"name": "Grace", "amount": 5}' } });
     fireEvent.click(screen.getByTestId('flow-json-run-payload-toggle'));
     expect(await screen.findByLabelText('Name')).toHaveValue('Grace');
+  });
+
+  it('opens the inspector when a test run reports its run id, and closes as before otherwise', async () => {
+    getFlowDefinition.mockResolvedValue(definition([webhook]));
+    const onOpenChange = vi.fn();
+    const onRun = vi.fn().mockResolvedValue({ flowRunId: 'run-9' });
+    render(<RunFlowDialog open flowId="flow-1" onOpenChange={onOpenChange} onRun={onRun} />);
+    const start = await screen.findByTestId('flow-run-start');
+    await waitFor(() => expect(start).not.toBeDisabled());
+    fireEvent.click(start);
+    expect(await screen.findByTestId('variable-inspector')).toBeTruthy();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  });
+
+  it('closes without an inspector when no run id is reported', async () => {
+    getFlowDefinition.mockResolvedValue(definition([webhook]));
+    const onOpenChange = vi.fn();
+    render(<RunFlowDialog open flowId="flow-1" onOpenChange={onOpenChange} onRun={vi.fn().mockResolvedValue(undefined)} />);
+    const start = await screen.findByTestId('flow-run-start');
+    await waitFor(() => expect(start).not.toBeDisabled());
+    fireEvent.click(start);
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(screen.queryByTestId('variable-inspector')).toBeNull();
   });
 });

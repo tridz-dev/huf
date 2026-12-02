@@ -15,6 +15,7 @@ import { getFlowDefinition } from '@/services/flowApi';
 import { getLastWebhookRequest } from '@/services/flow/triggerApi';
 import { describeJsonProblem } from '@/lib/flow-run/jsonErrors';
 import { parsePayload, readLastPayload, rememberPayload, RUN_MODE_BUTTON, type RunMode } from '@/lib/flow-run/flowRunPayload';
+import { VariableInspectorDrawer } from './debug/VariableInspectorDrawer';
 import { isEmbedPath } from '@/embed/bridge';
 import { hasData, payloadFromForm, runFormFields, valuesFromPayload, type RunField, type RunFormValues } from '@/lib/flow-run/runForm';
 
@@ -24,7 +25,7 @@ interface RunFlowDialogProps {
   flowName?: string;
   onOpenChange: (open: boolean) => void;
   /** Starts the run with the parsed payload and the chosen mode. Resolve when the run has been reported. */
-  onRun: (payload: Record<string, unknown>, mode: RunMode) => Promise<void>;
+  onRun: (payload: Record<string, unknown>, mode: RunMode) => Promise<void | { flowRunId?: string | null }>;
   /** Embed only: a test run is the only choice (no "Run for real"). */
   testOnly?: boolean;
 }
@@ -76,6 +77,7 @@ export function RunFlowDialog({ open, flowId, flowName, onOpenChange, onRun, tes
   const [note, setNote] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [debugRunId, setDebugRunId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open || !flowId) return;
@@ -152,8 +154,14 @@ export function RunFlowDialog({ open, flowId, flowName, onOpenChange, onRun, tes
     setRunning(true);
     try {
       rememberPayload(flowId, text);
-      await onRun(parsed.value, mode);
-      onOpenChange(false);
+      const started = await onRun(parsed.value, mode);
+      const runId = mode === 'test' && started && typeof started === 'object' ? started.flowRunId : null;
+      if (runId) {
+        // Keep the dialog's flow context and open the inspector on the new test run.
+        setDebugRunId(runId);
+      } else {
+        onOpenChange(false);
+      }
     } finally {
       setRunning(false);
     }
@@ -201,6 +209,7 @@ export function RunFlowDialog({ open, flowId, flowName, onOpenChange, onRun, tes
   );
 
   return (
+    <>
     <Dialog open={open} onOpenChange={(next) => !running && onOpenChange(next)}>
       <DialogScrollContent
         className="sm:max-w-[560px]"
@@ -313,5 +322,12 @@ export function RunFlowDialog({ open, flowId, flowName, onOpenChange, onRun, tes
         </DialogScrollFooter>
       </DialogScrollContent>
     </Dialog>
+    <VariableInspectorDrawer
+      open={debugRunId !== null}
+      onOpenChange={(next) => { if (!next) { setDebugRunId(null); onOpenChange(false); } }}
+      flowId={flowId}
+      flowRunId={debugRunId}
+    />
+    </>
   );
 }
