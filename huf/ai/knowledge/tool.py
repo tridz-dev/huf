@@ -3,6 +3,7 @@
 import frappe
 from typing import Optional
 
+from huf.ai.knowledge.citations.prompt import CITE_INSTRUCTION, NO_COVERAGE, passage_label
 from huf.ai.gateways.safety import CITATION_RULE, untrusted_preamble, wrap_untrusted
 from .citations import MAX_PERSISTED, reserve_citations
 from .scope import apply_scope, current_run_scope
@@ -196,6 +197,7 @@ def handle_knowledge_search(
 				msg = f"No relevant results found for your query in '{knowledge_source}'."
 			else:
 				msg = f"No relevant results found for your query across sources: {', '.join(target_sources)}."
+			msg += "\n\n" + NO_COVERAGE
 			diagnostics = get_search_diagnostics(target_sources, errored={e["source"]: e["reason"] for e in search_errors})
 			if diagnostics:
 				diag = diagnostics[0]
@@ -221,11 +223,11 @@ def handle_knowledge_search(
 		else:
 			output.append(f"Search results across sources: {', '.join(target_sources)}")
 		output.append(untrusted_preamble() + " " + CITATION_RULE)
-		output.append("Cite a result inline with its number in square brackets, for example [1].")
+		output.append(CITE_INSTRUCTION)
 		output.append("")
 
 		for citation, result in zip(citations, results, strict=False):
-			output.append(f"## Result {citation['n']}")
+			output.append(f"## {passage_label(citation['n'], result.get('title'))}")
 			output.append(f"Score: {result['score']:.3f}")
 			output.append(
 				wrap_untrusted(
