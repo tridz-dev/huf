@@ -178,6 +178,7 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 		finally:
 			if owns_lock:
 				frappe.cache().delete(lock_key)
+				owns_lock = False
 
 	except Exception as e:
 		if reindex_on_edit.is_edit_conflict(e):
