@@ -15,13 +15,12 @@ const probe = vi.hoisted(() => vi.fn());
 vi.mock('@/services/knowledge/problemsApi', () => ({ testConnection: probe }));
 
 let formRef: ReturnType<typeof useForm> | null = null;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function Harness() {
   const form = useForm({ defaultValues: CREATE_SOURCE_DEFAULTS });
   formRef = form as never;
   return (
     <MemoryRouter>
-      <FormProvider {...(form as any)}>
+      <FormProvider {...form}>
         <SearchSetup />
       </FormProvider>
     </MemoryRouter>
