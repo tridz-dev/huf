@@ -159,6 +159,7 @@ class TestEmbeddingModelIds(unittest.TestCase):
 			self.assertTrue(emi.needs_provider("text-embedding-3-small"))
 			self.assertTrue(emi.needs_provider("BAAI/bge-m3"))
 		self.assertFalse(emi.needs_provider(None))
+		self.assertFalse(emi.needs_provider("ollama/nomic-embed-text"))  # site-config Ollama fallback
 
 
 class TestSaveTimeProviderCheck(unittest.TestCase):

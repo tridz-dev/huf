@@ -34,6 +34,7 @@ describe('embeddingProviderProblem', () => {
     expect(embeddingProviderProblem('sqlite_hybrid', 'm', 'Google')).toBeNull();
     expect(embeddingProviderProblem('sqlite_fts', 'm', '')).toBeNull();
     expect(embeddingProviderProblem('sqlite_hybrid', '', '')).toBeNull();
+    expect(embeddingProviderProblem('sqlite_hybrid', 'ollama/nomic-embed-text', '')).toBeNull();
   });
 });
 

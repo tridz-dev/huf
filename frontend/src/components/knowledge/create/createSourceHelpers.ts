@@ -55,6 +55,8 @@ export const NO_PROVIDER_MESSAGE = 'Choose an AI provider for this embedding mod
 
 /** A model without a provider is sent to the wrong service, so Smart search needs both. */
 export function embeddingProviderProblem(type: string | undefined, model: string, provider: string | undefined): string | null {
+  // A local Ollama model needs no provider: the server falls back to the site's ollama_api_base.
+  if (/^ollama(_chat)?\//i.test(model.trim())) return null;
   return isSmartSearch(type) && model.trim() && !provider?.trim() ? NO_PROVIDER_MESSAGE : null;
 }
 
