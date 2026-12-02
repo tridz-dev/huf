@@ -86,6 +86,8 @@ BUILDER_TOOL_NAMES = (
     "create_flow_draft",
     "update_flow_draft",
     "fork_flow_to_draft",
+    "generate_flow_test_payload",
+    "dry_run_flow",
     "resolve_recent_resource",
     "erpnext_list_reports",
     "test_gateway_health",

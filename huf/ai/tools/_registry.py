@@ -2502,6 +2502,37 @@ FLOW_BUILDER_WRITE_TOOLS = [
 	},
 ]
 
+FLOW_BUILDER_TEST_TOOLS = [
+	{
+		"tool_name": "generate_flow_test_payload",
+		"description": (
+			"Make sample trigger payloads (typical, minimal, edge) for a flow from its trigger and DocType fields. "
+			"Same flow gives the same payloads. Read-only."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.generate_flow_test_payload",
+		"category": "Flow Builder",
+		"parameters": [
+			_p("flow_id", required=True, description="Flow id"),
+			_p("scenarios", type="integer", description="How many payloads, 1 to 5 (default 3)"),
+		],
+	},
+	{
+		"tool_name": "dry_run_flow",
+		"description": (
+			"Run a flow in TEST mode only. Sends and changes are simulated and flagged; reads use real data under your "
+			"permissions. Returns a per-node trace. Approval steps pause the run and are reported, never approved. "
+			"Needs a finished flow. Limited runs per hour."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.dry_run_flow",
+		"category": "Flow Builder",
+		"parameters": [
+			_p("flow_id", required=True, description="Flow id"),
+			_p("payload", type="object", description="Trigger payload (see generate_flow_test_payload)"),
+			_p("wait", type="boolean", description="true (default) = wait for the run to finish or pause"),
+		],
+	},
+]
+
 # ---------------------------------------------------------------------------
 # Desktop Workspace Tools — file and command execution in the Huf Desktop
 # context. These tools are injected only when the run is pinned to a live
@@ -2956,6 +2987,7 @@ ALL_INTEGRATION_TOOLS = (
 	+ BUILDER_TOOLS
 	+ FLOW_BUILDER_READ_TOOLS
 	+ FLOW_BUILDER_WRITE_TOOLS
+	+ FLOW_BUILDER_TEST_TOOLS
 	+ SSH_TOOLS
 	+ DOCKER_TOOLS
 	+ DOCUMENT_ARTIFACT_TOOLS

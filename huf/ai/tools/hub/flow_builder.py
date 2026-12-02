@@ -108,6 +108,37 @@ def validate_flow_draft(flow_id=None, mode="publish", **_kwargs):
 	return build_validation_report(doc, graph, mode)
 
 
+def generate_flow_test_payload(flow_id=None, scenarios=None, **_kwargs):
+	"""Sample trigger payloads (typical, minimal, edge) for a flow, built from its trigger and DocType fields. Read-only."""
+	from huf.ai.flow.builder import testing
+
+	_require_flow_builder()
+	doc = _readable_flow(flow_id)
+	graph = frappe.parse_json(doc.definition_json) if doc.definition_json else {}
+	count = testing.DEFAULT_SCENARIOS if scenarios in (None, "") else _as_count(scenarios)
+	return testing.generate_payloads(doc, graph if isinstance(graph, dict) else {}, count)
+
+
+def dry_run_flow(flow_id=None, payload=None, wait=True, **_kwargs):
+	"""Run a flow in TEST mode only: sends and changes are simulated, reads use real data under your permissions.
+
+	There is no mode argument. Approval steps pause the run and are reported, never approved here.
+	"""
+	from huf.ai.flow.builder import testing
+
+	_require_flow_builder()
+	doc = _readable_flow(flow_id)
+	graph = frappe.parse_json(doc.definition_json) if doc.definition_json else {}
+	return testing.dry_run(doc, graph if isinstance(graph, dict) else {}, payload, wait=_as_bool(True if wait is None else wait))
+
+
+def _as_count(value) -> int:
+	try:
+		return int(value)
+	except (TypeError, ValueError):
+		frappe.throw(_("scenarios must be a number"), frappe.ValidationError)
+
+
 def _readable_flow(flow_id):
 	from huf.ai.flow.app_scope.api_guards import guard_flow
 
