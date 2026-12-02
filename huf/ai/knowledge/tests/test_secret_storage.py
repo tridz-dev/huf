@@ -56,6 +56,17 @@ class TestSplitJoin(unittest.TestCase):
 		self.assertTrue(server_change_keeps_secret(other, old))
 
 
+class TestFormDefaultsAreNotAServerMove(unittest.TestCase):
+	def test_default_or_blank_host_filled_in_by_the_form_is_not_a_move(self):
+		old = json.dumps({"pinecone_api_key": "sk-real"})
+		blank = json.dumps({"pinecone_api_key": PLACEHOLDER, "pinecone_host": ""})
+		self.assertFalse(server_change_keeps_secret(blank, old))
+		old = json.dumps({"weaviate_api_key": "sk-real"})
+		dflt = json.dumps({"weaviate_api_key": PLACEHOLDER, "weaviate_host": "localhost"})
+		self.assertFalse(server_change_keeps_secret(dflt, old, {"weaviate_host": "localhost"}))
+		self.assertTrue(server_change_keeps_secret(json.dumps({"weaviate_api_key": PLACEHOLDER, "weaviate_host": "evil.example"}), old, {"weaviate_host": "localhost"}))
+
+
 class TestTypedProbeNeverSendsPlaceholder(unittest.TestCase):
 	def test_placeholder_key_is_blanked_before_probe(self):
 		seen = {}

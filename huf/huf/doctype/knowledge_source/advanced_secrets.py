@@ -57,9 +57,19 @@ def before_validate(doc) -> None:
 		before = doc.get_doc_before_save()
 		if before is not None:
 			old_full = join_secrets(before.advanced_config, load_secrets(before.name))
-	if server_change_keeps_secret(doc.advanced_config, old_full):
+	if server_change_keeps_secret(doc.advanced_config, old_full, _schema_defaults(doc.knowledge_type)):
 		frappe.throw(_(CHANGE_SERVER_MESSAGE))
 	doc.advanced_config = merge_placeholders(doc.advanced_config, old_full)
+
+
+def _schema_defaults(knowledge_type) -> dict:
+	try:
+		from huf.ai.knowledge.backends import get_backend
+
+		schema = get_backend(knowledge_type).get_advanced_config_schema()
+	except Exception:  # noqa: BLE001 - an unknown type has no defaults
+		return {}
+	return {e["key"]: e.get("default") for e in schema if isinstance(e, dict) and "key" in e}
 
 
 def before_save(doc) -> None:
