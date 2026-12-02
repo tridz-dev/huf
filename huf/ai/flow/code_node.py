@@ -27,9 +27,6 @@ The pure helpers (``code_nodes``, ``fingerprint``, ``error_text`` ...) do not to
 from __future__ import annotations
 
 import json
-import os
-import shutil
-import time
 
 import frappe
 from frappe import _
@@ -37,6 +34,18 @@ from frappe.utils import add_to_date, get_datetime, now_datetime
 
 from huf.ai.flow.support.results.code_node_result import DEFAULT_TIMEOUT_S, error_text, output_from_call  # noqa: F401
 from huf.ai.flow.support.pii import log_flow_error
+from huf.ai.flow.support.results.code_node_scratch import SCRATCH_MAX_AGE_S, purge_scratch  # noqa: F401
+from huf.ai.flow.support.results.code_node_language import (  # noqa: F401
+	JS_PROFILE_NEEDS_CONTAINER,
+	JS_PROVIDER,
+	JS_SWITCH_OFF,
+	LANGUAGE_JAVASCRIPT,
+	LANGUAGE_PYTHON,
+	LANGUAGES,
+	js_profile_problem,
+	js_switch_on,
+	language_of,
+)
 
 NODE_TYPE = "code.run"
 EXECUTE_CAPABILITY = "flows.execute_code"
@@ -49,20 +58,6 @@ MAX_CODE_BYTES = 64 * 1024
 MAX_CODE_RUNS_PER_FLOW_RUN = 20
 #: How long a run waits for a worker to pick a queued step up (on top of the step's own wall limit).
 QUEUE_GRACE_S = 300
-#: A scratch folder older than this is a leftover (the step removes its own on every outcome).
-SCRATCH_MAX_AGE_S = 24 * 3600
-
-#: Languages a step may be written in. Python is the default (a step without ``language`` is Python).
-LANGUAGE_PYTHON = "python"
-LANGUAGE_JAVASCRIPT = "javascript"
-LANGUAGES = (LANGUAGE_PYTHON, LANGUAGE_JAVASCRIPT)
-#: A JavaScript step only runs in the hardened Docker provider (no in-process JS sandbox exists).
-JS_PROVIDER = "docker_local"
-
-JS_SWITCH_OFF = _(
-	"JavaScript code is turned off on this server. A server administrator has to turn it on first."
-)
-JS_PROFILE_NEEDS_CONTAINER = _("A JavaScript step needs an execution profile that uses the docker_local provider.")
 
 SERVER_SWITCH_OFF = _(
 	"Code execution is turned off on this server. A server administrator has to turn it on first."
@@ -90,19 +85,6 @@ def setting_on() -> bool:
 		return False
 
 
-def js_switch_on() -> bool:
-	"""The site config switch ``huf_js_execution_enabled`` (default off) for JavaScript steps."""
-	from huf.ai.tools.code_execution import _is_js_enabled
-
-	return _is_js_enabled()
-
-
-def language_of(config) -> str:
-	"""The language of a step's config: ``python`` unless it says otherwise."""
-	value = config.get("language") if isinstance(config, dict) else None
-	return value if value else LANGUAGE_PYTHON
-
-
 def switch_problem(language: str = LANGUAGE_PYTHON) -> str | None:
 	"""Why code cannot be published or run right now, or None when the switches are on.
 
@@ -114,14 +96,6 @@ def switch_problem(language: str = LANGUAGE_PYTHON) -> str | None:
 		return str(SETTING_OFF)
 	if language == LANGUAGE_JAVASCRIPT and not js_switch_on():
 		return str(JS_SWITCH_OFF)
-	return None
-
-
-def js_profile_problem(profile_name) -> str | None:
-	"""A plain sentence when a JavaScript step cannot use ``profile_name`` (it must be docker_local)."""
-	provider = frappe.db.get_value("Execution Profile", profile_name, "provider") if profile_name else None
-	if provider != JS_PROVIDER:
-		return str(JS_PROFILE_NEEDS_CONTAINER)
 	return None
 
 
@@ -501,30 +475,6 @@ def sweep_code_waits(now=None) -> list[str]:
 		except Exception:
 			log_flow_error(frappe.get_traceback(), f"Flow code wait sweep: {name}")
 	return touched
-
-
-# ---------------------------------------------------------------------------
-# Scratch folders
-# ---------------------------------------------------------------------------
-
-
-def purge_scratch(now_ts: float | None = None, max_age_s: int = SCRATCH_MAX_AGE_S) -> list[str]:
-	"""Scheduler entry (daily): delete scratch folders older than a day (leftovers of a killed worker)."""
-	from huf.ai.tools.code_execution import SCRATCH_SUBDIR, get_files_path
-
-	base = os.path.join(get_files_path(is_private=True), SCRATCH_SUBDIR)
-	if not os.path.isdir(base):
-		return []
-	cutoff = (now_ts or time.time()) - max_age_s
-	removed = []
-	for entry in os.scandir(base):
-		try:
-			if entry.is_dir(follow_symlinks=False) and entry.stat(follow_symlinks=False).st_mtime < cutoff:
-				shutil.rmtree(entry.path, ignore_errors=True)
-				removed.append(entry.name)
-		except OSError:
-			continue
-	return removed
 
 
 def deadline_iso(wall_s: int, approval_expires_on=None) -> str:
