@@ -162,6 +162,13 @@ class TestPiiMask(unittest.TestCase):
 			run(PiiMaskStage, PipelineDoc(text="x"), types=["bogus"])
 
 
+class TestPiiPhonePrefix(unittest.TestCase):
+	def test_international_phone_fully_masked(self):
+		out, counts = pii_mask.mask_text("call +91 98765 43210 now", ("phone",))
+		self.assertEqual(out, "call [PHONE] now")
+		self.assertEqual(counts, {"phone": 1})
+
+
 class TestLanguageAndDocType(unittest.TestCase):
 	def test_heuristic(self):
 		self.assertEqual(heuristic_language("the cat is on the mat and the dog is in the house"), "en")
