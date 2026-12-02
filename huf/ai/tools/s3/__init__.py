@@ -4,6 +4,7 @@ import json
 
 import frappe
 
+from huf.ai.knowledge.library.host_guard import ensure_host_allowed, guard_s3_client
 from huf.ai.tools.credentials import require_credential, update_last_error
 from huf.ai.tools.integration.provider_errors import ProviderCredentialError, not_connected_message
 
@@ -51,7 +52,9 @@ def get_s3_client(credential: str | None = None):
 	config_kwargs = {"signature_version": "s3v4", "retries": {"max_attempts": 3, "mode": "standard"}}
 	if endpoint_url:
 		config_kwargs["s3"] = {"addressing_style": "path"}
-	return boto3.client(
+	if endpoint_url:
+		ensure_host_allowed(endpoint_url)  # private-address guard, same rules as Test connection
+	client = boto3.client(
 		"s3",
 		aws_access_key_id=access_key,
 		aws_secret_access_key=secret_key,
@@ -59,6 +62,9 @@ def get_s3_client(credential: str | None = None):
 		region_name=region,
 		config=Config(**config_kwargs),
 	)
+	if endpoint_url:
+		guard_s3_client(client)
+	return client
 
 
 def list_objects_page(client, bucket, prefix="", continuation_token=None, page_size=1000):
