@@ -149,7 +149,7 @@ class TestKnowledgeTool(IntegrationTestCase):
         persisted = {}
         frappe.flags.huf_current_agent_run_id = "RUN-CAP-TEST"
         try:
-            with patch("huf.ai.knowledge.tool.knowledge_search", return_value=results), \
+            with patch("huf.ai.knowledge.tool._knowledge_search", return_value=results), \
                 patch("huf.ai.knowledge.citations._load_existing", return_value=[]), \
                 patch.object(frappe.db, "set_value", side_effect=lambda d, n, f, v: persisted.__setitem__("v", v)):
                 last = ""
@@ -169,3 +169,39 @@ class TestKnowledgeTool(IntegrationTestCase):
             self.assertIn(self.source_2, desc)
             self.assertNotIn(self.source_1, desc)
             self.assertIn("not available", handle_knowledge_search(self.agent_name, "q", self.source_1))
+
+    def test_seam_scope_citations_and_agent_log(self):
+        """Tool -> internal _knowledge_search: scope narrows, citations reserved, log carries agent."""
+        from huf.ai.knowledge import retriever
+        row = {"text": "T", "title": "D", "score": 0.9, "source": self.source_2}
+        outcome = {
+            "results": [row], "excluded": [],
+            "stats": {"per_source": [{"source": self.source_2, "skipped": False, "latency_ms": 1}]},
+        }
+        logged, seen, reserved = [], {}, []
+
+        def fake_run(query, sources, **kw):
+            seen["sources"] = list(sources)
+            return outcome
+
+        with patch("huf.ai.knowledge.tool.current_run_scope", return_value=[self.source_2]), \
+            patch.object(retriever, "run_search", side_effect=fake_run), \
+            patch.object(retriever, "write_log", side_effect=lambda **kw: logged.append(kw)), \
+            patch("huf.ai.knowledge.tool.reserve_citations",
+                  side_effect=lambda r: (reserved.append(r), [{"n": 1}])[1]):
+            out = handle_knowledge_search(self.agent_name, "q")
+        self.assertEqual(seen["sources"], [self.source_2])
+        self.assertEqual(len(reserved), 1)
+        self.assertIn("## Result 1", out)
+        self.assertEqual(len(logged), 1)
+        self.assertEqual(logged[0]["agent"], self.agent_name)
+
+    def test_public_endpoint_cannot_forge_agent(self):
+        import inspect
+        from huf.ai.knowledge import retriever
+        self.assertNotIn("agent", inspect.signature(retriever.knowledge_search).parameters)
+        with patch.object(retriever, "_knowledge_search", return_value=[]) as m, \
+            patch.object(frappe, "has_permission", return_value=True):
+            retriever.knowledge_search("q", knowledge_source=self.source_1)
+        self.assertIsNone(m.call_args.kwargs["agent"])
+        self.assertFalse(m.call_args.kwargs["ignore_permissions"])
