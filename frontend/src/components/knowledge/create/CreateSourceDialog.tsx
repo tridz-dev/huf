@@ -60,6 +60,9 @@ export function CreateSourceDialog({ open, onOpenChange, agent, initialAddTab }:
   else if (isSmartSearch(values.knowledge_type) && !values.embedding_model?.trim())
     blockReason = 'Choose a model for smart search';
 
+  const edited = (['chunk_size', 'chunk_overlap'] as const).filter((k) => values[k] !== CREATE_SOURCE_DEFAULTS[k]).length;
+  const footNote = blockReason ?? (edited > 0 ? `${edited} ${edited === 1 ? 'change' : 'changes'} in advanced options` : null);
+
   const finish = () => {
     if (!created) return;
     onOpenChange(false);
@@ -122,7 +125,7 @@ export function CreateSourceDialog({ open, onOpenChange, agent, initialAddTab }:
 
   return (
     <Dialog open={open} onOpenChange={(o) => (busy ? undefined : onOpenChange(o))}>
-      <DialogScrollContent className="max-w-xl">
+      <DialogScrollContent className="max-w-[720px]">
         <DialogScrollHeader>
           <DialogTitle>New knowledge source</DialogTitle>
           <DialogDescription asChild>
@@ -137,7 +140,7 @@ export function CreateSourceDialog({ open, onOpenChange, agent, initialAddTab }:
               <CreateSourceStepName />
             </DialogScrollBody>
             <DialogScrollFooter>
-              {blockReason && <span className="mr-auto self-center text-sm text-steel">{blockReason}</span>}
+              {footNote && <span className="mr-auto self-center text-sm text-steel">{footNote}</span>}
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
                 Cancel
               </Button>
