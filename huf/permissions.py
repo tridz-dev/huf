@@ -93,6 +93,7 @@ CAPABILITIES: dict[str, str] = {
 	"evals.read": "View Evaluation Datasets",
 	"evals.write": "Edit Evaluation Datasets",
 	"evals.run": "Run Evaluations",
+	"evals.override": "Override Failed Evaluation Gates",
 }
 
 # Capabilities granted to each default Huf Role.
