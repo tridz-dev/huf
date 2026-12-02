@@ -92,6 +92,8 @@ BUILDER_TOOL_NAMES = (
     "create_procedure_from_proposal",
     "draft_skill",
     "propose_eval_cases",
+    "preview_flow_publish",
+    "publish_flow_draft",
     "resolve_recent_resource",
     "erpnext_list_reports",
     "test_gateway_health",

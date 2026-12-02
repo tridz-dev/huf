@@ -2502,6 +2502,35 @@ FLOW_BUILDER_WRITE_TOOLS = [
 	},
 ]
 
+FLOW_BUILDER_PUBLISH_TOOLS = [
+	{
+		"tool_name": "preview_flow_publish",
+		"description": (
+			"Show what publishing a flow would change: added, removed and changed steps and connections against the "
+			"live version, the publish validation report, sensitive steps and a fingerprint. Read-only. Call it "
+			"before publish_flow_draft."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.preview_flow_publish",
+		"category": "Flow Builder",
+		"parameters": [_p("flow_id", required=True, description="Flow id")],
+	},
+	{
+		"tool_name": "publish_flow_draft",
+		"description": (
+			"Publish a Draft flow (make it Active). Needs the fingerprint from preview_flow_publish. The call is "
+			"parked until the user approves it in the chat; any change to the flow after the preview voids the approval."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.publish_flow_draft",
+		"category": "Flow Builder",
+		"requires_confirmation": 1,
+		"confirmation_summary_path": "huf.ai.tool_confirmation.flow_publish_summary",
+		"parameters": [
+			_p("flow_id", required=True, description="Draft flow id"),
+			_p("fingerprint", required=True, description="fingerprint from preview_flow_publish"),
+		],
+	},
+]
+
 FLOW_BUILDER_TEST_TOOLS = [
 	{
 		"tool_name": "generate_flow_test_payload",
@@ -3054,6 +3083,7 @@ ALL_INTEGRATION_TOOLS = (
 	+ FLOW_BUILDER_WRITE_TOOLS
 	+ FLOW_BUILDER_TEST_TOOLS
 	+ SOLUTION_ASSET_TOOLS
+	+ FLOW_BUILDER_PUBLISH_TOOLS
 	+ SSH_TOOLS
 	+ DOCKER_TOOLS
 	+ DOCUMENT_ARTIFACT_TOOLS
@@ -3110,6 +3140,9 @@ SIDE_EFFECT_OVERRIDES = {
 	"create_ticket": "write", "send_products": "external", "send_wa_flow": "external",
 	"lms_list_courses": "read", "lms_enroll": "write", "lms_my_progress": "read",
 	"lms_send_certificate": "external",
+	# Flow Builder write tools create or change Flow documents (eval mode must deny them).
+	"create_flow_draft": "write", "update_flow_draft": "write", "fork_flow_to_draft": "write",
+	"preview_flow_publish": "read", "publish_flow_draft": "write",
 }
 
 

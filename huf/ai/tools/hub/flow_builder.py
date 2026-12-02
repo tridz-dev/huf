@@ -132,6 +132,24 @@ def dry_run_flow(flow_id=None, payload=None, wait=True, **_kwargs):
 	return testing.dry_run(doc, graph if isinstance(graph, dict) else {}, payload, wait=_as_bool(True if wait is None else wait))
 
 
+def preview_flow_publish(flow_id=None, **_kwargs):
+	"""What publishing would change: structured diff against the live version, validation, sensitive steps and a
+	fingerprint to pass to ``publish_flow_draft``. Read-only."""
+	from huf.ai.flow.builder import publish
+
+	_require_flow_builder()
+	return publish.prepare_publish(flow_id)
+
+
+def publish_flow_draft(flow_id=None, fingerprint=None, **_kwargs):
+	"""Publish a flow (status Active). Always parked for the requesting user's approval; refused when the flow
+	changed after the preview the fingerprint came from. There is no confirm argument."""
+	from huf.ai.flow.builder import publish
+
+	_require_flow_builder()
+	return publish.publish_approved(flow_id, fingerprint)
+
+
 def _as_count(value) -> int:
 	try:
 		return int(value)
