@@ -590,6 +590,9 @@ def create_agent_tools(agent, model_name: str = None, desktop_ctx: dict | None =
                 _tool_doc_dict["agent_doc"] = agent
                 extra_args = build_extra_args(_tool_doc_dict)
                 extra_args.pop("tool_name", None)
+                if function_path == "huf.ai.tools.docker_execution.handle_action":
+                    # Trusted: lets the docker tool resolve the agent's isolation tier.
+                    extra_args["agent_doc"] = agent
 
                 # Client Side Tool calls block (waiting on the browser to report a
                 # result via submit_client_tool_result); run them off the event loop.

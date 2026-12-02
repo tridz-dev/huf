@@ -34,21 +34,14 @@ from huf.ai.conversation_manager import repair_message_sequence
 from huf.ai.cost_calculator import calculate_cost
 from huf.ai.prompt_cache.capabilities import resolve_capabilities
 from huf.ai.prompt_cache_capabilities import model_supports_prompt_caching
-from huf.ai.reasoning import (
-	ReasoningPolicy,
-	ReasoningResolution,
-	build_reasoning_kwargs,
-	detect_model_capabilities,
-	merge_thinking_block_fragments,
-	rejects_sampling_params,
-	resolve_reasoning,
-)
+from huf.ai.reasoning import ReasoningPolicy, ReasoningResolution, build_reasoning_kwargs, detect_model_capabilities, merge_thinking_block_fragments, rejects_sampling_params, resolve_reasoning
 from huf.ai.providers.unavailable import (  # noqa: F401
     ProviderUnavailableError,
     _raise_provider_unavailable,
     _sanitize_provider_error_message,
 )
 from huf.ai.run_budget import RunBudgetExceeded, get_current_budget
+from huf.ai.providers.round_span import record_round_span as _record_round_span
 from huf.ai.providers.tool_context_cap import cap_for_tool
 from huf.ai.tools.serializer import serialize_tools
 from huf.ai.transaction import transaction_checkpoint
@@ -1533,6 +1526,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
         for round_num in range(MAX_ROUNDS):
             if is_run_cancelled(run_id):
                 break  # Stop pressed: the caller finalizes the run as cancelled.
+            _round_t0, round_cost = time.time(), None
             # Check deadline at the top of each round (ST-09.3)
             try:
                 budget = get_current_budget()
@@ -1922,6 +1916,8 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
             except (ValueError, TypeError, AttributeError, KeyError):
                 # Cost calculation is best-effort; ignore rounding failures.
                 pass
+
+            _record_round_span(context, model, _round_t0, round_usage, round_cost, getattr(response.choices[0], "finish_reason", None), False)
 
             assistant_message = {
                 "role": "assistant",
@@ -2581,6 +2577,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
         stream_total_cost = 0.0
 
         for round_num in range(MAX_ROUNDS):
+            _round_t0, round_cost = time.time(), None
             # Check deadline at the top of each round (ST-09.3)
             try:
                 budget = get_current_budget()
@@ -3013,6 +3010,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                 except (ValueError, TypeError, AttributeError, KeyError):
                     # Cost calculation is best-effort; ignore rounding failures.
                     pass
+                _record_round_span(context, model, _round_t0, round_usage, round_cost, locals().get("finish_reason"), True)
 
                 if is_stop:
                     break

@@ -82,7 +82,9 @@ def _start_child(target, prompt, agent_run_id, calling_agent):
 	if target.run_immediately:
 		# run_agent_sync would execute this agent inline; run it on a worker instead.
 		safe_commit()
-		frappe.enqueue(
+		from huf.ai.observability import propagation
+
+		propagation.enqueue(
 			"huf.ai.agent.integration.run_agent_sync",
 			queue="default",
 			timeout=1500,

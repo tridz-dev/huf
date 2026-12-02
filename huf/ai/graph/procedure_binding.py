@@ -198,6 +198,8 @@ def invoke_bound_procedure(bound: BoundProcedure, args: dict, *, agent_run_id: s
 	"""
 	from huf.ai.graph.procedure_runtime import ProcedureOutcome, run_agent_procedure_run
 
+	from huf.ai.observability import propagation as _propagation
+
 	run_name = None
 	try:
 		run = frappe.get_doc(
@@ -206,6 +208,7 @@ def invoke_bound_procedure(bound: BoundProcedure, args: dict, *, agent_run_id: s
 				"procedure": bound.procedure,
 				"agent_run": agent_run_id,
 				"input_payload": json.dumps(args or {}, default=str),
+				**_propagation.child_ids("Agent Run", agent_run_id),
 			}
 		)
 		run.insert(ignore_permissions=True)
