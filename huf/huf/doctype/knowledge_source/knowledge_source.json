@@ -110,7 +110,7 @@
 			"fieldname": "knowledge_type",
 			"fieldtype": "Select",
 			"label": "Knowledge Type",
-			"options": "sqlite_fts\nsqlite_vec\nsqlite_hybrid\nchroma\npgvector\nredis\nzvec\nweaviate\nfaiss\npinecone\nqdrant\nelasticsearch\nopensearch\nexternal_http",
+			"options": "sqlite_fts\nsqlite_vec\nsqlite_hybrid\nchroma\npgvector\nredis\nzvec\nweaviate\nfaiss\npinecone\nqdrant\nelasticsearch\nopensearch\nexternal_http\nexternal_mcp",
 			"reqd": 1
 		},
 		{
@@ -300,7 +300,7 @@
 			"label": "Advanced Config",
 			"default": "{}",
 			"description": "Backend-specific tuning parameters (e.g. HNSW settings). Controlled by the backend schema.",
-			"depends_on": "eval:['pgvector', 'pinecone', 'external_http'].includes(doc.knowledge_type)"
+			"depends_on": "eval:['pgvector', 'pinecone', 'external_http', 'external_mcp'].includes(doc.knowledge_type)"
 		},
 		{
 			"fieldname": "external_secret",

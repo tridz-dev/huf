@@ -41,6 +41,7 @@ _BUILTIN_BACKENDS = {
 	"elasticsearch": "huf.ai.knowledge.backends.elasticsearch_backend.ElasticsearchBackend",
 	"opensearch": "huf.ai.knowledge.backends.opensearch_backend.OpenSearchBackend",
 	"external_http": "huf.ai.knowledge.backends.external_http_backend.ExternalHTTPBackend",
+	"external_mcp": "huf.ai.knowledge.backends.external_mcp_backend.ExternalMCPBackend",
 }
 
 # What each built-in backend's ``ChunkResult.score`` means (see ``ai/knowledge/scoring.py``).

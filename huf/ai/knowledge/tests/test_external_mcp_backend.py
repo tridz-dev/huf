@@ -310,3 +310,17 @@ class TestMCPSourceIntegration(unittest.TestCase):
 		backend = _backend(mcp_server="No Such MCP Server 9f3")
 		with self.assertRaises(MCPSourceError):
 			backend.search("x")
+
+
+class TestExternalMCPWiring(unittest.TestCase):
+	def test_registered_and_selectable(self):
+		import json
+		import os
+
+		self.assertIn("external_mcp", _BUILTIN_BACKENDS)
+		path = os.path.join(
+			os.path.dirname(__file__), "..", "..", "..", "huf", "doctype", "knowledge_source", "knowledge_source.json"
+		)
+		with open(path) as f:
+			fields = {fld["fieldname"]: fld for fld in json.load(f)["fields"]}
+		self.assertIn("external_mcp", fields["knowledge_type"]["options"].split("\n"))

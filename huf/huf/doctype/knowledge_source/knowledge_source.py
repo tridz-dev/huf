@@ -23,6 +23,7 @@ class KnowledgeSource(Document):
 		self.validate_vector_settings()
 		self.validate_pgvector_settings()
 		self.validate_external_http_settings()
+		self.validate_external_mcp_settings()
 		self.validate_rerank_settings()
 		self.validate_pipeline_stages()
 		self.validate_metadata_schema()
@@ -134,6 +135,21 @@ class KnowledgeSource(Document):
 		except (ValueError, TypeError) as exc:
 			frappe.throw(_("Invalid External HTTP configuration: {0}").format(exc))
 		# Nothing is indexed locally, so a read-only source is queryable straight away.
+		if self.status in (None, "", "Pending"):
+			self.status = "Ready"
+
+	def validate_external_mcp_settings(self):
+		if self.knowledge_type != "external_mcp":
+			return
+		import json
+
+		from huf.ai.knowledge.backends.external_mcp_backend import ExternalMCPBackend
+
+		try:
+			config = json.loads(self.advanced_config or "{}")
+			ExternalMCPBackend.validate_config(config)
+		except (ValueError, TypeError) as exc:
+			frappe.throw(_("Invalid External MCP configuration: {0}").format(exc))
 		if self.status in (None, "", "Pending"):
 			self.status = "Ready"
 
@@ -315,6 +331,16 @@ def test_connection(knowledge_source: str):
 			results["external_http"] = {"status": "ok" if ok else "error", "message": message[:300]}
 		except Exception as e:
 			results["external_http"] = {"status": "error", "message": str(e)[:300]}
+
+	if doc.knowledge_type == "external_mcp":
+		try:
+			from huf.ai.knowledge.backends.external_mcp_backend import ExternalMCPBackend
+			from huf.ai.knowledge.indexer import _build_backend_config
+
+			ExternalMCPBackend().initialize(knowledge_source, _build_backend_config(doc))
+			results["external_mcp"] = {"status": "ok", "message": "MCP server found; configuration valid"}
+		except Exception as e:
+			results["external_mcp"] = {"status": "error", "message": str(e)[:300]}
 
 	# Test embedding config
 	if doc.embedding_model:
