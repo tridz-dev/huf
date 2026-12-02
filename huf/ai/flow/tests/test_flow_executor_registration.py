@@ -47,6 +47,7 @@ _EXPECTED_BUILTIN_TYPES = (
 	"flow.call",
 	"knowledge.search",
 	"handoff",
+	"llm.extract",
 )
 
 
@@ -74,6 +75,7 @@ class TestExecutorTableUnchanged(IntegrationTestCase):
 		self.assertIs(engine._NODE_EXECUTORS["output"], engine._exec_output)
 		self.assertIs(engine._NODE_EXECUTORS["wait"], engine.exec_wait)
 		self.assertIs(engine._NODE_EXECUTORS["handoff"], engine._exec_handoff)
+		self.assertIs(engine._NODE_EXECUTORS["llm.extract"], engine._exec_llm_extract)
 
 
 class TestRegisterExecutor(IntegrationTestCase):

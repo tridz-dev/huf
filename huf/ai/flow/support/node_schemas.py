@@ -42,6 +42,7 @@ _NODE_DISPLAY = {
 	"code.run": ("Execute Code", "Terminal", "data"),
 	"knowledge.search": ("Search knowledge", "BookOpen", "ai"),
 	"handoff": ("Hand to a person", "UserRound", "control"),
+	"llm.extract": ("Extract data", "Sparkles", "ai"),
 }
 
 _NODE_ID = {"$ref": "#/$defs/NodeId"}

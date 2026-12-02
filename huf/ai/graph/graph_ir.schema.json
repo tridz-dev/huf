@@ -1411,6 +1411,9 @@
         },
         {
           "$ref": "#/$defs/HandoffNode"
+        },
+        {
+          "$ref": "#/$defs/LlmExtractNode"
         }
       ]
     },
@@ -2330,6 +2333,147 @@
                   "description": "Step taken when nobody releases it in time."
                 }
               }
+            }
+          }
+        }
+      ]
+    },
+    "LlmExtractNode": {
+      "description": "Extract structured fields from text using an LLM and validate against a JSON Schema.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/NodeCommon"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "llm.extract"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": false,
+              "oneOf": [
+                {
+                  "required": [
+                    "fields"
+                  ]
+                },
+                {
+                  "required": [
+                    "schema"
+                  ]
+                }
+              ],
+              "properties": {
+                "text": {
+                  "$ref": "#/$defs/Value",
+                  "description": "Input text to extract structured fields from."
+                },
+                "fields": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 30,
+                  "description": "Typed fields to extract (mutually exclusive with schema).",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "name",
+                      "type"
+                    ],
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,63}$"
+                      },
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "string",
+                          "number",
+                          "integer",
+                          "boolean",
+                          "array",
+                          "object"
+                        ]
+                      },
+                      "description": {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "required": {
+                        "type": "boolean",
+                        "default": true
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "type": "object",
+                  "minProperties": 1,
+                  "description": "Raw JSON Schema object (mutually exclusive with fields)."
+                },
+                "model": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Optional AI Model name; defaults to the site's default chat model."
+                },
+                "instructions": {
+                  "$ref": "#/$defs/Value",
+                  "description": "Optional extraction instructions added to the system prompt."
+                },
+                "temperature": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 2
+                },
+                "strict": {
+                  "type": "boolean",
+                  "default": true
+                },
+                "source": {
+                  "$ref": "#/$defs/Value",
+                  "description": "Input text (alias of text)."
+                },
+                "instruction": {
+                  "$ref": "#/$defs/Value",
+                  "description": "Alias of instructions."
+                },
+                "on_invalid": {
+                  "type": "string",
+                  "enum": [
+                    "fail",
+                    "retry",
+                    "partial"
+                  ],
+                  "default": "fail"
+                },
+                "max_retries": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 2
+                },
+                "redact_input": {
+                  "type": "boolean",
+                  "default": false
+                }
+              },
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "text"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "source"
+                      ]
+                    }
+                  ]
+                }
+              ]
             }
           }
         }

@@ -76,6 +76,7 @@ from huf.ai.flow.engine_parts.state_nodes import (  # noqa: F401  moved out of t
 	_state_node,
 )
 from huf.ai.flow.integrations import friendly_tool_error
+from huf.ai.flow.extract.node import exec_llm_extract as _exec_llm_extract
 from huf.ai.flow.nodes import adapters, subflow
 from huf.ai.flow.nodes.routing.condition import exec_facts_condition
 from huf.ai.flow.nodes.error_handler import first_error, run_error_handler
@@ -2155,6 +2156,7 @@ register_executor("doc.update", _exec_doc_update)
 register_executor("flow.call", _exec_flow_call)
 register_executor("knowledge.search", _exec_knowledge_search)
 register_executor("handoff", _exec_handoff)
+register_executor("llm.extract", _exec_llm_extract)
 
 _NODE_TYPES = tuple(_NODE_EXECUTORS)
 

@@ -24,6 +24,7 @@ _STEP_TYPE_TITLES = {
 	"agent.run": "Run agent",
 	"tool.call": "Call tool",
 	"router.llm": "LLM Router",
+	"llm.extract": "Extract data",
 	"condition": "Condition (If/Else)",
 	"foreach": "Loop",
 	"human.approval": "Human in Loop",
