@@ -78,6 +78,7 @@ def backfill_trace_ids(
 	stamped = 0
 	inherited = 0
 	batches = 0
+	offset = 0  # dry runs write nothing, so page through the unstamped rows instead of re-reading batch 1
 	while True:
 		if max_batches is not None and batches >= max_batches:
 			break
@@ -87,10 +88,13 @@ def backfill_trace_ids(
 			fields=["name", "flow_run"],
 			order_by="creation asc",
 			limit=batch_size,
+			start=offset if dry_run else 0,
 		)
 		if not rows:
 			break
 		batches += 1
+		if dry_run:
+			offset += len(rows)
 		flow_runs = {r.flow_run for r in rows if r.flow_run}
 		flow_traces = {}
 		if flow_runs:

@@ -114,6 +114,13 @@ class TestTraceIdBackfill(IntegrationTestCase):
 		self.assertTrue(result["dry_run"])
 		self.assertFalse(frappe.db.get_value("Agent Run", name, "trace_id"))
 
+	def test_dry_run_terminates_across_batches(self):
+		for _ in range(3):
+			self._legacy_run()
+		result = retention.backfill_trace_ids(batch_size=2, dry_run=True)
+		self.assertGreaterEqual(result["batches"], 2)
+		self.assertGreaterEqual(result["stamped"], 3)
+
 	def test_stamps_and_is_resumable(self):
 		name = self._legacy_run()
 		first = retention.backfill_trace_ids(max_batches=1)
