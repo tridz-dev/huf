@@ -20,6 +20,8 @@ KNOWN_ROUTES = frozenset(
 	"hosted_vllm lm_studio infinity watsonx sagemaker databricks deepinfra nebius github cloudflare "
 	"voyage-ai text-completion-openai custom_openai openai_like".split()
 )
+# Routes served by a local server without any key: the site-config Ollama fallback keeps working.
+LOCAL_ROUTES = frozenset({"ollama", "ollama_chat"})
 # Env var holding the key LiteLLM reads for a route when no AI Provider is chosen.
 _ROUTE_ENV = {
 	"openai": "OPENAI_API_KEY",
@@ -42,6 +44,8 @@ def needs_provider(model: str | None) -> bool:
 	if not model:
 		return False
 	route = model.split("/", 1)[0].lower() if "/" in model else ""
+	if route in LOCAL_ROUTES:
+		return False  # a local server needs no key (base URL from ollama_api_base or the default)
 	env = _ROUTE_ENV.get(route)
 	return not (env and os.environ.get(env))
 

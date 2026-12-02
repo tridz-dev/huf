@@ -87,7 +87,9 @@ def bulk_delete_inputs(knowledge_source: str, inputs) -> dict:
 		except Exception as exc:  # noqa: BLE001 - one bad row must not abort the batch
 			frappe.db.rollback(save_point=savepoint)
 			frappe.log_error(title="Knowledge bulk delete", message=frappe.get_traceback())
-			failed.append({"name": name, "error": str(exc)[:200]})
+			from huf.ai.knowledge.ingestion.stored_reason import plain_reason
+
+			failed.append({"name": name, "error": plain_reason(exc)})
 		else:
 			deleted.append(name)
 
