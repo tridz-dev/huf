@@ -71,6 +71,7 @@ class FakeTransport:
 
 
 def _run(channel, **limits):
+	limits.setdefault("remote_kill", False)
 	return ssh._run_exec_over_transport(FakeTransport(channel), "echo hi", limits, "fp", "ssh-ed25519")
 
 

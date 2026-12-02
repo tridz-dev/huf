@@ -9,6 +9,7 @@ DEFAULT_PROVIDER = "local_python"
 
 def _factories() -> dict:
 	from huf.ai.runtime.providers.docker_local import DockerLocalProvider
+	from huf.ai.runtime.providers.docker_remote import DockerRemoteProvider
 	from huf.ai.runtime.providers.local_python import LocalPythonProvider
 	from huf.ai.runtime.providers.ssh import SSHProvider
 
@@ -16,6 +17,7 @@ def _factories() -> dict:
 		"local_python": LocalPythonProvider,
 		"ssh": SSHProvider,
 		"docker_local": DockerLocalProvider,
+		"docker_remote": DockerRemoteProvider,
 	}
 
 

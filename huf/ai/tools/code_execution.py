@@ -626,12 +626,12 @@ def _dispatch(
 
 	from huf.ai.runtime.isolation import KIND_SANDBOX_CONTAINER
 
-	is_container = (getattr(profile, "provider", None) or "") == "docker_local"
+	is_container = (getattr(profile, "provider", None) or "") in ("docker_local", "docker_remote")
 	if is_container:
 		from huf.ai.runtime.providers.docker_local import provider_enabled
 
 		if not provider_enabled():
-			frappe.throw("The docker_local provider is disabled on this site.", frappe.PermissionError)
+			frappe.throw("The container provider is disabled on this site.", frappe.PermissionError)
 	assert_tier(
 		profile,
 		KIND_SANDBOX_CONTAINER if is_container else KIND_PYTHON,
@@ -1162,14 +1162,15 @@ def _run_job(
 		mount_dir = None
 
 	try:
-		if (profile_snapshot or {}).get("provider") == "docker_local":
+		container_provider = (profile_snapshot or {}).get("provider")
+		if container_provider in ("docker_local", "docker_remote"):
 			if flow_ref or inputs:
 				# Container provider has no input/result channel: fail closed, never drop silently.
 				from huf.ai.runtime.providers import ProviderError
 
-				raise ProviderError("docker_local does not support flow inputs/results.")
+				raise ProviderError(f"{container_provider} does not support flow inputs/results.")
 			result: ExecutionResult = _run_in_provider(
-				"docker_local", call.name, code, profile_snapshot, limits, allowed_modules
+				container_provider, call.name, code, profile_snapshot, limits, allowed_modules
 			)
 		else:
 			result = run_sandboxed(

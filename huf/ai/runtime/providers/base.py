@@ -32,6 +32,8 @@ class SandboxRequest:
 	# broker (containers) must refuse when ``needs_broker`` is True.
 	broker_handler: object | None = None
 	needs_broker: bool = False
+	# Remote providers (T01-PR11): name of the ``SSH Connection`` to run on.
+	target: str | None = None
 
 
 @dataclass(frozen=True)

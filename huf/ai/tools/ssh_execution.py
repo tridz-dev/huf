@@ -57,6 +57,72 @@ class SSHExecutionResult:
 	host_key_type: str
 	timed_out: bool = False
 	idle_timed_out: bool = False
+	#: Remote process-group termination (T01-PR11): None = not needed/attempted.
+	remote_kill: dict | None = None
+
+
+_PGID_MARKER = "HUF_PGID:"
+REMOTE_KILL_GRACE_S = 2
+
+
+def _wrap_with_pgid(command: str) -> str:
+	"""Announce the remote shell's process group (== its pid: sshd gives each exec its own session)."""
+	return f'echo "{_PGID_MARKER}$$" >&2; {command}'
+
+
+def _extract_pgid(stderr: bytearray) -> tuple[int | None, bytearray]:
+	"""Strip the leading marker line from stderr; return ``(pgid, remaining stderr)``."""
+	marker = _PGID_MARKER.encode()
+	if not stderr.startswith(marker):
+		return None, stderr
+	nl = stderr.find(b"\n")
+	if nl < 0:
+		return None, stderr
+	digits = bytes(stderr[len(marker) : nl]).strip()
+	if not digits.isdigit():
+		return None, stderr
+	return int(digits), bytearray(stderr[nl + 1 :])
+
+
+def _remote_oneshot(transport, command: str, timeout: int = 5) -> tuple[int | None, str]:
+	channel = transport.open_session(timeout=timeout)
+	channel.exec_command(command)
+	deadline = time.monotonic() + timeout
+	out = bytearray()
+	while time.monotonic() < deadline:
+		while channel.recv_ready():
+			out.extend(channel.recv(4096))
+		if channel.exit_status_ready():
+			while channel.recv_ready():
+				out.extend(channel.recv(4096))
+			break
+		time.sleep(0.05)
+	rc = channel.recv_exit_status() if channel.exit_status_ready() else None
+	try:
+		channel.close()
+	except Exception:  # noqa: BLE001
+		pass
+	return rc, out.decode("utf-8", errors="replace")
+
+
+def terminate_remote_group(transport, pgid: int, grace_s: float = REMOTE_KILL_GRACE_S) -> dict:
+	"""TERM, then KILL, the remote process group; verify none survive (``kill -0``)."""
+	pgid = int(pgid)
+	if pgid <= 1:
+		return {"pgid": pgid, "attempted": False, "verified_dead": False}
+	grace = max(0, int(grace_s))
+	script = (
+		f"kill -TERM -- -{pgid} 2>/dev/null; "
+		f"i=0; while [ $i -lt {grace * 10} ] && kill -0 -- -{pgid} 2>/dev/null; do sleep 0.1; i=$((i+1)); done; "
+		f"kill -KILL -- -{pgid} 2>/dev/null; "
+		f"j=0; while [ $j -lt 20 ] && kill -0 -- -{pgid} 2>/dev/null; do sleep 0.1; j=$((j+1)); done; "
+		f"if kill -0 -- -{pgid} 2>/dev/null; then echo alive; else echo dead; fi"
+	)
+	try:
+		_rc, out = _remote_oneshot(transport, script, timeout=grace + 8)
+	except Exception as exc:  # noqa: BLE001
+		return {"pgid": pgid, "attempted": True, "verified_dead": False, "error": f"{type(exc).__name__}: {exc}"}
+	return {"pgid": pgid, "attempted": True, "verified_dead": out.strip().endswith("dead")}
 
 
 def _as_agent_doc(agent_doc: Any) -> Any:
@@ -498,10 +564,22 @@ def _connect_transport(connection_doc, limits: dict):
 	return transport, fingerprint, server_key.get_name()
 
 
-def _run_exec_over_transport(transport, command: str, limits: dict, fingerprint: str, host_key_type: str) -> SSHExecutionResult:
+def _run_exec_over_transport(
+	transport,
+	command: str,
+	limits: dict,
+	fingerprint: str,
+	host_key_type: str,
+	stdin_data: bytes | None = None,
+) -> SSHExecutionResult:
 	channel = transport.open_session(timeout=int(limits.get("connection_timeout_seconds") or DEFAULT_CONNECTION_TIMEOUT_S))
 	channel.set_combine_stderr(False)
-	channel.exec_command(command)
+	# ``remote_kill`` (default on) lets us kill the remote process group on timeout/idle/flood.
+	track_pgid = limits.get("remote_kill", True) not in (False, 0, "0")
+	channel.exec_command(_wrap_with_pgid(command) if track_pgid else command)
+	if stdin_data is not None:
+		channel.sendall(stdin_data)
+		channel.shutdown_write()
 
 	execution_timeout = int(limits.get("execution_timeout_seconds") or DEFAULT_EXECUTION_TIMEOUT_S)
 	idle_timeout = int(limits.get("idle_timeout_seconds") or DEFAULT_IDLE_TIMEOUT_S)
@@ -515,18 +593,28 @@ def _run_exec_over_transport(transport, command: str, limits: dict, fingerprint:
 	limits_hit = False
 	timed_out = False
 	idle_timed_out = False
+	pgid: int | None = None
+	remote_kill: dict | None = None
+
+	def _stop():
+		nonlocal remote_kill
+		if track_pgid and pgid is not None:
+			remote_kill = terminate_remote_group(transport, pgid)
+		channel.close()
 
 	while True:
+		if track_pgid and pgid is None:
+			pgid, stderr = _extract_pgid(stderr)
 		now = time.monotonic()
 		if now - start > execution_timeout:
 			timed_out = True
 			limits_hit = True
-			channel.close()
+			_stop()
 			break
 		if now - last_progress > idle_timeout:
 			idle_timed_out = True
 			limits_hit = True
-			channel.close()
+			_stop()
 			break
 
 		wait_s = min(1.0, max(0.1, idle_timeout - (now - last_progress)))
@@ -546,7 +634,7 @@ def _run_exec_over_transport(transport, command: str, limits: dict, fingerprint:
 
 		if len(stdout) >= stdout_limit or len(stderr) >= stderr_limit or (len(stdout) + len(stderr)) >= combined_limit:
 			limits_hit = True
-			channel.close()
+			_stop()
 			break
 
 		if progress:
@@ -565,6 +653,8 @@ def _run_exec_over_transport(transport, command: str, limits: dict, fingerprint:
 				stderr.extend(chunk)
 			break
 
+	if track_pgid and pgid is None:
+		pgid, stderr = _extract_pgid(stderr)
 	exit_code = channel.recv_exit_status() if channel.exit_status_ready() else None
 	wall_s = time.monotonic() - start
 	status = "Ok"
@@ -586,6 +676,7 @@ def _run_exec_over_transport(transport, command: str, limits: dict, fingerprint:
 		host_key_type=host_key_type,
 		timed_out=timed_out,
 		idle_timed_out=idle_timed_out,
+		remote_kill=remote_kill,
 	)
 
 
@@ -665,5 +756,6 @@ def _apply_result(call, result: SSHExecutionResult, limits: dict | None = None) 
 		"host_key_type": result.host_key_type,
 		"idle_timed_out": bool(result.idle_timed_out),
 		"timed_out": bool(result.timed_out),
+		"remote_kill": result.remote_kill,
 	}
 	call.save(ignore_permissions=True)

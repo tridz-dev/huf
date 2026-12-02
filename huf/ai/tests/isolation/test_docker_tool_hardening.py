@@ -1,8 +1,7 @@
 """Docker tool argv hardening.
 
-Rejections that exist today are pinned as passing tests. Real gaps are recorded with
-``unittest.expectedFailure`` (strict: an unexpected pass fails the suite, forcing the marker's removal)
-and name the owner PR: T01-PR11 (remote Docker/SSH providers + hardening).
+Rejections are pinned as passing tests. The PR5 gaps (security-opt, devices, dangerous caps,
+sensitive host dirs) were closed by T01-PR11, which also made ``huf_docker_wrapper_strict`` default on.
 """
 
 import unittest
@@ -57,31 +56,28 @@ class TestArgvRejection(unittest.TestCase):
 			self.assertTrue(reject_docker_args(argv))
 
 
-class TestGaps(unittest.TestCase):
-	"""XFAIL(strict) -> T01-PR11: argv hardening does not yet cover these host-level escapes."""
+class TestPreviouslyGaps(unittest.TestCase):
+	"""PR5 xfails, flipped to passing by T01-PR11 argv hardening."""
 
-	@unittest.expectedFailure
 	def test_security_opt_unconfined_rejected(self):
 		self.assertIsNotNone(reject_docker_args(["run", "--security-opt", "seccomp=unconfined", "img"]))
 
-	@unittest.expectedFailure
 	def test_host_device_passthrough_rejected(self):
 		self.assertIsNotNone(reject_docker_args(["run", "--device=/dev/sda", "img"]))
 
-	@unittest.expectedFailure
 	def test_cap_sys_admin_rejected(self):
 		self.assertIsNotNone(reject_docker_args(["run", "--cap-add", "SYS_ADMIN", "img"]))
 
-	@unittest.expectedFailure
 	def test_sensitive_host_dirs_rejected(self):
 		for path in ("/etc:/etc", "/proc:/p", "/root:/r"):
 			self.assertIsNotNone(reject_docker_args(["run", "-v", path, "img"]), path)
 
 
 class TestHandleActionEnforcement(unittest.TestCase):
-	def _run(self, enforce, **kw):
+	def _run(self, enforce, strict=False, **kw):
 		with (
 			mock.patch("huf.ai.runtime.isolation.enforcement_enabled", return_value=enforce),
+			mock.patch("huf.ai.runtime.isolation.wrapper_strict", return_value=strict),
 			mock.patch.object(
 				docker_execution,
 				"_run_subprocess",
@@ -144,6 +140,7 @@ class TestLiveDaemon(unittest.TestCase):
 	def test_privileged_never_reaches_daemon_when_enforced(self):
 		with (
 			mock.patch("huf.ai.runtime.isolation.enforcement_enabled", return_value=True),
+			mock.patch("huf.ai.runtime.isolation.wrapper_strict", return_value=True),
 			mock.patch("huf.ai.runtime.isolation.assert_tier", return_value={}),
 			mock.patch.object(docker_execution, "_agent_profile", return_value=None),
 		):

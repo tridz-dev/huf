@@ -26,7 +26,7 @@ IMAGE = "python:3.12-slim"
 class TestRegistry(unittest.TestCase):
 	def test_lists_capabilities(self):
 		caps = list_providers()
-		self.assertEqual(set(caps), {"local_python", "ssh", "docker_local"})
+		self.assertEqual(set(caps), {"local_python", "ssh", "docker_local", "docker_remote"})
 		self.assertEqual(caps["docker_local"]["max_tier"], "Untrusted")
 		self.assertTrue(caps["docker_local"]["network_isolation"])
 		self.assertEqual(caps["local_python"]["max_tier"], "Restricted")
@@ -34,11 +34,11 @@ class TestRegistry(unittest.TestCase):
 
 	def test_default_and_unknown(self):
 		self.assertEqual(get_provider(None).name, "local_python")
-		for bad in ("desktop", "docker_remote", "nope"):
+		for bad in ("desktop", "nope"):
 			with self.assertRaises(ProviderError):
 				get_provider(bad)
 
-	def test_ssh_run_refuses(self):
+	def test_ssh_run_needs_a_connection(self):
 		with self.assertRaises(ProviderError):
 			get_provider("ssh").run(SandboxRequest(run_id="r1", code="x"))
 

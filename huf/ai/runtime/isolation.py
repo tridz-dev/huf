@@ -41,7 +41,7 @@ TIER_VALUES = tuple(t.value for t in Tier)
 DEFAULT_TIER = Tier.RESTRICTED
 
 PROVIDERS = ("local_python", "ssh", "docker_local", "docker_remote", "desktop")
-IMPLEMENTED_PROVIDERS = ("local_python", "ssh", "docker_local")
+IMPLEMENTED_PROVIDERS = ("local_python", "ssh", "docker_local", "docker_remote")
 DEFAULT_PROVIDER = "local_python"
 
 KIND_PYTHON = "python"
@@ -130,6 +130,22 @@ def enforcement_enabled() -> bool:
 		return False
 
 
+def wrapper_strict() -> bool:
+	"""``huf_docker_wrapper_strict`` (T01-PR11): default ON everywhere; only an explicit 0 relaxes."""
+	import frappe
+
+	try:
+		value = frappe.conf.get("huf_docker_wrapper_strict")
+	except Exception:  # noqa: BLE001
+		return True
+	if value is None or value == "":
+		return True
+	try:
+		return bool(int(value))
+	except (TypeError, ValueError):
+		return True
+
+
 def assert_tier(profile: Any, tool_kind: str, *, enforce: bool | None = None, context: dict | None = None) -> dict:
 	"""Single enforcement point. Returns ``{allowed, enforced, tier, required, message}``.
 
@@ -163,19 +179,65 @@ def assert_tier(profile: Any, tool_kind: str, *, enforce: bool | None = None, co
 	return result
 
 
+# Always blocked, even with huf_docker_wrapper_strict=0.
+HARD_BLOCK_MARKERS = (
+	"--privileged is not allowed",
+	"mounting the docker socket is not allowed",
+	"mounting the host root is not allowed",
+)
+
+_DANGEROUS_CAPS = {
+	"all", "sys_admin", "sys_module", "sys_ptrace", "sys_rawio", "sys_boot", "sys_time",
+	"dac_read_search", "net_admin", "mac_admin", "bpf", "syslog",
+}
+_SENSITIVE_HOST_DIRS = ("/etc", "/proc", "/sys", "/root", "/boot", "/dev", "/var/lib/docker", "/run", "/var/run")
+
+
+def _cap_values(norm: list[str], i: int) -> str | None:
+	low = norm[i].lower()
+	if low.startswith("--cap-add="):
+		return low.split("=", 1)[1]
+	if low == "--cap-add" and i + 1 < len(norm):
+		return norm[i + 1].lower()
+	return None
+
+
+def _sensitive_source(vol: str) -> bool:
+	src = vol.split(":", 1)[0]
+	if "source=" in vol or "src=" in vol:
+		m = [p.split("=", 1)[1] for p in vol.split(",") if p.startswith(("source=", "src="))]
+		src = m[0] if m else src
+	if not src.startswith("/"):
+		return False
+	src = "/" + src.strip("/")
+	return any(src == d or src.startswith(d + "/") for d in _SENSITIVE_HOST_DIRS)
+
+
 def reject_docker_args(args: list[str]) -> str | None:
-	"""Return a reason if docker CLI args request host-level privilege, else None."""
+	"""Return a reason if docker CLI args request host-level privilege, else None.
+
+	Reasons in ``HARD_BLOCK_MARKERS`` are blocked regardless of ``huf_docker_wrapper_strict``.
+	"""
 	norm = [str(a) for a in args]
 	for i, a in enumerate(norm):
 		low = a.lower()
 		nxt = norm[i + 1].lower() if i + 1 < len(norm) else ""
 		if low in ("--privileged", "--privileged=true"):
 			return "--privileged is not allowed"
-		for flag in ("--pid", "--network", "--net", "--ipc", "--uts", "--userns"):
+		for flag in ("--pid", "--network", "--net", "--ipc", "--uts", "--userns", "--cgroupns"):
 			if low == f"{flag}=host" or (low == flag and nxt == "host"):
 				return f"{flag}=host is not allowed"
-		if low in ("--cap-add=all",) or (low == "--cap-add" and nxt == "all"):
-			return "--cap-add=ALL is not allowed"
+		cap = _cap_values(norm, i)
+		if cap is not None:
+			cap = cap.removeprefix("cap_")
+			if cap in _DANGEROUS_CAPS:
+				return f"--cap-add={cap.upper()} is not allowed"
+		if low == "--security-opt" or low.startswith("--security-opt="):
+			opt = low.split("=", 1)[1] if low.startswith("--security-opt=") else nxt
+			if "unconfined" in opt or opt.replace(" ", "") in ("no-new-privileges=false",):
+				return "weakening --security-opt is not allowed"
+		if low == "--device" or low.startswith("--device=") or low.startswith("--device-cgroup-rule"):
+			return "host device passthrough is not allowed"
 		vol = None
 		if low in ("-v", "--volume"):
 			vol = nxt
@@ -188,7 +250,13 @@ def reject_docker_args(args: list[str]) -> str | None:
 				return "mounting the docker socket is not allowed"
 			if vol.startswith("/:") or vol == "/" or "source=/," in vol or "src=/," in vol or vol.endswith("source=/"):
 				return "mounting the host root is not allowed"
+			if _sensitive_source(vol):
+				return "mounting sensitive host directories is not allowed"
 	return None
+
+
+def is_hard_block(reason: str | None) -> bool:
+	return bool(reason) and reason in HARD_BLOCK_MARKERS
 
 
 def _audit(message, tool_kind, name, tier, required, enforce, context):
