@@ -93,6 +93,8 @@ class TestReferenceRunnerE2E(unittest.TestCase):
 		self.fx = base.TestRunnerProtocolIntegration("test_e2e_events_tool_approval_complete")
 		self.fx.setUp()
 		self.addCleanup(self.fx.tearDown)
+		# the reference runner leases the raw provider key; pools opt in explicitly
+		frappe.db.set_value("Runtime Pool", self.fx.pool, "allow_raw_provider_key_lease", 1)
 		self.out = rn.create_runner(f"ref-{frappe.generate_hash(length=6)}", self.fx.pool)
 		frappe.db.set_value("Runner", self.out["runner"], "status", "Online")
 		_transport.ctx = rn.AuthContext(self.out["runner"], self.fx.pool, self.out["token_id"])
