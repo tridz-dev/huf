@@ -2444,6 +2444,50 @@ FLOW_BUILDER_READ_TOOLS = [
 	},
 ]
 
+FLOW_BUILDER_WRITE_TOOLS = [
+	{
+		"tool_name": "create_flow_draft",
+		"description": (
+			"Create a new Draft flow (starts with one unset trigger). Optionally pass 'ops' (same operations as "
+			"update_flow_draft) to shape it in the same call. confirm=false previews without saving. Never activates."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.create_flow_draft",
+		"category": "Flow Builder",
+		"parameters": [
+			_p("name", required=True, description="Flow name"),
+			_p("description", description="What the flow does"),
+			_p("category", description="Flow category"),
+			_p("ops", type="array", description="Optional patch operations, see update_flow_draft"),
+			_p("confirm", type="boolean", description="true (default) = create; false = preview only"),
+		],
+	},
+	{
+		"tool_name": "update_flow_draft",
+		"description": (
+			"Change a Draft flow with up to 50 small operations, applied all-or-nothing. Each op is an object with 'op': "
+			"add_node {type, id?, config?, label?, next?}; update_node_config {node_id, config} (null removes a key); "
+			"remove_node {node_id}; connect {from, to, port?} (port: next, error, or a step field such as on_true); "
+			"disconnect {from, port?, to?}; set_trigger {node_id}; rename {node_id, new_id}; move {node_id, x, y}. "
+			"Secrets, code steps and pre-approved tool calls cannot be set here. Active flows are refused: fork first. "
+			"confirm=false (default) previews the result and warnings without saving."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.update_flow_draft",
+		"category": "Flow Builder",
+		"parameters": [
+			_p("flow_id", required=True, description="Draft flow id"),
+			_p("ops", type="array", required=True, description="List of operations"),
+			_p("confirm", type="boolean", description="true = save; false (default) = preview"),
+		],
+	},
+	{
+		"tool_name": "fork_flow_to_draft",
+		"description": "Copy a flow (any status) into a new Draft with a unique name, so it can be changed safely.",
+		"function_path": "huf.ai.tools.hub.flow_builder.fork_flow_to_draft",
+		"category": "Flow Builder",
+		"parameters": [_p("flow_id", required=True, description="Flow id to copy")],
+	},
+]
+
 # ---------------------------------------------------------------------------
 # Desktop Workspace Tools — file and command execution in the Huf Desktop
 # context. These tools are injected only when the run is pinned to a live
@@ -2897,6 +2941,7 @@ ALL_INTEGRATION_TOOLS = (
 	+ FRAPPE_GENERIC_TOOLS
 	+ BUILDER_TOOLS
 	+ FLOW_BUILDER_READ_TOOLS
+	+ FLOW_BUILDER_WRITE_TOOLS
 	+ SSH_TOOLS
 	+ DOCKER_TOOLS
 	+ DOCUMENT_ARTIFACT_TOOLS

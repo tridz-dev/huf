@@ -1,4 +1,4 @@
-"""Hub flow-builder tools, read-only part (T06-PR1): discover flows, node types, step tools and data.
+"""Hub flow-builder tools: discovery (T06-PR1, read-only) and Draft create / patch / fork (T06-PR2).
 
 Every handler goes through ``_require_flow_builder``: the site kill-switch
 ``huf_hub_flow_builder_enabled`` (default on) and the builder roles. The gate
@@ -9,8 +9,8 @@ per-DocType permission checks happen again inside ``huf.ai.flow.builder.discover
 import frappe
 from frappe import _
 
-from huf.ai.flow.builder import discovery
-from huf.ai.tools.builder import BUILDER_ROLES
+from huf.ai.flow.builder import discovery, service
+from huf.ai.tools.builder import BUILDER_ROLES, _as_bool, _parse_list
 
 KILL_SWITCH_KEY = "huf_hub_flow_builder_enabled"
 _OFF_VALUES = (0, "0", False, "false", "False", "no", "off")
@@ -66,3 +66,24 @@ def describe_doctype_for_flow(doctype=None, **_kwargs):
 def get_flow_data_catalog(flow_id=None, node_id=None, **_kwargs):
 	_require_flow_builder()
 	return discovery.get_flow_data_catalog(flow_id, node_id)
+
+
+def create_flow_draft(name=None, description=None, category=None, ops=None, confirm=None, **_kwargs):
+	"""New Draft flow with one unset trigger; optional ``ops`` shape it in the same call (confirm=false previews)."""
+	_require_flow_builder()
+	parsed = _parse_list(ops, "ops") if ops else None
+	return service.create_flow_draft(
+		name or "", description or "", category or "", parsed, confirm=_as_bool(True if confirm is None else confirm)
+	)
+
+
+def update_flow_draft(flow_id=None, ops=None, confirm=None, **_kwargs):
+	"""Apply patch operations to a Draft flow. confirm=false (default) previews and writes nothing."""
+	_require_flow_builder()
+	return service.update_flow_draft(flow_id, _parse_list(ops, "ops"), confirm=_as_bool(confirm))
+
+
+def fork_flow_to_draft(flow_id=None, **_kwargs):
+	"""Copy a flow (Active and Archived included) into a new Draft."""
+	_require_flow_builder()
+	return service.fork_flow_to_draft(flow_id)
