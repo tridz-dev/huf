@@ -71,9 +71,38 @@ export function UsagePanel({ usage }: { usage: OverviewData['usage'] }) {
   );
 }
 
-/** Stub: needs the citations contract (which retrieved chunks an answer cited). Says so instead of showing 0%. */
+/** How many retrieved passages the answers actually cited, and which documents are retrieved but never used. */
 export function CitationsPanel({ citations }: { citations: OverviewData['citations'] }) {
-  return <Panel title="Citation hit-rate"><NotAvailable reason={citations.reason} /></Panel>;
+  if (!citations.available) return <Panel title="Citation hit-rate"><NotAvailable reason={citations.reason} /></Panel>;
+  if (citations.hit_rate == null) {
+    return <Panel title="Citation hit-rate"><p className="text-ui-text text-steel">No answers used knowledge in this period yet.</p></Panel>;
+  }
+  return (
+    <Panel title="Citation hit-rate">
+      <Stat value={formatPct(citations.hit_rate)} label={`${n(citations.cited)} of ${n(citations.retrieved)} retrieved passages cited, across ${n(citations.runs)} ${citations.runs === 1 ? 'answer' : 'answers'}`} />
+      <ul className="mt-3" data-testid="citation-by-source">
+        {citations.by_source.map((s) => (
+          <li key={s.source} className="flex items-center justify-between gap-2 border-t border-line py-1.5 text-micro">
+            <span className="min-w-0 truncate text-ink">{s.source || 'Unknown source'}</span>
+            <span className="tabular-nums text-steel">{n(s.cited)} / {n(s.retrieved)} · {formatPct(s.hit_rate)}</span>
+          </li>
+        ))}
+      </ul>
+      <h3 className="mb-1 mt-3 text-eyebrow uppercase text-steel">Retrieved, never cited</h3>
+      {citations.never_cited.length === 0 ? (
+        <p className="text-micro text-steel">Every retrieved document was cited at least once.</p>
+      ) : (
+        <ul data-testid="never-cited">
+          {citations.never_cited.map((d) => (
+            <li key={`${d.source}-${d.title}`} className="flex items-center justify-between gap-2 border-t border-line py-1.5 text-micro">
+              <span className="min-w-0 truncate text-ink">{d.title}<span className="text-steel"> · {d.source}</span></span>
+              <span className="tabular-nums text-steel">{n(d.retrieved)}x</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
 }
 
 export function MissedPanel({ missed }: { missed: OverviewData['missed'] }) {

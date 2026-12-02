@@ -5,6 +5,8 @@ Anything a backend or contract cannot supply is returned as
 ``{"available": False, "reason": ...}`` so the UI says so instead of showing 0.
 """
 
+import json
+import re
 import statistics
 from collections import defaultdict
 from datetime import timedelta
@@ -19,6 +21,9 @@ from huf.ai.knowledge.library.reasons import friendly_reason
 LOW_SCORE = 0.5
 MAX_LOG_ROWS = 50000
 MAX_MISSED = 5
+MAX_NEVER_CITED = 5
+MAX_CITATION_RUNS = 5000
+_CITE_RE = re.compile(r"\[(\d{1,3})\](?!\()")
 QUEUE_LIMIT = 20
 RETRYABLE = "Error"
 
@@ -242,6 +247,72 @@ def usage_by_agent(rows: list[dict[str, Any]]) -> dict[str, Any]:
 	}
 
 
+def compute_citation_stats(runs: list[dict[str, Any]]) -> dict[str, Any]:
+	"""Hit-rate of retrieved passages: how many numbered passages an answer actually cited with ``[n]``.
+
+	``runs`` are Agent Run rows with ``response`` and ``knowledge_citations`` (the retrieved passages,
+	numbered as the model saw them). Mirrors the run detail's "Cited 2 of 5": a marker only counts when it
+	names a retrieved passage of that run.
+	"""
+	retrieved = cited_total = used_runs = 0
+	by_source: dict[str, dict[str, int]] = defaultdict(lambda: {"retrieved": 0, "cited": 0})
+	by_doc: dict[tuple[str, str], dict[str, int]] = defaultdict(lambda: {"retrieved": 0, "cited": 0})
+	for run in runs:
+		try:
+			citations = json.loads(run.get("knowledge_citations") or "[]")
+		except (TypeError, ValueError):
+			continue
+		if not isinstance(citations, list) or not citations:
+			continue
+		known = {int(c["n"]): c for c in citations if isinstance(c, dict) and str(c.get("n", "")).isdigit()}
+		hit = {int(m) for m in _CITE_RE.findall(run.get("response") or "")} & set(known)
+		used_runs += 1
+		for n, c in known.items():
+			source, title = str(c.get("source") or ""), str(c.get("title") or "Untitled")
+			is_cited = n in hit
+			retrieved += 1
+			cited_total += is_cited
+			for bucket in (by_source[source], by_doc[(source, title)]):
+				bucket["retrieved"] += 1
+				bucket["cited"] += is_cited
+	if not retrieved:
+		return {"available": True, "runs": 0, "retrieved": 0, "cited": 0, "hit_rate": None, "by_source": [], "never_cited": []}
+	return {
+		"available": True,
+		"runs": used_runs,
+		"retrieved": retrieved,
+		"cited": cited_total,
+		"hit_rate": round(cited_total / retrieved, 4),
+		"by_source": sorted(
+			(
+				{"source": k, "retrieved": v["retrieved"], "cited": v["cited"], "hit_rate": round(v["cited"] / v["retrieved"], 4)}
+				for k, v in by_source.items()
+			),
+			key=lambda r: -r["retrieved"],
+		),
+		"never_cited": sorted(
+			(
+				{"source": k[0], "title": k[1], "retrieved": v["retrieved"]}
+				for k, v in by_doc.items()
+				if v["cited"] == 0
+			),
+			key=lambda r: -r["retrieved"],
+		)[:MAX_NEVER_CITED],
+	}
+
+
+def _citation_stats(since) -> dict[str, Any]:
+	if not frappe.has_permission("Agent Run", "read"):
+		return unavailable(_("You do not have access to agent runs."))
+	runs = frappe.get_list(
+		"Agent Run",
+		filters=[["creation", ">=", since], ["knowledge_citations", "like", "[%"]],
+		fields=["name", "response", "knowledge_citations"],
+		limit_page_length=MAX_CITATION_RUNS,
+	)
+	return compute_citation_stats(runs)
+
+
 def _log_rows(since, until=None) -> list[dict[str, Any]]:
 	filters = [["creation", ">=", since]]
 	if until:
@@ -285,9 +356,7 @@ def get_overview(days: int = 7) -> dict[str, Any]:
 			unavailable(reason),
 			unavailable(reason),
 		)
-	out["citations"] = unavailable(
-		_("Runs will record retrieved chunks, but which ones the answer cited is not captured yet.")
-	)
+	out["citations"] = _citation_stats(since)
 	return out
 
 

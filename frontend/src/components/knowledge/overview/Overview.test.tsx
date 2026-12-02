@@ -12,6 +12,30 @@ describe('Overview panels', () => {
     expect(screen.queryByText('0%')).toBeNull();
   });
 
+  it('shows hit-rate, per-source counts and documents retrieved but never cited', () => {
+    render(
+      <CitationsPanel
+        citations={{
+          available: true,
+          runs: 3,
+          retrieved: 10,
+          cited: 4,
+          hit_rate: 0.4,
+          by_source: [{ source: 'KS A', retrieved: 10, cited: 4, hit_rate: 0.4 }],
+          never_cited: [{ source: 'KS A', title: 'old-faq.md', retrieved: 6 }],
+        }}
+      />,
+    );
+    expect(screen.getByText('40.0%')).toBeInTheDocument();
+    expect(screen.getByTestId('citation-by-source')).toHaveTextContent('4 / 10');
+    expect(screen.getByTestId('never-cited')).toHaveTextContent('old-faq.md');
+  });
+
+  it('says there is no data, not 0%, when no answer used knowledge', () => {
+    render(<CitationsPanel citations={{ available: true, runs: 0, retrieved: 0, cited: 0, hit_rate: null, by_source: [], never_cited: [] }} />);
+    expect(screen.getByText(/No answers used knowledge/)).toBeInTheDocument();
+  });
+
   it('shows a reason when retrieval data is unavailable', () => {
     render(<RetrievalPanel retrieval={{ available: false, reason: 'No access' }} />);
     expect(screen.getByTestId('not-available')).toHaveTextContent('No access');

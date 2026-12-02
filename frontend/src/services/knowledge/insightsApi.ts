@@ -153,7 +153,17 @@ export interface OverviewData {
   missed:
     | Unavailable
     | { available: true; rows: Array<{ query: string; source: string; count: number; top_score: number | null }> };
-  citations: Unavailable;
+  citations:
+    | Unavailable
+    | {
+        available: true;
+        runs: number;
+        retrieved: number;
+        cited: number;
+        hit_rate: number | null;
+        by_source: Array<{ source: string; retrieved: number; cited: number; hit_rate: number }>;
+        never_cited: Array<{ source: string; title: string; retrieved: number }>;
+      };
 }
 
 export function getOverview(days: number): Promise<OverviewData> {
