@@ -2129,6 +2129,7 @@ register_executor("trigger.unset", _exec_trigger_unset)
 register_executor("trigger.doc-event", _exec_trigger_doc_event)
 for _node_type in ("trigger.gateway", "trigger.whatsapp", "trigger.telegram"):
 	register_executor(_node_type, _exec_trigger_webhook)
+del _node_type
 register_executor("agent.run", _exec_agent_run)
 register_executor("tool.call", _exec_tool_call)
 register_executor("router.llm", _exec_router_llm)
