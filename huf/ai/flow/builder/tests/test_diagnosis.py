@@ -93,6 +93,18 @@ class TestDiagnose(unittest.TestCase):
 		result = diagnosis.diagnose(_failed_run("Unknown variable 'who'.", node="n"), [], graph)
 		self.assertEqual(result["suggested_patch"], {"ops": []})
 
+	def test_missing_variable_only_matches_whole_word(self):
+		graph = {"nodes": [{"id": "n", "type": "tool.call", "config": {"a": "{who}", "b": "{whom} here"}}]}
+		result = diagnosis.diagnose(_failed_run("Unknown variable 'who'.", node="n"), [], graph)
+		self.assertEqual(
+			result["suggested_patch"]["ops"],
+			[{"op": "update_node_config", "node_id": "n", "config": {"a": None}}],
+		)
+
+	def test_bare_number_is_not_a_provider_error(self):
+		self.assertEqual(diagnosis.classify("Loaded 500 rows then stopped")[0], diagnosis.UNKNOWN)
+		self.assertEqual(diagnosis.classify("HTTP 503 from upstream")[0], diagnosis.PROVIDER_ERROR)
+
 	def test_approval_timeout_has_no_automatic_fix(self):
 		text = 'No one answered "Approve refund" in time, so the run was stopped.'
 		result = diagnosis.diagnose(_failed_run(text, node="cond"), [], GRAPH)

@@ -50,7 +50,7 @@ _RULES: tuple[tuple[str, re.Pattern], ...] = (
 	(
 		PROVIDER_ERROR,
 		re.compile(
-			r"provider|rate.?limit|\b429\b|quota|api.?key|timed? ?out|service unavailable|\b5\d\d\b|connection (refused|reset)",
+			r"provider|rate.?limit|\b429\b|quota|api.?key|timed? ?out|service unavailable|(?:http|status|error|code)\W{0,3}5\d\d\b|connection (refused|reset)",
 			re.I,
 		),
 	),
@@ -140,7 +140,8 @@ def missing_variable_fix(node: dict | None, node_id: str | None, message: str | 
 		return None
 	name = match.group(1)
 	config = node.get("config") if isinstance(node.get("config"), dict) else {}
-	keys = [k for k, v in config.items() if isinstance(v, str) and name in v]
+	word = re.compile(rf"(?<![\w.]){re.escape(name)}(?![\w])")
+	keys = [k for k, v in config.items() if isinstance(v, str) and word.search(v)]
 	if len(keys) != 1:
 		return None
 	return {"op": "update_node_config", "node_id": node_id, "config": {keys[0]: None}}
