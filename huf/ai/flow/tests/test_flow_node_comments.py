@@ -62,7 +62,7 @@ class _Base(unittest.TestCase):
 			"get_value": patch("frappe.db.get_value", return_value=GRAPH),
 			"has_permission": patch("frappe.has_permission", return_value=True),
 			"throw": patch("frappe.throw", side_effect=_throw),
-			"guard": patch.object(flow_api, "require_flow_read"),
+			"guard": patch("huf.ai.flow.runs.access.require_flow_read"),
 			"guard_flow": patch("huf.ai.flow.app_scope.api_guards.guard_flow"),
 		}
 		self.m = {}

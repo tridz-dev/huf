@@ -390,12 +390,8 @@ scheduler_events = {
 scheduler_events["daily"].append("huf.ai.memory.purge.purge_expired_memory")
 scheduler_events["daily"].append("huf.huf.doctype.huf_device_login.huf_device_login.purge_expired")
 # <<< H-W5-05
-
-# T03-PR6: optional OTLP span export (no-op unless Agent Settings.otel_enabled)
-scheduler_events["all"].append("huf.ai.observability.otel_export.enqueue_export")
-
-# T01-PR14: workspace snapshot retention
-scheduler_events["daily"].append("huf.ai.runtime.snapshots.purge_expired_snapshots")
+scheduler_events["all"].append("huf.ai.observability.otel_export.enqueue_export")  # no-op unless otel_enabled
+scheduler_events["daily"].append("huf.ai.runtime.snapshots.purge_expired_snapshots")  # workspace snapshot retention
 
 # Testing
 # -------
@@ -465,22 +461,14 @@ huf_tools = [
 # upserted as "App Provided" Skills by huf.ai.skills.hooks.sync_app_skills.
 huf_skills = [{"skill_name": "huf_knowledge_skill", "function_path": "huf.ai.skills.builtin_knowledge.get_knowledge_skill_manifest"}]
 
-# Extra knowledge backends for the registry in huf.ai.knowledge.backends. Built-in keys
-# (sqlite_fts, sqlite_vec, chroma, pgvector, zvec, weaviate, faiss, pinecone, qdrant,
-# elasticsearch, opensearch, external_http, external_mcp) cannot be overridden.
+# Extra knowledge backends for the registry in huf.ai.knowledge.backends (built-in keys cannot be overridden).
 huf_knowledge_backends = {
     "redis": "huf.ai.knowledge.backends.redis_backend.RedisBackend",
 }
 
-# Extra knowledge rerankers: {key: dotted path to a Reranker subclass}. Built-in keys
-# (litellm, bge_local, decision) cannot be overridden.
+# Extra rerankers / pipeline stages / chunkers: {key: dotted path} (built-in keys cannot be overridden).
 huf_knowledge_rerankers = {}
-
-# Extra knowledge pipeline stages: {stage_key: dotted path to a pipeline stage}.
 huf_knowledge_pipeline_stages = {}
-
-# Extra knowledge chunkers: {key: dotted path to a chunker callable/class}. Built-in
-# keys (sentence, hierarchical) cannot be overridden. See huf.ai.knowledge.chunkers.registry.
 huf_knowledge_chunkers = {}
 
 # Voice Engines Hook

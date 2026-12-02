@@ -901,11 +901,7 @@ class _Runner:
 
 		try:
 			policy = policy_from_config(cfg)
-			kwargs = {
-				"max_parallel_calls": max_parallel_calls,
-				"graph_semaphore": self.graph_semaphore,
-				"policy": policy,
-			}
+			kwargs = {"max_parallel_calls": max_parallel_calls, "graph_semaphore": self.graph_semaphore, "policy": policy}
 			if timeout_s is not None:
 				kwargs["timeout_s"] = timeout_s
 			results = run_parallel_branches(branch_fns, **kwargs)
@@ -945,13 +941,8 @@ class _Runner:
 
 		if policy.is_default:
 			return Outcome.succeeded({"branches_completed": len(results), "join": cfg.get("join", "all")})
-		return Outcome.succeeded(
-			{
-				"branches_completed": sum(1 for r in results if r.ok),
-				"branches_failed": sum(1 for r in results if not r.ok and not r.skipped),
-				"join": policy.join,
-			}
-		)
+		failed = sum(1 for r in results if not r.ok and not r.skipped)
+		return Outcome.succeeded({"branches_completed": sum(1 for r in results if r.ok), "branches_failed": failed, "join": policy.join})
 
 
 def execute_procedure(
