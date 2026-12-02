@@ -10,7 +10,7 @@ import { actionOptions } from '@/data/actions';
 import { appActionOptions, useAppNodeTypes } from '@/lib/flow-graph/appNodeTypes';
 import { paletteIcon, cardIcon } from '@/components/nodes/nodeIcons';
 import { CODE_RUN_ACTION } from '@/lib/flow-graph/codeFlow';
-import { PARALLEL_ACTION, useParallelEnabled } from '@/lib/flow-graph/useParallelEnabled';
+import { PARALLEL_ACTION, useParallelEnabled } from '@/hooks/flow/useParallelEnabled';
 import { useCodeFlowStatus } from '@/lib/flow-graph/useCodeFlowStatus';
 import { insertSpot } from '@/lib/flow-history/insertStep';
 import { readClipboard } from '@/lib/flow-history/flowClipboard';

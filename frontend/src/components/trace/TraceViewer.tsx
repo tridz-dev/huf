@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import type { TraceContract } from '@/services/traceApi';
+import type { TraceContract } from '@/services/trace/traceApi';
 import { ancestorIds, buildTraceTree, flattenVisible, initialExpanded } from './buildTree';
 import { SpanDetail } from './SpanDetail';
 import { TraceTree } from './TraceTree';
@@ -33,7 +33,7 @@ export function TraceViewer({ trace, loading, focusId }: Props) {
     return <div className="flex items-center gap-2 py-6 text-steel"><Loader2 className="h-4 w-4 animate-spin" />Loading trace...</div>;
   }
   if (!trace || trace.spans.length === 0) {
-    return <p className="py-6 text-[13px] text-steel-soft" data-testid="trace-empty">No trace was recorded for this run.</p>;
+    return <p className="py-6 text-ui-text text-steel-soft" data-testid="trace-empty">No trace was recorded for this run.</p>;
   }
   const rows = flattenVisible(forest, expanded);
   const toggle = (id: string) =>
@@ -42,9 +42,9 @@ export function TraceViewer({ trace, loading, focusId }: Props) {
 
   return (
     <div className="space-y-3">
-      {trace.legacy && <p className="text-[12px] text-steel-soft" data-testid="trace-legacy">Built from linked runs; this run predates trace ids.</p>}
+      {trace.legacy && <p className="text-micro text-steel-soft" data-testid="trace-legacy">Built from linked runs; this run predates trace ids.</p>}
       {trace.truncated && (
-        <p role="status" className="rounded border border-warning/50 bg-warning/10 p-2 text-[12px] text-warning" data-testid="trace-truncated">
+        <p role="status" className="rounded border border-warning/50 bg-warning/10 p-2 text-micro text-warning" data-testid="trace-truncated">
           This trace is large: showing the first {trace.spans.length} of {trace.total}+ steps.
         </p>
       )}

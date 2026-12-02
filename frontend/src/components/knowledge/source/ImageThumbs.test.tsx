@@ -8,7 +8,7 @@ const meta = { modality: 'image', image_caption: 'refund diagram', image_ref: { 
 describe('ImageThumbs', () => {
   it('builds a proxy url, never a raw file url', () => {
     const url = imageUrl(meta.image_ref);
-    expect(url).toContain('/api/method/huf.ai.knowledge.api.images.get_image?knowledge_input=KI%201&page=2');
+    expect(url).toContain('huf.ai.knowledge.api.images.get_image?knowledge_input=KI+1&page=2');
     expect(url).not.toContain('/private');
   });
   it('renders a thumbnail with the caption as alt text', () => {

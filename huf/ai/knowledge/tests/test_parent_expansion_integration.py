@@ -73,7 +73,7 @@ class TestParentExpansionIntegration(IntegrationTestCase):
 		s = self._indexed(chunking_strategy="Parent-Child", parent_chunk_size=400, child_chunk_size=100)
 		frappe.set_user("Guest")
 		try:
-			results = retriever.knowledge_search("zebrafish", knowledge_source=s.name, top_k=3)
+			with self.assertRaises(frappe.PermissionError):
+				retriever.knowledge_search("zebrafish", knowledge_source=s.name, top_k=3)
 		finally:
 			frappe.set_user("Administrator")
-		self.assertEqual(results, [])

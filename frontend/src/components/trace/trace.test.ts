@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { TraceSpan } from '@/services/traceApi';
+import type { TraceSpan } from '@/services/trace/traceApi';
 import { ancestorIds, buildTraceTree, flattenVisible, initialExpanded, spanHref, waterfallBars } from './buildTree';
 
 const sp = (id: string, parent: string | null, t: string, over: Partial<TraceSpan> = {}): TraceSpan => ({
@@ -51,7 +51,7 @@ describe('getTrace', () => {
     const get = vi.fn();
     vi.resetModules();
     vi.doMock('@/lib/frappe-sdk', () => ({ call: { get } }));
-    const { getTrace } = await import('@/services/traceApi');
+    const { getTrace } = await import('@/services/trace/traceApi');
     get.mockRejectedValueOnce(new Error('403'));
     expect(await getTrace('R1')).toBeNull();
     get.mockResolvedValueOnce({ message: { nope: 1 } });

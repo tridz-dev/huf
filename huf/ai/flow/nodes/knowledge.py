@@ -180,9 +180,14 @@ def preview_flow_stages(flow_id: str, knowledge_source: str) -> list[dict]:
 		frappe.throw(str(exc), frappe.ValidationError)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def apply_flow_to_source(flow_id: str, knowledge_source: str) -> dict:
 	"""Replace the source's ingestion stages with the flow's chain (one-way). Needs write on the source."""
+	from huf.ai.flow.app_scope.api_guards import guard_huf_only
+
+	guard_huf_only()
+	if not frappe.has_permission("Knowledge Source", "write", knowledge_source):
+		frappe.throw(frappe._("Not permitted to edit this knowledge source"), frappe.PermissionError)
 	rows = preview_flow_stages(flow_id, knowledge_source)
 	doc = frappe.get_doc("Knowledge Source", knowledge_source)
 	doc.set("pipeline_stages", [])

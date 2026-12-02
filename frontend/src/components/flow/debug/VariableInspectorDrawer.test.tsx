@@ -11,7 +11,7 @@ const api = vi.hoisted(() => ({
   continueFromBreakpoint: vi.fn(),
   rewindRun: vi.fn(),
 }));
-vi.mock('@/services/flowDebugApi', () => api);
+vi.mock('@/services/trace/flowDebugApi', () => api);
 
 const STEP = { seq: 1, node_id: 'n1', bytes: 10, truncated: false };
 

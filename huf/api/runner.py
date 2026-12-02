@@ -12,7 +12,7 @@ import frappe
 from huf.ai.runtime import dispatcher, runners
 
 
-def _auth() -> runners.AuthContext:
+def _verify_runner_request() -> runners.AuthContext:
 	if not runners.enabled():
 		frappe.throw("Not found", frappe.DoesNotExistError)
 	req = frappe.request
@@ -38,21 +38,26 @@ def _require_manage():
 		frappe.throw("Not permitted", frappe.PermissionError)
 
 
+def _require_decide_access(run_id):
+	"""Run owner or System Manager only (checked again inside the dispatcher)."""
+	dispatcher._assert_can_decide(run_id)
+
+
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def register(capabilities=None, version=None):
-	ctx = _auth()
+	ctx = _verify_runner_request()
 	return runners.register(ctx, capabilities, version)
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def heartbeat():
-	ctx = _auth()
+	ctx = _verify_runner_request()
 	return runners.heartbeat(ctx)
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def describe():
-	ctx = _auth()
+	ctx = _verify_runner_request()
 	return runners.describe(ctx)
 
 
@@ -62,8 +67,8 @@ def describe():
 # --------------------------------------------------------------------------
 
 
-def _job_auth() -> runners.AuthContext:
-	ctx = _auth()
+def _verified_job_request() -> runners.AuthContext:
+	ctx = _verify_runner_request()
 	proto = frappe.request.headers.get(dispatcher.PROTOCOL_HEADER)
 	if proto and str(proto) != str(dispatcher.PROTOCOL):
 		frappe.throw("Unsupported runner protocol", dispatcher.ProtocolError)
@@ -72,42 +77,42 @@ def _job_auth() -> runners.AuthContext:
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def claim_job(max_jobs=1, wait_s=0):
-	return dispatcher.claim_job(_job_auth(), max_jobs, wait_s)
+	return dispatcher.claim_job(_verified_job_request(), max_jobs, wait_s)
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def renew_lease(run_id, lease_token):
-	return dispatcher.renew_lease(_job_auth(), run_id, lease_token)
+	return dispatcher.renew_lease(_verified_job_request(), run_id, lease_token)
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def lease_state(run_id, lease_token):
-	return dispatcher.lease_state(_job_auth(), run_id, lease_token)
+	return dispatcher.lease_state(_verified_job_request(), run_id, lease_token)
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def post_events(run_id, lease_token, events, idempotency_key):
-	return dispatcher.post_events(_job_auth(), run_id, lease_token, events, idempotency_key)
+	return dispatcher.post_events(_verified_job_request(), run_id, lease_token, events, idempotency_key)
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def request_tool(run_id, lease_token, call):
-	return dispatcher.request_tool(_job_auth(), run_id, lease_token, call)
+	return dispatcher.request_tool(_verified_job_request(), run_id, lease_token, call)
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def checkpoint(run_id, lease_token, state_blob_ref):
-	return dispatcher.checkpoint(_job_auth(), run_id, lease_token, state_blob_ref)
+	return dispatcher.checkpoint(_verified_job_request(), run_id, lease_token, state_blob_ref)
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def lease_credential(run_id, lease_token):
-	return dispatcher.lease_credential(_job_auth(), run_id, lease_token)
+	return dispatcher.lease_credential(_verified_job_request(), run_id, lease_token)
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def complete(run_id, lease_token, result, usage=None):
-	return dispatcher.complete(_job_auth(), run_id, lease_token, result, usage)
+	return dispatcher.complete(_verified_job_request(), run_id, lease_token, result, usage)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -115,6 +120,7 @@ def decide_tool_call(run_id, call_id, approve):
 	"""Run owner (or System Manager) approves/rejects a runner tool call awaiting approval."""
 	if not dispatcher.enabled():
 		frappe.throw("Not found", frappe.DoesNotExistError)
+	_require_decide_access(run_id)
 	return dispatcher.decide_tool_call(run_id, call_id, frappe.utils.cint(approve) == 1)
 
 
