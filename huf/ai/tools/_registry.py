@@ -11,6 +11,8 @@ Each entry is a dict with:
 from huf.ai.tools import telegram_admin_spec, telegram_tool_spec
 from huf.ai.tools.integration.registry_entries import with_service as _with_service
 from huf.ai.tools.s3.registry import S3_TOOLS
+from huf.ai.tools.registry_defs.params import p as _p
+from huf.ai.tools.registry_defs.side_effects import SIDE_EFFECT_NONE_TOOLS, SIDE_EFFECT_OVERRIDES, _with_side_effect, side_effect_classified  # noqa: F401,E501
 from huf.ai.tools.messaging.outbound_actions import flag_outbound as _flag_outbound
 from huf.ai.tools.channel_specs import CHANNEL_TOOLS, COMMERCE_TOOLS, HANDOFF_TOOLS, LMS_TOOLS  # noqa: F401 (re-exported)
 
@@ -33,16 +35,6 @@ def array_items_schema(fieldname, function_path=None):
 	if function_path is not None and not is_registry_function_path(function_path):
 		return {"type": "string"}
 	return {"type": "object"} if fieldname in OBJECT_ARRAY_PARAMS else {"type": "string"}
-
-
-def _p(name, type="string", required=False, description=""):
-	return {
-		"label": name.replace("_", " ").title(),
-		"fieldname": name,
-		"type": type,
-		"required": int(required),
-		"description": description,
-	}
 
 
 def _ask_user_description():
@@ -2849,3 +2841,6 @@ ALL_INTEGRATION_TOOLS = (
 	+ FRAPPE_CLOUD_TOOLS  # entries already declare service="frappe_cloud"
 )
 ALL_INTEGRATION_TOOLS = _flag_outbound((*ALL_INTEGRATION_TOOLS, *CHANNEL_TOOLS))
+
+
+ALL_INTEGRATION_TOOLS = _with_side_effect(ALL_INTEGRATION_TOOLS)

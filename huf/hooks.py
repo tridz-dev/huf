@@ -371,6 +371,7 @@ scheduler_events = {
         ]
     },
     "hourly": [
+        "huf.ai.evals.scheduler.run_due_schedules",
         "huf.ai.tool_confirmation.sweep_expired",
         "huf.ai.channels.commerce.cart_recovery.run_cart_recovery",
         "huf.ai.mcp_client.auto_sync_mcp_server_tools",
