@@ -32,6 +32,7 @@ DEFAULT_OFFLINE_S = 120
 DEFAULT_RATE_LIMIT_PER_MIN = 240
 MAX_CAPABILITIES_BYTES = 4096
 TIERS = ("Trusted", "Restricted", "Untrusted")
+EXECUTOR_KINDS = ("headless",)
 BOOL_CAPS = ("gpu", "browser", "docker", "ssh")
 HEADER_TOKEN = "X-Huf-Runner-Token"  # noqa: S105
 HEADER_TS = "X-Huf-Timestamp"
@@ -226,6 +227,17 @@ def normalize_capabilities(raw) -> dict:
 			if key == "tiers" and any(i not in TIERS for i in v):
 				frappe.throw(f"tiers must be among {', '.join(TIERS)}", frappe.ValidationError)
 			out[key] = sorted(set(v))
+	if "executor" in raw:
+		if raw["executor"] not in EXECUTOR_KINDS:
+			frappe.throw(f"executor must be one of {', '.join(EXECUTOR_KINDS)}", frappe.ValidationError)
+		out["executor"] = raw["executor"]
+	if "ops" in raw:
+		from huf.ai.runtime.core.ops import HEADLESS_IMPLEMENTED_OPS
+
+		v = raw["ops"]
+		if not isinstance(v, list) or not all(isinstance(i, str) for i in v):
+			frappe.throw("ops must be a list of strings", frappe.ValidationError)
+		out["ops"] = sorted(set(v) & HEADLESS_IMPLEMENTED_OPS)
 	for key in BOOL_CAPS:
 		if key in raw:
 			if not isinstance(raw[key], bool):

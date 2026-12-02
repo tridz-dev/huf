@@ -73,6 +73,7 @@ CAPABILITIES: dict[str, str] = {
 	"execution_profile.manage": "Manage Execution Profiles",
 	"runtime_pool.manage": "Manage Runtime Pools",
 	"runner.manage": "Manage Runners and Runner Tokens",
+	"executor.manage": "Manage Executors (own entries)",
 	"network_access_policy.manage": "Manage Network Access Policies",
 	"execution.approve": "Approve Code Executions",
 	"code_execution.run": "Run Code Execution Tool",
@@ -94,6 +95,7 @@ CAPABILITIES: dict[str, str] = {
 DEFAULT_ROLE_CAPABILITIES: dict[str, list[str]] = {
 	"Huf Admin": list(CAPABILITIES.keys()),  # everything
 	"Huf Manager": [
+		"executor.manage",
 		"agent.use",
 		"agent.create",
 		"agent.edit",

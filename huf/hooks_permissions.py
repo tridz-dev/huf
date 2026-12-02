@@ -32,6 +32,7 @@ permission_query_conditions = {
     "Template Usage": "huf.ai.gateway_webhook.get_permission_query_conditions_gateway_family",
     "HUF Document": "huf.huf.doctype.huf_document.huf_document.get_permission_query_conditions",
     "HUF Document Comment": "huf.huf.doctype.huf_document_comment.huf_document_comment.get_permission_query_conditions",
+    "Executor": "huf.huf.doctype.executor.executor.get_permission_query_conditions",
 }
 
 has_permission = {
@@ -55,4 +56,5 @@ has_permission = {
 	"Template Usage": "huf.ai.gateway_webhook.has_permission_gateway_family",
 	"HUF Document": "huf.huf.doctype.huf_document.huf_document.has_permission",
 	"HUF Document Comment": "huf.huf.doctype.huf_document_comment.huf_document_comment.has_permission",
+	"Executor": "huf.huf.doctype.executor.executor.has_permission",
 }
