@@ -4,7 +4,7 @@ import unittest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 
-from huf.ai.cost_source import resolve_cost_source  # noqa: E402
+from huf.ai.providers.cost_source import resolve_cost_source  # noqa: E402
 
 
 class TestCostSource(unittest.TestCase):
