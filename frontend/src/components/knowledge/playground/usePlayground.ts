@@ -1,13 +1,13 @@
 import { useCallback, useState } from 'react';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import { playgroundSearch, type PlaygroundResponse } from '@/services/knowledge/insightsApi';
-import { DEFAULT_VARIANT, variantBFrom, type Variant } from './playgroundLogic';
+import { clampQuery, DEFAULT_VARIANT, variantBFrom, type Variant } from './playgroundLogic';
 
 export type Mark = 'good' | 'bad';
 
 /** State and the run action of the retrieval playground (variant A, optional B). */
 export function usePlayground(knowledgeSource: string, initialQuery = '') {
-  const [query, setQuery] = useState(initialQuery);
+  const [query, setQuery] = useState(clampQuery(initialQuery));
   const [sources, setSources] = useState<string[]>([knowledgeSource]);
   const [a, setA] = useState<Variant>(DEFAULT_VARIANT);
   const [b, setB] = useState<Variant>(variantBFrom(DEFAULT_VARIANT));
@@ -58,7 +58,7 @@ export function usePlayground(knowledgeSource: string, initialQuery = '') {
   }, []);
 
   return {
-    query, setQuery, sources, setSources, a, setA, b, setB, compare, setCompare,
+    query, setQuery: (text: string) => setQuery(clampQuery(text)), sources, setSources, a, setA, b, setB, compare, setCompare,
     documentFilter, setDocumentFilter, runA, runB, running, error, ranAt, marks, mark, run, reset,
   };
 }

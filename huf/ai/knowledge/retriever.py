@@ -7,6 +7,7 @@ from frappe import _
 
 from huf.ai.api_support import require_permission
 
+from .api.safe_input import MAX_QUERY_CHARS
 from .backends import get_backend, ChunkResult, score_kind_for
 from .indexer import _build_backend_config
 from .insights.retrieval_log import resolve_mode, write_log
@@ -137,6 +138,7 @@ def run_search(
 	rerank and parent-expansion overrides.
 	"""
 	started = time.monotonic()
+	query = (query or "")[:MAX_QUERY_CHARS]  # backstop for callers that skipped the entry-point caps
 	excluded, per_source = [], []
 	kept_by_source: Dict[str, List[Dict[str, Any]]] = {}
 	expandable: set = set()
@@ -315,6 +317,7 @@ def _knowledge_search(
 	log: bool = True,
 	threshold_mode=None,
 	agent_name: str | None = None,
+	skipped_out: list | None = None,
 ) -> list[dict[str, Any]]:
 	"""Internal search used by the agent tool and adapters (trusted callers only).
 
@@ -323,6 +326,7 @@ def _knowledge_search(
 		agent: agent name recorded in the retrieval log; also selects the agent's
 			rerank / parent-expansion overrides unless ``agent_name`` is given
 		log: write a Knowledge Retrieval Log row per searched source
+		skipped_out: when given, receives ``{source, why}`` for every source that was not searched
 	"""
 	outcome = _search_outcome(
 		query, knowledge_source, knowledge_sources, top_k, filters, ignore_permissions,
@@ -332,6 +336,10 @@ def _knowledge_search(
 		return []
 	if log:
 		_log_outcome(query, outcome, top_k, min_score, agent)
+	if skipped_out is not None:
+		skipped_out.extend(
+			{"source": i["source"], "why": i["skipped"]} for i in outcome["stats"]["per_source"] if i["skipped"]
+		)
 	return outcome["results"]
 
 
@@ -340,7 +348,7 @@ def knowledge_search(
 	query: str,
 	knowledge_source: str | None = None,
 	knowledge_sources: list[str] | str | None = None,
-	top_k: int = 5,
+	top_k=5,  # untyped on purpose: parse_int_arg answers a bad value with a ValidationError, not Frappe's type error
 	filters: dict[str, Any] | str | None = None,
 	min_score=None,
 	mode=None,
@@ -355,11 +363,24 @@ def knowledge_search(
 	(never logged). ``min_score`` / ``threshold_mode`` (``raw`` | ``normalized``)
 	override each source's ``default_min_score`` / ``score_threshold_mode``.
 	"""
-	if isinstance(knowledge_sources, str):
-		knowledge_sources = frappe.parse_json(knowledge_sources)
-	if isinstance(filters, str):
-		filters = frappe.parse_json(filters)
-	names = [knowledge_source] if knowledge_source else list(knowledge_sources or [])
+	from huf.ai.knowledge.api.safe_input import (
+		MAX_TOP_K,
+		cap_names,
+		cap_query,
+		check_filters,
+		parse_int_arg,
+		parse_list_arg,
+	)
+
+	query = cap_query(query)
+	top_k = parse_int_arg(top_k, "top_k", 5, 1, MAX_TOP_K)
+	filters = check_filters(filters)
+	knowledge_sources = cap_names(parse_list_arg(knowledge_sources, "knowledge_sources"))
+	if not all(isinstance(n, str) for n in knowledge_sources) or (
+		knowledge_source is not None and not isinstance(knowledge_source, str)
+	):
+		frappe.throw(_("Knowledge source names must be text"), frappe.ValidationError)
+	names = [knowledge_source] if knowledge_source else list(knowledge_sources)
 	for name in names:
 		require_permission(frappe.has_permission("Knowledge Source", "read", name), "Not permitted to read this Knowledge Source")
 	return _knowledge_search(
