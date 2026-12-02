@@ -163,6 +163,6 @@ export function getOverview(days: number): Promise<OverviewData> {
 export function retryFailedInputs(inputs?: string[]) {
   return apiCall<{ queued: string[]; failed: Array<{ name: string; error: string }> }>(
     `${OVERVIEW}.retry_failed_inputs`,
-    inputs ? { inputs: JSON.stringify(inputs) } : {},
+    inputs ? { inputs: JSON.stringify(inputs) } : { confirm_all: 1 },
   );
 }

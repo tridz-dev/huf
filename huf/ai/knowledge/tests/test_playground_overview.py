@@ -1,6 +1,6 @@
 """Bench-less tests for the retrieval playground and Knowledge Overview helpers."""
 
-import pytest
+import unittest
 from unittest.mock import MagicMock, patch
 
 from huf.ai.knowledge import retriever
@@ -143,7 +143,7 @@ def test_whitelisted_knowledge_search_cannot_forge_agent_or_skip_permissions():
 
 
 def test_whitelisted_knowledge_search_rejects_forged_kwargs():
-	with pytest.raises(TypeError):
+	with unittest.TestCase().assertRaises(TypeError):
 		retriever.knowledge_search("q", knowledge_source="KS", agent="Victim", ignore_permissions=True, log=False)
 
 

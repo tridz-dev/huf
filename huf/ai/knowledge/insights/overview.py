@@ -12,7 +12,7 @@ from typing import Any, Dict, List
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, add_to_date, get_datetime, getdate
+from frappe.utils import add_days, add_to_date, cint, get_datetime, getdate
 
 LOW_SCORE = 0.5
 MAX_LOG_ROWS = 50000
@@ -219,18 +219,26 @@ def get_overview(days: int = 7) -> Dict[str, Any]:
 	return out
 
 
+MAX_RETRY = 100
+
+
 @frappe.whitelist(methods=["POST"])
-def retry_failed_inputs(knowledge_source: str | None = None, inputs=None) -> Dict[str, Any]:
-	"""Re-queue every failed Knowledge Input the caller may write (optionally for one source)."""
+def retry_failed_inputs(knowledge_source: str | None = None, inputs=None, confirm_all=0) -> Dict[str, Any]:
+	"""Re-queue failed Knowledge Inputs the caller may write: named ones, one source's, or all with ``confirm_all``.
+
+	Each input is permission-checked; at most ``MAX_RETRY`` per request.
+	"""
 	if not frappe.has_permission("Knowledge Input", "write"):
 		frappe.throw(_("Not permitted to retry Knowledge Inputs"), frappe.PermissionError)
+	if not (knowledge_source or inputs or cint(confirm_all)):
+		frappe.throw(_("Choose inputs or a knowledge source to retry, or confirm retrying everything"))
 	filters: Dict[str, Any] = {"status": RETRYABLE}
 	if knowledge_source:
 		filters["knowledge_source"] = knowledge_source
 	if inputs:
 		filters["name"] = ["in", frappe.parse_json(inputs) if isinstance(inputs, str) else list(inputs)]
 	queued, failed = [], []
-	for row in frappe.get_list("Knowledge Input", filters=filters, pluck="name", limit_page_length=500):
+	for row in frappe.get_list("Knowledge Input", filters=filters, pluck="name", limit_page_length=MAX_RETRY):
 		try:
 			doc = frappe.get_doc("Knowledge Input", row)
 			doc.check_permission("write")

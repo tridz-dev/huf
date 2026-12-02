@@ -175,15 +175,25 @@ def get_problem_count() -> int:
 	return failed + stalled + broken
 
 
+MAX_RETRY = 100
+
+
 @frappe.whitelist(methods=["POST"])
-def retry_problems(group: str = "") -> dict:
-	"""Retry failed or stalled documents (one group, or every failed one). Needs write on each source."""
+def retry_problems(group: str = "", knowledge_source: str = "", confirm_all=0) -> dict:
+	"""Retry failed or stalled documents of one group or source, or every one with ``confirm_all``.
+
+	Needs write on each source. At most ``MAX_RETRY`` documents per request; ``remaining`` says how many were left.
+	"""
 	if not frappe.has_permission("Knowledge Input", "write"):
 		frappe.throw(_("Not permitted to retry documents"), frappe.PermissionError)
+	if not (group or knowledge_source or cint(confirm_all)):
+		frappe.throw(_("Choose a group or knowledge source to retry, or confirm retrying everything"))
 	from huf.ai.knowledge.bulk_api import retry_ingestion
 	from huf.ai.knowledge.indexer import process_knowledge_input
 
-	rows = [r for g in _collect() if g["kind"] in ("failed", "stalled") and (not group or g["id"] == group) for r in g["rows"]]
+	rows = [r for g in _collect() if g["kind"] in ("failed", "stalled") and (not group or g["id"] == group) for r in g["rows"] if not knowledge_source or r["source"] == knowledge_source]
+	remaining = max(0, len(rows) - MAX_RETRY)
+	rows = rows[:MAX_RETRY]
 	retried, skipped = 0, []
 	ingestions: dict[str, list[str]] = {}
 	for r in rows:
@@ -205,4 +215,4 @@ def retry_problems(group: str = "") -> dict:
 			frappe.clear_last_message()
 			skipped.extend(ids)
 	frappe.db.commit()
-	return {"retried": cint(retried), "skipped": len(skipped)}
+	return {"retried": cint(retried), "skipped": len(skipped), "remaining": remaining}

@@ -17,6 +17,8 @@ MAX_TEXT_CHARS = 2_000_000
 MIN_CHUNK_SIZE, MAX_CHUNK_SIZE = 100, 4096
 MIN_OVERLAP = 10
 CACHE_SECONDS = 600
+# A web page can change at any moment and we hold no validators for it, so its preview lives only briefly.
+URL_CACHE_SECONDS = 30
 DEFAULT_SIZE, DEFAULT_OVERLAP = 512, 50
 
 
@@ -87,14 +89,14 @@ def _extract_file(file_name: str, use_ocr: bool):
 	return extracted
 
 
-def _cached_text(key: str, loader) -> dict:
+def _cached_text(key: str, loader, ttl: int = CACHE_SECONDS) -> dict:
 	cache = frappe.cache()
 	hit = cache.get_value(key)
 	if hit:
 		return hit
 	extracted = loader()
 	value = {"text": (extracted.text or "")[:MAX_TEXT_CHARS], "ocr": bool((extracted.metadata or {}).get("ocr"))}
-	cache.set_value(key, value, expires_in_sec=CACHE_SECONDS)
+	cache.set_value(key, value, expires_in_sec=ttl)
 	return value
 
 
@@ -140,6 +142,7 @@ def preview_chunks(
 		loaded = _cached_text(
 			f"knowledge_preview:{frappe.session.user}:url:{url}",
 			lambda: TextExtractor.get_extractor("url").extract(url),
+			ttl=URL_CACHE_SECONDS,
 		)
 	else:
 		loaded = {"text": text[:MAX_TEXT_CHARS], "ocr": False}

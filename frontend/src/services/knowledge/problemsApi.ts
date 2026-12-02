@@ -48,7 +48,7 @@ export async function getProblemCount(): Promise<number> {
 
 /** Retry failed and stalled documents: one group, or all of them when ``group`` is empty. */
 export async function retryProblems(group = ''): Promise<{ retried: number; skipped: number }> {
-  return apiCall(`${API}.retry_problems`, { group });
+  return apiCall(`${API}.retry_problems`, group ? { group } : { confirm_all: 1 });
 }
 
 export interface ConnectionResult {
