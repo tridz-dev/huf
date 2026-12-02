@@ -35,6 +35,7 @@
     --ink-soft:   #2A2F36;
     --steel:      #6E6E73;
     --steel-soft: #98989D;
+    --steel-soft-ink: #6F6F75; /* AA text step of steel-soft (4.5:1+) */
     --line:       #ECECF0;
     --line-marketing: #ECECF0;
     --line-dark:  #343A42;
@@ -226,6 +227,7 @@
     --ink-soft:   #2A2F36;
     --steel:      #5A636F;
     --steel-soft: #8A929C;
+    --steel-soft-ink: #5A636F; /* AA text step of steel-soft (4.5:1+) */
     --line:       #DEE1D9;
     --line-marketing: #C7CCC0;
     --line-dark:  #343A42;
@@ -261,6 +263,7 @@
     --ink-soft:   #D1D1D6;
     --steel:      #98989D;
     --steel-soft: #636366;
+    --steel-soft-ink: #8E8E93; /* AA text step of steel-soft (4.5:1+) */
     --line:       #38383A;
     --line-marketing: #38383A;
     --line-dark:  #545458;
@@ -298,6 +301,7 @@
     --ink-soft:   #3D3520;
     --steel:      #8A7A4A;
     --steel-soft: #B3A278;
+    --steel-soft-ink: #5C5C61; /* AA text step of steel-soft (4.5:1+) */
     --line:       #F0DFA8;
     --line-marketing: #E8D9A8;
     --line-dark:  #5A4F32;
@@ -322,6 +326,7 @@
     --ink-soft:   #4A3029;
     --steel:      #9C6A55;
     --steel-soft: #C79A85;
+    --steel-soft-ink: #5C5C61; /* AA text step of steel-soft (4.5:1+) */
     --line:       #F0C9B4;
     --line-marketing: #ECC9B4;
     --line-dark:  #6B4A3B;
@@ -348,6 +353,7 @@
     --ink-soft:   #2A2F36;
     --steel:      #6E6E73;
     --steel-soft: #98989D;
+    --steel-soft-ink: #6F6F75; /* AA text step of steel-soft (4.5:1+) */
     --line:       #ECECF0;
     --line-marketing: #ECECF0;
     --line-dark:  #343A42;

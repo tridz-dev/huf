@@ -85,6 +85,7 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 				"key": "weaviate_api_key",
 				"label": "Weaviate API Key",
 				"type": "text",
+				"secret": True,
 				"default": "",
 				"help_text": (
 					"API key for authenticated Weaviate servers. Leave empty for anonymous access. "

@@ -10,6 +10,8 @@ import type { AgentRunDoc } from '@/services/agentRunApi';
 import { getAgentRuns } from '@/services/agentRunApi';
 import { checkCacheableModels } from '@/services/agentApi';
 import { db } from '@/lib/frappe-sdk';
+import { RunKnowledgeCard } from '@/components/knowledge/run/RunKnowledgeCard';
+import { hasKnowledge, useRunKnowledge } from '@/lib/knowledge/useRunKnowledge';
 import { doctype } from '@/data/doctypes';
 import { handleFrappeError } from '@/lib/frappe-error';
 import { calculateDuration, formatTimeAgo } from '@/utils/time';
@@ -77,6 +79,7 @@ function AgentRunDetailPage() {
   const [isSilentDegradation, setIsSilentDegradation] = useState(false);
   const [contextMetrics, setContextMetrics] = useState<RunContextMetricsResponse | null>(null);
   const [flowLabel, setFlowLabel] = useState<string | null>(null);
+  const { data: runKnowledge } = useRunKnowledge(runId);
 
   useEffect(() => {
     if (!runId) {
@@ -419,6 +422,8 @@ function AgentRunDetailPage() {
             </DefinitionColumn>
           </div>
         </div>
+
+        {runKnowledge && hasKnowledge(runKnowledge) && <RunKnowledgeCard knowledge={runKnowledge} />}
 
         {contextMetrics?.segment_tokens && (
           <Card>

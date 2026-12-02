@@ -1,0 +1,52 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-01 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "knowledge_source",
+  "agent",
+  "run_id",
+  "column_break_1",
+  "query_hash",
+  "query_text",
+  "section_break_1",
+  "result_count",
+  "top_score",
+  "below_threshold",
+  "latency_ms",
+  "min_score",
+  "top_k"
+ ],
+ "fields": [
+  {"fieldname": "knowledge_source", "fieldtype": "Link", "in_list_view": 1, "label": "Knowledge Source", "options": "Knowledge Source", "search_index": 1},
+  {"fieldname": "agent", "fieldtype": "Data", "label": "Agent", "search_index": 1},
+  {"fieldname": "run_id", "fieldtype": "Data", "label": "Run ID", "search_index": 1},
+  {"fieldname": "column_break_1", "fieldtype": "Column Break"},
+  {"fieldname": "query_hash", "fieldtype": "Data", "in_list_view": 1, "label": "Query Hash", "search_index": 1},
+  {"fieldname": "query_text", "fieldtype": "Data", "label": "Query (truncated)", "length": 200},
+  {"fieldname": "section_break_1", "fieldtype": "Section Break"},
+  {"fieldname": "result_count", "fieldtype": "Int", "in_list_view": 1, "label": "Results"},
+  {"fieldname": "top_score", "fieldtype": "Float", "label": "Top Score", "precision": "4"},
+  {"fieldname": "below_threshold", "fieldtype": "Int", "label": "Dropped by Min Score"},
+  {"fieldname": "latency_ms", "fieldtype": "Int", "label": "Latency (ms)"},
+  {"fieldname": "min_score", "fieldtype": "Float", "label": "Min Score", "precision": "4"},
+  {"fieldname": "top_k", "fieldtype": "Int", "label": "Top K"}
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-01 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "Knowledge Retrieval Log",
+ "owner": "Administrator",
+ "permissions": [
+  {"read": 1, "report": 1, "role": "System Manager"},
+  {"read": 1, "report": 1, "role": "Huf Manager"}
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

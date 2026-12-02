@@ -4,6 +4,7 @@ from typing import List, Dict, Any
 import frappe
 
 from .retriever import knowledge_search, get_mandatory_knowledge
+from .scope import MENTION_RE, parse_mentions
 
 
 def build_knowledge_context(
@@ -31,7 +32,13 @@ def build_knowledge_context(
 		mandatory_sources += get_mandatory_skill_knowledge(agent_name)
 	except Exception:
 		pass
-	
+
+	# A `#[Source]` mention limits this question to that source: only inject matching Mandatory ones.
+	scope = parse_mentions(user_query)
+	if scope:
+		mandatory_sources = [s for s in mandatory_sources if s["knowledge_source"] in scope]
+		user_query = MENTION_RE.sub("", user_query).strip() or user_query
+
 	if not mandatory_sources:
 		return {
 			"context_text": "",
@@ -41,6 +48,7 @@ def build_knowledge_context(
 	
 	all_chunks = []
 	sources_used = []
+	skipped_sources = []  # warn-and-skip: a failing Mandatory source never aborts the run
 	
 	for source_config in mandatory_sources:
 		source_name = source_config["knowledge_source"]
@@ -53,6 +61,7 @@ def build_knowledge_context(
 				frappe.logger("huf").debug(
 					f"Knowledge injection skipped: user {frappe.session.user} lacks read on {source_name}"
 				)
+				skipped_sources.append({"source": source_name, "reason": "No permission to read this source."})
 				continue
 
 			results = knowledge_search(
@@ -68,12 +77,14 @@ def build_knowledge_context(
 				
 		except Exception as e:
 			frappe.log_error(title=frappe.get_traceback(), message=f"Knowledge context error for {source_name}")
+			skipped_sources.append({"source": source_name, "reason": "Search failed, so this source was skipped."})
 	
 	if not all_chunks:
 		return {
 			"context_text": "",
 			"sources_used": [],
 			"chunks_used": [],
+			"skipped_sources": skipped_sources,
 		}
 	
 	# Build context text with source attribution
@@ -112,6 +123,7 @@ def build_knowledge_context(
 		"context_text": "".join(context_parts),
 		"sources_used": sources_used,
 		"chunks_used": chunks_used,
+		"skipped_sources": skipped_sources,
 	}
 
 

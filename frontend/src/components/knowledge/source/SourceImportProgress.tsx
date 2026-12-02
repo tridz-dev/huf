@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/button';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { ProgressRow } from '@/components/patterns';
@@ -31,7 +32,7 @@ export function importSummary(data: IngestionStatusResult | null | undefined): I
 }
 
 export function SourceImportProgress({ ingestion, onFinished, onViewDetails, onProgress }: SourceImportProgressProps) {
-  const { data, refresh, lostMessage } = useIngestionPolling(ingestion, onFinished);
+  const { data, refresh, retry, lostMessage } = useIngestionPolling(ingestion, onFinished);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
 
@@ -43,7 +44,14 @@ export function SourceImportProgress({ ingestion, onFinished, onViewDetails, onP
     onProgress?.(label === undefined ? null : { label, done: done ?? 0, total: total ?? 0 });
   }, [label, done, total, onProgress]);
 
-  if (lostMessage) return <p className="px-4 py-3 text-ui-text text-steel">{lostMessage}</p>;
+  if (lostMessage) {
+    return (
+      <div role="alert" className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-ui-text text-steel">
+        <span>{lostMessage}</span>
+        <Button size="sm" variant="outline" onClick={retry}>Retry</Button>
+      </div>
+    );
+  }
   if (!data || !summary) return null;
 
   const problems = data.counts.error + data.counts.skipped;

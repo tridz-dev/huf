@@ -17,9 +17,12 @@ import type { KnowledgeInputDoc } from '../types/knowledge.types';
 import { getProviders } from '../services/providerApi';
 import type { AIProvider } from '../types/agent.types';
 import { getFrappeErrorMessage } from '../lib/frappe-error';
+import { ErrorState } from '../components/ui/resource-state';
+import { Button } from '../components/ui/button';
+import { classifySourceLoadError, type SourceLoadError } from '../components/knowledge/sourceLoadError';
 import { KnowledgeSourceHeader } from '../components/knowledge/KnowledgeSourceHeader';
 import { GeneralTab } from '../components/knowledge/GeneralTab';
-import { BasicsFields } from '../components/knowledge/BasicsFields';
+import { BasicsFields } from '../components/knowledge/form/BasicsFields';
 import { KnowledgeSourceView } from '../components/knowledge/KnowledgeSourceView';
 import {
   knowledgeSourceFormSchema,
@@ -101,6 +104,7 @@ function KnowledgeSourceFormPage() {
   const [saving, setSaving] = useState(false);
   const [rebuilding, setRebuilding] = useState(false);
   const [addContentOpen, setAddContentOpen] = useState(false);
+  const [loadError, setLoadError] = useState<SourceLoadError | null>(null);
   const [sourceDoc, setSourceDoc] = useState<KnowledgeSourceDoc | null>(null);
   const [providers, setProviders] = useState<AIProvider[]>([]);
   const [inputs, setInputs] = useState<KnowledgeInputDoc[]>([]);
@@ -140,12 +144,17 @@ function KnowledgeSourceFormPage() {
       try {
         const data = await getKnowledgeSource(name);
         setSourceDoc(data);
+        setLoadError(null);
         const formValues = mapDocToFormValues(data);
         if (!form.formState.isDirty) form.reset(formValues);
       } catch (error) {
         console.error('Error loading knowledge source:', error);
-        const msg = getFrappeErrorMessage(error);
-        toast.error(msg || 'Failed to load knowledge source');
+        // Keep an already-loaded doc on background-poll failures; only a first
+        // load failure replaces the page with a recoverable error state.
+        setSourceDoc((prev) => {
+          if (!prev) setLoadError(classifySourceLoadError(error));
+          return prev;
+        });
       }
     },
     [form],
@@ -362,6 +371,36 @@ function KnowledgeSourceFormPage() {
   };
 
   const handleCancel = () => navigate(-1);
+
+  if (!isNew && !sourceDoc && loadError && !loading) {
+    return (
+      <div className="h-full overflow-auto">
+        <div className="mx-auto max-w-xl p-6">
+          <ErrorState title={loadError.title} error={loadError.message} />
+          <p className="mb-3 text-center text-xs text-steel">
+            Source ID <code className="font-mono text-ink" data-testid="missing-source-id">{id}</code>
+            {loadError.detail && <span className="block text-steel-soft">{loadError.detail}</span>}
+          </p>
+          <div className="flex justify-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => navigate('/knowledge')}>
+              Back to library
+            </Button>
+            {id && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setLoading(true);
+                  void Promise.all([loadSource(id), loadInputs(id)]).then(() => setLoading(false));
+                }}
+              >
+                Retry
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (loading) {
     return (
