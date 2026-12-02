@@ -36,6 +36,8 @@ class RequestContext:
 	started_at: str = field(default_factory=frappe.utils.now_datetime)
 	credential_scopes: list[str] | None = None
 	credential_agent_restriction: dict | None = None
+	credential_id: str | None = None
+	credential_rate_limit: int | None = None
 
 	def as_dict(self) -> dict:
 		"""Serialize the context for inclusion in logs or debug responses."""

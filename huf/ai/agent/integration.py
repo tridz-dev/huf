@@ -7,49 +7,67 @@ from types import SimpleNamespace
 
 import frappe
 import litellm
-from litellm import token_counter
 from agents import Agent, ModelSettings, OpenAIProvider, Runner, Tool, function_tool
 from frappe import _
+from frappe.rate_limiter import rate_limit
 from frappe.utils import add_to_date, now_datetime
+from litellm import token_counter
+
 from huf.ai import run_delivery
-from huf.ai.tools.functions import (
-	create_document,
-    get_document,
-	get_list,
-	update_document,
-    submit_document,
-    cancel_document,
-	delete_document,
+from huf.ai.agent.access import (
+	TRIGGER_DIRECT_API,
+	assert_agent_access,
+	resolve_run_identity_and_authorize,
+)
+from huf.ai.agent.access import (
+	check_agent_access as _check_agent_access,
 )
 from huf.ai.agent.agent_form_api import apply_draft_overrides
 from huf.ai.conversation_manager import ConversationManager, safe_history_slice, safe_history_split
-from huf.ai.run import RunProvider
 from huf.ai.knowledge.context_builder import build_knowledge_context, inject_knowledge_context
-from huf.ai.providers.litellm import _normalize_model_name, ProviderUnavailableError
-from huf.ai.providers.errors import ProviderError, classify_status, redact_text
-from huf.ai.transaction import safe_commit, transaction_checkpoint
-from huf.ai.run_control import touch_run_alive
-from huf.ai.agent.access import (
-    assert_agent_access,
-    check_agent_access as _check_agent_access,
-    resolve_run_identity_and_authorize,
-    TRIGGER_DIRECT_API,
-)
-from frappe.rate_limiter import rate_limit
-from huf.ai.usage_extraction import extract_round_usage, normalise_usage_payload
 from huf.ai.model_metadata import resolve_model_context_window
-from huf.permissions import has_capability
-from huf.ai.tools.serializer import serialize_tools
+from huf.ai.providers.errors import ProviderError, classify_status, redact_text
+from huf.ai.providers.litellm import ProviderUnavailableError, _normalize_model_name
+from huf.ai.run import RunProvider
 from huf.ai.run_budget import (
-    AI_DISABLED,
-    AIDisabled,
-    RunBudget,
-    RunBudgetExceeded,
-    estimate_run_cost,
-    get_current_budget,
-    peek_current_budget,
-    set_current_budget,
+	AI_DISABLED,
+	AIDisabled,
+	RunBudget,
+	RunBudgetExceeded,
+	estimate_run_cost,
+	get_current_budget,
+	peek_current_budget,
+	set_current_budget,
 )
+from huf.ai.run_control import touch_run_alive
+from huf.ai.runtime.queues import enqueue_job
+from huf.ai.tools.functions import (
+	cancel_document,
+	create_document,
+	delete_document,
+	get_document,
+	get_list,
+	submit_document,
+	update_document,
+)
+from huf.ai.tools.serializer import serialize_tools
+from huf.ai.transaction import safe_commit, transaction_checkpoint
+from huf.ai.usage_extraction import extract_round_usage, normalise_usage_payload
+from huf.permissions import has_capability
+
+from huf.ai.agent.integration_parts.desktop_pin import (  # noqa: F401  moved out of this module
+    _desktop_ctx_from_runtime_context,
+    _desktop_runtime_context,
+    _sign_run_desktop_pin,
+)
+from huf.ai.agent.integration_parts.runtime_hooks import (  # noqa: F401  moved out of this module
+    _POOL_DEFERRED,
+    _begin_run_attempt,
+    _idempotency_stamp,
+    _pool_for_agent,
+    _sweep_runtime_pools,
+)
+
 
 class _LazyLogger:
 	"""Defer frappe.logger() until first use so test discovery can import this module."""
@@ -327,6 +345,11 @@ class AgentManager:
             allowed = set(allowed)
             self.tools = [t for t in self.tools if getattr(t, "name", None) in allowed]
             self.tool_sources = {k: v for k, v in self.tool_sources.items() if k in allowed}
+
+        # T01-PR4: idempotent replay of write/external calls on a retried attempt (flag-gated).
+        from huf.ai.runtime.idempotency import wrap_tools
+
+        wrap_tools(self.tools)
 
     def _setup_client(self):
         """Configure OpenAI provider from the AI Provider doc"""
@@ -986,7 +1009,8 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
                 "tool_result": result_val,
                 "error_message": error,
                 "status": "Queued",
-                "call_id": tool_call_id
+                "call_id": tool_call_id,
+                **_idempotency_stamp(agent_run, tool_call_id),
             })
             if not frappe.has_permission("Agent Tool Call", "create"):
                 frappe.throw(
@@ -1250,7 +1274,8 @@ def _resolve_desktop_request(desktop_executor_id, desktop_lease_secret=None, age
     if not desktop_executor_id:
         return None, None
     try:
-        from huf.ai.desktop import policy as desktop_policy, sessions as desktop_sessions
+        from huf.ai.desktop import policy as desktop_policy
+        from huf.ai.desktop import sessions as desktop_sessions
         from huf.ai.desktop.executor import lease_remote_control, origin_for, resolve_desktop_ctx
 
         ctx = resolve_desktop_ctx(desktop_executor_id, user=frappe.session.user)
@@ -1302,141 +1327,6 @@ def _resolve_desktop_for_run(agent_doc, conversation, desktop_executor_id, deskt
         return desktop_sessions.resolve_hosted_run(conversation, agent_doc, desktop_lease_secret)
     ctx, status = _resolve_desktop_request(desktop_executor_id, desktop_lease_secret, agent_doc)
     return ctx, status, None
-
-
-def _desktop_runtime_context(desktop_ctx, conversation_id=None, run=None, sign=True):
-    """Persistable pin for ``runtime_context['desktop']`` (identifiers only, no secrets).
-
-    ``origin``, ``device_id`` and ``agent_policy`` are covered by ``sig``: ``runtime_context`` is
-    writable by a Huf User, so the worker honours them only from a verified pin. With ``run`` the
-    signature also binds the pin to that Agent Run (name, conversation, agent, creation, prompt), so
-    it cannot be replayed in another run. ``sign=False`` returns the pin without a signature (the
-    run does not exist yet; :func:`_sign_run_desktop_pin` signs it right after the insert).
-    """
-    if not desktop_ctx:
-        return None
-    from huf.ai.desktop.executor import sign_pin
-
-    pin = {
-        "executor_id": desktop_ctx.get("executor_id"),
-        "fingerprint": desktop_ctx.get("fingerprint"),
-        "user": desktop_ctx.get("user"),
-        "label": desktop_ctx.get("label"),
-    }
-    # The local-capability catalog the lease published at send time: tools are built from
-    # this snapshot for the whole run (a later change only affects new runs).
-    if desktop_ctx.get("catalog_hash"):
-        pin["catalog_hash"] = desktop_ctx["catalog_hash"]
-    if desktop_ctx.get("origin"):
-        pin["origin"] = desktop_ctx["origin"]
-    if desktop_ctx.get("device_id"):
-        pin["device_id"] = desktop_ctx["device_id"]
-    if desktop_ctx.get("agent_policy"):
-        pin["agent_policy"] = desktop_ctx["agent_policy"]
-    if desktop_ctx.get("origin") == "remote" and desktop_ctx.get("origin_ip"):
-        pin["origin_ip"] = desktop_ctx["origin_ip"]
-    if sign:
-        pin["sig"] = sign_pin(pin, conversation_id, run)
-    return pin
-
-
-def _sign_run_desktop_pin(run_doc, runtime_context, conversation_id):
-    """Sign the desktop pin of a just-inserted run, bound to that run, and store it.
-
-    The run name and creation time exist only after the insert, so the pin is written unsigned and
-    signed in the same transaction (nothing can drain the run before it commits). An unsigned pin
-    is treated as remote, so a failure here fails closed."""
-    from huf.ai.desktop.executor import sign_pin
-
-    pin = dict((runtime_context or {}).get("desktop") or {})
-    if not pin:
-        return
-    pin.pop("sig", None)
-    pin["sig"] = sign_pin(pin, conversation_id, run_doc)
-    runtime_context["desktop"] = pin
-    frappe.db.set_value(
-        "Agent Run", run_doc.name, "runtime_context", frappe.as_json(runtime_context), update_modified=False
-    )
-
-
-def _desktop_ctx_from_runtime_context(
-    context, run_owner=None, conversation_owner=None, conversation_id=None, run=None
-):
-    """Re-resolve a pinned desktop ctx in the worker.
-
-    The identity comes from the run OWNER, never from the session user (a queued run
-    drained by the stale-run sweeper has session user Administrator). The pin is
-    honoured only if ALL hold, otherwise the run proceeds without desktop tools:
-
-    * ``pinned.user`` equals the run owner (Frappe sets ``owner``; a user cannot
-      forge it, unlike ``runtime_context`` which a Huf User can write on insert);
-    * the conversation, when known, is owned by the same user;
-    * the lease is still live and owned by that user.
-
-    The returned ctx keeps the ORIGINAL pinned fingerprint, so a workspace switch
-    after the send is still detected.
-    """
-    pinned = (context or {}).get("desktop")
-    if not pinned or not isinstance(pinned, dict):
-        return None
-    if not run_owner or pinned.get("user") != run_owner:
-        frappe.logger("huf").warning("Dropping desktop pin: pinned user is not the run owner")
-        return None
-    if conversation_owner and conversation_owner != run_owner:
-        frappe.logger("huf").warning("Dropping desktop pin: conversation belongs to another user")
-        return None
-    try:
-        from huf.ai.desktop.executor import resolve_desktop_ctx
-
-        live = resolve_desktop_ctx(pinned.get("executor_id"), user=run_owner)
-    except Exception as exc:
-        frappe.logger("huf").warning(f"desktop ctx re-resolution failed: {exc!s}")
-        return None
-    if not live or live.get("user") != run_owner:
-        return None
-    resolved = {**live, "fingerprint": pinned.get("fingerprint") or live.get("fingerprint")}
-    # The catalog is the PINNED one, never the lease's current one.
-    resolved.pop("catalog_hash", None)
-    if pinned.get("catalog_hash"):
-        resolved["catalog_hash"] = pinned["catalog_hash"]
-    # Origin and the agent policy are honoured only from a pin the server signed. An unsigned or
-    # altered pin (a forged Agent Run) is treated as REMOTE with no policy, which the dispatcher
-    # refuses unless remote control is on for the desktop and the agent.
-    try:
-        from huf.ai.desktop.executor import pin_is_fresh, verify_pin
-
-        # The signature must be FOR THIS RUN (name, conversation, agent, creation, prompt): a pin
-        # copied out of another run, or kept while the run is rewritten and re-queued, fails it. With
-        # no run to bind to, nothing verifies.
-        signed = run is not None and verify_pin(pinned, conversation_id, run) and pin_is_fresh(run)
-    except Exception:
-        signed = False
-    if signed:
-        resolved["origin"] = pinned.get("origin") if pinned.get("origin") in ("desktop", "remote") else "remote"
-        if pinned.get("agent_policy"):
-            resolved["agent_policy"] = pinned["agent_policy"]
-        if pinned.get("origin_ip"):
-            resolved["origin_ip"] = pinned["origin_ip"]
-        if pinned.get("device_id") and live.get("device_id") != pinned["device_id"]:
-            frappe.logger("huf").warning("Dropping desktop pin: the executor now belongs to another device")
-            return None
-        if resolved["origin"] == "desktop":
-            # Desktop origin is single-use: only the execution that claims the pin gets it. A run
-            # that is executed again (re-queued by a client, or drained again after a lost lease) is
-            # a fresh server decision, REMOTE, against the agent's current policy.
-            from huf.ai.desktop.executor import claim_desktop_pin, replay_policy
-
-            if not claim_desktop_pin(run.get("name") if isinstance(run, dict) else run.name):
-                frappe.logger("huf").warning("Desktop pin already used: run is executed again as remote")
-                resolved["origin"] = "remote"
-                resolved["agent_policy"] = replay_policy(run.get("agent") if isinstance(run, dict) else run.agent)
-                if not resolved["agent_policy"]:
-                    resolved.pop("agent_policy")
-                resolved.pop("origin_ip", None)
-    else:
-        resolved["origin"] = "remote"
-        resolved.pop("agent_policy", None)
-    return resolved
 
 
 def _with_desktop_status(result, status):
@@ -1771,12 +1661,13 @@ def run_agent_sync(
         # two accepted requests for the same conversation cannot interleave
         # into each other's history. The prompt travels on the run itself.
         safe_commit()
-        frappe.enqueue(
+        enqueue_job(
+            "agent_run_interactive",
             "huf.ai.agent.integration._run_queued_agent",
-            queue="default",
             timeout=600,
             is_async=True,
             enqueue_after_commit=True,
+            pool=_pool_for_agent(getattr(agent_doc, "name", None)),
             conversation_id=conversation.name,
         )
         _emit_run_lifecycle_event(run_doc, conversation, "queued")
@@ -1982,9 +1873,9 @@ def _notify_sub_agent_failure(agent_name, error_msg, parent_conversation_id, inv
         silent_trigger = f"[SILENT_TRIGGER] The sub-agent '{agent_name}' encountered an error during its background task.\nError:\n{error_msg}"
         # NOTE: no ``now=1`` — the direct path can deadlock against the
         # parent conversation lock.
-        frappe.enqueue(
+        enqueue_job(
+            "agent_run_background",
             "huf.ai.agent.integration.run_agent_sync",
-            queue="default",
             timeout=300,
             is_async=True,
             agent_name=invoked_by_agent,
@@ -2725,9 +2616,9 @@ def _execute_agent_run(
                 # direct path would fail to acquire the lock and the awaken
                 # would be lost (deadlock). Going through the queue-first
                 # drainer lets the post-release sweep pick it up.
-                frappe.enqueue(
+                enqueue_job(
+                    "agent_run_background",
                     "huf.ai.agent.integration.run_agent_sync",
-                    queue="default",
                     timeout=300,
                     is_async=True,
                     agent_name=invoked_by_agent,
@@ -2768,9 +2659,9 @@ def _execute_agent_run(
                 or conv_title.startswith("Conversation with")
                 or conv_title.startswith("Streaming chat with")
             ):
-                frappe.enqueue(
+                enqueue_job(
+                    "housekeeping",
                     "huf.ai.agent.integration.generate_conversation_title",
-                    queue="default",
                     conversation_name=conversation.name,
                     agent_name=agent_name
                 )
@@ -2778,9 +2669,9 @@ def _execute_agent_run(
         if context_strategy == "Summarize":
             current_history_len = len(history)
             if current_history_len >= history_limit:
-                 frappe.enqueue(
+                 enqueue_job(
+                    "housekeeping",
                     "huf.ai.agent.integration.run_background_summarization",
-                    queue="default",
                     conversation_name=conversation.name,
                     agent_name=agent_name
                 )
@@ -2893,9 +2784,9 @@ def _execute_agent_run(
                 silent_trigger = f"[SILENT_TRIGGER] The sub-agent '{agent_name}' encountered an error during its background task.\nError:\n{error_msg}"
                 # NOTE: no ``now=1`` — see the success hook above; the direct
                 # path can deadlock against the parent conversation lock.
-                frappe.enqueue(
+                enqueue_job(
+                    "agent_run_background",
                     "huf.ai.agent.integration.run_agent_sync",
-                    queue="default",
                     timeout=300,
                     is_async=True,
                     agent_name=invoked_by_agent,
@@ -3104,11 +2995,13 @@ def _has_queued_runs(conversation_id: str, exclude_run_id: str = None) -> bool:
 
 def _enqueue_drain(conversation_id: str):
     """Wake a drainer for this conversation. Safe to call repeatedly."""
-    frappe.enqueue(
+    enqueue_job(
+        "agent_run_interactive",
         "huf.ai.agent.integration._run_queued_agent",
-        queue="default",
         timeout=_QUEUE_LOCK_TTL,
         is_async=True,
+        pool=_pool_for_agent(frappe.db.get_value(
+            "Agent Run", {"conversation": conversation_id, "status": "Queued"}, "agent")),
         conversation_id=conversation_id,
     )
 
@@ -3128,8 +3021,9 @@ def _reset_run_to_queued(run_id: str, error_message: str = None):
 class _RunHeartbeat:
     """Keep the conversation lock alive while a run executes."""
 
-    def __init__(self, lock_key: str, interval: int = _QUEUE_HEARTBEAT_INTERVAL):
+    def __init__(self, lock_key: str, interval: int = _QUEUE_HEARTBEAT_INTERVAL, on_beat=None):
         self.lock_key = lock_key
+        self.on_beat = on_beat  # extra renewal (pool admission membership)
         self.interval = interval
         self._stop = threading.Event()
         self._thread = None
@@ -3147,6 +3041,8 @@ class _RunHeartbeat:
         while not self._stop.wait(self.interval):
             try:
                 frappe.cache().expire(self.lock_key, _QUEUE_LOCK_TTL)
+                if self.on_beat:
+                    self.on_beat()
             except Exception as exc:  # worker-thread heartbeat: must never kill the heartbeat thread
                 frappe.logger("huf").debug(f"Lock heartbeat renewal failed for {self.lock_key}: {exc!s}")
 
@@ -3232,6 +3128,7 @@ def _run_queued_agent(lock_attempt=0, **kwargs):
         return
 
     last_result = None
+    deferred = False
     # One RQ job (timeout _QUEUE_LOCK_TTL) drains every queued run of the conversation: the
     # runs share one desktop wait budget so together they cannot reach the job timeout.
     _begin_desktop_job_budget(conversation_id)
@@ -3244,6 +3141,11 @@ def _run_queued_agent(lock_attempt=0, **kwargs):
             if run_doc.status != "Queued":
                 continue
             last_result = _drain_run(run_doc, lock_key)
+            if last_result is _POOL_DEFERRED:
+                # Pool at capacity: leave the run Queued; a finishing pooled run
+                # (or the recovery scheduler) wakes it. Do not spin or re-enqueue.
+                deferred = True
+                return None
         return last_result
     except Exception:
         # Background queue drainer boundary: log full traceback.
@@ -3258,7 +3160,7 @@ def _run_queued_agent(lock_attempt=0, **kwargs):
         # Re-check after releasing lock. If a submit happened between our last
         # SELECT and the delete, enqueue a sweeper so the run is not orphaned.
         try:
-            if _has_queued_runs(conversation_id):
+            if not deferred and _has_queued_runs(conversation_id):
                 _enqueue_drain(conversation_id)
         except Exception as exc:
             # Defensive finally cleanup: must not suppress the original exception.
@@ -3274,7 +3176,31 @@ def _drain_run(run_doc, lock_key: str):
         if not _guarded_fail_queued_run(run_doc.name, CANCELLED_BY_USER):
             _fail_queued_run(run_doc.name, CANCELLED_BY_USER)
         return None
-    heartbeat = _RunHeartbeat(lock_key)
+    from huf.ai.runtime import admission as _adm
+    from huf.ai.runtime.dispatcher import defer_to_runner
+    from huf.ai.runtime.pools import admit_run, quota_error, wake_waiting
+
+    if defer_to_runner(run_doc.agent):
+        return _POOL_DEFERRED  # T01-PR8: a runner of this pool claims it
+
+    outcome, pool = admit_run(run_doc.name, run_doc.agent, getattr(run_doc, "owner", None))
+    if outcome == _adm.WAIT:
+        return _POOL_DEFERRED
+    if outcome == _adm.QUOTA:
+        _fail_queued_run(run_doc.name, quota_error(pool))
+        return None
+    tenant = getattr(run_doc, "owner", None) or "Guest"
+    leased = _begin_run_attempt(run_doc.name, pool)
+
+    def _on_beat():
+        if pool:
+            _adm.refresh(pool.name, run_doc.name, tenant)
+        if leased:
+            from huf.ai.runtime.leases import renew
+
+            renew(run_doc.name)
+
+    heartbeat = _RunHeartbeat(lock_key, on_beat=_on_beat if (pool or leased) else None)
     heartbeat.start()
     try:
         context = frappe.parse_json(run_doc.runtime_context or "{}")
@@ -3334,6 +3260,19 @@ def _drain_run(run_doc, lock_key: str):
         frappe.log_error(f"Queued agent run failed: {frappe.get_traceback()}", "Huf")
     finally:
         heartbeat.stop()
+        if leased:
+            try:
+                from huf.ai.runtime.leases import release
+
+                release(run_doc.name)
+            except Exception as exc:  # an expired lease is reclaimed by recovery anyway
+                frappe.logger("huf").debug(f"Lease release failed for {run_doc.name}: {exc!s}")
+        if pool:
+            _adm.release(pool.name, run_doc.name, tenant)
+            try:
+                wake_waiting(pool.name)
+            except Exception as exc:  # advisory wake-up: the recovery scheduler is the backstop
+                frappe.logger("huf").debug(f"Pool wake-up failed for {pool.name}: {exc!s}")
 
 
 def _conversation_owner(conversation_id):
@@ -3397,6 +3336,14 @@ def recover_stalled_agent_runs():
     lock are also re-drained. Live runs are protected by the heartbeat, which
     keeps the Redis lock alive.
     """
+    _sweep_runtime_pools()
+    from huf.ai.runtime import leases as _leases
+
+    if _leases.enabled():
+        try:  # T01-PR4: leased runs are recovered by lease expiry + retry policy
+            _leases.recover_expired(on_requeue=_enqueue_drain)
+        except Exception as exc:
+            frappe.logger("huf").warning(f"Lease recovery failed: {exc!s}")
     try:
         # Stale Started runs: if the worker is alive, it still holds the lock.
         # Group in Python rather than in the query so EVERY stale Started run
@@ -3406,10 +3353,12 @@ def recover_stalled_agent_runs():
         stale_started = frappe.db.get_all(
             "Agent Run",
             filters={"status": "Started", "modified": ("<", started_cutoff)},
-            fields=["name", "conversation"],
+            fields=["name", "conversation", "lease_owner"],
         )
         stale_by_conversation = {}
         for run in stale_started:
+            if run.get("lease_owner") and _leases.enabled():
+                continue  # leased: handled by lease expiry above, never by lock heuristics
             stale_by_conversation.setdefault(run.conversation, []).append(run)
 
         drained_conversations = set()
@@ -4432,9 +4381,9 @@ async def _run_agent_stream_impl(
                         # Silent Auto-Awaken Trigger
                         try:
                             silent_trigger = f"[SILENT_TRIGGER] The sub-agent '{agent_name}' has responded. IMPORTANT: DO NOT assume this means the task was successful. Read the result carefully and appropriately relay it to the user.\nResult:\n{full_response}"
-                            frappe.enqueue(
+                            enqueue_job(
+                                "agent_run_background",
                                 "huf.ai.agent.integration.run_agent_sync",
-                                queue="default",
                                 timeout=300,
                                 is_async=True,
                                 agent_name=invoked_by_agent,
@@ -4471,9 +4420,9 @@ async def _run_agent_stream_impl(
                         if agent_doc.autonaming_of_conversation_title:
                             conv_title = frappe.db.get_value("Agent Conversation", conversation.name, "title")
                             if conv_title and (conv_title.startswith("Chat with") or conv_title.startswith("Conversation with") or conv_title.startswith("Streaming chat with")):
-                                frappe.enqueue(
+                                enqueue_job(
+                                    "housekeeping",
                                     "huf.ai.agent.integration.generate_conversation_title",
-                                    queue="default",
                                     conversation_name=conversation.name,
                                     agent_name=agent_name
                                 )
@@ -4484,9 +4433,9 @@ async def _run_agent_stream_impl(
 
                     if context_strategy == "Summarize":
                         if len(history) >= history_limit:
-                            frappe.enqueue(
+                            enqueue_job(
+                                "housekeeping",
                                 "huf.ai.agent.integration.run_background_summarization",
-                                queue="default",
                                 conversation_name=conversation.name,
                                 agent_name=agent_name
                             )
@@ -4571,9 +4520,9 @@ async def _run_agent_stream_impl(
                         # Silent Auto-Awaken Trigger
                         try:
                             silent_trigger = f"[SILENT_TRIGGER] The sub-agent '{agent_name}' encountered an error during its background task.\nError:\n{error_msg}"
-                            frappe.enqueue(
+                            enqueue_job(
+                                "agent_run_background",
                                 "huf.ai.agent.integration.run_agent_sync",
-                                queue="default",
                                 timeout=300,
                                 is_async=True,
                                 agent_name=invoked_by_agent,
@@ -4681,9 +4630,9 @@ async def _run_agent_stream_impl(
                 # Silent Auto-Awaken Trigger
                 try:
                     silent_trigger = f"[SILENT_TRIGGER] The sub-agent '{agent_name}' encountered an error during its background task.\nError:\n{error_msg}"
-                    frappe.enqueue(
+                    enqueue_job(
+                        "agent_run_background",
                         "huf.ai.agent.integration.run_agent_sync",
-                        queue="default",
                         timeout=300,
                         is_async=True,
                         agent_name=invoked_by_agent,
@@ -4809,10 +4758,10 @@ async def _run_agent_stream_impl(
 
 # Re-exported: hooks.py and tests import these from this module.
 from huf.ai.agent.permission_conditions import (  # noqa: E402
-    get_conversation_permission_conditions,
-    get_message_permission_conditions,
-    get_context_artifact_permission_conditions,
-    get_run_permission_conditions,
-    get_tool_call_permission_conditions,
-    get_prompt_snapshot_permission_conditions,
+	get_context_artifact_permission_conditions,
+	get_conversation_permission_conditions,
+	get_message_permission_conditions,
+	get_prompt_snapshot_permission_conditions,
+	get_run_permission_conditions,
+	get_tool_call_permission_conditions,
 )

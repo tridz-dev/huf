@@ -1,0 +1,264 @@
+"""Declarative route table for the Huf public developer API (v1).
+
+Single source of truth for routing, scope requirements and the generated
+OpenAPI document. `router.py` dispatches from `ROUTES`, `openapi.py`
+renders it, and `scopes.ACTION_SCOPES` is derived from it.
+
+Handlers are referenced lazily (`"module:attr"` dotted strings resolved on
+first call) so this module imports nothing from `huf.api.v1.endpoints`.
+That keeps `scopes.py` -> `registry.py` free of import cycles, since the
+endpoint modules themselves import `huf.api.v1.scopes`.
+
+Path templates use `{name}` placeholders (e.g. `/agents/{agent_id}`).
+Paths are stored relative to the `/huf/api/v1` prefix.
+
+Matching is by path first; the HTTP method only selects between several
+routes sharing one path. A request whose method matches no route on a known
+path still falls back to the first route on that path, because the original
+router dispatched on path alone (handlers such as conversations branch on
+the method themselves). This preserves existing behaviour exactly.
+"""
+
+from __future__ import annotations
+
+import importlib
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+import frappe
+
+from huf.api.v1.context import RequestContext
+from huf.api.v1.errors import ValidationError
+
+API_PREFIX = "/huf/api/v1"
+
+
+@dataclass(frozen=True)
+class Route:
+	"""One v1 endpoint."""
+
+	method: str
+	path: str
+	operation_id: str
+	summary: str
+	handler: str | Callable
+	scope: str | None = None
+	requires_auth: bool = True
+	scope_exempt: bool = False  # authenticated, but needs no credential scope (e.g. /me)
+	action: str | None = None
+	tags: tuple[str, ...] = ()
+	request_schema: str | dict | None = None
+	response_schema: str | dict | None = None
+	raw_response: bool = False
+	streaming_variant: bool = False
+	query_params: tuple[str, ...] = ()
+	segments: tuple[str, ...] = field(init=False, default=())
+
+	def __post_init__(self):
+		object.__setattr__(self, "segments", tuple(s for s in self.path.split("/") if s))
+
+	@property
+	def path_params(self) -> tuple[str, ...]:
+		return tuple(_PARAM_RE.fullmatch(s).group(1) for s in self.segments if _PARAM_RE.fullmatch(s))
+
+	def resolve_handler(self) -> Callable:
+		if callable(self.handler):
+			return self.handler
+		module_name, _, attr = self.handler.partition(":")
+		return getattr(importlib.import_module(module_name), attr)
+
+	def match_segments(self, segments: list[str]) -> dict | None:
+		"""Return path params if `segments` fit this route's template, else None."""
+		if len(segments) != len(self.segments):
+			return None
+		params = {}
+		for template, actual in zip(self.segments, segments):
+			param = _PARAM_RE.fullmatch(template)
+			if param:
+				params[param.group(1)] = actual
+			elif template != actual:
+				return None
+		return params
+
+
+_PARAM_RE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+# --- adapters for routes whose handler needs request-payload parsing ---------
+
+
+def _payload_agent_and_input() -> tuple[str, str]:
+	payload = frappe.local.form_dict
+	agent_id = payload.get("agent_id") or payload.get("agent")
+	input_text = payload.get("input") or payload.get("input_text") or payload.get("prompt")
+	if not agent_id:
+		raise ValidationError("agent_id is required.")
+	if not input_text:
+		raise ValidationError("input is required.")
+	return agent_id, input_text
+
+
+def handle_ping(context: RequestContext, **_params) -> dict:
+	"""GET /huf/api/v1/ping - unauthenticated health check."""
+	return {"status": "ok", "version": "v1"}
+
+
+def handle_openapi(context: RequestContext, **_params) -> dict:
+	"""GET /huf/api/v1/openapi.json - generated OpenAPI document."""
+	from huf.api.v1.openapi import get_openapi_spec
+
+	return get_openapi_spec()
+
+
+def handle_conversations(context: RequestContext, **_params) -> dict:
+	"""POST creates a conversation, GET lists the caller's own conversations."""
+	from huf.api.v1.endpoints.conversations import handle_create_conversation, handle_list_conversations
+
+	if frappe.request and frappe.request.method == "POST":
+		payload = frappe.local.form_dict
+		agent_id = payload.get("agent_id") or payload.get("agent")
+		if not agent_id:
+			raise ValidationError("agent_id is required to create a conversation.")
+		return handle_create_conversation(context, agent_id=agent_id, title=payload.get("title"))
+	return handle_list_conversations(context, agent_id=frappe.local.form_dict.get("agent_id"))
+
+
+def handle_responses(context: RequestContext, **_params) -> dict:
+	"""POST /huf/api/v1/responses - run an agent turn (sync, queue-first)."""
+	from huf.api.v1.endpoints.responses import handle_create_response
+
+	agent_id, input_text = _payload_agent_and_input()
+	return handle_create_response(
+		context,
+		agent_id=agent_id,
+		input_text=input_text,
+		conversation_id=frappe.local.form_dict.get("conversation_id"),
+	)
+
+
+def handle_responses_stream(context: RequestContext, **_params):
+	"""POST /huf/api/v1/responses with `stream=true` - SSE variant."""
+	from huf.api.v1.endpoints.responses_stream import handle_stream_response
+
+	agent_id, input_text = _payload_agent_and_input()
+	return handle_stream_response(
+		context,
+		agent_id=agent_id,
+		input_text=input_text,
+		conversation_id=frappe.local.form_dict.get("conversation_id"),
+	)
+
+
+def _ep(module: str, attr: str, *path_params: str) -> Callable:
+	"""Lazy adapter calling `huf.api.v1.endpoints.<module>.<attr>(context, *path_params)`."""
+
+	def call(context: RequestContext, **params):
+		fn = getattr(importlib.import_module(f"huf.api.v1.endpoints.{module}"), attr)
+		return fn(context, *(params[p] for p in path_params))
+
+	call.__name__ = f"{module}_{attr}"
+	return call
+
+
+def _ep_no_params(module: str, attr: str) -> Callable:
+	return _ep(module, attr)
+
+
+# --- the table ----------------------------------------------------------------
+
+ROUTES: tuple[Route, ...] = (
+	Route(
+		"GET", "/ping", "ping", "Health check", handle_ping,
+		requires_auth=False, tags=("system",), response_schema="Ping",
+	),
+	Route(
+		"GET", "/openapi.json", "getOpenApi", "OpenAPI document for this API", handle_openapi,
+		requires_auth=False, tags=("system",), raw_response=True, response_schema="OpenApiDocument",
+	),
+	Route(
+		"GET", "/me", "me", "Resolved principal for the current request",
+		_ep_no_params("identity", "handle_me"),
+		scope_exempt=True, tags=("identity",), response_schema="Principal",
+	),
+	Route(
+		"GET", "/agents", "listAgents", "List agents the caller can use",
+		_ep_no_params("agents", "handle_list_agents"),
+		scope="agents:read", action="agents:list", tags=("agents",), response_schema="AgentList",
+	),
+	Route(
+		"GET", "/agents/{agent_id}", "getAgent", "Get one agent",
+		_ep("agents", "handle_get_agent", "agent_id"),
+		scope="agents:read", action="agents:get", tags=("agents",), response_schema="Agent",
+	),
+	Route(
+		"GET", "/conversations", "listConversations", "List the caller's conversations",
+		handle_conversations,
+		scope="conversations:read", action="conversations:list", tags=("conversations",),
+		query_params=("agent_id",), response_schema="ConversationList",
+	),
+	Route(
+		"POST", "/conversations", "createConversation", "Create a conversation",
+		handle_conversations,
+		scope="conversations:write", action="conversations:create", tags=("conversations",),
+		request_schema="CreateConversationRequest", response_schema="Conversation",
+	),
+	Route(
+		"GET", "/conversations/{conversation_id}", "getConversation", "Get one conversation",
+		_ep("conversations", "handle_get_conversation", "conversation_id"),
+		scope="conversations:read", action="conversations:get", tags=("conversations",),
+		response_schema="Conversation",
+	),
+	Route(
+		"GET", "/conversations/{conversation_id}/messages", "listMessages",
+		"List messages in a conversation",
+		_ep("conversations", "handle_list_messages", "conversation_id"),
+		scope="conversations:read", action="conversations:messages", tags=("conversations",),
+		response_schema="MessageList",
+	),
+	Route(
+		"POST", "/responses", "createResponse",
+		"Run an agent turn (JSON, or SSE when stream=true)", handle_responses,
+		scope="agents:run", action="responses:create", tags=("responses",),
+		request_schema="CreateResponseRequest", response_schema="Run", streaming_variant=True,
+	),
+	Route(
+		"GET", "/runs/{run_id}", "getRun", "Get one agent run",
+		_ep("runs", "handle_get_run", "run_id"),
+		scope="conversations:read", action="runs:get", tags=("runs",), response_schema="Run",
+	),
+)
+
+# Extra action -> scope pairs that are not backed by a route in this PR.
+EXTRA_ACTION_SCOPES = {"responses:stream": "agents:run", "channels:reply": "channels:reply"}
+
+
+def find_routes(path: str) -> list[Route]:
+	"""All routes matching `path` (relative to the prefix), ignoring method."""
+	return [r for r, _ in _matches(path)]
+
+
+def _matches(path: str):
+	segments = [s for s in path.split("/") if s]
+	for route in ROUTES:
+		params = route.match_segments(segments)
+		if params is not None:
+			yield route, params
+
+
+def match(path: str, method: str | None = None) -> tuple[Route, dict] | None:
+	"""Resolve `path` (+ optional HTTP method) to `(route, path_params)`, or None."""
+	candidates = list(_matches(path))
+	if not candidates:
+		return None
+	if method:
+		for route, params in candidates:
+			if route.method == method.upper():
+				return route, params
+	return candidates[0]
+
+
+def derived_action_scopes() -> dict[str, str]:
+	scopes = {r.action: r.scope for r in ROUTES if r.action and r.scope}
+	scopes.update(EXTRA_ACTION_SCOPES)
+	return scopes

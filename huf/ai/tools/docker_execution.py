@@ -145,7 +145,52 @@ def _run_via_ssh_connection(ssh_connection, cmd_str, timeout=DEFAULT_TIMEOUT_SEC
     finally:
         transport.close()
 
+def _check_image_allowlist(image, strict):
+    """Strict mode: when ``huf_docker_image_allowlist`` is configured the image must be on it."""
+    if not strict or not image:
+        return None
+    try:
+        allowlist = frappe.conf.get("huf_docker_image_allowlist")
+    except Exception:
+        allowlist = None
+    if not isinstance(allowlist, (list, tuple)) or not allowlist:
+        return None
+    if image not in allowlist:
+        return "Rejected by isolation policy: image is not in the docker image allowlist"
+    return None
+
+
+def _agent_profile(agent_doc):
+    name = getattr(agent_doc, "execution_profile", None) if agent_doc is not None else None
+    if not name:
+        return None
+    try:
+        return frappe.get_doc("Execution Profile", name)
+    except Exception:
+        return None
+
+
 def handle_action(**kwargs):
+    # ``agent_doc`` is injected by the trusted tool builder (sdk_tools), never the model.
+    agent_doc = kwargs.pop("agent_doc", None)
+    from huf.ai.runtime.isolation import (
+        KIND_DOCKER_CLI,
+        IsolationTierError,
+        assert_tier,
+        enforcement_enabled,
+        wrapper_strict,
+    )
+
+    strict = wrapper_strict()
+    try:
+        assert_tier(
+            _agent_profile(agent_doc),
+            KIND_DOCKER_CLI,
+            enforce=True if strict else None,
+            context={"tool": "docker_execution", "strict": strict},
+        )
+    except IsolationTierError as exc:
+        return {"success": False, "error": str(exc)}
     action = kwargs.get("action")
     ssh_connection = kwargs.get("ssh_connection")
     if (action in DESTRUCTIVE_ACTIONS or action in COMPOSE_DESTRUCTIVE_ACTIONS) and not kwargs.get("confirm_destructive"):
@@ -232,6 +277,22 @@ def handle_action(**kwargs):
         "remove_container", "pull_image", "run_container", "exec_container",
     }:
         return {"success": False, "error": f"Unknown action: {action}"}
+
+    if action in ("run_container", "pull_image"):
+        image_error = _check_image_allowlist(kwargs.get("image"), strict)
+        if image_error:
+            return {"success": False, "error": image_error}
+
+    if action == "run_container":
+        from huf.ai.runtime.isolation import is_hard_block, reject_docker_args
+
+        reason = reject_docker_args(args)
+        if reason:
+            # docker.sock / host-root / --privileged stay blocked even with strict=0.
+            if strict or enforcement_enabled() or is_hard_block(reason):
+                return {"success": False, "error": f"Rejected by isolation policy: {reason}"}
+            frappe.logger("huf").warning(f"[isolation-tier] WARN docker argv: {reason}")
+            frappe.log_error(title="Huf docker argv hardening (strict=0, warn-only)", message=reason)
 
     if ssh_connection:
         cmd_str = "docker " + shlex.join(args)

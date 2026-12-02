@@ -23,8 +23,9 @@ Running a worker for the queue (operator note)::
 
     bench --site <site> worker --queue code-execution
 
-``huf/hooks.py`` does not need to declare the queue — ``frappe.enqueue(...,
-queue="code-execution")`` is sufficient as long as a worker listens on it.
+Frappe rejects queues it does not know: declare it once in
+``common_site_config.json`` (``"workers": {"code-execution": {"timeout": 1800}}``)
+and run a worker on it. ``huf.ai.runtime.api.queue_health`` reports both.
 """
 
 from __future__ import annotations
@@ -38,6 +39,8 @@ from typing import Any
 
 import frappe
 from frappe.utils.data import add_to_date, now_datetime
+
+from huf.ai.runtime.queues import enqueue_job
 
 
 def get_files_path(is_private: bool = True) -> str:
@@ -63,6 +66,11 @@ from huf.ai.tools.execution_sandbox import (
 	run_sandboxed,
 	snapshot_dir,
 )
+from huf.ai.tools.execution.pending_hold import (  # noqa: F401 (re-exported)
+	PendingExecutionExpired, _pending_execution_key, clear_pending_execution, enqueue_approved_execution,
+	load_pending_execution, stash_pending_execution,
+)
+from huf.ai.tools.execution.provider_run import _provider_workspace, _run_in_provider  # noqa: F401
 from huf.permissions import has_capability
 
 #: Tool name recorded on the audit record when the caller does not supply one.
@@ -160,6 +168,10 @@ def _build_profile_snapshot(profile) -> dict:
 		"profile_name": profile.profile_name,
 		"is_builtin": bool(profile.is_builtin),
 		"approval_mode": profile.approval_mode,
+		"isolation_tier": getattr(profile, "isolation_tier", None) or "Restricted",
+		"provider": getattr(profile, "provider", None) or "local_python",
+		"pool": getattr(profile, "pool", None) or None,
+		"provider_config": _parse_json_field(getattr(profile, "provider_config", None), None),
 		"filesystem_policy": profile.filesystem_policy,
 		"network_policy": profile.network_policy or None,
 		"allowed_modules": _parse_json_field(profile.allowed_modules, []),
@@ -369,7 +381,7 @@ def _write_back_artifacts(call, shared_dir: str, names: list) -> tuple:
 	return written, None
 
 
-def _prepare_shared_dir(call) -> dict | None:
+def _prepare_shared_dir(call, acting_user: str | None = None) -> dict | None:
 	"""Resolve, cap-check, seed and snapshot the per-conversation shared dir.
 
 	Returns a context dict for :func:`_finalize_shared_dir` when execution may
@@ -403,9 +415,30 @@ def _prepare_shared_dir(call) -> dict | None:
 		_fail_call(call, str(exc), limits_hit=False)
 		return None
 
-	limit_bytes = limit_mb * 1024 * 1024
+	# T01-PR13: a bound persistent workspace replaces the legacy per-conversation dir.
+	# No binding -> legacy behaviour unchanged. Every mount re-checks permissions.
+	from huf.ai.runtime import workspaces
+
+	mount = None
+	lock_token = None
 	try:
-		shared_dir = _shared_dir_for_conversation(conversation)
+		mount = workspaces.resolve_mount(conversation, acting_user or call.owner or frappe.session.user)
+		if mount and mount["backing"] != "site_files" and mount["backing"] != "docker_volume":
+			raise workspaces.WorkspaceError(f"Backing {mount['backing']!r} is not supported for code execution.")
+		if mount and mount["mode"] == "rw":
+			lock_token = workspaces.acquire_lock(mount["workspace"])
+	except Exception as exc:  # noqa: BLE001 - fail closed
+		_fail_call(call, f"Workspace mount denied: {type(exc).__name__}: {exc}", limits_hit=False)
+		return None
+	if mount and mount.get("size_cap_mb"):
+		limit_mb = mount["size_cap_mb"]
+
+	limit_bytes = limit_mb * 1024 * 1024
+	if mount and mount["backing"] == "docker_volume":
+		# Volume is mounted into the container by the provider; no host dir to cap-check.
+		return {"dir": None, "before": {}, "limit_bytes": limit_bytes, "mount": mount, "lock": lock_token}
+	try:
+		shared_dir = mount["path"] if mount else _shared_dir_for_conversation(conversation)
 		# Pre-dispatch cap check: the persistent dir may already be over cap
 		# from earlier runs or uploads.
 		check_dir_caps(shared_dir, limit_bytes, MAX_SHARED_DIR_FILES)
@@ -414,6 +447,7 @@ def _prepare_shared_dir(call) -> dict | None:
 		check_dir_caps(shared_dir, limit_bytes, MAX_SHARED_DIR_FILES)
 		before = snapshot_dir(shared_dir)
 	except DirCapExceeded as exc:
+		_release_workspace_lock(mount, lock_token)
 		_fail_call(
 			call,
 			f"Shared directory cap exceeded before execution: {exc}. No files were deleted; "
@@ -422,6 +456,7 @@ def _prepare_shared_dir(call) -> dict | None:
 		)
 		return None
 	except Exception as exc:  # noqa: BLE001 - storage/seed errors fail closed
+		_release_workspace_lock(mount, lock_token)
 		frappe.log_error(
 			title="Huf Code Execution",
 			message=f"shared dir preparation failed for {call.name}: {exc}",
@@ -433,7 +468,20 @@ def _prepare_shared_dir(call) -> dict | None:
 		)
 		return None
 
-	return {"dir": shared_dir, "before": before, "limit_bytes": limit_bytes}
+	return {
+		"dir": shared_dir,
+		"before": before,
+		"limit_bytes": limit_bytes,
+		"mount": mount,
+		"lock": lock_token,
+	}
+
+
+def _release_workspace_lock(mount, token) -> None:
+	if mount and token:
+		from huf.ai.runtime import workspaces
+
+		workspaces.release_lock(mount["workspace"], token)
 
 
 def _finalize_shared_dir(call, ctx: dict) -> None:
@@ -450,6 +498,9 @@ def _finalize_shared_dir(call, ctx: dict) -> None:
 	Never raises: a finalizer bug must not mask the run's own outcome — it
 	marks the call Failed with the error and logs instead.
 	"""
+	if ctx.get("dir") is None:  # docker_volume: nothing on the host to measure
+		_release_workspace_lock(ctx.get("mount"), ctx.get("lock"))
+		return
 	try:
 		total_bytes, _count = measure_dir(ctx["dir"])
 		artifacts_written = 0
@@ -465,6 +516,9 @@ def _finalize_shared_dir(call, ctx: dict) -> None:
 		if failure is None:
 			after = snapshot_dir(ctx["dir"])
 			new_names, changed_names = diff_dir_snapshots(ctx["before"], after)
+			if (ctx.get("mount") or {}).get("mode") == "ro" and (new_names or changed_names):
+				failure = "Read-only workspace was modified by the execution; changes were not recorded."
+				new_names, changed_names = [], []
 			artifacts_written, artifact_error = _write_back_artifacts(
 				call, ctx["dir"], new_names + changed_names
 			)
@@ -492,6 +546,8 @@ def _finalize_shared_dir(call, ctx: dict) -> None:
 			title="Huf Code Execution",
 			message=f"shared dir finalization failed for {call.name}: {exc}",
 		)
+	finally:
+		_release_workspace_lock(ctx.get("mount"), ctx.get("lock"))
 
 
 # ---------------------------------------------------------------------------
@@ -616,6 +672,24 @@ def _dispatch(
 	this one call.
 	"""
 	# 5/6. Snapshot + code hash (raw code is never stored on the audit row).
+	from huf.ai.runtime.isolation import KIND_PYTHON, assert_tier
+
+	from huf.ai.runtime.isolation import KIND_SANDBOX_CONTAINER
+
+	is_container = (getattr(profile, "provider", None) or "") in ("docker_local", "docker_remote", "e2b")
+	if is_container:
+		if profile.provider == "e2b":
+			from huf.ai.runtime.providers.e2b import provider_enabled
+		else:
+			from huf.ai.runtime.providers.docker_local import provider_enabled
+
+		if not provider_enabled():
+			frappe.throw("The container provider is disabled on this site.", frappe.PermissionError)
+	assert_tier(
+		profile,
+		KIND_SANDBOX_CONTAINER if is_container else KIND_PYTHON,
+		context={"tool": "code_execution"},
+	)
 	snapshot = _build_profile_snapshot(profile)
 	if wall_cap_s:
 		# A Flow step may ask for less time than its profile allows, never more.
@@ -842,9 +916,10 @@ def enqueue_execution(
 	if flow_ref:
 		queue = str(frappe.conf.get("huf_flow_code_queue") or "long")
 		kwargs["enqueue_after_commit"] = True
-	frappe.enqueue(
+	enqueue_job(
+		"code_execution",
 		"huf.ai.tools.code_execution.execute_job",
-		queue=queue,
+		legacy_queue=queue,
 		timeout=wall + RQ_WALL_GRACE_S,
 		agent_tool_call_name=agent_tool_call_name,
 		code=code,
@@ -855,152 +930,6 @@ def enqueue_execution(
 		now=bool(getattr(frappe.flags, "in_test", False)),
 		**kwargs,
 	)
-
-
-# ---------------------------------------------------------------------------
-# E2b — Pending-approval hold (Phase 5)
-#
-# An ``Ask Every Time`` dispatch parks the call behind an
-# ``Agent Execution Approval`` record instead of enqueueing. The raw ``code``
-# and the ``acting_user`` are deliberately NOT persisted on any DocType (the
-# audit rows carry only ``code_ref``), so the resumable dispatch payload is
-# held in Redis for exactly as long as the approval stays actionable
-# (``expires_on`` == now + ``_APPROVAL_TTL_HOURS``; the hold TTL matches).
-# ``approve_execution()`` resolves the hold and enqueues; a missing hold at
-# approval time means the window lapsed (Redis TTL / eviction / restart) and
-# the approval is treated as Expired. The hold is the ONLY source of the raw
-# code and the original requester — a lost hold can never be substituted with
-# the approver's identity or a re-supplied payload (fail closed).
-# ---------------------------------------------------------------------------
-
-#: Redis key prefix for parked (pending-approval) execution payloads.
-_PENDING_EXECUTION_PREFIX = "huf_pending_execution"
-
-
-class PendingExecutionExpired(Exception):
-	"""The Redis hold for a parked execution lapsed before it was approved."""
-
-
-def _pending_execution_key(approval_name: str) -> str:
-	return f"{_PENDING_EXECUTION_PREFIX}:{approval_name}"
-
-
-def stash_pending_execution(
-	approval_name: str,
-	*,
-	code: str,
-	profile_snapshot: dict,
-	acting_user: str | None,
-	inputs: dict | None = None,
-	flow_ref: dict | None = None,
-	ttl_hours: int | None = None,
-) -> None:
-	"""Hold the resumable dispatch payload for a parked execution in Redis.
-
-	Called by :func:`_dispatch` right after the ``Agent Execution Approval``
-	row is inserted. The TTL mirrors the approval's ``expires_on`` so the hold
-	never outlives the window in which the approval is actionable. The payload
-	is the only place the raw code survives between park and approval; nothing
-	is written to the database.
-	"""
-	payload = {
-		"code": code,
-		"code_ref": _sha256(code),
-		"profile_snapshot": profile_snapshot or {},
-		"acting_user": acting_user,
-		"inputs": inputs,
-		"flow_ref": flow_ref,
-	}
-	frappe.cache().set_value(
-		_pending_execution_key(approval_name),
-		json.dumps(payload, default=str),
-		expires_in_sec=(ttl_hours or _APPROVAL_TTL_HOURS) * 3600,
-	)
-
-
-def load_pending_execution(approval_doc) -> dict:
-	"""Load and validate the parked payload for an ``Agent Execution Approval``.
-
-	Returns ``{"code", "profile_snapshot", "acting_user"}`` ready for
-	:func:`enqueue_execution`. Fails closed at every step:
-	  - missing/corrupt hold → :class:`PendingExecutionExpired` (the caller
-	    lapses the approval to Expired);
-	  - held code that no longer hashes to the approval's ``code_ref`` →
-	    ``frappe.ValidationError`` (nothing is enqueued);
-	  - missing/unresolvable ``acting_user`` → ``frappe.ValidationError``
-	    (the approver's identity is NEVER substituted).
-	"""
-	raw = frappe.cache().get_value(_pending_execution_key(approval_doc.name))
-	payload = None
-	if raw:
-		try:
-			payload = json.loads(raw)
-		except (TypeError, ValueError):
-			payload = None
-	if not isinstance(payload, dict):
-		frappe.log_error(
-			title="Huf Code Execution Approval",
-			message=f"pending execution hold for approval {approval_doc.name} is missing or corrupt",
-		)
-		raise PendingExecutionExpired(approval_doc.name)
-
-	code = payload.get("code")
-	if not isinstance(code, str) or not code or _sha256(code) != (approval_doc.code_ref or ""):
-		frappe.log_error(
-			title="Huf Code Execution Approval",
-			message=f"pending execution hold for approval {approval_doc.name} failed integrity check",
-		)
-		frappe.throw(
-			"The parked execution payload failed its integrity check; refusing to enqueue.",
-			frappe.ValidationError,
-		)
-
-	acting_user = payload.get("acting_user")
-	if not isinstance(acting_user, str) or not acting_user:
-		frappe.log_error(
-			title="Huf Code Execution Approval",
-			message=f"pending execution hold for approval {approval_doc.name} has no acting user",
-		)
-		frappe.throw(
-			"The original requesting user for this execution is no longer resolvable; "
-			"refusing to enqueue (the approver's identity is never substituted).",
-			frappe.ValidationError,
-		)
-
-	snapshot = payload.get("profile_snapshot")
-	inputs = payload.get("inputs")
-	flow_ref = payload.get("flow_ref")
-	return {
-		"code": code,
-		"profile_snapshot": snapshot if isinstance(snapshot, dict) else {},
-		"acting_user": acting_user,
-		"inputs": inputs if isinstance(inputs, dict) else None,
-		"flow_ref": flow_ref if isinstance(flow_ref, dict) else None,
-	}
-
-
-def clear_pending_execution(approval_name: str) -> None:
-	"""Drop the Redis hold for a parked execution (consumed, rejected, lapsed)."""
-	frappe.cache().delete_key(_pending_execution_key(approval_name))
-
-
-def enqueue_approved_execution(approval_doc, payload: dict) -> None:
-	"""Enqueue the execution parked behind a just-approved ``approval_doc``.
-
-	Called by ``approve_execution()`` only AFTER the approval row is saved as
-	``Approved`` (the worker-side ``_approval_blocks`` safety net refuses to
-	run otherwise). ``payload`` must come from :func:`load_pending_execution`
-	(already validated); the hold is cleared once the job is enqueued.
-	"""
-	enqueue_execution(
-		approval_doc.agent_tool_call,
-		payload["code"],
-		payload["profile_snapshot"],
-		acting_user=payload["acting_user"],
-		inputs=payload.get("inputs"),
-		flow_ref=payload.get("flow_ref"),
-	)
-	clear_pending_execution(approval_doc.name)
 
 
 # ---------------------------------------------------------------------------
@@ -1123,12 +1052,14 @@ def _run_job(
 	scratch_dir = None
 	flow_scratch = None
 	shared_ctx = None
+	ws_mount = None
 	if filesystem_policy == "Shared Directory":
-		shared_ctx = _prepare_shared_dir(call)
+		shared_ctx = _prepare_shared_dir(call, acting_user)
 		if shared_ctx is None:
 			# Audit row already marked Failed (fail closed) — do not run.
 			return
 		mount_dir = shared_ctx["dir"]
+		ws_mount = shared_ctx.get("mount")
 	elif filesystem_policy == "Scratch Only":
 		if flow_ref:
 			flow_scratch = _flow_scratch_dir(flow_ref)
@@ -1140,17 +1071,38 @@ def _run_job(
 		mount_dir = None
 
 	try:
-		result: ExecutionResult = run_sandboxed(
-			code,
-			limits=limits,
-			scratch_dir=mount_dir,
-			allowed_modules=allowed_modules,
-			broker_handler=broker_handler,
-			broker_thread_start=broker_handler.thread_start,
-			broker_thread_end=broker_handler.thread_end,
-			inputs=(inputs or {}) if flow_ref else None,
-			capture_result=bool(flow_ref),
-		)
+		container_provider = (profile_snapshot or {}).get("provider")
+		if ws_mount and ws_mount.get("backing") == "docker_volume" and container_provider != "docker_local":
+			from huf.ai.runtime.providers import ProviderError
+
+			raise ProviderError("A docker_volume workspace requires the docker_local provider.")
+		if container_provider in ("docker_local", "docker_remote", "e2b"):
+			if flow_ref or inputs:
+				# Container provider has no input/result channel: fail closed, never drop silently.
+				from huf.ai.runtime.providers import ProviderError
+
+				raise ProviderError(f"{container_provider} does not support flow inputs/results.")
+			result: ExecutionResult = _run_in_provider(
+				container_provider,
+				call.name,
+				code,
+				profile_snapshot,
+				limits,
+				allowed_modules,
+				workspace=_provider_workspace(ws_mount),
+			)
+		else:
+			result = run_sandboxed(
+				code,
+				limits=limits,
+				scratch_dir=mount_dir,
+				allowed_modules=allowed_modules,
+				broker_handler=broker_handler,
+				broker_thread_start=broker_handler.thread_start,
+				broker_thread_end=broker_handler.thread_end,
+				inputs=(inputs or {}) if flow_ref else None,
+				capture_result=bool(flow_ref),
+			)
 		_apply_result(
 			call, result, max_output, broker_calls=broker_handler.call_counts, flow=bool(flow_ref)
 		)
@@ -1201,6 +1153,9 @@ def _apply_result(
 		# arguments and results are deliberately NOT recorded on the audit row.
 		"broker_calls": {key: int(value) for key, value in sorted((broker_calls or {}).items())},
 	}
+	cost_usd = getattr(result, "cost_usd", None)  # cloud providers (T01-PR15) meter spend
+	if cost_usd is not None:
+		call.resource_usage["cost_usd"] = float(cost_usd)
 	# Match the codebase convention of wrapping scalar tool output as
 	# {"output": "..."} (see ``agent_integration.process_tool_call``).
 	if flow:

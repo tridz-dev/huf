@@ -71,7 +71,11 @@ CAPABILITIES: dict[str, str] = {
 	"roles.manage": "Manage Roles",
 	# --- Code Execution ---
 	"execution_profile.manage": "Manage Execution Profiles",
+	"runtime_pool.manage": "Manage Runtime Pools",
+	"runner.manage": "Manage Runners and Runner Tokens",
+	"executor.manage": "Manage Executors (own entries)",
 	"network_access_policy.manage": "Manage Network Access Policies",
+	"workspace.manage": "Manage Workspaces and Bindings",
 	"execution.approve": "Approve Code Executions",
 	"code_execution.run": "Run Code Execution Tool",
 	# --- SSH Execution ---
@@ -92,6 +96,7 @@ CAPABILITIES: dict[str, str] = {
 DEFAULT_ROLE_CAPABILITIES: dict[str, list[str]] = {
 	"Huf Admin": list(CAPABILITIES.keys()),  # everything
 	"Huf Manager": [
+		"executor.manage",
 		"agent.use",
 		"agent.create",
 		"agent.edit",
@@ -115,7 +120,9 @@ DEFAULT_ROLE_CAPABILITIES: dict[str, list[str]] = {
 		"data.records.view_all",
 		"data.records.edit_all",
 		"execution_profile.manage",
+		"runtime_pool.manage",
 		"network_access_policy.manage",
+		"workspace.manage",
 		"execution.approve",
 		"code_execution.run",
 		"ssh_connection.manage",
