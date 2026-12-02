@@ -4,16 +4,18 @@ export interface SourceLoadError {
   kind: SourceLoadErrorKind;
   title: string;
   message: string;
+  /** Raw error text, shown small under the plain message. */
+  detail: string;
 }
 
 const COPY: Record<SourceLoadErrorKind, { title: string; message: string }> = {
   not_found: {
-    title: 'This source does not exist',
-    message: 'It may have been deleted or renamed. Go back to the library to find it.',
+    title: 'Knowledge source not found',
+    message: 'We could not load this knowledge source. It may have been deleted or renamed. Nothing has been changed.',
   },
   forbidden: {
     title: 'You do not have access to this source',
-    message: 'Ask an administrator to share it with you.',
+    message: 'You may not have permission to view it. Nothing has been changed. Ask an administrator for access.',
   },
   failed: {
     title: 'Could not load this source',
@@ -28,5 +30,5 @@ export function classifySourceLoadError(error: unknown): SourceLoadError {
   let kind: SourceLoadErrorKind = 'failed';
   if (e?.httpStatus === 404 || /doesnotexist|not found|does not exist/.test(text)) kind = 'not_found';
   else if (e?.httpStatus === 403 || /permission|not permitted|forbidden/.test(text)) kind = 'forbidden';
-  return { kind, ...COPY[kind] };
+  return { kind, ...COPY[kind], detail: String(e?.message ?? '').slice(0, 200) };
 }

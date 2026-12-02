@@ -26,7 +26,7 @@ import {
 } from '@/services/knowledgeApi';
 import type { KnowledgeInputDoc } from '@/types/knowledge.types';
 import { UploadPanel } from './UploadPanel';
-import { MAX_FILE_MB, EMPTY_REMOTE, friendlyUploadError, isZip, stageFiles, type RemoteValues, type StagedFile } from './importHelpers';
+import { MAX_FILE_MB, EMPTY_REMOTE, friendlyUploadError, uploadErrorDetail, isZip, stageFiles, type RemoteValues, type StagedFile } from './importHelpers';
 import { EMPTY_DIRECT, TextPanel, WebPagePanel, type DirectValues } from './DirectInputPanels';
 import { DirectoryPanel, S3Panel, SftpPanel } from './RemoteSourcePanels';
 
@@ -179,7 +179,7 @@ export function AddContentDialog({
             names.push(name);
           } catch (err) {
             failedCount += 1;
-            patch(s.id, { progress: undefined, failed: friendlyUploadError(err) });
+            patch(s.id, { progress: undefined, failed: friendlyUploadError(err), detail: uploadErrorDetail(err) });
           }
         }
         if (failedCount > 0) {

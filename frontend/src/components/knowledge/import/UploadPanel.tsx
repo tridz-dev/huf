@@ -83,7 +83,17 @@ export function UploadPanel({ staged, allowedExtensions, maxMb = MAX_FILE_MB, di
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm">{s.file.name}</p>
                   {s.rejected || s.failed ? (
-                    <p className="text-xs text-destructive">{s.rejected ?? s.failed}</p>
+                    <div>
+                      <p className="text-xs text-destructive">{s.rejected ?? s.failed}</p>
+                      {s.detail && (
+                        <details className="text-xs text-steel">
+                          <summary className="cursor-pointer">Technical details</summary>
+                          <code className="break-all">{s.detail}</code>
+                        </details>
+                      )}
+                    </div>
+                  ) : s.uploaded ? (
+                    <p className="text-xs text-good">Ready · {formatSize(s.file.size)}</p>
                   ) : s.progress !== undefined ? (
                     <Progress value={s.progress} className="mt-1 h-1" />
                   ) : (

@@ -377,11 +377,15 @@ function KnowledgeSourceFormPage() {
       <div className="h-full overflow-auto">
         <div className="mx-auto max-w-xl p-6">
           <ErrorState title={loadError.title} error={loadError.message} />
+          <p className="mb-3 text-center text-xs text-steel">
+            Source ID <code className="font-mono text-ink" data-testid="missing-source-id">{id}</code>
+            {loadError.detail && <span className="block text-steel-soft">{loadError.detail}</span>}
+          </p>
           <div className="flex justify-center gap-2">
             <Button variant="outline" size="sm" onClick={() => navigate('/knowledge')}>
               Back to library
             </Button>
-            {loadError.kind === 'failed' && id && (
+            {id && (
               <Button
                 size="sm"
                 onClick={() => {

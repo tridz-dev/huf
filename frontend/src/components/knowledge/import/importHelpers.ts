@@ -9,11 +9,20 @@ export interface StagedFile {
   uploaded?: string;
   /** Plain-language reason this file's upload failed (never a raw exception). */
   failed?: string;
+  /** Raw server text for the "Technical details" disclosure. */
+  detail?: string;
+}
+
+/** Raw error text (server exception first), shown only behind "Technical details". */
+export function uploadErrorDetail(error: unknown): string {
+  const e = error as { exception?: string; message?: string };
+  return String(e?.exception ?? e?.message ?? '').slice(0, 300);
 }
 
 /** Map an upload exception to a sentence a person can act on. */
 export function friendlyUploadError(error: unknown): string {
-  const text = `${(error as { message?: string })?.message ?? ''} ${(error as { httpStatus?: number })?.httpStatus ?? ''}`.toLowerCase();
+  const text = `${uploadErrorDetail(error)} ${(error as { httpStatus?: number })?.httpStatus ?? ''}`.toLowerCase();
+  if (/pypdf|pdf.*(error|invalid|damaged)|stream has ended|startxref/.test(text)) return 'This PDF looks damaged or is not a real PDF, so we could not read it.';
   if (/413|too large|exceed|max.*size/.test(text)) return 'This file is too large for the server.';
   if (/403|permission/.test(text)) return 'You do not have permission to upload files.';
   if (/network|failed to fetch|timeout|offline|abort/.test(text)) return 'The connection dropped. Try this file again.';

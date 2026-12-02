@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { friendlyUploadError, stageFiles } from './importHelpers';
+import { friendlyUploadError, uploadErrorDetail, stageFiles } from './importHelpers';
 
 describe('stageFiles', () => {
   it('rejects 0-byte files', () => {
@@ -23,5 +23,10 @@ describe('friendlyUploadError', () => {
   it('maps size and network errors', () => {
     expect(friendlyUploadError({ httpStatus: 413 })).toMatch(/too large/);
     expect(friendlyUploadError(new Error('Failed to fetch'))).toMatch(/connection/);
+  });
+  it('explains a damaged PDF and keeps the raw text for details', () => {
+    const err = { exception: 'pypdf.errors.PdfStreamError: Stream has ended unexpectedly' };
+    expect(friendlyUploadError(err)).toBe('This PDF looks damaged or is not a real PDF, so we could not read it.');
+    expect(uploadErrorDetail(err)).toContain('PdfStreamError');
   });
 });
