@@ -49,10 +49,16 @@ export function EmbeddingModelPicker() {
         emptyText="No models found."
       />
       {model && (
-        <p className="flex items-center gap-1.5 text-xs text-good" data-testid="dimension-note">
-          <Check className="size-3.5" aria-hidden />
-          {picked ? `${dimension} dimensions detected automatically` : 'Dimension not known for this model. Set it under Advanced options.'}
-        </p>
+        picked ? (
+          <p className="flex items-center gap-1.5 text-xs text-good" data-testid="dimension-note">
+            <Check className="size-3.5" aria-hidden />
+            {`${dimension} dimensions detected automatically`}
+          </p>
+        ) : (
+          <p className="text-xs text-warning" data-testid="dimension-note">
+            Dimension not known for this model. Set it under Advanced options.
+          </p>
+        )
       )}
       <p className="text-xs text-steel">Lists the models from the providers you have set up.</p>
     </div>

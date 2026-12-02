@@ -36,7 +36,7 @@ export function SourcesDrawer({ open, onOpenChange, citations, activeN }: Source
                       <span className="min-w-0 truncate text-ui-text text-ink">{c.title}</span>
                     </div>
                     {c.snippet && <p className="mt-1.5 break-words text-xs text-steel">{c.snippet}</p>}
-                    <p className="mt-1 text-xs text-steel-soft">Match {Math.round(c.score * 100)}%</p>
+                    <p className="mt-1 text-xs text-steel-soft">{c.score <= 1 ? `Match ${Math.round(c.score * 100)}%` : `Score ${c.score.toFixed(2)}`}</p>
                   </li>
                 ))}
               </ul>
