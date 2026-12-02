@@ -42,6 +42,8 @@ def get_search_diagnostics(source_names: List[str]) -> List[Dict[str, Any]]:
 				reason = _("knowledge source is disabled")
 			elif not frappe.has_permission("Knowledge Source", "read", source_name):
 				reason = _("permission denied (requires read access to Knowledge Source)")
+			elif (source.get("total_chunks") or 0) > 0:
+				reason = _("no passage matched this query (the index has {0} chunks)").format(source.get("total_chunks"))
 			else:
 				reason = _("index may be empty (no chunks)")
 			diagnostics.append({
