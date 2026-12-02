@@ -81,6 +81,9 @@ class TestPatches(unittest.TestCase):
 		from huf.patches.v1.knowledge_source_move_secrets import execute as move
 		from huf.patches.v1.knowledge_source_scrub_error_log import execute
 
+		other = frappe.get_doc(
+			{"doctype": "Error Log", "method": "Knowledge Source sync", "error": f"boom {NESTED_KEY}"}
+		).insert(ignore_permissions=True)
 		frappe.db.set_value("Knowledge Source", NAME, "advanced_config", json.dumps(CFG))
 		move()
 		execute()
@@ -88,3 +91,4 @@ class TestPatches(unittest.TestCase):
 		error = frappe.db.get_value("Error Log", self.log.name, "error")
 		self.assertNotIn(NESTED_KEY, error)
 		self.assertIn(PLACEHOLDER, error)
+		self.assertNotIn(NESTED_KEY, frappe.db.get_value("Error Log", other.name, "error"))

@@ -20,8 +20,7 @@ def execute():
 		return
 	rows = frappe.get_all(
 		"Error Log",
-		filters=[["error", "like", f"%{DOCTYPE}%"]],
-		or_filters=[["method", "like", f"%{DOCTYPE}%"]],
+		or_filters=[[f, "like", f"%{DOCTYPE}%"] for f in FIELDS],
 		fields=["name", *FIELDS],
 		limit_page_length=0,
 	)
