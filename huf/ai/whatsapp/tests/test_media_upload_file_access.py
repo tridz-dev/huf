@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import patch
 
-from huf.ai.whatsapp import media_upload as mu
+from huf.ai.whatsapp.support import media_upload as mu
 
 
 def _row(name, url="/private/files/a.pdf", private=1, owner="u1", folder=0):
