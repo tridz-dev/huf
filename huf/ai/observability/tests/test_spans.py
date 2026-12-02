@@ -163,3 +163,39 @@ class TestSshSpan(IntegrationTestCase):
 		self.assertEqual(json.loads(row.attrs)["host_alias"], "box")
 		self.assertNotIn("passwd", row.attrs)
 		frappe.db.delete(DT)
+
+
+class TestRecordedSpanInsideExceptHandler(IntegrationTestCase):
+	def test_ok_span_inside_except_block_stays_ok(self):
+		frappe.db.delete(DT)
+		with context.start_span("agent_run", "root") as root:
+			try:
+				raise ValueError("handled")
+			except ValueError:
+				with spans.recorded_span("ssh_exec", "in-handler"):
+					pass
+		self.assertEqual(_rows(root.trace_id)[0].status, "ok")
+		frappe.db.delete(DT)
+
+
+class TestMcpSpan(IntegrationTestCase):
+	def test_mcp_call_span_has_hash_not_args_and_error_status(self):
+		import asyncio
+		from unittest.mock import AsyncMock
+
+		from huf.ai import mcp_client
+
+		frappe.db.delete(DT)
+		with patch.object(frappe, "has_permission", return_value=True), patch.object(
+			frappe, "get_doc", return_value=frappe._dict()
+		), patch.object(
+			mcp_client, "_execute_mcp_tool_via_sdk", new=AsyncMock(return_value={"error": "boom", "success": False})
+		):
+			with context.start_span("agent_run", "root") as root:
+				asyncio.run(mcp_client.execute_mcp_tool("S", "t", {"q": "secret text"}))
+		row = _rows(root.trace_id)[0]
+		self.assertEqual((row.kind, row.status, row.parent_span_id), ("mcp_call", "error", root.span_id))
+		attrs = json.loads(row.attrs)
+		self.assertNotIn("secret text", row.attrs)
+		self.assertEqual(attrs["tool"], "t")
+		frappe.db.delete(DT)

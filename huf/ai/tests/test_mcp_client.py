@@ -44,6 +44,19 @@ def _make_mcp_server(name="MCP-1", server_name="Server One", tool_namespace=None
     )
 
 
+_TRACING_PATCH = patch("huf.ai.observability.context.is_enabled", return_value=False)
+
+
+def setUpModule():
+    # These tests fake frappe.get_doc / db.get_value globally; the span code would otherwise
+    # cache those fakes (e.g. as System Settings) and break later tests. Tracing is covered elsewhere.
+    _TRACING_PATCH.start()
+
+
+def tearDownModule():
+    _TRACING_PATCH.stop()
+
+
 class TestDedupeToolName(unittest.TestCase):
     def test_no_collision_returns_name_unchanged(self):
         seen = set()

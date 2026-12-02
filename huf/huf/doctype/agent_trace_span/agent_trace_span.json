@@ -28,7 +28,7 @@
   {"fieldname": "trace_id", "fieldtype": "Data", "label": "Trace ID", "length": 32, "read_only": 1, "reqd": 1},
   {"fieldname": "span_id", "fieldtype": "Data", "label": "Span ID", "length": 16, "read_only": 1, "reqd": 1, "unique": 1},
   {"fieldname": "parent_span_id", "fieldtype": "Data", "label": "Parent Span ID", "length": 16, "read_only": 1, "search_index": 1},
-  {"fieldname": "kind", "fieldtype": "Select", "in_list_view": 1, "in_standard_filter": 1, "label": "Kind", "options": "\nllm_call\nknowledge_retrieval\nssh_exec\ndocker_exec\nflow_node", "read_only": 1, "reqd": 1},
+  {"fieldname": "kind", "fieldtype": "Select", "in_list_view": 1, "in_standard_filter": 1, "label": "Kind", "options": "\nllm_call\nknowledge_retrieval\nssh_exec\ndocker_exec\nmcp_call\nflow_node", "read_only": 1, "reqd": 1},
   {"fieldname": "span_name", "fieldtype": "Data", "in_list_view": 1, "label": "Name", "read_only": 1},
   {"fieldname": "status", "fieldtype": "Select", "in_list_view": 1, "in_standard_filter": 1, "label": "Status", "options": "ok\nerror\ncancelled", "read_only": 1},
   {"fieldname": "error_code", "fieldtype": "Data", "label": "Error Code", "read_only": 1},

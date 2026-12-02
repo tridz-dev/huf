@@ -24,7 +24,7 @@ from huf.ai.observability.ids import new_span_id, new_trace_id
 from huf.ai.observability.redact import redact_attrs
 
 DOCTYPE = "Agent Trace Span"
-KINDS = ("llm_call", "knowledge_retrieval", "ssh_exec", "docker_exec", "flow_node")
+KINDS = ("llm_call", "knowledge_retrieval", "ssh_exec", "docker_exec", "mcp_call", "flow_node")
 _BUFFER_KEY = "huf_span_buffer"
 _FIELDS = (
 	"name", "trace_id", "span_id", "parent_span_id", "kind", "span_name", "status", "error_code",
@@ -127,26 +127,24 @@ def recorded_span(kind: str, name: str = "", attrs: dict | None = None, *, agent
 	flow_node_id=None):
 	"""Child span of the current context, persisted when the block ends (also on exception)."""
 	with context.start_span(kind, name, attrs) as span:
+		failed = False
 		try:
 			yield span
+		except BaseException:
+			failed = True
+			raise
 		finally:
 			# start_span stamps ended_at/status after this block; set them here so the row is complete.
 			import time
 
 			span.ended_at = time.time()
 			try:
-				if _exc_active():
+				if failed:
 					span.status = "error"
 				_enqueue_row(span, agent_run, flow_run, flow_node_id, span.attrs.get("error_code"))
 				flush()
 			except Exception:  # noqa: BLE001, S110
 				pass
-
-
-def _exc_active() -> bool:
-	import sys
-
-	return sys.exc_info()[0] is not None
 
 
 def record_span(kind: str, name: str, started_at: float, ended_at: float, *, status: str = "ok",
