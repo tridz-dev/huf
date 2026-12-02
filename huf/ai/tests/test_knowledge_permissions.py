@@ -22,7 +22,7 @@ def _fx_env(self):
 		return [{"text": f"secret-{knowledge_source}", "title": "t", "score": 1.0, "chunk_id": "1",
 			"source": knowledge_source, "metadata": {}}]
 
-	monkeypatch.setattr(cb, "_knowledge_search", search)
+	monkeypatch.setattr(cb, "knowledge_search", search)
 	return allowed, calls, fr
 
 
