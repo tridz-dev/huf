@@ -25,7 +25,7 @@ interface Props {
 const errText = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong');
 
 /** A readable local date and time, or the raw text when it is not a date. */
-export function formatPublishedAt(value?: string | null): string | null {
+function formatPublishedAt(value?: string | null): string | null {
   if (!value) return null;
   const d = new Date(value.includes('T') ? value : value.replace(' ', 'T'));
   if (Number.isNaN(d.getTime())) return value;
