@@ -175,3 +175,7 @@ class TestSafetyFields(unittest.TestCase):
 
 	def test_unknown_kind_falls_back_to_write(self):
 		self.assertEqual(openapi_safety_fields("weird"), {"is_read_only": 0, "requires_confirmation": 1})
+
+	def test_unhashable_risk_values_do_not_crash(self):
+		self.assertEqual(classify(op("GET", "/pets", **{"x-huf-risk": ["write"]}))["kind"], KIND_READ)
+		self.assertEqual(classify(op("GET", "/pets"), risk_override=["write"])["kind"], KIND_READ)

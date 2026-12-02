@@ -114,6 +114,8 @@ def classify(op, *, risk_override: str | None = None, interactive: bool = False)
 	match the read allowlist, and no destructive verb is present. Otherwise it can only
 	tighten the result. ``x-huf-risk`` on the operation can only tighten as well.
 	"""
+	if not isinstance(risk_override, str):
+		risk_override = None
 	try:
 		data = _as_mapping(op)
 	except (TypeError, ValueError):
@@ -169,6 +171,9 @@ def classify(op, *, risk_override: str | None = None, interactive: bool = False)
 		kind = _tighten(kind, risk_override)
 
 	vendor = data.get(_VENDOR_RISK_KEY)
+	if vendor is not None and not isinstance(vendor, str):
+		reasons.append("x-huf-risk:ignored-invalid")
+		vendor = None
 	if vendor is not None:
 		if vendor in _SEVERITY and _SEVERITY[vendor] > _SEVERITY[kind]:
 			reasons.append(f"x-huf-risk:tightened-to-{vendor}")
