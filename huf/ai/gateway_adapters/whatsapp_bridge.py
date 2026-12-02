@@ -31,7 +31,8 @@ from urllib.parse import quote, urljoin, urlparse
 import frappe
 import frappe.utils
 
-from huf.ai.whatsapp import outbound_policy as policy, pre_send, template_plain
+from huf.ai.whatsapp import outbound_policy as policy, pre_send
+from huf.ai.whatsapp.support import template_plain
 from huf.ai.gateway_adapters.whatsapp_parts.bridge_utils import _button_sig, _clean_reason, _parse_ts
 from huf.ai.gateway_adapters import whatsapp_messages as wm
 from huf.ai.gateway_adapters.whatsapp_parts.message_status_order import message_status_regresses
@@ -1043,7 +1044,7 @@ def send_template(
 	if errors:
 		raise BridgeError(send_error(errors))
 	components += copy_comps
-	from huf.ai.whatsapp import media_upload as _mu
+	from huf.ai.whatsapp.support import media_upload as _mu
 
 	file_ref = _mu.source_file(components)
 	if file_ref is not None:
