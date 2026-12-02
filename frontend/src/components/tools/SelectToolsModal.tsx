@@ -17,6 +17,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '../ui/tabs';
 import { ToolCard } from './ToolCard';
 import { ToolTemplateCard } from './ToolTemplateCard';
 import { ToolCreationForm } from './ToolCreationForm';
+import { OpenApiImportDialog } from './OpenApiImportDialog';
 import { AppPicker } from '../capabilities/AppPicker';
 import { CapabilitySearch } from '../capabilities/CapabilitySearch';
 import { ActionDetail } from '../capabilities/ActionDetail';
@@ -83,6 +84,7 @@ export function SelectToolsModal({
   const [createView, setCreateView] = useState<'templates' | 'form'>('templates');
   const [selectedTemplate, setSelectedTemplate] = useState<ToolTemplate | null>(null);
   const [creatingTool, setCreatingTool] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
 
   // "From Apps" discovery flow state: AppPicker -> CapabilitySearch -> ActionDetail,
   // and (for newly-discovered, non-declared actions) a final prefilled
@@ -596,6 +598,9 @@ export function SelectToolsModal({
               <DialogDescription>
                 Choose tools to add to this agent. Select multiple tools at once.
               </DialogDescription>
+              <Button variant="outline" size="sm" className="shrink-0" onClick={() => setImportOpen(true)}>
+                Import OpenAPI
+              </Button>
               <Badge variant="outline" className="shrink-0">
                 {selectedCount} selected
               </Badge>
@@ -776,6 +781,13 @@ export function SelectToolsModal({
           </DialogScrollFooter>
         )}
       </DialogScrollContent>
+      <OpenApiImportDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        onImported={() => {
+          getToolFunctions().then(setAllTools).catch(() => undefined);
+        }}
+      />
     </Dialog>
   );
 }
