@@ -15,7 +15,10 @@
   "solution",
   "owner_app",
   "tags",
-  "description"
+  "description",
+  "sec_sandbox",
+  "allow_live_tools",
+  "tool_mocks_json"
  ],
  "fields": [
   {
@@ -98,6 +101,24 @@
    "fieldname": "description",
    "fieldtype": "Small Text",
    "label": "Description"
+  },
+  {
+   "fieldname": "sec_sandbox",
+   "fieldtype": "Section Break",
+   "label": "Eval Sandbox"
+  },
+  {
+   "fieldname": "allow_live_tools",
+   "fieldtype": "Small Text",
+   "label": "Allow Live Tools",
+   "description": "JSON list of tool names allowed to run for real during an evaluation. Default empty: every write/external tool is intercepted."
+  },
+  {
+   "fieldname": "tool_mocks_json",
+   "fieldtype": "Code",
+   "label": "Tool Mocks",
+   "options": "JSON",
+   "description": "JSON object tool_name -> canned result returned for intercepted calls."
   }
  ],
  "index_web_pages_for_search": 1,

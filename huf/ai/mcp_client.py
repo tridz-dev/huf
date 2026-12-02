@@ -330,7 +330,16 @@ def _create_mcp_function_tool(mcp_server, tool_def: dict, seen_names: set[str] |
                     ctx = None
                 
                 args_dict = json.loads(args_json or "{}")
-                if (simulated := agent_tool_gate(original_tool_name, args_dict, ctx)) is not None:
+                from huf.ai.evals.sandbox import eval_applies, gate_tool_call
+
+                _run_ctx = ctx if isinstance(ctx, dict) else (getattr(ctx, "context", None) or {})
+                if (eval_held := gate_tool_call(
+                    f"mcp__{server_name}__{original_tool_name}", args_dict, _run_ctx, "MCP"
+                )) is not None:
+                    return eval_held  # evaluation: MCP tools are external unless allow-listed read-only
+                if not eval_applies(_run_ctx.get("agent_run_id")) and (
+                    simulated := agent_tool_gate(original_tool_name, args_dict, ctx)
+                ) is not None:
                     return simulated  # a test run never calls an MCP tool that could send or change something
                 result = await execute_mcp_tool(
                     server_name=server_name,

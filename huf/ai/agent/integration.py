@@ -1727,6 +1727,9 @@ def run_agent_sync(
         run_doc_data["flow_run"] = flow_run_id
     if flow_node_id:
         run_doc_data["flow_node_id"] = flow_node_id
+    from huf.ai.evals.sandbox import run_kind_for_new_run
+
+    run_kind = run_kind_for_new_run(run_kind)  # child runs inside an eval scope stay eval runs
     if run_kind:
         run_doc_data["run_kind"] = run_kind
     if flow_run_id:
@@ -1999,8 +2002,8 @@ def _update_agent_run_stats(agent_name):
     fail a user run.
     """
     try:
-        total_runs = frappe.db.count("Agent Run", filters={"agent": agent_name, "run_kind": ["!=", "draft_test"]})
-        last_run_time = frappe.db.get_value("Agent Run", {"agent": agent_name, "run_kind": ["!=", "draft_test"]}, "start_time", order_by="start_time DESC")
+        total_runs = frappe.db.count("Agent Run", filters={"agent": agent_name, "run_kind": ["not in", ["draft_test", "eval"]]})
+        last_run_time = frappe.db.get_value("Agent Run", {"agent": agent_name, "run_kind": ["not in", ["draft_test", "eval"]]}, "start_time", order_by="start_time DESC")
         frappe.db.sql(
             "UPDATE `tabAgent` SET `total_run`=%s, `last_run`=%s WHERE `name`=%s",
             (total_runs, last_run_time, agent_name),
@@ -4037,8 +4040,8 @@ async def _run_agent_stream_impl(
             yield {"type": "desktop_tools", **desktop_status}
 
         # Update agent stats
-        total_runs = frappe.db.count("Agent Run", filters={"agent": agent_name, "run_kind": ["!=", "draft_test"]})
-        last_run_time = frappe.db.get_value("Agent Run", {"agent": agent_name, "run_kind": ["!=", "draft_test"]}, "start_time", order_by="start_time DESC")
+        total_runs = frappe.db.count("Agent Run", filters={"agent": agent_name, "run_kind": ["not in", ["draft_test", "eval"]]})
+        last_run_time = frappe.db.get_value("Agent Run", {"agent": agent_name, "run_kind": ["not in", ["draft_test", "eval"]]}, "start_time", order_by="start_time DESC")
 
         frappe.db.set_value("Agent", agent_name, {
             "total_run": total_runs,
