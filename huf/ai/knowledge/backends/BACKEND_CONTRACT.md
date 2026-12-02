@@ -25,8 +25,8 @@ Optional hooks and helpers that backends may override:
 |--------------------|---------|
 | `get_advanced_config_schema(cls) -> list[dict]` | Declare backend-specific tuning parameters that appear in the Desk UI under **Advanced Configuration**. See schema format below. |
 | `health_check(self) -> tuple[bool, str]` | Built into `LlamaIndexBackend`; custom backends may add their own. |
-| `supports_filters(self) -> bool` | Declare whether the backend supports metadata filters. |
-| `supports_hybrid_search(self) -> bool` | Declare whether the backend supports hybrid (keyword + vector) search. |
+| `supports_filters(self) -> bool` | *Planned (T02-PR2), not yet on the ABC.* Will declare whether the backend supports metadata filters. |
+| `supports_hybrid_search(self) -> bool` | *Planned (T02-PR2), not yet on the ABC.* Will declare whether the backend supports hybrid (keyword + vector) search. |
 
 ### `ChunkResult`
 
@@ -240,7 +240,7 @@ huf_knowledge_backends = {
 
 * The class must be importable.
 * The class must subclass `KnowledgeBackend`.
-* Hook-provided type keys **cannot override built-in backends** (`sqlite_fts`, `sqlite_vec`, `chroma`, `pgvector`, `zvec`, `weaviate`, `faiss`, `pinecone`). Collisions are skipped and logged as a warning.
+* Hook-provided type keys **cannot override built-in backends** (`sqlite_fts`, `sqlite_vec`, `sqlite_hybrid`, `chroma`, `pgvector`, `zvec`, `weaviate`, `faiss`, `pinecone`; the same check as `_BUILTIN_BACKENDS` in `backends/__init__.py`). `redis` is shipped via `huf/hooks.py` and is not a built-in key. Collisions are skipped and logged as a warning.
 
 * Duplicate type keys across apps keep the first registration encountered and warn on subsequent ones.
 * Malformed hook entries (non-dict values) are skipped with a warning.

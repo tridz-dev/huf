@@ -2,7 +2,9 @@
 Knowledge Backend Abstraction
 
 This module provides a unified interface for knowledge storage backends.
-Supported: SQLite FTS (keyword search), SQLite Vec (vector search), SQLite Hybrid (RRF), ChromaDB (vector search), PGVector (vector search), Zvec (vector search), Pinecone (vector search)
+Built-in backends (keys of ``_BUILTIN_BACKENDS``): sqlite_fts (keyword), sqlite_vec and sqlite_hybrid (RRF),
+chroma, pgvector, zvec, weaviate, faiss and pinecone (vector). The redis backend is registered in
+``huf/hooks.py`` (``huf_knowledge_backends``), not in ``_BUILTIN_BACKENDS``.
 
 """
 

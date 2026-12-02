@@ -61,15 +61,24 @@ def knowledge_search(
 	filters: Optional[Dict[str, Any]] = None,
 	ignore_permissions: bool = False,
 ) -> List[Dict[str, Any]]:
-	"""Search for relevant knowledge chunks (see ``_knowledge_search``); records a trace span."""
+	"""Whitelisted search API; Knowledge Source read permission is always enforced.
+
+	``ignore_permissions`` is accepted for backwards compatibility only and is ignored
+	(deprecated; scheduled for removal in the next release). There is no permission
+	bypass in this module: in-process callers never passed it.
+	"""
 	from huf.ai.observability.redact import content_hash
 	from huf.ai.observability.spans import recorded_span
 
+	if ignore_permissions:
+		frappe.logger("huf.knowledge").warning(
+			"knowledge_search: ignore_permissions is deprecated and ignored; permissions are enforced"
+		)
 	names = [knowledge_source] if knowledge_source else list(knowledge_sources or [])
 	attrs = {"sources": names[:20], "top_k": top_k, "query_len": len(query or ""),
 		"query_hash": content_hash(query or "")}
 	with recorded_span("knowledge_retrieval", "knowledge_search", attrs) as span:
-		results = _knowledge_search(query, knowledge_source, knowledge_sources, top_k, filters, ignore_permissions)
+		results = _knowledge_search(query, knowledge_source, knowledge_sources, top_k, filters)
 		span.set_attr("result_count", len(results))
 		span.set_attr("top_score", max((r.get("score") or 0 for r in results), default=None))
 		return results
@@ -81,7 +90,6 @@ def _knowledge_search(
 	knowledge_sources: Optional[List[str]] = None,
 	top_k: int = 5,
 	filters: Optional[Dict[str, Any]] = None,
-	ignore_permissions: bool = False,
 ) -> List[Dict[str, Any]]:
 	"""
 	Search for relevant knowledge chunks.
@@ -94,7 +102,6 @@ def _knowledge_search(
 		knowledge_sources: Multiple knowledge sources to search
 		top_k: Maximum results per source
 		filters: Additional filters (reserved for future use)
-		ignore_permissions: When True (e.g. from agent context), skip permission check
 
 	Returns:
 		List of chunk results with text, title, score, and source
@@ -126,9 +133,9 @@ def _knowledge_search(
 				continue
 
 			# Ensure user has access to this Knowledge Source (unless agent context)
-			if not ignore_permissions and not frappe.has_permission("Knowledge Source", "read", source_name):
+			if not frappe.has_permission("Knowledge Source", "read", source_name):
 				continue
-			
+
 			# Initialize backend
 			backend_class = get_backend(source.knowledge_type)
 			backend = backend_class()
