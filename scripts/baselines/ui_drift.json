@@ -423,9 +423,6 @@
     "components/ui/VariablePicker.tsx": {
       "fixed_height": 1
     },
-    "components/ui/badge.tsx": {
-      "text_px": 5
-    },
     "components/ui/breadcrumb.tsx": {
       "text_px": 2
     },
@@ -628,8 +625,9 @@
     "fixed_height": 93,
     "hex_colour": 98,
     "inline_style": 42,
+    "left_accent": 0,
     "raw_element": 72,
-    "text_px": 344
+    "text_px": 339
   },
   "version": 1
 }

@@ -17,12 +17,12 @@ def _fx_env(self):
 		lambda agent: [{"knowledge_source": n, "max_chunks": 3} for n in ("KS-A", "KS-B")],
 	)
 
-	def search(query, knowledge_source, top_k, ignore_permissions=False, agent_name=None):
+	def search(query, knowledge_source, top_k, ignore_permissions=False, agent=None, **_kw):
 		calls.append((knowledge_source, ignore_permissions))
 		return [{"text": f"secret-{knowledge_source}", "title": "t", "score": 1.0, "chunk_id": "1",
 			"source": knowledge_source, "metadata": {}}]
 
-	monkeypatch.setattr(cb, "knowledge_search", search)
+	monkeypatch.setattr(cb, "_knowledge_search", search)
 	return allowed, calls, fr
 
 
@@ -124,20 +124,23 @@ def _search_env(self, allowed):
 
 
 class TestWhitelistedSearchPermissions(SupportCase):
+	"""The HTTP entry point never accepts a permission bypass (or agent / log flags)."""
+
 	def test_restricted_user_cannot_bypass_with_ignore_permissions(self):
 		_, backend_calls = self.use(lambda s: _search_env(s, allowed=set()))
-		out = rt.knowledge_search("q", knowledge_source="KS-A", ignore_permissions=True)
-		assert out == []
+		with self.assertRaises(TypeError):
+			rt.knowledge_search("q", knowledge_source="KS-A", ignore_permissions=True)
 		assert backend_calls == []
 
 	def test_restricted_user_denied_without_param(self):
 		_, backend_calls = self.use(lambda s: _search_env(s, allowed=set()))
-		assert rt.knowledge_search("q", knowledge_source="KS-A") == []
+		with self.assertRaises(Exception):
+			rt.knowledge_search("q", knowledge_source="KS-A")
 		assert backend_calls == []
 
-	def test_permitted_user_still_gets_results_with_param(self):
+	def test_permitted_user_gets_results(self):
 		_, backend_calls = self.use(lambda s: _search_env(s, allowed={"KS-A"}))
-		out = rt.knowledge_search("q", knowledge_source="KS-A", ignore_permissions=True)
+		out = rt.knowledge_search("q", knowledge_source="KS-A")
 		assert [r["source"] for r in out] == ["KS-A"]
 		assert backend_calls == ["KS-A"]
 
@@ -146,11 +149,6 @@ class TestWhitelistedSearchPermissions(SupportCase):
 		out = rt.knowledge_search("q", knowledge_sources=["KS-A", "KS-B"], top_k=5)
 		assert sorted(r["source"] for r in out) == ["KS-A", "KS-B"]
 
-	def test_ignore_permissions_param_logs_deprecation(self):
-		fr, _ = self.use(lambda s: _search_env(s, allowed={"KS-A"}))
-		rt.knowledge_search("q", knowledge_source="KS-A", ignore_permissions=True)
-		fr.logger.return_value.warning.assert_called()
-
-	def test_private_inner_search_has_no_bypass_parameter(self):
+	def test_whitelisted_search_has_no_bypass_parameter(self):
 		import inspect
-		assert "ignore_permissions" not in inspect.signature(rt._knowledge_search).parameters
+		assert not {"ignore_permissions", "agent", "log"} & set(inspect.signature(rt.knowledge_search).parameters)

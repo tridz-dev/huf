@@ -231,7 +231,7 @@ class TestMetadataIntegration(IntegrationTestCase):
 
 	def test_search_validates_filters_against_enforced_schema(self):
 		agent = self._agent(SRC)
-		with patch("huf.ai.knowledge.tool.knowledge_search", return_value=[]) as search:
+		with patch("huf.ai.knowledge.tool._knowledge_search", return_value=[]) as search:
 			for bad in ({"nope": 1}, {"field": "dept", "op": "gt", "value": "hr"},
 				{"field": "year", "op": "gte", "value": "abc"}):
 				out = handle_knowledge_search(agent, "q", filters=bad)
@@ -242,12 +242,12 @@ class TestMetadataIntegration(IntegrationTestCase):
 
 	def test_search_free_form_without_enforcement(self):
 		agent = self._agent(PLAIN)
-		with patch("huf.ai.knowledge.tool.knowledge_search", return_value=[]) as search:
+		with patch("huf.ai.knowledge.tool._knowledge_search", return_value=[]) as search:
 			handle_knowledge_search(agent, "q", filters={"anything": 1})
 			search.assert_called_once()
 		frappe.db.set_value("Knowledge Source", SRC, "enforce_schema", 0)
 		agent = self._agent(SRC)
-		with patch("huf.ai.knowledge.tool.knowledge_search", return_value=[]) as search:
+		with patch("huf.ai.knowledge.tool._knowledge_search", return_value=[]) as search:
 			out = handle_knowledge_search(agent, "q", filters={"unknown": 1})
 			search.assert_called_once()
 			self.assertNotIn("metadata schema", out)

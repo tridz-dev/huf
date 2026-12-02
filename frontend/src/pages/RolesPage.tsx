@@ -250,7 +250,7 @@ export default function RolesPage({ embedded = false }: RolesPageProps) {
                             {level.word}
                           </span>
                         ) : (
-                          <span className="text-steel-soft/60">—</span>
+                          <span className="text-steel-soft">—</span>
                         )}
                       </TableCell>
                     );

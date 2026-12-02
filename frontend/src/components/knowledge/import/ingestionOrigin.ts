@@ -1,15 +1,17 @@
-import type { IngestionHeader, SourceKind } from '@/services/knowledgeApi';
+import type { IngestionHeader, IngestionSourceKind } from '@/services/knowledgeApi';
 
-const LABELS: Record<SourceKind, string> = {
+const LABELS: Record<IngestionSourceKind, string> = {
   Upload: 'Upload',
   Zip: 'Zip file',
   Directory: 'Folder',
   S3: 'S3',
   SFTP: 'SFTP',
+  URL: 'Web page',
+  Text: 'Pasted text',
 };
 
 /** Plain-language source name; older backends send nothing, so default to Upload. */
-export function ingestionSourceLabel(kind?: SourceKind | null): string {
+export function ingestionSourceLabel(kind?: IngestionSourceKind | null): string {
   return (kind && LABELS[kind]) || 'Upload';
 }
 

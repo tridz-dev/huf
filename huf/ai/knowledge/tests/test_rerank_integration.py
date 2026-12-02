@@ -188,7 +188,8 @@ class TestRetrieverRerank(IntegrationTestCase):
 			return []
 
 		with patch.object(tool, "_get_allowed_knowledge_sources", return_value=[SRC_A]), patch.object(
-			tool, "knowledge_search", side_effect=fake_search
+			tool, "_knowledge_search", side_effect=fake_search
 		), patch.object(tool, "get_search_diagnostics", return_value=[]):
 			tool.handle_knowledge_search("AgentX", "q")
-		self.assertEqual(captured.get("agent_name"), "AgentX")
+		# The tool passes the agent for logging; it also selects its rerank/expand overrides.
+		self.assertEqual(captured.get("agent"), "AgentX")

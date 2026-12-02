@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { Cloud, FolderOpen, Loader2, Server, ChevronLeft } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
@@ -26,9 +26,13 @@ import {
 } from '@/services/knowledgeApi';
 import type { KnowledgeInputDoc } from '@/types/knowledge.types';
 import { UploadPanel } from './UploadPanel';
-import { MAX_FILE_MB, EMPTY_REMOTE, isZip, stageFiles, type RemoteValues, type StagedFile } from './importHelpers';
+import { MAX_FILE_MB, EMPTY_REMOTE, friendlyUploadError, uploadErrorDetail, isZip, stageFiles, type RemoteValues, type StagedFile } from './importHelpers';
 import { EMPTY_DIRECT, TextPanel, WebPagePanel, type DirectValues } from './DirectInputPanels';
 import { DirectoryPanel, S3Panel, SftpPanel } from './RemoteSourcePanels';
+import { ChunkPreviewDialog } from './chunkPreview/ChunkPreviewDialog';
+import type { PreviewItem } from './chunkPreview/chunkPreviewHelpers';
+import type { ChunkSettings } from './chunkPreview/useChunkPreview';
+import { applyChunkSettings } from '@/services/knowledge/previewApi';
 
 type Primary = 'upload' | 'url' | 'text' | 'storage';
 type StorageKind = 'directory' | 's3' | 'sftp';
@@ -89,6 +93,8 @@ export function AddContentDialog({
   const [direct, setDirect] = useState<DirectValues>(EMPTY_DIRECT);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Preview step (n06): uploaded File names are kept so Index does not upload twice.
+  const [previewItems, setPreviewItems] = useState<PreviewItem[] | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -108,6 +114,7 @@ export function AddContentDialog({
       setStorageKind(null);
       setDragOver(false);
       setBusy(false);
+      setPreviewItems(null);
     }
   }, [open]);
 
@@ -134,7 +141,59 @@ export function AddContentDialog({
       (tab === 's3' && !!options?.s3_configured && remote.bucket.trim().length > 0) ||
       (tab === 'sftp' && !!remote.sshConnection && remote.rootPath.trim().length > 0));
 
+  const submitting = useRef(false);
+  const canPreview = !busy && ((tab === 'upload' && accepted.length > 0) || (tab === 'text' && direct.text.trim().length > 0));
+
+  const startPreview = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      let items: PreviewItem[];
+      if (tab === 'text') {
+        items = [{ id: 'text', label: direct.title.trim() || 'Pasted text', text: direct.text }];
+      } else {
+        const names: Record<string, string> = {};
+        for (const s of accepted) {
+          if (s.uploaded) {
+            names[s.id] = s.uploaded;
+            continue;
+          }
+          try {
+            const name = await uploadPrivate(s.file, () => undefined);
+            names[s.id] = name;
+            setStaged((list) => list.map((x) => (x.id === s.id ? { ...x, uploaded: name } : x)));
+          } catch (err) {
+            // One bad file must not block the preview of the others, and never leaks the raw exception.
+            setStaged((list) => list.map((x) => (x.id === s.id ? { ...x, failed: friendlyUploadError(err), detail: uploadErrorDetail(err) } : x)));
+          }
+        }
+        items = accepted.filter((s) => !isZip(s.file) && names[s.id]).map((s) => ({ id: s.id, label: s.file.name, file: names[s.id] }));
+        if (items.length === 0) throw new Error(accepted.some((s) => !isZip(s.file)) ? 'None of these files could be read. Remove the ones marked below, or replace them.' : 'Zip archives cannot be previewed. Add them directly.');
+      }
+      setPreviewItems(items);
+    } catch (e) {
+      setError(getFrappeErrorMessage(e) || 'We could not prepare the preview. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const indexFromPreview = async (chunk: ChunkSettings | null) => {
+    setError(null);
+    if (chunk) {
+      try {
+        await applyChunkSettings(knowledgeSource, chunk.size, chunk.overlap);
+      } catch (e) {
+        setError(getFrappeErrorMessage(e) || 'We could not save the chunk settings.');
+        return;
+      }
+    }
+    await submit();
+  };
+
   const submit = async () => {
+    if (submitting.current) return; // double-click / Enter guard
+    submitting.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -158,14 +217,33 @@ export function AddContentDialog({
       let kind: SourceKind;
       let config: ImportConfig;
       if (tab === 'upload') {
+        const patch = (id: string, change: Partial<StagedFile>) =>
+          setStaged((list) => list.map((x) => (x.id === id ? { ...x, ...change } : x)));
         const names: string[] = [];
+        let failedCount = 0;
+        // Upload each file on its own: one failure must not lose the others, and a
+        // retry only re-sends files that have not uploaded yet.
         for (const s of accepted) {
-          setStaged((list) => list.map((x) => (x.id === s.id ? { ...x, progress: 0 } : x)));
-          const name = await uploadPrivate(s.file, (pct) =>
-            setStaged((list) => list.map((x) => (x.id === s.id ? { ...x, progress: pct } : x))),
+          if (s.uploaded) {
+            names.push(s.uploaded);
+            continue;
+          }
+          patch(s.id, { progress: 0, failed: undefined });
+          try {
+            const name = await uploadPrivate(s.file, (pct) => patch(s.id, { progress: pct }));
+            patch(s.id, { progress: 100, uploaded: name });
+            names.push(name);
+          } catch (err) {
+            failedCount += 1;
+            patch(s.id, { progress: undefined, failed: friendlyUploadError(err), detail: uploadErrorDetail(err) });
+          }
+        }
+        if (failedCount > 0) {
+          setError(
+            `${failedCount} of ${accepted.length} ${accepted.length === 1 ? 'file' : 'files'} could not be uploaded. ` +
+              'Press the button again to retry only those.',
           );
-          setStaged((list) => list.map((x) => (x.id === s.id ? { ...x, progress: 100 } : x)));
-          names.push(name);
+          return;
         }
         if (accepted.length === 1 && isZip(accepted[0].file)) {
           kind = 'Zip';
@@ -189,8 +267,9 @@ export function AddContentDialog({
       onStarted(result.ingestion);
     } catch (e) {
       setError(getFrappeErrorMessage(e) || 'We could not start the import. Please try again.');
-      setStaged((list) => list.map((x) => ({ ...x, progress: undefined })));
+      setStaged((list) => list.map((x) => ({ ...x, progress: x.uploaded ? 100 : undefined })));
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   };
@@ -232,7 +311,8 @@ export function AddContentDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => (busy ? undefined : onOpenChange(next))}>
+    <>
+    <Dialog open={open && !previewItems} onOpenChange={(next) => (busy ? undefined : onOpenChange(next))}>
       <DialogScrollContent className="max-w-2xl">
         <DialogScrollHeader>
           <DialogTitle>Add content{sourceLabel ? ` to "${sourceLabel}"` : ''}</DialogTitle>
@@ -328,6 +408,11 @@ export function AddContentDialog({
           )}
         </DialogScrollBody>
         <DialogScrollFooter>
+          {canPreview && (
+            <Button type="button" variant="ghost" onClick={() => void startPreview()} data-testid="preview-chunks">
+              Preview chunks
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -350,5 +435,19 @@ export function AddContentDialog({
         </DialogScrollFooter>
       </DialogScrollContent>
     </Dialog>
+    <ChunkPreviewDialog
+      open={open && !!previewItems}
+      knowledgeSource={knowledgeSource}
+      sourceLabel={sourceLabel}
+      items={previewItems ?? []}
+      notPreviewed={accepted.filter((s) => isZip(s.file)).map((s) => s.file.name)}
+      skipped={accepted.filter((s) => s.failed && !isZip(s.file)).map((s) => ({ id: s.id, label: s.file.name, reason: s.failed as string }))}
+      busy={busy}
+      error={error}
+      onBack={() => setPreviewItems(null)}
+      onCancel={() => onOpenChange(false)}
+      onIndex={(chunk) => void indexFromPreview(chunk)}
+    />
+    </>
   );
 }

@@ -113,7 +113,7 @@ class TestToolFilterErrors(unittest.TestCase):
 		from huf.ai.knowledge import tool
 		with patch.object(tool, "_get_allowed_knowledge_sources", return_value=["KS1"]), \
 			patch.object(tool, "_unsupported_filter_message", return_value=unsupported), \
-			patch.object(tool, "knowledge_search", return_value=[]) as ks, \
+			patch.object(tool, "_knowledge_search", return_value=[]) as ks, \
 			patch.object(tool, "get_search_diagnostics", return_value=[]):
 			out = tool.handle_knowledge_search("A", "q", filters=filters)
 		return out, ks
