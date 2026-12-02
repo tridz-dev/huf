@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react';
+import { forwardRef, useEffect, useState, type ComponentProps } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
 import { FormField, FormItem, FormLabel, FormControl, FormDescription, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { getAdvancedConfigSchema, type AdvancedConfigSchemaEntry } from '@/services/knowledgeApi';
-import type { KnowledgeSourceFormValues } from './types';
+import type { KnowledgeSourceFormValues } from '../types';
+import { isEntryVisible } from './visibleWhen';
 
 interface AdvancedConfigFieldsProps {
   knowledgeType: string;
@@ -70,15 +71,8 @@ interface SchemaFieldProps {
 
 function SchemaField({ entry, control }: SchemaFieldProps) {
   const watchedValues = useWatch({ control });
-  const { setValue } = useFormContext<KnowledgeSourceFormValues>();
 
-  if (entry.visible_when) {
-    const hidden = Object.entries(entry.visible_when).some(([field, expected]) => {
-      const actual = watchedValues[field as keyof KnowledgeSourceFormValues];
-      return actual !== expected;
-    });
-    if (hidden) return null;
-  }
+  if (!isEntryVisible(entry, watchedValues as Record<string, unknown>)) return null;
 
   const fieldName = `advanced_config.${entry.key}` as `advanced_config.${string}`;
 
@@ -132,32 +126,7 @@ function SchemaField({ entry, control }: SchemaFieldProps) {
       );
 
     case 'number':
-      return (
-        <FormField
-          control={control}
-          name={fieldName}
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>{entry.label}</FormLabel>
-              <FormControl>
-                <Input
-                  type="number"
-                  min={entry.min}
-                  max={entry.max}
-                  value={String(field.value ?? entry.default ?? '')}
-                  onChange={(e) => {
-                    const raw = e.target.value;
-                    const num = raw === '' ? undefined : Number(raw);
-                    setValue(fieldName, num, { shouldValidate: true });
-                  }}
-                />
-              </FormControl>
-              {entry.help_text && <FormDescription>{entry.help_text}</FormDescription>}
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-      );
+      return <NumberSchemaField entry={entry} control={control} />;
 
     case 'text':
     default:
@@ -169,7 +138,11 @@ function SchemaField({ entry, control }: SchemaFieldProps) {
             <FormItem>
               <FormLabel>{entry.label}</FormLabel>
               <FormControl>
-                <Input {...field} value={String(field.value ?? entry.default ?? '')} />
+                {entry.secret ? (
+                  <SecretInput {...field} value={String(field.value ?? entry.default ?? '')} />
+                ) : (
+                  <Input {...field} type="text" value={String(field.value ?? entry.default ?? '')} />
+                )}
               </FormControl>
               {entry.help_text && <FormDescription>{entry.help_text}</FormDescription>}
               <FormMessage />
@@ -178,4 +151,73 @@ function SchemaField({ entry, control }: SchemaFieldProps) {
         />
       );
   }
+}
+
+/** Masked by default, with a Show toggle. */
+const SecretInput = forwardRef<HTMLInputElement, ComponentProps<typeof Input>>(function SecretInput(props, ref) {
+  const [shown, setShown] = useState(false);
+  return (
+    <div className="relative">
+      <Input {...props} ref={ref} type={shown ? 'text' : 'password'} autoComplete="new-password" className="pr-16" />
+      <button
+        type="button"
+        onClick={() => setShown((v) => !v)}
+        aria-pressed={shown}
+        className="absolute inset-y-0 right-2 text-xs font-medium text-signal-ink hover:underline"
+      >
+        {shown ? 'Hide' : 'Show'}
+      </button>
+    </div>
+  );
+});
+
+/** Number field: clearing it leaves it empty (no snap-back), and an edited value offers "Reset to <default>". */
+function NumberSchemaField({ entry, control }: SchemaFieldProps) {
+  const fieldName = `advanced_config.${entry.key}` as `advanced_config.${string}`;
+  return <FormField control={control} name={fieldName} render={({ field }) => <NumberInput entry={entry} value={field.value as number | undefined} onChange={field.onChange} />} />;
+}
+
+function NumberInput({ entry, value, onChange }: { entry: AdvancedConfigSchemaEntry; value: number | undefined; onChange: (v: number | undefined) => void }) {
+  // react-hook-form shows the default again when a value becomes undefined, so the typed text lives here.
+  const [raw, setRaw] = useState(value === undefined || value === null ? '' : String(value));
+  useEffect(() => {
+    if (value !== undefined && value !== null && Number(raw) !== value) setRaw(String(value));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  const hasDefault = entry.default !== undefined && entry.default !== null;
+  const edited = hasDefault && value !== entry.default;
+  return (
+    <FormItem>
+      <div className="flex items-center gap-2">
+        <FormLabel>{entry.label}</FormLabel>
+        {edited && (
+          <button
+            type="button"
+            className="ml-auto text-xs text-signal-ink hover:underline"
+            onClick={() => {
+              setRaw(String(entry.default));
+              onChange(entry.default as number);
+            }}
+          >
+            Reset to {String(entry.default)}
+          </button>
+        )}
+      </div>
+      <FormControl>
+        <Input
+          type="number"
+          min={entry.min}
+          max={entry.max}
+          placeholder={hasDefault ? String(entry.default) : undefined}
+          value={raw}
+          onChange={(e) => {
+            setRaw(e.target.value);
+            onChange(e.target.value === '' ? undefined : Number(e.target.value));
+          }}
+        />
+      </FormControl>
+      {entry.help_text && <FormDescription>{entry.help_text}</FormDescription>}
+      <FormMessage />
+    </FormItem>
+  );
 }

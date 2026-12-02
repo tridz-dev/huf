@@ -72,6 +72,7 @@ class PineconeBackend(LlamaIndexBackend, KnowledgeBackend):
 				"key": "pinecone_api_key",
 				"label": "Pinecone API Key",
 				"type": "text",
+				"secret": True,
 				"default": "",
 				"help_text": (
 					"Pinecone API key from app.pinecone.io. Values in Advanced Config are "

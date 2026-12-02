@@ -68,7 +68,7 @@ export function PageFrame({
         {/* On phones the actions take their own row, so the title, toggle and bells stay visible. */}
         {showHeadBar && (
           <div className="h-[52px] shrink-0 flex items-center justify-between gap-4 px-6 max-sm:h-auto max-sm:min-h-[52px] max-sm:flex-wrap max-sm:gap-2 max-sm:py-2">
-            <div className="flex items-center gap-3 min-w-0 max-sm:flex-1 max-sm:flex-wrap max-sm:gap-y-1">
+            <div className="flex items-center gap-3 min-w-0 max-sm:min-w-[8rem] max-sm:flex-1 max-sm:flex-wrap max-sm:gap-y-1">
               {chrome && (
                 <>
                   {chrome.railToggle}

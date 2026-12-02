@@ -14,6 +14,7 @@
   "title",
   "text",
   "url",
+  "resync_frequency",
   "external_key",
   "external_checksum",
   "status_section",
@@ -86,6 +87,14 @@
    "fieldname": "url",
    "fieldtype": "Data",
    "label": "URL"
+  },
+  {
+   "depends_on": "eval:doc.input_type == 'URL'",
+   "description": "Fetch this page again on a schedule so the index follows the site.",
+   "fieldname": "resync_frequency",
+   "fieldtype": "Select",
+   "label": "Re-sync",
+   "options": "\nDaily\nWeekly"
   },
   {
    "fieldname": "external_key",

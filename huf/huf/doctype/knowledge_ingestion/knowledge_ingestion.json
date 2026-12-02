@@ -40,7 +40,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Source Kind",
-   "options": "Upload\nZip\nDirectory\nS3\nSFTP",
+   "options": "Upload\nZip\nDirectory\nS3\nSFTP\nURL\nText",
    "read_only": 1
   },
   {
