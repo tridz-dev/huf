@@ -122,6 +122,7 @@ class LlamaIndexBackend(KnowledgeBackend, ABC):
 			model=embed_config["model"],
 			api_key=embed_config.get("api_key"),
 			api_base=embed_config.get("api_base"),
+			dimensions=embed_config.get("dimensions"),
 		)
 
 		documents = []
@@ -201,6 +202,7 @@ class LlamaIndexBackend(KnowledgeBackend, ABC):
 			model=embed_config["model"],
 			api_key=embed_config.get("api_key"),
 			api_base=embed_config.get("api_base"),
+			dimensions=embed_config.get("dimensions"),
 		)
 
 		query_kwargs: dict[str, Any] = {

@@ -100,3 +100,12 @@ describe('SourceFrame header toggle', () => {
     }
   });
 });
+
+describe('SourceFrame search note', () => {
+  it('shows the note in the header and nothing when empty', () => {
+    const { rerender } = render(<Host searchNote="Large embeddings (3072): search uses exact scan, which is slower on big sources." />);
+    expect(screen.getByTestId('search-note')).toHaveTextContent('exact scan');
+    rerender(<Host searchNote="" />);
+    expect(screen.queryByTestId('search-note')).toBeNull();
+  });
+});

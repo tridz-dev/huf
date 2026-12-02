@@ -43,6 +43,9 @@ export interface KnowledgeSourceDoc {
 
 	embedding_model?: string | null;
 	vector_dimension?: number | null;
+	embedding_dimensions?: number | null;
+	/** Read-only note about how search runs (e.g. exact scan on large embeddings). */
+	search_note?: string | null;
 	embedding_provider?: string | null;
 
 	// Chroma connection settings (chroma only)

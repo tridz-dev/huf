@@ -31,6 +31,7 @@ export const knowledgeSourceFormSchema = z.object({
 
 	embedding_model: z.string().optional(),
 	vector_dimension: z.number().int().positive().optional(),
+	embedding_dimensions: z.number().int().positive().optional(),
 	embedding_provider: z.string().optional(),
 
 	// Chroma connection settings (chroma only)
