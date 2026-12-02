@@ -152,7 +152,7 @@ function SchemaField({ entry, control }: SchemaFieldProps) {
                 )}
               </FormControl>
               {entry.help_text && <FormDescription>{entry.help_text}</FormDescription>}
-              
+              <PatternError error={patternError(entry, field.value)} />
               <FormMessage />
             </FormItem>
           )}
