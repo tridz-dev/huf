@@ -60,6 +60,65 @@ SCHEMAS: dict[str, dict] = {
 		"properties": {"user": {"type": "string"}, "auth_mode": {"type": "string"}},
 		"additionalProperties": True,
 	},
+	"DeviceCodeRequest": {
+		"type": "object",
+		"properties": {
+			"scopes": {"type": "array", "items": {"type": "string"}},
+			"client_name": {"type": "string"},
+		},
+	},
+	"DeviceCode": {
+		"type": "object",
+		"properties": {
+			"device_code": {"type": "string"},
+			"user_code": {"type": "string"},
+			"verification_uri": {"type": "string"},
+			"verification_uri_complete": {"type": "string"},
+			"expires_in": {"type": "integer"},
+			"interval": {"type": "integer"},
+		},
+	},
+	"DeviceTokenRequest": {
+		"type": "object",
+		"required": ["device_code"],
+		"properties": {"device_code": {"type": "string"}},
+	},
+	"DeviceToken": {
+		"type": "object",
+		"properties": {
+			"token_type": {"type": "string"},
+			"api_key": {"type": "string", "description": "Shown once; send as X-Huf-Api-Key."},
+			"key_id": {"type": "string"},
+			"user": {"type": "string"},
+			"scopes": {"type": "array", "items": {"type": "string"}},
+			"expires_at": {"type": "string"},
+		},
+	},
+	"DeviceLogin": {
+		"type": "object",
+		"properties": {
+			"client_name": {"type": "string"},
+			"requested_scopes": {"type": "array", "items": {"type": "string"}},
+			"expires_at": {"type": "string"},
+		},
+		"additionalProperties": True,
+	},
+	"DeviceApproveRequest": {
+		"type": "object",
+		"required": ["user_code"],
+		"properties": {
+			"user_code": {"type": "string"},
+			"decision": {"type": "string", "enum": ["approve", "deny"]},
+			"scopes": {"type": "array", "items": {"type": "string"}},
+			"expires_in_days": {"type": "integer"},
+			"label": {"type": "string"},
+		},
+	},
+	"DeviceApproval": {
+		"type": "object",
+		"properties": {"status": {"type": "string"}},
+		"additionalProperties": True,
+	},
 	"Agent": {
 		"type": "object",
 		"properties": {"id": {"type": "string"}, "name": {"type": "string"}},

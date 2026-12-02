@@ -115,6 +115,7 @@ const TelegramManagePage = lazy(() => import('./pages/TelegramManagePage'));
 const AgentSettingsPage = lazy(() => import('./pages/AgentSettingsPage'));
 const GeneralSettingsPage = lazy(() => import('./pages/GeneralSettingsPage'));
 const DeveloperSettingsPage = lazy(() => import('./pages/DeveloperSettingsPage'));
+const DeviceApprovalPage = lazy(() => import('./pages/DeviceApprovalPage'));
 
 import { useEffect } from 'react';
 import { RouteErrorBoundary, clearChunkReloadFlag } from './components/RouteErrorBoundary';
@@ -696,6 +697,18 @@ function AppShell() {
                 <UnifiedLayout>
                   <Suspense fallback={<PageLoader />}>
                     <GeneralSettingsPage />
+                  </Suspense>
+                </UnifiedLayout>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/cli-login"
+            element={
+              <ProtectedRoute requiredCapability="developer.keys.manage" pageName="CLI login">
+                <UnifiedLayout>
+                  <Suspense fallback={<PageLoader />}>
+                    <DeviceApprovalPage />
                   </Suspense>
                 </UnifiedLayout>
               </ProtectedRoute>

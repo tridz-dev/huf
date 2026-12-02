@@ -182,6 +182,30 @@ ROUTES: tuple[Route, ...] = (
 		scope_exempt=True, tags=("identity",), response_schema="Principal",
 	),
 	Route(
+		"POST", "/auth/device/code", "deviceCode", "Start a CLI device-code login",
+		_ep_no_params("auth_device", "handle_device_code"),
+		requires_auth=False, tags=("auth",), request_schema="DeviceCodeRequest",
+		response_schema="DeviceCode",
+	),
+	Route(
+		"POST", "/auth/device/token", "deviceToken",
+		"Poll for the API key once the login is approved (RFC 8628 error codes)",
+		_ep_no_params("auth_device", "handle_device_token"),
+		requires_auth=False, tags=("auth",), request_schema="DeviceTokenRequest",
+		response_schema="DeviceToken",
+	),
+	Route(
+		"GET", "/auth/device/lookup", "deviceLookup", "Describe a pending device login (browser session only)",
+		_ep_no_params("auth_device", "handle_device_lookup"),
+		scope_exempt=True, tags=("auth",), query_params=("user_code",), response_schema="DeviceLogin",
+	),
+	Route(
+		"POST", "/auth/device/approve", "deviceApprove", "Approve or deny a device login (browser session only)",
+		_ep_no_params("auth_device", "handle_device_approve"),
+		scope_exempt=True, tags=("auth",), request_schema="DeviceApproveRequest",
+		response_schema="DeviceApproval",
+	),
+	Route(
 		"GET", "/agents", "listAgents", "List agents the caller can use",
 		_ep_no_params("agents", "handle_list_agents"),
 		scope="agents:read", action="agents:list", tags=("agents",), response_schema="AgentList",

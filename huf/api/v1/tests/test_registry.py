@@ -110,9 +110,11 @@ def test_every_route_declares_a_response_schema():
 		assert route.response_schema, f"{route.method} {route.path} has no response schema"
 
 
-def test_scope_exemptions_are_only_me():
+def test_scope_exemptions_are_only_identity_and_session_only_device_approval():
+	# /me needs no scope; the device-approval routes are exempt because the
+	# handlers reject every non-session credential (an API key can never mint a key).
 	exempt = {r.path for r in registry.ROUTES if r.scope_exempt}
-	assert exempt == {"/me"}
+	assert exempt == {"/me", "/auth/device/lookup", "/auth/device/approve"}
 
 
 def test_path_params_bind_by_name():

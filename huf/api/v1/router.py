@@ -41,12 +41,12 @@ def _resolve_switch_user(context: RequestContext, current_user: str):
 	"""Return the user `frappe.set_user` should switch to for this request,
 	or None if no switch is needed.
 
-	Only API-key-authenticated requests are switched: session-authenticated
+	Only API-key and OAuth-bearer requests are switched: session-authenticated
 	requests already carry the correct `frappe.session.user` from the
 	cookie lookup, and unauthenticated (Guest) requests to allow_guest
 	endpoints must keep `frappe.session.user == "Guest"`.
 	"""
-	if context.auth_mode == AuthMode.API_KEY and context.user and context.user != current_user:
+	if context.auth_mode in (AuthMode.API_KEY, AuthMode.OAUTH) and context.user and context.user != current_user:
 		return context.user
 	return None
 
