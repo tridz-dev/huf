@@ -3,12 +3,15 @@
 import re
 
 # (pattern, reason) checked in order against the lower-cased raw message.
+NO_PROVIDER = "Choose an AI provider for this embedding model."
 MODEL_NOT_FOUND = "That embedding model was not found for this provider."
 DIMENSION_MISMATCH = "The embedding size does not match this source. Change the dimension in Settings and rebuild."
 # Our own check states both sizes; keep them in the sentence.
 _SIZES = re.compile(r"embedding size \((\d+)\) does not match this source \((\d+)\)")
 
 _PATTERNS: list[tuple[str, str]] = [
+	# A bare model name with no provider is sent to Vertex, which wants Google sign-in, not the key.
+	(r"default credentials|application default", NO_PROVIDER),
 	# Before the generic "not supported"/404 rules: providers word a missing model many ways.
 	(
 		r"notfounderror|model_not_found|no such model|models?/[\w.:-]+ (is )?not found|"

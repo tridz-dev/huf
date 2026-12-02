@@ -56,4 +56,6 @@ def stored_error(exc: BaseException, expected: int | None) -> str:
 			f"The embedding size ({int(actual)}) does not match this source ({int(expected)}). "
 			"Change the dimension in Settings and rebuild."
 		)
-	return text[:500] if text else exc.__class__.__name__
+	from huf.ai.knowledge.ingestion.stored_reason import plain_reason
+
+	return plain_reason(exc)
