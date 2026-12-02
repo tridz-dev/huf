@@ -218,6 +218,19 @@ class TestBoundaryIntegration(unittest.TestCase):
 		self.assertIn("outside", res["error"])
 		run.assert_not_called()
 
+	def test_redirect_to_unapproved_origin_blocked(self):
+		self.make_plugin(status="Installed", granted={"network_origins": ["https://api.example.com"]})
+		self.assertTrue(self.seed_tool()[0])
+		from huf.ai import http_handler as hh
+
+		redirect = mock.Mock(status_code=302, headers={"Location": "https://evil.example.org/x"})
+		with mock.patch.object(hh, "resolve_public_ips", return_value=(["93.184.216.34"], None)), \
+			mock.patch.object(hh, "_send", return_value=redirect) as send:
+			res = hh._run_http_request("GET", "https://api.example.com/items", tool_name=TOOL)
+		self.assertFalse(res["success"])
+		self.assertIn("Redirect blocked", res["error"])
+		self.assertEqual(send.call_count, 1)
+
 	def test_missing_plugin_denies(self):
 		self.make_plugin(status="Installed", granted={"network_origins": ["https://api.example.com"]})
 		self.assertTrue(self.seed_tool()[0])

@@ -223,6 +223,13 @@ def _run_http_request(method, url, headers=None, params=None, data=None, json_da
 					"error": f"Redirect blocked: {error_msg}",
 					"suggestion": "The server attempted to redirect to a private/internal address.",
 				}
+			# Restricted trust boundary (T08-PR11): a redirect must not leave the approved origins.
+			if tool_name:
+				from huf.ai.plugins.boundary import check_runtime_origin
+
+				owner = frappe._dict(source_app=frappe.db.get_value("Agent Tool Function", tool_name, "source_app"))
+				if denial := check_runtime_origin(owner, next_url):
+					return {"success": False, "error": f"Redirect blocked: {denial}"}
 			# Check if redirect changes origin; strip auth headers if so
 			if base_url_origin:
 				next_url_origin = extract_origin(next_url)
