@@ -28,7 +28,7 @@ from frappe import _
 from frappe.utils import get_files_path
 
 from . import ChunkResult, KnowledgeBackend
-from .storage_cleanup import destroy_paths
+from huf.ai.knowledge.sources.storage_cleanup import destroy_paths
 
 try:
 	import zvec
