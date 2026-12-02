@@ -7,10 +7,9 @@ from huf.ai.knowledge.ranking.score_scale import score_scale
 
 
 class TestScoreScale(unittest.TestCase):
-	def test_hybrid_is_rank_fusion_with_fine_step(self):
+	def test_hybrid_reports_vector_similarity_so_the_slider_works(self):
 		s = score_scale("sqlite_hybrid")
-		self.assertEqual((s["kind"], s["step"]), ("rank_fusion", 0.005))
-		self.assertLess(s["max"], 0.1)
+		self.assertEqual((s["kind"], s["step"], s["max"]), ("distance_inverse", 0.05, 1.0))
 
 	def test_l2_backends_document_inverse_distance_and_suggest_min(self):
 		self.assertEqual(score_scale("faiss")["kind"], "distance_inverse")

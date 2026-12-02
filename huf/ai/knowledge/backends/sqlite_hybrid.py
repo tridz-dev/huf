@@ -15,6 +15,16 @@ from frappe import _
 from frappe.utils import get_files_path
 
 from . import ChunkResult, KnowledgeBackend
+from .fts_query import build_fts_query
+from huf.ai.knowledge.ranking.hybrid_fusion import (
+	KEYWORD_RRF_WEIGHT,  # noqa: F401  (re-exported for callers/tests)
+	VECTOR_RRF_WEIGHT,  # noqa: F401
+	fuse_rows,
+	keyword_gate_open,
+	similarity_from_distance,
+)
+
+CANDIDATES = 100
 
 
 def check_sqlite_vec_available() -> bool:
@@ -35,7 +45,7 @@ def check_sqlite_vec_available() -> bool:
 
 
 class SQLiteHybridBackend(KnowledgeBackend):
-	"""SQLite backend combining sqlite-vec and FTS5 for hybrid search (RRF)."""
+	"""SQLite backend: sqlite-vec vector order, plus FTS5 keyword fusion only for identifier-shaped questions."""
 
 	SCHEMA = """
 	CREATE TABLE IF NOT EXISTS chunks (
@@ -238,15 +248,8 @@ class SQLiteHybridBackend(KnowledgeBackend):
 			cursor = conn.execute("DELETE FROM chunks WHERE input_id = ?", (input_id,))
 			return cursor.rowcount
 
-	def _escape_fts_query(self, query: str) -> str:
-		special_chars = ['"', "'", "(", ")", "*", ":", "^", "-", "+"]
-		result = query
-		for char in special_chars:
-			result = result.replace(char, " ")
-		terms = result.split()
-		if len(terms) > 1:
-			return " OR ".join(f'"{term}"' for term in terms if term)
-		return result
+	def _escape_fts_query(self, query: str):
+		return build_fts_query(query)
 
 	def search(
 		self,
@@ -258,7 +261,6 @@ class SQLiteHybridBackend(KnowledgeBackend):
 			return []
 
 		from huf.ai.knowledge.embedding import get_embedding, resolve_embedding_config
-		from . import validate_filter_key
 
 		embed_config = resolve_embedding_config(self.knowledge_source)
 		query_embedding = get_embedding(
@@ -268,137 +270,102 @@ class SQLiteHybridBackend(KnowledgeBackend):
 			api_base=embed_config.get("api_base"),
 		)
 
-		safe_fts_query = self._escape_fts_query(query)
+		join_sql, where_sql, filter_values = self._filter_sql(filters)
+		# The keyword leg only runs when the question carries an identifier-shaped token (see
+		# ranking.hybrid_fusion); everyday-language questions keep the pure vector order.
+		fts_query = self._escape_fts_query(query) if keyword_gate_open(query) else None
 
-		filter_clauses = []
-		filter_values: List[Any] = []
-
-		if filters:
-			top_level_cols = ["input_id", "input_type", "source_title", "chunk_index"]
-			for key, value in filters.items():
-				if key in top_level_cols:
-					filter_clauses.append(f"c.{key} = ?")
-				else:
-					# Phase 5: Advanced metadata filtering via JSON extract
-					validate_filter_key(key)
-					filter_clauses.append(f"json_extract(c.metadata, '$.{key}') = ?")
-				filter_values.append(value)
-
-		# Build CTE fragments conditionally.
-		# When filters are present we JOIN chunks inside each CTE so {where_sql}
-		# can reference c.* and json_extract(c.metadata, ...).  When filters are
-		# absent we keep the original pre-B6 shape (no JOIN, no where_sql) to
-		# avoid relying on vec0 KNN + JOIN behavior that could not be verified.
-		if filter_clauses:
-			where_sql = " AND " + " AND ".join(filter_clauses)
-			vec_cte_sql = f"""
-				SELECT v.rowid, v.distance,
-					   row_number() over (order by v.distance asc) as rnk
-				FROM chunks_vec v
-				JOIN chunks c ON c.rowid = v.rowid
-				WHERE v.embedding MATCH ? AND k = 100
-				{where_sql}
-				LIMIT 100
-			"""
-			fts_cte_sql = f"""
-				SELECT rowid, bm25_score,
-					   row_number() over (order by bm25_score asc) as rnk
-				FROM (
-					SELECT f.rowid as rowid, bm25(chunks_fts, 1.0, 0.75) as bm25_score
-					FROM chunks_fts f
-					JOIN chunks c ON c.rowid = f.rowid
-					WHERE f.chunks_fts MATCH ?
-					{where_sql}
-					LIMIT 100
-				)
-			"""
-			params: List[Any] = (
-				[json.dumps(query_embedding)]
-				+ filter_values
-				+ [safe_fts_query]
-				+ filter_values
-				+ [top_k]
-			)
-		else:
-			where_sql = ""
-			vec_cte_sql = """
-				SELECT rowid, distance,
-					   row_number() over (order by distance asc) as rnk
-				FROM chunks_vec
-				WHERE embedding MATCH ? AND k = 100
-			"""
-			fts_cte_sql = """
-				SELECT rowid, bm25_score,
-					   row_number() over (order by bm25_score asc) as rnk
-				FROM (
-					SELECT f.rowid as rowid, bm25(chunks_fts, 1.0, 0.75) as bm25_score
-					FROM chunks_fts f
-					WHERE chunks_fts MATCH ?
-					LIMIT 100
-				)
-			"""
-			params = [json.dumps(query_embedding), safe_fts_query, top_k]
-
-		# Reciprocal Rank Fusion (RRF) Implementation
-		# Use LEFT JOIN + UNION to emulate FULL OUTER JOIN (compatible with SQLite < 3.39)
-		# k = 60 is standard for RRF
 		with self._get_connection(readonly=True) as conn:
-			cursor = conn.execute(
+			vec_rows = conn.execute(
 				f"""
-				WITH vec_results AS ({vec_cte_sql}),
-					fts_results AS ({fts_cte_sql}),
-				combined AS (
-					-- Rows present in vec_results (with or without fts match)
-					SELECT
-						v.rowid as rowid,
-						COALESCE(1.0 / (60 + v.rnk), 0.0) + COALESCE(1.0 / (60 + f.rnk), 0.0) as rrf_score
-					FROM vec_results v
-					LEFT JOIN fts_results f ON v.rowid = f.rowid
-					UNION
-					-- Rows only in fts_results (not in vec_results)
-					SELECT
-						f.rowid as rowid,
-						(1.0 / (60 + f.rnk)) as rrf_score
-					FROM fts_results f
-					WHERE f.rowid NOT IN (SELECT rowid FROM vec_results)
-				)
-				SELECT
-					c.chunk_id,
-					c.text,
-					c.source_title,
-					c.input_id,
-					c.metadata,
-					cb.rrf_score
-				FROM combined cb
-				JOIN chunks c ON c.rowid = cb.rowid
-				ORDER BY cb.rrf_score DESC
-				LIMIT ?
+				SELECT v.rowid AS rowid, v.distance AS distance
+				FROM chunks_vec v {join_sql}
+				WHERE v.embedding MATCH ? AND k = {CANDIDATES} {where_sql}
+				ORDER BY v.distance ASC
 				""",
-				params,
-			)
+				[json.dumps(query_embedding)] + filter_values,
+			).fetchall()
+			kw_ids: List[int] = []
+			if fts_query is not None:
+				# ORDER BY before LIMIT: keep the best BM25 matches, not an arbitrary 100.
+				kw_ids = [
+					r["rowid"]
+					for r in conn.execute(
+						f"""
+						SELECT f.rowid AS rowid, bm25(chunks_fts, 1.0, 0.75) AS bm25_score
+						FROM chunks_fts f {join_sql.replace("v.rowid", "f.rowid")}
+						WHERE f.chunks_fts MATCH ? {where_sql}
+						ORDER BY bm25_score ASC
+						LIMIT {CANDIDATES}
+						""",
+						[fts_query] + filter_values,
+					).fetchall()
+				]
+			distances = {r["rowid"]: r["distance"] for r in vec_rows}
+			order = fuse_rows(list(distances), kw_ids, use_keyword=fts_query is not None)[:top_k]
+			distances.update(self._distances_for(conn, query_embedding, [r for r in order if r not in distances]))
+			return self._chunk_results(conn, order, distances)
 
-			results = []
-			for row in cursor.fetchall():
-				metadata = {}
-				if row["metadata"]:
-					try:
-						metadata = json.loads(row["metadata"])
-					except json.JSONDecodeError:
-						pass
-				metadata["input_id"] = row["input_id"]
+	@staticmethod
+	def _filter_sql(filters: Optional[Dict[str, Any]]):
+		"""(join, extra where, values). Filters are applied inside both candidate queries."""
+		if not filters:
+			return "", "", []
+		from . import validate_filter_key
 
-				results.append(
-					ChunkResult(
-						chunk_id=row["chunk_id"],
-						text=row["text"],
-						title=row["source_title"],
-						score=row["rrf_score"],
-						source=row["input_id"],
-						metadata=metadata,
-					)
+		top_level_cols = ["input_id", "input_type", "source_title", "chunk_index"]
+		clauses, values = [], []
+		for key, value in filters.items():
+			if key in top_level_cols:
+				clauses.append(f"c.{key} = ?")
+			else:
+				validate_filter_key(key)
+				clauses.append(f"json_extract(c.metadata, '$.{key}') = ?")
+			values.append(value)
+		return "JOIN chunks c ON c.rowid = v.rowid", " AND " + " AND ".join(clauses), values
+
+	@staticmethod
+	def _distances_for(conn, query_embedding, rowids: List[int]) -> Dict[int, float]:
+		"""Vector distance for keyword-only hits that fell outside the vector candidates."""
+		out: Dict[int, float] = {}
+		for rid in rowids:
+			row = conn.execute(
+				"SELECT vec_distance_L2(embedding, ?) AS d FROM chunks_vec WHERE rowid = ?",
+				(json.dumps(query_embedding), rid),
+			).fetchone()
+			if row is not None:
+				out[rid] = row["d"]
+		return out
+
+	@staticmethod
+	def _chunk_results(conn, order: List[int], distances: Dict[int, float]) -> List[ChunkResult]:
+		results: List[ChunkResult] = []
+		for rid in order:
+			row = conn.execute(
+				"SELECT chunk_id, text, source_title, input_id, metadata FROM chunks WHERE rowid = ?", (rid,)
+			).fetchone()
+			if row is None:
+				continue
+			metadata: Dict[str, Any] = {}
+			if row["metadata"]:
+				try:
+					metadata = json.loads(row["metadata"])
+				except json.JSONDecodeError:
+					pass
+			metadata["input_id"] = row["input_id"]
+			# score is the vector similarity so the UI min-score slider means what it says; the
+			# fusion only decides the order.
+			results.append(
+				ChunkResult(
+					chunk_id=row["chunk_id"],
+					text=row["text"],
+					title=row["source_title"],
+					score=similarity_from_distance(distances.get(rid)),
+					source=row["input_id"],
+					metadata=metadata,
 				)
-
-			return results
+			)
+		return results
 
 	def get_chunks(self, input_id: str, start: int = 0, limit: int = 20):
 		from .chunk_listing import sql_chunks
@@ -411,6 +378,13 @@ class SQLiteHybridBackend(KnowledgeBackend):
 			conn.execute("DELETE FROM chunks_vec")
 			conn.execute("DELETE FROM chunks")
 			conn.execute("INSERT INTO chunks_fts(chunks_fts) VALUES('rebuild')")
+
+	def destroy(self) -> None:
+		"""Delete the SQLite file(s) including WAL/SHM side files."""
+		from .storage_cleanup import remove_sqlite_files
+
+		remove_sqlite_files(self.db_path)
+
 
 	def get_stats(self) -> Dict[str, Any]:
 		stats = {

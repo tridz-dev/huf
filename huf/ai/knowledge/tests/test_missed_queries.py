@@ -25,7 +25,7 @@ def test_miss_uses_each_backends_own_floor():
 	rows = [
 		_row("q1", "F", 3, 0.54),  # below faiss floor 0.55: miss
 		_row("q2", "F", 3, 0.56),  # fine
-		_row("q3", "H", 3, 0.02),  # rank fusion scale: 0.02 is normal, not a miss
+		_row("q3", "H", 3, 0.6),  # hybrid now reports vector similarity (sqlite_vec floor 0.53): fine
 		_row("q4", "K", 2, 1.2),  # bm25, not a miss
 	]
 	out = overview.top_missed(rows, types)
@@ -53,6 +53,6 @@ def test_playground_per_source_carries_contract_fields():
 		out = playground.playground_search("F", "q")
 	by = {i["source"]: i for i in out["stats"]["per_source"]}
 	assert by["F"]["score_kind"] == "distance_inverse" and by["F"]["suggested_min_score"] == 0.55
-	assert by["H"]["score_kind"] == "rank_fusion" and by["H"]["suggested_min_score"] is None
+	assert by["H"]["score_kind"] == "distance_inverse" and by["H"]["suggested_min_score"] == 0.53
 	assert by["K"]["score_kind"] == "bm25" and by["K"]["supported_modes"] == ["keyword"]
 	assert by["C"]["score_kind"] == "cosine" and by["C"]["suggested_min_score"] == 0.45

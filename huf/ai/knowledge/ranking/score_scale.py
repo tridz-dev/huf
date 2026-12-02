@@ -10,7 +10,7 @@ _INV_L2 = {"kind": "distance_inverse", "label": "1 / (1 + L2 distance), 0 to 1, 
 
 SCORE_SCALES = {
 	"sqlite_fts": {"kind": "bm25", "label": "BM25 keyword relevance, open-ended", "max": None, "step": 0.5},
-	"sqlite_hybrid": {"kind": "rank_fusion", "label": "Rank fusion score, about 0.01 to 0.05", "max": 0.05, "step": 0.005},
+	"sqlite_hybrid": {**_INV_L2, "suggested_min": 0.53},
 	"sqlite_vec": {**_INV_L2, "suggested_min": 0.53},
 	"faiss": {**_INV_L2, "suggested_min": 0.55},
 	"chroma": {**_COSINE, "suggested_min": 0.45},
