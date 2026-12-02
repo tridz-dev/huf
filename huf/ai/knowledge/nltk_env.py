@@ -141,13 +141,18 @@ def _strip_group_other_write(root) -> None:
 		for name in [*dirnames, *filenames]:
 			path = os.path.join(dirpath, name)
 			try:
-				mode = os.stat(path).st_mode
+				mode = os.lstat(path).st_mode
+				# Never chmod through a symlink: it could point outside the tree.
+				if stat.S_ISLNK(mode):
+					continue
 				if mode & (stat.S_IWGRP | stat.S_IWOTH):
 					os.chmod(path, mode & ~(stat.S_IWGRP | stat.S_IWOTH))
 			except OSError:
 				continue
 	try:
-		os.chmod(root, os.stat(root).st_mode & ~(stat.S_IWGRP | stat.S_IWOTH))
+		mode = os.lstat(root).st_mode
+		if not stat.S_ISLNK(mode):
+			os.chmod(root, mode & ~(stat.S_IWGRP | stat.S_IWOTH))
 	except OSError:
 		pass
 
