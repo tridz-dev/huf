@@ -64,4 +64,19 @@ describe('VariableInspectorDrawer', () => {
     fireEvent.click(screen.getByTestId('inspector-rewind'));
     await waitFor(() => expect(api.rewindRun).toHaveBeenCalledWith('run-1', 'n1'));
   });
+
+  it('shows server-redacted values as given and never asks for raw data', async () => {
+    api.getDebugSnapshot.mockResolvedValue({ ...STEP, variables: { api_key: '[redacted]', email: '[email]' }, cut: true });
+    show();
+    fireEvent.click(await screen.findByTestId('inspector-step-1'));
+    await waitFor(() => expect(screen.getByTestId('inspector-variables').textContent).toContain('[redacted]'));
+    expect(screen.getByTestId('inspector-cut')).toBeTruthy();
+    expect(Object.keys(api.getDebugSnapshot.mock.calls[0]).length).toBe(3);
+    expect(screen.getByTestId('inspector-variables').textContent).not.toContain('sk-');
+  });
+
+  it('does not load snapshots when closed', () => {
+    render(<VariableInspectorDrawer open={false} onOpenChange={() => {}} flowId="flow-1" flowRunId="run-1" />);
+    expect(api.getDebugSteps).not.toHaveBeenCalled();
+  });
 });
