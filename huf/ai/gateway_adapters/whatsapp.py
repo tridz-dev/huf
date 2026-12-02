@@ -17,7 +17,7 @@ from typing import Any
 
 import frappe
 from huf.ai.whatsapp import account_events as account_events_mod
-from huf.ai.whatsapp import sender_identity as identity_mod
+from huf.ai.whatsapp.support import sender_identity as identity_mod
 from huf.ai.whatsapp import outbound_policy as policy
 from huf.ai.whatsapp import pre_send
 from huf.ai.whatsapp.pre_send import via_bridge as _via_bridge
