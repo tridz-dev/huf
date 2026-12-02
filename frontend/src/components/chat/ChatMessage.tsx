@@ -266,6 +266,18 @@ export function ChatMessage({
                             <ProposeProcedureAction agentRunName={runId} />
                         </div>
                     )}
+                    {/* A live run merges its tool calls and its final answer into one message; without this
+                        the answer stayed invisible until the conversation was reloaded. */}
+                    {isAssistant && !isEmpty && !message.error && message.kind !== 'Tool Result' && message.kind !== 'Tool Call' && (
+                        <div className="mt-2 w-full max-w-chat-measure text-[13px] leading-[1.65]" data-testid="live-answer-with-tools">
+                            <MessageContentWithArtifacts
+                                content={message.versions[0]?.content || ''}
+                                messageId={message.versions[0]?.id ?? message.key}
+                                citations={runKnowledge?.citations}
+                            />
+                            {runDone && runId && <SourcesFooter runId={runId} />}
+                        </div>
+                    )}
                 </div>
             ) : (
                     <Message from={message.from} className={cn(isUser && "max-w-[68%]", !isUser && "!max-w-full")}>
