@@ -10,7 +10,7 @@ import hashlib
 
 import frappe
 
-from .bulk_dedupe import already_added
+from huf.ai.knowledge.ingestion.bulk_dedupe import already_added
 from .bulk_runner import (
 	decide_idempotency,
 	should_adopt_row,

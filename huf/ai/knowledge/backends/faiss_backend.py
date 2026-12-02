@@ -425,7 +425,7 @@ class FaissBackend(LlamaIndexBackend, KnowledgeBackend):
 
 	def destroy(self) -> None:
 		"""Remove the whole persist directory (index and chunks.pkl sidecar with chunk text)."""
-		from .storage_cleanup import remove_path
+		from huf.ai.knowledge.sources.storage_cleanup import remove_path
 
 		remove_path(self.persist_dir)
 		self._chunk_store = {}

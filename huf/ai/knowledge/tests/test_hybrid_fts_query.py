@@ -4,7 +4,7 @@ import sqlite3
 import unittest
 
 from huf.ai.knowledge.backends import sqlite_hybrid as m
-from huf.ai.knowledge.backends.fts_query import MAX_FTS_TERMS, build_fts_query
+from huf.ai.knowledge.ranking.fts_query import MAX_FTS_TERMS, build_fts_query
 
 
 def _matches(expr):

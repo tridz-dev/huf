@@ -149,7 +149,7 @@ class ChromaBackend(LlamaIndexBackend, KnowledgeBackend):
 
 	def destroy(self) -> None:
 		"""Drop the collection (server mode) and remove the persist directory (file mode)."""
-		from .storage_cleanup import remove_path
+		from huf.ai.knowledge.sources.storage_cleanup import remove_path
 
 		if self.client is not None and self.collection is not None:
 			try:

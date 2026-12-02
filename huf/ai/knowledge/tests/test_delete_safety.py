@@ -15,7 +15,7 @@ from unittest.mock import MagicMock, patch
 import frappe
 from frappe.utils import get_files_path
 
-from huf.ai.knowledge.backends import storage_cleanup
+from huf.ai.knowledge.sources import storage_cleanup
 from huf.ai.knowledge.backends.faiss_backend import FaissBackend
 from huf.ai.knowledge.backends.sqlite_fts import SQLiteFTSBackend
 from huf.ai.knowledge.backends.sqlite_hybrid import SQLiteHybridBackend
