@@ -104,14 +104,19 @@ def join_secrets(masked_text: Any, secrets: dict | None) -> Any:
 	return out if isinstance(masked_text, dict) else json.dumps(out)
 
 
-def server_change_keeps_secret(new_text: Any, old_full_text: Any) -> bool:
+def server_change_keeps_secret(new_text: Any, old_full_text: Any, defaults: dict | None = None) -> bool:
 	"""True if a server key changed while a secret in the new config is still the placeholder.
 
-	That combination would send the stored secret to a server the editor typed in.
+	That combination would send the stored secret to a server the editor typed in. A key missing from the
+	old config counts as its schema default (the form fills defaults in), and blank equals missing.
 	"""
-	new, old = _load(new_text), _load(old_full_text) or {}
+	new, old = _load(new_text), {**(defaults or {}), **(_load(old_full_text) or {})}
 	if not new:
 		return False
-	moved = any(is_server_key(k) and v != _mask_value(k, old.get(k)) for k, v in new.items() if isinstance(v, str))
+	moved = any(
+		is_server_key(k) and v.strip() != str(_mask_value(k, old.get(k)) or "").strip()
+		for k, v in new.items()
+		if isinstance(v, str)
+	)
 	kept = any(isinstance(v, str) and PLACEHOLDER in v for v in new.values())
 	return moved and kept
