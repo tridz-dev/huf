@@ -66,8 +66,9 @@ def ensure_writable_nltk_data() -> None:
 		_DONE = True
 		return
 
-	if not getattr(frappe.local, "site", None):
-		# The private copy lives under the site; retry once a site is set.
+	if not isinstance(getattr(frappe.local, "site", None), str) or not frappe.local.site:
+		# The private copy lives under the site; retry once a site is set. A stubbed frappe
+		# (unit tests) has no real site, so nothing is copied into the working directory.
 		return
 
 	try:
