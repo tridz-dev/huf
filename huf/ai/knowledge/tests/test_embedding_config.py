@@ -41,3 +41,48 @@ class TestResolveEmbeddingConfig(unittest.TestCase):
 
 	def test_hosted_provider_without_base_has_none(self):
 		self.assertIsNone(self._resolve(_provider())["api_base"])
+
+
+class TestEmbeddingModelId(unittest.TestCase):
+	"""Track-Item: L1-EMBED-ID. Bare names must route by AI Provider brand, not LiteLLM's guess."""
+
+	def _model(self, bare, brand, name="My Provider", **fields):
+		src = _source()
+		src.embedding_model = bare
+		docs = {"Knowledge Source": src, "AI Provider": _provider(provider_brand=brand, provider_name=name, **fields)}
+		with patch("frappe.get_doc", side_effect=lambda dt, *_a, **_k: docs[dt]), patch("frappe.conf", {}):
+			return resolve_embedding_config("S")["model"]
+
+	def test_existing_source_bare_gemini_name(self):
+		self.assertEqual(self._model("gemini-embedding-001", "google"), "gemini/gemini-embedding-001")
+
+	def test_each_brand(self):
+		cases = {
+			"openai": ("text-embedding-3-small", "openai/text-embedding-3-small"),
+			"openrouter": ("openai/text-embedding-3-small", "openrouter/openai/text-embedding-3-small"),
+			"ollama": ("nomic-embed-text", "ollama/nomic-embed-text"),
+			"mistral": ("mistral-embed", "mistral/mistral-embed"),
+			"cohere": ("embed-english-v3.0", "cohere/embed-english-v3.0"),
+			"voyage": ("voyage-3", "voyage/voyage-3"),
+		}
+		for brand, (bare, want) in cases.items():
+			self.assertEqual(self._model(bare, brand, name="Team " + brand), want, brand)
+
+	def test_idempotent_when_prefixed(self):
+		self.assertEqual(self._model("gemini/gemini-embedding-001", "google"), "gemini/gemini-embedding-001")
+
+	def test_anthropic_has_no_embeddings(self):
+		from huf.ai.knowledge.embedding_model_id import EmbeddingModelError
+
+		with self.assertRaises(EmbeddingModelError):
+			self._model("claude-x", "anthropic")
+
+	def test_ollama_api_base_fallback_kept(self):
+		src = _source()
+		src.embedding_model = "nomic-embed-text"
+		docs = {"Knowledge Source": src, "AI Provider": _provider(provider_brand="ollama", provider_name="O")}
+		with patch("frappe.get_doc", side_effect=lambda dt, *_a, **_k: docs[dt]), patch(
+			"frappe.conf", {"ollama_api_base": "http://h:11434"}
+		):
+			cfg = resolve_embedding_config("S")
+		self.assertEqual((cfg["model"], cfg["api_base"]), ("ollama/nomic-embed-text", "http://h:11434"))

@@ -150,6 +150,14 @@ def resolve_embedding_config(knowledge_source: str) -> dict[str, Any]:
 
 		api_base = _resolve_api_base(provider)
 
+		# Bare names ('gemini-embedding-001') would be routed by LiteLLM to Vertex AI; derive the
+		# id from the provider brand like chat does (idempotent for ids that already carry a prefix).
+		from huf.ai.knowledge.embedding_model_id import effective_embedding_model
+
+		model = effective_embedding_model(
+			model, provider.get("provider_name") or source.embedding_provider, provider.get("provider_brand")
+		)
+
 	# Fallback to site_config for Ollama
 	if not api_base:
 		api_base = frappe.conf.get("ollama_api_base") or None
