@@ -54,7 +54,9 @@ export function useFlowHeaderActions() {
   const startRun = async (payload: Record<string, unknown>, mode: RunMode) => {
     if (!activeFlow) return;
     try {
-      await reportFlowRun(await runFlow(activeFlow.id, payload, mode), mode, activeFlow.name);
+      const started = await runFlow(activeFlow.id, payload, mode);
+      await reportFlowRun(started, mode, activeFlow.name);
+      return { flowRunId: started.flow_run_id };
     } catch (err) {
       toast.error('Could not run the flow', { description: humanizeFlowError(err) });
     }
