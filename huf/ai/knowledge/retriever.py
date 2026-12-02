@@ -201,9 +201,18 @@ def _knowledge_search(
 	else:
 		frappe.throw(_("Either knowledge_source or knowledge_sources is required"))
 
-	outcome = run_search(
-		query, sources, top_k=top_k, filters=filters, ignore_permissions=ignore_permissions, min_score=min_score, mode=mode
-	)
+	from huf.ai.observability.redact import content_hash
+	from huf.ai.observability.spans import recorded_span
+
+	attrs = {"sources": list(sources)[:20], "top_k": top_k, "query_len": len(query or ""),
+		"query_hash": content_hash(query or "")}
+	with recorded_span("knowledge_retrieval", "knowledge_search", attrs) as span:
+		outcome = run_search(
+			query, sources, top_k=top_k, filters=filters, ignore_permissions=ignore_permissions, min_score=min_score, mode=mode
+		)
+		results = outcome["results"]
+		span.set_attr("result_count", len(results))
+		span.set_attr("top_score", max((r.get("score") or 0 for r in results), default=None))
 	if log:
 		_log_outcome(query, outcome, top_k, min_score, agent)
 	return outcome["results"]

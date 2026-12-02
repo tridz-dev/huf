@@ -131,6 +131,7 @@
   "code_execution_section",
   "allow_code_execution",
   "execution_profile",
+  "runtime_pool",
   "column_break_code_exec",
   "execution_shared_dir_limit_mb",
   "ssh_section",
@@ -985,6 +986,13 @@
    "fieldtype": "Link",
    "label": "Execution Profile",
    "options": "Execution Profile"
+  },
+  {
+   "description": "Optional Runtime Pool for this agent's runs (concurrency cap, queue, priority). Overrides the Execution Profile pool. Empty = default routing.",
+   "fieldname": "runtime_pool",
+   "fieldtype": "Link",
+   "label": "Runtime Pool",
+   "options": "Runtime Pool"
   },
   {
    "fieldname": "column_break_code_exec",
