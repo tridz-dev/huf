@@ -87,3 +87,114 @@ def fork_flow_to_draft(flow_id=None, **_kwargs):
 	"""Copy a flow (Active and Archived included) into a new Draft."""
 	_require_flow_builder()
 	return service.fork_flow_to_draft(flow_id)
+
+
+VALIDATION_MODES = ("draft", "publish")
+
+
+def validate_flow_draft(flow_id=None, mode="publish", **_kwargs):
+	"""One report for a flow: structure, unfinished items, sensitive steps, permission gaps, preflight, fix ops.
+
+	Read-only. ``mode`` "publish" (default) is strict; "draft" reports the same problems as warnings where a
+	draft may stay unfinished. Only a flow the caller can read is checked, and a missing or unreadable flow
+	gives the same "not found" answer.
+	"""
+	_require_flow_builder()
+	if mode not in VALIDATION_MODES:
+		frappe.throw(_("mode must be draft or publish"), frappe.ValidationError)
+	doc = _readable_flow(flow_id)
+	graph = frappe.parse_json(doc.definition_json) if doc.definition_json else {}
+	graph = graph if isinstance(graph, dict) else {}
+	return build_validation_report(doc, graph, mode)
+
+
+def _readable_flow(flow_id):
+	from huf.ai.flow.app_scope.api_guards import guard_flow
+
+	if not flow_id or not frappe.db.exists("Flow Definition", flow_id):
+		frappe.throw(_("Flow not found"), frappe.DoesNotExistError)
+	guard_flow(flow_id, "view")
+	doc = frappe.get_doc("Flow Definition", flow_id)
+	if not frappe.has_permission("Flow Definition", "read", doc=doc):
+		frappe.throw(_("Flow not found"), frappe.DoesNotExistError)
+	return doc
+
+
+def build_validation_report(doc, graph: dict, mode: str) -> dict:
+	"""Collect findings from the existing checks and hand them to ``report.assemble``. Writes nothing."""
+	from huf.ai.flow.builder import report
+	from huf.ai.flow.publish_guard import sensitive_nodes
+	from huf.ai.flow.runs.preflight import run_preflight
+	from huf.ai.graph.error_copy import describe_error
+	from huf.ai.graph.validation.flow_validation import validate_flow
+
+	validation = validate_flow(graph, mode, check_people=False, flow_id=doc.name)
+	errors = [
+		report.item(e.node_id, e.field, e.code, describe_error(graph, e)) for e in validation.errors
+	]
+	issues = [report.item(i.node_id, i.field, i.code, i.message) for i in validation.issues]
+	preflight = [
+		{"node_id": f.node_id, "code": f.code, "severity": f.severity}
+		for f in run_preflight(graph, doc.name)
+	]
+	return report.assemble(
+		mode=mode,
+		errors=errors,
+		issues=issues,
+		sensitive=sensitive_nodes(graph),
+		preflight=preflight,
+		permission_gaps=permission_gaps(doc, graph),
+	)
+
+
+def permission_gaps(doc, graph: dict) -> list[dict]:
+	"""Rows for steps the session user or the flow's run identity cannot use. Existence is never leaked:
+	an agent or DocType the caller cannot read is reported as "not accessible", not as missing."""
+	from huf.ai.flow.builder import report
+	from huf.ai.graph.permissions import default_tool_classifier
+
+	user = frappe.session.user
+	run_as = doc.get("owner") or user
+	rows = []
+	for node in graph.get("nodes") or []:
+		if not isinstance(node, dict):
+			continue
+		config = node.get("config") if isinstance(node.get("config"), dict) else {}
+		node_id, kind = node.get("id"), node.get("type")
+		if kind == "agent.run":
+			gap = _agent_gap(config.get("agent"))
+			if gap:
+				rows.append(report.item(node_id, "config.agent", gap, report.permission_message(gap)))
+		elif kind == "tool.call" and config.get("tool_id"):
+			tool_id = config["tool_id"]
+			if not frappe.db.exists("Agent Tool Function", tool_id):
+				rows.append(
+					report.item(node_id, "config.tool_id", "TOOL_NOT_FOUND", report.permission_message("TOOL_NOT_FOUND"))
+				)
+				continue
+			perm = default_tool_classifier(tool_id)
+			if perm.doctype and perm.ptype:
+				for who, code in ((user, "PERMISSION_DENIED"), (run_as, "RUN_IDENTITY_DENIED")):
+					if not frappe.has_permission(perm.doctype, perm.ptype, user=who):
+						msg = report.permission_message(code, ptype=perm.ptype, doctype=perm.doctype)
+						rows.append(report.item(node_id, "config.tool_id", code, msg))
+						break
+		elif kind == "trigger.doc-event" and config.get("doctype"):
+			doctype = config["doctype"]
+			if not frappe.db.exists("DocType", doctype) or not frappe.has_permission(doctype, "read"):
+				msg = report.permission_message("DOCTYPE_NOT_ACCESSIBLE", doctype=doctype)
+				rows.append(report.item(node_id, "config.doctype", "DOCTYPE_NOT_ACCESSIBLE", msg))
+	return rows
+
+
+def _agent_gap(agent_name):
+	"""``None`` when the agent is usable by the caller, else the gap code. Unreadable and missing look the same."""
+	if not agent_name:
+		return None
+	try:
+		agent = frappe.get_doc("Agent", agent_name)
+		if not frappe.has_permission("Agent", "read", doc=agent):
+			return "AGENT_NOT_ACCESSIBLE"
+	except (frappe.DoesNotExistError, frappe.PermissionError):
+		return "AGENT_NOT_ACCESSIBLE"
+	return "AGENT_DISABLED" if agent.get("disabled") else None
