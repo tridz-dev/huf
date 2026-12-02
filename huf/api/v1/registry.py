@@ -182,6 +182,30 @@ ROUTES: tuple[Route, ...] = (
 		scope_exempt=True, tags=("identity",), response_schema="Principal",
 	),
 	Route(
+		"POST", "/auth/device/code", "deviceCode", "Start a CLI device-code login",
+		_ep_no_params("auth_device", "handle_device_code"),
+		requires_auth=False, tags=("auth",), request_schema="DeviceCodeRequest",
+		response_schema="DeviceCode",
+	),
+	Route(
+		"POST", "/auth/device/token", "deviceToken",
+		"Poll for the API key once the login is approved (RFC 8628 error codes)",
+		_ep_no_params("auth_device", "handle_device_token"),
+		requires_auth=False, tags=("auth",), request_schema="DeviceTokenRequest",
+		response_schema="DeviceToken",
+	),
+	Route(
+		"GET", "/auth/device/lookup", "deviceLookup", "Describe a pending device login (browser session only)",
+		_ep_no_params("auth_device", "handle_device_lookup"),
+		scope_exempt=True, tags=("auth",), query_params=("user_code",), response_schema="DeviceLogin",
+	),
+	Route(
+		"POST", "/auth/device/approve", "deviceApprove", "Approve or deny a device login (browser session only)",
+		_ep_no_params("auth_device", "handle_device_approve"),
+		scope_exempt=True, tags=("auth",), request_schema="DeviceApproveRequest",
+		response_schema="DeviceApproval",
+	),
+	Route(
 		"GET", "/agents", "listAgents", "List agents the caller can use",
 		_ep_no_params("agents", "handle_list_agents"),
 		scope="agents:read", action="agents:list", tags=("agents",), response_schema="AgentList",
@@ -226,6 +250,153 @@ ROUTES: tuple[Route, ...] = (
 		"GET", "/runs/{run_id}", "getRun", "Get one agent run",
 		_ep("runs", "handle_get_run", "run_id"),
 		scope="conversations:read", action="runs:get", tags=("runs",), response_schema="Run",
+	),
+	Route(
+		"GET", "/runs", "listRuns", "List the caller's runs (filter, cursor-paginated)",
+		_ep_no_params("runs", "handle_list_runs"),
+		scope="runs:read", action="runs:list", tags=("runs",),
+		query_params=("agent_id", "status", "since", "limit", "cursor"), response_schema="RunList",
+	),
+	Route(
+		"GET", "/runs/{run_id}/events", "listRunEvents",
+		"Replay a run's events (JSON, or SSE with Accept: text/event-stream); resume with Last-Event-ID or ?after=",
+		_ep("runs_events", "handle_run_events", "run_id"),
+		scope="runs:read", action="runs:events", tags=("runs",),
+		query_params=("after",), response_schema="RunEventList",
+	),
+	Route(
+		"POST", "/runs/{run_id}/cancel", "cancelRun", "Request cooperative cancellation of a run (idempotent)",
+		_ep("runs", "handle_cancel_run", "run_id"),
+		scope="runs:cancel", action="runs:cancel", tags=("runs",), response_schema="Run",
+	),
+	Route(
+		"POST", "/runs/{run_id}/resume", "resumeRun", "Resume a waiting run (approve/deny a tool, or flow input)",
+		_ep("runs", "handle_resume_run", "run_id"),
+		scope="agents:run", action="runs:resume", tags=("runs",),
+		request_schema="ResumeRunRequest", response_schema="Run",
+	),
+	Route(
+		"GET", "/approvals", "listApprovals", "List pending approvals the caller may decide",
+		_ep_no_params("approvals", "handle_list_approvals"),
+		scope="approvals:read", tags=("approvals",),
+		query_params=("source", "limit"), response_schema="ApprovalList",
+	),
+	Route(
+		"POST", "/approvals/{approval_id}/decision", "decideApproval", "Approve or deny one pending approval (idempotent)",
+		_ep("approvals", "handle_decide_approval", "approval_id"),
+		scope="approvals:decide", tags=("approvals",),
+		request_schema="DecideApprovalRequest", response_schema="ApprovalDecision",
+	),
+	Route(
+		"GET", "/knowledge/sources", "listKnowledgeSources", "List knowledge sources the caller can read",
+		_ep_no_params("knowledge", "handle_list_sources"),
+		scope="knowledge:read", tags=("knowledge",),
+		query_params=("limit", "offset"), response_schema="KnowledgeSourceList",
+	),
+	Route(
+		"POST", "/knowledge/sources", "createKnowledgeSource", "Create a credential-free knowledge source",
+		_ep_no_params("knowledge", "handle_create_source"),
+		scope="knowledge:write", tags=("knowledge",),
+		request_schema="CreateKnowledgeSourceRequest", response_schema="KnowledgeSource",
+	),
+	Route(
+		"GET", "/knowledge/sources/{source_id}", "getKnowledgeSource", "Get one knowledge source",
+		_ep("knowledge", "handle_get_source", "source_id"),
+		scope="knowledge:read", tags=("knowledge",),
+		response_schema="KnowledgeSource",
+	),
+	Route(
+		"POST", "/knowledge/sources/{source_id}/imports", "startKnowledgeImport",
+		"Start a bulk import (Upload, Zip, Directory, S3 or SFTP)",
+		_ep("knowledge", "handle_start_import", "source_id"),
+		scope="knowledge:write", tags=("knowledge",),
+		request_schema="StartKnowledgeImportRequest", response_schema="KnowledgeImport",
+	),
+	Route(
+		"POST", "/knowledge/sources/{source_id}/search", "searchKnowledgeSource",
+		"Search one knowledge source",
+		_ep("knowledge", "handle_search_source", "source_id"),
+		scope="knowledge:read", tags=("knowledge",),
+		request_schema="SearchKnowledgeRequest", response_schema="KnowledgeSearchResult",
+	),
+	Route(
+		"GET", "/knowledge/imports/{import_id}", "getKnowledgeImport", "Import status and progress",
+		_ep("knowledge", "handle_get_import", "import_id"),
+		scope="knowledge:read", tags=("knowledge",),
+		query_params=("include_items", "limit", "offset"), response_schema="KnowledgeImport",
+	),
+	Route(
+		"POST", "/knowledge/imports/{import_id}/cancel", "cancelKnowledgeImport", "Cancel an active import",
+		_ep("knowledge", "handle_cancel_import", "import_id"),
+		scope="knowledge:write", tags=("knowledge",),
+		response_schema="KnowledgeImport",
+	),
+)
+
+# --- read-only catalogue (T07-PR4) --------------------------------------------
+
+_CATALOGUE_QUERY = ("limit", "offset", "q")
+
+
+def _catalogue_routes() -> tuple[Route, ...]:
+	# (path segment, id param, operation noun, plural noun, scope, schema, extra filters)
+	resources = (
+		("tools", "tool_id", "Tool", "Tools", "tools:read", "Tool", ("types", "tool_type")),
+		("skills", "skill_id", "Skill", "Skills", "skills:read", "Skill", ("status", "skill_category", "source_type")),
+		("mcp-servers", "mcp_server_id", "McpServer", "McpServers", "mcp:read", "McpServer", ("enabled", "transport_type")),
+		("providers", "provider_id", "Provider", "Providers", "providers:read", "Provider", ("provider_brand",)),
+		("gateways", "gateway_id", "Gateway", "Gateways", "gateways:read", "Gateway", ("provider", "is_enabled")),
+		("flows", "flow_id", "Flow", "Flows", "flows:read", "Flow", ("status", "category")),
+		("procedures", "procedure_id", "Procedure", "Procedures", "procedures:read", "Procedure", ("status", "tier", "approval_status")),
+	)
+	routes = []
+	for segment, param, noun, plural, scope, schema, filters in resources:
+		attr = segment.replace("-", "_")
+		singular = attr[:-1] if attr.endswith("s") else attr
+		routes.append(Route(
+			"GET", f"/{segment}", f"list{plural}", f"List {segment}",
+			_ep_no_params("catalogue.api", f"handle_list_{attr}"),
+			scope=scope, tags=("catalogue",),
+			query_params=_CATALOGUE_QUERY + filters, response_schema=f"{schema}List",
+		))
+		routes.append(Route(
+			"GET", f"/{segment}/{{{param}}}", f"get{noun}", f"Get one {singular.replace('_', ' ')}",
+			_ep("catalogue.api", f"handle_get_{singular}", param),
+			scope=scope, tags=("catalogue",), response_schema=schema,
+		))
+	routes.append(Route(
+		"GET", "/monitoring/health", "getMonitoringHealth", "Run health counts for a time window",
+		_ep_no_params("catalogue.api", "handle_health"),
+		scope="runs:read", tags=("monitoring",),
+		query_params=("window_hours",), response_schema="MonitoringHealth",
+	))
+	routes.append(Route(
+		"GET", "/monitoring/failed-runs", "listFailedRuns", "Recent failed agent runs",
+		_ep_no_params("catalogue.api", "handle_failed_runs"),
+		scope="runs:read", tags=("monitoring",),
+		query_params=("limit", "offset", "window_hours", "agent_id"), response_schema="FailedRunList",
+	))
+	return tuple(routes)
+
+
+ROUTES = ROUTES + _catalogue_routes()
+
+# --- declarative config plan/apply (T07-PR6) ------------------------------------
+
+ROUTES = ROUTES + (
+	Route(
+		"POST", "/config/plan", "planConfig",
+		"Diff declarative manifests against live state (writes nothing)",
+		_ep_no_params("config_apply", "handle_plan"),
+		scope="config:apply", tags=("config",),
+		request_schema="ConfigManifestRequest", response_schema="ConfigPlan",
+	),
+	Route(
+		"POST", "/config/apply", "applyConfig",
+		"Idempotently apply declarative manifests (dry_run and atomic options)",
+		_ep_no_params("config_apply", "handle_apply"),
+		scope="config:apply", tags=("config",),
+		request_schema="ConfigManifestRequest", response_schema="ConfigApplyResult",
 	),
 )
 

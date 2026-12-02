@@ -29,6 +29,10 @@ def _list_of(item_ref: str) -> dict:
 	}
 
 
+def _catalogue_item() -> dict:
+	return {"type": "object", "properties": {"id": {"type": "string"}}, "additionalProperties": True}
+
+
 SCHEMAS: dict[str, dict] = {
 	"Meta": {"type": "object", "additionalProperties": True},
 	"ErrorEnvelope": {
@@ -54,6 +58,65 @@ SCHEMAS: dict[str, dict] = {
 	"Principal": {
 		"type": "object",
 		"properties": {"user": {"type": "string"}, "auth_mode": {"type": "string"}},
+		"additionalProperties": True,
+	},
+	"DeviceCodeRequest": {
+		"type": "object",
+		"properties": {
+			"scopes": {"type": "array", "items": {"type": "string"}},
+			"client_name": {"type": "string"},
+		},
+	},
+	"DeviceCode": {
+		"type": "object",
+		"properties": {
+			"device_code": {"type": "string"},
+			"user_code": {"type": "string"},
+			"verification_uri": {"type": "string"},
+			"verification_uri_complete": {"type": "string"},
+			"expires_in": {"type": "integer"},
+			"interval": {"type": "integer"},
+		},
+	},
+	"DeviceTokenRequest": {
+		"type": "object",
+		"required": ["device_code"],
+		"properties": {"device_code": {"type": "string"}},
+	},
+	"DeviceToken": {
+		"type": "object",
+		"properties": {
+			"token_type": {"type": "string"},
+			"api_key": {"type": "string", "description": "Shown once; send as X-Huf-Api-Key."},
+			"key_id": {"type": "string"},
+			"user": {"type": "string"},
+			"scopes": {"type": "array", "items": {"type": "string"}},
+			"expires_at": {"type": "string"},
+		},
+	},
+	"DeviceLogin": {
+		"type": "object",
+		"properties": {
+			"client_name": {"type": "string"},
+			"requested_scopes": {"type": "array", "items": {"type": "string"}},
+			"expires_at": {"type": "string"},
+		},
+		"additionalProperties": True,
+	},
+	"DeviceApproveRequest": {
+		"type": "object",
+		"required": ["user_code"],
+		"properties": {
+			"user_code": {"type": "string"},
+			"decision": {"type": "string", "enum": ["approve", "deny"]},
+			"scopes": {"type": "array", "items": {"type": "string"}},
+			"expires_in_days": {"type": "integer"},
+			"label": {"type": "string"},
+		},
+	},
+	"DeviceApproval": {
+		"type": "object",
+		"properties": {"status": {"type": "string"}},
 		"additionalProperties": True,
 	},
 	"Agent": {
@@ -85,6 +148,171 @@ SCHEMAS: dict[str, dict] = {
 		},
 		"additionalProperties": True,
 	},
+	"RunList": _list_of("Run"),
+	"RunEvent": {
+		"type": "object",
+		"required": ["id", "type", "data"],
+		"properties": {
+			"id": {"type": "string"},
+			"type": {
+				"type": "string",
+				"enum": [
+					"run.started", "message.delta", "tool.call", "tool.result",
+					"approval.required", "run.completed", "run.failed",
+				],
+			},
+			"created_at": {"type": ["string", "null"]},
+			"data": {"type": "object", "additionalProperties": True},
+		},
+	},
+	"RunEventList": {
+		"type": "object",
+		"properties": {
+			"run_id": {"type": "string"},
+			"items": {"type": "array", "items": {"$ref": "#/components/schemas/RunEvent"}},
+			"last_event_id": {"type": ["string", "null"]},
+			"terminal": {"type": "boolean"},
+		},
+		"additionalProperties": True,
+	},
+	"ResumeRunRequest": {
+		"type": "object",
+		"properties": {
+			"decision": {"type": "string", "enum": ["approve", "deny"]},
+			"approval_id": {"type": "string"},
+			"input": {"type": ["object", "string"]},
+		},
+	},
+	"Approval": {
+		"type": "object",
+		"properties": {
+			"id": {"type": "string"},
+			"source": {"type": "string", "enum": ["agent_execution", "agent_tool_confirmation"]},
+			"status": {"type": "string"},
+			"agent_id": {"type": ["string", "null"]},
+			"requested_by": {"type": ["string", "null"]},
+			"expires_at": {"type": ["string", "null"]},
+			"summary": {"type": "object", "additionalProperties": True},
+		},
+		"additionalProperties": True,
+	},
+	"ApprovalList": _list_of("Approval"),
+	"ApprovalDecision": {
+		"type": "object",
+		"properties": {
+			"id": {"type": "string"},
+			"source": {"type": "string"},
+			"decision": {"type": "string", "enum": ["approve", "deny"]},
+			"status": {"type": "string"},
+			"decided_by": {"type": ["string", "null"]},
+			"idempotent_replay": {"type": "boolean"},
+		},
+		"additionalProperties": True,
+	},
+	"DecideApprovalRequest": {
+		"type": "object",
+		"required": ["decision"],
+		"properties": {
+			"decision": {"type": "string", "enum": ["approve", "deny"]},
+			"comment": {"type": "string"},
+		},
+	},
+	"KnowledgeSource": {
+		"type": "object",
+		"properties": {"id": {"type": "string"}, "name": {"type": "string"}, "status": {"type": "string"}},
+		"additionalProperties": True,
+	},
+	"KnowledgeSourceList": {
+		"type": "object",
+		"properties": {
+			"sources": {"type": "array", "items": {"$ref": "#/components/schemas/KnowledgeSource"}},
+			"has_more": {"type": "boolean"},
+			"cursor": {"type": ["integer", "null"]},
+		},
+		"additionalProperties": True,
+	},
+	"CreateKnowledgeSourceRequest": {
+		"type": "object",
+		"required": ["source_name"],
+		"properties": {
+			"source_name": {"type": "string"},
+			"description": {"type": "string"},
+			"knowledge_type": {"type": "string", "enum": ["sqlite_fts", "sqlite_vec", "sqlite_hybrid"]},
+			"scope": {"type": "string", "enum": ["Site", "Workspace", "Agent", "Global"]},
+		},
+	},
+	"StartKnowledgeImportRequest": {
+		"type": "object",
+		"required": ["source_kind", "config"],
+		"properties": {
+			"source_kind": {"type": "string", "enum": ["Upload", "Zip", "Directory", "S3", "SFTP"]},
+			"config": {"type": "object", "additionalProperties": True},
+		},
+	},
+	"KnowledgeImport": {
+		"type": "object",
+		"properties": {
+			"id": {"type": "string"},
+			"status": {"type": "string"},
+			"progress": {"type": "number"},
+		},
+		"additionalProperties": True,
+	},
+	"SearchKnowledgeRequest": {
+		"type": "object",
+		"required": ["query"],
+		"properties": {"query": {"type": "string"}, "top_k": {"type": "integer"}},
+	},
+	"KnowledgeSearchResult": {"type": "object", "additionalProperties": True},
+	"ConfigManifestRequest": {
+		"type": "object",
+		"description": "Provide one of manifests (list), manifest (object) or yaml (string).",
+		"properties": {
+			"manifests": {"type": "array", "items": {"type": "object", "additionalProperties": True}},
+			"manifest": {"type": "object", "additionalProperties": True},
+			"yaml": {"type": "string"},
+			"dry_run": {"type": "boolean"},
+			"atomic": {"type": "boolean"},
+		},
+	},
+	"ConfigPlan": {
+		"type": "object",
+		"properties": {
+			"ok": {"type": "boolean"},
+			"dry_run": {"type": "boolean"},
+			"summary": {"type": "object", "additionalProperties": {"type": "integer"}},
+			"items": {"type": "array", "items": {"type": "object", "additionalProperties": True}},
+		},
+		"additionalProperties": True,
+	},
+	"ConfigApplyResult": {
+		"type": "object",
+		"properties": {
+			"ok": {"type": "boolean"},
+			"applied": {"type": "boolean"},
+			"atomic": {"type": "boolean"},
+			"summary": {"type": "object", "additionalProperties": {"type": "integer"}},
+			"items": {"type": "array", "items": {"type": "object", "additionalProperties": True}},
+		},
+		"additionalProperties": True,
+	},
+	"ToolList": _list_of("Tool"),
+	"SkillList": _list_of("Skill"),
+	"McpServerList": _list_of("McpServer"),
+	"ProviderList": _list_of("Provider"),
+	"GatewayList": _list_of("Gateway"),
+	"FlowList": _list_of("Flow"),
+	"ProcedureList": _list_of("Procedure"),
+	"FailedRunList": _list_of("FailedRun"),
+	"Tool": _catalogue_item(),
+	"Skill": _catalogue_item(),
+	"McpServer": _catalogue_item(),
+	"Provider": _catalogue_item(),
+	"Gateway": _catalogue_item(),
+	"Flow": _catalogue_item(),
+	"Procedure": _catalogue_item(),
+	"FailedRun": _catalogue_item(),
+	"MonitoringHealth": _catalogue_item(),
 	"CreateConversationRequest": {
 		"type": "object",
 		"required": ["agent_id"],
