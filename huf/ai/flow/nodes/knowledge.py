@@ -173,8 +173,10 @@ def _apply_guard(flow_id: str, knowledge_source: str) -> dict:
 @frappe.whitelist()
 def preview_flow_stages(flow_id: str, knowledge_source: str) -> list[dict]:
 	"""The stage rows this flow would write; nothing is saved."""
+	from huf.ai.flow.app_scope.api_guards import guard_huf_only
 	from huf.ai.knowledge.pipeline.flow_compile import FlowCompileError, compile_flow_to_stage_rows
 
+	guard_huf_only()  # knowledge sources are Huf-wide, not part of any app's flows
 	graph = _apply_guard(flow_id, knowledge_source)
 	try:
 		return compile_flow_to_stage_rows(graph)
