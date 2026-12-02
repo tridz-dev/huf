@@ -87,7 +87,7 @@ class TestStoredErrorIsPlain(unittest.TestCase):
 
 		with patch.object(br, "frappe") as fr, patch.object(br, "_set_if_running") as setter, patch.object(
 			br, "_processed_slice", side_effect=Exception(RAW_JSON)
-		), patch.object(br, "load_manifest", return_value=None):
+		), patch.object(br, "load_manifest", return_value=None), patch.object(br, "now_datetime"):
 			fr.db.get_value.return_value = "Running"
 			fr.cache.return_value.set.return_value = True
 			res = br.run_ingestion("ING")
