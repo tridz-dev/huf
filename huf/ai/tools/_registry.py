@@ -2363,6 +2363,88 @@ RENDER_TOOLS = [
 ]
 
 # ---------------------------------------------------------------------------
+# Flow Builder read tools (T06-PR1): discovery only, no writes. Builder roles
+# only, gated by the huf_hub_flow_builder_enabled kill-switch.
+# ---------------------------------------------------------------------------
+
+FLOW_BUILDER_READ_TOOLS = [
+	{
+		"tool_name": "list_flows",
+		"description": (
+			"List flows (automations) the caller can read, newest first, up to 'limit' rows. "
+			"Filter by status (Draft, Active, Archived) and a text query. Read-only."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.list_flows",
+		"category": "Flow Builder",
+		"parameters": [
+			_p("status", description="Draft, Active or Archived"),
+			_p("query", description="Text to match against flow id, name or description"),
+			_p("limit", type="integer", description="Max rows, 1-50 (default 50)"),
+		],
+	},
+	{
+		"tool_name": "get_flow",
+		"description": (
+			"Get one flow's structure: nodes (id, type, label), edges, entry node and how many "
+			"items are still unfinished. Secrets and sample payloads are never returned. Read-only."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.get_flow",
+		"category": "Flow Builder",
+		"parameters": [_p("flow_id", required=True, description="Flow id, from list_flows")],
+	},
+	{
+		"tool_name": "list_flow_node_types",
+		"description": (
+			"List the step types a flow can contain (built-in and app-supplied), with category, "
+			"required config fields and routing. Optionally filter by category. Read-only."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.list_flow_node_types",
+		"category": "Flow Builder",
+		"parameters": [_p("category", description="Only step types in this category")],
+	},
+	{
+		"tool_name": "describe_flow_node_type",
+		"description": "Describe one flow step type in full: each config field with type, requirement and description. Read-only.",
+		"function_path": "huf.ai.tools.hub.flow_builder.describe_flow_node_type",
+		"category": "Flow Builder",
+		"parameters": [_p("type", required=True, description="Step type id, from list_flow_node_types")],
+	},
+	{
+		"tool_name": "list_flow_step_tools",
+		"description": (
+			"List tools a flow tool-call step can use, with effect class (reads, changes or sends) and "
+			"whether running them needs confirmation. Optionally search by text. Read-only."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.list_flow_step_tools",
+		"category": "Flow Builder",
+		"parameters": [
+			_p("query", description="Text to match against tool name, label or description"),
+			_p("limit", type="integer", description="Max rows, 1-50 (default 50)"),
+		],
+	},
+	{
+		"tool_name": "describe_doctype_for_flow",
+		"description": "List the fields a flow can read from a DocType, only if the caller may read that DocType. Read-only.",
+		"function_path": "huf.ai.tools.hub.flow_builder.describe_doctype_for_flow",
+		"category": "Flow Builder",
+		"parameters": [_p("doctype", required=True, description="DocType name")],
+	},
+	{
+		"tool_name": "get_flow_data_catalog",
+		"description": (
+			"For one step of a flow, list the data earlier steps offer for it to reference. "
+			"Only for people who can edit the flow. Read-only."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.get_flow_data_catalog",
+		"category": "Flow Builder",
+		"parameters": [
+			_p("flow_id", required=True, description="Flow id"),
+			_p("node_id", required=True, description="Step id inside the flow"),
+		],
+	},
+]
+
+# ---------------------------------------------------------------------------
 # Desktop Workspace Tools — file and command execution in the Huf Desktop
 # context. These tools are injected only when the run is pinned to a live
 # desktop executor. All paths are workspace-relative; results are untrusted.
@@ -2814,6 +2896,7 @@ ALL_INTEGRATION_TOOLS = (
 	+ ERPNEXT_REPORT_TOOLS
 	+ FRAPPE_GENERIC_TOOLS
 	+ BUILDER_TOOLS
+	+ FLOW_BUILDER_READ_TOOLS
 	+ SSH_TOOLS
 	+ DOCKER_TOOLS
 	+ DOCUMENT_ARTIFACT_TOOLS
