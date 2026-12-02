@@ -63,6 +63,7 @@ NEW_SCOPES = {
 	"approvals:decide",
 	"config:apply",
 	"mcp:read",
+	"gateways:read",
 }
 
 

@@ -295,6 +295,54 @@ ROUTES: tuple[Route, ...] = (
 	),
 )
 
+# --- read-only catalogue (T07-PR4) --------------------------------------------
+
+_CATALOGUE_QUERY = ("limit", "offset", "q")
+
+
+def _catalogue_routes() -> tuple[Route, ...]:
+	# (path segment, id param, operation noun, plural noun, scope, schema, extra filters)
+	resources = (
+		("tools", "tool_id", "Tool", "Tools", "tools:read", "Tool", ("types", "tool_type")),
+		("skills", "skill_id", "Skill", "Skills", "skills:read", "Skill", ("status", "skill_category", "source_type")),
+		("mcp-servers", "mcp_server_id", "McpServer", "McpServers", "mcp:read", "McpServer", ("enabled", "transport_type")),
+		("providers", "provider_id", "Provider", "Providers", "providers:read", "Provider", ("provider_brand",)),
+		("gateways", "gateway_id", "Gateway", "Gateways", "gateways:read", "Gateway", ("provider", "is_enabled")),
+		("flows", "flow_id", "Flow", "Flows", "flows:read", "Flow", ("status", "category")),
+		("procedures", "procedure_id", "Procedure", "Procedures", "procedures:read", "Procedure", ("status", "tier", "approval_status")),
+	)
+	routes = []
+	for segment, param, noun, plural, scope, schema, filters in resources:
+		attr = segment.replace("-", "_")
+		singular = attr[:-1] if attr.endswith("s") else attr
+		routes.append(Route(
+			"GET", f"/{segment}", f"list{plural}", f"List {segment}",
+			_ep_no_params("catalogue.api", f"handle_list_{attr}"),
+			scope=scope, tags=("catalogue",),
+			query_params=_CATALOGUE_QUERY + filters, response_schema=f"{schema}List",
+		))
+		routes.append(Route(
+			"GET", f"/{segment}/{{{param}}}", f"get{noun}", f"Get one {singular.replace('_', ' ')}",
+			_ep("catalogue.api", f"handle_get_{singular}", param),
+			scope=scope, tags=("catalogue",), response_schema=schema,
+		))
+	routes.append(Route(
+		"GET", "/monitoring/health", "getMonitoringHealth", "Run health counts for a time window",
+		_ep_no_params("catalogue.api", "handle_health"),
+		scope="runs:read", tags=("monitoring",),
+		query_params=("window_hours",), response_schema="MonitoringHealth",
+	))
+	routes.append(Route(
+		"GET", "/monitoring/failed-runs", "listFailedRuns", "Recent failed agent runs",
+		_ep_no_params("catalogue.api", "handle_failed_runs"),
+		scope="runs:read", tags=("monitoring",),
+		query_params=("limit", "offset", "window_hours", "agent_id"), response_schema="FailedRunList",
+	))
+	return tuple(routes)
+
+
+ROUTES = ROUTES + _catalogue_routes()
+
 # Extra action -> scope pairs that are not backed by a route in this PR.
 EXTRA_ACTION_SCOPES = {"responses:stream": "agents:run", "channels:reply": "channels:reply"}
 

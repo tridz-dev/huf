@@ -29,6 +29,10 @@ def _list_of(item_ref: str) -> dict:
 	}
 
 
+def _catalogue_item() -> dict:
+	return {"type": "object", "properties": {"id": {"type": "string"}}, "additionalProperties": True}
+
+
 SCHEMAS: dict[str, dict] = {
 	"Meta": {"type": "object", "additionalProperties": True},
 	"ErrorEnvelope": {
@@ -167,6 +171,23 @@ SCHEMAS: dict[str, dict] = {
 		"properties": {"query": {"type": "string"}, "top_k": {"type": "integer"}},
 	},
 	"KnowledgeSearchResult": {"type": "object", "additionalProperties": True},
+	"ToolList": _list_of("Tool"),
+	"SkillList": _list_of("Skill"),
+	"McpServerList": _list_of("McpServer"),
+	"ProviderList": _list_of("Provider"),
+	"GatewayList": _list_of("Gateway"),
+	"FlowList": _list_of("Flow"),
+	"ProcedureList": _list_of("Procedure"),
+	"FailedRunList": _list_of("FailedRun"),
+	"Tool": _catalogue_item(),
+	"Skill": _catalogue_item(),
+	"McpServer": _catalogue_item(),
+	"Provider": _catalogue_item(),
+	"Gateway": _catalogue_item(),
+	"Flow": _catalogue_item(),
+	"Procedure": _catalogue_item(),
+	"FailedRun": _catalogue_item(),
+	"MonitoringHealth": _catalogue_item(),
 	"CreateConversationRequest": {
 		"type": "object",
 		"required": ["agent_id"],
