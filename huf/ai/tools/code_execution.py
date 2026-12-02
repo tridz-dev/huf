@@ -1163,6 +1163,11 @@ def _run_job(
 
 	try:
 		if (profile_snapshot or {}).get("provider") == "docker_local":
+			if flow_ref or inputs:
+				# Container provider has no input/result channel: fail closed, never drop silently.
+				from huf.ai.runtime.providers import ProviderError
+
+				raise ProviderError("docker_local does not support flow inputs/results.")
 			result: ExecutionResult = _run_in_provider(
 				"docker_local", call.name, code, profile_snapshot, limits, allowed_modules
 			)

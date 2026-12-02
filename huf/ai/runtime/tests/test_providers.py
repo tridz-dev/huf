@@ -244,3 +244,24 @@ class TestDispatchIntegration(unittest.TestCase):
 
 		self.assertIn("docker_local", iso.IMPLEMENTED_PROVIDERS)
 		self.assertEqual(iso.DEFAULT_PROVIDER, "local_python")
+
+
+class TestFlowRefusedForContainer(unittest.TestCase):
+	def test_run_job_refuses_flow_inputs_for_docker_local(self):
+		from unittest.mock import MagicMock
+
+		from huf.ai.tools import code_execution as ce
+
+		call = MagicMock(status="Queued")
+		call.name = "c1"
+		with (
+			patch.object(ce.frappe, "get_doc", return_value=call),
+			patch.object(ce, "_approval_blocks", return_value=None),
+			patch.object(ce, "_make_broker_handler", return_value=MagicMock()),
+			patch.object(ce, "_stamp_ended"),
+			patch.object(ce, "_run_in_provider") as run,
+			patch.object(ce.frappe, "log_error"),
+		):
+			ce._run_job("c1", "x", {"provider": "docker_local"}, "Administrator", {"a": 1}, {"flow": "f"})
+		run.assert_not_called()
+		self.assertEqual(call.status, "Failed")
