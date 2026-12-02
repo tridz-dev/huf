@@ -158,3 +158,18 @@ class TestFlowAsToolBinding(IntegrationTestCase):
 		execute()
 		execute()
 		self.assertEqual(frappe.db.get_value("Agent Procedure Binding", b.name, "target_type"), "Flow")
+
+	def test_lazy_discovery_lists_and_loads_bound_flow(self):
+		from huf.ai.tools import lazy_discovery
+
+		self._expose()
+		self._bind()
+		tool = get_bound_flows_for_agent(self.agent)[0].tool_name
+		kw = {"agent_name": self.agent}
+		groups = json.loads(lazy_discovery.handle_list_tool_groups(**kw))
+		self.assertIn(lazy_discovery.FLOW_GROUP_NAME, [g["service"] for g in groups])
+		described = json.loads(lazy_discovery.handle_describe_tool_group(lazy_discovery.FLOW_GROUP_NAME, **kw))
+		self.assertEqual([d["tool_name"] for d in described], [tool])
+		loaded = json.loads(lazy_discovery.handle_load_tools([tool, "flow__nope"], **kw))
+		self.assertEqual([a["tool_name"] for a in loaded["accepted"]], [tool])
+		self.assertEqual(loaded["rejected"], ["flow__nope"])
