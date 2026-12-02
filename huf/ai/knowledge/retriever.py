@@ -222,11 +222,17 @@ def knowledge_search(
 	Always runs with the caller's permissions and always logs without an agent:
 	a client cannot pick the logged agent, skip permissions or skip logging.
 	"""
-	if isinstance(knowledge_sources, str):
-		knowledge_sources = frappe.parse_json(knowledge_sources)
-	if isinstance(filters, str):
-		filters = frappe.parse_json(filters)
-	names = [knowledge_source] if knowledge_source else list(knowledge_sources or [])
+	from huf.ai.knowledge.api.safe_input import MAX_TOP_K, cap_query, check_filters, parse_int_arg, parse_list_arg
+
+	query = cap_query(query)
+	top_k = parse_int_arg(top_k, "top_k", 5, 1, MAX_TOP_K)
+	filters = check_filters(filters)
+	knowledge_sources = parse_list_arg(knowledge_sources, "knowledge_sources")
+	if not all(isinstance(n, str) for n in knowledge_sources) or (
+		knowledge_source is not None and not isinstance(knowledge_source, str)
+	):
+		frappe.throw(_("Knowledge source names must be text"), frappe.ValidationError)
+	names = [knowledge_source] if knowledge_source else list(knowledge_sources)
 	for name in names:
 		require_permission(frappe.has_permission("Knowledge Source", "read", name), "Not permitted to read this Knowledge Source")
 	return _knowledge_search(
