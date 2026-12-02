@@ -30,6 +30,64 @@ URL_KEYS = {"host", "hostname", "url", "endpoint", "redis_url", "connection_stri
 HOST_KEY_BY_TYPE = {"weaviate": "weaviate_host", "redis": "redis_host"}
 TIMED_OUT = "The server did not answer in time. Check the address and that it is reachable."
 BLOCKED = "That host is not allowed. Use a public database address, or ask an administrator to allow it."
+ALLOWLIST_KEY = "huf_knowledge_allowed_hosts"
+
+
+def _blocked_message() -> str:
+	"""Generic text for everyone; System Managers also get the exact setting and command."""
+	try:
+		is_admin = "System Manager" in frappe.get_roles()
+	except Exception:  # noqa: BLE001 - no session: stay generic
+		is_admin = False
+	if not is_admin:
+		return BLOCKED
+	site = getattr(frappe.local, "site", None) or "<site>"
+	return (
+		f"That host is not allowed. To trust it, add it to the site config key {ALLOWLIST_KEY}: "
+		f"bench --site {site} set-config -p {ALLOWLIST_KEY} '[\"127.0.0.1\"]'"
+	)
+
+
+def _readonly_probe(ktype: str, config: dict) -> tuple[bool, str] | None:
+	"""Check the server with list/heartbeat calls only. Returns None for types without a read-only probe.
+
+	Initializing a backend creates its collection/class/index, which must not happen on a
+	customer's server just because someone pressed Test connection.
+	"""
+	if ktype == "weaviate":
+		import weaviate
+
+		host = config.get("weaviate_host") or "localhost"
+		key = (config.get("weaviate_api_key") or "").strip()
+		kwargs = {
+			"http_host": host, "http_port": int(config.get("weaviate_port") or 8080), "http_secure": False,
+			"grpc_host": host, "grpc_port": int(config.get("weaviate_grpc_port") or 50051), "grpc_secure": False,
+		}
+		if key:
+			kwargs["auth_credentials"] = weaviate.auth.AuthApiKey(key)
+		client = weaviate.connect_to_custom(**kwargs)
+		try:
+			if not client.is_ready():
+				return False, "Weaviate server not ready"
+			client.collections.list_all()
+			return True, "Healthy"
+		finally:
+			client.close()
+	if ktype == "chroma":
+		import chromadb
+
+		client = chromadb.HttpClient(host=config["host"], port=config["port"], ssl=config.get("ssl", False))
+		client.heartbeat()
+		return True, "Healthy"
+	if ktype == "pinecone":
+		from pinecone import Pinecone
+
+		key = (config.get("pinecone_api_key") or "").strip()
+		if not key:
+			frappe.throw(_("Pinecone API key is required"))
+		Pinecone(api_key=key).list_indexes()
+		return True, "Healthy"
+	return None
 
 
 def _allowed_hosts() -> set[str]:
@@ -103,7 +161,7 @@ def test_connection(values) -> dict:
 		hosts.append(adv.get(HOST_KEY_BY_TYPE[ktype]))
 	hosts += [val for k, val in adv.items() if _names_server(k) and isinstance(val, str)]
 	if not all(host_allowed(h) for h in hosts):
-		return {"ok": False, "ms": 0, "message": BLOCKED}
+		return {"ok": False, "ms": 0, "message": _blocked_message()}
 	src = SimpleNamespace(
 		name=PROBE_SOURCE,
 		chunk_size=parse_int_arg(v.get("chunk_size"), "chunk_size", 512, 1, 100000),
@@ -115,8 +173,12 @@ def test_connection(values) -> dict:
 	started = time.monotonic()
 	try:
 		def probe():
+			config = _build_backend_config(src)
+			probed = _readonly_probe(ktype, {**adv, **config})
+			if probed is not None:
+				return probed
 			backend = get_backend(ktype)()
-			backend.initialize(PROBE_SOURCE, _build_backend_config(src))
+			backend.initialize(PROBE_SOURCE, config)
 			return backend.health_check() if hasattr(backend, "health_check") else (True, "")
 
 		ok, _detail = run_with_deadline(probe)
