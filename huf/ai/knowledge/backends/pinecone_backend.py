@@ -10,8 +10,10 @@ from typing import Any
 import frappe
 from frappe import _
 
-from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
-from .llamaindex_base import LLAMAINDEX_AVAILABLE, LlamaIndexBackend
+from huf.ai.knowledge.filters import FilterCapabilities
+
+from . import BackendNotInitializedError, KnowledgeBackend
+from .llamaindex_base import COMPARISON_OPERATORS, LLAMAINDEX_AVAILABLE, LlamaIndexBackend
 
 try:
 	from llama_index.vector_stores.pinecone import PineconeVectorStore
@@ -54,6 +56,10 @@ class PineconeBackend(LlamaIndexBackend, KnowledgeBackend):
 	"""
 
 	_backend_type = "pinecone"
+	# Pinecone metadata filter: $eq/$ne/$in/$nin, numeric $gt..$lte, $and/$or, no NOT.
+	_filter_capabilities = FilterCapabilities(
+		operators=COMPARISON_OPERATORS, supports_or=True, typed_numeric=True,
+	)
 
 	def __init__(self):
 		super().__init__()
@@ -209,16 +215,8 @@ class PineconeBackend(LlamaIndexBackend, KnowledgeBackend):
 			**(chunk.get("metadata") or {}),
 		}
 
-	def _build_search_filters(self, filters: dict[str, Any] | None) -> Any:
-		from llama_index.core.vector_stores.types import ExactMatchFilter, MetadataFilters
-
-		llama_filters = [
-			ExactMatchFilter(key="site_name", value=frappe.local.site),
-			ExactMatchFilter(key="knowledge_source", value=self.knowledge_source),
-		]
-		if filters:
-			llama_filters.extend(ExactMatchFilter(key=key, value=value) for key, value in filters.items())
-		return MetadataFilters(filters=llama_filters)
+	def _mandatory_scope_pairs(self) -> list[tuple[str, Any]]:
+		return [("site_name", frappe.local.site), ("knowledge_source", self.knowledge_source)]
 
 	def delete_chunks(self, input_id: str) -> int:
 		if not self._initialized:

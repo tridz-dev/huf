@@ -84,8 +84,8 @@ class TestFaissConformance(BackendConformance, unittest.TestCase):
 	backend_class = "FaissBackend"
 	skip_reason = None if _faiss_ok() else "faiss / llama-index faiss store unavailable"
 	expected = {
-		"equality_filter": False,  # FAISS has no metadata filtering (T02-PR3 makes this loud)
-		"unknown_filter": "ignored",
+		"equality_filter": False,  # FAISS has no metadata filtering; filters now raise (T02-PR3)
+		"unknown_filter": "error",
 		"get_chunks": True,
 		"delete_idempotent": True,
 		"score_descending": True,
@@ -97,10 +97,21 @@ class TestFaissConformance(BackendConformance, unittest.TestCase):
 		),
 	}
 
-	def test_equality_filter_is_ignored_not_applied(self):
-		"""Pins current behaviour so PR3's change to an explicit error is a visible diff."""
+	def test_filters_fail_loudly_by_default(self):
+		from huf.ai.knowledge.filters import UnsupportedFilterError
+
 		backend = self.loaded_backend()
-		results = backend.search("policy", top_k=50, filters={"department": "finance"})
+		with self.assertRaises(UnsupportedFilterError):
+			backend.search("policy", top_k=50, filters={"department": "finance"})
+
+	def test_warn_ignore_legacy_mode_still_ignores(self):
+		from unittest.mock import patch
+
+		import frappe
+
+		backend = self.loaded_backend()
+		with patch.object(frappe, "conf", {"knowledge_filter_unsupported_mode": "warn_ignore"}):
+			results = backend.search("policy", top_k=50, filters={"department": "finance"})
 		self.assertGreater(len({(r.metadata or {}).get("department") for r in results}), 1)
 
 

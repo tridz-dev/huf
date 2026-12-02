@@ -35,18 +35,19 @@ import frappe
 from frappe import _
 from frappe.utils import get_files_path
 
+from huf.ai.knowledge.filters import NO_FILTERS, FilterCapabilities, FilterSpec, UnsupportedFilterError
+
 from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
 from .llamaindex_base import LLAMAINDEX_AVAILABLE, LlamaIndexBackend
 
 try:
+	# Imported last so the llama-index-core names above stay bound (and
+	# patchable in tests) when only the faiss packages are missing.
+	import faiss
 	import numpy as np
 	from llama_index.core import Document, StorageContext
 	from llama_index.core.vector_stores import VectorStoreQuery
 	from llama_index.vector_stores.faiss import FaissVectorStore
-
-	# Imported last so the llama-index-core names above stay bound (and
-	# patchable in tests) when only the faiss packages are missing.
-	import faiss
 
 	FAISS_DEPS_AVAILABLE = True
 except ImportError:
@@ -60,6 +61,17 @@ _INDEX_FILENAME = "default__vector_store.json"
 _SIDECAR_FILENAME = "chunks.pkl"
 
 _INDEX_TYPES = {"flat", "ivf"}
+
+
+FILTER_MODE_KEY = "knowledge_filter_unsupported_mode"
+FILTER_MODE_ERROR = "error"
+FILTER_MODE_WARN_IGNORE = "warn_ignore"
+
+
+def get_unsupported_filter_mode() -> str:
+	"""``error`` (default) or ``warn_ignore`` (legacy, one release) from site_config."""
+	mode = str(frappe.conf.get(FILTER_MODE_KEY) or FILTER_MODE_ERROR).strip().lower()
+	return FILTER_MODE_WARN_IGNORE if mode == FILTER_MODE_WARN_IGNORE else FILTER_MODE_ERROR
 
 
 class FaissBackend(LlamaIndexBackend, KnowledgeBackend):
@@ -282,6 +294,39 @@ class FaissBackend(LlamaIndexBackend, KnowledgeBackend):
 		self._persist()
 		return len(chunks)
 
+	def filter_capabilities(self) -> FilterCapabilities:
+		"""FAISS cannot evaluate any metadata filter."""
+		return NO_FILTERS
+
+	def _enforce_user_filters(self, filters: Any) -> None:
+		"""Fail loudly on a non-empty user filter (``warn_ignore`` restores the legacy ignore)."""
+		if not filters:
+			return
+		if get_unsupported_filter_mode() == FILTER_MODE_WARN_IGNORE:
+			frappe.logger().warning(
+				f"FAISS backend for {self.knowledge_source} ignores search filters "
+				f"({FILTER_MODE_KEY}=warn_ignore): metadata filtering is not supported."
+			)
+			return
+		raise UnsupportedFilterError(
+			f"The FAISS backend (knowledge source {self.knowledge_source}) cannot apply metadata "
+			"filters, so the search was not run. Remove the filters, or use a backend with filter "
+			f"support (pgvector, chroma, pinecone, weaviate, zvec, redis or sqlite). "
+			f"Site config '{FILTER_MODE_KEY}': '{FILTER_MODE_WARN_IGNORE}' temporarily restores the "
+			"old behaviour of ignoring them."
+		)
+
+	def search_with_filter(self, query: str, top_k: int = 5, spec: Any = None, scope: Any = None):
+		"""A mandatory scope can never be ignored (cross-tenant risk), whatever the mode."""
+		if not FilterSpec.parse(scope).is_empty:
+			raise UnsupportedFilterError(
+				"The FAISS backend cannot enforce a mandatory scope filter and will not search "
+				"without it (the 'warn_ignore' mode does not apply to scope filters)."
+			)
+		user_spec = FilterSpec.parse(spec)
+		self._enforce_user_filters(None if user_spec.is_empty else True)
+		return self.search(query, top_k=top_k)
+
 	def search(
 		self,
 		query: str,
@@ -290,20 +335,17 @@ class FaissBackend(LlamaIndexBackend, KnowledgeBackend):
 	) -> list[ChunkResult]:
 		"""Embed the query via HUF and run nearest-neighbor search.
 
-		``filters`` are accepted for contract compatibility but ignored: FAISS
-		cannot evaluate metadata filters. Each knowledge source has its own
-		index, so results are already scoped to the source.
+		Non-empty ``filters`` raise ``UnsupportedFilterError`` (site_config
+		``knowledge_filter_unsupported_mode=warn_ignore`` restores the legacy
+		ignore). Each knowledge source has its own index, so results are already
+		scoped to the source.
 		"""
 		if not query or not query.strip():
 			return []
 		if not self._initialized:
 			raise RuntimeError("Backend not initialized. Call initialize() first.")
 
-		if filters:
-			frappe.logger().debug(
-				f"FAISS backend for {self.knowledge_source} ignores search filters "
-				"(metadata filtering is not supported)."
-			)
+		self._enforce_user_filters(filters)
 
 		from huf.ai.knowledge.embedding import get_embedding, resolve_embedding_config
 

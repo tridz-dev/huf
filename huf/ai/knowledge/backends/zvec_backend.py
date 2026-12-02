@@ -27,6 +27,16 @@ import frappe
 from frappe import _
 from frappe.utils import get_files_path
 
+from huf.ai.knowledge.filters import (
+	FilterCapabilities,
+	FilterSpec,
+	Leaf,
+	UnsupportedFilterError,
+	_is_spec_dict,
+	check_supported,
+	combine_scope,
+)
+
 from . import ChunkResult, KnowledgeBackend
 
 try:
@@ -73,6 +83,60 @@ def _quote_filter_value(value: Any) -> str:
 	if value.endswith("\\"):
 		frappe.throw(_("zvec filter values may not end with a backslash"))
 	return "'" + value.replace("'", "\\'") + "'"
+
+
+_ZVEC_RANGE_FIELDS = {"chunk_index"}  # the only numeric (INT64) scalar field
+_ZVEC_RANGE_SYMBOLS = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<="}
+ZVEC_FILTER_CAPABILITIES = FilterCapabilities(
+	operators=frozenset({"eq", "ne", "in", "nin", "gt", "gte", "lt", "lte", "between"}),
+	supports_or=True,
+	typed_numeric=True,
+)
+
+
+def _zvec_leaf_expression(leaf: Leaf) -> str:
+	"""Render one typed leaf as a zvec filter expression (injection-safe)."""
+	field, op, value = leaf.field, leaf.op, leaf.value
+	if field not in _FILTERABLE_FIELDS:
+		raise UnsupportedFilterError(
+			f"zvec cannot filter on '{field}'. Filterable fields: {', '.join(sorted(_FILTERABLE_FIELDS))}"
+		)
+	values = value if isinstance(value, tuple) else (value,)
+	if any(v is None for v in values):
+		raise UnsupportedFilterError("zvec does not support null filter values")
+	if op in _ZVEC_RANGE_SYMBOLS or op == "between":
+		if field not in _ZVEC_RANGE_FIELDS or any(isinstance(v, str | bool) for v in values):
+			raise UnsupportedFilterError(
+				f"zvec range filters need a numeric value on: {', '.join(sorted(_ZVEC_RANGE_FIELDS))}"
+			)
+	if op == "eq":
+		return f"{field} = {_quote_filter_value(value)}"
+	if op == "ne":
+		return f"{field} != {_quote_filter_value(value)}"
+	if op in ("in", "nin"):
+		items = ", ".join(_quote_filter_value(v) for v in value)
+		return f"{field} {'IN' if op == 'in' else 'NOT IN'} ({items})"
+	if op in _ZVEC_RANGE_SYMBOLS:
+		return f"{field} {_ZVEC_RANGE_SYMBOLS[op]} {_quote_filter_value(value)}"
+	if op == "between":
+		return f"({field} >= {_quote_filter_value(value[0])} AND {field} <= {_quote_filter_value(value[1])})"
+	raise UnsupportedFilterError(f"zvec does not support filter operator '{op}'")
+
+
+def zvec_expression_from_spec(spec: FilterSpec) -> str | None:
+	"""Compile a typed filter spec to a zvec filter string (``None`` when empty)."""
+	if spec.root is None:
+		return None
+
+	def walk(node) -> str:
+		if isinstance(node, Leaf):
+			return _zvec_leaf_expression(node)
+		if node.kind == "not":
+			raise UnsupportedFilterError("zvec does not support 'not' filters")
+		joiner = " AND " if node.kind == "and" else " OR "
+		return "(" + joiner.join(walk(c) for c in node.children) + ")"
+
+	return walk(spec.root)
 
 
 class ZvecBackend(KnowledgeBackend):
@@ -333,6 +397,14 @@ class ZvecBackend(KnowledgeBackend):
 			return 1.0 / (1.0 + raw_score)
 		return raw_score
 
+	def filter_capabilities(self) -> FilterCapabilities:
+		return ZVEC_FILTER_CAPABILITIES
+
+	def search_with_filter(self, query: str, top_k: int = 5, spec: Any = None, scope: Any = None):
+		combined = combine_scope(scope, spec)
+		check_supported(combined, self.filter_capabilities(), type(self).__name__)
+		return self._run_search(query, top_k, zvec_expression_from_spec(combined))
+
 	def search(
 		self,
 		query: str,
@@ -340,6 +412,11 @@ class ZvecBackend(KnowledgeBackend):
 		filters: dict[str, Any] | None = None,
 	) -> list[ChunkResult]:
 		"""Embed the query via HUF and run approximate nearest-neighbor search."""
+		if isinstance(filters, dict) and _is_spec_dict(filters):
+			return self.search_with_filter(query, top_k, filters)
+		return self._run_search(query, top_k, self._build_filter_expression(filters))
+
+	def _run_search(self, query: str, top_k: int, filter_expr: str | None) -> list[ChunkResult]:
 		if not query or not query.strip():
 			return []
 		if not self._initialized:
@@ -366,7 +443,6 @@ class ZvecBackend(KnowledgeBackend):
 			"topk": top_k,
 			"output_fields": list(_RETURN_FIELDS),
 		}
-		filter_expr = self._build_filter_expression(filters)
 		if filter_expr:
 			query_kwargs["filter"] = filter_expr
 

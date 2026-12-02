@@ -336,8 +336,12 @@ class BackendConformance:
 
 	def test_unknown_filter_behaviour(self):
 		backend = self.loaded_backend()
-		results = backend.search("leave policy", top_k=50, filters={"no_such_field": "zzz"})
 		expected = self.expected.get("unknown_filter", "empty")
+		if expected == "error":
+			with self.assertRaises(Exception):
+				backend.search("leave policy", top_k=50, filters={"no_such_field": "zzz"})
+			return
+		results = backend.search("leave policy", top_k=50, filters={"no_such_field": "zzz"})
 		if expected == "empty":
 			self.assertEqual(results, [])
 		else:

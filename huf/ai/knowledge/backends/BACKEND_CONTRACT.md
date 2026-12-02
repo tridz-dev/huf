@@ -274,3 +274,21 @@ Before a new backend is considered production-ready, it must pass:
 - [ ] Register via `huf_knowledge_backends` in `hooks.py`.
 - [ ] Add tests covering discovery, schema round-trip, and index/search/delete/clear.
 - [ ] Run `ruff check` / `ruff format` on changed files.
+
+## Typed filter support per backend (T02-PR3)
+
+| Backend | Operators | or | not | Notes |
+| --- | --- | --- | --- | --- |
+| pgvector | eq ne in nin gt gte lt lte between | yes | no | ISO dates compare as text; values with `'`, `\` or `:name` are refused (adapter interpolates SQL) |
+| chroma | same | yes (depth 2) | no | range values must be numeric |
+| pinecone | same | yes | no | range values must be numeric |
+| weaviate | same | yes | no | `in`/`nin` expanded to OR(eq)/AND(ne); range values numeric |
+| zvec | same | yes | no | only `input_id`, `input_type`, `source_title`, `chunk_index`; ranges on `chunk_index` |
+| redis | eq ne in nin | yes | no | only tag fields `input_id`, `input_type`, `chunk_id`, `source_title` |
+| faiss | none | no | no | any filter raises `UnsupportedFilterError` |
+
+Mandatory scope (site/source tags) is always AND-ed in; user `or` groups stay nested beneath it.
+
+FAISS release note: previously ignored filters now raise. Site config
+`knowledge_filter_unsupported_mode` = `warn_ignore` restores the old behaviour for user filters for one
+release; a mandatory scope filter on FAISS always raises.
