@@ -162,7 +162,7 @@ export function SourceFrame(props: SourceFrameProps) {
           />
         }
         meta={
-          <span className="[&>span]:flex-nowrap [&>span]:whitespace-nowrap">
+          <span className="[&>span]:flex-nowrap">
           <StatusLine counts={counts} disabled={disabled} sourceStatus={sourceStatus} indexing={indexing} importing={importing} agents={agents} onReview={props.onReview} onConnectAgent={props.onConnectAgent} />
           </span>
         }
