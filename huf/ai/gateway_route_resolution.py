@@ -30,6 +30,8 @@ def _solution_is_live(solution: str | None) -> bool:
 
 def _route_from_decision(decision: dict) -> dict:
     """Map a solutions RouteDecision to the dict _continue_ingest consumes."""
+    from huf.ai.gateway_service import _route_target
+
     if decision.get("reason") == "triage_prompt":
         return {
             "status": "Triage",
