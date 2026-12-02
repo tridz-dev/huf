@@ -1,9 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
+import { friendlyUploadError } from '../importHelpers';
 import { previewChunks } from '@/services/knowledge/previewApi';
 import type { PreviewItem, PreviewState } from './chunkPreviewHelpers';
 
 const DEBOUNCE_MS = 300;
+
+/** Plain-words reason a preview failed; a damaged PDF is named as such, never a raw traceback. */
+export function previewErrorMessage(e: unknown): string {
+  const friendly = friendlyUploadError((e as { originalError?: unknown })?.originalError ?? e);
+  if (friendly.startsWith('This PDF looks damaged')) return 'This PDF looks damaged or is not a real PDF. It will be skipped.';
+  return getFrappeErrorMessage(e) || 'Could not preview this content';
+}
 
 export interface ChunkSettings {
   size: number;
@@ -49,7 +57,7 @@ export function useChunkPreview(knowledgeSource: string, items: PreviewItem[], s
           })
           .catch((e) => {
             if (run.current !== mine) return;
-            setStates((cur) => ({ ...cur, [item.id]: { status: 'error', message: getFrappeErrorMessage(e) || 'Could not preview this content' } }));
+            setStates((cur) => ({ ...cur, [item.id]: { status: 'error', message: previewErrorMessage(e) } }));
             settle(item.id);
           });
       });

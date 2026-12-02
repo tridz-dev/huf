@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChunkPreview } from '@/services/knowledge/previewApi';
 import { ChunkPreviewDialog } from './ChunkPreviewDialog';
+import { previewErrorMessage } from './useChunkPreview';
 
 const previewChunks = vi.hoisted(() => vi.fn());
 vi.mock('@/services/knowledge/previewApi', () => ({ previewChunks }));
@@ -56,5 +57,28 @@ describe('ChunkPreviewDialog OCR states', () => {
     expect(await screen.findByText('scanned words')).toBeInTheDocument();
     expect(screen.getByText(/read with OCR/)).toBeInTheDocument();
     expect(screen.getByTestId('preview-index')).toBeEnabled();
+  });
+});
+
+describe('ChunkPreviewDialog damaged files in a mixed batch', () => {
+  it('lists a file that failed before preview as a skipped row in plain words', async () => {
+    previewChunks.mockResolvedValue({ ...noText, no_text: false, total_chunks: 1, total_tokens: 3, chunks: [{ index: 0, text: 'good words', tokens: 3, char_start: 0, char_end: 10 }] });
+    render(
+      <ChunkPreviewDialog
+        open knowledgeSource="src" items={[{ id: 'ok', label: 'good.pdf', file: 'file-ok' }]}
+        skipped={[{ id: 'bad', label: 'broken.pdf', reason: 'This PDF looks damaged or is not a real PDF, so we could not read it.' }]}
+        onBack={() => {}} onCancel={() => {}} onIndex={() => {}}
+      />,
+    );
+    const row = await screen.findByTestId('preview-skipped-bad');
+    expect(row).toHaveTextContent('broken.pdf');
+    expect(row).toHaveTextContent('damaged or is not a real PDF');
+    expect(row).toHaveTextContent('will be skipped');
+  });
+
+  it('says a PDF that fails at preview time is damaged, not a raw error', () => {
+    const failure = Object.assign(new Error('Could not preview this content'), { originalError: { exception: 'pypdf.errors.PdfReadError: EOF marker not found startxref' } });
+    expect(previewErrorMessage(failure)).toBe('This PDF looks damaged or is not a real PDF. It will be skipped.');
+    expect(previewErrorMessage(new Error('Server is busy'))).toBe('Server is busy');
   });
 });

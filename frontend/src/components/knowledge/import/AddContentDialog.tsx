@@ -441,6 +441,7 @@ export function AddContentDialog({
       sourceLabel={sourceLabel}
       items={previewItems ?? []}
       notPreviewed={accepted.filter((s) => isZip(s.file)).map((s) => s.file.name)}
+      skipped={accepted.filter((s) => s.failed && !isZip(s.file)).map((s) => ({ id: s.id, label: s.file.name, reason: s.failed as string }))}
       busy={busy}
       error={error}
       onBack={() => setPreviewItems(null)}

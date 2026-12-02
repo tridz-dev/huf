@@ -14,6 +14,8 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, add_to_date, cint, get_datetime, getdate
 
+from huf.ai.knowledge.library.reasons import friendly_reason
+
 LOW_SCORE = 0.5
 MAX_LOG_ROWS = 50000
 MAX_MISSED = 5
@@ -69,7 +71,7 @@ def compute_health(sources: list[dict[str, Any]], failed_inputs: dict[str, dict[
 					"source": name,
 					"label": label,
 					"pill": "Not working",
-					"reason": one_line(s.get("error_message")) or _("Search is unavailable."),
+					"reason": friendly_reason(s.get("error_message"), source=True),
 				}
 			)
 		elif s["status"] in ("Pending", "Indexing", "Rebuilding"):
@@ -84,7 +86,7 @@ def compute_health(sources: list[dict[str, Any]], failed_inputs: dict[str, dict[
 						"label": label,
 						"pill": "Needs attention",
 						"reason": _("{0} document(s) could not be read. {1}")
-						.format(bad["count"], one_line(bad["error"]))
+						.format(bad["count"], friendly_reason(bad["error"]))
 						.strip(),
 					}
 				)
@@ -138,7 +140,7 @@ def _ingestion() -> dict[str, Any]:
 				"document": r["title"] or r["file_name"] or r["name"],
 				"source": r["knowledge_source"],
 				"status": r["status"],
-				"error": one_line(r["error_message"], 100) or None,
+				"error": (friendly_reason(r["error_message"]) if r["status"] == "Error" else None),
 			}
 			for r in rows
 		],
@@ -318,5 +320,5 @@ def retry_failed_inputs(knowledge_source: str | None = None, inputs=None, confir
 			doc.queue_processing()
 			queued.append(row)
 		except Exception as e:  # noqa: BLE001
-			failed.append({"name": row, "error": str(e)})
+			failed.append({"name": row, "error": friendly_reason(str(e))})
 	return {"queued": queued, "failed": failed}

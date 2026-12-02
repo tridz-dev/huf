@@ -37,6 +37,8 @@ export interface ChunkPreviewDialogProps {
   error?: string | null;
   /** Staged items that cannot be previewed (e.g. zip archives) but are still added. */
   notPreviewed?: string[];
+  /** Files that failed before the preview (e.g. a damaged PDF); listed as rows and skipped on Index. */
+  skipped?: { id: string; label: string; reason: string }[];
   onBack: () => void;
   onCancel: () => void;
   /** `settings` is set only when the sliders differ from the source's saved split. */
@@ -45,7 +47,7 @@ export interface ChunkPreviewDialogProps {
 
 /** Step 2 of Add content: see how the content will be split before indexing it. */
 export function ChunkPreviewDialog(props: ChunkPreviewDialogProps) {
-  const { open, knowledgeSource, sourceLabel, items, busy, error, notPreviewed, onBack, onCancel, onIndex } = props;
+  const { open, knowledgeSource, sourceLabel, items, busy, error, notPreviewed, skipped, onBack, onCancel, onIndex } = props;
   const [settings, setSettings] = useState<ChunkSettings | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const { states, runOcr, ocring, ocrTried } = useChunkPreview(knowledgeSource, open ? items : [], settings);
@@ -84,7 +86,7 @@ export function ChunkPreviewDialog(props: ChunkPreviewDialogProps) {
         </DialogScrollHeader>
         <DialogScrollBody className="grid gap-4 py-2 md:grid-cols-[220px_minmax(0,1fr)_240px]">
           <nav aria-label="Items to index" className="space-y-2">
-            <p className="text-xs font-medium uppercase tracking-wide text-steel">{items.length === 1 ? 'Item' : `Files (${items.length})`}</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-steel">{items.length + (skipped?.length ?? 0) === 1 ? 'Item' : `Files (${items.length + (skipped?.length ?? 0)})`}</p>
             {items.map((item) => {
               const s = states[item.id];
               return (
@@ -109,6 +111,12 @@ export function ChunkPreviewDialog(props: ChunkPreviewDialogProps) {
                 </button>
               );
             })}
+            {skipped?.map((f) => (
+              <div key={f.id} data-testid={`preview-skipped-${f.id}`} className="w-full rounded-md border border-dashed p-2 text-sm">
+                <span className="block truncate font-medium">{f.label}</span>
+                <span className="block text-xs text-steel">{f.reason} It will be skipped.</span>
+              </div>
+            ))}
           </nav>
 
           <section aria-live="polite" className="min-w-0 space-y-3">

@@ -8,6 +8,7 @@ from huf.ai.knowledge import retriever
 from huf.ai.knowledge.backends import ChunkResult
 from huf.ai.knowledge.insights import overview, playground
 from huf.ai.knowledge.insights import retrieval_log as rl
+from huf.ai.knowledge.library.reasons import friendly_reason
 
 
 def test_query_hash_ignores_case_and_whitespace():
@@ -178,7 +179,26 @@ def test_compute_health_counts_and_problem_reasons():
 	h = overview.compute_health(sources, {"E": {"count": 2, "error": "No text"}})
 	assert (h["sources"], h["working"], h["not_working"], h["indexing"], h["paused"]) == (5, 2, 1, 1, 1)
 	assert [p["source"] for p in h["problems"]] == ["B", "E"]
-	assert h["problems"][0]["reason"] == "Invalid API key" and h["problems"][1]["pill"] == "Needs attention"
+	assert h["problems"][0]["reason"] == "Invalid API key or credentials." and h["problems"][1]["pill"] == "Needs attention"
+
+
+NLTK_RAW = (
+	"Resource \x1b[93mstopwords\x1b[0m not found.\n  Please use the NLTK Downloader to obtain the resource:\n"
+	"  >>> import nltk\n  >>> nltk.download('stopwords')"
+)
+
+
+@patch.object(overview, "_", new=lambda text, *a: text)
+def test_compute_health_never_shows_raw_nltk_text():
+	sources = [
+		{"name": "B", "status": "Error", "disabled": 0, "error_message": NLTK_RAW},
+		{"name": "E", "status": "Ready", "disabled": 0},
+	]
+	h = overview.compute_health(sources, {"E": {"count": 1, "error": NLTK_RAW}})
+	assert h["problems"][0]["reason"] == friendly_reason(NLTK_RAW, source=True)
+	for p in h["problems"]:
+		assert "nltk" not in p["reason"].lower() and "Downloader" not in p["reason"]
+	assert h["problems"][1]["reason"] == "1 document(s) could not be read. We could not read this file."
 
 
 def test_daily_series_covers_every_day_including_today():
