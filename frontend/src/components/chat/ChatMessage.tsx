@@ -183,11 +183,18 @@ export function ChatMessage({
         }
     };
 
+    // Flow-builder diff/validation/test-run cards ride in tool results (`render` envelope); show them
+    // for every tool of a live run, whether or not the collapsed tool rows are expanded.
+    const cardOptions = { confirmationOverrides, onUpdated: onConfirmationUpdated, onDecided: onConfirmationDecided };
+    const toolCards = message.kind === 'Tool Result' ? [] : (message.tools ?? [])
+        .map((tool, i) => { const card = renderFlowBuilderResult(tool.result, cardOptions); return card ? <div key={`card-${tool.tool_call_id || i}`} className="flex w-full flex-col">{card}</div> : null; })
+        .filter(Boolean);
+
     // N06: a persisted `confirmation_request` Tool Result renders as an inline
     // approval card, regardless of the tool-details toggle (approvals must be seen).
     if (message.kind === 'Tool Result') {
-        const flowCard = renderFlowBuilderResult(message.versions[0]?.content)
-            ?? renderFlowBuilderResult(message.tools?.[0]?.result);
+        const flowCard = [message.versions[0]?.content, ...(message.tools ?? []).map((t) => t.result)]
+            .map((raw) => renderFlowBuilderResult(raw, cardOptions)).find(Boolean);
         if (flowCard) return <div className="flex w-full flex-col">{flowCard}</div>;
         const parsed = parseConfirmationRequest(message.versions[0]?.content)
             ?? parseConfirmationRequest(message.tools?.[0]?.result);
@@ -215,7 +222,7 @@ export function ChatMessage({
         const hasToolsOnly = message.tools && message.tools.length > 0 &&
             (!message.versions[0]?.content || message.versions[0].content.trim() === '');
         if (hasToolsOnly) {
-            return null;
+            return toolCards.length ? <div className="flex w-full flex-col gap-2">{toolCards}</div> : null;
         }
     }
 
@@ -268,6 +275,7 @@ export function ChatMessage({
                             </ToolContent>
                         </Tool>
                     ) : null}
+                    {toolCards.length > 0 && <div className="mt-1.5 flex w-full flex-col gap-2">{toolCards}</div>}
                     {isAssistant && message.runStatus !== 'Started' && message.runStatus !== 'Queued' && runId && (
                         <div className="mt-1.5 flex items-center">
                             <ProposeProcedureAction agentRunName={runId} />
