@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "huf-cli"
+dynamic = ["version"]
+description = "Command-line interface for the Huf public developer API (v1)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "AGPL-3.0-or-later" }
+dependencies = ["huf-sdk>=0.1", "typer>=0.12", "httpx>=0.25,<1", "tomli>=2; python_version<'3.11'"]
+
+[project.optional-dependencies]
+keyring = ["keyring>=24"]
+dev = ["pytest>=8", "ruff"]
+
+[project.scripts]
+huf = "huf_cli.main:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "huf_cli._version.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["huf_cli*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]
+ignore = ["E501", "B008", "B904", "B905"]
