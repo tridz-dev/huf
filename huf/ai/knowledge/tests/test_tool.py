@@ -177,7 +177,7 @@ class TestKnowledgeTool(IntegrationTestCase):
         from huf.ai.knowledge import retriever
         row = {"text": "T", "title": "D", "score": 0.9, "source": self.source_2}
         outcome = {
-            "results": [row], "excluded": [],
+            "results": [row], "excluded": [], "errors": [],
             "stats": {"per_source": [{"source": self.source_2, "skipped": False, "latency_ms": 1}]},
         }
         logged, seen, reserved = [], {}, []
