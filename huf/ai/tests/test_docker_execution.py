@@ -10,6 +10,17 @@ from huf.ai.tools.docker_execution import handle_action
 
 class TestDockerExecution(unittest.TestCase):
 
+    def setUp(self):
+        # Strict mode (default, T01-PR11) enforces the Trusted tier; these tests cover
+        # the wrapper's own behaviour, so stand in a Trusted profile. Tier/argv
+        # enforcement is covered in ai/tests/isolation/.
+        patcher = patch(
+            "huf.ai.runtime.isolation.assert_tier",
+            return_value={"allowed": True, "enforced": True},
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_destructive_actions_require_confirmation(self):
         res = handle_action(action="remove_container", container="web")
         self.assertFalse(res["success"])
