@@ -11,6 +11,7 @@ import frappe
 from frappe import _
 
 from huf.ai.knowledge.library.pinecone_host import index_host_for, normalize_pinecone_host
+from huf.ai.knowledge.library.pinecone_listing import filtered_nodes
 
 from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
 from .llamaindex_base import LLAMAINDEX_AVAILABLE, LlamaIndexBackend
@@ -287,7 +288,7 @@ class PineconeBackend(LlamaIndexBackend, KnowledgeBackend):
 		try:
 			# Pinecone deletes do not report a count, so count the matching
 			# vectors first via a metadata-filter query.
-			chunk_count = len(self.vector_store.get_nodes(filters=filters, limit=COUNT_QUERY_LIMIT))
+			chunk_count = len(filtered_nodes(self.vector_store, filters, COUNT_QUERY_LIMIT, self.dimension))
 			if not chunk_count:
 				return 0
 			self.vector_store.delete_nodes(filters=filters)
@@ -311,7 +312,7 @@ class PineconeBackend(LlamaIndexBackend, KnowledgeBackend):
 				ExactMatchFilter(key="input_id", value=input_id),
 			]
 		)
-		nodes = self.vector_store.get_nodes(filters=filters, limit=COUNT_QUERY_LIMIT)
+		nodes = filtered_nodes(self.vector_store, filters, COUNT_QUERY_LIMIT, self.dimension)
 		chunks = []
 		for node in nodes:
 			meta = dict(node.metadata or {})
