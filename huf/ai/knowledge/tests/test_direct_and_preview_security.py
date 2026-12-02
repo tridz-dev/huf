@@ -155,3 +155,20 @@ class TestPreviewIsolation(_Base):
 				preview.preview_chunks(self.source.name, file=attached.name)
 		finally:
 			frappe.set_user("Administrator")
+
+	def test_cached_preview_rechecks_access(self):
+		alice = _user("rag-d2-alice@example.com", "Huf Manager")
+		bob = _user("rag-d2-bob@example.com", "Huf Manager")
+		frappe.set_user(alice)
+		try:
+			f = frappe.get_doc(
+				{"doctype": "File", "file_name": "cached.txt", "content": b"cached sentence here. " * 30, "is_private": 1}
+			).insert()
+			self.assertFalse(preview.preview_chunks(self.source.name, file=f.name)["no_text"])  # seeds cache
+			# Lose access without touching `modified`, so the cache key still matches.
+			frappe.db.set_value("File", f.name, "owner", bob, update_modified=False)
+			with patch.object(preview, "_extract_file", side_effect=AssertionError("cache should be hit")):
+				with self.assertRaises(frappe.PermissionError):
+					preview.preview_chunks(self.source.name, file=f.name)
+		finally:
+			frappe.set_user("Administrator")
