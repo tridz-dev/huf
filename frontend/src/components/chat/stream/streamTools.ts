@@ -1,4 +1,4 @@
-import type { MessageType } from './types';
+import type { MessageType } from '../types';
 
 type StreamTool = NonNullable<MessageType['tools']>[number];
 
@@ -56,6 +56,10 @@ export function hideCitationMarkers(text: string): string {
 export type ToolsUpdater = (fn: (tools: MessageType['tools']) => MessageType['tools']) => void;
 
 /** Updater for one message's tools inside a messages state setter. */
+/** Shallow-merge `patch` into the message with this key. */
+export const patchMessage = (setMessages: (fn: (prev: MessageType[]) => MessageType[]) => void, key: string, patch: Partial<MessageType>) =>
+  setMessages((prev) => prev.map((m) => (m.key === key ? { ...m, ...patch } : m)));
+
 export const toolsUpdater = (setMessages: (fn: (prev: MessageType[]) => MessageType[]) => void, key: string): ToolsUpdater => (fn) =>
   setMessages((prev) => prev.map((m) => (m.key === key ? { ...m, tools: fn(m.tools) } : m)));
 

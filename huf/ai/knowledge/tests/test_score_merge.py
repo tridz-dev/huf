@@ -2,7 +2,7 @@
 
 import unittest
 
-from huf.ai.knowledge.score_merge import merge_rank
+from huf.ai.knowledge.ranking.score_merge import merge_rank
 
 
 def rows(source, scores):
@@ -31,7 +31,7 @@ class TestMergeRank(unittest.TestCase):
 		self.assertEqual(merge_rank([], ["a"]), [])
 
 	def test_empty_source_ignored(self):
-		out = merge_rank(rows("a", [0.2, 0.9]) + [], ["a", "b"])
+		out = merge_rank(rows("a", [0.2, 0.9]), ["a", "b"])
 		self.assertEqual([r["score"] for r in out], [0.9, 0.2])
 
 	def test_within_source_order_preserved(self):

@@ -1,4 +1,4 @@
-import { KNOWLEDGE_SEARCH_TOOL, toolTitle } from './streamTools';
+import { KNOWLEDGE_SEARCH_TOOL, toolTitle } from './stream/streamTools';
 import { useNavigate } from 'react-router-dom';
 import { BrainIcon, ChevronDownIcon } from 'lucide-react';
 import { toast } from 'sonner';

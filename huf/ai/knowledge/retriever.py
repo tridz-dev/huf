@@ -8,7 +8,7 @@ from frappe import _
 from huf.ai.api_support import require_permission
 
 from .backends import get_backend, ChunkResult
-from .score_merge import merge_rank
+from .ranking.score_merge import merge_rank
 from .indexer import _build_backend_config
 from .insights.retrieval_log import resolve_mode, write_log
 

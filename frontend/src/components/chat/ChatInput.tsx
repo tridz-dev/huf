@@ -9,7 +9,7 @@ import {
   streamingAvailable,
   setStreamingAvailable,
 } from "@/services/streamChatApi";
-import { streamToolHandlers, toolsUpdater, type ToolsUpdater } from "./streamTools";
+import { patchMessage, streamToolHandlers, toolsUpdater, type ToolsUpdater } from "./stream/streamTools";
 import { transcribeAudio, prepareMessageWithFile, uploadFileAttachment } from "@/services/chatApi";
 import type { PrepareMessageWithFileFile, TranscribeAudioResponse, ClientToolCallPayload } from "@/services/chatApi";
 import { executeClientToolCallsFromResponse } from "@/lib/clientToolDispatcher";
@@ -427,13 +427,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             scrollToBottomAfterPaint?.(false);
         };
         const updateAssistantReasoning = (reasoning: string) => {
-            setMessages((prev) =>
-                prev.map((msg) =>
-                    msg.key === assistantMessageId
-                        ? { ...msg, reasoning, reasoningStreaming: true }
-                        : msg
-                )
-            );
+            patchMessage(setMessages, assistantMessageId, { reasoning, reasoningStreaming: true });
             scrollToBottomAfterPaint?.(false);
         };
 

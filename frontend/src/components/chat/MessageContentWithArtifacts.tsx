@@ -13,7 +13,7 @@ import { hasJSXPreviews } from '@/utils/jsxPreviewParser';
 import { parseMessagePreviewContent, unwrapJsonWrappedAnswer } from '@/utils/messageContentParser';
 import { decodeHtmlEntities } from '@/utils/decodeHtmlEntities';
 import { CitationPill } from '@/components/knowledge/run/CitationPill';
-import { hideCitationMarkers } from './streamTools';
+import { hideCitationMarkers } from './stream/streamTools';
 import { CITE_PREFIX, linkCitations } from '@/lib/knowledge/linkCitations';
 import type { Citation } from '@/lib/knowledge/citations';
 
