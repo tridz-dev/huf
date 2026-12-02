@@ -51,6 +51,13 @@ export function dimensionForModel(model: string): number | undefined {
   return KNOWN_DIMENSIONS.find(([key]) => m.includes(key))?.[1];
 }
 
+export const NO_PROVIDER_MESSAGE = 'Choose an AI provider for this embedding model.';
+
+/** A model without a provider is sent to the wrong service, so Smart search needs both. */
+export function embeddingProviderProblem(type: string | undefined, model: string, provider: string | undefined): string | null {
+  return isSmartSearch(type) && model.trim() && !provider?.trim() ? NO_PROVIDER_MESSAGE : null;
+}
+
 export function looksLikeEmbeddingModel(name: string): boolean {
   return /embed/i.test(name);
 }

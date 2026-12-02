@@ -159,7 +159,10 @@ def resolve_embedding_config(knowledge_source: str) -> dict[str, Any]:
 		from huf.ai.knowledge.ingestion.embedding_model_id import effective_embedding_model
 
 		model = effective_embedding_model(
-			model, provider.get("provider_name") or source.embedding_provider, provider.get("provider_brand")
+			model,
+			provider.get("provider_name") or source.embedding_provider,
+			provider.get("provider_brand"),
+			api_base,
 		)
 
 	# Fallback to site_config for Ollama
