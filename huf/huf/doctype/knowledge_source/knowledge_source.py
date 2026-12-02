@@ -22,6 +22,7 @@ class KnowledgeSource(Document):
 		self.validate_chunk_settings()
 		self.validate_vector_settings()
 		self.validate_pgvector_settings()
+		self.validate_external_http_settings()
 		self.validate_rerank_settings()
 		self.validate_pipeline_stages()
 		self.validate_metadata_schema()
@@ -119,6 +120,22 @@ class KnowledgeSource(Document):
 					"External Provider' or use a local provider."
 				)
 			)
+
+	def validate_external_http_settings(self):
+		if self.knowledge_type != "external_http":
+			return
+		import json
+
+		from huf.ai.knowledge.backends.external_http_backend import ExternalHTTPBackend
+
+		try:
+			config = json.loads(self.advanced_config or "{}")
+			ExternalHTTPBackend.validate_config(config)
+		except (ValueError, TypeError) as exc:
+			frappe.throw(_("Invalid External HTTP configuration: {0}").format(exc))
+		# Nothing is indexed locally, so a read-only source is queryable straight away.
+		if self.status in (None, "", "Pending"):
+			self.status = "Ready"
 
 	def validate_pgvector_settings(self):
 		if self.knowledge_type != "pgvector":
@@ -286,6 +303,18 @@ def test_connection(knowledge_source: str):
 			results["pgvector"] = {"status": "ok", "chunk_count": stats.get("chunk_count", 0)}
 		except Exception as e:
 			results["pgvector"] = {"status": "error", "message": str(e)[:300]}
+
+	if doc.knowledge_type == "external_http":
+		try:
+			from huf.ai.knowledge.backends.external_http_backend import ExternalHTTPBackend
+			from huf.ai.knowledge.indexer import _build_backend_config
+
+			backend = ExternalHTTPBackend()
+			backend.initialize(knowledge_source, _build_backend_config(doc))
+			ok, message = backend.test_connection()
+			results["external_http"] = {"status": "ok" if ok else "error", "message": message[:300]}
+		except Exception as e:
+			results["external_http"] = {"status": "error", "message": str(e)[:300]}
 
 	# Test embedding config
 	if doc.embedding_model:
