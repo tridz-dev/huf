@@ -111,7 +111,7 @@ _PHONE_CLEAN_RE = re.compile(r"[\s\-().]")
 _PHONE_RE = re.compile(r"^\+[1-9]\d{4,18}$")
 _BAD_PARAM_RE = re.compile(r"[\n\r\t]| {4,}")
 
-from huf.ai.gateway_adapters.whatsapp_template_samples import _parse_named_samples, _personal_data  # noqa: E402,F401
+from huf.ai.gateway_adapters.whatsapp_parts.whatsapp_template_samples import _parse_named_samples, _personal_data  # noqa: E402,F401
 from huf.ai.gateway_adapters.whatsapp_template_parts import authentication, send_params
 from huf.ai.gateway_adapters.whatsapp_template_parts import carousel as carousel_parts  # noqa: E402  (after constants: parts read them via ``wt``)
 from huf.ai.gateway_adapters.whatsapp_template_parts import limited_offer as lto_parts  # noqa: E402

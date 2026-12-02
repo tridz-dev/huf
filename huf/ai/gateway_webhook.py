@@ -319,7 +319,7 @@ def _transient_error_types() -> tuple[type, ...]:
 # Errors worth a provider retry (Meta redelivers on non-2xx; ingest is deduped).
 # Everything else is deterministic: retrying the same payload cannot succeed.
 _TRANSIENT_ERRORS = _transient_error_types()
-from huf.ai.gateway_webhook_templates import _TEMPLATE_BAD_STATES, _TEMPLATE_KIND_FIELDS, _template_update_text  # noqa: F401
+from huf.ai.gateway_parts.gateway_webhook_templates import _TEMPLATE_BAD_STATES, _TEMPLATE_KIND_FIELDS, _template_update_text  # noqa: F401
 _GATEWAY_ERROR_MAX = 500
 
 

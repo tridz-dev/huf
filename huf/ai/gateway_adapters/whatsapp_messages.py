@@ -538,7 +538,7 @@ def simple_contact(name: Any, phone: Any = None, email: Any = None, org: Any = N
 
 
 # ------------------------------------------------------------------- reaction
-from .whatsapp_messages_emoji import is_single_emoji  # noqa: E402,F401
+from .whatsapp_parts.whatsapp_messages_emoji import is_single_emoji  # noqa: E402,F401
 
 
 def build_reaction_payload(

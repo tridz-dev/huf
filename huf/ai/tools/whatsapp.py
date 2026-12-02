@@ -67,9 +67,7 @@ from huf.ai import run_delivery
 from huf.ai.whatsapp import pre_send, send_file as send_file
 from huf.ai.whatsapp.parts.carousel_args import _carousel_list
 from huf.ai.whatsapp.parts.tool_args import _body_values, _json_list
-from huf.ai.gateway_adapters import whatsapp_bridge as bridge
-from huf.ai.gateway_adapters import whatsapp_messages as wm
-from huf.ai.gateway_adapters import whatsapp_templates as wt
+from huf.ai.gateway_adapters import whatsapp_bridge as bridge, whatsapp_messages as wm, whatsapp_templates as wt
 from huf.ai.gateway_adapters.whatsapp_template_parts import limited_offer as lto_parts
 from huf.ai.tools.whatsapp_messages import list_messages as _list_messages
 

@@ -28,17 +28,15 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import quote, urljoin, urlparse
 
-import frappe
 import frappe.utils
 
 from huf.ai.whatsapp import outbound_policy as policy, pre_send
 from huf.ai.whatsapp.support import template_plain
 from huf.ai.gateway_adapters.whatsapp_parts.bridge_utils import _button_sig, _clean_reason, _parse_ts
-from huf.ai.gateway_adapters import whatsapp_messages as wm
 from huf.ai.gateway_adapters.whatsapp_parts.message_status_order import message_status_regresses
-from huf.ai.gateway_adapters import whatsapp_templates as wt
-from .whatsapp_bridge_links import _link_mime_ok
-from .whatsapp_bridge_template_rows import SYNC_FIELDS, _local_header_type, _local_template, _parse_meta_components, _refresh_local_components, _write_buttons
+from huf.ai.gateway_adapters import whatsapp_messages as wm, whatsapp_templates as wt
+from .whatsapp_parts.whatsapp_bridge_links import _link_mime_ok
+from .whatsapp_parts.whatsapp_bridge_template_rows import SYNC_FIELDS, _local_header_type, _local_template, _parse_meta_components, _refresh_local_components, _write_buttons
 from huf.ai.gateway_adapters.whatsapp_template_parts import carousel as wt_carousel, limited_offer as wt_lto, send_params as wt_send_params
 from huf.ai.gateway_adapters.whatsapp_parts import header_upload
 
