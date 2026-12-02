@@ -2,6 +2,7 @@
 
 import frappe
 from frappe import _
+from frappe.utils import flt
 
 from huf.ai.evals import dataset_io
 from huf.ai.evals.flags import require_evals_enabled
@@ -91,3 +92,101 @@ def promote_to_case(
 			source_name, dataset, include_tools=flag_tools, redact=flag_redact
 		)
 	frappe.throw(_("source_doctype must be Agent Message or Agent Run Feedback"))
+
+
+# --------------------------------------------------------------------------- CI / scheduled triggers
+
+EVAL_RUN_SCOPE = "evals:run"
+RUN_RATE_LIMIT_PER_MIN = 10
+
+
+def _api_key_context():
+	"""Resolve an ``X-Huf-Api-Key`` caller, or None when the request carries no valid key."""
+	from huf.api.v1.auth import _resolve_api_key
+
+	return _resolve_api_key(frappe.request)
+
+
+def _ci_user(agent: str | None = None) -> str:
+	"""Authenticate a CI caller: an API key with ``evals:run`` (and agent access), or a logged-in session."""
+	require_evals_enabled()
+	ctx = _api_key_context()
+	if ctx is None:
+		if frappe.session.user == "Guest":
+			frappe.throw(_("Authentication required."), frappe.PermissionError)
+		return frappe.session.user
+	if EVAL_RUN_SCOPE not in (ctx.credential_scopes or []):
+		frappe.throw(_("This API key does not have the {0} scope.").format(EVAL_RUN_SCOPE), frappe.PermissionError)
+	restriction = ctx.credential_agent_restriction or {}
+	if agent and restriction.get("mode") == "selected" and agent not in (restriction.get("agents") or []):
+		frappe.throw(_("This API key is not permitted to use agent {0}.").format(agent), frappe.PermissionError)
+	return ctx.user
+
+
+def _check_run_rate_limit(user: str) -> None:
+	"""Per-user cap on run starts (mirrors the draft-test limiter): RUN_RATE_LIMIT_PER_MIN per minute."""
+	key = frappe.cache.make_key(f"huf_eval_run_rl:{user}")
+	if not frappe.cache.get(key):
+		frappe.cache.setex(key, 60, 0)
+	if frappe.cache.incrby(key, 1) > RUN_RATE_LIMIT_PER_MIN:
+		frappe.throw(_("Too many evaluation runs. Please wait a minute."), frappe.ValidationError)
+
+
+@frappe.whitelist(methods=["POST"], allow_guest=True)
+def run_evaluation(
+	dataset: str,
+	agent: str,
+	variant: str | dict | None = None,
+	cost_budget_usd: float | str | None = None,
+	wait: int | str | bool = 0,
+	baseline_run: str | None = None,
+) -> dict:
+	"""Start an evaluation run from CI (``X-Huf-Api-Key`` with ``evals:run``) or a session.
+
+	Returns ``{"run": name, "status": "Queued"}``. Poll ``get_evaluation_status`` for the verdict. A cost
+	budget is mandatory (0 < budget <= the schedule maximum).
+	"""
+	from huf.huf.doctype.evaluation_schedule.evaluation_schedule import MAX_COST_BUDGET_USD
+
+	user = _ci_user(agent)
+	if not has_capability(user, "evals.write"):
+		frappe.throw(_("You do not have the {0} capability.").format("evals.write"), frappe.PermissionError)
+	wait_flag = frappe.parse_json(wait) if isinstance(wait, str) else wait
+	if wait_flag:
+		frappe.throw(_("wait is not supported; poll get_evaluation_status instead."))
+	budget = flt(cost_budget_usd)
+	if budget <= 0 or budget > MAX_COST_BUDGET_USD:
+		frappe.throw(_("cost_budget_usd must be greater than 0 and at most {0}.").format(MAX_COST_BUDGET_USD))
+	_check_run_rate_limit(user)
+
+	from huf.ai.evals import runner
+
+	original = frappe.session.user
+	frappe.set_user(user)
+	try:
+		run = runner.start_run(
+			dataset,
+			agent,
+			config_variant=variant,
+			trigger="ci",
+			cost_budget_usd=budget,
+			baseline_run=baseline_run or None,
+		)
+	finally:
+		frappe.set_user(original)
+	return {"run": run, "status": "Queued"}
+
+
+@frappe.whitelist(allow_guest=True)
+def get_evaluation_status(run: str) -> dict:
+	"""Exit-code friendly verdict: ``{passed, regressions, regressed, summary, status, run}``."""
+	from huf.ai.evals.scheduler import summarize_run
+
+	agent = frappe.db.get_value("Evaluation Run", run, "agent")
+	user = _ci_user(agent)
+	original = frappe.session.user
+	frappe.set_user(user)
+	try:
+		return summarize_run(run)
+	finally:
+		frappe.set_user(original)
