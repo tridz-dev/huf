@@ -7,6 +7,7 @@ from frappe import _
 
 from huf.ai.api_support import require_permission
 
+from .api.safe_input import MAX_QUERY_CHARS
 from .backends import get_backend, ChunkResult
 from .ranking.score_merge import merge_rank
 from .indexer import _build_backend_config
@@ -102,6 +103,7 @@ def run_search(
 	cut by ``min_score``. ``stats`` carries per-source timing and diagnostics.
 	"""
 	started = time.monotonic()
+	query = (query or "")[:MAX_QUERY_CHARS]  # backstop for callers that skipped the entry-point caps
 	kept, excluded, per_source = [], [], []
 	dropped_by_filter = 0
 
