@@ -87,8 +87,16 @@ def run_teardown(snapshot: dict) -> list[str]:
 
 def delete_dependents(name: str) -> None:
 	"""Remove records that only exist for this source (inputs first: they link ingestions)."""
+	from huf.ai.knowledge.ingestion.file_cleanup import collect_input_files, delete_files
+
+	try:
+		files = collect_input_files(name)  # must run while the inputs still exist
+	except Exception as exc:  # noqa: BLE001 -- never block the delete
+		files = []
+		_log_failure(name, "files-collect", exc)
 	for doctype in ("Knowledge Input", "Knowledge Ingestion", "Knowledge Retrieval Log"):
 		frappe.db.delete(doctype, {"knowledge_source": name})
+	delete_files(files)
 
 
 def delete_index_file(source) -> None:
