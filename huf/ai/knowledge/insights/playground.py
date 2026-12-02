@@ -75,18 +75,30 @@ def playground_search(
 	document_filter: str | None = None,
 	token_budget: int | None = None,
 ) -> dict[str, Any]:
-	names = parse_sources(knowledge_source, sources)
+	from ..api.safe_input import (
+		MAX_DOCUMENT_FILTER_CHARS,
+		cap_names,
+		check_filters,
+		parse_int_arg,
+		require_query,
+	)
+
+	query = require_query(query)
+	top_k = parse_int_arg(top_k, "top_k", 5, 1, MAX_TOP_K)
+	filters = check_filters(filters)
+	if not isinstance(document_filter or "", str) or len(document_filter or "") > MAX_DOCUMENT_FILTER_CHARS:
+		frappe.throw(_("The document filter is too long."), frappe.ValidationError)
+	names = cap_names(parse_sources(knowledge_source, sources))
 	for name in names:
 		if not frappe.has_permission("Knowledge Source", "read", name):
 			frappe.throw(_("Not permitted to read Knowledge Source {0}").format(name), frappe.PermissionError)
 
-	top_k = max(1, min(int(top_k or 5), MAX_TOP_K))
 	min_score = float(min_score) if min_score not in (None, "") else None
 	outcome = run_search(
 		query,
 		names,
 		top_k=top_k,
-		filters=parse_json(filters, None) or None,
+		filters=filters or None,
 		min_score=min_score,
 		mode=mode or None,
 		document_filter=(document_filter or "").strip() or None,

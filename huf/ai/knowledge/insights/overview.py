@@ -18,6 +18,7 @@ from frappe.utils import add_days, add_to_date, cint, get_datetime, getdate
 
 from huf.ai.knowledge.insights.retrieval_log import group_key
 from huf.ai.knowledge.library.reasons import friendly_reason
+from huf.ai.knowledge.api.safe_input import parse_list_arg
 from huf.ai.knowledge.ranking.score_scale import miss_below
 
 LOW_SCORE = 0.5
@@ -412,7 +413,10 @@ def retry_failed_inputs(knowledge_source: str | None = None, inputs=None, confir
 	if knowledge_source:
 		filters["knowledge_source"] = knowledge_source
 	if inputs:
-		filters["name"] = ["in", frappe.parse_json(inputs) if isinstance(inputs, str) else list(inputs)]
+		names = parse_list_arg(inputs, "inputs")
+		if not all(isinstance(n, str) for n in names):
+			frappe.throw(_("inputs must be a list of names"), frappe.ValidationError)
+		filters["name"] = ["in", names]
 	queued, failed = [], []
 	for row in frappe.get_list("Knowledge Input", filters=filters, pluck="name", limit_page_length=MAX_RETRY):
 		try:
