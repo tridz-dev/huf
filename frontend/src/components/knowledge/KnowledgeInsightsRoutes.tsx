@@ -30,7 +30,7 @@ const ProblemsPage = lazy(() => import('./problems/KnowledgeProblemsPage'));
 
 export const KnowledgeProblemsRoute = (
   <ProtectedRoute>
-    <UnifiedLayout headerActions={<KnowledgeHeaderActions />}>
+    <UnifiedLayout compact headerActions={<KnowledgeHeaderActions />}>
       <Suspense fallback={<PageLoader />}>
         <ProblemsPage />
       </Suspense>

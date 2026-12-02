@@ -705,7 +705,7 @@ function AppShell() {
             path="/knowledge"
             element={
               <ProtectedRoute>
-                <UnifiedLayout headerActions={<KnowledgeHeaderActions />}>
+                <UnifiedLayout compact headerActions={<KnowledgeHeaderActions />}>
                   <Suspense fallback={<PageLoader />}>
                     <KnowledgeSourcesPage />
                   </Suspense>
