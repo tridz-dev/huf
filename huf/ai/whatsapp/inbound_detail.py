@@ -119,7 +119,7 @@ def recompute_expires_on(gateway_name: str | None = None) -> int:
 	return count
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def recompute_expires_on_action(gateway_name: str | None = None) -> int:
 	"""Admin action: re-apply a changed retention to existing rows."""
 	frappe.only_for(("System Manager", "Huf Admin"))
@@ -190,7 +190,7 @@ def _row(name: str) -> dict:
 	}
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def get_inbound_detail(name: str) -> dict[str, Any]:
 	"""The full payload for authorised business roles. Every successful read leaves an audit Comment (no payload)."""
 	frappe.has_permission(DOCTYPE, "read", doc=name, throw=True)

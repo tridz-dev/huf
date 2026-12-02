@@ -8,6 +8,19 @@ const list = vi.hoisted(() => ({ listChannelGateways: vi.fn() }));
 vi.mock('@/services/whatsappHealthApi', async (orig) => ({ ...(await orig<object>()), ...api }));
 vi.mock('@/services/channels/channelGatewaysApi', () => list);
 
+// Sections are lazy pages that call the backend; routing tests only need stubs.
+vi.mock('./sections/HomeSection', async () => (await import('./testSectionStubs')).stubSection('Home'));
+vi.mock('./sections/ActivitySection', async () => (await import('./testSectionStubs')).stubSection('Activity'));
+vi.mock('./sections/BroadcastsSection', async () => (await import('./testSectionStubs')).stubSection('Broadcasts'));
+vi.mock('./sections/TemplatesSection', async () => (await import('./testSectionStubs')).stubSection('Templates'));
+vi.mock('./sections/AutomationsSection', async () => (await import('./testSectionStubs')).stubSection('Automations'));
+vi.mock('./sections/ConnectionsSection', async () => (await import('./testSectionStubs')).stubSection('Connections'));
+vi.mock('./sections/NumbersSection', async () => (await import('./testSectionStubs')).stubSection('Numbers'));
+vi.mock('./sections/SettingsSection', async () => (await import('./testSectionStubs')).stubSection('Settings'));
+vi.mock('./sections/AnalyticsSection', async () => (await import('./testSectionStubs')).stubSection('Analytics'));
+vi.mock('./sections/SetupSection', async () => (await import('./testSectionStubs')).stubSection('Setup'));
+vi.mock('./sections/CommerceSection', async () => (await import('./testSectionStubs')).stubSection('Commerce'));
+
 vi.mock('@/contexts/UserContext', () => ({ useUser: () => ({ user: { name: 'ops@example.com' } }) }));
 
 import { ChannelsRoutes } from './routes';

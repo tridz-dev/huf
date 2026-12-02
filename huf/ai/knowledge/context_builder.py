@@ -4,7 +4,8 @@ from typing import List, Dict, Any
 import frappe
 
 from .api.metadata import get_schema
-from .retriever import _knowledge_search, get_mandatory_knowledge
+from .retriever import _knowledge_search as knowledge_search  # internal entry, accepts agent/ignore_permissions
+from .retriever import get_mandatory_knowledge
 from .retrieval.query_filters import infer_filters
 
 
@@ -106,7 +107,7 @@ def build_knowledge_context(
 			auto_filter, auto_fallback = _auto_filter_settings(agent_name, source_name)
 			spec = _infer_source_filters(agent_name, user_query, source_name) if auto_filter else None
 
-			results = _knowledge_search(
+			results = knowledge_search(
 				query=user_query,
 				knowledge_source=source_name,
 				top_k=max_chunks,
@@ -118,7 +119,7 @@ def build_knowledge_context(
 			if spec and not results and auto_fallback:
 				# Inferred filter matched nothing: retry unfiltered so a wrong guess cannot hide the answer.
 				fallback_used = True
-				results = _knowledge_search(
+				results = knowledge_search(
 					query=user_query,
 					knowledge_source=source_name,
 					top_k=max_chunks,
