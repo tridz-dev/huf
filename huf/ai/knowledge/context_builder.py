@@ -3,7 +3,45 @@
 from typing import List, Dict, Any
 import frappe
 
+from .api.metadata import get_schema
 from .retriever import knowledge_search, get_mandatory_knowledge
+from .retrieval.query_filters import infer_filters
+
+
+def _auto_filter_settings(agent_name: str, source_name: str) -> tuple[bool, bool]:
+	"""``(auto_filter, auto_filter_fallback)`` from the agent's Agent Knowledge row. Off by default."""
+	row = frappe.db.get_value(
+		"Agent Knowledge",
+		{
+			"parent": agent_name,
+			"parenttype": "Agent",
+			"parentfield": "agent_knowledge",
+			"knowledge_source": source_name,
+		},
+		["auto_filter", "auto_filter_fallback"],
+		as_dict=True,
+	)
+	if not row:
+		return False, False
+	return bool(row.auto_filter), bool(row.auto_filter_fallback)
+
+
+def _infer_source_filters(agent_name: str, user_query: str, source_name: str) -> dict | None:
+	"""Validated metadata filter for one source, or None. Never raises: failure means unfiltered."""
+	try:
+		agent = frappe.db.get_value("Agent", agent_name, ["provider", "model"], as_dict=True) or {}
+		schema, _enforce = get_schema(source_name)
+		if not schema or not agent.get("provider") or not agent.get("model"):
+			return None
+		inferred = infer_filters(user_query, schema, provider=agent["provider"], model=agent["model"])
+	except Exception:  # noqa: BLE001 - inference failure must fall back to unfiltered retrieval
+		frappe.log_error(title="Knowledge filter inference error", message=frappe.get_traceback())
+		return None
+	frappe.logger("huf.knowledge").info(
+		f"Filter inference for {source_name}: applied={inferred.spec is not None} "
+		f"confidence={inferred.confidence:.2f} dropped={len(inferred.dropped)}"
+	)
+	return inferred.spec
 
 
 def build_knowledge_context(
@@ -37,10 +75,12 @@ def build_knowledge_context(
 			"context_text": "",
 			"sources_used": [],
 			"chunks_used": [],
+			"inferred_filters": [],
 		}
 	
 	all_chunks = []
 	sources_used = []
+	inferred_filters = []
 	
 	for source_config in mandatory_sources:
 		source_name = source_config["knowledge_source"]
@@ -55,13 +95,30 @@ def build_knowledge_context(
 				)
 				continue
 
+			auto_filter, auto_fallback = _auto_filter_settings(agent_name, source_name)
+			spec = _infer_source_filters(agent_name, user_query, source_name) if auto_filter else None
+
 			results = knowledge_search(
 				query=user_query,
 				knowledge_source=source_name,
 				top_k=max_chunks,
+				filters=spec,
 				ignore_permissions=False,
 				agent_name=agent_name,
 			)
+			fallback_used = False
+			if spec and not results and auto_fallback:
+				# Inferred filter matched nothing: retry unfiltered so a wrong guess cannot hide the answer.
+				fallback_used = True
+				results = knowledge_search(
+					query=user_query,
+					knowledge_source=source_name,
+					top_k=max_chunks,
+					ignore_permissions=False,
+					agent_name=agent_name,
+				)
+			if auto_filter:
+				inferred_filters.append({"source": source_name, "filters": spec, "fallback_used": fallback_used})
 			
 			if results:
 				all_chunks.extend(results)
@@ -75,6 +132,7 @@ def build_knowledge_context(
 			"context_text": "",
 			"sources_used": [],
 			"chunks_used": [],
+			"inferred_filters": [],
 		}
 	
 	# Build context text with source attribution
@@ -115,6 +173,7 @@ def build_knowledge_context(
 		"context_text": "".join(context_parts),
 		"sources_used": sources_used,
 		"chunks_used": chunks_used,
+		"inferred_filters": inferred_filters,
 	}
 
 
