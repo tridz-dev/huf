@@ -295,3 +295,64 @@ Mandatory scope (site/source tags) is always AND-ed in; user `or` groups stay ne
 FAISS release note: previously ignored filters now raise. Site config
 `knowledge_filter_unsupported_mode` = `warn_ignore` restores the old behaviour for user filters for one
 release; a mandatory scope filter on FAISS always raises.
+
+## Read-only external sources (T02-PR17)
+
+Two ways to serve knowledge from a system you already run. Both are read-only: writes raise
+`NotSupportedError`, the indexing UI is hidden, and `get_stats()` reports `read_only: True`.
+
+### `external_mcp`: call a tool on an MCP Server
+
+`backends/external_mcp_backend.py`. Configure it in `advanced_config`:
+
+| Key | Meaning |
+|-----|---------|
+| `mcp_server` | Name of an MCP Server document. Its OAuth tokens and headers are resolved by the existing connection resolver; they are never stored on the source. |
+| `tool_name` | The search tool on that server. |
+| `argument_template` | JSON object for the tool arguments. Placeholders: `{query}` (required), `{top_k}`, `{filters}`. Unknown placeholders are rejected. |
+| `response_mapping` | JSONPath over the tool result. `results` and `content` are required; optional `score`, `title`, `url`, `id`, `metadata`. |
+| `timeout_ms` | Per-call timeout (100 to 30000, default 5000). |
+| `call_budget` | Maximum tool calls per backend instance (one instance per request, default 50). |
+| `score_kind` | What the score means (see `scoring.py`). |
+
+The tool payload is `structuredContent` when present, otherwise the JSON (or text) of its text
+parts. Error results raise and never map into chunks. Calls go through
+`mcp_client.call_mcp_tool_sync`, so the `read` permission on the MCP Server and the
+"Requires Approval" gate apply. Filters are not supported (the source rejects them).
+
+### Custom Python sources: subclass `ExternalKnowledgeBackend`
+
+`ExternalKnowledgeBackend` (same module) is the read-only base class. It rejects writes,
+reports read-only stats, declares no filter support by default and routes `search` and
+`search_with_filter` to one method you implement:
+
+```python
+from huf.ai.knowledge.backends import ChunkResult
+from huf.ai.knowledge.backends.external_mcp_backend import ExternalKnowledgeBackend
+
+
+class CatalogBackend(ExternalKnowledgeBackend):
+    backend_type = "catalog"
+
+    def initialize(self, knowledge_source, config):
+        self.knowledge_source = knowledge_source
+        self.config = config
+        self._initialized = True
+
+    def _search(self, query, top_k, filters):
+        # Call your own system here. Return ChunkResult rows, best first.
+        return [ChunkResult(chunk_id="1", text="...", source=self.knowledge_source)][:top_k]
+```
+
+Register it from your app's `hooks.py`:
+
+```python
+huf_knowledge_backends = {
+    "catalog": "my_app.knowledge.catalog.CatalogBackend",
+}
+```
+
+A backend registered this way must pass the read-only conformance subset: writes raise
+`NotSupportedError`, `search` honours `top_k`, and unsupported filters raise
+`UnsupportedFilterError` rather than being dropped. Keep credentials in the source's secret
+field or in an MCP Server, never in `advanced_config`.
