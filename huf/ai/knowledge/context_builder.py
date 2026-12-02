@@ -23,7 +23,7 @@ def _auto_filter_settings(agent_name: str, source_name: str) -> tuple[bool, bool
 	)
 	if not row:
 		return False, False
-	return bool(row.auto_filter), bool(row.auto_filter_fallback)
+	return row.auto_filter in (1, True), row.auto_filter_fallback in (1, True)
 
 
 def _infer_source_filters(agent_name: str, user_query: str, source_name: str) -> dict | None:
@@ -75,7 +75,6 @@ def build_knowledge_context(
 			"context_text": "",
 			"sources_used": [],
 			"chunks_used": [],
-			"inferred_filters": [],
 		}
 	
 	all_chunks = []
@@ -102,9 +101,9 @@ def build_knowledge_context(
 				query=user_query,
 				knowledge_source=source_name,
 				top_k=max_chunks,
-				filters=spec,
 				ignore_permissions=False,
 				agent_name=agent_name,
+				**({"filters": spec} if spec else {}),
 			)
 			fallback_used = False
 			if spec and not results and auto_fallback:
@@ -132,7 +131,6 @@ def build_knowledge_context(
 			"context_text": "",
 			"sources_used": [],
 			"chunks_used": [],
-			"inferred_filters": [],
 		}
 	
 	# Build context text with source attribution
@@ -169,12 +167,14 @@ def build_knowledge_context(
 		# Parent-expanded hits carry parent text, so this counts the expanded length.
 		estimated_tokens += chunk_tokens
 	
-	return {
+	result = {
 		"context_text": "".join(context_parts),
 		"sources_used": sources_used,
 		"chunks_used": chunks_used,
-		"inferred_filters": inferred_filters,
 	}
+	if inferred_filters:  # key only present when auto_filter ran, so default output is unchanged
+		result["inferred_filters"] = inferred_filters
+	return result
 
 
 def inject_knowledge_context(

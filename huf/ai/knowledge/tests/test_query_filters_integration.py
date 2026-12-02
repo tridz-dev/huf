@@ -63,8 +63,8 @@ class TestMandatoryContextAutoFilter(IntegrationTestCase):
 		):
 			out = cb.build_knowledge_context(AGENT, "hr leave policy?")
 		infer.assert_not_called()
-		self.assertIsNone(search.call_args.kwargs["filters"])
-		self.assertEqual(out["inferred_filters"], [])
+		self.assertNotIn("filters", search.call_args.kwargs)
+		self.assertNotIn("inferred_filters", out)
 		self.assertEqual(out["sources_used"], [SOURCE])
 
 	def test_enabled_passes_validated_filter_to_search(self):
@@ -108,7 +108,7 @@ class TestMandatoryContextAutoFilter(IntegrationTestCase):
 			patch.object(cb, "knowledge_search", return_value=[CHUNK]) as search,
 		):
 			out = cb.build_knowledge_context(AGENT, "what does HR say?")
-		self.assertIsNone(search.call_args.kwargs["filters"])
+		self.assertNotIn("filters", search.call_args.kwargs)
 		self.assertEqual(out["sources_used"], [SOURCE])
 
 	def test_no_read_permission_skips_inference_and_search(self):
