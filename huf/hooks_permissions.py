@@ -14,6 +14,7 @@ permission_query_conditions = {
     "Agent Run Prompt Snapshot": "huf.ai.agent.integration.get_prompt_snapshot_permission_conditions",
     "Huf API Key": "huf.huf.doctype.huf_api_key.huf_api_key.get_api_key_permission_conditions",
     "Flow Definition": "huf.huf.doctype.flow_definition.flow_definition.get_permission_query_conditions",
+    "Flow Version": "huf.huf.doctype.flow_version.flow_version.get_permission_query_conditions",
     "Agent Flow Run": "huf.ai.flow.app_scope.access.get_run_permission_query_conditions",
     "Flow Member State": "huf.ai.flow.app_scope.access.get_member_state_permission_query_conditions",
     "Agent Procedure": "huf.huf.doctype.agent_procedure.agent_procedure.get_permission_query_conditions",
@@ -40,6 +41,7 @@ permission_query_conditions = {
 
 has_permission = {
 	"Flow Definition": "huf.ai.flow.app_scope.access.has_permission_flow_definition",
+	"Flow Version": "huf.huf.doctype.flow_version.flow_version.has_permission",
 	"Agent Flow Run": "huf.ai.flow.app_scope.access.has_permission_flow_run",
 	"Flow Member State": "huf.ai.flow.app_scope.access.has_permission_member_state",
 	"Agent Run": "huf.ai.hooks.has_permission_agent_run",

@@ -321,11 +321,18 @@ def _set_flow_status(flow_id: str, status: str) -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
-def publish_flow(flow_id: str) -> dict:
-	"""Publish a flow (status Active): its triggers start firing. Refused with a readable message if the flow is not runnable."""
+def publish_flow(flow_id: str, note: str | None = None) -> dict:
+	"""Publish a flow (status Active): its triggers start firing. Refused with a readable message if the flow is not runnable.
+
+	Every publish adds an immutable Flow Version (optional ``note``) unless the content equals the newest version.
+	"""
 	from huf.ai.flow.app_scope.api_guards import guard_huf_flow
 	guard_huf_flow(flow_id)
-	return _set_flow_status(flow_id, "Active")
+	result = _set_flow_status(flow_id, "Active")
+	from huf.ai.flow.versions.service import record_publication
+
+	version = record_publication(flow_id, note)
+	return {**result, "version_number": version["version_number"], "version_deduped": version["deduped"]}
 
 
 @frappe.whitelist(methods=["POST"])

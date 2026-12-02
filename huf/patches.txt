@@ -47,3 +47,4 @@ huf.patches.v1.add_agent_flow_run_status_resume_index
 huf.patches.v1.flow_owner_app_empty
 huf.patches.v1.add_trace_ids_indexes
 huf.patches.v1.backfill_execution_profile_tier
+huf.patches.v1.backfill_flow_versions
