@@ -85,7 +85,7 @@ def playground_search(
 	query = require_query(query)
 	top_k = parse_int_arg(top_k, "top_k", 5, 1, MAX_TOP_K)
 	filters = check_filters(filters)
-	if len(document_filter or "") > MAX_DOCUMENT_FILTER_CHARS:
+	if not isinstance(document_filter or "", str) or len(document_filter or "") > MAX_DOCUMENT_FILTER_CHARS:
 		frappe.throw(_("The document filter is too long."), frappe.ValidationError)
 	names = cap_names(parse_sources(knowledge_source, sources))
 	for name in names:

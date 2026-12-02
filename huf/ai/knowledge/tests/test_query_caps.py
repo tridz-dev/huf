@@ -85,6 +85,21 @@ class TestPlaygroundCaps(unittest.TestCase):
 		self.assertLess(time.monotonic() - t, 1)
 
 
+class TestReviewGaps(unittest.TestCase):
+	def test_non_text_document_filter_is_a_validation_error(self):
+		with self.assertRaises(frappe.ValidationError):
+			_run(document_filter=["a"])
+
+	def test_knowledge_search_caps_source_count(self):
+		with patch.object(frappe, "has_permission", return_value=True), patch.object(
+			retriever, "_knowledge_search", return_value=[]
+		) as ks:
+			retriever.knowledge_search("q", knowledge_sources=[f"s{i}" for i in range(MAX_SOURCES)])
+			self.assertTrue(ks.called)
+			with self.assertRaises(frappe.ValidationError):
+				retriever.knowledge_search("q", knowledge_sources=[f"s{i}" for i in range(MAX_SOURCES + 1)])
+
+
 class TestTestSearchEndpoint(unittest.TestCase):
 	def test_rejects_long_query_before_searching(self):
 		from huf.huf.doctype.knowledge_source import knowledge_source as ks

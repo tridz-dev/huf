@@ -224,12 +224,19 @@ def knowledge_search(
 	Always runs with the caller's permissions and always logs without an agent:
 	a client cannot pick the logged agent, skip permissions or skip logging.
 	"""
-	from huf.ai.knowledge.api.safe_input import MAX_TOP_K, cap_query, check_filters, parse_int_arg, parse_list_arg
+	from huf.ai.knowledge.api.safe_input import (
+		MAX_TOP_K,
+		cap_names,
+		cap_query,
+		check_filters,
+		parse_int_arg,
+		parse_list_arg,
+	)
 
 	query = cap_query(query)
 	top_k = parse_int_arg(top_k, "top_k", 5, 1, MAX_TOP_K)
 	filters = check_filters(filters)
-	knowledge_sources = parse_list_arg(knowledge_sources, "knowledge_sources")
+	knowledge_sources = cap_names(parse_list_arg(knowledge_sources, "knowledge_sources"))
 	if not all(isinstance(n, str) for n in knowledge_sources) or (
 		knowledge_source is not None and not isinstance(knowledge_source, str)
 	):
