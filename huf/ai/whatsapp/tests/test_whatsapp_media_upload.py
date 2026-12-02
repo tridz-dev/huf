@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 from huf.ai.gateway_adapters import whatsapp_templates as wt
 from huf.ai.gateway_adapters.whatsapp_template_parts import send_params as wt_send_params
-from huf.ai.whatsapp import media_upload as mu
+from huf.ai.whatsapp.support import media_upload as mu
 from huf.ai.whatsapp.broadcast import params as bp
 
 ACCT = {"url": "https://graph.facebook.com", "version": "v21.0", "phone_id": "111", "token": "SECRET_TOKEN"}
