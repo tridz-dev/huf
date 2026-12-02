@@ -78,6 +78,7 @@
 		"source_file",
 		"ingestion_pipeline_section",
 		"pipeline_stages",
+		"index_images",
 		"pipeline_version",
 		"metadata_schema_section",
 		"enforce_schema",
@@ -578,6 +579,13 @@
 			"label": "Pipeline Stages",
 			"options": "Knowledge Pipeline Stage",
 			"description": "Optional ordered ingestion stages. Empty keeps the default extract and chunk flow."
+		},
+		{
+			"default": "0",
+			"description": "Index image inputs by caption/OCR text and return image references in results. Needs an extract_vision or extract_ocr stage. Off by default.",
+			"fieldname": "index_images",
+			"fieldtype": "Check",
+			"label": "Index Images"
 		},
 		{
 			"fieldname": "pipeline_version",

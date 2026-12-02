@@ -29,6 +29,7 @@ from .stages.enrich_questions import EnrichQuestionsStage  # noqa: E402
 from .stages.doc_type import DocTypeStage  # noqa: E402
 from .stages.extract_ocr import ExtractOcrStage  # noqa: E402
 from .stages.extract_vision import ExtractVisionStage  # noqa: E402
+from .stages.image_index import ImageIndexStage  # noqa: E402
 from .stages.language_detect import LanguageDetectStage  # noqa: E402
 from .stages.normalize_whitespace import NormalizeWhitespaceStage  # noqa: E402
 from .stages.pii_mask import PiiMaskStage  # noqa: E402
@@ -50,6 +51,7 @@ _BUILTINS: dict[str, type[Stage]] = {
 			DedupeChunksStage,
 			EnrichQuestionsStage,
 			TableToMarkdownStage,
+			ImageIndexStage,
 		)
 	},
 }

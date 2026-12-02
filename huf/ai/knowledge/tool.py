@@ -187,6 +187,17 @@ def format_below_threshold_message(excluded: int, best: Optional[dict]) -> str:
 	return msg
 
 
+def format_image_lines(images, source) -> list[str]:
+	"""``Image: ...`` lines for a result; captions are untrusted and wrapped."""
+	lines = []
+	for img in images or []:
+		caption = wrap_untrusted(img.get("caption"), source, title=img.get("file"), kind="image-caption")
+		page = f", page {img['page']}" if img.get("page") else ""
+		lines.append(f"Image: {img.get('file') or 'image'}{page} ({img.get('url')})")
+		lines.append(caption)
+	return lines
+
+
 def handle_knowledge_search(
 	agent_name: str,
 	query: str,
@@ -276,6 +287,7 @@ def handle_knowledge_search(
 					ref=result.get("ref"),
 				)
 			)
+			output.extend(format_image_lines(result.get("images"), result["source"]))
 			output.append("")
 			output.append("---")
 			output.append("")

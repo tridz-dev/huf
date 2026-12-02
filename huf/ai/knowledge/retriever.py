@@ -23,6 +23,30 @@ def _chunk_ref(result) -> str | None:
 	return None
 
 
+def images_for_result(metadata, can_read=None) -> list[dict]:
+	"""``[{input, file, page, caption, url}]`` for an image chunk, else ``[]``.
+
+	``can_read(input_name)`` is the access check; refs it denies are dropped.
+	"""
+	meta = metadata or {}
+	ref = meta.get("image_ref")
+	if meta.get("modality") != "image" or not isinstance(ref, dict) or not ref.get("input"):
+		return []
+	if can_read is not None and not can_read(ref["input"]):
+		return []
+	from .api.images import image_url
+
+	return [
+		{
+			"input": ref["input"],
+			"file": ref.get("file"),
+			"page": ref.get("page"),
+			"caption": meta.get("image_caption") or "",
+			"url": image_url(ref["input"], ref.get("page")),
+		}
+	]
+
+
 DEFAULT_MAX_PARENT_CHARS = 4000
 PARENT_CHILD_STRATEGY = "Parent-Child"
 EXPAND_OVERRIDE_ON = "On"
@@ -369,6 +393,15 @@ def _knowledge_search(
 	excluded = 0
 	best_excluded = None
 
+	access_cache: Dict[str, bool] = {}
+
+	def _can_read_image(input_name: str) -> bool:
+		if input_name not in access_cache:
+			from .api.images import can_read_image
+
+			access_cache[input_name] = can_read_image(input_name)
+		return access_cache[input_name]
+
 	for source_name in sources:
 		try:
 			source = frappe.get_doc("Knowledge Source", source_name)
@@ -406,6 +439,8 @@ def _knowledge_search(
 					"metadata": result.metadata,
 					"ref": _chunk_ref(result),
 				}
+				if getattr(source, "index_images", 0):
+					item["images"] = images_for_result(result.metadata, _can_read_image)
 				if passes_threshold(item, floor, mode):
 					rows.append(item)
 				else:
