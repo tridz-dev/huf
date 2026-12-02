@@ -43,12 +43,12 @@ def record_failure(source: str) -> bool:
 		{"status": "Error", "error_message": "Search is failing: the search store could not be reached."},
 	)
 	frappe.cache.delete_value(_key(source))
-	frappe.db.commit()  # noqa: PLW0108 - searches run in GET requests, which do not commit on their own
+	frappe.db.commit()
 	return True
 
 
 def record_success(source: str) -> None:
 	try:
 		frappe.cache.delete_value(_key(source))
-	except Exception:  # noqa: BLE001 - bookkeeping must never fail a search that worked
+	except Exception:
 		pass

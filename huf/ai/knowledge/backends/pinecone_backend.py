@@ -10,9 +10,10 @@ from typing import Any
 import frappe
 from frappe import _
 
+from huf.ai.knowledge.library.pinecone_host import index_host_for, normalize_pinecone_host
+
 from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
 from .llamaindex_base import LLAMAINDEX_AVAILABLE, LlamaIndexBackend
-from huf.ai.knowledge.library.pinecone_host import index_host_for, normalize_pinecone_host
 
 try:
 	from llama_index.vector_stores.pinecone import PineconeVectorStore

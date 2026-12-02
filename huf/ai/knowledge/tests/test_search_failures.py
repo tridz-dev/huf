@@ -7,8 +7,8 @@ from unittest.mock import MagicMock, patch
 import frappe
 
 from huf.ai.knowledge import retriever
-from huf.ai.knowledge.library import search_health
 from huf.ai.knowledge.insights import playground
+from huf.ai.knowledge.library import search_health
 from huf.huf.doctype.knowledge_source import knowledge_source as ks
 
 
