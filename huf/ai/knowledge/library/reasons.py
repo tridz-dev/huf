@@ -40,6 +40,7 @@ _GENERIC = "We could not read this file."
 _GENERIC_SOURCE = "Search is unavailable. Open the source to see why."
 
 
+DIMENSION_MISMATCH = "The embedding model changed. Rebuild the search index."
 SEARCH_AUTH = "The search store rejected the API key. Check the key in Settings."
 SEARCH_NOT_FOUND = "The search index was not found. Rebuild the search index."
 SEARCH_UNREACHABLE = "The search store is not reachable right now."
@@ -69,9 +70,6 @@ def search_reason(exc: BaseException | str) -> str:
 	"""Plain reason a search failed. The one mapper for search, the agent tool and the library card."""
 	text = exc if isinstance(exc, str) else f"{type(exc).__name__} {exc}"
 	low = text.lower()
-	sizes = _SIZES.search(low)
-	if sizes:
-		return friendly_reason(low)
 	for pattern, reason in _SEARCH_PATTERNS:
 		if re.search(pattern, low):
 			return reason

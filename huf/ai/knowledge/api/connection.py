@@ -9,10 +9,10 @@ from frappe import _
 from frappe.utils import strip_html
 
 from huf.ai.knowledge.api.secret_mask import PLACEHOLDER, is_secret_key, is_server_key
+from huf.ai.knowledge.api.safe_input import parse_int_arg, parse_json_arg, run_with_deadline
 from huf.ai.knowledge.backends import get_backend
 from huf.ai.knowledge.indexer import _build_backend_config
 from huf.ai.knowledge.library.reasons import friendly_reason
-from huf.ai.knowledge.api.safe_input import parse_int_arg, parse_json_arg, run_with_deadline
 
 PROBE_SOURCE = "connectiontest"
 GENERIC = "Could not connect. Check the connection details and try again."

@@ -139,9 +139,7 @@ export async function deleteKnowledgeSource(name: string): Promise<void> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Knowledge Source actions
-// ---------------------------------------------------------------------------
+// --- Knowledge Source actions ---
 
 export async function rebuildIndex(
   knowledgeSource: string,

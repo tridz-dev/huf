@@ -153,7 +153,7 @@ class TestBackendHost(unittest.TestCase):
 
 class TestConnectionAndMasking(unittest.TestCase):
 	def _values(self, host):
-		return {"knowledge_type": "pinecone", "advanced_config": {"pinecone_api_key": "sk-secret", "pinecone_host": host}}
+		return {"knowledge_type": "pinecone", "advanced_config": {"pinecone_api_key": "sk-secret", "pinecone_index_name": "my-index", "pinecone_host": host}}
 
 	def test_probe_uses_host_and_is_read_only(self):
 		FakePinecone.instances = []
