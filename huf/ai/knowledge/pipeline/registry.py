@@ -24,7 +24,14 @@ class NoopStage(Stage):
 		return None
 
 
-_BUILTINS: dict[str, type[Stage]] = {NoopStage.name: NoopStage}
+from .stages.extract_ocr import ExtractOcrStage  # noqa: E402
+from .stages.extract_vision import ExtractVisionStage  # noqa: E402
+
+_BUILTINS: dict[str, type[Stage]] = {
+	NoopStage.name: NoopStage,
+	ExtractOcrStage.name: ExtractOcrStage,
+	ExtractVisionStage.name: ExtractVisionStage,
+}
 
 
 def _hook_paths() -> list[str]:

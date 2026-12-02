@@ -311,7 +311,17 @@ def run_scan(ingestion_name: str, source_kind: str, config: dict) -> dict:
 	"""Background job: scan the source, then hand the manifest to the runner."""
 	frappe.flags.huf_bulk_ingestion = True
 	source = frappe.db.get_value("Knowledge Ingestion", ingestion_name, "knowledge_source")
-	ctx = ScanContext(ingestion_name, source, load_limits(frappe.conf))
+	limits = load_limits(frappe.conf)
+	if source:
+		from .safety import limits_for_stages
+
+		stage_names = frappe.get_all(
+			"Knowledge Pipeline Stage",
+			filters={"parent": source, "parenttype": "Knowledge Source", "enabled": 1},
+			pluck="stage",
+		)
+		limits = limits_for_stages(limits, stage_names)
+	ctx = ScanContext(ingestion_name, source, limits)
 	try:
 		SCANNERS[source_kind](ctx, config)
 	except ScanCancelled:
