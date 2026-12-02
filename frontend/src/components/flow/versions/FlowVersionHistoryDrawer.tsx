@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import {
@@ -34,6 +34,7 @@ export function FlowVersionHistoryDrawer({ flowId, open, onOpenChange, canManage
   const [confirming, setConfirming] = useState(false);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const latest = useRef<number | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -47,15 +48,17 @@ export function FlowVersionHistoryDrawer({ flowId, open, onOpenChange, canManage
   }, [open, flowId]);
 
   const compare = useCallback(async (n: number) => {
+    latest.current = n;
     setSelected(n);
     setDiff(null);
     setDiffBusy(true);
     try {
-      setDiff(await diffFlowVersions(flowId, n, 'current'));
+      const d = await diffFlowVersions(flowId, n, 'current');
+      if (latest.current === n) setDiff(d);
     } catch (e) {
-      toast.error('Could not compare the versions', { description: errText(e) });
+      if (latest.current === n) toast.error('Could not compare the versions', { description: errText(e) });
     } finally {
-      setDiffBusy(false);
+      if (latest.current === n) setDiffBusy(false);
     }
   }, [flowId]);
 
