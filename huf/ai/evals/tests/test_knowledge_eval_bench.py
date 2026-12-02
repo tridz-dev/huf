@@ -50,3 +50,33 @@ class TestKnowledgeEvalBench(IntegrationTestCase):
 		)
 		self.assertEqual(out["status"], "Pass")
 		self.assertEqual(frappe.session.user, "Administrator")
+
+	def test_denied_expectation_is_not_vacuous(self):
+		"""A Ready source with content: Administrator sees it, a stranger does not (leak check bites)."""
+		from types import SimpleNamespace
+		from unittest.mock import patch
+
+		doc = frappe.get_doc(
+			{"doctype": "Knowledge Source", "source_name": "ke-" + frappe.generate_hash(length=6),
+			 "knowledge_type": "sqlite_fts", "scope": "Global"}
+		).insert()
+		doc.db_set("status", "Ready")
+
+		class FakeBackend:
+			def initialize(self, *a, **k):
+				pass
+
+			def search(self, query, top_k=5, filters=None):
+				return [SimpleNamespace(text="refund policy", title="t", score=1.0, chunk_id="c1", metadata={})]
+
+		with patch("huf.ai.knowledge.retriever.get_backend", return_value=FakeBackend):
+			ok = ke.evaluate_case("refund", {"must_include": ["refund"]}, [doc.name])
+			self.assertEqual(ok["status"], "Pass", ok)
+			denied = ke.evaluate_case(
+				"refund", {"permission": {"as_user": STRANGER, "expect": "denied"}}, [doc.name]
+			)
+			self.assertEqual(denied["status"], "Pass", denied)
+			leak = ke.evaluate_case(
+				"refund", {"permission": {"as_user": "Administrator", "expect": "denied"}}, [doc.name]
+			)
+			self.assertEqual(leak["status"], "Fail", leak)
