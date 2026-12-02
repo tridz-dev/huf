@@ -990,6 +990,25 @@ def _get_agent_max_context_chars(agent_doc) -> int:
     return max(value, 500)
 
 
+_KNOWLEDGE_TOOL_NAMES = frozenset({"knowledge_search_tool", "knowledge_search"})
+
+
+def _context_cap_for_tool(agent_doc, tool_name, max_context_chars: int) -> int:
+    """Per-tool in-context cap. Knowledge search results get the agent's knowledge budget.
+
+    The generic 2000-character cap kept only the first retrieved chunk, while every returned chunk
+    already had a citation number reserved, so ``[2]``..``[n]`` pointed at text the model never saw.
+    ``max_knowledge_tokens`` (about 4 characters per token) is the setting meant for that budget.
+    """
+    if tool_name not in _KNOWLEDGE_TOOL_NAMES:
+        return max_context_chars
+    try:
+        tokens = int(getattr(agent_doc, "max_knowledge_tokens", 0) or 0)
+    except (ValueError, TypeError):
+        tokens = 0
+    return max(max_context_chars, tokens * 4)
+
+
 def _truncate_tool_result_for_context(result_content, max_context_chars: int = 2000) -> str:
     """
     Truncate a tool result before feeding it back to the LLM in the same run.
@@ -2035,7 +2054,9 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                         "role": "tool",
                         "tool_call_id": tool_call.id,
                         "name": tool_name,
-                        "content": _truncate_tool_result_for_context(result_content, max_context_chars),
+                        "content": _truncate_tool_result_for_context(
+                            result_content, _context_cap_for_tool(agent_doc, tool_name, max_context_chars)
+                        ),
                     }
                 )
 
@@ -2949,7 +2970,10 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                                         "role": "tool",
                                         "tool_call_id": tool_call["id"],
                                         "name": tool_name,
-                                        "content": _truncate_tool_result_for_context(result_content, max_context_chars),
+                                        "content": _truncate_tool_result_for_context(
+                                            result_content,
+                                            _context_cap_for_tool(agent_doc, tool_name, max_context_chars),
+                                        ),
                                     }
                                 )
 
