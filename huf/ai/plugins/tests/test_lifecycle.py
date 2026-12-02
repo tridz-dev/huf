@@ -82,6 +82,12 @@ class TestPluginLifecycle(unittest.TestCase):
 		self.assertEqual(res["status"], "Error")
 		self.assertIn("plgmissing", frappe.db.get_value(lc.PLUGIN, PID, "status_message"))
 
+	def test_enable_refused_for_error_status(self):
+		lc.install(manifest(depends_on={"plugins": {"com.acme.plgmissing": ">=1.0.0"}}), "app", APP)
+		with self.assertRaises(frappe.ValidationError):
+			lc.enable(PID)
+		self.assertEqual(frappe.db.get_value(lc.PLUGIN, PID, "status"), "Error")
+
 	def test_dependency_satisfied(self):
 		lc.install(manifest(id="com.acme.plgbase"), "app", APP)
 		res = lc.install(manifest(depends_on={"plugins": {"com.acme.plgbase": ">=1.0.0"}}), "app", APP)

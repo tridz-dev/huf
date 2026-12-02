@@ -207,6 +207,8 @@ def enable(plugin_id: str) -> dict:
 	doc = _plugin_or_throw(plugin_id)
 	if doc.status == "Pending Approval":
 		frappe.throw("Capabilities must be approved before enabling", frappe.ValidationError)
+	if doc.status == "Error":
+		frappe.throw("Plugin is in Error state; fix it (dependencies/compat) and re-sync before enabling", frappe.ValidationError)
 	if check_manifest(json.loads(doc.manifest or "{}")):
 		frappe.throw("Plugin is no longer compatible with this site", frappe.ValidationError)
 	_set_enabled(doc, True)
