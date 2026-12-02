@@ -440,6 +440,7 @@ export function AddContentDialog({
       knowledgeSource={knowledgeSource}
       sourceLabel={sourceLabel}
       items={previewItems ?? []}
+      notPreviewed={accepted.filter((s) => isZip(s.file)).map((s) => s.file.name)}
       busy={busy}
       error={error}
       onBack={() => setPreviewItems(null)}
