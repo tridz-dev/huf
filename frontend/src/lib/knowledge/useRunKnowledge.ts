@@ -43,12 +43,14 @@ function load(runId: string): Promise<RunKnowledge | null> {
 export function useRunKnowledge(runId: string | undefined | null, enabled = true) {
   const [data, setData] = useState<RunKnowledge | null>(null);
   const [loading, setLoading] = useState(false);
+  const [settledFor, setSettledFor] = useState<string | null>(null);
   useEffect(() => {
     if (!runId || !enabled) return;
     let cancelled = false;
     setLoading(true);
-    load(runId).then((k) => { if (!cancelled) setData(k); }).finally(() => { if (!cancelled) setLoading(false); });
+    load(runId).then((k) => { if (!cancelled) setData(k); }).finally(() => { if (!cancelled) { setLoading(false); setSettledFor(runId); } });
     return () => { cancelled = true; };
   }, [runId, enabled]);
-  return { data, loading };
+  /** True once the load for this runId finished, whether it found knowledge, nothing, or failed. */
+  return { data, loading, settled: !!runId && settledFor === runId };
 }

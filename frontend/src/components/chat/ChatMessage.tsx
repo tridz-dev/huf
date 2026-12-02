@@ -97,7 +97,9 @@ export function ChatMessage({
 
     const isBusy = status === 'submitted' || status === 'streaming';
     const runDone = isAssistant && !!runId && message.runStatus !== 'Started' && message.runStatus !== 'Queued';
-    const { data: runKnowledge } = useRunKnowledge(runDone ? runId : undefined);
+    const { data: runKnowledge, settled: knowledgeSettled } = useRunKnowledge(runDone ? runId : undefined);
+    // Hide raw [n] markers only while citations may still arrive; once the load settles (even empty or failed) show the text as is.
+    const citationsPending = !!message.tools?.some((t) => t.name === KNOWLEDGE_SEARCH_TOOL) && (runDone ? !knowledgeSettled : isBusy);
     const handleRegenerate = precedingUserMessage && onRegenerate
         ? () => onRegenerate(precedingUserMessage)
         : undefined;
@@ -275,7 +277,7 @@ export function ChatMessage({
                                 content={message.versions[0]?.content || ''}
                                 messageId={message.versions[0]?.id ?? message.key}
                                 citations={runKnowledge?.citations}
-                                hideMarkers={!runKnowledge && !!message.tools?.some((t) => t.name === KNOWLEDGE_SEARCH_TOOL)}
+                                hideMarkers={citationsPending}
                             />
                             {runDone && runId && <SourcesFooter runId={runId} />}
                         </div>
