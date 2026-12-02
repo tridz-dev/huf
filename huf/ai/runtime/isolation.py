@@ -40,8 +40,8 @@ _PRIVILEGE = {Tier.UNTRUSTED: 0, Tier.RESTRICTED: 1, Tier.TRUSTED: 2}
 TIER_VALUES = tuple(t.value for t in Tier)
 DEFAULT_TIER = Tier.RESTRICTED
 
-PROVIDERS = ("local_python", "ssh", "docker_local", "docker_remote", "desktop")
-IMPLEMENTED_PROVIDERS = ("local_python", "ssh", "docker_local", "docker_remote")
+PROVIDERS = ("local_python", "ssh", "docker_local", "docker_remote", "e2b", "desktop")
+IMPLEMENTED_PROVIDERS = ("local_python", "ssh", "docker_local", "docker_remote", "e2b")
 DEFAULT_PROVIDER = "local_python"
 
 KIND_PYTHON = "python"
@@ -61,6 +61,7 @@ _PROVIDER_CEILING = {
 	"ssh": Tier.TRUSTED,
 	"docker_local": Tier.TRUSTED,
 	"docker_remote": Tier.TRUSTED,
+	"e2b": Tier.TRUSTED,
 	"desktop": Tier.TRUSTED,
 }
 

@@ -12,6 +12,7 @@
   "column_break_ep_general",
   "isolation_tier",
   "provider",
+  "provider_config",
   "approval_mode",
   "filesystem_policy",
   "network_policy",
@@ -155,7 +156,13 @@
    "fieldname": "provider",
    "fieldtype": "Select",
    "label": "Provider",
-   "options": "local_python\nssh\ndocker_local\ndocker_remote\ndesktop"
+   "options": "local_python\nssh\ndocker_local\ndocker_remote\ne2b\ndesktop"
+  },
+  {
+   "description": "Provider-specific JSON config (e2b: template, cpu, memory_mb, storage_mb, idle_timeout_s, cost_limit, cost_per_second).",
+   "fieldname": "provider_config",
+   "fieldtype": "JSON",
+   "label": "Provider Config"
   },
   {
    "fieldname": "runtime_section",

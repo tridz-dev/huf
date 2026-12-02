@@ -166,6 +166,7 @@ def _build_profile_snapshot(profile) -> dict:
 		"isolation_tier": getattr(profile, "isolation_tier", None) or "Restricted",
 		"provider": getattr(profile, "provider", None) or "local_python",
 		"pool": getattr(profile, "pool", None) or None,
+		"provider_config": _parse_json_field(getattr(profile, "provider_config", None), None),
 		"filesystem_policy": profile.filesystem_policy,
 		"network_policy": profile.network_policy or None,
 		"allowed_modules": _parse_json_field(profile.allowed_modules, []),
@@ -626,9 +627,12 @@ def _dispatch(
 
 	from huf.ai.runtime.isolation import KIND_SANDBOX_CONTAINER
 
-	is_container = (getattr(profile, "provider", None) or "") in ("docker_local", "docker_remote")
+	is_container = (getattr(profile, "provider", None) or "") in ("docker_local", "docker_remote", "e2b")
 	if is_container:
-		from huf.ai.runtime.providers.docker_local import provider_enabled
+		if profile.provider == "e2b":
+			from huf.ai.runtime.providers.e2b import provider_enabled
+		else:
+			from huf.ai.runtime.providers.docker_local import provider_enabled
 
 		if not provider_enabled():
 			frappe.throw("The container provider is disabled on this site.", frappe.PermissionError)
@@ -1163,7 +1167,7 @@ def _run_job(
 
 	try:
 		container_provider = (profile_snapshot or {}).get("provider")
-		if container_provider in ("docker_local", "docker_remote"):
+		if container_provider in ("docker_local", "docker_remote", "e2b"):
 			if flow_ref or inputs:
 				# Container provider has no input/result channel: fail closed, never drop silently.
 				from huf.ai.runtime.providers import ProviderError
@@ -1221,6 +1225,7 @@ def _run_in_provider(
 		allowed_modules=allowed_modules,
 		network_policy=snapshot.get("network_policy"),
 		needs_broker=bool(snapshot.get("permissions")),
+		provider_config=snapshot.get("provider_config"),
 	)
 	return get_provider(provider_name).run(request)
 

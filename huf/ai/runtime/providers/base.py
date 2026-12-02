@@ -34,6 +34,8 @@ class SandboxRequest:
 	needs_broker: bool = False
 	# Remote providers (T01-PR11): name of the ``SSH Connection`` to run on.
 	target: str | None = None
+	# Provider-specific validated config (T01-PR15), e.g. E2B template / cost_limit.
+	provider_config: dict | None = None
 
 
 @dataclass(frozen=True)

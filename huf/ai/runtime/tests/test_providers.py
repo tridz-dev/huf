@@ -26,7 +26,7 @@ IMAGE = "python:3.12-slim"
 class TestRegistry(unittest.TestCase):
 	def test_lists_capabilities(self):
 		caps = list_providers()
-		self.assertEqual(set(caps), {"local_python", "ssh", "docker_local", "docker_remote"})
+		self.assertEqual(set(caps), {"local_python", "ssh", "docker_local", "docker_remote", "e2b"})
 		self.assertEqual(caps["docker_local"]["max_tier"], "Untrusted")
 		self.assertTrue(caps["docker_local"]["network_isolation"])
 		self.assertEqual(caps["local_python"]["max_tier"], "Restricted")

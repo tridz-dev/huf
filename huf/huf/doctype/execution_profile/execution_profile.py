@@ -49,6 +49,13 @@ class ExecutionProfile(Document):
 				_("Provider {0} cannot run an Untrusted profile.").format(self.provider),
 				frappe.ValidationError,
 			)
+		if self.provider == "e2b":
+			from huf.ai.runtime.providers import e2b
+
+			try:
+				e2b.validate_profile(self.get("provider_config"), self.network_policy)
+			except e2b.ProviderError as exc:
+				frappe.throw(_(str(exc)), frappe.ValidationError)
 		raw = self.required_capabilities
 		if raw and not isinstance(raw, list):
 			try:
