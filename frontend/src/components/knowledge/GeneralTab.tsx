@@ -198,7 +198,7 @@ export function GeneralTab({ form, providers = [] }: GeneralTabProps) {
                 <FormItem>
                   <FormLabel>Vector dimension</FormLabel>
                   <FormControl>
-                    <ClearableNumberInput name={field.name} placeholder="1536" value={field.value} onChange={field.onChange} />
+                    <ClearableNumberInput ref={field.ref} onBlur={field.onBlur} name={field.name} placeholder="1536" value={field.value} onChange={field.onChange} />
                   </FormControl>
                   <FormDescription>Must match the embedding model output dimensionality</FormDescription>
                   <FormMessage />
@@ -293,7 +293,7 @@ export function GeneralTab({ form, providers = [] }: GeneralTabProps) {
                     <FormItem>
                       <FormLabel>Chroma port</FormLabel>
                       <FormControl>
-                        <ClearableNumberInput name={field.name} placeholder="8000" value={field.value} onChange={field.onChange} />
+                        <ClearableNumberInput ref={field.ref} onBlur={field.onBlur} name={field.name} placeholder="8000" value={field.value} onChange={field.onChange} />
                       </FormControl>
                       <FormDescription>Port of the Chroma server</FormDescription>
                       <FormMessage />
@@ -439,7 +439,7 @@ export function GeneralTab({ form, providers = [] }: GeneralTabProps) {
                     <FormItem>
                       <FormLabel>Port</FormLabel>
                       <FormControl>
-                        <ClearableNumberInput name={field.name} placeholder="5432" value={field.value} onChange={field.onChange} />
+                        <ClearableNumberInput ref={field.ref} onBlur={field.onBlur} name={field.name} placeholder="5432" value={field.value} onChange={field.onChange} />
                       </FormControl>
                       <FormMessage />
                     </FormItem>

@@ -320,5 +320,6 @@ def retry_failed_inputs(knowledge_source: str | None = None, inputs=None, confir
 			doc.queue_processing()
 			queued.append(row)
 		except Exception as e:  # noqa: BLE001
+			frappe.log_error(title="Knowledge retry failed", message=frappe.get_traceback())
 			failed.append({"name": row, "error": friendly_reason(str(e))})
 	return {"queued": queued, "failed": failed}
