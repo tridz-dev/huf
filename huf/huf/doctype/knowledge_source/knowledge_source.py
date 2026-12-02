@@ -138,13 +138,13 @@ class KnowledgeSource(Document):
 
 	def on_trash(self):
 		# Frappe runs on_trash BEFORE the link check: stay non-destructive, only snapshot.
-		from huf.ai.knowledge.teardown import snapshot_teardown
+		from huf.ai.knowledge.sources.teardown import snapshot_teardown
 
 		self.flags.teardown_snapshot = snapshot_teardown(self)
 
 	def after_delete(self):
 		# Reached only once the delete is certain (links checked, row removed).
-		from huf.ai.knowledge.teardown import delete_dependents, delete_index_file, run_teardown
+		from huf.ai.knowledge.sources.teardown import delete_dependents, delete_index_file, run_teardown
 
 		delete_dependents(self.name)
 		delete_index_file(self)
@@ -153,7 +153,7 @@ class KnowledgeSource(Document):
 			run_teardown(snapshot)
 
 	def after_rename(self, old, new, merge=False):
-		from huf.ai.knowledge.teardown import rename_local_storage
+		from huf.ai.knowledge.sources.teardown import rename_local_storage
 
 		rename_local_storage(old, new)
 

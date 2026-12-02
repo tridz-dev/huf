@@ -40,9 +40,7 @@ def get_embedding_options() -> dict:
 		if names
 		else []
 	)
-	from huf.ai.knowledge.embedding_model_id import effective_embedding_model
-
-	from huf.ai.knowledge.embedding_model_id import EmbeddingModelError
+	from huf.ai.knowledge.ingestion.embedding_model_id import EmbeddingModelError, effective_embedding_model
 
 	by_name = {p["name"]: p for p in providers}
 	usable = []
