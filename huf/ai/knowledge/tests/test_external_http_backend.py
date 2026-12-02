@@ -355,3 +355,35 @@ class TestExternalHTTPSourceIntegration(_ServerCase):
 			{"doctype": "Knowledge Source", "source_name": self.NAME + " fts", "knowledge_type": "sqlite_fts"}
 		).insert()
 		self.assertEqual(other.status, "Pending")
+
+
+class TestExternalHTTPReadOnlyInputs(_ServerCase):
+	def test_knowledge_input_rejected_for_read_only_source(self):
+		import json as _json
+
+		src = frappe.get_doc(
+			{
+				"doctype": "Knowledge Source",
+				"source_name": "ro-ext-http-test",
+				"knowledge_type": "external_http",
+				"advanced_config": _json.dumps(
+					{
+						"endpoint_url": "https://example.com/search",
+						"request_template": {"query": "{query}"},
+						"response_mapping": {"results": "$.r", "content": "$.t"},
+					}
+				),
+			}
+		).insert(ignore_permissions=True)
+		try:
+			with self.assertRaises(frappe.ValidationError):
+				frappe.get_doc(
+					{
+						"doctype": "Knowledge Input",
+						"knowledge_source": src.name,
+						"input_type": "Text",
+						"text": "hello",
+					}
+				).insert(ignore_permissions=True)
+		finally:
+			frappe.delete_doc("Knowledge Source", src.name, force=True, ignore_permissions=True)

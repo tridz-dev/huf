@@ -10,6 +10,7 @@ from frappe import _
 
 class KnowledgeInput(Document):
 	def validate(self):
+		self.validate_source_writable()
 		self.validate_input()
 		self.validate_metadata()
 		self.compute_source_hash()
@@ -30,6 +31,13 @@ class KnowledgeInput(Document):
 		import json
 
 		self.metadata_json = json.dumps(clean, sort_keys=True, default=str)
+
+	def validate_source_writable(self):
+		"""Read-only sources (e.g. external_http) hold no local content, so inputs make no sense."""
+		if not self.knowledge_source or not self.is_new():
+			return
+		if frappe.db.get_value("Knowledge Source", self.knowledge_source, "knowledge_type") == "external_http":
+			frappe.throw(_("External HTTP knowledge sources are read-only; content is managed by the remote service"))
 
 	def validate_input(self):
 		if self.input_type == "File" and not self.file:
