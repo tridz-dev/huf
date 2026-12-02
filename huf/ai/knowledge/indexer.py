@@ -9,7 +9,7 @@ from frappe.utils import now_datetime
 
 from .backends import get_backend
 from .chunkers.sentence import chunk_text
-from . import reindex_on_edit
+from .lifecycle import reindex_on_edit
 from .ingestion import direct as direct_ingestion
 from .ingestion.ocr import apply_ocr_fallback, has_text
 from .pages import chunk_metadata

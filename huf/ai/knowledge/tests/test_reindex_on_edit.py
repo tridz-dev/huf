@@ -4,7 +4,7 @@ import types
 import unittest
 from unittest.mock import MagicMock, patch
 
-from huf.ai.knowledge import reindex_on_edit as r
+from huf.ai.knowledge.lifecycle import reindex_on_edit as r
 
 
 def _doc(before, **now):

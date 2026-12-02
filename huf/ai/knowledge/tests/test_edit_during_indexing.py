@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import frappe as real_frappe
 
 from huf.ai.knowledge import indexer
-from huf.ai.knowledge import reindex_on_edit as r
+from huf.ai.knowledge.lifecycle import reindex_on_edit as r
 
 
 class FakeCache:

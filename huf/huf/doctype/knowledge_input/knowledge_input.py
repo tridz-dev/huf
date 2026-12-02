@@ -7,7 +7,7 @@ import frappe
 from frappe.model.document import Document
 from frappe import _
 
-from huf.ai.knowledge.reindex_on_edit import mark_updating, queue_if_edited
+from huf.ai.knowledge.lifecycle.reindex_on_edit import mark_updating, queue_if_edited
 
 
 class KnowledgeInput(Document):
