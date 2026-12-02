@@ -27,7 +27,9 @@
   "error_message",
   "scan_status",
   "scan_signature",
-  "scanned_at"
+  "scanned_at",
+  "pipeline_config_hash",
+  "stage_trace"
  ],
  "fields": [
   {
@@ -179,6 +181,21 @@
    "label": "Status",
    "options": "Pending\nProcessing\nIndexed\nError\nSkipped",
    "read_only": 1
+  },
+  {
+   "fieldname": "pipeline_config_hash",
+   "fieldtype": "Data",
+   "label": "Pipeline Config Hash",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "stage_trace",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "label": "Stage Trace",
+   "read_only": 1,
+   "no_copy": 1
   }
  ],
  "index_web_pages_for_search": 1,

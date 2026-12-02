@@ -117,31 +117,11 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 					frappe.db.commit()
 				return quarantined
 
-			# Extract text
-			extracted = _extract_text(doc)
-
-			# Chunk text
-			chunks = chunk_text(
-				text=extracted.text,
-				chunk_size=source.chunk_size or 512,
-				chunk_overlap=source.chunk_overlap or 50,
-			)
-
-			# Prepare chunk data
-			chunk_data = []
-			for chunk in chunks:
-				chunk_data.append(
-					{
-						"input_id": doc.name,
-						"input_type": doc.input_type,
-						"source_title": (doc.get("title") or "").strip() or extracted.title or doc.file_name,
-						"chunk_index": chunk.chunk_index,
-						"text": chunk.text,
-						"char_start": chunk.char_start,
-						"char_end": chunk.char_end,
-						"metadata": chunk_metadata(extracted.metadata, chunk.char_start, chunk.char_end),
-					}
-				)
+			# Run the ingestion pipeline (extract -> preprocess -> chunk -> enrich).
+			# With no configured stages this is the legacy extract + chunk flow.
+			pdoc, config_hash = _run_ingestion_pipeline(doc, source)
+			extracted = pdoc  # exposes .character_count like the old ExtractedText
+			chunk_data = _build_chunk_data(doc, pdoc)
 
 			# Initialize backend and add chunks
 			backend_class = get_backend(source.knowledge_type)
@@ -160,6 +140,8 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 			doc.character_count = extracted.character_count
 			doc.processed_at = now_datetime()
 			doc.error_message = None
+			doc.pipeline_config_hash = config_hash
+			doc.stage_trace = json.dumps(pdoc.trace)
 			doc.save(ignore_permissions=True)
 
 			# Update source stats
@@ -192,6 +174,8 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 		doc.reload()
 		doc.status = "Error"
 		doc.error_message = str(e)[:500]
+		if getattr(e, "trace", None):
+			doc.stage_trace = json.dumps(e.trace)
 		doc.save(ignore_permissions=True)
 
 		source.reload()
@@ -314,6 +298,55 @@ def rebuild_knowledge_index(knowledge_source: str) -> dict:
 			"status": "error",
 			"error": str(e),
 		}
+
+
+def _run_ingestion_pipeline(doc, source):
+	"""Execute the source's configured stages. Returns ``(PipelineDoc, config_hash)``."""
+	from .pipeline.base import PipelineChunk, StageContext
+	from .pipeline.runner import compute_pipeline_hash, resolve_stages, run_pipeline
+
+	chunk_size = source.chunk_size or 512
+	chunk_overlap = source.chunk_overlap or 50
+	specs = resolve_stages(getattr(source, "pipeline_stages", None))
+	ctx = StageContext(source=source, input_doc=doc, chunk_size=chunk_size, chunk_overlap=chunk_overlap)
+
+	def default_extract(pdoc):
+		extracted = _extract_text(doc)
+		pdoc.text = extracted.text
+		pdoc.title = extracted.title
+		pdoc.metadata = extracted.metadata
+		pdoc.character_count = extracted.character_count
+
+	def default_chunk(pdoc):
+		for chunk in chunk_text(text=pdoc.text, chunk_size=chunk_size, chunk_overlap=chunk_overlap):
+			pdoc.chunks.append(
+				PipelineChunk(chunk.text, chunk.chunk_index, chunk.char_start, chunk.char_end)
+			)
+
+	pdoc = run_pipeline(specs, ctx, default_extract, default_chunk)
+	return pdoc, compute_pipeline_hash(specs, chunk_size, chunk_overlap)
+
+
+def _build_chunk_data(doc, pdoc) -> list[dict]:
+	title = (doc.get("title") or "").strip() or pdoc.title or doc.file_name
+	chunk_data = []
+	for chunk in pdoc.chunks:
+		metadata = chunk_metadata(pdoc.metadata, chunk.char_start, chunk.char_end)
+		if chunk.metadata:
+			metadata = {**(metadata or {}), **chunk.metadata}
+		chunk_data.append(
+			{
+				"input_id": doc.name,
+				"input_type": doc.input_type,
+				"source_title": title,
+				"chunk_index": chunk.chunk_index,
+				"text": chunk.text,
+				"char_start": chunk.char_start,
+				"char_end": chunk.char_end,
+				"metadata": metadata,
+			}
+		)
+	return chunk_data
 
 
 def _scan_before_extract(doc) -> dict | None:

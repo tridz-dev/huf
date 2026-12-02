@@ -23,7 +23,16 @@ class KnowledgeSource(Document):
 		self.validate_vector_settings()
 		self.validate_pgvector_settings()
 		self.validate_rerank_settings()
+		self.validate_pipeline_stages()
 		self._warn_if_embedding_changed()
+
+	def validate_pipeline_stages(self):
+		from huf.ai.knowledge.pipeline.runner import source_pipeline_hash
+
+		try:
+			self.pipeline_version = source_pipeline_hash(self)
+		except ValueError as exc:
+			frappe.throw(_("Invalid ingestion pipeline: {0}").format(exc))
 
 	def set_defaults(self):
 		if not self.chunk_size:

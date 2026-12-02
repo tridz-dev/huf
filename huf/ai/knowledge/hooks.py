@@ -29,6 +29,11 @@ def on_knowledge_source_updated(doc, method):
 		if old_doc.chunk_size != doc.chunk_size or old_doc.chunk_overlap != doc.chunk_overlap:
 			# Chunking changed - suggest rebuild
 			frappe.msgprint("Chunking settings changed. Consider rebuilding the index.", alert=True)
+		elif (old_doc.get("pipeline_version") or "") != (doc.get("pipeline_version") or ""):
+			frappe.msgprint(
+				"Ingestion pipeline changed. Existing documents are flagged stale; consider rebuilding the index.",
+				alert=True,
+			)
 
 
 def on_knowledge_source_deleted(doc, method):
