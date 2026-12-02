@@ -198,3 +198,19 @@ def test_stream_run_events_resume_header(make):
     ev = list(c.runs.stream_events("r1", after="4"))[0]
     assert ev.id == "5" and ev.type == "run.completed"
     assert rec.requests[0].headers["last-event-id"] == "4"
+
+
+def test_path_ids_are_percent_encoded():
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.raw_path.decode())
+        return httpx.Response(200, json={"data": {}})
+
+    from huf_sdk import Huf
+    c = Huf("https://x.test", api_key="k", transport=httpx.MockTransport(handler))
+    try:
+        c.runs.get("../me")
+    except Exception:
+        pass
+    assert seen[0] == "/huf/api/v1/runs/..%2Fme"

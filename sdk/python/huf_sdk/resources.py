@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
 from . import models as m
-from ._core import to_model
+from ._core import seg, to_model
 from .errors import HufStreamError
 from .streaming import FAILURE_TYPES, StreamEvent
 
@@ -27,7 +27,7 @@ def _raise_on_failure(ev: StreamEvent) -> None:
 class Agents:
     def __init__(self, c): self._c = c
     def list(self) -> m.AgentList: return to_model(m.AgentList, self._c._request("GET", "/agents"))
-    def get(self, agent_id: str) -> m.Agent: return to_model(m.Agent, self._c._request("GET", f"/agents/{agent_id}"))
+    def get(self, agent_id: str) -> m.Agent: return to_model(m.Agent, self._c._request("GET", f"/agents/{seg(agent_id)}"))
 
 
 class Conversations:
@@ -41,16 +41,16 @@ class Conversations:
         return to_model(m.Conversation, self._c._request("POST", "/conversations", json=body))
 
     def get(self, conversation_id: str) -> m.Conversation:
-        return to_model(m.Conversation, self._c._request("GET", f"/conversations/{conversation_id}"))
+        return to_model(m.Conversation, self._c._request("GET", f"/conversations/{seg(conversation_id)}"))
 
     def messages(self, conversation_id: str) -> m.MessageList:
-        return to_model(m.MessageList, self._c._request("GET", f"/conversations/{conversation_id}/messages"))
+        return to_model(m.MessageList, self._c._request("GET", f"/conversations/{seg(conversation_id)}/messages"))
 
 
 class Runs:
     def __init__(self, c): self._c = c
 
-    def get(self, run_id: str) -> m.Run: return to_model(m.Run, self._c._request("GET", f"/runs/{run_id}"))
+    def get(self, run_id: str) -> m.Run: return to_model(m.Run, self._c._request("GET", f"/runs/{seg(run_id)}"))
 
     def list_page(self, *, agent_id=None, status=None, since=None, limit=None, cursor=None) -> m.RunList:
         params = {"agent_id": agent_id, "status": status, "since": since, "limit": limit, "cursor": cursor}
@@ -67,18 +67,18 @@ class Runs:
                 return
 
     def events(self, run_id: str, after: str | None = None) -> m.RunEventList:
-        return to_model(m.RunEventList, self._c._request("GET", f"/runs/{run_id}/events", params={"after": after}))
+        return to_model(m.RunEventList, self._c._request("GET", f"/runs/{seg(run_id)}/events", params={"after": after}))
 
     def stream_events(self, run_id: str, after: str | None = None) -> Iterator[StreamEvent]:
         headers = {"Last-Event-ID": after} if after else None
-        yield from self._c._stream("GET", f"/runs/{run_id}/events", headers=headers)
+        yield from self._c._stream("GET", f"/runs/{seg(run_id)}/events", headers=headers)
 
-    def cancel(self, run_id: str) -> m.Run: return to_model(m.Run, self._c._request("POST", f"/runs/{run_id}/cancel"))
+    def cancel(self, run_id: str) -> m.Run: return to_model(m.Run, self._c._request("POST", f"/runs/{seg(run_id)}/cancel"))
 
     def resume(self, run_id: str, *, decision: str | None = None, approval_id: str | None = None,
                input: dict | str | None = None) -> m.Run:
         body = {k: v for k, v in {"decision": decision, "approval_id": approval_id, "input": input}.items() if v is not None}
-        return to_model(m.Run, self._c._request("POST", f"/runs/{run_id}/resume", json=body))
+        return to_model(m.Run, self._c._request("POST", f"/runs/{seg(run_id)}/resume", json=body))
 
 
 class Responses:
@@ -99,7 +99,7 @@ class Responses:
 class AsyncAgents:
     def __init__(self, c): self._c = c
     async def list(self) -> m.AgentList: return to_model(m.AgentList, await self._c._request("GET", "/agents"))
-    async def get(self, agent_id: str) -> m.Agent: return to_model(m.Agent, await self._c._request("GET", f"/agents/{agent_id}"))
+    async def get(self, agent_id: str) -> m.Agent: return to_model(m.Agent, await self._c._request("GET", f"/agents/{seg(agent_id)}"))
 
 
 class AsyncConversations:
@@ -113,16 +113,16 @@ class AsyncConversations:
         return to_model(m.Conversation, await self._c._request("POST", "/conversations", json=body))
 
     async def get(self, conversation_id: str) -> m.Conversation:
-        return to_model(m.Conversation, await self._c._request("GET", f"/conversations/{conversation_id}"))
+        return to_model(m.Conversation, await self._c._request("GET", f"/conversations/{seg(conversation_id)}"))
 
     async def messages(self, conversation_id: str) -> m.MessageList:
-        return to_model(m.MessageList, await self._c._request("GET", f"/conversations/{conversation_id}/messages"))
+        return to_model(m.MessageList, await self._c._request("GET", f"/conversations/{seg(conversation_id)}/messages"))
 
 
 class AsyncRuns:
     def __init__(self, c): self._c = c
 
-    async def get(self, run_id: str) -> m.Run: return to_model(m.Run, await self._c._request("GET", f"/runs/{run_id}"))
+    async def get(self, run_id: str) -> m.Run: return to_model(m.Run, await self._c._request("GET", f"/runs/{seg(run_id)}"))
 
     async def list_page(self, *, agent_id=None, status=None, since=None, limit=None, cursor=None) -> m.RunList:
         params = {"agent_id": agent_id, "status": status, "since": since, "limit": limit, "cursor": cursor}
@@ -139,20 +139,20 @@ class AsyncRuns:
                 return
 
     async def events(self, run_id: str, after: str | None = None) -> m.RunEventList:
-        return to_model(m.RunEventList, await self._c._request("GET", f"/runs/{run_id}/events", params={"after": after}))
+        return to_model(m.RunEventList, await self._c._request("GET", f"/runs/{seg(run_id)}/events", params={"after": after}))
 
     async def stream_events(self, run_id: str, after: str | None = None) -> AsyncIterator[StreamEvent]:
         headers = {"Last-Event-ID": after} if after else None
-        async for ev in self._c._stream("GET", f"/runs/{run_id}/events", headers=headers):
+        async for ev in self._c._stream("GET", f"/runs/{seg(run_id)}/events", headers=headers):
             yield ev
 
     async def cancel(self, run_id: str) -> m.Run:
-        return to_model(m.Run, await self._c._request("POST", f"/runs/{run_id}/cancel"))
+        return to_model(m.Run, await self._c._request("POST", f"/runs/{seg(run_id)}/cancel"))
 
     async def resume(self, run_id: str, *, decision: str | None = None, approval_id: str | None = None,
                      input: dict | str | None = None) -> m.Run:
         body = {k: v for k, v in {"decision": decision, "approval_id": approval_id, "input": input}.items() if v is not None}
-        return to_model(m.Run, await self._c._request("POST", f"/runs/{run_id}/resume", json=body))
+        return to_model(m.Run, await self._c._request("POST", f"/runs/{seg(run_id)}/resume", json=body))
 
 
 class AsyncResponses:

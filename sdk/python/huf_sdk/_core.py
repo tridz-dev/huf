@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 import re
 import uuid
+from urllib.parse import quote
 from typing import Any
 
 from . import models
@@ -21,6 +22,11 @@ MAX_RETRY_AFTER = 60.0
 
 def build_url(path: str) -> str:
     return f"{PREFIX}{path}"
+
+
+def seg(value: str) -> str:
+    """Percent-encode one path segment so ids cannot alter the route."""
+    return quote(str(value), safe="")
 
 
 def default_headers(api_key: str | None) -> dict[str, str]:
