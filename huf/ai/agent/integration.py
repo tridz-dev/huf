@@ -2257,6 +2257,9 @@ def _execute_agent_run(
         """
 
         # Inject knowledge context if available
+        if knowledge_context and knowledge_context.get("skipped_sources"):
+            run_doc.db_set("knowledge_sources_skipped", json.dumps(knowledge_context["skipped_sources"]))
+
         if knowledge_context and knowledge_context.get("context_text"):
             enhanced_prompt = inject_knowledge_context(base_prompt, knowledge_context)
 
@@ -4014,6 +4017,9 @@ async def _run_agent_stream_impl(
             Current user message:
             {prompt}
         """
+
+        if knowledge_context and knowledge_context.get("skipped_sources"):
+            run_doc.db_set("knowledge_sources_skipped", json.dumps(knowledge_context["skipped_sources"]))
 
         if knowledge_context and knowledge_context.get("context_text"):
             enhanced_prompt = inject_knowledge_context(base_prompt, knowledge_context)

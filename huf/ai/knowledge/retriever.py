@@ -152,7 +152,7 @@ def get_mandatory_knowledge(agent_name: str) -> List[Dict[str, Any]]:
 	
 	mandatory_sources = []
 	for ak in agent.get("agent_knowledge", []):
-		if ak.mode == "Mandatory":
+		if ak.mode == "Mandatory" and ak.get("enabled", 1):
 			mandatory_sources.append({
 				"knowledge_source": ak.knowledge_source,
 				"priority": ak.priority or 0,
@@ -176,7 +176,7 @@ def get_optional_knowledge(agent_name: str) -> List[Dict[str, Any]]:
 	
 	optional_sources = []
 	for ak in agent.get("agent_knowledge", []):
-		if ak.mode == "Optional":
+		if ak.mode == "Optional" and ak.get("enabled", 1):
 			optional_sources.append({
 				"knowledge_source": ak.knowledge_source,
 				"priority": ak.priority or 0,

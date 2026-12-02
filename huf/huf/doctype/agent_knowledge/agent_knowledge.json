@@ -7,6 +7,7 @@
     "engine": "InnoDB",
     "field_order": [
         "knowledge_source",
+        "enabled",
         "mode",
         "priority",
         "max_chunks",
@@ -21,6 +22,14 @@
             "label": "Knowledge Source",
             "options": "Knowledge Source",
             "reqd": 1
+        },
+        {
+            "default": "1",
+            "description": "Turn off to keep the link but stop the agent using this source.",
+            "fieldname": "enabled",
+            "fieldtype": "Check",
+            "in_list_view": 1,
+            "label": "Enabled"
         },
         {
             "default": "Optional",

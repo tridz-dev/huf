@@ -1,3 +1,5 @@
+import { SourceMention } from '@/components/knowledge/mention/SourceMention';
+import { useAgentKnows } from '@/components/knowledge/mention/useAgentKnows';
 import { useState, useRef, useEffect, useCallback, useImperativeHandle, forwardRef } from "react";
 import { toast } from "sonner";
 import { ArrowUp, Mic, MicOff, Phone, PhoneOff, Plus, Square } from "lucide-react";
@@ -37,6 +39,7 @@ const RUN_RESPONSE_TIMEOUT_MS = 180_000;
 
 export interface ChatInputHandle {
     send(text: string): Promise<void>;
+    insertText(text: string): void;
 }
 
 interface ChatInputProps {
@@ -111,6 +114,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     // has its own job and is untouched by this.
     const abortControllerRef = useRef<AbortController | null>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const knownSources = useAgentKnows(agentName);
     const isAudioRecordingFlowRef = useRef(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     // Hang guard refs (see RUN_RESPONSE_TIMEOUT_MS): the pending bubble
@@ -511,6 +515,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
     useImperativeHandle(ref, () => ({
         send: sendTextMessage,
+        insertText: (t) => { setMessage((m) => (m ? `${m.trimEnd()} ` : '') + t); textareaRef.current?.focus(); },
     }));
 
     const { canStop, handleStop } = useRunStop({
@@ -1150,6 +1155,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     "rounded-chat-bubble border border-input bg-panel",
                     artifactPaneOpen && "px-[12px] py-[10px]"
                 )}>
+                    {!voiceOnly && <SourceMention textareaRef={textareaRef} value={message} onChange={setMessage} sources={knownSources} />}
                     {!voiceOnly && <textarea
                         ref={textareaRef}
                         value={message}

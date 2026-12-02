@@ -79,6 +79,10 @@ function KnowledgeSourcesPage() {
   const filtered = !!search || health !== 'all';
   const reset = reload;
 
+  // `/knowledge?q=...` (command palette `/knowledge <query>`) opens the library already filtered.
+  const urlQuery = searchParams.get('q');
+  useEffect(() => { if (urlQuery) setSearchInput(urlQuery); }, [urlQuery]);
+
   const toggleDisabled = async (src: KnowledgeSourceDoc) => {
     try {
       await updateKnowledgeSource(src.name, { disabled: src.disabled ? 0 : 1 });
