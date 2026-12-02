@@ -40,8 +40,50 @@ _GENERIC = "We could not read this file."
 _GENERIC_SOURCE = "Search is unavailable. Open the source to see why."
 
 
+SEARCH_AUTH = "The search store rejected the API key. Check the key in Settings."
+SEARCH_NOT_FOUND = "The search index was not found. Rebuild the search index."
+SEARCH_UNREACHABLE = "The search store is not reachable right now."
+SEARCH_BUSY = "The search store is busy. Try again in a moment."
+SEARCH_FAILED = "This source could not be searched right now. Try again in a moment."
+SEARCH_REASONS = frozenset({SEARCH_AUTH, SEARCH_NOT_FOUND, SEARCH_UNREACHABLE, SEARCH_BUSY, SEARCH_FAILED, DIMENSION_MISMATCH})
+
+# (pattern, reason) for a failed search, checked in order. Never echo the raw text.
+_SEARCH_PATTERNS: list[tuple[str, str]] = [
+	(
+		r"\b(401|403)\b|unauthori[sz]ed|forbidden|permission denied|authentication|invalid[^.]{0,20}(api )?key|"
+		r"api[ _]key[^.]{0,20}(not valid|invalid|revoked|expired)|api_key_invalid",
+		SEARCH_AUTH,
+	),
+	(r"\b429\b|rate limit|too many requests|quota|resource.?exhausted", SEARCH_BUSY),
+	(r"dimension|expects \d+|vector size|assertionerror", DIMENSION_MISMATCH),
+	(
+		r"connection (refused|reset|error)|unreachable|could not connect|failed to connect|timed out|timeout|"
+		r"name or service|max retries|network|unavailable|grpc|ssl|reset by peer",
+		SEARCH_UNREACHABLE,
+	),
+	(r"\b404\b|not found|does not exist|no such (index|collection|model)|index_not_found|notfounderror", SEARCH_NOT_FOUND),
+]
+
+
+def search_reason(exc: BaseException | str) -> str:
+	"""Plain reason a search failed. The one mapper for search, the agent tool and the library card."""
+	text = exc if isinstance(exc, str) else f"{type(exc).__name__} {exc}"
+	low = text.lower()
+	sizes = _SIZES.search(low)
+	if sizes:
+		return friendly_reason(low)
+	for pattern, reason in _SEARCH_PATTERNS:
+		if re.search(pattern, low):
+			return reason
+	if isinstance(exc, (ConnectionError, TimeoutError, OSError)):  # noqa: UP038
+		return SEARCH_UNREACHABLE
+	return SEARCH_FAILED
+
+
 def friendly_reason(raw: str | None, *, source: bool = False) -> str:
 	"""Map a raw error message to a short sentence a person can act on."""
+	if raw in SEARCH_REASONS:
+		return raw
 	text = (raw or "").lower()
 	sizes = _SIZES.search(text)
 	if sizes:

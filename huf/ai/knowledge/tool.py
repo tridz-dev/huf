@@ -179,7 +179,9 @@ def handle_knowledge_search(
 				filters = None
 
 		min_score, mode = _agent_search_settings(agent_name, target_sources)
+		search_errors: list = []
 		results = _knowledge_search(
+			errors_out=search_errors,
 			query=query,
 			knowledge_sources=target_sources,
 			top_k=top_k,
@@ -194,7 +196,7 @@ def handle_knowledge_search(
 				msg = f"No relevant results found for your query in '{knowledge_source}'."
 			else:
 				msg = f"No relevant results found for your query across sources: {', '.join(target_sources)}."
-			diagnostics = get_search_diagnostics(target_sources)
+			diagnostics = get_search_diagnostics(target_sources, errored={e["source"]: e["reason"] for e in search_errors})
 			if diagnostics:
 				diag = diagnostics[0]
 				if diag.get("reason"):

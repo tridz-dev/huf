@@ -47,7 +47,7 @@ def get_search_diagnostics(source_names: List[str], errored=()) -> List[Dict[str
 			elif not frappe.has_permission("Knowledge Source", "read", source_name):
 				reason = _("permission denied (requires read access to Knowledge Source)")
 			elif source_name in errored:
-				reason = _("search failed for this source (see Error Log)")
+				reason = (errored.get(source_name) if isinstance(errored, dict) else None) or _("search failed for this source (see Error Log)")
 			elif (source.get("total_chunks") or 0) > 0:
 				reason = _("no passage matched this query and its filters (the index has {0} chunks)").format(
 					source.get("total_chunks")
@@ -109,12 +109,14 @@ def run_search(
 	dropped_by_filter = 0
 
 	for source_name in sources:
+		flagged = False
 		info = {"source": source_name, "hits": 0, "skipped": None, "latency_ms": 0, "mode_applied": None, "mode_note": None}
 		per_source.append(info)
 		t0 = time.monotonic()
 		try:
 			source = frappe.get_doc("Knowledge Source", source_name)
-			if source.status != "Ready":
+			flagged = search_health.is_search_flagged(source)
+			if source.status != "Ready" and not flagged:
 				info["skipped"] = "not_ready"
 				continue
 			if source.disabled:
@@ -152,7 +154,7 @@ def run_search(
 					excluded.append(row)
 				else:
 					kept.append(row)
-			search_health.record_success(source_name)
+			search_health.record_success(source_name, flagged)
 		except (frappe.DoesNotExistError, frappe.ValidationError):
 			info["skipped"] = "missing"
 		except Exception as exc:
@@ -161,7 +163,7 @@ def run_search(
 			errors.append({"source": source_name, "reason": info["error"]})
 			frappe.log_error(title=frappe.get_traceback(), message=f"Knowledge search error for {source_name}")
 			try:
-				search_health.record_failure(source_name)
+				search_health.record_failure(source_name, info["error"])
 			except Exception:
 				frappe.log_error(title=frappe.get_traceback(), message=f"Search health update failed for {source_name}")
 		finally:
@@ -197,6 +199,7 @@ def _knowledge_search(
 	mode=None,
 	agent: str | None = None,
 	log: bool = True,
+	errors_out: list | None = None,
 ) -> list[dict[str, Any]]:
 	"""Internal search used by the agent tool and adapters (trusted callers only).
 
@@ -220,6 +223,8 @@ def _knowledge_search(
 	)
 	if log:
 		_log_outcome(query, outcome, top_k, min_score, agent)
+	if errors_out is not None:
+		errors_out.extend(outcome["errors"])
 	return outcome["results"]
 
 

@@ -276,7 +276,7 @@ def test_search(
 		out[key] = _add_input_info(out[key], knowledge_source)
 	if not int(detailed) and out.get("errors") and not out["results"]:
 		# A failed search must not read as "no results": the plain list has no room for errors.
-		frappe.throw(_("This source could not be searched ({0}). Nothing matched.").format(out["errors"][0]["reason"]))
+		frappe.throw(_("This source could not be searched. {0}").format(out["errors"][0]["reason"]))
 	return out if int(detailed) else out["results"]
 
 

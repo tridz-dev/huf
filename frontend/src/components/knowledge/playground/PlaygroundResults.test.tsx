@@ -61,9 +61,9 @@ describe('PlaygroundResults', () => {
   });
 
   it('says the source could not be searched instead of showing the empty state', () => {
-    const run = { ...response([], []), errors: [{ source: 'KS', reason: 'the search store is unreachable' }] };
+    const run = { ...response([], []), errors: [{ source: 'KS', reason: 'The search store rejected the API key. Check the key in Settings.' }] };
     render(<PlaygroundResults {...base} minScore={null} run={run} />);
-    expect(screen.getByTestId('search-error')).toHaveTextContent('This source could not be searched (the search store is unreachable). Nothing matched.');
+    expect(screen.getByTestId('search-error')).toHaveTextContent('This source could not be searched. The search store rejected the API key. Check the key in Settings.');
     expect(screen.queryByTestId('no-results')).toBeNull();
   });
 });

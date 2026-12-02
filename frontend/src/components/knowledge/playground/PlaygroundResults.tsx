@@ -88,7 +88,7 @@ export function PlaygroundResults({ run, running, error, minScore, mode, marks, 
       </div>
       {run.errors?.map((e) => (
         <p key={e.source} role="alert" className="mb-2 text-ui-text text-destructive" data-testid="search-error">
-          {run.errors && run.errors.length > 1 ? `${e.source}: ` : ''}This source could not be searched ({e.reason}). Nothing matched.
+          {run.errors && run.errors.length > 1 ? `${e.source}: ` : ''}This source could not be searched. {e.reason}
         </p>
       ))}
       {run.results.length === 0 && run.excluded.length === 0 && run.errors?.length ? null : run.results.length === 0 && run.excluded.length === 0 ? (
