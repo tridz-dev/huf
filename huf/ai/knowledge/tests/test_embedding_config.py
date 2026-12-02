@@ -72,7 +72,7 @@ class TestEmbeddingModelId(unittest.TestCase):
 		self.assertEqual(self._model("gemini/gemini-embedding-001", "google"), "gemini/gemini-embedding-001")
 
 	def test_anthropic_has_no_embeddings(self):
-		from huf.ai.knowledge.embedding_model_id import EmbeddingModelError
+		from huf.ai.knowledge.ingestion.embedding_model_id import EmbeddingModelError
 
 		with self.assertRaises(EmbeddingModelError):
 			self._model("claude-x", "anthropic")

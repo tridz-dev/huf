@@ -150,7 +150,7 @@ class ChromaBackend(LlamaIndexBackend, KnowledgeBackend):
 		if self.client is not None and self.collection is not None:
 			try:
 				self.client.delete_collection(self.collection.name)
-			except Exception as exc:
+			except Exception as exc:  # noqa: BLE001
 				frappe.logger().warning(f"Chroma delete_collection error for {self.knowledge_source}: {exc!s}")
 		remove_path(self.config.get("persist_directory"))
 		self.collection = None

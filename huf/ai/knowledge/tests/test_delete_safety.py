@@ -21,7 +21,7 @@ from huf.ai.knowledge.backends.sqlite_fts import SQLiteFTSBackend
 from huf.ai.knowledge.backends.sqlite_hybrid import SQLiteHybridBackend
 from huf.ai.knowledge.backends.sqlite_vec_backend import SQLiteVecBackend
 from huf.ai.knowledge.backends.zvec_backend import ZvecBackend
-from huf.ai.knowledge import teardown
+from huf.ai.knowledge.sources import teardown
 
 
 def _kdir():

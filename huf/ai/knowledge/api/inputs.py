@@ -31,7 +31,7 @@ def _parse_names(inputs) -> list[str]:
 
 
 def _open_backend(source):
-	from huf.ai.knowledge.backend_factory import open_backend
+	from huf.ai.knowledge.backends.factory import open_backend
 
 	return open_backend(source)
 
