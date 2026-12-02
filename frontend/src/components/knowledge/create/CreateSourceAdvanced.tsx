@@ -161,7 +161,6 @@ export function CreateSourceAdvanced() {
         <SelectField name="knowledge_type" label="Search backend" options={knowledgeTypes} />
         {smart && (
           <>
-            <TextField name="embedding_model" label="Embedding model (LiteLLM id)" hint="e.g. openai/text-embedding-3-small" />
             <TextField name="vector_dimension" label="Vector dimension" type="number" hint="Must match the model output size" />
           </>
         )}

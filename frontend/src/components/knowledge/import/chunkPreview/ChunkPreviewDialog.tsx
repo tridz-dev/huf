@@ -35,6 +35,8 @@ export interface ChunkPreviewDialogProps {
   items: PreviewItem[];
   busy?: boolean;
   error?: string | null;
+  /** Staged items that cannot be previewed (e.g. zip archives) but are still added. */
+  notPreviewed?: string[];
   onBack: () => void;
   onCancel: () => void;
   /** `settings` is set only when the sliders differ from the source's saved split. */
@@ -43,7 +45,7 @@ export interface ChunkPreviewDialogProps {
 
 /** Step 2 of Add content: see how the content will be split before indexing it. */
 export function ChunkPreviewDialog(props: ChunkPreviewDialogProps) {
-  const { open, knowledgeSource, sourceLabel, items, busy, error, onBack, onCancel, onIndex } = props;
+  const { open, knowledgeSource, sourceLabel, items, busy, error, notPreviewed, onBack, onCancel, onIndex } = props;
   const [settings, setSettings] = useState<ChunkSettings | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const { states, runOcr, ocring, ocrTried } = useChunkPreview(knowledgeSource, open ? items : [], settings);
@@ -74,6 +76,11 @@ export function ChunkPreviewDialog(props: ChunkPreviewDialogProps) {
           <DialogDescription>
             This is how your content will be split for search. Nothing is indexed until you choose Index.
           </DialogDescription>
+          {notPreviewed && notPreviewed.length > 0 && (
+            <p className="text-xs text-steel" data-testid="not-previewed">
+              Not shown here: {notPreviewed.join(', ')}. {notPreviewed.length === 1 ? 'It is' : 'They are'} unpacked and indexed when you choose Index.
+            </p>
+          )}
         </DialogScrollHeader>
         <DialogScrollBody className="grid gap-4 py-2 md:grid-cols-[220px_minmax(0,1fr)_240px]">
           <nav aria-label="Items to index" className="space-y-2">
