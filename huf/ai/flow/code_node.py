@@ -52,6 +52,18 @@ QUEUE_GRACE_S = 300
 #: A scratch folder older than this is a leftover (the step removes its own on every outcome).
 SCRATCH_MAX_AGE_S = 24 * 3600
 
+#: Languages a step may be written in. Python is the default (a step without ``language`` is Python).
+LANGUAGE_PYTHON = "python"
+LANGUAGE_JAVASCRIPT = "javascript"
+LANGUAGES = (LANGUAGE_PYTHON, LANGUAGE_JAVASCRIPT)
+#: A JavaScript step only runs in the hardened Docker provider (no in-process JS sandbox exists).
+JS_PROVIDER = "docker_local"
+
+JS_SWITCH_OFF = _(
+	"JavaScript code is turned off on this server. A server administrator has to turn it on first."
+)
+JS_PROFILE_NEEDS_CONTAINER = _("A JavaScript step needs an execution profile that uses the docker_local provider.")
+
 SERVER_SWITCH_OFF = _(
 	"Code execution is turned off on this server. A server administrator has to turn it on first."
 )
@@ -78,12 +90,38 @@ def setting_on() -> bool:
 		return False
 
 
-def switch_problem() -> str | None:
-	"""Why code cannot be published or run right now, or None when both switches are on."""
+def js_switch_on() -> bool:
+	"""The site config switch ``huf_js_execution_enabled`` (default off) for JavaScript steps."""
+	from huf.ai.tools.code_execution import _is_js_enabled
+
+	return _is_js_enabled()
+
+
+def language_of(config) -> str:
+	"""The language of a step's config: ``python`` unless it says otherwise."""
+	value = config.get("language") if isinstance(config, dict) else None
+	return value if value else LANGUAGE_PYTHON
+
+
+def switch_problem(language: str = LANGUAGE_PYTHON) -> str | None:
+	"""Why code cannot be published or run right now, or None when the switches are on.
+
+	Python needs both switches; JavaScript also needs ``huf_js_execution_enabled``.
+	"""
 	if not server_switch_on():
 		return str(SERVER_SWITCH_OFF)
 	if not setting_on():
 		return str(SETTING_OFF)
+	if language == LANGUAGE_JAVASCRIPT and not js_switch_on():
+		return str(JS_SWITCH_OFF)
+	return None
+
+
+def js_profile_problem(profile_name) -> str | None:
+	"""A plain sentence when a JavaScript step cannot use ``profile_name`` (it must be docker_local)."""
+	provider = frappe.db.get_value("Execution Profile", profile_name, "provider") if profile_name else None
+	if provider != JS_PROVIDER:
+		return str(JS_PROFILE_NEEDS_CONTAINER)
 	return None
 
 
@@ -136,6 +174,8 @@ def get_code_flow_status() -> dict:
 		"server_switch": server_switch,
 		"allowed": allowed,
 		"enabled": enabled,
+		"js_enabled": enabled and js_switch_on(),
+		"languages": list(LANGUAGES),
 		"can_execute": can_exec,
 		"can_manage": _is_system_manager(user),
 		"available": enabled and can_exec,
@@ -190,6 +230,9 @@ def fingerprint(node: dict) -> str:
 	"""Identity of what a step runs: its id, code, profile and time limit (its inputs are data, not authority)."""
 	config = node.get("config") if isinstance(node.get("config"), dict) else {}
 	shape = {"code": config.get("code"), "profile": config.get("profile"), "timeout_s": config.get("timeout_s")}
+	if language_of(config) != LANGUAGE_PYTHON:
+		# Only a non-default language joins the identity, so existing Python steps keep their fingerprint.
+		shape["language"] = language_of(config)
 	return json.dumps([node.get("id"), node.get("type"), shape], sort_keys=True, default=str)
 
 
@@ -198,9 +241,15 @@ def config_problems(node: dict) -> list[str]:
 	config = node.get("config") if isinstance(node.get("config"), dict) else {}
 	label = node.get("_label") or node.get("id")
 	problems = []
+	language = language_of(config)
+	if language not in LANGUAGES:
+		problems.append(_("{0}: the language must be Python or JavaScript.").format(label))
 	code = config.get("code")
 	if not isinstance(code, str) or not code.strip():
-		problems.append(_("{0}: add the Python code to run.").format(label))
+		if language == LANGUAGE_JAVASCRIPT:
+			problems.append(_("{0}: add the JavaScript code to run.").format(label))
+		else:
+			problems.append(_("{0}: add the Python code to run.").format(label))
 	elif len(code.encode("utf-8")) > MAX_CODE_BYTES:
 		problems.append(_("{0}: the code is longer than {1} KB.").format(label, MAX_CODE_BYTES // 1024))
 	timeout = config.get("timeout_s")
@@ -239,9 +288,11 @@ def check_publish(defn, previous_defn=None, user: str | None = None) -> None:
 		return
 	user = user or frappe.session.user
 
-	problem = switch_problem()
-	if problem:
-		frappe.throw(problem, frappe.ValidationError, title=_("Code cannot be published"))
+	languages = {language_of(n.get("config")) for n in steps}
+	for language in sorted(languages, key=lambda lang: lang != LANGUAGE_PYTHON):
+		problem = switch_problem(language if language in LANGUAGES else LANGUAGE_PYTHON)
+		if problem:
+			frappe.throw(problem, frappe.ValidationError, title=_("Code cannot be published"))
 
 	before = {fingerprint(n) for n in code_nodes(previous_defn)} if previous_defn is not None else set()
 	problems: list[str] = []
@@ -253,6 +304,8 @@ def check_publish(defn, previous_defn=None, user: str | None = None) -> None:
 			)
 		profile = (node.get("config") or {}).get("profile")
 		reason = profile_problem(profile)
+		if not reason and language_of(node.get("config")) == LANGUAGE_JAVASCRIPT:
+			reason = js_profile_problem(profile)
 		if reason:
 			problems.append(f"{node.get('_label') or node.get('id')}: {reason}")
 		else:
@@ -308,7 +361,8 @@ def run_problem(flow_run, config: dict) -> str | None:
 	owner is who the flow stands for; a role taken away after publishing stops the flow), and the
 	step's own settings and profile, read from the run's pinned definition.
 	"""
-	problem = switch_problem()
+	language = language_of(config)
+	problem = switch_problem(language if language in LANGUAGES else LANGUAGE_PYTHON)
 	if problem:
 		return problem
 	owner = frappe.db.get_value("Flow Definition", getattr(flow_run, "flow_id", None), "owner")
@@ -326,7 +380,10 @@ def run_problem(flow_run, config: dict) -> str | None:
 	problems = config_problems({"id": "this step", "config": config})
 	if problems:
 		return problems[0]
-	return profile_problem(config.get("profile"))
+	problem = profile_problem(config.get("profile"))
+	if not problem and language == LANGUAGE_JAVASCRIPT:
+		problem = js_profile_problem(config.get("profile"))
+	return problem
 
 
 def runs_so_far(flow_run_name: str) -> int:

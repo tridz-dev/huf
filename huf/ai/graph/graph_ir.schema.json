@@ -1915,6 +1915,14 @@
                   "minLength": 1,
                   "description": "Python source run in the sandbox. Read from the published definition only; at most 64 KB (checked at publish)."
                 },
+                "language": {
+                  "type": "string",
+                  "enum": [
+                    "python",
+                    "javascript"
+                  ],
+                  "description": "Language of `code`; default python. javascript needs site config huf_js_execution_enabled and a docker_local profile."
+                },
                 "profile": {
                   "type": "string",
                   "minLength": 1,
