@@ -183,6 +183,40 @@ SCHEMAS: dict[str, dict] = {
 			"input": {"type": ["object", "string"]},
 		},
 	},
+	"Approval": {
+		"type": "object",
+		"properties": {
+			"id": {"type": "string"},
+			"source": {"type": "string", "enum": ["agent_execution", "agent_tool_confirmation"]},
+			"status": {"type": "string"},
+			"agent_id": {"type": ["string", "null"]},
+			"requested_by": {"type": ["string", "null"]},
+			"expires_at": {"type": ["string", "null"]},
+			"summary": {"type": "object", "additionalProperties": True},
+		},
+		"additionalProperties": True,
+	},
+	"ApprovalList": _list_of("Approval"),
+	"ApprovalDecision": {
+		"type": "object",
+		"properties": {
+			"id": {"type": "string"},
+			"source": {"type": "string"},
+			"decision": {"type": "string", "enum": ["approve", "deny"]},
+			"status": {"type": "string"},
+			"decided_by": {"type": ["string", "null"]},
+			"idempotent_replay": {"type": "boolean"},
+		},
+		"additionalProperties": True,
+	},
+	"DecideApprovalRequest": {
+		"type": "object",
+		"required": ["decision"],
+		"properties": {
+			"decision": {"type": "string", "enum": ["approve", "deny"]},
+			"comment": {"type": "string"},
+		},
+	},
 	"KnowledgeSource": {
 		"type": "object",
 		"properties": {"id": {"type": "string"}, "name": {"type": "string"}, "status": {"type": "string"}},

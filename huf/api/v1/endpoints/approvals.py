@@ -167,8 +167,8 @@ def _raise_for_permission_or_state(exc: Exception) -> None:
 
 
 def _decide_execution(context: RequestContext, approval_id: str, approve: bool, comment: str | None) -> dict:
-	from huf.huf.doctype.agent_execution_approval.agent_execution_approval import _can_decide
-	from huf.ai.execution_api import (
+	from huf.huf.doctype.agent_execution_approval.agent_execution_approval import (
+		_can_decide,
 		approve_execution,
 		reject_execution,
 	)

@@ -186,3 +186,71 @@ class TestApprovalsLive(IntegrationTestCase):
 			local.form_dict = frappe._dict({"decision": "approve"})
 			with self.assertRaises(ConflictError):
 				approvals.handle_decide_approval(ctx, name)
+
+	def _execution_approval(self, status="Pending"):
+		doc = frappe.get_doc(
+			{
+				"doctype": "Agent Execution Approval",
+				"agent_tool_call": "TC-T07PR5",
+				"requested_by": "someone-else@example.com",
+				"status": status,
+				"execution_kind": "code_execution",
+			}
+		)
+		doc.flags.ignore_links = True
+		doc.flags.ignore_mandatory = True
+		doc.insert(ignore_permissions=True)
+		return doc.name
+
+	def test_execution_decision_uses_real_doctype_functions(self):
+		"""The decide path must import and call the doctype's approve/reject functions."""
+		name = self._execution_approval()
+		ctx = _ctx(user=self.approver, scopes=["approvals:decide"])
+		module = "huf.huf.doctype.agent_execution_approval.agent_execution_approval"
+
+		def fake_reject(approval_name, comment=None):
+			frappe.db.set_value(
+				"Agent Execution Approval",
+				approval_name,
+				{"status": "Rejected", "decided_by": frappe.session.user},
+				update_modified=False,
+			)
+
+		frappe.set_user(self.approver)
+		try:
+			with _local() as local, patch(f"{module}.reject_execution", side_effect=fake_reject) as rej:
+				local.form_dict = frappe._dict({"decision": "deny", "comment": "no"})
+				out = approvals.handle_decide_approval(ctx, name)
+				rej.assert_called_once_with(name, "no")
+				self.assertEqual(out["status"], "rejected")
+				self.assertFalse(out["idempotent_replay"])
+				replay = approvals.handle_decide_approval(ctx, name)
+				self.assertTrue(replay["idempotent_replay"])
+				self.assertEqual(rej.call_count, 1)
+				local.form_dict = frappe._dict({"decision": "approve"})
+				with self.assertRaises(ConflictError):
+					approvals.handle_decide_approval(ctx, name)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_execution_listing_and_non_approver_not_found(self):
+		name = self._execution_approval()
+		frappe.set_user(self.approver)
+		try:
+			with _local() as local:
+				local.form_dict = frappe._dict({"source": "agent_execution"})
+				out = approvals.handle_list_approvals(_ctx(user=self.approver, scopes=["approvals:read"]))
+			self.assertIn(name, [i["id"] for i in out["items"]])
+		finally:
+			frappe.set_user("Administrator")
+		# A user with no approver rights must get 404, not a leak.
+		frappe.set_user("someone-else@example.com")
+		try:
+			with _local() as local:
+				local.form_dict = frappe._dict({"decision": "deny"})
+				with self.assertRaises(NotFoundError):
+					approvals.handle_decide_approval(
+						_ctx(user="someone-else@example.com", scopes=["approvals:decide"]), name
+					)
+		finally:
+			frappe.set_user("Administrator")

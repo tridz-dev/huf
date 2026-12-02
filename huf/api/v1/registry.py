@@ -274,6 +274,20 @@ ROUTES: tuple[Route, ...] = (
 		_ep("runs", "handle_resume_run", "run_id"),
 		scope="agents:run", action="runs:resume", tags=("runs",),
 		request_schema="ResumeRunRequest", response_schema="Run",
+	),
+	Route(
+		"GET", "/approvals", "listApprovals", "List pending approvals the caller may decide",
+		_ep_no_params("approvals", "handle_list_approvals"),
+		scope="approvals:read", tags=("approvals",),
+		query_params=("source", "limit"), response_schema="ApprovalList",
+	),
+	Route(
+		"POST", "/approvals/{approval_id}/decision", "decideApproval", "Approve or deny one pending approval (idempotent)",
+		_ep("approvals", "handle_decide_approval", "approval_id"),
+		scope="approvals:decide", tags=("approvals",),
+		request_schema="DecideApprovalRequest", response_schema="ApprovalDecision",
+	),
+	Route(
 		"GET", "/knowledge/sources", "listKnowledgeSources", "List knowledge sources the caller can read",
 		_ep_no_params("knowledge", "handle_list_sources"),
 		scope="knowledge:read", tags=("knowledge",),
