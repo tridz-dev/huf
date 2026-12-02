@@ -393,3 +393,27 @@ class TestRunLifecycleLive(IntegrationTestCase):
 		self.assertTrue(chunks[0].startswith("id: 1\nevent: run.started"))
 		self.assertIn("event: run.completed", chunks[-1])
 		self.assertEqual(list(runs_events._sse_stream(run, 99)), [])
+
+
+class TestResumeIdempotencyUnit(unittest.TestCase):
+	def _ctx(self):
+		return frappe._dict(user="u@example.com")
+
+	def test_no_header_calls_through_every_time(self):
+		calls = []
+		with patch.object(runs, "_idempotency_header", return_value=None):
+			for _ in range(2):
+				runs._with_idempotency(self._ctx(), "R", {}, lambda: calls.append(1) or {"ok": 1})
+		self.assertEqual(len(calls), 2)
+
+	def test_same_key_replays_stored_result(self):
+		store, calls = {}, []
+		cache = frappe._dict(get_value=lambda k: store.get(k), set_value=lambda k, v, expires_in_sec=None: store.__setitem__(k, v))
+		with patch.object(runs, "_idempotency_header", return_value="k1"), patch.object(frappe, "cache", cache, create=True):
+			a = runs._with_idempotency(self._ctx(), "R", {}, lambda: calls.append(1) or {"resumed": True})
+			b = runs._with_idempotency(self._ctx(), "R", {}, lambda: calls.append(1) or {"resumed": True})
+			c = runs._with_idempotency(self._ctx(), "R2", {}, lambda: calls.append(1) or {"resumed": True})
+		self.assertEqual(len(calls), 2)
+		self.assertTrue(b["idempotent_replay"])
+		self.assertNotIn("idempotent_replay", a)
+		self.assertNotIn("idempotent_replay", c)

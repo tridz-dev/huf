@@ -301,10 +301,39 @@ def handle_resume_run(context: RequestContext, run_id: str) -> dict:
 	if frappe.db.exists("Agent Run", run_id):
 		run_doc = _get_owned_run(context, run_id)
 		require_agent_allowed(context, run_doc.agent)
-		return _resume_agent_run(context, run_doc, payload)
+		return _with_idempotency(context, run_id, payload, lambda: _resume_agent_run(context, run_doc, payload))
 	if frappe.db.exists("Agent Flow Run", run_id):
-		return _resume_flow_run(context, run_id, payload)
+		return _with_idempotency(context, run_id, payload, lambda: _resume_flow_run(context, run_id, payload))
 	raise NotFoundError(f"Run '{run_id}' was not found.")
+
+
+IDEMPOTENCY_TTL_SECONDS = 24 * 60 * 60
+
+
+def _idempotency_header() -> str | None:
+	try:
+		value = frappe.request.headers.get("Idempotency-Key") if frappe.request else None
+	except Exception:
+		return None
+	value = (value or "").strip()
+	return value[:200] or None
+
+
+def _with_idempotency(context: RequestContext, run_id: str, payload, fn) -> dict:
+	"""Replay the stored result when the same caller repeats an `Idempotency-Key` on a run (24h).
+
+	Keys are scoped by user and run id; no header means no behaviour change.
+	"""
+	key = _idempotency_header()
+	if not key:
+		return fn()
+	cache_key = f"huf_v1_resume_idem:{context.user}:{run_id}:{key}"
+	cached = frappe.cache.get_value(cache_key)
+	if cached is not None:
+		return {**cached, "idempotent_replay": True}
+	result = fn()
+	frappe.cache.set_value(cache_key, result, expires_in_sec=IDEMPOTENCY_TTL_SECONDS)
+	return result
 
 
 def handle_get_run(context: RequestContext, run_id: str) -> dict:
