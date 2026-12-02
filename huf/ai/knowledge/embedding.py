@@ -143,13 +143,12 @@ def resolve_embedding_config(knowledge_source: str) -> dict[str, Any]:
 	if source.embedding_provider:
 		provider = frappe.get_doc("AI Provider", source.embedding_provider)
 		api_key = provider.get_password("api_key") if provider.api_key else None
-		api_base = getattr(provider, "api_base", None) or None
-		# Fallback: local LLM providers use url+port instead of api_base
-		if not api_base and getattr(provider, "is_local_llm", False):
-			url = getattr(provider, "url", None)
-			port = getattr(provider, "port", None)
-			if url:
-				api_base = f"{url}:{port}" if port else url
+		# The AI Provider field is ``api_base_url`` (there is no ``api_base`` field); same precedence as chat:
+		# api_base_url first, then url+port for local providers. Without this, embeddings for a provider that
+		# only sets api_base_url went to the hosted default endpoint, with the provider's key.
+		from huf.ai.providers.litellm import _resolve_api_base
+
+		api_base = _resolve_api_base(provider)
 
 	# Fallback to site_config for Ollama
 	if not api_base:

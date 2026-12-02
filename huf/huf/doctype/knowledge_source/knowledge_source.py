@@ -256,13 +256,55 @@ def rebuild_index(knowledge_source: str):
 
 
 @frappe.whitelist()
-def test_search(knowledge_source: str, query: str, top_k: int = 5):
-	"""Test search against a knowledge source."""
-	from huf.ai.knowledge.retriever import knowledge_search
+def test_search(
+	knowledge_source: str,
+	query: str,
+	top_k: int = 5,
+	mode: str | None = None,
+	min_score: float | None = None,
+	filters=None,
+	sources=None,
+	document_filter: str | None = None,
+	detailed: int = 0,
+):
+	"""Test search against a knowledge source (same code path as the agent tool).
 
-	results = knowledge_search(query=query, knowledge_source=knowledge_source, top_k=int(top_k))
+	Returns the chunk list by default. With ``detailed`` it returns the playground
+	payload: results, excluded chunks, diagnostics, token preview and stats.
+	"""
+	from huf.ai.api_support import require_permission
+	from huf.ai.knowledge.insights.playground import playground_search
 
-	return _add_input_info(results, knowledge_source)
+	require_permission(frappe.has_permission("Knowledge Source", "read", knowledge_source), "Not permitted to read this Knowledge Source")
+	if not query or not query.strip():
+		return {"results": [], "excluded": [], "diagnostics": [], "stats": {}, "modes": {}, "token_preview": None} if int(detailed) else []
+	out = playground_search(
+		knowledge_source, query, top_k=top_k, mode=mode, min_score=min_score, filters=filters,
+		sources=sources, document_filter=document_filter,
+	)
+	for key in ("results", "excluded"):
+		out[key] = _add_input_info(out[key], knowledge_source)
+	return out if int(detailed) else out["results"]
+
+
+@frappe.whitelist()
+def get_attached_agents(knowledge_source: str):
+	"""Agents (writable by the caller) that use this source, with their retrieval settings."""
+	from huf.ai.api_support import require_permission
+	from huf.ai.knowledge.insights.playground import attached_agents
+
+	require_permission(frappe.has_permission("Knowledge Source", "read", knowledge_source), "Not permitted to read this Knowledge Source")
+	return attached_agents(knowledge_source)
+
+
+@frappe.whitelist(methods=["POST"])
+def apply_search_settings(agent: str, knowledge_source: str, top_k=None, min_score=None, mode=None):
+	"""Write playground settings (Top K, min score, mode) onto an agent's knowledge row."""
+	from huf.ai.knowledge.insights.playground import apply_to_agent
+
+	if not frappe.has_permission("Knowledge Source", "read", knowledge_source):
+		frappe.throw(_("Not permitted to read Knowledge Source {0}").format(knowledge_source), frappe.PermissionError)
+	return apply_to_agent(agent, knowledge_source, top_k=top_k, min_score=min_score, mode=mode)
 
 
 def _add_input_info(results, knowledge_source: str):

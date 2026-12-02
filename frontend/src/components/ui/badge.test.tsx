@@ -26,7 +26,7 @@ describe('Badge', () => {
 
 		const badge = screen.getByText('Success');
 		expect(badge).toHaveClass('bg-good-tint');
-		expect(badge).toHaveClass('text-[10px]');
+		expect(badge).toHaveClass('text-meta');
 	});
 
 	it('forwards DOM event handlers (user-event interaction works)', async () => {

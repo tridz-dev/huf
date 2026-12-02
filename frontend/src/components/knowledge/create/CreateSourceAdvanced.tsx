@@ -5,23 +5,25 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { knowledgeTypes, knowledgeScopes } from '@/data/knowledge';
 import type { KnowledgeSourceFormValues } from '../types';
-import { AdvancedConfigFields } from '../AdvancedConfigFields';
-import { isSmartSearch } from './createSourceHelpers';
+import { AdvancedConfigFields } from '../form/AdvancedConfigFields';
+import { CREATE_SOURCE_DEFAULTS, isSmartSearch } from './createSourceHelpers';
 
 type Name = keyof KnowledgeSourceFormValues;
 
-function TextField({
+export function TextField({
   name,
   label,
   hint,
   type = 'text',
   className,
+  labelExtra,
 }: {
   name: Name;
   label: string;
   hint?: string;
   type?: 'text' | 'number' | 'password';
   className?: string;
+  labelExtra?: ReactNode;
 }) {
   const { control } = useFormContext<KnowledgeSourceFormValues>();
   return (
@@ -30,7 +32,10 @@ function TextField({
       name={name}
       render={({ field }) => (
         <FormItem className={className}>
-          <FormLabel>{label}</FormLabel>
+          <div className="flex items-center gap-2">
+            <FormLabel>{label}</FormLabel>
+            {labelExtra}
+          </div>
           <FormControl>
             <Input
               type={type}
@@ -49,7 +54,7 @@ function TextField({
   );
 }
 
-function SelectField({
+export function SelectField({
   name,
   label,
   options,
@@ -90,26 +95,14 @@ function SelectField({
   );
 }
 
-/** Body of the "Advanced options" accordion. Technical terms are allowed here. */
-export function CreateSourceAdvanced() {
+/** Connection fields of the chosen external database (Chroma, PostgreSQL, or the backend's own schema). */
+export function BackendConnectionFields() {
   const { watch } = useFormContext<KnowledgeSourceFormValues>();
   const type = watch('knowledge_type');
   const chromaMode = watch('chroma_mode');
   const pgMode = watch('pgvector_connection_mode');
-  const smart = isSmartSearch(type);
-
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      <SelectField name="scope" label="Who can use it" options={knowledgeScopes} />
-      <SelectField name="knowledge_type" label="Search backend" options={knowledgeTypes} />
-      {smart && (
-        <>
-          <TextField name="embedding_model" label="Embedding model (LiteLLM id)" hint="e.g. openai/text-embedding-3-small" />
-          <TextField name="vector_dimension" label="Vector dimension" type="number" hint="Must match the model output size" />
-        </>
-      )}
-      <TextField name="chunk_size" label="Chunk size" type="number" />
-      <TextField name="chunk_overlap" label="Chunk overlap" type="number" />
       {type === 'chroma' && (
         <>
           <SelectField
@@ -150,11 +143,61 @@ export function CreateSourceAdvanced() {
           )}
         </>
       )}
-      {type !== 'sqlite_fts' && (
-        <div className="sm:col-span-2">
-          <AdvancedConfigFields knowledgeType={type} />
-        </div>
-      )}
+      <div className="sm:col-span-2">
+        <AdvancedConfigFields knowledgeType={type} />
+      </div>
+    </div>
+  );
+}
+
+/** Body of the "Advanced options" accordion. Technical terms are allowed here. */
+export function CreateSourceAdvanced() {
+  const { watch } = useFormContext<KnowledgeSourceFormValues>();
+  const smart = isSmartSearch(watch('knowledge_type'));
+  return (
+    <div className="space-y-5">
+      <Group title="Access and backend">
+        <SelectField name="scope" label="Who can use it" options={knowledgeScopes} />
+        <SelectField name="knowledge_type" label="Search backend" options={knowledgeTypes} />
+        {smart && (
+          <>
+            <TextField name="vector_dimension" label="Vector dimension" type="number" hint="Must match the model output size" />
+          </>
+        )}
+      </Group>
+      <Group title="Chunking">
+        <ResetNumber name="chunk_size" label="Chunk size" fallback={CREATE_SOURCE_DEFAULTS.chunk_size} hint="Tokens per chunk." />
+        <ResetNumber name="chunk_overlap" label="Chunk overlap" fallback={CREATE_SOURCE_DEFAULTS.chunk_overlap} hint="Tokens shared between neighbouring chunks." />
+      </Group>
+    </div>
+  );
+}
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="rounded-xl border border-border bg-card px-4 pb-1 pt-3">
+      <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-steel">{title}</h3>
+      <div className="grid gap-4 pb-3 sm:grid-cols-2">{children}</div>
+    </section>
+  );
+}
+
+/** Number field that marks itself edited and offers "Reset to <default>". */
+function ResetNumber({ name, label, fallback, hint }: { name: 'chunk_size' | 'chunk_overlap'; label: string; fallback: number; hint: string }) {
+  const { watch, setValue } = useFormContext<KnowledgeSourceFormValues>();
+  const value = watch(name);
+  const edited = value !== fallback;
+  const extra = edited ? (
+    <>
+      <span className="rounded-full bg-warning-tint px-2 py-0.5 text-meta text-warning">Edited</span>
+      <button type="button" className="ml-auto text-xs text-signal-ink hover:underline" onClick={() => setValue(name, fallback, { shouldValidate: true })}>
+        Reset to {fallback}
+      </button>
+    </>
+  ) : null;
+  return (
+    <div>
+      <TextField name={name} label={label} type="number" hint={hint} labelExtra={extra} />
     </div>
   );
 }
