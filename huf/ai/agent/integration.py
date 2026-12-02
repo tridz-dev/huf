@@ -11,6 +11,8 @@ from litellm import token_counter
 from agents import Agent, ModelSettings, OpenAIProvider, Runner, Tool, function_tool
 from frappe import _
 from frappe.utils import add_to_date, now_datetime
+from huf.ai.cost_source import resolve_cost_source
+from huf.ai.agent.run_stats import live_run_stats
 from huf.ai import run_delivery
 from huf.ai.tools.functions import (
 	create_document,
@@ -1961,8 +1963,7 @@ def _update_agent_run_stats(agent_name):
     fail a user run.
     """
     try:
-        total_runs = frappe.db.count("Agent Run", filters={"agent": agent_name, "run_kind": ["!=", "draft_test"]})
-        last_run_time = frappe.db.get_value("Agent Run", {"agent": agent_name, "run_kind": ["!=", "draft_test"]}, "start_time", order_by="start_time DESC")
+        total_runs, last_run_time = live_run_stats(agent_name)
         frappe.db.sql(
             "UPDATE `tabAgent` SET `total_run`=%s, `last_run`=%s WHERE `name`=%s",
             (total_runs, last_run_time, agent_name),
@@ -2669,7 +2670,7 @@ def _execute_agent_run(
                     "round_prompt_tokens": round_prompt_tokens,
                     "composition_reconciliation": composition_reconciliation,
                 }),
-                "cost_source": "provider_reported" if getattr(result, "cost", None) is not None else "unknown",
+                "cost_source": resolve_cost_source(resolved_model, cost),
                 "cost_calculation_status": "calculated" if cost is not None else "unavailable",
             })
 
@@ -3905,8 +3906,7 @@ async def _run_agent_stream_impl(
             yield {"type": "desktop_tools", **desktop_status}
 
         # Update agent stats
-        total_runs = frappe.db.count("Agent Run", filters={"agent": agent_name, "run_kind": ["!=", "draft_test"]})
-        last_run_time = frappe.db.get_value("Agent Run", {"agent": agent_name, "run_kind": ["!=", "draft_test"]}, "start_time", order_by="start_time DESC")
+        total_runs, last_run_time = live_run_stats(agent_name)
 
         frappe.db.set_value("Agent", agent_name, {
             "total_run": total_runs,
@@ -4403,7 +4403,7 @@ async def _run_agent_stream_impl(
                             "round_prompt_tokens": round_prompt_tokens,
                             "composition_reconciliation": composition_reconciliation,
                         }),
-                        "cost_source": "provider_reported" if chunk.get("cost") is not None else "unknown",
+                        "cost_source": resolve_cost_source(resolved_model, cost),
                         "cost_calculation_status": "calculated" if cost is not None else "unavailable",
                         "end_time": now_datetime()
                     }
