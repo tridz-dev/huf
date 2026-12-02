@@ -604,10 +604,19 @@ def decide_tool_call(run_id: str, call_id: str, approve: bool) -> dict:
 # --------------------------------------------------------------------------
 
 
+def pool_allows_raw_key_lease(pool_name: str | None) -> bool:
+	"""Explicit per-pool opt-in; default off. The leased value is the provider's permanent key."""
+	if not pool_name:
+		return False
+	return bool(int(frappe.db.get_value("Runtime Pool", pool_name, "allow_raw_provider_key_lease") or 0))
+
+
 def lease_credential(ctx: runners.AuthContext, run_id: str, lease_token: str) -> dict:
 	"""Short-lived provider credential for one run attempt (ADR 0002 (c)).
 
-	Off unless ``huf_runner_credential_lease`` is truthy. Valid only while the lease is live
+	Off unless ``huf_runner_credential_lease`` is truthy AND the runner's pool has
+	``allow_raw_provider_key_lease`` set. NOTE: the value returned is the provider's permanent
+	API key, not a scoped token; "short-lived" only describes how long the runner may *ask*. Valid only while the lease is live
 	and the run is not cancelled; it expires with the lease (the runner must re-request after
 	renewing). Every issue is audited.
 	"""
@@ -616,6 +625,12 @@ def lease_credential(ctx: runners.AuthContext, run_id: str, lease_token: str) ->
 	row = check_lease(ctx, run_id, lease_token)
 	if _cancel_requested(run_id):
 		raise LeaseFenced("run cancelled")
+	if not pool_allows_raw_key_lease(ctx.pool):
+		_audit("credential_lease_denied", ctx, run_id, attempt=int(row.attempt))
+		raise frappe.PermissionError(
+			"Raw provider key lease is disabled for this runner pool. Use the HUF model proxy "
+			"path instead, or have an administrator enable 'Allow Raw Provider Key Lease' on the pool."
+		)
 	provider = frappe.db.get_value("Agent Run", run_id, "provider") or frappe.db.get_value(
 		"Agent", row.agent, "provider"
 	)
