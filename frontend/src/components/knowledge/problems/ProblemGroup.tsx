@@ -50,7 +50,7 @@ export function ProblemGroup({ group, expanded, busy, onRetry, onToggle }: Props
         const heads = group.unit === 'documents' ? ['Document', 'Source', 'Affected agents'] : ['Source', 'Affected agents'];
         return (
           <div role="table" aria-label={group.title}>
-            <div role="row" className={`hidden bg-paper px-4 py-2 font-mono text-[10px] uppercase tracking-wider text-steel sm:grid ${cols} gap-4`}>
+            <div role="row" className={`hidden bg-paper px-4 py-2 font-mono text-meta uppercase tracking-wider text-steel sm:grid ${cols} gap-4`}>
               {heads.map((h) => (
                 <span key={h} role="columnheader">
                   {h}

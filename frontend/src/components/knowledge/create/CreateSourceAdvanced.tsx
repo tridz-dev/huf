@@ -190,7 +190,7 @@ function ResetNumber({ name, label, fallback, hint }: { name: 'chunk_size' | 'ch
   const edited = value !== fallback;
   const extra = edited ? (
     <>
-      <span className="rounded-full bg-warning-tint px-2 py-0.5 text-[11px] text-warning">Edited</span>
+      <span className="rounded-full bg-warning-tint px-2 py-0.5 text-meta text-warning">Edited</span>
       <button type="button" className="ml-auto text-xs text-signal-ink hover:underline" onClick={() => setValue(name, fallback, { shouldValidate: true })}>
         Reset to {fallback}
       </button>

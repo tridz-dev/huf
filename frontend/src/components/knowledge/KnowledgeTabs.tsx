@@ -13,7 +13,7 @@ export function KnowledgeTabs({ problems }: { problems: number }) {
       <NavLink to="/knowledge/needs-attention" className={tab}>
         Needs attention
         {problems > 0 && (
-          <span className="rounded-full bg-destructive px-1.5 text-[10.5px] font-semibold leading-[16px] text-white" data-testid="problems-count">
+          <span className="rounded-full bg-destructive px-1.5 text-meta font-semibold leading-[16px] text-white" data-testid="problems-count">
             {problems}
           </span>
         )}

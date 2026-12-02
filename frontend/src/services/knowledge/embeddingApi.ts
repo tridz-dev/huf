@@ -1,4 +1,4 @@
-import { call } from '@/lib/frappe-sdk';
+import { apiCall } from '@/lib/api';
 
 export interface EmbeddingOptions {
   providers: Array<{ name: string; label: string }>;
@@ -6,7 +6,6 @@ export interface EmbeddingOptions {
 }
 
 /** Models of the AI providers that are set up (have a key, or a local URL). */
-export async function getEmbeddingOptions(): Promise<EmbeddingOptions> {
-  const res = (await call.get('huf.ai.knowledge.api.embedding_models.get_embedding_options')) as { message?: EmbeddingOptions } & EmbeddingOptions;
-  return res.message ?? res;
+export function getEmbeddingOptions(): Promise<EmbeddingOptions> {
+  return apiCall<EmbeddingOptions>('huf.ai.knowledge.api.embedding_models.get_embedding_options', undefined, { verb: 'GET' });
 }

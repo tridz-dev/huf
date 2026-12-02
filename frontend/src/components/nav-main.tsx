@@ -72,7 +72,7 @@ export function NavMain({
                       )}
                       {!!item.alert && (
                         <span
-                          className="min-w-5 rounded-full bg-destructive px-1.5 text-center text-[11px] font-semibold leading-[18px] text-white"
+                          className="min-w-5 rounded-full bg-destructive px-1.5 text-center text-meta font-semibold leading-[18px] text-white"
                           aria-label={`${item.alert} need attention`}
                           data-testid="nav-alert"
                         >

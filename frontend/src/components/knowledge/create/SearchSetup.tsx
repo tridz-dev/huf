@@ -50,7 +50,7 @@ export function SearchSetup() {
             )}
           >
             {m.label}
-            {m.badge && <em className="ml-1.5 rounded-full bg-signal/10 px-1.5 py-px text-[10px] font-semibold not-italic text-signal-ink">{m.badge}</em>}
+            {m.badge && <em className="ml-1.5 rounded-full bg-signal/10 px-1.5 py-px text-meta font-semibold not-italic text-signal-ink">{m.badge}</em>}
           </button>
         ))}
       </div>

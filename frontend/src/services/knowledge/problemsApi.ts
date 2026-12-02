@@ -1,4 +1,4 @@
-import { call } from '@/lib/frappe-sdk';
+import { apiCall } from '@/lib/api';
 
 export type ProblemKind = 'failed' | 'stalled' | 'source';
 
@@ -38,19 +38,17 @@ export interface ProblemsData {
 }
 
 const API = 'huf.ai.knowledge.api.problems';
-const unwrap = <T,>(res: unknown): T => ((res as { message?: T }).message ?? res) as T;
-
 export async function getProblems(expand = ''): Promise<ProblemsData> {
-  return unwrap<ProblemsData>(await call.get(`${API}.get_problems`, { expand }));
+  return apiCall<ProblemsData>(`${API}.get_problems`, { expand }, { verb: 'GET' });
 }
 
 export async function getProblemCount(): Promise<number> {
-  return Number(unwrap<number>(await call.get(`${API}.get_problem_count`))) || 0;
+  return Number(await apiCall<number>(`${API}.get_problem_count`, undefined, { verb: 'GET' })) || 0;
 }
 
 /** Retry failed and stalled documents: one group, or all of them when ``group`` is empty. */
 export async function retryProblems(group = ''): Promise<{ retried: number; skipped: number }> {
-  return unwrap(await call.post(`${API}.retry_problems`, { group }));
+  return apiCall(`${API}.retry_problems`, { group });
 }
 
 export interface ConnectionResult {
@@ -60,5 +58,5 @@ export interface ConnectionResult {
 }
 
 export async function testConnection(values: Record<string, unknown>): Promise<ConnectionResult> {
-  return unwrap(await call.post('huf.ai.knowledge.api.connection.test_connection', { values: JSON.stringify(values) }));
+  return apiCall('huf.ai.knowledge.api.connection.test_connection', { values: JSON.stringify(values) });
 }
