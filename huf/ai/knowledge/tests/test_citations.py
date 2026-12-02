@@ -66,3 +66,16 @@ class TestCitations(TestCase):
 		flags = types.SimpleNamespace(huf_current_agent_run_id=None)
 		with patch.object(citations.frappe, "flags", flags):
 			self.assertEqual([c["n"] for c in reserve_citations([{"text": "a"}, {"text": "b"}])], [1, 2])
+
+
+class TestStreamSetsRunFlag(TestCase):
+	"""run_agent_stream must publish the active run id (citations persist via this flag) and clear it."""
+
+	def test_stream_sets_and_clears_run_flag(self):
+		import inspect
+
+		from huf.ai.agent import integration
+
+		src = inspect.getsource(integration.run_agent_stream)
+		self.assertIn("frappe.flags.huf_current_agent_run_id = run_doc.name", src)
+		self.assertIn("frappe.flags.huf_current_agent_run_id = None", src)

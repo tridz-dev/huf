@@ -3883,6 +3883,9 @@ async def _run_agent_stream_impl(
         # Mark the committed run live right away so a Stop during startup (pin claim, history load,
         # tool prep) takes the cooperative path instead of being finalized as not-live.
         touch_run_alive(run_doc.name)
+        # Tools (knowledge_search citations, handoff, ...) resolve the active run from this flag,
+        # exactly as the direct/queued path sets it.
+        frappe.flags.huf_current_agent_run_id = run_doc.name
         if _huf_stream_state is not None:
             # The Agent Run and user message are now committed: any later error chunk
             # means the message was delivered, so a client retry would duplicate it.
@@ -4731,6 +4734,7 @@ async def _run_agent_stream_impl(
         client_disconnected = True
         raise
     finally:
+        frappe.flags.huf_current_agent_run_id = None
         if 'run_doc' in locals() and run_doc:
             try:
                 current_status = frappe.db.get_value("Agent Run", run_doc.name, "status")
