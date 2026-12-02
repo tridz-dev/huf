@@ -18,6 +18,7 @@ import frappe
 from frappe import _
 
 from huf.ai.openapi_import.classify import KINDS, classify
+from huf.ai.openapi_import.diff import breaking_operation_ids, diff_snapshots, has_breaking
 from huf.ai.openapi_import.normalize import OperationSpec, normalize_spec
 from huf.ai.openapi_import.parser import MAX_SPEC_BYTES, OpenAPIImportError, load_spec
 from huf.ai.tools.types import openapi_safety_fields
@@ -223,17 +224,81 @@ def _tool_data(op: OperationSpec, kind: str, *, tool_name: str, base_url: str, a
 	return data
 
 
+def _schema_digest(schema) -> dict:
+	schema = schema if isinstance(schema, dict) else {}
+	typ, enum = schema.get("type"), schema.get("enum")
+	return {
+		"type": typ if isinstance(typ, str) else None,
+		"enum": sorted(json.dumps(v, sort_keys=True) for v in enum) if isinstance(enum, list) else None,
+	}
+
+
+def _required_keys(schema) -> list:
+	if isinstance(schema, dict) and isinstance(schema.get("required"), list):
+		return sorted(str(k) for k in schema["required"])
+	return []
+
+
+def _body_contract(body) -> dict | None:
+	if not body:
+		return None
+	return {"required": bool(body.get("required")), "fields": _required_keys(body.get("schema"))}
+
+
 def _signature(op: OperationSpec, kind: str) -> dict:
+	# Keys used by diff.py (param_schemas, body_contract, response_required) are read tolerantly:
+	# snapshots written before T08-PR6 lack them and the diff skips those checks.
 	return {
 		"operation_id": op.operation_id,
 		"method": op.method,
 		"path": op.path,
 		"kind": kind,
 		"params": sorted(f"{p['in']}:{p['name']}{'*' if p.get('required') else ''}" for p in op.params),
+		"param_schemas": {f"{p['in']}:{p['name']}": _schema_digest(p.get("schema")) for p in op.params},
 		"body": (op.request_body or {}).get("content_type"),
+		"body_contract": _body_contract(op.request_body),
+		"response_required": _required_keys(op.response_schema),
 		"security": op.security,
 		"deprecated": op.deprecated,
 	}
+
+
+def _load_snapshot(raw) -> list:
+	if not raw:
+		return []
+	try:
+		data = json.loads(raw)
+	except ValueError:
+		return []
+	return data if isinstance(data, list) else []
+
+
+def _update_gate(import_name, ops: list[OperationSpec], risk: dict, acknowledge: bool) -> tuple[list, bool]:
+	"""Diff the stored snapshot against the new spec. Returns (changes, blocked).
+
+	Blocked means breaking changes exist and were not acknowledged: the caller must not touch tools.
+	"""
+	if not import_name or not frappe.db.exists("OpenAPI Import", import_name):
+		return [], False
+	old = _load_snapshot(frappe.db.get_value("OpenAPI Import", import_name, "snapshot"))
+	new = [_signature(op, risk[op.operation_id]["kind"]) for op in ops]
+	changes = diff_snapshots(old, new)
+	return changes, has_breaking(changes) and not acknowledge
+
+
+def _affected_agents(import_name, changes) -> list:
+	"""Tools created by the import for operations with breaking changes, and the agents that use them."""
+	broken = breaking_operation_ids(changes)
+	if not broken:
+		return []
+	rows = frappe.get_doc("OpenAPI Import", import_name).created_tools
+	tools = [r.tool for r in rows if r.operation_id in broken and r.tool]
+	if not tools:
+		return []
+	agents = {}
+	for link in frappe.get_all("Agent Tool", filters={"tool": ["in", tools]}, fields=["tool", "parent"]):
+		agents.setdefault(link.tool, set()).add(link.parent)
+	return [{"tool": t, "agents": sorted(agents.get(t, set()))} for t in tools]
 
 
 def _classify_all(ops: list[OperationSpec], overrides: dict) -> dict:
@@ -343,8 +408,14 @@ def commit(
 	auth_profile=None,
 	overrides=None,
 	expected_spec_hash=None,
+	acknowledge_breaking=0,
 ):
-	"""Create or update the selected operations as HTTP Operation tools (idempotent per import)."""
+	"""Create or update the selected operations as HTTP Operation tools (idempotent per import).
+
+	If the re-import has breaking changes against the stored snapshot and ``acknowledge_breaking`` is
+	not set, nothing is written except ``status="Update Pending"``; the response lists the changes and
+	the agents affected.
+	"""
 	_guard()
 	from huf.ai.app_seeding.loaders import _apply_seed_preserving_edits
 
@@ -363,6 +434,14 @@ def commit(
 
 	warnings = _spec_warnings(spec_doc, ops)
 	risk = _classify_all(ops, _clean_overrides(overrides, warnings))
+	changes, blocked = _update_gate(import_name, ops, risk, frappe.utils.cint(acknowledge_breaking))
+	if blocked:
+		frappe.db.set_value("OpenAPI Import", import_name, "status", "Update Pending")
+		return {
+			"import": import_name, "status": "Update Pending", "spec_hash": spec_hash, "tools": [], "skipped": [],
+			"warnings": warnings, "breaking_changes": [c.to_dict() for c in changes],
+			"affected": _affected_agents(import_name, changes),
+		}
 	profile = _resolve_auth_profile(auth_profile, base_url)
 	info = spec_doc.get("info") if isinstance(spec_doc.get("info"), dict) else {}
 
@@ -404,7 +483,10 @@ def commit(
 	imp.snapshot = json.dumps([_signature(op, risk[op.operation_id]["kind"]) for op in ops], sort_keys=True)
 	imp.status = "Imported"
 	imp.save(ignore_permissions=True)
-	return {"import": imp.name, "spec_hash": spec_hash, "tools": results, "skipped": skipped, "warnings": warnings}
+	return {
+		"import": imp.name, "status": "Imported", "spec_hash": spec_hash, "tools": results, "skipped": skipped,
+		"warnings": warnings, "breaking_changes": [c.to_dict() for c in changes],
+	}
 
 
 @frappe.whitelist(methods=["POST"])
