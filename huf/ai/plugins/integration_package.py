@@ -31,6 +31,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 
+from huf.ai.plugins import boundary
 from huf.ai.plugins import lifecycle as lc
 from huf.ai.plugins import manifest as mf
 
@@ -209,7 +210,7 @@ def _ensure_service(service: str, desc: dict, profile: str | None, auth: dict) -
 	return doc.name
 
 
-def _build_tools(desc: dict, package_dir: Path, plugin_id: str, service: str, profile, approved: dict) -> tuple[list, list]:
+def _build_tools(desc: dict, package_dir: Path, plugin_id: str, service: str, profile, approved: dict, trust: str | None = None) -> tuple[list, list]:
 	from huf.ai.app_seeding.loaders import _apply_seed_preserving_edits
 	from huf.ai.openapi_import import api
 	from huf.ai.openapi_import.classify import KINDS, classify
@@ -244,6 +245,7 @@ def _build_tools(desc: dict, package_dir: Path, plugin_id: str, service: str, pr
 		kind = classify(op.to_dict(), risk_override=override, interactive=bool(override) and approved.get(op_id) == override)["kind"]
 		data = api._tool_data(op, kind, tool_name=name, base_url=base_url, auth_profile=profile, import_name="")
 		data["source_app"], data["service"] = tag, service
+		data = boundary.harden_tool_data(data, trust)
 		tool = frappe.get_doc("Agent Tool Function", name) if exists else frappe.new_doc("Agent Tool Function")
 		_apply_seed_preserving_edits(tool, data)
 		tool.tool_name = name
@@ -269,9 +271,14 @@ def _record_extra_items(plugin_id: str, extras: list[tuple[str, str]]) -> None:
 # --------------------------------------------------------------------------- public API
 
 
-def install_package(package_dir, source: str = "app", approved_overrides: dict | None = None) -> dict:
-	"""Install an integration package directory. Idempotent."""
-	require_trusted_source(source)
+def install_package(package_dir, source: str = "app", approved_overrides: dict | None = None, *, _catalogue_verified: bool = False) -> dict:
+	"""Install an integration package directory. Idempotent.
+
+	``source="catalogue"`` is accepted only from ``plugins.catalogue`` after it verified hash,
+	signature and boundary (``_catalogue_verified``); it installs as a Declarative plugin.
+	"""
+	if not (source == "catalogue" and _catalogue_verified):
+		require_trusted_source(source)
 	if not is_enabled():
 		return {"skipped": "integration_packages_disabled"}
 	package_dir = Path(package_dir)
@@ -283,16 +290,17 @@ def install_package(package_dir, source: str = "app", approved_overrides: dict |
 	descriptors = [validate_descriptor(d) for d in _read_descriptors(package_dir)]
 
 	plugin_id = manifest["id"]
+	trust = boundary.enforce_manifest(manifest, source, tag_for(plugin_id))
 	tools, skipped, extras = [], [], []
 	for desc in descriptors:
 		service = SERVICE_PREFIX + _slug(desc["service"])
 		auth = desc.get("auth_template") or {}
 		profile = _ensure_auth_profile(service, desc["base_url"].rstrip("/"), auth)
-		built, skip = _build_tools(desc, package_dir, plugin_id, service, profile, approved_overrides or {})
+		built, skip = _build_tools(desc, package_dir, plugin_id, service, profile, approved_overrides or {}, trust)
 		tools += built
 		skipped += skip
 		extras += [("HTTP Auth Profile", profile), ("Integration Service", _ensure_service(service, desc, profile, auth))]
-	res = lc.install(manifest, "app", tag_for(plugin_id), force=True)
+	res = lc.install(manifest, "catalogue" if source == "catalogue" else "app", tag_for(plugin_id), force=True)
 	if "plugin_id" in res:
 		_record_extra_items(plugin_id, extras)
 	return {**res, "tools": tools, "skipped_ops": skipped}

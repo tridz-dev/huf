@@ -190,6 +190,7 @@ export const settingsNavGroups: Array<{ label?: string; items: Array<{ title: st
         icon: Users,
         capability: ["users.manage", "roles.manage"],
       },
+      { title: "Extensions", url: "/settings/extensions", icon: Terminal, capability: "roles.manage" },
       { title: "Developer", url: "/settings/developer", icon: Terminal, capability: null },
     ],
   },

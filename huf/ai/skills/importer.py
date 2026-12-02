@@ -748,23 +748,13 @@ def fetch_skill_registry(
 	ref: str = "main",
 	path: str = "_index.json",
 ) -> dict[str, Any]:
-	"""Fetch and parse a skill registry ``_index.json`` file from a Git repo."""
-	_validate_git_url(repo_url, require_allowlist=True)
-	owner, repo = _parse_repo_url(repo_url)
-	raw_url = f"https://raw.githubusercontent.com/{owner}/{repo}/{ref}/{path.lstrip('/')}"
+	"""Fetch and parse a skill registry ``_index.json`` file from a Git repo.
 
-	try:
-		resp = requests.get(raw_url, timeout=30)
-		resp.raise_for_status()
-	except requests.RequestException as e:
-		raise SkillImportError(
-			_("Could not fetch skill registry: {0}").format(str(e))
-		) from e
+	Thin wrapper over ``huf.ai.plugins.catalogue`` (SSRF-safe fetch, size cap).
+	"""
+	from huf.ai.plugins.catalogue import legacy_skill_registry
 
-	try:
-		return resp.json()
-	except json.JSONDecodeError as e:
-		raise SkillImportError(_("Invalid registry JSON: {0}").format(str(e))) from e
+	return legacy_skill_registry(repo_url, ref=ref, path=path)
 
 
 @frappe.whitelist()

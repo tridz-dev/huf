@@ -115,6 +115,7 @@ const TelegramManagePage = lazy(() => import('./pages/TelegramManagePage'));
 const AgentSettingsPage = lazy(() => import('./pages/AgentSettingsPage'));
 const GeneralSettingsPage = lazy(() => import('./pages/GeneralSettingsPage'));
 const DeveloperSettingsPage = lazy(() => import('./pages/DeveloperSettingsPage'));
+const ExtensionsPage = lazy(() => import('./pages/ExtensionsPage'));
 const DeviceApprovalPage = lazy(() => import('./pages/DeviceApprovalPage'));
 
 import { useEffect } from 'react';
@@ -709,6 +710,18 @@ function AppShell() {
                 <UnifiedLayout>
                   <Suspense fallback={<PageLoader />}>
                     <DeviceApprovalPage />
+                  </Suspense>
+                </UnifiedLayout>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/settings/extensions"
+            element={
+              <ProtectedRoute requiredCapability={PAGE_ACCESS_ANY} pageName="Settings">
+                <UnifiedLayout>
+                  <Suspense fallback={<PageLoader />}>
+                    <ExtensionsPage />
                   </Suspense>
                 </UnifiedLayout>
               </ProtectedRoute>
