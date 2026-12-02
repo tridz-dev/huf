@@ -326,6 +326,7 @@ scheduler_events = {
         "huf.ai.whatsapp.inbound_detail.purge_expired",
         "huf.ai.gateway_service.cleanup_stale_access_entries",
         "huf.ai.flow.state.purge_expired",
+        "huf.ai.observability.retention.prune_trace_spans",
         "huf.ai.flow.runs.member.purge_inactive",
         "huf.ai.flow.policy.frequency_cap.purge_expired",
         "huf.ai.flow.code_node.purge_scratch",  # leftover Execute-code scratch folders (killed workers)
