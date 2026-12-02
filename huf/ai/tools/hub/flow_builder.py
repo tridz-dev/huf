@@ -105,7 +105,7 @@ def validate_flow_draft(flow_id=None, mode="publish", **_kwargs):
 	doc = _readable_flow(flow_id)
 	graph = frappe.parse_json(doc.definition_json) if doc.definition_json else {}
 	graph = graph if isinstance(graph, dict) else {}
-	return build_validation_report(doc, graph, mode)
+	return _with_render(build_validation_report(doc, graph, mode), "flow_validation", flow_id)
 
 
 def generate_flow_test_payload(flow_id=None, scenarios=None, **_kwargs):
@@ -129,7 +129,8 @@ def dry_run_flow(flow_id=None, payload=None, wait=True, **_kwargs):
 	_require_flow_builder()
 	doc = _readable_flow(flow_id)
 	graph = frappe.parse_json(doc.definition_json) if doc.definition_json else {}
-	return testing.dry_run(doc, graph if isinstance(graph, dict) else {}, payload, wait=_as_bool(True if wait is None else wait))
+	result = testing.dry_run(doc, graph if isinstance(graph, dict) else {}, payload, wait=_as_bool(True if wait is None else wait))
+	return _with_render(result, "flow_dry_run", flow_id)
 
 
 def preview_flow_publish(flow_id=None, **_kwargs):
@@ -138,7 +139,7 @@ def preview_flow_publish(flow_id=None, **_kwargs):
 	from huf.ai.flow.builder import publish
 
 	_require_flow_builder()
-	return publish.prepare_publish(flow_id)
+	return _with_render(publish.prepare_publish(flow_id), "flow_diff", flow_id)
 
 
 def publish_flow_draft(flow_id=None, fingerprint=None, **_kwargs):
@@ -148,6 +149,17 @@ def publish_flow_draft(flow_id=None, fingerprint=None, **_kwargs):
 
 	_require_flow_builder()
 	return publish.publish_approved(flow_id, fingerprint)
+
+
+def _with_render(result, kind: str, flow_id):
+	"""Add the chat-card envelope (``render: {kind, data}``) as a non-breaking extra key."""
+	if not isinstance(result, dict):
+		return result
+	if kind == "flow_diff":
+		data = {"flow_id": flow_id, "diff": result.get("diff"), "validation": result.get("validation")}
+	else:
+		data = {**{k: v for k, v in result.items() if k != "render"}, "flow_id": flow_id}
+	return {**result, "render": {"kind": kind, "data": data}}
 
 
 def _as_count(value) -> int:

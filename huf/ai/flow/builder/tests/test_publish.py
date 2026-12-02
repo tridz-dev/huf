@@ -196,3 +196,16 @@ class TestPublishFlow(IntegrationTestCase):
 	def test_synced_tool_row_requires_confirmation(self):
 		self.assertTrue(frappe.db.exists("Agent Tool Function", "publish_flow_draft"))
 		self.assertEqual(frappe.db.get_value("Agent Tool Function", "publish_flow_draft", "requires_confirmation"), 1)
+
+
+class TestRenderEnvelope(IntegrationTestCase):
+	def test_with_render_is_non_breaking_and_kinds_match_frontend(self):
+		out = flow_builder._with_render({"ok": True, "diff": {"identical": True}, "validation": {"ok": True}}, "flow_diff", "F1")
+		self.assertTrue(out["ok"])
+		self.assertEqual(out["render"]["kind"], "flow_diff")
+		self.assertEqual(out["render"]["data"]["flow_id"], "F1")
+		self.assertEqual(out["render"]["data"]["diff"], {"identical": True})
+		val = flow_builder._with_render({"ok": False, "errors": []}, "flow_validation", "F1")
+		self.assertEqual(val["render"]["data"]["errors"], [])
+		self.assertNotIn("render", val["render"]["data"])
+		self.assertEqual(flow_builder._with_render("x", "flow_diff", "F1"), "x")
