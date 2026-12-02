@@ -72,7 +72,8 @@ export type ActionType =
   | 'flow-call'
   | 'member-set'
   | 'send-message'
-  | 'split';
+  | 'split'
+  | 'parallel';
 
 /** Wait step config (graph-IR `WaitNode`). `until` is a literal, reference or template; the timeout branch is a routing pointer. */
 export type WaitMode = 'duration' | 'until' | 'resume';
@@ -182,6 +183,15 @@ export interface SplitActionConfig {
   holdout?: number;
   /** Bucketing salt; defaults to the flow version on the server. */
   salt?: string;
+}
+
+/** Run in parallel (graph-IR `parallel`): its paths are the step's body edges; these are the join settings. */
+export interface ParallelActionConfig {
+  type: 'parallel';
+  join?: 'all' | 'any' | 'first_n';
+  first_n?: number;
+  on_branch_error?: 'fail' | 'continue';
+  max_concurrency?: number;
 }
 
 export interface RouterDecisionActionConfig {
@@ -357,6 +367,7 @@ export type ActionConfig =
   | FlowCallActionConfig
   | MemberSetActionConfig
   | SplitActionConfig
+  | ParallelActionConfig
   | SendMessageActionConfig
   | UnknownActionConfig
   | { type: undefined };

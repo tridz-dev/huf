@@ -14,7 +14,7 @@ const toNumber = (raw: string): number | undefined => (raw.trim() === '' ? undef
  * The Run in parallel step (graph-IR `parallel`): every path leaving this step runs at once and the step
  * waits for them according to "When done". The paths themselves are drawn on the canvas.
  */
-export function ParallelForm({ nodeId, cfg, patch, f, Err, title }: ActionFormProps) {
+export function ParallelForm({ nodeId, cfg, patch, f, Err }: ActionFormProps) {
   const { activeFlow } = useFlowContext();
   const branchCount = (activeFlow?.edges ?? []).filter((e) => e.source === nodeId && edgeRoute(e) === 'body').length;
   const problems = parallelProblems(cfg, branchCount);
@@ -23,7 +23,7 @@ export function ParallelForm({ nodeId, cfg, patch, f, Err, title }: ActionFormPr
   const onError = str(cfg.on_branch_error) || 'fail';
 
   return (
-    <Section title={title} hint="All paths leaving this step run at the same time. The step continues once the rule below is met.">
+    <Section title="Run in parallel" hint="All paths leaving this step run at the same time. The step continues once the rule below is met.">
       <div className="space-y-1" data-testid="flow-parallel-branches-count">
         <Label size="sm">Paths that run at once</Label>
         <p className="text-xs text-muted-foreground" data-testid="flow-parallel-count">

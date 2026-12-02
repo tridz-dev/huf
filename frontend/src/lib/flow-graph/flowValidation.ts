@@ -4,6 +4,7 @@
  * JSON-schema error after Save. Field names are the contract's config keys.
  */
 import { splitProblems } from '@/lib/flow-steps/splitConfig';
+import { parallelProblems } from '@/lib/flow-steps/parallelConfig';
 import { getTransformOp } from './flowTransformOps';
 import { transformParamHelp } from '../flow/flowHelp';
 import { branchHandlesFor } from '../flow/flowBranches';
@@ -72,6 +73,7 @@ export function nodeKind(node: NodeLike): string {
     case 'send-message': return 'send.message';
     case 'code-run': return 'code.run';
     case 'split': return 'split';
+    case 'parallel': return 'parallel';
     default: return typeof t === 'string' ? t : 'unknown';
   }
 }
@@ -218,6 +220,11 @@ export function validateNode(node: NodeLike, edges: EdgeLike[]): FlowIssue[] {
     case 'split': {
       const arms = out.filter((e) => edgeRoute(e as FlowEdge) === 'option').map((e) => ({ label: e.label, weight: asObj((e as { data?: unknown }).data).weight }));
       for (const p of splitProblems(arms, c.holdout, c.salt)) add(p.field, p.message);
+      break;
+    }
+    case 'parallel': {
+      const paths = out.filter((e) => edgeRoute(e as FlowEdge) === 'body').length;
+      for (const p of parallelProblems(c, paths)) add(p.field, p.message);
       break;
     }
     case 'condition':

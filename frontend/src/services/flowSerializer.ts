@@ -53,19 +53,14 @@ export const ACTION_TO_BACKEND_TYPE: Record<ActionType, BackendNodeType> = {
     'member-set': 'member.set',
     'send-message': 'send.message',
     'split': 'split',
+    'parallel': 'parallel',
 };
 
-/**
- * Parallel step (graph-IR `parallel`, T05-PR3). Not in ACTION_TO_BACKEND_TYPE: its branches are the step's `body`
- * edges (route 'body', branch number in the edge id), never canvas config.
- */
-export const PARALLEL_ACTION_TYPE = 'parallel' as ActionType;
-const PARALLEL_BACKEND_TYPE = 'parallel' as BackendNodeType;
+const PARALLEL_BACKEND_TYPE: BackendNodeType = 'parallel';
 
-const BACKEND_TO_ACTION_TYPE: Record<string, ActionType> = {
-    ...Object.fromEntries(Object.entries(ACTION_TO_BACKEND_TYPE).map(([a, b]) => [b, a as ActionType])),
-    [PARALLEL_BACKEND_TYPE]: PARALLEL_ACTION_TYPE,
-};
+const BACKEND_TO_ACTION_TYPE: Record<string, ActionType> = Object.fromEntries(
+    Object.entries(ACTION_TO_BACKEND_TYPE).map(([a, b]) => [b, a as ActionType])
+);
 
 /** Branch number of a body edge, read from its deterministic id (`source:body#<n>->target`). */
 function bodyIndex(edge: FlowEdge): number {
@@ -322,7 +317,6 @@ export function mapFrontendNodeTypeToBackend(node: FlowNode): BackendNodeType {
 
     const cfg = node.data?.actionConfig;
     if (cfg?.type === 'unknown') return cfg.backend_type as BackendNodeType;
-    if (cfg?.type === PARALLEL_ACTION_TYPE) return PARALLEL_BACKEND_TYPE;
     if (cfg?.type && cfg.type in ACTION_TO_BACKEND_TYPE) return ACTION_TO_BACKEND_TYPE[cfg.type as ActionType];
     return 'tool.call'; // unconfigured action placeholder
 }

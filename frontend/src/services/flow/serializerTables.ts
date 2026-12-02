@@ -117,6 +117,7 @@ export function getDefaultLabel(backendType: string): string {
         'send.message': 'Send message',
         'code.run': 'Execute code',
         'split': 'Split audience',
+        'parallel': 'Run in parallel',
         'knowledge.search': 'Search knowledge',
         'handoff': 'Hand to a person',
         'output': 'End',
@@ -159,6 +160,7 @@ export function getDefaultIcon(backendType: string): string {
         'send.message': 'Send',
         'code.run': 'Terminal',
         'split': 'Split',
+        'parallel': 'Split',
         'output': 'CheckCircle2',
     };
     return icons[backendType] || 'Play';
