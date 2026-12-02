@@ -1,5 +1,6 @@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { KnowledgeActivityTab } from '../KnowledgeActivityTab';
+import { EmbeddingUsageLine } from './EmbeddingUsageLine';
 
 interface SourceHistorySheetProps {
   open: boolean;
@@ -17,6 +18,7 @@ export function SourceHistorySheet({ open, onOpenChange, knowledgeSource, refres
           <SheetDescription className="sr-only">Recent activity on this source</SheetDescription>
         </SheetHeader>
         <div className="flex-1 overflow-y-auto px-6 py-5">
+          <EmbeddingUsageLine knowledgeSource={knowledgeSource} refreshKey={refreshKey} />
           <KnowledgeActivityTab knowledgeSource={knowledgeSource} refreshKey={refreshKey} />
         </div>
       </SheetContent>
