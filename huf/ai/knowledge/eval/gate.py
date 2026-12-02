@@ -30,7 +30,9 @@ def compare_reports(
 	missing from the report fail (a silently dropped metric is a regression).
 	"""
 	base_m, cur_m = baseline.get("metrics", {}), report.get("metrics", {})
-	names = list(metrics) if metrics else [m for m in DEFAULT_GATED if m in base_m] or sorted(base_m)
+	k = baseline.get("k") or report.get("k")
+	default = [f"recall@{k}" if m == "recall@5" and k else m for m in DEFAULT_GATED]
+	names = list(metrics) if metrics else [m for m in default if m in base_m] or sorted(base_m)
 	if baseline.get("k") and report.get("k") and baseline["k"] != report["k"]:
 		return GateResult(False, [f"k mismatch: baseline {baseline['k']} vs report {report['k']}"])
 	result = GateResult(True)

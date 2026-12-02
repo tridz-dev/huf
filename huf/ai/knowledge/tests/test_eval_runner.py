@@ -118,6 +118,11 @@ class TestEvalRunner(IntegrationTestCase):
 		self.assertFalse(res.passed)
 		self.assertTrue(gate.compare_reports(variants["base"], variants["base"]).passed)
 
+	def test_gate_default_metrics_follow_k(self):
+		base = {"k": 3, "metrics": {"recall@3": 1.0, "mrr": 1.0}}
+		bad = {"k": 3, "metrics": {"recall@3": 0.5, "mrr": 1.0}}
+		self.assertFalse(gate.compare_reports(bad, base).passed)
+
 	def test_rerank_override_forced_off_and_cost(self):
 		seen = []
 		real = retriever._resolve_rerank
