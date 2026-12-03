@@ -126,7 +126,7 @@ def run_hooked_automations(doc, method=None, *args, **kwargs):
 
 	# Recursion guard (T6.02 / PLAN.md §3.7): never let a Decision action's own
 	# output-field write re-queue an automation for this exact document while
-	# that write is in flight. huf.ai.automation.runner._write_decision_output_field
+	# that write is in flight. huf.ai.automation.decision_runner._write_decision_output_field
 	# sets this flag around its db_set() call. db_set() does not itself run this
 	# module's doc_events hooks (it only runs the before_change/on_change
 	# controller methods, which hooks.py never registers this function against),

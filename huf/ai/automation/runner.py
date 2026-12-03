@@ -124,7 +124,7 @@ def run_automation(
 			from huf.huf.doctype.automation.automation import assert_procedure_runnable
 
 			assert_procedure_runnable(automation.procedure)
-	elif automation.action_type != "Decision" and not automation.agent:
+	elif getattr(automation, "action_type", None) != "Decision" and not automation.agent:
 		frappe.throw(
 			_("Automation '{0}' has no agent configured.").format(automation_name),
 			frappe.ValidationError,
@@ -254,7 +254,7 @@ def _execute_procedure(automation, trigger_name, trigger_context, commit=True):
 
 
 def _execute(automation, trigger_name, trigger_context, now, commit=True, parent_run_id=None):
-	if automation.action_type == "Decision":
+	if getattr(automation, "action_type", None) == "Decision":
 		from huf.ai.automation.decision_runner import _execute_decision
 
 		return _execute_decision(automation, trigger_name, trigger_context, commit=commit)

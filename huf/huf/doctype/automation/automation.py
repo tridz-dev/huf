@@ -67,6 +67,9 @@ class Automation(Document):
 		Draft automation but never fire automatically.
 		"""
 		self.target_type = self.target_type or "Agent"
+		if self.get("action_type") == "Decision":
+			# A Decision action runs a Decision Policy, not an Agent/Procedure.
+			return
 		if self.target_type == "Agent Procedure":
 			if self.agent:
 				frappe.throw(_("An Automation targets either an Agent or an Agent Procedure, not both. Clear Agent."))

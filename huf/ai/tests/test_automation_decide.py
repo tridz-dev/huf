@@ -5,11 +5,11 @@
 Real-Frappe (Layer B) integration tests for the Automation Decide runtime
 (PLAN.md §3.7, T6.02): ``huf.ai.automation.runner._execute``'s Decision
 branch (``_execute_decision``) and the recursion guard in
-``huf.ai.automation_hooks.run_hooked_automations``.
+``huf.ai.automation.hooks.run_hooked_automations``.
 
 Exercised through ``huf.ai.automation.runner.run_automation`` directly with a
 hand-built ``trigger_context`` carrying ``reference_doctype``/``reference_name``
--- the same two keys ``huf.ai.automation_hooks.run_automation_for_doc`` would
+-- the same two keys ``huf.ai.automation.hooks.run_automation_for_doc`` would
 supply for a real Doc Event trigger. This is the same shortcut
 ``huf/ai/tests/test_automation_p0.py``'s "AUTO-007" note documents taking:
 the actual doc-event dispatch (``run_hooked_automations`` -> ``frappe.db.after_commit``
@@ -51,7 +51,7 @@ import frappe
 from frappe.model.document import Document
 from frappe.tests import IntegrationTestCase
 
-from huf.ai import automation_hooks
+from huf.ai.automation import hooks as automation_hooks
 from huf.ai.automation.runner import run_automation
 from huf.testing.factories import make_agent, make_automation
 
@@ -394,7 +394,7 @@ class TestAutomationDecisionExecute(IntegrationTestCase):
         frappe.flags.huf_decision_write_refs = {guard_key}
         try:
             with patch(
-                "huf.ai.automation_hooks.get_doc_event_automation_triggers"
+                "huf.ai.automation.hooks.get_doc_event_automation_triggers"
             ) as mock_get_triggers:
                 automation_hooks.run_hooked_automations(self.todo, method="on_update")
                 mock_get_triggers.assert_not_called()
@@ -411,7 +411,7 @@ class TestAutomationDecisionExecute(IntegrationTestCase):
             frappe.flags.huf_decision_write_refs = {f"ToDo::{self.todo.name}"}
             try:
                 with patch(
-                    "huf.ai.automation_hooks.get_doc_event_automation_triggers", return_value=[]
+                    "huf.ai.automation.hooks.get_doc_event_automation_triggers", return_value=[]
                 ) as mock_get_triggers:
                     automation_hooks.run_hooked_automations(other_todo, method="on_update")
                     mock_get_triggers.assert_called_once()
