@@ -1,9 +1,10 @@
+// @vitest-environment jsdom
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getAgentKnownSources, type KnownSource } from '@/services/agentKnownSourcesApi';
+import { getAgentKnownSources, type KnownSource } from '@/services/knowledge/agentKnownSourcesApi';
 import { useAgentKnows } from './useAgentKnows';
 
-vi.mock('@/services/agentKnownSourcesApi', () => ({ getAgentKnownSources: vi.fn() }));
+vi.mock('@/services/knowledge/agentKnownSourcesApi', () => ({ getAgentKnownSources: vi.fn() }));
 const fetchSources = vi.mocked(getAgentKnownSources);
 const sources: KnownSource[] = [{ name: 'visible', mode: 'Optional' }];
 

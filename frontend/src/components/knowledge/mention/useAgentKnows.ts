@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { getAgentKnownSources, type KnownSource } from '@/services/agentKnownSourcesApi';
+import { getAgentKnownSources, type KnownSource } from '@/services/knowledge/agentKnownSourcesApi';
 
-export type { KnownSource } from '@/services/agentKnownSourcesApi';
+export type { KnownSource } from '@/services/knowledge/agentKnownSourcesApi';
 const EMPTY_SOURCES: KnownSource[] = [];
 
 export function useAgentKnows(agent: string | undefined): KnownSource[] {
