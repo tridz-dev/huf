@@ -15,7 +15,7 @@ from frappe import _
 from frappe.utils import get_files_path
 
 from . import ChunkResult, KnowledgeBackend
-from .fts_query import build_fts_query
+from huf.ai.knowledge.ranking.fts_query import build_fts_query
 from huf.ai.knowledge.filters import (
 	SQLITE_CAPABILITIES,
 	FilterSpec,
@@ -386,7 +386,7 @@ class SQLiteHybridBackend(KnowledgeBackend):
 
 	def destroy(self) -> None:
 		"""Delete the SQLite file(s) including WAL/SHM side files."""
-		from .storage_cleanup import remove_sqlite_files
+		from huf.ai.knowledge.sources.storage_cleanup import remove_sqlite_files
 
 		remove_sqlite_files(self.db_path)
 

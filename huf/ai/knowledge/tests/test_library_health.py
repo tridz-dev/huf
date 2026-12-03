@@ -46,7 +46,7 @@ class TestReasons(unittest.TestCase):
 	def test_maps_known_errors(self):
 		self.assertIn("API key", friendly_reason("Pinecone returned 401 Unauthorized"))
 		self.assertIn("Rate limited", friendly_reason("429 Too Many Requests"))
-		self.assertIn("Rebuild", friendly_reason("index expects 1536 dimensions, got 768"))
+		self.assertIn("rebuild", friendly_reason("index expects 1536 dimensions, got 768"))
 
 	def test_never_leaks_raw_text(self):
 		raw = "Traceback (most recent call last): File x.py line 3 KeyError 'foo'"

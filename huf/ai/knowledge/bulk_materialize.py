@@ -11,6 +11,7 @@ import json
 
 import frappe
 
+from .ingestion.bulk_dedupe import already_added
 from .bulk_runner import (
 	decide_idempotency,
 	should_adopt_row,
@@ -18,7 +19,7 @@ from .bulk_runner import (
 
 # Source scanners pre-classify files they will not index (no File doc is
 # created for them): the manifest entry carries the skip_reason.
-PRESET_SKIP_REASONS = ("Too Large", "Unsupported", "Unsafe", "No Text", "Quarantined")
+PRESET_SKIP_REASONS = ("Too Large", "Unsupported", "Unsafe", "No Text", "Quarantined", "Damaged")
 
 
 def _materialize_preset_skip(ingestion_name: str, source_name: str, entry: dict, stats: dict) -> None:
@@ -83,7 +84,7 @@ def materialize(ingestion_name: str, entries: list) -> dict:
 			if decision == "create":
 				# Rule 4: within one ingestion, a second entry with identical
 				# external_checksum -> Skipped / Duplicate.
-				if checksum and checksum in seen_checksums:
+				if checksum and (checksum in seen_checksums or already_added(source_name, checksum)):
 					_insert_input(
 						ingestion_name,
 						source_name,

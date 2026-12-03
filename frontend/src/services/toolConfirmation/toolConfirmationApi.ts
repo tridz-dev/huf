@@ -28,6 +28,8 @@ export interface ToolConfirmation {
   expires_at: string | null;
   conversation?: string | null;
   error?: string | null;
+  /** Outcome text from the recorded `confirmation_result`, when known. */
+  outcome?: string | null;
 }
 
 export interface DecideResult {

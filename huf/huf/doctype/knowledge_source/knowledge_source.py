@@ -8,6 +8,7 @@ from frappe import _
 from frappe.model.document import Document
 
 VECTOR_KNOWLEDGE_TYPES = {"sqlite_vec", "chroma", "pgvector", "redis", "zvec", "weaviate", "faiss", "pinecone", "qdrant", "elasticsearch", "opensearch"}
+EXTERNAL_NAME_TYPES = {"chroma", "pgvector", "redis", "weaviate", "pinecone", "qdrant", "elasticsearch", "opensearch"}
 
 PGVECTOR_DISTANCE_METRICS = {"cosine", "l2", "inner_product"}
 PGVECTOR_INDEX_TYPES = {"none", "hnsw", "ivfflat"}
@@ -44,6 +45,9 @@ class KnowledgeSource(Document):
 		return data
 
 	def validate(self):
+		from huf.ai.knowledge.ingestion.storage_names import check_storage_name
+
+		check_storage_name(self)
 		self.validate_chunk_settings()
 		self.validate_vector_settings()
 		self.validate_pgvector_settings()
@@ -110,6 +114,7 @@ class KnowledgeSource(Document):
 		if self.knowledge_type in VECTOR_KNOWLEDGE_TYPES:
 			if not self.embedding_model:
 				frappe.throw(_("Embedding Model is required for vector knowledge types"))
+			self.require_embedding_provider()
 			if not self.vector_dimension or self.vector_dimension <= 0:
 				frappe.throw(_("Vector Dimension must be a positive integer for vector knowledge types"))
 
@@ -124,6 +129,14 @@ class KnowledgeSource(Document):
 						"Or use sqlite_fts for keyword search."
 					)
 				)
+
+	def require_embedding_provider(self):
+		"""A bare model name with no provider is sent to the wrong service. Existing sources stay as they are."""
+		from huf.ai.knowledge.ingestion.embedding_model_id import NO_PROVIDER_MESSAGE, needs_provider
+
+		changed = self.is_new() or self.has_value_changed("embedding_model") or self.has_value_changed("embedding_provider")
+		if changed and not self.embedding_provider and needs_provider(self.embedding_model):
+			frappe.throw(_(NO_PROVIDER_MESSAGE))
 
 	def validate_rerank_settings(self):
 		if not self.get("rerank_enabled"):
@@ -250,17 +263,29 @@ class KnowledgeSource(Document):
 		advanced_secrets.before_save(self)
 
 	def on_trash(self):
-		# Delete SQLite artifact file
-		if self.sqlite_file:
-			try:
-				file_doc = frappe.get_doc("File", {"file_url": self.sqlite_file})
-				# System-level cleanup during knowledge source deletion; permissions were already verified by Frappe controller lifecycle.
-				file_doc.delete(ignore_permissions=True)
-			except Exception:
-				pass
+		# Frappe runs on_trash BEFORE the link check: stay non-destructive, only snapshot.
+		from huf.ai.knowledge.sources.teardown import snapshot_teardown
 
-		# Delete all related inputs
-		frappe.db.delete("Knowledge Input", {"knowledge_source": self.name})
+		self.flags.teardown_snapshot = snapshot_teardown(self)
+
+	def after_delete(self):
+		# Reached only once the delete is certain (links checked, row removed).
+		from huf.ai.knowledge.sources.teardown import delete_dependents, delete_index_file, run_teardown
+
+		delete_dependents(self.name)
+		delete_index_file(self)
+		snapshot = self.flags.get("teardown_snapshot")
+		if snapshot:
+			run_teardown(snapshot)
+
+	def after_rename(self, old, new, merge=False):
+		from huf.ai.knowledge.sources.teardown import rename_local_storage
+
+		rename_local_storage(old, new)
+		if self.knowledge_type in EXTERNAL_NAME_TYPES:
+			frappe.logger("huf").warning(
+				f"Knowledge Source renamed {old} -> {new}: its external index keeps the old name."
+			)
 
 
 @frappe.whitelist(methods=["POST"])
