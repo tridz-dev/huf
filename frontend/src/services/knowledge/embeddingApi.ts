@@ -2,7 +2,7 @@ import { apiCall } from '@/lib/api';
 
 export interface EmbeddingOptions {
   providers: Array<{ name: string; label: string }>;
-  models: Array<{ model_name: string; provider: string }>;
+  models: Array<{ model_name: string; provider: string; model_id?: string }>;
 }
 
 /** Models of the AI providers that are set up (have a key, or a local URL). */

@@ -31,12 +31,9 @@ def _parse_names(inputs) -> list[str]:
 
 
 def _open_backend(source):
-	from huf.ai.knowledge.backends import get_backend
-	from huf.ai.knowledge.indexer import _build_backend_config
+	from huf.ai.knowledge.backends.factory import open_backend
 
-	backend = get_backend(source.knowledge_type)()
-	backend.initialize(source.name, _build_backend_config(source))
-	return backend
+	return open_backend(source)
 
 
 def _run_other_trash_hooks(doc) -> None:
@@ -93,7 +90,9 @@ def bulk_delete_inputs(knowledge_source: str, inputs) -> dict:
 		except Exception as exc:  # noqa: BLE001 - one bad row must not abort the batch
 			frappe.db.rollback(save_point=savepoint)
 			frappe.log_error(title="Knowledge bulk delete", message=frappe.get_traceback())
-			failed.append({"name": name, "error": str(exc)[:200]})
+			from huf.ai.knowledge.ingestion.stored_reason import plain_reason
+
+			failed.append({"name": name, "error": plain_reason(exc)})
 		else:
 			deleted.append(name)
 

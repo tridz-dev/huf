@@ -81,6 +81,8 @@ export interface KnowledgeSourceDoc {
 	total_chunks: number;
 	total_inputs: number;
 	index_size_bytes: number;
+	embedding_tokens?: number | null;
+	embedding_cost?: number | null;
 	error_message?: string | null;
 
 	disabled: number; // 0 or 1

@@ -32,7 +32,7 @@ export function useEmbeddingModels(enabled: boolean) {
     const label = (name: string) => data.providers.find((p) => p.name === name)?.label || name;
     const embed = data.models.filter((m) => looksLikeEmbeddingModel(m.model_name));
     return (embed.length > 0 ? embed : data.models).map((m) => ({
-      value: m.model_name,
+      value: m.model_id || m.model_name,
       label: `${label(m.provider)} · ${m.model_name}`,
       provider: m.provider,
     }));

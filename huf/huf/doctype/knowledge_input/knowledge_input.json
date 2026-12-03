@@ -131,7 +131,7 @@
    "fieldname": "skip_reason",
    "fieldtype": "Select",
    "label": "Skip Reason",
-   "options": "\nDuplicate\nUnchanged\nNo Text\nToo Large\nUnsupported\nUnsafe\nQuarantined"
+   "options": "\nDuplicate\nUnchanged\nNo Text\nToo Large\nUnsupported\nUnsafe\nQuarantined\nDamaged"
   },
   {
    "fieldname": "source_hash",

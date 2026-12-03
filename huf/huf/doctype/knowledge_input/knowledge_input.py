@@ -7,6 +7,8 @@ import frappe
 from frappe.model.document import Document
 from frappe import _
 
+from huf.ai.knowledge.lifecycle.reindex_on_edit import mark_updating, queue_if_edited
+
 
 class KnowledgeInput(Document):
 	def validate(self):
@@ -15,6 +17,10 @@ class KnowledgeInput(Document):
 		self.validate_metadata()
 		self.compute_source_hash()
 		self.check_duplicate()
+		mark_updating(self)
+
+	def on_update(self):
+		queue_if_edited(self)
 	
 	def validate_metadata(self):
 		"""Validate metadata_json against the source schema; reserved keys always rejected."""
