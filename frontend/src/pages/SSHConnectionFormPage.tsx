@@ -1,8 +1,9 @@
+import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodFormResolver } from '@/lib/forms/zodFormResolver';
 import { toast } from 'sonner';
 import { Form, FormField, FormItem, FormLabel, FormControl, FormDescription, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
@@ -24,7 +25,6 @@ import {
   type SSHConnectionDoc,
   type SSHTestResult,
 } from '@/services/sshConnectionApi';
-import { InlineEditName } from '@/components/common/InlineEditName';
 
 const sshConnectionSchema = z.object({
   display_name: z.string().min(1, 'Display name is required'),
@@ -44,6 +44,7 @@ type SSHConnectionFormValues = z.infer<typeof sshConnectionSchema>;
 export function SSHConnectionFormPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const access = useResourceAccess('sshConnection');
   const location = useLocation();
   const isNew = id === 'new';
   const [loading, setLoading] = useState(!isNew);
@@ -55,7 +56,7 @@ export function SSHConnectionFormPage() {
   const [connectionDoc, setConnectionDoc] = useState<SSHConnectionDoc | null>(null);
 
   const form = useForm<SSHConnectionFormValues>({
-    resolver: zodResolver(sshConnectionSchema),
+    resolver: zodFormResolver(sshConnectionSchema),
     defaultValues: {
       display_name: '',
       enabled: true,
@@ -263,12 +264,9 @@ export function SSHConnectionFormPage() {
         <div className="flex items-start gap-3">
           <Terminal className="h-8 w-8 text-steel-soft shrink-0 mt-1" strokeWidth={1.6} />
           <div>
-            <InlineEditName
-              value={form.watch('display_name') || (isNew ? 'New SSH Connection' : id!)}
-              onChange={(name: string) => form.setValue('display_name', name, { shouldDirty: true })}
-              placeholder="e.g. Production Web Server"
-              className="[&_h1]:font-display [&_h1]:text-[34px] [&_h1]:leading-tight"
-            />
+            <h1 className="font-display text-[34px] leading-tight text-ink">
+              {form.watch('display_name') || (isNew ? 'New SSH Connection' : id!)}
+            </h1>
             <p className="font-mono text-[12px] text-steel mt-1">
               {isNew ? 'Create a new remote SSH target connection' : `ID ${id}`}
             </p>
@@ -282,9 +280,11 @@ export function SSHConnectionFormPage() {
                 {testing ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Play className="h-4 w-4 mr-2 text-steel" />}
                 Test connection
               </Button>
+              {access.canDelete && (
               <Button variant="outline" size="sm" onClick={handleDelete} disabled={deleting || saving} className="border-line hover:border-ink hover:bg-paper-deep">
                 {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4 text-destructive" />}
               </Button>
+              )}
             </>
           )}
           <Button onClick={form.handleSubmit(onSubmit)} disabled={saving}>

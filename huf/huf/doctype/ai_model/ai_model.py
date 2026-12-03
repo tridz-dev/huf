@@ -138,3 +138,16 @@ def get_models_by_modality(doctype, txt, searchfield, start, page_len, filters):
 		""",
 		params,
 	)
+
+
+def reject_decision_only_model(ai_model_doc, model: str, entry_point: str) -> None:
+	"""Refuse to send a Decision-only AI Model through a chat/generation call."""
+	if ai_model_doc is None or not is_decision_only_model(ai_model_doc):
+		return
+	from huf.ai.providers.unavailable import ProviderUnavailableError
+
+	raise ProviderUnavailableError(
+		f"Model '{model}' is configured for Decision use only and cannot be used for chat/generation. "
+		"This is a deployment configuration issue. Contact your administrator.",
+		log_message=f"Decision-only model '{model}' reached chat path ({entry_point})",
+	)

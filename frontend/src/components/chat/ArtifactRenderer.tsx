@@ -33,8 +33,6 @@ import {
 	VideoIcon,
 } from 'lucide-react';
 import type { ParsedArtifact, ArtifactType } from '@/types/artifact.types';
-import type { ParsedMessageContent } from '@/utils/messageContentParser';
-import { writePreviewCache } from '@/utils/previewCache';
 import { cn } from '@/lib/utils';
 import { Mermaid } from '@/components/ui/mermaid';
 import { JSXPreview, JSXPreviewContent, JSXPreviewExport } from '@/components/ui/jsx-preview';
@@ -45,6 +43,7 @@ import { FrappeFormView } from '@/components/chat/frappe-views/FrappeFormView';
 import { FrappeReportView } from '@/components/chat/frappe-views/FrappeReportView';
 import type { FrappeViewPayload } from '@/types/artifact.types';
 import { TableIcon } from 'lucide-react';
+import { copyText } from '@/lib/clipboard';
 
 /** Ids minted by the client-side parser for transient, unsaved artifacts. */
 const TRANSIENT_ARTIFACT_ID = /^artifact-\d+-\d+$/;
@@ -64,8 +63,6 @@ interface ArtifactRendererProps {
 	className?: string;
 	/** Agent Message document name — enables "Open" for jsx/chart artifacts */
 	messageId?: string;
-	/** Parsed message content for same-session full-screen preview */
-	previewContent?: ParsedMessageContent;
 }
 
 // Map artifact types to icons
@@ -161,7 +158,6 @@ export function ArtifactRenderer({
 	onClose,
 	className,
 	messageId,
-	previewContent,
 }: ArtifactRendererProps) {
 	const [isFullscreen, setIsFullscreen] = useState(false);
 	const [isCopied, setIsCopied] = useState(false);
@@ -169,7 +165,7 @@ export function ArtifactRenderer({
 
 	const handleCopy = useCallback(async () => {
 		try {
-			await navigator.clipboard.writeText(artifact.content);
+			if (!(await copyText(artifact.content))) throw new Error('Copy failed');
 			setIsCopied(true);
 			setTimeout(() => setIsCopied(false), 2000);
 		} catch (error) {
@@ -239,18 +235,8 @@ export function ArtifactRenderer({
 
 	const handleOpenPreview = useCallback(() => {
 		if (!messageId) return;
-		if (previewContent) {
-			writePreviewCache(messageId, previewContent);
-		} else if (artifact.type === 'jsx' || artifact.type === 'chart') {
-			writePreviewCache(messageId, {
-				textContent: '',
-				jsxPreviews: [],
-				webPreviews: [],
-				artifacts: [artifact],
-			});
-		}
 		window.open(`/huf/view/${messageId}`, '_blank', 'noopener');
-	}, [messageId, previewContent, artifact]);
+	}, [messageId]);
 
 	const renderSource = () => (
 		<CodeBlock

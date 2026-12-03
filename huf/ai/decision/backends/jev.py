@@ -60,7 +60,7 @@ class SystemOneBackend:
 
 		``spec.identity`` (a ``DecisionIdentity``) supplies provider/deployment/model identity;
 		``spec.effective_capabilities`` is already the AND of family defaults and deployment
-		flags (computed by the deployment loader, huf/ai/decision/deployment_loader.py, T2A.09)
+		flags (computed by the deployment loader, huf/ai/decision/ops/deployment_loader.py, T2A.09)
 		and is used as-is here rather than re-intersected.
 		"""
 		return cls(transport=transport, identity=spec.identity, capabilities=spec.effective_capabilities)

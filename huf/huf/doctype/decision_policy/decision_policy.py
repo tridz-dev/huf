@@ -86,7 +86,7 @@ class DecisionPolicy(Document):
 
 		return get_policy_references(self.name)
 
-	@frappe.whitelist()
+	@frappe.whitelist(methods=["POST"])
 	def publish_version(self):
 		"""Publish the current definition as a new Policy Version.
 
@@ -96,6 +96,8 @@ class DecisionPolicy(Document):
 		"""
 		import json
 		from huf.ai.decision.policy import validate_policy_data, policy_fingerprint
+
+		self.check_permission("write")
 
 		# Get next version number
 		version_number = frappe.db.count("Decision Policy Version", {"policy": self.name})

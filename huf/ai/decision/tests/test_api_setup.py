@@ -20,7 +20,7 @@ from frappe.tests.utils import FrappeTestCase
 
 from huf.ai.decision import api
 from huf.ai.decision.types import DecisionStatus
-from huf.ai.tests.factories import make_user
+from huf.testing.factories import make_user
 
 
 def _make_user_unthrottled(*args, **kwargs):
@@ -28,7 +28,7 @@ def _make_user_unthrottled(*args, **kwargs):
 	previous = frappe.flags.in_import
 	frappe.flags.in_import = True
 	try:
-		from huf.ai.tests.factories import make_user as make_user_impl
+		from huf.testing.factories import make_user as make_user_impl
 		return make_user_impl(*args, **kwargs)
 	finally:
 		frappe.flags.in_import = previous
@@ -199,7 +199,7 @@ class TestSetupDeployment(FrappeTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			api.setup_deployment(self.provider.name, "jev-1.13-free")
 
-	@mock.patch("huf.ai.decision.deployment_loader.load_chain")
+	@mock.patch("huf.ai.decision.ops.deployment_loader.load_chain")
 	def test_setup_deployment_idempotent(self, mock_load_chain):
 		"""setup_deployment is idempotent."""
 		frappe.set_user(self.admin_user)
@@ -227,7 +227,7 @@ class TestSetupDeployment(FrappeTestCase):
 			answers={},
 		)
 
-		with mock.patch("huf.ai.decision.api.DecisionRuntime") as mock_runtime_class:
+		with mock.patch("huf.ai.decision.api.setup.DecisionRuntime") as mock_runtime_class:
 			mock_runtime = mock.MagicMock()
 			mock_runtime.evaluate_deployment_chain.return_value = mock_response
 			mock_runtime_class.return_value = mock_runtime

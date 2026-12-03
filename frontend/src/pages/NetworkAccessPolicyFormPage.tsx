@@ -1,8 +1,9 @@
+import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useForm, useFieldArray } from 'react-hook-form';
 import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodFormResolver } from '@/lib/forms/zodFormResolver';
 import { toast } from 'sonner';
 import { Plus, Save, Trash2, ShieldCheck, Loader2 } from 'lucide-react';
 import { UnifiedLayout } from '@/layouts/UnifiedLayout';
@@ -38,6 +39,7 @@ type NetworkAccessPolicyFormValues = z.infer<typeof networkAccessPolicySchema>;
 export function NetworkAccessPolicyFormPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const access = useResourceAccess('networkPolicy');
   const isNew = id === 'new';
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
@@ -45,7 +47,7 @@ export function NetworkAccessPolicyFormPage() {
   const [policyDoc, setPolicyDoc] = useState<NetworkAccessPolicyDoc | null>(null);
 
   const form = useForm<NetworkAccessPolicyFormValues>({
-    resolver: zodResolver(networkAccessPolicySchema),
+    resolver: zodFormResolver(networkAccessPolicySchema),
     defaultValues: {
       policy_name: '',
       rules: [],
@@ -191,7 +193,7 @@ export function NetworkAccessPolicyFormPage() {
             </div>
 
             <div className="flex items-center gap-2">
-              {!isNew && (
+              {!isNew && access.canDelete && (
                 <Button
                   variant="outline"
                   size="sm"
