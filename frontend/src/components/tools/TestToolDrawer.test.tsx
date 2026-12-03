@@ -1,0 +1,51 @@
+// @vitest-environment jsdom
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { TestToolDrawer } from './TestToolDrawer';
+
+vi.mock('@/lib/frappe-sdk', () => ({ db: {} }));
+
+describe('WhatsApp template preview', () => {
+  it('reuses a removed button index and previews only nonblank suffixes', () => {
+    const { container } = render(
+      <TestToolDrawer
+        open
+        onOpenChange={vi.fn()}
+        toolName="send_template"
+        functionDefinition={{
+          parameters: {
+            properties: {
+              template_name: { type: 'string' },
+              parameters: { type: 'array' },
+            },
+          },
+        }}
+      />
+    );
+    fireEvent.change(screen.getByLabelText(/template name/i), { target: { value: 'order_update' } });
+    const add = screen.getByRole('button', { name: 'Add link ending' });
+    for (let index = 0; index < 10; index++) {
+      fireEvent.click(add);
+    }
+    expect(add).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Link ending for button 10'), { target: { value: 'kept' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove link ending for button 1' }));
+    expect(add).toBeEnabled();
+    fireEvent.click(add);
+    fireEvent.change(screen.getByLabelText('Link ending for button 1'), { target: { value: 'reused' } });
+    expect(add).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: /dry run/i }));
+    const preview = screen.getByText('Payload preview').parentElement?.parentElement?.querySelector('pre')
+      ?? container.querySelector('pre');
+    expect(preview).toBeInTheDocument();
+    expect(JSON.parse(preview?.textContent ?? '')).toMatchObject({
+      arguments: {
+        button_params: [
+          { index: 9, sub_type: 'url', text: 'kept' },
+          { index: 0, sub_type: 'url', text: 'reused' },
+        ],
+      },
+    });
+  });
+});

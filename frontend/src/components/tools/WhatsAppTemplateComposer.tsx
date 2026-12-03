@@ -71,6 +71,8 @@ const HEADER_LABELS: Record<HeaderKind, string> = {
   video: 'Video link',
 };
 
+const URL_BUTTON_LIMIT = 10;
+
 interface WhatsAppTemplateComposerProps {
   value: WhatsAppTemplateValue;
   onChange: (value: WhatsAppTemplateValue) => void;
@@ -82,6 +84,11 @@ interface WhatsAppTemplateComposerProps {
  * requires hand-constructing the underlying Graph API `components` JSON.
  */
 export function WhatsAppTemplateComposer({ value, onChange }: WhatsAppTemplateComposerProps) {
+  const urlButtonIndexes = new Set(value.url_buttons.map(({ index }) => index));
+  const nextUrlButtonIndex = value.url_buttons.length < URL_BUTTON_LIMIT
+    ? Array.from({ length: URL_BUTTON_LIMIT }, (_, index) => index).find((index) => !urlButtonIndexes.has(index))
+    : undefined;
+
   const setField = <K extends keyof WhatsAppTemplateValue>(key: K, next: WhatsAppTemplateValue[K]) => {
     onChange({ ...value, [key]: next });
   };
@@ -111,9 +118,8 @@ export function WhatsAppTemplateComposer({ value, onChange }: WhatsAppTemplateCo
   };
 
   const addUrlButton = () => {
-    const next = value.url_buttons.length ? Math.max(...value.url_buttons.map((b) => b.index)) + 1 : 0;
-    if (next > 9) return;
-    setField('url_buttons', [...value.url_buttons, { index: next, text: '' }]);
+    if (nextUrlButtonIndex === undefined) return;
+    setField('url_buttons', [...value.url_buttons, { index: nextUrlButtonIndex, text: '' }]);
   };
 
   const removeUrlButton = (position: number) => {
@@ -220,7 +226,7 @@ export function WhatsAppTemplateComposer({ value, onChange }: WhatsAppTemplateCo
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <Label>Link button endings</Label>
-          <Button type="button" variant="outline" size="sm" onClick={addUrlButton} disabled={value.url_buttons.length >= 10}>
+          <Button type="button" variant="outline" size="sm" onClick={addUrlButton} disabled={nextUrlButtonIndex === undefined}>
             <Plus className="w-3.5 h-3.5 mr-1" />
             Add link ending
           </Button>
