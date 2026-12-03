@@ -113,7 +113,7 @@ def get_bound_procedures_for_agent(agent_name: str) -> list[BoundProcedure]:
 
 	bindings = frappe.get_all(
 		"Agent Procedure Binding",
-		filters={"agent": agent_name, "enabled": 1},
+		filters={"agent": agent_name, "enabled": 1, "target_type": ["!=", "Flow"]},
 		fields=["name", "procedure", "procedure_id", "priority", "fallback_enabled", "modified"],
 		order_by="priority desc, modified desc",
 	)
@@ -249,6 +249,8 @@ def invoke_bound_procedure(bound: BoundProcedure, args: dict, *, agent_run_id: s
 	"""
 	from huf.ai.graph.procedure_runtime import ProcedureOutcome, run_agent_procedure_run
 
+	from huf.ai.observability import propagation as _propagation
+
 	run_name = None
 	try:
 		run = frappe.get_doc(
@@ -257,6 +259,7 @@ def invoke_bound_procedure(bound: BoundProcedure, args: dict, *, agent_run_id: s
 				"procedure": bound.procedure,
 				"agent_run": agent_run_id,
 				"input_payload": json.dumps(args or {}, default=str),
+				**_propagation.child_ids("Agent Run", agent_run_id),
 			}
 		)
 		run.insert(ignore_permissions=True)
@@ -310,11 +313,9 @@ def build_procedure_binding_tools(agent, **kwargs) -> list:
 	"""
 	agent_name = getattr(agent, "name", None)
 	bound_procedures = get_bound_procedures_for_agent(agent_name)
-	if not bound_procedures:
-		return []
 
 	# Attempt decision binding for Procedure Selection (T4.04, PLAN.md §3.6/§3.9)
-	decision = _apply_procedure_decision(agent, bound_procedures, kwargs)
+	decision = _apply_procedure_decision(agent, bound_procedures, kwargs) if bound_procedures else None
 
 	# Build tools for the (possibly filtered) procedures
 	tools = []
@@ -337,6 +338,13 @@ def build_procedure_binding_tools(agent, **kwargs) -> list:
 			tool.description = f"{tool.description}\n\n{hint_text}"
 		tools.append(tool)
 
+	# Flows bound as tools (T05-PR6): the same binding doctype, target_type "Flow".
+	try:
+		from huf.ai.flow.tool_exposure.flow_binding import build_flow_binding_tools
+
+		tools.extend(build_flow_binding_tools(agent))
+	except Exception as exc:  # noqa: BLE001 - never let flow tools break procedure tools
+		frappe.logger("huf").warning(f"Flow tool exposure failed for {agent_name}: {exc!s}")
 	return tools
 
 

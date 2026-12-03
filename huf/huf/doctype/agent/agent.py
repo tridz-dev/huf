@@ -6,15 +6,16 @@ import json
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from huf.ai.agent_hooks import clear_doc_event_agents_cache
+from huf.ai.agent.hooks import clear_doc_event_agents_cache
 from frappe.utils import now_datetime
-from huf.ai.agent_integration import run_agent_sync 
+from huf.ai.agent.integration import run_agent_sync 
 import random
 
 from huf.ai.prompt_cache_capabilities import model_supports_prompt_caching
 
 from huf.ai.orchestration.planning import run_planning
-from huf.ai.orchestration.orchestrator import parse_plan_steps, create_orchestration
+from huf.ai.orchestration.orchestrator import create_orchestration
+from huf.huf.doctype.agent.decision_validation import reject_decision_only_models, validate_decision_bindings
 
 def get_permission_query_conditions(user):
     if not user:
@@ -183,7 +184,7 @@ class Agent(Document):
             self._validate_prompt_caching()
 
         self._validate_advanced_models()
-        self._validate_decision_bindings()
+        validate_decision_bindings(self)
         self._validate_skills()
         self._validate_starter_prompts()
         self._validate_allowed_users_and_roles()
@@ -410,8 +411,6 @@ class Agent(Document):
                 row.tool_count = 0
 
     def _validate_advanced_models(self):
-        from huf.huf.doctype.ai_model.ai_model import is_decision_only_model
-
         def _has_modality(model_docname: str, required: str) -> bool:
             if not model_docname:
                 return True
@@ -420,20 +419,7 @@ class Agent(Document):
             items = {m.strip() for m in modalities.split(",") if m and m.strip()}
             return required in items
 
-        def _reject_decision_only(model_docname: str, field_label: str):
-            if model_docname and is_decision_only_model(model_docname):
-                frappe.throw(
-                    _(
-                        "AI Model '{0}' only supports the Decision modality and cannot be used as the {1}."
-                    ).format(model_docname, field_label),
-                    title=_("Invalid Model Capability"),
-                )
-
-        # Primary model
-        _reject_decision_only(getattr(self, "model", None), _("Model"))
-
-        # Summary model
-        _reject_decision_only(getattr(self, "summary_model", None), _("Summary Model"))
+        reject_decision_only_models(self)
 
         # Image generation model
         if getattr(self, "image_generation_model", None):
@@ -465,24 +451,6 @@ class Agent(Document):
                 frappe.throw(
                     _("OCR is enabled but the agent's model does not support modality: OCR"),
                     title=_("Invalid Model Capability"),
-                )
-
-    def _validate_decision_bindings(self):
-        """Validate that Advise mode is only used on surfaces that support it.
-
-        Advise mode can only be applied to specific decision surfaces.
-        Reject any binding with mode=Advise on an unsupported surface.
-        """
-        from huf.ai.decision.binding import ADVISE_SURFACES
-
-        for row in self.get("decision_bindings", []):
-            if row.mode == "Advise" and row.surface not in ADVISE_SURFACES:
-                allowed_modes = ", ".join(sorted(ADVISE_SURFACES))
-                frappe.throw(
-                    _("Advise mode is not supported on surface '{0}'. Supported surfaces are: {1}").format(
-                        row.surface, allowed_modes
-                    ),
-                    title=_("Invalid Decision Surface for Advise Mode"),
                 )
 
     def _validate_prompt_caching(self):
@@ -585,13 +553,10 @@ class Agent(Document):
         if self.enable_multi_run and (
             prompt_changed or self.has_value_changed("enable_multi_run")
         ):
-            frappe.enqueue(
-                "huf.huf.doctype.agent.agent.generate_default_plan_job",
-                agent=self.name,
-                enqueue_after_commit=True,
-                queue="long"
-            )
-        
+            from huf.huf.doctype.agent.default_plan import enqueue_default_plan
+
+            enqueue_default_plan(self.name)
+
     def on_trash(self):
         if self.is_system and not (
             frappe.flags.in_install or frappe.flags.in_migrate or frappe.flags.in_uninstall
@@ -607,65 +572,10 @@ class Agent(Document):
             frappe.throw(_("System agents cannot be renamed."), title=_("System Agent Protected"))
 
     def generate_default_plan(self):
-        """
-        Generates the default plan using run_agent_sync directly.
-        Returns the agent_run_id so it can be used as a Parent Run.
-        """
-        from huf.ai.prompt_resolver import resolve_prompt
+        """Generate the default plan if empty; see ``default_plan.generate_default_plan``."""
+        from huf.huf.doctype.agent.default_plan import generate_default_plan
 
-        resolved = resolve_prompt(self)
-        if not resolved:
-            return None
-
-        planning_prompt = f"""You are a planning assistant. Break down the user's objective into a sequence of clear, atomic steps that can be executed one at a time.
-
-            Rules:
-            - Each step should be self-contained and actionable
-            - Steps should be in logical order
-            - Return ONLY a numbered list, nothing else
-            - Keep steps concise but clear
-
-            Example format:
-            1. First action to take
-            2. Second action to take
-
-            Now break down this objective:
-            {resolved}"""
-
-        try:
-            result = run_agent_sync(
-                agent_name=self.name,
-                prompt=planning_prompt,
-                provider=self.provider,
-                model=self.model,
-                channel_id="orchestration_planning",
-                now=True
-            )
-            
-            planning_run_id = result.get("agent_run_id")
-            plan_text = result.get("response", "")
-            
-            steps = parse_plan_steps(plan_text)
-            
-            if steps:
-                self.reload()
-                self.set("default_plan", [])
-                for idx, step in enumerate(steps, start=1):
-                    self.append("default_plan", {
-                        "step_index": idx,
-                        "instruction": step,
-                        "status": "pending"
-                    })
-                
-                self.flags.ignore_recursion = True
-                self.save()
-                self.flags.ignore_recursion = False
-            
-            return planning_run_id, steps
-
-        except Exception as e:
-            frappe.log_error(title="Agent Plan Error", message=f"Plan Generation Failed: {str(e)}")
-            return None
+        return generate_default_plan(self)
 
     def set_default_color(self):
         if not self.agent_color:
@@ -703,10 +613,11 @@ class Agent(Document):
             )
 
     
-    def has_permission(self, permission_type=None, verbose=False):
-        from huf.ai.agent_access import check_agent_access
+    def has_permission(self, permission_type=None, verbose=False, *, debug=False, user=None, **kwargs):
+        # Frappe calls doc.has_permission(ptype, debug=..., user=...); accept them instead of raising TypeError.
+        from huf.ai.agent.access import check_agent_access
         from huf.permissions import has_capability
-        user = frappe.session.user
+        user = user or frappe.session.user
 
         # System Manager always has full access
         if "System Manager" in frappe.get_roles(user):
@@ -727,7 +638,7 @@ class Agent(Document):
                 return True
 
         # Access/Read Permissions — delegated to the shared helper so this
-        # stays in sync with huf.ai.agent_integration's access checks.
+        # stays in sync with huf.ai.agent.integration's access checks.
         return check_agent_access(self, user)
 
 
