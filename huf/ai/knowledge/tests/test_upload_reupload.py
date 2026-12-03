@@ -12,7 +12,7 @@ import frappe
 from huf.ai.knowledge.backends import get_backend
 from huf.ai.knowledge.bulk_materialize import materialize
 from huf.ai.knowledge.indexer import _build_backend_config
-from huf.ai.knowledge.ingestion import upload_identity
+from huf.ai.knowledge.sources.scanners import ScanContext, load_limits, scan_upload
 
 
 def _sha(text):
@@ -22,7 +22,9 @@ def _sha(text):
 class TestUploadReupload(unittest.TestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
-		self.name = f"rag-up-{frappe.generate_hash(length=6)}"
+		self.name = f"rag-up-{frappe.generate_hash(length=12)}"
+		self.filename = f"{self.name}.txt"
+		self.files = []
 		self.src = frappe.get_doc(
 			{"doctype": "Knowledge Source", "source_name": self.name, "knowledge_type": "sqlite_fts",
 			 "scope": "Site", "storage_mode": "Frappe File"}
@@ -37,17 +39,20 @@ class TestUploadReupload(unittest.TestCase):
 		for dt in ("Knowledge Input", "Knowledge Ingestion"):
 			frappe.db.delete(dt, {"knowledge_source": self.name})
 		frappe.db.delete("Knowledge Source", {"name": self.name})
+		for name in self.files:
+			frappe.delete_doc("File", name, ignore_permissions=True)
 		frappe.db.commit()
 
-	def _file(self, content):
-		return frappe.get_doc(
-			{"doctype": "File", "file_name": "notes.txt", "content": content, "is_private": 1}
-		).insert(ignore_permissions=True)
-
 	def _entry(self, content):
-		f = self._file(content)
-		return {"file": f.name, "file_url": f.file_url,
-			"external_key": upload_identity.upload_key("notes.txt", f.name), "checksum": _sha(content)}
+		doc = frappe.get_doc(
+			{"doctype": "File", "file_name": self.filename, "content": content, "is_private": 1}
+		).insert(ignore_permissions=True)
+		self.files.append(doc.name)
+		ctx = ScanContext(self.ing.name, self.name, load_limits(frappe.conf))
+		scan_upload(ctx, {"files": [{"file": doc.name, "client_filename": self.filename}]})
+		(entry,) = ctx.entries
+		self.assertNotIn("skip_reason", entry)
+		return entry
 
 	def _backend(self):
 		src = frappe.get_doc("Knowledge Source", self.name)
@@ -105,10 +110,14 @@ class TestUploadReupload(unittest.TestCase):
 		legacy = dict(e, external_key=f"upload://{e['file']}")
 		materialize(self.ing.name, [legacy])
 		(row,) = self._inputs()
-		frappe.db.set_value("Knowledge Input", row.name, {"file_name": "notes.txt", "status": "Indexed"})
+		frappe.db.set_value("Knowledge Input", row.name, {"file_name": self.filename, "status": "Indexed"})
 		self._index(row.name, "old body")
-		materialize(self.ing.name, [self._entry("new body")])
+		replacement = self._entry("new body")
+		self.assertNotEqual(e["file_url"], replacement["file_url"])
+		materialize(self.ing.name, [replacement])
 		rows = self._inputs()
 		self.assertEqual(len(rows), 1)
-		self.assertEqual(frappe.db.get_value("Knowledge Input", row.name, "external_key"), "upload-name://notes.txt")
+		self.assertEqual(rows[0].name, row.name)
+		self.assertEqual(frappe.db.get_value("Knowledge Input", row.name, "external_key"), f"upload-name://{self.filename}")
+		self.assertEqual(frappe.db.get_value("Knowledge Input", row.name, "file"), replacement["file_url"])
 		self.assertFalse(self._backend().search("old"))
