@@ -6,6 +6,7 @@ import { getKnowledgeSource } from '@/services/knowledgeApi';
 import { playgroundSearch, type PlaygroundChunk } from '@/services/knowledge/insightsApi';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import { isSmartSearch } from './createSourceHelpers';
+import { errorReason } from '../import/ingestionLabels';
 import type { KnowledgeSourceDoc } from '@/types/knowledge.types';
 
 interface Props {
@@ -29,7 +30,7 @@ function readiness(doc: KnowledgeSourceDoc): Ready[] {
       ? { label: 'Embedding provider', value: model ? model : 'No model chosen', ok: !!model }
       : { label: 'Search method', value: 'Keyword, no provider needed', ok: true },
     doc.status === 'Error'
-      ? { label: 'Index', value: doc.error_message || 'Indexing failed', ok: false }
+      ? { label: 'Index', value: doc.error_message ? errorReason(doc.error_message) : 'Indexing failed', ok: false }
       : chunks > 0
         ? { label: 'Index', value: `${chunks.toLocaleString()} ${chunks === 1 ? 'chunk' : 'chunks'}, ready`, ok: true }
         : { label: 'Index', value: indexing ? 'Still indexing, results appear when it finishes' : 'Empty, add content first', ok: indexing ? null : false },

@@ -293,6 +293,8 @@ def _store_for(dataset) -> EvalStore:
 
 def make_case(slug, index, prompt, criteria, tags, provenance, expected_tools=None) -> dict:
 	"""One case row. ``criteria`` is what ``console_api.evaluate_run`` takes, stored as the case rubric."""
+	# The dataset rule wants the id to start with a letter or digit; an agent named "_Foo" must not break it.
+	slug = re.sub(r"^[^A-Za-z0-9]+", "", str(slug or "")) or "case"
 	row = {
 		"case_id": f"{slug}-{index:02d}"[:128],
 		"input_prompt": (prompt or "").strip()[:MAX_TEXT] or " ",

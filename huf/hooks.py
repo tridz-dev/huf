@@ -299,7 +299,6 @@ doc_events = {
     "Knowledge Source": {
         "after_insert": "huf.ai.knowledge.hooks.on_knowledge_source_created",
         "on_update": "huf.ai.knowledge.hooks.on_knowledge_source_updated",
-        "on_trash": "huf.ai.knowledge.hooks.on_knowledge_source_deleted",
     },
     "Knowledge Input": {
         "on_trash": "huf.ai.knowledge.hooks.on_knowledge_input_deleted",
@@ -401,7 +400,8 @@ scheduler_events["daily"].append("huf.ai.runtime.snapshots.purge_expired_snapsho
 # Ignore links to specified DocTypes when deleting documents
 # -----------------------------------------------------------
 
-# ignore_links_on_delete = ["Communication", "ToDo"]
+# Knowledge Source deletion removes these itself (after_delete); they must not block it.
+ignore_links_on_delete = ["Knowledge Input", "Knowledge Ingestion", "Knowledge Retrieval Log"]
 
 # Request Events
 # ----------------

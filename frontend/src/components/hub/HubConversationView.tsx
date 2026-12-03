@@ -1,4 +1,4 @@
-import { useRef, useEffect } from 'react';
+import { useRef, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { Send, Sparkles, Plus, Home } from 'lucide-react';
@@ -11,6 +11,7 @@ import { MessageContentWithArtifacts } from '@/components/chat/MessageContentWit
 import type { HubRemediation } from '@/services/hubApi';
 import type { ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
 import { renderToolResultCard } from '@/components/chat/flow-builder-cards';
+import { collectResolutions, isConfirmationResult } from '@/components/chat/confirmation/confirmationResult';
 import type { HubMessage } from './hubTurn';
 
 type Message = HubMessage;
@@ -42,6 +43,11 @@ export function HubConversationView({
   const { user } = useUser();
   const navigate = useNavigate();
   const scrollRef = useRef<HTMLDivElement>(null);
+  // Recorded approval outcomes (persisted `confirmation_result`) so a reloaded card renders resolved.
+  const resolutions = useMemo(
+    () => collectResolutions(messages.flatMap((m) => [m.content, ...(m.toolResults ?? [])])),
+    [messages],
+  );
 
   const initials = (user?.full_name || user?.name || 'U')
     .split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2);
@@ -137,7 +143,8 @@ export function HubConversationView({
                 ) : (
                   <div className="text-sm text-ink">
                     {(() => {
-                      const { text, blocks } = splitAskUserBlocks(msg.content);
+                      const { text: rawText, blocks } = splitAskUserBlocks(msg.content);
+                      const text = isConfirmationResult(rawText) ? '' : rawText;
                       return (
                         <>
                           {text && (
@@ -146,9 +153,10 @@ export function HubConversationView({
                               messageId={msg._key ?? `hub-msg-${i}`}
                             />
                           )}
-                          {(msg.toolResults ?? []).map((raw, ti) => {
+                          {(msg.toolResults ?? []).filter((raw) => !isConfirmationResult(raw)).map((raw, ti) => {
                             const card = renderToolResultCard(raw, {
                               confirmationOverrides: confirmations,
+                              resolutions,
                               onUpdated: onConfirmationUpdated,
                               onDecided: onConfirmationDecided,
                             });

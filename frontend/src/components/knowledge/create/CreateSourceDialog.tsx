@@ -23,7 +23,7 @@ import { CreateTestStep } from './CreateTestStep';
 import { CreateAttachStep, type AttachMode } from './CreateAttachStep';
 import { CreateStepper } from './CreateStepper';
 import { AddContentDialog } from '../import/AddContentDialog';
-import { CREATE_SOURCE_DEFAULTS, buildCreatePayload, isSmartSearch } from './createSourceHelpers';
+import { CREATE_SOURCE_DEFAULTS, buildCreatePayload, embeddingProviderProblem, isSmartSearch } from './createSourceHelpers';
 
 interface CreateSourceDialogProps {
   open: boolean;
@@ -71,6 +71,7 @@ export function CreateSourceDialog({ open, onOpenChange, agent, initialAddTab }:
   else if (firstError) blockReason = firstError;
   else if (isSmartSearch(values.knowledge_type) && !values.embedding_model?.trim())
     blockReason = 'Choose a model for smart search';
+  else blockReason = embeddingProviderProblem(values.knowledge_type, values.embedding_model ?? '', values.embedding_provider);
 
   const edited = (['chunk_size', 'chunk_overlap'] as const).filter((k) => values[k] !== CREATE_SOURCE_DEFAULTS[k]).length;
   const footNote = blockReason ?? (edited > 0 ? `${edited} ${edited === 1 ? 'change' : 'changes'} in advanced options` : null);

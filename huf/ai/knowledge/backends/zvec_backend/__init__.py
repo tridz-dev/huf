@@ -33,6 +33,8 @@ from huf.ai.knowledge.filters import (
 	combine_scope,
 )
 
+from huf.ai.knowledge.sources.storage_cleanup import destroy_paths
+
 from .. import ChunkResult, KnowledgeBackend
 from .helpers import (  # noqa: F401  (re-exported: tests and chunk_listing import these from here)
 	VALID_FILTER_KEY,
@@ -380,6 +382,8 @@ class ZvecBackend(KnowledgeBackend):
 		self.collection.destroy()
 		self.collection = zvec.create_and_open(path=self.db_path, schema=self._build_schema())
 
+	def destroy(self) -> None:
+		destroy_paths(self, self.db_path)
 	def get_stats(self) -> dict[str, Any]:
 		stats = {
 			"backend_type": "zvec",

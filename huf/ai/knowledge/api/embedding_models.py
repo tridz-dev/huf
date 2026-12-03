@@ -23,7 +23,7 @@ def get_embedding_options() -> dict:
 		p
 		for p in frappe.get_list(
 			"AI Provider",
-			fields=["name", "provider_name", "is_local_llm", "api_base_url", "url"],
+			fields=["name", "provider_name", "provider_brand", "is_local_llm", "api_base_url", "url"],
 			limit_page_length=MAX_ROWS,
 		)
 		if _is_set_up(p)
@@ -40,6 +40,20 @@ def get_embedding_options() -> dict:
 		if names
 		else []
 	)
+	from huf.ai.knowledge.ingestion.embedding_model_id import EmbeddingModelError, effective_embedding_model
+
+	by_name = {p["name"]: p for p in providers}
+	usable = []
+	for m in models:
+		p = by_name.get(m["provider"]) or {}
+		try:
+			m["model_id"] = effective_embedding_model(
+				m["model_name"], p.get("provider_name"), p.get("provider_brand"), p.get("api_base_url") or None
+			)
+		except EmbeddingModelError:
+			continue  # e.g. Anthropic: no embeddings, so never offered
+		usable.append(m)
+	models = usable
 	return {
 		"providers": [{"name": p["name"], "label": p.get("provider_name") or p["name"]} for p in providers],
 		"models": models,

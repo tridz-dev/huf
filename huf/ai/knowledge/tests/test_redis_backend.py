@@ -316,14 +316,13 @@ class TestRedisBackend(unittest.TestCase):
 		self.assertEqual(rb._escape_tag("KI-0001/abc"), "KI\\-0001\\/abc")
 
 	def test_clear(self):
-		"""Clear drops the index (with documents) and recreates it."""
+		"""Clear removes only this site's documents; the shared index stays."""
 		self._initialize()
+		self.mock_redis_client.ft.return_value.search.return_value = MagicMock(docs=[])
 
 		self.backend.clear()
 
-		self.mock_index.delete.assert_called_once_with(drop=True)
-		# Index is recreated so it exists for subsequent operations.
-		self.assertEqual(self.mock_index_cls.call_count, 2)
+		self.mock_index.delete.assert_not_called()
 
 	def test_get_stats(self):
 		"""Stats report backend metadata and num_docs from ft().info()."""

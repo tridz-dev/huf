@@ -21,6 +21,7 @@ from huf.ai.knowledge.filters import FilterCapabilities
 
 from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
 from .llamaindex_base import COMPARISON_OPERATORS, LLAMAINDEX_AVAILABLE, LlamaIndexBackend
+from .scoped_destroy import weaviate_drop_class_if_empty
 
 try:
 	import weaviate
@@ -332,6 +333,11 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 		except Exception as exc:
 			frappe.logger().warning(f"Weaviate clear error for {self.knowledge_source}: {exc!s}")
 			raise
+
+	def destroy(self) -> None:
+		"""Remove this source's objects; delete the class only when it holds nothing else."""
+		self.clear()
+		weaviate_drop_class_if_empty(self.client, self.index_name)
 
 	def get_stats(self) -> dict[str, Any]:
 		return {
