@@ -73,6 +73,7 @@ export function KnowledgePlayground({ knowledgeSource, sourceLabel, initialQuery
         <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
           <div className="min-w-0 flex-1 overflow-y-auto px-5 py-3.5">
             <PlaygroundResults
+              label={s.compare && s.runB ? 'Variant A' : undefined}
               run={s.runA}
               running={s.running}
               error={s.error}
@@ -82,6 +83,21 @@ export function KnowledgePlayground({ knowledgeSource, sourceLabel, initialQuery
               onMark={s.mark}
               showSource={s.sources.length > 1}
             />
+            {s.compare && s.runB && !s.running && (
+              <div className="mt-6" data-testid="variant-b-results">
+            <PlaygroundResults
+              label="Variant B"
+              run={s.runB}
+              running={s.running}
+              error={s.error}
+              minScore={s.b.minScore}
+              mode={s.b.mode}
+              marks={s.marks}
+              onMark={s.mark}
+              showSource={s.sources.length > 1}
+            />
+              </div>
+            )}
           </div>
           <aside className="w-full flex-none overflow-y-auto border-t border-line bg-panel lg:w-[290px] lg:border-l lg:border-t-0">
             <PlaygroundRail knowledgeSource={knowledgeSource} runA={s.runA} runB={s.runB} a={s.a} b={s.b} canWrite={canWrite} />

@@ -45,4 +45,18 @@ describe('PlaygroundResults', () => {
     render(<PlaygroundResults {...base} minScore={null} error="boom" run={null} />);
     expect(screen.getByRole('alert')).toHaveTextContent('boom');
   });
+
+  it('mixed sources: per-row source with the score, note and also-in', () => {
+    const rows = [{ ...chunk('a', 0.65), source: 'Vec', also_in: ['Kw'] }, { ...chunk('b', 8.28), source: 'Kw' }, { ...chunk('c', 0.03), source: 'Hyb' }];
+    render(<PlaygroundResults {...base} showSource minScore={null} run={response(rows, [])} />);
+    expect(screen.getByText(/scores differ by source/)).toBeInTheDocument();
+    expect(screen.queryByText(/ranked by score/)).toBeNull();
+    expect(screen.getAllByTestId('chunk')[1]).toHaveTextContent('Kw8.28');
+    expect(screen.getByTestId('also-in')).toHaveTextContent('also in: Kw');
+  });
+
+  it('a 0.5973 score is not displayed as 0.60', () => {
+    render(<PlaygroundResults {...base} minScore={null} run={response([chunk('a', 0.5973)], [])} />);
+    expect(screen.getByText('0.597')).toBeInTheDocument();
+  });
 });
