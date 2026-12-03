@@ -1,331 +1,721 @@
 {
- "actions": [],
- "allow_rename": 1,
- "autoname": "field:source_name",
- "creation": "2026-01-10 00:00:00.000000",
- "doctype": "DocType",
- "engine": "InnoDB",
- "field_order": [
-  "configuration_section",
-  "source_name",
-  "description",
-  "column_break_1",
-  "knowledge_type",
-  "scope",
-  "vector_settings_section",
-  "embedding_model",
-  "vector_dimension",
-  "column_break_vector",
-  "embedding_provider",
-  "chroma_server_section",
-  "chroma_mode",
-  "chroma_host",
-  "column_break_chroma",
-  "chroma_port",
-  "chroma_ssl",
-  "storage_settings_section",
-  "storage_mode",
-  "sqlite_file",
-  "sqlite_file_path",
-  "chunking_settings_section",
-  "chunk_size",
-  "chunk_overlap",
-  "status_section",
-  "status",
-  "last_indexed_at",
-  "column_break_status",
-  "total_chunks",
-  "total_inputs",
-  "index_size_bytes",
-  "error_message",
-  "disabled"
- ],
- "fields": [
-  {
-   "fieldname": "configuration_section",
-   "fieldtype": "Section Break",
-   "label": "Configuration"
-  },
-  {
-   "fieldname": "source_name",
-   "fieldtype": "Data",
-   "in_list_view": 1,
-   "label": "Source Name",
-   "reqd": 1,
-   "unique": 1
-  },
-  {
-   "fieldname": "description",
-   "fieldtype": "Small Text",
-   "label": "Description"
-  },
-  {
-   "fieldname": "column_break_1",
-   "fieldtype": "Column Break"
-  },
-  {
-   "default": "Site",
-   "fieldtype": "Select",
-   "label": "Scope",
-   "options": "Site\nWorkspace\nAgent\nGlobal",
-   "reqd": 1,
-   "fieldname": "scope"
-  },
-  {
-   "fieldname": "storage_settings_section",
-   "fieldtype": "Section Break",
-   "label": "Storage Settings"
-  },
-  {
-   "default": "Frappe File",
-   "fieldtype": "Select",
-   "label": "Storage Mode",
-   "options": "Frappe File",
-   "reqd": 1,
-   "fieldname": "storage_mode"
-  },
-  {
-   "fieldname": "sqlite_file",
-   "fieldtype": "Attach",
-   "label": "SQLite File",
-   "read_only": 1
-  },
-  {
-   "fieldname": "sqlite_file_path",
-   "fieldtype": "Data",
-   "label": "SQLite File Path",
-   "read_only": 1
-  },
-  {
-   "fieldname": "chunking_settings_section",
-   "fieldtype": "Section Break",
-   "label": "Chunking Settings"
-  },
-  {
-   "default": 512,
-   "fieldtype": "Int",
-   "label": "Chunk Size",
-   "non_negative": 1,
-   "fieldname": "chunk_size"
-  },
-  {
-   "default": 50,
-   "fieldtype": "Int",
-   "label": "Chunk Overlap",
-   "non_negative": 1,
-   "fieldname": "chunk_overlap"
-  },
-  {
-   "fieldname": "status_section",
-   "fieldtype": "Section Break",
-   "label": "Status"
-  },
-  {
-   "default": "Pending",
-   "fieldtype": "Select",
-   "label": "Status",
-   "options": "Pending\nIndexing\nReady\nError\nRebuilding",
-   "read_only": 1,
-   "fieldname": "status"
-  },
-  {
-   "fieldname": "last_indexed_at",
-   "fieldtype": "Datetime",
-   "label": "Last Indexed At",
-   "read_only": 1
-  },
-  {
-   "fieldname": "column_break_status",
-   "fieldtype": "Column Break"
-  },
-  {
-   "default": 0,
-   "fieldname": "total_chunks",
-   "fieldtype": "Int",
-   "label": "Total Chunks",
-   "read_only": 1
-  },
-  {
-   "default": 0,
-   "fieldname": "total_inputs",
-   "fieldtype": "Int",
-   "label": "Total Inputs",
-   "read_only": 1
-  },
-  {
-   "default": 0,
-   "fieldname": "index_size_bytes",
-   "fieldtype": "Int",
-   "label": "Index Size (bytes)",
-   "read_only": 1
-  },
-  {
-   "fieldname": "error_message",
-   "fieldtype": "Small Text",
-   "label": "Error Message",
-   "read_only": 1
-  },
-  {
-   "default": 0,
-   "fieldname": "disabled",
-   "fieldtype": "Check",
-   "label": "Disabled"
-  },
-  {
-   "fieldname": "knowledge_type",
-   "fieldtype": "Select",
-   "label": "Knowledge Type",
-   "options": "sqlite_fts\nsqlite_vec\nchroma",
-   "reqd": 1
-  },
-  {
-   "fieldname": "vector_settings_section",
-   "fieldtype": "Section Break",
-   "label": "Vector Settings",
-   "depends_on": "eval:['sqlite_vec', 'chroma'].includes(doc.knowledge_type)"
-  },
-  {
-   "fieldname": "embedding_model",
-   "fieldtype": "Data",
-   "label": "Embedding Model",
-   "description": "LiteLLM model identifier, e.g. openai/text-embedding-3-small",
-   "depends_on": "eval:['sqlite_vec', 'chroma'].includes(doc.knowledge_type)",
-   "mandatory_depends_on": "eval:['sqlite_vec', 'chroma'].includes(doc.knowledge_type)"
-  },
-  {
-   "fieldname": "vector_dimension",
-   "fieldtype": "Int",
-   "label": "Vector Dimension",
-   "default": 1536,
-   "non_negative": 1,
-   "description": "Must match the embedding model output dimensionality",
-   "depends_on": "eval:['sqlite_vec', 'chroma'].includes(doc.knowledge_type)",
-   "mandatory_depends_on": "eval:['sqlite_vec', 'chroma'].includes(doc.knowledge_type)"
-  },
-  {
-   "fieldname": "column_break_vector",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "embedding_provider",
-   "fieldtype": "Link",
-   "label": "Embedding Provider",
-   "options": "AI Provider",
-   "description": "AI Provider for API key resolution",
-   "depends_on": "eval:['sqlite_vec', 'chroma'].includes(doc.knowledge_type)"
-  },
-  {
-   "fieldname": "chroma_server_section",
-   "fieldtype": "Section Break",
-   "label": "Chroma Connection Settings",
-   "depends_on": "eval:doc.knowledge_type === 'chroma'"
-  },
-  {
-   "fieldname": "chroma_mode",
-   "fieldtype": "Select",
-   "label": "Chroma Mode",
-   "options": "File\nServer",
-   "default": "File",
-   "description": "File: store on disk. Server: connect to a running Chroma server.",
-   "depends_on": "eval:doc.knowledge_type === 'chroma'"
-  },
-  {
-   "fieldname": "chroma_host",
-   "fieldtype": "Data",
-   "label": "Chroma Host",
-   "default": "localhost",
-   "description": "Hostname or IP of the Chroma server (only used in Server mode)",
-   "depends_on": "eval:doc.knowledge_type === 'chroma' && doc.chroma_mode === 'Server'"
-  },
-  {
-   "fieldname": "column_break_chroma",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "chroma_port",
-   "fieldtype": "Int",
-   "label": "Chroma Port",
-   "default": 8000,
-   "description": "Port of the Chroma server (only used in Server mode)",
-   "depends_on": "eval:doc.knowledge_type === 'chroma' && doc.chroma_mode === 'Server'"
-  },
-  {
-   "fieldname": "chroma_ssl",
-   "fieldtype": "Check",
-   "label": "Use SSL (HTTPS)",
-   "default": 0,
-   "description": "Enable if your Chroma server uses HTTPS",
-   "depends_on": "eval:doc.knowledge_type === 'chroma' && doc.chroma_mode === 'Server'"
-  },
-  {
-   "fieldname": "seeding_metadata_section",
-   "fieldtype": "Section Break",
-   "label": "Seeding Metadata",
-   "hidden": 1
-  },
-  {
-   "fieldname": "source_app",
-   "fieldtype": "Data",
-   "label": "Source App",
-   "read_only": 1,
-   "hidden": 1
-  },
-  {
-   "fieldname": "source_file",
-   "fieldtype": "Data",
-   "label": "Source File",
-   "read_only": 1,
-   "hidden": 1
-  }
- ],
- "index_web_pages_for_search": 1,
- "links": [],
- "modified": "2026-05-18 10:30:10.000000",
- "modified_by": "Administrator",
- "module": "Huf",
- "name": "Knowledge Source",
- "naming_rule": "By fieldname",
- "owner": "Administrator",
- "permissions": [
-  {
-   "create": 1,
-   "delete": 1,
-   "email": 1,
-   "export": 1,
-   "print": 1,
-   "read": 1,
-   "report": 1,
-   "role": "System Manager",
-   "share": 1,
-   "write": 1
-  },
-  {
-   "create": 1,
-   "delete": 1,
-   "email": 1,
-   "export": 1,
-   "print": 1,
-   "read": 1,
-   "report": 1,
-   "role": "Huf Manager",
-   "share": 1,
-   "write": 1
-  },
-  {
-   "create": 0,
-   "delete": 0,
-   "email": 1,
-   "export": 1,
-   "print": 1,
-   "read": 1,
-   "report": 1,
-   "role": "Huf User",
-   "share": 1,
-   "write": 0
-  }
- ],
- "row_format": "Dynamic",
- "sort_field": "modified",
- "sort_order": "DESC",
- "states": []
+	"actions": [],
+	"allow_rename": 1,
+	"autoname": "field:source_name",
+	"creation": "2026-01-10 00:00:00.000000",
+	"doctype": "DocType",
+	"engine": "InnoDB",
+	"field_order": [
+		"configuration_section",
+		"source_name",
+		"description",
+		"column_break_1",
+		"knowledge_type",
+		"scope",
+		"vector_settings_section",
+		"embedding_model",
+		"vector_dimension",
+		"embedding_dimensions",
+		"column_break_vector",
+		"embedding_provider",
+		"embedding_tokens",
+		"embedding_cost",
+		"chroma_server_section",
+		"chroma_mode",
+		"chroma_host",
+		"column_break_chroma",
+		"chroma_port",
+		"chroma_ssl",
+		"pgvector_section",
+		"pgvector_connection_mode",
+		"pgvector_table_name",
+		"pgvector_distance_metric",
+		"column_break_pgvector_1",
+		"pgvector_host",
+		"pgvector_port",
+		"pgvector_database",
+		"column_break_pgvector_2",
+		"pgvector_user",
+		"pgvector_password",
+		"pgvector_sslmode",
+		"pgvector_index_type",
+		"advanced_config",
+		"external_secret",
+		"storage_settings_section",
+		"storage_mode",
+		"sqlite_file",
+		"sqlite_file_path",
+		"chunking_settings_section",
+		"chunk_size",
+		"chunk_overlap",
+		"chunking_strategy",
+		"parent_chunk_size",
+		"child_chunk_size",
+		"retrieval_settings_section",
+		"score_threshold_mode",
+		"column_break_retrieval",
+		"default_min_score",
+		"rerank_section",
+		"rerank_enabled",
+		"rerank_provider",
+		"rerank_model",
+		"rerank_allow_external",
+		"column_break_rerank",
+		"rerank_candidates",
+		"rerank_top_k",
+		"rerank_min_score",
+		"rerank_timeout_ms",
+		"rerank_max_cost_per_query",
+		"status_section",
+		"status",
+		"last_indexed_at",
+		"search_note",
+		"column_break_status",
+		"total_chunks",
+		"total_inputs",
+		"index_size_bytes",
+		"error_message",
+		"disabled",
+		"test_connection",
+		"seeding_metadata_section",
+		"source_app",
+		"source_file",
+		"ingestion_pipeline_section",
+		"pipeline_stages",
+		"index_images",
+		"pipeline_version",
+		"metadata_schema_section",
+		"enforce_schema",
+		"metadata_fields"
+	],
+	"fields": [
+		{
+			"fieldname": "configuration_section",
+			"fieldtype": "Section Break",
+			"label": "Configuration"
+		},
+		{
+			"fieldname": "source_name",
+			"fieldtype": "Data",
+			"in_list_view": 1,
+			"label": "Source Name",
+			"reqd": 1,
+			"unique": 1
+		},
+		{
+			"fieldname": "description",
+			"fieldtype": "Small Text",
+			"label": "Description"
+		},
+		{
+			"fieldname": "column_break_1",
+			"fieldtype": "Column Break"
+		},
+		{
+			"fieldname": "knowledge_type",
+			"fieldtype": "Select",
+			"label": "Knowledge Type",
+			"options": "sqlite_fts\nsqlite_vec\nsqlite_hybrid\nchroma\npgvector\nredis\nzvec\nweaviate\nfaiss\npinecone\nqdrant\nelasticsearch\nopensearch\nexternal_http\nexternal_mcp",
+			"reqd": 1
+		},
+		{
+			"default": "Site",
+			"fieldtype": "Select",
+			"label": "Scope",
+			"options": "Site\nWorkspace\nAgent\nGlobal",
+			"reqd": 1,
+			"fieldname": "scope"
+		},
+		{
+			"fieldname": "vector_settings_section",
+			"fieldtype": "Section Break",
+			"label": "Vector Settings",
+			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
+		},
+		{
+			"fieldname": "embedding_model",
+			"fieldtype": "Data",
+			"label": "Embedding Model",
+			"description": "LiteLLM model identifier, e.g. openai/text-embedding-3-small",
+			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)",
+			"mandatory_depends_on": "eval:['sqlite_vec', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
+		},
+		{
+			"fieldname": "vector_dimension",
+			"fieldtype": "Int",
+			"label": "Vector Dimension",
+			"default": 1536,
+			"non_negative": 1,
+			"description": "Must match the embedding model output dimensionality",
+			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)",
+			"mandatory_depends_on": "eval:['sqlite_vec', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
+		},
+		{
+			"fieldname": "embedding_dimensions",
+			"fieldtype": "Int",
+			"label": "Embedding Size",
+			"non_negative": 1,
+			"description": "Optional. Output size requested from models that allow it (OpenAI text-embedding-3, Gemini embedding). Leave empty for the model default.",
+			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone'].includes(doc.knowledge_type)"
+		},
+		{
+			"fieldname": "column_break_vector",
+			"fieldtype": "Column Break"
+		},
+		{
+			"fieldname": "embedding_provider",
+			"fieldtype": "Link",
+			"label": "Embedding Provider",
+			"options": "AI Provider",
+			"description": "AI Provider for API key resolution",
+			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
+		},
+		{
+			"fieldname": "embedding_tokens",
+			"fieldtype": "Float",
+			"label": "Embedding Tokens Used",
+			"default": "0",
+			"precision": "0",
+			"read_only": 1,
+			"no_copy": 1,
+			"description": "Total tokens sent to the embedding model while indexing this source"
+		},
+		{
+			"fieldname": "embedding_cost",
+			"fieldtype": "Float",
+			"label": "Estimated Embedding Cost (USD)",
+			"default": "0",
+			"precision": "6",
+			"read_only": 1,
+			"no_copy": 1,
+			"description": "Estimated from the model's list price when LiteLLM knows it; 0 otherwise"
+		},
+		{
+			"fieldname": "chroma_server_section",
+			"fieldtype": "Section Break",
+			"label": "Chroma Connection Settings",
+			"depends_on": "eval:doc.knowledge_type === 'chroma'"
+		},
+		{
+			"fieldname": "chroma_mode",
+			"fieldtype": "Select",
+			"label": "Chroma Mode",
+			"options": "File\nServer",
+			"default": "File",
+			"description": "File: store on disk. Server: connect to a running Chroma server.",
+			"depends_on": "eval:doc.knowledge_type === 'chroma'"
+		},
+		{
+			"fieldname": "chroma_host",
+			"fieldtype": "Data",
+			"label": "Chroma Host",
+			"default": "localhost",
+			"description": "Hostname or IP of the Chroma server (only used in Server mode)",
+			"depends_on": "eval:doc.knowledge_type === 'chroma' && doc.chroma_mode === 'Server'"
+		},
+		{
+			"fieldname": "column_break_chroma",
+			"fieldtype": "Column Break"
+		},
+		{
+			"fieldname": "chroma_port",
+			"fieldtype": "Int",
+			"label": "Chroma Port",
+			"default": 8000,
+			"description": "Port of the Chroma server (only used in Server mode)",
+			"depends_on": "eval:doc.knowledge_type === 'chroma' && doc.chroma_mode === 'Server'"
+		},
+		{
+			"fieldname": "chroma_ssl",
+			"fieldtype": "Check",
+			"label": "Use SSL (HTTPS)",
+			"default": 0,
+			"description": "Enable if your Chroma server uses HTTPS",
+			"depends_on": "eval:doc.knowledge_type === 'chroma' && doc.chroma_mode === 'Server'"
+		},
+		{
+			"fieldname": "pgvector_section",
+			"fieldtype": "Section Break",
+			"label": "PGVector Connection Settings",
+			"depends_on": "eval:doc.knowledge_type === 'pgvector'"
+		},
+		{
+			"fieldname": "pgvector_connection_mode",
+			"fieldtype": "Select",
+			"label": "Connection Mode",
+			"options": "External PostgreSQL\nSite PostgreSQL",
+			"default": "External PostgreSQL",
+			"description": "External PostgreSQL is recommended for MariaDB-backed Frappe sites. Site PostgreSQL is only valid when the Frappe site database is PostgreSQL.",
+			"depends_on": "eval:doc.knowledge_type === 'pgvector'"
+		},
+		{
+			"fieldname": "pgvector_table_name",
+			"fieldtype": "Data",
+			"label": "Table Name",
+			"default": "huf_knowledge_vectors",
+			"description": "PGVector table used for this knowledge source. Keep this stable after indexing.",
+			"depends_on": "eval:doc.knowledge_type === 'pgvector'"
+		},
+		{
+			"fieldname": "pgvector_distance_metric",
+			"fieldtype": "Select",
+			"label": "Distance Metric",
+			"options": "cosine\nl2\ninner_product",
+			"default": "cosine",
+			"description": "Vector distance metric used for retrieval.",
+			"depends_on": "eval:doc.knowledge_type === 'pgvector'"
+		},
+		{
+			"fieldname": "column_break_pgvector_1",
+			"fieldtype": "Column Break"
+		},
+		{
+			"fieldname": "pgvector_host",
+			"fieldtype": "Data",
+			"label": "Host",
+			"default": "localhost",
+			"depends_on": "eval:doc.knowledge_type === 'pgvector' && doc.pgvector_connection_mode === 'External PostgreSQL'",
+			"mandatory_depends_on": "eval:doc.knowledge_type === 'pgvector' && doc.pgvector_connection_mode === 'External PostgreSQL'"
+		},
+		{
+			"fieldname": "pgvector_port",
+			"fieldtype": "Int",
+			"label": "Port",
+			"default": 5432,
+			"depends_on": "eval:doc.knowledge_type === 'pgvector' && doc.pgvector_connection_mode === 'External PostgreSQL'",
+			"mandatory_depends_on": "eval:doc.knowledge_type === 'pgvector' && doc.pgvector_connection_mode === 'External PostgreSQL'"
+		},
+		{
+			"fieldname": "pgvector_database",
+			"fieldtype": "Data",
+			"label": "Database",
+			"depends_on": "eval:doc.knowledge_type === 'pgvector' && doc.pgvector_connection_mode === 'External PostgreSQL'",
+			"mandatory_depends_on": "eval:doc.knowledge_type === 'pgvector' && doc.pgvector_connection_mode === 'External PostgreSQL'"
+		},
+		{
+			"fieldname": "column_break_pgvector_2",
+			"fieldtype": "Column Break"
+		},
+		{
+			"fieldname": "pgvector_user",
+			"fieldtype": "Data",
+			"label": "User",
+			"depends_on": "eval:doc.knowledge_type === 'pgvector' && doc.pgvector_connection_mode === 'External PostgreSQL'",
+			"mandatory_depends_on": "eval:doc.knowledge_type === 'pgvector' && doc.pgvector_connection_mode === 'External PostgreSQL'"
+		},
+		{
+			"fieldname": "pgvector_password",
+			"fieldtype": "Password",
+			"label": "Password",
+			"depends_on": "eval:doc.knowledge_type === 'pgvector' && doc.pgvector_connection_mode === 'External PostgreSQL'"
+		},
+		{
+			"fieldname": "pgvector_sslmode",
+			"fieldtype": "Select",
+			"label": "SSL Mode",
+			"options": "prefer\nrequire\ndisable\nallow\nverify-ca\nverify-full",
+			"default": "prefer",
+			"depends_on": "eval:doc.knowledge_type === 'pgvector' && doc.pgvector_connection_mode === 'External PostgreSQL'"
+		},
+		{
+			"fieldname": "pgvector_index_type",
+			"fieldtype": "Select",
+			"label": "Index Type",
+			"options": "none\nhnsw\nivfflat",
+			"default": "hnsw",
+			"description": "Preferred vector index type. Backend implementation may create or validate this later.",
+			"depends_on": "eval:doc.knowledge_type === 'pgvector'"
+		},
+		{
+			"fieldname": "advanced_config",
+			"fieldtype": "Code",
+			"options": "JSON",
+			"label": "Advanced Config",
+			"default": "{}",
+			"description": "Backend-specific tuning parameters (e.g. HNSW settings). Controlled by the backend schema.",
+			"depends_on": "eval:['pgvector', 'pinecone', 'external_http', 'external_mcp'].includes(doc.knowledge_type)",
+			"permlevel": 1
+		},
+		{
+			"fieldname": "external_secret",
+			"fieldtype": "Password",
+			"label": "External Secret",
+			"description": "Credential for the external HTTP service (token, API key or basic-auth password). Never put it in Advanced Config.",
+			"depends_on": "eval:doc.knowledge_type === 'external_http'",
+			"permlevel": 1
+		},
+		{
+			"fieldname": "storage_settings_section",
+			"fieldtype": "Section Break",
+			"label": "Storage Settings"
+		},
+		{
+			"default": "Frappe File",
+			"fieldtype": "Select",
+			"label": "Storage Mode",
+			"options": "Frappe File",
+			"reqd": 1,
+			"fieldname": "storage_mode"
+		},
+		{
+			"fieldname": "sqlite_file",
+			"fieldtype": "Attach",
+			"label": "SQLite File",
+			"read_only": 1
+		},
+		{
+			"fieldname": "sqlite_file_path",
+			"fieldtype": "Data",
+			"label": "SQLite File Path",
+			"read_only": 1
+		},
+		{
+			"fieldname": "chunking_settings_section",
+			"fieldtype": "Section Break",
+			"label": "Chunking Settings"
+		},
+		{
+			"default": 512,
+			"fieldtype": "Int",
+			"label": "Chunk Size",
+			"non_negative": 1,
+			"fieldname": "chunk_size"
+		},
+		{
+			"default": 50,
+			"fieldtype": "Int",
+			"label": "Chunk Overlap",
+			"non_negative": 1,
+			"fieldname": "chunk_overlap"
+		},
+		{
+			"default": "Sentence",
+			"fieldname": "chunking_strategy",
+			"fieldtype": "Select",
+			"label": "Chunking Strategy",
+			"options": "Sentence\nParent-Child",
+			"description": "Parent-Child indexes small child chunks and stores larger parents (Knowledge Parent Chunk) for later context expansion."
+		},
+		{
+			"default": "2048",
+			"depends_on": "eval:doc.chunking_strategy=='Parent-Child'",
+			"fieldname": "parent_chunk_size",
+			"fieldtype": "Int",
+			"label": "Parent Chunk Size",
+			"non_negative": 1
+		},
+		{
+			"default": "512",
+			"depends_on": "eval:doc.chunking_strategy=='Parent-Child'",
+			"fieldname": "child_chunk_size",
+			"fieldtype": "Int",
+			"label": "Child Chunk Size",
+			"non_negative": 1
+		},
+		{
+			"fieldname": "retrieval_settings_section",
+			"fieldtype": "Section Break",
+			"label": "Retrieval"
+		},
+		{
+			"description": "How the minimum score is applied. Normalized compares a 0..1 score that is comparable across backends (BM25 is query-relative and approximate). Blank or Raw uses the backend's native score.",
+			"fieldname": "score_threshold_mode",
+			"fieldtype": "Select",
+			"label": "Score Threshold Mode",
+			"options": "\nraw\nnormalized"
+		},
+		{
+			"fieldname": "column_break_retrieval",
+			"fieldtype": "Column Break"
+		},
+		{
+			"description": "Results scoring below this are dropped (0 or empty = off). Interpreted per Score Threshold Mode.",
+			"fieldname": "default_min_score",
+			"fieldtype": "Float",
+			"label": "Default Minimum Score",
+			"non_negative": 1
+		},
+		{
+			"fieldname": "rerank_section",
+			"fieldtype": "Section Break",
+			"label": "Reranking",
+			"collapsible": 1,
+			"description": "Optional second-stage rerank of merged candidates. Off by default; adds latency and sends chunk text to the rerank provider."
+		},
+		{
+			"default": "0",
+			"fieldname": "rerank_enabled",
+			"fieldtype": "Check",
+			"label": "Enable Reranking"
+		},
+		{
+			"depends_on": "eval:doc.rerank_enabled",
+			"fieldname": "rerank_provider",
+			"fieldtype": "Link",
+			"label": "Rerank Provider",
+			"options": "AI Provider",
+			"description": "AI Provider used for the API key and base URL."
+		},
+		{
+			"depends_on": "eval:doc.rerank_enabled",
+			"fieldname": "rerank_model",
+			"fieldtype": "Data",
+			"label": "Rerank Model",
+			"description": "LiteLLM rerank model id, e.g. cohere/rerank-english-v3.0"
+		},
+		{
+			"default": "0",
+			"depends_on": "eval:doc.rerank_enabled",
+			"fieldname": "rerank_allow_external",
+			"fieldtype": "Check",
+			"label": "Allow Sending Chunks to External Provider",
+			"description": "Required unless the provider is a local LLM: chunk text leaves this site."
+		},
+		{
+			"fieldname": "column_break_rerank",
+			"fieldtype": "Column Break"
+		},
+		{
+			"default": "30",
+			"depends_on": "eval:doc.rerank_enabled",
+			"fieldname": "rerank_candidates",
+			"fieldtype": "Int",
+			"label": "Rerank Candidates",
+			"non_negative": 1,
+			"description": "Candidates fetched before reranking."
+		},
+		{
+			"depends_on": "eval:doc.rerank_enabled",
+			"fieldname": "rerank_top_k",
+			"fieldtype": "Int",
+			"label": "Rerank Top K",
+			"non_negative": 1,
+			"description": "Final results kept (0 = the requested top_k)."
+		},
+		{
+			"depends_on": "eval:doc.rerank_enabled",
+			"fieldname": "rerank_min_score",
+			"fieldtype": "Float",
+			"label": "Rerank Minimum Score",
+			"non_negative": 1,
+			"description": "Drop reranked results scoring below this (0..1, 0 = off)."
+		},
+		{
+			"default": "3000",
+			"depends_on": "eval:doc.rerank_enabled",
+			"fieldname": "rerank_timeout_ms",
+			"fieldtype": "Int",
+			"label": "Rerank Timeout (ms)",
+			"non_negative": 1,
+			"description": "On timeout the original order is kept."
+		},
+		{
+			"depends_on": "eval:doc.rerank_enabled",
+			"fieldname": "rerank_max_cost_per_query",
+			"fieldtype": "Float",
+			"label": "Max Rerank Cost per Query (USD)",
+			"non_negative": 1,
+			"description": "Optional; rerank is skipped when the estimate exceeds it (0 = no cap)."
+		},
+		{
+			"fieldname": "status_section",
+			"fieldtype": "Section Break",
+			"label": "Status"
+		},
+		{
+			"default": "Pending",
+			"fieldtype": "Select",
+			"label": "Status",
+			"options": "Pending\nIndexing\nReady\nError\nRebuilding",
+			"read_only": 1,
+			"fieldname": "status"
+		},
+		{
+			"fieldname": "last_indexed_at",
+			"fieldtype": "Datetime",
+			"label": "Last Indexed At",
+			"read_only": 1
+		},
+		{
+			"fieldname": "search_note",
+			"fieldtype": "Small Text",
+			"label": "Search Note",
+			"read_only": 1,
+			"description": "How search runs on this source, when something is worth knowing."
+		},
+		{
+			"fieldname": "column_break_status",
+			"fieldtype": "Column Break"
+		},
+		{
+			"default": 0,
+			"fieldname": "total_chunks",
+			"fieldtype": "Int",
+			"label": "Total Chunks",
+			"read_only": 1
+		},
+		{
+			"default": 0,
+			"fieldname": "total_inputs",
+			"fieldtype": "Int",
+			"label": "Total Inputs",
+			"read_only": 1
+		},
+		{
+			"default": 0,
+			"fieldname": "index_size_bytes",
+			"fieldtype": "Int",
+			"label": "Index Size (bytes)",
+			"read_only": 1
+		},
+		{
+			"fieldname": "error_message",
+			"fieldtype": "Small Text",
+			"label": "Error Message",
+			"read_only": 1
+		},
+		{
+			"default": 0,
+			"fieldname": "disabled",
+			"fieldtype": "Check",
+			"label": "Disabled"
+		},
+		{
+			"fieldname": "test_connection",
+			"fieldtype": "Button",
+			"label": "Test Connection",
+			"options": "test_connection",
+			"depends_on": "eval:doc.knowledge_type=='pgvector'",
+			"in_list_view": 0
+		},
+		{
+			"fieldname": "seeding_metadata_section",
+			"fieldtype": "Section Break",
+			"label": "Seeding Metadata",
+			"hidden": 1
+		},
+		{
+			"fieldname": "source_app",
+			"fieldtype": "Data",
+			"label": "Source App",
+			"read_only": 1,
+			"hidden": 1
+		},
+		{
+			"fieldname": "source_file",
+			"fieldtype": "Data",
+			"label": "Source File",
+			"read_only": 1,
+			"hidden": 1
+		},
+		{
+			"fieldname": "ingestion_pipeline_section",
+			"fieldtype": "Section Break",
+			"label": "Ingestion Pipeline",
+			"collapsible": 1
+		},
+		{
+			"fieldname": "pipeline_stages",
+			"fieldtype": "Table",
+			"label": "Pipeline Stages",
+			"options": "Knowledge Pipeline Stage",
+			"description": "Optional ordered ingestion stages. Empty keeps the default extract and chunk flow."
+		},
+		{
+			"default": "0",
+			"description": "Index image inputs by caption/OCR text and return image references in results. Needs an extract_vision or extract_ocr stage. Off by default.",
+			"fieldname": "index_images",
+			"fieldtype": "Check",
+			"label": "Index Images"
+		},
+		{
+			"fieldname": "pipeline_version",
+			"fieldtype": "Data",
+			"label": "Pipeline Version",
+			"read_only": 1,
+			"no_copy": 1,
+			"description": "Hash of the stage list and chunking settings."
+		},
+		{
+			"fieldname": "metadata_schema_section",
+			"fieldtype": "Section Break",
+			"label": "Metadata Schema",
+			"collapsible": 1
+		},
+		{
+			"fieldname": "enforce_schema",
+			"fieldtype": "Check",
+			"label": "Enforce Schema",
+			"default": "0",
+			"description": "Reject documents and agent filters that use fields outside the schema. Off keeps free-form metadata and filters."
+		},
+		{
+			"fieldname": "metadata_fields",
+			"fieldtype": "Table",
+			"label": "Metadata Fields",
+			"options": "Knowledge Metadata Field"
+		}
+	],
+	"index_web_pages_for_search": 1,
+	"links": [],
+	"modified": "2026-12-02 00:00:00.000000",
+	"modified_by": "Administrator",
+	"module": "Huf",
+	"name": "Knowledge Source",
+	"naming_rule": "By fieldname",
+	"owner": "Administrator",
+	"permissions": [
+		{
+			"create": 1,
+			"delete": 1,
+			"email": 1,
+			"export": 1,
+			"print": 1,
+			"read": 1,
+			"report": 1,
+			"role": "System Manager",
+			"share": 1,
+			"write": 1
+		},
+		{
+			"create": 1,
+			"delete": 1,
+			"email": 1,
+			"export": 1,
+			"print": 1,
+			"read": 1,
+			"report": 1,
+			"role": "Huf Manager",
+			"share": 1,
+			"write": 1
+		},
+		{
+			"create": 0,
+			"delete": 0,
+			"email": 1,
+			"export": 1,
+			"print": 1,
+			"read": 1,
+			"report": 1,
+			"role": "Huf User",
+			"share": 1,
+			"write": 0
+		},
+		{
+			"read": 1,
+			"permlevel": 1,
+			"role": "System Manager",
+			"write": 1
+		},
+		{
+			"read": 1,
+			"permlevel": 1,
+			"role": "Huf Manager",
+			"write": 1
+		}
+	],
+	"row_format": "Dynamic",
+	"sort_field": "modified",
+	"sort_order": "DESC",
+	"states": []
 }

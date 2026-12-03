@@ -9,6 +9,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { getIntegrationServices } from '@/services/integrationApi';
@@ -16,13 +18,20 @@ import { parseRequiredCredentials } from '@/types/integration.types';
 import type { IntegrationServiceDoc } from '@/types/integration.types';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import { toast } from 'sonner';
+import { getServiceIdentity } from '@/data/serviceIdentity';
+import { getNewSettingRoute } from '@/utils/integrationRoutes';
 
 interface ServiceCatalogModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  kind?: 'channels' | 'integrations';
 }
 
-export function ServiceCatalogModal({ open, onOpenChange }: ServiceCatalogModalProps) {
+export function ServiceCatalogModal({
+  open,
+  onOpenChange,
+  kind = 'integrations',
+}: ServiceCatalogModalProps) {
   const navigate = useNavigate();
   const [services, setServices] = useState<IntegrationServiceDoc[]>([]);
   const [loading, setLoading] = useState(false);
@@ -49,30 +58,38 @@ export function ServiceCatalogModal({ open, onOpenChange }: ServiceCatalogModalP
   const filteredServices = useMemo(() => {
     const query = search.trim().toLowerCase();
     return services.filter((service) => {
+      const isGateway = (service.surface || 'Integration') === 'Gateway';
+      // The Integrations catalog (kind='integrations') also lists Gateway-surface
+      // services (WhatsApp, Slack, Telegram, ...) so they stay searchable there;
+      // the Gateways page's "Channel credentials" catalog (kind='channels') lists
+      // only Gateway-surface services.
+      const matchesKind = kind === 'channels' ? isGateway : true;
       const matchesCategory = category === 'all' || service.category === category;
       const matchesSearch =
         !query ||
         service.service_name.toLowerCase().includes(query) ||
         service.description?.toLowerCase().includes(query) ||
         service.category?.toLowerCase().includes(query);
-      return matchesCategory && matchesSearch;
+      return matchesKind && matchesCategory && matchesSearch;
     });
-  }, [services, search, category]);
+  }, [services, search, category, kind]);
 
   const handleSelect = (serviceName: string) => {
     onOpenChange(false);
     setSearch('');
     setCategory('all');
-    navigate(`/integrations/new?service=${encodeURIComponent(serviceName)}`);
+    // Route by entry point (kind), not by the service's surface, so a flow
+    // started from Integrations stays under /integrations.
+    navigate(getNewSettingRoute(kind, serviceName));
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl max-h-[85vh] overflow-hidden flex flex-col">
+      <DialogContent className="sm:max-w-[960px] max-h-[85vh] overflow-hidden flex flex-col">
         <DialogHeader>
-          <DialogTitle>Add Integration</DialogTitle>
+          <DialogTitle>{kind === 'channels' ? 'Add Channel' : 'Add Integration'}</DialogTitle>
           <DialogDescription>
-            Choose a service to connect. Required credentials are shown for each integration.
+            Choose the service you want to connect.
           </DialogDescription>
         </DialogHeader>
 
@@ -86,17 +103,18 @@ export function ServiceCatalogModal({ open, onOpenChange }: ServiceCatalogModalP
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
-          <select
-            className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-          >
-            {categories.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat === 'all' ? 'All categories' : cat}
-              </option>
-            ))}
-          </select>
+          <Select value={category} onValueChange={setCategory}>
+            <SelectTrigger className="w-auto min-w-[10rem]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {categories.map((cat) => (
+                <SelectItem key={cat} value={cat}>
+                  {cat === 'all' ? 'All categories' : cat}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
         <div className="flex-1 overflow-y-auto min-h-0 py-2">
@@ -108,6 +126,8 @@ export function ServiceCatalogModal({ open, onOpenChange }: ServiceCatalogModalP
             <div className="grid gap-3 sm:grid-cols-2">
               {filteredServices.map((service) => {
                 const credSchema = parseRequiredCredentials(service.required_credentials);
+                const identity = getServiceIdentity(service.service_name);
+                const Icon = identity.icon;
                 return (
                   <Card
                     key={service.name}
@@ -116,8 +136,9 @@ export function ServiceCatalogModal({ open, onOpenChange }: ServiceCatalogModalP
                   >
                     <CardHeader className="pb-2">
                       <div className="flex items-start justify-between gap-2">
-                        <CardTitle className="text-base capitalize">
-                          {service.service_name.replace(/_/g, ' ')}
+                        <CardTitle className="flex items-center gap-2 text-base">
+                          <Icon className="h-5 w-5 text-steel-soft" />
+                          {identity.title}
                         </CardTitle>
                         <Badge variant="outline">{service.category}</Badge>
                       </div>
@@ -128,7 +149,7 @@ export function ServiceCatalogModal({ open, onOpenChange }: ServiceCatalogModalP
                     <CardContent className="space-y-2">
                       {credSchema.length > 0 && (
                         <p className="text-xs text-muted-foreground">
-                          Requires: {credSchema.map((c) => c.label).join(', ')}
+                          You will need {credSchema.length === 1 ? '1 detail' : `${credSchema.length} details`} from {identity.title}
                         </p>
                       )}
                       {service.documentation_url && (
@@ -151,18 +172,19 @@ export function ServiceCatalogModal({ open, onOpenChange }: ServiceCatalogModalP
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-3 pt-2 border-t">
-          <button
+        {kind === 'integrations' && <div className="flex items-center justify-between gap-3 pt-2 border-t">
+          <Button
             type="button"
-            className="text-sm text-primary hover:underline"
+            variant="link"
+            className="h-auto p-0 text-sm"
             onClick={() => {
               onOpenChange(false);
               navigate('/integration-services/new');
             }}
           >
             Create custom service
-          </button>
-        </div>
+          </Button>
+        </div>}
       </DialogContent>
     </Dialog>
   );

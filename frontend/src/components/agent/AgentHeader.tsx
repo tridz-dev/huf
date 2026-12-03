@@ -1,176 +1,83 @@
-import { Clock, Play, Save, MessageSquare, MoreVertical, FileText } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
-import { Switch } from '@/components/ui/switch';
+import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import { UseFormReturn } from 'react-hook-form';
-import type { AIProvider, AIModel } from '@/types/agent.types';
-import type { AgentFormValues } from './types';
+import { Copy, FileText, Lock, MessageSquare, MoreVertical, Save, Trash2 } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { formatTimeAgo } from '@/utils/time';
-import { InlineEditName } from '@/components/common/InlineEditName';
 
 interface AgentHeaderProps {
-  form: UseFormReturn<AgentFormValues>;
-  watchDisabled: boolean;
-  providers: AIProvider[];
-  models: AIModel[];
-  activeTriggerCount: number;
-  isNew: boolean;
-  showSaveButton: boolean;
+  title: string;
+  disabled: boolean;
+  /** Model label chip; omitted for voice-only agents. */
+  modelLabel?: string;
+  /** True when the agent is a protected system agent (is_system=1). */
+  isSystem?: boolean;
+  /** True when protected fields must be read-only (system agent + non-admin). */
+  locked?: boolean;
+  /** AutosaveStatus element. */
+  autosave: ReactNode;
+  showSave: boolean;
   saving: boolean;
-  runningTest?: boolean;
   onSave: () => void;
-  onRunTest: () => void;
+  /** Publish (enable) or disable the agent. */
+  onTogglePublish: () => void;
   onDuplicate: () => void;
   onViewLogs: () => void;
   onDelete: () => void;
-  agentId?: string;
+  duplicating?: boolean;
+  agentId: string;
   allowChat: boolean;
   lastRun?: string | null;
   totalRun?: number | null;
 }
 
 export function AgentHeader({
-  form,
-  watchDisabled,
-  providers,
-  models,
-  activeTriggerCount,
-  isNew,
-  showSaveButton,
-  saving,
-  runningTest = false,
-  onSave,
-  onRunTest,
-  // onDuplicate,
-  onViewLogs,
-  // onDelete,
-  agentId,
-  allowChat,
-  lastRun,
-  totalRun,
+  title, disabled, modelLabel, isSystem = false, locked = false, autosave, showSave, saving, onSave, onTogglePublish,
+  onDuplicate, onViewLogs, onDelete, duplicating = false, agentId, allowChat, lastRun, totalRun,
 }: AgentHeaderProps) {
-  const watchProvider = form.watch('provider');
-  const watchModel = form.watch('model');
   const navigate = useNavigate();
-
-  const handleOpenChat = () => {
-    if (agentId) {
-      const params = new URLSearchParams({ agent: agentId });
-      navigate(`/chat?${params.toString()}`);
-      return;
-    }
-    navigate('/chat');
-  };
-
   return (
-    <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-      <div className="flex-1 space-y-2">
-        <div className="flex items-center gap-3 flex-wrap">
-          {isNew ? (
-            <Input
-              value={form.watch('agent_name')}
-              onChange={(e) => form.setValue('agent_name', e.target.value, { shouldDirty: true })}
-              className="text-2xl font-bold h-auto border-0 px-0 focus-visible:ring-0 max-w-md"
-              placeholder="Agent Name"
-            />
-          ) : (
-            <InlineEditName
-              value={form.watch('agent_name')}
-              onChange={(value) => form.setValue('agent_name', value, { shouldDirty: true })}
-              placeholder="Agent Name"
-            />
-          )}
-          <Badge variant={watchDisabled ? 'secondary' : 'default'}>
-            {watchDisabled ? 'Disabled' : 'Active'}
+    <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="truncate text-title font-semibold text-ink">{title}</h1>
+          <Badge variant={disabled ? 'pill-neutral' : 'pill-success'}>
+            <span className={`mr-1 h-1.5 w-1.5 rounded-full ${disabled ? 'bg-steel-soft' : 'bg-good'}`} />
+            {disabled ? 'Disabled' : 'Active'}
           </Badge>
-          <Badge variant="outline">
-            {providers.find(p => p.name === watchProvider)?.provider_name || watchProvider || 'Provider'}
-          </Badge>
-          <Badge variant="outline">
-            {models.find(m => m.name === watchModel)?.model_name || watchModel || 'Model'}
-          </Badge>
+          {isSystem && <Badge variant="pill-neutral" className="gap-1"><Lock className="h-3 w-3" />System</Badge>}
+          {modelLabel && <Badge variant="chip">{modelLabel}</Badge>}
+          {autosave}
         </div>
-        <div className="flex flex-col gap-1 text-sm text-steel">
-          {activeTriggerCount > 0 && (
-            <div className="flex items-center gap-2">
-              <Clock className="w-4 h-4 shrink-0" />
-              <span>
-                {activeTriggerCount} active {activeTriggerCount === 1 ? 'trigger' : 'triggers'}
-              </span>
-            </div>
-          )}
-          {!isNew && (lastRun !== undefined || totalRun !== undefined) && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-              <span>Last run: {lastRun ? formatTimeAgo(lastRun) : 'Never'}</span>
-              <span>Total runs: {totalRun ?? 0}</span>
-            </div>
-          )}
-        </div>
+        {(lastRun !== undefined || totalRun !== undefined) && (
+          <p className="text-xs text-steel-soft">Last run {lastRun ? formatTimeAgo(lastRun) : 'never'} &middot; {totalRun ?? 0} {totalRun === 1 ? 'run' : 'runs'}</p>
+        )}
       </div>
-      <div className="flex items-center gap-2">
-        {!isNew && (<Button 
-          variant="outline" 
-          size="icon-sm" 
-          onClick={onRunTest} 
-          type="button"
-          disabled={runningTest || isNew}
-          title={isNew ? 'Save agent first to run test' : runningTest ? 'Running...' : 'Run test'}
-        >
-          <Play className="w-4 h-4" />
-        </Button>)}
-        {(!isNew && allowChat) && (<Button variant="outline" size="sm" type="button" onClick={handleOpenChat}>
-          <MessageSquare className="w-4 h-4 mr-2" />
-          Chat
-        </Button>)}
-        {showSaveButton && (
-          <Button size="sm" onClick={onSave} disabled={saving}>
-            <Save className="w-4 h-4 mr-2" />
-            {saving ? (isNew ? 'Creating...' : 'Saving...') : (isNew ? 'Create' : 'Save')}
+      <div className="flex flex-wrap items-center gap-2">
+        {allowChat && (
+          <Button variant="outline" size="sm" type="button" onClick={() => navigate(`/chat?${new URLSearchParams({ agent: agentId }).toString()}`)}>
+            <MessageSquare className="mr-2 h-4 w-4" />Chat
           </Button>
         )}
+        <Button variant="outline" size="sm" type="button" onClick={onDuplicate} disabled={duplicating || locked}>
+          <Copy className="mr-2 h-4 w-4" />{duplicating ? 'Duplicating...' : 'Duplicate'}
+        </Button>
+        {showSave && (
+          <Button variant="outline" size="sm" type="button" onClick={onSave} disabled={saving}>
+            <Save className="mr-2 h-4 w-4" />{saving ? 'Saving...' : 'Save now'}
+          </Button>
+        )}
+        <Button size="sm" type="button" variant={disabled ? 'default' : 'outline'} onClick={onTogglePublish} disabled={locked}>
+          {disabled ? 'Publish' : 'Disable'}
+        </Button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm">
-              <MoreVertical className="w-4 h-4" />
-            </Button>
+            <Button variant="outline" size="sm" aria-label="More actions"><MoreVertical className="h-4 w-4" /></Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <div className="px-2 py-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-sm">Disable</span>
-                <Switch 
-                  checked={watchDisabled} 
-                  onCheckedChange={(checked) => form.setValue('disabled', checked)}
-                  onClick={(e) => e.stopPropagation()}
-                />
-              </div>
-            </div>
-            {!isNew && (
-              <>
-                <DropdownMenuSeparator />
-                {/* <DropdownMenuItem onClick={onDuplicate}>
-                  <Copy className="w-4 h-4 mr-2" />
-                  Duplicate
-                </DropdownMenuItem> */}
-                <DropdownMenuItem onClick={onViewLogs}>
-                  <FileText className="w-4 h-4 mr-2" />
-                  View Logs
-                </DropdownMenuItem>
-                {/* <DropdownMenuItem onClick={onDelete} className="text-destructive">
-                  <Trash2 className="w-4 h-4 mr-2" />
-                  Delete
-                </DropdownMenuItem> */}
-              </>
-            )}
+            <DropdownMenuItem onClick={onViewLogs}><FileText className="mr-2 h-4 w-4" />View logs</DropdownMenuItem>
+            <DropdownMenuItem onClick={onDelete} disabled={locked} className="text-destructive"><Trash2 className="mr-2 h-4 w-4" />Delete</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

@@ -1,3 +1,4 @@
+import type { Filter } from 'frappe-js-sdk/lib/db/types';
 import { db } from '@/lib/frappe-sdk';
 import { handleFrappeError } from '@/lib/frappe-error';
 import { doctype } from '@/data/doctypes';
@@ -18,12 +19,15 @@ export interface GetCategoriesParams {
   [key: string]: unknown;
 }
 
-type CategoryType = 'prompt' | 'summary';
+type CategoryType = 'prompt' | 'summary' | 'skill';
 
 function getCategoryDoctype(category_type: CategoryType = 'prompt') {
-  return category_type === 'summary'
-    ? doctype['Agent Summary Prompt Category']
-    : doctype['Agent Prompt Category'];
+  if (category_type === 'summary') {
+    return doctype['Agent Summary Prompt Category'];
+  } else if (category_type === 'skill') {
+    return doctype['Skill Category'];
+  }
+  return doctype['Agent Prompt Category'];
 }
 
 export async function getCategories(
@@ -51,7 +55,7 @@ export async function getCategories(
         'parent_category',
         'modified',
       ],
-      filters: filters.length > 0 ? (filters as any) : undefined,
+      filters: filters.length > 0 ? (filters as Filter<Record<string, unknown>>[]) : undefined,
       limit: 1000,
       orderBy: { field: 'modified', order: 'desc' },
     });
@@ -69,9 +73,12 @@ export async function getSummaryPromptCategories(
   return getCategories(params, 'summary');
 }
 
-export async function getCategory(name: string): Promise<CategoryDoc> {
+export async function getCategory(
+  name: string,
+  category_type: CategoryType = 'prompt'
+): Promise<CategoryDoc> {
   try {
-    const response = await db.getDoc(doctype['Agent Prompt Category'], name);
+    const response = await db.getDoc(getCategoryDoctype(category_type), name);
     return response as CategoryDoc;
   } catch (error) {
     handleFrappeError(error);
@@ -112,7 +119,7 @@ export async function updateCategory(
           data.category_name
         );
         targetName = data.category_name;
-      } catch (error: any) {
+      } catch (error) {
         console.warn('rename_doc failed, falling back to updateDoc', error);
         // Some doctype configs may still not allow rename; continue with current name
         targetName = name;
