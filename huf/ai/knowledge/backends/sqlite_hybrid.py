@@ -16,20 +16,19 @@ from frappe.utils import get_files_path
 
 from . import ChunkResult, KnowledgeBackend
 from huf.ai.knowledge.ranking.fts_query import build_fts_query
-from huf.ai.knowledge.ranking.hybrid_fusion import (
-	KEYWORD_RRF_WEIGHT,
-	VECTOR_RRF_WEIGHT,
-	fuse_rows,
-	keyword_gate_open,
-	similarity_from_distance,
-)
-
 from huf.ai.knowledge.filters import (
 	SQLITE_CAPABILITIES,
 	FilterSpec,
 	check_supported,
 	combine_scope,
 	compile_sqlite,
+)
+from huf.ai.knowledge.ranking.hybrid_fusion import (
+	KEYWORD_RRF_WEIGHT,
+	VECTOR_RRF_WEIGHT,
+	fuse_rows,
+	keyword_gate_open,
+	similarity_from_distance,
 )
 
 CANDIDATES = 100
@@ -294,7 +293,9 @@ class SQLiteHybridBackend(KnowledgeBackend):
 			dimensions=embed_config.get("dimensions"),
 		)
 
-		join_sql, where_sql, filter_values = self._filter_sql(spec)
+		filter_sql, filter_values = compile_sqlite(spec)
+		join_sql = "JOIN chunks c ON c.rowid = v.rowid" if filter_sql else ""
+		where_sql = f" AND {filter_sql}" if filter_sql else ""
 		# The keyword leg only runs when the question carries an identifier-shaped token (see
 		# ranking.hybrid_fusion); everyday-language questions keep the pure vector order.
 		fts_query = self._escape_fts_query(query) if keyword_gate_open(query) else None
@@ -329,14 +330,6 @@ class SQLiteHybridBackend(KnowledgeBackend):
 			order = fuse_rows(list(distances), kw_ids, use_keyword=fts_query is not None)[:top_k]
 			distances.update(self._distances_for(conn, query_embedding, [r for r in order if r not in distances]))
 			return self._chunk_results(conn, order, distances)
-
-	@staticmethod
-	def _filter_sql(spec):
-		"""(join, extra where, values). The compiled filter is applied inside both candidate queries."""
-		filter_sql, values = compile_sqlite(spec if isinstance(spec, FilterSpec) else FilterSpec.parse(spec))
-		if not filter_sql:
-			return "", "", []
-		return "JOIN chunks c ON c.rowid = v.rowid", " AND " + filter_sql, list(values)
 
 	@staticmethod
 	def _distances_for(conn, query_embedding, rowids: list[int]) -> dict[int, float]:

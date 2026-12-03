@@ -13,7 +13,7 @@ from .indexer import _build_backend_config
 from .library import search_health
 from .insights.retrieval_log import resolve_mode, write_log
 from .pipeline.stages.enrich_questions import collapse_question_hits
-from .ranking.score_merge import merge_rank
+from .ranking.order_merged import order_merged as _order_merged
 from .retrieval.diagnostics import get_search_diagnostics  # noqa: F401
 from .retrieval.parent_expansion import (  # noqa: F401
 	DEFAULT_MAX_PARENT_CHARS,
@@ -33,7 +33,7 @@ from .retrieval.rerank_step import (  # noqa: F401
 	_resolve_rerank,
 	_run_rerank,
 )
-from .scoring import apply_normalization, order_results, passes_threshold, resolve_threshold_mode
+from .scoring import apply_normalization, passes_threshold, resolve_threshold_mode
 
 
 def _chunk_ref(result) -> str | None:
@@ -91,27 +91,6 @@ def _matches_document_filter(result, document_filter: str, labels: Dict[str, str
 	meta = result.metadata or {}
 	parts = [result.title, meta.get("source_title"), meta.get("file_name"), labels.get(meta.get("input_id") or "")]
 	return needle in " ".join(str(x or "") for x in parts).lower()
-
-
-
-
-def _order_merged(per_source: Dict[str, List[Dict[str, Any]]], sources: List[str], limit: int) -> List[Dict[str, Any]]:
-	"""Merge per-source hits into one best-first list of at most ``limit`` rows.
-
-	Comparable scores (one source, one shared score kind, or a ``norm_score`` on every
-	row) use ``order_results``; otherwise sources on incompatible scales are fused by
-	reciprocal rank (``merge_rank``) so no source crowds out the rest.
-	"""
-	flat = [r for rows in per_source.values() for r in rows]
-	kinds = {r.get("score_kind") or "unknown" for r in flat}
-	comparable = (
-		len(per_source) <= 1
-		or (len(kinds) == 1 and "unknown" not in kinds)
-		or all(r.get("norm_score") is not None for r in flat)
-	)
-	if comparable:
-		return order_results(per_source, limit)
-	return merge_rank(flat, sources)[:limit]
 
 
 def run_search(
@@ -183,6 +162,7 @@ def run_search(
 			backend_class = get_backend(source.knowledge_type)
 			backend = backend_class()
 			backend.initialize(source_name, config)
+			info["metric"] = config.get("zvec_metric_type") if source.knowledge_type == "zvec" else None
 			labels = _input_labels(source_name) if document_filter else {}
 
 			results = backend.search(query, top_k=fetch_k, filters=filters)

@@ -9,6 +9,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
 import type { SearchMode } from '@/services/knowledge/insightsApi';
 import { MAX_QUERY_CHARS, MODE_LABEL, type Variant } from './playgroundLogic';
+import { fmtThreshold, sliderScale, sourceMeta, type SourceMeta } from './scoreScale';
 import { effectiveMode } from './effectiveMode';
 import type { PlaygroundState } from './usePlayground';
 
@@ -28,7 +29,7 @@ export function VariantFields({ v, onChange, idPrefix, supported, scoreMax, appl
   const scale = sliderScale(multiSource ? null : meta?.kind ?? null, scoreMax);
   const suggested = multiSource ? null : meta?.suggestedMin ?? null;
   // With no explicit pick the backend chooses; show the mode it actually ran so one segment is always selected.
-  const shown = effectiveMode(v.mode, appliedMode, supported);
+  const shown = effectiveMode(v.mode, appliedMode, multiSource ? supported : modes);
   return (
     <div className="space-y-3">
       <div>
