@@ -58,9 +58,9 @@ class TestOCREngineUnit(unittest.TestCase):
         self.assertEqual(_default_model("azure", "ocr"), "azure_ai/ocr")
 
         # Vision strategy
-        self.assertEqual(_default_model("openai", "vision"), "gpt-4o")
-        self.assertEqual(_default_model("google", "vision"), "gemini/gemini-2.5-flash")
-        self.assertEqual(_default_model("anthropic", "vision"), "claude-3-5-sonnet-20241022")
+        self.assertEqual(_default_model("openai", "vision"), "gpt-5.4-mini")
+        self.assertEqual(_default_model("google", "vision"), "gemini/gemini-flash-latest")
+        self.assertEqual(_default_model("anthropic", "vision"), "claude-haiku-5-5")
         self.assertEqual(_default_model("openrouter", "vision"), "openrouter/google/gemini-2.5-flash")
 
         # Unknown provider/strategy returns None

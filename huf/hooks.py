@@ -9,6 +9,22 @@ app_license = "agpl"
 source_link = "https://github.com/tridz-dev/huf.git"
 app_logo_url="/assets/huf/Images/huf.png"
 app_url="/huf"
+
+# Decision Runtime backend adapters are declared by installed apps. Runtime
+# configuration stores only these stable adapter IDs, never import paths.
+huf_decision_backends = {
+    "fake": "huf.ai.decision.backends.fake.FakeDecisionBackend",
+}
+
+# A STOP keyword (existing ``huf_gateway_opt_out`` notify hook) also exits the sender from every flow.
+huf_gateway_opt_out = ["huf.ai.flow.runs.member.exit_on_opt_out"]
+# Channel outbox (H-W2-15): mirror provider delivery status onto the queued flow send.
+huf_gateway_delivery_status = ["huf.ai.channels.outbound.outbox.on_delivery_status"]
+
+# Template status hook: dotted paths of ``fn(template, event, payload_masked)``, called after a
+# WhatsApp template status/quality/category webhook is stored. Errors are logged, never raised.
+huf_template_status_changed = []
+
 # Apps
 # ------------------
 
@@ -66,6 +82,14 @@ website_route_rules = [
     {"from_route": "/huf/stream/<path:agent_name>", "to_route": "huf/stream"},
     {"from_route": "/huf/stream", "to_route": "huf/stream"},
 
+    # Public developer API (v1) routes must come before the catch-all /huf route
+    {"from_route": "/huf/api/v1", "to_route": "huf/api/v1"},
+    {"from_route": "/huf/api/v1/<path:endpoint>", "to_route": "huf/api/v1"},
+
+    # Public/guest App routing (Phase 9b, D.9) — must come before the
+    # catch-all /huf/<path:app_path> route below.
+    {"from_route": "/huf/apps/<path:app_alias>", "to_route": "huf/apps"},
+
     # Docs routes must come before the catch-all /huf route
     {"from_route": "/huf/docs", "to_route": "huf/docs"},
     {
@@ -79,9 +103,18 @@ website_route_rules = [
 
 # Register custom page renderer for SSE streaming and docs
 page_renderer = [
-    "huf.ai.agent_stream_renderer.AgentStreamRenderer"
+    "huf.ai.agent.stream_renderer.AgentStreamRenderer",
+    "huf.ai.app_public_renderer.HufAppPublicRenderer",
+    "huf.api.v1.router.ApiV1Router",
+    # Per-app www/ template registry (Phase 2, HufAppDeskPortalDelivery):
+    # matches a provider app's declared `route` against the HUF App registry
+    # rather than a static website_route_rules entry, so it must be tried
+    # before Frappe's built-in TemplatePage/StaticPage/etc (which would
+    # otherwise 404 first since no template exists under huf/www/ for these
+    # routes). Ordered last among HUF's own renderers since it's the most
+    # general (any route, not a fixed prefix like /huf/apps/... above).
+    "huf.ai.app_portal_renderer.HufAppPortalRenderer",
 ]
-
 
 # application home page (will override Website Settings)
 # home_page = "login"
@@ -113,12 +146,19 @@ page_renderer = [
 after_install = "huf.install.after_install"
 after_app_install = [
     "huf.install.setup_desktop_icon_as_workspace",
+    "huf.install.on_app_installed_ensure_whatsapp_fields",
     "huf.ai.app_seeding.seeder.on_app_installed",
     "huf.ai.skills.hooks.sync_app_skills",
+    "huf.ai.plugins.lifecycle.sync_app_plugins",
 ]
 after_migrate = [
     "huf.install.after_migrate",
+    "huf.ai.app_seeding.seeder.on_migrate",
     "huf.ai.skills.hooks.sync_app_skills",
+    "huf.install.seed_voice_engines",
+    "huf.ai.channels.run_as.ensure_all_audit_fields",
+    "huf.ai.flow.app_scope.docperms.sync_app_flow_docperms",
+    "huf.ai.plugins.lifecycle.sync_app_plugins",
 ]
 
 # Uninstallation
@@ -126,7 +166,7 @@ after_migrate = [
 
 # before_uninstall = "huf.uninstall.before_uninstall"
 after_uninstall = [
-    "huf.ai.tool_registry.sync_app_tools",
+    "huf.ai.tools.registry.sync_app_tools",
     "huf.ai.skills.hooks.sync_app_skills",
 ]
 
@@ -144,7 +184,10 @@ after_uninstall = [
 # Name of the app being uninstalled is passed as an argument
 
 # before_app_uninstall = "huf.utils.before_app_uninstall"
-after_app_uninstall = "huf.ai.app_seeding.apps_loader.on_app_uninstalled"
+after_app_uninstall = [
+    "huf.ai.plugins.lifecycle.on_app_uninstalled",
+    "huf.ai.app_seeding.apps_loader.on_app_uninstalled",
+]
 
 # Desk Notifications
 # ------------------
@@ -159,24 +202,19 @@ after_app_uninstall = "huf.ai.app_seeding.apps_loader.on_app_uninstalled"
 # permission_query_conditions = {
 # 	"Event": "frappe.desk.doctype.event.event.get_permission_query_conditions",
 # }
-permission_query_conditions = {
-    "Agent": "huf.huf.doctype.agent.agent.get_permission_query_conditions",
-    "Agent Conversation": "huf.ai.agent_integration.get_conversation_permission_conditions",
-    "Agent Message": "huf.ai.agent_integration.get_message_permission_conditions",
-    "Agent Run": "huf.ai.agent_integration.get_run_permission_conditions",
-}
-#
-# has_permission = {
-# 	"Event": "frappe.desk.doctype.event.event.has_permission",
-# }
+# Permission maps live in huf/hooks_permissions.py; re-exported here because Frappe reads module attributes.
+from huf.hooks_permissions import has_permission, permission_query_conditions  # noqa: F401
 
 # DocType Class
 # ---------------
 # Override standard doctype classes
 
-# override_doctype_class = {
-# 	"ToDo": "custom_app.overrides.CustomToDo"
-# }
+# Huf-owned WhatsApp templates must not be re-pushed or deleted on Meta by a Desk save/delete
+# (frappe_whatsapp's controller runs before doc_events hooks). Resolves lazily, and only when that
+# doctype exists, so sites without the optional connector app are unaffected.
+override_doctype_class = {
+	"WhatsApp Templates": "huf.ai.gateway_adapters.whatsapp_template_guard.GuardedWhatsAppTemplates",
+}
 
 # Document Events
 # ---------------
@@ -184,25 +222,76 @@ permission_query_conditions = {
 
 doc_events = {
     "*": {
-        "validate": "huf.ai.agent_hooks.run_hooked_agents",
-        "before_insert": "huf.ai.agent_hooks.run_hooked_agents",
-        "after_insert": "huf.ai.agent_hooks.run_hooked_agents",
-        "before_save": "huf.ai.agent_hooks.run_hooked_agents",
-        "after_save": "huf.ai.agent_hooks.run_hooked_agents",
-        "before_submit": "huf.ai.agent_hooks.run_hooked_agents",
-        "after_submit": "huf.ai.agent_hooks.run_hooked_agents",
-        "before_cancel": "huf.ai.agent_hooks.run_hooked_agents",
-        "on_submit": "huf.ai.agent_hooks.run_hooked_agents",
-        "on_update": "huf.ai.agent_hooks.run_hooked_agents",
-        "before_rename": "huf.ai.agent_hooks.run_hooked_agents",
-        "after_rename": "huf.ai.agent_hooks.run_hooked_agents",
-        "on_trash": "huf.ai.agent_hooks.run_hooked_agents",
-        "after_delete": "huf.ai.agent_hooks.run_hooked_agents",
+        "validate": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations"],
+        "before_insert": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations"],
+        "after_insert": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations", "huf.ai.flow.triggers.run_doc_event_flows", "huf.ai.automation.event_alias.dispatch_doc_event"],
+        "before_save": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations"],
+        "after_save": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations"],
+        "before_submit": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations"],
+        "after_submit": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations"],
+        "before_cancel": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations"],
+        "on_cancel": ["huf.ai.flow.triggers.run_doc_event_flows", "huf.ai.automation.event_alias.dispatch_doc_event"],
+        "on_submit": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations", "huf.ai.flow.triggers.run_doc_event_flows", "huf.ai.automation.event_alias.dispatch_doc_event"],
+        "on_update": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations", "huf.ai.flow.triggers.run_doc_event_flows", "huf.ai.automation.event_alias.dispatch_doc_event"],
+        "before_rename": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations"],
+        "after_rename": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations"],
+        "on_trash": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations", "huf.ai.flow.triggers.run_doc_event_flows", "huf.ai.automation.event_alias.dispatch_doc_event"],
+        "after_delete": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations", "huf.ai.automation.event_alias.dispatch_doc_event"],
+    },
+    "HD Ticket": {
+        "before_insert": ["huf.ai.channels.run_as.stamp_audit"],
+        "on_update": "huf.ai.channels.adapters.helpdesk.on_ticket_update",
+    },
+    "CRM Lead": {"before_insert": ["huf.ai.channels.run_as.stamp_audit"]},
+    "Sales Order": {"before_insert": ["huf.ai.channels.run_as.stamp_audit"]},
+    "Contact": {"before_insert": ["huf.ai.channels.run_as.stamp_audit"]},
+    "ToDo": {"before_insert": ["huf.ai.channels.run_as.stamp_audit"]},
+    "Communication": {
+        "after_insert": [
+            "huf.ai.gateway_adapters.email.on_communication_inserted",
+            "huf.ai.channels.handoff_hooks.communication_after_insert",
+        ],
+    },
+    "WhatsApp Templates": {
+        "before_validate": "huf.ai.gateway_adapters.whatsapp_template_guard.guard_template_write",
+        "validate": "huf.ai.gateway_adapters.whatsapp_template_guard.guard_template_write",
+        "before_save": "huf.ai.gateway_adapters.whatsapp_template_guard.guard_template_write",
+        "on_trash": "huf.ai.gateway_adapters.whatsapp_template_guard.guard_template_write",
+    },
+    "User": {
+        # sync first: it reads the roles on the saved doc, which the default grant writes behind its back
+        "on_update": [
+            "huf.huf.doctype.huf_user_role.huf_user_role.sync_from_frappe_user",
+            "huf.huf.doctype.huf_user_role.huf_user_role.grant_default_huf_roles",
+            # an owner who is disabled or loses a role must stop triggering document-event flows now
+            "huf.ai.flow.triggers.clear_trigger_cache",
+        ],
+        "on_trash": "huf.ai.flow.triggers.clear_trigger_cache",
+    },
+    "Has Role": {"after_insert": "huf.ai.flow.triggers.clear_trigger_cache", "on_trash": "huf.ai.flow.triggers.clear_trigger_cache"},
+    "Telegram Admin Binding": {
+        "on_update": "huf.ai.telegram_web_access_enforce.on_binding_update",
+        "on_trash": "huf.ai.telegram_web_access_enforce.on_binding_trash",
+    },
+    "Agent Flow Run": {
+        "on_update": "huf.ai.gateways.flow_reply.on_flow_run_update",
+    },
+    "Flow Definition": {"after_insert": "huf.ai.flow.triggers.clear_trigger_cache", "on_update": "huf.ai.flow.triggers.clear_trigger_cache", "on_trash": "huf.ai.flow.triggers.clear_trigger_cache"},
+    "Agent Execution Approval": {
+        "after_insert": [
+            "huf.ai.gateways.approvals.on_approval_inserted",
+            "huf.ai.gateways.teams.actions.on_approval_inserted",
+        ],
     },
     "Agent Trigger": {
-        "after_insert": "huf.ai.agent_hooks.clear_doc_event_agents_cache",
-        "on_update": "huf.ai.agent_hooks.clear_doc_event_agents_cache",
-        "on_trash": "huf.ai.agent_hooks.clear_doc_event_agents_cache",
+        "after_insert": ["huf.ai.agent.hooks.clear_doc_event_agents_cache", "huf.ai.automation.hooks.clear_doc_event_automation_cache"],
+        "on_update": ["huf.ai.agent.hooks.clear_doc_event_agents_cache", "huf.ai.automation.hooks.clear_doc_event_automation_cache"],
+        "on_trash": ["huf.ai.agent.hooks.clear_doc_event_agents_cache", "huf.ai.automation.hooks.clear_doc_event_automation_cache"],
+    },
+    "Automation Trigger": {
+        "after_insert": "huf.ai.automation.hooks.clear_doc_event_automation_cache",
+        "on_update": "huf.ai.automation.hooks.clear_doc_event_automation_cache",
+        "on_trash": "huf.ai.automation.hooks.clear_doc_event_automation_cache",
     },
     "AI Provider": {
         "on_update": "huf.ai.app_seeding.hub_orchestrator.on_ai_provider_update",
@@ -210,16 +299,12 @@ doc_events = {
     "Knowledge Source": {
         "after_insert": "huf.ai.knowledge.hooks.on_knowledge_source_created",
         "on_update": "huf.ai.knowledge.hooks.on_knowledge_source_updated",
-        "on_trash": "huf.ai.knowledge.hooks.on_knowledge_source_deleted",
     },
     "Knowledge Input": {
         "on_trash": "huf.ai.knowledge.hooks.on_knowledge_input_deleted",
     },
-    "Communication": {
-        "after_insert": "huf.ai.gateway_adapters.email.on_communication_inserted",
-    },
     "File": {
-        "after_insert": "huf.ai.handlers.media.process_file_upload",
+        "after_insert": "huf.ai.handlers.ocr_local.process_file_upload",
     },
     "Agent Message": {
         "after_insert": "huf.ai.artifact_extraction.on_agent_message_change",
@@ -230,80 +315,100 @@ doc_events = {
 # Scheduled Tasks
 # ---------------
 
-# scheduler_events = {
-# 	"all": [
-# 		"huf.tasks.all"
-# 	],
-# 	"daily": [
-# 		"huf.tasks.daily"
-# 	],
-# 	"hourly": [
-# 		"huf.tasks.hourly"
-# 	],
-# 	"weekly": [
-# 		"huf.tasks.weekly"
-# 	],
-# 	"monthly": [
-# 		"huf.tasks.monthly"
-# 	],
-# }
 scheduler_events = {
     "all": [
-        "huf.ai.agent_scheduler.run_scheduled_agents"
+        "huf.ai.agent.scheduler.run_scheduled_agents",
+        "huf.ai.automation.scheduler.run_due_automations"
     ],
     "daily": [
+        "huf.ai.whatsapp.whatsapp_phone_health.refresh_all_gateways",
         "huf.ai.knowledge.maintenance.cleanup_orphaned_files",
+        "huf.ai.telegram_admin.send_daily_digests",
         "huf.ai.knowledge.maintenance.optimize_indexes",
-        # P2-10: Proactively mark expired Memory Records (past effective_until) as Expired
+        "huf.ai.knowledge.ingestion.direct.resync_due_urls",
         "huf.ai.memory_tools.expire_stale_memory_records",
+        "huf.ai.agent.chat.purge_trashed_conversations",
+        "huf.ai.agent.agent_form_api.purge_draft_test_records",
+        "huf.ai.context_artifacts.purge_expired_context_artifacts",
+        "huf.ai.gateway_service.purge_old_rejected_gateway_events",
+        "huf.ai.whatsapp.inbound_detail.purge_expired",
+        "huf.ai.gateway_service.cleanup_stale_access_entries",
+        "huf.ai.flow.state.purge_expired",
+        "huf.ai.observability.retention.prune_trace_spans",
+        "huf.ai.flow.runs.member.purge_inactive",
+        "huf.ai.flow.policy.frequency_cap.purge_expired",
+        "huf.ai.flow.code_node.purge_scratch",  # leftover Execute-code scratch folders (killed workers)
+        "huf.ai.whatsapp.send_keys.purge_expired",
+        "huf.ai.secrets.purge_expired",
+        "huf.ai.channels.commerce.catalog.sync_all_catalogs",
+        "huf.ai.channels.tools.lms.send_lesson_reminders",
     ],
     "cron": {
         "*/1 * * * *": [
             "huf.ai.orchestration.scheduler.process_orchestrations",
-            "huf.ai.agent_integration.recover_stalled_agent_runs",
+            "huf.ai.agent.integration.recover_stalled_agent_runs",
+            "huf.ai.gateways.teams.outbox.retry_due",
+            "huf.ai.channels.outbound.outbox.retry_due",  # flow sends: backoff passed, or a worker died mid-delivery
+            "huf.ai.flow.triggers.run_due_schedule_flows",
+            "huf.ai.flow.triggers.expire_due_approvals",
+            "huf.ai.flow.runs.park.wake_due_waits",
+            "huf.ai.flow.code_node.sweep_code_waits",  # runs parked on Execute code: continue finished, give up lost
+            "huf.ai.knowledge.bulk_recovery.recover_stalled_ingestions",  # bulk ingestion safety net
+            "huf.ai.runtime.runners.mark_offline_runners",  # T01-PR7: runners that stopped heartbeating
+        ],
+        "*/10 * * * *": [
+            "huf.ai.gateway_service.reap_stuck_gateway_events",
         ],
         "*/5 * * * *": [
-            "huf.ai.agent_run_analytics.refresh_rollups",
+            "huf.ai.agent.run_analytics.refresh_rollups",
+            # Safety net: fail runs orphaned in 'Started' (stale > huf_stale_run_minutes (15) / huf_stale_run_minutes_background (60, non-stream)).
+            "huf.ai.run_control.sweep_stale_runs",
+            "huf.ai.whatsapp.broadcast.stale.resume_stale",
+            # Flow Runs whose worker stopped (Queued/Running with no change for 30 min) -> Failed.
+            "huf.ai.flow.engine.sweep_stale_runs",
+            "huf.ai.whatsapp.broadcast.schedule.start_due",
+            "huf.ai.whatsapp.broadcast.status.sweep_pending",
+        ],
+        "*/15 * * * *": [
+            "huf.ai.batch_poll.poll_pending_batch_jobs",
+        ],
+        "*/30 * * * *": [
+            # Fail runs left 'Queued' longer than huf_stale_queued_hours (24) with no live drain lock.
+            "huf.ai.run_control.sweep_dead_queued_runs",
         ]
     },
     "hourly": [
+        "huf.ai.evals.scheduler.run_due_schedules",
+        "huf.ai.tool_confirmation.sweep_expired",
+        "huf.ai.channels.commerce.cart_recovery.run_cart_recovery",
         "huf.ai.mcp_client.auto_sync_mcp_server_tools",
-        "huf.ai.mcp_oauth.auto_refresh_oauth_tokens"
+        "huf.ai.mcp_oauth.auto_refresh_oauth_tokens",
+        "huf.ai.meetings.meeting_recording.cleanup_stale_recordings",
+        "huf.ai.meetings.meeting_recording.recover_stuck_uploaded_chunks"
     ]
 }
 
+# >>> H-W5-05 AI memory retention (site config huf_ai_memory_retention_days; unset keeps everything)
+scheduler_events["daily"].append("huf.ai.memory.purge.purge_expired_memory")
+scheduler_events["daily"].append("huf.huf.doctype.huf_device_login.huf_device_login.purge_expired")
+# <<< H-W5-05
+scheduler_events["all"].append("huf.ai.observability.otel_export.enqueue_export")  # no-op unless otel_enabled
+scheduler_events["daily"].append("huf.ai.runtime.snapshots.purge_expired_snapshots")  # workspace snapshot retention
 
 # Testing
 # -------
 
 # before_tests = "huf.install.before_tests"
 
-# Overriding Methods
-# ------------------------------
-#
-# override_whitelisted_methods = {
-# 	"frappe.desk.doctype.event.event.get_events": "huf.event.get_events"
-# }
-#
-# each overriding function accepts a `data` argument;
-# generated from the base implementation of the doctype dashboard,
-# along with any modifications made in other Frappe apps
-# override_doctype_dashboards = {
-# 	"Task": "huf.task.get_dashboard_data"
-# }
-
-# exempt linked doctypes from being automatically cancelled
-#
-# auto_cancel_exempted_doctypes = ["Auto Repeat"]
-
 # Ignore links to specified DocTypes when deleting documents
 # -----------------------------------------------------------
 
-# ignore_links_on_delete = ["Communication", "ToDo"]
+# Knowledge Source deletion removes these itself (after_delete); they must not block it.
+ignore_links_on_delete = ["Knowledge Input", "Knowledge Ingestion", "Knowledge Retrieval Log"]
 
 # Request Events
 # ----------------
-# before_request = ["huf.utils.before_request"]
+before_request = ["huf.ai.telegram_web_access_enforce.enforce"]
 # after_request = ["huf.utils.after_request"]
 
 # Job Events
@@ -314,33 +419,12 @@ scheduler_events = {
 # User Data Protection
 # --------------------
 
-# user_data_fields = [
-# 	{
-# 		"doctype": "{doctype_1}",
-# 		"filter_by": "{filter_by}",
-# 		"redact_fields": ["{field_1}", "{field_2}"],
-# 		"partial": 1,
-# 	},
-# 	{
-# 		"doctype": "{doctype_2}",
-# 		"filter_by": "{filter_by}",
-# 		"partial": 1,
-# 	},
-# 	{
-# 		"doctype": "{doctype_3}",
-# 		"strict": False,
-# 	},
-# 	{
-# 		"doctype": "{doctype_4}"
-# 	}
-# ]
-
 # Authentication and authorization
 # --------------------------------
 
-# auth_hooks = [
-# 	"huf.auth.validate"
-# ]
+auth_hooks = [
+	"huf.ai.gateway_webhook.exempt_gateway_webhook_auth"
+]
 
 # Automatically update python controller files with type annotations for this app.
 # export_python_type_annotations = True
@@ -364,18 +448,53 @@ fixtures = [
 # Integration Tools Hook
 # ----------------------
 # Register all external integration tools (Slack, GitHub, etc.)
-# The tool_registry.sync_discovered_tools() function reads this hook
-to_sync_tools = "huf.ai.tool_registry.sync_discovered_tools"
+# The huf.ai.tools.registry.sync_discovered_tools() function reads this hook
+to_sync_tools = "huf.ai.tools.registry.sync_discovered_tools"
 
 # Register integration tools from _registry
-huf_tools = "huf.ai.tools._registry.ALL_INTEGRATION_TOOLS"
+huf_tools = [
+    "huf.ai.tools._registry.ALL_INTEGRATION_TOOLS",
+    "huf.ai.tools.gateways.reply.GATEWAY_REPLY_TOOLS",
+    "huf.ai.tools.gateways.send.GATEWAY_SEND_TOOLS",
+    "huf.ai.tools.gateways.handoff.GATEWAY_HANDOFF_TOOLS",
+    "huf.ai.tools.messaging.whatsapp_broadcast_tools.WHATSAPP_BROADCAST_TOOLS",
+]
 
-# Knowledge Backends Hook
-# -----------------------
-# Register additional knowledge backends with the hook-based backend
-# registry (see huf.ai.knowledge.backends). Built-in backends
-# (sqlite_fts, sqlite_vec, chroma, pgvector, zvec, weaviate, faiss, pinecone) cannot be overridden.
+# App-shipped runtime skills: {skill_name, function_path -> SKILL.md manifest},
+# upserted as "App Provided" Skills by huf.ai.skills.hooks.sync_app_skills.
+huf_skills = [{"skill_name": "huf_knowledge_skill", "function_path": "huf.ai.skills.builtin_knowledge.get_knowledge_skill_manifest"}]
 
+# Extra knowledge backends for the registry in huf.ai.knowledge.backends (built-in keys cannot be overridden).
 huf_knowledge_backends = {
     "redis": "huf.ai.knowledge.backends.redis_backend.RedisBackend",
 }
+
+# Extra rerankers / pipeline stages / chunkers: {key: dotted path} (built-in keys cannot be overridden).
+huf_knowledge_rerankers = {}
+huf_knowledge_pipeline_stages = {}
+huf_knowledge_chunkers = {}
+
+# Voice Engines Hook
+# ------------------
+# Register additional voice engines with the hook-based engine registry (see
+# huf.ai.voice). Maps engine_key -> dotted path to a VoiceEngine subclass.
+# Built-in engine keys cannot be overridden by a hook. Built-in engines land
+# in a later phase, so this starts empty.
+
+huf_voice_engines = {}
+
+# PR3 Jev semantic adapter; provider transport is injected by deployment resolution.
+huf_decision_backends.update({
+    "jev_system_one": "huf.ai.decision.backends.jev.JevSystemOneBackend",
+    "structured_llm": "huf.ai.decision.backends.structured.StructuredLLMBackend",
+    "local_rules": "huf.ai.decision.backends.local.LocalRulesBackend",
+    "classifier": "huf.ai.decision.backends.classifier.ClassifierBackend",
+    "similarity": "huf.ai.decision.backends.similarity.SimilarityBackend",
+})
+
+# Pre-send guard chain (huf.ai.channels.outbound.guard): app steps after Huf's built-in ones. While a conversation is
+# handed to a person (``handoff`` flow node), no automated send reaches that contact on that gateway.
+huf_pre_send_hooks = ["huf.ai.flow.nodes.handoff.handed_off_guard"]
+
+# Flow trace reason codes Huf adds through its own hook (huf.ai.flow.support.reason_codes).
+huf_flow_reason_codes = ["handed_off"]

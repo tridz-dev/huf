@@ -8,6 +8,30 @@ from frappe.utils import get_datetime, now_datetime
 
 
 class AgentExecutionApproval(Document):
+	"""A decision authorises code to run, so the record is written by server code only.
+
+	``_transition`` marks its own save with ``flags.recording_decision`` (permission checks stay on); the
+	dispatchers and the expiry path use ``ignore_permissions``. ``flags`` cannot be set by a request, so
+	generic document APIs can neither create nor change an approval, whatever the DocPerm rows allow.
+	"""
+
+	def validate(self):
+		from huf.ai.flow.runs.write_guard import require_server_write
+
+		if not self.flags.recording_decision:
+			require_server_write(self)
+
+	def before_discard(self):
+		# discard writes docstatus with db_set, so ``validate`` never runs
+		from huf.ai.flow.runs.write_guard import require_server_write
+
+		require_server_write(self)
+
+	def before_rename(self, old, new, merge=False):
+		from huf.ai.flow.runs.write_guard import refuse
+
+		refuse(self)
+
 	def has_permission(self, permission_type=None, verbose=False):
 		user = frappe.session.user
 
@@ -15,9 +39,8 @@ class AgentExecutionApproval(Document):
 		if "System Manager" in frappe.get_roles(user):
 			return True
 
-		# Strict capability checks for mutating actions. Approval records are
-		# normally created by the dispatcher under ignore_permissions; manual
-		# create/write/delete requires the execution-kind-specific approval capability.
+		# Strict capability checks for mutating actions. Passing them is not enough to
+		# create or change a record: ``validate`` limits that to server code.
 		if permission_type == "create":
 			return _has_approval_capability(self, user)
 
@@ -71,7 +94,19 @@ def _can_decide(doc: Document, user: str) -> bool:
 	  (b) the approval's ``approver_role`` is set and the user has that role;
 	  (c) the approval's ``approver_users`` child table (``Agent User`` rows)
 	      contains the user.
+
+	Fail-closed self-approval guard: if ``requested_by`` is set and the acting
+	user IS the requester, the only way to decide is the explicit
+	``Agent Settings.allow_self_approval`` escape hatch (default off). This
+	check runs before any of the (a)/(b)/(c) checks so a requester who also
+	happens to hold the approval capability, role, or is a named approver
+	still cannot decide their own request unless the escape hatch is set.
+	Pre-migration rows with an empty ``requested_by`` are unaffected — the
+	guard is skipped entirely and (a)/(b)/(c) apply as before.
 	"""
+	if doc.requested_by and user == doc.requested_by:
+		return _self_approval_permitted()
+
 	# (a) capability-based approver (System Manager / Administrator included).
 	if _has_approval_capability(doc, user):
 		return True
@@ -86,6 +121,16 @@ def _can_decide(doc: Document, user: str) -> bool:
 		return True
 
 	return False
+
+
+def _self_approval_permitted() -> bool:
+	"""Escape hatch for single-operator sites: reads ``Agent Settings.allow_self_approval``.
+
+	Defaults to 0 (fail-closed) when the field is unset. An operator who is
+	the only admin on a site can flip this to keep code execution usable,
+	while every other site keeps the self-approval prohibition by default.
+	"""
+	return bool(frappe.db.get_single_value("Agent Settings", "allow_self_approval"))
 
 
 def _finalize_tool_call(doc: Document, error_message: str) -> None:
@@ -106,6 +151,11 @@ def _finalize_tool_call(doc: Document, error_message: str) -> None:
 	call.exit_status = "Error"
 	call.error_message = error_message
 	call.save(ignore_permissions=True)
+
+	# A Flow step parked behind this approval is waiting for exactly this outcome.
+	from huf.ai.flow.code_node import on_call_closed
+
+	on_call_closed(call.name)
 
 
 def _mark_expired(doc: Document) -> None:
@@ -177,7 +227,11 @@ def _transition(
 	doc.decided_at = now_datetime()
 	if comment:
 		doc.comment = comment
-	doc.save()
+	doc.flags.recording_decision = True
+	try:
+		doc.save()
+	finally:
+		doc.flags.recording_decision = False
 	return doc
 
 

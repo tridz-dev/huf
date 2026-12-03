@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import json
 from typing import Any, Callable, Mapping
 
@@ -25,7 +26,7 @@ class EmailGatewayAdapter(GatewayAdapter):
 	provider_id = "email"
 	credential_schema = GatewayCredentialSchema(
 		(
-			GatewayCredentialField("webhook_secret", "Webhook Verification Secret (Optional)", required=False),
+			GatewayCredentialField("webhook_secret", "Webhook Verification Secret", required=True),
 			GatewayCredentialField("sender_email", "Default Outbound Sender Email (Optional)", required=False),
 		)
 	)
@@ -42,12 +43,34 @@ class EmailGatewayAdapter(GatewayAdapter):
 		self._secret = credentials.get("webhook_secret", "")
 		self._sender_email = credentials.get("sender_email", "")
 
+	@property
+	def sender_email(self) -> str:
+		"""This gateway's configured outbound sender address, if any."""
+		return self._sender_email
+
 	def verify_inbound(self, request: GatewayInboundRequest) -> bool:
-		"""Verify optional secret token if configured."""
+		"""Verify webhook secret using constant-time comparison.
+
+		Requires webhook_secret to be configured at Gateway creation.
+		Fails closed (returns False) if:
+		- webhook_secret is not configured
+		- X-Webhook-Secret header or 'secret' query parameter is missing
+		- provided secret does not match configured secret
+
+		Uses hmac.compare_digest for constant-time comparison to prevent timing attacks.
+		"""
+		# Fail closed if secret is not configured
 		if not self._secret:
-			return True
+			return False
+
+		# Look for secret in header or query parameter
 		token = request.headers.get("X-Webhook-Secret") or request.query.get("secret", "")
-		return token == self._secret
+		# Fail closed if token is not provided
+		if not token:
+			return False
+
+		# Use constant-time comparison to prevent timing attacks
+		return hmac.compare_digest(token, self._secret)
 
 	def normalize_inbound(self, request: GatewayInboundRequest) -> NormalizedGatewayEvent:
 		if not self.verify_inbound(request):
@@ -59,9 +82,14 @@ class EmailGatewayAdapter(GatewayAdapter):
 			payload = request.query
 
 		sender_id = payload.get("from") or payload.get("sender") or ""
-		conversation_id = payload.get("to") or payload.get("recipient") or sender_id
+		conversation_id = sender_id
 		message_text = payload.get("body") or payload.get("text") or payload.get("subject") or ""
 		event_id = payload.get("message_id") or payload.get("id") or str(hash(f"{sender_id}:{message_text}"))
+
+		# Only reached after verify_inbound (webhook secret): an unsubscribe/stop reply updates consent.
+		from huf.ai.channels.channel_consent import handle_keyword
+
+		handle_keyword("email", sender_id, message_text or payload.get("subject"), "email_inbound")
 
 		return NormalizedGatewayEvent(
 			provider_event_id=event_id,
@@ -129,7 +157,7 @@ def on_communication_inserted(doc, method=None):
 	for gw in gateways:
 		context = {
 			"sender_id": doc.sender or "",
-			"conversation_id": doc.recipients or doc.sender or "",
+			"conversation_id": doc.sender or "",
 			"thread_id": doc.in_reply_to or None,
 			"message_text": doc.content or doc.subject or "",
 		}

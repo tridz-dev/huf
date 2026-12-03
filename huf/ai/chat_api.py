@@ -2,9 +2,12 @@ import json
 
 import frappe
 from frappe import _
+from frappe.rate_limiter import rate_limit
 
-from .agent_integration import run_agent_sync, _is_user_allowed
+from huf.ai.agent.integration import run_agent_sync
+from huf.ai.agent.access import assert_agent_access
 from .conversation_manager import ConversationManager
+from huf.permissions import has_capability
 
 
 def _as_bool(value) -> bool:
@@ -21,6 +24,7 @@ def _as_bool(value) -> bool:
 
 
 @frappe.whitelist(allow_guest=True)
+@rate_limit(key="agent_name", limit=20, seconds=60, ip_based=True)
 def run_agent_sync_chat(
     agent_name: str,
     prompt: str = None,
@@ -42,6 +46,7 @@ def run_agent_sync_chat(
     invoked_by_agent: str = None,
     prompt_cache_options=None,
     now=None,
+    project: str = None,
 ):
     """Sync chat API with explicit new-conversation support.
 
@@ -56,6 +61,25 @@ def run_agent_sync_chat(
 
     Runs are queue-first by default; pass ``now=true`` to force direct
     execution in the request (see ``run_agent_sync``).
+
+    ``allow_guest=True`` is intentional (Track-Item: ST-R4.3), mirroring
+    ``run_agent_sync``. This function re-implements the same oracle-avoidance
+    check inline in its ``create_new`` branch (a nonexistent ``agent_name``
+    and an existing ``allow_guest=0`` agent must throw an identical
+    ``frappe.PermissionError`` to a Guest caller) rather than delegating to
+    ``run_agent_sync`` for that check — note the drift risk already flagged
+    in the CURRENT_STATE audit (archived in the workspace) ("`n` (guest-facing) duplicates
+    guest/capability/access checks from `run_agent_sync` rather than
+    delegating"). When ``create_new`` is falsy, this function skips its own
+    check entirely and delegates straight to ``run_agent_sync``, which
+    performs the identical check itself — so the invariant still holds
+    end-to-end, but only because both copies are kept in sync by hand. The
+    ``@rate_limit`` decorator above is applied directly to this entrypoint
+    (rather than relying solely on the one inside ``run_agent_sync``)
+    because the ``create_new=True`` branch does real work (creating a new
+    Agent Conversation) before ever calling ``run_agent_sync``, so gating
+    only the inner call would let a flooding Guest caller spam conversation
+    creation without ever tripping the limiter.
     """
     if not agent_name:
         frappe.throw(_("Agent Name is required"))
@@ -64,12 +88,16 @@ def run_agent_sync_chat(
         channel_id = "api"
 
     if _as_bool(create_new):
-        agent_doc = frappe.get_doc("Agent", agent_name)
+        try:
+            agent_doc = frappe.get_doc("Agent", agent_name)
+        except frappe.DoesNotExistError:
+            agent_doc = None
+        if agent_doc is None or (frappe.session.user == "Guest" and not agent_doc.allow_guest):
+            frappe.throw(_("Agent not found or access denied."), frappe.PermissionError)
 
-        if frappe.session.user == "Guest" and not agent_doc.allow_guest:
-            frappe.throw(_("Access denied. This agent does not allow guest access."), frappe.PermissionError)
+        assert_agent_access(agent_doc, user=frappe.session.user)
 
-        if not _is_user_allowed(agent_doc, frappe.session.user):
+        if frappe.session.user != "Guest" and not has_capability(frappe.session.user, "agent.use"):
             frappe.throw(_("You are not authorized to use this agent."), frappe.PermissionError)
 
         conv_manager = ConversationManager(
@@ -78,7 +106,8 @@ def run_agent_sync_chat(
             external_id=external_id,
         )
         conversation = conv_manager.create_new_conversation(
-            title=f"Chat with {agent_name}"
+            title=f"Chat with {agent_name}",
+            project=project,
         )
         conversation_id = conversation.name
 
@@ -102,4 +131,5 @@ def run_agent_sync_chat(
         invoked_by_agent=invoked_by_agent,
         prompt_cache_options=prompt_cache_options,
         now=now,
+        project=project,
     )
