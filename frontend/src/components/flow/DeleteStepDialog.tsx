@@ -11,6 +11,7 @@ import {
 } from '../ui/alert-dialog';
 import { Label } from '../ui/label';
 import { RadioGroup, RadioGroupItem } from '../ui/radio-group';
+import { useNodeAnnotations } from './annotations/NodeAnnotationsContext';
 import { useFlowContext } from '../../contexts/FlowContext';
 import { outgoingEdges, removeStep, type RemoveStepMode } from '../../lib/flow/flowEdit';
 
@@ -30,6 +31,8 @@ export function DeleteStepDialog({ nodeId: nodeIdProp, nodeIds, onOpenChange }: 
   const several = nodeIds && nodeIds.length > 1 ? nodeIds : null;
   const nodeId = nodeIdProp ?? (nodeIds?.length === 1 ? nodeIds[0] : null);
   const names = several ? several.map((id) => activeFlow?.nodes.find((n) => n.id === id)?.data.label).filter((l): l is string => !!l) : [];
+  const ann = useNodeAnnotations();
+  const commentTotal = (several ?? (nodeId ? [nodeId] : [])).reduce((n, id) => n + (ann?.commentCounts.get(id) ?? 0), 0);
   const [mode, setMode] = useState<RemoveStepMode>('reconnect');
   const node = nodeId ? activeFlow?.nodes.find((n) => n.id === nodeId) : undefined;
   const followers = useMemo(() => (nodeId && activeFlow ? outgoingEdges(activeFlow.edges, nodeId) : []), [nodeId, activeFlow]);
@@ -55,6 +58,11 @@ export function DeleteStepDialog({ nodeId: nodeIdProp, nodeIds, onOpenChange }: 
             {several ? 'Their settings and connections will be removed. You can undo this right after, and all of them come back together.' : 'Its settings and connections will be removed. You can undo this right after.'}
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {commentTotal > 0 && (
+          <p className="text-sm text-muted-foreground" data-testid="flow-node-delete-comments">
+            {several ? 'These steps have' : 'This step has'} {commentTotal} comment{commentTotal === 1 ? '' : 's'}. {commentTotal === 1 ? 'It' : 'They'} will be kept under Removed steps&apos; comments.
+          </p>
+        )}
         {several && names.length > 0 && (
           <ul className="list-disc space-y-0.5 pl-5 text-sm text-ink" data-testid="flow-node-delete-list">
             {names.slice(0, 6).map((name, i) => <li key={`${name}-${i}`}>{name}</li>)}
