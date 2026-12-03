@@ -1,3 +1,4 @@
+import { usePermissions } from '../contexts/PermissionsContext';
 import { Link, useLocation } from 'react-router-dom';
 import { Fragment, ReactNode } from 'react';
 import { ArrowLeft } from 'lucide-react';
@@ -13,8 +14,7 @@ import { BreadcrumbItem as BreadcrumbItemType } from './UnifiedLayout';
 import { useViewport } from '@/lib/ui/responsive';
 import { ApprovalsBell } from '../components/ApprovalsBell';
 import { ExecutionApprovalsBell } from '../components/ExecutionApprovalsBell';
-import { usePermissions } from '../contexts/PermissionsContext';
-import { SOLUTIONS_WORD } from '../components/solutions/labels';
+import { getPageTitle as routeTitle } from './pageTitle';
 import { cn } from '../lib/utils';
 
 interface UnifiedHeaderProps {
@@ -97,44 +97,9 @@ export function AncestryCrumb({
 
 export function UnifiedHeader({ actions, breadcrumbs, showCurrentCrumb, leftContent, stackOnPhone }: UnifiedHeaderProps) {
   const location = useLocation();
-  const { hasCapability } = usePermissions();
   const { isCompact } = useViewport();
 
-  const getPageTitle = () => {
-    const path = location.pathname;
-    if (path === '/') return 'Dashboard';
-    if (path.startsWith('/agents')) return 'Agent';
-    if (path.startsWith('/flows')) return 'Flows';
-    if (path.startsWith('/procedures')) return 'Procedures';
-    if (path.startsWith('/data')) return 'Data';
-    if (path.startsWith('/providers')) return 'AI providers & models';
-    if (path.startsWith('/integration-services')) return 'Integration catalog';
-    if (path.startsWith('/integrations')) return 'Integrations';
-    if (path.startsWith('/solutions')) return SOLUTIONS_WORD;
-    if (path.startsWith('/gateways')) return 'Gateways';
-    if (path.startsWith('/telegram')) return 'Telegram';
-    if (path.startsWith('/settings')) return 'Settings';
-    if (path.startsWith('/playground')) return 'Playground';
-    if (path.startsWith('/console')) return 'Playground';
-    if (path.startsWith('/help')) return 'Help';
-    if (path.startsWith('/chat')) return 'Chat';
-    if (path.startsWith('/executions')) return 'Executions';
-    if (path.startsWith('/knowledge')) return 'Knowledge';
-    if (path.startsWith('/mcp')) return 'MCP servers';
-    if (path.startsWith('/prompts')) return 'Prompts';
-    if (path.startsWith('/summary-prompts')) return 'Prompts';
-    if (path.startsWith('/members')) return 'Members';
-    if (path.startsWith('/users')) return 'Users';
-    if (path.startsWith('/roles')) return 'Roles';
-    if (path.startsWith('/models')) return 'AI providers & models';
-    if (path.startsWith('/execution-profiles')) return 'Code execution';
-    if (path.startsWith('/ssh-connections')) return 'SSH connections';
-    if (path.startsWith('/apps')) return 'Apps';
-    if (path.startsWith('/memory')) return 'Intelligence';
-    if (path.startsWith('/skills')) return 'Skills';
-    if (path.startsWith('/ssh')) return 'SSH execution';
-    return 'HufAI';
-  };
+  const getPageTitle = () => routeTitle(location.pathname);
 
   const ancestryCrumb = <AncestryCrumb breadcrumbs={breadcrumbs} showCurrentCrumb={showCurrentCrumb} />;
   const hasAncestry = !!breadcrumbs && breadcrumbs.length >= 2;
@@ -162,13 +127,23 @@ export function UnifiedHeader({ actions, breadcrumbs, showCurrentCrumb, leftCont
       </div> */}
 
       <div className={cn('flex shrink-0 items-center gap-2', stackOnPhone && 'max-md:basis-full max-md:justify-end')}>
-        {/* Approvals are only asked for by people who use flows: for anyone else the server would refuse every poll. */}
-        {hasCapability('flows.use') && <ApprovalsBell />}
-        {/* Code-run approvals: in the flow editor they move into the header's "..." menu at 1200px and narrower (no room beside Run and Publish).
-            Mounted in one place only: a bell hidden by CSS would still poll the server next to the one in the menu. */}
-        {(hasCapability('execution.approve') || hasCapability('ssh.approve')) && !(stackOnPhone && isCompact) && <ExecutionApprovalsBell />}
+        <HeaderApprovals hideCodeApprovals={stackOnPhone && isCompact} />
         {actions}
       </div>
     </div>
+  );
+}
+
+/** The approval bells. Shown by the topbar, or by PageFrame's head bar when that replaces the topbar. */
+export function HeaderApprovals({ hideCodeApprovals }: { hideCodeApprovals?: boolean }) {
+  const { hasCapability } = usePermissions();
+  return (
+    <>
+      {/* Approvals are only asked for by people who use flows: for anyone else the server would refuse every poll. */}
+      {hasCapability('flows.use') && <ApprovalsBell />}
+      {/* Code-run approvals: in the flow editor they move into the header's "..." menu at 1200px and narrower (no room beside Run and Publish).
+          Mounted in one place only: a bell hidden by CSS would still poll the server next to the one in the menu. */}
+      {(hasCapability('execution.approve') || hasCapability('ssh.approve')) && !hideCodeApprovals && <ExecutionApprovalsBell />}
+    </>
   );
 }

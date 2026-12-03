@@ -6,8 +6,11 @@
  "engine": "InnoDB",
  "field_order": [
   "general_tab",
+  "target_type",
   "agent",
   "procedure",
+  "flow",
+  "flow_version",
   "column_break_gen1",
   "procedure_id",
   "version",
@@ -23,6 +26,16 @@
    "fieldname": "general_tab",
    "fieldtype": "Tab Break",
    "label": "General"
+  },
+  {
+   "default": "Agent Procedure",
+   "description": "What this binding exposes to the agent: a pinned Agent Procedure version or an exposed Flow.",
+   "fieldname": "target_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Target Type",
+   "options": "Agent Procedure\nFlow"
   },
   {
    "description": "The Agent this Procedure is bound to. Binding, not an Agent Tool Function row per pair (GOAL.md 3.1) -- exposure to the model is computed at runtime from enabled bindings, in huf.ai.sdk_tools.",
@@ -41,7 +54,25 @@
    "in_list_view": 1,
    "label": "Procedure (pinned version)",
    "options": "Agent Procedure",
-   "reqd": 1
+   "mandatory_depends_on": "eval:doc.target_type!='Flow'",
+   "depends_on": "eval:doc.target_type!='Flow'"
+  },
+  {
+   "depends_on": "eval:doc.target_type=='Flow'",
+   "mandatory_depends_on": "eval:doc.target_type=='Flow'",
+   "description": "The exposed Flow this binding runs.",
+   "fieldname": "flow",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Flow",
+   "options": "Flow Definition"
+  },
+  {
+   "depends_on": "eval:doc.target_type=='Flow'",
+   "description": "The exact Flow Version this binding pins. A changed flow is refused at call time until rebound.",
+   "fieldname": "flow_version",
+   "fieldtype": "Int",
+   "label": "Flow Version"
   },
   {
    "fieldname": "column_break_gen1",

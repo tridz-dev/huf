@@ -16,6 +16,15 @@ huf_decision_backends = {
     "fake": "huf.ai.decision.backends.fake.FakeDecisionBackend",
 }
 
+# A STOP keyword (existing ``huf_gateway_opt_out`` notify hook) also exits the sender from every flow.
+huf_gateway_opt_out = ["huf.ai.flow.runs.member.exit_on_opt_out"]
+# Channel outbox (H-W2-15): mirror provider delivery status onto the queued flow send.
+huf_gateway_delivery_status = ["huf.ai.channels.outbound.outbox.on_delivery_status"]
+
+# Template status hook: dotted paths of ``fn(template, event, payload_masked)``, called after a
+# WhatsApp template status/quality/category webhook is stored. Errors are logged, never raised.
+huf_template_status_changed = []
+
 # Apps
 # ------------------
 
@@ -107,7 +116,6 @@ page_renderer = [
     "huf.ai.app_portal_renderer.HufAppPortalRenderer",
 ]
 
-
 # application home page (will override Website Settings)
 # home_page = "login"
 
@@ -138,14 +146,19 @@ page_renderer = [
 after_install = "huf.install.after_install"
 after_app_install = [
     "huf.install.setup_desktop_icon_as_workspace",
+    "huf.install.on_app_installed_ensure_whatsapp_fields",
     "huf.ai.app_seeding.seeder.on_app_installed",
     "huf.ai.skills.hooks.sync_app_skills",
+    "huf.ai.plugins.lifecycle.sync_app_plugins",
 ]
 after_migrate = [
     "huf.install.after_migrate",
+    "huf.ai.app_seeding.seeder.on_migrate",
     "huf.ai.skills.hooks.sync_app_skills",
     "huf.install.seed_voice_engines",
     "huf.ai.channels.run_as.ensure_all_audit_fields",
+    "huf.ai.flow.app_scope.docperms.sync_app_flow_docperms",
+    "huf.ai.plugins.lifecycle.sync_app_plugins",
 ]
 
 # Uninstallation
@@ -171,7 +184,10 @@ after_uninstall = [
 # Name of the app being uninstalled is passed as an argument
 
 # before_app_uninstall = "huf.utils.before_app_uninstall"
-after_app_uninstall = "huf.ai.app_seeding.apps_loader.on_app_uninstalled"
+after_app_uninstall = [
+    "huf.ai.plugins.lifecycle.on_app_uninstalled",
+    "huf.ai.app_seeding.apps_loader.on_app_uninstalled",
+]
 
 # Desk Notifications
 # ------------------
@@ -186,53 +202,8 @@ after_app_uninstall = "huf.ai.app_seeding.apps_loader.on_app_uninstalled"
 # permission_query_conditions = {
 # 	"Event": "frappe.desk.doctype.event.event.get_permission_query_conditions",
 # }
-permission_query_conditions = {
-    "Agent": "huf.huf.doctype.agent.agent.get_permission_query_conditions",
-    "Agent Conversation": "huf.ai.agent.integration.get_conversation_permission_conditions",
-    "Agent Message": "huf.ai.agent.integration.get_message_permission_conditions",
-    "Agent Run": "huf.ai.agent.integration.get_run_permission_conditions",
-    "Agent Context Artifact": "huf.ai.agent.integration.get_context_artifact_permission_conditions",
-    "Agent Tool Call": "huf.ai.agent.integration.get_tool_call_permission_conditions",
-    "Agent Run Prompt Snapshot": "huf.ai.agent.integration.get_prompt_snapshot_permission_conditions",
-    "Huf API Key": "huf.huf.doctype.huf_api_key.huf_api_key.get_api_key_permission_conditions",
-    "Flow Definition": "huf.huf.doctype.flow_definition.flow_definition.get_permission_query_conditions",
-    "Agent Procedure": "huf.huf.doctype.agent_procedure.agent_procedure.get_permission_query_conditions",
-    "Agent Procedure Binding": "huf.huf.doctype.agent_procedure_binding.agent_procedure_binding.get_permission_query_conditions",
-    "Agent Procedure Run": "huf.huf.doctype.agent_procedure_run.agent_procedure_run.get_permission_query_conditions",
-    "Agent Run Feedback": "huf.ai.record_access.get_feedback_permission_conditions",
-    "Gateway": "huf.ai.gateway_webhook.get_permission_query_conditions_gateway_family",
-    "Gateway Access Entry": "huf.ai.gateway_webhook.get_permission_query_conditions_gateway_family",
-    "Gateway Event": "huf.ai.gateway_webhook.get_permission_query_conditions_gateway_family",
-    "Gateway Binding": "huf.ai.gateway_webhook.get_permission_query_conditions_gateway_family",
-    "Integration Settings": "huf.ai.gateway_webhook.get_permission_query_conditions_gateway_family",
-    "Integration Service": "huf.ai.gateway_webhook.get_permission_query_conditions_gateway_family",
-    "Integration Credential": "huf.ai.gateway_webhook.get_permission_query_conditions_gateway_family",
-    "Solution": "huf.ai.gateway_webhook.get_permission_query_conditions_gateway_family",
-    "Conversation Assignment": "huf.ai.gateway_webhook.get_permission_query_conditions_gateway_family",
-    "Template Usage": "huf.ai.gateway_webhook.get_permission_query_conditions_gateway_family",
-    "HUF Document": "huf.huf.doctype.huf_document.huf_document.get_permission_query_conditions",
-    "HUF Document Comment": "huf.huf.doctype.huf_document_comment.huf_document_comment.get_permission_query_conditions",
-}
-
-has_permission = {
-	"Agent Run": "huf.ai.hooks.has_permission_agent_run",
-	"Agent Message": "huf.ai.hooks.has_permission_agent_message",
-	"Agent Conversation": "huf.ai.hooks.has_permission_agent_conversation",
-	"Agent Tool Call": "huf.ai.hooks.has_permission_agent_tool_call",
-	"Agent Context Artifact": "huf.ai.hooks.has_permission_agent_context_artifact",
-	"Gateway": "huf.ai.gateway_webhook.has_permission_gateway_family",
-	"Gateway Access Entry": "huf.ai.gateway_webhook.has_permission_gateway_family",
-	"Gateway Event": "huf.ai.gateway_webhook.has_permission_gateway_family",
-	"Gateway Binding": "huf.ai.gateway_webhook.has_permission_gateway_family",
-	"Integration Settings": "huf.ai.gateway_webhook.has_permission_gateway_family",
-	"Integration Service": "huf.ai.gateway_webhook.has_permission_gateway_family",
-	"Integration Credential": "huf.ai.gateway_webhook.has_permission_gateway_family",
-	"Solution": "huf.ai.gateway_webhook.has_permission_gateway_family",
-	"Conversation Assignment": "huf.ai.gateway_webhook.has_permission_gateway_family",
-	"Template Usage": "huf.ai.gateway_webhook.has_permission_gateway_family",
-	"HUF Document": "huf.huf.doctype.huf_document.huf_document.has_permission",
-	"HUF Document Comment": "huf.huf.doctype.huf_document_comment.huf_document_comment.has_permission",
-}
+# Permission maps live in huf/hooks_permissions.py; re-exported here because Frappe reads module attributes.
+from huf.hooks_permissions import has_permission, permission_query_conditions  # noqa: F401
 
 # DocType Class
 # ---------------
@@ -253,19 +224,19 @@ doc_events = {
     "*": {
         "validate": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations"],
         "before_insert": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations"],
-        "after_insert": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations", "huf.ai.flow.triggers.run_doc_event_flows"],
+        "after_insert": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations", "huf.ai.flow.triggers.run_doc_event_flows", "huf.ai.automation.event_alias.dispatch_doc_event"],
         "before_save": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations"],
         "after_save": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations"],
         "before_submit": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations"],
         "after_submit": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations"],
         "before_cancel": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations"],
-        "on_cancel": ["huf.ai.flow.triggers.run_doc_event_flows"],
-        "on_submit": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations", "huf.ai.flow.triggers.run_doc_event_flows"],
-        "on_update": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations", "huf.ai.flow.triggers.run_doc_event_flows"],
+        "on_cancel": ["huf.ai.flow.triggers.run_doc_event_flows", "huf.ai.automation.event_alias.dispatch_doc_event"],
+        "on_submit": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations", "huf.ai.flow.triggers.run_doc_event_flows", "huf.ai.automation.event_alias.dispatch_doc_event"],
+        "on_update": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations", "huf.ai.flow.triggers.run_doc_event_flows", "huf.ai.automation.event_alias.dispatch_doc_event"],
         "before_rename": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations"],
         "after_rename": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations"],
-        "on_trash": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations", "huf.ai.flow.triggers.run_doc_event_flows"],
-        "after_delete": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations"],
+        "on_trash": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations", "huf.ai.flow.triggers.run_doc_event_flows", "huf.ai.automation.event_alias.dispatch_doc_event"],
+        "after_delete": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations", "huf.ai.automation.event_alias.dispatch_doc_event"],
     },
     "HD Ticket": {
         "before_insert": ["huf.ai.channels.run_as.stamp_audit"],
@@ -302,7 +273,7 @@ doc_events = {
         "on_update": "huf.ai.telegram_web_access_enforce.on_binding_update",
         "on_trash": "huf.ai.telegram_web_access_enforce.on_binding_trash",
     },
-    "Flow Run": {
+    "Agent Flow Run": {
         "on_update": "huf.ai.gateways.flow_reply.on_flow_run_update",
     },
     "Flow Definition": {"after_insert": "huf.ai.flow.triggers.clear_trigger_cache", "on_update": "huf.ai.flow.triggers.clear_trigger_cache", "on_trash": "huf.ai.flow.triggers.clear_trigger_cache"},
@@ -328,7 +299,6 @@ doc_events = {
     "Knowledge Source": {
         "after_insert": "huf.ai.knowledge.hooks.on_knowledge_source_created",
         "on_update": "huf.ai.knowledge.hooks.on_knowledge_source_updated",
-        "on_trash": "huf.ai.knowledge.hooks.on_knowledge_source_deleted",
     },
     "Knowledge Input": {
         "on_trash": "huf.ai.knowledge.hooks.on_knowledge_input_deleted",
@@ -348,18 +318,23 @@ scheduler_events = {
         "huf.ai.automation.scheduler.run_due_automations"
     ],
     "daily": [
+        "huf.ai.whatsapp.whatsapp_phone_health.refresh_all_gateways",
         "huf.ai.knowledge.maintenance.cleanup_orphaned_files",
         "huf.ai.telegram_admin.send_daily_digests",
         "huf.ai.knowledge.maintenance.optimize_indexes",
-        # P2-10: Proactively mark expired Memory Records (past effective_until) as Expired
+        "huf.ai.knowledge.ingestion.direct.resync_due_urls",
         "huf.ai.memory_tools.expire_stale_memory_records",
         "huf.ai.agent.chat.purge_trashed_conversations",
+        "huf.ai.agent.agent_form_api.purge_draft_test_records",
         "huf.ai.context_artifacts.purge_expired_context_artifacts",
         "huf.ai.gateway_service.purge_old_rejected_gateway_events",
+        "huf.ai.whatsapp.inbound_detail.purge_expired",
         "huf.ai.gateway_service.cleanup_stale_access_entries",
         "huf.ai.flow.state.purge_expired",
-        # Leftover scratch folders of Execute code steps (a step removes its own; this is for killed workers).
-        "huf.ai.flow.code_node.purge_scratch",
+        "huf.ai.observability.retention.prune_trace_spans",
+        "huf.ai.flow.runs.member.purge_inactive",
+        "huf.ai.flow.policy.frequency_cap.purge_expired",
+        "huf.ai.flow.code_node.purge_scratch",  # leftover Execute-code scratch folders (killed workers)
         "huf.ai.whatsapp.send_keys.purge_expired",
         "huf.ai.secrets.purge_expired",
         "huf.ai.channels.commerce.catalog.sync_all_catalogs",
@@ -370,10 +345,13 @@ scheduler_events = {
             "huf.ai.orchestration.scheduler.process_orchestrations",
             "huf.ai.agent.integration.recover_stalled_agent_runs",
             "huf.ai.gateways.teams.outbox.retry_due",
+            "huf.ai.channels.outbound.outbox.retry_due",  # flow sends: backoff passed, or a worker died mid-delivery
             "huf.ai.flow.triggers.run_due_schedule_flows",
             "huf.ai.flow.triggers.expire_due_approvals",
-            # Flow runs parked on an Execute code step: continue finished ones, give up on lost ones.
-            "huf.ai.flow.code_node.sweep_code_waits",
+            "huf.ai.flow.runs.park.wake_due_waits",
+            "huf.ai.flow.code_node.sweep_code_waits",  # runs parked on Execute code: continue finished, give up lost
+            "huf.ai.knowledge.bulk_recovery.recover_stalled_ingestions",  # bulk ingestion safety net
+            "huf.ai.runtime.runners.mark_offline_runners",  # T01-PR7: runners that stopped heartbeating
         ],
         "*/10 * * * *": [
             "huf.ai.gateway_service.reap_stuck_gateway_events",
@@ -399,6 +377,8 @@ scheduler_events = {
         ]
     },
     "hourly": [
+        "huf.ai.evals.scheduler.run_due_schedules",
+        "huf.ai.tool_confirmation.sweep_expired",
         "huf.ai.channels.commerce.cart_recovery.run_cart_recovery",
         "huf.ai.mcp_client.auto_sync_mcp_server_tools",
         "huf.ai.mcp_oauth.auto_refresh_oauth_tokens",
@@ -407,6 +387,12 @@ scheduler_events = {
     ]
 }
 
+# >>> H-W5-05 AI memory retention (site config huf_ai_memory_retention_days; unset keeps everything)
+scheduler_events["daily"].append("huf.ai.memory.purge.purge_expired_memory")
+scheduler_events["daily"].append("huf.huf.doctype.huf_device_login.huf_device_login.purge_expired")
+# <<< H-W5-05
+scheduler_events["all"].append("huf.ai.observability.otel_export.enqueue_export")  # no-op unless otel_enabled
+scheduler_events["daily"].append("huf.ai.runtime.snapshots.purge_expired_snapshots")  # workspace snapshot retention
 
 # Testing
 # -------
@@ -416,7 +402,8 @@ scheduler_events = {
 # Ignore links to specified DocTypes when deleting documents
 # -----------------------------------------------------------
 
-# ignore_links_on_delete = ["Communication", "ToDo"]
+# Knowledge Source deletion removes these itself (after_delete); they must not block it.
+ignore_links_on_delete = ["Knowledge Input", "Knowledge Ingestion", "Knowledge Retrieval Log"]
 
 # Request Events
 # ----------------
@@ -469,17 +456,22 @@ huf_tools = [
     "huf.ai.tools.gateways.reply.GATEWAY_REPLY_TOOLS",
     "huf.ai.tools.gateways.send.GATEWAY_SEND_TOOLS",
     "huf.ai.tools.gateways.handoff.GATEWAY_HANDOFF_TOOLS",
+    "huf.ai.tools.messaging.whatsapp_broadcast_tools.WHATSAPP_BROADCAST_TOOLS",
 ]
 
-# Knowledge Backends Hook
-# -----------------------
-# Register additional knowledge backends with the hook-based backend
-# registry (see huf.ai.knowledge.backends). Built-in backends
-# (sqlite_fts, sqlite_vec, chroma, pgvector, zvec, weaviate, faiss, pinecone) cannot be overridden.
+# App-shipped runtime skills: {skill_name, function_path -> SKILL.md manifest},
+# upserted as "App Provided" Skills by huf.ai.skills.hooks.sync_app_skills.
+huf_skills = [{"skill_name": "huf_knowledge_skill", "function_path": "huf.ai.skills.builtin_knowledge.get_knowledge_skill_manifest"}]
 
+# Extra knowledge backends for the registry in huf.ai.knowledge.backends (built-in keys cannot be overridden).
 huf_knowledge_backends = {
     "redis": "huf.ai.knowledge.backends.redis_backend.RedisBackend",
 }
+
+# Extra rerankers / pipeline stages / chunkers: {key: dotted path} (built-in keys cannot be overridden).
+huf_knowledge_rerankers = {}
+huf_knowledge_pipeline_stages = {}
+huf_knowledge_chunkers = {}
 
 # Voice Engines Hook
 # ------------------
@@ -498,3 +490,10 @@ huf_decision_backends.update({
     "classifier": "huf.ai.decision.backends.classifier.ClassifierBackend",
     "similarity": "huf.ai.decision.backends.similarity.SimilarityBackend",
 })
+
+# Pre-send guard chain (huf.ai.channels.outbound.guard): app steps after Huf's built-in ones. While a conversation is
+# handed to a person (``handoff`` flow node), no automated send reaches that contact on that gateway.
+huf_pre_send_hooks = ["huf.ai.flow.nodes.handoff.handed_off_guard"]
+
+# Flow trace reason codes Huf adds through its own hook (huf.ai.flow.support.reason_codes).
+huf_flow_reason_codes = ["handed_off"]

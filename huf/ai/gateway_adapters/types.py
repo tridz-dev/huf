@@ -102,6 +102,10 @@ class GatewayInboundRequest:
 	headers: Mapping[str, str] = field(default_factory=dict)
 	query: Mapping[str, str] = field(default_factory=dict)
 	method: str = "POST"
+	# Request URL parts as seen by the server (needed by URL-signed providers such as Twilio).
+	url: str = ""
+	path: str = ""
+	query_string: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,6 +134,9 @@ class NormalizedGatewayEvent:
 	kind: str = "message"
 	reaction_emoji: str = ""  # empty on a removed reaction
 	reaction_to: str = ""  # provider id of the message reacted to
+	# The unscrubbed inbound message when it carries a location / contact cards. Never part of raw_payload: ingest
+	# writes it to WhatsApp Inbound Detail before the scrubbed diagnostic copy is stored, then drops it.
+	detail_source: Mapping[str, Any] | None = None
 
 	def __post_init__(self) -> None:
 		for name in ("provider_event_id", "sender_id", "conversation_id"):

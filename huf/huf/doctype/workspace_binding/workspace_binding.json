@@ -1,0 +1,120 @@
+{
+  "actions": [],
+  "allow_rename": 0,
+  "autoname": "hash",
+  "creation": "2026-12-02 00:00:00.000000",
+  "doctype": "DocType",
+  "engine": "InnoDB",
+  "field_order": [
+    "workspace",
+    "bound_doctype",
+    "bound_name",
+    "cb1",
+    "mode",
+    "executor",
+    "disabled"
+  ],
+  "fields": [
+    {
+      "fieldname": "workspace",
+      "fieldtype": "Link",
+      "label": "Workspace",
+      "options": "Huf Workspace",
+      "reqd": 1,
+      "in_list_view": 1,
+      "set_only_once": 1
+    },
+    {
+      "fieldname": "bound_doctype",
+      "fieldtype": "Select",
+      "label": "Bound To",
+      "options": "Agent\nAgent Conversation\nHuf Project",
+      "reqd": 1,
+      "in_list_view": 1,
+      "set_only_once": 1
+    },
+    {
+      "fieldname": "bound_name",
+      "fieldtype": "Dynamic Link",
+      "label": "Bound Document",
+      "options": "bound_doctype",
+      "reqd": 1,
+      "in_list_view": 1,
+      "set_only_once": 1
+    },
+    {
+      "fieldname": "cb1",
+      "fieldtype": "Column Break"
+    },
+    {
+      "fieldname": "mode",
+      "fieldtype": "Select",
+      "label": "Mode",
+      "options": "rw\nro",
+      "default": "rw",
+      "reqd": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "executor",
+      "fieldtype": "Link",
+      "label": "Executor Affinity",
+      "options": "Executor",
+      "description": "Optional; nullable until the executor registry wires it."
+    },
+    {
+      "fieldname": "disabled",
+      "fieldtype": "Check",
+      "label": "Disabled"
+    }
+  ],
+  "index_web_pages_for_search": 1,
+  "links": [],
+  "modified": "2026-12-02 00:00:00.000000",
+  "modified_by": "Administrator",
+  "module": "Huf",
+  "name": "Workspace Binding",
+  "naming_rule": "Random",
+  "owner": "Administrator",
+  "permissions": [
+    {
+      "email": 1,
+      "export": 1,
+      "print": 1,
+      "report": 1,
+      "select": 1,
+      "share": 1,
+      "create": 1,
+      "delete": 1,
+      "read": 1,
+      "write": 1,
+      "role": "System Manager"
+    },
+    {
+      "email": 1,
+      "export": 1,
+      "print": 1,
+      "report": 1,
+      "select": 1,
+      "share": 1,
+      "create": 1,
+      "delete": 1,
+      "read": 1,
+      "write": 1,
+      "role": "Huf Manager"
+    },
+    {
+      "email": 1,
+      "export": 1,
+      "print": 1,
+      "report": 1,
+      "select": 1,
+      "share": 1,
+      "read": 1,
+      "role": "Huf User"
+    }
+  ],
+  "sort_field": "modified",
+  "sort_order": "DESC",
+  "states": []
+}

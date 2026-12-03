@@ -134,7 +134,7 @@ class Gateway(Document):
         if not (self.get("whatsapp_account") or "").strip() and self.phone_number_id:
             # Saving the credential created (or found) the account for this number: link it here too,
             # so a gateway connected to an existing credential never needs a manual link.
-            from huf.ai.whatsapp.credential_sync import account_for_phone
+            from huf.ai.whatsapp.setup.credential_sync import account_for_phone
 
             self.whatsapp_account = account_for_phone(self.phone_number_id)
         if not self.is_enabled:
@@ -379,6 +379,9 @@ class Gateway(Document):
         attempts = self.get("retry_max_attempts")
         if attempts is not None and not 0 <= int(attempts) <= 10:
             frappe.throw(_("Reply send attempts must be between 1 and 10 (0 uses the default of 4)."))
+        cta = (self.get("unsupported_reply_flow_cta") or "").strip()
+        if len(cta) > 20:
+            frappe.throw(_("The unsupported reply button label must be 20 characters or fewer."))
         text = (self.get("error_reply_text") or "").strip()
         if len(text) > 1000:
             frappe.throw(_("Error reply text must be 1000 characters or fewer."))

@@ -30,7 +30,7 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 
-from huf.ai.flow.testrun.gate import agent_tool_gate
+from huf.ai.mcp_support.call_gate import gate_mcp_call
 from huf.ai.mcp_support.errors import (
     _extract_retry_after_seconds,
     _format_mcp_error,
@@ -39,6 +39,7 @@ from huf.ai.mcp_support.errors import (
     _is_retryable_status,
     _is_timeout_error,
 )
+from huf.ai.mcp_support.sync_helpers import MCPToolError, call_mcp_tool_sync, extract_tool_payload  # noqa: F401
 from huf.ai.transaction import commit_if_background
 
 if TYPE_CHECKING:
@@ -330,8 +331,8 @@ def _create_mcp_function_tool(mcp_server, tool_def: dict, seen_names: set[str] |
                     ctx = None
                 
                 args_dict = json.loads(args_json or "{}")
-                if (simulated := agent_tool_gate(original_tool_name, args_dict, ctx)) is not None:
-                    return simulated  # a test run never calls an MCP tool that could send or change something
+                if (held := gate_mcp_call(server_name, original_tool_name, args_dict, ctx)) is not None:
+                    return held
                 result = await execute_mcp_tool(
                     server_name=server_name,
                     tool_name=original_tool_name,
@@ -397,10 +398,19 @@ async def execute_mcp_tool(
             return {"error": f"Permission denied: You do not have access to MCP Server {server_name}", "success": False}
 
         mcp_server = frappe.get_doc("MCP Server", server_name)
-        
-        return await _execute_mcp_tool_via_sdk(
-            mcp_server, tool_name, arguments, approved=approved
-        )
+
+        from huf.ai.observability.redact import content_hash
+        from huf.ai.observability.spans import recorded_span
+
+        attrs = {"server": server_name, "tool": tool_name, "approved": bool(approved),
+                 "args_len": len(str(arguments or "")), "args_hash": content_hash(arguments or "")}
+        with recorded_span("mcp_call", f"mcp.{tool_name}", attrs) as span:
+            result = await _execute_mcp_tool_via_sdk(
+                mcp_server, tool_name, arguments, approved=approved
+            )
+            if isinstance(result, dict) and (result.get("error") or result.get("success") is False):
+                span.set_status("error")
+            return result
             
     except Exception as e:
         frappe.log_error(
@@ -992,7 +1002,6 @@ def get_available_mcp_servers() -> list:
         )
         return []
 
-@frappe.whitelist()
 def auto_sync_mcp_server_tools():
     """
     Scheduled job to auto-sync MCP server Tools.

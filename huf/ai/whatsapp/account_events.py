@@ -68,6 +68,8 @@ def is_relevant(field: str, value: Any) -> bool:
 	"""Whether the adapter should hand this change to the account handler (else it is just ignored)."""
 	if field == "account_update":
 		return classify_account_update(value) is not None
+	if field == "phone_number_quality_update":
+		return isinstance(value, dict)
 	return field == "user_preferences" and isinstance(value, dict)
 
 
@@ -114,9 +116,16 @@ def apply_account_event(event: dict, gateway: str) -> list[str]:
 	waba_id = str(event.get("waba_id") or "").strip()
 	phone_id = str(event.get("phone_id") or "").strip()
 	value = {k: v for k, v in event.items() if k not in ("field", "waba_id", "phone_id")}
-	if not gateway or field not in ("account_update", "user_preferences"):
+	if not gateway or field not in ("account_update", "user_preferences", "phone_number_quality_update"):
 		return []
 	own = _gateway_identity(gateway)
+	if field == "phone_number_quality_update":
+		# no phone metadata in this payload: routed by the WABA id like account_update (F10)
+		if not waba_id or waba_id != own.get("waba_id"):
+			return []
+		from huf.ai.whatsapp import whatsapp_phone_health
+
+		return [gateway] if whatsapp_phone_health.apply_quality_update(value, gateway) else []
 	if field == "account_update":
 		verdict = classify_account_update(value)
 		if not verdict or not waba_id or waba_id != own.get("waba_id"):

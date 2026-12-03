@@ -21,6 +21,11 @@ describe('parseLinkToken', () => {
 });
 
 describe('describeLinkError', () => {
+  it('strips nested tags that would reassemble after a single pass', () => {
+    const msg = describeLinkError(new Error('<scr<b>ipt>x</scr</b>ipt> Log in please'));
+    expect(msg).not.toMatch(/<\/?script/i);
+  });
+
   it('maps known failures to plain messages', () => {
     expect(describeLinkError(new Error('This Slack account is already linked to another user.'))).toMatch(
       /already linked/,

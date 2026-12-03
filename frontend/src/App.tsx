@@ -12,13 +12,14 @@ import { HomeHeaderActions } from './components/HomeHeaderActions';
 import { AgentsHeaderActions } from './components/AgentsHeaderActions';
 import { McpHeaderActions } from './components/McpHeaderActions';
 import { FlowsListHeaderActions } from './components/FlowsListHeaderActions';
-import { KnowledgeHeaderActions } from './components/KnowledgeHeaderActions';
-import { SkillsHeaderActions } from './components/skills/SkillsHeaderActions';
+import { KnowledgeHeaderActions, NewKnowledgeRedirect } from './components/KnowledgeHeaderActions';
 import { AgentPromptsHeaderActions } from './components/AgentPromptsHeaderActions';
 import { AgentSummaryPromptsHeaderActions } from './components/AgentSummaryPromptsHeaderActions';
 import { ExecutionProfilesHeaderActions } from './components/ExecutionProfilesHeaderActions';
 import { SSHConnectionsHeaderActions } from './components/SSHConnectionsHeaderActions';
 import { PageLoader } from './components/PageLoader';
+import { GuardedPage } from './components/routing/GuardedPage';
+import { KnowledgeOverviewRoute, KnowledgePlaygroundRoute, KnowledgeProblemsRoute } from './components/knowledge/KnowledgeInsightsRoutes';
 import { LinkAccountRoute } from './components/gateway/gatewayRoutes';
 import { DataHeaderActions } from './components/DataHeaderActions';
 import { MeetingsHeaderActions } from './components/meetings/MeetingsHeaderActions';
@@ -26,7 +27,10 @@ import { DataTableBuilderWrapper } from './pages/DataTableBuilderWrapper';
 import { DataTableViewWrapper } from './pages/DataTableViewWrapper';
 import { Toaster } from './components/ui/sonner';
 import { CommandPalette } from './components/CommandPalette';
+import { isEmbedPath } from './embed/bridge';
+import { EMBED_PATHS, EmbedRoute } from './embed/EmbedRoute';
 
+const EvalDashboardPage = lazy(() => import('./pages/eval/EvalDashboardPage'));
 const HomePage = lazy(() => import('./pages/HomePage'));
 const AppsPage = lazy(() => import('./pages/AppsPage'));
 const AgentsPage = lazy(() => import('./pages/AgentsPage'));
@@ -113,15 +117,14 @@ const TelegramManagePage = lazy(() => import('./pages/TelegramManagePage'));
 const AgentSettingsPage = lazy(() => import('./pages/AgentSettingsPage'));
 const GeneralSettingsPage = lazy(() => import('./pages/GeneralSettingsPage'));
 const DeveloperSettingsPage = lazy(() => import('./pages/DeveloperSettingsPage'));
+const ExtensionsPage = lazy(() => import('./pages/extensions/ExtensionsPage'));
+const DeviceApprovalPage = lazy(() => import('./pages/cli/DeviceApprovalPage'));
 
 import { useEffect } from 'react';
 import { RouteErrorBoundary, clearChunkReloadFlag } from './components/RouteErrorBoundary';
 import { initTheme } from './lib/personalization';
 import { SocketProvider } from './contexts/SocketContext';
-import {
-  checkStreamingAvailable,
-  setStreamingAvailable,
-} from './services/streamChatApi';
+import { checkStreamingAvailable, setStreamingAvailable } from './services/streamChatApi';
 const TelegramAppPage = lazy(() => import('./pages/TelegramAppPage'));
 const MembersPage = lazy(() => import('./pages/MembersPage'));
 const HufRoleFormPage = lazy(() => import('./pages/HufRoleFormPage'));
@@ -146,6 +149,8 @@ function ChatOnlyRedirectGuard() {
 
 function AppShell() {
   const location = useLocation();
+  // Embed mode has no app chrome (docs/flow/BUILDER_EMBED.md, section 2.4).
+  const embedded = isEmbedPath();
 
   useEffect(() => {
     clearChunkReloadFlag();
@@ -159,7 +164,7 @@ function AppShell() {
     <SocketProvider>
       <UserProvider>
         <PermissionsProvider>
-          <ChatOnlyRedirectGuard />
+          {!embedded && <ChatOnlyRedirectGuard />}
           <Suspense fallback={<AuthenticatingPage />}>
             <AnimatePresence mode="wait" initial={false}>
               <motion.div
@@ -171,6 +176,7 @@ function AppShell() {
                 className="h-full"
               >
                 <Routes location={location}>
+          {EMBED_PATHS.map((path) => <Route key={path} path={path} element={<EmbedRoute />} />)}
           <Route
             path="/"
             element={
@@ -195,18 +201,7 @@ function AppShell() {
               </ProtectedRoute>
             }
           />
-          <Route
-            path="/apps"
-            element={
-              <ProtectedRoute>
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <AppsPage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/apps" element={<GuardedPage><AppsPage /></GuardedPage>} />
           <Route
             path="/agents"
             element={
@@ -229,22 +224,11 @@ function AppShell() {
               </ProtectedRoute>
             }
           />
-          <Route
-            path="/automations"
-            element={
-              <ProtectedRoute>
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <AutomationsPage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/automations" element={<GuardedPage><AutomationsPage /></GuardedPage>} />
           <Route
             path="/automations/:automationId"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute createResource="automation">
                 <Suspense fallback={<PageLoader />}>
                   <AutomationFormPageWrapper />
                 </Suspense>
@@ -266,7 +250,7 @@ function AppShell() {
           <Route
             path="/prompts/:id"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute createResource="prompt">
                 <Suspense fallback={<PageLoader />}>
                   <AgentPromptFormPageWrapper />
                 </Suspense>
@@ -288,7 +272,7 @@ function AppShell() {
           <Route
             path="/summary-prompts/:id"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute createResource="summaryPrompt">
                 <Suspense fallback={<PageLoader />}>
                   <AgentSummaryPromptFormPageWrapper />
                 </Suspense>
@@ -310,7 +294,7 @@ function AppShell() {
           <Route
             path="/execution-profiles/:id"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute createResource="executionProfile">
                 <Suspense fallback={<PageLoader />}>
                   <ExecutionProfileFormPageWrapper />
                 </Suspense>
@@ -332,29 +316,18 @@ function AppShell() {
           <Route
             path="/ssh-connections/:id"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute createResource="sshConnection">
                 <Suspense fallback={<PageLoader />}>
                   <SSHConnectionFormPageWrapper />
                 </Suspense>
               </ProtectedRoute>
             }
           />
-          <Route
-            path="/network-policies"
-            element={
-              <ProtectedRoute>
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <NetworkAccessPoliciesPage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/network-policies" element={<GuardedPage><NetworkAccessPoliciesPage /></GuardedPage>} />
           <Route
             path="/network-policies/:id"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute createResource="networkPolicy">
                 <Suspense fallback={<PageLoader />}>
                   <NetworkAccessPolicyFormPage />
                 </Suspense>
@@ -389,7 +362,7 @@ function AppShell() {
           <Route
             path="/data/new"
             element={
-              <ProtectedRoute requiredCapability="data.tables.manage">
+              <ProtectedRoute createResource="dataTable" requiredCapability="data.tables.manage">
                 <DataTableBuilderWrapper />
               </ProtectedRoute>
             }
@@ -570,31 +543,10 @@ function AppShell() {
               </ProtectedRoute>
             }
           />
-          <Route
-            path="/executions"
-            element={
-              <ProtectedRoute requiredCapability={PAGE_ACCESS.executions} pageName="Executions">
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <Executions />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/executions" element={<GuardedPage requiredCapability={PAGE_ACCESS.executions} pageName="Executions"><Executions /></GuardedPage>} />
+          <Route path="/evaluations" element={<GuardedPage><EvalDashboardPage /></GuardedPage>} />
           <Route path="/analytics" element={<Navigate to="/executions?tab=analytics" replace />} />
-          <Route
-            path="/analytics/:dimension/:entity"
-            element={
-              <ProtectedRoute>
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <AnalyticsEntityDetailPage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/analytics/:dimension/:entity" element={<GuardedPage><AnalyticsEntityDetailPage /></GuardedPage>} />
           <Route
             path="/executions/:runId"
             element={
@@ -605,18 +557,7 @@ function AppShell() {
               </ProtectedRoute>
             }
           />
-          <Route
-            path="/artifacts"
-            element={
-              <ProtectedRoute>
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <AgentContextArtifactsPage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/artifacts" element={<GuardedPage><AgentContextArtifactsPage /></GuardedPage>} />
           <Route
             path="/artifacts/:artifactId"
             element={
@@ -628,18 +569,7 @@ function AppShell() {
             }
           />
           <Route path="/artifacts/*" element={<Navigate to="/artifacts" replace />} />
-          <Route
-            path="/procedures"
-            element={
-              <ProtectedRoute>
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <AgentProceduresPage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/procedures" element={<GuardedPage><AgentProceduresPage /></GuardedPage>} />
           <Route
             path="/procedures/:procedureId"
             element={
@@ -651,59 +581,17 @@ function AppShell() {
             }
           />
           <Route path="/procedures/*" element={<Navigate to="/procedures" replace />} />
-          <Route
-            path="/batch-jobs"
-            element={
-              <ProtectedRoute>
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <BatchJobsPage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/settings"
-            element={
-              <ProtectedRoute requiredCapability={PAGE_ACCESS.settings} pageName="Settings">
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <AgentSettingsPage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/settings/general"
-            element={
-              <ProtectedRoute requiredCapability={PAGE_ACCESS_ANY} pageName="Settings">
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <GeneralSettingsPage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/settings/developer"
-            element={
-              <ProtectedRoute requiredCapability={PAGE_ACCESS_ANY} pageName="Settings">
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <DeveloperSettingsPage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/batch-jobs" element={<GuardedPage><BatchJobsPage /></GuardedPage>} />
+          <Route path="/settings" element={<GuardedPage requiredCapability={PAGE_ACCESS.settings} pageName="Settings"><AgentSettingsPage /></GuardedPage>} />
+          <Route path="/settings/general" element={<GuardedPage requiredCapability={PAGE_ACCESS_ANY} pageName="Settings"><GeneralSettingsPage /></GuardedPage>} />
+          <Route path="/cli-login" element={<GuardedPage requiredCapability="developer.keys.manage" pageName="CLI login"><DeviceApprovalPage /></GuardedPage>} />
+          <Route path="/settings/extensions" element={<GuardedPage requiredCapability={PAGE_ACCESS_ANY} pageName="Settings"><ExtensionsPage /></GuardedPage>} />
+          <Route path="/settings/developer" element={<GuardedPage requiredCapability={PAGE_ACCESS_ANY} pageName="Settings"><DeveloperSettingsPage /></GuardedPage>} />
           <Route
             path="/knowledge"
             element={
               <ProtectedRoute>
-                <UnifiedLayout headerActions={<KnowledgeHeaderActions />}>
+                <UnifiedLayout compact headerActions={<KnowledgeHeaderActions />}>
                   <Suspense fallback={<PageLoader />}>
                     <KnowledgeSourcesPage />
                   </Suspense>
@@ -711,18 +599,11 @@ function AppShell() {
               </ProtectedRoute>
             }
           />
-          <Route
-            path="/memory"
-            element={
-              <ProtectedRoute>
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <MemoryPage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/knowledge/needs-attention" element={KnowledgeProblemsRoute} />
+          <Route path="/memory" element={<GuardedPage><MemoryPage /></GuardedPage>} />
+          <Route path="/knowledge/new" element={<ProtectedRoute><NewKnowledgeRedirect /></ProtectedRoute>} />
+          <Route path="/knowledge/overview" element={KnowledgeOverviewRoute} />
+          <Route path="/knowledge/:id/test" element={KnowledgePlaygroundRoute} />
           <Route
             path="/knowledge/:id"
             element={
@@ -736,47 +617,25 @@ function AppShell() {
           <Route
             path="/memory/policies/:id"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute createResource="memoryPolicy">
                 <Suspense fallback={<PageLoader />}>
                   <MemoryPolicyFormPageWrapper />
                 </Suspense>
               </ProtectedRoute>
             }
           />
-          <Route
-            path="/skills"
-            element={
-              <ProtectedRoute>
-                <UnifiedLayout headerActions={<SkillsHeaderActions />}>
-                  <Suspense fallback={<PageLoader />}>
-                    <SkillsPage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/skills" element={<GuardedPage><SkillsPage /></GuardedPage>} />
           <Route
             path="/skills/:id"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute createResource="skill">
                 <Suspense fallback={<PageLoader />}>
                   <SkillFormPageWrapper />
                 </Suspense>
               </ProtectedRoute>
             }
           />
-          <Route
-            path="/ssh"
-            element={
-              <ProtectedRoute>
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <SshPage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/ssh" element={<GuardedPage><SshPage /></GuardedPage>} />
           <Route
             path="/integrations"
             element={
@@ -797,67 +656,12 @@ function AppShell() {
               </ProtectedRoute>
             }
           />
-          <Route
-            path="/gateways"
-            element={
-              <ProtectedRoute requiredCapability="system.integrations.manage">
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <GatewaysPage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/solutions"
-            element={
-              <ProtectedRoute requiredCapability="system.integrations.manage">
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <SolutionsPage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/solutions/new"
-            element={
-              <ProtectedRoute requiredCapability="system.integrations.manage">
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <NewSolutionPage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/solutions/:name"
-            element={
-              <ProtectedRoute requiredCapability="system.integrations.manage">
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <SolutionDetailPage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/gateways" element={<GuardedPage requiredCapability="system.integrations.manage"><GatewaysPage /></GuardedPage>} />
+          <Route path="/solutions" element={<GuardedPage requiredCapability="system.integrations.manage"><SolutionsPage /></GuardedPage>} />
+          <Route path="/solutions/new" element={<GuardedPage requiredCapability="system.integrations.manage"><NewSolutionPage /></GuardedPage>} />
+          <Route path="/solutions/:name" element={<GuardedPage requiredCapability="system.integrations.manage"><SolutionDetailPage /></GuardedPage>} />
           <Route path="/whatsapp/*" element={<WhatsAppRedirect />} />
-          <Route
-            path="/telegram"
-            element={
-              <ProtectedRoute requiredCapability="system.integrations.manage">
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <TelegramManagePage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/telegram" element={<GuardedPage requiredCapability="system.integrations.manage"><TelegramManagePage /></GuardedPage>} />
           <Route
             path="/gateways/:settingId"
             element={
@@ -881,7 +685,7 @@ function AppShell() {
           <Route
             path="/integration-services/:serviceId"
             element={
-              <ProtectedRoute requiredCapability="system.integrations.manage">
+              <ProtectedRoute createResource="integrationService" requiredCapability="system.integrations.manage">
                 <Suspense fallback={<PageLoader />}>
                   <IntegrationServiceFormPageWrapper />
                 </Suspense>
@@ -903,7 +707,7 @@ function AppShell() {
           <Route
             path="/mcp/:mcpId"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute createResource="mcp">
                 <Suspense fallback={<PageLoader />}>
                   <McpDetailsPageWrapper />
                 </Suspense>
@@ -922,18 +726,7 @@ function AppShell() {
               </ProtectedRoute>
             }
           />
-          <Route
-            path="/meetings/:meetingId/record"
-            element={
-              <ProtectedRoute>
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <MeetingRecorderPage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/meetings/:meetingId/record" element={<GuardedPage><MeetingRecorderPage /></GuardedPage>} />
           <Route
             path="/meetings/:meetingId"
             element={
@@ -983,31 +776,20 @@ function AppShell() {
           <Route
             path="/roles/:id"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute createResource="role">
                 <Suspense fallback={<PageLoader />}>
                   <HufRoleFormPage />
                 </Suspense>
               </ProtectedRoute>
             }
           />
-          <Route
-            path="*"
-            element={
-              <ProtectedRoute>
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <NotFoundPage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
+          <Route path="*" element={<GuardedPage><NotFoundPage /></GuardedPage>} />
                 </Routes>
               </motion.div>
             </AnimatePresence>
           </Suspense>
           <Toaster />
-          <CommandPalette />
+          {!embedded && <CommandPalette />}
         </PermissionsProvider>
       </UserProvider>
     </SocketProvider>

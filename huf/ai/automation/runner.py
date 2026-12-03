@@ -22,6 +22,8 @@ from uuid import uuid4
 
 import frappe
 from frappe import _
+
+from huf.ai.automation import per_user
 from huf.ai.run_budget import estimate_run_cost, RunBudget, get_current_budget
 
 
@@ -206,6 +208,7 @@ def _execute_procedure(automation, trigger_name, trigger_context, commit=True):
 	procedure runtime (run_agent_procedure_run) as the current (already
 	run-as-switched) user, then do the same bookkeeping as the Agent branch."""
 	from huf.ai.graph.procedure_runtime import run_agent_procedure_run
+	from huf.ai.observability.propagation import child_ids
 
 	result = None
 	error_message = None
@@ -218,6 +221,7 @@ def _execute_procedure(automation, trigger_name, trigger_context, commit=True):
 				"automation": automation.name,
 				"automation_trigger": trigger_name,
 				"input_payload": json.dumps(_procedure_input_payload(trigger_context), default=str),
+				**child_ids(),
 			}
 		)
 		run.insert(ignore_permissions=True)
@@ -324,6 +328,7 @@ def _execute(automation, trigger_name, trigger_context, now, commit=True, parent
 
 	if (
 		automation.conversation_mode == "Dedicated"
+		and not per_user.is_active(automation)
 		and not automation.conversation
 		and conversation_id_result
 	):
@@ -407,6 +412,9 @@ def _resolve_conversation_routing(automation):
 	"""
 	run_uuid = uuid4().hex[:12]
 	channel_id = "automation"
+
+	if per_user.is_active(automation):
+		return per_user.resolve_routing(automation)
 
 	if automation.conversation_mode == "Dedicated":
 		if automation.conversation:

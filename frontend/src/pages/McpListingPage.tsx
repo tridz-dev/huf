@@ -1,3 +1,4 @@
+import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { useEffect } from 'react';
 import { Calendar, Settings, Tag, Server } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -39,6 +40,7 @@ export default function McpListingPage() {
       return next;
     });
   };
+  const access = useResourceAccess('mcp');
 
   const {
     items: servers,
@@ -144,7 +146,7 @@ export default function McpListingPage() {
                   icon={Server}
                   title="No MCP servers"
                   description="Connect a server to expand agent capabilities."
-                  action={{ label: 'New MCP server', onClick: () => navigate('/mcp/new') }}
+                  action={access.canCreate ? { label: 'New MCP server', onClick: () => navigate('/mcp/new') } : undefined}
                 />
               )
             }

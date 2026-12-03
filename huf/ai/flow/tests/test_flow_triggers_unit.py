@@ -8,6 +8,7 @@ documents and permissions, the scheduler tick, Flow Run dedup query, flow_webhoo
 
 import json
 import unittest
+from unittest.mock import patch
 from datetime import datetime
 from pathlib import Path
 
@@ -110,7 +111,7 @@ class TestDocEventIndex(unittest.TestCase):
 		self.assertNotIn("on_delete", idx["ToDo"])
 
 	def test_recursion_skip(self):
-		for dt in ("Flow Run", "Agent Run", "Flow Definition"):
+		for dt in ("Agent Flow Run", "Agent Run", "Flow Definition"):
 			self.assertTrue(T.is_recursion_skipped(dt))
 		self.assertTrue(T.is_recursion_skipped("Whatever", "Huf"))
 		self.assertFalse(T.is_recursion_skipped("ToDo", "Desk"))
@@ -118,15 +119,17 @@ class TestDocEventIndex(unittest.TestCase):
 
 class TestNodeSchemas(unittest.TestCase):
 	def setUp(self):
-		self.out = flow_api.build_node_schemas(SCHEMA)
+		with patch("huf.ai.flow.parallel.safety.parallel_enabled", return_value=False):
+			self.out = flow_api.build_node_schemas(SCHEMA)
 
 	def test_all_flow_node_types_advertised(self):
 		defs = SCHEMA["$defs"]
 		expected = set()
 		for entry in defs["FlowNode"]["oneOf"]:
 			expected.add(flow_api._node_config_schema(defs[entry["$ref"].rsplit("/", 1)[-1]])[0])
+		expected.discard("parallel")  # T05-PR2: offered only while Agent Settings.flow_parallel_enabled is on
 		self.assertEqual(set(self.out), expected)
-		self.assertEqual(len(expected), 22)  # + the three chat triggers (gateway, whatsapp, telegram)
+		self.assertEqual(len(expected), 34)  # every FlowNode.oneOf entry (incl. trigger.app, send.message, split, knowledge.search, handoff)
 
 	def test_fields_match_schema_exactly(self):
 		for node_type, desc in self.out.items():
@@ -144,7 +147,7 @@ class TestNodeSchemas(unittest.TestCase):
 		self.assertEqual(wh["secret"]["min_length"], 32)
 		self.assertEqual(f("trigger.doc-event")["event"]["options"], ["after_insert", "on_update", "on_submit", "on_cancel", "on_trash"])
 		self.assertEqual(set(f("trigger.schedule")), {"cron", "time_zone"})
-		self.assertEqual(set(f("condition")), {"expression", "on_true", "on_false"})
+		self.assertEqual(set(f("condition")), {"expression", "on_true", "on_false", "fallback_next"})
 		self.assertEqual(f("foreach")["body"]["type"], "node_list")
 		self.assertEqual(f("human.approval")["approver_users"]["type"], "string_list")
 		self.assertEqual(set(f("agent.run")), {"agent", "prompt", "prompt_bindings"})

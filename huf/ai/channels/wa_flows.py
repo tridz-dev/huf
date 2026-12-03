@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
+import re
 from typing import Any, Callable
 
 import frappe
 from frappe import _
-from frappe.utils import now_datetime
+from frappe.utils import add_to_date, get_datetime, now_datetime
 
 from huf.ai.channels import run_as
 from huf.ai.channels.pipeline import Decision
 from huf.ai.gateway_adapters import whatsapp_bridge as bridge
 from huf.ai.gateway_adapters import whatsapp_inbound as inbound
-from huf.ai.whatsapp import token_check
+from huf.ai.whatsapp.setup import token_check
 
 ADMIN_ROLES = ("System Manager", "Huf Admin")
 TOKEN_PREFIX = "huf:"
@@ -91,19 +94,175 @@ def sync_flows(gateway: str, refresh: int | str = 1, http_get: Callable[..., Any
 	)
 
 
+FLOW_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,199}$")
+FLOW_CATEGORIES = (
+	"SIGN_UP", "SIGN_IN", "APPOINTMENT_BOOKING", "LEAD_GENERATION", "CONTACT_US", "CUSTOMER_SUPPORT", "SURVEY", "OTHER",
+)
+
+
+def _graph_post(url: str, data=None, files=None, headers=None):
+	import requests
+
+	return requests.post(url, data=data, files=files, headers=headers, timeout=token_check.HTTP_TIMEOUT, allow_redirects=False)
+
+
+def _post(gateway: str, path: str, data=None, files=None, http_post=None) -> dict:
+	"""POST to Graph under the WABA/flow id; error text never carries the token. Returns the JSON body."""
+	_require_admin()
+	creds = token_check.resolve_credentials(gateway)
+	url = f"{creds['base']}/{path.format(waba=creds.get('waba_id'))}"
+	try:
+		resp = (http_post or _graph_post)(url, data=data, files=files, headers={"Authorization": f"Bearer {creds['token']}"})
+		body = resp.json()
+		status = int(getattr(resp, "status_code", 0) or 0)
+	except Exception:
+		frappe.throw(_("Couldn't reach Meta."))
+	body = body if isinstance(body, dict) else {}
+	err = token_check._error_of(status, body)
+	if err:
+		frappe.throw(_("Meta refused the Flows request ({0}).").format(err.get("code")))
+	return body
+
+
+def create_flow_api(gateway: str, name: str, categories: list[str], http_post=None) -> dict:
+	"""Create a draft Flow on the gateway's WABA. Returns ``{"id": ...}``."""
+	if not FLOW_NAME_RE.match(name or ""):
+		frappe.throw(_("Flow name must be lowercase letters, digits and underscores."))
+	bad = [c for c in categories or [] if c not in FLOW_CATEGORIES]
+	if not categories or bad:
+		frappe.throw(_("Flow categories must be from: {0}.").format(", ".join(FLOW_CATEGORIES)))
+	body = _post(gateway, "{waba}/flows", data={"name": name, "categories": json.dumps(list(categories))}, http_post=http_post)
+	return {"id": str(body.get("id") or "")}
+
+
+def upload_flow_json_api(gateway: str, flow_id: str, flow_json: dict | str, http_post=None) -> dict:
+	"""Upload (replace) the Flow JSON of a DRAFT flow; returns ``{"success", "validation_errors"}``."""
+	if isinstance(flow_json, dict):
+		flow_json = json.dumps(flow_json, ensure_ascii=False)
+	body = _post(
+		gateway, f"{flow_id}/assets", data={"name": "flow.json", "asset_type": "FLOW_JSON"},
+		files={"file": ("flow.json", flow_json, "application/json")}, http_post=http_post,
+	)
+	return {"success": bool(body.get("success")), "validation_errors": body.get("validation_errors") or []}
+
+
+def fetch_flow_validation(gateway: str, flow_id: str, http_get: Callable[..., Any] | None = None) -> list[dict]:
+	"""Validation errors of the flow's current JSON (``GET /{flow}?fields=validation_errors``)."""
+	_require_admin()
+	creds = token_check.resolve_credentials(gateway)
+	status, body = token_check._call(
+		http_get or _graph_get, f"{creds['base']}/{flow_id}", params={"fields": "validation_errors,status"},
+		headers={"Authorization": f"Bearer {creds['token']}"},
+	)
+	err = token_check._error_of(status, body)
+	if err:
+		frappe.throw(_("Meta refused the Flows request ({0}).").format(err.get("code")))
+	return body.get("validation_errors") or []
+
+
+def publish_flow_api(gateway: str, flow_id: str, http_post=None) -> dict:
+	"""Publish a flow. Permanent: the JSON is immutable afterwards. Refused while validation errors exist."""
+	_require_admin()
+	if fetch_flow_validation(gateway, flow_id):
+		frappe.throw(_("Flow has validation errors; fix them before publishing."))
+	return {"success": bool(_post(gateway, f"{flow_id}/publish", http_post=http_post).get("success"))}
+
+
+@frappe.whitelist(methods=["POST"])
+def create_wa_flow(gateway: str, name: str, categories: str, flow_json: str | None = None) -> dict:
+	_require_admin()
+	cats = json.loads(categories) if isinstance(categories, str) else categories
+	out = create_flow_api(gateway, name, cats)
+	if flow_json and out["id"]:
+		out["upload"] = upload_flow_json_api(gateway, out["id"], flow_json)
+	return out
+
+
+@frappe.whitelist(methods=["POST"])
+def publish_wa_flow(gateway: str, flow_id: str) -> dict:
+	return publish_flow_api(gateway, flow_id)
+
+
+SIGNED_TOKEN_TTL_HOURS = 24
+
+
+def _token_sig(flow_id: str, event: str, sender_hash: str, exp: int) -> str:
+	from frappe.utils.password import get_encryption_key
+
+	key = str(get_encryption_key()).encode()
+	return hmac.new(key, f"{flow_id}|{event}|{sender_hash}|{exp}".encode(), hashlib.sha256).hexdigest()[:24]
+
+
+def _sender_hash(sender: str) -> str:
+	digits = "".join(ch for ch in str(sender or "") if ch.isdigit()) or str(sender or "")
+	return hashlib.sha256(digits.encode()).hexdigest()[:10]
+
+
+def sign_flow_token(flow_id: str, event: str, sender: str, ttl_hours: int = SIGNED_TOKEN_TTL_HOURS, now=None) -> str:
+	"""Flow token bound to the Gateway Event and sender (hashed, never the number) that expires after ``ttl_hours``:
+	``huf:<flow_id>:<event>.<sender_hash>.<expiry_epoch>.<hmac>``."""
+	exp = int(get_datetime(add_to_date(now or now_datetime(), hours=ttl_hours)).timestamp())
+	sh = _sender_hash(sender)
+	return f"{TOKEN_PREFIX}{flow_id}:{event}.{sh}.{exp}.{_token_sig(flow_id, event, sh, exp)}"
+
+
+def verify_flow_token(token: str, sender: str | None = None, now=None) -> dict | None:
+	"""``{"flow_id", "event", "expires"}`` for an authentic, unexpired signed token (and, when ``sender`` is given,
+	one issued for that sender), else None. The sender identity must come from this check, never from the form."""
+	token = str(token or "")
+	if not token.startswith(TOKEN_PREFIX):
+		return None
+	flow_id, sep, rest = token[len(TOKEN_PREFIX):].partition(":")
+	parts = rest.rsplit(".", 3)
+	if not sep or len(parts) != 4 or not parts[2].isdigit():
+		return None
+	event, sh, exp, sig = parts[0], parts[1], int(parts[2]), parts[3]
+	if not hmac.compare_digest(sig, _token_sig(flow_id, event, sh, exp)):
+		return None
+	if exp < int(get_datetime(now or now_datetime()).timestamp()):
+		return None
+	if sender is not None and not hmac.compare_digest(sh, _sender_hash(sender)):
+		return None
+	return {"flow_id": flow_id, "event": event, "expires": exp}
+
+
+def build_flow_spec(flow_id: str, cta: str, body: str = "", screen: str | None = None, data: Any = None,
+	draft: bool = False, flow_token: str | None = None) -> dict[str, Any]:
+	spec = {
+		"body": body or cta, "flow_id": flow_id, "flow_cta": cta,
+		"flow_token": flow_token or f"{TOKEN_PREFIX}{flow_id}:{frappe.generate_hash(length=10)}",
+		"screen": screen, "flow_data": data if isinstance(data, dict) else None,
+		"flow_action": "navigate" if (screen or data) else None,
+	}
+	if draft:
+		spec["mode"] = "draft"
+	return spec
+
+
+def parsed_response(nfm: dict) -> dict:
+	"""Parsed ``response_json`` of an nfm_reply (flow_token included)."""
+	return inbound.parse_form_response(nfm)
+
+
 def _refused(code: str, message: str) -> str:
 	return json.dumps({"success": False, "error": code, "message": message})
 
 
 def send_flow(gateway: str, to: str, flow_name: str, cta: str, body: str = "", screen: str | None = None,
-	data: Any = None, send: Callable[..., Any] | None = None) -> dict[str, Any]:
-	"""Send an interactive ``flow`` message from ``gateway`` to ``to`` (opt-out, allow-list and 24h gate apply)."""
+	data: Any = None, send: Callable[..., Any] | None = None, draft: bool = False, flow_token: str | None = None,
+	event: str | None = None, trusted: bool = False) -> dict[str, Any]:
+	"""Send an interactive ``flow`` message from ``gateway`` to ``to`` (opt-out, allow-list and 24h gate apply).
+
+	With ``event`` the flow_token is signed with that Gateway Event and the recipient and expires
+	(``verify_flow_token``); ``flow_token`` overrides it with a caller-built token. ``trusted`` is for the gateway's
+	own automatic replies, which run as Guest: it skips only the WhatsApp Message create permission, never the
+	opt-out, allow-list, window or pre-send gates above."""
 	flow = frappe.db.get_value(
 		"WhatsApp Flow Cache", {"gateway": gateway, "flow_name": flow_name}, ["name", "flow_id", "status"], as_dict=True
 	)
 	if not flow:
 		return {"success": False, "error": "flow_not_found", "message": f"Unknown flow {flow_name!r}; sync flows first."}
-	if (flow.status or "").upper() != "PUBLISHED":
+	if (flow.status or "").upper() != ("DRAFT" if draft else "PUBLISHED"):
 		return {"success": False, "error": "flow_not_sendable", "message": f"Flow status is {flow.status}."}
 	from huf.ai.whatsapp import management as mgmt, outbound_policy as policy
 
@@ -114,17 +273,17 @@ def send_flow(gateway: str, to: str, flow_name: str, cta: str, body: str = "", s
 	gated = mgmt._free_form_gate(gateway, bridge.normalize_phone(to))
 	if gated:
 		return gated
-	spec = {
-		"body": body or cta, "flow_id": flow.flow_id, "flow_cta": cta,
-		"flow_token": f"{TOKEN_PREFIX}{flow.flow_id}:{frappe.generate_hash(length=10)}",
-		"screen": screen, "flow_data": data if isinstance(data, dict) else None,
-		"flow_action": "navigate" if (screen or data) else None,
-	}
+	if not flow_token and event:
+		flow_token = sign_flow_token(flow.flow_id, event, to)
+	spec = build_flow_spec(flow.flow_id, cta, body, screen, data, draft, flow_token)
 	account = mgmt._resolve_account_name(mgmt._gateway_whatsapp_account(gateway))
 	if isinstance(account, dict):
 		return account
 	try:
-		res = (send or bridge.send_interactive)(account, to, "flow", spec)
+		res = (
+			send(account, to, "flow", spec) if send
+			else bridge.send_interactive(account, to, "flow", spec, trusted=trusted, gateway_name=gateway)
+		)
 	except bridge.BridgeError as exc:
 		return dict(exc.payload, success=False)
 	return {"success": True, "flow_token": spec["flow_token"], "message_id": (res or {}).get("message_id")}
@@ -167,8 +326,41 @@ def record_response(gateway: str, nfm: dict, conversation: str | None = None) ->
 	return doc.name
 
 
+REDACTED_KEY = "_redacted"
+
+
+def _mask_token(token: str) -> str:
+	"""Masked flow_token id: keeps the ``huf:<flow_id>:`` prefix and the last 4 chars of the random part."""
+	if not token:
+		return ""
+	head, sep, tail = token.rpartition(":")
+	return f"{head}{sep}***{tail[-4:]}" if sep else f"***{token[-4:]}"
+
+
+def scrub_nfm_reply(nfm: dict) -> dict:
+	"""Copy of an nfm_reply safe to keep on the Gateway Event: the respondent's answers (``response_json``)
+	and ``body`` are replaced by a placeholder carrying the field names only; the answers live in the
+	``WhatsApp Flow Response`` record."""
+	data = inbound.parse_form_response(nfm)
+	token = str(data.get("flow_token") or "")
+	out = {k: v for k, v in (nfm or {}).items() if k not in ("response_json", "body")}
+	out["response_json"] = json.dumps(
+		{
+			REDACTED_KEY: "see WhatsApp Flow Response",
+			"keys": sorted(k for k in data if k != "flow_token"),
+			"flow_token": _mask_token(token),
+		}
+	)
+	return out
+
+
+def _is_scrubbed(nfm: dict) -> bool:
+	return REDACTED_KEY in inbound.parse_form_response(nfm)
+
+
 def flow_response_hook(context: dict) -> Decision | None:
-	"""Pre-route hook: record nfm_reply form responses. Side effect only; never changes the route."""
+	"""Pre-route hook: record nfm_reply form responses, then scrub the answers from the Gateway Event
+	raw_payload (G4). Side effect only; never changes the route."""
 	event = context.get("event")
 	if not event or not context.get("gateway"):
 		return None
@@ -181,5 +373,10 @@ def flow_response_hook(context: dict) -> Decision | None:
 	interactive = ((raw or {}).get("message") or {}).get("interactive") or {}
 	nfm = interactive.get("nfm_reply")
 	if interactive.get("type") == "nfm_reply" or nfm:
-		record_response(context["gateway"], nfm or {}, row.channel_conversation)
+		if nfm and _is_scrubbed(nfm):
+			return None  # redelivered hook run: already recorded and scrubbed
+		record_response(context["gateway"], nfm or {}, row.channel_conversation)  # full response, before the scrub
+		if nfm:
+			raw["message"]["interactive"]["nfm_reply"] = scrub_nfm_reply(nfm)
+			frappe.db.set_value("Gateway Event", event, "raw_payload", json.dumps(raw, ensure_ascii=False), update_modified=False)
 	return None

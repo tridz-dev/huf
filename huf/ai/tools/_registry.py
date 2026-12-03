@@ -8,9 +8,16 @@ Each entry is a dict with:
   - category: Agent Tool Type label
   - parameters: list of parameter definitions
 """
-
 from huf.ai.tools import telegram_admin_spec, telegram_tool_spec
 from huf.ai.tools.integration.registry_entries import with_service as _with_service
+from huf.ai.tools.s3.registry import S3_TOOLS
+from huf.ai.tools.registry_defs.params import p as _p
+from huf.ai.tools.registry_defs.flow_builder_tools import (  # noqa: F401 (re-exported)
+	FLOW_BUILDER_DIAGNOSIS_TOOLS, FLOW_BUILDER_PUBLISH_TOOLS, FLOW_BUILDER_READ_TOOLS, FLOW_BUILDER_TEST_TOOLS,
+	FLOW_BUILDER_TOOLS, FLOW_BUILDER_WRITE_TOOLS, SOLUTION_ASSET_TOOLS, SOLUTION_MANIFEST_TOOLS,
+)
+from huf.ai.tools.registry_defs.side_effects import SIDE_EFFECT_NONE_TOOLS, SIDE_EFFECT_OVERRIDES, _with_side_effect, side_effect_classified  # noqa: F401,E501
+from huf.ai.tools.messaging.outbound_actions import flag_outbound as _flag_outbound
 from huf.ai.tools.channel_specs import CHANNEL_TOOLS, COMMERCE_TOOLS, HANDOFF_TOOLS, LMS_TOOLS  # noqa: F401 (re-exported)
 
 # Array parameters whose elements are objects (the doctype row has no item-type field, so the schema
@@ -32,16 +39,6 @@ def array_items_schema(fieldname, function_path=None):
 	if function_path is not None and not is_registry_function_path(function_path):
 		return {"type": "string"}
 	return {"type": "object"} if fieldname in OBJECT_ARRAY_PARAMS else {"type": "string"}
-
-
-def _p(name, type="string", required=False, description=""):
-	return {
-		"label": name.replace("_", " ").title(),
-		"fieldname": name,
-		"type": type,
-		"required": int(required),
-		"description": description,
-	}
 
 
 def _ask_user_description():
@@ -250,7 +247,7 @@ WHATSAPP_TOOLS = [
 			"send_list (to, body, button_text, sections [{title, rows: [{id, title, description}]}] up to 10 rows, optional header and footer), "
 			"send_cta_url (to, body, display_text, url, optional header and footer). "
 			"All send_* media, location, contact, reaction and interactive actions are free-form: they need an open 24h window (or the gateway's proactive-send setting), are refused for contacts who opted out, and are validated against Meta's limits before sending; "
-			"send_template (to/recipient, template_name, language_code, parameters, header_params, button_params), "
+			"send_template (to/recipient, template_name, language_code, parameters, header_params, button_params, carousel_params for carousel templates, limited_time_offer for limited-time-offer templates), "
 			"list_messages (to: the contact, limit, cursor; newest first, each item has the wamid in message_id), get_account_info, "
 			"list_templates (status; rows include review status and rejection reason), "
 			"create_template (template_name, category, language_code, body, sample_values, optional header_type/header/sample, "
@@ -273,10 +270,7 @@ WHATSAPP_TOOLS = [
 			_p("message", description="Message text for send_message. Alias: text."),
 			_p("text", description="Alias for 'message'."),
 			_p("template_name", description="Template name for send_template, or the new template's name for create_template."),
-			_p(
-				"category",
-				description="Template category for create_template: MARKETING or UTILITY.",
-			),
+			_p("category", description="Template category for create_template: MARKETING or UTILITY."),
 			_p("language_code", description="Template language code, e.g. 'en' or 'en_US' (default 'en')."),
 			_p("body", description="create_template: template body text (use {{1}}, {{2}} for variables). send_buttons / send_list / send_cta_url: the message text (buttons and cta_url max 1024, list max 4096)."),
 			_p("sample_values", description="Comma-separated example values for the body placeholders (create_template)."),
@@ -291,6 +285,8 @@ WHATSAPP_TOOLS = [
 			),
 			_p("header_params", type="array", description="send_template header parameter: one text value, or one {type: image|document, link} object."),
 			_p("button_params", type="array", description="send_template URL button parameters: [{index: 0, sub_type: 'url', text: '<url suffix>'}]."),
+			_p("carousel_params", type="array", description="send_template for a media-carousel template: one entry per card, [{header: {id} or {link} or an https URL, body: [values], buttons: [{index, sub_type: 'url'|'quick_reply', text}]}] in card order (2-10 cards). A JSON list or {cards: [...]} also works."),
+			_p("limited_time_offer", description="send_template for a limited-time-offer template: when the offer expires, as an ISO 8601 datetime (e.g. 2026-12-31T18:00:00+05:30; no offset means the site timezone) or a number of minutes from now (e.g. 120). Must be in the future and within 366 days."),
 			_p("kind", description="Media kind for send_media: image, document, audio, video or sticker (the send_image/send_video/... actions set it for you)."),
 			_p("link", description="Public https URL of the media (send_media, send_image, send_video, send_audio, send_document, send_sticker). Give only one of link, media_id, file_url, file_id."),
 			_p("file_url", description="Media actions: file_url (/private/files/... or /files/...) of a Huf File created in this conversation (e.g. generate_image / generate_audio output) or uploaded by the user. Give exactly one of link, media_id, file_url, file_id. Other files are refused."),
@@ -1491,6 +1487,14 @@ BUILDER_TOOLS = [
 			_p("query", required=True, description="Query or context about what the user is trying to accomplish"),
 			_p("limit", type="integer", description="Max number of capabilities to return (default 8)"),
 		],
+	},
+	{
+		"tool_name": "delegate_to_agent",
+		"description": "Run an existing agent for the current user in its own new conversation and return its answer (waits up to ~75s, else returns a link). Use after find_existing_agents for data/report tasks.",
+		"function_path": "huf.ai.tools.hub.delegate.delegate_to_agent",
+		"category": "Builder",
+		"parameters": [_p("target_agent_name", required=True, description="Exact name of the agent to run"),
+			_p("prompt", required=True, description="The user's request, passed to that agent as its prompt")],
 	},
 	{
 		"tool_name": "get_agent",
@@ -2806,6 +2810,7 @@ ALL_INTEGRATION_TOOLS = (
 	+ ERPNEXT_REPORT_TOOLS
 	+ FRAPPE_GENERIC_TOOLS
 	+ BUILDER_TOOLS
+	+ FLOW_BUILDER_TOOLS
 	+ SSH_TOOLS
 	+ DOCKER_TOOLS
 	+ DOCUMENT_ARTIFACT_TOOLS
@@ -2834,9 +2839,11 @@ ALL_INTEGRATION_TOOLS = (
 	+ _with_service(GOOGLE_PLACES_TOOLS, "google_maps")
 	+ _with_service(GOOGLE_DRIVE_TOOLS, "google_drive")
 	+ _with_service(GOOGLE_MEET_TOOLS, "google_meet")
+	+ _with_service(S3_TOOLS, "S3")
 	+ _with_service(SERP_HOTEL_TOOLS, "serpapi")
 	+ _with_service(SERP_REVIEW_TOOLS, "serpapi")
 	+ _with_service(SERP_YOUTUBE_TOOLS, "serpapi")
 	+ FRAPPE_CLOUD_TOOLS  # entries already declare service="frappe_cloud"
 )
-ALL_INTEGRATION_TOOLS = (*ALL_INTEGRATION_TOOLS, *CHANNEL_TOOLS)
+ALL_INTEGRATION_TOOLS = _flag_outbound((*ALL_INTEGRATION_TOOLS, *CHANNEL_TOOLS))
+ALL_INTEGRATION_TOOLS = _with_side_effect(ALL_INTEGRATION_TOOLS)

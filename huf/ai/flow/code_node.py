@@ -27,15 +27,25 @@ The pure helpers (``code_nodes``, ``fingerprint``, ``error_text`` ...) do not to
 from __future__ import annotations
 
 import json
-import os
-import shutil
-import time
 
 import frappe
 from frappe import _
 from frappe.utils import add_to_date, get_datetime, now_datetime
 
-from huf.ai.flow.support.code_node_result import DEFAULT_TIMEOUT_S, error_text, output_from_call  # noqa: F401
+from huf.ai.flow.support.results.code_node_result import DEFAULT_TIMEOUT_S, error_text, output_from_call  # noqa: F401
+from huf.ai.flow.support.pii import log_flow_error
+from huf.ai.flow.support.results.code_node_scratch import SCRATCH_MAX_AGE_S, purge_scratch  # noqa: F401
+from huf.ai.flow.support.results.code_node_language import (  # noqa: F401
+	JS_PROFILE_NEEDS_CONTAINER,
+	JS_PROVIDER,
+	JS_SWITCH_OFF,
+	LANGUAGE_JAVASCRIPT,
+	LANGUAGE_PYTHON,
+	LANGUAGES,
+	js_profile_problem,
+	js_switch_on,
+	language_of,
+)
 
 NODE_TYPE = "code.run"
 EXECUTE_CAPABILITY = "flows.execute_code"
@@ -48,8 +58,6 @@ MAX_CODE_BYTES = 64 * 1024
 MAX_CODE_RUNS_PER_FLOW_RUN = 20
 #: How long a run waits for a worker to pick a queued step up (on top of the step's own wall limit).
 QUEUE_GRACE_S = 300
-#: A scratch folder older than this is a leftover (the step removes its own on every outcome).
-SCRATCH_MAX_AGE_S = 24 * 3600
 
 SERVER_SWITCH_OFF = _(
 	"Code execution is turned off on this server. A server administrator has to turn it on first."
@@ -77,12 +85,17 @@ def setting_on() -> bool:
 		return False
 
 
-def switch_problem() -> str | None:
-	"""Why code cannot be published or run right now, or None when both switches are on."""
+def switch_problem(language: str = LANGUAGE_PYTHON) -> str | None:
+	"""Why code cannot be published or run right now, or None when the switches are on.
+
+	Python needs both switches; JavaScript also needs ``huf_js_execution_enabled``.
+	"""
 	if not server_switch_on():
 		return str(SERVER_SWITCH_OFF)
 	if not setting_on():
 		return str(SETTING_OFF)
+	if language == LANGUAGE_JAVASCRIPT and not js_switch_on():
+		return str(JS_SWITCH_OFF)
 	return None
 
 
@@ -103,6 +116,8 @@ def get_code_flow_status() -> dict:
 	Open to every signed-in user (it reveals no secret: two booleans and the profile names), because
 	the editor of a Huf Manager must hide the card and Agent Settings itself is not readable for them.
 	"""
+	from huf.ai.flow.app_scope.api_guards import guard_huf_only
+	guard_huf_only()
 	if frappe.session.user == "Guest":
 		frappe.throw(_("Login required"), frappe.AuthenticationError)
 	user = frappe.session.user
@@ -133,6 +148,8 @@ def get_code_flow_status() -> dict:
 		"server_switch": server_switch,
 		"allowed": allowed,
 		"enabled": enabled,
+		"js_enabled": enabled and js_switch_on(),
+		"languages": list(LANGUAGES),
 		"can_execute": can_exec,
 		"can_manage": _is_system_manager(user),
 		"available": enabled and can_exec,
@@ -187,6 +204,9 @@ def fingerprint(node: dict) -> str:
 	"""Identity of what a step runs: its id, code, profile and time limit (its inputs are data, not authority)."""
 	config = node.get("config") if isinstance(node.get("config"), dict) else {}
 	shape = {"code": config.get("code"), "profile": config.get("profile"), "timeout_s": config.get("timeout_s")}
+	if language_of(config) != LANGUAGE_PYTHON:
+		# Only a non-default language joins the identity, so existing Python steps keep their fingerprint.
+		shape["language"] = language_of(config)
 	return json.dumps([node.get("id"), node.get("type"), shape], sort_keys=True, default=str)
 
 
@@ -195,9 +215,15 @@ def config_problems(node: dict) -> list[str]:
 	config = node.get("config") if isinstance(node.get("config"), dict) else {}
 	label = node.get("_label") or node.get("id")
 	problems = []
+	language = language_of(config)
+	if language not in LANGUAGES:
+		problems.append(_("{0}: the language must be Python or JavaScript.").format(label))
 	code = config.get("code")
 	if not isinstance(code, str) or not code.strip():
-		problems.append(_("{0}: add the Python code to run.").format(label))
+		if language == LANGUAGE_JAVASCRIPT:
+			problems.append(_("{0}: add the JavaScript code to run.").format(label))
+		else:
+			problems.append(_("{0}: add the Python code to run.").format(label))
 	elif len(code.encode("utf-8")) > MAX_CODE_BYTES:
 		problems.append(_("{0}: the code is longer than {1} KB.").format(label, MAX_CODE_BYTES // 1024))
 	timeout = config.get("timeout_s")
@@ -236,9 +262,11 @@ def check_publish(defn, previous_defn=None, user: str | None = None) -> None:
 		return
 	user = user or frappe.session.user
 
-	problem = switch_problem()
-	if problem:
-		frappe.throw(problem, frappe.ValidationError, title=_("Code cannot be published"))
+	languages = {language_of(n.get("config")) for n in steps}
+	for language in sorted(languages, key=lambda lang: lang != LANGUAGE_PYTHON):
+		problem = switch_problem(language if language in LANGUAGES else LANGUAGE_PYTHON)
+		if problem:
+			frappe.throw(problem, frappe.ValidationError, title=_("Code cannot be published"))
 
 	before = {fingerprint(n) for n in code_nodes(previous_defn)} if previous_defn is not None else set()
 	problems: list[str] = []
@@ -250,6 +278,8 @@ def check_publish(defn, previous_defn=None, user: str | None = None) -> None:
 			)
 		profile = (node.get("config") or {}).get("profile")
 		reason = profile_problem(profile)
+		if not reason and language_of(node.get("config")) == LANGUAGE_JAVASCRIPT:
+			reason = js_profile_problem(profile)
 		if reason:
 			problems.append(f"{node.get('_label') or node.get('id')}: {reason}")
 		else:
@@ -305,7 +335,8 @@ def run_problem(flow_run, config: dict) -> str | None:
 	owner is who the flow stands for; a role taken away after publishing stops the flow), and the
 	step's own settings and profile, read from the run's pinned definition.
 	"""
-	problem = switch_problem()
+	language = language_of(config)
+	problem = switch_problem(language if language in LANGUAGES else LANGUAGE_PYTHON)
 	if problem:
 		return problem
 	owner = frappe.db.get_value("Flow Definition", getattr(flow_run, "flow_id", None), "owner")
@@ -323,7 +354,10 @@ def run_problem(flow_run, config: dict) -> str | None:
 	problems = config_problems({"id": "this step", "config": config})
 	if problems:
 		return problems[0]
-	return profile_problem(config.get("profile"))
+	problem = profile_problem(config.get("profile"))
+	if not problem and language == LANGUAGE_JAVASCRIPT:
+		problem = js_profile_problem(config.get("profile"))
+	return problem
 
 
 def runs_so_far(flow_run_name: str) -> int:
@@ -373,7 +407,7 @@ def continue_flow(flow_run_name: str) -> None:
 	try:
 		engine.resume_code_node(flow_run_name)
 	except Exception:
-		frappe.log_error(frappe.get_traceback(), f"Flow code step continue: {flow_run_name}")
+		log_flow_error(frappe.get_traceback(), f"Flow code step continue: {flow_run_name}")
 
 
 def on_call_closed(call_name: str) -> None:
@@ -404,9 +438,9 @@ def sweep_code_waits(now=None) -> list[str]:
 
 	now = now or now_datetime()
 	touched: list[str] = []
-	for name in frappe.get_all("Flow Run", filters={"status": "Waiting Code"}, pluck="name", limit_page_length=200):
+	for name in frappe.get_all("Agent Flow Run", filters={"status": "Waiting Code"}, pluck="name", limit_page_length=200):
 		try:
-			waiting = engine._load_waiting(frappe.get_doc("Flow Run", name))
+			waiting = engine._load_waiting(frappe.get_doc("Agent Flow Run", name))
 			call_name = waiting.get("agent_tool_call")
 			if not call_name or not frappe.db.exists("Agent Tool Call", call_name):
 				engine.fail_waiting_code_run(name, str(_("The code step lost its record, so the run was stopped.")))
@@ -421,7 +455,9 @@ def sweep_code_waits(now=None) -> list[str]:
 			if deadline and get_datetime(deadline) <= now:
 				approval = waiting.get("approval")
 				if approval and frappe.db.get_value("Agent Execution Approval", approval, "status") == "Pending":
-					from huf.huf.doctype.agent_execution_approval.agent_execution_approval import _mark_expired
+					from huf.huf.doctype.agent_execution_approval.agent_execution_approval import (
+						_mark_expired,
+					)
 
 					_mark_expired(frappe.get_doc("Agent Execution Approval", approval))
 				else:
@@ -437,32 +473,8 @@ def sweep_code_waits(now=None) -> list[str]:
 				engine.resume_code_node(name)
 				touched.append(name)
 		except Exception:
-			frappe.log_error(frappe.get_traceback(), f"Flow code wait sweep: {name}")
+			log_flow_error(frappe.get_traceback(), f"Flow code wait sweep: {name}")
 	return touched
-
-
-# ---------------------------------------------------------------------------
-# Scratch folders
-# ---------------------------------------------------------------------------
-
-
-def purge_scratch(now_ts: float | None = None, max_age_s: int = SCRATCH_MAX_AGE_S) -> list[str]:
-	"""Scheduler entry (daily): delete scratch folders older than a day (leftovers of a killed worker)."""
-	from huf.ai.tools.code_execution import SCRATCH_SUBDIR, get_files_path
-
-	base = os.path.join(get_files_path(is_private=True), SCRATCH_SUBDIR)
-	if not os.path.isdir(base):
-		return []
-	cutoff = (now_ts or time.time()) - max_age_s
-	removed = []
-	for entry in os.scandir(base):
-		try:
-			if entry.is_dir(follow_symlinks=False) and entry.stat(follow_symlinks=False).st_mtime < cutoff:
-				shutil.rmtree(entry.path, ignore_errors=True)
-				removed.append(entry.name)
-		except OSError:
-			continue
-	return removed
 
 
 def deadline_iso(wall_s: int, approval_expires_on=None) -> str:

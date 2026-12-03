@@ -243,7 +243,7 @@ describe('flowSerializer: schema-valid output and lossless round trip', () => {
     const flow = flowOf(
       [
         trigger('t', { type: 'schedule', cron: '0 * * * *' }),
-        action('d', { type: 'router-decision', policy: 'by_amount', default: 'e1' }),
+        action('d', { type: 'router-decision', default: 'e1' }),
         end('e1', { value: 1 }),
         end('e2', { value: 2 }),
       ],
@@ -504,7 +504,6 @@ describe('action cards (src/data/actions.ts)', () => {
   it('has a contract mapping for every card and no Execute Code card', () => {
     const ids = actionOptions.map((a) => a.id);
     expect(ids).not.toContain('code');
-    expect(ids).not.toContain('parallel');
     // End is a real palette card but serializes to `output`, not a canvas action config.
     expect(ids.filter((id) => id !== 'end').sort()).toEqual(Object.keys(ACTION_CARD_CONTRACT).sort());
   });

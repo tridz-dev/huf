@@ -20,6 +20,7 @@ dependencies = [
     "litellm>=1.74.7,!=1.82.7,!=1.82.8,<1.83.8",
     "llama-index-core>=0.10.0",
     "sqlite-vec",
+    "boto3",
     "pysqlite3-binary; platform_machine == 'x86_64' and python_version < '3.14'",
     "httpx>=0.24.0",
     "chromadb",
@@ -29,6 +30,7 @@ dependencies = [
     "asyncpg>=0.30",
     "llama-index-vector-stores-postgres>=0.9.0",
     "llama-index-vector-stores-weaviate",
+    "llama-index-vector-stores-qdrant>=0.3,<1",
     "llama-index-vector-stores-pinecone",
     "redisvl>=0.5",
     "zvec>=0.2.1",
@@ -68,10 +70,25 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Search-engine knowledge backends (huf/ai/knowledge/backends/elasticsearch_backend.py,
+# opensearch_backend.py). Imported lazily; the backends raise an install hint when missing.
+search-engines = [
+    "elasticsearch>=8.13,<9",
+    "opensearch-py>=2.4,<4",
+]
 # Realtime voice sidecar (huf/ai/voice/sidecar/app.py). Deliberately optional:
 # the sidecar is a standalone ASGI process an operator opts into running, not
 # something a normal huf install under gunicorn needs. Install with
 # `pip install -e ".[realtime]"` on the bench that runs the sidecar.
+# Optional OTLP trace export (huf/ai/observability/otel_export.py), imported lazily.
+otel = [
+    "opentelemetry-sdk",
+    "opentelemetry-exporter-otlp-proto-http",
+]
+# Local cross-encoder reranker (huf/ai/knowledge/rerank/bge_local.py), imported lazily.
+rerank-local = [
+    "sentence-transformers",
+]
 realtime = [
     "fastapi",
     "uvicorn[standard]",
@@ -130,4 +147,4 @@ docstring-code-format = true
 [tool.pytest.ini_options]
 # Bench-less pytest: stub `frappe` only when it is not importable (see scripts/pytest_frappe_stub.py).
 pythonpath = ["."]
-addopts = "-p scripts.pytest_frappe_stub"
+addopts = "-p scripts.pytest_frappe_stub -p scripts.pytest_frappe_site"

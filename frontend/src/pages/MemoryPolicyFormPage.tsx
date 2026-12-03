@@ -1,7 +1,8 @@
+import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodFormResolver } from '@/lib/forms/zodFormResolver';
 import { toast } from 'sonner';
 import { ArrowLeft, Save, Trash2 } from 'lucide-react';
 import { Form } from '@/components/ui/form';
@@ -116,6 +117,7 @@ const tabLabels: Record<string, string> = Object.fromEntries(
 function MemoryPolicyFormPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const access = useResourceAccess('memoryPolicy');
   const isNew = id === 'new';
 
   const [loading, setLoading] = useState(!isNew);
@@ -158,7 +160,7 @@ function MemoryPolicyFormPage() {
   );
 
   const form = useForm<MemoryPolicyFormValues>({
-    resolver: zodResolver(memoryPolicyFormSchema),
+    resolver: zodFormResolver(memoryPolicyFormSchema),
     defaultValues: mapDocToFormValues({}),
   });
 
@@ -318,7 +320,7 @@ function MemoryPolicyFormPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            {!isNew && (
+            {!isNew && access.canDelete && (
               <Button
                 variant="outline"
                 size="sm"

@@ -127,6 +127,9 @@ def cancel_agent_run(run_id: str):
 		return {"run_id": run_id, "status": "Failed", "cancel_requested": True}
 	if row.status in ("Success", "Failed"):
 		return {"run_id": run_id, "status": row.status, "cancel_requested": False}
+	from huf.ai.orchestration.cancel import cancel_orchestration_for_run
+	if cancel_orchestration_for_run(run_id):
+		return {"run_id": run_id, "status": "Failed", "cancel_requested": True}
 	if row.status == "Queued":
 		# Not started yet: nothing polls the marker, so fail it now (guarded: only if still Queued).
 		# If the drainer just started it the guarded UPDATE changes nothing; fall to the marker path.
@@ -433,6 +436,9 @@ def _skip_reason(r, fg_cutoff, bg_cutoff, alive):
 	"""Why a Started run is NOT swept (None when it is stale). Single source for select/explain."""
 	name = _row_get(r, "name")
 	mode = _row_get(r, "execution_mode")
+	from huf.ai.runtime import leases
+	if _row_get(r, "lease_owner") and leases.enabled():  # T01-PR4: leased runs belong to lease-expiry recovery
+		return "lease live" if leases.lease_live(r) else "leased run (recovered by lease expiry)"
 	if mode != "stream" and _row_get(r, "modified") and _row_get(r, "modified") >= bg_cutoff:
 		return f"non-stream run (execution_mode={mode!r}) within the background threshold"
 	if alive(name):
@@ -456,7 +462,7 @@ def _stale_candidates(minutes, now):
 	rows = frappe.get_all(
 		"Agent Run",
 		filters={"status": "Started", "modified": ["<", cutoff]},
-		fields=["name", "conversation", "agent_orchestration", "execution_mode", "modified"],
+		fields=["name", "conversation", "agent_orchestration", "execution_mode", "modified", "lease_owner", "lease_expires_at"],
 		limit_page_length=500,
 	)
 	return rows, cutoff, add_to_date(now, minutes=-bg_min)

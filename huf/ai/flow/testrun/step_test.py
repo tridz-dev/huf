@@ -34,9 +34,9 @@ from huf.ai.graph.error_copy import describe_exception
 STEP_TIMEOUT_S = 30
 RATE_LIMIT = 20
 RATE_WINDOW_S = 60
-AI_TYPES = ("agent.run", "router.llm")
+AI_TYPES = ("agent.run", "router.llm", "llm.extract")
 #: Steps that can take long: they run in a background job that the queue stops at STEP_TIMEOUT_S.
-SLOW_TYPES = ("agent.run", "router.llm", "foreach", "tool.call")
+SLOW_TYPES = ("agent.run", "router.llm", "llm.extract", "foreach", "tool.call")
 RESULT_TTL_S = 300
 #: How long a request waits for the background worker to pick the job up before it says so.
 START_WAIT_S = 10
@@ -47,7 +47,7 @@ POLL_AFTER_MS = 1000
 class StepTestRun:
 	"""Stands in for the Flow Run a step normally runs inside. Nothing here reaches the database."""
 
-	doctype = "Flow Run"
+	doctype = "Agent Flow Run"
 	name = None
 	run_mode = "Test"
 	status = "Running"
@@ -125,7 +125,7 @@ def describe_step(node: dict) -> dict:
 			# Say "changes" (simulated) in the preview rather than promise a harmless read.
 			effect = CHANGES
 		simulated = effect != READS
-	elif ntype in ("doc.create", "state.set", "state.delete"):
+	elif ntype in ("doc.create", "doc.update", "handoff", "state.set", "state.delete"):
 		effect, simulated = CHANGES, True
 	elif ntype == "code.run":
 		effect, simulated = CHANGES, True
