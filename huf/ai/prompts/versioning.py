@@ -70,7 +70,7 @@ def _lock_latest_row(doctype, name):
 		# MariaDB rejects this locking read if the row changed since the request snapshot.
 		if exc.__cause__ is None or exc.__cause__.args[:1] != (1020,):
 			raise
-		is_latest = 0
+		frappe.throw(_("This prompt changed while you were editing. Reload it and try again."))
 	if is_latest is None or not cint(is_latest):
 		frappe.throw(_("Only the latest version can be changed. Edit the latest version instead."))
 

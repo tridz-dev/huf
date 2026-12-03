@@ -485,7 +485,7 @@ class PromptRowConflictTest(unittest.TestCase):
 					fake.db, "get_value", side_effect=wrapped
 				) as locking_read:
 					if errno == 1020:
-						with self.assertRaisesRegex(_Throw, "Only the latest version can be changed"):
+						with self.assertRaisesRegex(_Throw, "This prompt changed while you were editing"):
 							versioning._lock_latest_row("Agent Prompt", "prompt")
 					else:
 						with self.assertRaises(_QueryDeadlockError) as raised:
