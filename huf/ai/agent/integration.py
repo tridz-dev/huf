@@ -30,6 +30,7 @@ from huf.ai.model_metadata import resolve_model_context_window
 from huf.ai.providers.errors import ProviderError, classify_status, redact_text
 from huf.ai.providers.litellm import ProviderUnavailableError, _normalize_model_name
 from huf.ai.run import RunProvider
+from huf.ai.decision.model_routing import check_stream_spend
 from huf.ai.run_budget import (
 	AI_DISABLED,
 	AIDisabled,
@@ -82,21 +83,11 @@ class _LazyLogger:
 logger = _LazyLogger()
 
 
-def _resolve_effective_model(agent_doc, model=None, provider=None):
-    """Resolve the effective provider and model for an agent run.
+def _resolve_effective_model(agent_doc, model=None, provider=None, route=False, **routing):
+    """Resolve (provider_link, model_link, model_name); only route=True runs Model Routing."""
+    from huf.ai.decision.model_routing import apply_model_routing
 
-    Args:
-        agent_doc: The Agent document.
-        model: Optional AI Model link name to override the agent's default model.
-        provider: Optional provider link name. If omitted and model is provided,
-            the provider is resolved from the AI Model doc.
-
-    Returns:
-        Tuple of (provider_link, model_link, model_name).
-
-    Raises:
-        frappe.ValidationError: if the override model or its provider is missing/invalid.
-    """
+    model, provider = apply_model_routing(agent_doc, model, provider, route=route, **routing)
     effective_model = model if model else agent_doc.model
     if not effective_model:
         frappe.throw(_("Agent model is not configured"))
@@ -1504,10 +1495,15 @@ def run_agent_sync(
                     frappe.PermissionError,
                 )
 
+    model_selection_context = {}  # filled by Model Routing (IP §12)
     resolved_provider, resolved_model, resolved_model_name = _resolve_effective_model(
         agent_doc,
         model=model,
         provider=provider,
+        route=True,
+        user=frappe.session.user,
+        request_text=prompt,
+        selection_context=model_selection_context,
     )
 
     solution = _effective_solution(solution)
@@ -1592,6 +1588,7 @@ def run_agent_sync(
         "prompt_template": resolved_prompt_template,
         "model": resolved_model,
         "provider": resolved_provider,
+        "model_selection_source": model_selection_context.get("model_selection_source", "agent_default"),
         "parent_run": parent_run_id,
         "is_child": 1 if parent_run_id else 0,
         "agent_orchestration": orchestration_id,
@@ -3699,15 +3696,7 @@ async def _run_agent_stream_impl(
         # Kill switch and spend cap, checked before anything is written.
         try:
             budget = RunBudget.from_agent(agent_doc)
-            if budget.spend_cap_usd:
-                # Guests may not choose the model, so they must not choose the price either.
-                is_guest = frappe.session.user == "Guest"
-                _provider, cost_model, _name = _resolve_effective_model(
-                    agent_doc,
-                    model=None if is_guest else model,
-                    provider=None if is_guest else provider,
-                )
-                budget.check_spend(estimate_run_cost(agent_doc, model=cost_model, provider=_provider))
+            check_stream_spend(budget, agent_doc, frappe.session.user == "Guest", model, provider)
         except RunBudgetExceeded as e:
             yield {"type": "error", "error": _client_safe_error(e)}
             return
@@ -3762,11 +3751,22 @@ async def _run_agent_stream_impl(
             provider = None
             model = None
 
+        model_selection_context = {}  # filled by Model Routing (IP §12)
         resolved_provider, resolved_model, resolved_model_name = _resolve_effective_model(
             agent_doc,
             model=model,
             provider=provider,
+            route=True,
+            user=frappe.session.user,
+            conversation=conversation.name,
+            request_text=prompt,
+            selection_context=model_selection_context,
         )
+        try:
+            check_stream_spend(budget, agent_doc, False, resolved_model, resolved_provider)
+        except RunBudgetExceeded as e:
+            yield {"type": "error", "error": _client_safe_error(e)}
+            return
 
         # Persist the effective model override on the conversation so subsequent
         # turns in the same chat continue using it unless explicitly changed again.
@@ -3819,6 +3819,7 @@ async def _run_agent_stream_impl(
             "prompt_template": resolved_prompt_template,
             "model": resolved_model,
             "provider": resolved_provider,
+            "model_selection_source": model_selection_context.get("model_selection_source", "agent_default"),
             "budget_deadline_at": budget.deadline_at,
             "budget_depth": budget.current_depth,
             "budget_ancestry": frappe.as_json(budget.ancestry),
