@@ -2,6 +2,7 @@ import { Button } from '@/components/ui/button';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { ProgressRow } from '@/components/patterns';
+import { ProgressAnnouncer } from '@/components/a11y/ProgressAnnouncer';
 import { ConfirmActionDialog } from '../import/ConfirmActionDialog';
 import { useIngestionPolling, isActiveIngestion } from '../import/useIngestionPolling';
 import { ingestionOrigin } from '../import/ingestionOrigin';
@@ -31,6 +32,16 @@ export function importSummary(data: IngestionStatusResult | null | undefined): I
   return { label: 'Importing', done: counts.indexed + counts.error + counts.skipped, total: counts.total };
 }
 
+/** Spoken result once the run is no longer active: counts, with failures called out. Null while running. */
+export function importDoneText(data: IngestionStatusResult | null | undefined): string | null {
+  if (!data || isActiveIngestion(data.ingestion.status)) return null;
+  const { indexed, error, skipped } = data.counts;
+  const stopped = data.ingestion.status === 'Cancelled';
+  const parts = [`${indexed} indexed`, `${error} failed`];
+  if (skipped > 0) parts.push(`${skipped} skipped`);
+  return `${stopped ? 'Import stopped' : 'Import finished'}: ${parts.join(', ')}.`;
+}
+
 export function SourceImportProgress({ ingestion, onFinished, onViewDetails, onProgress }: SourceImportProgressProps) {
   const { data, refresh, retry, lostMessage } = useIngestionPolling(ingestion, onFinished);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -52,6 +63,10 @@ export function SourceImportProgress({ ingestion, onFinished, onViewDetails, onP
       </div>
     );
   }
+  if (data && !summary) {
+    const doneText = importDoneText(data);
+    return doneText ? <ProgressAnnouncer label="Importing" doneText={doneText} /> : null;
+  }
   if (!data || !summary) return null;
 
   const problems = data.counts.error + data.counts.skipped;
@@ -71,6 +86,7 @@ export function SourceImportProgress({ ingestion, onFinished, onViewDetails, onP
 
   return (
     <>
+      <ProgressAnnouncer label={summary.label} percent={summary.total ? Math.round((summary.done / summary.total) * 100) : undefined} />
       <ProgressRow
         label={summary.label}
         source={ingestionOrigin(data.ingestion) || undefined}

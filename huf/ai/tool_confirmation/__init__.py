@@ -208,6 +208,40 @@ def assert_user_may_run(tool_name: str, user: str) -> None:
 		raise RoleDenied(f"user '{user}' may no longer use '{tool_name}'")
 
 
+def has_executing_approval(tool_name: str, args: dict, user: str) -> bool:
+	"""True when ``user`` holds an approved, currently executing confirmation for ``tool_name`` whose stored
+	arguments carry the same values for every key of ``args`` and still match their hash. Lets a sensitive
+	handler fail closed when it is reached without the approval flow."""
+	if not user or user == "Guest":
+		return False
+	rows = frappe.get_all(
+		DOCTYPE,
+		filters={"tool": tool_name, "user": user, "state": "approved", "result": _EXECUTING},
+		fields=["raw_args", "args_hash"],
+		limit_page_length=20,
+	)
+	for row in rows:
+		try:
+			stored = json.loads(row.raw_args or "{}")
+		except ValueError:
+			continue
+		if verify_args_hash(stored, row.args_hash) and all(stored.get(k) == v for k, v in (args or {}).items()):
+			return True
+	return False
+
+
+def flow_publish_summary(args: dict, user: str | None = None) -> dict:
+	"""Confirmation card text for ``publish_flow_draft`` (``confirmation_summary_path``)."""
+	flow = str((args := args or {}).get("flow_id") or "")
+	return {
+		"action": f"Publish flow {flow}".strip(),
+		"recipient_count": None,
+		"template": None,
+		"channel": None,
+		"sample": f"Makes flow {flow} Active so its triggers start firing. Version {str(args.get('fingerprint') or '')[:12]}",
+	}
+
+
 def assert_agent_scope(doc, user: str) -> None:
 	"""Re-apply agent-level scoping at approval time (tool still on the agent, user still allowed)."""
 	agent = getattr(doc, "agent", None)

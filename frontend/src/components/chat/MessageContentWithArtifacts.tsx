@@ -15,6 +15,7 @@ import { decodeHtmlEntities } from '@/utils/decodeHtmlEntities';
 import { CitationPill } from '@/components/knowledge/run/CitationPill';
 import { hideCitationMarkers } from './stream/streamTools';
 import { CITE_PREFIX, linkCitations } from '@/lib/knowledge/linkCitations';
+import { hasSourcesTail, linkFilenameCitations, stripSourcesTail } from '@/lib/knowledge/citedState';
 import type { Citation } from '@/lib/knowledge/citations';
 
 interface MessageContentWithArtifactsProps {
@@ -25,13 +26,16 @@ interface MessageContentWithArtifactsProps {
 	citations?: Citation[];
 	/** Citations not loaded yet: keep `[n]` markers out of sight instead of flashing raw text. */
 	hideMarkers?: boolean;
+	/** Message metadata; `answer_sources_tail: true` hides the renumbered trailing "Sources:" list. */
+	metadata?: unknown;
 }
 
-export function MessageContentWithArtifacts({ content, messageId, citations, hideMarkers }: MessageContentWithArtifactsProps) {
-	const decodedContent = unwrapJsonWrappedAnswer(decodeHtmlEntities(content));
+export function MessageContentWithArtifacts({ content, messageId, citations, hideMarkers, metadata }: MessageContentWithArtifactsProps) {
+	const rawContent = unwrapJsonWrappedAnswer(decodeHtmlEntities(content));
+	const decodedContent = hasSourcesTail(metadata) ? stripSourcesTail(rawContent) : rawContent;
 	const cited = citations?.length
 		? {
-				text: linkCitations(decodedContent, citations.map((c) => c.n)),
+				text: linkFilenameCitations(linkCitations(decodedContent, citations.map((c) => c.n)), citations),
 				components: {
 					a: ({ href, children, ...rest }: React.ComponentProps<'a'>) => {
 						const n = href?.startsWith(CITE_PREFIX) ? Number(href.slice(CITE_PREFIX.length)) : NaN;

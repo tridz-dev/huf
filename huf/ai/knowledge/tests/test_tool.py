@@ -160,7 +160,7 @@ class TestKnowledgeTool(IntegrationTestCase):
         import json
         import re
 
-        headings = [int(n) for n in re.findall(r"## Result (\d+)", last)]
+        headings = [int(n) for n in re.findall(r"## \[(\d+)\]", last)]
         self.assertLessEqual(max(headings, default=0), MAX_PERSISTED)
         self.assertEqual(len(json.loads(persisted["v"])), MAX_PERSISTED)
 
@@ -195,7 +195,7 @@ class TestKnowledgeTool(IntegrationTestCase):
             out = handle_knowledge_search(self.agent_name, "q")
         self.assertEqual(seen["sources"], [self.source_2])
         self.assertEqual(len(reserved), 1)
-        self.assertIn("## Result 1", out)
+        self.assertIn("## [1] D", out)
         self.assertEqual(len(logged), 1)
         self.assertEqual(logged[0]["agent"], self.agent_name)
 
@@ -210,3 +210,14 @@ class TestKnowledgeTool(IntegrationTestCase):
             retriever.knowledge_search("q", knowledge_source=self.source_1)
         self.assertIsNone(m.call_args.kwargs["agent"])
         self.assertFalse(m.call_args.kwargs["ignore_permissions"])
+
+
+class TestNoCoverageMessage(IntegrationTestCase):
+    def test_empty_results_say_documents_do_not_cover_this(self):
+        from huf.ai.knowledge import tool as t
+        with patch.object(t, "_get_allowed_knowledge_sources", return_value=["KS"]), \
+            patch.object(t, "_agent_search_settings", return_value=(None, "semantic")), \
+            patch.object(t, "_knowledge_search", return_value=[]), \
+            patch.object(t, "get_search_diagnostics", return_value=[]):
+            out = t.handle_knowledge_search("A", "do you price match?")
+        self.assertIn("The documents do not cover this. Do not state a policy you did not find.", out)

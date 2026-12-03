@@ -11,6 +11,7 @@ export const executionProfileSchema = z.object({
   profile_name: z.string().min(1, 'Profile name is required'),
   disabled: z.boolean().default(false),
   approval_mode: z.enum(['Auto Approve', 'Ask Every Time', 'Never Allow']).default('Ask Every Time'),
+  isolation_tier: z.enum(['Trusted', 'Restricted', 'Untrusted']).default('Restricted'),
   filesystem_policy: z.enum(['None', 'Scratch Only', 'Shared Directory']).default('None'),
   network_policy: z.string().optional(),
   allowed_modules: z.string().optional(),
