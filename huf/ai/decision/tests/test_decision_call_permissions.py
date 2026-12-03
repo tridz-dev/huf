@@ -8,7 +8,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from huf.ai.decision.tests._helpers import make_user_unthrottled as make_user
-from huf.ai.tests.factories import (
+from huf.testing.factories import (
 	make_agent_run,
 	make_automation,
 )

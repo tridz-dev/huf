@@ -20,8 +20,6 @@
   "resolved_model",
   "resolved_model_version",
   "backend_adapter",
-  "mode",
-  "origin_type",
   "agent",
   "agent_run",
   "flow_run",
@@ -30,6 +28,8 @@
   "automation",
   "owner_user",
   "shadow_of",
+  "mode",
+  "origin_type",
   "started_at",
   "ended_at",
   "latency_ms",
@@ -51,7 +51,10 @@
   "deployment_fallback_chain",
   "deployment_fallback_count",
   "error_code",
-  "error_message"
+  "error_message",
+  "trace_id",
+  "span_id",
+  "parent_span_id"
  ],
  "fields": [
   {
@@ -98,33 +101,6 @@
    "description": "Hash of the policy definition used, for audit tracking."
   },
   {
-   "fieldname": "resolved_provider",
-   "fieldtype": "Link",
-   "label": "Resolved Provider",
-   "options": "AI Provider",
-   "description": "AI Provider that resolved and ran this decision call."
-  },
-  {
-   "fieldname": "resolved_deployment",
-   "fieldtype": "Link",
-   "label": "Resolved Deployment",
-   "options": "Decision Deployment",
-   "description": "Decision Deployment that was selected and used to run this call."
-  },
-  {
-   "fieldname": "requested_model",
-   "fieldtype": "Link",
-   "label": "Requested Model",
-   "options": "Decision Model",
-   "description": "Decision Model initially requested for this call."
-  },
-  {
-   "fieldname": "resolved_provider_model_id",
-   "fieldtype": "Data",
-   "label": "Resolved Provider Model Id",
-   "description": "The model identifier as it is known to the provider (e.g., jev-1.13-free)."
-  },
-  {
    "fieldname": "decision_model",
    "fieldtype": "Link",
    "label": "Decision Model",
@@ -167,8 +143,7 @@
    "fieldname": "flow_run",
    "fieldtype": "Link",
    "label": "Flow Run",
-   "options": "Flow Run",
-   "description": "The Flow Run this decision call was associated with, if any."
+   "options": "Agent Flow Run"
   },
   {
    "fieldname": "flow_node_id",
@@ -184,39 +159,12 @@
    "description": "The Conversation this decision call was associated with, if any."
   },
   {
-   "fieldname": "automation",
-   "fieldtype": "Link",
-   "label": "Automation",
-   "options": "Automation",
-   "description": "Automation that triggered this decision call, if any."
-  },
-  {
-   "fieldname": "owner_user",
-   "fieldtype": "Link",
-   "label": "Owner User",
-   "options": "User",
-   "description": "User who owns this decision call (for visibility permissions)."
-  },
-  {
-   "fieldname": "shadow_of",
-   "fieldtype": "Data",
-   "label": "Shadow Of",
-   "description": "Reference to the production outcome this shadow call was comparing against (for agreement reports)."
-  },
-  {
    "fieldname": "mode",
    "fieldtype": "Select",
    "label": "Mode",
    "options": "Manual\nShadow\nAdvise\nEnforce",
    "default": "Shadow",
    "description": "The mode this decision call ran in: Manual (Playground/API), Shadow (logged without effect), Advise (hint only), or Enforce (applied)."
-  },
-  {
-   "fieldname": "origin_type",
-   "fieldtype": "Select",
-   "label": "Origin Type",
-   "options": "Playground\nAPI\nAgent\nFlow\nAutomation\nHub\nGateway\nKnowledge",
-   "description": "The surface or component that originated this decision call."
   },
   {
    "fieldname": "started_at",
@@ -360,6 +308,88 @@
    "fieldtype": "Small Text",
    "label": "Error Message",
    "description": "If failed, a human-readable error message."
+  },
+  {
+   "fieldname": "trace_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Trace ID",
+   "length": 32,
+   "no_copy": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "span_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Span ID",
+   "length": 16,
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "parent_span_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Parent Span ID",
+   "length": 16,
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "resolved_provider",
+   "fieldtype": "Link",
+   "label": "Resolved Provider",
+   "options": "AI Provider",
+   "description": "AI Provider that resolved and ran this decision call."
+  },
+  {
+   "fieldname": "resolved_deployment",
+   "fieldtype": "Link",
+   "label": "Resolved Deployment",
+   "options": "Decision Deployment",
+   "description": "Decision Deployment that was selected and used to run this call."
+  },
+  {
+   "fieldname": "requested_model",
+   "fieldtype": "Link",
+   "label": "Requested Model",
+   "options": "Decision Model",
+   "description": "Decision Model initially requested for this call."
+  },
+  {
+   "fieldname": "resolved_provider_model_id",
+   "fieldtype": "Data",
+   "label": "Resolved Provider Model Id",
+   "description": "The model identifier as it is known to the provider (e.g., jev-1.13-free)."
+  },
+  {
+   "fieldname": "automation",
+   "fieldtype": "Link",
+   "label": "Automation",
+   "options": "Automation",
+   "description": "Automation that triggered this decision call, if any."
+  },
+  {
+   "fieldname": "owner_user",
+   "fieldtype": "Link",
+   "label": "Owner User",
+   "options": "User",
+   "description": "User who owns this decision call (for visibility permissions)."
+  },
+  {
+   "fieldname": "shadow_of",
+   "fieldtype": "Data",
+   "label": "Shadow Of",
+   "description": "Reference to the production outcome this shadow call was comparing against (for agreement reports)."
+  },
+  {
+   "fieldname": "origin_type",
+   "fieldtype": "Select",
+   "label": "Origin Type",
+   "options": "Playground\nAPI\nAgent\nFlow\nAutomation\nHub\nGateway\nKnowledge",
+   "description": "The surface or component that originated this decision call."
   }
  ],
  "grid_page_length": 50,

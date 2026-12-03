@@ -1,4 +1,4 @@
-"""Unit tests for huf.ai.decision.flow_adapter (T3.01, PLAN.md §3.11 point 4, D10).
+"""Unit tests for huf.ai.decision.ops.flow_adapter (T3.01, PLAN.md §3.11 point 4, D10).
 
 Frappe-free like test_flow_router.py: service.run_policy is monkeypatched (no real Decision
 Policy row, no backend call), and flow_adapter._current_published_version / commit_if_background
@@ -12,7 +12,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from huf.ai.decision import flow_adapter, service
+from huf.ai.decision import service
+from huf.ai.decision.ops import flow_adapter
 from huf.ai.decision.types import (
 	CandidateSource,
 	DecisionAnswer,
@@ -49,10 +50,10 @@ class TestMakeFlowDecisionRouter(unittest.TestCase):
 		self.config = {"policy": "policy-1", "options": [], "default": "uncertain"}
 		# make_flow_decision_router only needs a truthy flow_run + a version placeholder.
 		self.router = flow_adapter.make_flow_decision_router(self.flow_run, SimpleNamespace(fingerprint="fp1"))
-		get_value_patcher = patch("huf.ai.decision.flow_adapter._current_published_version", return_value="policy-1-v1")
+		get_value_patcher = patch("huf.ai.decision.ops.flow_adapter._current_published_version", return_value="policy-1-v1")
 		self.get_value = get_value_patcher.start()
 		self.addCleanup(get_value_patcher.stop)
-		commit_patcher = patch("huf.ai.decision.flow_adapter.commit_if_background")
+		commit_patcher = patch("huf.ai.decision.ops.flow_adapter.commit_if_background")
 		commit_patcher.start()
 		self.addCleanup(commit_patcher.stop)
 
@@ -77,7 +78,7 @@ class TestMakeFlowDecisionRouter(unittest.TestCase):
 			captured.update(kwargs)
 			return ServiceResult(status=DecisionStatus.SUCCESS, response=make_response())
 
-		with patch("huf.ai.decision.flow_adapter.service.run_policy", side_effect=fake_run_policy):
+		with patch("huf.ai.decision.ops.flow_adapter.service.run_policy", side_effect=fake_run_policy):
 			self.router(self.flow_run, self.node, config, {}, self.candidates)
 
 		ids = [option.id for option in captured["candidates"]]
@@ -87,14 +88,14 @@ class TestMakeFlowDecisionRouter(unittest.TestCase):
 		self.assertEqual(descriptions["branch_b"], "Branch B")  # falls back to the edge label
 
 	def test_no_candidates_fails_without_calling_run_policy(self):
-		with patch("huf.ai.decision.flow_adapter.service.run_policy") as mock_run_policy:
+		with patch("huf.ai.decision.ops.flow_adapter.service.run_policy") as mock_run_policy:
 			result = self.router(self.flow_run, self.node, self.config, {}, [])
 		mock_run_policy.assert_not_called()
 		self.assertEqual(result.status, DecisionStatus.FAILED)
 		self.assertEqual(result.error_code, "decision_router_no_candidates")
 
 	def test_missing_policy_fails_without_calling_run_policy(self):
-		with patch("huf.ai.decision.flow_adapter.service.run_policy") as mock_run_policy:
+		with patch("huf.ai.decision.ops.flow_adapter.service.run_policy") as mock_run_policy:
 			result = self.router(self.flow_run, self.node, {"options": []}, {}, self.candidates)
 		mock_run_policy.assert_not_called()
 		self.assertEqual(result.status, DecisionStatus.FAILED)
@@ -110,7 +111,7 @@ class TestMakeFlowDecisionRouter(unittest.TestCase):
 			captured.update(kwargs)
 			return ServiceResult(status=DecisionStatus.SUCCESS, response=make_response())
 
-		with patch("huf.ai.decision.flow_adapter.service.run_policy", side_effect=fake_run_policy):
+		with patch("huf.ai.decision.ops.flow_adapter.service.run_policy", side_effect=fake_run_policy):
 			self.router(self.flow_run, self.node, self.config, {}, self.candidates)
 
 		self.assertEqual(captured["policy"], "policy-1")
@@ -126,7 +127,7 @@ class TestMakeFlowDecisionRouter(unittest.TestCase):
 	def test_success_returns_the_service_response_unchanged(self):
 		response = make_response("branch_b")
 		with patch(
-			"huf.ai.decision.flow_adapter.service.run_policy",
+			"huf.ai.decision.ops.flow_adapter.service.run_policy",
 			return_value=ServiceResult(status=DecisionStatus.SUCCESS, response=response),
 		):
 			result = self.router(self.flow_run, self.node, self.config, {}, self.candidates)
@@ -134,7 +135,7 @@ class TestMakeFlowDecisionRouter(unittest.TestCase):
 
 	def test_disabled_service_result_becomes_a_failed_response(self):
 		with patch(
-			"huf.ai.decision.flow_adapter.service.run_policy",
+			"huf.ai.decision.ops.flow_adapter.service.run_policy",
 			return_value=ServiceResult(status=service.DISABLED),
 		):
 			result = self.router(self.flow_run, self.node, self.config, {}, self.candidates)
@@ -143,7 +144,7 @@ class TestMakeFlowDecisionRouter(unittest.TestCase):
 
 	def test_shadow_enqueued_service_result_becomes_a_failed_response(self):
 		with patch(
-			"huf.ai.decision.flow_adapter.service.run_policy",
+			"huf.ai.decision.ops.flow_adapter.service.run_policy",
 			return_value=ServiceResult(status=service.SHADOW_ENQUEUED),
 		):
 			result = self.router(self.flow_run, self.node, self.config, {}, self.candidates)
@@ -152,7 +153,7 @@ class TestMakeFlowDecisionRouter(unittest.TestCase):
 
 	def test_run_policy_value_error_becomes_a_failed_response(self):
 		with patch(
-			"huf.ai.decision.flow_adapter.service.run_policy",
+			"huf.ai.decision.ops.flow_adapter.service.run_policy",
 			side_effect=ValueError("Decision Policy 'policy-1' has no default_model and none was given"),
 		):
 			result = self.router(self.flow_run, self.node, self.config, {}, self.candidates)
@@ -170,7 +171,7 @@ class TestMakeFlowDecisionRouter(unittest.TestCase):
 			captured.update(kwargs)
 			return ServiceResult(status=DecisionStatus.SUCCESS, response=make_response())
 
-		with patch("huf.ai.decision.flow_adapter.service.run_policy", side_effect=fake_run_policy):
+		with patch("huf.ai.decision.ops.flow_adapter.service.run_policy", side_effect=fake_run_policy):
 			self.router(self.flow_run, self.node, config, ctx_dict, self.candidates)
 
 		self.assertEqual(captured["state"], {"ticket": "Refund request"})
@@ -184,7 +185,7 @@ class TestMakeFlowDecisionRouter(unittest.TestCase):
 			captured.update(kwargs)
 			return ServiceResult(status=DecisionStatus.SUCCESS, response=make_response())
 
-		with patch("huf.ai.decision.flow_adapter.service.run_policy", side_effect=fake_run_policy):
+		with patch("huf.ai.decision.ops.flow_adapter.service.run_policy", side_effect=fake_run_policy):
 			self.router(self.flow_run, self.node, config, ctx_dict, self.candidates)
 
 		self.assertEqual(captured["state"], {"all": {"a": 1}})
@@ -197,7 +198,7 @@ class TestMakeFlowDecisionRouter(unittest.TestCase):
 			captured.update(kwargs)
 			return ServiceResult(status=DecisionStatus.SUCCESS, response=make_response())
 
-		with patch("huf.ai.decision.flow_adapter.service.run_policy", side_effect=fake_run_policy):
+		with patch("huf.ai.decision.ops.flow_adapter.service.run_policy", side_effect=fake_run_policy):
 			self.router(self.flow_run, self.node, self.config, ctx_dict, self.candidates)
 
 		# The whole context, minus the PIN_CONTEXT_KEY bookkeeping _pinned_version added to
@@ -215,7 +216,7 @@ class TestMakeFlowDecisionRouter(unittest.TestCase):
 			captured.update(kwargs)
 			return ServiceResult(status=DecisionStatus.SUCCESS, response=make_response())
 
-		with patch("huf.ai.decision.flow_adapter.service.run_policy", side_effect=fake_run_policy):
+		with patch("huf.ai.decision.ops.flow_adapter.service.run_policy", side_effect=fake_run_policy):
 			self.router(self.flow_run, self.node, self.config, ctx_dict, self.candidates)
 
 		self.get_value.assert_called_once_with("policy-1")
@@ -224,7 +225,7 @@ class TestMakeFlowDecisionRouter(unittest.TestCase):
 
 	def test_pin_is_persisted_to_flow_run_context_json(self):
 		ctx_dict = {}
-		with patch("huf.ai.decision.flow_adapter.service.run_policy") as mock_run_policy:
+		with patch("huf.ai.decision.ops.flow_adapter.service.run_policy") as mock_run_policy:
 			mock_run_policy.return_value = ServiceResult(status=DecisionStatus.SUCCESS, response=make_response())
 			self.router(self.flow_run, self.node, self.config, ctx_dict, self.candidates)
 
@@ -241,7 +242,7 @@ class TestMakeFlowDecisionRouter(unittest.TestCase):
 			captured.update(kwargs)
 			return ServiceResult(status=DecisionStatus.SUCCESS, response=make_response())
 
-		with patch("huf.ai.decision.flow_adapter.service.run_policy", side_effect=fake_run_policy):
+		with patch("huf.ai.decision.ops.flow_adapter.service.run_policy", side_effect=fake_run_policy):
 			self.router(self.flow_run, self.node, self.config, ctx_dict, self.candidates)
 
 		self.get_value.assert_not_called()
@@ -253,7 +254,7 @@ class TestMakeFlowDecisionRouter(unittest.TestCase):
 		still come from ctx_dict (persisted context), not from anything captured in the first
 		closure's scope."""
 		ctx_dict = {}
-		with patch("huf.ai.decision.flow_adapter.service.run_policy") as mock_run_policy:
+		with patch("huf.ai.decision.ops.flow_adapter.service.run_policy") as mock_run_policy:
 			mock_run_policy.return_value = ServiceResult(status=DecisionStatus.SUCCESS, response=make_response())
 			self.router(self.flow_run, self.node, self.config, ctx_dict, self.candidates)
 
@@ -266,7 +267,7 @@ class TestMakeFlowDecisionRouter(unittest.TestCase):
 			captured.update(kwargs)
 			return ServiceResult(status=DecisionStatus.SUCCESS, response=make_response())
 
-		with patch("huf.ai.decision.flow_adapter.service.run_policy", side_effect=fake_run_policy):
+		with patch("huf.ai.decision.ops.flow_adapter.service.run_policy", side_effect=fake_run_policy):
 			resumed_router(self.flow_run, self.node, self.config, ctx_dict, self.candidates)
 
 		self.get_value.assert_not_called()
@@ -281,7 +282,7 @@ class TestMakeFlowDecisionRouter(unittest.TestCase):
 			captured.update(kwargs)
 			return ServiceResult(status=DecisionStatus.SUCCESS, response=make_response())
 
-		with patch("huf.ai.decision.flow_adapter.service.run_policy", side_effect=fake_run_policy):
+		with patch("huf.ai.decision.ops.flow_adapter.service.run_policy", side_effect=fake_run_policy):
 			self.router(self.flow_run, self.node, self.config, ctx_dict, self.candidates)
 
 		self.assertIsNone(captured["policy_version"])

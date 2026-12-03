@@ -24,7 +24,7 @@ from huf.ai.decision.types import (
 )
 
 
-FIXTURES = Path(__file__).parents[4] / "docs" / "fixtures" / "decision-runtime" / "jev-systemone"
+FIXTURES = Path(__file__).parent / "fixtures" / "jev-systemone"
 
 
 def fixture_transport(name):

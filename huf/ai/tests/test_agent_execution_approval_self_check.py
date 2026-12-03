@@ -24,7 +24,7 @@ import types
 import unittest
 from unittest.mock import MagicMock, patch
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir, "testing"))
 import _stub_env  # noqa: E402
 
 _stub_env.install()
@@ -69,20 +69,12 @@ class TestSelfApprovalGuard(unittest.TestCase):
     def setUp(self):
         # Reset frappe stub attributes touched by _can_decide / its helpers
         # between tests so mock call history doesn't leak across cases.
-        #
-        # Under `bench run-tests` this module runs in the same process as every
-        # other huf test module, against the *real* frappe module (`_stub_env`
-        # only stubs `frappe` when it is not a real installed package). Setting
-        # `frappe.db` / `frappe.get_roles` directly therefore replaces the live
-        # database handle for the rest of the process unless it is restored --
-        # breaking any later module that calls `frappe.db.sql`/`.get_value`/etc.
-        # with an AttributeError-free but nonsensical MagicMock. Save and
-        # restore the originals via addCleanup so this module is self-contained
-        # regardless of run order.
-        self.addCleanup(setattr, frappe, "get_roles", frappe.get_roles)
-        self.addCleanup(setattr, frappe, "db", frappe.db)
-        frappe.get_roles = MagicMock(return_value=[])
-        frappe.db = MagicMock()
+        # patch.object + cleanup: under ``bench run-tests`` ``frappe`` is the real
+        # module and a bare assignment would replace frappe.db for later tests.
+        for name, value in (("get_roles", MagicMock(return_value=[])), ("db", MagicMock())):
+            patcher = patch.object(frappe, name, value, create=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         frappe.db.get_single_value = MagicMock(return_value=0)
 
     def test_self_approval_denied_by_default(self):

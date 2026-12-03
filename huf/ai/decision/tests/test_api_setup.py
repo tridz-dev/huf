@@ -20,7 +20,7 @@ from frappe.tests.utils import FrappeTestCase
 
 from huf.ai.decision import api
 from huf.ai.decision.types import DecisionStatus
-from huf.ai.tests.factories import make_user
+from huf.testing.factories import make_user
 
 
 def _make_user_unthrottled(*args, **kwargs):
@@ -28,7 +28,7 @@ def _make_user_unthrottled(*args, **kwargs):
 	previous = frappe.flags.in_import
 	frappe.flags.in_import = True
 	try:
-		from huf.ai.tests.factories import make_user as make_user_impl
+		from huf.testing.factories import make_user as make_user_impl
 		return make_user_impl(*args, **kwargs)
 	finally:
 		frappe.flags.in_import = previous
@@ -161,7 +161,7 @@ class TestSetupDeployment(FrappeTestCase):
 		if hasattr(cls, "_prev_kill_switch"):
 			frappe.db.set_single_value("Agent Settings", "decision_runtime_enabled", cls._prev_kill_switch)
 
-	@mock.patch("huf.ai.decision.api.test_deployment")
+	@mock.patch("huf.ai.decision.api.setup.test_deployment")
 	def test_setup_deployment_uses_chosen_catalog_entry(self, mock_probe):
 		"""Picking OpenRouter produces an OpenRouter deployment, not the OpenCode Zen one."""
 		frappe.set_user(self.admin_user)
@@ -199,7 +199,7 @@ class TestSetupDeployment(FrappeTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			api.setup_deployment(self.provider.name, "jev-1.13-free")
 
-	@mock.patch("huf.ai.decision.deployment_loader.load_chain")
+	@mock.patch("huf.ai.decision.ops.deployment_loader.load_chain")
 	def test_setup_deployment_idempotent(self, mock_load_chain):
 		"""setup_deployment is idempotent."""
 		frappe.set_user(self.admin_user)
@@ -227,7 +227,7 @@ class TestSetupDeployment(FrappeTestCase):
 			answers={},
 		)
 
-		with mock.patch("huf.ai.decision.api.DecisionRuntime") as mock_runtime_class:
+		with mock.patch("huf.ai.decision.api.setup.DecisionRuntime") as mock_runtime_class:
 			mock_runtime = mock.MagicMock()
 			mock_runtime.evaluate_deployment_chain.return_value = mock_response
 			mock_runtime_class.return_value = mock_runtime
@@ -331,6 +331,18 @@ class TestTestDeployment(FrappeTestCase):
 		frappe.set_user(self.non_admin_user)
 		with self.assertRaises(frappe.PermissionError):
 			api.test_deployment(self.deployment.name)
+
+	def test_test_deployment_off_throws_without_probe(self):
+		"""With the kill switch Off, test_deployment refuses and makes no backend call."""
+		frappe.set_user(self.admin_user)
+		frappe.db.set_single_value("Agent Settings", "decision_runtime_enabled", 0)
+		try:
+			with mock.patch("huf.ai.decision.api.setup.DecisionRuntime") as runtime:
+				with self.assertRaises(frappe.ValidationError):
+					api.test_deployment(self.deployment.name)
+				runtime.assert_not_called()
+		finally:
+			frappe.db.set_single_value("Agent Settings", "decision_runtime_enabled", 1)
 
 	def test_test_deployment_success(self):
 		"""test_deployment updates health_status on completion."""
