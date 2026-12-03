@@ -106,7 +106,12 @@ def _readable_urls(row, event_doc, meta, readable, user):
 	if source_type == "DocField":
 		url = event_doc.get(field_name)
 		return [url] if field_name in readable and isinstance(url, str) else []
-	if child_table not in readable or field_name not in field_meta.get_permitted_fieldnames(
+	table = meta.get_field(child_table)
+	# Frappe's permitted field names exclude Table fields. A level-zero
+	# table follows the source document read permission checked above.
+	if table.permlevel and table.permlevel not in meta.get_permlevel_access("read", user=user):
+		return []
+	if field_name not in field_meta.get_permitted_fieldnames(
 		parenttype=meta.name, user=user, permission_type="read",
 	):
 		return []
