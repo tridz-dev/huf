@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback, useRef, useMemo, useLayoutEffect } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useDebounce } from './useDebounce';
+import { usePaginationRequestState } from './pagination/usePaginationRequestState';
 import { PaginationParams, PaginatedResponse } from '@/types/pagination';
 
 export interface UseInfiniteScrollOptions<TParams extends PaginationParams, TItem> {
@@ -203,11 +204,6 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
   const [total, setTotal] = useState<number | undefined>(undefined);
 
   const currentPageRef = useRef(0);
-  const isFetchingRef = useRef(false);
-  // Every first-page load gets a number. A newer one (the search or a filter changed while an
-  // older request was still in flight) supersedes it: the older answer is dropped, never shown.
-  const requestSeqRef = useRef(0);
-  const inflightFirstPageRef = useRef<string | null>(null);
   // Prevent "enabled" effect from re-fetching forever when API returns empty lists.
   // Reset this when params change / reset() is called.
   const didFetchAtLeastOnceRef = useRef(false);
@@ -219,14 +215,7 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
 
   const error = requestError?.paramsKey === initialParamsKey ? requestError.error : null;
 
-  const committedParamsKey = useRef(initialParamsKey);
-  useLayoutEffect(() => {
-    if (committedParamsKey.current === initialParamsKey) return;
-    committedParamsKey.current = initialParamsKey;
-    requestSeqRef.current += 1;
-    isFetchingRef.current = false;
-    inflightFirstPageRef.current = null;
-  }, [initialParamsKey]);
+  const { isFetchingRef, requestSeqRef, inflightFirstPageRef } = usePaginationRequestState(initialParamsKey);
 
   const isReverse = direction === 'reverse';
   const effectiveMergeStrategy = mergeStrategy ?? (isReverse ? 'prepend' : 'append');
@@ -370,6 +359,9 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
       isEnabled,
       effectiveMergeStrategy,
       shouldPreserveScroll,
+      inflightFirstPageRef,
+      isFetchingRef,
+      requestSeqRef,
     ]
   );
 
@@ -385,7 +377,7 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
   const loadMore = useCallback(async () => {
     if (!isEnabled || !hasMore || loading || loadingMore || isFetchingRef.current) return;
     await fetchData(true);
-  }, [isEnabled, hasMore, loading, loadingMore, fetchData]);
+  }, [isEnabled, hasMore, loading, loadingMore, isFetchingRef, fetchData]);
 
   // Add an item to the beginning of the list
   const addItem = useCallback((item: TItem) => {
