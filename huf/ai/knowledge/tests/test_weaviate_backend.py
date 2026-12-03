@@ -209,6 +209,9 @@ class TestWeaviateBackend(unittest.TestCase):
 			self.addCleanup(patcher.stop)
 
 		self.backend.initialize(knowledge_source, config)
+		# These tests model a collection created by Huf (field tokenization = exact scope filters);
+		# word-tokenized legacy collections are covered in test_weaviate_scope.py.
+		self.backend._exact_scope = True
 
 	# ------------------------------------------------------------------
 	# Initialization / config validation

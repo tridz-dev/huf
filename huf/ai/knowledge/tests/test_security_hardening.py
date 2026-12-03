@@ -138,6 +138,7 @@ class TestParsingAndCaps(unittest.TestCase):
 			patch.object(frappe, "has_permission", return_value=True),
 			patch.object(connection, "get_backend", return_value=backend),
 			patch.object(connection, "host_allowed", return_value=True),
+			patch.object(connection, "_readonly_probe", return_value=None),  # the pgvector read-only probe would hit the network
 			patch.object(connection, "run_with_deadline", lambda fn: run_with_deadline(fn, seconds=0.2)),
 		):
 			out = connection.test_connection(

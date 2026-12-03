@@ -139,9 +139,7 @@ export async function deleteKnowledgeSource(name: string): Promise<void> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Knowledge Source actions
-// ---------------------------------------------------------------------------
+// --- Knowledge Source actions ---
 
 export async function rebuildIndex(
   knowledgeSource: string,
@@ -189,6 +187,8 @@ export interface AdvancedConfigSchemaEntry {
   max?: number;
   visible_when?: Record<string, unknown>;
   secret?: boolean;
+  pattern?: string;
+  pattern_message?: string;
 }
 
 export async function getAdvancedConfigSchema(

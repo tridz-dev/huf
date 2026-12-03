@@ -121,6 +121,7 @@ def playground_search(
 	return {
 		"results": results,
 		"excluded": excluded,
+		"errors": outcome.get("errors", []),
 		"diagnostics": diagnostics,
 		"stats": {
 			**stats,

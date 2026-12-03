@@ -11,7 +11,7 @@ vi.mock('@/services/knowledgeApi', () => ({
       { key: 'pinecone_api_key', label: 'API key', type: 'text', secret: true, default: '' },
       { key: 'nlist', label: 'Clusters', type: 'number', default: 100 },
       { key: 'hybrid_search', label: 'Hybrid', type: 'boolean', default: false },
-      { key: 'alpha', label: 'Alpha', type: 'number', default: 0.5, visible_when: { hybrid_search: true } },
+      { key: 'alpha', label: 'Alpha', type: 'number', default: 0.5, min: 0, max: 1, visible_when: { hybrid_search: true } },
     ]),
 }));
 
@@ -69,5 +69,18 @@ describe('AdvancedConfigFields', () => {
     expect((latest() as Record<string, unknown>).pinecone_api_key).toBe('********');
     fireEvent.change(input, { target: { value: 'new-key' } });
     expect((latest() as Record<string, unknown>).pinecone_api_key).toBe('new-key');
+  });
+
+  it('lets fractional values through browser validation (alpha step, whole-number fields untouched)', async () => {
+    render(<Harness />);
+    const clusters = (await screen.findByLabelText('Clusters')) as HTMLInputElement;
+    expect(clusters.step).toBe('');
+    fireEvent.click(screen.getByRole('checkbox'));
+    const alpha = (await screen.findByLabelText('Alpha')) as HTMLInputElement;
+    expect(alpha.step).toBe('0.05');
+    for (const v of ['0.5', '0.3', '0', '1']) {
+      fireEvent.change(alpha, { target: { value: v } });
+      expect(alpha.validity.stepMismatch).toBe(false);
+    }
   });
 });

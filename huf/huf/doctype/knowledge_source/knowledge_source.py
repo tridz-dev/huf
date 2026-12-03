@@ -51,6 +51,7 @@ class KnowledgeSource(Document):
 		self.validate_chunk_settings()
 		self.validate_vector_settings()
 		self.validate_pgvector_settings()
+		self.validate_pinecone_index_name()
 		self.validate_external_http_settings()
 		self.validate_external_mcp_settings()
 		self.validate_rerank_settings()
@@ -111,6 +112,9 @@ class KnowledgeSource(Document):
 				frappe.throw(_("Parent chunk size must be at most 8192"))
 
 	def validate_vector_settings(self):
+		from huf.ai.knowledge.library.embedding_dimensions import apply_embedding_size
+
+		apply_embedding_size(self)
 		if self.knowledge_type in VECTOR_KNOWLEDGE_TYPES:
 			if not self.embedding_model:
 				frappe.throw(_("Embedding Model is required for vector knowledge types"))
@@ -138,6 +142,11 @@ class KnowledgeSource(Document):
 		if changed and not self.embedding_provider and needs_provider(self.embedding_model):
 			frappe.throw(_(NO_PROVIDER_MESSAGE))
 
+	def validate_pinecone_index_name(self):
+		from huf.ai.knowledge.library.pinecone_host import check_index_name_in_config
+
+		check_index_name_in_config(self.knowledge_type, self.advanced_config)
+
 	def validate_rerank_settings(self):
 		if not self.get("rerank_enabled"):
 			return
@@ -161,35 +170,14 @@ class KnowledgeSource(Document):
 			)
 
 	def validate_external_http_settings(self):
-		if self.knowledge_type != "external_http":
-			return
-		import json
+		from huf.huf.doctype.knowledge_source import external_validation
 
-		from huf.ai.knowledge.backends.external_http_backend import ExternalHTTPBackend
-
-		try:
-			config = json.loads(self.advanced_config or "{}")
-			ExternalHTTPBackend.validate_config(config)
-		except (ValueError, TypeError) as exc:
-			frappe.throw(_("Invalid External HTTP configuration: {0}").format(exc))
-		# Nothing is indexed locally, so a read-only source is queryable straight away.
-		if self.status in (None, "", "Pending"):
-			self.status = "Ready"
+		external_validation.http(self)
 
 	def validate_external_mcp_settings(self):
-		if self.knowledge_type != "external_mcp":
-			return
-		import json
+		from huf.huf.doctype.knowledge_source import external_validation
 
-		from huf.ai.knowledge.backends.external_mcp_backend import ExternalMCPBackend
-
-		try:
-			config = json.loads(self.advanced_config or "{}")
-			ExternalMCPBackend.validate_config(config)
-		except (ValueError, TypeError) as exc:
-			frappe.throw(_("Invalid External MCP configuration: {0}").format(exc))
-		if self.status in (None, "", "Pending"):
-			self.status = "Ready"
+		external_validation.mcp(self)
 
 	def validate_pgvector_settings(self):
 		if self.knowledge_type != "pgvector":
@@ -244,7 +232,9 @@ class KnowledgeSource(Document):
 		# Check if embedding_model or embedding_provider changed
 		old_model = frappe.db.get_value("Knowledge Source", self.name, "embedding_model")
 		old_provider = frappe.db.get_value("Knowledge Source", self.name, "embedding_provider")
-		if old_model != self.embedding_model or old_provider != self.embedding_provider:
+		old_size = frappe.db.get_value("Knowledge Source", self.name, "embedding_dimensions") or None
+		size_changed = old_size != (self.get("embedding_dimensions") or None)
+		if old_model != self.embedding_model or old_provider != self.embedding_provider or size_changed:
 			frappe.msgprint(
 				_(
 					"Warning: You changed the embedding model or provider, but this Knowledge Source "
@@ -340,6 +330,9 @@ def test_search(
 	)
 	for key in ("results", "excluded"):
 		out[key] = _add_input_info(out[key], knowledge_source)
+	if not int(detailed) and out.get("errors") and not out["results"]:
+		# A failed search must not read as "no results": the plain list has no room for errors.
+		frappe.throw(_("This source could not be searched. {0}").format(out["errors"][0]["reason"]))
 	return out if int(detailed) else out["results"]
 
 
@@ -469,6 +462,7 @@ def test_connection(knowledge_source: str):
 				model=config["model"],
 				api_key=config.get("api_key"),
 				api_base=config.get("api_base"),
+				dimensions=config.get("dimensions"),
 			)
 
 		try:
