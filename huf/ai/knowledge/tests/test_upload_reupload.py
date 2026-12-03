@@ -76,6 +76,20 @@ class TestUploadReupload(unittest.TestCase):
 		self.assertEqual(stats["reused"], 1)
 		self.assertFalse(self._backend().search("zebra"), "stale chunks must be gone")
 
+	def test_replace_removes_stale_parent_chunks(self):
+		from huf.ai.knowledge import parent_store
+
+		materialize(self.ing.name, [self._entry("zebra alpha")])
+		(row,) = self._inputs()
+		self._index(row.name, "zebra alpha")
+		parent_store.write_parents(
+			self.name, row.name,
+			[{"parent_id": f"{row.name}-p0", "parent_index": 0, "char_start": 0, "char_end": 11, "text": "zebra alpha"}],
+		)
+		self.assertEqual(frappe.db.count("Knowledge Parent Chunk", {"knowledge_input": row.name}), 1)
+		materialize(self.ing.name, [self._entry("giraffe beta")])
+		self.assertEqual(frappe.db.count("Knowledge Parent Chunk", {"knowledge_input": row.name}), 0)
+
 	def test_same_content_is_noop(self):
 		materialize(self.ing.name, [self._entry("same text")])
 		(row,) = self._inputs()

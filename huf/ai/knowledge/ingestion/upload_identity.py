@@ -62,7 +62,7 @@ def adopt_legacy_row(source_name: str, external_key: str, file_ref: str | None) 
 
 
 def purge_stale_chunks(source_name: str, knowledge_input: str) -> int:
-	"""Delete the indexed chunks of ``knowledge_input`` from the source's backend."""
+	"""Delete the indexed chunks (and stored parent chunks) of ``knowledge_input`` from the source's backend."""
 	from huf.ai.knowledge.backends import get_backend
 	from huf.ai.knowledge.indexer import _build_backend_config
 
@@ -70,6 +70,10 @@ def purge_stale_chunks(source_name: str, knowledge_input: str) -> int:
 	backend = get_backend(source.knowledge_type)()
 	backend.initialize(source.name, _build_backend_config(source))
 	removed = backend.delete_chunks(knowledge_input)
+	# Parent chunks (parent-document retrieval) live in a separate store: drop them too.
+	from huf.ai.knowledge.parent_store import delete_parents_for_input
+
+	delete_parents_for_input(knowledge_input)
 	frappe.db.set_value(
 		"Knowledge Input", knowledge_input, {"chunks_created": 0, "character_count": 0}, update_modified=False
 	)
