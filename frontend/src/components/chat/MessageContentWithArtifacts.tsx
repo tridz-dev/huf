@@ -10,17 +10,40 @@ import { JSXPreviewRenderer } from './JSXPreviewRenderer';
 import { hasArtifacts } from '@/utils/artifactParser';
 import { hasWebPreviews } from '@/utils/webPreviewParser';
 import { hasJSXPreviews } from '@/utils/jsxPreviewParser';
-import { parseMessagePreviewContent } from '@/utils/messageContentParser';
+import { parseMessagePreviewContent, unwrapJsonWrappedAnswer } from '@/utils/messageContentParser';
 import { decodeHtmlEntities } from '@/utils/decodeHtmlEntities';
+import { CitationPill } from '@/components/knowledge/run/CitationPill';
+import { hideCitationMarkers } from './stream/streamTools';
+import { CITE_PREFIX, linkCitations } from '@/lib/knowledge/linkCitations';
+import { hasSourcesTail, linkFilenameCitations, stripSourcesTail } from '@/lib/knowledge/citedState';
+import type { Citation } from '@/lib/knowledge/citations';
 
 interface MessageContentWithArtifactsProps {
 	content: string;
 	/** Agent Message document name for preview links */
 	messageId: string;
+	/** Knowledge citations for this answer: `[n]` markers render as hoverable pills. */
+	citations?: Citation[];
+	/** Citations not loaded yet: keep `[n]` markers out of sight instead of flashing raw text. */
+	hideMarkers?: boolean;
+	/** Message metadata; `answer_sources_tail: true` hides the renumbered trailing "Sources:" list. */
+	metadata?: unknown;
 }
 
-export function MessageContentWithArtifacts({ content, messageId }: MessageContentWithArtifactsProps) {
-	const decodedContent = decodeHtmlEntities(content);
+export function MessageContentWithArtifacts({ content, messageId, citations, hideMarkers, metadata }: MessageContentWithArtifactsProps) {
+	const rawContent = unwrapJsonWrappedAnswer(decodeHtmlEntities(content));
+	const decodedContent = hasSourcesTail(metadata) ? stripSourcesTail(rawContent) : rawContent;
+	const cited = citations?.length
+		? {
+				text: linkFilenameCitations(linkCitations(decodedContent, citations.map((c) => c.n)), citations),
+				components: {
+					a: ({ href, children, ...rest }: React.ComponentProps<'a'>) => {
+						const n = href?.startsWith(CITE_PREFIX) ? Number(href.slice(CITE_PREFIX.length)) : NaN;
+						return Number.isNaN(n) ? <a href={href} {...rest}>{children}</a> : <CitationPill n={n} citation={citations.find((c) => c.n === n)} />;
+					},
+				},
+			}
+		: null;
 
 	const contentHasArtifacts = hasArtifacts(decodedContent);
 	const contentHasWebPreviews = hasWebPreviews(decodedContent);
@@ -29,12 +52,12 @@ export function MessageContentWithArtifacts({ content, messageId }: MessageConte
 	if (!contentHasArtifacts && !contentHasWebPreviews && !contentHasJSXPreviews) {
 		return (
 			<div className="min-w-0 max-w-full overflow-x-auto">
-				<MessageResponse>{content}</MessageResponse>
+				<MessageResponse components={cited?.components}>{cited?.text ?? (hideMarkers ? hideCitationMarkers(decodedContent) : decodedContent)}</MessageResponse>
 			</div>
 		);
 	}
 
-	const parsed = parseMessagePreviewContent(content);
+	const parsed = parseMessagePreviewContent(decodedContent);
 	const { textContent, jsxPreviews, webPreviews, artifacts } = parsed;
 
 	return (
@@ -50,7 +73,6 @@ export function MessageContentWithArtifacts({ content, messageId }: MessageConte
 					key={`${messageId}-jsx-${idx}`}
 					preview={preview}
 					messageId={messageId}
-					previewContent={parsed}
 				/>
 			))}
 
@@ -63,7 +85,6 @@ export function MessageContentWithArtifacts({ content, messageId }: MessageConte
 					key={`${messageId}-${artifact.id}`}
 					artifact={artifact}
 					messageId={messageId}
-					previewContent={parsed}
 				/>
 			))}
 		</>

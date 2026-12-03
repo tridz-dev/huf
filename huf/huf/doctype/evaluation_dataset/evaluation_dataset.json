@@ -1,0 +1,163 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-01 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "dataset_name",
+  "status",
+  "target_type",
+  "target_agent",
+  "source",
+  "case_count",
+  "column_break_a",
+  "solution",
+  "owner_app",
+  "tags",
+  "description",
+  "sec_sandbox",
+  "allow_live_tools",
+  "tool_mocks_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "dataset_name",
+   "fieldtype": "Data",
+   "label": "Dataset Name",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Draft\nActive\nArchived",
+   "default": "Draft",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "target_type",
+   "fieldtype": "Select",
+   "label": "Target Type",
+   "options": "Agent\nKnowledge Source\nFlow",
+   "default": "Agent",
+   "reqd": 1,
+   "description": "Only Agent and Knowledge Source are enabled initially."
+  },
+  {
+   "fieldname": "target_agent",
+   "fieldtype": "Link",
+   "label": "Target Agent",
+   "options": "Agent"
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Select",
+   "label": "Source",
+   "options": "Manual\nImport\nPromoted",
+   "default": "Manual",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "case_count",
+   "fieldtype": "Int",
+   "label": "Case Count",
+   "read_only": 1,
+   "default": "0",
+   "no_copy": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_break_a",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "solution",
+   "fieldtype": "Link",
+   "label": "Solution",
+   "options": "Solution"
+  },
+  {
+   "fieldname": "owner_app",
+   "fieldtype": "Data",
+   "label": "Owner App",
+   "read_only": 1,
+   "search_index": 1,
+   "set_only_once": 1,
+   "no_copy": 1,
+   "permlevel": 1,
+   "description": "Set once by the server for app-owned datasets."
+  },
+  {
+   "fieldname": "tags",
+   "fieldtype": "Data",
+   "label": "Tags",
+   "description": "Comma separated."
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Description"
+  },
+  {
+   "fieldname": "sec_sandbox",
+   "fieldtype": "Section Break",
+   "label": "Eval Sandbox"
+  },
+  {
+   "fieldname": "allow_live_tools",
+   "fieldtype": "Small Text",
+   "label": "Allow Live Tools",
+   "description": "JSON list of tool names allowed to run for real during an evaluation. Default empty: every write/external tool is intercepted."
+  },
+  {
+   "fieldname": "tool_mocks_json",
+   "fieldtype": "Code",
+   "label": "Tool Mocks",
+   "options": "JSON",
+   "description": "JSON object tool_name -> canned result returned for intercepted calls."
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-12-01 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "Evaluation Dataset",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Huf Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "field:dataset_name",
+ "title_field": "dataset_name",
+ "track_changes": 1
+}

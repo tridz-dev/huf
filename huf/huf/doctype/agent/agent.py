@@ -6,15 +6,15 @@ import json
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from huf.ai.agent_hooks import clear_doc_event_agents_cache
+from huf.ai.agent.hooks import clear_doc_event_agents_cache
 from frappe.utils import now_datetime
-from huf.ai.agent_integration import run_agent_sync 
+from huf.ai.agent.integration import run_agent_sync 
 import random
 
 from huf.ai.prompt_cache_capabilities import model_supports_prompt_caching
 
 from huf.ai.orchestration.planning import run_planning
-from huf.ai.orchestration.orchestrator import parse_plan_steps, create_orchestration
+from huf.ai.orchestration.orchestrator import create_orchestration
 
 def get_permission_query_conditions(user):
     if not user:
@@ -22,6 +22,10 @@ def get_permission_query_conditions(user):
 
     if "System Manager" in frappe.get_roles(user):
         return None
+
+    from huf.permissions import has_capability
+    if has_capability(user, "agent.view_all") or has_capability(user, "agent.edit"):
+        return "`tabAgent`.is_system = 0 AND `tabAgent`.disabled = 0"
 
     user_roles = frappe.get_roles(user)
     user_roles_str = "', '".join([r.replace("'", "''") for r in user_roles])
@@ -31,18 +35,19 @@ def get_permission_query_conditions(user):
     # 2. OR User is in the 'Agent User' table
     # 3. OR User has a role that is in the 'Agent Role' table
     # 4. OR (CRITICAL) If BOTH tables are empty, allow access (Public)
-    
+    # 5. AND the agent is not a system agent (hidden from non-System-Managers)
+
     conditions = f"""
         (
             `tabAgent`.owner = '{user}'
             OR
             `tabAgent`.name IN (
-                SELECT parent FROM `tabAgent User` 
+                SELECT parent FROM `tabAgent User`
                 WHERE user = '{user}'
             )
             OR
             `tabAgent`.name IN (
-                SELECT parent FROM `tabAgent Role` 
+                SELECT parent FROM `tabAgent Role`
                 WHERE role IN ('{user_roles_str}')
             )
             OR
@@ -50,10 +55,66 @@ def get_permission_query_conditions(user):
                 NOT EXISTS (SELECT 1 FROM `tabAgent User` WHERE parent = `tabAgent`.name)
                 AND
                 NOT EXISTS (SELECT 1 FROM `tabAgent Role` WHERE parent = `tabAgent`.name)
+                AND
+                `tabAgent`.allow_all_users = 1
             )
         )
+        AND `tabAgent`.is_system = 0
+        AND `tabAgent`.disabled = 0
     """
     return conditions
+
+
+@frappe.whitelist()
+def archive_agent(agent_name: str):
+    """Soft-delete an Agent by disabling it via a plain field update.
+
+    Never called from on_trash: on_trash runs inside Frappe's delete
+    transaction and any write it makes is rolled back if the subsequent
+    link check throws, so this must always be invoked as its own,
+    separate whitelisted action (see WP-R4 ST-R4.4).
+    """
+    from huf.permissions import has_capability
+
+    agent_doc = frappe.get_doc("Agent", agent_name)
+    user = frappe.session.user
+    if not (has_capability(user, "agent.edit") or agent_doc.owner == user):
+        frappe.throw(
+            _("You do not have permission to archive this agent."), frappe.PermissionError
+        )
+
+    frappe.db.set_value("Agent", agent_name, "disabled", 1)
+    clear_doc_event_agents_cache()
+
+
+@frappe.whitelist()
+def delete_agent_cascade(agent_name: str):
+    """Hard-delete an Agent and its children, System-Manager-only.
+
+    Deletes children before the parent so that Frappe's own
+    check_if_doc_is_linked finds nothing linked and the normal delete
+    path (including on_trash's system-agent guard) succeeds without
+    ignore_links=1. This is destructive and irreversible.
+    """
+    if "System Manager" not in frappe.get_roles(frappe.session.user):
+        frappe.throw(
+            _("Only System Manager may hard-delete an agent."), frappe.PermissionError
+        )
+
+    frappe.logger().info(
+        f"delete_agent_cascade: user={frappe.session.user} agent={agent_name}"
+    )
+
+    conversation_names = frappe.get_all(
+        "Agent Conversation", filters={"agent": agent_name}, pluck="name"
+    )
+    if conversation_names:
+        frappe.db.delete("Agent Message", {"conversation": ("in", conversation_names)})
+        frappe.db.delete("Agent Conversation", {"name": ("in", conversation_names)})
+
+    frappe.db.delete("Agent Run", {"agent": agent_name})
+
+    frappe.delete_doc("Agent", agent_name)
 
 
 def _check_model_supports_caching(model_name: str, provider_name: str) -> bool:
@@ -63,14 +124,11 @@ def _check_model_supports_caching(model_name: str, provider_name: str) -> bool:
 def _get_cacheable_models_for_provider(
     provider_doc_name: str, provider_name: str, exclude_model: str = None
 ) -> list:
-    try:
-        all_models = frappe.get_all(
-            "AI Model",
-            filters={"provider": provider_doc_name},
-            fields=["name", "model_name"],
-        )
-    except Exception:
-        return []
+    all_models = frappe.get_all(
+        "AI Model",
+        filters={"provider": provider_doc_name},
+        fields=["name", "model_name"],
+    )
 
     cacheable = []
     for m in all_models:
@@ -84,7 +142,11 @@ def _get_cacheable_models_for_provider(
 
 
 @frappe.whitelist()
-def get_cacheable_models(provider: str, model: str = None) -> dict:
+def get_cacheable_models(provider: str = None, model: str = None) -> dict:
+    from huf.permissions import has_capability
+    if not has_capability(frappe.session.user, "agent.edit"):
+        return []
+
     if not provider:
         return {"supported": False, "alternatives": []}
 
@@ -110,6 +172,8 @@ class Agent(Document):
     def validate(self):
         self._validate_prompt()
         self._validate_summary_prompt()
+        self._validate_system_field_tamper()
+        self._validate_system_agent_immutability()
 
         if self.allow_chat == 1 and self.persist_conversation == 0:
             frappe.throw(_("An agent cannot be allowed in Agent Chat when persistent conversation is off."))
@@ -119,7 +183,210 @@ class Agent(Document):
             self._validate_prompt_caching()
 
         self._validate_advanced_models()
+        self._validate_skills()
+        self._validate_starter_prompts()
+        self._validate_allowed_users_and_roles()
+        self._validate_max_turns_ceiling()
         self._update_mcp_tool_counts()
+        self._ensure_publishable_key()
+        self._sync_modality_voice_flag()
+
+    def _ensure_publishable_key(self):
+        """Auto-generate a publishable key when embedding is enabled.
+
+        Runs on every validate() so it self-heals if the key is ever cleared
+        while embed_enabled stays on. Never regenerates an existing key.
+        """
+        if self.embed_enabled and not self.publishable_key:
+            self.publishable_key = f"pk_{frappe.generate_hash(length=32)}"
+
+    def _sync_modality_voice_flag(self):
+        """Keep voice_enabled consistent with agent_modality.
+
+        Runs on every validate() so it self-heals if agent_modality is changed
+        without the older voice_enabled checkbox being updated, which would
+        otherwise leave a Text agent silently voice-reachable or a Voice-only
+        agent with no working channel.
+        """
+        if self.agent_modality == "Text":
+            self.voice_enabled = 0
+        elif self.agent_modality == "Voice":
+            self.voice_enabled = 1
+
+    def _validate_skills(self):
+        """Prevent duplicate skills from being attached to an agent."""
+        seen = set()
+        for row in self.get("agent_skill", []):
+            if row.skill in seen:
+                frappe.throw(_("Skill {0} is attached more than once.").format(row.skill))
+            seen.add(row.skill)
+
+    def _validate_allowed_users_and_roles(self):
+        """Warn (without blocking the save) about dangling or disabled references
+        in the access allowlists.
+
+        Deliberately non-blocking: agents saved before this validation existed
+        may already carry a since-deleted User/Role in allowed_users/allowed_roles,
+        and an unrelated edit (e.g. fixing a typo in the prompt) must not become
+        unsaveable because of pre-existing dangling data. This surfaces the issue
+        to the admin instead of silently degrading the allowlist or hard-blocking.
+        """
+        missing_users = []
+        disabled_users = []
+        missing_roles = []
+
+        for row in self.get("allowed_users", []):
+            if not row.user:
+                continue
+            if not frappe.db.exists("User", row.user):
+                missing_users.append(row.user)
+            elif frappe.db.get_value("User", row.user, "enabled") == 0:
+                disabled_users.append(row.user)
+
+        for row in self.get("allowed_roles", []):
+            if not row.role:
+                continue
+            if not frappe.db.exists("Role", row.role):
+                missing_roles.append(row.role)
+
+        if missing_users:
+            frappe.msgprint(
+                _("The following allowed users no longer exist and will never match: {0}").format(
+                    ", ".join(missing_users)
+                ),
+                title=_("Dangling Allowed Users"),
+                indicator="orange",
+            )
+        if disabled_users:
+            frappe.msgprint(
+                _("The following allowed users are disabled and will not be able to access this agent: {0}").format(
+                    ", ".join(disabled_users)
+                ),
+                title=_("Disabled Users in Allowed Users"),
+                indicator="orange",
+            )
+        if missing_roles:
+            frappe.msgprint(
+                _("The following allowed roles no longer exist and will never match: {0}").format(
+                    ", ".join(missing_roles)
+                ),
+                title=_("Dangling Allowed Roles"),
+                indicator="orange",
+            )
+
+    def _validate_starter_prompts(self):
+        """Enforce a maximum of 3 starter prompts and required prompt text."""
+        prompts = self.get("starter_prompts") or []
+        if len(prompts) > 3:
+            frappe.throw(_("A maximum of 3 starter prompts is allowed."), title=_("Starter Prompts"))
+        for row in prompts:
+            if not row.prompt_text:
+                frappe.throw(_("Prompt Text is required for all starter prompts."))
+
+    def _validate_max_turns_ceiling(self):
+        """Warn (non-blocking) when max_turns exceeds Agent Settings ceiling.
+
+        The ceiling is enforced at run time by clamping, not by rejecting saves.
+        This allows pre-existing agents to remain editable even if their
+        max_turns exceed a newly-configured ceiling.
+        """
+        if not self.max_turns:
+            return
+        ceiling = frappe.get_cached_value("Agent Settings", None, "max_turns_ceiling") or 20
+        if self.max_turns > ceiling:
+            frappe.msgprint(
+                _("max_turns exceeds the site ceiling; it will be clamped to {0} at run time.").format(ceiling),
+                indicator="orange",
+                alert=True
+            )
+
+    def _validate_system_field_tamper(self):
+        """Prevent non-admins from flipping is_system via API/UI."""
+        if self.is_new():
+            return
+
+        if not self.has_value_changed("is_system"):
+            return
+
+        if (
+            frappe.flags.in_seeding
+            or frappe.flags.in_install
+            or frappe.flags.in_migrate
+            or "System Manager" in frappe.get_roles()
+        ):
+            return
+
+        frappe.throw(
+            _("Only System Managers can change the system-agent flag."),
+            title=_("System Agent Protected"),
+        )
+
+    def _validate_system_agent_immutability(self):
+        """Lock protected fields on system agents for non-admins.
+
+        System agents (is_system=1) may only be modified by System Managers
+        or by install/migrate/seeding code. Protected fields cover the
+        agent's identity and behavior: prompts, provider/model, tools, and
+        activation flags.
+        """
+        if not self.is_system or self.is_new():
+            return
+
+        if (
+            frappe.flags.in_seeding
+            or frappe.flags.in_install
+            or frappe.flags.in_migrate
+            or "System Manager" in frappe.get_roles()
+        ):
+            return
+
+        protected_fields = (
+            "instructions",
+            "agent_prompt",
+            "prompt_mode",
+            "provider",
+            "model",
+            "disabled",
+            "allow_chat",
+            # The remaining Behavior-tab fields: BehaviorTab.tsx already locks
+            # the whole tab (all four switches) on the frontend via the same
+            # `systemLocked` prop that gates allow_chat, so a locked system
+            # agent's persist/multi-run behavior reads as protected in the
+            # UI. Before this fix, only allow_chat was actually enforced here
+            # server-side -- a non-admin could still PATCH persist_conversation,
+            # persist_user_history, or enable_multi_run directly via the API on
+            # a "locked" system agent, bypassing the frontend-only lock on the
+            # other three. Listed explicitly so backend enforcement matches
+            # what the frontend already implies is locked.
+            "persist_conversation",
+            "persist_user_history",
+            "enable_multi_run",
+        )
+        changed = [field for field in protected_fields if self.has_value_changed(field)]
+
+        before = self.get_doc_before_save()
+        if before:
+            current_tools = [row.as_dict() for row in self.get("agent_tool") or []]
+            previous_tools = [row.as_dict() for row in before.get("agent_tool") or []]
+            if frappe.as_json(current_tools) != frappe.as_json(previous_tools):
+                changed.append("agent_tool")
+
+            # default_plan is the Behavior tab's other locked-when-system field
+            # (only shown/editable when enable_multi_run is on) -- diff it the
+            # same way agent_tool is diffed, since has_value_changed() does not
+            # cover child tables.
+            current_plan = [row.as_dict() for row in self.get("default_plan") or []]
+            previous_plan = [row.as_dict() for row in before.get("default_plan") or []]
+            if frappe.as_json(current_plan) != frappe.as_json(previous_plan):
+                changed.append("default_plan")
+
+        if changed:
+            frappe.throw(
+                _("Only System Managers can modify {0} on a system agent.").format(
+                    ", ".join(changed)
+                ),
+                title=_("System Agent Protected"),
+            )
 
     def _update_mcp_tool_counts(self):
         """Populate each agent_mcp_server row's tool_count from its linked MCP Server.
@@ -131,14 +398,14 @@ class Agent(Document):
         for row in self.agent_mcp_server:
             if not row.mcp_server:
                 continue
-            try:
-                mcp_doc = frappe.get_doc("MCP Server", row.mcp_server)
-                if mcp_doc.available_tools:
+            mcp_doc = frappe.get_doc("MCP Server", row.mcp_server)
+            if mcp_doc.available_tools:
+                try:
                     tools = json.loads(mcp_doc.available_tools)
-                    row.tool_count = len(tools) if isinstance(tools, list) else 0
-                else:
-                    row.tool_count = 0
-            except Exception:
+                except json.JSONDecodeError:
+                    tools = None
+                row.tool_count = len(tools) if isinstance(tools, list) else 0
+            else:
                 row.tool_count = 0
 
     def _validate_advanced_models(self):
@@ -174,22 +441,23 @@ class Agent(Document):
                     title=_("Invalid Model Capability"),
                 )
 
+        # OCR uses the agent's primary model (no dedicated model field), so validate that instead
+        if getattr(self, "enable_ocr", False) and getattr(self, "model", None):
+            if not _has_modality(self.model, "OCR"):
+                frappe.throw(
+                    _("OCR is enabled but the agent's model does not support modality: OCR"),
+                    title=_("Invalid Model Capability"),
+                )
+
     def _validate_prompt_caching(self):
         if not self.model:
             frappe.throw(_("A model must be selected before enabling prompt caching."))
-        try:
-            model_doc = frappe.get_doc("AI Model", self.model)
-            model_name = model_doc.model_name or model_doc.name
-            provider_name = (
-                frappe.db.get_value("AI Provider", self.provider, "provider_name")
-                or self.provider
-            )
-        except Exception as e:
-            frappe.log_error(
-                f"Error loading model/provider for caching validation: {e}",
-                "Agent Prompt Caching Validation",
-            )
-            return
+        model_doc = frappe.get_doc("AI Model", self.model)
+        model_name = model_doc.model_name or model_doc.name
+        provider_name = (
+            frappe.db.get_value("AI Provider", self.provider, "provider_name")
+            or self.provider
+        )
         if _check_model_supports_caching(model_name, provider_name):
             return  
         alternatives = _get_cacheable_models_for_provider(
@@ -281,70 +549,29 @@ class Agent(Document):
         if self.enable_multi_run and (
             prompt_changed or self.has_value_changed("enable_multi_run")
         ):
-            self.generate_default_plan()
-        
+            from huf.huf.doctype.agent.default_plan import enqueue_default_plan
+
+            enqueue_default_plan(self.name)
+
     def on_trash(self):
+        if self.is_system and not (
+            frappe.flags.in_install or frappe.flags.in_migrate or frappe.flags.in_uninstall
+        ):
+            frappe.throw(_("System agents cannot be deleted."), title=_("System Agent Protected"))
+
         clear_doc_event_agents_cache()
-    
+
+    def before_rename(self, old_name: str, new_name: str, merge: bool = False):
+        if self.is_system and not (
+            frappe.flags.in_install or frappe.flags.in_migrate or frappe.flags.in_uninstall
+        ):
+            frappe.throw(_("System agents cannot be renamed."), title=_("System Agent Protected"))
+
     def generate_default_plan(self):
-        """
-        Generates the default plan using run_agent_sync directly.
-        Returns the agent_run_id so it can be used as a Parent Run.
-        """
-        from huf.ai.prompt_resolver import resolve_prompt
+        """Generate the default plan if empty; see ``default_plan.generate_default_plan``."""
+        from huf.huf.doctype.agent.default_plan import generate_default_plan
 
-        resolved = resolve_prompt(self)
-        if not resolved:
-            return None
-
-        planning_prompt = f"""You are a planning assistant. Break down the user's objective into a sequence of clear, atomic steps that can be executed one at a time.
-
-            Rules:
-            - Each step should be self-contained and actionable
-            - Steps should be in logical order
-            - Return ONLY a numbered list, nothing else
-            - Keep steps concise but clear
-
-            Example format:
-            1. First action to take
-            2. Second action to take
-
-            Now break down this objective:
-            {resolved}"""
-
-        try:
-            result = run_agent_sync(
-                agent_name=self.name,
-                prompt=planning_prompt,
-                provider=self.provider,
-                model=self.model,
-                channel_id="orchestration_planning"
-            )
-            
-            planning_run_id = result.get("agent_run_id")
-            plan_text = result.get("response", "")
-            
-            steps = parse_plan_steps(plan_text)
-            
-            if steps:
-                self.reload()
-                self.set("default_plan", [])
-                for idx, step in enumerate(steps, start=1):
-                    self.append("default_plan", {
-                        "step_index": idx,
-                        "instruction": step,
-                        "status": "pending"
-                    })
-                
-                self.flags.ignore_recursion = True
-                self.save()
-                self.flags.ignore_recursion = False
-            
-            return planning_run_id, steps
-                
-        except Exception as e:
-            frappe.log_error(f"Plan Generation Failed: {str(e)}", "Agent Plan Error")
-            return None
+        return generate_default_plan(self)
 
     def set_default_color(self):
         if not self.agent_color:
@@ -373,23 +600,20 @@ class Agent(Document):
         from huf.ai.prompt_resolver import resolve_prompt
         resolved = resolve_prompt(self)
         if self.enable_multi_run and resolved:
-            try:
-                planning_run_id, steps = self.generate_default_plan()
-                if planning_run_id:
-                    create_orchestration(
-                        agent_name=self.name,
-                        user_prompt=resolved,
-                        parent_run_id=planning_run_id,
-                        override_plan=steps
-                    )
-                
-            except Exception as e:
-                frappe.log_error(f"Multi-Run Setup Failed: {str(e)}", "Agent Creation Error")
+            frappe.enqueue(
+                "huf.huf.doctype.agent.agent.generate_default_plan_and_orchestration_job",
+                agent=self.name,
+                user_prompt=resolved,
+                enqueue_after_commit=True,
+                queue="long"
+            )
 
     
-    def has_permission(self, permission_type=None, verbose=False):
+    def has_permission(self, permission_type=None, verbose=False, *, debug=False, user=None, **kwargs):
+        # Frappe calls doc.has_permission(ptype, debug=..., user=...); accept them instead of raising TypeError.
+        from huf.ai.agent.access import check_agent_access
         from huf.permissions import has_capability
-        user = frappe.session.user
+        user = user or frappe.session.user
 
         # System Manager always has full access
         if "System Manager" in frappe.get_roles(user):
@@ -398,30 +622,69 @@ class Agent(Document):
         # Strict Capability Checks for Mutating Actions
         if permission_type == "create":
             return has_capability(user, "agent.create")
-        
+
         if permission_type in ("write", "save"):
             return has_capability(user, "agent.edit")
 
         if permission_type == "delete":
             return has_capability(user, "agent.delete")
 
-        # Access/Read Permissions
-        if self.owner == user:
-            return True
+        if permission_type == "read" or permission_type is None:
+            if has_capability(user, "agent.view_all") or has_capability(user, "agent.edit"):
+                return True
 
-        # Fetch the restrictions from the child tables
-        allowed_users = [d.user for d in self.allowed_users]
-        allowed_roles = [d.role for d in self.allowed_roles]
+        # Access/Read Permissions — delegated to the shared helper so this
+        # stays in sync with huf.ai.agent.integration's access checks.
+        return check_agent_access(self, user)
 
-        # If both lists are empty, anyone can access (standard Huf behavior)
-        if not allowed_users and not allowed_roles:
-            return True
 
-        if user in allowed_users:
-            return True
+def generate_default_plan_job(agent: str) -> None:
+    """
+    Module-level job function to generate default plan for an agent.
+    Enqueued from Agent.on_update() to defer planning from request to queue.
 
-        my_roles = frappe.get_roles(user)
-        if set(my_roles).intersection(allowed_roles):
-            return True
+    Args:
+        agent: Agent name (string)
+    """
+    try:
+        agent_doc = frappe.get_doc("Agent", agent)
+        agent_doc.generate_default_plan()
+        frappe.logger().info(f"Planning enqueued for agent {agent}")
+    except Exception as e:
+        frappe.log_error(
+            title="Agent Planning Job Failed",
+            message=f"Failed to generate default plan for agent {agent}: {str(e)}"
+        )
 
-        return False
+
+def generate_default_plan_and_orchestration_job(agent: str, user_prompt: str) -> None:
+    """
+    Module-level job function to generate the default plan and create the
+    Multi-Run orchestration for a newly created agent.
+
+    Enqueued from Agent.after_insert() to defer planning and orchestration
+    creation from the request to the queue, so agent creation does not block
+    a web worker on the LLM+tool loop.
+
+    Args:
+        agent: Agent name (string)
+        user_prompt: Resolved prompt captured at insert time
+    """
+    try:
+        agent_doc = frappe.get_doc("Agent", agent)
+        result = agent_doc.generate_default_plan()
+        if not result:
+            return
+        planning_run_id, steps = result
+        if planning_run_id:
+            create_orchestration(
+                agent_name=agent,
+                user_prompt=user_prompt,
+                parent_run_id=planning_run_id,
+                override_plan=steps
+            )
+    except Exception as e:
+        frappe.log_error(
+            title="Agent Creation Error",
+            message=f"Multi-Run Setup Failed: {str(e)}"
+        )

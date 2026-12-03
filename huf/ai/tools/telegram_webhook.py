@@ -18,6 +18,8 @@ import secrets
 from typing import Optional
 
 import frappe
+from frappe.rate_limiter import rate_limit
+logger = frappe.logger("huf")
 from frappe.utils.background_jobs import enqueue
 
 from huf.ai.transaction import commit_if_background
@@ -53,6 +55,7 @@ def _get_request_header(name: str) -> str:
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
+@rate_limit(limit=100, seconds=60)
 def handle_update():
     """
     Public webhook endpoint for Telegram updates.
@@ -99,7 +102,7 @@ def handle_update():
 
         return {"success": True, "message": "Update accepted"}
     except Exception as e:
-        frappe.log_error(f"Telegram webhook handler error: {e}", "Telegram Webhook")
+        logger.warning(f"Telegram webhook handler error: {e}")
         return _error(str(e))
 
 
@@ -108,11 +111,13 @@ def process_telegram_update(settings_name: str, update: dict):
     Background worker: parse a Telegram update, run the configured HUF Agent,
     and send the reply back to Telegram.
     """
+    original_user = frappe.session.user
     try:
-        frappe.set_user("Administrator")
+        if frappe.session.user != "Administrator":
+            frappe.set_user("Administrator")
 
         if not frappe.db.exists("Integration Settings", settings_name):
-            frappe.log_error(f"Integration Settings {settings_name} not found", "Telegram Webhook")
+            logger.warning(f"Integration Settings {settings_name} not found")
             return
 
         settings = frappe.get_doc("Integration Settings", settings_name)
@@ -121,13 +126,11 @@ def process_telegram_update(settings_name: str, update: dict):
 
         agent_name = settings.telegram_agent
         if not agent_name:
-            frappe.log_error(
-                f"No agent configured for Telegram bot {settings_name}", "Telegram Webhook"
-            )
+            logger.warning(f"No agent configured for Telegram bot {settings_name}")
             return
 
         if not frappe.db.exists("Agent", agent_name):
-            frappe.log_error(f"Agent {agent_name} not found", "Telegram Webhook")
+            logger.warning(f"Agent {agent_name} not found")
             return
 
         message = _extract_message(update)
@@ -139,7 +142,7 @@ def process_telegram_update(settings_name: str, update: dict):
         text = message.get("text")
         message_id = message.get("message_id")
         if not chat_id:
-            frappe.log_error("Telegram update missing chat_id", "Telegram Webhook")
+            logger.warning("Telegram update missing chat_id")
             return
 
         if not text:
@@ -152,32 +155,80 @@ def process_telegram_update(settings_name: str, update: dict):
             )
             return
 
-        # Run the HUF agent
-        try:
-            from huf.ai.agent_integration import run_agent_sync
-
-            result = run_agent_sync(
-                agent_name=agent_name,
-                prompt=text,
-                channel_id="telegram",
-                external_id=str(chat_id),
+        gateway_name = frappe.db.get_value("Gateway", {"integration_settings": settings_name, "provider": "Telegram", "is_enabled": 1})
+        if not gateway_name:
+            # IMPORTANT: only fall back to the ungoverned legacy path when NO Gateway
+            # has ever been configured for this Integration Settings. If a Gateway
+            # exists but is simply disabled, we must NOT fall through here -- doing so
+            # would mean disabling a gateway makes the integration MORE permissive
+            # (no admission policy, no pairing, no allow-list, no Gateway Event audit
+            # row, and the agent runs as Administrator). Do not "simplify" this back
+            # to a single is_enabled lookup.
+            any_gateway_exists = frappe.db.exists(
+                "Gateway", {"integration_settings": settings_name, "provider": "Telegram"}
             )
-            response_text = result.get("response") if isinstance(result, dict) else str(result)
-        except Exception as e:
-            frappe.log_error(f"Agent run failed for Telegram message: {e}", "Telegram Webhook")
-            response_text = "Sorry, I couldn't process your message. Please try again later."
+            if any_gateway_exists:
+                # A Gateway is configured but intentionally disabled. Treat this as
+                # the integration being off, not as "no governance configured".
+                logger.warning(
+                    f"Telegram Gateway for Integration Settings {settings_name} exists but is "
+                    "disabled; refusing to fall back to ungoverned legacy execution. No reply sent to sender."
+                )
+                return
 
-        if response_text:
-            _send_telegram_message(
-                settings,
-                chat_id,
-                response_text,
-                reply_to_message_id=message_id,
-            )
+            # Fallback for old way if no gateway configured at all
+            try:
+                from huf.ai.agent.integration import run_agent_sync
+
+                result = run_agent_sync(
+                    agent_name=agent_name,
+                    prompt=text,
+                    channel_id="telegram",
+                    external_id=str(chat_id),
+                    now=True,
+                )
+                response_text = result.get("response") if isinstance(result, dict) else str(result)
+            except Exception as e:
+                logger.warning(f"Agent run failed for Telegram message: {e}")
+                response_text = "Sorry, I couldn't process your message. Please try again later."
+
+            if response_text:
+                _send_telegram_message(
+                    settings,
+                    chat_id,
+                    response_text,
+                    reply_to_message_id=message_id,
+                )
+            return
+
+        # Gateway Foundation logic
+        from huf.ai.gateway_service import ingest_gateway_event
+
+        context = {
+            "sender_id": str(message.get("username") or chat_id),
+            "conversation_id": str(chat_id),
+            "thread_id": str(message_id) if message_id else "",
+            "message_text": text,
+            "is_room": str(chat_id).startswith("-"),
+            "mentioned": False,
+        }
+
+        ingest_gateway_event(
+            gateway_name,
+            str(message_id or secrets.token_hex(8)),
+            context,
+            verified_sender=True,
+            raw_payload=update,
+        )
 
     except Exception as e:
-        frappe.log_error(f"Error processing Telegram update: {e}", "Telegram Webhook")
+        logger.warning(f"Error processing Telegram update: {e}")
     finally:
+        if frappe.session.user != original_user:
+            try:
+                frappe.set_user(original_user)
+            except Exception:
+                pass
         commit_if_background()
 
 
@@ -228,9 +279,6 @@ def _send_telegram_message(settings, chat_id, text: str, reply_to_message_id=Non
 
         if not parsed.get("success"):
             error = parsed.get("error") or result or "Unknown Telegram send error"
-            frappe.log_error(
-                f"Telegram reply failed for {settings.name} to chat {chat_id}: {error}",
-                "Telegram Webhook",
-            )
+            logger.warning(f"Telegram reply failed for {settings.name} to chat {chat_id}: {error}")
     except Exception as e:
-        frappe.log_error(f"Failed to send Telegram reply: {e}", "Telegram Webhook")
+        logger.warning(f"Failed to send Telegram reply: {e}")

@@ -22,9 +22,23 @@ export function BaseCard({
         hover && 'transition-colors',
         onClick && 'cursor-pointer',
         hover && onClick && 'hover:border-ink',
+        onClick && 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         className
       )}
       onClick={onClick}
+      // Keyboard access (WCAG 2.1.1). Only fires when the card itself has focus,
+      // so nested buttons and menus keep their own Enter/Space behaviour.
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={
+        onClick
+          ? (e) => {
+              if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault();
+                onClick();
+              }
+            }
+          : undefined
+      }
     >
       {children}
     </Card>

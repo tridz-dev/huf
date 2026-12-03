@@ -37,7 +37,7 @@ def run_planning(agent_name, user_prompt, provider, model, conversation_id=None)
     Returns:
         str: The plan as a numbered list, or empty string on failure
     """
-    from huf.ai.agent_integration import run_agent_sync
+    from huf.ai.agent.integration import run_agent_sync
 
     planning_message = f"{PLANNING_PROMPT}\n\n{user_prompt}"
 
@@ -48,21 +48,22 @@ def run_planning(agent_name, user_prompt, provider, model, conversation_id=None)
             provider=provider,
             model=model,
             channel_id="orchestration_planning",
-            conversation_id=conversation_id
+            conversation_id=conversation_id,
+            now=True
         )
 
         if result.get("success"):
             return result.get("response", "")
         else:
             frappe.log_error(
-                f"Planning failed for agent {agent_name}: {result.get('error')}",
-                "Orchestration Planning Error"
+                title="Orchestration Planning Error",
+                message=f"Planning failed for agent {agent_name}: {result.get('error')}",
             )
             return ""
 
     except Exception as e:
         frappe.log_error(
-            f"Planning exception for agent {agent_name}: {str(e)}",
-            "Orchestration Planning Error"
+            title="Orchestration Planning Error",
+            message=f"Planning exception for agent {agent_name}: {str(e)}",
         )
         return ""

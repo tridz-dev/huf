@@ -7,7 +7,31 @@
  "field_order": [
   "default_provider",
   "column_break_ar10",
-  "default_model"
+  "default_model",
+  "security_section",
+  "allow_self_approval",
+  "allow_code_in_flows",
+  "flow_parallel_enabled",
+  "run_budget_section",
+  "max_turns_ceiling",
+  "max_depth",
+  "deadline_seconds",
+  "spend_cap_usd",
+  "skills_section",
+  "skill_destinations",
+  "last_skill_scans",
+  "evals_section",
+  "huf_evals_enabled",
+  "observability_section",
+  "observability_enabled",
+  "observability_span_sample_rate",
+  "trust_inbound_traceparent",
+  "column_break_obs1",
+  "otel_enabled",
+  "otel_endpoint",
+  "otel_headers",
+  "otel_sample_rate",
+  "otel_capture_content"
  ],
  "fields": [
   {
@@ -25,13 +49,168 @@
   {
    "fieldname": "column_break_ar10",
    "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "security_section",
+   "fieldtype": "Section Break",
+   "label": "Security"
+  },
+  {
+   "default": "0",
+   "description": "Allow a user who requested a code/SSH execution to also approve their own request. Off by default (fail-closed); only enable on single-operator sites where the requester and the only available approver are the same person.",
+   "fieldname": "allow_self_approval",
+   "fieldtype": "Check",
+   "label": "Allow Self-Approval"
+  },
+  {
+   "default": "0",
+   "description": "Lets Flows run Python code inside a sandbox. Off by default. Also needs the server switch huf_python_execution_enabled in the site configuration.",
+   "fieldname": "allow_code_in_flows",
+   "fieldtype": "Check",
+   "label": "Allow Code Execution In Flows",
+   "permlevel": 1
+  },
+  {
+   "default": "0",
+   "description": "Lets Flows run steps side by side (the Run in parallel step and parallel loops). Off by default. Only simple steps that read no stored data may run inside a parallel branch.",
+   "fieldname": "flow_parallel_enabled",
+   "fieldtype": "Check",
+   "label": "Allow Parallel Steps In Flows",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "run_budget_section",
+   "fieldtype": "Section Break",
+   "label": "Run Budget"
+  },
+  {
+   "default": "20",
+   "description": "Server-side maximum turns for any agent run. Individual agents with higher max_turns will be clamped to this ceiling at run time.",
+   "fieldname": "max_turns_ceiling",
+   "fieldtype": "Int",
+   "label": "Max Turns Ceiling"
+  },
+  {
+   "default": "3",
+   "description": "Maximum recursion depth for agent-to-agent calls.",
+   "fieldname": "max_depth",
+   "fieldtype": "Int",
+   "label": "Max Depth"
+  },
+  {
+   "default": "900",
+   "description": "Wall-clock deadline per run in seconds.",
+   "fieldname": "deadline_seconds",
+   "fieldtype": "Int",
+   "label": "Deadline Seconds"
+  },
+  {
+   "default": "0",
+   "description": "Per-chain cumulative spend cap in USD. 0 means unlimited.",
+   "fieldname": "spend_cap_usd",
+   "fieldtype": "Currency",
+   "label": "Spend Cap USD"
+  },
+  {
+   "fieldname": "skills_section",
+   "fieldtype": "Section Break",
+   "label": "Skills"
+  },
+  {
+   "description": "JSON list of common skill destinations. Example: {\"huf-skills\": {\"repo_url\": \"https://github.com/tridz-dev/huf-skills\", \"path\": \"skills\", \"ref\": \"main\"}}",
+   "fieldname": "skill_destinations",
+   "fieldtype": "JSON",
+   "label": "Skill Destinations"
+  },
+  {
+   "fieldname": "last_skill_scans",
+   "fieldtype": "JSON",
+   "hidden": 1,
+   "label": "Last Skill Scans"
+  },
+  {
+   "fieldname": "evals_section",
+   "fieldtype": "Section Break",
+   "label": "Evaluations"
+  },
+  {
+   "fieldname": "huf_evals_enabled",
+   "fieldtype": "Check",
+   "label": "Enable Evaluations",
+   "default": "0",
+   "description": "Feature flag for the evaluation framework (datasets, cases, runs). Off by default."
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "observability_section",
+   "fieldtype": "Section Break",
+   "label": "Observability"
+  },
+  {
+   "default": "1",
+   "description": "Master switch for trace ids and spans.",
+   "fieldname": "observability_enabled",
+   "fieldtype": "Check",
+   "label": "Observability Enabled"
+  },
+  {
+   "default": "1",
+   "description": "Fraction (0-1) of successful spans kept. Error and cancelled spans are always kept.",
+   "fieldname": "observability_span_sample_rate",
+   "fieldtype": "Float",
+   "label": "Span Sample Rate"
+  },
+  {
+   "default": "0",
+   "description": "Accept a W3C traceparent sent by external callers (webhooks, API).",
+   "fieldname": "trust_inbound_traceparent",
+   "fieldtype": "Check",
+   "label": "Trust Inbound Traceparent"
+  },
+  {
+   "fieldname": "column_break_obs1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "otel_enabled",
+   "fieldtype": "Check",
+   "label": "OpenTelemetry Export Enabled"
+  },
+  {
+   "depends_on": "otel_enabled",
+   "fieldname": "otel_endpoint",
+   "fieldtype": "Data",
+   "label": "OTLP Endpoint"
+  },
+  {
+   "depends_on": "otel_enabled",
+   "fieldname": "otel_headers",
+   "fieldtype": "Password",
+   "label": "OTLP Headers",
+   "length": 1000
+  },
+  {
+   "default": "1",
+   "depends_on": "otel_enabled",
+   "description": "Fraction (0-1) of successful spans exported, decided per trace. Error spans are always exported.",
+   "fieldname": "otel_sample_rate",
+   "fieldtype": "Float",
+   "label": "OTLP Sample Rate"
+  },
+  {
+   "default": "0",
+   "description": "Export prompt and tool content. Off keeps only metadata.",
+   "fieldname": "otel_capture_content",
+   "fieldtype": "Check",
+   "label": "Capture Content in Export"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2025-10-29 11:16:51.068652",
+ "modified": "2026-12-01 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Agent Settings",
@@ -46,6 +225,12 @@
    "role": "System Manager",
    "share": 1,
    "write": 1
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "write": 1,
+   "role": "System Manager"
   }
  ],
  "row_format": "Dynamic",
