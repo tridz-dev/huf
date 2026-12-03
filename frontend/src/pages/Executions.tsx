@@ -3,16 +3,19 @@ import { Activity, ArrowUpDown, Loader2 } from 'lucide-react';
 import { PageFrame } from '@/layouts/PageFrame';
 import { FilterBar, LoadMoreButton, EmptyState } from '@/components/dashboard';
 import { ExperimentalBadge } from '@/components/common/ExperimentalBadge';
-import { StatusDot, type StatusDotVariant } from '@/components/dashboard/ledger/LedgerSection';
+import { StatusPill, type StatusKind } from '@/components/common/StatusPill';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useExecutionsAccess } from '@/hooks/permissions/useExecutionsAccess';
 import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
-import { getAgentRuns, type AgentRunDoc } from '@/services/agentRunApi';
+import type { AgentRunDoc } from '@/services/agentRunApi';
 import { formatTimeAgo, calculateDuration } from '@/utils/time';
+import { useSiteTimezone } from '@/lib/serverTime';
 import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
 import { db } from '@/lib/frappe-sdk';
 import { doctype } from '@/data/doctypes';
 import { handleFrappeError } from '@/lib/frappe-error';
+import { cn } from '@/lib/utils';
 import {
   ColumnDef,
   flexRender,
@@ -30,16 +33,35 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { ExecutionAnalyticsDashboard } from '@/components/executions/ExecutionAnalyticsDashboard';
+import { Tabs, TabsContent } from '@/components/ui/tabs';
+import AnalyticsPage from '@/pages/AnalyticsPage';
+import { ExecutionsFlowRunsTab } from '@/components/executions/FlowRunsTab';
+import { ExecutionsTabsBar } from '@/components/executions/ExecutionsTabsBar';
+import { DEFAULT_RANGE, TIME_RANGE_OPTIONS, normalizeRange, rangeStart } from '@/components/executions/executionsRange';
+import { fetchAgentRunsPage } from '@/components/executions/fetchAgentRunsPage';
+import { useFlowStepLabelsFor } from '@/hooks/flow/useFlowStepLabelsFor';
 
-function getRunStatusDot(status?: string): { variant: StatusDotVariant; label: string } {
+/** Sub-tabs hosted on this page — kept in the URL so a link like
+ * `/executions?tab=analytics` opens directly on the Analytics tab. */
+const EXECUTIONS_TABS = ['runs', 'flow-runs', 'analytics'] as const;
+type ExecutionsTab = (typeof EXECUTIONS_TABS)[number];
+const DEFAULT_TAB: ExecutionsTab = 'runs';
+
+/** Columns whose values are numeric/temporal and read better right-aligned with tabular figures. */
+const RIGHT_ALIGNED_COLUMNS = new Set(['cost', 'cached_tokens', 'duration', 'started']);
+
+function agentRunStatusKind(status?: string): StatusKind {
   const normalized = status?.toLowerCase() || '';
-  if (normalized === 'success') return { variant: 'ok', label: status || 'Success' };
-  if (normalized === 'failed') return { variant: 'fail', label: status || 'Failed' };
-  if (normalized === 'queued') return { variant: 'idle', label: status || 'Queued' };
-  return { variant: 'run', label: status || 'Started' };
+  if (normalized === 'success') return 'finished';
+  if (normalized === 'failed') return 'failed';
+  if (normalized === 'queued') return 'queued';
+  return 'running';
 }
 
-export default function Executions() {
+/** The "Runs" tab — this is the original Executions page body, unchanged. */
+function ExecutionsRunsTab() {
+  const { canSeeAnalytics } = useExecutionsAccess(); // analytics are only for people who see all agents
+  useSiteTimezone();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [agents, setAgents] = useState<Array<{ name: string }>>([]);
@@ -56,45 +78,33 @@ export default function Executions() {
     filters,
     setFilter,
   } = useInfiniteScroll<
-    { page?: number; limit?: number; start?: number; search?: string; status?: string; agents?: string },
+    {
+      page?: number;
+      limit?: number;
+      start?: number;
+      search?: string;
+      status?: string;
+      agents?: string;
+      range?: string;
+    },
     AgentRunDoc
   >({
-    fetchFn: async (params) => {
-      const response = await getAgentRuns({
-        page: params.page,
-        limit: params.limit,
-        start: params.start,
-        search: params.search,
-        status: params.status as 'Started' | 'Queued' | 'Success' | 'Failed' | 'all' | undefined,
-        agents: params.agents ? params.agents.split(',').filter(Boolean) : undefined,
-        filters: [["is_child","=","0"]]
-      });
-
-      if (Array.isArray(response)) {
-        return {
-          data: response,
-          hasMore: false,
-          total: response.length,
-        };
-      }
-
-      return {
-        data: response.items,
-        hasMore: response.hasMore,
-        total: response.total,
-      };
-    },
+    fetchFn: fetchAgentRunsPage,
     initialParams: {},
     pageSize: 20,
     debounceMs: 300,
     autoLoad: true,
   });
 
+  // Runs made by a flow step carry no agent of their own: name them "Flow: <flow name> > <step title>".
+  const flowLabels = useFlowStepLabelsFor(runs);
+
   // Initialize filters from URL on mount
   useEffect(() => {
     const initialSearch = searchParams.get('q') ?? '';
     const initialStatus = searchParams.get('status') ?? 'all';
     const initialAgents = searchParams.get('agents') ?? 'all';
+    const initialRange = normalizeRange(searchParams.get('range'));
 
     if (initialSearch) {
       setSearch(initialSearch);
@@ -105,10 +115,13 @@ export default function Executions() {
     if (initialAgents && initialAgents !== (filters.agents || 'all')) {
       setFilter('agents', initialAgents);
     }
+    if (initialRange && initialRange !== (filters.range || DEFAULT_RANGE)) {
+      setFilter('range', initialRange);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const updateSearchParams = (next: { q?: string; status?: string; agents?: string }) => {
+  const updateSearchParams = (next: { q?: string; status?: string; agents?: string; range?: string }) => {
     setSearchParams((prev) => {
       const sp = new URLSearchParams(prev);
 
@@ -125,6 +138,11 @@ export default function Executions() {
       if (next.agents !== undefined) {
         if (next.agents && next.agents !== 'all') sp.set('agents', next.agents);
         else sp.delete('agents');
+      }
+
+      if (next.range !== undefined) {
+        if (next.range && next.range !== DEFAULT_RANGE) sp.set('range', next.range);
+        else sp.delete('range');
       }
 
       return sp;
@@ -150,10 +168,10 @@ export default function Executions() {
   }, []);
 
   const statusOptions = [
-    { label: 'All Status', value: 'all' },
-    { label: 'Started', value: 'Started' },
+    { label: 'All statuses', value: 'all' },
     { label: 'Queued', value: 'Queued' },
-    { label: 'Success', value: 'Success' },
+    { label: 'Running', value: 'Started' },
+    { label: 'Finished', value: 'Success' },
     { label: 'Failed', value: 'Failed' },
   ];
 
@@ -162,10 +180,20 @@ export default function Executions() {
       value: agent.name,
       label: agent.name,
     }));
-    return [{ label: 'All Agents', value: 'all' }, ...items];
+    return [{ label: 'All agents', value: 'all' }, ...items];
   }, [agents]);
 
   const selectedAgentValue = filters.agents || 'all';
+  const selectedRange = filters.range || DEFAULT_RANGE;
+
+  // The metric strip mirrors the same Time filter as the data grid, so
+  // "Last 24h" narrows both together. "All time" can't be sent unbounded —
+  // the analytics API caps a window at 93 days — so it's approximated with
+  // a 90-day lookback instead.
+  const analyticsFromDate = useMemo(() => {
+    return (rangeStart(selectedRange) ?? new Date(Date.now() - 90 * 24 * 60 * 60 * 1000)).toISOString();
+  }, [selectedRange]);
+  const analyticsGranularity: 'hour' | 'day' = selectedRange === '24h' || selectedRange === 'today' ? 'hour' : 'day';
 
   // Define table columns
   const columns = useMemo<ColumnDef<AgentRunDoc>[]>(
@@ -177,16 +205,26 @@ export default function Executions() {
             <Button
               variant="ghost"
               onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
-              className="h-8 px-2 font-mono text-[10px] uppercase tracking-widest text-steel-soft hover:text-ink hover:bg-paper-deep"
+              className="h-8 px-2 font-mono text-eyebrow uppercase tracking-widest text-steel-soft hover:text-ink hover:bg-paper-deep"
             >
               Agent
               <ArrowUpDown className="ml-2 h-4 w-4" />
             </Button>
           );
         },
-        cell: ({ row }) => (
-          <div className="font-body text-[13px] font-medium text-ink">{row.getValue('agent') || 'Unknown Agent'}</div>
-        ),
+        cell: ({ row }) => {
+          const flowLabel = flowLabels[row.original.name];
+          const agent = row.getValue('agent') as string | undefined;
+          if (flowLabel) {
+            return (
+              <div data-testid={`execution-flow-label-${row.original.name}`}>
+                <div className="font-body text-ui-text text-ink">{flowLabel}</div>
+                {agent && <div className="font-body text-xs text-steel">{agent}</div>}
+              </div>
+            );
+          }
+          return <div className="font-body text-ui-text text-ink">{agent || (row.original.flow_run ? 'Flow step (flow no longer exists)' : 'Unknown Agent')}</div>;
+        },
       },
       {
         accessorKey: 'name',
@@ -195,7 +233,7 @@ export default function Executions() {
             <Button
               variant="ghost"
               onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
-              className="h-8 px-2 font-mono text-[10px] uppercase tracking-widest text-steel-soft hover:text-ink hover:bg-paper-deep"
+              className="h-8 px-2 font-mono text-eyebrow uppercase tracking-widest text-steel-soft hover:text-ink hover:bg-paper-deep"
             >
               Run ID
               <ArrowUpDown className="ml-2 h-4 w-4" />
@@ -203,7 +241,7 @@ export default function Executions() {
           );
         },
         cell: ({ row }) => (
-          <div className="font-mono text-[12px] text-steel">{row.getValue('name')}</div>
+          <div className="font-mono text-xs text-steel">{row.getValue('name')}</div>
         ),
       },
       {
@@ -211,11 +249,17 @@ export default function Executions() {
         header: 'Status',
         cell: ({ row }) => {
           const status = row.getValue('status') as string;
-          const { variant, label } = getRunStatusDot(status);
+          return <StatusPill kind={agentRunStatusKind(status)} />;
+        },
+      },
+      {
+        accessorKey: 'cost',
+        header: 'Cost',
+        cell: ({ row }) => {
+          const cost = row.original.cost;
           return (
-            <div className="flex items-center gap-2">
-              <StatusDot variant={variant} />
-              <span className="font-body text-[13px] text-steel">{label}</span>
+            <div className="text-right font-mono text-xs tabular-nums text-steel">
+              {typeof cost === 'number' ? `$${cost.toFixed(6)}` : 'Not available'}
             </div>
           );
         },
@@ -224,20 +268,28 @@ export default function Executions() {
         accessorKey: 'cached_tokens',
         header: ({ column }) => {
           return (
-            <Button
-              variant="ghost"
-              onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
-              className="h-8 px-2 font-mono text-[10px] uppercase tracking-widest text-steel-soft hover:text-ink hover:bg-paper-deep"
-            >
-              Cached Tokens
-              <ArrowUpDown className="ml-2 h-4 w-4" />
-            </Button>
+            <div className="flex justify-end">
+              <Button
+                variant="ghost"
+                onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
+                className="h-8 px-2 font-mono text-eyebrow uppercase tracking-widest text-steel-soft hover:text-ink hover:bg-paper-deep"
+              >
+                Cached tokens
+                <ArrowUpDown className="ml-2 h-4 w-4" />
+              </Button>
+            </div>
           );
         },
         cell: ({ row }) => {
           const cached = row.original.cached_tokens;
+          const isZero = !cached;
           return (
-            <div className="font-mono text-[12px] text-steel">
+            <div
+              className={cn(
+                'text-right font-mono text-xs tabular-nums',
+                isZero ? 'text-steel-soft' : 'text-steel'
+              )}
+            >
               {typeof cached === 'number' ? cached.toLocaleString() : '0'}
             </div>
           );
@@ -250,29 +302,31 @@ export default function Executions() {
       },
       {
         id: 'duration',
-        header: 'Duration',
+        header: () => <div className="text-right">Duration</div>,
         cell: ({ row }) => {
           const duration = calculateDuration(row.original.start_time ?? null, row.original.end_time ?? null);
-          return <div className="font-mono text-[12px] text-steel">{duration}</div>;
+          return <div className="text-right font-mono text-xs tabular-nums text-steel">{duration}</div>;
         },
       },
       {
         id: 'started',
         header: ({ column }) => {
           return (
-            <Button
-              variant="ghost"
-              onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
-              className="h-8 px-2 font-mono text-[10px] uppercase tracking-widest text-steel-soft hover:text-ink hover:bg-paper-deep"
-            >
-              Started
-              <ArrowUpDown className="ml-2 h-4 w-4" />
-            </Button>
+            <div className="flex justify-end">
+              <Button
+                variant="ghost"
+                onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
+                className="h-8 px-2 font-mono text-eyebrow uppercase tracking-widest text-steel-soft hover:text-ink hover:bg-paper-deep"
+              >
+                Started
+                <ArrowUpDown className="ml-2 h-4 w-4" />
+              </Button>
+            </div>
           );
         },
         cell: ({ row }) => {
           const timeAgo = formatTimeAgo(row.original.start_time ?? null);
-          return <div className="font-mono text-[12px] text-steel">{timeAgo}</div>;
+          return <div className="text-right font-mono text-xs tabular-nums text-steel">{timeAgo}</div>;
         },
         sortingFn: (rowA, rowB) => {
           const timeA = rowA.original.start_time ? new Date(rowA.original.start_time).getTime() : 0;
@@ -281,7 +335,7 @@ export default function Executions() {
         },
       },
     ],
-    []
+    [flowLabels]
   );
 
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -301,10 +355,10 @@ export default function Executions() {
     <PageFrame
       title="Executions"
       badge={<ExperimentalBadge />}
-      subtitle="Inspect agent runs and their results."
+      tabs={<ExecutionsTabsBar active="runs" />}
       filters={
         <FilterBar
-          searchPlaceholder="Search executions using Agent Name"
+          searchPlaceholder="Search agent runs by agent name"
           searchValue={search}
           onSearchChange={(value) => {
             setSearch(value);
@@ -318,6 +372,15 @@ export default function Executions() {
               onChange: (value) => {
                 setFilter('status', value);
                 updateSearchParams({ status: value });
+              },
+            },
+            {
+              label: 'Time',
+              value: selectedRange,
+              options: TIME_RANGE_OPTIONS,
+              onChange: (value) => {
+                setFilter('range', value);
+                updateSearchParams({ range: value });
               },
             },
           ]}
@@ -344,27 +407,58 @@ export default function Executions() {
         />
       }
     >
-      <ExecutionAnalyticsDashboard />
-      <div className="w-full">
-        {initialLoading ? (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="h-6 w-6 animate-spin text-steel-soft" />
-          </div>
-        ) : runs.length === 0 ? (
-          <EmptyState
-            icon={Activity}
-            title="No executions"
-            description="No agent runs have been recorded yet."
-          />
-        ) : (
-          <div className="border border-line bg-panel">
+      {/*
+        One bordered/rounded card holds the metric strip and the data grid —
+        runs are scanned, not read, so the numbers and the rows they roll up
+        live in the same frame instead of two separately-bordered blocks.
+      */}
+      <div className="w-full rounded-lg border border-line bg-panel overflow-hidden">
+        {canSeeAnalytics && <ExecutionAnalyticsDashboard fromDate={analyticsFromDate} granularity={analyticsGranularity} listedRunCount={initialLoading ? undefined : total} />}
+        <div className="border-t border-line">
+          {initialLoading ? (
+            <div className="flex items-center justify-center py-12">
+              <Loader2 className="h-6 w-6 animate-spin text-steel-soft" />
+            </div>
+          ) : runs.length === 0 ? (
+            !!search ||
+            (filters.status && filters.status !== 'all') ||
+            (filters.agents && filters.agents !== 'all') ||
+            (filters.range && filters.range !== DEFAULT_RANGE) ? (
+              <EmptyState
+                variant="no-results"
+                icon={Activity}
+                title="No executions found"
+                filterTerm={search}
+                secondaryAction={{
+                  label: 'Clear filters',
+                  onClick: () => {
+                    setSearch('');
+                    setFilter('status', 'all');
+                    setFilter('agents', 'all');
+                    setFilter('range', DEFAULT_RANGE);
+                    updateSearchParams({ q: '', status: 'all', agents: 'all', range: DEFAULT_RANGE });
+                  },
+                }}
+              />
+            ) : (
+              <EmptyState
+                variant="passive"
+                icon={Activity}
+                title="No executions"
+                description="No agent runs have been recorded yet."
+              />
+            )
+          ) : (
             <Table>
               <TableHeader>
                 {table.getHeaderGroups().map((headerGroup) => (
                   <TableRow key={headerGroup.id}>
                     {headerGroup.headers.map((header) => {
                       return (
-                        <TableHead key={header.id}>
+                        <TableHead
+                          key={header.id}
+                          className={cn(RIGHT_ALIGNED_COLUMNS.has(header.column.id) && 'text-right')}
+                        >
                           {header.isPlaceholder
                             ? null
                             : flexRender(header.column.columnDef.header, header.getContext())}
@@ -378,11 +472,14 @@ export default function Executions() {
                 {table.getRowModel().rows.map((row) => (
                   <TableRow
                     key={row.id}
-                    className="cursor-pointer hover:bg-paper-deep"
+                    className="h-11 cursor-pointer hover:bg-paper-deep"
                     onClick={() => navigate(`/executions/${row.original.name}`)}
                   >
                     {row.getVisibleCells().map((cell) => (
-                      <TableCell key={cell.id}>
+                      <TableCell
+                        key={cell.id}
+                        className={cn(RIGHT_ALIGNED_COLUMNS.has(cell.column.id) && 'text-right')}
+                      >
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                       </TableCell>
                     ))}
@@ -390,8 +487,8 @@ export default function Executions() {
                 ))}
               </TableBody>
             </Table>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       <LoadMoreButton
@@ -403,9 +500,50 @@ export default function Executions() {
 
       {!hasMore && runs.length > 0 && (
         <div className="text-center py-4 text-sm text-steel">
-          {total !== undefined ? `Showing all ${total} executions` : 'No more executions to load'}
+          {total !== undefined ? `All ${total} executions` : 'No more executions to load'}
         </div>
       )}
     </PageFrame>
+  );
+}
+
+/**
+ * Merges the former `/executions` and `/analytics` routes into one page with
+ * two sub-tabs, following the same URL-synced Tabs pattern used by
+ * SkillFormPage's prompts/summary tabs. Tab state lives in `?tab=` so a link
+ * like `/executions?tab=analytics` opens directly on the Analytics tab —
+ * this is what lets a future task deep-link breakdown rows there.
+ */
+export default function Executions() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { canSeeAnalytics, canSeeFlowRuns, allows } = useExecutionsAccess();
+
+  const tabFromUrl = searchParams.get('tab');
+  const requestedTab = tabFromUrl && (EXECUTIONS_TABS as readonly string[]).includes(tabFromUrl) ? (tabFromUrl as ExecutionsTab) : DEFAULT_TAB;
+  const activeTab: ExecutionsTab = allows(requestedTab) ? requestedTab : DEFAULT_TAB; // a tab this role cannot read falls back to the runs
+
+  const handleTabChange = (value: string) => {
+    setSearchParams(
+      (prev) => {
+        const sp = new URLSearchParams(prev);
+        if (value === DEFAULT_TAB) {
+          sp.delete('tab');
+        } else {
+          sp.set('tab', value);
+        }
+        return sp;
+      },
+      { replace: true }
+    );
+  };
+
+  return (
+    <Tabs value={activeTab} onValueChange={handleTabChange} className="h-full flex flex-col">
+      <TabsContent value="runs" className="flex-1 min-h-0">
+        <ExecutionsRunsTab />
+      </TabsContent>
+      {canSeeFlowRuns && <TabsContent value="flow-runs" className="flex-1 min-h-0"><ExecutionsFlowRunsTab /></TabsContent>}
+      {canSeeAnalytics && <TabsContent value="analytics" className="flex-1 min-h-0"><AnalyticsPage tabs={<ExecutionsTabsBar active="analytics" />} /></TabsContent>}
+    </Tabs>
   );
 }

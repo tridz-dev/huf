@@ -1,0 +1,23 @@
+name: Repo layout
+
+on:
+  pull_request:
+  push:
+    branches: [develop, pre-develop, main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels that pull request's older runs. Runs for pushes to
+# develop and pre-develop get their own group per commit, so none of them is ever cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  layout:
+    name: Repo layout · no workspace files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/check_repo_layout.py

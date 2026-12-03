@@ -1,3 +1,4 @@
+import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { useEffect, useState } from 'react';
 import { Sparkles, Settings, Trash2, Ban, CheckCircle2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -15,13 +16,14 @@ import {
 import { PageFrame } from '@/layouts/PageFrame';
 import { FilterBar, GridView, ItemCard, LoadMoreButton, EmptyState } from '../components/dashboard';
 import { ExperimentalBadge } from '../components/common/ExperimentalBadge';
+import { SkillsHeaderActions } from '../components/skills/SkillsHeaderActions';
 import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
 import { getSkills, deleteSkill, updateSkill } from '../services/skillApi';
 import { formatTimeAgo } from '../utils/time';
 import type { SkillDoc } from '../types/skill.types';
 
 const skillStatuses = [
-  { label: 'All Statuses', value: 'all' },
+  { label: 'All statuses', value: 'all' },
   { label: 'Active', value: 'Active' },
   { label: 'Draft', value: 'Draft' },
   { label: 'Error', value: 'Error' },
@@ -29,7 +31,7 @@ const skillStatuses = [
 ];
 
 const sourceTypes = [
-  { label: 'All Sources', value: 'all' },
+  { label: 'All sources', value: 'all' },
   { label: 'Local', value: 'Local' },
   { label: 'Git', value: 'Git' },
   { label: 'Common Destination', value: 'Common Destination' },
@@ -53,6 +55,7 @@ function getStatusVariant(status: string): 'default' | 'secondary' | 'destructiv
 
 export function SkillsPage() {
   const navigate = useNavigate();
+  const access = useResourceAccess('skill');
   const [deleteSkillTarget, setDeleteSkillTarget] = useState<SkillDoc | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -136,7 +139,7 @@ export function SkillsPage() {
     <PageFrame
       title="Skills"
       badge={<ExperimentalBadge />}
-      subtitle="Manage reusable skill bundles for your agents"
+      actions={<SkillsHeaderActions onImportSuccess={() => window.location.reload()} />}
       filters={
         <FilterBar
           searchPlaceholder="Search skills..."
@@ -172,12 +175,32 @@ export function SkillsPage() {
         columns={{ sm: 1, md: 2, lg: 3 }}
         loading={initialLoading}
         emptyState={
-          <EmptyState
-            icon={Sparkles}
-            title="No skills"
-            description="Create a skill to get started."
-            action={{ label: 'New skill', onClick: () => navigate('/skills/new') }}
-          />
+          search ||
+          (filters.status && filters.status !== 'all') ||
+          (filters.source_type && filters.source_type !== 'all') ? (
+            <EmptyState
+              variant="no-results"
+              icon={Sparkles}
+              title="No skills found"
+              filterTerm={search}
+              secondaryAction={{
+                label: 'Clear filters',
+                onClick: () => {
+                  setSearch('');
+                  setFilter('status', 'all');
+                  setFilter('source_type', 'all');
+                },
+              }}
+            />
+          ) : (
+            <EmptyState
+              variant="create"
+              icon={Sparkles}
+              title="No skills"
+              description="Create a skill to get started."
+              action={access.canCreate ? { label: 'New skill', onClick: () => navigate('/skills/new') } : undefined}
+            />
+          )
         }
         renderItem={(skill) => (
           <ItemCard
@@ -200,19 +223,15 @@ export function SkillsPage() {
                 onClick: () => navigate(`/skills/${skill.name}`),
               },
             ]}
-            menuIcon={Settings}
             menuActions={[
               {
                 icon: skill.status === 'Disabled' ? CheckCircle2 : Ban,
                 label: skill.status === 'Disabled' ? 'Enable' : 'Disable',
                 onClick: () => handleToggleStatus(skill),
               },
-              {
-                icon: Trash2,
-                label: 'Delete Skill',
-                variant: 'destructive',
-                onClick: () => setDeleteSkillTarget(skill),
-              },
+              ...(access.canDelete
+                ? [{ icon: Trash2, label: 'Delete skill', variant: 'destructive' as const, onClick: () => setDeleteSkillTarget(skill) }]
+                : []),
             ]}
             onClick={() => navigate(`/skills/${skill.name}`)}
           />
