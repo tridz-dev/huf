@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getGateway, updateGateway, type GatewayDoc } from '@/services/gatewayApi';
 import CommerceSection from './CommerceSection';
 
-const selection = vi.hoisted(() => ({ gateway: 'A', tab: 'catalog' }));
+const selection = vi.hoisted(() => ({ gateway: 'A' as string | null, tab: 'catalog' }));
 vi.mock('../useChannelGateway', () => ({
   useChannelGateway: () => selection.gateway,
   useChannel: () => 'whatsapp',
@@ -70,6 +70,28 @@ describe('Commerce gateway selection', () => {
 
     await act(async () => finishPrevious(gateway('A', 'previous')));
 
+    expect(screen.getByText('Catalog current')).toBeInTheDocument();
+    expect(screen.queryByText('Catalog previous')).not.toBeInTheDocument();
+  });
+
+  it('ignores the first lookup after clearing and reselecting the same gateway', async () => {
+    let finishFirst!: (value: GatewayDoc) => void;
+    vi.mocked(getGateway)
+      .mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }))
+      .mockResolvedValueOnce(gateway('A', 'current'));
+    const { rerender } = render(section());
+
+    selection.gateway = null;
+    rerender(section());
+    expect(screen.getByText('Pick a gateway to see its commerce settings.')).toBeInTheDocument();
+    expect(getGateway).toHaveBeenCalledTimes(1);
+
+    selection.gateway = 'A';
+    rerender(section());
+    await screen.findByText('Catalog current');
+    await act(async () => finishFirst(gateway('A', 'previous')));
+
+    expect(getGateway).toHaveBeenCalledTimes(2);
     expect(screen.getByText('Catalog current')).toBeInTheDocument();
     expect(screen.queryByText('Catalog previous')).not.toBeInTheDocument();
   });
