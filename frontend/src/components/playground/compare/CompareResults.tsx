@@ -1,5 +1,8 @@
-import type { RunDecisionResult } from '@/services/decision/decisionApi';
+import type { DecisionAnswer, RunDecisionResult } from '@/services/decision/decisionApi';
+import { AlertCircle, Info } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 interface ResultColumnProps {
   result: RunDecisionResult;
