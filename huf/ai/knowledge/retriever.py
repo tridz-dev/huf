@@ -152,10 +152,10 @@ def run_search(
 				info["skipped"] = "permission"
 				continue
 			flagged = search_health.is_search_flagged(source)
-			partial_inputs = []
+			partial_inputs = None
 			if source.status != "Ready" and (not flagged or source.knowledge_type == "sqlite_fts"):
 				partial_inputs = search_health.partial_sqlite_input_ids(source)
-				if not partial_inputs:
+				if not partial_inputs and (not flagged or search_health.has_unsettled_inputs(source_name)):
 					info["skipped"] = "not_ready"
 					continue
 
@@ -168,7 +168,7 @@ def run_search(
 			info["metric"] = config.get("zvec_metric_type") if source.knowledge_type == "zvec" else None
 			labels = _input_labels(source_name) if document_filter else {}
 
-			if partial_inputs:
+			if partial_inputs is not None:
 				results = backend.search_indexed_inputs(query, partial_inputs, top_k=fetch_k, filters=filters)
 			else:
 				results = backend.search(query, top_k=fetch_k, filters=filters)
@@ -214,7 +214,7 @@ def run_search(
 					}
 			kept_by_source[source_name] = collapse_question_hits(rows)
 			clear_search_error = flagged and not (
-				partial_inputs and search_health.has_unsettled_inputs(source_name)
+				partial_inputs is not None and search_health.has_unsettled_inputs(source_name)
 			)
 			search_health.record_success(source_name, clear_search_error)
 			if expand_parents_enabled(getattr(source, "chunking_strategy", None), expand_overrides.get(source_name)):
