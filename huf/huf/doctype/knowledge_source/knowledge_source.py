@@ -442,26 +442,34 @@ def test_connection(knowledge_source: str):
 			results["pgvector"] = {"status": "error", "message": _safe_probe_message(e)}
 
 	if doc.knowledge_type == "external_http":
-		try:
+
+		def probe_external_http():
 			from huf.ai.knowledge.backends.external_http_backend import ExternalHTTPBackend
 			from huf.ai.knowledge.indexer import _build_backend_config
 
 			backend = ExternalHTTPBackend()
 			backend.initialize(knowledge_source, _build_backend_config(doc))
-			ok, message = backend.test_connection()
+			return backend.test_connection()
+
+		try:
+			ok, message = run_with_deadline(probe_external_http)
 			results["external_http"] = {"status": "ok" if ok else "error", "message": message[:300]}
 		except Exception as e:
-			results["external_http"] = {"status": "error", "message": str(e)[:300]}
+			results["external_http"] = {"status": "error", "message": _safe_probe_message(e)}
 
 	if doc.knowledge_type == "external_mcp":
-		try:
+
+		def probe_external_mcp():
 			from huf.ai.knowledge.backends.external_mcp_backend import ExternalMCPBackend
 			from huf.ai.knowledge.indexer import _build_backend_config
 
 			ExternalMCPBackend().initialize(knowledge_source, _build_backend_config(doc))
+
+		try:
+			run_with_deadline(probe_external_mcp)
 			results["external_mcp"] = {"status": "ok", "message": "MCP server found; configuration valid"}
 		except Exception as e:
-			results["external_mcp"] = {"status": "error", "message": str(e)[:300]}
+			results["external_mcp"] = {"status": "error", "message": _safe_probe_message(e)}
 
 	# Test embedding config
 	if doc.embedding_model:

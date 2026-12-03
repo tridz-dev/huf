@@ -11,6 +11,14 @@ import json
 import re
 from typing import Any
 
+from huf.ai.knowledge.api.secret_nested import (
+	extract_secrets,
+	graft_secrets,
+	has_placeholder,
+	mask_nested,
+	restore_placeholders,
+)
+
 PLACEHOLDER = "********"
 _SECRET_KEY = re.compile(r"(api_?key|password|passwd|secret|token|credential|private_?key|auth)", re.I)
 _URL_PASSWORD = re.compile(r"(://[^:/@\s]*:)([^@/\s]+)(@)")
@@ -21,6 +29,8 @@ def is_secret_key(key: str) -> bool:
 
 
 def _mask_value(key: str, value: Any) -> Any:
+	if isinstance(value, (dict, list)):
+		return mask_nested(key, value, _mask_value)
 	if isinstance(value, str) and value:
 		if is_secret_key(key):
 			return PLACEHOLDER
@@ -55,14 +65,7 @@ def merge_placeholders(new_text: Any, old_text: Any) -> Any:
 	if new is None:
 		return new_text
 	old = _load(old_text) or {}
-	out = {}
-	for key, value in new.items():
-		if isinstance(value, str) and PLACEHOLDER in value:
-			stored = old.get(key)
-			if stored is None or stored == "":
-				continue
-			value = value.replace(PLACEHOLDER, _stored_secret(stored, value))
-		out[key] = value
+	out = restore_placeholders(new, old, PLACEHOLDER, _stored_secret)
 	return out if isinstance(new_text, dict) else json.dumps(out)
 
 
@@ -90,8 +93,9 @@ def split_config(full_text: Any) -> tuple[Any, dict]:
 		return mask_config(full_text), {}
 	secrets = {}
 	for key, value in data.items():
-		if _mask_value(key, value) != value:
-			secrets[key] = value
+		found = extract_secrets(key, value, _mask_value)
+		if found is not None:
+			secrets[key] = found
 	return mask_config(full_text), secrets
 
 
@@ -100,7 +104,7 @@ def join_secrets(masked_text: Any, secrets: dict | None) -> Any:
 	data = _load(masked_text)
 	if data is None or not secrets:
 		return masked_text
-	out = {k: (secrets[k] if k in secrets else v) for k, v in data.items()}
+	out = {k: graft_secrets(v, secrets.get(k)) for k, v in data.items()}
 	return out if isinstance(masked_text, dict) else json.dumps(out)
 
 
@@ -118,5 +122,5 @@ def server_change_keeps_secret(new_text: Any, old_full_text: Any, defaults: dict
 		for k, v in new.items()
 		if isinstance(v, str)
 	)
-	kept = any(isinstance(v, str) and PLACEHOLDER in v for v in new.values())
+	kept = any(has_placeholder(v, PLACEHOLDER) for v in new.values())
 	return moved and kept

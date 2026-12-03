@@ -109,3 +109,11 @@ describe('SourceFrame search note', () => {
     expect(screen.queryByTestId('search-note')).toBeNull();
   });
 });
+
+describe('SourceFrame heading', () => {
+  it('exposes one h1 with no nested h1', () => {
+    render(<Host />);
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(document.querySelectorAll('h1 h1')).toHaveLength(0);
+  });
+});
