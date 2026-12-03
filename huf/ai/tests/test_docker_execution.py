@@ -41,7 +41,11 @@ class TestDockerExecution(unittest.TestCase):
 
     @patch("huf.ai.tools.docker_execution._run_subprocess")
     def test_compose_up_builds_bounded_command(self, mock_run):
-        mock_run.return_value = {"success": True, "output": "ok\n", "stderr": ""}
+        # compose_up first renders the effective config and checks it against the isolation policy.
+        rendered = '{"services": {"web": {"image": "nginx"}, "worker": {"image": "busybox"}}}'
+        mock_run.side_effect = lambda argv, **_kw: {
+            "success": True, "output": rendered if "config" in argv else "ok\n", "stderr": "",
+        }
         result = handle_action(
             action="compose_up",
             compose_file="/srv/app/compose.yml",

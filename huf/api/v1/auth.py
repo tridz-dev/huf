@@ -78,9 +78,62 @@ def _resolve_api_key(request) -> Optional[RequestContext]:
 	)
 
 
+OAUTH_HEADER = "X-Huf-Authorization"
+
+
+def _oauth_credential_scopes(token_scopes: str | None) -> list[str] | None:
+	"""Map a Frappe OAuth token's scope string onto Huf credential scopes.
+
+	A token carrying Frappe's catch-all `all` scope acts with the user's own
+	authority (`None` = unrestricted, same as a session). Any other token is
+	REDUCED to the Huf scopes it explicitly lists (possibly none), never widened.
+	"""
+	from huf.api.v1.scopes import ALLOWED_SCOPES
+
+	tokens = set((token_scopes or "").replace(",", " ").split())
+	if "all" in tokens:
+		return None
+	return sorted(tokens & ALLOWED_SCOPES)
+
+
 def _resolve_oauth(request) -> Optional[RequestContext]:
-	"""Placeholder for future OAuth auth. Not implemented in Phase 1."""
-	return None
+	"""Resolve the principal from `X-Huf-Authorization: Bearer <frappe oauth token>`.
+
+	A dedicated header (not `Authorization`) for the same reason as
+	`X-Huf-Api-Key`: Frappe parses `Authorization` itself before the router
+	runs. The token is validated against Frappe's `OAuth Bearer Token`
+	(status Active, not expired). Returns `None` when the header is absent or
+	the token does not verify, so the chain falls through.
+	"""
+	headers = getattr(request, "headers", None)
+	if headers is None:
+		headers = frappe.request.headers if frappe.request else {}
+
+	raw = ((headers.get(OAUTH_HEADER) if headers else None) or "").strip()
+	scheme, _, token = raw.partition(" ")
+	token = token.strip()
+	if scheme.lower() != "bearer" or not token:
+		return None
+
+	row = frappe.db.get_value(
+		"OAuth Bearer Token",
+		{"access_token": token},
+		["name", "user", "scopes", "status", "expiration_time"],
+		as_dict=True,
+	)
+	if not row or row.status != "Active" or not row.user:
+		return None
+	if row.expiration_time and frappe.utils.now_datetime() > frappe.utils.get_datetime(row.expiration_time):
+		return None
+	if not frappe.db.get_value("User", row.user, "enabled"):
+		return None
+
+	return RequestContext(
+		user=row.user,
+		auth_mode=AuthMode.OAUTH,
+		credential_scopes=_oauth_credential_scopes(row.scopes),
+		credential_id=row.name,
+	)
 
 
 # Chain of resolvers tried in order; first non-None result wins.

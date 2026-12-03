@@ -504,7 +504,7 @@
    "fieldname": "run_kind",
    "fieldtype": "Select",
    "label": "Run Kind",
-   "options": "agent\ntool\norchestrator\nmemory_extraction\ndraft_test",
+   "options": "agent\ntool\norchestrator\nmemory_extraction\ndraft_test\neval",
    "read_only": 1
   },
   {

@@ -402,6 +402,10 @@ class TestRunnerProtocolIntegration(unittest.TestCase):
 		with self.assertRaises(frappe.PermissionError):
 			dp.lease_credential(self.ctx, run, job["lease_token"])
 		with patch.dict(frappe.conf, {"huf_runner_credential_lease": 1}):
+			with self.assertRaises(frappe.PermissionError) as cm:  # pool opt-in is off by default
+				dp.lease_credential(self.ctx, run, job["lease_token"])
+			self.assertIn("model proxy", str(cm.exception))
+			frappe.db.set_value("Runtime Pool", self.ctx.pool, "allow_raw_provider_key_lease", 1)
 			cred = dp.lease_credential(self.ctx, run, job["lease_token"])
 			self.assertEqual(cred["attempt"], 1)
 			self.assertLessEqual(cred["expires_at"], int(time.time()) + dp.lease_ttl() + 2)

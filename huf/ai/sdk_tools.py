@@ -36,6 +36,7 @@ from huf.ai.tools.registry import PermissionAwareToolRegistry
 from huf.ai.tools.support.run_context import _frappe_run_context_dict, _pin_code_execution_identity
 from huf.ai.memory.subject import MEMORY_TOOL_TYPES, pin_memory_run_context
 from huf.ai.tools.support.guest_guard import guest_scope_error
+from huf.ai.tools import http_operation
 from huf.ai.tools.types import _GUEST_DOCTYPE_PINNED_TYPES, _GUEST_REPORT_PINNED_TYPES
 from huf.ai.tools.perplexity import handle_perplexity_search
 
@@ -571,10 +572,10 @@ def create_agent_tools(agent, model_name: str = None, desktop_ctx: dict | None =
                     try:
                         params = json.loads(function_doc.params)
                     except json.JSONDecodeError as e:
-                        frappe.logger("huf").debug(
-                            f"Error parsing params for {function_doc.name}: {e!s}"
-                        )
+                        frappe.logger("huf").debug(f"Error parsing params for {function_doc.name}: {e!s}")
 
+                if function_doc.types == "HTTP Operation":
+                    params = http_operation.tool_input_schema(function_doc)
                 if "additionalProperties" in params:
                     del params["additionalProperties"]
 
@@ -622,9 +623,7 @@ def create_agent_tools(agent, model_name: str = None, desktop_ctx: dict | None =
                     tools.append(tool)
 
         except (frappe.DoesNotExistError, frappe.ValidationError, ValueError, KeyError, AttributeError) as e:
-            frappe.logger("huf").debug(
-                f"Error processing function {function_doc.name}: {e!s}"
-            )
+            frappe.logger("huf").debug(f"Error processing function {function_doc.name}: {e!s}")
 
     if desktop_attached_docs:
         tools.extend(_build_desktop_tools(desktop_attached_docs, desktop_ctx, agent=agent))
@@ -666,13 +665,9 @@ def create_agent_tools(agent, model_name: str = None, desktop_ctx: dict | None =
         from huf.ai.skills.loader import load_all_skill_tools
         skill_tools = load_all_skill_tools(agent, frappe.session.user)
         if skill_tools:
-            # Skill-attached tools must not bypass the desktop ctx gate.
-            from huf.ai.tools._registry import DESKTOP_DYNAMIC_TOOL_PREFIXES, DESKTOP_TOOL_NAMES
-            tools.extend(
-                t for t in skill_tools
-                if getattr(t, "name", "") not in DESKTOP_TOOL_NAMES
-                and not str(getattr(t, "name", "")).startswith(DESKTOP_DYNAMIC_TOOL_PREFIXES)
-            )
+            # Skill-attached tools must not bypass the desktop ctx gate or duplicate names.
+            from huf.ai.skills.tool_merge import merge_skill_tools
+            merge_skill_tools(tools, skill_tools)
     except Exception as e:
         frappe.log_error(
             title="Skill Tool Loading Error",
@@ -959,7 +954,7 @@ def create_function_tool(
                     if _extra_args.get("reference_report"):
                         args_dict["report_name"] = _extra_args["reference_report"]
 
-                if _function.__name__ in ["handle_get_request", "handle_post_request"]:
+                if _function.__name__ in ["handle_get_request", "handle_post_request", "invoke_http_operation"]:
                     args_dict["tool_name"] = name
 
                 sig = inspect.signature(_function)

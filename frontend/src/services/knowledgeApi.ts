@@ -228,6 +228,7 @@ const KNOWLEDGE_INPUT_LIST_FIELDS = [
   'character_count',
   'processed_at',
   'error_message',
+  'metadata_json',
 ];
 
 let inputTitleSupport: Promise<boolean> | null = null;

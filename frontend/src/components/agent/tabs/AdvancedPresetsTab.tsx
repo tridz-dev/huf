@@ -121,7 +121,7 @@ export function AdvancedPresetsTab({
             presets={[...CREATIVITY]}
             custom={
               <Field label={`Temperature: ${temperature ?? CREATIVITY_PRESETS.balanced}`} hint="0 is focused and repeatable, 2 is very varied." error={error('temperature')}>
-                {(p) => <Slider id={p.id} min={0} max={2} step={0.1} value={[temperature ?? CREATIVITY_PRESETS.balanced]} onValueChange={(vals) => set('temperature', vals[0])} />}
+                {(p) => <Slider id={p.id} aria-label="Temperature" min={0} max={2} step={0.1} value={[temperature ?? CREATIVITY_PRESETS.balanced]} onValueChange={(vals) => set('temperature', vals[0])} />}
               </Field>
             } />
         </FormSection>
@@ -176,7 +176,7 @@ export function AdvancedPresetsTab({
           {!isVoiceOnly && (
             <>
               <Field label={`Top P: ${get('top_p') ?? 1}`} hint="Alternative to creativity. Change this or creativity, not both." error={error('top_p')}>
-                {(p) => <Slider id={p.id} min={0} max={1} step={0.05} value={[get('top_p') ?? 1]} onValueChange={(vals) => set('top_p', vals[0])} />}
+                {(p) => <Slider id={p.id} aria-label="Top P" min={0} max={1} step={0.05} value={[get('top_p') ?? 1]} onValueChange={(vals) => set('top_p', vals[0])} />}
               </Field>
               <div className="rounded-lg border border-line">
                 <BoolRow form={form} name="run_immediately" title="Run immediately"

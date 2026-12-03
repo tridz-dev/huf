@@ -79,10 +79,10 @@ def save_final_status(doc, values: dict) -> None:
 	doc.update(values)
 
 
-def save_indexed(doc, chunks_added, character_count, processed_at) -> None:
+def save_indexed(doc, chunks_added, character_count, processed_at, extra=None) -> None:
 	save_final_status(
 		doc,
-		{
+		{**(extra or {}),
 			"status": "Indexed",
 			"chunks_created": chunks_added,
 			"character_count": character_count,

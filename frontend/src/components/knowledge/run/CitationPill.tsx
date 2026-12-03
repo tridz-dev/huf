@@ -7,10 +7,10 @@ import type { Citation } from '@/lib/knowledge/citations';
 export function CitationPill({ n, citation }: { n: number; citation?: Citation }) {
   const label = citation ? `Citation ${n}: ${citation.title}` : `Citation ${n}`;
   const pill = (
-    <span data-testid="citation-pill" tabIndex={citation ? 0 : undefined} aria-label={label}
+    <button type="button" data-testid="citation-pill" disabled={!citation} aria-label={label}
       className="mx-0.5 inline-flex h-[18px] min-w-[18px] cursor-default items-center justify-center rounded-full bg-signal/15 px-1 align-baseline text-micro font-semibold text-signal-ink hover:bg-signal hover:text-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal">
       {n}
-    </span>
+    </button>
   );
   if (!citation) return pill;
   return (

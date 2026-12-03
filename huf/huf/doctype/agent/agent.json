@@ -167,7 +167,10 @@
   "source_file",
   "is_system",
   "agent_icon",
-  "seed_snapshot"
+  "seed_snapshot",
+  "publication_section",
+  "publication_mode",
+  "published_snapshot"
  ],
  "fields": [
   {
@@ -1255,6 +1258,28 @@
    "label": "Seed Snapshot",
    "read_only": 1,
    "hidden": 1
+  },
+  {
+   "fieldname": "publication_section",
+   "fieldtype": "Section Break",
+   "label": "Publication",
+   "collapsible": 1
+  },
+  {
+   "default": "off",
+   "fieldname": "publication_mode",
+   "fieldtype": "Select",
+   "label": "Publication Mode",
+   "options": "off\ngated",
+   "description": "off: edits take effect immediately (default). gated: publishing requires a passing Evaluation Gate and creates an Agent Config Snapshot."
+  },
+  {
+   "fieldname": "published_snapshot",
+   "fieldtype": "Link",
+   "label": "Published Snapshot",
+   "options": "Agent Config Snapshot",
+   "read_only": 1,
+   "no_copy": 1
   }
  ],
  "grid_page_length": 50,

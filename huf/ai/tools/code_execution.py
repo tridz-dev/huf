@@ -67,11 +67,15 @@ from huf.ai.tools.execution_sandbox import (
 	run_sandboxed,
 	snapshot_dir,
 )
+from huf.ai.tools.execution.js_step import (  # noqa: F401 (re-exported)
+	DEFAULT_JS_IMAGE, JS_COMMAND, LANGUAGE_JAVASCRIPT, _JS_RESULT_MARKER, _is_js_enabled, _run_js,
+	build_js_program, js_image, split_js_output,
+)
 from huf.ai.tools.execution.pending_hold import (  # noqa: F401 (re-exported)
 	PendingExecutionExpired, _pending_execution_key, clear_pending_execution, enqueue_approved_execution,
 	load_pending_execution, stash_pending_execution,
 )
-from huf.ai.tools.execution.provider_run import _provider_workspace, _run_in_provider  # noqa: F401
+from huf.ai.tools.execution.provider_run import _provider_workspace, _run_in_provider, _stamp_ended  # noqa: F401
 from huf.permissions import has_capability
 
 #: Tool name recorded on the audit record when the caller does not supply one.
@@ -651,6 +655,7 @@ def _dispatch(
 	flow_ref: dict | None = None,
 	approval_ttl_hours: int | None = None,
 	wall_cap_s: int | None = None,
+	language: str | None = None,
 ) -> dict:
 	"""Shared core of both entry points: audit row, approval parking, enqueue.
 
@@ -692,6 +697,9 @@ def _dispatch(
 		context={"tool": "code_execution"},
 	)
 	snapshot = _build_profile_snapshot(profile)
+	if language == LANGUAGE_JAVASCRIPT:
+		# Part of the immutable snapshot, so the worker (and an approval resume) runs it as JS.
+		snapshot["language"] = LANGUAGE_JAVASCRIPT
 	if wall_cap_s:
 		# A Flow step may ask for less time than its profile allows, never more.
 		limits = snapshot["limits"]
@@ -825,8 +833,12 @@ def run_flow_code(
 	profile_name: str,
 	inputs: dict | None = None,
 	timeout_s: int | None = None,
+	language: str | None = None,
 ) -> dict:
 	"""Dispatch the code of one published ``code.run`` Flow step.
+
+	``language`` is ``python`` (default) or ``javascript``; JavaScript also needs the site switch
+	``huf_js_execution_enabled`` and a ``docker_local`` profile.
 
 	The caller (the Flow engine) has already checked both switches, the flow owner's
 	capabilities and the step's size / profile rules (``huf.ai.flow.code_node``); the two gates
@@ -847,9 +859,20 @@ def run_flow_code(
 	if not has_capability(acting_user, "code_execution.run"):
 		frappe.throw("You do not have permission to run Python code.", frappe.PermissionError)
 
+	is_js = (language or "python") == LANGUAGE_JAVASCRIPT
+	if language not in (None, "python", LANGUAGE_JAVASCRIPT):
+		frappe.throw("Unknown code language.", frappe.ValidationError)
+	if is_js and not _is_js_enabled():
+		frappe.throw("JavaScript code execution is disabled on this site.", frappe.ValidationError)
+
 	profile = frappe.get_doc("Execution Profile", profile_name)
 	if profile.disabled:
 		frappe.throw("The selected Execution Profile is disabled.", frappe.ValidationError)
+	if is_js and (getattr(profile, "provider", None) or "") != "docker_local":
+		frappe.throw(
+			"A JavaScript step needs an execution profile that uses the docker_local provider.",
+			frappe.ValidationError,
+		)
 	if profile.filesystem_policy == "Shared Directory":
 		frappe.throw(
 			"A Shared Directory profile needs an agent conversation, which a Flow step does not have. "
@@ -879,6 +902,7 @@ def run_flow_code(
 		inputs=inputs or {},
 		flow_ref=flow_ref,
 		wall_cap_s=timeout_s,
+		language=LANGUAGE_JAVASCRIPT if is_js else None,
 	)
 	out["agent_run"] = run_doc.name
 	return out
@@ -1023,22 +1047,6 @@ def _remove_flow_scratch(path: str) -> None:
 		pass
 
 
-def _stamp_ended(call_name: str) -> None:
-	"""Record when the sandboxed call finished (``ended_at``/``duration_ms``). Never raises."""
-	try:
-		fresh = frappe.get_doc("Agent Tool Call", call_name)
-		propagation.finish_tool_call(fresh)
-		if fresh.get("ended_at"):
-			frappe.db.set_value(
-				"Agent Tool Call",
-				call_name,
-				{"ended_at": fresh.ended_at, "duration_ms": fresh.duration_ms},
-				update_modified=False,
-			)
-	except Exception:  # noqa: BLE001, S110 - telemetry only
-		pass
-
-
 def _run_job(
 	agent_tool_call_name: str,
 	code: str,
@@ -1096,7 +1104,13 @@ def _run_job(
 			from huf.ai.runtime.providers import ProviderError
 
 			raise ProviderError("A docker_volume workspace requires the docker_local provider.")
-		if container_provider in ("docker_local", "docker_remote", "e2b"):
+		if (profile_snapshot or {}).get("language") == LANGUAGE_JAVASCRIPT:
+			if not flow_ref:
+				from huf.ai.runtime.providers import ProviderError
+
+				raise ProviderError("JavaScript runs only as a Flow step.")
+			result = _run_js(call.name, code, profile_snapshot, limits, inputs)
+		elif container_provider in ("docker_local", "docker_remote", "e2b"):
 			if flow_ref or inputs:
 				# Container provider has no input/result channel: fail closed, never drop silently.
 				from huf.ai.runtime.providers import ProviderError

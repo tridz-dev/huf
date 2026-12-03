@@ -47,6 +47,7 @@ LEGACY_ALLOWED_SCOPES = {
 }
 
 NEW_SCOPES = {
+	"evals:run",
 	"runs:read",
 	"runs:cancel",
 	"knowledge:read",
@@ -62,6 +63,7 @@ NEW_SCOPES = {
 	"approvals:decide",
 	"config:apply",
 	"mcp:read",
+	"gateways:read",
 }
 
 
@@ -108,9 +110,11 @@ def test_every_route_declares_a_response_schema():
 		assert route.response_schema, f"{route.method} {route.path} has no response schema"
 
 
-def test_scope_exemptions_are_only_me():
+def test_scope_exemptions_are_only_identity_and_session_only_device_approval():
+	# /me needs no scope; the device-approval routes are exempt because the
+	# handlers reject every non-session credential (an API key can never mint a key).
 	exempt = {r.path for r in registry.ROUTES if r.scope_exempt}
-	assert exempt == {"/me"}
+	assert exempt == {"/me", "/auth/device/lookup", "/auth/device/approve"}
 
 
 def test_path_params_bind_by_name():
@@ -126,7 +130,7 @@ def test_more_specific_conversation_route_wins_over_detail():
 def test_unknown_and_extra_segment_paths_do_not_match():
 	assert registry.match("nope") is None
 	assert registry.match("agents/a/b") is None
-	assert registry.match("runs") is None
+	assert registry.match("runs/a/b/c") is None
 	assert registry.match("") is None
 
 
@@ -146,7 +150,9 @@ def test_trailing_and_duplicate_slashes_are_tolerated():
 
 
 def test_action_scopes_unchanged_from_legacy_table():
-	assert ACTION_SCOPES == LEGACY_ACTION_SCOPES
+	# T07-PR2 intentionally adds the run lifecycle actions; every legacy pair is unchanged.
+	assert {k: v for k, v in ACTION_SCOPES.items() if k in LEGACY_ACTION_SCOPES} == LEGACY_ACTION_SCOPES
+	assert set(ACTION_SCOPES) - set(LEGACY_ACTION_SCOPES) == {"runs:list", "runs:events", "runs:cancel", "runs:resume"}
 
 
 def test_allowed_scopes_superset_of_legacy_plus_new():
