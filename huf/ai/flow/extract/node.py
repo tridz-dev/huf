@@ -166,6 +166,8 @@ def _salvage_partial(extracted: dict[str, Any], schema: dict[str, Any]) -> dict[
 			jsonschema.validate(instance=value, schema=sub)
 		except jsonschema.ValidationError:
 			continue
+		except Exception:  # boundary: unresolvable $ref in a sub-schema; drop the key
+			continue
 		kept[key] = value
 	return kept
 
@@ -287,6 +289,8 @@ def exec_llm_extract(flow_run, node: dict, config: dict, settings: dict) -> dict
 			except jsonschema.ValidationError as exc:
 				last_error = f"Extracted output did not match schema: {exc.message}"
 				last_reason, last_extracted = "extract_validation_error", extracted
+			except Exception as exc:  # boundary: unresolvable $ref / schema runtime errors
+				return _failed(f"Invalid extraction JSON schema: {exc}", "invalid_config")
 			else:
 				return _success(extracted, json_schema, model, provider, totals)
 		if attempt + 1 < attempts:
