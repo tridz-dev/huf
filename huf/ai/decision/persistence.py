@@ -52,6 +52,9 @@ def make_frappe_telemetry_sink(*, frappe_module: Any | None = None, ignore_permi
             "deployment_fallback_chain": _json(call.deployment_fallback_chain),
             "deployment_fallback_count": call.deployment_fallback_count,
             "error_code": call.error_code,
+            "trace_id": call.trace_id,
+            "span_id": call.span_id,
+            "parent_span_id": call.parent_span_id,
         })
         doc.insert(ignore_permissions=ignore_permissions)
 

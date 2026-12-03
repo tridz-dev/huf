@@ -15,6 +15,13 @@ from frappe import _
 from frappe.utils import get_files_path
 
 from . import ChunkResult, KnowledgeBackend
+from huf.ai.knowledge.filters import (
+	SQLITE_CAPABILITIES,
+	FilterSpec,
+	check_supported,
+	combine_scope,
+	compile_sqlite,
+)
 
 
 def check_sqlite_vec_available() -> bool:
@@ -248,17 +255,30 @@ class SQLiteHybridBackend(KnowledgeBackend):
 			return " OR ".join(f'"{term}"' for term in terms if term)
 		return result
 
+	def filter_capabilities(self):
+		return SQLITE_CAPABILITIES
+
+	def supports_hybrid_search(self) -> bool:
+		return True
+
+	def search_with_filter(self, query: str, top_k: int = 5, spec: Any = None, scope: Any = None):
+		combined = combine_scope(scope, spec)
+		check_supported(combined, self.filter_capabilities(), type(self).__name__)
+		return self._search_spec(query, top_k, combined)
+
 	def search(
 		self,
 		query: str,
 		top_k: int = 5,
 		filters: Optional[Dict[str, Any]] = None,
 	) -> List[ChunkResult]:
+		return self._search_spec(query, top_k, FilterSpec.parse(filters))
+
+	def _search_spec(self, query: str, top_k: int, spec: FilterSpec) -> List[ChunkResult]:
 		if not query or not query.strip():
 			return []
 
 		from huf.ai.knowledge.embedding import get_embedding, resolve_embedding_config
-		from . import validate_filter_key
 
 		embed_config = resolve_embedding_config(self.knowledge_source)
 		query_embedding = get_embedding(
@@ -270,19 +290,8 @@ class SQLiteHybridBackend(KnowledgeBackend):
 
 		safe_fts_query = self._escape_fts_query(query)
 
-		filter_clauses = []
-		filter_values: List[Any] = []
-
-		if filters:
-			top_level_cols = ["input_id", "input_type", "source_title", "chunk_index"]
-			for key, value in filters.items():
-				if key in top_level_cols:
-					filter_clauses.append(f"c.{key} = ?")
-				else:
-					# Phase 5: Advanced metadata filtering via JSON extract
-					validate_filter_key(key)
-					filter_clauses.append(f"json_extract(c.metadata, '$.{key}') = ?")
-				filter_values.append(value)
+		filter_sql, filter_values = compile_sqlite(spec)
+		filter_clauses = [filter_sql] if filter_sql else []
 
 		# Build CTE fragments conditionally.
 		# When filters are present we JOIN chunks inside each CTE so {where_sql}

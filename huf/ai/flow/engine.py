@@ -42,6 +42,7 @@ What changed in T-22, and why (defect ids are from the track plan):
   here. Exactly one record per atomic operation.
 """
 
+import contextlib
 import json
 import re
 import threading
@@ -76,6 +77,11 @@ from huf.ai.flow.engine_parts.state_nodes import (  # noqa: F401  moved out of t
 	_state_node,
 )
 from huf.ai.flow.integrations import friendly_tool_error
+from huf.ai.flow.engine_parts.foreach_node import _exec_foreach, _run_sub_chain  # noqa: F401  moved out of this module
+from huf.ai.flow.engine_parts.parallel_nodes import _exec_parallel, _pure_node_runner  # noqa: F401  moved out of this module
+from huf.ai.flow.extract.node import exec_llm_extract as _exec_llm_extract
+from huf.ai.flow.parallel import executor as parallel_exec
+from huf.ai.flow.parallel import safety as parallel_safety
 from huf.ai.flow.nodes import adapters, subflow
 from huf.ai.flow.nodes.routing.condition import exec_facts_condition
 from huf.ai.flow.nodes.error_handler import first_error, run_error_handler
@@ -144,6 +150,15 @@ from huf.ai.graph.transforms import run_transform
 from huf.ai.output_budget import OutputBudget, OutputBudgetExceeded, enforce_output_budget
 from huf.ai.tools.invocation import RunContext
 from huf.ai.transaction import commit_if_background
+
+from huf.ai.flow.engine_parts.foreach_node import (  # noqa: F401  moved out of this module
+    _exec_foreach,
+    _run_sub_chain,
+)
+from huf.ai.flow.engine_parts.parallel_nodes import (  # noqa: F401  moved out of this module
+    _exec_parallel,
+    _pure_node_runner,
+)
 
 DEFAULT_MAX_HOPS = 100
 
@@ -679,6 +694,7 @@ def create_flow_run(
 	member_key = member_key or flow_member.key_for_new_run(trigger_type, payload, mode)
 	if member_key:
 		fields["member_key"] = member_key
+	fields.update(_trace_ids())  # T03-PR2: joins the current trace (subflow/agent tool), else a new root
 
 	flow_run = frappe.get_doc(fields)
 	# Authenticated callers are already verified by the public API.
@@ -697,6 +713,18 @@ def create_flow_run(
 	commit_if_background()
 
 	return flow_run
+
+
+def _trace_ids(parent_doctype: str | None = None, parent_name: str | None = None) -> dict:
+	from huf.ai.observability import propagation
+
+	return propagation.child_ids(parent_doctype, parent_name)
+
+
+def _tool_trace_fields(span_kind: str, flow_run_name: str, node_id: str | None) -> dict:
+	from huf.ai.observability import propagation
+
+	return propagation.tool_call_fields(span_kind, flow_run=flow_run_name, flow_node_id=node_id)
 
 
 def _has_pin_columns() -> bool:
@@ -721,7 +749,14 @@ def run_flow(flow_run_name: str):
 		# writer is exactly the race F-4 describes.
 		return
 
+	from contextlib import ExitStack
+
+	from huf.ai.observability import propagation
+
+	trace_scope = ExitStack()
 	try:
+		# durable: the trace is read from the row (also on resume after a park), never from the queue payload
+		trace_scope.enter_context(propagation.adopt_row("Agent Flow Run", flow_run_name))
 		flow_run = frappe.get_doc("Agent Flow Run", flow_run_name)
 		if flow_run.status in TERMINAL_STATUSES:
 			return  # finished or cancelled while this job was queued: never revive it
@@ -755,6 +790,7 @@ def run_flow(flow_run_name: str):
 			_fail_flow_run(flow_run, describe_exception(e))
 			log_flow_error(f"Flow engine error: {frappe.get_traceback()}", "Flow Engine")
 	finally:
+		trace_scope.close()
 		_release_run_lock(flow_run_name)
 
 
@@ -1244,6 +1280,9 @@ def _make_node_handler(flow_run, settings):
 			flow_run.status = "Cancelled"
 			return Outcome.paused(PauseRequest(kind="user", status_label="Cancelled"))
 		raw = _with_step_key(flow_run, node.raw, settings)
+		stopped = _debug_before_step(flow_run, raw, settings)  # test runs only: snapshot, breakpoint
+		if stopped is not None:
+			return stopped
 		if node.type == "send.message":
 			decided = _decided_send(flow_run, raw, settings)
 			if decided is not None:
@@ -1275,6 +1314,20 @@ def _make_node_handler(flow_run, settings):
 		return _with_reason_code(outcome)
 
 	return handler
+
+
+def _debug_before_step(flow_run, node: dict, settings):
+	"""Test-run debugger hook (T05-PR10): a no-op for real runs. Never breaks a run: a debugger fault is logged."""
+	from huf.ai.flow.debug import inspector, runtime
+
+	if not inspector.is_debuggable(flow_run):
+		return None
+	try:
+		ctx = _context_of(flow_run, settings)
+		return runtime.before_step(flow_run, node, dump_context(ctx), lambda: _persist_context(flow_run, ctx, settings))
+	except Exception:
+		log_flow_error(frappe.get_traceback(), "Flow debugger")
+		return None
 
 
 def _with_reason_code(outcome: Outcome) -> Outcome:
@@ -1404,11 +1457,43 @@ def _execute_node(flow_run, node: dict, settings: dict) -> dict:
 		simulated = test_gate.simulate_node(node, _context_of(flow_run, settings).resolve)
 		if simulated is not None:
 			return simulated
-	try:
-		return executor(flow_run, node, config, settings)
-	except TemplateError as exc:
-		# Authoring error in a {"$template": ...} value: fail this node (so on_error applies).
-		return {"status": "failed", "error": plain_error(str(exc))}
+	with _step_span(flow_run, node) as span:
+		try:
+			result = executor(flow_run, node, config, settings)
+		except TemplateError as exc:
+			# Authoring error in a {"$template": ...} value: fail this node (so on_error applies).
+			result = {"status": "failed", "error": plain_error(str(exc))}
+		return _with_step_trace(result, span)
+
+
+#: Step spans per flow run in this process (T05-PR12). Bounds span volume in very large foreach loops.
+STEP_SPAN_LIMIT = 200
+
+
+@contextlib.contextmanager
+def _step_span(flow_run, node: dict):
+	"""A ``flow_step`` span for one node, a child of the current span (the run, a subflow or an enclosing foreach step).
+
+	Sampled: after :data:`STEP_SPAN_LIMIT` spans for the same run document, steps run untraced. Yields the no-op span
+	when observability is off, so a disabled flag changes nothing.
+	"""
+	from huf.ai.observability import context as trace_context
+
+	count = getattr(flow_run, "_trace_step_spans", 0) if flow_run is not None else STEP_SPAN_LIMIT
+	if count >= STEP_SPAN_LIMIT:
+		yield trace_context.NULL_SPAN
+		return
+	if flow_run is not None:
+		flow_run._trace_step_spans = count + 1
+	with trace_context.start_span("flow_step", str(node.get("id") or ""), {"node_type": node.get("type")}) as span:
+		yield span
+
+
+def _with_step_trace(result, span):
+	"""Carry the step's span ids on its result (``trace``), only when a span was recorded."""
+	if isinstance(result, dict) and getattr(span, "is_recording", False):
+		return {**result, "trace": span.ids()}
+	return result
 
 
 def _exec_trigger_webhook(flow_run, node: dict, config: dict, settings: dict) -> dict:
@@ -1603,6 +1688,7 @@ def _exec_tool_call(flow_run, node: dict, config: dict, settings: dict) -> dict:
 	invocation_ctx = RunContext(
 		conversation_id=_conversation_of(flow_run, run_ctx),
 		agent_run_id=getattr(run_doc, "name", None),
+		extra={"flow_run": flow_run.name, "flow_node_id": node.get("id")},
 	)
 
 	tool_call_doc = None
@@ -1619,6 +1705,7 @@ def _exec_tool_call(flow_run, node: dict, config: dict, settings: dict) -> dict:
 			"tool_args": json.dumps(args, default=str) if args else None,
 			"status": "Started",
 			"call_id": f"call_{uuid4().hex[:12]}",
+			**_tool_trace_fields("mcp_call", flow_run.name, node.get("id")),
 		})
 		tool_call_doc.insert(ignore_permissions=True)
 
@@ -1873,135 +1960,6 @@ def _flow_nodes_by_id(settings: dict) -> dict:
 	return {n["id"]: n for n in graph.get("nodes", []) if isinstance(n, dict) and "id" in n}
 
 
-def _run_sub_chain(flow_run, settings: dict, node_ids: list) -> dict:
-	"""Walk one self-contained chain of node ids (a ``foreach`` body) to completion, re-using :func:`_execute_node`'s own
-	dispatch table so every node type -- including a nested ``condition`` --
-	behaves exactly as it would on the main chain. Bounded by the chain's own
-	length (+2 headroom, mirroring ``procedure_runtime._sub_executor``): this
-	is a distinct budget from the run's ``max_hops``, never charged against it.
-
-	Records each visited node's output into the shared ``GraphContext`` (the
-	same ``node_id -> output`` bookkeeping ``GraphExecutor.run`` does for the
-	main chain, executor.py:744) so a ``foreach.config.collect`` reference
-	into a body node's output -- or any ``{"$from": "<node_id>...."}`` inside
-	the chain itself -- resolves, instead of silently returning ``None``.
-	"""
-	ctx = _context_of(flow_run, settings)
-	by_id = _flow_nodes_by_id(settings)
-	cursor = node_ids[0] if node_ids else None
-	max_hops = len(node_ids) + 2
-	hops = 0
-	last_result = {"status": "success"}
-
-	while cursor is not None:
-		hops += 1
-		if hops > max_hops:
-			return {"status": "failed", "error": "The steps inside this loop kept going without ending. Check how they are connected."}
-
-		node = by_id.get(cursor)
-		if node is None:
-			return {"status": "failed", "error": "A step inside this loop points at a step that no longer exists. Reconnect it."}
-		if node.get("type") == "human.approval":
-			return {"status": "failed", "error": f'{step_ref(node, True)} waits for approval, which a loop cannot do. Move it outside the loop.'}
-		if node.get("type") == "wait":
-			return {"status": "failed", "error": f'{step_ref(node, True)} is a wait step. Wait steps cannot be used inside a loop. Move it outside the loop.'}
-		if retry_policy_of(node):
-			return {"status": "failed", "error": f'{step_ref(node, True)} is set to try again if it fails, which a loop cannot do. Remove the retry setting or move the step outside the loop.'}
-		if node.get("type") == "code.run":
-			return {"status": "failed", "error": f'{step_ref(node, True)} runs code, which a loop cannot do. Move it outside the loop.'}
-
-		last_result = _execute_node(flow_run, node, settings)
-		ctx.record_output(cursor, last_result.get("output", last_result.get("result")))
-		if last_result.get("status") == "failed":
-			on_error = node.get("on_error")
-			if not on_error:
-				return last_result
-			cursor = on_error
-			continue
-
-		if node_registry.routing_for(node.get("type"), NODE_ROUTING) == RoutingMode.SELF_ROUTED:
-			cursor = last_result.get("next_node_id")
-		else:
-			cursor = node.get("next")
-
-	return last_result
-
-
-def _exec_foreach(flow_run, node: dict, config: dict, settings: dict) -> dict:
-	"""
-	Execute foreach node: run ``config.body`` once per element of ``config.items``
-	(graph_ir.schema.json ``ForeachNode``).
-
-	Config: ``items`` (reference to a list), ``body`` (node ids, chain order), ``max_iterations``,
-	``on_item_error`` (``fail`` stops the loop and fails the node; ``skip`` drops that item and
-	carries on), ``collect`` (reference evaluated after each successful item; the results form the
-	node's output list), ``item_var`` / ``index_var`` (names the current item / index are also bound
-	to in the run input while the body runs; ``foreach.item`` / ``foreach.index`` always work).
-	The done edge is the node's own ``next``, taken by the router once this node succeeds.
-
-	The body is a self-contained chain walked by :func:`_run_sub_chain`, never re-entering the main
-	chain, and the iteration cap is its own budget, never the run's ``max_hops`` (spec/graph-ir.md
-	section 2.1).
-	"""
-	node_id = node.get("id")
-	ctx = _context_of(flow_run, settings)
-	items = ctx.resolve(config.get("items"))
-	if not isinstance(items, list):
-		return {"status": "failed", "error": f'{step_ref(node, True)} needs a list to go through, but got something else. Choose a list from an earlier step.'}
-
-	run_ctx = _run_context(settings)
-	contract_limits = ((run_ctx.definition.get("contract") or {}).get("limits") or {}) if run_ctx is not None else {}
-	caps = [c for c in (config.get("max_iterations"), contract_limits.get("max_foreach_iterations")) if c is not None]
-	effective_cap = min(caps) if caps else len(items)
-	if len(items) > effective_cap:
-		return {
-			"status": "failed",
-			"error": f'{step_ref(node, True)} got {len(items)} items, but its limit is {effective_cap}. Raise the limit or send fewer items.',
-		}
-
-	body_ids = config.get("body") or []
-	collect_ref = config.get("collect")
-	on_item_error = config.get("on_item_error", "fail")
-	item_var = config.get("item_var") or "item"
-	index_var = config.get("index_var") or "index"
-
-	_MISSING = object()
-	saved = {k: ctx.data.get(k, _MISSING) for k in (item_var, index_var)}
-
-	results = []
-	skipped = []
-	outer_vars = ctx.loop_vars
-	ctx.loop_vars = outer_vars | {item_var, index_var}
-	try:
-		for index, item in enumerate(items):
-			ctx.push_foreach(item, index)
-			ctx.data[item_var] = item
-			ctx.data[index_var] = index
-			try:
-				outcome = _run_sub_chain(flow_run, settings, body_ids)
-				if outcome.get("status") != "success":
-					if on_item_error == "skip":
-						skipped.append({"index": index, "error": outcome.get("error")})
-						continue
-					return {
-						"status": "failed",
-						"error": f'{step_ref(node, True)} stopped at item {index + 1}: {outcome.get("error")}',
-					}
-				results.append(ctx.resolve(collect_ref) if collect_ref is not None else None)
-			finally:
-				ctx.pop_foreach()
-	finally:
-		ctx.loop_vars = outer_vars
-		for key, value in saved.items():
-			if value is _MISSING:
-				ctx.data.pop(key, None)
-			else:
-				ctx.data[key] = value
-
-	_persist_context(flow_run, ctx, settings)
-	return {"status": "success", "result": results, "output": results, "skipped": skipped}
-
-
 def _exec_validate(flow_run, node: dict, config: dict, settings: dict) -> dict:
 	"""
 	Execute validate node - fails closed if any ``config.assertions`` entry
@@ -2088,38 +2046,55 @@ _WRITES_KEY = "_doc_create_count"
 _exec_doc_create = adapters.exec_doc_create
 
 
-_NODE_EXECUTORS = {
-	"trigger.webhook": _exec_trigger_webhook,
-	"trigger.schedule": _exec_trigger_schedule,
-	"trigger.unset": _exec_trigger_unset,
-	"trigger.doc-event": _exec_trigger_doc_event,
-	**dict.fromkeys(("trigger.gateway", "trigger.whatsapp", "trigger.telegram"), _exec_trigger_webhook),
-	"agent.run": _exec_agent_run,
-	"tool.call": _exec_tool_call,
-	"router.llm": _exec_router_llm,
-	"router.decision": _exec_router_decision,
-	"split": _exec_split,
-	"human.approval": _exec_human_approval,
-	"condition": _exec_condition,
-	"transform": _exec_transform,
-	"foreach": _exec_foreach,
-	"validate": _exec_validate,
-	"output": _exec_output,
-	"state.get": _exec_state_get,
-	"state.set": _exec_state_set,
-	"state.delete": _exec_state_delete,
-	"doc.create": _exec_doc_create,
-	"code.run": _exec_code_run,
-	"wait": exec_wait,
-	"stop": _exec_stop,
-	"member.set": _exec_member_set,
-	"send.message": _exec_send_message,
-	"doc.get": _exec_doc_get,
-	"doc.update": _exec_doc_update,
-	"flow.call": _exec_flow_call,
-	"knowledge.search": _exec_knowledge_search,
-	"handoff": _exec_handoff,
-}
+_NODE_EXECUTORS: dict = {}
+
+
+def register_executor(node_type: str, executor) -> None:
+	"""Register the executor for a built-in node type.
+
+	This is the seam new built-in node types plug into: one call per type, in this module.
+	Registration order is the order of :data:`_NODE_TYPES`.
+	"""
+	_NODE_EXECUTORS[node_type] = executor
+
+
+register_executor("trigger.webhook", _exec_trigger_webhook)
+register_executor("trigger.schedule", _exec_trigger_schedule)
+register_executor("trigger.unset", _exec_trigger_unset)
+register_executor("trigger.doc-event", _exec_trigger_doc_event)
+for _node_type in ("trigger.gateway", "trigger.whatsapp", "trigger.telegram"):
+	register_executor(_node_type, _exec_trigger_webhook)
+del _node_type
+register_executor("agent.run", _exec_agent_run)
+register_executor("tool.call", _exec_tool_call)
+register_executor("router.llm", _exec_router_llm)
+register_executor("router.decision", _exec_router_decision)
+register_executor("split", _exec_split)
+register_executor("human.approval", _exec_human_approval)
+register_executor("condition", _exec_condition)
+register_executor("transform", _exec_transform)
+register_executor("foreach", _exec_foreach)
+register_executor("parallel", _exec_parallel)
+register_executor("validate", _exec_validate)
+register_executor("output", _exec_output)
+register_executor("state.get", _exec_state_get)
+register_executor("state.set", _exec_state_set)
+register_executor("state.delete", _exec_state_delete)
+register_executor("doc.create", _exec_doc_create)
+register_executor("code.run", _exec_code_run)
+register_executor("wait", exec_wait)
+register_executor("stop", _exec_stop)
+register_executor("member.set", _exec_member_set)
+register_executor("send.message", _exec_send_message)
+register_executor("doc.get", _exec_doc_get)
+register_executor("doc.update", _exec_doc_update)
+register_executor("flow.call", _exec_flow_call)
+register_executor("knowledge.search", _exec_knowledge_search)
+register_executor("handoff", _exec_handoff)
+register_executor("llm.extract", _exec_llm_extract)
+
+#: The executors a parallel branch may call on a worker thread (see ``huf/ai/flow/parallel/safety.py``).
+_PURE_EXECUTORS = {"transform": _exec_transform, "condition": _exec_condition, "validate": _exec_validate}
 
 _NODE_TYPES = tuple(_NODE_EXECUTORS)
 
@@ -2214,6 +2189,7 @@ def _create_flow_agent_run(flow_run, node: dict, run_kind: str, prompt: str = ""
 			"flow_id": flow_run.flow_id,
 			"run_kind": run_kind,
 			"start_time": now_datetime(),
+			**_trace_ids("Agent Flow Run", flow_run.name),
 		}
 	)
 	# Agent Run records are internal execution logs. Authenticated users

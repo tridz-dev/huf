@@ -32,7 +32,7 @@ WEBHOOK = "trigger.webhook"
 
 #: Step names for a flow written outside the editor (no ``_label``).
 TYPE_TITLES = {
-	"agent.run": "Run agent", "tool.call": "Call tool", "router.llm": "Choose a path with AI", "condition": "Check a condition",
+	"agent.run": "Run agent", "tool.call": "Call tool", "router.llm": "Choose a path with AI", "llm.extract": "Extract data", "condition": "Check a condition",
 	"foreach": "Loop", "human.approval": "Wait for approval", "output": "End", "transform": "Change data", "code.run": "Run code",
 	"state.get": "Use saved data", "state.set": "Save data for later", "state.delete": "Forget saved data", "doc.create": "Create a record",
 	"trigger.webhook": "Webhook", "trigger.schedule": "Schedule", "trigger.doc-event": "A document changes", "trigger.unset": "Trigger",
@@ -242,10 +242,10 @@ def list_node_types(app: str | None = None) -> list[dict]:
 	rows = [
 		{
 			"type": t.type, "label": t.label, "category": t.category, "icon": t.icon, "description": t.description,
-			"config_schema": t.config_schema, "routing": t.routing, "outputs": list(t.outputs), "app": t.app, "builtin": False,
+			"config_schema": t.config_schema, "routing": t.routing, "outputs": list(t.outputs), "app": t.app, "builtin": False, "generated": t.generated,
 		}
 		for t in node_registry.registered_types().values()
-		if not scoped or t.app == app
+		if not scoped or (t.app == app and not t.generated)
 	]
 	if scoped:
 		rows += [{"type": t, "builtin": True} for t in node_registry.embed_builtin_types()]
