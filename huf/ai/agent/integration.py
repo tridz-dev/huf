@@ -1585,6 +1585,9 @@ def run_agent_sync(
         run_doc_data["flow_run"] = flow_run_id
     if flow_node_id:
         run_doc_data["flow_node_id"] = flow_node_id
+    from huf.ai.evals.sandbox import run_kind_for_new_run
+
+    run_kind = run_kind_for_new_run(run_kind)  # child runs inside an eval scope stay eval runs
     if run_kind:
         run_doc_data["run_kind"] = run_kind
     if flow_run_id:

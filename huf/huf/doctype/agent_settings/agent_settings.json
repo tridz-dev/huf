@@ -11,6 +11,7 @@
   "security_section",
   "allow_self_approval",
   "allow_code_in_flows",
+  "flow_parallel_enabled",
   "run_budget_section",
   "max_turns_ceiling",
   "max_depth",
@@ -19,6 +20,8 @@
   "skills_section",
   "skill_destinations",
   "last_skill_scans",
+  "evals_section",
+  "huf_evals_enabled",
   "observability_section",
   "observability_enabled",
   "observability_span_sample_rate",
@@ -65,6 +68,14 @@
    "fieldname": "allow_code_in_flows",
    "fieldtype": "Check",
    "label": "Allow Code Execution In Flows",
+   "permlevel": 1
+  },
+  {
+   "default": "0",
+   "description": "Lets Flows run steps side by side (the Run in parallel step and parallel loops). Off by default. Only simple steps that read no stored data may run inside a parallel branch.",
+   "fieldname": "flow_parallel_enabled",
+   "fieldtype": "Check",
+   "label": "Allow Parallel Steps In Flows",
    "permlevel": 1
   },
   {
@@ -116,6 +127,18 @@
    "fieldtype": "JSON",
    "hidden": 1,
    "label": "Last Skill Scans"
+  },
+  {
+   "fieldname": "evals_section",
+   "fieldtype": "Section Break",
+   "label": "Evaluations"
+  },
+  {
+   "fieldname": "huf_evals_enabled",
+   "fieldtype": "Check",
+   "label": "Enable Evaluations",
+   "default": "0",
+   "description": "Feature flag for the evaluation framework (datasets, cases, runs). Off by default."
   },
   {
    "collapsible": 1,

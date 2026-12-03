@@ -71,4 +71,11 @@ describe('VariantFields mode control', () => {
     expect(screen.getByTestId('a-mode-keyword')).not.toBeDisabled();
     expect(screen.queryByTestId('a-suggested-min')).toBeNull();
   });
+  it('never leaves no mode selected: a single-mode source selects it even with no pick or a stale pick', () => {
+    const { rerender } = render(<VariantFields {...props} supported={['vector']} v={DEFAULT_VARIANT} />);
+    expect(screen.getByTestId('a-mode-vector')).toHaveAttribute('aria-checked', 'true');
+    rerender(<VariantFields {...props} supported={['vector']} v={{ ...DEFAULT_VARIANT, mode: 'hybrid' }} />);
+    expect(screen.getByTestId('a-mode-vector')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('a-mode-hybrid')).toHaveAttribute('aria-checked', 'false');
+  });
 });

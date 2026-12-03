@@ -66,15 +66,23 @@ class TestSQLiteHybridStatic(unittest.TestCase):
         source = " ".join(self._source().split())
         self.assertRegex(source, r"ORDER BY bm25_score ASC LIMIT \{CANDIDATES\}")
 
-    def test_filtered_candidates_join_chunks_on_both_legs(self):
-        from huf.ai.knowledge.backends.sqlite_hybrid import SQLiteHybridBackend
+    def test_search_compiles_the_filter_spec_into_both_candidate_queries(self):
+        """Filters are compiled by the shared compiler and applied inside the vector and keyword legs."""
+        source = " ".join(self._source().split())
+        self.assertIn("compile_sqlite(spec)", source)
+        self.assertEqual(source.count("{join_sql"), 2)
+        self.assertEqual(source.count("{where_sql}"), 2)
+        self.assertIn("def search(", source)
+        self.assertIn("return self._search_spec(query, top_k, FilterSpec.parse(filters))", source)
 
-        join_sql, where_sql, values = SQLiteHybridBackend._filter_sql({"input_id": "x", "category": "a"})
-        self.assertIn("JOIN chunks c", join_sql)
-        self.assertIn("c.input_id = ?", where_sql)
-        self.assertIn("json_extract(c.metadata, '$.category') = ?", where_sql)
+    def test_filter_spec_compiles_against_the_chunks_alias(self):
+        from huf.ai.knowledge.filters import FilterSpec, compile_sqlite
+
+        sql, values = compile_sqlite(FilterSpec.parse({"input_id": "x", "category": "a"}))
+        self.assertIn("c.input_id", sql)
+        self.assertIn("json_extract(c.metadata", sql)
         self.assertEqual(values, ["x", "a"])
-        self.assertEqual(SQLiteHybridBackend._filter_sql(None), ("", "", []))
+        self.assertEqual(compile_sqlite(FilterSpec.parse(None)), ("", []))
 
 
 @unittest.skipUnless(

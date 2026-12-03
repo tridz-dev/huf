@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useRef, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { PanelLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SidebarProvider, useSidebar } from '@/components/ui/sidebar';
+import { SkipLink, FallbackH1, MAIN_ID } from './a11yLandmarks';
 import { cn } from '@/lib/utils';
 
 /** Below this width the rail becomes an overlay behind a hamburger. */
@@ -38,10 +39,12 @@ function ShellBody({ rail, topbar, children }: AppShellFrameProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [narrow]);
 
+  const mainRef = useRef<HTMLElement>(null);
   const toggle = useCallback(() => setOpen(!open), [open, setOpen]);
 
   return (
     <section className="relative flex h-full w-full overflow-hidden bg-paper text-ink">
+      <SkipLink />
       {narrow ? (
         open && (
           <>
@@ -82,7 +85,10 @@ function ShellBody({ rail, topbar, children }: AppShellFrameProps) {
           </Button>
           <div className="min-w-0 flex-1">{topbar}</div>
         </header>
-        <main className="min-h-0 flex-1 overflow-auto">{children}</main>
+        <main ref={mainRef} id={MAIN_ID} tabIndex={-1} className="min-h-0 flex-1 overflow-auto focus:outline-none">
+          <FallbackH1 mainRef={mainRef} title={document.title || 'Huf'} />
+          {children}
+        </main>
       </div>
     </section>
   );

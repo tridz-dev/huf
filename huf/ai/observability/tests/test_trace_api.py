@@ -329,12 +329,13 @@ class TestTraceApi(IntegrationTestCase):
 		self.assertEqual(len(out["spans"]), 2)
 
 	def test_list_traces_roots_only_with_permissions(self):
-		out = api.list_traces()
+		# other tests leave newer runs behind; ask for the largest page so the fixture trace is on it
+		out = api.list_traces(limit=api.MAX_LIST)
 		mine = [t for t in out["traces"] if t["trace_id"] == self.trace]
 		self.assertEqual([t["run_name"] for t in mine], [self.root])
 		self.assertEqual(mine[0]["duration_ms"], 3000)
 		frappe.set_user(USERS["other"])
-		self.assertFalse([t for t in api.list_traces()["traces"] if t["trace_id"] == self.trace])
+		self.assertFalse([t for t in api.list_traces(limit=api.MAX_LIST)["traces"] if t["trace_id"] == self.trace])
 
 	def test_query_count_not_per_row(self):
 		for _ in range(30):

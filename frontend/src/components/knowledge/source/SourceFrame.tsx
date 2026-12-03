@@ -151,6 +151,7 @@ export function SourceFrame(props: SourceFrameProps) {
   return (
     <>
       <PageFrame
+        wrapMeta
         title={
           <InlineEditName
             value={name}
@@ -162,7 +163,7 @@ export function SourceFrame(props: SourceFrameProps) {
           />
         }
         meta={
-          <span className="[&>span]:flex-nowrap">
+          <span>
           <StatusLine counts={counts} disabled={disabled} sourceStatus={sourceStatus} indexing={indexing} importing={importing} agents={agents} onReview={props.onReview} onConnectAgent={props.onConnectAgent} />
           </span>
         }

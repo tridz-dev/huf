@@ -37,6 +37,7 @@
 		"pgvector_sslmode",
 		"pgvector_index_type",
 		"advanced_config",
+		"external_secret",
 		"storage_settings_section",
 		"storage_mode",
 		"sqlite_file",
@@ -44,6 +45,24 @@
 		"chunking_settings_section",
 		"chunk_size",
 		"chunk_overlap",
+		"chunking_strategy",
+		"parent_chunk_size",
+		"child_chunk_size",
+		"retrieval_settings_section",
+		"score_threshold_mode",
+		"column_break_retrieval",
+		"default_min_score",
+		"rerank_section",
+		"rerank_enabled",
+		"rerank_provider",
+		"rerank_model",
+		"rerank_allow_external",
+		"column_break_rerank",
+		"rerank_candidates",
+		"rerank_top_k",
+		"rerank_min_score",
+		"rerank_timeout_ms",
+		"rerank_max_cost_per_query",
 		"status_section",
 		"status",
 		"last_indexed_at",
@@ -56,7 +75,14 @@
 		"test_connection",
 		"seeding_metadata_section",
 		"source_app",
-		"source_file"
+		"source_file",
+		"ingestion_pipeline_section",
+		"pipeline_stages",
+		"index_images",
+		"pipeline_version",
+		"metadata_schema_section",
+		"enforce_schema",
+		"metadata_fields"
 	],
 	"fields": [
 		{
@@ -85,8 +111,7 @@
 			"fieldname": "knowledge_type",
 			"fieldtype": "Select",
 			"label": "Knowledge Type",
-			"options": "sqlite_fts\nsqlite_vec\nsqlite_hybrid\nchroma\npgvector\nredis\nzvec\nweaviate\nfaiss\npinecone",
-
+			"options": "sqlite_fts\nsqlite_vec\nsqlite_hybrid\nchroma\npgvector\nredis\nzvec\nweaviate\nfaiss\npinecone\nqdrant\nelasticsearch\nopensearch\nexternal_http\nexternal_mcp",
 			"reqd": 1
 		},
 		{
@@ -101,17 +126,15 @@
 			"fieldname": "vector_settings_section",
 			"fieldtype": "Section Break",
 			"label": "Vector Settings",
-			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone'].includes(doc.knowledge_type)"
-
+			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
 		},
 		{
 			"fieldname": "embedding_model",
 			"fieldtype": "Data",
 			"label": "Embedding Model",
 			"description": "LiteLLM model identifier, e.g. openai/text-embedding-3-small",
-			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone'].includes(doc.knowledge_type)",
-			"mandatory_depends_on": "eval:['sqlite_vec', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone'].includes(doc.knowledge_type)"
-
+			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)",
+			"mandatory_depends_on": "eval:['sqlite_vec', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
 		},
 		{
 			"fieldname": "vector_dimension",
@@ -120,9 +143,8 @@
 			"default": 1536,
 			"non_negative": 1,
 			"description": "Must match the embedding model output dimensionality",
-			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone'].includes(doc.knowledge_type)",
-			"mandatory_depends_on": "eval:['sqlite_vec', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone'].includes(doc.knowledge_type)"
-
+			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)",
+			"mandatory_depends_on": "eval:['sqlite_vec', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
 		},
 		{
 			"fieldname": "column_break_vector",
@@ -134,8 +156,7 @@
 			"label": "Embedding Provider",
 			"options": "AI Provider",
 			"description": "AI Provider for API key resolution",
-			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone'].includes(doc.knowledge_type)"
-
+			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
 		},
 		{
 			"fieldname": "chroma_server_section",
@@ -280,7 +301,15 @@
 			"label": "Advanced Config",
 			"default": "{}",
 			"description": "Backend-specific tuning parameters (e.g. HNSW settings). Controlled by the backend schema.",
-			"depends_on": "eval:['pgvector', 'pinecone'].includes(doc.knowledge_type)",
+			"depends_on": "eval:['pgvector', 'pinecone', 'external_http', 'external_mcp'].includes(doc.knowledge_type)",
+			"permlevel": 1
+		},
+		{
+			"fieldname": "external_secret",
+			"fieldtype": "Password",
+			"label": "External Secret",
+			"description": "Credential for the external HTTP service (token, API key or basic-auth password). Never put it in Advanced Config.",
+			"depends_on": "eval:doc.knowledge_type === 'external_http'",
 			"permlevel": 1
 		},
 		{
@@ -326,6 +355,135 @@
 			"label": "Chunk Overlap",
 			"non_negative": 1,
 			"fieldname": "chunk_overlap"
+		},
+		{
+			"default": "Sentence",
+			"fieldname": "chunking_strategy",
+			"fieldtype": "Select",
+			"label": "Chunking Strategy",
+			"options": "Sentence\nParent-Child",
+			"description": "Parent-Child indexes small child chunks and stores larger parents (Knowledge Parent Chunk) for later context expansion."
+		},
+		{
+			"default": "2048",
+			"depends_on": "eval:doc.chunking_strategy=='Parent-Child'",
+			"fieldname": "parent_chunk_size",
+			"fieldtype": "Int",
+			"label": "Parent Chunk Size",
+			"non_negative": 1
+		},
+		{
+			"default": "512",
+			"depends_on": "eval:doc.chunking_strategy=='Parent-Child'",
+			"fieldname": "child_chunk_size",
+			"fieldtype": "Int",
+			"label": "Child Chunk Size",
+			"non_negative": 1
+		},
+		{
+			"fieldname": "retrieval_settings_section",
+			"fieldtype": "Section Break",
+			"label": "Retrieval"
+		},
+		{
+			"description": "How the minimum score is applied. Normalized compares a 0..1 score that is comparable across backends (BM25 is query-relative and approximate). Blank or Raw uses the backend's native score.",
+			"fieldname": "score_threshold_mode",
+			"fieldtype": "Select",
+			"label": "Score Threshold Mode",
+			"options": "\nraw\nnormalized"
+		},
+		{
+			"fieldname": "column_break_retrieval",
+			"fieldtype": "Column Break"
+		},
+		{
+			"description": "Results scoring below this are dropped (0 or empty = off). Interpreted per Score Threshold Mode.",
+			"fieldname": "default_min_score",
+			"fieldtype": "Float",
+			"label": "Default Minimum Score",
+			"non_negative": 1
+		},
+		{
+			"fieldname": "rerank_section",
+			"fieldtype": "Section Break",
+			"label": "Reranking",
+			"collapsible": 1,
+			"description": "Optional second-stage rerank of merged candidates. Off by default; adds latency and sends chunk text to the rerank provider."
+		},
+		{
+			"default": "0",
+			"fieldname": "rerank_enabled",
+			"fieldtype": "Check",
+			"label": "Enable Reranking"
+		},
+		{
+			"depends_on": "eval:doc.rerank_enabled",
+			"fieldname": "rerank_provider",
+			"fieldtype": "Link",
+			"label": "Rerank Provider",
+			"options": "AI Provider",
+			"description": "AI Provider used for the API key and base URL."
+		},
+		{
+			"depends_on": "eval:doc.rerank_enabled",
+			"fieldname": "rerank_model",
+			"fieldtype": "Data",
+			"label": "Rerank Model",
+			"description": "LiteLLM rerank model id, e.g. cohere/rerank-english-v3.0"
+		},
+		{
+			"default": "0",
+			"depends_on": "eval:doc.rerank_enabled",
+			"fieldname": "rerank_allow_external",
+			"fieldtype": "Check",
+			"label": "Allow Sending Chunks to External Provider",
+			"description": "Required unless the provider is a local LLM: chunk text leaves this site."
+		},
+		{
+			"fieldname": "column_break_rerank",
+			"fieldtype": "Column Break"
+		},
+		{
+			"default": "30",
+			"depends_on": "eval:doc.rerank_enabled",
+			"fieldname": "rerank_candidates",
+			"fieldtype": "Int",
+			"label": "Rerank Candidates",
+			"non_negative": 1,
+			"description": "Candidates fetched before reranking."
+		},
+		{
+			"depends_on": "eval:doc.rerank_enabled",
+			"fieldname": "rerank_top_k",
+			"fieldtype": "Int",
+			"label": "Rerank Top K",
+			"non_negative": 1,
+			"description": "Final results kept (0 = the requested top_k)."
+		},
+		{
+			"depends_on": "eval:doc.rerank_enabled",
+			"fieldname": "rerank_min_score",
+			"fieldtype": "Float",
+			"label": "Rerank Minimum Score",
+			"non_negative": 1,
+			"description": "Drop reranked results scoring below this (0..1, 0 = off)."
+		},
+		{
+			"default": "3000",
+			"depends_on": "eval:doc.rerank_enabled",
+			"fieldname": "rerank_timeout_ms",
+			"fieldtype": "Int",
+			"label": "Rerank Timeout (ms)",
+			"non_negative": 1,
+			"description": "On timeout the original order is kept."
+		},
+		{
+			"depends_on": "eval:doc.rerank_enabled",
+			"fieldname": "rerank_max_cost_per_query",
+			"fieldtype": "Float",
+			"label": "Max Rerank Cost per Query (USD)",
+			"non_negative": 1,
+			"description": "Optional; rerank is skipped when the estimate exceeds it (0 = no cap)."
 		},
 		{
 			"fieldname": "status_section",
@@ -410,11 +568,58 @@
 			"label": "Source File",
 			"read_only": 1,
 			"hidden": 1
+		},
+		{
+			"fieldname": "ingestion_pipeline_section",
+			"fieldtype": "Section Break",
+			"label": "Ingestion Pipeline",
+			"collapsible": 1
+		},
+		{
+			"fieldname": "pipeline_stages",
+			"fieldtype": "Table",
+			"label": "Pipeline Stages",
+			"options": "Knowledge Pipeline Stage",
+			"description": "Optional ordered ingestion stages. Empty keeps the default extract and chunk flow."
+		},
+		{
+			"default": "0",
+			"description": "Index image inputs by caption/OCR text and return image references in results. Needs an extract_vision or extract_ocr stage. Off by default.",
+			"fieldname": "index_images",
+			"fieldtype": "Check",
+			"label": "Index Images"
+		},
+		{
+			"fieldname": "pipeline_version",
+			"fieldtype": "Data",
+			"label": "Pipeline Version",
+			"read_only": 1,
+			"no_copy": 1,
+			"description": "Hash of the stage list and chunking settings."
+		},
+		{
+			"fieldname": "metadata_schema_section",
+			"fieldtype": "Section Break",
+			"label": "Metadata Schema",
+			"collapsible": 1
+		},
+		{
+			"fieldname": "enforce_schema",
+			"fieldtype": "Check",
+			"label": "Enforce Schema",
+			"default": "0",
+			"description": "Reject documents and agent filters that use fields outside the schema. Off keeps free-form metadata and filters."
+		},
+		{
+			"fieldname": "metadata_fields",
+			"fieldtype": "Table",
+			"label": "Metadata Fields",
+			"options": "Knowledge Metadata Field"
 		}
 	],
 	"index_web_pages_for_search": 1,
 	"links": [],
-	"modified": "2026-07-26 00:00:00.000000",
+	"modified": "2026-12-02 00:00:00.000000",
 	"modified_by": "Administrator",
 	"module": "Huf",
 	"name": "Knowledge Source",

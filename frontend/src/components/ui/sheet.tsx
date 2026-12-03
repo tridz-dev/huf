@@ -4,12 +4,17 @@ import { Cross2Icon } from '@radix-ui/react-icons';
 import { cva, type VariantProps } from 'class-variance-authority';
 
 import { cn } from '@/lib/utils';
+import { useRestoreFocus } from '@/lib/ui/useRestoreFocus';
 
 /*
  * No exit animation, like dialog.tsx (repair-c-01): a sheet that slides out for 300 ms stays mounted, its overlay catches clicks and
  * <body> keeps pointer-events:none, so a click on what was behind it, right after closing, was swallowed (probed in a real browser).
  */
-const Sheet = SheetPrimitive.Root;
+const Sheet = (props: React.ComponentProps<typeof SheetPrimitive.Root>) => {
+  useRestoreFocus(props.open);
+  return <SheetPrimitive.Root {...props} />;
+};
+Sheet.displayName = 'Sheet';
 
 const SheetTrigger = SheetPrimitive.Trigger;
 

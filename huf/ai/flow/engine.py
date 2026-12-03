@@ -42,6 +42,7 @@ What changed in T-22, and why (defect ids are from the track plan):
   here. Exactly one record per atomic operation.
 """
 
+import contextlib
 import json
 import re
 import threading
@@ -76,6 +77,11 @@ from huf.ai.flow.engine_parts.state_nodes import (  # noqa: F401  moved out of t
 	_state_node,
 )
 from huf.ai.flow.integrations import friendly_tool_error
+from huf.ai.flow.engine_parts.foreach_node import _exec_foreach, _run_sub_chain  # noqa: F401  moved out of this module
+from huf.ai.flow.engine_parts.parallel_nodes import _exec_parallel, _pure_node_runner  # noqa: F401  moved out of this module
+from huf.ai.flow.extract.node import exec_llm_extract as _exec_llm_extract
+from huf.ai.flow.parallel import executor as parallel_exec
+from huf.ai.flow.parallel import safety as parallel_safety
 from huf.ai.flow.nodes import adapters, subflow
 from huf.ai.flow.nodes.routing.condition import exec_facts_condition
 from huf.ai.flow.nodes.error_handler import first_error, run_error_handler
@@ -148,6 +154,10 @@ from huf.ai.transaction import commit_if_background
 from huf.ai.flow.engine_parts.foreach_node import (  # noqa: F401  moved out of this module
     _exec_foreach,
     _run_sub_chain,
+)
+from huf.ai.flow.engine_parts.parallel_nodes import (  # noqa: F401  moved out of this module
+    _exec_parallel,
+    _pure_node_runner,
 )
 
 DEFAULT_MAX_HOPS = 100
@@ -1270,6 +1280,9 @@ def _make_node_handler(flow_run, settings):
 			flow_run.status = "Cancelled"
 			return Outcome.paused(PauseRequest(kind="user", status_label="Cancelled"))
 		raw = _with_step_key(flow_run, node.raw, settings)
+		stopped = _debug_before_step(flow_run, raw, settings)  # test runs only: snapshot, breakpoint
+		if stopped is not None:
+			return stopped
 		if node.type == "send.message":
 			decided = _decided_send(flow_run, raw, settings)
 			if decided is not None:
@@ -1301,6 +1314,20 @@ def _make_node_handler(flow_run, settings):
 		return _with_reason_code(outcome)
 
 	return handler
+
+
+def _debug_before_step(flow_run, node: dict, settings):
+	"""Test-run debugger hook (T05-PR10): a no-op for real runs. Never breaks a run: a debugger fault is logged."""
+	from huf.ai.flow.debug import inspector, runtime
+
+	if not inspector.is_debuggable(flow_run):
+		return None
+	try:
+		ctx = _context_of(flow_run, settings)
+		return runtime.before_step(flow_run, node, dump_context(ctx), lambda: _persist_context(flow_run, ctx, settings))
+	except Exception:
+		log_flow_error(frappe.get_traceback(), "Flow debugger")
+		return None
 
 
 def _with_reason_code(outcome: Outcome) -> Outcome:
@@ -1430,11 +1457,43 @@ def _execute_node(flow_run, node: dict, settings: dict) -> dict:
 		simulated = test_gate.simulate_node(node, _context_of(flow_run, settings).resolve)
 		if simulated is not None:
 			return simulated
-	try:
-		return executor(flow_run, node, config, settings)
-	except TemplateError as exc:
-		# Authoring error in a {"$template": ...} value: fail this node (so on_error applies).
-		return {"status": "failed", "error": plain_error(str(exc))}
+	with _step_span(flow_run, node) as span:
+		try:
+			result = executor(flow_run, node, config, settings)
+		except TemplateError as exc:
+			# Authoring error in a {"$template": ...} value: fail this node (so on_error applies).
+			result = {"status": "failed", "error": plain_error(str(exc))}
+		return _with_step_trace(result, span)
+
+
+#: Step spans per flow run in this process (T05-PR12). Bounds span volume in very large foreach loops.
+STEP_SPAN_LIMIT = 200
+
+
+@contextlib.contextmanager
+def _step_span(flow_run, node: dict):
+	"""A ``flow_step`` span for one node, a child of the current span (the run, a subflow or an enclosing foreach step).
+
+	Sampled: after :data:`STEP_SPAN_LIMIT` spans for the same run document, steps run untraced. Yields the no-op span
+	when observability is off, so a disabled flag changes nothing.
+	"""
+	from huf.ai.observability import context as trace_context
+
+	count = getattr(flow_run, "_trace_step_spans", 0) if flow_run is not None else STEP_SPAN_LIMIT
+	if count >= STEP_SPAN_LIMIT:
+		yield trace_context.NULL_SPAN
+		return
+	if flow_run is not None:
+		flow_run._trace_step_spans = count + 1
+	with trace_context.start_span("flow_step", str(node.get("id") or ""), {"node_type": node.get("type")}) as span:
+		yield span
+
+
+def _with_step_trace(result, span):
+	"""Carry the step's span ids on its result (``trace``), only when a span was recorded."""
+	if isinstance(result, dict) and getattr(span, "is_recording", False):
+		return {**result, "trace": span.ids()}
+	return result
 
 
 def _exec_trigger_webhook(flow_run, node: dict, config: dict, settings: dict) -> dict:
@@ -1987,38 +2046,55 @@ _WRITES_KEY = "_doc_create_count"
 _exec_doc_create = adapters.exec_doc_create
 
 
-_NODE_EXECUTORS = {
-	"trigger.webhook": _exec_trigger_webhook,
-	"trigger.schedule": _exec_trigger_schedule,
-	"trigger.unset": _exec_trigger_unset,
-	"trigger.doc-event": _exec_trigger_doc_event,
-	**dict.fromkeys(("trigger.gateway", "trigger.whatsapp", "trigger.telegram"), _exec_trigger_webhook),
-	"agent.run": _exec_agent_run,
-	"tool.call": _exec_tool_call,
-	"router.llm": _exec_router_llm,
-	"router.decision": _exec_router_decision,
-	"split": _exec_split,
-	"human.approval": _exec_human_approval,
-	"condition": _exec_condition,
-	"transform": _exec_transform,
-	"foreach": _exec_foreach,
-	"validate": _exec_validate,
-	"output": _exec_output,
-	"state.get": _exec_state_get,
-	"state.set": _exec_state_set,
-	"state.delete": _exec_state_delete,
-	"doc.create": _exec_doc_create,
-	"code.run": _exec_code_run,
-	"wait": exec_wait,
-	"stop": _exec_stop,
-	"member.set": _exec_member_set,
-	"send.message": _exec_send_message,
-	"doc.get": _exec_doc_get,
-	"doc.update": _exec_doc_update,
-	"flow.call": _exec_flow_call,
-	"knowledge.search": _exec_knowledge_search,
-	"handoff": _exec_handoff,
-}
+_NODE_EXECUTORS: dict = {}
+
+
+def register_executor(node_type: str, executor) -> None:
+	"""Register the executor for a built-in node type.
+
+	This is the seam new built-in node types plug into: one call per type, in this module.
+	Registration order is the order of :data:`_NODE_TYPES`.
+	"""
+	_NODE_EXECUTORS[node_type] = executor
+
+
+register_executor("trigger.webhook", _exec_trigger_webhook)
+register_executor("trigger.schedule", _exec_trigger_schedule)
+register_executor("trigger.unset", _exec_trigger_unset)
+register_executor("trigger.doc-event", _exec_trigger_doc_event)
+for _node_type in ("trigger.gateway", "trigger.whatsapp", "trigger.telegram"):
+	register_executor(_node_type, _exec_trigger_webhook)
+del _node_type
+register_executor("agent.run", _exec_agent_run)
+register_executor("tool.call", _exec_tool_call)
+register_executor("router.llm", _exec_router_llm)
+register_executor("router.decision", _exec_router_decision)
+register_executor("split", _exec_split)
+register_executor("human.approval", _exec_human_approval)
+register_executor("condition", _exec_condition)
+register_executor("transform", _exec_transform)
+register_executor("foreach", _exec_foreach)
+register_executor("parallel", _exec_parallel)
+register_executor("validate", _exec_validate)
+register_executor("output", _exec_output)
+register_executor("state.get", _exec_state_get)
+register_executor("state.set", _exec_state_set)
+register_executor("state.delete", _exec_state_delete)
+register_executor("doc.create", _exec_doc_create)
+register_executor("code.run", _exec_code_run)
+register_executor("wait", exec_wait)
+register_executor("stop", _exec_stop)
+register_executor("member.set", _exec_member_set)
+register_executor("send.message", _exec_send_message)
+register_executor("doc.get", _exec_doc_get)
+register_executor("doc.update", _exec_doc_update)
+register_executor("flow.call", _exec_flow_call)
+register_executor("knowledge.search", _exec_knowledge_search)
+register_executor("handoff", _exec_handoff)
+register_executor("llm.extract", _exec_llm_extract)
+
+#: The executors a parallel branch may call on a worker thread (see ``huf/ai/flow/parallel/safety.py``).
+_PURE_EXECUTORS = {"transform": _exec_transform, "condition": _exec_condition, "validate": _exec_validate}
 
 _NODE_TYPES = tuple(_NODE_EXECUTORS)
 

@@ -52,9 +52,9 @@ export function SourceCard(props: SourceCardProps) {
   return (
     <BaseCard onClick={onOpen} className="flex flex-col p-5 gap-3">
       <div className="flex items-start justify-between gap-2">
-        <h3 className="min-w-0 truncate text-body-text font-semibold" title={source.source_name || source.name}>
+        <h2 className="min-w-0 truncate text-body-text font-semibold" title={source.source_name || source.name}>
           {source.source_name || source.name}
-        </h3>
+        </h2>
         <Badge variant={HEALTH_BADGE[health]} size="sm" title={HEALTH_HINT[health]}>{HEALTH_LABEL[health]}</Badge>
       </div>
       <div className="space-y-0.5 text-sm text-steel">

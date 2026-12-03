@@ -17,8 +17,10 @@ from typing import Any
 import frappe
 from frappe import _
 
+from huf.ai.knowledge.filters import FilterCapabilities
+
 from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
-from .llamaindex_base import LLAMAINDEX_AVAILABLE, LlamaIndexBackend
+from .llamaindex_base import COMPARISON_OPERATORS, LLAMAINDEX_AVAILABLE, LlamaIndexBackend
 
 # 0.5 scored 12/24 paraphrase top-1 on the hybrid eval; 0.7 to 0.9 scored 21-22/24 (vector-only 22/24).
 DEFAULT_HYBRID_ALPHA = 0.75
@@ -48,6 +50,11 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 	"""
 
 	_backend_type = "weaviate"
+	# The LlamaIndex Weaviate adapter has no IN/NIN: they are expanded to OR(eq)/AND(ne).
+	_emulate_in_filters = True
+	_filter_capabilities = FilterCapabilities(
+		operators=COMPARISON_OPERATORS, supports_or=True, typed_numeric=True,
+	)
 
 	def __init__(self):
 		super().__init__()
@@ -198,16 +205,8 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 			**(chunk.get("metadata") or {}),
 		}
 
-	def _build_search_filters(self, filters: dict[str, Any] | None) -> Any:
-		from llama_index.core.vector_stores.types import ExactMatchFilter, MetadataFilters
-
-		llama_filters = [
-			ExactMatchFilter(key="site_name", value=frappe.local.site),
-			ExactMatchFilter(key="knowledge_source", value=self.knowledge_source),
-		]
-		if filters:
-			llama_filters.extend(ExactMatchFilter(key=key, value=value) for key, value in filters.items())
-		return MetadataFilters(filters=llama_filters)
+	def _mandatory_scope_pairs(self) -> list[tuple[str, Any]]:
+		return [("site_name", frappe.local.site), ("knowledge_source", self.knowledge_source)]
 
 	def _scope_filter(self, input_id: str | None = None) -> Any:
 		"""Build a Weaviate where-filter scoped to site + source (+ input)."""
@@ -230,12 +229,7 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 			frappe.logger().warning(f"Weaviate count failed for {self.knowledge_source}: {exc!s}")
 			return 0
 
-	def search(
-		self,
-		query: str,
-		top_k: int = 5,
-		filters: dict[str, Any] | None = None,
-	) -> list[ChunkResult]:
+	def _execute_search(self, query: str, top_k: int, llama_filters: Any) -> list[ChunkResult]:
 		"""Search chunks; uses Weaviate hybrid (vector + BM25) when enabled.
 
 		The default path delegates to :class:`LlamaIndexBackend`, which issues a
@@ -244,7 +238,7 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 		``weaviate_hybrid_alpha``.
 		"""
 		if not self.config.get("hybrid_search"):
-			return super().search(query, top_k=top_k, filters=filters)
+			return super()._execute_search(query, top_k, llama_filters)
 
 		if not query or not query.strip():
 			return []
@@ -271,7 +265,6 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 			"alpha": float(self.config.get("weaviate_hybrid_alpha") or DEFAULT_HYBRID_ALPHA),
 		}
 
-		llama_filters = self._build_search_filters(filters)
 		if llama_filters:
 			query_kwargs["filters"] = llama_filters
 

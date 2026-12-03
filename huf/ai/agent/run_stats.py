@@ -11,12 +11,16 @@ import frappe
 from huf.ai.providers.cost_source import resolve_cost_source  # noqa: F401  (re-export)
 
 
+# Run kinds that are not real user runs and must not move the agent header counts.
+EXCLUDED_RUN_KINDS = ("draft_test", "eval")
+
+
 def live_run_stats(agent_name: str) -> tuple[int, object]:
-	"""(count, newest timestamp) of the agent's real runs, excluding draft tests."""
+	"""(count, newest timestamp) of the agent's real runs, excluding draft tests and eval runs."""
 	rows = frappe.db.sql(
 		"""select count(*), max(coalesce(start_time, creation)) from `tabAgent Run`
-		where agent=%s and coalesce(run_kind, '') != 'draft_test'""",
-		(agent_name,),
+		where agent=%s and coalesce(run_kind, '') not in %s""",
+		(agent_name, EXCLUDED_RUN_KINDS),
 	)
 	count, newest = rows[0] if rows else (0, None)
 	return int(count or 0), newest
