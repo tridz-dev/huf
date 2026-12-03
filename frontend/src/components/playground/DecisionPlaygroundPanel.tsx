@@ -22,6 +22,8 @@ import {
   newPolicyDefinition,
   type PolicyDefinition,
 } from '@/components/decision/QuestionBuilder';
+import { DecisionCompareView } from '@/components/playground/compare/DecisionCompareView';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { RuntimeDisabledBanner } from '@/components/decision/RuntimeDisabledBanner';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
@@ -40,6 +42,7 @@ interface DecisionPlaygroundPanelProps {
 }
 
 type PolicyMode = 'published' | 'adhoc';
+type PanelMode = 'decision' | 'compare';
 
 interface DecisionCandidate {
   id: string;
@@ -52,6 +55,9 @@ export function DecisionPlaygroundPanel({ runRequest, onRunningChange }: Decisio
   const { hasCapability } = usePermissions();
   const isAdmin = hasCapability('decision.admin');
   const canAuthor = hasCapability('decision.author');
+
+  // Panel mode (decision vs compare)
+  const [panelMode, setPanelMode] = useState<PanelMode>('decision');
 
   // Models and deployments
   const [models, setModels] = useState<DecisionModel[]>([]);
@@ -236,6 +242,19 @@ export function DecisionPlaygroundPanel({ runRequest, onRunningChange }: Decisio
       <div className="px-5 pt-[18px] empty:hidden">
         <RuntimeDisabledBanner />
       </div>
+      {/* Mode Tabs */}
+      <div className="border-b border-line px-5 pt-4">
+        <Tabs value={panelMode} onValueChange={(value) => setPanelMode(value as PanelMode)}>
+          <TabsList className="grid w-full grid-cols-2 max-w-xs">
+            <TabsTrigger value="decision">Decision</TabsTrigger>
+            <TabsTrigger value="compare">Compare</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </div>
+
+      {/* Decision Mode */}
+      {panelMode === 'decision' && (
+        <>
       {/* Config strip -- same cell pattern as the Playground tab's ConfigStrip */}
       <div className="px-5 pt-[18px]">
         <div
@@ -419,6 +438,11 @@ export function DecisionPlaygroundPanel({ runRequest, onRunningChange }: Decisio
 
         <DecisionResultPanel running={resultLoading} result={result} isAdmin={isAdmin} />
       </div>
+        </>
+      )}
+
+      {/* Compare Mode */}
+      {panelMode === 'compare' && <DecisionCompareView running={resultLoading} />}
     </div>
   );
 }

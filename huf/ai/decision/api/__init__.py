@@ -36,3 +36,9 @@ from huf.ai.decision.api.run import (  # noqa: F401
 )
 from huf.ai.decision.api.stats import get_binding_stats  # noqa: F401
 from huf.ai.decision.api.setup import get_setup_catalog, setup_deployment, test_deployment  # noqa: F401
+from huf.ai.decision.api.evaluation import (  # noqa: F401
+	get_followed_advice,
+	get_policy_metrics,
+	get_shadow_agreement,
+	replay_policy,
+)
