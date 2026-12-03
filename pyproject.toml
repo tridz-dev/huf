@@ -78,6 +78,12 @@ search-engines = [
     "elasticsearch>=8.13,<9",
     "opensearch-py>=2.4,<4",
 ]
+# Couchbase vector backend (huf/ai/knowledge/backends/couchbase_backend). Imported lazily; the backend
+# raises an install hint when the packages are missing.
+couchbase = [
+    "couchbase>=4.2,<5",
+    "llama-index-vector-stores-couchbase>=0.5",
+]
 # Realtime voice sidecar (huf/ai/voice/sidecar/app.py). Deliberately optional:
 # the sidecar is a standalone ASGI process an operator opts into running, not
 # something a normal huf install under gunicorn needs. Install with
