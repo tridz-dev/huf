@@ -32,6 +32,8 @@ export interface ComboboxProps {
    * assistive tech cannot pair the two.
    */
   id?: string;
+  /** Stable hook for end-to-end tests; rendered as data-testid on the trigger. */
+  testId?: string;
   options: ComboboxOption[];
   value?: string;
   onValueChange?: (value: string) => void;
@@ -43,10 +45,16 @@ export interface ComboboxProps {
   onSearchChange?: (search: string) => void;
   shouldFilter?: boolean;
   className?: string;
+  /** Trigger height token: sm/default/lg = 30/34/38px, same as Input. */
+  size?: 'default' | 'sm' | 'lg';
+  /** Optional controlled open state. Uncontrolled when omitted. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
 export function Combobox({
   id,
+  testId,
   options,
   value,
 
@@ -59,8 +67,17 @@ export function Combobox({
   onSearchChange,
   shouldFilter,
   className,
+  size = 'default',
+  open: openProp,
+  onOpenChange,
 }: ComboboxProps) {
-  const [open, setOpen] = React.useState(false);
+  const [internalOpen, setInternalOpen] = React.useState(false);
+  const isControlled = openProp !== undefined;
+  const open = isControlled ? openProp : internalOpen;
+  const setOpen = (next: boolean) => {
+    if (!isControlled) setInternalOpen(next);
+    onOpenChange?.(next);
+  };
 
   const selectedOption = options.find((option) => option.value === value);
   const href = value && linkTo ? linkTo(value) : undefined;
@@ -71,10 +88,12 @@ export function Combobox({
       <PopoverTrigger asChild>
         <Button
           id={id}
+          data-testid={testId}
           variant="outline"
+          size={size}
           role="combobox"
           aria-expanded={open}
-          className={cn('h-9 w-full justify-between bg-transparent px-3 py-2 font-normal', className)}
+          className={cn('w-full justify-between bg-transparent font-normal', className)}
           disabled={disabled}
         >
           {selectedOption ? (
@@ -98,6 +117,8 @@ export function Combobox({
                 <CommandItem
                   key={option.value}
                   value={option.value}
+                  keywords={[option.label, ...(option.subtitle ? [option.subtitle] : [])]}
+                  data-testid={testId ? `${testId}-option-${option.value}` : undefined}
                   onSelect={() => {
                    if (option.action) {
                      option.action();

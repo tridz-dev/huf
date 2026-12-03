@@ -71,17 +71,28 @@ graph-level problem), a field path, and a human message -- never a bare boolean.
 
 from __future__ import annotations
 
-import dataclasses
-import json
-import os
 import re
 from collections.abc import Iterator
 from typing import Any
 
-from jsonschema import Draft202012Validator
 
 from huf.ai.graph import transforms
 from huf.ai.graph.expressions import ExpressionError, parse_expression
+from huf.ai.graph.validation import step_checks
+from huf.ai.graph.validation.parallel_checks import check_parallel_mode, check_parallel_nodes
+from huf.ai.graph.checks.flow_step_checks import _check_app_trigger_on_error, _check_split_weights
+from huf.ai.graph.validation.result import GraphValidationError, ValidationError, ValidationResult
+from huf.ai.graph.validation.schema_stage import (  # noqa: F401 -- re-exported: other modules import these from here
+	GRAPH_IR_SCHEMA,
+	MODE_DRAFT,
+	MODE_PUBLISH,
+	_PROFILE_SCHEMA_DEF,
+	_check_schema,
+	_field_from_path,
+	_leaf_message,
+	_node_defs_by_type,
+	_node_id_from_path,
+)
 from huf.ai.graph.permissions import (
 	ToolClassifier,
 	compute_static_envelope,
@@ -101,15 +112,6 @@ from huf.ai.graph.permissions import (
 # --------------------------------------------------------------------------------------
 
 
-# The Graph IR schema is the contract shared by the validator, the Agent Procedure DocType and
-# Flow. It lives beside this module as a data file so there is exactly ONE copy in the app -- an
-# embedded literal here would be a second copy of the contract, free to drift from the first.
-_SCHEMA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "graph_ir.schema.json")
-
-with open(_SCHEMA_PATH, encoding="utf-8") as _f:
-	GRAPH_IR_SCHEMA: dict = json.load(_f)
-
-
 # --------------------------------------------------------------------------------------
 # Profile node-type allow-lists (spec/graph-ir.md section 1, PLAN.md I4)
 # --------------------------------------------------------------------------------------
@@ -122,24 +124,34 @@ FLOW_ONLY_NODE_TYPES: frozenset[str] = frozenset(
 	{
 		"agent.run",
 		"router.llm",
+		"router.decision",
 		"human.approval",
 		"trigger.webhook",
 		"trigger.schedule",
 		"trigger.doc-event",
+		"trigger.unset",
+		"trigger.app",
+		"state.get",
+		"state.set",
+		"state.delete",
+		"doc.create",
+		"code.run",
+		"wait", "stop", "doc.get", "doc.update", "flow.call", "member.set", "send.message", "split",
+		"knowledge.search", "handoff", "llm.extract",
 	}
-)
+) | {"trigger.gateway", "trigger.whatsapp", "trigger.telegram"}  # chat triggers: huf/ai/flow/gateways
 
-FLOW_NODE_TYPES: frozenset[str] = PROCEDURE_NODE_TYPES | FLOW_ONLY_NODE_TYPES
+# ``parallel`` is not in the static Flow set: a Flow may use it only while ``Agent Settings.flow_parallel_enabled`` is
+# on (T05-PR2), which :func:`get_flow_node_types` adds at validation time. Flag off, every Flow behaves as before.
+FLOW_NODE_TYPES: frozenset[str] = (PROCEDURE_NODE_TYPES - {"parallel"}) | FLOW_ONLY_NODE_TYPES
 
-_PROFILE_NODE_TYPES: dict[str, frozenset[str]] = {
-	"procedure": PROCEDURE_NODE_TYPES,
-	"flow": FLOW_NODE_TYPES,
-}
+def get_flow_node_types() -> frozenset[str]:
+	"""Built-in Flow step types plus those installed apps register through the ``huf_flow_nodes`` hook."""
+	types = FLOW_NODE_TYPES | step_checks.registered_node_types()
+	from huf.ai.flow.parallel.safety import parallel_enabled
 
-_PROFILE_SCHEMA_DEF: dict[str, str] = {
-	"procedure": "ProcedureGraph",
-	"flow": "FlowGraph",
-}
+	return types | {"parallel"} if parallel_enabled() else types
+
 
 # Policy ceilings for contract.limits (requirement 6: "within policy", not merely "present").
 # The schema only enforces open-ended minimums (e.g. max_nodes >= 1); these are T-24's own
@@ -162,61 +174,10 @@ _REFERENCE_ROOT_RE = re.compile(r"^(input|trigger|row|foreach\.(?:item|index)|[a
 
 
 # --------------------------------------------------------------------------------------
-# Result types -- every rejection is a specific, actionable reason, never a bare boolean.
-# --------------------------------------------------------------------------------------
-
-
-@dataclasses.dataclass(frozen=True)
-class ValidationError:
-	"""One specific, actionable reason a graph was rejected.
-
-	``node_id`` is ``None`` for a graph-level problem (e.g. a missing ``contract``).
-	``field`` is a dotted/indexed path relative to the node (or the graph root when
-	``node_id`` is ``None``), e.g. ``"config.tool_id"`` or ``"contract.limits.max_rows"``.
-	"""
-
-	code: str
-	node_id: str | None
-	field: str | None
-	message: str
-
-	def __str__(self) -> str:  # pragma: no cover -- convenience only
-		where = self.node_id or "<graph>"
-		if self.field:
-			where = f"{where}.{self.field}"
-		return f"[{self.code}] {where}: {self.message}"
-
-
-@dataclasses.dataclass(frozen=True)
-class ValidationResult:
-	"""Outcome of :func:`validate_graph`. ``envelope`` is populated only when ``ok`` is true --
-	a graph that fails validation never gets a derived permission envelope, since deriving one
-	from a structurally broken document would itself be a claim this module cannot stand behind.
-	"""
-
-	ok: bool
-	profile: str
-	errors: tuple[ValidationError, ...] = ()
-	envelope: dict | None = None
-
-	def raise_if_invalid(self) -> None:
-		if not self.ok:
-			raise GraphValidationError(self)
-
-
-class GraphValidationError(Exception):
-	"""Raised by :meth:`ValidationResult.raise_if_invalid`. Carries the full result, including
-	every :class:`ValidationError`, not just the first -- a caller that only wants "did it pass"
-	can catch this and stop; a caller building a review UI can read ``.result.errors``."""
-
-	def __init__(self, result: ValidationResult):
-		self.result = result
-		super().__init__("; ".join(str(err) for err in result.errors) or "graph validation failed")
-
-
-# --------------------------------------------------------------------------------------
 # Entry point
 # --------------------------------------------------------------------------------------
+
+
 
 
 def validate_graph(
@@ -224,6 +185,7 @@ def validate_graph(
 	profile: str,
 	*,
 	classify_tool: ToolClassifier = default_tool_classifier,
+	mode: str = MODE_PUBLISH,
 ) -> ValidationResult:
 	"""Validate ``graph`` against ``profile`` ("procedure" or "flow"). See module docstring for
 	the full check list. Returns a :class:`ValidationResult`; never raises for an invalid graph
@@ -255,7 +217,8 @@ def validate_graph(
 			errors=(ValidationError("NOT_AN_OBJECT", None, None, "graph document must be a JSON object"),),
 		)
 
-	schema_errors = _check_schema(graph, profile)
+	draft = mode == MODE_DRAFT
+	schema_errors = _check_schema(graph, profile, draft=draft)
 	if schema_errors:
 		# A schema-invalid document cannot be trusted for any further structural analysis
 		# (missing "nodes", non-dict nodes, non-string ids, ...) -- fail closed immediately.
@@ -267,9 +230,20 @@ def validate_graph(
 	errors: list[ValidationError] = []
 	errors.extend(_check_profile_node_types(nodes, profile))
 	errors.extend(_check_control_flow_targets(graph, nodes_by_id))
+	errors.extend(_check_split_weights(nodes))
+	if draft:
+		# A half-built flow may have loose steps, loops of links, unfinished values and tools whose closure is not
+		# known yet; those are reported as things to finish (see huf.ai.graph.validation.flow_validation), not as a
+		# reason to refuse the save.
+		errors.extend(_check_limits_policy(graph))
+		return ValidationResult(ok=not errors, profile=profile, errors=tuple(errors))
 	errors.extend(_check_reachability(graph, nodes_by_id))
+	errors.extend(_check_app_trigger_on_error(nodes))
 	errors.extend(_check_acyclic(graph, nodes_by_id))
-	errors.extend(_check_tool_ids_literal(nodes))
+	errors.extend(check_parallel_nodes(nodes, nodes_by_id))
+	errors.extend(check_parallel_mode(nodes, nodes_by_id, profile))
+	errors.extend(step_checks.check_tool_ids_literal(nodes))
+	errors.extend(step_checks.check_app_node_validators(nodes, profile))
 	errors.extend(_check_transform_ops(nodes))
 	errors.extend(_check_expressions(graph, nodes))
 	errors.extend(_check_references(nodes_by_id))
@@ -305,89 +279,12 @@ def validate_flow_graph(graph: dict, **kwargs: Any) -> ValidationResult:
 
 
 # --------------------------------------------------------------------------------------
-# 1. Schema conformance
-# --------------------------------------------------------------------------------------
-
-
-def _check_schema(graph: dict, profile: str) -> list[ValidationError]:
-	def_name = _PROFILE_SCHEMA_DEF[profile]
-	subschema = {"$defs": GRAPH_IR_SCHEMA["$defs"], "$ref": f"#/$defs/{def_name}"}
-	validator = Draft202012Validator(subschema)
-	errors: list[ValidationError] = []
-	for err in sorted(validator.iter_errors(graph), key=lambda e: [str(p) for p in e.path]):
-		path = list(err.path)
-		errors.append(
-			ValidationError(
-				code="SCHEMA",
-				node_id=_node_id_from_path(graph, path),
-				field=_field_from_path(path),
-				message=_describe_schema_error(err),
-			)
-		)
-	return errors
-
-
-def _describe_schema_error(err) -> str:
-	"""jsonschema's ``oneOf``/``anyOf`` failures report only "not valid under any schema" at the
-	top level, with the actually-useful detail buried in ``.context``. Recurse into the deepest
-	(most specific) sub-error so the message names the real problem (e.g. "'tool_id' is not of
-	type 'string'") instead of the generic wrapper.
-	"""
-	if err.context:
-		best = max(err.context, key=lambda sub: len(list(sub.absolute_path)))
-		return _describe_schema_error(best)
-	return err.message
-
-
-def _node_id_from_path(graph: dict, path: list) -> str | None:
-	if len(path) >= 2 and path[0] == "nodes" and isinstance(path[1], int):
-		nodes = graph.get("nodes") or []
-		idx = path[1]
-		if 0 <= idx < len(nodes) and isinstance(nodes[idx], dict):
-			return nodes[idx].get("id") or f"nodes[{idx}]"
-	return None
-
-
-def _field_from_path(path: list) -> str | None:
-	if len(path) > 2 and path[0] == "nodes":
-		return ".".join(str(p) for p in path[2:])
-	if path:
-		return ".".join(str(p) for p in path)
-	return None
-
-
-# --------------------------------------------------------------------------------------
 # 2 / 3. Static tool closure + profile enforcement (defence in depth on top of the schema)
 # --------------------------------------------------------------------------------------
 
 
-def _check_tool_ids_literal(nodes: list[dict]) -> list[ValidationError]:
-	"""Reconfirms I3 with a dedicated message. The schema already makes this structurally
-	impossible to violate (``config.tool_id`` is ``$defs/ToolId``, a plain string, never a
-	``$defs/Reference`` -- see spec/graph-ir.md section 6), so this only ever fires if a future
-	schema change accidentally widens ``ToolId``; it exists so that regression shows up as this
-	module's own named check rather than a silent schema-only pass.
-	"""
-	errors = []
-	for node in nodes:
-		if not isinstance(node, dict) or node.get("type") != "tool.call":
-			continue
-		tool_id = (node.get("config") or {}).get("tool_id")
-		if not isinstance(tool_id, str) or not tool_id:
-			errors.append(
-				ValidationError(
-					"DYNAMIC_TOOL_DISPATCH",
-					node.get("id"),
-					"config.tool_id",
-					f"tool_id must be a literal string known at validation time, got {tool_id!r} "
-					"-- dynamic tool dispatch is forbidden (I3)",
-				)
-			)
-	return errors
-
-
 def _check_profile_node_types(nodes: list[dict], profile: str) -> list[ValidationError]:
-	allowed = _PROFILE_NODE_TYPES[profile]
+	allowed = get_flow_node_types() if profile == "flow" else PROCEDURE_NODE_TYPES
 	errors = []
 	for node in nodes:
 		if not isinstance(node, dict):
@@ -432,7 +329,8 @@ def _control_flow_targets(node: dict) -> list[tuple[str, str | None]]:
 	if ntype == "condition":
 		targets.append(("config.on_true", config.get("on_true")))
 		targets.append(("config.on_false", config.get("on_false")))
-	elif ntype == "router.llm":
+		targets.append(("config.fallback_next", config.get("fallback_next")))
+	elif ntype in {"router.llm", "router.decision", "split"}:
 		for i, option in enumerate(config.get("options", []) or []):
 			if isinstance(option, dict):
 				targets.append((f"config.options[{i}].node_id", option.get("node_id")))
@@ -441,6 +339,10 @@ def _control_flow_targets(node: dict) -> list[tuple[str, str | None]]:
 		targets.append(("config.approve_next", config.get("approve_next")))
 		targets.append(("config.reject_next", config.get("reject_next")))
 		targets.append(("config.timeout_next", config.get("timeout_next")))
+	elif ntype == "handoff":
+		targets.append(("config.timeout_next", config.get("timeout_next")))
+	elif ntype == "wait":
+		targets.append(("config.resume.timeout_next", (config.get("resume") or {}).get("timeout_next")))
 	elif ntype == "foreach":
 		for i, body_id in enumerate(config.get("body", []) or []):
 			targets.append((f"config.body[{i}]", body_id))
@@ -499,6 +401,8 @@ def _check_control_flow_targets(graph: dict, nodes_by_id: dict[str, dict]) -> li
 						f"{field} points at node id {target!r}, which does not exist in this graph",
 					)
 				)
+
+	errors.extend(step_checks.check_error_handler_target(graph, nodes_by_id))
 
 	for root in _entry_roots(graph):
 		if root not in nodes_by_id:
