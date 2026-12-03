@@ -52,6 +52,7 @@ dependencies = [
     "serpapi",
     "youtube-transcript-api",
     "paramiko>=3.4.0",
+    "rapidocr-pdf",
     # Google Chat gateway adapter (huf/ai/gateway_adapters/google_chat.py):
     # verifies inbound Bearer JWTs against Google's published certs, and
     # mints an OAuth2 access token from a service account key for

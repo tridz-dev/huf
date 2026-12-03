@@ -303,6 +303,9 @@ doc_events = {
     "Knowledge Input": {
         "on_trash": "huf.ai.knowledge.hooks.on_knowledge_input_deleted",
     },
+    "File": {
+        "after_insert": "huf.ai.handlers.ocr_local.process_file_upload",
+    },
     "Agent Message": {
         "after_insert": "huf.ai.artifact_extraction.on_agent_message_change",
         "on_update": "huf.ai.artifact_extraction.on_agent_message_change",
