@@ -1,3 +1,4 @@
+import json
 import sys
 import tempfile
 import unittest
@@ -95,6 +96,56 @@ class CoreBoundaryTests(unittest.TestCase):
         self.assertEqual(self.run_guard("--update"), 1)
         self.assertEqual(self.run_guard("--update", "--force"), 0)
         self.assertEqual(self.run_guard(), 0)
+
+    def run_captured(self, *extra):
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = self.run_guard(*extra)
+        return code, buf.getvalue()
+
+    def test_new_violation_fails_and_is_named(self):
+        write(self.root, "huf/ai/a.py", "import huf.ai.whatsapp\n")
+        self.run_guard("--update")
+        write(self.root, "huf/ai/new.py", "import huf.ai.solutions\n")
+        code, out = self.run_captured()
+        self.assertEqual(code, 1)
+        self.assertIn("huf/ai/new.py -> huf.ai.solutions", out)
+        self.assertNotIn("huf/ai/a.py", out)
+
+    def test_baselined_violation_passes(self):
+        write(self.root, "huf/ai/a.py", "import huf.ai.whatsapp\n")
+        self.run_guard("--update")
+        code, out = self.run_captured()
+        self.assertEqual(code, 0)
+        self.assertNotIn("stale", out)
+
+    def test_removed_violation_prints_stale_note(self):
+        write(self.root, "huf/ai/a.py", "import huf.ai.whatsapp\n")
+        self.run_guard("--update")
+        write(self.root, "huf/ai/a.py", "")
+        code, out = self.run_captured()
+        self.assertEqual(code, 0)
+        self.assertIn("stale baseline entry", out)
+        self.assertIn("huf/ai/a.py -> huf.ai.whatsapp", out)
+
+    def test_baseline_regeneration_is_deterministic_and_has_no_line_numbers(self):
+        write(self.root, "huf/ai/b.py", "x = 1\n\n\nimport huf.ai.solutions\n")
+        write(self.root, "huf/ai/a.py", "import huf.ai.whatsapp\n")
+        self.run_guard("--update")
+        first = self.baseline.read_text()
+        write(self.root, "huf/ai/b.py", "x = 1\nimport huf.ai.solutions\n")
+        self.run_guard("--update", "--force")
+        self.assertEqual(first, self.baseline.read_text())
+        edges = json.loads(first)["edges"]
+        self.assertEqual(edges, sorted(edges))
+
+    def test_strict_mode_ignores_baseline(self):
+        write(self.root, "huf/ai/a.py", "import huf.ai.whatsapp\n")
+        self.run_guard("--update")
+        self.assertEqual(self.run_guard(), 0)
+        self.assertEqual(self.run_guard("--strict"), 1)
 
     def test_missing_baseline_fails(self):
         self.assertEqual(self.run_guard(), 1)
