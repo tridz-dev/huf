@@ -229,4 +229,35 @@ describe('ChatMessageList older-page recovery', () => {
     const currentState = [...hookSnapshots].reverse().find((snapshot) => snapshot.ids.includes('message-b'));
     expect(currentState?.ids).toEqual(['message-b']);
   });
+  it('ignores an older-page rejection after opening a blank chat', async () => {
+    let rejectPage!: (error: Error) => void;
+    getConversationMessages
+      .mockResolvedValueOnce({ data: [recentMessage], hasMore: true })
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectPage = reject; }));
+    const view = renderChat();
+    await screen.findByText('Recent persisted message');
+    await waitFor(() => expect(observers.some((observer) => !observer.disconnected)).toBe(true));
+    await act(async () => observers.find((observer) => !observer.disconnected)!.trigger());
+    await waitFor(() => expect(getConversationMessages).toHaveBeenCalledTimes(2));
+
+    view.rerender(<MemoryRouter><ChatMessageList chatId={null} /></MemoryRouter>);
+    await act(async () => rejectPage(new Error('obsolete page failure')));
+    expect(screen.queryByText('Failed to load messages')).toBeNull();
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it('does not repeat the previous conversation’s error toast on navigation', async () => {
+    getConversationMessages
+      .mockRejectedValueOnce(new Error('chat one unavailable'))
+      .mockResolvedValueOnce({ data: [{ ...recentMessage, conversation: 'chat-2' }], hasMore: false });
+    const view = renderChat();
+    await screen.findByText('chat one unavailable');
+    expect(toastError).toHaveBeenCalledTimes(1);
+
+    view.rerender(<MemoryRouter><ChatMessageList chatId="chat-2" /></MemoryRouter>);
+    await screen.findByText('Recent persisted message');
+    expect(screen.queryByText('chat one unavailable')).toBeNull();
+    expect(toastError).toHaveBeenCalledTimes(1);
+  });
+
 });
