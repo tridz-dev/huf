@@ -16,14 +16,16 @@ class TestKnowledgeInputWiring(unittest.TestCase):
 		doc = _doc()
 		order = []
 		with (
+			patch.object(ki.KnowledgeInput, "validate_source_writable", lambda self: order.append("writable")),
 			patch.object(ki.KnowledgeInput, "validate_input", lambda self: order.append("validate_input")),
+			patch.object(ki.KnowledgeInput, "validate_metadata", lambda self: order.append("metadata")),
 			patch.object(ki.KnowledgeInput, "compute_source_hash", lambda self: order.append("hash")),
 			patch.object(ki.KnowledgeInput, "check_duplicate", lambda self: order.append("duplicate")),
 			patch.object(ki, "mark_updating", lambda d: order.append(("mark_updating", d))),
 		):
 			doc.validate()
-		self.assertEqual(order[:3], ["validate_input", "hash", "duplicate"])
-		self.assertEqual(order[3], ("mark_updating", doc))
+		self.assertEqual(order[:5], ["writable", "validate_input", "metadata", "hash", "duplicate"])
+		self.assertEqual(order[5], ("mark_updating", doc))
 
 	def test_on_update_hands_the_document_to_queue_if_edited(self):
 		doc = _doc()

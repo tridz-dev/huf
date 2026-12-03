@@ -83,12 +83,19 @@ class World:
 	def run(self):
 		self.job = r.JobStatus.STARTED
 		extracted = types.SimpleNamespace(text=self.row["text"], character_count=3, title="t", metadata={})
+		pdoc = types.SimpleNamespace(character_count=3, trace=[])
 		with patch.object(indexer, "frappe", self.fake), patch.object(r, "frappe", self.fake), patch.object(
 			indexer, "_extract_text", lambda d: extracted
 		), patch.object(indexer, "get_backend", lambda kt: lambda: self.backend), patch.object(
 			indexer, "_build_backend_config", lambda s: {}
 		), patch.object(
-			indexer, "chunk_text", lambda **k: [types.SimpleNamespace(chunk_index=0, text="x", char_start=0, char_end=1)]
+			indexer, "_scan_before_extract", lambda d: None
+		), patch.object(
+			indexer, "_run_ingestion_pipeline", lambda d, s: (pdoc, "hash")
+		), patch.object(
+			indexer, "_build_chunk_data", lambda d, p: [{"text": "x", "chunk_index": 0}]
+		), patch.object(
+			indexer, "_write_parents", lambda *a: None
 		), patch.object(
 			indexer, "update_source_stats"
 		), patch.object(indexer, "now_datetime", lambda: 0), patch.object(indexer, "record_embedding_usage", create=True), patch.object(
