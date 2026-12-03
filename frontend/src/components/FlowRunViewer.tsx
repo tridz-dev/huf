@@ -19,6 +19,7 @@ import { runHeadline, startedLine } from '@/lib/flow-run/story/headline';
 import { useFlowRunIdentity } from '@/hooks/flow/useFlowRunIdentity';
 import { useUser } from '@/contexts/UserContext';
 import { useFlowPermissions } from '@/hooks/flow/useFlowPermissions';
+import { RunInspectButton } from './flow/debug/RunInspectButton';
 import { RunDecisionBar } from './flow/decision/RunDecisionBar';
 import { useViewport } from '@/lib/ui/responsive';
 import { OutcomeChip, RunStatusPill, TestRunChip } from './flow/run/RunStatusBits';
@@ -219,6 +220,9 @@ export function FlowRunViewer({ runId, onClose, onBack }: FlowRunViewerProps) {
                                 {run.outcome && <OutcomeChip outcome={run.outcome} />}
                                 {run.run_mode === 'Test' && <TestRunChip label="Test run" testId="flow-run-test-pill" />}
                             </div>
+                            {run.run_mode === 'Test' && run.flow_id && canManage && (
+                                <div className="mt-2"><RunInspectButton flowId={run.flow_id} flowRunId={run.flow_run_id} /></div>
+                            )}
                             <h2 className="mt-2 text-lg font-semibold leading-snug text-ink" data-testid="flow-run-headline-text">{headline.headline}</h2>
                             {headline.sub && <p className="mt-0.5 text-sm text-steel" data-testid="flow-run-headline-sub">{headline.sub}</p>}
                         </div>
