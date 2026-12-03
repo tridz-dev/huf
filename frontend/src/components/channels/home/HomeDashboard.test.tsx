@@ -83,7 +83,7 @@ describe('HomeDashboard', () => {
       .mockResolvedValueOnce(status('GW-2', 'Refreshed gateway health'));
     vi.mocked(checkToken)
       .mockImplementationOnce(() => new Promise((resolve) => { finishPrevious = resolve; }))
-      .mockResolvedValueOnce({ ok: false, error: 'Check unavailable' });
+      .mockResolvedValueOnce({ ok: true, data: { success: true } });
     const { rerender } = render(dashboard('GW-1'));
     fireEvent.click(await screen.findByRole('button', { name: 'Check now' }));
     rerender(dashboard('GW-2'));
@@ -91,13 +91,37 @@ describe('HomeDashboard', () => {
     const check = screen.getByRole('button', { name: 'Check now' });
     expect(check).toBeEnabled();
 
-    await act(async () => finishPrevious({ ok: false, error: 'Previous check result' }));
+    await act(async () => finishPrevious({ ok: true, data: { success: true } }));
 
     expect(getSetupStatus).toHaveBeenCalledTimes(2);
     expect(screen.getByText('Current gateway health')).toBeInTheDocument();
     fireEvent.click(check);
     expect(await screen.findByText('Refreshed gateway health')).toBeInTheDocument();
     expect(checkToken).toHaveBeenLastCalledWith('GW-2');
+  });
+
+  it('shows a resolved check failure and keeps the cached health visible', async () => {
+    vi.mocked(checkToken).mockResolvedValueOnce({ ok: false, error: 'Check unavailable' });
+    render(dashboard('GW-1'));
+    const check = await screen.findByRole('button', { name: 'Check now' });
+    fireEvent.click(check);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not check gateway health.');
+    expect(screen.getByText('Boom happened')).toBeVisible();
+    expect(check).toBeEnabled();
+    expect(getSetupStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not refresh after a pending token check settles on unmount', async () => {
+    let finishCheck!: (result: Awaited<ReturnType<typeof checkToken>>) => void;
+    vi.mocked(checkToken).mockImplementationOnce(() => new Promise((resolve) => { finishCheck = resolve; }));
+    const { unmount } = render(dashboard('GW-1'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Check now' }));
+    unmount();
+
+    await act(async () => finishCheck({ ok: true, data: { success: true } }));
+
+    expect(getSetupStatus).toHaveBeenCalledTimes(1);
   });
 
   it('ends loading and shows an error if the current setup request rejects', async () => {

@@ -92,8 +92,13 @@ export function HomeDashboard({ gateway }: { gateway: string }) {
     setChecking(true);
     setError('');
     try {
-      await checkToken(gateway);
-      if (session === healthSession.current) await load(session);
+      const result = await checkToken(gateway);
+      if (session !== healthSession.current) return;
+      if (!result.ok) {
+        setError('Could not check gateway health.');
+        return;
+      }
+      await load(session);
     } catch {
       if (session === healthSession.current) setError('Could not check gateway health.');
     } finally {
