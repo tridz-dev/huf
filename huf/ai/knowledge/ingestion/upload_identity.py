@@ -34,14 +34,20 @@ def is_name_key(external_key: str | None) -> bool:
 	return bool(external_key) and external_key.startswith(NAME_KEY_PREFIX)
 
 
-def adopt_legacy_row(source_name: str, external_key: str, file_ref: str | None) -> str | None:
+def upload_file_ref(entry: str | dict) -> str:
+	return entry["file"] if isinstance(entry, dict) else entry
+
+
+def adopt_legacy_row(
+	source_name: str, external_key: str, file_ref: str | None, client_filename: str | None = None
+) -> str | None:
 	"""Find a pre-rule Upload row for this file name and move it to the name key.
 
 	Returns the row name, or None. Picks the newest row when several legacy
 	rows share the name."""
 	if not is_name_key(external_key) or not file_ref:
 		return None
-	file_name = frappe.db.get_value("File", file_ref, "file_name")
+	file_name = client_filename or frappe.db.get_value("File", file_ref, "file_name")
 	if not file_name:
 		return None
 	rows = frappe.get_all(
