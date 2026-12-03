@@ -49,7 +49,7 @@ describe('WhatsApp template preview', () => {
     });
   });
   it('shows the composer for the installed WhatsApp tool only on its send-template action', () => {
-    render(
+    const { container } = render(
       <TestToolDrawer
         open
         onOpenChange={vi.fn()}
@@ -74,9 +74,19 @@ describe('WhatsApp template preview', () => {
     fireEvent.change(screen.getByLabelText(/^action/i), { target: { value: 'send_template' } });
     expect(screen.getByRole('button', { name: 'Add link ending' })).toBeVisible();
     expect(screen.queryByLabelText(/^button_params/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add parameter' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add link ending' }));
+    fireEvent.change(screen.getByLabelText('Link ending for button 1'), { target: { value: 'audit-link' } });
     fireEvent.change(screen.getByLabelText(/^template name/i), { target: { value: 'audit_order_update' } });
     fireEvent.click(screen.getByRole('button', { name: 'Dry run' }));
     expect(screen.getByText('Payload preview')).toBeVisible();
+    const preview = container.querySelector('pre') ?? document.querySelector('pre');
+    expect(JSON.parse(preview?.textContent ?? '').arguments).toEqual({
+      action: 'send_template',
+      template_name: 'audit_order_update',
+      language_code: 'en_US',
+      button_params: [{ index: 0, sub_type: 'url', text: 'audit-link' }],
+    });
   });
 
 });

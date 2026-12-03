@@ -75,11 +75,12 @@ export function TestToolDrawer({
   const templateFields = isBuiltInWhatsApp
     ? ['template_name', 'language_code', 'parameters', 'header_params', 'button_params']
     : ['template_name', 'language_code', 'parameters'];
+  const hasBodyParameters = argSpecs.some((spec) => spec.name === 'parameters');
   const hasTemplateName = argSpecs.some((spec) => spec.name === 'template_name');
   const isWhatsAppTemplateTool = hasTemplateName && (
     isBuiltInWhatsApp
       ? values.action === 'send_template' && argSpecs.some((spec) => spec.name === 'button_params')
-      : argSpecs.some((spec) => spec.name === 'parameters')
+      : hasBodyParameters
   );
   const genericArgSpecs = isWhatsAppTemplateTool
     ? argSpecs.filter((spec) => !templateFields.includes(spec.name))
@@ -104,7 +105,7 @@ export function TestToolDrawer({
       if (!templateValue.template_name.trim()) {
         return { args, error: 'Missing required argument: template_name' };
       }
-      Object.assign(args, buildTemplateArgs(templateValue));
+      Object.assign(args, buildTemplateArgs(templateValue, hasBodyParameters));
     }
 
     for (const spec of genericArgSpecs) {
@@ -240,7 +241,11 @@ export function TestToolDrawer({
               <SheetDescription className="text-xs uppercase tracking-wide text-steel-soft">
                 Template
               </SheetDescription>
-              <WhatsAppTemplateComposer value={templateValue} onChange={setTemplateValue} />
+              <WhatsAppTemplateComposer
+                value={templateValue}
+                onChange={setTemplateValue}
+                includeBodyParameters={hasBodyParameters}
+              />
             </div>
           )}
 
