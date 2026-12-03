@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
-import { Loader2 } from 'lucide-react';
-import { FilterBar, PageLayout, LoadMoreButton } from '@/components/dashboard';
+import { FileText, Loader2 } from 'lucide-react';
+import { PageFrame } from '@/layouts/PageFrame';
+import { FilterBar, LoadMoreButton, EmptyState } from '@/components/dashboard';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
 import { getArtifacts, type AgentContextArtifactDoc, type ArtifactListParams } from '@/services/agentContextArtifactApi';
@@ -19,19 +20,19 @@ export { AgentContextArtifactsPage };
 export default AgentContextArtifactsPage;
 
 const ARTIFACT_TYPE_OPTIONS = [
-  { label: 'All Types', value: 'all' },
+  { label: 'All types', value: 'all' },
   { label: 'JSON', value: 'JSON' },
   { label: 'File', value: 'File' },
   { label: 'Text', value: 'Text' },
 ];
 
 const VISIBILITY_OPTIONS = [
-  { label: 'All Visibility', value: 'all' },
-  { label: 'User Visible', value: 'user_visible' },
-  { label: 'Model Visible', value: 'model_visible' },
-  { label: 'UI Only', value: 'ui_only' },
-  { label: 'Audit Only', value: 'audit_only' },
-  { label: 'Developer Only', value: 'developer_only' },
+  { label: 'All visibility', value: 'all' },
+  { label: 'User visible', value: 'user_visible' },
+  { label: 'Model visible', value: 'model_visible' },
+  { label: 'UI only', value: 'ui_only' },
+  { label: 'Audit only', value: 'audit_only' },
+  { label: 'Developer only', value: 'developer_only' },
 ];
 
 function AgentContextArtifactsPage() {
@@ -84,8 +85,7 @@ function AgentContextArtifactsPage() {
   );
 
   return (
-    <PageLayout
-      subtitle="Browse context artifacts stored for agent runs and conversations"
+    <PageFrame
       filters={
         <FilterBar
           filters={[
@@ -116,8 +116,32 @@ function AgentContextArtifactsPage() {
           <div className="flex items-center justify-center py-12">
             <Loader2 className="h-6 w-6 animate-spin text-steel-soft" />
           </div>
+        ) : artifacts.length === 0 ? (
+          (filters.artifact_type && filters.artifact_type !== 'all') ||
+          (filters.visibility && filters.visibility !== 'all') ? (
+            <EmptyState
+              variant="no-results"
+              icon={FileText}
+              title="No artifacts found"
+              secondaryAction={{
+                label: 'Clear filters',
+                onClick: () => {
+                  setFilter('artifact_type', 'all');
+                  setFilter('visibility', 'all');
+                  updateSearchParams({ type: 'all', visibility: 'all' });
+                },
+              }}
+            />
+          ) : (
+            <EmptyState
+              variant="passive"
+              icon={FileText}
+              title="No artifacts"
+              description="No context artifacts have been stored yet."
+            />
+          )
         ) : (
-          <div className="overflow-hidden rounded-none border">
+          <div className="border border-line bg-panel">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -127,35 +151,27 @@ function AgentContextArtifactsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {artifacts.length ? (
-                  artifacts.map((artifact) => (
-                    <TableRow
-                      key={artifact.name}
-                      className="cursor-pointer hover:bg-paper-deep"
-                      onClick={() => navigate(`/artifacts/${artifact.name}`)}
-                    >
-                      <TableCell className="max-w-md truncate">
-                        {artifact.summary || <span className="font-body text-steel">No summary</span>}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="secondary">{artifact.artifact_type || 'Unknown'}</Badge>
-                      </TableCell>
-                      <TableCell className="font-mono text-sm text-steel-soft">
-                        {artifact.agent_run || '—'}
-                      </TableCell>
-                      <TableCell className="text-sm">{artifact.visibility || '—'}</TableCell>
-                      <TableCell className="text-sm text-steel">
-                        {formatTimeAgo(artifact.creation ?? null)}
-                      </TableCell>
-                    </TableRow>
-                  ))
-                ) : (
-                  <TableRow>
-                    <TableCell colSpan={columns.length} className="h-24 text-center">
-                      <div className="font-body text-steel-soft">No artifacts found.</div>
+                {artifacts.map((artifact) => (
+                  <TableRow
+                    key={artifact.name}
+                    className="cursor-pointer hover:bg-paper-deep"
+                    onClick={() => navigate(`/artifacts/${artifact.name}`)}
+                  >
+                    <TableCell className="max-w-md truncate">
+                      {artifact.summary || <span className="font-body text-steel">No summary</span>}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="secondary">{artifact.artifact_type || 'Unknown'}</Badge>
+                    </TableCell>
+                    <TableCell className="font-mono text-sm text-steel-soft">
+                      {artifact.agent_run || '—'}
+                    </TableCell>
+                    <TableCell className="text-sm">{artifact.visibility || '—'}</TableCell>
+                    <TableCell className="text-sm text-steel">
+                      {formatTimeAgo(artifact.creation ?? null)}
                     </TableCell>
                   </TableRow>
-                )}
+                ))}
               </TableBody>
             </Table>
           </div>
@@ -169,6 +185,6 @@ function AgentContextArtifactsPage() {
           {total !== undefined ? `Showing all ${total} artifacts` : 'No more artifacts to load'}
         </div>
       )}
-    </PageLayout>
+    </PageFrame>
   );
 }

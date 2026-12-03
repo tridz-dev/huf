@@ -42,7 +42,7 @@ export function UIComponentRenderer({ component }: Props) {
 						<summary className="cursor-pointer text-muted-foreground hover:text-foreground">
 							Show raw data
 						</summary>
-						<pre className="mt-1 overflow-x-auto rounded bg-muted p-2 text-[11px]">
+						<pre className="mt-1 overflow-x-auto rounded bg-muted p-2 text-micro">
 							{JSON.stringify(component.data, null, 2)}
 						</pre>
 					</details>

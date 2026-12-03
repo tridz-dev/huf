@@ -40,7 +40,7 @@ export function ParameterCard({
   onChange,
   onDelete,
 }: ParameterCardProps) {
-  const handleChange = (field: keyof ParameterData, value: any) => {
+  const handleChange = (field: keyof ParameterData, value: ParameterData[keyof ParameterData]) => {
     onChange(index, { [field]: value });
   };
 
@@ -109,7 +109,7 @@ export function ParameterCard({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor={`param-child-table-${index}`}>Child Table Name</Label>
+            <Label htmlFor={`param-child-table-${index}`}>Child table name</Label>
             <Input
               id={`param-child-table-${index}`}
               value={parameter.child_table_name || ''}

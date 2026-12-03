@@ -24,13 +24,18 @@ const UI_COMPONENT_REGEX =
 const UI_COMPONENT_REGEX_DQ =
 	/<ui-component\s+type=["']([^"']+)["']\s+data="((?:[^"\\]|\\.)*)"\s*\/>/gi;
 
-function decodeDataValue(raw: string): string {
-	return raw
-		.replace(/&quot;/g, '"')
-		.replace(/&amp;/g, '&')
-		.replace(/&lt;/g, '<')
-		.replace(/&gt;/g, '>')
-		.replace(/&#39;/g, "'");
+const ENTITY_MAP: Record<string, string> = {
+	'&quot;': '"',
+	'&amp;': '&',
+	'&lt;': '<',
+	'&gt;': '>',
+	'&#39;': "'",
+};
+
+// Single pass: each entity is decoded once, so "&amp;lt;" becomes "&lt;"
+// and never "<".
+export function decodeDataValue(raw: string): string {
+	return raw.replace(/&(?:quot|amp|lt|gt|#39);/g, (entity) => ENTITY_MAP[entity]);
 }
 
 function extractComponents(

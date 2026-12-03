@@ -1,9 +1,12 @@
-import { useEffect } from 'react';
-import { Calendar, Activity, Settings, Zap, Server } from 'lucide-react';
+import { useEffect, type ReactNode } from 'react';
+import { Calendar, Activity, Settings, Zap, Server, Lock, Users } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { PageLayout, FilterBar, GridView, ItemCard, LoadMoreButton } from '../components/dashboard';
+import { PageFrame } from '@/layouts/PageFrame';
+import { Button } from '@/components/ui/button';
+import { FilterBar, GridView, ItemCard, LoadMoreButton, EmptyState } from '../components/dashboard';
 import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
+import { usePermissions } from '../contexts/PermissionsContext';
 import { getAgents } from '../services/agentApi';
 import { formatTimeAgo } from '../utils/time';
 import type { AgentDoc } from '../types/agent.types';
@@ -11,15 +14,15 @@ import { ProviderBrandIcon } from '@/components/providers/ProviderBrandIcon';
 import { resolveProviderBrand } from '@/utils/providerBrands';
 
 const statusOptions = [
-  { label: 'All Status', value: 'all' },
+  { label: 'All status', value: 'all' },
   { label: 'Active', value: 'active' },
   { label: 'Disabled', value: 'disabled' },
 ];
 
 const chatOptions = [
-  { label: 'All Agents', value: 'all' },
-  { label: 'Chat Enabled', value: 'chat' },
-  { label: 'Automation Only', value: 'no_chat' },
+  { label: 'All agents', value: 'all' },
+  { label: 'Chat enabled', value: 'chat' },
+  { label: 'Automation only', value: 'no_chat' },
 ];
 
 function getStatusVariant(status: 'active' | 'disabled') {
@@ -38,8 +41,19 @@ function getStatusLabel(agent: AgentDoc): 'active' | 'disabled' {
 }
 
 function getAgentBadges(agent: AgentDoc) {
-  const badges: Array<{ label: string; variant?: 'default' | 'secondary' | 'outline' }> = [];
+  const badges: Array<{ label: ReactNode; variant?: 'default' | 'secondary' | 'outline' }> = [];
 
+  if (agent.is_system === 1) {
+    badges.push({
+      label: (
+        <span className="inline-flex items-center gap-1">
+          <Lock className="w-3 h-3" />
+          System
+        </span>
+      ),
+      variant: 'secondary',
+    });
+  }
   if (agent.allow_chat === 1) {
     badges.push({ label: 'Chat', variant: 'default' });
   }
@@ -52,7 +66,7 @@ function getAgentBadges(agent: AgentDoc) {
   if (agent.enable_prompt_caching === 1) {
     badges.push({ label: 'Prompt cache', variant: 'outline' });
   }
-  if (agent.allow_guest === 1) {
+  if (agent.allow_guest) {
     badges.push({ label: 'Guest', variant: 'outline' });
   }
 
@@ -64,6 +78,11 @@ export default AgentsPage;
 
 function AgentsPage() {
   const navigate = useNavigate();
+  const { hufRole, hasCapability } = usePermissions();
+  // The "New agent" button, in the header and on the empty page, is for people who may create agents.
+  const canCreate = hasCapability('agent.create');
+  // Backend maps Administrator / System Manager to the "Huf Admin" Huf role.
+  const isAdmin = hufRole === 'Huf Admin';
 
   const {
     items: agents,
@@ -99,15 +118,19 @@ function AgentsPage() {
       });
 
       if (Array.isArray(response)) {
+        // Defense in depth: backend already excludes system agents for
+        // non-admins via permission_query_conditions; filter client-side too.
+        const items = isAdmin ? response : response.filter((agent) => agent.is_system !== 1);
         return {
-          data: response,
+          data: items,
           hasMore: false,
-          total: response.length,
+          total: items.length,
         };
       }
 
+      const items = isAdmin ? response.items : response.items.filter((agent) => agent.is_system !== 1);
       return {
-        data: response.items,
+        data: items,
         hasMore: response.hasMore,
         total: response.total,
       };
@@ -128,9 +151,9 @@ function AgentsPage() {
   }, [error]);
 
   return (
-    <PageLayout
+    <PageFrame
       title="Agents"
-      subtitle="Create and manage your AI agents."
+      actions={canCreate ? <Button onClick={() => navigate('/agents/new')}>New agent</Button> : undefined}
       filters={
         <FilterBar
           searchPlaceholder="Search agents..."
@@ -164,9 +187,30 @@ function AgentsPage() {
         columns={{ sm: 1, md: 2, lg: 3 }}
         loading={initialLoading}
         emptyState={
-          <div className="text-center py-12">
-            <p className="font-body text-steel mb-4">No agents found.</p>
-          </div>
+          search || (filters.status && filters.status !== 'all') || (filters.chat && filters.chat !== 'all') ? (
+            <EmptyState
+              variant="no-results"
+              icon={Users}
+              title="No agents found"
+              filterTerm={search}
+              secondaryAction={{
+                label: 'Clear filters',
+                onClick: () => {
+                  setSearch('');
+                  setFilter('status', 'all');
+                  setFilter('chat', 'all');
+                },
+              }}
+            />
+          ) : (
+            <EmptyState
+              variant="create"
+              icon={Users}
+              title="No agents"
+              description={canCreate ? 'Create an agent to get started.' : 'No agents are shared with you yet. Ask a teammate to share one, or ask your administrator for access to create agents.'}
+              action={canCreate ? { label: 'New agent', onClick: () => navigate('/agents/new') } : undefined}
+            />
+          )
         }
         renderItem={(agent) => {
           const status = getStatusLabel(agent);
@@ -175,7 +219,7 @@ function AgentsPage() {
           return (
             <ItemCard
               title={agent.agent_name || agent.name}
-              description={agent.description?.slice(0, 100) || 'No description'}
+              description={agent.description || 'No description'}
               avatarColor={agent.agent_color}
               cornerBadge={
                 <ProviderBrandIcon
@@ -207,7 +251,7 @@ function AgentsPage() {
                 },
                 {
                   icon: Activity,
-                  label: 'View Logs',
+                  label: 'View logs',
                   onClick: () => navigate(`/executions?agents=${encodeURIComponent(agent.name)}`),
                 },
               ]}
@@ -228,6 +272,6 @@ function AgentsPage() {
           {total !== undefined ? `Showing all ${total} agents` : 'No more agents to load'}
         </div>
       )}
-    </PageLayout>
+    </PageFrame>
   );
 }

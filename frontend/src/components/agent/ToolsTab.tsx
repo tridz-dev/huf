@@ -1,4 +1,4 @@
-import { Plus, Server, Plug, Trash2, RefreshCw, Edit, Users } from 'lucide-react';
+import { Plus, Server, Plug, Trash2, RefreshCw, Edit, Users, ExternalLink } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -19,26 +19,26 @@ interface ToolsTabProps {
   // MCP Server props
   mcpServers?: MCPServerRef[];
   onAddMCP?: () => void;
-  onCreateMCP?: () => void;
   onRemoveMCP?: (serverId: string) => void;
   onToggleMCP?: (serverId: string, enabled: boolean) => void;
   onSyncMCP?: (serverId: string) => void;
   mcpLoading?: boolean;
+  /** True when tool attach/detach must be read-only (system agent + non-admin). */
+  locked?: boolean;
 }
 
 export function ToolsTab({
   selectedTools,
-  toolTypes: _toolTypes,
   onAddTools,
   onRemoveTool,
   onEditTool,
   mcpServers = [],
   onAddMCP,
-  onCreateMCP,
   onRemoveMCP,
   onToggleMCP,
   onSyncMCP,
   mcpLoading = false,
+  locked = false,
 }: ToolsTabProps) {
   const [toolUsageMap, setToolUsageMap] = useState<Map<string, string[]>>(new Map());
 
@@ -108,14 +108,14 @@ export function ToolsTab({
     
     // If MCP server itself is explicitly disabled (not undefined), show "server disabled"
     if (server.mcp_enabled !== undefined && !isEnabled(server.mcp_enabled)) {
-      return <Badge variant="secondary" className="text-xs shrink-0">server disabled</Badge>;
+      return <Badge variant="secondary" size="sm" className="shrink-0">server disabled</Badge>;
     }
     // If MCP server is enabled (or unknown) but agent has it disabled, show "disabled"
     if (!agentEnabled) {
-      return <Badge variant="secondary" className="text-xs shrink-0">disabled</Badge>;
+      return <Badge variant="secondary" size="sm" className="shrink-0">disabled</Badge>;
     }
     // Both enabled - show "connected"
-    return <Badge variant="default" className="text-xs shrink-0">connected</Badge>;
+    return <Badge variant="default" size="sm" className="shrink-0">connected</Badge>;
   };
 
   return (
@@ -131,36 +131,44 @@ export function ToolsTab({
               </CardTitle>
               <CardDescription>The set of tools this agent is allowed to use to interact with the system.</CardDescription>
             </div>
-            <Button size="sm" variant="outline" onClick={onAddTools} type="button">
-              <Plus className="w-4 h-4 mr-2" />
-              Add Tool
-            </Button>
+            <div className="flex items-center gap-2">
+              <Link to="/integrations">
+                <Button size="sm" variant="ghost" type="button" className="text-xs h-8">
+                  <ExternalLink className="w-3.5 h-3.5 mr-1.5" />
+                  Browse Integrations
+                </Button>
+              </Link>
+              <Button size="sm" variant="outline" onClick={onAddTools} type="button" disabled={locked}>
+                <Plus className="w-4 h-4 mr-2" />
+                Add tool
+              </Button>
+            </div>
           </div>
         </CardHeader>
         <CardContent>
           {selectedTools.length === 0 ? (
-            <div className="text-center py-12 border border-dashed rounded-none bg-paper-deep/20">
+            <div className="text-center py-12 border border-dashed rounded-lg bg-paper-deep/20">
               <p className="font-body text-steel-soft mb-2">No tools configured yet.</p>
               <p className="text-xs font-body text-steel-soft mb-4">Add tools to let this agent query data, run APIs, or call other agents.</p>
-              <Button onClick={onAddTools} variant="outline" type="button">
+              <Button onClick={onAddTools} variant="outline" type="button" disabled={locked}>
                 <Plus className="w-4 h-4 mr-2" />
-                Add Tool
+                Add tool
               </Button>
             </div>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
               {selectedTools.map((tool) => {
-                const ToolIcon = getToolIconForType(tool.types);
+                const ToolIcon = getToolIconForType(tool.types, tool.service, tool.tool_type);
                 const usedByAgents = toolUsageMap.get(tool.name) || [];
                 const isShared = usedByAgents.length > 0;
                 
                 return (
                   <div
                     key={tool.name}
-                    className="group flex flex-col lg:flex-row h-full lg:items-start lg:justify-between gap-3 rounded-none border p-4 hover:bg-paper-deep transition-colors"
+                    className="group flex flex-col lg:flex-row h-full lg:items-start lg:justify-between gap-3 rounded-md border p-4 hover:bg-paper-deep transition-colors"
                   >
                     <div className="flex-1 min-w-0 flex items-start gap-3">
-                      <div className="mt-0.5 rounded-none border bg-paper-deep/30 p-1.5 text-steel">
+                      <div className="mt-0.5 rounded border bg-paper-deep/30 p-1.5 text-steel">
                         <ToolIcon className="w-4 h-4" />
                       </div>
                       <div className="min-w-0 space-y-1 flex-1">
@@ -171,7 +179,7 @@ export function ToolsTab({
                           {tool.description || 'No description available.'}
                         </p>
                         {isShared && (
-                          <div className="flex w-fit items-center text-amber-600 bg-amber-50 px-2 py-0.5 rounded-none mt-2 text-[11px] font-semibold">
+                          <div className="flex w-fit items-center text-warning-foreground bg-warning px-2 py-0.5 rounded mt-2 text-[11px] font-semibold">
                             <Users className="w-3 h-3 mr-1.5" />
                             <span>Used in {usedByAgents.length} agent{usedByAgents.length > 1 ? 's' : ''}</span>
                           </div>
@@ -195,7 +203,8 @@ export function ToolsTab({
                         variant="ghost"
                         size="sm"
                         onClick={() => onRemoveTool(tool.name)}
-                        title="Remove tool"
+                        disabled={locked}
+                        title={locked ? 'System agent tools are locked' : 'Remove tool'}
                       >
                         <Trash2 className="w-4 h-4" />
                       </Button>
@@ -220,27 +229,15 @@ export function ToolsTab({
               <CardDescription>Connect to external MCP servers for additional tool capabilities</CardDescription>
             </div>
             <div className="flex items-center gap-2">
-              {onCreateMCP && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  onClick={onCreateMCP}
-                  disabled={mcpLoading}
-                >
-                  <Plus className="w-4 h-4 mr-2" />
-                  Create MCP
-                </Button>
-              )}
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
+                variant="secondary"
                 onClick={() => handleMCPAction('add')}
                 disabled={mcpLoading}
               >
                 <Plus className="w-4 h-4 mr-2" />
-                Connect MCP
+                Connect MCP server
               </Button>
             </div>
           </div>
@@ -253,24 +250,18 @@ export function ToolsTab({
                   <Plug className="w-6 h-6 text-steel-soft" />
                 </div>
               </div>
-              <p className="font-body text-steel mb-2">No MCP servers connected</p>
+              <p className="font-body text-steel mb-2">No MCP servers connected yet</p>
               <p className="text-xs text-steel-soft mb-4">
-                Connect external MCP servers to extend agent capabilities with tools like Gmail, GitHub, Slack, and more.
+                Connect a shared server, or register a new one to get started.
               </p>
               <div className="flex items-center justify-center gap-2 flex-wrap">
-                {onCreateMCP && (
-                  <Button variant="secondary" type="button" onClick={onCreateMCP}>
-                    <Plus className="w-4 h-4 mr-2" />
-                    Create MCP
-                  </Button>
-                )}
                 <Button
-                  variant="outline"
+                  variant="default"
                   type="button"
                   onClick={() => handleMCPAction('add')}
                 >
                   <Plus className="w-4 h-4 mr-2" />
-                  Connect MCP Server
+                  Connect MCP server
                 </Button>
               </div>
             </div>
@@ -279,7 +270,7 @@ export function ToolsTab({
               {mcpServers.map((mcp) => (
                 <div
                   key={mcp.name}
-                  className="flex flex-col lg:flex-row items-start lg:items-center lg:justify-between gap-3 rounded-none border p-4 hover:bg-paper-deep transition-colors"
+                  className="flex flex-col lg:flex-row items-start lg:items-center lg:justify-between gap-3 rounded-md border p-4 hover:bg-paper-deep transition-colors"
                 >
                   <Link 
                     to={`/mcp/${mcp.mcp_server}`}
@@ -289,7 +280,7 @@ export function ToolsTab({
                       <h4 className="font-medium text-sm">{mcp.server_name || mcp.mcp_server}</h4>
                       {getStatusBadge(mcp)}
                       {mcp.tool_count !== undefined && mcp.tool_count > 0 && (
-                        <Badge variant="outline" className="text-xs shrink-0">
+                        <Badge variant="outline" size="sm" className="shrink-0">
                           {mcp.tool_count} tools
                         </Badge>
                       )}
