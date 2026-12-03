@@ -71,6 +71,7 @@ class TestAutomationDecideValidation(IntegrationTestCase):
                 provider=provider.name, model_name=f"test-model-{frappe.generate_hash(length=6)}"
             )
             self._track("AI Model", model.name)
+            model = model.name
         else:
             provider = frappe.get_doc("AI Provider", "Test_Provider")
             model = frappe.db.get_value("AI Model", {"provider": provider.name})
