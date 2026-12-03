@@ -8,9 +8,12 @@ import hashlib
 import unittest
 
 import frappe
+from frappe.utils.file_manager import get_content_hash
 
 from huf.ai.knowledge.backends import get_backend
 from huf.ai.knowledge.bulk_materialize import materialize
+
+from huf.ai.knowledge.ingestion import upload_identity
 from huf.ai.knowledge.indexer import _build_backend_config
 from huf.ai.knowledge.sources.scanners import ScanContext, load_limits, scan_upload
 
@@ -43,13 +46,19 @@ class TestUploadReupload(unittest.TestCase):
 			frappe.delete_doc("File", name, ignore_permissions=True)
 		frappe.db.commit()
 
-	def _entry(self, content):
+	def _file(self, content, filename):
 		doc = frappe.get_doc(
-			{"doctype": "File", "file_name": self.filename, "content": content, "is_private": 1}
+			{"doctype": "File", "file_name": filename, "content": content, "is_private": 1}
 		).insert(ignore_permissions=True)
 		self.files.append(doc.name)
+		return doc
+
+	def _entry(self, content, *, filename=None, use_client_name=True):
+		filename = filename or self.filename
+		doc = self._file(content, filename)
 		ctx = ScanContext(self.ing.name, self.name, load_limits(frappe.conf))
-		scan_upload(ctx, {"files": [{"file": doc.name, "client_filename": self.filename}]})
+		ref = {"file": doc.name, "client_filename": filename} if use_client_name else doc.name
+		scan_upload(ctx, {"files": [ref]})
 		(entry,) = ctx.entries
 		self.assertNotIn("skip_reason", entry)
 		return entry
@@ -121,3 +130,58 @@ class TestUploadReupload(unittest.TestCase):
 		self.assertEqual(frappe.db.get_value("Knowledge Input", row.name, "external_key"), f"upload-name://{self.filename}")
 		self.assertEqual(frappe.db.get_value("Knowledge Input", row.name, "file"), replacement["file_url"])
 		self.assertFalse(self._backend().search("old"))
+
+	def test_string_reference_adopts_legacy_row_after_ordinary_collision(self):
+		first = self._entry("v1 body", use_client_name=False)
+		materialize(self.ing.name, [dict(first, external_key=f"upload://{first['file']}")])
+		(row,) = self._inputs()
+		frappe.db.set_value("Knowledge Input", row.name, "file_name", self.filename)
+		self._index(row.name, "v1 body")
+		second = self._entry("v2 body", use_client_name=False)
+		self.assertTrue(second["file_url"].endswith(self._collision_name("v2 body")))
+		materialize(self.ing.name, [second])
+		(updated,) = self._inputs()
+		self.assertEqual(updated.name, row.name)
+		self.assertEqual(updated.external_checksum, _sha("v2 body"))
+		self.assertFalse(self._backend().search("v1"))
+
+	def _collision_name(self, content):
+		return f"{self.filename[:-4]}{get_content_hash(content)[-6:]}.txt"
+
+	def test_explicit_filename_preserves_genuine_hash_suffix(self):
+		materialize(self.ing.name, [self._entry("old content")])
+		(row,) = self._inputs()
+		self._index(row.name, "old content")
+		filename = self._collision_name("distinct content")
+		entry = self._entry("distinct content", filename=filename)
+		self.assertTrue(entry["file_url"].endswith(filename))
+		self.assertEqual(entry["external_key"], f"upload-name://{filename}")
+		materialize(self.ing.name, [entry])
+		self.assertEqual(len(self._inputs()), 2)
+		self.assertTrue(self._backend().search("old"))
+
+	def test_explicit_filename_reuses_row_after_second_collision(self):
+		materialize(self.ing.name, [self._entry("old content")])
+		(row,) = self._inputs()
+		self._index(row.name, "old content")
+		filename = self._collision_name("replacement content")
+		self._file("occupies the hash-suffixed path", filename)
+		entry = self._entry("replacement content")
+		self.assertFalse(entry["file_url"].endswith((self.filename, filename)))
+		self.assertEqual(entry["external_key"], f"upload-name://{self.filename}")
+		materialize(self.ing.name, [entry])
+		(updated,) = self._inputs()
+		self.assertEqual(updated.name, row.name)
+		self.assertEqual(updated.external_checksum, _sha("replacement content"))
+		self.assertFalse(self._backend().search("old"))
+
+
+class TestOriginalFileName(unittest.TestCase):
+	def test_strips_collision_suffix_matching_content_hash(self):
+		self.assertEqual(upload_identity.original_file_name("notes1f37ea.txt", "x" * 10 + "1f37ea"), "notes.txt")
+
+	def test_keeps_names_without_matching_suffix(self):
+		self.assertEqual(upload_identity.original_file_name("notes1f37ea.txt", "a" * 16), "notes1f37ea.txt")
+		self.assertEqual(upload_identity.original_file_name("notes.txt", "a" * 16), "notes.txt")
+		self.assertEqual(upload_identity.original_file_name("notes.txt", None), "notes.txt")
+		self.assertIsNone(upload_identity.original_file_name(None, "abc123"))

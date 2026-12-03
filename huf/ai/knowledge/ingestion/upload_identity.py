@@ -17,6 +17,8 @@ Semantics (per Knowledge Source):
 
 from __future__ import annotations
 
+import os
+
 import frappe
 
 NAME_KEY_PREFIX = "upload-name://"
@@ -28,6 +30,22 @@ def upload_key(file_name: str | None, fallback: str) -> str:
 	"""Name-based external key for an uploaded file (``fallback`` = File docname)."""
 	name = (file_name or "").strip() or fallback
 	return (NAME_KEY_PREFIX + name)[:MAX_KEY_LEN]
+
+
+def original_file_name(file_name: str | None, content_hash: str | None) -> str | None:
+	"""The name the user uploaded, undoing Frappe's collision rename.
+
+	When a file of the same name is already on disk, Frappe stores the new File
+	as ``<stem><last 6 of content_hash><ext>`` (``notes.txt`` -> ``notes1f37ea.txt``).
+	That suffix is not part of the file's identity, so it is stripped when (and
+	only when) it equals the File's own content-hash tail."""
+	if not file_name or not content_hash:
+		return file_name
+	suffix = content_hash[-6:]
+	stem, ext = os.path.splitext(file_name)
+	if len(suffix) == 6 and len(stem) > 6 and stem.endswith(suffix):
+		return stem[:-6] + ext
+	return file_name
 
 
 def is_name_key(external_key: str | None) -> bool:
@@ -47,7 +65,12 @@ def adopt_legacy_row(
 	rows share the name."""
 	if not is_name_key(external_key) or not file_ref:
 		return None
-	file_name = client_filename or frappe.db.get_value("File", file_ref, "file_name")
+	file_name = client_filename
+	if file_name is None:
+		stored_name, content_hash = frappe.db.get_value(
+			"File", file_ref, ["file_name", "content_hash"]
+		) or (None, None)
+		file_name = original_file_name(stored_name, content_hash)
 	if not file_name:
 		return None
 	# Older scanners truncated long keys. Only adopt one when the stored
