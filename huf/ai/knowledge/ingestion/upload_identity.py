@@ -50,6 +50,19 @@ def adopt_legacy_row(
 	file_name = client_filename or frappe.db.get_value("File", file_ref, "file_name")
 	if not file_name:
 		return None
+	# Older scanners truncated long keys. Only adopt one when the stored
+	# filename identifies the same file, since several names can share a prefix.
+	prior_key = upload_key(file_name, file_ref)
+	if prior_key != external_key:
+		prior = frappe.db.get_value(
+			"Knowledge Input",
+			{"knowledge_source": source_name, "external_key": prior_key},
+			["name", "file_name"],
+			as_dict=True,
+		)
+		if prior and prior.file_name == file_name:
+			frappe.db.set_value("Knowledge Input", prior.name, "external_key", external_key, update_modified=False)
+			return prior.name
 	rows = frappe.get_all(
 		"Knowledge Input",
 		filters={
