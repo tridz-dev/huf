@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { friendlyModelName } from '@/lib/display/modelName';
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
@@ -329,7 +330,7 @@ export function ChatWindowHeader({
                 </button>
             </AgentSwitcher>
 
-            {model && <span className="font-mono text-[11px] text-steel-soft">{model}</span>}
+            {model && <span className="text-[11px] text-steel-soft" title={model}>{friendlyModelName(model)}</span>}
 
             {conversationHost && (
                 <DesktopHostBadge host={conversationHost} className="max-w-[260px]" />
@@ -715,7 +716,7 @@ function AgentSwitcher({
                                             <span className="min-w-0 flex-1 truncate text-[13px]">
                                                 {agentItem.agent_name || agentItem.name}
                                                 {agentItem.model && (
-                                                    <span className="font-mono text-[11px] text-steel-soft"> {agentItem.model}</span>
+                                                    <span className="text-[11px] text-steel-soft" title={agentItem.model}> {friendlyModelName(agentItem.model)}</span>
                                                 )}
                                             </span>
                                             {isCurrent && <Check className="size-[15px] shrink-0 text-ink" />}

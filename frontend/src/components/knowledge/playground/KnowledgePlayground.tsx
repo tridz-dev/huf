@@ -100,7 +100,7 @@ export function KnowledgePlayground({ knowledgeSource, sourceLabel, initialQuery
             )}
           </div>
           <aside className="w-full flex-none overflow-y-auto border-t border-line bg-panel lg:w-[290px] lg:border-l lg:border-t-0">
-            <PlaygroundRail knowledgeSource={knowledgeSource} runA={s.runA} runB={s.runB} a={s.a} b={s.b} canWrite={canWrite} />
+            <PlaygroundRail knowledgeSource={knowledgeSource} runA={s.runA} runB={s.runB} a={s.a} b={s.b} canWrite={canWrite} compare={s.compare} />
           </aside>
         </div>
       </section>

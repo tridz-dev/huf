@@ -30,12 +30,12 @@ export function formatTimeAgo(date: string | Date | null | undefined): string {
     
     // Handle future dates
     if (diffInMs < 0) {
-      return 'Just now';
+      return 'just now';
     }
     
     // Less than a minute
     if (diffInSeconds < 60) {
-      return 'Just now';
+      return 'just now';
     }
     
     // Less than an hour

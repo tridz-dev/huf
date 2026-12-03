@@ -107,7 +107,12 @@ export function CompareAB({ a, b, va, vb }: { a: PlaygroundResponse; b: Playgrou
   );
 }
 
-export function ApplyToAgent({ knowledgeSource, variant, canApply }: { knowledgeSource: string; variant: Variant; canApply: boolean }) {
+/** The button names setup A only when a second setup is on screen. */
+export function applyLabel(comparing: boolean): string {
+  return comparing ? 'Use setup A for the agent' : 'Use these settings for the agent';
+}
+
+export function ApplyToAgent({ knowledgeSource, variant, canApply, comparing = false }: { knowledgeSource: string; variant: Variant; canApply: boolean; comparing?: boolean }) {
   const [agents, setAgents] = useState<AttachedAgent[] | null>(null);
   const [agent, setAgent] = useState('');
   const [saving, setSaving] = useState(false);
@@ -148,7 +153,7 @@ export function ApplyToAgent({ knowledgeSource, variant, canApply }: { knowledge
         </Select>
       )}
       <Button type="button" onClick={apply} disabled={!canApply || saving}>
-        {saving ? 'Applying' : 'Use setup A for the agent'}
+        {saving ? 'Applying' : applyLabel(comparing)}
       </Button>
       <p className="text-center text-micro text-steel">{current?.label} · updates results to return, minimum score and search mode</p>
     </div>
@@ -162,9 +167,10 @@ export interface PlaygroundRailProps {
   a: Variant;
   b: Variant;
   canWrite: boolean;
+  compare?: boolean;
 }
 
-export function PlaygroundRail({ knowledgeSource, runA, runB, a, b, canWrite }: PlaygroundRailProps) {
+export function PlaygroundRail({ knowledgeSource, runA, runB, a, b, canWrite, compare = false }: PlaygroundRailProps) {
   return (
     <div className="flex h-full flex-col gap-4 p-4">
       <div>
@@ -174,7 +180,7 @@ export function PlaygroundRail({ knowledgeSource, runA, runB, a, b, canWrite }: 
       <TokenPreview run={runA} />
       {runA && runB && <CompareAB a={runA} b={runB} va={a} vb={b} />}
       <div className="mt-auto">
-        <ApplyToAgent knowledgeSource={knowledgeSource} variant={a} canApply={canWrite} />
+        <ApplyToAgent knowledgeSource={knowledgeSource} variant={a} canApply={canWrite} comparing={compare && !!runB} />
       </div>
     </div>
   );

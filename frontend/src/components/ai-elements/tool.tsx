@@ -1,6 +1,6 @@
 "use client";
 
-import { plainToolName, summarizeToolGroup } from "@/lib/knowledge/toolGroupSummary";
+import { isPlainToolTitle, plainToolName, summarizeToolGroup } from "@/lib/knowledge/toolGroupSummary";
 import {
   Collapsible,
   CollapsibleContent,
@@ -135,7 +135,7 @@ export const ToolHeader = ({
         ) : (
           <span className={cn("size-[5px] shrink-0 rounded-full", STATUS_DOT_CLASSES[state])} />
         )}
-        <span className="truncate font-mono text-[11.5px] text-foreground">
+        <span className={cn("truncate text-[11.5px] text-foreground", !isPlainToolTitle(title) && "font-mono")}>
           {title ?? type.split("-").slice(1).join("-")}
         </span>
         <span className="shrink-0 text-muted-foreground/50">&middot;</span>

@@ -25,6 +25,7 @@ import { inputOrigin, inputTitle } from '../inputDisplay';
 import { ConfirmActionDialog } from '../import/ConfirmActionDialog';
 import { DOC_FILTER_STATUS, type SourceFilter } from '../import/docFilter';
 import { itemReason, itemStatusLabel, type InputCounts } from '../import/ingestionLabels';
+import { failedCountSentence } from '../import/failedItem';
 
 const STEPS = [
   { title: 'Add documents', description: 'Files, web pages or storage' },
@@ -196,7 +197,7 @@ export function SourceDocuments({
           <ResourceListSlot>
             <AttentionBanner
               count={counts.failed}
-              message={`${counts.failed.toLocaleString()} ${counts.failed === 1 ? 'document' : 'documents'} could not be added.`}
+              message={failedCountSentence(counts.failed)}
               action={{ label: 'Retry all', onClick: () => void retryAll(), busy: retrying }}
               secondary={{ label: 'Show them', onClick: () => onFilterChange('attention') }}
             />

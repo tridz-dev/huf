@@ -1,6 +1,7 @@
 import type { IngestionItem, IngestionStatus, SourceKind } from '@/services/knowledgeApi';
 import type { KnowledgeInputDoc, KnowledgeSourceDoc } from '@/types/knowledge.types';
 import { HEALTH_HINT, HEALTH_LABEL, evaluateHealth } from '@/components/agent/knowledge/sourceHealth';
+import { failedCountSentence, failedItemSentence } from './failedItem';
 
 export const INGESTION_STATUS_LABELS: Record<string, string> = {
   Scanning: 'Looking for files',
@@ -76,7 +77,7 @@ function errorReasonText(message?: string | null): string {
     return 'We could not reach that address.';
   }
   for (const [pattern, reason] of ERROR_REASONS) if (pattern.test(raw)) return reason;
-  return 'We could not read this file.';
+  return failedItemSentence('file');
 }
 
 /** Plain-language reason for a skipped or failed item. Never shows raw internals. */
@@ -168,7 +169,7 @@ export function computeHealth(
   });
   const hint =
     key === 'attention'
-      ? `${counts.failed} ${counts.failed === 1 ? 'document' : 'documents'} could not be read.`
+      ? failedCountSentence(counts.failed)
       : HEALTH_HINT_OVERRIDE[key] ?? HEALTH_HINT[key];
   return { key, label: HEALTH_LABEL[key], hint };
 }

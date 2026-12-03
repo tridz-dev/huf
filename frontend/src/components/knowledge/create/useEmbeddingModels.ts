@@ -1,11 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getEmbeddingOptions, type EmbeddingOptions } from '@/services/knowledge/embeddingApi';
+import { friendlyModelName } from '@/lib/display/modelName';
 import { looksLikeEmbeddingModel } from './createSourceHelpers';
 
 export interface EmbeddingOption {
   value: string;
   label: string;
   provider: string;
+}
+
+/** `Google embeddings` already names its provider; other names get it as a prefix. */
+export function optionLabel(provider: string, friendly: string): string {
+  return friendly.toLowerCase().includes(provider.toLowerCase()) ? friendly : `${provider} · ${friendly}`;
 }
 
 /** Embedding models of the providers set up on this site. ``ready`` flips once the lookup finished. */
@@ -33,7 +39,7 @@ export function useEmbeddingModels(enabled: boolean) {
     const embed = data.models.filter((m) => looksLikeEmbeddingModel(m.model_name));
     return (embed.length > 0 ? embed : data.models).map((m) => ({
       value: m.model_id || m.model_name,
-      label: `${label(m.provider)} · ${m.model_name}`,
+      label: optionLabel(label(m.provider), friendlyModelName(m.model_id || m.model_name)),
       provider: m.provider,
     }));
   }, [data]);

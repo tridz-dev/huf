@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isInternalKnowledgeTool, plainToolName, summarizeToolGroup } from './toolGroupSummary';
+import { isPlainToolTitle, isInternalKnowledgeTool, plainToolName, summarizeToolGroup } from './toolGroupSummary';
 
 describe('summarizeToolGroup', () => {
   it('shows knowledge tools as a plain search count, not function names', () => {
@@ -16,5 +16,13 @@ describe('plainToolName', () => {
     expect(plainToolName('knowledge_search_tool')).toBe('Searched knowledge');
     expect(plainToolName('send_email')).toBe('send_email');
     expect(isInternalKnowledgeTool('get_knowledge_sources_tool')).toBe(true);
+  });
+});
+
+describe('isPlainToolTitle', () => {
+  it('keeps plain titles out of monospace', () => {
+    expect(isPlainToolTitle('Searched knowledge')).toBe(true);
+    expect(isPlainToolTitle('my_tool')).toBe(false);
+    expect(isPlainToolTitle(undefined)).toBe(false);
   });
 });

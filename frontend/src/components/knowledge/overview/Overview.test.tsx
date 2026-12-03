@@ -78,6 +78,9 @@ describe('Overview panels', () => {
     expect(screen.getByText('average match score')).toBeInTheDocument();
     expect(screen.getByText('weak matches')).toBeInTheDocument();
     expect(screen.queryByText(/p95/)).toBeNull();
+    expect(screen.getByText('no-answer rate')).toBeInTheDocument();
+    expect(screen.getByText('Most searches finish within 1,510 ms')).toBeInTheDocument();
+    expect(screen.queryByText(/zero-result|95%/)).toBeNull();
   });
 
   it('draws the trend chart once there are enough days', () => {
