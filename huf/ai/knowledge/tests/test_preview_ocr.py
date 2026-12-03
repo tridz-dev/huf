@@ -23,6 +23,17 @@ class TestClampSettings(unittest.TestCase):
 		self.assertEqual(preview.clamp_settings(256, 0, 512, 50), (256, preview.MIN_OVERLAP))
 
 
+def _nltk_stopwords_missing():
+	"""The sentence splitter reads the NLTK stopwords corpus; tests must not depend on a downloaded copy."""
+	try:
+		import nltk
+
+		nltk.data.find("corpora/stopwords")
+		return False
+	except (ImportError, LookupError):
+		return True
+
+
 class TestSplitPreview(unittest.TestCase):
 	def test_blank_text_reports_no_text(self):
 		out = preview.split_preview("  \n ", 256, 20)
@@ -36,6 +47,7 @@ class TestSplitPreview(unittest.TestCase):
 		self.assertGreater(small["total_chunks"], big["total_chunks"])
 		self.assertTrue(all(c["tokens"] > 0 for c in small["chunks"]))
 
+	@unittest.skipIf(_nltk_stopwords_missing(), "NLTK stopwords corpus is not installed here (offline-safe skip)")
 	def test_shown_chunks_are_capped(self):
 		text = " ".join(f"Sentence number {i} is here." for i in range(2000))
 		out = preview.split_preview(text, 100, 10)

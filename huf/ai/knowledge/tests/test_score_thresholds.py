@@ -78,7 +78,7 @@ class TestRetrieverThresholds(IntegrationTestCase):
 			SRC_VEC: [("vec good", 0.9), ("vec meh", 0.1)],
 		}
 		self.fts = _make_source(SRC_FTS, "sqlite_fts", score_threshold_mode="raw")
-		self.vec = _make_source(SRC_VEC, "sqlite_vec", score_threshold_mode="raw", embedding_model="x", vector_dimension=8)
+		self.vec = _make_source(SRC_VEC, "sqlite_vec", score_threshold_mode="raw", embedding_model="ollama/x", vector_dimension=8)
 		self._p = patch.object(retriever, "get_backend", lambda t: _FakeBackend)
 		self._p.start()
 
@@ -132,7 +132,7 @@ class TestToolNoResult(IntegrationTestCase):
 		_FakeBackend.calls = []
 		_FakeBackend.results = {SRC_VEC: [("irrelevant secret chunk", 0.1)]}
 		self.vec = _make_source(SRC_VEC, "sqlite_vec", score_threshold_mode="normalized",
-			default_min_score=0.9, embedding_model="x", vector_dimension=8)
+			default_min_score=0.9, embedding_model="ollama/x", vector_dimension=8)
 		self._p = patch.object(retriever, "get_backend", lambda t: _FakeBackend)
 		self._p.start()
 		self._a = patch.object(tool, "_get_allowed_knowledge_sources", lambda a: [SRC_VEC])
