@@ -16,7 +16,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import type { AgentPromptOption } from './PromptTemplateSection';
 import { FormSettingsSection } from './FormSettingsSection';
 import { useState, useEffect } from 'react';
-import { getBindingStats, type BindingStats } from '@/services/decisionApi';
+import { getBindingStats, type BindingStats } from '@/services/decision/decisionApi';
 import type { AgentDecisionBindingRow } from '@/components/decision/DecisionBindingControl';
 import {
 	MODEL_MODALITY_IMAGE,

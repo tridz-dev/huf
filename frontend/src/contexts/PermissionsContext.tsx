@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 import { getMe, type MeResponse } from '@/services/permissionsApi';
+import { PAGE_ACCESS_ANY } from '@/lib/permissions/pageAccess';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -10,6 +11,10 @@ interface PermissionsContextType {
   hufRole: string | null;
   /** Full flat list of capability strings the user has. */
   capabilities: string[];
+  /** Capabilities the Huf Role grants that the server would refuse (the user's Frappe roles cannot write flows). */
+  withheldCapabilities: string[];
+  /** Per-DocType create/delete rights; undefined when the server does not report them. */
+  docPermissions?: MeResponse['doc_permissions'];
   /** True while the initial getMe() call is in flight. */
   isLoading: boolean;
   /** Return true if the user has the given capability string. */
@@ -22,7 +27,7 @@ interface PermissionsContextType {
 // Context
 // ---------------------------------------------------------------------------
 
-const PermissionsContext = createContext<PermissionsContextType | undefined>(undefined);
+export const PermissionsContext = createContext<PermissionsContextType | undefined>(undefined);
 
 // ---------------------------------------------------------------------------
 // Provider
@@ -38,6 +43,7 @@ export function PermissionsProvider({ children }: PermissionsProviderProps) {
     full_name: '',
     huf_role: null,
     capabilities: [],
+    withheld_capabilities: [],
   });
   const [isLoading, setIsLoading] = useState(true);
 
@@ -56,6 +62,8 @@ export function PermissionsProvider({ children }: PermissionsProviderProps) {
   }, []);
 
   const hasCapability = (capability: string): boolean => {
+    // "*" asks whether the person has any Huf role at all.
+    if (capability === PAGE_ACCESS_ANY) return data.capabilities.length > 0;
     return data.capabilities.includes(capability);
   };
 
@@ -64,6 +72,8 @@ export function PermissionsProvider({ children }: PermissionsProviderProps) {
       value={{
         hufRole: data.huf_role,
         capabilities: data.capabilities,
+        withheldCapabilities: data.withheld_capabilities ?? [],
+        docPermissions: data.doc_permissions,
         isLoading,
         hasCapability,
         refresh: load,
@@ -77,6 +87,11 @@ export function PermissionsProvider({ children }: PermissionsProviderProps) {
 // ---------------------------------------------------------------------------
 // Hook
 // ---------------------------------------------------------------------------
+
+/** True for Huf Admins; false for everyone else, and outside a provider (so it is safe in tests and shared components). */
+export function useIsHufAdmin(): boolean {
+  return useContext(PermissionsContext)?.hufRole === 'Huf Admin';
+}
 
 export function usePermissions(): PermissionsContextType {
   const ctx = useContext(PermissionsContext);

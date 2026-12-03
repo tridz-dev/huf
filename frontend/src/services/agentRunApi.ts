@@ -24,6 +24,10 @@ export interface AgentRunDoc {
   decision_input_tokens?: number | null;
   decision_output_tokens?: number | null;
   decision_cost?: number | null;
+  /** Set when the run was made by a Flow step (a tool call, agent or router). */
+  flow_run?: string | null;
+  flow_node_id?: string | null;
+  run_kind?: string | null;
 }
 
 /**
@@ -118,7 +122,7 @@ export async function getAgentRuns(
     // Backward compatibility: if no params, return simple array
     if (!params) {
       const runs = await db.getDocList(doctype['Agent Run'], {
-        fields: ['name', 'agent', 'start_time', 'end_time', 'status', 'is_child', 'cached_tokens', 'cost'],
+        fields: ['name', 'agent', 'start_time', 'end_time', 'status', 'is_child', 'cached_tokens', 'cost', 'flow_run', 'flow_node_id', 'run_kind'],
         limit: 1000,
         orderBy: { field: 'creation', order: 'desc' },
       });
@@ -154,9 +158,14 @@ export async function getAgentRuns(
       passedFilters.forEach((fil)=>filters.push(fil))
     }
 
+    // Evaluation runs are kept out of the default executions list unless a run_kind filter is passed.
+    if (!filters.some(([field]) => field === 'run_kind')) {
+      filters.push(['run_kind', '!=', 'eval']);
+    }
+
     // Fetch data
     const runs = await db.getDocList(doctype['Agent Run'], {
-      fields: ['name', 'agent', 'start_time', 'end_time', 'status', 'is_child', 'cached_tokens', 'cost'],
+      fields: ['name', 'agent', 'start_time', 'end_time', 'status', 'is_child', 'cached_tokens', 'cost', 'flow_run', 'flow_node_id', 'run_kind'],
       filters: filters.length > 0 ? (filters as Filter<Record<string, unknown>>[]) : undefined,
       limit: limit + 1, // Fetch one extra to check if there's more
       ...(start > 0 && { limit_start: start }),

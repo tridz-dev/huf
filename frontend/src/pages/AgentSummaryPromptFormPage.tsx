@@ -1,8 +1,9 @@
+import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodFormResolver } from '@/lib/forms/zodFormResolver';
 import { toast } from 'sonner';
 import { Form, FormField, FormItem, FormControl, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
@@ -60,6 +61,7 @@ function mapDocToFormValues(doc: AgentSummaryPromptDoc): AgentSummaryPromptFormV
 export function AgentSummaryPromptFormPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const access = useResourceAccess('summaryPrompt');
   const location = useLocation();
   const isNew = id === 'new';
   const [loading, setLoading] = useState(!isNew);
@@ -76,7 +78,7 @@ export function AgentSummaryPromptFormPage() {
   const [dialogAction, setDialogAction] = useState<'new-version' | 'fork'>('new-version');
 
   const form = useForm<AgentSummaryPromptFormValues>({
-    resolver: zodResolver(agentSummaryPromptFormSchema),
+    resolver: zodFormResolver(agentSummaryPromptFormSchema),
     defaultValues: {
       title: '',
       slug: '',
@@ -461,10 +463,12 @@ export function AgentSummaryPromptFormPage() {
                         <GitFork className="mr-2 h-4 w-4" />
                         Fork prompt
                       </DropdownMenuItem>
+                      {access.canDelete && (
                       <DropdownMenuItem className="text-destructive" onClick={handleDelete}>
                         <Trash2 className="mr-2 h-4 w-4" />
                         Delete
                       </DropdownMenuItem>
+                      )}
                     </DropdownMenuContent>
                   </DropdownMenu>
                 ) : null}

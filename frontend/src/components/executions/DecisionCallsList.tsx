@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Loader2, ExternalLink } from 'lucide-react';
 import { formatTimeAgo } from '@/utils/time';
-import { listDecisionCalls } from '@/services/decisionApi';
+import { listDecisionCalls } from '@/services/decision/decisionApi';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { EmptyState } from '@/components/dashboard';
@@ -24,7 +24,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { HelperText } from '@/components/ui/helper-text';
+import { HelperText } from '@/components/decision/HelperText';
 
 const RIGHT_ALIGNED_COLUMNS = new Set(['confidence', 'latency_ms', 'cost']);
 

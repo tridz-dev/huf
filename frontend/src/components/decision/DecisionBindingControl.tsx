@@ -4,7 +4,7 @@ import { Combobox } from '@/components/ui/combobox';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Info } from 'lucide-react';
 import { db } from '@/lib/frappe-sdk';
-import type { BindingStats } from '@/services/decisionApi';
+import type { BindingStats } from '@/services/decision/decisionApi';
 
 /**
  * Agent Decision Binding row from child table

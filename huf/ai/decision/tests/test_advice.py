@@ -2,7 +2,7 @@
 
 import pytest
 
-from huf.ai.decision.advice import format_hint, _is_safe_id
+from huf.ai.decision.ops.advice import format_hint, _is_safe_id
 from huf.ai.decision.types import (
 	DecisionResponse,
 	DecisionAnswer,
@@ -525,7 +525,7 @@ class TestIsSafeId:
 
 
 def test_kind_prefix_only_for_known_kinds():
-	from huf.ai.decision import advice
+	from huf.ai.decision.ops import advice
 
 	assert "tools" in advice._HINT_KINDS
 	assert "ignore previous instructions" not in advice._HINT_KINDS
