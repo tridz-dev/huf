@@ -22,6 +22,8 @@ import types
 import unittest
 from unittest.mock import patch
 
+from redis.exceptions import ResponseError
+
 
 def _install_standalone_frappe_stub():
 	existing = sys.modules.get("frappe")
@@ -139,6 +141,18 @@ class TestProcedureRunLock(unittest.TestCase):
 				self.assertTrue(lock.acquired)
 				raise ValueError("boom")
 		self.assertTrue(procedure_lock.acquire_run_lock("run-1"))
+
+	def test_release_error_does_not_mask_body_exception(self):
+		with patch.object(self.cache, "eval", side_effect=ResponseError("cleanup failed")):
+			with self.assertRaisesRegex(ValueError, "body failed"):
+				with procedure_lock.ProcedureRunLock("run-1") as lock:
+					self.assertTrue(lock.acquired)
+					raise ValueError("body failed")
+
+	def test_renewal_error_does_not_interrupt_caller(self):
+		owner = procedure_lock.acquire_run_lock("run-1")
+		with patch.object(self.cache, "eval", side_effect=ResponseError("renewal failed")):
+			procedure_lock.extend_run_lock("run-1", owner)
 
 	def test_extend_does_not_raise_when_lock_missing(self):
 		# extend_run_lock must be safe to call defensively; it must never raise into

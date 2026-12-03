@@ -6,6 +6,7 @@
 from uuid import uuid4
 
 import frappe
+from redis.exceptions import RedisError
 
 RUN_LOCK_TTL = 600
 
@@ -58,7 +59,7 @@ def extend_run_lock(run_name: str, owner: str, ttl: int = RUN_LOCK_TTL) -> None:
 	"""Refresh the lease if it still belongs to this holder."""
 	try:
 		frappe.cache().eval(_RENEW_LEASE, 1, _run_lock_key(run_name), owner, ttl)
-	except (RuntimeError, OSError, AttributeError, KeyError) as exc:
+	except (RuntimeError, OSError, AttributeError, KeyError, RedisError) as exc:
 		frappe.logger("huf").debug(f"Procedure run lock heartbeat failed for {run_name}: {exc!s}")
 
 
@@ -66,7 +67,7 @@ def release_run_lock(run_name: str, owner: str) -> None:
 	"""Release the lease if it still belongs to this holder."""
 	try:
 		frappe.cache().eval(_RELEASE_LEASE, 1, _run_lock_key(run_name), owner)
-	except (RuntimeError, OSError, AttributeError, KeyError) as exc:
+	except (RuntimeError, OSError, AttributeError, KeyError, RedisError) as exc:
 		frappe.logger("huf").debug(f"Procedure run lock release failed for {run_name}: {exc!s}")
 
 
