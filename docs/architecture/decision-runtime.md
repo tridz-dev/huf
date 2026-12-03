@@ -8,7 +8,7 @@ The Decision Runtime provides provider-neutral, bounded decisions through `selec
 
 Hard constraints are evaluated before any decision: permissions, allowlists, capabilities, modality, budgets, provider/model availability, and binding constraints. Automatic candidates must come from authoritative resolvers. PR 1 carries a typed candidate-source declaration and checks candidate membership, but does not itself prove that the declared source performed authorization; future integration callers must obtain candidates from the corresponding resolver before constructing a request. A result may rank, narrow, classify, reject, or escalate only inside that supplied scope; it cannot add candidates, permissions, models, tools, Agents, or budget.
 
-Procedures remain deterministic. No Decision Runtime call belongs inside ProcedureRuntime. Flow `router.decision`, when introduced later, will remain distinct from `router.llm` and will block Flow-to-Procedure conversion.
+Procedures remain deterministic; no Decision Runtime call belongs inside ProcedureRuntime. The Flow-only `router.decision` node can invoke DecisionRuntime when its `config.decision` block is set. Without that block it uses deterministic rule routing. This is distinct from generative `router.llm` and is unavailable in the Procedure profile.
 
 ## Identity model
 
