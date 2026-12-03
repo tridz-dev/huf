@@ -9,7 +9,6 @@ They never contain the full raw payload.
 
 import json
 
-import frappe
 
 
 def _safe_load_json(value: str | None) -> dict | list | None:

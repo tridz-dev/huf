@@ -1,0 +1,31 @@
+name: Standards
+
+on:
+  pull_request:
+  push:
+    branches: [develop, pre-develop]
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels that pull request's older runs. Runs for pushes to
+# develop and pre-develop get their own group per commit, so none of them is ever cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  standards:
+    name: Standards · guards
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pytest
+        run: python3 -m pip install pytest
+      - name: Guard script tests
+        run: python3 -m pytest scripts/tests -q
+      - name: Run standards guards
+        run: python3 scripts/run_standards.py

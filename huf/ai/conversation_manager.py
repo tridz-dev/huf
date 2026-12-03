@@ -1,330 +1,20 @@
+import json
+from collections import defaultdict
+
 import frappe
 from frappe import _
 from frappe.utils import now
-import json
-from collections import defaultdict
-from typing import Any
 
-
-def _is_tool_message(msg) -> bool:
-    """Return True if the context message represents a tool result."""
-    return isinstance(msg, dict) and msg.get("role") == "tool"
-
-
-def _tool_call_ids_from_assistant(msg: dict) -> list:
-    """Extract tool_call ids from an assistant message."""
-    if not isinstance(msg, dict):
-        return []
-    ids = []
-    for tc in msg.get("tool_calls") or []:
-        tc_id = tc.get("id") if isinstance(tc, dict) else getattr(tc, "id", None)
-        if tc_id:
-            ids.append(tc_id)
-    return ids
-
-
-def _tool_call_group_intervals(history: list) -> list:
-    """
-    Return intervals (start_index, end_index) of assistant/tool-call groups.
-    A group starts at the assistant message that declared a tool_call and ends
-    at the last matching role='tool' result message.
-    """
-    if not history:
-        return []
-
-    declarations = {}
-    for idx, msg in enumerate(history):
-        if isinstance(msg, dict) and msg.get("role") == "assistant":
-            for cid in _tool_call_ids_from_assistant(msg):
-                if cid not in declarations:
-                    declarations[cid] = idx
-
-    intervals = []
-    seen = set()
-    for idx, msg in enumerate(history):
-        if isinstance(msg, dict) and msg.get("role") == "tool":
-            cid = msg.get("tool_call_id")
-            if cid and cid in declarations and cid not in seen:
-                start = declarations[cid]
-                intervals.append((start, idx))
-                seen.add(cid)
-    return intervals
-
-
-def safe_history_slice(history: list, limit: int) -> list:
-    """
-    Return the last `limit` messages without splitting tool-call pairs.
-
-    OpenAI requires every role='tool' message to follow an assistant message
-    that declared the matching tool_call. A naive slice can drop the assistant
-    message while keeping its tool results, causing BadRequestError. This
-    helper shifts the cut point backward until it no longer starts inside a
-    tool-call result group.
-    """
-    if not history or len(history) <= limit:
-        return history
-
-    intervals = _tool_call_group_intervals(history)
-
-    cut_index = len(history) - limit
-    # Move cut point backward while it would start inside an open tool-call group
-    while cut_index > 0:
-        inside = any(start < cut_index <= end for start, end in intervals)
-        if not inside:
-            break
-        cut_index -= 1
-
-    return history[cut_index:]
-
-
-def safe_history_split(history: list, split_index: int) -> tuple:
-    """
-    Split history into (left, right) at a boundary that does not break
-    assistant/tool-call pairs. The right (remaining) part is guaranteed not
-    to start with an orphaned tool message.
-    """
-    if not history:
-        return [], []
-
-    if split_index <= 0:
-        return [], list(history)
-
-    if split_index >= len(history):
-        return list(history), []
-
-    intervals = _tool_call_group_intervals(history)
-
-    # Move split backward while it would leave the right side starting inside a group
-    while split_index > 0:
-        inside = any(start < split_index <= end for start, end in intervals)
-        if not inside:
-            break
-        split_index -= 1
-
-    return history[:split_index], history[split_index:]
-
-
-def _synthesize_assistant_tool_call(tool_call_id: str, conversation_name: str | None) -> dict | None:
-    """
-    Try to rebuild an assistant tool_calls message from the persisted
-    Agent Tool Call document. Returns None if no matching record exists.
-    """
-    if not tool_call_id or not conversation_name:
-        return None
-    try:
-        doc = frappe.db.get_value(
-            "Agent Tool Call",
-            {"conversation": conversation_name, "call_id": tool_call_id},
-            ["tool", "tool_args"],
-            as_dict=True,
-        )
-        if not doc:
-            return None
-        return {
-            "role": "assistant",
-            "content": None,
-            "tool_calls": [
-                {
-                    "id": tool_call_id,
-                    "type": "function",
-                    "function": {
-                        "name": doc.tool or "",
-                        "arguments": doc.tool_args or "{}",
-                    },
-                }
-            ],
-        }
-    except (frappe.DoesNotExistError, frappe.DataError):
-        return None
-
-
-def update_tool_call_message(
-    message_name: str,
-    tool_call_id: str,
-    tool_call: dict | list,
-    result_content: Any,
-    agent_doc=None,
-    status: str = "Completed",
-) -> bool:
-    """
-    Update an existing 'Tool Call' Agent Message with a bounded result envelope.
-
-    The raw tool result is persisted through the Result Store (``Agent
-    Execution Result``).  The Agent Message receives only a bounded envelope
-    and a reference, so large payloads do not enter model context.
-
-    Args:
-        message_name: Name of the Agent Message to update.
-        tool_call_id: LLM-generated tool call id.
-        tool_call: Tool call payload (dict or list) to persist in tool_calls.
-        result_content: Raw result returned by the tool.
-        agent_doc: Agent DocType (used for max_context_chars threshold).
-        status: Execution status for the result record ("Completed" or "Failed").
-
-    Returns:
-        True if the message was updated, False otherwise.
-    """
-    if not message_name:
-        return False
-
-    try:
-        msg_doc = frappe.get_doc("Agent Message", message_name)
-    except (frappe.DoesNotExistError, frappe.DataError) as e:
-        frappe.log_error(
-            f"Could not load Agent Message '{message_name}' for tool result update: {e}",
-            "Tool Call Message Update"
-        )
-        return False
-
-    try:
-        from huf.ai.results import policy as result_policy
-        from huf.ai.results.store import persist_result
-
-        # Resolve run/conversation/tool_call links from the message.
-        run_name = msg_doc.agent_run
-        conversation_name = msg_doc.conversation
-        tool_call_link = msg_doc.tool_call
-        source_tool = None
-        if tool_call_link:
-            source_tool = frappe.db.get_value("Agent Tool Call", tool_call_link, "tool")
-
-        if not run_name or not conversation_name or not tool_call_link:
-            # Fall back to legacy behavior if lineage is missing.
-            return _legacy_update_tool_call_message(
-                msg_doc, tool_call_id, tool_call, result_content, agent_doc
-            )
-
-        result_status = status if status in ("Completed", "Failed") else "Completed"
-
-        result_doc, envelope = persist_result(
-            result_content=result_content,
-            run=run_name,
-            tool_call=tool_call_link,
-            conversation=conversation_name,
-            source_tool=source_tool,
-            visibility="model_visible",
-            agent_doc=agent_doc,
-            status=result_status,
-        )
-
-        size_bytes = result_doc.size_bytes or 0
-        use_reference = size_bytes > result_policy.INLINE_THRESHOLD_BYTES
-
-        envelope_text = json.dumps(envelope, default=str)
-        msg_doc.content = envelope_text
-        msg_doc.kind = "Tool Result"
-        msg_doc.record_kind = "result_snapshot"
-        msg_doc.context_policy = "include_reference" if use_reference else "include_full"
-        msg_doc.context_summary = result_doc.summary or envelope.get("summary", "")
-        msg_doc.reference_doctype = "Agent Execution Result"
-        msg_doc.reference_name = result_doc.name
-        msg_doc.tool_call_id = tool_call_id
-        if tool_call is not None:
-            msg_doc.tool_calls = (
-                json.dumps(tool_call, default=str)
-                if not isinstance(tool_call, str)
-                else tool_call
-            )
-
-        # Only users who can write Agent Messages should be able to mutate a
-        # persisted tool-call row. Standard permissions cover authenticated
-        # Huf users; system callers must run as a user with this permission.
-        if not frappe.has_permission("Agent Message", "write", doc=msg_doc):
-            frappe.throw(
-                _("Not permitted to update Agent Message {0}").format(msg_doc.name),
-                frappe.PermissionError,
-            )
-        msg_doc.save()
-        return True
-    except Exception as e:
-        frappe.log_error(
-            f"Error updating tool call message '{message_name}': {e}",
-            "Tool Call Message Update"
-        )
-        return False
-
-
-def _legacy_update_tool_call_message(
-    msg_doc,
-    tool_call_id: str,
-    tool_call: dict | list,
-    result_content: Any,
-    agent_doc=None,
-) -> bool:
-    """Legacy fallback used when result-store lineage is unavailable."""
-    if isinstance(result_content, str):
-        result_str = result_content
-    else:
-        result_str = json.dumps(result_content, default=str)
-
-    result_summary = (result_str[:200] + "...") if len(result_str) > 200 else result_str
-
-    max_context_chars = 2000
-    if agent_doc:
-        try:
-            max_context_chars = int(getattr(agent_doc, "max_context_chars", 2000) or 2000)
-        except (ValueError, TypeError):
-            max_context_chars = 2000
-    max_context_chars = max(max_context_chars, 500)
-
-    use_reference = len(result_str) > max_context_chars
-
-    existing_content = msg_doc.content or ""
-    if "**Tool Result:**" not in existing_content:
-        msg_doc.content = existing_content + f"\n\n**Tool Result:**\n{result_str}"
-
-    msg_doc.kind = "Tool Result"
-    msg_doc.record_kind = "tool_result"
-    msg_doc.context_policy = "include_reference" if use_reference else "include_full"
-    msg_doc.context_summary = result_summary
-    msg_doc.reference_doctype = "Agent Tool Call"
-    if msg_doc.tool_call:
-        msg_doc.reference_name = msg_doc.tool_call
-    msg_doc.tool_call_id = tool_call_id
-    if tool_call is not None:
-        msg_doc.tool_calls = (
-            json.dumps(tool_call, default=str)
-            if not isinstance(tool_call, str)
-            else tool_call
-        )
-
-    if not frappe.has_permission("Agent Message", "write", doc=msg_doc):
-        frappe.throw(
-            _("Not permitted to update Agent Message {0}").format(msg_doc.name),
-            frappe.PermissionError,
-        )
-    msg_doc.save()
-    return True
-
-
-def sync_tool_status_to_message(tool_call_name: str | None) -> None:
-    """Re-sync fetch_from tool fields from ``Agent Tool Call`` to its ``Agent Message``.
-
-    ``tool_name``, ``tool_args`` and ``tool_status`` on ``Agent Message`` are
-    ``fetch_from`` copies of the linked ``Agent Tool Call``. They are refreshed
-    only when the message is saved, so sync-fallback rows can keep stale values
-    (e.g. ``tool_status="Queued"``) after the tool call completes. This helper
-    forces the re-sync explicitly.
-    """
-    if not tool_call_name:
-        return
-
-    message_name = frappe.db.get_value("Agent Message", {"tool_call": tool_call_name}, "name")
-    if not message_name:
-        return
-
-    try:
-        tc_doc = frappe.get_doc("Agent Tool Call", tool_call_name)
-        msg_doc = frappe.get_doc("Agent Message", message_name)
-        msg_doc.tool_status = tc_doc.status
-        msg_doc.tool_name = tc_doc.tool
-        msg_doc.tool_args = tc_doc.tool_args
-        msg_doc.save(ignore_permissions=True)
-    except Exception as e:
-        frappe.log_error(
-            f"Error syncing tool status from {tool_call_name} to message {message_name}: {e}",
-            "Tool Status Sync"
-        )
+from huf.ai.conversation.history import (  # noqa: F401
+    _is_tool_message,
+    _tool_call_group_intervals,
+    _tool_call_ids_from_assistant,
+    safe_history_slice,
+    safe_history_split,
+)
+from huf.ai.conversation.tool_results import _synthesize_assistant_tool_call, supersede_duplicate_tool_results
+from huf.ai.conversation.tool_call_messages import sync_tool_status_to_message, update_tool_call_message  # noqa: F401
+from huf.permissions import has_capability
 
 
 def repair_message_sequence(messages: list, conversation_name: str | None = None) -> list:
@@ -343,6 +33,8 @@ def repair_message_sequence(messages: list, conversation_name: str | None = None
     """
     if not messages:
         return messages
+
+    messages = supersede_duplicate_tool_results(messages)
 
     # First pass: identify assistant declarations and tool results.
     assistant_declarations = []  # (index, message, call_ids)
@@ -420,13 +112,10 @@ def repair_message_sequence(messages: list, conversation_name: str | None = None
             final.append(msg)
 
     if dropped_tool or dropped_assistant or inserted:
-        frappe.log_error(
-            f"repair_message_sequence conversation={conversation_name}: "
+        frappe.log_error(title="LiteLLM Message Repair", message=f"repair_message_sequence conversation={conversation_name}: "
             f"dropped_orphaned_tools={dropped_tool}, "
             f"dropped_unfulfilled_assistants={dropped_assistant}, "
-            f"repaired_assistants_inserted={inserted}",
-            "LiteLLM Message Repair",
-        )
+            f"repaired_assistants_inserted={inserted}")
 
     return final
 
@@ -443,8 +132,30 @@ class ConversationManager:
         else:
             self.session_id = f"{channel}:{frappe.session.user}"
 
-    def create_new_conversation(self, title=None):
-        """Always create a fresh conversation"""
+    def _stamp_solution(self, solution=None):
+        """The solution to stamp on a new conversation: the explicit one, else (``gateway:<name>`` channels)
+        the chat's current assignment. Never raises; None when unknown."""
+        if solution:
+            return solution
+        channel = str(self.channel or "")
+        if not (channel.startswith("gateway:") and self.external_id):
+            return None
+        try:
+            from huf.ai.solutions import assignment
+
+            return assignment.current_solution(channel.split(":", 1)[1], self.external_id)
+        except Exception:
+            return None
+
+    def create_new_conversation(self, title=None, project=None, host=None, solution=None):
+        """Always create a fresh conversation.
+
+        ``solution`` (optional) stamps ``Agent Conversation.solution``; when omitted on a ``gateway:<name>``
+        channel the chat's current assignment is used. Lookup keys are never affected.
+
+        ``host`` (server-side callers only, see ``huf.ai.desktop.sessions``) is
+        ``{device_id, workspace_fingerprint, label}``: it makes the conversation desktop-hosted.
+        """
         title = title or f"Conversation with {self.agent_name}"
         conv = frappe.get_doc({
             "doctype": "Agent Conversation",
@@ -456,8 +167,20 @@ class ConversationManager:
             "created_at": now(),
             "last_activity": now(),
             "is_active": 1,
-            "model": frappe.db.get_value("Agent", self.agent_name, "model")
+            "model": frappe.db.get_value("Agent", self.agent_name, "model"),
+            "project": project
         })
+        stamped = self._stamp_solution(solution)
+        if stamped:
+            conv.solution = stamped
+        if host:
+            conv.update({
+                "execution_host": "desktop",
+                "host_device_id": host.get("device_id"),
+                "host_workspace_fingerprint": host.get("workspace_fingerprint"),
+                "host_label": host.get("label"),
+            })
+            conv.flags.huf_desktop_host_write = True
         if not frappe.has_permission("Agent Conversation", "create"):
             frappe.throw(
                 _("Not permitted to create Agent Conversation"),
@@ -466,15 +189,37 @@ class ConversationManager:
         conv.insert()
         return conv
 
-    def get_or_create_conversation(self, title=None, conversation_id=None):
-        """Get active conversation or create new one"""
+    def get_or_create_conversation(self, title=None, conversation_id=None, project=None, solution=None):
+        """Get active conversation or create new one.
+
+        ``project`` only takes effect when a brand-new Agent Conversation is
+        created here; an existing conversation (found by ``conversation_id``
+        or by the active session lookup) keeps whatever project it already
+        has. ``solution`` stamps only a conversation created here (see ``create_new_conversation``).
+        """
         if conversation_id:
+            # An explicit conversation_id is authoritative: a missing id and an
+            # inaccessible one must fail identically (generic error), otherwise
+            # callers can enumerate conversation ids (existence oracle).
             try:
                 conversation = frappe.get_doc("Agent Conversation", conversation_id)
-                if conversation.is_active:
-                    return conversation
+                # A Flow's shared conversation is created by the engine before any agent is known
+                # (agent unset), so the steps of that flow may all join it.
+                joins_flow = not conversation.agent and (conversation.session_id or "").startswith("flow:")
+                accessible = (conversation.agent == self.agent_name or joins_flow) and (
+                    conversation.owner == frappe.session.user
+                    or conversation.session_id == self.session_id
+                    or has_capability(frappe.session.user, "chat.view_all")
+                )
             except frappe.DoesNotExistError:
-                pass
+                conversation, accessible = None, False
+            if not accessible:
+                frappe.throw(
+                    _("Conversation not found or access denied."),
+                    frappe.PermissionError
+                )
+            if conversation.is_active:
+                return conversation
 
         # Try to get existing active conversation
         conversation = frappe.get_all(
@@ -482,7 +227,9 @@ class ConversationManager:
             filters={
                 "agent": self.agent_name,
                 "session_id": self.session_id,
-                "is_active": 1
+                "is_active": 1,
+                # A desktop-hosted conversation is only ever reached by its explicit id.
+                "execution_host": ["!=", "desktop"],
             },
             order_by="creation desc",
             limit=1
@@ -503,8 +250,12 @@ class ConversationManager:
             "created_at": now(),
             "last_activity": now(),
             "is_active": 1,
-            "model": frappe.db.get_value("Agent", self.agent_name, "model")
+            "model": frappe.db.get_value("Agent", self.agent_name, "model"),
+            "project": project
         })
+        stamped = self._stamp_solution(solution)
+        if stamped:
+            conv.solution = stamped
         if not frappe.has_permission("Agent Conversation", "create"):
             frappe.throw(
                 _("Not permitted to create Agent Conversation"),
@@ -624,10 +375,10 @@ class ConversationManager:
 
             return message
         except Exception as e:
-            frappe.log_error(f"Error adding message: {str(e)}", "Conversation Manager")
+            frappe.log_error(title="Conversation Manager", message=f"Error adding message: {str(e)}")
             raise
 
-    def get_conversation_history(self, conversation_name, limit=20):
+    def get_conversation_history(self, conversation_name, limit=20, exclude_runs=None):
         """Get conversation history for model context, applying context policies."""
         messages = frappe.get_all(
             "Agent Message",
@@ -644,6 +395,7 @@ class ConversationManager:
                 "tool_call",
                 "tool_call_id",
                 "tool_calls",
+                "agent_run",
                 "creation"
             ],
             order_by="conversation_index desc",
@@ -651,6 +403,8 @@ class ConversationManager:
         )
 
         messages.reverse()
+        if exclude_runs:
+            messages = [m for m in messages if m.get("agent_run") not in exclude_runs]
 
         result = []
         for msg in messages:
@@ -660,7 +414,7 @@ class ConversationManager:
                     result.extend(ctx)
                 else:
                     result.append(ctx)
-        return result
+        return supersede_duplicate_tool_results(result)
 
     def _resolve_tool_call_details(self, tool_call_id: str, tool_call_link: str):
         """Return (call_id, tool_name, tool_args) for a tool call, preferring the
@@ -735,8 +489,63 @@ class ConversationManager:
         stored_tool_calls = msg.get("tool_calls")
         msg_kind = msg.get("kind")
 
+        # Tool result message (combined UI mutation pattern from streaming).
+        if msg_kind == "Tool Result" and role_mapped == "assistant":
+            # Must run BEFORE the generic assistant tool-call branch: a combined
+            # row carries tool_calls/tool_call_id too, and falling into that
+            # branch emitted only the declaration (no tool message), which
+            # repair_message_sequence then dropped as unfulfilled.
+            call_id, tool_name, tool_args = self._resolve_tool_call_details(
+                stored_tool_call_id, tool_call_link
+            )
+            stored_calls = []
+            if stored_tool_calls:
+                try:
+                    parsed = (
+                        json.loads(stored_tool_calls)
+                        if isinstance(stored_tool_calls, str)
+                        else stored_tool_calls
+                    )
+                    if isinstance(parsed, dict):
+                        parsed = [parsed]
+                    if isinstance(parsed, list):
+                        stored_calls = [c for c in parsed if isinstance(c, dict)]
+                except (json.JSONDecodeError, TypeError):
+                    stored_calls = []
+            if (
+                policy == "include_full"
+                and isinstance(content, str)
+                and "**Tool Result:**" in content
+            ):
+                content = content.split("**Tool Result:**", 1)[1].strip()
+            if not stored_calls:
+                stored_calls = [{}]
+            # Replay EVERY declared call of a combined row so each keeps its tool message. The row stores one
+            # result: it belongs to the call matching ``tool_call_id`` (else the first); the others get a
+            # placeholder so the declaration is never left unfulfilled.
+            primary = next(
+                (i for i, c in enumerate(stored_calls) if stored_tool_call_id and c.get("id") == stored_tool_call_id),
+                0,
+            )
+            declared, tool_msgs = [], []
+            for i, stored_call in enumerate(stored_calls):
+                fn = stored_call.get("function") or {}
+                cid = stored_call.get("id") or (call_id if i == primary else f"{call_id}_{i}")
+                name = fn.get("name") or (tool_name if i == primary else "tool")
+                targs = fn.get("arguments") or (tool_args if i == primary else "{}")
+                declared.append({"id": cid, "type": "function", "function": {"name": name, "arguments": targs}})
+                tool_msgs.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": cid,
+                        "name": name,
+                        "content": content if i == primary else "[result not stored in this history row]",
+                    }
+                )
+            return [{"role": "assistant", "content": None, "tool_calls": declared}, *tool_msgs]
+
         # Assistant message that issued one or more tool calls.
-        if role_mapped == "assistant" and (
+        if role_mapped == "assistant" and msg_kind != "Tool Result" and (
             msg_kind == "Tool Call"
             or tool_call_link
             or stored_tool_call_id
@@ -777,30 +586,6 @@ class ConversationManager:
                     "tool_calls": tool_calls,
                 }
 
-        # Tool result message (combined UI mutation pattern from streaming).
-        if msg_kind == "Tool Result" and role_mapped == "assistant":
-            call_id, tool_name, tool_args = self._resolve_tool_call_details(
-                stored_tool_call_id, tool_call_link
-            )
-            assistant_msg = {
-                "role": "assistant",
-                "content": None,
-                "tool_calls": [
-                    {
-                        "id": call_id,
-                        "type": "function",
-                        "function": {"name": tool_name, "arguments": tool_args},
-                    }
-                ],
-            }
-            tool_msg = {
-                "role": "tool",
-                "tool_call_id": call_id,
-                "name": tool_name,
-                "content": content,
-            }
-            return [assistant_msg, tool_msg]
-
         # Separate tool result message.
         if role_mapped == "tool":
             call_id, tool_name, tool_args = self._resolve_tool_call_details(
@@ -821,18 +606,6 @@ class ConversationManager:
     def close_conversation(self, conversation_name):
         """Mark conversation as inactive"""
         frappe.db.set_value("Agent Conversation", conversation_name, "is_active", 0)
-
-    def summarize_conversation(self, conversation_name, history, provider, model, agent_name, limit=20, ratio=0.7):
-        """Summarize conversation if it exceeds the limit"""
-        if len(history) <= limit:
-            return None, history
-
-        split_index = int(len(history) * ratio)
-        to_summarize, remaining = safe_history_split(history, split_index)
-
-        summary_prompt = "Summarize the following conversation history concisely, capturing key information, context, and decisions. Maintain the flow of information."
-
-        return to_summarize, remaining
 
     def get_stored_summary(self, conversation_name):
         return frappe.db.get_value("Agent Conversation", conversation_name, "summary")

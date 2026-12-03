@@ -12,9 +12,8 @@ import json
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from huf.ai.agent_integration import log_tool_call, process_tool_call
+from huf.ai.agent.integration import log_tool_call, process_tool_call
 from huf.ai.conversation_manager import ConversationManager, sync_tool_status_to_message
-from huf.ai.providers.litellm import _merge_stream_usage
 
 
 class _MessageAuditStep2TestCase(IntegrationTestCase):
@@ -201,51 +200,6 @@ class TestFailedToolCalls(_MessageAuditStep2TestCase):
         tc_doc = frappe.get_doc("Agent Tool Call", tc_name)
         self.assertEqual(tc_doc.status, "Failed")
         self.assertEqual(tc_doc.error_message, "marker error")
-
-
-class TestStreamingTokenAggregation(_MessageAuditStep2TestCase):
-    """MA-09: streaming token usage must be aggregated across tool rounds."""
-
-    def test_merge_stream_usage_sums_dicts(self):
-        totals = {}
-        usage_a = {
-            "prompt_tokens": 10,
-            "completion_tokens": 5,
-            "cached_tokens": 2,
-            "cache_creation_tokens": 1,
-        }
-        usage_b = {
-            "prompt_tokens": 20,
-            "completion_tokens": 8,
-            "cached_tokens": 3,
-        }
-
-        totals = _merge_stream_usage(totals, usage_a)
-        totals = _merge_stream_usage(totals, usage_b)
-
-        self.assertEqual(totals["prompt_tokens"], 30)
-        self.assertEqual(totals["completion_tokens"], 13)
-        self.assertEqual(totals["cached_tokens"], 5)
-        self.assertEqual(totals["cache_creation_tokens"], 1)
-
-    def test_merge_stream_usage_ignores_none_and_non_dict(self):
-        totals = {"prompt_tokens": 5}
-        self.assertEqual(_merge_stream_usage(totals, None), totals)
-        self.assertEqual(_merge_stream_usage(totals, "not-a-dict"), totals)
-
-    def test_merge_stream_usage_sums_across_object_like_usage(self):
-        """Usage may arrive as a LiteLLM object; ensure dict()/model_dump() path works."""
-
-        class _FakeUsage:
-            def dict(self):
-                return {
-                    "prompt_tokens": 7,
-                    "completion_tokens": 4,
-                }
-
-        totals = _merge_stream_usage({}, _FakeUsage())
-        self.assertEqual(totals["prompt_tokens"], 7)
-        self.assertEqual(totals["completion_tokens"], 4)
 
 
 class TestToolStatusSync(_MessageAuditStep2TestCase):

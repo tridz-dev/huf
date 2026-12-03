@@ -12,12 +12,12 @@ import frappe
 from frappe import _
 
 
-def _is_conversation_participant(conversation_name: str) -> bool:
-    """Return True if the current user owns or participates in the conversation."""
+def _is_conversation_participant(conversation_name: str, user: str | None = None) -> bool:
+    """Return True if ``user`` (default: current user) owns or participates in the conversation."""
     if not conversation_name:
         return False
 
-    user = frappe.session.user
+    user = user or frappe.session.user
     if user == "Administrator":
         return True
 
@@ -86,3 +86,33 @@ def require_result_write_permission(result_doc):
             _("Not permitted to write Agent Execution Result {0}").format(result_doc.name),
             frappe.PermissionError,
         )
+
+
+def _is_unrestricted(user: str) -> bool:
+    return user == "Administrator" or "System Manager" in frappe.get_roles(user)
+
+
+def has_permission(doc, ptype=None, user=None):
+    """Frappe ``has_permission`` hook for ``Agent Execution Result``.
+
+    Role permissions still apply; this hook only denies. Outside System Manager, a user may
+    touch a result only when they own it or take part in the conversation it belongs to.
+    """
+    user = user or frappe.session.user
+    if _is_unrestricted(user) or doc.get("owner") == user:
+        return True
+    return _is_conversation_participant(doc.get("conversation"), user)
+
+
+def get_permission_query_conditions(user=None):
+    """List-view/report filter matching :func:`has_permission`."""
+    user = user or frappe.session.user
+    if _is_unrestricted(user):
+        return ""
+    quoted = frappe.db.escape(user)
+    table = "`tabAgent Execution Result`"
+    return (
+        f"({table}.owner = {quoted} or {table}.conversation in ("
+        f"select name from `tabAgent Conversation` where owner = {quoted}) or {table}.conversation in ("
+        f"select distinct conversation from `tabAgent Message` where owner = {quoted}))"
+    )

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Plus, Sparkles, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -12,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import type { AgentSkillRow } from '@/types/skill.types';
 
 interface SkillsTabProps {
@@ -22,6 +24,9 @@ interface SkillsTabProps {
 
 export function SkillsTab({ skills, skillOptions, onChange }: SkillsTabProps) {
   const [selectedSkill, setSelectedSkill] = useState('');
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const comboboxRef = useRef<HTMLDivElement>(null);
+  const { canCreate } = useResourceAccess('skill');
 
   const handleAdd = () => {
     if (!selectedSkill || skills.some((s) => s.skill === selectedSkill)) return;
@@ -59,10 +64,18 @@ export function SkillsTab({ skills, skillOptions, onChange }: SkillsTabProps) {
             </CardTitle>
             <CardDescription>Reusable capability bundles attached to this agent</CardDescription>
           </div>
+          {canCreate && (
+            <Button asChild size="sm" variant="outline">
+              <Link to="/skills/new">
+                <Plus className="w-4 h-4 mr-2" />
+                New skill
+              </Link>
+            </Button>
+          )}
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="flex items-end gap-2">
+        <div className="flex items-end gap-2" ref={comboboxRef}>
           <div className="flex-1">
             <Combobox
               options={skillOptions}
@@ -71,11 +84,13 @@ export function SkillsTab({ skills, skillOptions, onChange }: SkillsTabProps) {
               placeholder="Select a skill..."
               searchPlaceholder="Search skills..."
               emptyText="No skills found"
+              open={pickerOpen}
+              onOpenChange={setPickerOpen}
             />
           </div>
           <Button type="button" size="sm" variant="outline" onClick={handleAdd} disabled={!selectedSkill}>
             <Plus className="w-4 h-4 mr-2" />
-            Add Skill
+            Add skill
           </Button>
         </div>
 
@@ -85,6 +100,19 @@ export function SkillsTab({ skills, skillOptions, onChange }: SkillsTabProps) {
             <p className="text-xs text-muted-foreground mb-4">
               Attach skills to give this agent access to bundled tools, knowledge, prompts, and MCP servers.
             </p>
+            <div className="flex items-center justify-center gap-2 flex-wrap">
+              <Button
+                onClick={() => {
+                  comboboxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                  setPickerOpen(true);
+                }}
+                variant="outline"
+                type="button"
+              >
+                <Plus className="w-4 h-4 mr-2" />
+                Add skill
+              </Button>
+            </div>
           </div>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">

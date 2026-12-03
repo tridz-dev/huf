@@ -19,6 +19,9 @@ export type AIModel = {
   cached_input_cost_per_1m_tokens?: number | null;
   supports_reasoning?: number;
   reasoning_config_override?: string;
+  disable_ask_user?: number;
+  disable_rich_elements?: number;
+  disable_document_artifacts?: number;
 };
 
 export type ToolType =
@@ -37,6 +40,7 @@ export type ToolType =
   | "Custom Function"
   | "App Provided"
   | "Attach File to Document"
+  | "Send Email"
   | "Get Report Result"
   | "Get Value"
   | "Set Value"
@@ -65,6 +69,7 @@ export type AgentToolFunctionRef = {
   function_path?: string;
   provider_app?: string;
   tool_type?: string; // Link to Agent Tool Type
+  service?: string; // Link to Integration Service that must be connected
 };
 
 export type AgentToolType = {
@@ -191,6 +196,8 @@ export interface AgentPermissionRoleRow {
 export interface AgentKnowledgeRow {
   name?: string;
   knowledge_source: string;
+  /** 0 = linked but turned off (the agent does not use it). Missing means on. */
+  enabled?: 0 | 1;
   mode: 'Mandatory' | 'Optional';
   priority: number;
   max_chunks: number;
@@ -215,6 +222,11 @@ export interface AgentOrchestrationPlanRow {
   instruction: string;
   output_ref: string;
 }
+
+export interface AgentStarterPromptRow {
+  name?: string;
+  prompt_text: string;
+}
 /**
  * Agent document type from Frappe
  * Represents the raw Agent document structure from Frappe database
@@ -233,6 +245,7 @@ export interface AgentDoc {
 
   // Agent specific fields
   agent_name: string;
+  agent_modality?: "Text" | "Voice" | "Both";
   provider: string;
   model: string;
   provider_brand?: string | null;
@@ -254,6 +267,7 @@ export interface AgentDoc {
   doc_event: DocEventType | null;
   description?: string | null;
   instructions: string;
+  starter_prompts?: AgentStarterPromptRow[];
   agent_tool: AgentToolFunctionRef[]; // Array of agent tool references
   agent_knowledge?: AgentKnowledgeRow[];
   agent_skill?: AgentSkillRow[];
@@ -265,7 +279,8 @@ export interface AgentDoc {
   total_run?: number; // Total number of runs
   agent_color?: string | null; // Hex color code for agent background
   show_tool_execution_details?: 0 | 1; // 0 or 1
-  allow_guest?: number; // 0 or 1
+  allow_all_users?: boolean;
+  allow_guest?: boolean;
   is_system?: number; // 0 or 1 — system agents are locked and hidden from non-admins
   allowed_users?: AgentPermissionUserRow[];
   allowed_roles?: AgentPermissionRoleRow[];
@@ -279,6 +294,7 @@ export interface AgentDoc {
   cache_control_type?: string | null; // ephemeral or auto (DocType)
   cache_system_message?: number; // 0 or 1
   cache_conversation_history?: number; // 0 or 1
+  prompt_cache_mode?: 'Auto' | 'Off' | 'Advanced' | null;
   context_strategy?: string | null; // Summarize, FIFO, or None
   summary_model?: string | null; // AI Model name for summarization when strategy is Summarize
   summary_ratio?: number | null; // Ratio of history to summarize (0-1)
@@ -295,6 +311,16 @@ export interface AgentDoc {
   max_knowledge_tokens?: number | null; // Maximum tokens for knowledge context
   max_turns?: number | null; // Maximum consecutive turns/steps
   max_context_chars?: number | null; // Maximum characters for tool results before truncation
+  /** Desktop access ceiling per capability: what a run pinned to a Huf Desktop may do there. */
+  desktop_access_cli?: 'off' | 'ask' | 'allowed';
+  desktop_access_files?: 'off' | 'ask' | 'allowed';
+  desktop_access_skills?: 'off' | 'ask' | 'allowed';
+  desktop_access_local_mcp?: 'off' | 'ask' | 'allowed';
+  desktop_access_browser?: 'off' | 'ask' | 'allowed';
+  desktop_access_installs?: 'off' | 'ask' | 'allowed';
+  desktop_access_processes?: 'off' | 'ask' | 'allowed';
+  /** Allow runs started from a web or mobile client (same user) to use a desktop with remote control on. */
+  allow_remote_desktop?: number; // 0 or 1
   enable_conversation_data?: number; // 0 or 1
   inject_conversation_data?: number; // 0 or 1
   conversation_data_api_permission?: '' | 'Read' | 'Write';
@@ -304,11 +330,20 @@ export interface AgentDoc {
   enable_memory_search_tool?: number; // 0 or 1
   enable_memory_write_tool?: number; // 0 or 1
 
+  // Voice
+  voice_enabled?: number; // 0 or 1
+  voice_engine?: string | null; // Link to Voice Engine
+  voice_config?: string | null; // JSON-encoded engine-specific config
+  voice_greeting?: string | null;
+
   // Advanced model overrides
   image_generation_model?: string | null;
   tts_model?: string | null;
   tts_voice?: string | null;
   stt_model?: string | null;
+  embed_enabled?: 0 | 1;
+  publishable_key?: string | null;
+  allowed_origins?: string | null;
   allow_file_upload?: 0 | 1;
   enable_ocr?: 0 | 1;
   max_upload_size_mb?: number | null;
@@ -319,6 +354,9 @@ export interface AgentDoc {
   // Execution policy (advanced): run turns directly instead of queue-first
   run_immediately?: 0 | 1;
   allow_ssh?: 0 | 1;
+  allow_ask_user?: 0 | 1;
+  allow_rich_elements?: 0 | 1;
+  allow_document_artifacts?: 0 | 1;
   ssh_connections?: Array<{
     name?: string;
     ssh_connection: string;
