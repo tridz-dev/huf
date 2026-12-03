@@ -5,7 +5,7 @@
 Tests for T8.04 Context Relevance compaction (PLAN.md §3.6 "Context Relevance" row, D6, D9,
 D14, D18, I-DR1):
 
-- ``huf.ai.conversation_manager.get_tool_exchange_candidates`` -- describes every completed
+- ``huf.ai.conversation.tool_exchanges.get_tool_exchange_candidates`` -- describes every completed
   tool-call group in a history, marking status/error/pending-approval/recency/shared-turn.
 - ``huf.ai.decision.context_relevance.compact_context`` -- the surface itself: applies the hard
   I-DR1 eligibility constraints *before* anything is ever offered to a decision backend, then
@@ -29,7 +29,7 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from huf.ai.conversation_manager import get_tool_exchange_candidates
+from huf.ai.conversation.tool_exchanges import get_tool_exchange_candidates
 from huf.ai.decision import context_relevance, service
 from huf.ai.decision.types import (
 	DecisionAnswer,
@@ -230,7 +230,7 @@ class TestCompactContextSafeDefaults(IntegrationTestCase):
 
 
 class TestGetToolExchangeCandidates(IntegrationTestCase):
-	"""huf.ai.conversation_manager.get_tool_exchange_candidates: builds the raw per-exchange
+	"""huf.ai.conversation.tool_exchanges.get_tool_exchange_candidates: builds the raw per-exchange
 	description compact_context's eligibility check reads. No Agent Tool Call rows exist for
 	these synthetic call ids, so every exchange comes back status="" (never eligible) -- this
 	suite only checks recency/shared-turn/pending-approval detection, which do not depend on
@@ -277,3 +277,23 @@ class TestGetToolExchangeCandidates(IntegrationTestCase):
 
 	def test_empty_history_returns_empty_list(self):
 		self.assertEqual(get_tool_exchange_candidates("CONV-X", []), [])
+
+
+class TestCompactHistoryKillSwitch(IntegrationTestCase):
+	"""integration_parts.decision_guards.compact_history honours the kill switch: off means no
+	candidate lookup, no decision call, history returned unchanged."""
+
+	def test_kill_switch_off_returns_history_untouched_and_does_no_work(self):
+		from unittest.mock import patch
+
+		from huf.ai.agent.integration_parts.decision_guards import compact_history
+
+		history = [{"role": "user", "content": "hi"}]
+		with patch("huf.ai.decision.service.is_runtime_enabled", return_value=False), patch(
+			"huf.ai.conversation.tool_exchanges.get_tool_exchange_candidates"
+		) as candidates, patch("huf.ai.decision.context_relevance.compact_context") as compact:
+			out = compact_history(object(), "CONV-X", history, agent_name="A", agent_run=None)
+
+		self.assertIs(out, history)
+		candidates.assert_not_called()
+		compact.assert_not_called()

@@ -13,10 +13,6 @@ from huf.ai.conversation.history import (  # noqa: F401
     safe_history_slice,
     safe_history_split,
 )
-from huf.ai.conversation.tool_exchanges import (  # noqa: F401
-    _RECENT_TOOL_EXCHANGES,
-    get_tool_exchange_candidates,
-)
 from huf.ai.conversation.tool_results import _synthesize_assistant_tool_call, supersede_duplicate_tool_results
 from huf.permissions import has_capability
 

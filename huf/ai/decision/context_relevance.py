@@ -150,7 +150,7 @@ def compact_context(
 		agent_doc: The Agent document (or any object exposing ``decision_bindings``, same
 			contract as ``huf.ai.decision.binding.resolve_agent_decision_binding``).
 		exchanges: One entry per tool exchange in the current history, as built by
-			``huf.ai.conversation_manager.get_tool_exchange_candidates`` (dicts) or any object
+			``huf.ai.conversation.tool_exchanges.get_tool_exchange_candidates`` (dicts) or any object
 			exposing the same fields (``id``, ``status``, ``has_error``, ``pending_approval``,
 			``is_recent``, ``shared_turn``). Read-only -- never mutated.
 		origin: :class:`huf.ai.decision.types.DecisionOrigin` for this call.

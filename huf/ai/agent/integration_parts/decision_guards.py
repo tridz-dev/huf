@@ -39,7 +39,7 @@ def compact_history(agent_doc, conversation_name: str, history: list, *, agent_n
 	try:
 		if not _enabled():
 			return history
-		from huf.ai.conversation_manager import get_tool_exchange_candidates
+		from huf.ai.conversation.tool_exchanges import get_tool_exchange_candidates
 		from huf.ai.decision.context_relevance import compact_context
 
 		candidates = get_tool_exchange_candidates(conversation_name, history)

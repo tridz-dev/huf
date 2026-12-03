@@ -11,7 +11,7 @@ import frappe
 frappe.session = SimpleNamespace(user="test_user")
 frappe.logger = MagicMock(return_value=MagicMock())
 
-from huf.ai.knowledge.indexer import _apply_ingestion_decision_tags
+from huf.ai.knowledge.ingestion.decision_tags import _apply_ingestion_decision_tags
 from huf.ai.decision.types import ServiceResult, DecisionResponse, DecisionStatus, DecisionAnswer, QuestionKind
 
 
@@ -82,7 +82,7 @@ def test_ingestion_tagging_no_policy(knowledge_source, test_chunks):
 		assert chunk["metadata"] == orig
 
 
-@patch("huf.ai.knowledge.indexer.run_policy")
+@patch("huf.ai.knowledge.ingestion.decision_tags.run_policy")
 def test_ingestion_tagging_shadow_mode(mock_run_policy, knowledge_source, test_chunks):
 	"""Test Shadow mode: decisions are logged but chunks not modified."""
 	knowledge_source.ingestion_decision_policy = "test_policy"
@@ -108,7 +108,7 @@ def test_ingestion_tagging_shadow_mode(mock_run_policy, knowledge_source, test_c
 		assert chunk["metadata"] == orig
 
 
-@patch("huf.ai.knowledge.indexer.run_policy")
+@patch("huf.ai.knowledge.ingestion.decision_tags.run_policy")
 def test_ingestion_tagging_enforce_mode(mock_run_policy, knowledge_source, test_chunks):
 	"""Test Enforce mode: decisions are written to chunk metadata."""
 	knowledge_source.ingestion_decision_policy = "test_policy"
@@ -141,7 +141,7 @@ def test_ingestion_tagging_enforce_mode(mock_run_policy, knowledge_source, test_
 		assert chunk["metadata"]["decision_tag"] == "confidential"
 
 
-@patch("huf.ai.knowledge.indexer.run_policy")
+@patch("huf.ai.knowledge.ingestion.decision_tags.run_policy")
 def test_ingestion_tagging_default_tag_field(mock_run_policy, knowledge_source, test_chunks):
 	"""Test that default tag field is used when not specified."""
 	knowledge_source.ingestion_decision_policy = "test_policy"
@@ -170,7 +170,7 @@ def test_ingestion_tagging_default_tag_field(mock_run_policy, knowledge_source, 
 		assert chunk["metadata"]["decision_tag"] == "important"
 
 
-@patch("huf.ai.knowledge.indexer.run_policy")
+@patch("huf.ai.knowledge.ingestion.decision_tags.run_policy")
 def test_ingestion_tagging_decision_failure_does_not_block(mock_run_policy, knowledge_source, test_chunks):
 	"""Test that decision failures never block indexing."""
 	knowledge_source.ingestion_decision_policy = "test_policy"
@@ -190,7 +190,7 @@ def test_ingestion_tagging_decision_failure_does_not_block(mock_run_policy, know
 		assert chunk["metadata"] == orig
 
 
-@patch("huf.ai.knowledge.indexer.run_policy")
+@patch("huf.ai.knowledge.ingestion.decision_tags.run_policy")
 def test_ingestion_tagging_partial_failures(mock_run_policy, knowledge_source, test_chunks):
 	"""Test that partial failures in one chunk don't affect others."""
 	knowledge_source.ingestion_decision_policy = "test_policy"
@@ -226,7 +226,7 @@ def test_ingestion_tagging_partial_failures(mock_run_policy, knowledge_source, t
 	assert test_chunks[1]["metadata"]["decision_tag"] == "public"
 
 
-@patch("huf.ai.knowledge.indexer.run_policy")
+@patch("huf.ai.knowledge.ingestion.decision_tags.run_policy")
 def test_ingestion_tagging_numeric_answer(mock_run_policy, knowledge_source, test_chunks):
 	"""Test handling of numeric decision answers."""
 	knowledge_source.ingestion_decision_policy = "test_policy"
@@ -254,7 +254,7 @@ def test_ingestion_tagging_numeric_answer(mock_run_policy, knowledge_source, tes
 		assert chunk["metadata"]["relevance_score"] == "0.85"
 
 
-@patch("huf.ai.knowledge.indexer.run_policy")
+@patch("huf.ai.knowledge.ingestion.decision_tags.run_policy")
 def test_ingestion_tagging_surface_name(mock_run_policy, knowledge_source, test_chunks):
 	"""Test that surface parameter is 'knowledge_ingestion'."""
 	knowledge_source.ingestion_decision_policy = "test_policy"
@@ -272,7 +272,7 @@ def test_ingestion_tagging_surface_name(mock_run_policy, knowledge_source, test_
 		assert call.kwargs.get("surface") == "knowledge_ingestion"
 
 
-@patch("huf.ai.knowledge.indexer.run_policy")
+@patch("huf.ai.knowledge.ingestion.decision_tags.run_policy")
 def test_ingestion_tagging_origin_type(mock_run_policy, knowledge_source, test_chunks):
 	"""Test that origin type is set correctly."""
 	knowledge_source.ingestion_decision_policy = "test_policy"
@@ -292,7 +292,7 @@ def test_ingestion_tagging_origin_type(mock_run_policy, knowledge_source, test_c
 		assert origin.origin_type == "knowledge_ingestion"
 
 
-@patch("huf.ai.knowledge.indexer.run_policy")
+@patch("huf.ai.knowledge.ingestion.decision_tags.run_policy")
 def test_ingestion_tagging_state_contains_text(mock_run_policy, knowledge_source, test_chunks):
 	"""Test that chunk text is passed as state."""
 	knowledge_source.ingestion_decision_policy = "test_policy"
@@ -310,3 +310,22 @@ def test_ingestion_tagging_state_contains_text(mock_run_policy, knowledge_source
 		state = call.kwargs.get("state")
 		assert state is not None
 		assert state.get("text") == test_chunks[i]["text"]
+
+
+def test_ingestion_tagging_kill_switch_off_makes_no_decision_and_no_tags(knowledge_source, test_chunks):
+	"""Kill switch (Agent Settings.decision_runtime_enabled) off: the real run_policy returns DISABLED,
+	no chunk is tagged and nothing is enqueued, even for an Enforce binding."""
+	from huf.ai.decision import service
+
+	knowledge_source.ingestion_decision_policy = "test-policy"
+	knowledge_source.ingestion_decision_mode = "Enforce"
+	original_metadata = [chunk["metadata"].copy() for chunk in test_chunks]
+
+	with patch.object(service, "is_runtime_enabled", return_value=False), patch(
+		"frappe.enqueue", create=True
+	) as enqueue:
+		_apply_ingestion_decision_tags(knowledge_source, test_chunks)
+
+	enqueue.assert_not_called()
+	for chunk, orig in zip(test_chunks, original_metadata):
+		assert chunk["metadata"] == orig

@@ -124,6 +124,6 @@ def get_tool_exchange_candidates(conversation_name: str, history: list) -> list:
             })
         return candidates
     except Exception:  # noqa: BLE001 - describing candidates must never break the history build
-        frappe.log_error(title="conversation_manager.get_tool_exchange_candidates", message=frappe.get_traceback())
+        frappe.log_error(title="tool_exchanges.get_tool_exchange_candidates", message=frappe.get_traceback())
         return []
 

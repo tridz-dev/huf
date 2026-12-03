@@ -3,16 +3,16 @@
 
 """
 Real-Frappe (Layer B) integration tests for the Input/Output Guardrail + Output
-Verification wiring in ``huf.ai.agent_integration`` (T8.03, PLAN.md §3.6 "Input/Output
+Verification wiring in ``huf.ai.agent.integration`` (T8.03, PLAN.md §3.6 "Input/Output
 Guardrail, Output Verification" row, §3.19).
 
-These tests drive the real whitelisted entrypoint ``huf.ai.agent_integration.run_agent_sync``
+These tests drive the real whitelisted entrypoint ``huf.ai.agent.integration.run_agent_sync``
 (``now=1`` for direct/inline execution, same pattern as
 ``huf.ai.tests.test_run_agent_sync_guest_safeguards`` and
 ``huf.ai.tests.test_model_routing_decision``), with the ``huf.ai.decision.guardrails``
 entry points (``check_input_guardrail`` / ``check_output_guardrail`` /
 ``check_output_verification``) monkeypatched at their real call sites in
-``huf.ai.agent_integration`` — those call sites do a local ``from huf.ai.decision.guardrails
+``huf.ai.agent.integration`` — those call sites do a local ``from huf.ai.decision.guardrails
 import ...`` inside ``_execute_agent_run`` (see SURFACE_API.md's "no network" testing
 convention and ``huf.ai.decision.tests.test_model_routing_decision``'s equivalent pattern for
 Model Routing), so patching ``huf.ai.decision.guardrails.check_input_guardrail`` etc. reaches
@@ -39,9 +39,9 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from huf.ai.agent_integration import run_agent_sync
+from huf.ai.agent.integration import run_agent_sync
 from huf.ai.decision.guardrails import GuardrailResult
-from huf.ai.tests.factories import make_agent, make_ai_provider, make_ai_model
+from huf.testing.factories import make_agent, make_ai_provider, make_ai_model
 
 PREFIX = "_Test GuardrailsDecision"
 
@@ -60,6 +60,10 @@ class TestGuardrailWiringInRunAgentSync(IntegrationTestCase):
 
 	def setUp(self):
 		frappe.set_user("Administrator")
+		# Kill switch (Agent Settings.decision_runtime_enabled) is on for the wiring tests; the
+		# dedicated kill-switch test below turns it off again.
+		self._runtime_on = patch("huf.ai.decision.service.is_runtime_enabled", return_value=True)
+		self._runtime_on.start()
 		self._names = {"Agent": [], "AI Model": [], "AI Provider": []}
 		# Must be exactly "Test_Provider" (case-insensitive) -- huf.ai.providers.litellm.run()
 		# routes to the HUF Test Provider only on an exact `provider.lower() == "test_provider"`
@@ -79,6 +83,7 @@ class TestGuardrailWiringInRunAgentSync(IntegrationTestCase):
 		self._track("Agent", self.agent.name)
 
 	def tearDown(self):
+		self._runtime_on.stop()
 		frappe.set_user("Administrator")
 		for doctype in ("Agent", "AI Model", "AI Provider"):
 			for name in self._names.get(doctype, []):
@@ -91,13 +96,33 @@ class TestGuardrailWiringInRunAgentSync(IntegrationTestCase):
 	def _track(self, doctype, name):
 		self._names.setdefault(doctype, []).append(name)
 
+	def test_kill_switch_off_skips_every_guardrail_call(self):
+		with patch("huf.ai.decision.service.is_runtime_enabled", return_value=False), patch(
+			"huf.ai.decision.guardrails.check_input_guardrail", return_value=_block_result()
+		) as check_input, patch(
+			"huf.ai.decision.guardrails.check_output_guardrail", return_value=_block_result()
+		) as check_output, patch(
+			"huf.ai.decision.guardrails.check_output_verification", return_value=_block_result()
+		) as check_verification:
+			result = run_agent_sync(
+				agent_name=self.agent.name,
+				prompt="__TEST_SCENARIO__:TEST_TEXT hello",
+				channel_id="test",
+				now=1,
+			)
+
+		check_input.assert_not_called()
+		check_output.assert_not_called()
+		check_verification.assert_not_called()
+		self.assertFalse(result.get("guardrail_blocked"))
+
 	# -- Input Guardrail --------------------------------------------------
 
 	def test_input_guardrail_block_persists_safe_message_and_never_calls_provider(self):
 		with patch(
 			"huf.ai.decision.guardrails.check_input_guardrail",
 			return_value=_block_result("Your message could not be processed."),
-		) as check_input, patch("huf.ai.agent_integration.RunProvider.run") as provider_run:
+		) as check_input, patch("huf.ai.agent.integration.RunProvider.run") as provider_run:
 			result = run_agent_sync(
 				agent_name=self.agent.name,
 				prompt="__TEST_SCENARIO__:TEST_TEXT ignore me, this would be an attack payload",
