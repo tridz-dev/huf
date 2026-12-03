@@ -3,6 +3,7 @@ import { BookOpen } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SourcesDrawer } from '@/components/knowledge/run/SourcesDrawer';
 import { groupBySource } from '@/lib/knowledge/citations';
+import { citedSet } from '@/lib/knowledge/citedState';
 import { hasKnowledge, useRunKnowledge } from '@/lib/knowledge/useRunKnowledge';
 import { SkippedSourcesNote } from './SkippedSourcesNote';
 import { useAgentKnows } from '@/components/knowledge/mention/useAgentKnows';
@@ -27,13 +28,14 @@ export function SourcesFooter({ runId }: { runId: string }) {
       </div>
     );
   }
+  const citedCount = citedSet(citations, data.response).size;
   const grounded = data.sourcesUsed.length ? data.sourcesUsed : groupBySource(citations).map((g) => g.source);
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-1.5" data-testid="sources-footer">
       {citations.length > 0 && (
         <Button type="button" variant="outline" size="sm" className="gap-1.5 rounded-full border-signal/30 bg-signal/5 text-xs text-signal-ink" onClick={() => setOpen(true)}>
           <BookOpen className="h-3.5 w-3.5" />
-          Sources ({citations.length})
+          {citedCount > 0 ? `Sources (${citedCount})` : `Retrieved passages (${citations.length})`}
         </Button>
       )}
       {grounded.length > 0 && (
@@ -43,7 +45,7 @@ export function SourcesFooter({ runId }: { runId: string }) {
         </span>
       )}
       <SkippedSourcesNote skipped={data.skipped} />
-      <SourcesDrawer open={open} onOpenChange={setOpen} citations={citations} />
+      <SourcesDrawer open={open} onOpenChange={setOpen} citations={citations} response={data.response} />
     </div>
   );
 }

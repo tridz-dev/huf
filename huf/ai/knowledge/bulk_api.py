@@ -38,7 +38,8 @@ def submit_files(knowledge_source: str, files):
 	"""Submit a batch of files for bulk ingestion into a Knowledge Source.
 
 	``files`` is a list (or JSON string) of
-	``{"file": <File docname or file_url>, "external_key": str, "checksum": optional sha256 hex}``.
+	``{"file": <File docname or file_url>, "external_key": str, "checksum": optional sha256 hex,
+	"metadata": optional object validated against the source's metadata schema}``.
 	"""
 	if isinstance(files, str):
 		files = json.loads(files)
@@ -70,12 +71,16 @@ def submit_files(knowledge_source: str, files):
 			_("An ingestion ({0}) is already queued or running for this source").format(existing)
 		)
 
+	from huf.ai.knowledge.api.metadata import get_schema
+
+	schema, enforce = get_schema(knowledge_source)
+
 	# Per-entry validation and in-request dedup (last valid occurrence wins).
 	valid_by_key = {}
 	duplicates_in_request = 0
 	rejected = []
 	for index, raw in enumerate(files):
-		entry, error = _validate_entry(raw)
+		entry, error = _validate_entry(raw, schema, enforce)
 		if error:
 			rejected.append({"index": index, "reason": error})
 			continue
@@ -101,6 +106,7 @@ def submit_files(knowledge_source: str, files):
 				"checksum": entry.get("checksum"),
 				"file": file_doc.name,
 				"file_url": file_doc.file_url,
+				"metadata": entry.get("metadata"),
 			}
 		)
 
@@ -177,7 +183,7 @@ def enqueue_first_slice(ingestion_name: str, accepted: list) -> None:
 	)
 
 
-def _validate_entry(raw) -> tuple[dict, str | None]:
+def _validate_entry(raw, schema=None, enforce=False) -> tuple[dict, str | None]:
 	if not isinstance(raw, dict):
 		return None, _("Each entry must be an object with file and external_key")
 
@@ -193,7 +199,21 @@ def _validate_entry(raw) -> tuple[dict, str | None]:
 		if not CHECKSUM_PATTERN.match(checksum):
 			return None, _("checksum must be a 64-character sha256 hex digest")
 
-	return {"external_key": external_key, "checksum": checksum or None, "file": raw.get("file")}, None
+	metadata = None
+	if raw.get("metadata") not in (None, "", {}):
+		from huf.ai.knowledge.metadata_schema import MetadataSchemaError, validate_metadata
+
+		try:
+			metadata = validate_metadata(raw.get("metadata"), schema, enforce=enforce)
+		except MetadataSchemaError as exc:
+			return None, _("Invalid metadata: {0}").format(exc)
+
+	return {
+		"external_key": external_key,
+		"checksum": checksum or None,
+		"file": raw.get("file"),
+		"metadata": metadata,
+	}, None
 
 
 def _resolve_file(file_ref):

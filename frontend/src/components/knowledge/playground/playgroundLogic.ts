@@ -55,3 +55,7 @@ export const LEVEL_PILL: Record<ScoreLevel, 'pill-success' | 'pill-warning' | 'p
   mid: 'pill-warning',
   low: 'pill-danger',
 };
+
+/** Longest search text the server accepts (matches the backend limit). */
+export const MAX_QUERY_CHARS = 2000;
+export const clampQuery = (text: string): string => text.slice(0, MAX_QUERY_CHARS);

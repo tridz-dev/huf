@@ -142,11 +142,12 @@ def resync_input(knowledge_input: str) -> dict:
 	row = frappe.db.get_value(
 		"Knowledge Input", knowledge_input, ["input_type", "knowledge_source", "status"], as_dict=True
 	)
-	if not row:
-		frappe.throw(_("Knowledge Input {0} not found").format(knowledge_input), frappe.DoesNotExistError)
-	if not frappe.has_permission(
-		"Knowledge Input", "write", doc=knowledge_input
-	) or not frappe.has_permission("Knowledge Source", "write", doc=row.knowledge_source):
+	# One error for "missing" and "forbidden", so the endpoint is not an existence oracle.
+	if (
+		not row
+		or not frappe.has_permission("Knowledge Input", "write", doc=knowledge_input)
+		or not frappe.has_permission("Knowledge Source", "write", doc=row.knowledge_source)
+	):
 		frappe.throw(_("Not permitted to re-sync this document"), frappe.PermissionError)
 	if row.input_type != "URL":
 		frappe.throw(_("Only web pages can be re-synced"))

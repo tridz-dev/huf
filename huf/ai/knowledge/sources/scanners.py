@@ -93,6 +93,8 @@ class ScanContext:
 		reason = unusable_reason(filename, content)
 		if reason:
 			return self.add_skip(key, reason)
+		if not self._scan_ok(key, content):
+			return
 		try:
 			file_doc = make_private_file(self.knowledge_source, filename, content)
 		except Exception:  # noqa: BLE001
@@ -107,6 +109,17 @@ class ScanContext:
 			}
 		)
 		self.heartbeat()
+
+	def _scan_ok(self, key: str, content: bytes) -> bool:
+		"""ClamAV gate for fetched files and archive members (before any File is
+		created). Infected -> Quarantined skip; scanner error + closed -> Unsafe skip."""
+		from huf.ai.knowledge.security import malware
+
+		verdict, _result = malware.check_content(content)
+		if verdict == "allow":
+			return True
+		self.add_skip(key, "Quarantined" if verdict == "quarantine" else "Unsafe")
+		return False
 
 	def add_local(self, key: str, filename: str, path: str, size: int) -> None:
 		reason = classify(filename, size, self.limits)
@@ -311,7 +324,17 @@ def run_scan(ingestion_name: str, source_kind: str, config: dict) -> dict:
 	"""Background job: scan the source, then hand the manifest to the runner."""
 	frappe.flags.huf_bulk_ingestion = True
 	source = frappe.db.get_value("Knowledge Ingestion", ingestion_name, "knowledge_source")
-	ctx = ScanContext(ingestion_name, source, load_limits(frappe.conf))
+	limits = load_limits(frappe.conf)
+	if source:
+		from .safety import limits_for_stages
+
+		stage_names = frappe.get_all(
+			"Knowledge Pipeline Stage",
+			filters={"parent": source, "parenttype": "Knowledge Source", "enabled": 1},
+			pluck="stage",
+		)
+		limits = limits_for_stages(limits, stage_names)
+	ctx = ScanContext(ingestion_name, source, limits)
 	try:
 		SCANNERS[source_kind](ctx, config)
 	except ScanCancelled:

@@ -12,6 +12,8 @@ export interface AgentSettingsDoc {
   last_skill_scans?: string | null;
   /** 1 when Flows may run Python code in a sandbox (System Manager only; off by default). */
   allow_code_in_flows?: 0 | 1;
+  /** 1 when Flows may run steps in parallel (same switch the server checks; off by default). */
+  flow_parallel_enabled?: 0 | 1;
 }
 
 export async function getAgentSettings(): Promise<AgentSettingsDoc | undefined> {

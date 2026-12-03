@@ -53,6 +53,10 @@ class RateLimitError(ApiError):
 	code = "rate_limited"
 	default_message = "Too many requests. Please try again later."
 
+	def __init__(self, message: Optional[str] = None, retry_after: int = 60):
+		super().__init__(message)
+		self.retry_after = retry_after
+
 
 class ConflictError(ApiError):
 	status_code = 409

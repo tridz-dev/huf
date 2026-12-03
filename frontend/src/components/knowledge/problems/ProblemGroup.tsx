@@ -31,12 +31,12 @@ export function ProblemGroup({ group, expanded, busy, onRetry, onToggle }: Props
           <Icon className="size-4" strokeWidth={1.6} aria-hidden />
         </span>
         <div className="min-w-0 flex-1">
-          <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink">
+          <h2 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink">
             {group.title}
             <Badge variant={PILL[group.kind]}>
               {group.count} {noun}
             </Badge>
-          </h3>
+          </h2>
           <p className="text-xs text-steel">{group.detail}</p>
         </div>
         {group.action?.type === 'retry' && (
