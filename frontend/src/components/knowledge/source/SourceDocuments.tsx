@@ -24,7 +24,7 @@ import { DocumentDetailSheet } from '../DocumentDetailSheet';
 import { inputOrigin, inputTitle } from '../inputDisplay';
 import { ConfirmActionDialog } from '../import/ConfirmActionDialog';
 import { DOC_FILTER_STATUS, type SourceFilter } from '../import/docFilter';
-import { itemReason, itemStatusLabel, type InputCounts } from '../import/ingestionLabels';
+import { isPageItem, itemReason, itemStatusLabel, type InputCounts } from '../import/ingestionLabels';
 import { failedCountSentence } from '../import/failedItem';
 
 const STEPS = [
@@ -97,6 +97,8 @@ export function SourceDocuments({
   onRemove,
 }: SourceDocumentsProps) {
   const [retrying, setRetrying] = useState(false);
+  const failedRows = inputs.filter((i) => i.status === 'Error');
+  const failedAllPages = failedRows.length > 0 && failedRows.every(isPageItem);
   const [openName, setOpenName] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -197,7 +199,7 @@ export function SourceDocuments({
           <ResourceListSlot>
             <AttentionBanner
               count={counts.failed}
-              message={failedCountSentence(counts.failed)}
+              message={failedCountSentence(counts.failed, failedAllPages ? 'page' : 'document')}
               action={{ label: 'Retry all', onClick: () => void retryAll(), busy: retrying }}
               secondary={{ label: 'Show them', onClick: () => onFilterChange('attention') }}
             />
@@ -243,7 +245,7 @@ export function SourceDocuments({
                       label={`More actions for ${title}`}
                       items={[
                         { label: 'Open', icon: ExternalLink, onSelect: () => setOpenName(i.name) },
-                        { label: 'Reprocess', icon: RefreshCw, disabled: adding || reprocessing === i.name, onSelect: () => void retryOne(i.name) },
+                        ...(i.status === 'Error' ? [] : [{ label: 'Reprocess', icon: RefreshCw, disabled: adding || reprocessing === i.name, onSelect: () => void retryOne(i.name) }]),
                         { label: 'Remove', icon: Trash2, destructive: true, onSelect: () => setRemoveTarget(i.name) },
                       ]}
                     />

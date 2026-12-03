@@ -1,3 +1,4 @@
+import { displaySnippet } from '@/lib/knowledge/displaySnippet';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Badge } from '@/components/ui/badge';
 import { groupBySource, type Citation } from '@/lib/knowledge/citations';
@@ -28,7 +29,7 @@ function Passages({ citations, activeN }: { citations: Citation[]; activeN?: num
                   <span className="min-w-0 truncate text-ui-text text-ink">{c.title}</span>
                 </div>
                 {isCitedByFilename(c) && <p className="mt-1 text-micro text-steel" data-testid="cited-by-filename">Cited by file name</p>}
-                {c.snippet && <p className="mt-1.5 break-words text-xs text-steel">{c.snippet}</p>}
+                {c.snippet && <p className="mt-1.5 break-words text-xs text-steel">{displaySnippet(c.snippet)}</p>}
                 <p className="mt-1 text-xs text-steel-soft">{c.score > 1 ? 'Keyword relevance' : 'Score'} {c.score.toFixed(2)}</p>
               </li>
             ))}

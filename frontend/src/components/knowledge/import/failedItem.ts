@@ -5,7 +5,7 @@ export function failedItemSentence(kind: 'page' | 'file'): string {
   return `We could not read this ${kind}.`;
 }
 
-/** Sentence for a count of documents that could not be read. */
-export function failedCountSentence(count: number): string {
-  return `${count.toLocaleString()} ${count === 1 ? 'document' : 'documents'} could not be read.`;
+/** Sentence for a count of items that could not be read: "This page could not be read." for one, "3 documents ..." for more. */
+export function failedCountSentence(count: number, noun: 'document' | 'page' = 'document'): string {
+  return count === 1 ? `This ${noun} could not be read.` : `${count.toLocaleString()} ${noun}s could not be read.`;
 }

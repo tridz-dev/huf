@@ -111,9 +111,18 @@ def item_reason(raw: str | None, url: str | None = None, file_name: str | None =
 	return as_page(reason) if url and not file_name else reason
 
 
-def unreadable_summary(count: int, first_reason: str = "") -> str:
-	"""'1 document could not be read.' plus the cause, unless the cause only repeats the generic sentence."""
-	head = f"{count} {'document' if count == 1 else 'documents'} could not be read."
-	if not first_reason or first_reason in (_GENERIC, _GENERIC_SOURCE):
+def is_page_item(url: str | None, file_name: str | None) -> bool:
+	"""A Knowledge Input that came from a web address, not a file."""
+	return bool(url) and not file_name
+
+
+def unreadable_summary(count: int, first_reason: str = "", pages: bool = False) -> str:
+	"""'This document could not be read.' (one) or '3 documents could not be read.' plus the cause, unless the
+	cause only repeats the generic sentence. ``pages`` words it for web pages."""
+	noun = "page" if pages else "document"
+	head = f"This {noun} could not be read." if count == 1 else f"{count} {noun}s could not be read."
+	if pages and first_reason:
+		first_reason = as_page(first_reason)
+	if not first_reason or first_reason in (_GENERIC, _GENERIC_SOURCE, as_page(_GENERIC)):
 		return head
 	return f"{head} {first_reason}"

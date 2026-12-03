@@ -26,7 +26,7 @@ export function KnowledgeAdvancedFields(p: Props) {
       <div className="space-y-1">
         <Label>Token budget</Label>
         <Input type="number" min={0} value={p.tokenBudget} onChange={(e) => p.onTokenBudget(Number(e.target.value))} />
-        <p className="text-xs text-steel-soft">Cap on text sent to the model.</p>
+        <p className="text-xs text-steel-soft">Limits how much knowledge is added to each answer</p>
       </div>
     </div>
   );

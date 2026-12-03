@@ -22,3 +22,17 @@ describe('playground copy', () => {
     expect(chip).toHaveAttribute('title', 'Patient discharge planning guide');
   });
 });
+
+describe('playground developer metrics', () => {
+  it('keeps the token meter and estimate behind a collapsed details toggle', async () => {
+    const { TokenPreview } = await import('./PlaygroundRail');
+    const run = { token_preview: { used: 957, budget: 4000, segments: [{ rank: 1, tokens: 957, text: 'hi', included: true }] } } as never;
+    const { container } = render(<TokenPreview run={run} />);
+    const d = container.querySelector('details') as HTMLDetailsElement;
+    expect(d).toBeTruthy();
+    expect(d.open).toBe(false);
+    expect(d).toHaveTextContent('957 / 4,000');
+    expect(d).toHaveTextContent('Estimated at 4 characters per token');
+    expect(container.querySelector('[data-testid="token-preview"] > details')).toBe(d);
+  });
+});

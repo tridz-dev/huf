@@ -1,4 +1,5 @@
 /** Right rail: diagnostics, token preview of what the agent sees, A vs B, Apply to agent. */
+import { displaySnippet } from '@/lib/knowledge/displaySnippet';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -63,7 +64,14 @@ export function TokenPreview({ run }: { run: PlaygroundResponse | null }) {
   const shades = ['fill-ink', 'fill-signal', 'fill-signal/60', 'fill-signal/30'];
   return (
     <div data-testid="token-preview">
-      <Heading value={`${n(tp.used)} / ${n(tp.budget)}`}>Sent to the agent</Heading>
+      <Heading>Sent to the agent</Heading>
+      <pre className="max-h-24 overflow-hidden whitespace-pre-wrap break-words rounded-lg bg-paper-deep p-2 font-mono text-meta text-steel [mask-image:linear-gradient(to_bottom,black_70%,transparent)]">
+        {tp.segments.filter((s) => s.included).slice(0, 3).map((s) => `[${s.rank}] ${clipAtWord(displaySnippet(s.text), 120)}`).join('\n') || 'Nothing would be sent.'}
+      </pre>
+      <details className="mt-1.5 text-micro text-steel" data-testid="token-details">
+        <summary className="cursor-pointer select-none">Technical details</summary>
+        <div className="mt-1">
+          <div className="flex justify-between"><span>Tokens sent</span><b className="font-mono font-medium text-ink">{`${n(tp.used)} / ${n(tp.budget)}`}</b></div>
       <svg className="my-1.5 block h-2.5 w-full" preserveAspectRatio="none" role="img" aria-label={`${tp.used} of ${tp.budget} tokens used`}>
         <rect width="100%" height="100%" rx="5" className="fill-line" />
         {tp.segments.filter((s) => s.included).map((s, i, all) => (
@@ -76,10 +84,9 @@ export function TokenPreview({ run }: { run: PlaygroundResponse | null }) {
           />
         ))}
       </svg>
-      <pre className="max-h-24 overflow-hidden whitespace-pre-wrap break-words rounded-lg bg-paper-deep p-2 font-mono text-meta text-steel [mask-image:linear-gradient(to_bottom,black_70%,transparent)]">
-        {tp.segments.filter((s) => s.included).slice(0, 3).map((s) => `[${s.rank}] ${clipAtWord(s.text, 120)}`).join('\n') || 'Nothing would be sent.'}
-      </pre>
-      <p className="mt-1 text-micro text-steel">Estimated at 4 characters per token.</p>
+          <p className="mt-1">Estimated at 4 characters per token.</p>
+        </div>
+      </details>
     </div>
   );
 }

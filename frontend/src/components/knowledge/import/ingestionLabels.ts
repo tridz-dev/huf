@@ -80,9 +80,14 @@ function errorReasonText(message?: string | null): string {
   return failedItemSentence('file');
 }
 
+/** True when the item came from a web address rather than a file. */
+export function isPageItem(item: { external_key?: string | null; url?: string | null }): boolean {
+  return !!item.url || /^https?:\/\//i.test(item.external_key ?? '');
+}
+
 /** Plain-language reason for a skipped or failed item. Never shows raw internals. */
-export function itemReason(item: Pick<IngestionItem, 'status' | 'skip_reason' | 'error_message'> & { external_key?: string | null }): string {
-  const noun = /^https?:\/\//i.test(item.external_key ?? '') ? 'page' : 'file';
+export function itemReason(item: Pick<IngestionItem, 'status' | 'skip_reason' | 'error_message'> & { external_key?: string | null; url?: string | null }): string {
+  const noun = isPageItem(item) ? 'page' : 'file';
   if (item.status === 'Skipped') {
     return (item.skip_reason && SKIP_REASON_TEXT[item.skip_reason]) || `This ${noun} was skipped.`;
   }

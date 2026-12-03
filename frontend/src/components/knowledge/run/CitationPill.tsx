@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { ExternalLink } from 'lucide-react';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
+import { displaySnippet } from '@/lib/knowledge/displaySnippet';
 import type { Citation } from '@/lib/knowledge/citations';
 
 /** Inline `[n]` pill with the passage card: document, matched snippet, relevance and an Open passage link (mockup c11). */
@@ -23,7 +24,7 @@ export function CitationPill({ n, citation }: { n: number; citation?: Citation }
             {citation.score > 1 ? `keyword relevance ${citation.score.toFixed(2)}` : citation.score.toFixed(2)}
           </span>
         </div>
-        {citation.snippet && <p className="rounded-md bg-paper-deep px-2.5 py-2 text-xs leading-relaxed text-ink">&ldquo;{citation.snippet}&rdquo;</p>}
+        {citation.snippet && <p className="rounded-md bg-paper-deep px-2.5 py-2 text-xs leading-relaxed text-ink">&ldquo;{displaySnippet(citation.snippet)}&rdquo;</p>}
         <div className="flex items-center justify-between gap-2 text-micro text-steel">
           <span className="truncate">{[citation.source, citation.ref].filter(Boolean).join(' · ')}</span>
           {citation.source && (
