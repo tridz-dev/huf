@@ -190,8 +190,9 @@ def parse_settings(config: dict[str, Any], source: str, site: str) -> CouchbaseS
 	dimension = int(config.get("vector_dimension") or 1536)
 	if dimension <= 0:
 		frappe.throw(_("Couchbase vector dimension must be positive"))
+	raw_timeout = config.get("couchbase_timeout_s")
 	try:
-		timeout = int(config.get("couchbase_timeout_s") or DEFAULT_TIMEOUT_S)
+		timeout = DEFAULT_TIMEOUT_S if raw_timeout in (None, "") else int(raw_timeout)
 	except (TypeError, ValueError):
 		frappe.throw(_("Couchbase connect timeout must be a number"))
 	if not 1 <= timeout <= MAX_TIMEOUT_S:

@@ -12,7 +12,13 @@ import frappe
 from llama_index.core.schema import TextNode
 from llama_index.core.vector_stores.types import VectorStoreQueryResult
 
-from huf.ai.knowledge.api.secret_mask import is_server_key, mask_config, split_config
+from huf.ai.knowledge.api.secret_mask import (
+	PLACEHOLDER,
+	is_server_key,
+	mask_config,
+	server_change_keeps_secret,
+	split_config,
+)
 from huf.ai.knowledge.backends import _BUILTIN_BACKENDS, KnowledgeBackend, score_kind_for
 from huf.ai.knowledge.backends.couchbase_backend import CouchbaseBackend, config, index
 from huf.ai.knowledge.backends.couchbase_backend import backend as cb_backend
@@ -199,6 +205,17 @@ class TestSecrets(CouchbaseTestCase):
 
 	def test_connection_string_counts_as_server_key(self):
 		self.assertTrue(is_server_key("couchbase_connection_string"))
+
+	def test_moving_the_server_requires_the_password_again(self):
+		old = json.dumps({"couchbase_connection_string": "couchbases://a.example.com", "couchbase_password": "pw"})
+		moved = json.dumps(
+			{"couchbase_connection_string": "couchbases://evil.example.com", "couchbase_password": PLACEHOLDER}
+		)
+		same = json.dumps(
+			{"couchbase_connection_string": "couchbases://a.example.com", "couchbase_password": PLACEHOLDER}
+		)
+		self.assertTrue(server_change_keeps_secret(moved, old))
+		self.assertFalse(server_change_keeps_secret(same, old))
 
 	def test_settings_repr_stats_and_errors_hide_password(self):
 		backend, _store = make_backend()
