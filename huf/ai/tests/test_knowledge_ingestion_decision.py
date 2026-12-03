@@ -7,12 +7,15 @@ from types import SimpleNamespace
 
 import frappe
 
-# Mock frappe components before importing indexer
-frappe.session = SimpleNamespace(user="test_user")
-frappe.logger = MagicMock(return_value=MagicMock())
-
 from huf.ai.knowledge.ingestion.decision_tags import _apply_ingestion_decision_tags
 from huf.ai.decision.types import ServiceResult, DecisionResponse, DecisionStatus, DecisionAnswer, QuestionKind
+
+
+@pytest.fixture(autouse=True)
+def _frappe_stubs(monkeypatch):
+	"""Scoped to each test: a module-level assignment would leak a fake session into bench runs."""
+	monkeypatch.setattr(frappe, "session", SimpleNamespace(user="test_user"), raising=False)
+	monkeypatch.setattr(frappe, "logger", MagicMock(return_value=MagicMock()), raising=False)
 
 
 @pytest.fixture
