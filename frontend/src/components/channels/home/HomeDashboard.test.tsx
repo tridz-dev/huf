@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { gatewayFixture } from '@/components/whatsapp/overview/fixtures';
 
@@ -10,9 +10,25 @@ vi.mock('@/services/whatsappHealthApi', async (orig) => ({
   checkToken: vi.fn(),
 }));
 vi.mock('@/services/channels/channelsApi', () => ({ listConversations: vi.fn() }));
-import { getSetupStatus } from '@/services/whatsappHealthApi';
+vi.mock('@/services/solutionsApi', () => ({ getNumberSummary: vi.fn().mockResolvedValue(null) }));
+import { checkToken, getSetupStatus } from '@/services/whatsappHealthApi';
 import { listConversations } from '@/services/channels/channelsApi';
 import { HomeDashboard } from './HomeDashboard';
+
+function status(name: string, message: string): Awaited<ReturnType<typeof getSetupStatus>> {
+  return {
+    ok: true,
+    data: {
+      success: true,
+      connector_available: true,
+      gateway: gatewayFixture({ name, reasons: [{ code: 'recent_error', severity: 'warning', message }] }),
+    },
+  };
+}
+
+function dashboard(gateway: string) {
+  return <MemoryRouter><HomeDashboard gateway={gateway} /></MemoryRouter>;
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -42,5 +58,62 @@ describe('HomeDashboard', () => {
     vi.mocked(listConversations).mockResolvedValue({ ok: false, error: 'nope' } as never);
     render(<MemoryRouter><HomeDashboard gateway="GW-1" /></MemoryRouter>);
     await waitFor(() => expect(screen.getByTestId('counter-Handed off').textContent).toBe('—'));
+  });
+
+  it('keeps the current gateway health when a previous status arrives late', async () => {
+    let finishPrevious!: (result: Awaited<ReturnType<typeof getSetupStatus>>) => void;
+    vi.mocked(getSetupStatus)
+      .mockImplementationOnce(() => new Promise((resolve) => { finishPrevious = resolve; }))
+      .mockResolvedValueOnce(status('GW-2', 'Current gateway health'));
+    const { rerender } = render(dashboard('GW-1'));
+    rerender(dashboard('GW-2'));
+    await screen.findByText('Current gateway health');
+
+    await act(async () => finishPrevious(status('GW-1', 'Previous gateway health')));
+
+    expect(screen.getByText('Current gateway health')).toBeInTheDocument();
+    expect(screen.queryByText('Previous gateway health')).not.toBeInTheDocument();
+  });
+
+  it('ignores a previous gateway token check and allows a check on the current gateway', async () => {
+    let finishPrevious!: (result: Awaited<ReturnType<typeof checkToken>>) => void;
+    vi.mocked(getSetupStatus)
+      .mockResolvedValueOnce(status('GW-1', 'Previous gateway health'))
+      .mockResolvedValueOnce(status('GW-2', 'Current gateway health'))
+      .mockResolvedValueOnce(status('GW-2', 'Refreshed gateway health'));
+    vi.mocked(checkToken)
+      .mockImplementationOnce(() => new Promise((resolve) => { finishPrevious = resolve; }))
+      .mockResolvedValueOnce({ ok: false, error: 'Check unavailable' });
+    const { rerender } = render(dashboard('GW-1'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Check now' }));
+    rerender(dashboard('GW-2'));
+    await screen.findByText('Current gateway health');
+    const check = screen.getByRole('button', { name: 'Check now' });
+    expect(check).toBeEnabled();
+
+    await act(async () => finishPrevious({ ok: false, error: 'Previous check result' }));
+
+    expect(getSetupStatus).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Current gateway health')).toBeInTheDocument();
+    fireEvent.click(check);
+    expect(await screen.findByText('Refreshed gateway health')).toBeInTheDocument();
+    expect(checkToken).toHaveBeenLastCalledWith('GW-2');
+  });
+
+  it('ends loading and shows an error if the current setup request rejects', async () => {
+    vi.mocked(getSetupStatus).mockRejectedValueOnce(new Error('Request failed'));
+    render(dashboard('GW-1'));
+
+    expect(await screen.findByText('Could not load gateway health.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Loading health')).not.toBeInTheDocument();
+  });
+
+  it('shows an error and restores the check action if the current token check rejects', async () => {
+    vi.mocked(checkToken).mockRejectedValueOnce(new Error('Check failed'));
+    render(dashboard('GW-1'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Check now' }));
+
+    expect(await screen.findByText('Could not check gateway health.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Check now' })).toBeEnabled();
   });
 });

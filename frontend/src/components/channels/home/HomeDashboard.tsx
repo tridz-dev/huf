@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -38,19 +38,35 @@ export function HomeDashboard({ gateway }: { gateway: string }) {
   const [error, setError] = useState('');
   const [numberSummary, setNumberSummary] = useState<NumberSummary | null>(null);
   const [counts, setCounts] = useState<Record<string, { n: number; capped: boolean } | null>>({});
+  const healthSession = useRef(0);
 
-  const load = useCallback(async () => {
-    const res = await getSetupStatus(gateway);
-    if (res.ok && res.data.gateway) {
-      setGw(res.data.gateway);
-      setError('');
-    } else setError(res.ok ? 'Gateway not found' : res.error);
-    setLoading(false);
+  const load = useCallback(async (session: number) => {
+    try {
+      const res = await getSetupStatus(gateway);
+      if (session !== healthSession.current) return;
+      if (res.ok && res.data.gateway) {
+        setGw(res.data.gateway);
+        setError('');
+      } else setError(res.ok ? 'Gateway not found' : res.error);
+    } catch {
+      if (session === healthSession.current) setError('Could not load gateway health.');
+    } finally {
+      if (session === healthSession.current) setLoading(false);
+    }
   }, [gateway]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    setGw(null);
+    setError('');
     setLoading(true);
-    void load();
+    setChecking(false);
+    return () => {
+      healthSession.current += 1;
+    };
+  }, [load]);
+
+  useEffect(() => {
+    void load(healthSession.current);
   }, [load]);
 
   useEffect(() => {
@@ -72,10 +88,17 @@ export function HomeDashboard({ gateway }: { gateway: string }) {
   }, [gateway]);
 
   const onCheck = async () => {
+    const session = healthSession.current;
     setChecking(true);
-    await checkToken(gateway);
-    await load();
-    setChecking(false);
+    setError('');
+    try {
+      await checkToken(gateway);
+      if (session === healthSession.current) await load(session);
+    } catch {
+      if (session === healthSession.current) setError('Could not check gateway health.');
+    } finally {
+      if (session === healthSession.current) setChecking(false);
+    }
   };
 
   const attention = gw ? gw.reasons.map((r) => ({ code: r.code, text: reasonMessage(r, gw.events_24h) })) : [];
@@ -83,7 +106,9 @@ export function HomeDashboard({ gateway }: { gateway: string }) {
   return (
     <div className="space-y-4 p-5">
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <HealthBanner gateway={gw} loading={loading} checking={checking} onCheck={() => void onCheck()} numberSummary={numberSummary} />
+      {(loading || gw) && (
+        <HealthBanner gateway={gw} loading={loading} checking={checking} onCheck={() => void onCheck()} numberSummary={numberSummary} />
+      )}
 
       <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Counters">
         <Counter label="Conversations" value={fmt(counts.all)} />
