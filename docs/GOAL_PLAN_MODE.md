@@ -1,6 +1,6 @@
 # Goal Mode & Plan Mode for Huf Agents
 
-> **Status:** WIP / design draft. Implementation tracked by `PLAN_GOAL_PLAN_MODE.md` in the repository root.
+> **Status:** WIP / design draft. Implementation tracked by `docs/PLAN_GOAL_PLAN_MODE.md`.
 >
 > **Scope:** Adds session-level objectives and user-approved execution plans to Agent Chat, bringing Huf closer to the goal/plan UX of modern coding-agent CLIs (Kimi `/goal`, Claude `--permission-mode plan`, Codex `/plan`).
 
@@ -225,7 +225,7 @@ For live testing, use `frappe-multihand` to provision a disposable bench with:
 - a separate branch checkout in `apps/huf` (not a symlink to the worktree)
 - `BENCH_IDENTITY.md` and a locked registry entry
 
-See `PLAN_GOAL_PLAN_MODE.md` §7 for the full provisioning checklist.
+See `docs/PLAN_GOAL_PLAN_MODE.md` §7 for the full provisioning checklist.
 
 ---
 
