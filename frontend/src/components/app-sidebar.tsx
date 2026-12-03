@@ -1,13 +1,17 @@
+import { ConnectionIndicator } from './common/ConnectionIndicator';
 import * as React from "react"
-import { ArrowLeft, Home, LayoutDashboard, Bot, Workflow, Database, Plug, MessageSquare, Zap, Server, ScrollText, Users, BookOpen, Cpu, Link2, Terminal, Settings, Shield, LayoutGrid, Brain, Sparkles, Keyboard } from "lucide-react"
+import { ArrowLeft, Home, ChartColumnIncreasing, SquareAsterisk, FileText, Workflow, Database, Layers, MessageSquare, Clock, Activity, Cpu, Server, Users, BookOpen, Link2, Terminal, Settings, LayoutGrid, Brain, Sparkles, SquareChevronRight, ChevronsLeftRightEllipsis, GlobeLock, MessageCircle, Send, Keyboard, SlidersHorizontal, Boxes, type LucideIcon } from "lucide-react"
+import { SOLUTIONS_WORD } from "@/components/solutions/labels"
 import { useLocation } from "react-router-dom"
 
 import { NavMain } from "@/components/nav-main"
 import { NavUser } from "@/components/nav-user"
 import { AppSidebarHeader } from "@/components/app-sidebar-header"
 import { usePermissions } from "@/contexts/PermissionsContext"
+import { PAGE_ACCESS } from "@/lib/permissions/pageAccess"
 import { fetchDocCountQuiet } from "@/services/utilsApi"
 import { doctype } from "@/data/doctypes"
+import { useProblemCount } from "@/components/knowledge/problems/useProblems"
 import { ShortcutKey } from "@/components/ui/shortcut-key"
 import { useShortcutsHelp } from "@/components/shortcuts/ShortcutsHelpContext"
 import {
@@ -27,26 +31,20 @@ import {
  * (a list means any-of: one matching capability is enough).
  * Items with capability === null are always visible (e.g. Dashboard).
  */
-const dashboardNavItems = [
+export const dashboardNavItems = [
   {
     title: "Hub",
     url: "/",
     icon: Home,
-    capability: null,
-  },
-  {
-    title: "Dashboard",
-    url: "/dashboard",
-    icon: LayoutDashboard,
-    capability: null,
+    capability: PAGE_ACCESS.hub as unknown as string[],
   },
 ]
 
 /**
  * The "Use" side of the platform: end-user HUF Apps discovered from
- * installed provider apps. Build/Operate/People remain the manage side.
+ * installed provider apps. Build/Library/Monitor remain the manage side.
  */
-const useNavItems = [
+export const useNavItems = [
   {
     title: "Apps",
     url: "/apps",
@@ -60,19 +58,19 @@ const useNavItems = [
     icon: MessageSquare,
     capability: "chat.use",
   },
+  {
+    title: SOLUTIONS_WORD,
+    url: "/solutions",
+    icon: Boxes,
+    capability: "system.integrations.manage",
+  },
 ]
 
-const buildNavItems = [
+export const buildNavItems = [
   {
     title: "Agents",
     url: "/agents",
-    icon: Bot,
-    capability: "agent.use",
-  },
-  {
-    title: "Prompts",
-    url: "/prompts",
-    icon: ScrollText,
+    icon: SquareAsterisk,
     capability: "agent.use",
   },
   {
@@ -82,33 +80,15 @@ const buildNavItems = [
     capability: "flows.use",
     badge: "Experimental",
   },
-]
-
-/**
- * Knowledge surfaces live in a flat "Know" label group, matching Build and
- * Operate: Tables for structured/relational data, Sources for retrieval
- * knowledge stores backed by any vector/FTS backend (RAG). Future source
- * types (Files, Repos, Drives) nest here as additional items.
- */
-const knowNavItems = [
   {
-    title: "Tables",
-    url: "/data",
-    icon: Database,
-    capability: [
-      "data.tables.manage",
-      "data.records.view_own",
-      "data.records.view_all",
-    ],
+    title: "Procedures",
+    url: "/procedures",
+    icon: Layers,
+    capability: "flows.use",
+    badge: "Experimental",
   },
   {
-    title: "Sources",
-    url: "/knowledge",
-    icon: BookOpen,
-    capability: "agent.use",
-  },
-  {
-    title: "Memory",
+    title: "Intelligence",
     url: "/memory",
     icon: Brain,
     capability: "agent.use",
@@ -121,19 +101,68 @@ const knowNavItems = [
     capability: "agent.use",
     badge: "Experimental",
   },
+  {
+    title: "Automations",
+    url: "/automations",
+    icon: Clock,
+    capability: "agent.use",
+    badge: "Experimental",
+  },
 ]
 
-const operateNavItems = [
+/**
+ * Library surfaces live in a flat "Library" label group: Prompts for reusable
+ * prompt templates, Sources for retrieval knowledge stores backed by any
+ * vector/FTS backend (RAG), Tables for structured/relational data.
+ */
+export const libraryNavItems = [
+  {
+    title: "Prompts",
+    url: "/prompts",
+    icon: FileText,
+    capability: "agent.use",
+  },
+  {
+    title: "Knowledge",
+    url: "/knowledge",
+    icon: BookOpen,
+    capability: "agent.use",
+  },
+  {
+    title: "Providers",
+    url: "/providers",
+    icon: Cpu,
+    capability: "system.providers.manage",
+  },
+  {
+    title: "Tables",
+    url: "/data",
+    icon: Database,
+    capability: [
+      "data.tables.manage",
+      "data.records.view_own",
+      "data.records.view_all",
+    ],
+  },
+]
+
+export const operateNavItems = [
+	{
+		title: "Dashboard",
+		url: "/dashboard",
+		icon: ChartColumnIncreasing,
+		capability: PAGE_ACCESS.dashboard,
+	},
 	{
 		title: "Executions",
 		url: "/executions",
-		icon: Zap,
+		icon: Activity,
 		capability: "agent.use",
 		badge: "Experimental",
 	},
 	{
-		title: "Console",
-		url: "/console",
+		title: "Playground",
+		url: "/playground",
 		icon: Terminal,
 		capability: "agent.use",
 	},
@@ -144,42 +173,50 @@ const operateNavItems = [
  * primary navigation so the longer administration list never pushes the main
  * destinations off-screen.
  */
-const settingsNavGroups = [
+export const settingsNavGroups: Array<{ label?: string; items: Array<{ title: string; url: string; icon: LucideIcon; capability: string | string[] | null }> }> = [
   {
-    label: "Intelligence",
     items: [
-      { title: "AI Providers", url: "/providers", icon: Plug, capability: "system.providers.manage" },
-      { title: "Models", url: "/models", icon: Cpu, capability: "system.providers.manage" },
-    ],
-  },
-  {
-    label: "Runtime",
-    items: [
-      { title: "Code Execution", url: "/execution-profiles", icon: Shield, capability: "agent.use" },
-      { title: "SSH Connections", url: "/ssh-connections", icon: Terminal, capability: "agent.use" },
-    ],
-  },
-  {
-    label: "Connectivity",
-    items: [
-      { title: "Gateways", url: "/gateways", icon: MessageSquare, capability: "system.integrations.manage" },
-      { title: "Channels", url: "/channels", icon: MessageSquare, capability: "system.integrations.manage" },
+      { title: "General", url: "/settings/general", icon: SlidersHorizontal, capability: null },
+      { title: "AI providers & models", url: "/providers", icon: Cpu, capability: "system.providers.manage" },
+      { title: "MCP servers", url: "/mcp", icon: Server, capability: "system.mcp.manage" },
+      { title: "Gateways", url: "/gateways", icon: GlobeLock, capability: "system.integrations.manage" },
+      { title: "Channels", url: "/channels", icon: MessageCircle, capability: "system.integrations.manage" },
+      { title: "Telegram", url: "/telegram", icon: Send, capability: "system.integrations.manage" },
       { title: "Integrations", url: "/integrations", icon: Link2, capability: "system.integrations.manage" },
-      { title: "MCP Servers", url: "/mcp", icon: Server, capability: "system.mcp.manage" },
-    ],
-  },
-  {
-    label: "Access",
-    items: [
+      { title: "Code execution", url: "/execution-profiles", icon: SquareChevronRight, capability: "agent.use" },
+      { title: "SSH connections", url: "/ssh-connections", icon: ChevronsLeftRightEllipsis, capability: "agent.use" },
       {
         title: "Members",
         url: "/members",
         icon: Users,
         capability: ["users.manage", "roles.manage"],
       },
+      { title: "Extensions", url: "/settings/extensions", icon: Terminal, capability: "roles.manage" },
+      { title: "Developer", url: "/settings/developer", icon: Terminal, capability: null },
     ],
   },
 ]
+
+/**
+ * Filters nav items by capability against the current user's granted set.
+ * While permissions are loading, only uncapability-gated items are shown so
+ * the sidebar (or any other nav consumer, e.g. the command palette) doesn't
+ * flash/jump once capabilities resolve.
+ */
+export function filterItemsByCapability<T extends { capability: string | string[] | null }>(
+	items: T[],
+	hasCapability: (capability: string) => boolean,
+	isLoading: boolean,
+) {
+	if (isLoading) {
+		return items.filter((item) => item.capability === null)
+	}
+	return items.filter((item) => {
+		if (item.capability === null) return true
+		const caps = Array.isArray(item.capability) ? item.capability : [item.capability]
+		return caps.some((cap) => hasCapability(cap))
+	})
+}
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const location = useLocation()
@@ -187,7 +224,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const [agentCount, setAgentCount] = React.useState<number | undefined>(undefined)
   const { setOpen: setShortcutsHelpOpen } = useShortcutsHelp()
 
+  // Only people whose role reads agents ask for the count; everyone else would get a refusal in the background.
+  const canSeeAgents = !isLoading && hasCapability("agent.use")
   React.useEffect(() => {
+    if (!canSeeAgents) return
     let cancelled = false
     fetchDocCountQuiet(doctype.Agent).then((count) => {
       if (!cancelled) {
@@ -197,18 +237,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     return () => {
       cancelled = true
     }
-  }, [])
-
-	const filterItemsByCapability = <T extends { capability: string | string[] | null }>(items: T[]) => {
-		if (isLoading) {
-			return items.filter((item) => item.capability === null)
-		}
-		return items.filter((item) => {
-			if (item.capability === null) return true
-			const caps = Array.isArray(item.capability) ? item.capability : [item.capability]
-			return caps.some((cap) => hasCapability(cap))
-		})
-	}
+  }, [canSeeAgents])
 
 	const isPathInItems = (items: { url: string }[]) =>
 		items.some(
@@ -218,18 +247,23 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
 	// While permissions are loading show only uncapability-gated items so the
 	// sidebar doesn't flash/jump once capabilities resolve.
-	const dashboardItems = filterItemsByCapability(dashboardNavItems)
-	const useItems = filterItemsByCapability(useNavItems)
-	const buildItems = filterItemsByCapability(buildNavItems).map((item) =>
+	const dashboardItems = filterItemsByCapability(dashboardNavItems, hasCapability, isLoading)
+	const useItems = filterItemsByCapability(useNavItems, hasCapability, isLoading)
+	const buildItems = filterItemsByCapability(buildNavItems, hasCapability, isLoading).map((item) =>
 		item.title === "Agents" ? { ...item, count: agentCount } : item
 	)
-	const knowledgeItems = filterItemsByCapability(knowNavItems)
-	const operateItems = filterItemsByCapability(operateNavItems)
+	const knowledgeProblems = useProblemCount(hasCapability("agent.use"))
+	const libraryItems = filterItemsByCapability(libraryNavItems, hasCapability, isLoading).map((item) =>
+		item.title === "Knowledge" ? { ...item, alert: knowledgeProblems } : item
+	)
+	const operateItems = filterItemsByCapability(operateNavItems, hasCapability, isLoading)
   const settingsGroups = settingsNavGroups
     .map((group) => ({
       ...group,
       items: filterItemsByCapability(
         group.items as Array<(typeof group.items)[number] & { capability: string | string[] | null }>,
+        hasCapability,
+        isLoading,
       ),
     }))
     .filter((group) => group.items.length > 0)
@@ -259,21 +293,23 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   className="font-medium"
                 >
                   <ArrowLeft strokeWidth={1.6} />
-                  <span className="font-body text-[13.5px]">Settings</span>
+                  <span className="font-body text-[13.5px] group-data-[collapsible=icon]:hidden">
+                    Settings
+                  </span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             </SidebarMenu>
             {settingsGroups.map((group) => (
-              <NavMain key={group.label} items={group.items} label={group.label} />
+              <NavMain key={group.label ?? "settings"} items={group.items} label={group.label} />
             ))}
           </>
         ) : (
           <>
             {dashboardItems.length > 0 && <NavMain items={dashboardItems} />}
-            {useItems.length > 0 && <NavMain items={useItems} label="Use" />}
+            {useItems.length > 0 && <NavMain items={useItems} />}
             {buildItems.length > 0 && <NavMain items={buildItems} label="Build" />}
-            {knowledgeItems.length > 0 && <NavMain items={knowledgeItems} label="Know" />}
-            {operateItems.length > 0 && <NavMain items={operateItems} label="Operate" />}
+            {libraryItems.length > 0 && <NavMain items={libraryItems} label="Library" />}
+            {operateItems.length > 0 && <NavMain items={operateItems} label="Monitor" />}
           </>
         )}
       </SidebarContent>
@@ -283,7 +319,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             <SidebarMenuItem>
               <SidebarMenuButton tooltip="Settings" onClick={() => setSettingsMode(true)}>
                 <Settings strokeWidth={1.6} />
-                <span className="font-body text-[13.5px]">Settings</span>
+                <span className="font-body text-[13.5px] group-data-[collapsible=icon]:hidden">Settings</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
@@ -294,15 +330,26 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               <SidebarMenuButton
                 tooltip="Keyboard shortcuts"
                 onClick={() => setShortcutsHelpOpen(true)}
-                className="group-data-[collapsible=icon]:justify-center"
+                className="group/shortcut-hint group-data-[collapsible=icon]:justify-center"
               >
                 <Keyboard strokeWidth={1.6} />
-                <span className="font-body text-[13.5px] flex-1">Keyboard shortcuts</span>
-                <ShortcutKey size="sm">?</ShortcutKey>
+                <span className="font-body text-[13.5px] flex-1 group-data-[collapsible=icon]:hidden">
+                  Keyboard shortcuts
+                </span>
+                <ShortcutKey
+                  size="sm"
+                  hoverOnly="shortcut-hint"
+                  className="group-data-[collapsible=icon]:hidden"
+                >
+                  ?
+                </ShortcutKey>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
         )}
+        <div className="px-4 py-1 flex justify-end group-data-[collapsible=icon]:justify-center">
+          <ConnectionIndicator />
+        </div>
         <NavUser />
       </SidebarFooter>
       <SidebarRail />

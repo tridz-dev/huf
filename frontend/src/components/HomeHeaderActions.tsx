@@ -1,3 +1,5 @@
+import { PermissionsContext } from '@/contexts/PermissionsContext';
+import { useContext } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -5,11 +7,16 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { ChevronLeft, Plus, Bot, Workflow } from 'lucide-react';
+import { Plus, SquareAsterisk, Workflow } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 export function HomeHeaderActions() {
   const navigate = useNavigate();
+
+  const permissions = useContext(PermissionsContext);
+  const can = (capability: string) => !permissions || (!permissions.isLoading && permissions.hasCapability(capability));
+  const canOpenFlows = can('flows.use');
+  const canOpenAgents = can('agent.use');
 
   const handleNewFlow = () => {
     navigate('/flows');
@@ -19,12 +26,10 @@ export function HomeHeaderActions() {
     navigate('/agents');
   };
 
+  if (!canOpenFlows && !canOpenAgents) return null;
+
   return (
     <div className="flex items-center gap-2">
-      <Button variant="ghost" size="sm" onClick={() => navigate('/')} className="gap-1.5 text-slate-600">
-        <ChevronLeft className="w-4 h-4" />
-        Hub
-      </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="display" size="sm">
@@ -33,14 +38,18 @@ export function HomeHeaderActions() {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          {canOpenFlows && (
           <DropdownMenuItem onClick={handleNewFlow}>
             <Workflow className="w-4 h-4 mr-2" />
-            Open Flows
+            Open flows
           </DropdownMenuItem>
+          )}
+          {canOpenAgents && (
           <DropdownMenuItem onClick={handleNewAgent}>
-            <Bot className="w-4 h-4 mr-2" />
-            Open Agents
+            <SquareAsterisk className="w-4 h-4 mr-2" />
+            Open agents
           </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

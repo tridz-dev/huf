@@ -8,17 +8,57 @@ Installation hooks for Huf app
 import json
 
 import frappe
+
+from huf.install_presets import create_default_execution_profiles, create_default_memory_policies  # noqa: F401
+from huf.install_ocr_tool import create_ocr_document_tool  # noqa: F401
 from huf.utils import is_frappe_16
 
 logger = frappe.logger("huf")
+
+def _resolve_workspace_link_type():
+	"""Pick a link_type whose target actually resolves for link_to="Huf".
+
+	Frappe validates Desktop Icon.link_to against the doctype named by
+	link_type. "Workspace Sidebar" does not always carry a "Huf" record at
+	after_app_install time (on a fresh site it does not exist yet), which made
+	frappe raise LinkValidationError and abort the whole install. Fall back to
+	"Workspace", which the fixture sync has already created by this point.
+	"""
+	for link_type in ("Workspace Sidebar", "Workspace"):
+		if not frappe.db.table_exists(f"tab{link_type}"):
+			continue
+		if frappe.db.exists(link_type, "Huf"):
+			return link_type
+	return None
+
 
 def setup_desktop_icon_as_workspace(app_name):
 	"""
 	Replace the External App desktop icon with a Workspace Sidebar icon.
 	Runs after Frappe creates desktop icons, so we fix the Huf icon to use Workspace Sidebar.
 	Only applies on Frappe version 16 and above.
+
+	This is cosmetic: any failure here is logged and swallowed rather than
+	aborting `bench install-app huf`.
 	"""
 	if not is_frappe_16() or app_name != "huf":
+		return
+
+	try:
+		_setup_desktop_icon_as_workspace()
+	except Exception:
+		frappe.db.rollback()
+		logger.warning("huf: skipped desktop icon setup", exc_info=True)
+		frappe.log_error(
+			title="Huf: desktop icon setup skipped",
+			message=frappe.get_traceback(with_context=True),
+		)
+
+
+def _setup_desktop_icon_as_workspace():
+	link_type = _resolve_workspace_link_type()
+	if not link_type:
+		logger.warning("huf: no resolvable workspace link target; skipping desktop icon")
 		return
 
 	# Delete the App icon (External type) - we want Workspace Sidebar instead
@@ -38,7 +78,7 @@ def setup_desktop_icon_as_workspace(app_name):
 	)
 	if workspace_icon:
 		doc = frappe.get_doc("Desktop Icon", workspace_icon)
-		doc.link_type = "Workspace Sidebar"
+		doc.link_type = link_type
 		doc.link_to = "Huf"
 		doc.hidden = 0
 		doc.parent_icon = None
@@ -52,7 +92,7 @@ def setup_desktop_icon_as_workspace(app_name):
 			icon = frappe.new_doc("Desktop Icon")
 			icon.label = "Huf"
 			icon.icon_type = "Link"
-			icon.link_type = "Workspace Sidebar"
+			icon.link_type = link_type
 			icon.link_to = "Huf"
 			icon.icon = workspace.get("icon") or "header"
 			icon.standard = 1
@@ -67,6 +107,10 @@ def after_install():
     create_demo_ai_providers()
     create_demo_ai_models()
     create_hub_orchestrator_agent()
+    create_design_system_skill()
+    create_meeting_summary_agent()
+    create_meeting_recorder_app()
+    create_whatsapp_app()
     create_image_generation_tool()
     create_transcribe_audio_tool()
     create_generate_audio_tool()
@@ -74,22 +118,25 @@ def after_install():
     create_ocr_document_tool()
     create_flow_tools()
     create_memory_tools()
+    create_code_execution_tools()
     create_default_memory_policies()
     create_default_execution_profiles()
     register_integration_services()
     sync_tool_types()
     sync_default_tool_categories()
     seed_skill_categories()
-    from huf.ai.tool_registry import sync_discovered_tools
+    from huf.ai.tools.registry import sync_discovered_tools
     sync_discovered_tools(use_cache=False)
+    ensure_whatsapp_message_status_fields()  # no-op until frappe_whatsapp is installed (then see on_app_installed_*)
     frappe.db.commit()
     """
 	Called after app installation.
 	Checks if litellm is installed and provides helpful message if not.
 	"""
     try:
-        import litellm
         from importlib.metadata import version as get_installed_version
+
+        import litellm
 
         litellm_version = get_installed_version("litellm")
         compromised_versions = {"1.82.7", "1.82.8"}
@@ -113,14 +160,63 @@ def after_install():
 		)
 
 
+#: Frappe's scheduler wakes every ``scheduler_tick_interval`` seconds (default 240). Flow approval
+#: timeouts and "every minute" schedules are only as precise as that tick, so Huf wants 60.
+FLOW_SCHEDULER_TICK_SECONDS = 60
+
+
+def ensure_scheduler_tick():
+	"""Set ``scheduler_tick_interval`` to 60 s when the bench has not chosen a value.
+
+	Frappe reads the tick in the bench-wide scheduler process, which has no site context, so only
+	``common_site_config.json`` is honoured: a value in a site's ``site_config.json`` is ignored.
+	An explicit value already in the common config is respected. The running ``bench schedule``
+	process reads the value at start, so it must be restarted once for a change to apply.
+	"""
+	try:
+		import json
+		import os
+
+		from frappe.installer import update_site_config
+
+		path = os.path.join(frappe.local.sites_path or "sites", "common_site_config.json")
+		with open(path) as fh:
+			if json.load(fh).get("scheduler_tick_interval"):
+				return
+		update_site_config("scheduler_tick_interval", FLOW_SCHEDULER_TICK_SECONDS, site_config_path=path)
+		frappe.logger("huf").info(
+			"Set scheduler_tick_interval=%s in common_site_config.json (restart the scheduler to apply)",
+			FLOW_SCHEDULER_TICK_SECONDS,
+		)
+	except Exception:
+		frappe.log_error(title="huf after_migrate: scheduler_tick_interval not set", message=frappe.get_traceback())
+
+
 def after_migrate():
 	"""
 	Called after app migration.
 	Syncs all discovered tools from all installed apps.
 	"""
 	create_huf_roles()
-	create_demo_ai_models()
-	setup_desktop_icon_as_workspace("huf")
+	ensure_scheduler_tick()
+	try:
+		from huf.ai.document_search import ensure_fulltext_indexes
+
+		ensure_fulltext_indexes()
+	except Exception:
+		frappe.log_error(title="huf after_migrate: HUF Document FULLTEXT index failed")
+	create_demo_ai_providers()
+	try:
+		create_demo_ai_models()
+	except Exception:
+		# Seeding walks every catalogue row and saves through full AI Model
+		# validation, so a single unexpected row must not abort the desktop
+		# icon, tool creation and everything else below.
+		frappe.log_error(title="huf after_migrate: AI Model seeding failed", message=frappe.get_traceback())
+	try:
+		setup_desktop_icon_as_workspace("huf")
+	except frappe.LinkValidationError:
+		pass
 	try:
 		create_image_generation_tool()
 		create_transcribe_audio_tool()
@@ -129,20 +225,34 @@ def after_migrate():
 		create_ocr_document_tool()
 		create_flow_tools()
 		create_memory_tools()
+		create_code_execution_tools()
 		create_default_memory_policies()
 		create_default_execution_profiles()
 		register_integration_services()
 		sync_tool_types()
 		sync_default_tool_categories()
 		seed_skill_categories()
-		from huf.ai.tool_registry import sync_discovered_tools
+		from huf.ai.tools.registry import sync_discovered_tools
 		result = sync_discovered_tools(use_cache=False)  # Full scan (apps_to_scan=None)
 		logger.info(
 			f"Synced tools after migrate: {result.get('total_tools', 0)} tools from {len(result.get('synced_apps', []))} apps"
 		)
+		if result.get("error_count"):
+			# A tool that fails import/validation is silently skipped by the sync,
+			# so a new registry block (e.g. telegram_admin) would just not appear.
+			frappe.log_error(
+				title="Tool sync after migrate had errors",
+				message="\n".join(result.get("errors", [])),
+			)
 	except Exception as e:
 		logger.warning(f"Failed to sync tools after migrate: {e!s}")
-		
+
+	try:
+		from huf.huf.erpnext_knowledge_seed import seed_erpnext_knowledge
+		seed_erpnext_knowledge()
+	except Exception as e:
+		logger.warning(f"Failed to seed ERPNext docs knowledge after migrate: {e!s}")
+
 	try:
 		from huf.ai.app_seeding.seeder import seed_all
 		results = list(seed_all())
@@ -155,6 +265,29 @@ def after_migrate():
 		create_hub_orchestrator_agent()
 	except Exception as e:
 		logger.warning(f"Failed to seed Hub Orchestrator agent after migrate: {e!s}")
+
+	try:
+		create_design_system_skill()
+	except Exception as e:
+		logger.warning(f"Failed to seed HUF Design System Reference skill after migrate: {e!s}")
+
+	try:
+		create_meeting_summary_agent()
+	except Exception as e:
+		logger.warning(f"Failed to seed Meeting Summary agent after migrate: {e!s}")
+
+	try:
+		create_meeting_recorder_app()
+	except Exception as e:
+		logger.warning(f"Failed to seed Meeting Recorder HUF App after migrate: {e!s}")
+
+	try:
+		create_whatsapp_app()
+	except Exception as e:
+		logger.warning(f"Failed to seed WhatsApp HUF App after migrate: {e!s}")
+
+	ensure_whatsapp_message_indexes()
+	ensure_whatsapp_message_status_fields()
 
 	try:
 		from huf.ai.app_seeding.apps_loader import sync_huf_apps
@@ -185,21 +318,22 @@ def _log_seed_results(results, logger):
 
 def create_demo_ai_providers():
     providers = [
-        # {"doctype": "AI Provider", "provider_name": "xAI", "provider_brand": "xai", "api_key": ""},
-        # {"doctype": "AI Provider", "provider_name": "Mistral", "provider_brand": "mistral", "api_key": ""},
-        # {"doctype": "AI Provider", "provider_name": "Alibaba", "provider_brand": "alibaba", "api_key": ""},
-        # {"doctype": "AI Provider", "provider_name": "DashScope", "provider_brand": "alibaba", "api_key": ""},
         # {"doctype": "AI Provider", "provider_name": "Meta", "provider_brand": "meta", "api_key": ""},
         # {"doctype": "AI Provider", "provider_name": "TogetherAI", "provider_brand": "togetherai", "api_key": ""},
         # {"doctype": "AI Provider", "provider_name": "Azure OpenAI", "provider_brand": "azure", "api_key": ""},
-        # {"doctype": "AI Provider", "provider_name": "AWS Bedrock", "provider_brand": "amazon-bedrock", "api_key": ""},
         # {"doctype": "AI Provider", "provider_name": "Ollama", "provider_brand": "ollama", "api_key": ""},
+        {"doctype": "AI Provider", "provider_name": "xAI", "provider_brand": "xai", "api_key": ""},
+        {"doctype": "AI Provider", "provider_name": "Mistral", "provider_brand": "mistral", "api_key": ""},
+        {"doctype": "AI Provider", "provider_name": "Alibaba", "provider_brand": "alibaba", "api_key": ""},
+        {"doctype": "AI Provider", "provider_name": "AWS Bedrock", "provider_brand": "amazon-bedrock", "api_key": ""},
+        {"doctype": "AI Provider", "provider_name": "Vertex AI", "provider_brand": "google-vertex", "api_key": ""},
         {"doctype": "AI Provider", "provider_name": "ElevenLabs", "provider_brand": "elevenlabs", "api_key": ""},
         {"doctype": "AI Provider", "provider_name": "Groq", "provider_brand": "groq", "api_key": ""},
         {"doctype": "AI Provider", "provider_name": "DeepSeek", "provider_brand": "deepseek", "api_key": ""},
         {"doctype": "AI Provider", "provider_name": "Huggingface", "provider_brand": "huggingface", "api_key": ""},
         {"doctype": "AI Provider", "provider_name": "Cohere", "provider_brand": "cohere", "api_key": ""},
         {"doctype": "AI Provider", "provider_name": "Perplexity", "provider_brand": "perplexity", "api_key": ""},
+        {"doctype": "AI Provider", "provider_name": "Moonshot", "provider_brand": "moonshot", "api_key": ""},
         {"doctype": "AI Provider", "provider_name": "Google", "provider_brand": "google", "api_key": ""},
         {"doctype": "AI Provider", "provider_name": "Anthropic", "provider_brand": "anthropic", "api_key": ""},
         {"doctype": "AI Provider", "provider_name": "OpenRouter", "provider_brand": "openrouter", "api_key": ""},
@@ -216,118 +350,54 @@ def create_demo_ai_providers():
             doc.insert(ignore_permissions=True)
 
 def create_demo_ai_models():
-    deprecated_models = (
-        "gemini-2.5-flash",
-        "google/gemini-2.5-flash",
-    )
+	"""Upsert the AI Model catalogue (additive; never deletes or repoints).
 
-    for model_name in deprecated_models:
-        if frappe.db.exists("AI Model", model_name):
-            frappe.delete_doc("AI Model", model_name, ignore_permissions=True, force=True)
+	huf.ai.model_catalogue (generated by scripts/gen_model_catalogue.py) is the
+	single source of truth for seeded models.
+	"""
+	from huf.ai.model_catalogue_sync import upsert_models
 
-    models = [
-        # {"doctype": "AI Model", "model_name": "deepseek/deepseek-chat-v3-0324", "provider": "DeepSeek"},
-        # {"doctype": "AI Model", "model_name": "deepseek/deepseek-v3", "provider": "DeepSeek"},
-        # {"doctype": "AI Model", "model_name": "deepseek/deepseek-r1-0528", "provider": "DeepSeek"},
-        # {"doctype": "AI Model", "model_name": "deepseek/deepseek-v2.5-1210", "provider": "DeepSeek"},
-        # {"doctype": "AI Model", "model_name": "deepseek/deepseek-vl2", "provider": "DeepSeek"},
-        # {"doctype": "AI Model", "model_name": "deepseek/deepseek-vl", "provider": "DeepSeek"},
-        # {"doctype": "AI Model", "model_name": "deepseek/deepseek-coder-v5.7b-mqa-base", "provider": "DeepSeek"},
-        # {"doctype": "AI Model", "model_name": "deepseek/deepseek-v3.1-terminus", "provider": "DeepSeek"},
-        # {"doctype": "AI Model", "model_name": "deepseek/deepseek-r1-zero", "provider": "DeepSeek"},
-        # {"doctype": "AI Model", "model_name": "deepseek/deepseek-chat-v3-lite", "provider": "DeepSeek"},
-        {"doctype": "AI Model", "model_name": "huggingface/meta-llama/Llama-3.2-3B-Instruct", "provider": "Huggingface"},
-        {"doctype": "AI Model", "model_name": "command-a-03-2025", "provider": "Cohere"},
-        {"doctype": "AI Model", "model_name": "sonar-pro", "provider": "Perplexity"},
-        {"doctype": "AI Model", "model_name": "sonar", "provider": "Perplexity"},
-        {"doctype": "AI Model", "model_name": "sonar-reasoning", "provider": "Perplexity"},
-        {"doctype": "AI Model", "model_name": "sonar-reasoning-pro", "provider": "Perplexity"},
-        {"doctype": "AI Model", "model_name": "sonar-deep-research", "provider": "Perplexity"},
-        {"doctype": "AI Model", "model_name": "gemini-3.5-flash", "provider": "Google"},
-        {"doctype": "AI Model", "model_name": "gemini-3.1-pro-preview", "provider": "Google"},
-        {"doctype": "AI Model", "model_name": "gemini-3.1-flash-lite", "provider": "Google"},
-        {"doctype": "AI Model", "model_name": "gemini-3-flash-preview", "provider": "Google"},
-        {"doctype": "AI Model", "model_name": "gemini-2.5-pro", "provider": "Google"},
-        {"doctype": "AI Model", "model_name": "gemini-2.5-flash-lite", "provider": "Google"},
-        {"doctype": "AI Model", "model_name": "gemma-3-27b-it", "provider": "Google"},
-        {"doctype": "AI Model", "model_name": "gemma-3-9b-it", "provider": "Google"},
-        {"doctype": "AI Model", "model_name": "nano-banana-pro", "provider": "Google"},
-        {"doctype": "AI Model", "model_name": "gemini-3.1-flash-image", "provider": "Google"},
-        {"doctype": "AI Model", "model_name": "text-embedding-004", "provider": "Google"},
-        {"doctype": "AI Model", "model_name": "gemini-embedding-001", "provider": "Google"},
-        {"doctype": "AI Model", "model_name": "gemini-embedding-2", "provider": "Google"},
-        {"doctype": "AI Model", "model_name": "claude-fable-5", "provider": "Anthropic"},
-        {"doctype": "AI Model", "model_name": "claude-opus-4.8", "provider": "Anthropic"},
-        {"doctype": "AI Model", "model_name": "claude-sonnet-5", "provider": "Anthropic"},
-        {"doctype": "AI Model", "model_name": "claude-haiku-4.5", "provider": "Anthropic"},
-        {"doctype": "AI Model", "model_name": "openrouter/free", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "openai/gpt-5", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "openai/gpt-5-mini", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "openai/gpt-5-nano", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "openai/gpt-4o-mini", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "google/gemini-2.5-flash-lite-preview-06-17", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "google/gemma-3-27b-it", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "deepseek/deepseek-v4-pro", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "deepseek/deepseek-v4-flash", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "deepseek/deepseek-chat-v3-0324", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "deepseek/deepseek-chat-v3.1", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "z-ai/glm-5.2", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "moonshotai/kimi-k3", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "moonshotai/kimi-k2.7", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "minimax/minimax-m3", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "minimax/minimax-m2.7", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "minimax/minimax-m2", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "microsoft/phi-4", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "google/gemma-4-31b-it", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "qwen/qwen3.7-max", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "qwen/qwen3.6-plus", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "qwen/qwen3-vl-235b-a22b-instruct", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "qwen/qwen3-coder", "provider": "OpenRouter"},
-        # OpenRouter free-tier variants (verified live 2026-07; model_name keeps the
-        # exact ":free" id — that suffix IS the free label and the working route)
-        {"doctype": "AI Model", "model_name": "google/gemma-4-31b-it:free", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "google/gemma-4-26b-a4b-it:free", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "openai/gpt-oss-20b:free", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "nvidia/nemotron-3-super-120b-a12b:free", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "nvidia/nemotron-3-ultra-550b-a55b:free", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "nvidia/nemotron-3-nano-30b-a3b:free", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "nvidia/nemotron-nano-12b-v2-vl:free", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "nvidia/nemotron-nano-9b-v2:free", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "nvidia/nemotron-3.5-content-safety:free", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "cohere/north-mini-code:free", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "poolside/laguna-m.1:free", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "poolside/laguna-xs-2.1:free", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "poolside/laguna-s-2.1:free", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "inclusionai/ling-3.0-flash:free", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "tencent/hy3:free", "provider": "OpenRouter"},
-        {"doctype": "AI Model", "model_name": "gpt-5.6-sol", "provider": "OpenAI"},
-        {"doctype": "AI Model", "model_name": "gpt-5.6-terra", "provider": "OpenAI"},
-        {"doctype": "AI Model", "model_name": "gpt-5.6-luna", "provider": "OpenAI"},
-        {"doctype": "AI Model", "model_name": "gpt-5.5", "provider": "OpenAI"},
-        {"doctype": "AI Model", "model_name": "gpt-5.4", "provider": "OpenAI"},
-        {"doctype": "AI Model", "model_name": "gpt-5.4-mini", "provider": "OpenAI"},
-        {"doctype": "AI Model", "model_name": "gpt-5.4-nano", "provider": "OpenAI"},
-        {"doctype": "AI Model", "model_name": "gpt-5.2", "provider": "OpenAI"},
-        {"doctype": "AI Model", "model_name": "whisper-1", "provider": "OpenAI"},
-        {"doctype": "AI Model", "model_name": "text-embedding-3-small", "provider": "OpenAI"},
-        {"doctype": "AI Model", "model_name": "text-embedding-3-large", "provider": "OpenAI"},
-        {"doctype": "AI Model", "model_name": "text-embedding-ada-002", "provider": "OpenAI"},
-        {"doctype": "AI Model", "model_name": "gpt-image-2", "provider": "OpenAI"},
-        {"doctype": "AI Model", "model_name": "Alternate", "provider": "OpenAI"},
-        {"doctype": "AI Model", "model_name": "gpt-4o-mini", "provider": "OpenAI"},
-        {"doctype": "AI Model", "model_name": "gpt-5.1", "provider": "OpenAI"},
-        {"doctype": "AI Model", "model_name": "gpt-5-mini", "provider": "OpenAI"},
-        {"doctype": "AI Model", "model_name": "gpt-5-nano", "provider": "OpenAI"},
-        {"doctype": "AI Model", "model_name": "gpt-5", "provider": "OpenAI"},
-    ]
+	upsert_models()
 
-    for m in models:
-        if not frappe.db.exists("AI Model", m["model_name"]):
-            doc = frappe.get_doc(m)
-            doc.flags.ignore_mandatory = True
-            doc.flags.ignore_validate = True
-            doc.insert(ignore_permissions=True)
+
+def seed_voice_engines():
+	"""Ensure a Voice Engine row exists for every engine discovered by the registry.
+
+	Idempotent and safe to call on after_migrate even when zero engines are
+	registered (the current state, since the registry starts empty). Existing
+	rows are left alone except for backfilling a missing label/kind, so user
+	edits are preserved.
+	"""
+	try:
+		from huf.ai.voice import get_engine, supported_engines
+
+		for engine_key in supported_engines():
+			engine = get_engine(engine_key)
+			label = getattr(engine, "label", engine_key)
+			kind = getattr(engine, "kind", None)
+
+			if not frappe.db.exists("Voice Engine", engine_key):
+				doc = frappe.new_doc("Voice Engine")
+				doc.engine_key = engine_key
+				doc.label = label
+				doc.kind = kind
+				doc.enabled = 1
+				doc.insert(ignore_permissions=True)
+				continue
+
+			existing = frappe.get_doc("Voice Engine", engine_key)
+			dirty = False
+			if not existing.get("label") and label:
+				existing.label = label
+				dirty = True
+			if not existing.get("kind") and kind:
+				existing.kind = kind
+				dirty = True
+			if dirty:
+				existing.save(ignore_permissions=True)
+	except Exception as e:
+		logger.warning(f"Failed to seed voice engines: {e!s}")
+
 
 def create_hub_orchestrator_agent():
 	"""
@@ -342,326 +412,278 @@ def create_hub_orchestrator_agent():
 		logger.warning(f"Failed to seed Hub Orchestrator agent: {e!s}")
 
 
-def create_image_generation_tool():
-    """Create the image generation tool in Agent Tool Function DocType."""
-    tool_name = "generate_image"
-    # Check if tool already exists
-    if frappe.db.exists("Agent Tool Function", {"tool_name": tool_name}):
-        return
-    if not frappe.db.exists("Agent Tool Type","Generation"):
-        tool_type_doc=frappe.new_doc("Agent Tool Type")
-        tool_type_doc.name1="Generation"
-        tool_type_doc.insert()
-    # Define tool parameters (child table entries)
-    parameters = [
-        {
-            "label": "Prompt",
-            "fieldname": "prompt",
-            "type": "string",
-            "required": 1,
-            "description": "A detailed text description of the image to generate. Be specific about style, colors, composition, and subject matter."
-        },
-        {
-            "label": "Size",
-            "fieldname": "size",
-            "type": "string",
-            "required": 0,
-            "description": "Image dimensions. Default: 'auto'. Options vary by model. <a href='https://docs.litellm.ai/docs/image_generation#optional-litellm-fields'>Documentation</a>",
-            "options": "auto"
-        },
-        {
-            "label": "Quality",
-            "fieldname": "quality",
-            "type": "string",
-            "required": 0,
-            "description": "Image quality. Default 'auto'. Options vary by model. <a href='https://docs.litellm.ai/docs/image_generation#optional-litellm-fields'>Documentation</a>",
-            "options": "auto"
-        },
-        {
-            "label": "Number of Images",
-            "fieldname": "n",
-            "type": "integer",
-            "required": 0,
-            "description": "Number of images to generate. Default: 1. Note: dall-e-3 only supports n=1."
-        },
-        {
-            "label": "Response Format",
-            "fieldname": "response_format",
-            "type": "string",
-            "required": 0,
-            "description": "Response format. Default 'url'",
-            "options": "url\nb64_json."
-        }
-    ]
-    
-    # Create tool document
-    tool_doc = frappe.get_doc({
-        "doctype": "Agent Tool Function",
-        "tool_name": tool_name,
-        "description": "Generate an image from a text description using AI. Use this when the user asks for image creation, visualization, or artwork generation. Do not show the image URL in the output message.",
-        "types": "Custom Function",
-        "function_path": "huf.ai.sdk_tools.handle_generate_image",
-        "pass_parameters_as_json": 1,
-        "parameters": parameters,
-        "tool_type": "Generation"
-    })
-    try:
-        tool_doc.insert()
-    except Exception as e:
-        logger.warning(f"Error creating image generation tool: {e!s}")
+def create_design_system_skill():
+	"""
+	Idempotent: seed the "HUF Design System Reference" Skill (list_app_components /
+	render_app_component reference) and attach it to Hub Orchestrator.
+	Safe to call on both after_install and after_migrate.
+	"""
+	from huf.ai.app_seeding.design_system_skill import create_design_system_skill as _create
+
+	try:
+		_create()
+	except Exception as e:
+		logger.warning(f"Failed to seed HUF Design System Reference skill: {e!s}")
 
 
-def create_ocr_document_tool():
-    """Create or update the ocr_document tool in Agent Tool Function DocType."""
-    tool_name = "ocr_document"
-    
-    # Ensure OCR tool type exists
-    if not frappe.db.exists("Agent Tool Type", "OCR"):
-        tool_type_doc = frappe.new_doc("Agent Tool Type")
-        tool_type_doc.name1 = "OCR"
-        tool_type_doc.insert()
-    
-    # Check if tool already exists
-    tool_exists = frappe.db.exists("Agent Tool Function", {"tool_name": tool_name})
-    
-    if tool_exists:
-        # Update existing tool
-        tool_doc = frappe.get_doc("Agent Tool Function", tool_name)
-        tool_doc.description = "Extract text from documents and images using OCR. Supports PDFs, images, scanned documents, Word/Excel/PowerPoint documents (DOCX/XLSX/PPTX), text files (TXT/MD/CSV/JSON/XML/LOG), and HTML. Uses local extractors when possible, vision models for images, and OCR endpoints or vision models for PDFs."
-        tool_doc.function_path = "huf.ai.sdk_tools.handle_ocr_document"
-        tool_doc.tool_type = "OCR"
-        try:
-            tool_doc.save()
-        except Exception as e:
-            logger.warning(f"Error updating ocr_document tool: {e!s}")
-    else:
-        # Create new tool
-        parameters = [
-            {
-                "label": "File ID",
-                "fieldname": "file_id",
-                "type": "string",
-                "required": 0,
-                "description": "File document ID from Frappe (preferred). File must exist in the system."
-            },
-            {
-                "label": "File URL",
-                "fieldname": "file_url",
-                "type": "string",
-                "required": 0,
-                "description": "File URL/path (alternative to file_id). Example: /files/document.pdf"
-            },
-            {
-                "label": "Pages",
-                "fieldname": "pages",
-                "type": "string",
-                "required": 0,
-                "description": "Comma-separated page numbers to process (e.g., '0,1,2'). Leave empty for all pages. Only for PDFs."
-            },
-            {
-                "label": "Include Images",
-                "fieldname": "include_images",
-                "type": "boolean",
-                "required": 0,
-                "description": "Extract images from document as base64. Only for PDFs with OCR endpoint."
-            },
-            {
-                "label": "Model",
-                "fieldname": "model",
-                "type": "string",
-                "required": 0,
-                "description": "Optional OCR/Vision model override. Defaults based on provider and file type."
-            }
-        ]
-        
-        tool_doc = frappe.get_doc({
-            "doctype": "Agent Tool Function",
-            "tool_name": tool_name,
-            "description": "Extract text from documents and images using OCR. Supports PDFs, images, scanned documents, Word/Excel/PowerPoint documents (DOCX/XLSX/PPTX), text files (TXT/MD/CSV/JSON/XML/LOG), and HTML. Uses local extractors when possible, vision models for images, and OCR endpoints or vision models for PDFs.",
-            "types": "Custom Function",
-            "function_path": "huf.ai.sdk_tools.handle_ocr_document",
-            "pass_parameters_as_json": 1,
-            "parameters": parameters,
-            "tool_type": "OCR"
-        })
-        
-        try:
-            tool_doc.insert()
-        except Exception as e:
-            logger.warning(f"Error creating ocr_document tool: {e!s}")
-
-def create_generate_audio_tool():
-    """Create or update the generate_audio tool in Agent Tool Function DocType."""
-    tool_name = "generate_audio"
-
-    parameters = [
-        {
-            "label": "Input Text",
-            "fieldname": "input",
-            "type": "string",
-            "required": 1,
-            "description": "The text to convert to speech. Maximum length varies by provider."
-        },
-        {
-            "label": "Voice",
-            "fieldname": "voice",
-            "type": "string",
-            "required": 0,
-            "description": (
-                "Voice identifier for the TTS provider. "
-                "IMPORTANT: Leave this blank - the voice is automatically determined by the agent's TTS configuration (tts_voice field). Only set this if the user has explicitly asked for a specific voice AND provided the exact voice ID for the active TTS provider."
-            )
-        },
-        {
-            "label": "Model",
-            "fieldname": "model",
-            "type": "string",
-            "required": 0,
-            "description": (
-                "TTS model override."
-                "IMPORTANT: Leave this blank — the model is automatically determined by the agent's TTS configuration (tts_model field). Only set this if the user has explicitly asked to use a specific TTS model."
-            )
-        },
-        {
-            "label": "Speed",
-            "fieldname": "speed",
-            "type": "number",
-            "required": 0,
-            "description": "Speech speed from 0.25 to 4.0. Default: 1.0."
-        },
-        {
-            "label": "Response Format",
-            "fieldname": "response_format",
-            "type": "string",
-            "required": 0,
-            "description": "Audio format. Default: 'mp3'. Options: mp3, opus, aac, flac, wav, pcm.",
-            "options": "mp3\nopus\naac\nflac\nwav\npcm"
-        }
-    ]
-
-    # Ensure Audio Generation tool type exists
-    if not frappe.db.exists("Agent Tool Type", "Audio Generation"):
-        tool_type_doc = frappe.new_doc("Agent Tool Type")
-        tool_type_doc.name1 = "Audio Generation"
-        tool_type_doc.insert()
-
-    # Check if tool already exists
-    tool_exists = frappe.db.exists("Agent Tool Function", {"tool_name": tool_name})
+from huf.setup_data.meeting_summary import (  # noqa: F401
+	MEETING_SUMMARY_AGENT_NAME,
+	MEETING_SUMMARY_INSTRUCTIONS,
+	MEETING_SUMMARY_PREFERRED_MODELS,
+)
 
 
-    if tool_exists:
-        # Update existing tool - add missing parameters if needed
-        tool_doc = frappe.get_doc("Agent Tool Function", tool_name)
-        tool_doc.description = "Generate audio (speech) from text using AI text-to-speech. Use this when the user asks to convert text to speech, create voice narration, or generate audio. Supports multiple providers via LiteLLM (OpenAI, Gemini, ElevenLabs, etc.)."
-        tool_doc.function_path = "huf.ai.sdk_tools.handle_generate_audio"
-        tool_doc.tool_type = "Audio Generation"
-        tool_doc.set("parameters", [])
-        for p in parameters:
-            tool_doc.append("parameters", p)
-        try:
-            tool_doc.save()
-        except Exception as e:
-            logger.warning(f"Error updating generate_audio tool: {e!s}")
-    else:
-        # Create new tool
-        tool_doc = frappe.get_doc({
-            "doctype": "Agent Tool Function",
-            "tool_name": tool_name,
-            "description": "Generate audio (speech) from text using AI text-to-speech. Use this when the user asks to convert text to speech, create voice narration, or generate audio. Supports multiple providers via LiteLLM (OpenAI, Gemini, ElevenLabs, etc.).",
-            "types": "Custom Function",
-            "function_path": "huf.ai.sdk_tools.handle_generate_audio",
-            "pass_parameters_as_json": 1,
-            "parameters": parameters,
-            "tool_type": "Audio Generation"
-        })
-        
-        try:
-            tool_doc.insert()
-        except Exception as e:
-            logger.warning(f"Error creating generate_audio tool: {e!s}")
+def _meeting_summary_model():
+	"""First AI Model on the Google provider, preferring the light chat models."""
+	if not frappe.db.exists("AI Provider", "Google"):
+		return None
 
-def create_transcribe_audio_tool():
-    """Create or update the transcribe_audio tool in Agent Tool Function DocType."""
-    tool_name = "transcribe_audio"
-    
-    parameters = [
-        {
-            "label": "File ID",
-            "fieldname": "file_id",
-            "type": "string",
-            "required": 0,
-            "description": "File document ID from Frappe (preferred). File must exist in the system."
-        },
-        {
-            "label": "File URL",
-            "fieldname": "file_url",
-            "type": "string",
-            "required": 0,
-            "description": "File URL/path (alternative to file_id). Example: /files/audio.mp3"
-        },
-        {
-            "label": "File Path",
-            "fieldname": "file_path",
-            "type": "string",
-            "required": 0,
-            "description": "Absolute server path inside an allowed audio import directory"
-        },
-        {
-            "label": "Language",
-            "fieldname": "language",
-            "type": "string",
-            "required": 0,
-            "description": "Optional language code in ISO 639-1 format (e.g., 'en', 'es', 'fr', 'de'). If omitted, language is auto-detected."
-        },
-        {
-            "label": "Model",
-            "fieldname": "model",
-            "type": "string",
-            "required": 0,
-            "description": "Optional transcription model. Defaults based on provider: OpenAI/Groq use 'whisper-1', Groq can use 'groq/whisper-large-v3', Deepgram uses 'deepgram/nova-2'."
-        }
-    ]
+	models = frappe.get_all(
+		"AI Model",
+		filters={"provider": "Google"},
+		pluck="name",
+		order_by="creation asc",
+	)
+	for preferred in MEETING_SUMMARY_PREFERRED_MODELS:
+		if preferred in models:
+			return preferred
+	return models[0] if models else None
 
-    # Ensure Transcription tool type exists
-    if not frappe.db.exists("Agent Tool Type", "Transcription"):
-        tool_type_doc = frappe.new_doc("Agent Tool Type")
-        tool_type_doc.name1 = "Transcription"
-        tool_type_doc.insert()
-    
-    # Check if tool already exists
-    tool_exists = frappe.db.exists("Agent Tool Function", {"tool_name": tool_name})
-    
-    if tool_exists:
-        # Update existing tool - add missing parameters if needed
-        tool_doc = frappe.get_doc("Agent Tool Function", tool_name)
-        # Update description and function path if needed
-        tool_doc.description = "Transcribe audio files to text using AI. Use this when the user uploads an audio file or asks to transcribe audio. Supports multiple providers via LiteLLM (OpenAI, Groq, Deepgram, etc.)."
-        tool_doc.function_path = "huf.ai.sdk_tools.handle_transcribe_audio"
-        tool_doc.tool_type = "Transcription"
-        tool_doc.set("parameters", [])
-        for p in parameters:
-            tool_doc.append("parameters", p)
-        try:
-            tool_doc.save()
-        except Exception as e:
-            logger.warning(f"Error updating transcribe_audio tool: {e!s}")
-    else:
-        # Create new tool
-        tool_doc = frappe.get_doc({
-            "doctype": "Agent Tool Function",
-            "tool_name": tool_name,
-            "description": "Transcribe audio files to text using AI. Use this when the user uploads an audio file or asks to transcribe audio. Supports multiple providers via LiteLLM (OpenAI, Groq, Deepgram, etc.).",
-            "types": "Custom Function",
-            "function_path": "huf.ai.sdk_tools.handle_transcribe_audio",
-            "pass_parameters_as_json": 1,
-            "parameters": parameters,
-            "tool_type": "Transcription"
-        })
-        
-        try:
-            tool_doc.insert()
-        except Exception as e:
-            logger.warning(f"Error creating transcribe_audio tool: {e!s}")
+
+def create_meeting_summary_agent():
+	"""
+	Idempotent: seed the "Meeting Summary Agent" system agent used to turn a
+	finalized Meeting transcript into a structured Markdown summary (see
+	huf.ai.meetings.meeting_summary.run_meeting_summary).
+
+	This agent's name is also hardcoded by Phase 4's meeting_transcription.py
+	(TRANSCRIPTION_AGENT) to resolve STT config for chunk transcription, so
+	its name must stay exactly "Meeting Summary Agent".
+
+	Provider/model default to the Google/Gemini AI Model records seeded by
+	create_demo_ai_models(), following the same "pick a sensible default,
+	never hardcode a key" convention as create_hub_orchestrator_agent(). If
+	no Google AI Model is configured yet, the agent is seeded disabled so it
+	does not block install; it can be reconfigured from the Agent list once
+	a provider/model is available.
+
+	Safe to call on both after_install and after_migrate.
+	"""
+	fields = {
+		"agent_name": MEETING_SUMMARY_AGENT_NAME,
+		"description": "Summarizes a finalized Meeting transcript into headline, key points, and action items.",
+		"prompt_mode": "Local",
+		"instructions": MEETING_SUMMARY_INSTRUCTIONS,
+		"is_system": 1,
+		"allow_chat": 0,
+		"persist_conversation": 0,
+		"run_immediately": 1,
+		"allow_guest": 0,
+	}
+
+	model = _meeting_summary_model()
+	if model:
+		fields["provider"] = "Google"
+		fields["model"] = model
+		fields["disabled"] = 0
+	else:
+		fields["disabled"] = 1
+
+	previous_in_seeding = getattr(frappe.flags, "in_seeding", False)
+	frappe.flags.in_seeding = True
+	try:
+		if frappe.db.exists("Agent", MEETING_SUMMARY_AGENT_NAME):
+			doc = frappe.get_doc("Agent", MEETING_SUMMARY_AGENT_NAME)
+			for fieldname, value in fields.items():
+				doc.set(fieldname, value)
+			doc.save(ignore_permissions=True)
+			return
+
+		doc = frappe.get_doc({"doctype": "Agent", **fields})
+		if not model:
+			doc.flags.ignore_mandatory = True
+		doc.insert(ignore_permissions=True)
+	finally:
+		frappe.flags.in_seeding = previous_in_seeding
+
+
+def create_meeting_recorder_app():
+	"""
+	Idempotent: seed the "Meeting Recorder" HUF App manifest entry.
+
+	Meeting Recorder is a first-party huf feature, not a third-party app
+	manifest discovered via huf.ai.app_seeding.apps_loader (that scanner
+	explicitly skips the "huf" app itself), so it is seeded directly here
+	following the same get_value-check-then-insert-or-update pattern used
+	for the other install.py-seeded primitives (e.g. create_hub_orchestrator_agent).
+	Safe to call on both after_install and after_migrate.
+
+	This is also huf's own reference/example app, so it seeds alias/is_public/
+	agent/delivery to demonstrate Phase 1's public guest portal
+	(/huf/apps/meeting-recorder) and Phase 4's delivery metadata out of the
+	box, matching what apps_loader.upsert_huf_app does for third-party
+	manifests (see huf.ai.app_seeding.apps_loader.upsert_huf_app and
+	doc/features/apps/delivery-portal-vs-desk.md).
+
+	"route" stays "/huf/meetings" -- the classic SPA deep-link route -- since
+	Phase 4 deliberately kept Desk pages coexisting with the SPA rather than
+	replacing it; "delivery": "desk" only controls which surface renders
+	/huf/apps/meeting-recorder, it does not retire the SPA route.
+	"""
+	app_id = "meeting-recorder"
+	fields = {
+		"title": "Meeting Recorder",
+		"description": "Record, transcribe, and summarize meetings.",
+		"route": "/huf/meetings",
+		"icon": "mic",
+		"category": "Productivity",
+		"enabled": 1,
+		"sync_status": "Active",
+		"source_app": "huf",
+		"alias": "meeting-recorder",
+		"is_public": 1,
+		"agent": MEETING_SUMMARY_AGENT_NAME,
+		"delivery": "desk",
+	}
+
+	existing_name = frappe.db.get_value("HUF App", {"app_id": app_id}, "name")
+	if existing_name:
+		# Same manual-override carve-out as apps_loader.upsert_huf_app: a
+		# System Manager's hand-edit to enabled/alias/is_public/agent should
+		# survive re-sync on migrate, so updates never touch those fields.
+		update_fields = {
+			k: v
+			for k, v in fields.items()
+			if k not in ("enabled", "alias", "is_public", "agent")
+		}
+		frappe.db.set_value("HUF App", existing_name, update_fields)
+		return
+
+	doc = frappe.get_doc({"doctype": "HUF App", "app_id": app_id, **fields})
+	try:
+		doc.insert(ignore_permissions=True)
+	except Exception as e:
+		logger.warning(f"Failed to seed Meeting Recorder HUF App: {e!s}")
+
+
+WHATSAPP_APP_ID = "whatsapp"
+
+
+def create_whatsapp_app():
+	"""
+	Idempotent: seed the first-party "WhatsApp" HUF App tile.
+
+	Mirrors create_meeting_recorder_app: inserted once, then only the managed
+	fields are refreshed so an admin's hand-edit of ``enabled`` survives migrate.
+	Opens the Channels app (/huf/channels/whatsapp). Visibility is decided at request time by ``can_launch_whatsapp_app``.
+	"""
+	fields = {
+		"title": "WhatsApp",
+		"description": "Set up and automate WhatsApp: AI agents, broadcasts, templates, handoff to Help Desk/CRM",
+		"route": "/huf/channels/whatsapp",
+		"icon": "message-circle",
+		"category": "Communicate",
+		"sort_order": 110,
+		"launch_mode": "Route",
+		"enabled": 1,
+		"sync_status": "Active",
+		"source_app": "huf",
+		"permission_method": "huf.ai.whatsapp.management.can_launch_whatsapp_app",
+	}
+
+	existing_name = frappe.db.get_value("HUF App", {"app_id": WHATSAPP_APP_ID}, "name")
+	if existing_name:
+		update_fields = {k: v for k, v in fields.items() if k != "enabled"}
+		frappe.db.set_value("HUF App", existing_name, update_fields)
+		return
+
+	doc = frappe.get_doc({"doctype": "HUF App", "app_id": WHATSAPP_APP_ID, **fields})
+	try:
+		doc.insert(ignore_permissions=True)
+	except Exception as e:
+		logger.warning(f"Failed to seed WhatsApp HUF App: {e!s}")
+
+
+WHATSAPP_MESSAGE_INDEXES = (
+	("idx_huf_wa_msg_account_creation", ["whatsapp_account", "creation"]),
+	("idx_huf_wa_msg_message_id", ["message_id"]),
+)
+
+
+def ensure_whatsapp_message_indexes():
+	"""Idempotent Huf-owned indexes for the message log on frappe_whatsapp's ``WhatsApp Message``.
+
+	No-op when the DocType is absent (direct mode). Never raises.
+	"""
+	import time
+
+	try:
+		if not frappe.db.exists("DocType", "WhatsApp Message"):
+			return
+		table = "tabWhatsApp Message"
+		for name, columns in WHATSAPP_MESSAGE_INDEXES:
+			started = time.monotonic()
+			try:
+				if frappe.db.has_index(table, name):
+					continue
+				frappe.db.add_index("WhatsApp Message", columns, name)
+				logger.info(f"Added index {name} on {table} in {time.monotonic() - started:.2f}s")
+			except Exception as e:
+				if "Duplicate key name" not in str(e):
+					logger.warning(f"Could not add index {name} on {table}: {e!s}")
+	except Exception as e:
+		logger.warning(f"WhatsApp Message index setup skipped: {e!s}")
+
+
+WHATSAPP_MESSAGE_STATUS_FIELDS = {
+	"pricing_billable": "Data", "pricing_model": "Data", "pricing_category": "Data",
+	"conversation_id": None, "conversation_origin_type": "Data", "conversation_expiration": "Data",
+	"status_error_code": "Data", "status_meta": "JSON",
+}
+
+
+def on_app_installed_ensure_whatsapp_fields(app_name):
+	"""``after_app_install``: frappe_whatsapp installed after Huf has no status columns until some later migrate;
+	create them as soon as the app arrives."""
+	if app_name == "frappe_whatsapp":
+		ensure_whatsapp_message_status_fields()
+
+
+def ensure_whatsapp_message_status_fields():
+	"""Idempotent nullable custom fields (read-only) for status-callback pricing/conversation/error capture (F3).
+
+	``conversation_id`` already exists on frappe_whatsapp's DocType, so it is skipped. No-op without the DocType.
+	"""
+	try:
+		if not frappe.db.exists("DocType", "WhatsApp Message"):
+			return
+		from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+		fields = [
+			{"fieldname": name, "label": name.replace("_", " ").title(), "fieldtype": ftype, "read_only": 1, "no_copy": 1}
+			for name, ftype in WHATSAPP_MESSAGE_STATUS_FIELDS.items()
+			if ftype and not frappe.get_meta("WhatsApp Message").has_field(name)
+		]
+		if fields:
+			create_custom_fields({"WhatsApp Message": fields})
+	except Exception as e:
+		logger.warning(f"WhatsApp Message status field setup skipped: {e!s}")
+
+
+from huf.install_media_tools import (  # noqa: F401
+    create_generate_audio_tool,
+    create_image_generation_tool,
+    create_transcribe_audio_tool,
+)
+
+
+def ensure_reviewer_role():
+	"""Idempotent: Frappe Role that approves corrected-answer annotations (no auto-grant)."""
+	if not frappe.db.exists("Role", "Huf Reviewer"):
+		frappe.get_doc({"doctype": "Role", "role_name": "Huf Reviewer", "desk_access": 1}).insert(
+			ignore_permissions=True
+		)
+
 
 def create_huf_roles():
 	"""
@@ -673,14 +695,24 @@ def create_huf_roles():
 	from huf.permissions import DEFAULT_ROLE_CAPABILITIES, HUF_ROLE_FRAPPE_ROLE_MAP
 
 	# 1. Ensure Frappe Role records exist for Huf-managed roles.
-	for frappe_role_name in ["Huf Manager", "Huf User", "Huf Viewer"]:
+	for frappe_role_name in ["Huf Manager", "Huf User", "Huf Viewer", "Huf Gateway User"]:
 		if not frappe.db.exists("Role", frappe_role_name):
 			frappe.get_doc({
 				"doctype": "Role",
 				"role_name": frappe_role_name,
-				"desk_access": 1,
+				"desk_access": 0 if frappe_role_name == "Huf Gateway User" else 1,
 			}).insert(ignore_permissions=True)
 
+
+	ensure_reviewer_role()
+
+	# Service role for OTP delivery callers (huf.ai.whatsapp.otp); no desk access, never auto-granted.
+	if not frappe.db.exists("Role", "HUF OTP Sender"):
+		frappe.get_doc({"doctype": "Role", "role_name": "HUF OTP Sender", "desk_access": 0}).insert(ignore_permissions=True)
+
+	# Role for the generic WhatsApp audience/broadcast agent tools; no desk access, never auto-granted.
+	if not frappe.db.exists("Role", "HUF Messaging Manager"):
+		frappe.get_doc({"doctype": "Role", "role_name": "HUF Messaging Manager", "desk_access": 0}).insert(ignore_permissions=True)
 
 	# 2. Create (or update) the four Huf Role documents.
 	role_meta = [
@@ -689,24 +721,35 @@ def create_huf_roles():
 			"description": "Full system control. Can manage providers, users, roles, agents, tools, flows, and knowledge.",
 			"is_system_role": 1,
 			"frappe_role": "System Manager",
+			"role_weight": 100,
 		},
 		{
 			"role_name": "Huf Manager",
 			"description": "Operational control. Can create and manage agents, flows, and knowledge. Cannot manage users or system settings.",
 			"is_system_role": 1,
 			"frappe_role": "Huf Manager",
+			"role_weight": 80,
 		},
 		{
 			"role_name": "Huf User",
 			"description": "End user. Can use agents, chat, and flows. Cannot create or configure them.",
 			"is_system_role": 1,
 			"frappe_role": "Huf User",
+			"role_weight": 50,
 		},
 		{
 			"role_name": "Huf Viewer",
 			"description": "Read-only access. Can view agents and own conversations only.",
 			"is_system_role": 1,
 			"frappe_role": "Huf Viewer",
+			"role_weight": 10,
+		},
+		{
+			"role_name": "Huf Gateway User",
+			"description": "Service role for gateway execution users. Can run agents only; cannot create or configure anything.",
+			"is_system_role": 1,
+			"frappe_role": "Huf Gateway User",
+			"role_weight": 5,
 		},
 	]
 
@@ -726,6 +769,9 @@ def create_huf_roles():
 				if cap not in existing_caps:
 					doc.append("permissions", {"capability": cap})
 					changed = True
+			if doc.role_weight != meta.get("role_weight", 0):
+				doc.role_weight = meta.get("role_weight", 0)
+				changed = True
 			if changed:
 				doc.save(ignore_permissions=True)
 
@@ -741,6 +787,11 @@ def create_huf_roles():
 	# 5. Migration path: assign existing System Managers to Huf Admin if they
 	#    don't already have a Huf User Role record.
 	_migrate_existing_system_managers()
+
+	# 6. Every System User gets Huf's default roles (Huf Manager + Huf Gateway User), never a downgrade.
+	from huf.huf.doctype.huf_user_role.huf_user_role import grant_default_roles_to_system_users
+
+	grant_default_roles_to_system_users()
 
 	frappe.db.commit()
 
@@ -783,7 +834,7 @@ def create_flow_tools():
         tool_type_doc.name1 = "Workflow Tools"
         tool_type_doc.insert()
         
-    from huf.ai.flow_tools import flow_tool_definitions
+    from huf.ai.flow.tools import flow_tool_definitions
     
     for tool_def in flow_tool_definitions:
         tool_name = tool_def["tool_name"]
@@ -850,59 +901,141 @@ def remove_deprecated_gemini_audio_tools():
             except Exception as e:
                 logger.warning(f"Error removing deprecated tool {tool_name}: {e!s}")
 
+def _adapter_required_credentials(provider_id, extra_fields=None):
+	"""Build a service's required_credentials list from its gateway adapter's own
+	credential_schema, so install.py's seed can never drift from what
+	Gateway._validate_required_credentials() (and the adapter itself) actually enforce.
+
+	`extra_fields` covers credentials that are validated outside the adapter's
+	credential_schema entirely (e.g. Slack's signing_secret, which is checked by
+	Gateway._validate_slack_signing_secret()/slack_events.py, not SlackGatewayAdapter).
+	"""
+	from huf.ai.gateway_adapters.registered import get_adapter_class
+
+	adapter_cls = get_adapter_class(provider_id)
+	fields = []
+	for f in adapter_cls.credential_schema.fields:
+		item = {"key": f.key, "label": f.label, "required": f.required}
+		if not f.secret:
+			item["secret"] = False
+		if f.description:
+			item["description"] = f.description
+		fields.append(item)
+	fields.extend(extra_fields or [])
+	return fields
+
+
+# Credentials required outside of a gateway adapter's own credential_schema.
+# Slack's signing_secret is validated by Gateway._validate_slack_signing_secret()
+# (see huf/huf/doctype/gateway/gateway.py) and consumed by slack_events.py, not by
+# SlackGatewayAdapter itself, so it can't be discovered from credential_schema alone.
+_EXTRA_REQUIRED_CREDENTIALS = {
+	# Optional: no Slack tool uses it; only needed to receive Slack events (Gateway still enforces it).
+	"slack": [{
+		"key": "signing_secret",
+		"label": "Slack Signing Secret",
+		"required": False,
+		"description": "Only needed to receive Slack events",
+	}],
+}
+
+
 def register_integration_services():
 	"""
 	Register built-in integration services in the Integration Service DocType.
 	These services represent external APIs that agents can interact with.
 	"""
 	import json
-	
+
 	# Define all built-in services with their required credentials
 	services = [
 		# Communication Tools
 		{
 			"service_name": "slack",
 			"category": "Communication",
+			"surface": "Gateway",
 			"description": "Slack messaging and channel management",
-			"required_credentials": [{"key": "token", "label": "Slack Bot Token", "required": True}]
+			"required_credentials": _adapter_required_credentials("slack", _EXTRA_REQUIRED_CREDENTIALS["slack"])
 		},
-		{
-			"service_name": "discord",
-			"category": "Communication",
-			"description": "Discord bot for messaging and channel management",
-			"required_credentials": [{"key": "bot_token", "label": "Discord Bot Token", "required": True}]
-		},
+
 		{
 			"service_name": "telegram",
 			"category": "Communication",
+			"surface": "Gateway",
 			"description": "Telegram bot for messaging",
-			"required_credentials": [{"key": "token", "label": "Telegram Bot Token", "required": True}]
+			"required_credentials": _adapter_required_credentials("telegram")
 		},
-		
+		{
+			"service_name": "whatsapp",
+			"category": "Communication",
+			"surface": "Gateway",
+			"description": "WhatsApp Business messaging via the Meta Cloud API",
+			"required_credentials": _adapter_required_credentials("whatsapp")
+		},
+		{
+			"service_name": "messenger",
+			"category": "Communication",
+			"surface": "Gateway",
+			"description": "Facebook Messenger for Page messaging",
+			"required_credentials": _adapter_required_credentials("messenger")
+		},
+		{
+			"service_name": "instagram",
+			"category": "Communication",
+			"surface": "Gateway",
+			"description": "Instagram Direct messaging via the Meta Graph API",
+			"required_credentials": _adapter_required_credentials("instagram")
+		},
+		{
+			"service_name": "email",
+			"category": "Communication",
+			"surface": "Gateway",
+			"description": "Inbound/outbound email messaging",
+			"required_credentials": _adapter_required_credentials("email")
+		},
+
+		{
+			"service_name": "google_chat",
+			"category": "Communication",
+			"surface": "Gateway",
+			"description": "Google Chat space messaging via Bearer-JWT verified HTTP endpoint",
+			# GW-14: derived from GoogleChatGatewayAdapter.credential_schema
+			# (huf/ai/gateway_adapters/google_chat.py), single source of truth --
+			# `verification_token` (the retired body-token mechanism, see G1) is
+			# intentionally gone, since no current Google Chat app configuration
+			# can produce that field.
+			"required_credentials": _adapter_required_credentials("google_chat")
+		},
+		{
+			"service_name": "microsoft_teams",
+			"category": "Communication",
+			"surface": "Gateway",
+			"description": "Microsoft Teams bot for messaging",
+			"required_credentials": _adapter_required_credentials("microsoft_teams")
+		},
+		{
+			"service_name": "sms",
+			"category": "Communication",
+			"surface": "Gateway",
+			"description": "SMS via Twilio (two-way, signed inbound), Twilio send-only or Frappe SMS Settings",
+			"required_credentials": _adapter_required_credentials("sms")
+		},
+
+
 		# Developer Tools
 		{
 			"service_name": "github",
 			"category": "Developer",
+			"surface": "Integration",
 			"description": "GitHub API for repository and issue management",
 			"required_credentials": [{"key": "access_token", "label": "GitHub Access Token", "required": True}]
 		},
-		
-		# Project Management Tools
-		{
-			"service_name": "jira",
-			"category": "Project Management",
-			"description": "Jira issue tracking and project management",
-			"required_credentials": [
-				{"key": "server_url", "label": "Jira Server URL", "required": True},
-				{"key": "username", "label": "Username", "required": True},
-				{"key": "token", "label": "API Token", "required": True}
-			]
-		},
-		
+
 		# Google Workspace Tools
 		{
 			"service_name": "gmail",
 			"category": "Google",
+			"surface": "Integration",
 			"description": "Gmail email management",
 			"required_credentials": [
 				{"key": "client_id", "label": "Google Client ID", "required": True},
@@ -913,6 +1046,7 @@ def register_integration_services():
 		{
 			"service_name": "google_calendar",
 			"category": "Google",
+			"surface": "Integration",
 			"description": "Google Calendar event management",
 			"required_credentials": [
 				{"key": "client_id", "label": "Google Client ID", "required": True},
@@ -923,6 +1057,7 @@ def register_integration_services():
 		{
 			"service_name": "google_drive",
 			"category": "Google",
+			"surface": "Integration",
 			"description": "Google Drive file management",
 			"required_credentials": [
 				{"key": "client_id", "label": "Google Client ID", "required": True},
@@ -933,6 +1068,7 @@ def register_integration_services():
 		{
 			"service_name": "google_sheets",
 			"category": "Google",
+			"surface": "Integration",
 			"description": "Google Sheets management",
 			"required_credentials": [
 				{"key": "client_id", "label": "Google Client ID", "required": True},
@@ -943,6 +1079,7 @@ def register_integration_services():
 		{
 			"service_name": "google_maps",
 			"category": "Google",
+			"surface": "Integration",
 			"description": "Google Maps directions and geocoding",
 			"required_credentials": [
 				{"key": "api_key", "label": "Google Maps API Key", "required": True}
@@ -951,6 +1088,7 @@ def register_integration_services():
 		{
 			"service_name": "google_meet",
 			"category": "Google",
+			"surface": "Integration",
 			"description": "Google Meet meeting space creation",
 			"required_credentials": [
 				{"key": "client_id", "label": "Google Client ID", "required": True},
@@ -961,13 +1099,17 @@ def register_integration_services():
 		{
 			"service_name": "serpapi",
 			"category": "Google",
+			"surface": "Integration",
 			"description": "SerpApi search data: hotels, reviews (Google Maps, TripAdvisor, Yelp), and YouTube",
 			"required_credentials": [
 				{"key": "api_key", "label": "SerpApi API Key", "required": True}
 			]
 		},
 	]
-	
+	from huf.ai.tools.s3.registry import S3_SERVICE
+
+	services.append(S3_SERVICE)
+
 	# Create or update each service
 	for service_data in services:
 		try:
@@ -976,6 +1118,7 @@ def register_integration_services():
 				# Update existing service
 				doc = frappe.get_doc("Integration Service", service_data["service_name"])
 				doc.category = service_data["category"]
+				doc.surface = service_data.get("surface", "Integration")
 				doc.description = service_data["description"]
 				doc.required_credentials = json.dumps(service_data["required_credentials"])
 				doc.is_builtin = 1
@@ -986,6 +1129,7 @@ def register_integration_services():
 					"doctype": "Integration Service",
 					"service_name": service_data["service_name"],
 					"category": service_data["category"],
+					"surface": service_data.get("surface", "Integration"),
 					"description": service_data["description"],
 					"required_credentials": json.dumps(service_data["required_credentials"]),
 					"is_builtin": 1
@@ -1182,74 +1326,52 @@ def create_memory_tools():
 	frappe.db.commit()
 
 
-def create_default_memory_policies():
-	"""Create default Memory Policy presets."""
-	presets = [
-		{"policy_name": "Conservative", "scope_type": "Agent", "capture_mode": "Manual", "approval_required": 1, "default_status": "Draft", "inject_mode": "Relevant Only", "max_records": 5, "token_budget": 1500, "auto_promote_to_knowledge": 0, "allow_agent_write": 0},
-		{"policy_name": "Conversational", "scope_type": "Agent", "capture_mode": "Automatic", "approval_required": 0, "default_status": "Draft", "inject_mode": "Always", "max_records": 10, "token_budget": 2000, "auto_promote_to_knowledge": 0, "allow_agent_write": 1},
-		{"policy_name": "Research", "scope_type": "Agent", "capture_mode": "Agent Suggested", "approval_required": 0, "default_status": "Active", "inject_mode": "Relevant Only", "max_records": 20, "token_budget": 4000, "auto_promote_to_knowledge": 0, "promotion_min_confidence": 0.5, "promotion_min_importance": 0.5, "allow_agent_write": 1},
-		{"policy_name": "Operational", "scope_type": "Agent", "capture_mode": "Manual", "approval_required": 0, "default_status": "Active", "inject_mode": "Tool Only", "max_records": 10, "token_budget": 1000, "auto_promote_to_knowledge": 0, "allow_agent_write": 1},
-	]
-	for preset in presets:
-		if frappe.db.exists("Memory Policy", preset["policy_name"]):
-			continue
-		try:
-			doc = frappe.new_doc("Memory Policy")
-			doc.update(preset)
-			doc.insert(ignore_permissions=True)
-		except Exception as e:
-			frappe.log_error(
-				f"Error creating memory policy {preset['policy_name']}: {str(e)}",
-				"Memory Policy Creation",
-			)
+def create_code_execution_tools():
+	"""Create or update the sandboxed ``run_python`` Agent Tool Function.
 
-	frappe.db.commit()
+	The model-visible schema carries only ``code``. ``agent_doc`` is injected from
+	the agent whose tools are being built, and ``conversation`` / ``agent_run`` from
+	the run context (sdk_tools), so none of them are parameters here. Offer-time
+	(``_allows_code_execution``) and dispatch-time (``run_python``) gates decide who
+	may use it; Guest access is explicitly off. Idempotent.
+	"""
+	if not frappe.db.exists("Agent Tool Type", "Code Execution"):
+		type_doc = frappe.new_doc("Agent Tool Type")
+		type_doc.name1 = "Code Execution"
+		type_doc.insert(ignore_permissions=True)
 
-
-def create_default_execution_profiles():
-	"""Create default Execution Profile presets shipped with Huf."""
-	profiles = [
+	parameter_rows = [
 		{
-			"profile_name": "Restricted",
-			"approval_mode": "Ask Every Time",
-			"is_builtin": 1,
-			"filesystem_policy": "Scratch Only",
-			"max_wall_time_s": 30,
-			"max_cpu_seconds": 30,
-			"max_memory_mb": 256,
-			"max_output_bytes": 1048576,
-		},
-		{
-			"profile_name": "Trusted",
-			"approval_mode": "Auto Approve",
-			"is_builtin": 1,
-			"filesystem_policy": "Scratch Only",
-			"max_wall_time_s": 60,
-			"max_cpu_seconds": 60,
-			"max_memory_mb": 512,
-			"max_output_bytes": 2097152,
-		},
-		{
-			"profile_name": "Blocked",
-			"approval_mode": "Never Allow",
-			"is_builtin": 1,
-			"filesystem_policy": "None",
-			"max_wall_time_s": 5,
-			"max_cpu_seconds": 5,
-			"max_memory_mb": 128,
-			"max_output_bytes": 65536,
+			"label": "Code",
+			"fieldname": "code",
+			"type": "string",
+			"required": 1,
+			"description": (
+				"The Python source to execute. Never persisted verbatim; only its "
+				"SHA-256 digest is stored on the audit record."
+			),
 		},
 	]
-	for profile in profiles:
-		if frappe.db.exists("Execution Profile", profile["profile_name"]):
-			continue
-		try:
-			doc = frappe.new_doc("Execution Profile")
-			doc.update(profile)
-			doc.insert(ignore_permissions=True)
-		except Exception as e:
-			logger.warning(
-				f"Failed to create default execution profile {profile['profile_name']}: {e!s}"
-			)
+
+	tool_name = "run_python"
+	docname = frappe.db.exists("Agent Tool Function", {"tool_name": tool_name})
+	tool_doc = frappe.get_doc("Agent Tool Function", docname) if docname else frappe.new_doc("Agent Tool Function")
+	tool_doc.tool_name = tool_name
+	tool_doc.description = (
+		"Execute Python code in a sandboxed, resource-limited environment. "
+		"Availability and approval flow are controlled by the calling agent's "
+		"Execution Profile -- this tool may be disabled, auto-approved, or parked "
+		"behind a human approval step."
+	)
+	tool_doc.function_path = "huf.ai.tools.code_execution.run_python"
+	tool_doc.types = "Code Execution"
+	tool_doc.tool_type = "Code Execution"
+	tool_doc.allowed_for_guest = 0
+	tool_doc.pass_parameters_as_json = 1
+	tool_doc.set("parameters", parameter_rows)
+	if docname:
+		tool_doc.save(ignore_permissions=True)
+	else:
+		tool_doc.insert(ignore_permissions=True)
 
 	frappe.db.commit()

@@ -9,6 +9,7 @@ from huf.ai.gateway_adapters.adapter import GatewayAdapter
 from huf.ai.gateway_adapters.conformance import GatewayAdapterConformanceError, assert_adapter_conforms
 from huf.ai.gateway_adapters.registry import GatewayAdapterRegistry
 from huf.ai.gateway_adapters.types import (
+	GatewayAttachment,
 	GatewayCapabilities,
 	GatewayCredentialField,
 	GatewayCredentialSchema,
@@ -17,6 +18,7 @@ from huf.ai.gateway_adapters.types import (
 	NormalizedGatewayEvent,
 	OutboundDelivery,
 )
+from huf.ai.gateway_adapters.telegram import TelegramGatewayAdapter
 from huf.ai.gateway_adapters.vk import VKGatewayAdapter
 from huf.ai.gateway_adapters.wecom import WeComGatewayAdapter
 from huf.ai.gateway_adapters.whatsapp import WhatsAppGatewayAdapter
@@ -25,6 +27,7 @@ __all__ = [
 	"GatewayAdapter",
 	"GatewayAdapterConformanceError",
 	"GatewayAdapterRegistry",
+	"GatewayAttachment",
 	"GatewayCapabilities",
 	"GatewayCredentialField",
 	"GatewayCredentialSchema",
@@ -32,6 +35,7 @@ __all__ = [
 	"GatewayReply",
 	"NormalizedGatewayEvent",
 	"OutboundDelivery",
+	"TelegramGatewayAdapter",
 	"VKGatewayAdapter",
 	"WeComGatewayAdapter",
 	"WhatsAppGatewayAdapter",

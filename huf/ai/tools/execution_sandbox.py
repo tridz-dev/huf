@@ -89,7 +89,6 @@ Out of scope (left as explicit TODOs):
 
 from __future__ import annotations
 
-import hashlib
 import io
 import json
 import operator
@@ -105,6 +104,16 @@ import threading
 import time
 import traceback
 from dataclasses import asdict, dataclass
+
+from huf.ai.tools.execution.workspace_dir import (  # noqa: F401
+	MAX_SHARED_DIR_FILES,
+	DirCapExceeded,
+	_iter_workspace_entries,
+	check_dir_caps,
+	diff_dir_snapshots,
+	measure_dir,
+	snapshot_dir,
+)
 
 # ---------------------------------------------------------------------------
 # Fixed, non-profile limits (defence-in-depth defaults).
@@ -141,11 +150,6 @@ CONTROL_FD_PAYLOAD_KEY = "control_fd"
 #: (profile filesystem policy "None") and the child exposes no ``open``.
 WORKDIR_PAYLOAD_KEY = "workdir"
 
-#: Hard cap on the number of files a mounted workspace may hold. Enforced in
-#: the child at file-create time (see :func:`_make_workdir_open`) and by the
-#: worker before and after every execution, so a per-conversation shared
-#: directory stays bounded no matter how long the conversation runs.
-MAX_SHARED_DIR_FILES = 50
 
 #: Attribute names blocked even though RestrictedPython's underscore rule does
 #: not catch them. ``str.format`` / ``"{0.__class__}".format(x)`` is a classic
@@ -153,23 +157,6 @@ MAX_SHARED_DIR_FILES = 50
 #: reason. f-strings and ``str()`` keep working (they do not route through
 #: attribute access), so legitimate formatting is unaffected.
 _DENIED_ATTRS = frozenset({"format", "format_map"})
-
-#: Environment-variable name fragments (case-insensitive) that are stripped from
-#: the child process environment. The child cannot read ``os.environ`` anyway
-#: (``import os`` is blocked and ``os`` is not in the globals), but pruning is a
-#: cheap extra layer against accidental leakage via a future broker bug.
-_SECRET_ENV_FRAGMENTS = (
-	"SECRET",
-	"TOKEN",
-	"PASSWORD",
-	"PRIVATE_KEY",
-	"API_KEY",
-	"DATABASE_URL",
-	"DB_PASSWORD",
-	"REDIS_URL",
-	"OPENAI_API_KEY",
-	"ANTHROPIC_API_KEY",
-)
 
 
 @dataclass
@@ -184,135 +171,14 @@ class ExecutionResult:
 	mem_mb_peak: float | None
 	output_bytes: int
 	limits_hit: bool
+	#: Flow path only (``capture_result``): the JSON-safe value of the ``result`` variable, and
+	#: whether it (or stdout) was cut at the output cap.
+	result: object = None
+	result_truncated: bool = False
+	output_truncated: bool = False
 
 	def to_dict(self) -> dict:
 		return asdict(self)
-
-
-# ---------------------------------------------------------------------------
-# Workspace directory primitives (frappe-free, Phase 4b)
-#
-# The mounted workspace is a FLAT directory of regular files. These helpers
-# measure it, snapshot it, diff two snapshots, and enforce the size/file-count
-# caps. They are used by the frappe-side worker around every execution and by
-# the standalone smoke tests, and they keep this module bench-independent.
-# ---------------------------------------------------------------------------
-
-
-class DirCapExceeded(Exception):
-	"""Raised when a mounted workspace breaches its size or file-count cap.
-
-	Carries the measured values so the worker can write an informative audit
-	message without re-measuring the directory.
-	"""
-
-	def __init__(self, message, *, total_bytes, file_count, max_bytes, max_files):
-		super().__init__(message)
-		self.total_bytes = total_bytes
-		self.file_count = file_count
-		self.max_bytes = max_bytes
-		self.max_files = max_files
-
-
-def _iter_workspace_entries(path):
-	"""Yield the non-directory entries of the (flat) workspace.
-
-	Subdirectories are skipped, not recursed: the workspace contract is a flat
-	namespace, and a planted subdirectory must not let unbounded content hide
-	from measurement.
-	"""
-	with os.scandir(path) as it:
-		for entry in it:
-			if entry.is_dir(follow_symlinks=False):
-				continue
-			yield entry
-
-
-def measure_dir(path: str) -> tuple[int, int]:
-	"""Return ``(total_bytes, file_count)`` for a mounted workspace.
-
-	Every non-directory entry counts toward ``file_count``; only regular files
-	contribute bytes. A symlink's target size is never followed (it may point
-	outside the workspace).
-	"""
-	total_bytes = 0
-	file_count = 0
-	for entry in _iter_workspace_entries(path):
-		file_count += 1
-		if entry.is_file(follow_symlinks=False):
-			total_bytes += entry.stat(follow_symlinks=False).st_size
-	return total_bytes, file_count
-
-
-def check_dir_caps(path: str, max_bytes: int, max_files: int = MAX_SHARED_DIR_FILES) -> tuple[int, int]:
-	"""Enforce the workspace size/file-count caps; return the measured usage.
-
-	Raises :class:`DirCapExceeded` when either cap is breached. The worker runs
-	this before dispatch (a pre-existing dir may already be over cap) and after
-	execution (the run may have produced an over-cap dir). It never deletes
-	anything — the caller fails the call and records ``limits_hit``.
-	"""
-	max_bytes = int(max_bytes or 0)
-	max_files = int(max_files or MAX_SHARED_DIR_FILES)
-	total_bytes, file_count = measure_dir(path)
-	if max_bytes > 0 and total_bytes > max_bytes:
-		raise DirCapExceeded(
-			f"shared directory holds {total_bytes} bytes, exceeding the {max_bytes}-byte cap",
-			total_bytes=total_bytes,
-			file_count=file_count,
-			max_bytes=max_bytes,
-			max_files=max_files,
-		)
-	if file_count > max_files:
-		raise DirCapExceeded(
-			f"shared directory holds {file_count} files, exceeding the {max_files}-file cap",
-			total_bytes=total_bytes,
-			file_count=file_count,
-			max_bytes=max_bytes,
-			max_files=max_files,
-		)
-	return total_bytes, file_count
-
-
-def snapshot_dir(path: str) -> dict:
-	"""Return ``{name: (size, sha256)}`` for the workspace's regular files.
-
-	Content-hashed, not mtime-based: a ``touch`` that leaves the bytes
-	identical must not resurface a file as "changed" on write-back, and only a
-	content difference is artifact-worthy. Symlinks and subdirectories are
-	excluded — seeds are materialized as plain copies and the sandbox ``open``
-	cannot create symlinks, so regular files are the only artifact-worthy
-	entries.
-	"""
-	snapshot = {}
-	for entry in _iter_workspace_entries(path):
-		if not entry.is_file(follow_symlinks=False):
-			continue
-		full = os.path.join(path, entry.name)
-		digest = hashlib.sha256()
-		size = 0
-		with open(full, "rb") as fh:
-			for chunk in iter(lambda: fh.read(1024 * 1024), b""):
-				size += len(chunk)
-				digest.update(chunk)
-		snapshot[entry.name] = (size, digest.hexdigest())
-	return snapshot
-
-
-def diff_dir_snapshots(before: dict, after: dict) -> tuple[list, list]:
-	"""Compare two :func:`snapshot_dir` results; return ``(new, changed)``.
-
-	``new``: names present only in ``after``. ``changed``: names in both whose
-	(size, hash) differs. Deletions (names only in ``before``) are deliberately
-	not reported — a removed file has nothing to write back, and its earlier
-	artifact record stays as conversation history. Both lists are sorted for
-	deterministic audit output.
-	"""
-	before = before or {}
-	after = after or {}
-	new = sorted(name for name in after if name not in before)
-	changed = sorted(name for name in after if name in before and before[name] != after[name])
-	return new, changed
 
 
 # ---------------------------------------------------------------------------
@@ -763,11 +629,46 @@ def _apply_limits(limits: dict) -> None:
 	if hasattr(resource, "RLIMIT_FSIZE"):
 		_set(resource.RLIMIT_FSIZE, MAX_FILE_SIZE_BYTES, MAX_FILE_SIZE_BYTES)
 
-	if hasattr(resource, "RLIMIT_NPROC"):
-		_set(resource.RLIMIT_NPROC, MAX_NPROC, MAX_NPROC)
+	# RLIMIT_NPROC is intentionally omitted: in Linux, RLIMIT_NPROC is enforced per
+	# real UID across the entire OS. In shared-UID bench/worker processes (e.g. frappe),
+	# setting RLIMIT_NPROC to a low number like 4 causes pthread_create to fail with
+	# "RuntimeError: can't start new thread" when threads (watchdog, BLAS pools) spawn.
 
 
-def _build_globals(control_fd: int | None = None, workdir: str | None = None) -> dict:
+def _make_safe_import(allowed_modules: list[str] | None):
+	"""Build a restricted __import__ function for sandboxed code.
+
+	Enforces the profile's ``allowed_modules`` list.
+	- If ``allowed_modules`` is empty or None: no imports are permitted.
+	- If ``"*"`` is in ``allowed_modules``: any module may be imported.
+	- Otherwise: only modules whose full name or top-level package name
+	  (e.g. ``"pandas"`` for ``"pandas.core.frame"``) is in ``allowed_modules``
+	  are permitted.
+	"""
+	allowed_set = set(allowed_modules or [])
+	allow_all = "*" in allowed_set
+
+	def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
+		if not name or not isinstance(name, str):
+			raise ImportError("Module name must be a non-empty string")
+		if level > 0:
+			raise ImportError("Relative imports are not permitted in the sandbox")
+		root_module = name.split(".")[0]
+		if not allow_all and name not in allowed_set and root_module not in allowed_set:
+			raise ImportError(
+				f"Import of module '{name}' is not permitted by execution profile policy"
+			)
+		return __import__(name, globals, locals, fromlist, level)
+
+	return _safe_import
+
+
+def _build_globals(
+	control_fd: int | None = None,
+	workdir: str | None = None,
+	allowed_modules: list[str] | None = None,
+	inputs: dict | None = None,
+) -> dict:
 	"""Assemble the curated globals dict for ``exec``.
 
 	NOTHING from ``frappe``/``os``/``sys``/``socket``/``subprocess`` is present.
@@ -790,8 +691,11 @@ def _build_globals(control_fd: int | None = None, workdir: str | None = None) ->
 		safer_getattr,
 	)
 
+	builtins_dict = _safe_builtins()
+	builtins_dict["__import__"] = _make_safe_import(allowed_modules)
+
 	globals_dict = {
-		"__builtins__": _safe_builtins(),
+		"__builtins__": builtins_dict,
 		"_getattr_": _make_getattr(safer_getattr),
 		"_getitem_": _safe_getitem,
 		"_write_": full_write_guard,
@@ -804,6 +708,11 @@ def _build_globals(control_fd: int | None = None, workdir: str | None = None) ->
 
 	if workdir:
 		globals_dict["__builtins__"]["open"] = _make_workdir_open(workdir)
+
+	if inputs is not None:
+		# Flow path: the step's mapped inputs, as plain data. Code gets values, never a way to
+		# change what runs (the code and the profile come from the published definition).
+		globals_dict["inputs"] = inputs
 
 	if control_fd is not None:
 		client = _BrokerClient(control_fd)
@@ -854,8 +763,30 @@ def _start_memory_watchdog(max_memory_mb: int):
 					os._exit(137)
 			stop.wait(0.01)
 
-	threading.Thread(target=_watch, name="huf-mem-watchdog", daemon=True).start()
-	return stop
+	try:
+		threading.Thread(target=_watch, name="huf-mem-watchdog", daemon=True).start()
+		return stop
+	except (RuntimeError, MemoryError):
+		# Under tight RLIMIT_AS, pthread_create may fail due to stack memory limits.
+		# In that case, RLIMIT_AS itself enforces the memory ceiling.
+		return None
+
+
+def _jsonable_capped(value, max_bytes: int):
+	"""``(json_safe_value, truncated)``: ``value`` round-tripped through JSON, cut at ``max_bytes``.
+
+	Anything JSON cannot represent becomes its string form (``default=str``). A value whose JSON text
+	is longer than the cap is returned as the first ``max_bytes`` bytes of that text (a string) and
+	flagged, so a step can never store an unbounded result.
+	"""
+	try:
+		text = json.dumps(value, default=str)
+	except (TypeError, ValueError, RecursionError):
+		text = json.dumps(str(value))
+	raw = text.encode("utf-8", "replace")
+	if len(raw) > max_bytes:
+		return raw[:max_bytes].decode("utf-8", "replace"), True
+	return json.loads(text), False
 
 
 def _run_user_code(
@@ -864,6 +795,9 @@ def _run_user_code(
 	max_memory_mb: int,
 	control_fd: int | None = None,
 	workdir: str | None = None,
+	allowed_modules: list[str] | None = None,
+	inputs: dict | None = None,
+	capture_result: bool = False,
 ) -> dict:
 	"""Compile + execute ``code`` in the (already rlimit-ed) child process.
 
@@ -879,19 +813,6 @@ def _run_user_code(
 	"""
 	global _CAPTURE_BUF
 
-	# Local imports: the parent must be able to import this module without
-	# RestrictedPython present (e.g. for py_compile / unit import); only the
-	# child actually needs the library.
-	from RestrictedPython import compile_restricted
-	from RestrictedPython.transformer import RestrictingNodeTransformer
-
-	# RestrictedPython warns when user code prints but never assigns the
-	# collector to a variable; we route print through our own collector, so this
-	# warning is pure noise on the audit record.
-	import warnings
-
-	warnings.filterwarnings("ignore", message=".*never reads 'printed' variable.*")
-
 	_CAPTURE_BUF = _CappedBuffer(max_output_bytes)
 	mem_stop = _start_memory_watchdog(max_memory_mb)
 
@@ -905,54 +826,61 @@ def _run_user_code(
 	result: dict | None = None
 
 	try:
-		globals_dict = _build_globals(control_fd=control_fd, workdir=workdir)
+		# Local imports: the parent must be able to import this module without
+		# RestrictedPython present (e.g. for py_compile / unit import); only the
+		# child actually needs the library.
+		from RestrictedPython import compile_restricted
+		from RestrictedPython.transformer import RestrictingNodeTransformer
+
+		# RestrictedPython warns when user code prints but never assigns the
+		# collector to a variable; we route print through our own collector, so this
+		# warning is pure noise on the audit record.
+		import warnings
+
+		warnings.filterwarnings("ignore", message=".*never reads 'printed' variable.*")
+
+		globals_dict = _build_globals(
+			control_fd=control_fd, workdir=workdir, allowed_modules=allowed_modules, inputs=inputs
+		)
 		locals_dict: dict = {}
 
-		try:
-			compiled = compile_restricted(
-				code, filename="<huf-exec>", policy=RestrictingNodeTransformer, mode="exec"
-			)
-		except SyntaxError as exc:
-			result = {
-				"exit_status": "Error",
-				"stdout": "",
-				"stderr": f"SyntaxError: {exc}",
-				"limits_hit": False,
-			}
-		except Exception as exc:  # RestrictedPython may raise its own error types
-			result = {
-				"exit_status": "Error",
-				"stdout": "",
-				"stderr": f"{type(exc).__name__}: {exc}",
-				"limits_hit": False,
-			}
-		else:
-			try:
-				exec(compiled, globals_dict, locals_dict)  # noqa: S102 - intentional sandbox exec
-			except MemoryError as exc:
-				result = {
-					"exit_status": "OOM",
-					"stdout": _CAPTURE_BUF.getvalue(),
-					"stderr": f"MemoryError: {exc}",
-					"limits_hit": True,
-				}
-			except BaseException as exc:  # noqa: BLE001 - we must classify everything
-				# SystemExit/KeyboardInterrupt are BaseException; treat any uncaught
-				# user error as "Error" with a traceback summary.
-				tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
-				result = {
-					"exit_status": "Error",
-					"stdout": _CAPTURE_BUF.getvalue(),
-					"stderr": tb,
-					"limits_hit": _CAPTURE_BUF.hit,
-				}
-			else:
-				result = {
-					"exit_status": "Ok",
-					"stdout": _CAPTURE_BUF.getvalue(),
-					"stderr": "",
-					"limits_hit": _CAPTURE_BUF.hit,
-				}
+		compiled = compile_restricted(
+			code, filename="<huf-exec>", policy=RestrictingNodeTransformer, mode="exec"
+		)
+		exec(compiled, globals_dict, locals_dict)  # noqa: S102 - intentional sandbox exec
+		result = {
+			"exit_status": "Ok",
+			"stdout": _CAPTURE_BUF.getvalue(),
+			"stderr": "",
+			"limits_hit": _CAPTURE_BUF.hit,
+		}
+		if capture_result:
+			value = locals_dict.get("result", globals_dict.get("result"))
+			result["result"], result["result_truncated"] = _jsonable_capped(value, max_output_bytes)
+	except MemoryError as exc:
+		result = {
+			"exit_status": "OOM",
+			"stdout": _CAPTURE_BUF.getvalue(),
+			"stderr": f"MemoryError: {exc}",
+			"limits_hit": True,
+		}
+	except SyntaxError as exc:
+		result = {
+			"exit_status": "Error",
+			"stdout": "",
+			"stderr": f"SyntaxError: {exc}",
+			"limits_hit": False,
+		}
+	except BaseException as exc:  # noqa: BLE001 - we must classify everything
+		# SystemExit/KeyboardInterrupt are BaseException; treat any uncaught
+		# user error as "Error" with a traceback summary.
+		tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+		result = {
+			"exit_status": "Error",
+			"stdout": _CAPTURE_BUF.getvalue(),
+			"stderr": tb,
+			"limits_hit": _CAPTURE_BUF.hit,
+		}
 	finally:
 		if mem_stop is not None:
 			mem_stop.set()
@@ -988,6 +916,7 @@ def _run_user_code(
 			"stderr": "[huf-exec] no result produced",
 			"limits_hit": False,
 		}
+	result["output_truncated"] = bool(_CAPTURE_BUF is not None and _CAPTURE_BUF.hit)
 	return result
 
 
@@ -1030,6 +959,11 @@ def _child_main(argv: list[str]) -> int:
 	limits = payload.get("limits") or {}
 	max_output_bytes = int(payload.get("max_output_bytes") or DEFAULT_MAX_OUTPUT_BYTES)
 	max_memory_mb = int(limits.get("max_memory_mb") or 0)
+	allowed_modules = payload.get("allowed_modules") or []
+	inputs = payload.get("inputs")
+	if inputs is not None and not isinstance(inputs, dict):
+		inputs = None
+	capture_result = bool(payload.get("capture_result"))
 
 	control_fd = payload.get(CONTROL_FD_PAYLOAD_KEY)
 	if control_fd is not None:
@@ -1048,7 +982,14 @@ def _child_main(argv: list[str]) -> int:
 	_apply_limits(limits)
 
 	result = _run_user_code(
-		code, max_output_bytes, max_memory_mb, control_fd=control_fd, workdir=workdir
+		code,
+		max_output_bytes,
+		max_memory_mb,
+		control_fd=control_fd,
+		workdir=workdir,
+		allowed_modules=allowed_modules,
+		inputs=inputs,
+		capture_result=capture_result,
 	)
 	result["output_bytes"] = len((result.get("stdout") or "").encode("utf-8", "replace"))
 
@@ -1062,13 +1003,34 @@ def _child_main(argv: list[str]) -> int:
 # ---------------------------------------------------------------------------
 
 
-def _sanitize_child_env() -> dict:
-	"""Return the child environment with secret-looking variables removed."""
-	env = dict(os.environ)
-	for key in list(env):
-		upper = key.upper()
-		if any(fragment in upper for fragment in _SECRET_ENV_FRAGMENTS):
-			env.pop(key, None)
+#: Environment variables the child may inherit. An allow-list, not a deny-list: the worker's
+#: environment can carry anything an operator exported (Redis / database URLs, API keys, cloud
+#: credentials) and a name-fragment filter cannot know them all. Sandboxed code cannot read its own
+#: environment today (``os`` is not importable), but the child must never be handed secrets.
+_CHILD_ENV_ALLOWLIST = frozenset(
+	{"PATH", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "TZ", "VIRTUAL_ENV", "PYTHONPATH", "PYTHONHASHSEED"}
+)
+
+
+def _sanitize_child_env(home: str | None = None) -> dict:
+	"""The child environment: the allow-list above, a throwaway ``HOME``, single-threaded math libraries.
+
+	Nothing from ``site_config`` / ``common_site_config`` (database, Redis, encryption key) is ever
+	passed down: Frappe keeps those in files, not in the environment, and whatever the operator did
+	export is dropped unless it is listed in ``_CHILD_ENV_ALLOWLIST``.
+	"""
+	env = {key: value for key, value in os.environ.items() if key in _CHILD_ENV_ALLOWLIST}
+	env.setdefault("PATH", "/usr/local/bin:/usr/bin:/bin")
+	env["HOME"] = home or tempfile.gettempdir()
+	env["PYTHONNOUSERSITE"] = "1"
+	env["PYTHONDONTWRITEBYTECODE"] = "1"
+	# Single-thread BLAS/OpenMP math libraries to avoid huge mmap virtual memory
+	# allocations that fail under RLIMIT_AS or cause thread thrashing in sandboxes.
+	env["OPENBLAS_NUM_THREADS"] = "1"
+	env["OMP_NUM_THREADS"] = "1"
+	env["MKL_NUM_THREADS"] = "1"
+	env["VECLIB_MAXIMUM_THREADS"] = "1"
+	env["NUMEXPR_NUM_THREADS"] = "1"
 	return env
 
 
@@ -1079,16 +1041,18 @@ def _rusage_mb(ru_maxrss: int) -> float:
 	return ru_maxrss / 1024.0
 
 
-def _classify_signal(returncode: int) -> tuple[str, bool]:
+def _classify_signal(returncode: int, max_memory_mb: int = 0) -> tuple[str, bool]:
 	"""Map a signal-based child death to ``(exit_status, limits_hit)``."""
 	sig = -returncode
 	if sig == getattr(signal, "SIGXCPU", None):
 		# CPU rlimit exceeded.
 		return "Killed", True
 	if sig in (signal.SIGKILL, getattr(signal, "SIGSEGV", -1), getattr(signal, "SIGABRT", -2)):
-		# Best-effort: an unsolicited SIGKILL/SIGSEGV under RLIMIT_AS is the OOM
-		# killer / address-space limit. The gate accepts OOM-or-Killed here.
-		return "OOM", True
+		if max_memory_mb > 0:
+			# Best-effort: an unsolicited SIGKILL/SIGSEGV under RLIMIT_AS is the OOM
+			# killer / address-space limit.
+			return "OOM", True
+		return "Killed", True
 	return "Killed", False
 
 
@@ -1190,9 +1154,12 @@ def run_sandboxed(
 	code: str,
 	limits: dict,
 	scratch_dir: str | None,
+	allowed_modules: list[str] | None = None,
 	broker_handler=None,
 	broker_thread_start=None,
 	broker_thread_end=None,
+	inputs: dict | None = None,
+	capture_result: bool = False,
 ) -> ExecutionResult:
 	"""Run ``code`` in an isolated subprocess and return an :class:`ExecutionResult`.
 
@@ -1237,9 +1204,12 @@ def run_sandboxed(
 			work_dir,
 			mounted_dir,
 			bookkeeping_dir,
+			allowed_modules,
 			broker_handler,
 			broker_thread_start,
 			broker_thread_end,
+			inputs,
+			capture_result,
 		)
 	finally:
 		shutil.rmtree(bookkeeping_dir, ignore_errors=True)
@@ -1251,9 +1221,12 @@ def _supervise_child(
 	work_dir: str,
 	mounted_dir: str | None,
 	bookkeeping_dir: str,
+	allowed_modules: list[str] | None = None,
 	broker_handler=None,
 	broker_thread_start=None,
 	broker_thread_end=None,
+	inputs: dict | None = None,
+	capture_result: bool = False,
 ) -> ExecutionResult:
 	"""Launch + supervise the isolated child (body of :func:`run_sandboxed`).
 
@@ -1270,7 +1243,16 @@ def _supervise_child(
 	if broker_handler is not None:
 		parent_sock, child_sock = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
 
-	payload = {"code": code, "limits": limits or {}, "max_output_bytes": max_output_bytes}
+	payload = {
+		"code": code,
+		"limits": limits or {},
+		"max_output_bytes": max_output_bytes,
+		"allowed_modules": allowed_modules or [],
+	}
+	if inputs is not None:
+		payload["inputs"] = inputs
+	if capture_result:
+		payload["capture_result"] = True
 	if child_sock is not None:
 		payload[CONTROL_FD_PAYLOAD_KEY] = child_sock.fileno()
 	if mounted_dir is not None:
@@ -1287,7 +1269,7 @@ def _supervise_child(
 
 	popen_kwargs = {
 		"cwd": work_dir,
-		"env": _sanitize_child_env(),
+		"env": _sanitize_child_env(bookkeeping_dir),
 		"stdout": subprocess.PIPE,
 		"stderr": subprocess.PIPE,
 	}
@@ -1375,8 +1357,10 @@ def _supervise_child(
 
 	if isinstance(parsed, dict) and "exit_status" in parsed:
 		out = parsed.get("stdout") or ""
+		output_truncated = bool(parsed.get("output_truncated"))
 		if len(out.encode("utf-8", "replace")) > max_output_bytes:
 			out = out.encode("utf-8", "replace")[:max_output_bytes].decode("utf-8", "replace")
+			output_truncated = True
 		limits_hit = bool(parsed.get("limits_hit"))
 		return ExecutionResult(
 			exit_status=parsed.get("exit_status") or "Error",
@@ -1387,12 +1371,16 @@ def _supervise_child(
 			mem_mb_peak=mem_mb_peak,
 			output_bytes=len(out.encode("utf-8", "replace")),
 			limits_hit=limits_hit,
+			result=parsed.get("result"),
+			result_truncated=bool(parsed.get("result_truncated")),
+			output_truncated=output_truncated,
 		)
 
 	# No structured result: the child crashed or was killed by a signal.
 	rc = proc.returncode
 	if rc is not None and rc < 0:
-		exit_status, limits_hit = _classify_signal(rc)
+		max_mem = int((limits or {}).get("max_memory_mb") or 0)
+		exit_status, limits_hit = _classify_signal(rc, max_memory_mb=max_mem)
 		return ExecutionResult(
 			exit_status=exit_status,
 			stdout="",

@@ -4,12 +4,14 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from huf.ai.provider_security import validate_api_base_url
 
 
 class AIProvider(Document):
 	def validate(self):
 		self.validate_provider_name()
 		self.validate_api_key()
+		self.validate_api_base_url()
 
 	def validate_provider_name(self):
 		# The provider name becomes the LiteLLM model routing prefix
@@ -36,6 +38,9 @@ class AIProvider(Document):
 		elif not self.api_key:
 			frappe.throw(_("API Key is required for cloud providers."))
 
+	def validate_api_base_url(self):
+		validate_api_base_url(self.api_base_url)
+
 @frappe.whitelist()
 def get_provider_settings(provider_name):
     """
@@ -43,12 +48,40 @@ def get_provider_settings(provider_name):
     """
     if not provider_name:
         return []
-    
+
     candidates = frappe.db.sql("""
         SELECT name FROM `tabDocType`
-        WHERE issingle = 1 
+        WHERE issingle = 1
         AND name LIKE %s
         AND name LIKE '%%Settings'
     """, (f"%{provider_name}%",), as_dict=True)
-    
+
     return [c.name for c in candidates]
+
+
+@frappe.whitelist()
+def get_configured_providers():
+    """Return providers that have an API key configured (or are local LLMs).
+
+    Only names and brands are returned; keys are never exposed.
+    """
+    providers = frappe.get_all(
+        "AI Provider",
+        fields=["name", "provider_brand", "is_local_llm"],
+    )
+    result = []
+    for p in providers:
+        if p.is_local_llm:
+            result.append({"name": p.name, "provider_brand": p.provider_brand})
+            continue
+        try:
+            key = frappe.get_doc("AI Provider", p.name).get_password("api_key")
+        except Exception:
+            key = None
+            frappe.log_error(
+                message=f"Failed to read API key for AI Provider '{p.name}':\n\n{frappe.get_traceback()}",
+                title="AI Provider Key Read Error",
+            )
+        if key:
+            result.append({"name": p.name, "provider_brand": p.provider_brand})
+    return result

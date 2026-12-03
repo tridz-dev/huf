@@ -3,6 +3,7 @@ export interface CredentialSchemaItem {
   label: string;
   required?: boolean;
   description?: string;
+  secret?: boolean;
 }
 
 export interface IntegrationCredentialRow {
@@ -10,6 +11,7 @@ export interface IntegrationCredentialRow {
   key: string;
   value?: string;
   description?: string;
+  is_mandatory?: 0 | 1;
 }
 
 export interface IntegrationRecipientRow {
@@ -23,6 +25,8 @@ export interface IntegrationServiceDoc {
   name: string;
   service_name: string;
   category: string;
+  // Determines which UI surface owns the service (Integrations vs Gateways)
+  surface?: 'Integration' | 'Gateway';
   description?: string;
   documentation_url?: string;
   required_credentials?: string | CredentialSchemaItem[];
@@ -45,6 +49,14 @@ export interface IntegrationSettingsDoc {
   telegram_last_webhook_setup?: string;
   last_used?: string;
   last_error?: string;
+  /** A name the user chose (for example "Marketing Slack"). Empty: the service name and account are shown. */
+  display_label?: string;
+  /** Answer of the last Test connection on the saved credentials. */
+  last_test_status?: '' | 'Connected' | 'Rejected' | 'Not connected';
+  last_test_at?: string;
+  last_test_message?: string;
+  /** Who or what the credentials connect to (workspace, mailbox), learned from Test connection. */
+  account_label?: string;
   modified?: string;
 }
 
@@ -77,6 +89,26 @@ export type CreateIntegrationServicePayload = Pick<
 
 export type UpdateIntegrationServicePayload = Partial<CreateIntegrationServicePayload>;
 
+export interface ServiceTool {
+  name: string;
+  tool_name: string;
+  description: string;
+  tool_type: string;
+  service: string;
+}
+
+export interface AttachServiceToolsPayload {
+  service: string;
+  tool_names: string[];
+  agents: string[];
+}
+
+export interface AttachServiceToolsResponse {
+  attached_to_agents: number;
+  skipped: number;
+  errors?: string[];
+}
+
 export function serializeRequiredCredentials(schema: CredentialSchemaItem[]): string {
   return JSON.stringify(
     schema.map((item) => ({
@@ -84,6 +116,7 @@ export function serializeRequiredCredentials(schema: CredentialSchemaItem[]): st
       label: item.label,
       ...(item.required !== undefined ? { required: item.required } : {}),
       ...(item.description ? { description: item.description } : {}),
+      ...(item.secret !== undefined ? { secret: item.secret } : {}),
     })),
   );
 }
@@ -115,31 +148,35 @@ export function credentialsToMap(
 
 export function buildCredentialsPayload(
   schema: CredentialSchemaItem[],
-  formValues: Record<string, string>,
+  formValues: Record<string, string | undefined>,
   existingCredentials: IntegrationCredentialRow[] | undefined,
   isNew: boolean,
 ): IntegrationCredentialRow[] {
   const existingMap = credentialsToMap(existingCredentials);
 
-  return schema.map((item) => {
-    const formValue = formValues[item.key]?.trim() ?? '';
-    const existingRow = existingCredentials?.find((c) => c.key === item.key);
+  return schema
+    .map((item): IntegrationCredentialRow => {
+      const formValue = formValues[item.key]?.trim() ?? '';
+      const existingRow = existingCredentials?.find((c) => c.key === item.key);
 
-    if (isNew) {
+      if (isNew) {
+        return {
+          key: item.key,
+          value: formValue,
+          description: item.label,
+          is_mandatory: item.required ? 1 : 0,
+        };
+      }
+
+      // On edit: blank field keeps existing value
+      const value = formValue || existingMap[item.key] || '';
       return {
+        ...(existingRow?.name ? { name: existingRow.name } : {}),
         key: item.key,
-        value: formValue,
+        value,
         description: item.label,
+        is_mandatory: item.required ? 1 : 0,
       };
-    }
-
-    // On edit: blank field keeps existing value
-    const value = formValue || existingMap[item.key] || '';
-    return {
-      ...(existingRow?.name ? { name: existingRow.name } : {}),
-      key: item.key,
-      value,
-      description: item.label,
-    };
-  });
+    })
+    .filter((row) => row.value !== undefined && row.value !== '');
 }

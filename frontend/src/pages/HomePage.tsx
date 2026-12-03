@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { ArrowRight, ChevronRight, Sparkles } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
+import { PageFrame } from '../layouts/PageFrame';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
 import { useNavigate } from 'react-router-dom';
@@ -8,70 +9,23 @@ import {
   ActiveAgentsTab,
   ActiveFlowsTab,
   RecentExecutionsTab,
+  EmptyStat,
   GaugeRow,
   MetricGauge,
 } from '../components/dashboard';
-import { getAgentRunsCountLast7Days, getAgentRunsForMetrics, getRecentAgentRuns, getDashboardActiveFlows, type AgentRunMetricsDoc, type DashboardFlowItem } from '../services/dashboardApi';
+import { getAgentRunsCountLast7Days, getRecentAgentRuns, getDashboardActiveFlows, type DashboardFlowItem } from '../services/dashboardApi';
+import { getExecutionAnalytics } from '../services/executionAnalyticsApi';
 import type { AgentRunDoc } from '../services/agentRunApi';
 import { getAgents } from '../services/agentApi';
 import { getProviders } from '../services/providerApi';
 import type { AgentDoc, AIProvider } from '../types/agent.types';
+import { settleAll } from '@/lib/utils';
 
 interface DashboardMetrics {
   totalRuns: number;
-  successRate: number;
-  avgRuntime: number;
+  successRate: number | null;
+  avgRuntime: number | null;
   totalCost: number;
-}
-
-/**
- * Calculate success rate from agent runs
- */
-function calculateSuccessRate(runs: AgentRunMetricsDoc[]): number {
-  if (runs.length === 0) return 0;
-  const successCount = runs.filter(
-    (run) => run.status === 'Success' || run.status === 'success'
-  ).length;
-  return (successCount / runs.length) * 100;
-}
-
-/**
- * Calculate average runtime from agent runs
- */
-function calculateAvgRuntime(runs: AgentRunMetricsDoc[]): number {
-  const validRuns = runs.filter(
-    (run) => run.start_time && run.end_time
-  );
-
-  if (validRuns.length === 0) return 0;
-
-  const totalMs = validRuns.reduce((sum, run) => {
-    try {
-      const start = new Date(run.start_time!);
-      const end = new Date(run.end_time!);
-      
-      if (isNaN(start.getTime()) || isNaN(end.getTime())) {
-        return sum;
-      }
-
-      const diff = end.getTime() - start.getTime();
-      return diff >= 0 ? sum + diff : sum;
-    } catch {
-      return sum;
-    }
-  }, 0);
-
-  return totalMs / validRuns.length;
-}
-
-/**
- * Calculate total cost from agent runs
- */
-function calculateTotalCost(runs: AgentRunMetricsDoc[]): number {
-  return runs.reduce((sum, run) => {
-    const cost = run.cost;
-    return sum + (typeof cost === 'number' && !isNaN(cost) ? cost : 0);
-  }, 0);
 }
 
 /**
@@ -129,8 +83,8 @@ function HomePage() {
   const [activeTab, setActiveTab] = useState('agents');
   const [metrics, setMetrics] = useState<DashboardMetrics>({
     totalRuns: 0,
-    successRate: 0,
-    avgRuntime: 0,
+    successRate: null,
+    avgRuntime: null,
     totalCost: 0,
   });
   const [metricsLoading, setMetricsLoading] = useState(true);
@@ -148,46 +102,59 @@ function HomePage() {
   useEffect(() => {
     async function fetchAllData() {
       try {
-        // Fetch all data in parallel
-        const [totalRuns, runsData, agentsData, recentRuns, flowsData, providersData] = await Promise.all([
-          getAgentRunsCountLast7Days(),
-          getAgentRunsForMetrics(),
-          getAgents({
-            status: 'active',
-            limit: 10,
-            page: 1,
-          }),
-          getRecentAgentRuns(),
-          getDashboardActiveFlows(10),
-          getProviders(),
-        ]);
+        // Fetch all data in parallel - one denied widget must not blank the
+        // rest of the dashboard, so each slot is isolated via settleAll.
+        const widgetLabels = ['run count', 'run metrics', 'agents', 'recent runs', 'flows', 'providers'];
+        // No fromDate override: the analytics API's own default window (last
+        // 7 days from the server clock) is exactly what this dashboard needs,
+        // and matches the window every other analytics surface uses.
+        const [totalRuns, analytics, agentsData, recentRuns, flowsData, providersData] = await settleAll(
+          [
+            getAgentRunsCountLast7Days(),
+            getExecutionAnalytics(),
+            getAgents({
+              status: 'active',
+              limit: 10,
+              page: 1,
+            }),
+            getRecentAgentRuns(),
+            getDashboardActiveFlows(10),
+            getProviders(),
+          ],
+          (index, error) => {
+            console.error(`Error fetching dashboard ${widgetLabels[index]}:`, error);
+          },
+        );
 
         // Process metrics
-        const successRate = calculateSuccessRate(runsData);
-        const avgRuntime = calculateAvgRuntime(runsData);
-        const totalCost = calculateTotalCost(runsData);
-
-        setMetrics({
-          totalRuns,
-          successRate,
-          avgRuntime,
-          totalCost,
-        });
+        if (analytics) {
+          const { summary } = analytics;
+          setMetrics({
+            totalRuns: totalRuns ?? 0,
+            successRate: summary.success_rate,
+            avgRuntime: summary.average_duration_ms,
+            totalCost: summary.total_cost,
+          });
+        }
 
         // Process agents
-        const agentList = Array.isArray(agentsData) ? agentsData : agentsData.items;
-        const activeAgents = agentList.filter((agent) => agent.disabled === 0);
-        setAgents(activeAgents.slice(0, 10));
+        if (agentsData) {
+          const agentList = Array.isArray(agentsData) ? agentsData : agentsData.items;
+          const activeAgents = agentList.filter((agent) => agent.disabled === 0);
+          setAgents(activeAgents.slice(0, 10));
+        }
 
         // Set agent runs
-        setAgentRuns(recentRuns);
+        if (recentRuns) setAgentRuns(recentRuns);
 
         // Set flows
-        setFlows(flowsData);
+        if (flowsData) setFlows(flowsData);
 
         // Set providers
-        const providerList = Array.isArray(providersData) ? providersData : providersData.items;
-        setProviders(providerList);
+        if (providersData) {
+          const providerList = Array.isArray(providersData) ? providersData : providersData.items;
+          setProviders(providerList);
+        }
       } catch (error) {
         console.error('Error fetching dashboard data:', error);
       } finally {
@@ -202,63 +169,50 @@ function HomePage() {
     fetchAllData();
   }, []);
 
-  const metricsData = [
-    {
-      id: 'total-runs',
-      label: 'Total Agent Runs',
-      period: 'Last 7 days',
-      value: metricsLoading ? '...' : formatNumber(metrics.totalRuns),
-      info: 'Total number of agent executions in the last 7 days',
-    },
-    {
-      id: 'success-rate',
-      label: 'Success Rate',
-      period: 'Last 7 days',
-      value: metricsLoading ? '...' : `${metrics.successRate.toFixed(1)}%`,
-      info: 'Percentage of successful agent runs without errors',
-    },
-    {
-      id: 'avg-runtime',
-      label: 'Avg Runtime',
-      period: 'Last 7 days',
-      value: metricsLoading ? '...' : formatDuration(metrics.avgRuntime),
-      info: 'Average execution time across all agent runs',
-    },
-    {
-      id: 'cost',
-      label: 'Total Cost',
-      period: 'Last 7 days',
-      value: metricsLoading ? '...' : formatCurrency(metrics.totalCost),
-      info: 'Total API costs for LLM usage across all agents',
-      flag: true,
-    },
-  ];
-
   return (
-    <div className="h-full overflow-auto">
-      <div className="p-6 space-y-6">
-        {/* HUF Page head */}
-        <div>
-          <h1 className="font-display font-bold text-[36px] uppercase text-ink leading-none tracking-tight">
-            Dashboard
-          </h1>
-          <p className="font-body text-steel text-[14.5px] mt-1">
-            Monitor your agents, flows, and system performance
-          </p>
-        </div>
-
+    <PageFrame title="Dashboard">
+      <div className="space-y-6">
         {/* HUF Gauge Strip */}
         <GaugeRow>
-          {metricsData.map((metric) => (
+          <MetricGauge
+            label="Total agent runs"
+            period="Last 7 days"
+            value={metricsLoading ? '...' : formatNumber(metrics.totalRuns)}
+            info="Total number of agent executions in the last 7 days"
+          />
+          {/* success_rate is null when there are no completed runs to compute
+              a rate from - that is a different claim than 0%, so it renders
+              as the "no value" empty state instead of a misleading figure. */}
+          {!metricsLoading && metrics.successRate === null ? (
+            <div className="px-[18px] py-4 min-w-0">
+              <EmptyStat label="Success rate" caption="No completed runs in this period." />
+            </div>
+          ) : (
             <MetricGauge
-              key={metric.id}
-              label={metric.label}
-              period={metric.period}
-              value={metric.value}
-              info={metric.info}
-              flag={metric.flag}
+              label="Success rate"
+              period="Last 7 days"
+              value={metricsLoading ? '...' : `${metrics.successRate!.toFixed(1)}%`}
+              info="Percentage of successful agent runs without errors"
             />
-          ))}
+          )}
+          {!metricsLoading && metrics.avgRuntime === null ? (
+            <div className="px-[18px] py-4 min-w-0">
+              <EmptyStat label="Avg runtime" caption="No completed runs in this period." />
+            </div>
+          ) : (
+            <MetricGauge
+              label="Avg runtime"
+              period="Last 7 days"
+              value={metricsLoading ? '...' : formatDuration(metrics.avgRuntime!)}
+              info="Average execution time across all agent runs"
+            />
+          )}
+          <MetricGauge
+            label="Total cost"
+            period="Last 7 days"
+            value={metricsLoading ? '...' : formatCurrency(metrics.totalCost)}
+            info="Total API costs for LLM usage across all agents"
+          />
         </GaugeRow>
 
         {/* Empty state card when no AI providers exist */}
@@ -314,7 +268,7 @@ function HomePage() {
         {/* Tabbed Interface */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-0">
           <div className="flex items-center justify-between border-b border-ink mb-2">
-            <TabsList variant="panel" className="border-b-0">
+            <TabsList className="border-b-0">
               <TabsTrigger value="agents">Agents</TabsTrigger>
               <TabsTrigger value="flows">Flows</TabsTrigger>
               <TabsTrigger value="executions">Executions</TabsTrigger>
@@ -350,6 +304,6 @@ function HomePage() {
           </TabsContent>
         </Tabs>
       </div>
-    </div>
+    </PageFrame>
   );
 }
