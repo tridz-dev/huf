@@ -21,6 +21,7 @@ _stub_env.install()
 
 from huf.ai.providers import google as google_provider  # noqa: E402
 from huf.ai.providers.errors import ProviderError, redact_text  # noqa: E402
+from huf.ai.providers.unavailable import ProviderUnavailableError, _raise_provider_unavailable  # noqa: E402
 
 SECRET = "AIzaSyDUMMYDUMMYDUMMYDUMMYDUMMY123456"
 
@@ -36,6 +37,22 @@ class _Resp:
 
 
 class TestClassification(unittest.TestCase):
+	def test_unavailable_factory_classifies_neutral_http_details(self):
+		with self.assertRaises(ProviderUnavailableError) as caught:
+			_raise_provider_unavailable("Request failed", status_code=401)
+		error = caught.exception
+		self.assertEqual(error.kind, "auth")
+		self.assertEqual(error.status_code, 401)
+		self.assertEqual(error.public_message, "The AI provider did not accept its key. Open AI Providers to check it.")
+
+	def test_unavailable_factory_keeps_generic_message_for_bad_request(self):
+		with self.assertRaises(ProviderUnavailableError) as caught:
+			_raise_provider_unavailable("Request failed", status_code=400)
+		error = caught.exception
+		self.assertEqual(error.kind, "bad_request")
+		self.assertEqual(error.status_code, 400)
+		self.assertIn("could not complete this request", error.public_message)
+
 	def test_status_to_kind(self):
 		cases = {
 			401: "auth",
