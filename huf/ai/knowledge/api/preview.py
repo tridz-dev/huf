@@ -9,6 +9,7 @@ from frappe import _
 
 from huf.ai.knowledge.chunkers.sentence import chunk_text
 from huf.ai.knowledge.ingestion.ocr import apply_ocr_fallback, has_text, ocr_available
+from huf.ai.knowledge.api.safe_input import parse_int_arg
 
 MAX_PREVIEW_CHUNKS = 40
 MAX_TEXT_CHARS = 2_000_000
@@ -37,9 +38,11 @@ def count_tokens(text: str) -> int:
 
 
 def clamp_settings(chunk_size, chunk_overlap, default_size=DEFAULT_SIZE, default_overlap=DEFAULT_OVERLAP):
+	chunk_size = parse_int_arg(chunk_size, "chunk_size")
+	chunk_overlap = parse_int_arg(chunk_overlap, "chunk_overlap")
 	size = int(chunk_size or default_size or DEFAULT_SIZE)
 	size = min(max(size, MIN_CHUNK_SIZE), MAX_CHUNK_SIZE)
-	overlap = int(default_overlap if chunk_overlap in (None, "") else chunk_overlap)
+	overlap = int(default_overlap or DEFAULT_OVERLAP if chunk_overlap in (None, "") else chunk_overlap)
 	overlap = min(max(overlap, MIN_OVERLAP), size // 2)
 	return size, overlap
 
@@ -132,7 +135,7 @@ def preview_chunks(
 		or {}
 	)
 	size, overlap = clamp_settings(chunk_size, chunk_overlap, src.get("chunk_size"), src.get("chunk_overlap"))
-	want_ocr = bool(int(use_ocr or 0))
+	want_ocr = bool(parse_int_arg(use_ocr, "use_ocr", 0))
 
 	if file:
 		_check_file(file)

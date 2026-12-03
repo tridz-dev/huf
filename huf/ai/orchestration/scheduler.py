@@ -2,7 +2,9 @@
 
 import frappe
 from frappe.utils import now_datetime, time_diff_in_seconds
+
 from huf.ai.orchestration.orchestrator import execute_next_step
+from huf.ai.runtime.queues import enqueue_job
 
 JOB_TIMEOUT_SECONDS = 1500 # 25 minutes (must stay above the RQ timeout=1200 used when enqueuing)
 
@@ -65,9 +67,9 @@ def process_orchestrations():
             if not frappe.cache().set(_orch_enqueue_lock_key(o.name), 1, ex=90, nx=True):
                 continue
 
-            frappe.enqueue(
+            enqueue_job(
+                "flow_step",
                 "huf.ai.orchestration.orchestrator.execute_next_step",
-                queue="default",
                 timeout=1200,
                 orch_name=orch.name
             )

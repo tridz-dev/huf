@@ -11,7 +11,7 @@ import type { PickerModel } from '@/lib/flow-data/model';
 
 /** Inputs that take a whole list from an earlier step, and inputs that are a short list of values typed in. */
 const LIST_PARAMS = new Set(['rows', 'left', 'right', 'from']);
-const ROW_PARAMS = new Set(['fields', 'values', 'parts']);
+const ROW_PARAMS = new Set(['fields', 'values', 'parts', 'lists', 'objects']);
 const NUMBER_PARAMS = new Set(['count', 'group', 'size']);
 /** Optional inputs that are still part of the main job (replacing with nothing removes the text). */
 const MAIN_OPTIONAL = new Set(['with']);

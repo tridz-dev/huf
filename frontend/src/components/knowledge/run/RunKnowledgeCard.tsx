@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { SourcesDrawer } from './SourcesDrawer';
 import { groupBySource } from '@/lib/knowledge/citations';
-import { citedNumbers } from '@/lib/knowledge/linkCitations';
+import { citedSet, isCitedByFilename } from '@/lib/knowledge/citedState';
 import type { RunKnowledge } from '@/lib/knowledge/useRunKnowledge';
 
 /** Score bar width in tenths (static classes so Tailwind keeps them). */
@@ -27,7 +27,7 @@ export function RunKnowledgeCard({ knowledge }: { knowledge: RunKnowledge }) {
   const skippedNames = new Set(knowledge.skipped.map((k) => k.source));
   const names = (knowledge.sourcesUsed.length ? knowledge.sourcesUsed : groups.map((g) => g.source)).filter((n) => !skippedNames.has(n));
   const retrieved = knowledge.citations.length;
-  const cited = citedNumbers(knowledge.response, knowledge.citations.map((c) => c.n));
+  const cited = citedSet(knowledge.citations, knowledge.response);
   return (
     <Card data-testid="run-knowledge-card">
       <CardHeader>
@@ -39,7 +39,7 @@ export function RunKnowledgeCard({ knowledge }: { knowledge: RunKnowledge }) {
           <Stat label="Sources searched" value={names.length} />
           <Stat label="Passages retrieved" value={retrieved} />
           {knowledge.chunksInjected > 0 && <Stat label="Passages injected" value={knowledge.chunksInjected} />}
-          {retrieved > 0 && <Stat label="Cited in answer" value={`${cited.length} of ${retrieved}`} />}
+          {retrieved > 0 && <Stat label="Cited in answer" value={`${cited.size} of ${retrieved}`} />}
         </div>
 
         <ul className="flex flex-wrap gap-2">
@@ -68,7 +68,7 @@ export function RunKnowledgeCard({ knowledge }: { knowledge: RunKnowledge }) {
         )}
 
         {retrieved > 0 && (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Retrieved passages table">
             <table className="w-full min-w-[32rem] text-ui-text" data-testid="run-chunks">
               <caption className="pb-1 text-left font-mono text-micro uppercase tracking-wide text-steel">Passages</caption>
               <thead>
@@ -92,7 +92,7 @@ export function RunKnowledgeCard({ knowledge }: { knowledge: RunKnowledge }) {
                       </span>
                     </td>
                     <td className="py-2 text-right">
-                      {cited.includes(c.n) ? <Badge variant="pill-success">[{c.n}] cited</Badge> : <Badge variant="pill-neutral">Not cited</Badge>}
+                      {cited.has(c.n) ? <span className="inline-flex flex-col items-end gap-0.5"><Badge variant="pill-success">[{c.n}] cited</Badge>{isCitedByFilename(c) && <span className="text-micro text-steel">cited by file name</span>}</span> : <Badge variant="pill-neutral">Not cited</Badge>}
                     </td>
                   </tr>
                 ))}
@@ -103,7 +103,7 @@ export function RunKnowledgeCard({ knowledge }: { knowledge: RunKnowledge }) {
         {retrieved > 0 && (
           <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>View sources ({retrieved})</Button>
         )}
-        <SourcesDrawer open={open} onOpenChange={setOpen} citations={knowledge.citations} />
+        <SourcesDrawer open={open} onOpenChange={setOpen} citations={knowledge.citations} response={knowledge.response} />
       </CardContent>
     </Card>
   );

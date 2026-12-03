@@ -63,7 +63,7 @@ class TestSQLiteHybridStatic(unittest.TestCase):
 
     def _extract_search_method(self, source: str) -> str:
         match = re.search(
-            r'def search\([\s\S]*?\) -> List\[ChunkResult\]:\s*([\s\S]*?)(?=\n\s+def |\n\s+@|\Z)',
+            r'def _search_spec\([\s\S]*?\) -> List\[ChunkResult\]:\s*([\s\S]*?)(?=\n\s+def |\n\s+@|\Z)',
             source,
         )
         self.assertIsNotNone(match, "Could not locate search() method body")

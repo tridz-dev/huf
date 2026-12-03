@@ -16,22 +16,46 @@ capability/ownership checks, same as before this module existed.
 
 from huf.api.v1.context import RequestContext
 from huf.api.v1.errors import AuthorizationError
+from huf.api.v1.registry import derived_action_scopes
 
-# Endpoint action -> required scope. Deliberately small and defensible:
-# every v1 handler maps to exactly one scope from `ALLOWED_SCOPES` in
-# huf.huf.doctype.huf_api_key.huf_api_key.
-ACTION_SCOPES = {
-	"agents:list": "agents:read",
-	"agents:get": "agents:read",
-	"conversations:list": "conversations:read",
-	"conversations:create": "conversations:write",
-	"conversations:get": "conversations:read",
-	"conversations:messages": "conversations:read",
-	"responses:create": "agents:run",
-	"responses:stream": "agents:run",
-	"runs:get": "conversations:read",
-	"channels:reply": "channels:reply",
-}
+# Single source of truth for every scope an API key may carry. The first
+# group is in use today; the second group is reserved up-front so later
+# track-07 PRs only reference scopes rather than extend the catalogue.
+ALLOWED_SCOPES = frozenset(
+	[
+		"agents:read",
+		"agents:run",
+		"conversations:read",
+		"conversations:write",
+		"files:read",
+		"files:write",
+		"voice:use",
+		"ocr:use",
+		"channels:reply",
+		"evals:run",
+		# Reserved for upcoming v1 endpoints (T07 PR2-PR6, PR10+).
+		"runs:read",
+		"runs:cancel",
+		"knowledge:read",
+		"knowledge:write",
+		"tools:read",
+		"skills:read",
+		"flows:read",
+		"flows:run",
+		"procedures:read",
+		"procedures:run",
+		"providers:read",
+		"approvals:read",
+		"approvals:decide",
+		"config:apply",
+		"mcp:read",
+		"gateways:read",
+	]
+)
+
+# Endpoint action -> required scope, derived from the route registry so the
+# two can never drift apart.
+ACTION_SCOPES = derived_action_scopes()
 
 
 def require_scope(context: RequestContext, scope: str) -> None:

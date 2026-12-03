@@ -23,6 +23,7 @@ from huf.ai.flow.nodes.split import SPLIT_KEY
 from huf.ai.flow.runs import park
 from huf.ai.flow.runs.park import ParkRequest
 from huf.ai.flow.support.pii import log_flow_error
+from huf.ai.runtime.queues import enqueue_job
 from huf.ai.transaction import commit_if_background
 
 MAX_DEPTH = 5
@@ -91,13 +92,19 @@ def exec_flow_call(flow_run, node: dict, config: dict, settings: dict, context) 
 	if gate.is_test_run(flow_run):  # a test never starts another run
 		return {"status": "success", "output": {"flow_id": flow_id, "run": None, "note": "Test run: the other flow was not started."}}
 
-	child = engine.create_flow_run(
-		flow_id=flow_id,
-		payload=payload,
-		trigger_type="Manual",
-		ignore_permissions=True,
-		member_key=getattr(flow_run, "member_key", None),
-	)
+	from huf.ai.observability import propagation
+
+	# the child joins the parent's trace (parent_span_id = the parent run's span) even when no span is current
+	from huf.ai.observability import context as trace_context
+
+	with propagation.adopt_row("Agent Flow Run", flow_run.name), trace_context.start_span("flow_subflow", str(flow_id)):
+		child = engine.create_flow_run(
+			flow_id=flow_id,
+			payload=payload,
+			trigger_type="Manual",
+			ignore_permissions=True,
+			member_key=getattr(flow_run, "member_key", None),
+		)
 	values = {"parent_run": flow_run.name, "parent_node": node.get("id")}
 	# a held-out member stays held out in the child: written after create_flow_run stripped reserved keys from the
 	# input, and the child's own splits never overwrite it (first split wins)
@@ -108,13 +115,13 @@ def exec_flow_call(flow_run, node: dict, config: dict, settings: dict, context) 
 	commit_if_background()  # the worker must read the flag: commit before the child is enqueued
 
 	if mode == "fire_and_forget":
-		frappe.enqueue("huf.ai.flow.engine.run_flow", queue="default", flow_run_name=child.name)
+		enqueue_job("flow_step", "huf.ai.flow.engine.run_flow", flow_run_name=child.name)
 		return {"status": "success", "output": {"flow_id": flow_id, "run": child.name}}
 
 	engine._persist_context(flow_run, context, settings)
 	outcome = park.park_run(flow_run, node, ParkRequest(reason="child", resume_at=None, extra={"child": child.name}))
 	# only now may the child run: it can finish (and wake this run) at any moment
-	frappe.enqueue("huf.ai.flow.engine.run_flow", queue="default", flow_run_name=child.name)
+	enqueue_job("flow_step", "huf.ai.flow.engine.run_flow", flow_run_name=child.name)
 	return outcome
 
 

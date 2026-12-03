@@ -677,6 +677,14 @@ from huf.install_media_tools import (  # noqa: F401
 )
 
 
+def ensure_reviewer_role():
+	"""Idempotent: Frappe Role that approves corrected-answer annotations (no auto-grant)."""
+	if not frappe.db.exists("Role", "Huf Reviewer"):
+		frappe.get_doc({"doctype": "Role", "role_name": "Huf Reviewer", "desk_access": 1}).insert(
+			ignore_permissions=True
+		)
+
+
 def create_huf_roles():
 	"""
 	Idempotent: create the four default Huf Roles and their backing Frappe
@@ -695,6 +703,8 @@ def create_huf_roles():
 				"desk_access": 0 if frappe_role_name == "Huf Gateway User" else 1,
 			}).insert(ignore_permissions=True)
 
+
+	ensure_reviewer_role()
 
 	# Service role for OTP delivery callers (huf.ai.whatsapp.otp); no desk access, never auto-granted.
 	if not frappe.db.exists("Role", "HUF OTP Sender"):

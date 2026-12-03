@@ -14,6 +14,13 @@ import frappe
 from frappe.utils import get_files_path
 
 from . import ChunkResult, KnowledgeBackend
+from huf.ai.knowledge.filters import (
+	SQLITE_CAPABILITIES,
+	FilterSpec,
+	check_supported,
+	combine_scope,
+	compile_sqlite,
+)
 
 
 class SQLiteFTSBackend(KnowledgeBackend):
@@ -226,31 +233,27 @@ class SQLiteFTSBackend(KnowledgeBackend):
 			cursor = conn.execute("DELETE FROM chunks WHERE input_id = ?", (input_id,))
 			return cursor.rowcount
 
+	def filter_capabilities(self):
+		return SQLITE_CAPABILITIES
+
+	def search_with_filter(self, query: str, top_k: int = 5, spec: Any = None, scope: Any = None):
+		combined = combine_scope(scope, spec)
+		check_supported(combined, self.filter_capabilities(), type(self).__name__)
+		return self._search_spec(query, top_k, combined)
+
 	def search(self, query: str, top_k: int = 5, filters: dict[str, Any] | None = None) -> list[ChunkResult]:
-		"""Search using FTS5 with BM25 ranking."""
+		"""Search using FTS5 with BM25 ranking (``filters``: legacy dict or typed spec)."""
+		return self._search_spec(query, top_k, FilterSpec.parse(filters))
+
+	def _search_spec(self, query: str, top_k: int, spec: FilterSpec) -> list[ChunkResult]:
 		if not query or not query.strip():
 			return []
 
 		# Escape special FTS5 characters
 		safe_query = self._escape_fts_query(query)
 
-		from . import validate_filter_key
-
-		filter_clauses = []
-		filter_values: list[Any] = []
-		if filters:
-			top_level_cols = ["input_id", "input_type", "source_title", "chunk_index"]
-			for key, value in filters.items():
-				if key in top_level_cols:
-					filter_clauses.append(f"c.{key} = ?")
-				else:
-					validate_filter_key(key)
-					filter_clauses.append(f"json_extract(c.metadata, '$.{key}') = ?")
-				filter_values.append(value)
-
-		where_sql = ""
-		if filter_clauses:
-			where_sql = " AND " + " AND ".join(filter_clauses)
+		filter_sql, filter_values = compile_sqlite(spec)
+		where_sql = f" AND {filter_sql}" if filter_sql else ""
 
 		# BM25 column weights from config, cast to float so they are safe to
 		# interpolate as numeric literals (never raw config strings).

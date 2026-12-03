@@ -1,0 +1,33 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "format:{kind}-{resource_name}",
+ "creation": "2026-12-02 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": ["kind", "resource_name", "doctype_name", "docname", "content_hash", "applied_by", "applied_at"],
+ "fields": [
+  {"fieldname": "kind", "fieldtype": "Data", "in_list_view": 1, "label": "Kind", "reqd": 1, "set_only_once": 1},
+  {"fieldname": "resource_name", "fieldtype": "Data", "in_list_view": 1, "label": "Resource Name", "reqd": 1, "set_only_once": 1},
+  {"fieldname": "doctype_name", "fieldtype": "Data", "label": "DocType", "read_only": 1},
+  {"fieldname": "docname", "fieldtype": "Data", "label": "Document", "read_only": 1},
+  {"fieldname": "content_hash", "fieldtype": "Data", "label": "Content Hash", "read_only": 1},
+  {"fieldname": "applied_by", "fieldtype": "Link", "label": "Applied By", "options": "User", "read_only": 1},
+  {"fieldname": "applied_at", "fieldtype": "Datetime", "label": "Applied At", "read_only": 1}
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-02 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "Huf Config Resource",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {"create": 1, "delete": 1, "read": 1, "report": 1, "role": "System Manager", "write": 1},
+  {"create": 1, "delete": 1, "read": 1, "report": 1, "role": "Huf Manager", "write": 1}
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

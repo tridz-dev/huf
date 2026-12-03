@@ -30,6 +30,7 @@ import {
   ExecutionProfilePermissionCard,
   type ExecutionProfilePermissionFormRow,
 } from '@/components/execution-profile/ExecutionProfilePermissionCard';
+import { IsolationTierField } from '@/components/execution-profile/IsolationTierField';
 
 type ExecutionProfileFormValues = z.infer<typeof executionProfileSchema>;
 
@@ -54,6 +55,7 @@ export function ExecutionProfileFormPage() {
       profile_name: '',
       disabled: false,
       approval_mode: 'Ask Every Time',
+      isolation_tier: 'Restricted',
       filesystem_policy: 'None',
       network_policy: '',
       allowed_modules: '["math", "json", "re", "datetime", "random", "typing"]',
@@ -132,6 +134,7 @@ export function ExecutionProfileFormPage() {
           profile_name: profile.profile_name || profile.name,
           disabled: profile.disabled === 1,
           approval_mode: profile.approval_mode || 'Ask Every Time',
+          isolation_tier: profile.isolation_tier || 'Restricted',
           filesystem_policy: profile.filesystem_policy || 'None',
           network_policy: profile.network_policy || '',
           allowed_modules: profile.allowed_modules || '[]',
@@ -225,6 +228,7 @@ export function ExecutionProfileFormPage() {
         profile_name: values.profile_name,
         disabled: values.disabled ? 1 : 0,
         approval_mode: values.approval_mode,
+        isolation_tier: values.isolation_tier,
         filesystem_policy: values.filesystem_policy,
         network_policy: values.network_policy || undefined,
         allowed_modules: values.allowed_modules,
@@ -384,6 +388,7 @@ export function ExecutionProfileFormPage() {
                   )}
                 />
 
+                <IsolationTierField control={form.control} />
                 <FormField
                   control={form.control}
                   name="filesystem_policy"

@@ -4,6 +4,7 @@
  * JSON-schema error after Save. Field names are the contract's config keys.
  */
 import { splitProblems } from '@/lib/flow-steps/splitConfig';
+import { parallelProblems } from '@/lib/flow-steps/parallelConfig';
 import { getTransformOp } from './flowTransformOps';
 import { transformParamHelp } from '../flow/flowHelp';
 import { branchHandlesFor } from '../flow/flowBranches';
@@ -72,6 +73,7 @@ export function nodeKind(node: NodeLike): string {
     case 'send-message': return 'send.message';
     case 'code-run': return 'code.run';
     case 'split': return 'split';
+    case 'parallel': return 'parallel';
     default: return typeof t === 'string' ? t : 'unknown';
   }
 }
@@ -220,6 +222,11 @@ export function validateNode(node: NodeLike, edges: EdgeLike[]): FlowIssue[] {
       for (const p of splitProblems(arms, c.holdout, c.salt)) add(p.field, p.message);
       break;
     }
+    case 'parallel': {
+      const paths = out.filter((e) => edgeRoute(e as FlowEdge) === 'body').length;
+      for (const p of parallelProblems(c, paths)) add(p.field, p.message);
+      break;
+    }
     case 'condition':
       if (isBlank(c.expression)) add('expression', "Add at least one rule.");
       missingBranches(node, out, c, add);
@@ -228,6 +235,8 @@ export function validateNode(node: NodeLike, edges: EdgeLike[]): FlowIssue[] {
       if (refProblem(c.items)) add('items', 'Choose the list to go through.');
       if (typeof c.max_iterations !== 'number' || c.max_iterations < 0) add('max_iterations', 'Enter the most items to go through.');
       if (c.on_item_error !== 'fail' && c.on_item_error !== 'skip') add('on_item_error', 'Choose what happens when an item fails.');
+      if (c.mode !== undefined && c.mode !== 'sequential' && c.mode !== 'parallel') add('mode', 'Choose how the items run.');
+      if (c.mode === 'parallel' && c.max_concurrency !== undefined && (!Number.isInteger(c.max_concurrency) || (c.max_concurrency as number) < 1 || (c.max_concurrency as number) > 10)) add('max_concurrency', 'Enter a whole number from 1 to 10.');
       if (refProblem(c.collect)) add('collect', 'Choose which result to collect from each item.');
       missingBranches(node, out, c, add);
       break;
