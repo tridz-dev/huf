@@ -11,6 +11,11 @@ vi.mock('./broadcastApi', async (orig) => ({
   createBroadcast: vi.fn(), addBroadcastRecipients: vi.fn(), attestBroadcastConsent: vi.fn(), previewBroadcast: vi.fn(),
   getBroadcastTemplateParams: vi.fn(), startBroadcast: vi.fn(), deleteBroadcast: vi.fn(),
 }));
+vi.mock('../audiences/audiencesApi', async (orig) => ({
+  ...(await orig<typeof import('../audiences/audiencesApi')>()),
+  listAudiences: vi.fn(async () => ({ success: true, audiences: [] }) as never),
+  getAudience: vi.fn(), previewAudienceSelection: vi.fn(),
+}));
 import * as tplApi from '@/services/whatsappApi';
 import * as bApi from './broadcastApi';
 import * as lApi from './limitsApi';
