@@ -21,7 +21,7 @@ from huf.ai.decision.analytics import (
 	VALID_GROUP_BY,
 	VALID_BUCKETS,
 )
-from huf.ai.tests.factories import make_agent_run
+from huf.testing.factories import make_agent_run
 
 
 class TestDecisionSpendAnalytics(IntegrationTestCase):

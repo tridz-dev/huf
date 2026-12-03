@@ -3,7 +3,7 @@ import { EmptyStat, GaugeRow, MetricGauge } from '@/components/dashboard';
 import {
   getDecisionSpendSummary,
   type DecisionSpendSummary,
-} from '@/services/decisionApi';
+} from '@/services/decision/evaluationApi';
 import { Loader2 } from 'lucide-react';
 
 const number = new Intl.NumberFormat();
@@ -61,14 +61,14 @@ export function DecisionAnalyticsSection({ fromDate, toDate }: DecisionAnalytics
     return (
       <div className="flex items-center justify-center py-4 px-[18px]">
         <Loader2 className="h-4 w-4 animate-spin text-steel-soft mr-2" />
-        <span className="font-body text-[13px] text-steel">Loading decision analytics…</span>
+        <span className="font-body text-ui-text text-steel">Loading decision analytics…</span>
       </div>
     );
   }
 
   if (!summary) {
     return (
-      <div className="px-[18px] py-4 font-body text-[13px] text-steel-soft">
+      <div className="px-[18px] py-4 font-body text-ui-text text-steel-soft">
         No decision data available in this period.
       </div>
     );
@@ -131,7 +131,7 @@ export function DecisionAnalyticsSection({ fromDate, toDate }: DecisionAnalytics
         )}
       </div>
 
-      <p className="border-t border-line px-[18px] py-2.5 font-body text-[12px] text-steel-soft">
+      <p className="border-t border-line px-[18px] py-2.5 font-body text-xs text-steel-soft">
         Decision spend metrics are read from aggregated call data over the selected period.
       </p>
     </div>

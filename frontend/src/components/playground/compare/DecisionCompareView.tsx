@@ -22,8 +22,11 @@ import {
   type DecisionModel,
   type RunDecisionResult,
   type DecisionAnswer,
-} from '@/services/decisionApi';
+} from '@/services/decision/decisionApi';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
+import { Label } from '@/components/ui/label';
+
+import { ResultColumn, MetricsComparison } from '@/components/playground/compare/CompareResults';
 
 interface DecisionCompareViewProps {
   running: boolean;
@@ -191,7 +194,7 @@ export function DecisionCompareView({ running }: DecisionCompareViewProps) {
 
           {/* Compare mode */}
           <div className="mb-4">
-            <label className="mb-2 block text-sm font-medium text-ink">Compare</label>
+            <Label className="mb-2 block text-sm font-medium text-ink">Compare</Label>
             <Tabs value={compareMode} onValueChange={(value) => setCompareMode(value as CompareMode)}>
               <TabsList className="grid w-full grid-cols-2">
                 <TabsTrigger value="deployments">Deployments</TabsTrigger>
@@ -209,7 +212,7 @@ export function DecisionCompareView({ running }: DecisionCompareViewProps) {
             <>
               {/* Model picker for deployment mode */}
               <div className="mb-4">
-                <label className="mb-2 block text-sm font-medium text-ink">Model</label>
+                <Label className="mb-2 block text-sm font-medium text-ink">Model</Label>
                 <Select value={selectedModelForDeploy} onValueChange={setSelectedModelForDeploy}>
                   <SelectTrigger>
                     <SelectValue />
@@ -227,7 +230,7 @@ export function DecisionCompareView({ running }: DecisionCompareViewProps) {
 
               {/* Deployment 1 */}
               <div className="mb-4">
-                <label className="mb-2 block text-sm font-medium text-ink">Deployment 1</label>
+                <Label className="mb-2 block text-sm font-medium text-ink">Deployment 1</Label>
                 <Select value={selectedDeployment1} onValueChange={setSelectedDeployment1}>
                   <SelectTrigger>
                     <SelectValue placeholder="Select first deployment…" />
@@ -245,7 +248,7 @@ export function DecisionCompareView({ running }: DecisionCompareViewProps) {
 
               {/* Deployment 2 */}
               <div className="mb-4">
-                <label className="mb-2 block text-sm font-medium text-ink">Deployment 2</label>
+                <Label className="mb-2 block text-sm font-medium text-ink">Deployment 2</Label>
                 <Select value={selectedDeployment2} onValueChange={setSelectedDeployment2}>
                   <SelectTrigger>
                     <SelectValue placeholder="Select second deployment…" />
@@ -265,7 +268,7 @@ export function DecisionCompareView({ running }: DecisionCompareViewProps) {
             <>
               {/* Model 1 for models mode */}
               <div className="mb-4">
-                <label className="mb-2 block text-sm font-medium text-ink">Model 1</label>
+                <Label className="mb-2 block text-sm font-medium text-ink">Model 1</Label>
                 <Select value={selectedModel1} onValueChange={setSelectedModel1}>
                   <SelectTrigger>
                     <SelectValue />
@@ -283,7 +286,7 @@ export function DecisionCompareView({ running }: DecisionCompareViewProps) {
 
               {/* Model 2 for models mode */}
               <div className="mb-4">
-                <label className="mb-2 block text-sm font-medium text-ink">Model 2</label>
+                <Label className="mb-2 block text-sm font-medium text-ink">Model 2</Label>
                 <Select value={selectedModel2} onValueChange={setSelectedModel2}>
                   <SelectTrigger>
                     <SelectValue />
@@ -305,7 +308,7 @@ export function DecisionCompareView({ running }: DecisionCompareViewProps) {
         {/* State editor */}
         <div className="rounded border border-line bg-panel p-4">
           <div className="mb-2 flex items-center justify-between">
-            <label className="text-sm font-medium text-ink">State</label>
+            <Label className="text-sm font-medium text-ink">State</Label>
             <div
               className={`font-mono text-xs ${
                 stateBytes > stateLimit ? 'text-status-critical' : 'text-steel-soft'
@@ -332,7 +335,7 @@ export function DecisionCompareView({ running }: DecisionCompareViewProps) {
 
         {/* Candidates */}
         <div className="rounded border border-line bg-panel p-4">
-          <label className="mb-2 block text-sm font-medium text-ink">Candidates</label>
+          <Label className="mb-2 block text-sm font-medium text-ink">Candidates</Label>
           <div className="mb-2 flex gap-2">
             <Input
               value={candidateInput}
@@ -415,145 +418,6 @@ export function DecisionCompareView({ running }: DecisionCompareViewProps) {
             )}
           </div>
         )}
-      </div>
-    </div>
-  );
-}
-
-interface ResultColumnProps {
-  result: RunDecisionResult;
-}
-
-function ResultColumn({ result }: ResultColumnProps) {
-  return (
-    <div className="space-y-3">
-      <div>
-        <div className="text-xs font-medium uppercase text-steel-soft">Status</div>
-        <Badge variant={result.status === 'success' ? 'default' : 'destructive'} className="text-xs">
-          {result.status}
-        </Badge>
-      </div>
-
-      {result.response && (
-        <>
-          {/* Answers summary */}
-          <div>
-            <div className="mb-1 text-xs font-medium uppercase text-steel-soft">Answers</div>
-            <div className="space-y-1">
-              {Object.entries(result.response.answers).map(([qid, answer]: [string, DecisionAnswer]) => (
-                <div key={qid} className="text-xs">
-                  <div className="font-mono text-ink">{qid}</div>
-                  <div className="flex items-center gap-1">
-                    <code className="text-xs text-steel">{String(answer.value)}</code>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Info className="h-3 w-3 text-steel-soft" />
-                      </TooltipTrigger>
-                      <TooltipContent>{(answer.confidence * 100).toFixed(0)}% confident</TooltipContent>
-                    </Tooltip>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Deployment info */}
-          {result.response.identity && (
-            <div>
-              <div className="mb-1 text-xs font-medium uppercase text-steel-soft">Deployment</div>
-              <div className="font-mono text-xs text-steel">{result.response.identity.deployment}</div>
-            </div>
-          )}
-
-          {/* Metrics */}
-          <div>
-            <div className="mb-1 text-xs font-medium uppercase text-steel-soft">Metrics</div>
-            <div className="space-y-1 font-mono text-xs">
-              <div className="flex justify-between">
-                <span className="text-steel-soft">Latency:</span>
-                <span className="text-ink">{result.response.latency_ms}ms</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-steel-soft">Tokens:</span>
-                <span className="text-ink">
-                  {(result.response.usage?.input_tokens || 0) + (result.response.usage?.output_tokens || 0)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-steel-soft">Cost:</span>
-                <span className="text-ink">${(result.response.usage?.cost || 0).toFixed(6)}</span>
-              </div>
-            </div>
-          </div>
-        </>
-      )}
-
-      {result.status !== 'success' && (
-        <Alert variant="destructive" className="mt-2">
-          <AlertCircle className="h-3 w-3" />
-          <AlertDescription className="text-xs">
-            {result.response?.error_code ? `Error: ${result.response.error_code}` : `Status: ${result.status}`}
-          </AlertDescription>
-        </Alert>
-      )}
-    </div>
-  );
-}
-
-interface MetricsComparisonProps {
-  result1: RunDecisionResult;
-  result2: RunDecisionResult;
-}
-
-function MetricsComparison({ result1, result2 }: MetricsComparisonProps) {
-  const latency1 = result1.response?.latency_ms || 0;
-  const latency2 = result2.response?.latency_ms || 0;
-  const tokens1 = (result1.response?.usage?.input_tokens || 0) + (result1.response?.usage?.output_tokens || 0);
-  const tokens2 = (result2.response?.usage?.input_tokens || 0) + (result2.response?.usage?.output_tokens || 0);
-  const cost1 = result1.response?.usage?.cost || 0;
-  const cost2 = result2.response?.usage?.cost || 0;
-
-  const getDelta = (val1: number, val2: number, isLower: boolean = true): string => {
-    if (val1 === val2) return '—';
-    const delta = ((val2 - val1) / val1 * 100).toFixed(0);
-    const sign = val2 > val1 ? '+' : '';
-    const isWorse = isLower ? val2 > val1 : val2 < val1;
-    return `${sign}${delta}% ${isWorse ? '⬆' : '⬇'}`;
-  };
-
-  return (
-    <div className="space-y-2 font-mono text-xs">
-      <div className="grid grid-cols-3 gap-2 rounded bg-canvas p-2">
-        <div className="text-steel-soft">Metric</div>
-        <div className="text-steel-soft">Left</div>
-        <div className="text-steel-soft">Right</div>
-      </div>
-
-      <div className="grid grid-cols-3 gap-2 border-t border-line pt-2">
-        <div className="text-steel-soft">Latency (ms)</div>
-        <div className="text-ink">{latency1}</div>
-        <div className="text-ink">
-          {latency2}
-          <div className="text-xs text-steel-soft">{getDelta(latency1, latency2, true)}</div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-3 gap-2">
-        <div className="text-steel-soft">Tokens</div>
-        <div className="text-ink">{tokens1}</div>
-        <div className="text-ink">
-          {tokens2}
-          <div className="text-xs text-steel-soft">{getDelta(tokens1, tokens2, true)}</div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-3 gap-2">
-        <div className="text-steel-soft">Cost</div>
-        <div className="text-ink">${cost1.toFixed(6)}</div>
-        <div className="text-ink">
-          ${cost2.toFixed(6)}
-          <div className="text-xs text-steel-soft">{getDelta(cost1, cost2, true)}</div>
-        </div>
       </div>
     </div>
   );

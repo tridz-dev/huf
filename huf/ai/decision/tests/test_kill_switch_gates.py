@@ -50,3 +50,21 @@ class TestDecideToolKillSwitch(unittest.TestCase):
 		):
 			self.assertIsNone(decide_tool_module.build_decide_tool(mock.Mock(name="agent")))
 			bindings.assert_not_called()
+
+
+class TestReplayKillSwitch(unittest.TestCase):
+	def test_replay_policy_off_throws_without_replaying(self):
+		from huf.ai.decision import evaluation
+		from huf.ai.decision.api import evaluation as evaluation_api
+
+		with (
+			mock.patch.object(evaluation_api, "require_capability"),
+			mock.patch.object(evaluation_api, "is_runtime_enabled", return_value=False),
+			mock.patch.object(evaluation_api, "_", side_effect=lambda m: m),
+			mock.patch.object(evaluation_api.frappe, "throw", side_effect=frappe.ValidationError) as throw,
+			mock.patch.object(evaluation, "replay_policy") as replay,
+		):
+			with self.assertRaises(frappe.ValidationError):
+				evaluation_api.replay_policy("dc", "dpv")
+			self.assertIn("Turn on the Decision Runtime", throw.call_args[0][0])
+			replay.assert_not_called()

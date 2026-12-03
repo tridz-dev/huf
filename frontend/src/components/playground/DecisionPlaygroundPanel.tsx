@@ -22,7 +22,7 @@ import {
   newPolicyDefinition,
   type PolicyDefinition,
 } from '@/components/decision/QuestionBuilder';
-import { DecisionCompareView } from '@/components/playground/DecisionCompareView';
+import { DecisionCompareView } from '@/components/playground/compare/DecisionCompareView';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { RuntimeDisabledBanner } from '@/components/decision/RuntimeDisabledBanner';
 import { usePermissions } from '@/contexts/PermissionsContext';

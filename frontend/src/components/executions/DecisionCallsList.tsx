@@ -33,6 +33,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { HelperText } from '@/components/decision/HelperText';
+import { Label } from '@/components/ui/label';
 
 const RIGHT_ALIGNED_COLUMNS = new Set(['confidence', 'latency_ms', 'cost']);
 
@@ -293,7 +294,7 @@ export function DecisionCallsList() {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 p-3 bg-paper rounded-lg border border-line">
             {/* Surface filter */}
             <div>
-              <label className="text-xs text-steel-soft mb-1 block">Surface</label>
+              <Label className="text-xs text-steel-soft mb-1 block">Surface</Label>
               <Input
                 placeholder="e.g. Tool Selection"
                 value={(filters.surface as string) || ''}
@@ -303,13 +304,13 @@ export function DecisionCallsList() {
                     surface: e.target.value || undefined,
                   }))
                 }
-                className="h-8 text-xs"
+                size="sm" className="text-xs"
               />
             </div>
 
             {/* Policy filter */}
             <div>
-              <label className="text-xs text-steel-soft mb-1 block">Policy</label>
+              <Label className="text-xs text-steel-soft mb-1 block">Policy</Label>
               <Input
                 placeholder="Policy name"
                 value={(filters.policy as string) || ''}
@@ -319,13 +320,13 @@ export function DecisionCallsList() {
                     policy: e.target.value || undefined,
                   }))
                 }
-                className="h-8 text-xs"
+                size="sm" className="text-xs"
               />
             </div>
 
             {/* Policy Version filter */}
             <div>
-              <label className="text-xs text-steel-soft mb-1 block">Version</label>
+              <Label className="text-xs text-steel-soft mb-1 block">Version</Label>
               <Input
                 placeholder="Version"
                 value={(filters.policy_version as string) || ''}
@@ -335,13 +336,13 @@ export function DecisionCallsList() {
                     policy_version: e.target.value || undefined,
                   }))
                 }
-                className="h-8 text-xs"
+                size="sm" className="text-xs"
               />
             </div>
 
             {/* Mode filter */}
             <div>
-              <label className="text-xs text-steel-soft mb-1 block">Mode</label>
+              <Label className="text-xs text-steel-soft mb-1 block">Mode</Label>
               <Select
                 value={(filters.mode as string) || ''}
                 onValueChange={(value) =>
@@ -351,7 +352,7 @@ export function DecisionCallsList() {
                   }))
                 }
               >
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger size="sm" className="text-xs">
                   <SelectValue placeholder="All modes" />
                 </SelectTrigger>
                 <SelectContent>
@@ -366,7 +367,7 @@ export function DecisionCallsList() {
 
             {/* Status filter */}
             <div>
-              <label className="text-xs text-steel-soft mb-1 block">Status</label>
+              <Label className="text-xs text-steel-soft mb-1 block">Status</Label>
               <Select
                 value={(filters.status as string) || ''}
                 onValueChange={(value) =>
@@ -376,7 +377,7 @@ export function DecisionCallsList() {
                   }))
                 }
               >
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger size="sm" className="text-xs">
                   <SelectValue placeholder="All statuses" />
                 </SelectTrigger>
                 <SelectContent>
@@ -390,7 +391,7 @@ export function DecisionCallsList() {
 
             {/* Agent filter */}
             <div>
-              <label className="text-xs text-steel-soft mb-1 block">Agent</label>
+              <Label className="text-xs text-steel-soft mb-1 block">Agent</Label>
               <Input
                 placeholder="Agent name"
                 value={(filters.agent as string) || ''}
@@ -400,7 +401,7 @@ export function DecisionCallsList() {
                     agent: e.target.value || undefined,
                   }))
                 }
-                className="h-8 text-xs"
+                size="sm" className="text-xs"
               />
             </div>
           </div>

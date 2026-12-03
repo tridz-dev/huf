@@ -5,9 +5,11 @@ from __future__ import annotations
 from typing import Any
 
 import frappe
+from frappe import _
 
 from huf.ai.decision.api.common import _is_admin, _json_arg, require_capability
 from huf.ai.decision.api.run import _serialize_service_result
+from huf.ai.decision.service import is_runtime_enabled
 
 
 # -- Evaluation (T10.01, huf.ai.decision.evaluation) ----------------------------------------
@@ -184,6 +186,9 @@ def replay_policy(
 		ValueError: propagated from ``service.run_policy`` for any other bad call shape.
 	"""
 	require_capability("decision.run")
+
+	if not is_runtime_enabled():
+		frappe.throw(_("Turn on the Decision Runtime in Agent Settings to replay a decision."))
 
 	from huf.ai.decision import evaluation
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 import frappe
+from huf.ai.decision.api.common import require_capability
 from frappe.utils import add_to_date, get_datetime, now_datetime, convert_utc_to_system_timezone
 
 
@@ -117,6 +118,8 @@ def get_decision_spend_summary(
 			}
 		}
 	"""
+	require_capability("decision.run")
+
 	# Validate parameters
 	if group_by not in VALID_GROUP_BY:
 		frappe.throw(f"group_by must be one of: {', '.join(sorted(VALID_GROUP_BY))}")
@@ -285,6 +288,8 @@ def get_decision_spend_timeseries(
 			}
 		}
 	"""
+	require_capability("decision.run")
+
 	# Validate parameters
 	if bucket not in VALID_BUCKETS:
 		frappe.throw(f"bucket must be one of: {', '.join(sorted(VALID_BUCKETS))}")

@@ -67,6 +67,7 @@ def export_decision_policy_to_seed(policy_name: str) -> dict:
     they are site-specific and are not part of the policy document.
     """
     doc = frappe.get_doc("Decision Policy", policy_name)
+    doc.check_permission("read")
     skip_fields = [
         "name", "creation", "modified", "modified_by", "owner",
         "docstatus", "idx", "source_app", "source_file",
