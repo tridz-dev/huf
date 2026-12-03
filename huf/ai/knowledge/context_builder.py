@@ -100,7 +100,6 @@ def build_knowledge_context(
 			"context_text": "",
 			"sources_used": [],
 			"chunks_used": [],
-			"rag_filter_hint": None,
 		}
 	
 	all_chunks = []
@@ -169,7 +168,6 @@ def build_knowledge_context(
 			"sources_used": [],
 			"chunks_used": [],
 			"skipped_sources": skipped_sources,
-			"rag_filter_hint": None,
 		}
 
 	# Apply RAG Filter decision (T8.02)
