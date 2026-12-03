@@ -23,18 +23,26 @@
   "blocking",
   "header_section",
   "http_headers",
+  "auth_profile",
   "section_break_ajuk",
   "required_permission",
   "is_read_only",
   "allowed_for_guest",
   "requires_confirmation",
+  "required_roles",
+  "is_outbound",
+  "confirmation_summary_path",
   "parameters_section",
   "parameters",
   "params",
   "function_definition",
+  "http_method",
+  "http_path_template",
+  "http_operation_def",
   "seeding_metadata_section",
   "source_app",
-  "source_file"
+  "source_file",
+  "seed_snapshot"
  ],
  "fields": [
   {
@@ -59,7 +67,7 @@
    "fieldname": "types",
    "fieldtype": "Select",
    "label": "Types",
-   "options": "\nGet Document\nGet Multiple Documents\nGet List\nCreate Document\nCreate Multiple Documents\nUpdate Document\nUpdate Multiple Documents\nDelete Document\nDelete Multiple Documents\nSubmit Document\nCancel Document\nGet Amended Document\nCustom Function\nApp Provided\nAttach File to Document\nSend Email\nGet Report Result\nGet Value\nSet Value\nGET\nPOST\nRun Agent\nClient Side Tool\nGet Conversation Data\nSet Conversation Data\nLoad Conversation Data\nPerplexity Search\nCode Execution\nSave Memory Record\nSearch Memory Records\nGet Memory Record\nArchive Memory Record\nPromote Memory to Knowledge"
+   "options": "\nGet Document\nGet Multiple Documents\nGet List\nCreate Document\nCreate Multiple Documents\nUpdate Document\nUpdate Multiple Documents\nDelete Document\nDelete Multiple Documents\nSubmit Document\nCancel Document\nGet Amended Document\nCustom Function\nApp Provided\nAttach File to Document\nSend Email\nGet Report Result\nGet Value\nSet Value\nGET\nPOST\nRun Agent\nClient Side Tool\nGet Conversation Data\nSet Conversation Data\nLoad Conversation Data\nPerplexity Search\nCode Execution\nSave Memory Record\nSearch Memory Records\nGet Memory Record\nArchive Memory Record\nPromote Memory to Knowledge\nHTTP Operation"
   },
   {
    "depends_on": "eval: [\n  'Get Document',\n  'Get Multiple Documents',\n  'Get List',\n  'Create Document',\n  'Create Multiple Documents',\n  'Update Document',\n  'Update Multiple Documents',\n  'Delete Document',\n  'Delete Multiple Documents',\n  'Submit Document',\n  'Cancel Document',\n  'Get Amended Document',\n  'Attach File to Document',\n  'Send Email',\n  'Get Report Result',\n  'Get Value',\n  'Set Value'\n].includes(doc.types)",
@@ -127,6 +135,29 @@
    "read_only": 1
   },
   {
+   "fieldname": "http_method",
+   "fieldtype": "Select",
+   "label": "HTTP Method",
+   "options": "\nGET\nPOST\nPUT\nPATCH\nDELETE",
+   "depends_on": "eval:doc.types == 'HTTP Operation'",
+   "mandatory_depends_on": "eval:doc.types == 'HTTP Operation'"
+  },
+  {
+   "fieldname": "http_path_template",
+   "fieldtype": "Data",
+   "label": "Path Template",
+   "description": "Path appended to Base URL, e.g. /pets/{petId}",
+   "depends_on": "eval:doc.types == 'HTTP Operation'",
+   "mandatory_depends_on": "eval:doc.types == 'HTTP Operation'"
+  },
+  {
+   "fieldname": "http_operation_def",
+   "fieldtype": "JSON",
+   "label": "HTTP Operation Definition",
+   "description": "Parameter locations, body type and input schema. Never put secrets here.",
+   "depends_on": "eval:doc.types == 'HTTP Operation'"
+  },
+  {
    "depends_on": "eval: doc.types == \"Custom Function\" ||  doc.types == \"App Provided\";",
    "fieldname": "function_path",
    "fieldtype": "Data",
@@ -154,7 +185,7 @@
    "label": "Service"
   },
   {
-   "depends_on": "eval:doc.types == 'GET' || doc.types == 'POST'",
+   "depends_on": "eval:doc.types == 'GET' || doc.types == 'POST' || doc.types == 'HTTP Operation'",
    "description": "Optional base URL that will be prefixed to the URL provided by the agent",
    "fieldname": "base_url",
    "fieldtype": "Data",
@@ -165,6 +196,13 @@
    "fieldtype": "Table",
    "label": "HTTP Headers",
    "options": "Agent Tool HTTP Header"
+  },
+  {
+   "description": "Reusable, origin-bound credential. Sent only to the profile's base URL origin.",
+   "fieldname": "auth_profile",
+   "fieldtype": "Link",
+   "label": "HTTP Auth Profile",
+   "options": "HTTP Auth Profile"
   },
   {
    "depends_on": "eval:doc.types == 'GET' || doc.types == 'POST'",
@@ -223,12 +261,38 @@
    "label": "Source File",
    "read_only": 1,
    "hidden": 1
+  },
+  {
+   "fieldname": "required_roles",
+   "fieldtype": "Small Text",
+   "label": "Required Roles",
+   "description": "Comma or newline separated Role names. If set, only users holding at least one of these roles may use this tool (never allowed for Guest). Enforced when tools are loaded and again at call time."
+  },
+  {
+   "default": "0",
+   "fieldname": "is_outbound",
+   "fieldtype": "Check",
+   "label": "Is Outbound",
+   "description": "Tool sends data/messages outside the system. With no Required Roles it fails closed (System Manager only)."
+  },
+  {
+   "fieldname": "confirmation_summary_path",
+   "fieldtype": "Data",
+   "label": "Confirmation Summary Path",
+   "description": "Optional dotted path to fn(args, user) -> {action, recipient_count, template, channel, sample} used to build the confirmation card. Outbound tools whose recipient_count cannot be resolved are refused (fail closed)."
+  },
+  {
+   "fieldname": "seed_snapshot",
+   "fieldtype": "Long Text",
+   "label": "Seed Snapshot",
+   "read_only": 1,
+   "hidden": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-08-01 10:00:00.000000",
+ "modified": "2026-12-02 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Agent Tool Function",

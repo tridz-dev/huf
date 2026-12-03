@@ -1,0 +1,115 @@
+{
+ "actions": [],
+ "autoname": "field:parent_id",
+ "creation": "2026-12-02 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "knowledge_source",
+  "knowledge_input",
+  "parent_id",
+  "parent_index",
+  "char_start",
+  "char_end",
+  "page_start",
+  "page_end",
+  "text"
+ ],
+ "fields": [
+  {
+   "fieldname": "knowledge_source",
+   "fieldtype": "Data",
+   "label": "Knowledge Source",
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1,
+   "description": "Plain name (not a Link) so deleting the source/input is never blocked by link checks; cleaned up by delete hooks."
+  },
+  {
+   "fieldname": "knowledge_input",
+   "fieldtype": "Data",
+   "label": "Knowledge Input",
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1,
+   "description": "Plain name (not a Link) so deleting the source/input is never blocked by link checks; cleaned up by delete hooks."
+  },
+  {
+   "fieldname": "parent_id",
+   "fieldtype": "Data",
+   "label": "Parent ID",
+   "reqd": 1,
+   "unique": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "parent_index",
+   "fieldtype": "Int",
+   "label": "Parent Index",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "char_start",
+   "fieldtype": "Int",
+   "label": "Char Start"
+  },
+  {
+   "fieldname": "char_end",
+   "fieldtype": "Int",
+   "label": "Char End"
+  },
+  {
+   "fieldname": "page_start",
+   "fieldtype": "Int",
+   "label": "Page Start"
+  },
+  {
+   "fieldname": "page_end",
+   "fieldtype": "Int",
+   "label": "Page End"
+  },
+  {
+   "fieldname": "text",
+   "fieldtype": "Long Text",
+   "label": "Text"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-02 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "Knowledge Parent Chunk",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "create": 1,
+   "write": 1,
+   "delete": 1
+  },
+  {
+   "role": "Huf Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "create": 1,
+   "write": 1,
+   "delete": 1
+  },
+  {
+   "role": "Huf User",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "indexes": []
+}

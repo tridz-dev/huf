@@ -87,25 +87,28 @@ def _gateway(**kw):
 
 
 class TestIngestOrder(unittest.TestCase):
-	def _run(self, context, *, limited="", consent=None, admitted=(True, ""), route_status="Queued"):
+	def _run(
+		self, context, *, limited="", consent=None, admitted=(True, ""), route_status="Queued", reply_return=None, stored_raw=None, pre=None
+	):
 		event = MagicMock()
 		event.name = "GE-NEW"
 		order = MagicMock()
 		order.consent.return_value = consent
 		order.admission.return_value = admitted
 		order.rate.return_value = limited
-		order.reply = MagicMock()
+		order.reply = MagicMock(return_value=reply_return)
 		self.event, self.order = event, order
 
 		def get_doc(arg, *a, **k):
 			return _gateway() if arg == "Gateway" else event
 
 		def get_value(doctype, filters, fieldname=None, *a, **k):
-			return None
+			return stored_raw if fieldname == "raw_payload" else None
 
 		with patch.object(gateway_service, "frappe") as fr, patch.object(
 			gateway_service, "_idempotency_key", side_effect=lambda g, e: "orig-key" if e == ORIGINAL else "new-key"
-		), patch.object(gateway_service, "_handle_consent_event", order.consent), patch.object(
+		), patch("huf.ai.channels.pipeline.run_pre_route", return_value=pre), patch.object(
+			gateway_service, "_handle_consent_event", order.consent), patch.object(
 			gateway_service, "_admission", order.admission
 		), patch.object(gateway_service, "_sender_rate_limit_reason", order.rate), patch.object(
 			gateway_service, "_send_plain_reply", order.reply
@@ -114,6 +117,7 @@ class TestIngestOrder(unittest.TestCase):
 		):
 			fr.get_doc.side_effect = get_doc
 			fr.db.get_value.side_effect = get_value
+			fr.get_all.return_value = []  # no earlier unsupported reply to this sender in 24h
 			self.fr = fr
 			return gateway_service.ingest_gateway_event(
 				"GW", "wamid.NEW", context, verified_sender=True, raw_payload={"x": 1}
@@ -229,3 +233,33 @@ class TestIngestOrder(unittest.TestCase):
 		result = self._run({"sender_id": "1", "kind": "unsupported", "message_text": "x"}, admitted=(False, "no"))
 		self.assertEqual(result["status"], "Rejected")
 		self.order.reply.assert_not_called()
+
+
+class TestReplyStatusAndFlowNote(TestIngestOrder):
+	"""C3: the unsupported fixed reply records reply_status/id; a flow response drop gets an honest note."""
+
+	def test_unsupported_reply_records_sent_status_and_wamid(self):
+		with patch.object(gateway_service, "_record_reply_sent") as rec:
+			self._run({"sender_id": "1", "kind": "unsupported", "message_text": "x"}, reply_return=SimpleNamespace(provider_message_id="wamid.OUT"))
+		rec.assert_called_once()
+		self.assertEqual(rec.call_args.args[1], "wamid.OUT")
+
+	def test_unsupported_reply_failure_marks_failed(self):
+		with patch.object(gateway_service, "_record_reply_sent") as rec:
+			self._run({"sender_id": "1", "kind": "unsupported", "message_text": "x"}, reply_return=None)
+		rec.assert_not_called()
+		self.event.db_set.assert_any_call("reply_status", "failed", update_modified=False)
+
+	def test_flow_response_drop_note_is_flow_response_recorded(self):
+		from huf.ai.channels.pipeline import Decision
+
+		raw = json.dumps({"message": {"interactive": {"type": "nfm_reply", "nfm_reply": {"name": "flow"}}}})
+		self._run({"sender_id": "1", "kind": "message", "message_text": "hi"}, stored_raw=raw, pre=Decision("drop", {"reason": "g:IDENTITY_NOT_VERIFIED"}))
+		self.assertEqual(self.event.db_set.call_args.args[0]["error_message"], "flow_response_recorded")
+
+	def test_plain_message_drop_keeps_reason_note(self):
+		from huf.ai.channels.pipeline import Decision
+
+		raw = json.dumps({"message": {"type": "text"}})
+		self._run({"sender_id": "1", "kind": "message", "message_text": "hi"}, stored_raw=raw, pre=Decision("drop", {"reason": "g:IDENTITY_NOT_VERIFIED"}))
+		self.assertEqual(self.event.db_set.call_args.args[0]["error_message"], "pre_route_drop: g:IDENTITY_NOT_VERIFIED")

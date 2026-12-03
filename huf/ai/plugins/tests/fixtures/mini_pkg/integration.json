@@ -1,0 +1,10 @@
+{
+  "service": "minitracker",
+  "title": "Mini Tracker",
+  "category": "Project Management",
+  "openapi": "spec.json",
+  "base_url": "https://api.minitracker.example.com/v1",
+  "auth_template": {"scheme": "Bearer"},
+  "include_operations": ["listissues", "createissue", "deleteissue", "searchissues"],
+  "risk_overrides": {"searchissues": "read"}
+}

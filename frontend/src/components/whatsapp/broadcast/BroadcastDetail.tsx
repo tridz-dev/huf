@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { copyText } from '@/lib/clipboard';
+import { failureDetail, failureDetailsText, reasonText, recipientStatusLabel } from './plainText';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -8,7 +10,7 @@ import { Field } from '@/components/ui/field';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { errorText, type WhatsAppResult } from '@/services/whatsappApi';
-import { cancelBroadcast, deleteBroadcast, getBroadcast, listBroadcastRecipients, pauseBroadcast, removeBroadcastRecipient, resumeBroadcast, type Broadcast, type BroadcastRecipient } from './broadcastApi';
+import { cancelBroadcast, deleteBroadcast, getBroadcast, listBroadcastRecipients, pauseBroadcast, removeBroadcastRecipient, resumeBroadcast, retryFailedRecipients, unscheduleBroadcast, type Broadcast, type BroadcastRecipient } from './broadcastApi';
 import { LoadError } from '../BridgeUnavailable';
 import { COUNT_KEYS, isActive, POLL_MS, progressPercent } from './broadcastModel';
 import { useBroadcastRealtime, type BroadcastProgress } from './useBroadcastRealtime';
@@ -70,6 +72,14 @@ export function BroadcastDetail({ name, onBack }: { name: string; onBack: () => 
     await load();
   };
 
+  const retry = async () => {
+    setBusy(true);
+    const res = await retryFailedRecipients(name);
+    setBusy(false);
+    if (res.success) toast.success(`Created a draft with ${res.added ?? 0} recipients to retry: ${res.broadcast ?? ''}`);
+    else toast.error(errorText(res));
+  };
+
   const remove = async (r: BroadcastRecipient) => {
     setBusy(true);
     const res = await removeBroadcastRecipient(name, r.recipient);
@@ -98,10 +108,10 @@ export function BroadcastDetail({ name, onBack }: { name: string; onBack: () => 
         <h2 className="text-base font-semibold text-ink">{b.title || b.name}</h2>
         <Badge variant="outline">{b.status}</Badge>
         {b.send_via === 'marketing_messages' ? <Badge variant="secondary">Marketing Messages API</Badge> : <Badge variant="outline">Cloud API</Badge>}
-        {b.pause_reason ? <span className="text-xs text-steel">Paused: {b.pause_reason}</span> : null}
+        {b.pause_reason ? <span className="text-xs text-steel">Paused: {reasonText(b.pause_reason)}</span> : null}
         {active ? (
           <span className="ml-auto flex items-center gap-1 text-xs text-steel" role="status" aria-label={live ? 'Live updates' : 'Updating by polling'}>
-            <span aria-hidden className={`inline-block size-2 rounded-full ${live ? 'bg-green-500' : 'bg-muted-foreground'}`} />
+            <span aria-hidden className={`inline-block size-2 rounded-full ${live ? 'bg-good' : 'bg-muted-foreground'}`} />
             {live ? 'Live' : 'Polling'}
           </span>
         ) : null}
@@ -127,7 +137,16 @@ export function BroadcastDetail({ name, onBack }: { name: string; onBack: () => 
           <Button variant="outline" disabled={busy} onClick={() => act(pauseBroadcast, 'Broadcast paused')}>Pause</Button>
         ) : null}
         {b.status === 'Paused' ? <Button disabled={busy} onClick={() => act(resumeBroadcast, 'Broadcast resumed')}>Resume</Button> : null}
-        {['Running', 'Queued', 'Paused', 'Draft'].includes(b.status) ? (
+        {b.status === 'Scheduled' ? (
+          <>
+            <span className="self-center text-sm text-ink">Scheduled for {b.scheduled_at ?? ''} (site time)</span>
+            <Button variant="outline" disabled={busy} onClick={() => act(unscheduleBroadcast, 'Broadcast unscheduled')}>Unschedule</Button>
+          </>
+        ) : null}
+        {b.failed > 0 && ['Completed', 'Cancelled', 'Paused', 'Failed'].includes(b.status) ? (
+          <Button variant="outline" disabled={busy} onClick={() => void retry()}>Retry failed ({b.failed})</Button>
+        ) : null}
+        {['Running', 'Queued', 'Paused', 'Draft', 'Scheduled'].includes(b.status) ? (
           confirmCancel ? (
             <span className="flex items-center gap-2" role="group" aria-label="Confirm cancel">
               <span className="text-sm">Cancel this broadcast? Unsent messages will be skipped.</span>
@@ -167,17 +186,16 @@ export function BroadcastDetail({ name, onBack }: { name: string; onBack: () => 
       </Field>
       <Table aria-label="Recipients">
         <TableHeader>
-          <TableRow><TableHead>Recipient</TableHead><TableHead>Status</TableHead><TableHead>Error code</TableHead><TableHead>Detail</TableHead>{b.status === 'Draft' ? <TableHead><span className="sr-only">Actions</span></TableHead> : null}</TableRow>
+          <TableRow><TableHead>Recipient</TableHead><TableHead>Status</TableHead><TableHead>Detail</TableHead>{b.status === 'Draft' ? <TableHead><span className="sr-only">Actions</span></TableHead> : null}</TableRow>
         </TableHeader>
         <TableBody>
           {rows.length === 0 ? (
-            <TableRow><TableCell colSpan={b.status === 'Draft' ? 5 : 4} className="text-center text-steel">No recipients</TableCell></TableRow>
+            <TableRow><TableCell colSpan={b.status === 'Draft' ? 4 : 3} className="text-center text-steel">No recipients</TableCell></TableRow>
           ) : rows.map((r) => (
             <TableRow key={r.name}>
               <TableCell>{r.recipient}</TableCell>
-              <TableCell>{r.status}</TableCell>
-              <TableCell>{r.error_code ?? ''}</TableCell>
-              <TableCell>{r.error_message || r.skip_reason || ''}</TableCell>
+              <TableCell>{recipientStatusLabel(r.status)}</TableCell>
+              <TableCell>{failureDetail(r.error_message, r.error_code) || reasonText(r.skip_reason)}{r.error_code || r.error_message ? <FailureDetails r={r} /> : null}</TableCell>
               {b.status === 'Draft' ? (
                 <TableCell className="text-right">
                   <Button variant="ghost" size="sm" disabled={busy} aria-label={`Remove ${r.recipient}`} onClick={() => void remove(r)}>Remove</Button>
@@ -191,5 +209,19 @@ export function BroadcastDetail({ name, onBack }: { name: string; onBack: () => 
         <Button variant="outline" onClick={() => setLimit((n) => n + PAGE)}>Show more</Button>
       ) : null}
     </section>
+  );
+}
+
+/** Small disclosure on a failed row: the WhatsApp error code and message, with a copy button for support. */
+function FailureDetails({ r }: { r: BroadcastRecipient }) {
+  return (
+    <details className="mt-1 text-xs text-steel">
+      <summary className="cursor-pointer">Details</summary>
+      <div className="mt-1 space-y-1">
+        {r.error_code ? <p>WhatsApp error code {r.error_code}</p> : null}
+        {r.error_message ? <p>{r.error_message}</p> : null}
+        <Button variant="outline" size="sm" onClick={() => void copyText(failureDetailsText(r)).then((ok) => (ok ? toast.success('Details copied') : toast.error('Could not copy')))}>Copy details</Button>
+      </div>
+    </details>
   );
 }

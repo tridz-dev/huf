@@ -7,7 +7,6 @@ does not expose a guest endpoint: each adapter owns its verification contract.
 
 from __future__ import annotations
 
-import hashlib
 import inspect
 import json
 import os
@@ -25,7 +24,7 @@ from frappe.utils import add_to_date, get_datetime, now_datetime
 
 from huf.ai.whatsapp import outbound_policy as policy
 from huf.ai.gateway_adapters import provider_hooks
-from huf.ai.gateway_adapters.provider_ids import provider_to_service_id
+from huf.ai.whatsapp.gateway_hooks import fire_hook
 from huf.ai.gateways.identity_policy import IDENTITY_REQUIRED_PROVIDERS, is_identity_required  # noqa: F401
 
 
@@ -39,28 +38,6 @@ MATCH_CONTEXT_KEY = {
 }
 
 _FALLBACK_REPLY_WINDOW_SECONDS = 600
-
-
-def _agent_run_failure(result) -> tuple[str, str] | None:
-    """Return ``(error_code, short_reason)`` when an agent run did not produce a sendable reply.
-
-    A failed run (``success`` False / ``error`` set), a non-dict result or an empty response
-    must never reach the customer. ``error_code`` is ``provider_<kind>`` when the provider
-    failure was classified, otherwise ``agent_run_failed``.
-    """
-    if not isinstance(result, dict):
-        return "agent_run_failed", "The agent run returned no result."
-    if result.get("success") is False or (result.get("error") and not result.get("response")):
-        kind = str(result.get("error_kind") or "")
-        code = f"provider_{kind}" if kind and kind != "unknown" else "agent_run_failed"
-        reason = _redact_error_text(str(result.get("error") or "The agent run failed."))
-        return code, reason
-    response = result.get("response")
-    if (not response or not str(response).strip()) and result.get("delivered_reply"):
-        return None  # a send tool already delivered a message to the chat; an empty final text is fine
-    if not response or not str(response).strip():
-        return "agent_run_failed", "Gateway agent run completed without a text response."
-    return None
 
 
 def _gateway_fallback_reply_text(gateway) -> str:
@@ -83,11 +60,8 @@ def _gateway_fallback_reply_text(gateway) -> str:
     return ""
 
 
+from huf.ai.gateway_core.event_helpers import _conversation_race_errors, _flow_trigger_payload, _idempotency_key, _lang_code
 from huf.ai.gateway_core.fallback_texts import _FALLBACK_TEXTS, ATTACHMENT_UNAVAILABLE_NOTE  # noqa: F401
-
-
-def _lang_code(value: Any) -> str:
-    return str(value or "").strip().replace("-", "_").split("_")[0].lower()
 
 
 def _contact_language(event) -> str:
@@ -196,11 +170,6 @@ def _call_instructions_hook(hook, gateway) -> str | None:
 		return None
 
 
-def _idempotency_key(gateway_name: str, provider_event_id: str) -> str:
-    value = f"{gateway_name}:{provider_event_id}".encode()
-    return hashlib.sha256(value).hexdigest()
-
-
 # GW-07: a provider outbound call's HTTPError can carry the request URL
 # verbatim in its string representation (e.g. Telegram's
 # ``https://api.telegram.org/bot<TOKEN>/sendMessage`` scheme), and several
@@ -220,6 +189,45 @@ def _record_reply_sent(event, provider_message_id) -> None:
             )
     except Exception:
         pass
+    _track_conversation_outbound(event)
+
+
+def _track_conversation_inbound(gateway_doc, event, context) -> None:
+    """Upsert the Channel Conversation for an inbound event (WhatsApp/Telegram/Slack/Teams). Never raises."""
+    try:
+        from huf.ai.channels import conversation as conv
+
+        channel = conv.channel_for_provider(gateway_doc.provider)
+        if not channel:
+            return
+        doc = conv.get_or_create_conversation(
+            gateway_doc.name, str(context.get("sender_id") or ""), channel=channel,
+            contact_name=str(context.get("sender_name") or "") or None,
+        )
+        if not doc:
+            return
+        conv.touch_inbound(doc, preview=context.get("message_text"))
+        event.db_set("channel_conversation", doc.name, update_modified=False)
+    except Exception:
+        try:
+            frappe.log_error(title="Channel Conversation inbound upsert failed")
+        except Exception:
+            pass  # tracking must never raise into ingest, even if logging itself fails
+
+
+def _track_conversation_outbound(event) -> None:
+    """Stamp last_outbound_at on the event's Channel Conversation. Never raises."""
+    try:
+        name = getattr(event, "channel_conversation", None)
+        if name and isinstance(name, str):
+            from huf.ai.channels import conversation as conv
+
+            conv.touch_outbound(name)
+    except Exception:
+        try:
+            frappe.log_error(title="Channel Conversation outbound upsert failed")
+        except Exception:
+            pass  # tracking must never raise into ingest, even if logging itself fails
 
 
 
@@ -239,21 +247,6 @@ def _monotonic() -> float:
 def _sleep(seconds: float) -> None:
     if seconds > 0:
         time.sleep(seconds)
-
-
-def _outbound_rate_cap(provider: str | None) -> float | None:
-    """Resolve the declared outbound rate cap for a Gateway's provider without
-    instantiating its adapter (capabilities is a class-level attribute, so no
-    credentials are needed just to read the declared limit)."""
-    if not provider:
-        return None
-    try:
-        from huf.ai.gateway_webhook import _adapter_class_for_provider
-
-        adapter_cls = _adapter_class_for_provider(provider)
-        return adapter_cls.capabilities.max_outbound_messages_per_second
-    except Exception:
-        return None
 
 
 def _throttle_outbound_send(gateway_name: str, max_per_second: float | None) -> None:
@@ -312,12 +305,12 @@ def _normalize_sender_for_provider(provider: str | None, entry_type: str, extern
 
 # Names re-imported below from huf.ai.gateway_core.* stay importable here on purpose: tests and callers
 # patch/read them as ``huf.ai.gateway_service.<name>``. Do not prune the noqa re-exports.
-from huf.ai.gateway_core.media import _MEDIA_SAFE_NAME, _MIME_EXTENSIONS, _media_file_name  # noqa: F401
+from huf.ai.gateway_core.media import _MEDIA_SAFE_NAME, _MIME_EXTENSIONS, _media_file_name, save_event_media  # noqa: F401
 
 def _save_event_media(event, gateway) -> list[str]:
-    """Provider ``media_save`` hook; no hook = no inbound media is saved."""
+    """Provider ``media_save`` hook; no hook = no inbound media is saved. Reuse rules: ``gateway_core.media``."""
     hook = provider_hooks.get(gateway.provider, "media_save")
-    return hook(event, gateway) if hook is not None else []
+    return [] if hook is None else save_event_media(event, gateway, hook, frappe)
 
 
 from huf.ai.gateway_core.media import _describe_attachments  # noqa: F401
@@ -516,6 +509,16 @@ def _raw_bsuid(raw: Any) -> str:
     return str(raw.get("bsuid") or "") if isinstance(raw, dict) else ""
 
 
+def _raw_identity_change(raw: Any) -> dict:
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return {}
+    change = raw.get("identity_change") if isinstance(raw, dict) else None
+    return change if isinstance(change, dict) else {}
+
+
 def _linked_sender_ids(gateway_name: str, provider: str | None, sender: str) -> list[str]:
     """The normalised sender id plus the other WhatsApp id (phone <-> BSUID) seen with it on an event."""
     primary = _normalize_sender_for_provider(provider, "Sender", sender)
@@ -534,20 +537,57 @@ def _whatsapp_linked_sender_ids(gateway_name: str, primary: str, provider: str) 
         filters = {"gateway": gateway_name, "raw_payload": ["like", f"%{primary}%"]}
     else:
         filters = {"gateway": gateway_name, "sender_id": primary, "raw_payload": ["like", "%bsuid%"]}
-    rows = frappe.get_all(
-        "Gateway Event", filters=filters, fields=["sender_id", "raw_payload"],
-        order_by="creation desc", limit_page_length=20,
-    )  # fmt: skip
+    fields = ["name", "sender_id", "raw_payload", "creation"]
+    rows = list(frappe.get_all(
+        "Gateway Event", filters=filters, fields=fields, order_by="creation desc", limit_page_length=20,
+    ) or [])  # fmt: skip
+    if not bridge.is_bsuid(primary):
+        # A previous phone is only named in the change event, filed under the new phone. Match loosely on the
+        # kind + number (no dependence on JSON spacing), then check the parsed change in Python.
+        moved = frappe.get_all(
+            "Gateway Event",
+            filters=[
+                ["gateway", "=", gateway_name],
+                ["raw_payload", "like", "%user_changed_number%"],
+                ["raw_payload", "like", f"%{primary}%"],
+            ],
+            fields=fields, order_by="creation desc", limit_page_length=20,
+        ) or []  # fmt: skip
+        rows += [r for r in moved if primary in (_raw_identity_change(r.get("raw_payload")).get("old"), _raw_identity_change(r.get("raw_payload")).get("new"))]
+    seen, merged = set(), []
+    for row in rows:  # both result sets merged and de-duplicated, then sorted newest first
+        key = row.get("name") or (row.get("sender_id"), str(row.get("raw_payload")))
+        if key not in seen:
+            seen.add(key)
+            merged.append(row)
+    rows = sorted(merged, key=lambda r: str(r.get("creation") or ""), reverse=True)
+    for row in rows or []:  # newest first: a number the user moved away from is retired (fail closed)
+        change = _raw_identity_change(row.get("raw_payload"))
+        if change.get("kind") == "user_changed_number" and change.get("new") != primary:
+            if change.get("old") == primary:
+                return [primary]  # a new holder of the old number inherits no consent or 24h window
+        elif change.get("kind") == "user_changed_number":
+            break  # the number was (re)acquired by this user after any older move
     for row in rows or []:
+        raw_bsuid = _raw_bsuid(row.get("raw_payload"))
+        changed = _raw_identity_change(row.get("raw_payload"))
+        if changed.get("kind") == "user_changed_number":
+            changed = {**changed, "old": ""}  # never link the retired number to the user's current identities
         if bridge.is_bsuid(primary):
-            if _raw_bsuid(row.get("raw_payload")) == primary and row.get("sender_id"):
-                other = _normalize_sender_for_provider(provider, "Sender", row["sender_id"])
+            if raw_bsuid == primary and row.get("sender_id"):
+                others = [_normalize_sender_for_provider(provider, "Sender", row["sender_id"])]
             else:
-                continue
+                others = []
+            if primary in (changed.get("old"), changed.get("new")):
+                others += [changed.get("old"), changed.get("new"), row.get("sender_id")]
         else:
-            other = _raw_bsuid(row.get("raw_payload"))
-        if other and other not in ids:
-            ids.append(other)
+            others = [raw_bsuid]
+            if primary in (changed.get("old"), changed.get("new")):
+                others += [changed.get("old"), changed.get("new")]  # a user_changed_number: the previous phone too
+        for other in others:
+            other = _normalize_sender_for_provider(provider, "Sender", other) if other else ""
+            if other and other not in ids:
+                ids.append(other)
     return ids
 
 
@@ -602,20 +642,23 @@ class _consent_send_scope:
         return False
 
 
-def _send_plain_reply(gateway, sender_id: str, conversation_id: str | None, text: str) -> None:
-    """Best-effort text reply through the gateway adapter (never raises)."""
+def _send_plain_reply(gateway, sender_id: str, conversation_id: str | None, text: str):
+    """Best-effort text reply through the gateway adapter (never raises).
+
+    Returns the adapter's delivery when the send succeeded, else None."""
     try:
         from huf.ai.gateway_adapters.types import GatewayReply
         from huf.ai.gateway_webhook import get_gateway_adapter
 
         with _consent_send_scope(gateway, sender_id):
-            get_gateway_adapter(gateway).send_reply(
+            return get_gateway_adapter(gateway).send_reply(
                 GatewayReply(conversation_id=conversation_id or sender_id, text=text)
             )
     except _whatsapp_send_errors(gateway.provider) as exc:
         frappe.logger("huf").warning(f"Consent reply not delivered: {_whatsapp_error_text(exc)}")
     except Exception as exc:
         frappe.logger("huf").warning(f"Failed to send consent reply: {_redact_error_text(str(exc))}")
+    return None
 
 
 # -- opt-out / opt-in -----------------------------------------------------------
@@ -671,9 +714,11 @@ def _live_sender_entry(gateway, sender_id: str) -> dict | None:
     return None
 
 
-def _record_opt_out(gateway, sender_id: str, display_name: str | None = None) -> None:
+def _record_opt_out(gateway, sender_id: str, display_name: str | None = None, keyword: str = "", notify: bool = True) -> None:
+    """Mark the sender opted out; fires hook ``huf_gateway_opt_out`` after the write on a real transition only."""
     external_id = _normalize_sender_for_provider(gateway.provider, "Sender", sender_id)
     row = _live_sender_entry(gateway, sender_id)
+    already = bool(row) and row["state"] == ENTRY_STATE_OPTED_OUT
     if row:
         _save_entry(row["name"], {"state": ENTRY_STATE_OPTED_OUT, "previous_state": row["state"]})
     else:
@@ -693,6 +738,8 @@ def _record_opt_out(gateway, sender_id: str, display_name: str | None = None) ->
         from huf.ai.whatsapp.broadcast.status import on_stop_keyword
 
         on_stop_keyword(gateway.name, sender_id)
+    if notify and not already:
+        fire_hook("huf_gateway_opt_out", gateway=gateway.name, sender_id=sender_id, kind="opt_out", keyword=keyword)
 
 
 
@@ -732,27 +779,42 @@ def _record_room_opt_in(gateway, chat_id: str) -> None:
     _save_entry(row["name"], {"state": restored, "previous_state": ""})
 
 
-def _record_opt_out_linked(gateway, event, sender_id: str, display_name: str | None = None) -> None:
-    """Record the opt-out under the sender id and, when the event carries both, the BSUID too."""
-    _record_opt_out(gateway, sender_id, display_name)
+def _record_opt_out_linked(gateway, event, sender_id: str, display_name: str | None = None, keyword: str = "") -> None:
+    """Record the opt-out under the sender id and, when the event carries both, the BSUID too (hook fires once, primary id)."""
+    _record_opt_out(gateway, sender_id, display_name, keyword)
     other = _raw_bsuid(getattr(event, "raw_payload", None))
     if other and other != sender_id:
-        _record_opt_out(gateway, other, display_name)
+        _record_opt_out(gateway, other, display_name, keyword, notify=False)
 
 
-def _record_opt_in_linked(gateway, sender_id: str) -> None:
-    """START clears the opt-out under every id linked to the sender (phone and BSUID), like STOP set it."""
-    for linked in _linked_sender_ids(gateway.name, gateway.provider, sender_id):
-        _record_opt_in(gateway, linked)
+def _record_opt_in_linked(gateway, sender_id: str, keyword: str = "") -> None:
+    """START clears the opt-out under every linked id (phone and BSUID); the hook fires once, for the first id, on a transition."""
+    ids = _linked_sender_ids(gateway.name, gateway.provider, sender_id)
+    if any([_record_opt_in(gateway, linked, keyword, notify=False) for linked in ids]):
+        fire_hook("huf_gateway_opt_out", gateway=gateway.name, sender_id=ids[0] if ids else sender_id, kind="opt_in", keyword=keyword)
 
 
-def _record_opt_in(gateway, sender_id: str) -> None:
+def _record_inbound_consent(gateway, sender_id: str) -> None:
+    """Inbound START opt-in as a Gateway Consent row (source inbound). Never raises: ingest must not fail on it."""
+    try:
+        from huf.ai.whatsapp import account_events
+
+        account_events.record_inbound_opt_in(gateway.name, sender_id)
+    except Exception:
+        frappe.log_error(title="WhatsApp inbound opt-in consent not recorded", message=frappe.get_traceback())
+
+
+def _record_opt_in(gateway, sender_id: str, keyword: str = "", notify: bool = True) -> bool:
+    """Clear an opt-out; True on a real transition (then fires ``huf_gateway_opt_out`` kind=opt_in unless ``notify`` is False)."""
     row = _live_sender_entry(gateway, sender_id)
     if not row or row["state"] != ENTRY_STATE_OPTED_OUT:
-        return
+        return False
     previous = row.get("previous_state")
     restored = previous if previous in _RESTORABLE_STATES else ENTRY_STATE_EXPIRED
     _save_entry(row["name"], {"state": restored, "previous_state": ""})
+    if notify:
+        fire_hook("huf_gateway_opt_out", gateway=gateway.name, sender_id=sender_id, kind="opt_in", keyword=keyword)
+    return True
 
 
 def _reject_event(event, reason: str) -> dict:
@@ -796,11 +858,16 @@ def _handle_consent_event(event, gateway, context: dict[str, Any]) -> dict | Non
         text = context.get("message_text")
         if _text_matches_keywords(
             gateway, text, "opt_out_keywords", DEFAULT_OPT_OUT_KEYWORDS
-        ) and policy.has_received_template(gateway.name, sender_id):
-            # We messaged this contact first (proactive template): their STOP must be honoured.
-            _record_opt_out_linked(gateway, event, sender_id, str(context.get("display_name") or "") or None)
+        ) and (
+            getattr(gateway, "direct_policy", None) == "Open" or policy.has_received_template(gateway.name, sender_id)
+        ):
+            # An Open gateway admits strangers, and we may have messaged this contact first (proactive
+            # template): either way their STOP must be honoured, not ignored.
+            _record_opt_out_linked(gateway, event, sender_id, str(context.get("display_name") or "") or None, _normalize_consent_text(text))
             reply = getattr(gateway, "opt_out_reply_text", None) or DEFAULT_OPT_OUT_REPLY
             _send_plain_reply(gateway, sender_id, str(context.get("conversation_id") or "") or sender_id, reply)
+            if getattr(gateway, "direct_policy", None) == "Open":
+                return _reject_event(event, "Sender opted out (STOP) on an Open gateway; no agent run")
             return _reject_event(event, "Sender opted out (STOP) after a proactive template; no agent run")
         if _text_matches_keywords(gateway, text, "opt_out_keywords", DEFAULT_OPT_OUT_KEYWORDS) or _text_matches_keywords(
             gateway, text, "opt_in_keywords", DEFAULT_OPT_IN_KEYWORDS
@@ -813,7 +880,9 @@ def _handle_consent_event(event, gateway, context: dict[str, Any]) -> dict | Non
 
     if state == ENTRY_STATE_OPTED_OUT:
         if _text_matches_keywords(gateway, text, "opt_in_keywords", DEFAULT_OPT_IN_KEYWORDS):
-            _record_opt_in_linked(gateway, sender_id)
+            _record_opt_in_linked(gateway, sender_id, _normalize_consent_text(text))
+            if gateway.provider == "WhatsApp":
+                _record_inbound_consent(gateway, sender_id)
             _send_plain_reply(gateway, sender_id, conversation_id, DEFAULT_OPT_IN_REPLY)
             return _reject_event(event, "Sender opted back in (START); no agent run")
         return _reject_event(event, "Sender has opted out")
@@ -822,7 +891,7 @@ def _handle_consent_event(event, gateway, context: dict[str, Any]) -> dict | Non
         return None  # admission rejects these silently
 
     if _text_matches_keywords(gateway, text, "opt_out_keywords", DEFAULT_OPT_OUT_KEYWORDS):
-        _record_opt_out_linked(gateway, event, sender_id, str(context.get("display_name") or "") or None)
+        _record_opt_out_linked(gateway, event, sender_id, str(context.get("display_name") or "") or None, _normalize_consent_text(text))
         reply = getattr(gateway, "opt_out_reply_text", None) or DEFAULT_OPT_OUT_REPLY
         _send_plain_reply(gateway, sender_id, conversation_id, reply)
         return _reject_event(event, "Sender opted out (STOP); no agent run")
@@ -1525,116 +1594,22 @@ def cleanup_stale_access_entries() -> dict:
     return {"expired": len(expired), "deleted": len(stale)}
 
 
-_SOLUTION_MATCH_TYPES = ("Keyword", "Ad or link tag", "Catch-all")
-
-
-def _binding_uses_solutions(binding) -> bool:
-    return bool(
-        getattr(binding, "match_type", None) in _SOLUTION_MATCH_TYPES
-        or getattr(binding, "target_type", None) == "Triage"
-        or getattr(binding, "solution", None)
-    )
-
-
-def _solution_is_live(solution: str | None) -> bool:
-    if not solution:
-        return True
-    row = frappe.db.get_value("Solution", solution, ["status", "test_mode"], as_dict=True)
-    return bool(row and row.status == "Live" and not row.test_mode)
-
-
-def _route_from_decision(decision: dict) -> dict:
-    """Map a solutions RouteDecision to the dict _continue_ingest consumes."""
-    if decision.get("reason") == "triage_prompt":
-        return {
-            "status": "Triage",
-            "reason": "triage_prompt",
-            "reply_text": decision.get("reply_text"),
-            "solution": None,
-        }
-    target = _route_target(decision.get("target_type"), decision.get("agent"), decision.get("flow"))
-    if not target:
-        return {"status": "Unrouted", "reason": "No enabled route matches this message"}
-    return {
-        "status": "Queued",
-        "binding": decision.get("binding"),
-        **target,
-        "solution": decision.get("solution"),
-        "route_reason": decision.get("reason"),
-    }
-
-
-def resolve_gateway_route(
-    gateway_name: str,
-    context: dict[str, Any],
-    *,
-    referral_tag: str = "",
-    button_payload: str = "",
-    commit_pin: bool = False,
-) -> dict:
-    """Resolve the first enabled binding by priority, then the default route.
-
-    No fuzzy matching is permitted.  A missing target is an explicit Unrouted
-    result, which allows a provider adapter to safely remain silent or return a
-    fixed help response without invoking a model.
-
-    Gateways with any Keyword / Ad-tag / Catch-all / Triage / Solution-linked binding go through
-    huf.ai.solutions (A5 order); legacy match types are then resolved here, without pinning.
-    Other gateways behave exactly as before. ``commit_pin`` is True only on real ingest.
-    """
-    gateway = frappe.get_doc("Gateway", gateway_name)
-    if not gateway.is_enabled:
-        return {"status": "Rejected", "reason": "Gateway is disabled"}
-
-    bindings = frappe.get_all(
-        "Gateway Binding",
-        filters={"gateway": gateway.name, "is_enabled": 1},
-        fields=["name", "priority", "match_type", "match_value", "target_type", "agent", "flow", "solution"],
-        order_by="priority asc, creation asc",
-    )
-    uses_solutions = any(_binding_uses_solutions(b) for b in bindings)
-    contact = str(context.get("conversation_id") or context.get("sender_id") or "")
-    if uses_solutions and contact:
-        from huf.ai.solutions import service as solutions_service
-
-        def _decide(**extra):
-            return solutions_service.route_for_event(
-                gateway.name,
-                contact,
-                str(context.get("message_text") or ""),
-                referral_tag=referral_tag or "",
-                button_payload=button_payload or "",
-                commit_pin=commit_pin,
-                **extra,
-            )
-
-        decision = _decide()
-        if not decision.get("legacy_fallthrough"):
-            return _route_from_decision(decision)
-    else:
-        decision = None
-
-    for binding in bindings:
-        if _binding_matches(binding, context):
-            target = _route_target(binding.target_type, binding.agent, binding.flow)
-            if not target:
-                continue
-            bsol = getattr(binding, "solution", None)
-            if bsol and not _solution_is_live(bsol):
-                continue
-            route = {"status": "Queued", "binding": binding.name, **target}
-            if bsol:
-                route["solution"] = bsol
-            return route
-
-    if decision is not None:
-        # legacy rules missed: continue with default / triage / unrouted (steps 7-9)
-        return _route_from_decision(_decide(ignore_legacy=True))
-
-    target = _route_target(gateway.default_target_type, gateway.default_agent, gateway.default_flow)
-    if target:
-        return {"status": "Queued", "binding": None, **target}
-    return {"status": "Unrouted", "reason": "No enabled route matches this message"}
+from huf.ai.gateway_parts.gateway_run_helpers import (  # noqa: F401
+    _agent_run_failure, _is_no_reply, _is_reaction_event, _outbound_rate_cap, _replay_context,
+)
+from huf.ai.gateway_parts.gateway_route_resolution import (  # noqa: F401
+    _SOLUTION_MATCH_TYPES,
+    _binding_uses_solutions,
+    _route_from_decision,
+    _solution_is_live,
+    resolve_gateway_route,
+)
+from huf.ai.gateway_parts.gateway_unrouted_media import (  # noqa: F401
+    UNROUTED_MEDIA_PENDING,
+    _keep_unrouted_media,
+    _store_unrouted_media_now,
+    store_unrouted_media,
+)
 
 
 def _reject_gateway_event(gateway, event, status: str, reason: str) -> dict:
@@ -1660,10 +1635,6 @@ def _cap_message_text(value: Any) -> str:
     return text[:MESSAGE_TEXT_MAX_CHARS] + "\n[truncated]"
 
 
-def _conversation_race_errors() -> tuple[type, ...]:
-    return (frappe.QueryDeadlockError, frappe.TimestampMismatchError)
-
-
 BUSY_CONVERSATION_MARKER = "currently executing another run"
 _BUSY_ATTEMPTS = 6
 _BUSY_BASE_DELAY = 2.0
@@ -1676,7 +1647,8 @@ _REQUEUE_TTL = 7200
 
 
 class ConversationBusy(Exception):
-    """The sender's conversation stayed busy for the whole retry budget; the event is re-queued."""
+    """The conversation stayed busy for the whole retry budget; the event is re-queued after ``retry_delay`` seconds."""
+    retry_delay: float = 0
 
 
 def _is_busy_conversation_error(exc: BaseException) -> bool:
@@ -1707,7 +1679,7 @@ def _run_agent_serialised(run_fn, *, lock_key: str, **kwargs):
             pass
 
 
-def _requeue_busy_event(event, error: str) -> dict:
+def _requeue_busy_event(event, error: str, delay: float = 0) -> dict:
     """Leave the event Queued for another worker pass; fail it only after a bounded number of requeues."""
     key = f"huf_gw_requeue:{event.name}"
     count = int(frappe.cache.get_value(key) or 0) + 1
@@ -1729,6 +1701,7 @@ def _requeue_busy_event(event, error: str) -> dict:
         queue="default",
         timeout=_PROCESS_JOB_TIMEOUT,
         event_name=event.name,
+        not_before=_epoch() + delay if delay else None,
         enqueue_after_commit=True,
     )
     return {"event_name": event.name, "status": "Queued", "requeued": count}
@@ -1775,6 +1748,120 @@ UNSUPPORTED_REPLY = (
 )
 _SILENT_UNSUPPORTED_CODES = (131060,)
 _RECORD_ONLY_KINDS = ("edit", "revoke", "system", "unknown")
+
+
+UNSUPPORTED_REPLY_NOTE = "unsupported_recorded: fixed reply, no run"
+UNSUPPORTED_REPLY_WINDOW_HOURS = 24
+# Meta delivers these as unsupported.type follow-ons to a message we already answered or ignored.
+_UNSUPPORTED_FOLLOW_ON_TYPES = frozenset({"edit", "reaction", "poll_update", "pin", "keep_in_chat"})
+
+
+def _unsupported_reply_sent_recently(gateway_name: str, sender_id: str, exclude_event: str) -> bool:
+    """True when an earlier event of this sender got the fixed reply within the window (DB lookup,
+    so it survives cache clears and worker restarts)."""
+    since = add_to_date(now_datetime(), hours=-UNSUPPORTED_REPLY_WINDOW_HOURS)
+    return bool(
+        frappe.get_all(
+            "Gateway Event",
+            filters={
+                "gateway": gateway_name,
+                "sender_id": sender_id,
+                "error_message": UNSUPPORTED_REPLY_NOTE,
+                "creation": [">", since],
+                "name": ["!=", exclude_event],
+            },
+            pluck="name",
+            limit_page_length=1,
+        )
+    )
+
+
+UNSUPPORTED_FLOW_CTA_DEFAULT = "Continue"
+_UNSUPPORTED_FLOW_POLICY_REFUSALS = frozenset({"opted_out", "recipient_not_allowlisted", "bsuid_recipient", "blocked_by_hook"})
+_FLOW_REFUSED = "refused"
+
+
+def _send_unsupported_flow_cta(event, gateway, gateway_name: str, sender_id: str) -> str | None:
+    """Send the unsupported-message reply as a Flow call-to-action when the gateway sets
+    ``unsupported_reply_flow`` (a WhatsApp Flow id or name). Returns the sent message id, or None when no
+    Flow is configured or it could not be sent, so the caller falls back to the plain text (the sender is
+    never left without an answer). Goes through ``wa_flows.send_flow``: opt-out, allow-list and the 24h window
+    apply, a DRAFT Flow is sent in draft mode, and the flow_token is signed with the event and sender and expires."""
+    setting = str(getattr(gateway, "unsupported_reply_flow", "") or "").strip()
+    if not setting or gateway.provider != "WhatsApp":
+        return None
+    try:
+        from huf.ai.channels import wa_flows
+
+        flow = frappe.db.get_value(
+            "WhatsApp Flow Cache", {"gateway": gateway_name, "flow_name": setting}, ["flow_name", "status"], as_dict=True
+        ) or frappe.db.get_value(
+            "WhatsApp Flow Cache", {"gateway": gateway_name, "flow_id": setting}, ["flow_name", "status"], as_dict=True
+        )
+        if not flow:
+            frappe.logger("huf").warning("Unsupported reply Flow is not in the synced Flows; sending the plain text")
+            return None
+        cta = str(getattr(gateway, "unsupported_reply_flow_cta", "") or "").strip() or _(UNSUPPORTED_FLOW_CTA_DEFAULT)
+        result = wa_flows.send_flow(
+            gateway_name, sender_id, flow.flow_name, cta[:20],
+            body=_("I can't read this type of message here. Tap to continue."),
+            draft=(flow.status or "").upper() == "DRAFT", event=event.name, trusted=True,
+        )
+        if result.get("success"):
+            return str(result.get("message_id") or "") or "sent"
+        if result.get("error") in _UNSUPPORTED_FLOW_POLICY_REFUSALS:
+            return _FLOW_REFUSED  # opt-out or allow-list said no: no plain text either
+        frappe.logger("huf").warning(f"Unsupported reply Flow not sent ({result.get('error')}); sending the plain text")
+    except Exception as exc:
+        frappe.logger("huf").warning(f"Unsupported reply Flow failed: {_redact_error_text(str(exc))}")
+    return None
+
+
+def _handle_unsupported(event, gateway, gateway_name: str, context: dict[str, Any]) -> dict:
+    sender_id = str(context.get("sender_id") or "")
+    utype = str(context.get("unsupported_type") or "").lower()
+    if utype in _UNSUPPORTED_FOLLOW_ON_TYPES:
+        return _record_event(event, f"unsupported_recorded: {utype} follow-on, no reply, no run")
+    codes = {str(c) for c in (context.get("provider_error_codes") or [])}
+    if codes & {str(c) for c in _SILENT_UNSUPPORTED_CODES}:
+        return _record_event(event, "unsupported_recorded: silent, no reply, no run")
+    if _unsupported_reply_sent_recently(gateway_name, sender_id, event.name):
+        return _record_event(event, "unsupported_recorded: reply already sent within 24h, no run")
+    conversation_id = str(context.get("conversation_id") or "") or None
+    flow_sent = _send_unsupported_flow_cta(event, gateway, gateway_name, sender_id)
+    if flow_sent == _FLOW_REFUSED:
+        event.db_set("reply_status", "failed", update_modified=False)
+        return _record_event(event, UNSUPPORTED_REPLY_NOTE)
+    if flow_sent is not None:
+        _record_reply_sent(event, flow_sent)
+        return _record_event(event, UNSUPPORTED_REPLY_NOTE)
+    delivery = _send_plain_reply(gateway, sender_id, conversation_id, UNSUPPORTED_REPLY)
+    if delivery is not None:
+        _record_reply_sent(event, getattr(delivery, "provider_message_id", None))
+    else:
+        event.db_set("reply_status", "failed", update_modified=False)
+    return _record_event(event, UNSUPPORTED_REPLY_NOTE)
+
+
+def _pre_route_drop_note(decision) -> str:
+    """Event note for a pre-route drop: keeps the hook's coded reason so operators can see why nothing was replied."""
+    reason = " ".join(str((getattr(decision, "payload", None) or {}).get("reason") or "").split())
+    return f"pre_route_drop: {reason}"[:140] if reason else "pre_route_drop"
+
+
+FLOW_RESPONSE_NOTE = "flow_response_recorded"
+
+
+def _is_flow_response(event_name: str) -> bool:
+    """True when the stored inbound payload is a WhatsApp Flow form response (nfm_reply)."""
+    raw = frappe.db.get_value("Gateway Event", event_name, "raw_payload")
+    if isinstance(raw, (str, bytes)):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return False
+    interactive = ((raw or {}).get("message") or {}).get("interactive") if isinstance(raw, dict) else None
+    return isinstance(interactive, dict) and (interactive.get("type") == "nfm_reply" or "nfm_reply" in interactive)
 
 
 def _record_event(event, reason: str, **extra) -> dict:
@@ -1885,12 +1972,15 @@ def ingest_gateway_event(
         event.insert(ignore_permissions=True)
     except (frappe.DuplicateEntryError, frappe.UniqueValidationError):
         # A unique-index race surfaces as UniqueValidationError (DuplicateEntryError's sibling).
-        existing = frappe.db.get_value("Gateway Event", {"idempotency_key": key}, "name")
+        # Locking read: the winner's row is newer than this transaction's snapshot.
+        existing = frappe.db.get_value("Gateway Event", {"idempotency_key": key}, "name", for_update=True)
         return {"duplicate": True, "event_name": existing}
 
     if _filter_reason:
         _reject_gateway_event(_hook_gateway, event, "Rejected", _filter_reason)
         return {"event_name": event.name, "status": "Rejected"}
+
+    _track_conversation_inbound(_hook_gateway, event, context)
 
     gw_hooks.call_all(gw_hooks.ON_EVENT_RECEIVED, _hook_gateway, event)
 
@@ -2012,25 +2102,47 @@ def _continue_ingest(
         _reject_gateway_event(gateway, event, "Rejected", reason)
         return {"event_name": event.name, "status": "Rejected"}
     if kind == "unsupported":
-        # Fixed reply (or silence for the expected 131060), never an LLM turn.
-        codes = {str(c) for c in (context.get("provider_error_codes") or [])}
-        if not codes & {str(c) for c in _SILENT_UNSUPPORTED_CODES}:
+        # Fixed reply at most once per sender per 24h (or silence), never an LLM turn.
+        return _handle_unsupported(event, gateway, gateway_name, context)
+
+    from huf.ai.channels.commerce.orders import handle_inbound_order
+
+    handle_inbound_order(gateway_name, event, context)  # inbound `order` carts only; no-op otherwise, never raises
+
+    referral_tag, button_payload = _routing_inputs(event)
+    from huf.ai.channels.pipeline import run_pre_route
+
+    pre = run_pre_route({"gateway": gateway_name, "event": event.name, "context": context})
+    if pre is not None and pre.action == "handoff":
+        from huf.ai.channels.handoff import handoff_from_decision
+
+        handoff_from_decision(gateway_name, event.name, context, pre.payload or {})
+        return _record_event(event, "pre_route_handoff")
+    if pre is not None and pre.action in ("reply", "handoff"):
+        text = str((pre.payload or {}).get("text") or "")
+        if text:
             _send_plain_reply(
                 gateway,
                 str(context.get("sender_id") or ""),
                 str(context.get("conversation_id") or "") or None,
-                UNSUPPORTED_REPLY,
+                text,
             )
-        return _record_event(event, "unsupported_recorded: fixed reply, no run")
-
-    referral_tag, button_payload = _routing_inputs(event)
-    route = resolve_gateway_route(
-        gateway_name, context, referral_tag=referral_tag, button_payload=button_payload, commit_pin=True
-    )
+        return _record_event(event, f"pre_route_{pre.action}")
+    if pre is not None and pre.action == "drop":
+        # A Flow response is stored by flow_response_hook before any later hook drops the route; say so.
+        if _is_flow_response(event.name):
+            return _record_event(event, FLOW_RESPONSE_NOTE)
+        return _record_event(event, _pre_route_drop_note(pre))
+    if pre is not None and pre.action == "route" and (pre.payload or {}).get("target_type"):
+        route = {"status": "Queued", "binding": None, **pre.payload}
+    else:
+        route = resolve_gateway_route(
+            gateway_name, context, referral_tag=referral_tag, button_payload=button_payload, commit_pin=True
+        )
     if route["status"] == "Triage":
         return _send_triage_prompt(event, gateway, context, route)
     if route["status"] != "Queued":
-        _reject_gateway_event(gateway, event, route["status"], route.get("reason", ""))
+        _reject_gateway_event(gateway, event, route["status"], _keep_unrouted_media(gateway, event, route.get("reason", "")))
         return {"event_name": event.name, **route}
 
     queued = {
@@ -2215,7 +2327,7 @@ def _flow_run_is_active(event_name: str) -> bool:
     run = frappe.db.get_value("Gateway Event", event_name, "flow_run")
     if not run:
         return False
-    status = frappe.db.get_value("Flow Run", run, "status")
+    status = frappe.db.get_value("Agent Flow Run", run, "status")
     return bool(status) and status not in _FLOW_RUN_TERMINAL
 
 
@@ -2320,27 +2432,12 @@ def store_ingest_dead_letter(
             "error_message": reason,
         }
     )
-    doc.insert(ignore_permissions=True)
+    try:
+        doc.insert(ignore_permissions=True)
+    except (frappe.DuplicateEntryError, frappe.UniqueValidationError):
+        # Another delivery of the same event stored it first; its outcome stands.
+        return frappe.db.get_value("Gateway Event", {"idempotency_key": key}, "name", for_update=True)
     return doc.name
-
-
-def _replay_context(event) -> dict[str, Any]:
-    raw = event.raw_payload
-    if isinstance(raw, (str, bytes)):
-        try:
-            raw = json.loads(raw)
-        except ValueError:
-            raw = {}
-    saved = raw.get("_replay_context") if isinstance(raw, dict) else None
-    if isinstance(saved, dict):
-        return saved
-    return {
-        "kind": "message",
-        "sender_id": event.sender_id or "",
-        "conversation_id": event.conversation_id or "",
-        "thread_id": event.thread_id or "",
-        "message_text": event.message_text or "",
-    }
 
 
 def _replay_event_ingest(event_name: str) -> dict:
@@ -2410,41 +2507,6 @@ def _persist_terminal_state(event_name: str, result: Any) -> None:
     _commit_unless_testing()
 
 
-def _flow_trigger_payload(event, gateway, attachments: list[str]) -> dict:
-    """What a Flow gets for a gateway message: who, where, what, media and reply context."""
-    try:
-        raw = event.raw_payload
-        raw = json.loads(raw) if isinstance(raw, str) else raw
-    except Exception:
-        raw = None
-    message = raw.get("message") if isinstance(raw, dict) and isinstance(raw.get("message"), dict) else {}
-    msg_type = str(message.get("type") or "text")
-    context = message.get("context") if isinstance(message.get("context"), dict) else {}
-    interactive = message.get("interactive") if isinstance(message.get("interactive"), dict) else {}
-    reply = interactive.get("button_reply") or interactive.get("list_reply") or {}
-    sender = str(event.sender_id or "")
-    payload = {
-        "gateway_event": event.name,
-        "gateway": gateway.name,
-        "provider": gateway.provider,
-        "sender_id": sender,
-        "wa_id": "",
-        "conversation_id": event.conversation_id,
-        "thread_id": event.thread_id,
-        "message_id": event.provider_event_id,
-        "message": event.message_text,
-        "text": event.message_text,
-        "message_type": msg_type,
-        "attachments": list(attachments),
-        "reply_to_message_id": str(context.get("id") or "") or None,
-        "interactive_reply": {"id": reply.get("id"), "title": reply.get("title")} if reply else None,
-    }
-    extra = provider_hooks.get(gateway.provider, "extra_event_fields")
-    if extra is not None:
-        payload.update(extra(event, gateway, sender) or {})
-    return payload
-
-
 def _start_flow_for_event(event, gateway) -> dict:
     """Start the routed Flow once per event; a re-queued or redelivered event never starts a second run."""
     from huf.ai.flow.engine import create_flow_run
@@ -2453,14 +2515,23 @@ def _start_flow_for_event(event, gateway) -> dict:
     if existing:
         event.db_set("status", "Running")
         return {"event_name": event.name, "status": "Running", "flow_run_id": existing}
+    from huf.ai.flow.gateways import dispatch
+
     attachments = _save_event_media(event, gateway)
+    payload = _flow_trigger_payload(event, gateway, attachments)
+    early, wants_voice = dispatch.prepare_flow_start(event, gateway, payload)
+    if early:
+        return early
+    if wants_voice:
+        dispatch.add_transcript(payload, gateway)
     # Route authorisation already happened (enabled gateway, flow bound by an admin), so the run is
     # created on the gateway's behalf: the execution user needs no Huf User role.
     flow_run = create_flow_run(
         flow_id=event.target_flow,
-        payload=_flow_trigger_payload(event, gateway, attachments),
+        payload=payload,
         trigger_type="Gateway",
         ignore_permissions=True,
+        gateway_event=event.name,
     )
     event.db_set({"flow_run": flow_run.name, "status": "Running"})
     frappe.enqueue(
@@ -2498,6 +2569,9 @@ def finish_flow_event(flow_run_name: str, status: str, reply_text: str | None = 
         _commit_unless_testing()
         gateway = frappe.get_doc("Gateway", event.gateway)
         text = (reply_text or "").strip()
+        if text and frappe.db.get_value("Agent Flow Run", flow_run_name, "replied_via_tool"):
+            event.db_set({"status": "Succeeded", "reply_status": "suppressed", "error_message": "already replied"})
+            return
         if not text or _is_no_reply(text):
             event.db_set({"status": "Succeeded", **({"reply_status": "suppressed"} if text else {})})
             return
@@ -2519,8 +2593,18 @@ def finish_flow_event(flow_run_name: str, status: str, reply_text: str | None = 
             pass
 
 
-def process_gateway_event(event_name: str) -> dict:
-    """Run one queued event, then make sure its terminal state is committed and verified."""
+def process_gateway_event(event_name: str, not_before: float | None = None) -> dict:
+    """Run one queued event, then make sure its terminal state is committed (``not_before``: delayed re-queue)."""
+    if not_before and not_before > _epoch():
+        _sleep(min(not_before - _epoch(), _RETRY_POLL_SECONDS))
+        frappe.enqueue(
+            "huf.ai.gateway_service.process_gateway_event",
+            queue="default",
+            timeout=_PROCESS_JOB_TIMEOUT,
+            event_name=event_name,
+            not_before=not_before,
+        )
+        return {"event_name": event_name, "deferred": True}
     reap_stuck_gateway_events()
     result = _process_gateway_event(event_name)
     _persist_terminal_state(event_name, result)
@@ -2555,6 +2639,7 @@ def _process_gateway_event(event_name: str) -> dict:
             raise gw_hooks.GatewayHookDenied(gw_hooks.STRICT_DENIED_REASON)
         run_user = (
             gw_hooks.call_first(gw_hooks.RESOLVE_RUN_USER, gateway, event, strict=True)
+            or _gateway_run_as_user(gateway)
             or gateway.execution_user
         )
     except gw_hooks.GatewayHookDenied as denied:
@@ -2606,6 +2691,12 @@ def _process_gateway_event(event_name: str) -> dict:
             _reject_gateway_event(gateway, event, "Rejected", identity.reason)
             return {"event_name": event.name, "status": "Rejected"}
 
+    from huf.ai.channels import run_as as _run_as
+
+    _audit_conversation = getattr(event, "channel_conversation", None)
+    _audit_token = _run_as.set_current_conversation(
+        _audit_conversation if isinstance(_audit_conversation, str) else None
+    )
     try:
         frappe.set_user(run_user)
         event.db_set("status", "Running")
@@ -2756,12 +2847,14 @@ def _process_gateway_event(event_name: str) -> dict:
 
         if event.target_type == "Flow":
             flow_started = _start_flow_for_event(event, gateway)
+            if flow_started.get("skipped"):
+                return flow_started
             gw_hooks.call_all(gw_hooks.ON_RUN_SUCCESS, gateway, event, kind, flow_started)
             return flow_started
 
         raise frappe.ValidationError(_("Gateway event has no valid target."))
     except ConversationBusy as busy:
-        return _requeue_busy_event(event, str(busy))
+        return _requeue_busy_event(event, str(busy), busy.retry_delay)
     except Exception as run_error:
         message = _redact_error_text(frappe.get_traceback())
         # GW-06: a failure here (e.g. send_gateway_reply raising after a
@@ -2787,7 +2880,14 @@ def _process_gateway_event(event_name: str) -> dict:
             except Exception:
                 pass
         raise
+    finally:
+        _run_as.reset_current_conversation(_audit_token)
 
+
+def _gateway_run_as_user(gateway) -> str | None:
+    """The Gateway's run_as_user when set (validated on save); None leaves behaviour unchanged."""
+    value = getattr(gateway, "run_as_user", None)
+    return value if isinstance(value, str) and value.strip() else None
 
 
 # -- WhatsApp reply pipeline ----------------------------------------------------
@@ -2801,21 +2901,6 @@ _RETRY_POLL_SECONDS = 1.0
 
 def _epoch() -> float:
     return time.time()
-
-
-def _is_reaction_event(event) -> bool:
-    raw = event.get("raw_payload")
-    if isinstance(raw, (str, bytes)):
-        try:
-            raw = json.loads(raw)
-        except ValueError:
-            return False
-    return isinstance(raw, dict) and raw.get("kind") == "reaction"
-
-
-def _is_no_reply(response) -> bool:
-    """The whole agent message is the ``<NO_REPLY>`` sentinel (case-insensitive): send nothing."""
-    return isinstance(response, str) and response.strip().upper() == NO_REPLY_SENTINEL
 
 
 def _suppress_reply(event, agent_run_id, note: str) -> dict:
@@ -2868,7 +2953,7 @@ def _send_whatsapp_reply(event, gateway, agent_run_id, response: str) -> dict:
         event.db_set("agent_run", agent_run_id)
     if event.sender_id and is_opted_out(gateway, event.sender_id):
         return _suppress_reply(event, agent_run_id, "Recipient opted out: reply not sent")
-    from huf.ai.whatsapp import voice_reply as voice
+    from huf.ai.whatsapp.support import voice_reply as voice
 
     mode = voice.reply_mode(event, gateway, response)
     if mode == voice.VOICE_ONLY:
@@ -2909,7 +2994,7 @@ def _send_telegram_reply(event, gateway, agent_run_id, response: str) -> dict:
 
 
 def _send_voice_only(event, gateway, response: str) -> bool:
-    from huf.ai.whatsapp import voice_reply as voice
+    from huf.ai.whatsapp.support import voice_reply as voice
 
     _throttle_outbound_send(gateway.name, _outbound_rate_cap(gateway.provider))
     wamid = voice.send_voice_reply(event, gateway, response)
@@ -3218,109 +3303,3 @@ def purge_old_rejected_gateway_events(retention_days: int | None = None) -> int:
     days = retention_days if retention_days is not None else GATEWAY_EVENT_REJECTED_RETENTION_DAYS
     cutoff = add_to_date(now_datetime(), days=-days)
     return frappe.db.delete("Gateway Event", {"status": "Rejected", "received_at": ["<", cutoff]})
-
-
-def _provider_for_service(service: str) -> str | None:
-	"""The ``Gateway.provider`` option whose canonical id is ``service`` (None when it isn't a channel)."""
-	options = frappe.get_meta("Gateway").get_field("provider").options or ""
-	for option in options.split("\n"):
-		if option.strip() and provider_to_service_id(option.strip()) == service:
-			return option.strip()
-	return None
-
-
-@frappe.whitelist(methods=["GET"])
-def get_channel_agent_connection(integration_settings: str) -> dict:
-	"""Which gateways use this channel credential and which agent each one answers with."""
-	_require_gateway_admin()
-	service = frappe.db.get_value("Integration Settings", integration_settings, "service")
-	if not service:
-		frappe.throw(_("Channel credential {0} not found.").format(integration_settings))
-	gateways = frappe.get_all(
-		"Gateway",
-		filters={"integration_settings": integration_settings},
-		fields=["name", "is_enabled", "default_target_type", "default_agent", "default_flow"],
-		order_by="creation asc",
-	)
-	return {"service": service, "provider": _provider_for_service(service), "gateways": gateways}
-
-
-@frappe.whitelist(methods=["POST"])
-def connect_agent_to_channel(integration_settings: str, agent: str, gateway_name: str | None = None) -> dict:
-	"""Make ``agent`` answer messages on a channel credential, in one step.
-
-	Uses the credential's gateway (or ``gateway_name`` when several share it), creating one when there
-	is none, sets the agent as its default route and attaches the channel's tools to the agent. A new
-	gateway starts with the Pairing policy, so strangers still need approval.
-	"""
-	_require_gateway_admin()
-	if not frappe.db.exists("Agent", agent):
-		frappe.throw(_("Agent {0} not found.").format(agent))
-	if not frappe.has_permission("Agent", "write", doc=agent):
-		frappe.throw(_("You can't change agent {0}.").format(agent), frappe.PermissionError)
-	settings = frappe.get_doc("Integration Settings", integration_settings)
-	provider = _provider_for_service(settings.service)
-	if not provider:
-		frappe.throw(_("{0} is not a messaging channel.").format(settings.service))
-
-	filters: dict[str, Any] = {"integration_settings": settings.name}
-	if gateway_name:
-		filters["name"] = gateway_name
-	existing = frappe.get_all("Gateway", filters=filters, pluck="name", order_by="creation asc", limit=1)
-	created = not existing
-	if existing:
-		gateway = frappe.get_doc("Gateway", existing[0])
-		previous_agent = gateway.default_agent if gateway.default_target_type == "Agent" else None
-	else:
-		agent_label = frappe.db.get_value("Agent", agent, "agent_name") or agent
-		name = f"{provider} - {agent_label}"
-		if frappe.db.exists("Gateway", name):
-			name = f"{name} ({settings.name})"
-		gateway = frappe.get_doc(
-			{
-				"doctype": "Gateway",
-				"gateway_name": name,
-				"provider": provider,
-				"integration_settings": settings.name,
-				"is_enabled": 0,
-				"direct_policy": "Pairing",
-				"execution_user": frappe.session.user,
-			}
-		)
-		previous_agent = None
-	gateway.default_target_type = "Agent"
-	gateway.default_agent = agent
-	gateway.default_flow = None
-	gateway.flags.ignore_permissions = True
-	gateway.save()
-
-	enable_error = ""
-	if not gateway.is_enabled:
-		# Turn it on when everything it needs is in place; otherwise leave it off and say why.
-		try:
-			gateway.is_enabled = 1
-			gateway.save()
-		except frappe.ValidationError as exc:
-			frappe.clear_last_message()
-			gateway.reload()
-			enable_error = _redact_error_text(str(exc))
-
-	from huf.ai.tools.integration_utils import _get_tools_for_service
-
-	tool_names = [t["name"] for t in _get_tools_for_service(settings.service)]
-	agent_doc = frappe.get_doc("Agent", agent)
-	have = {row.tool for row in agent_doc.agent_tool or []}
-	added = [t for t in tool_names if t not in have]
-	for tool in added:
-		agent_doc.append("agent_tool", {"tool": tool})
-	if added:
-		agent_doc.save()
-
-	return {
-		"gateway": gateway.name,
-		"created": created,
-		"enabled": bool(gateway.is_enabled),
-		"enable_error": enable_error,
-		"previous_agent": previous_agent if previous_agent != agent else None,
-		"tools_added": len(added),
-	}

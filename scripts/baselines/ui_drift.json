@@ -1,16 +1,5 @@
 {
   "files": {
-    "components/FlowCanvas.tsx": {
-      "fixed_height": 3,
-      "inline_style": 1
-    },
-    "components/FlowValueInput.tsx": {
-      "text_px": 2
-    },
-    "components/FlowsHeaderActions.tsx": {
-      "fixed_height": 2,
-      "text_px": 5
-    },
     "components/FlowsSidebarContent.tsx": {
       "fixed_height": 2
     },
@@ -27,11 +16,6 @@
       "fixed_height": 1,
       "raw_element": 1,
       "text_px": 1
-    },
-    "components/RightSidebar.tsx": {
-      "fixed_height": 1,
-      "inline_style": 1,
-      "text_px": 10
     },
     "components/agent/AdvancedTab.tsx": {
       "hex_colour": 2,
@@ -260,47 +244,17 @@
     "components/data-table/AppTablesSection.tsx": {
       "text_px": 2
     },
-    "components/data-table/BulkImportModal.tsx": {
-      "raw_element": 1
-    },
-    "components/data-table/DataRecordForm.tsx": {
-      "inline_style": 1
-    },
     "components/data-table/DataRecordFormLayout.tsx": {
       "fixed_height": 1,
       "raw_element": 1,
       "text_px": 1
     },
-    "components/data-table/DataRecordList.tsx": {
-      "fixed_height": 3,
-      "inline_style": 1
-    },
-    "components/data-table/DeleteTableDialog.tsx": {
-      "fixed_height": 1
-    },
-    "components/data-table/FieldCard.tsx": {
-      "fixed_height": 2,
-      "text_px": 1
-    },
-    "components/data-table/FieldConfigPanel.tsx": {
-      "fixed_height": 4,
-      "text_px": 2
-    },
-    "components/data-table/FieldTypeSelector.tsx": {
-      "fixed_height": 1
-    },
     "components/data-table/LinkFieldInput.tsx": {
       "fixed_height": 1
     },
-    "components/data-table/TableAgentAccessModal.tsx": {
-      "raw_element": 1
-    },
     "components/data-table/TableSettingsPanel.tsx": {
-      "fixed_height": 5,
+      "fixed_height": 4,
       "text_px": 1
-    },
-    "components/edges/InsertableEdge.tsx": {
-      "inline_style": 1
     },
     "components/execution-profile/ExecutionProfilePermissionCard.tsx": {
       "fixed_height": 1
@@ -313,9 +267,6 @@
     },
     "components/hub/AutoGrowTextarea.tsx": {
       "raw_element": 1
-    },
-    "components/hub/HubAskUser.tsx": {
-      "text_px": 2
     },
     "components/hub/HubConversationView.tsx": {
       "text_px": 1
@@ -354,23 +305,9 @@
     "components/memory/MemoryCard.tsx": {
       "fixed_height": 1
     },
-    "components/modals/NodeSelectionModal.tsx": {
-      "inline_style": 1,
-      "text_px": 1
-    },
     "components/nav-user.tsx": {
       "inline_style": 1,
       "text_px": 2
-    },
-    "components/nodes/ActionNode.tsx": {
-      "fixed_height": 1
-    },
-    "components/nodes/EndNode.tsx": {
-      "fixed_height": 1
-    },
-    "components/nodes/TriggerNode.tsx": {
-      "fixed_height": 1,
-      "text_px": 1
     },
     "components/playground/CompareView.tsx": {
       "raw_element": 1,
@@ -484,11 +421,7 @@
       "text_px": 3
     },
     "components/ui/VariablePicker.tsx": {
-      "fixed_height": 1,
-      "text_px": 1
-    },
-    "components/ui/badge.tsx": {
-      "text_px": 5
+      "fixed_height": 1
     },
     "components/ui/breadcrumb.tsx": {
       "text_px": 2
@@ -531,9 +464,6 @@
       "inline_style": 1,
       "text_px": 1
     },
-    "components/whatsapp/AccessTab.tsx": {
-      "text_px": 1
-    },
     "components/whatsapp/BridgeUnavailable.tsx": {
       "text_px": 1
     },
@@ -545,10 +475,6 @@
       "text_px": 1
     },
     "components/whatsapp/MessageDetailSheet.tsx": {
-      "text_px": 1
-    },
-    "components/whatsapp/MessageLogTab.tsx": {
-      "raw_element": 2,
       "text_px": 1
     },
     "components/whatsapp/SendForms.tsx": {
@@ -586,9 +512,6 @@
     "components/whatsapp/TemplateWizard/TypeStep.tsx": {
       "raw_element": 1
     },
-    "components/whatsapp/TemplateWizard/WriteStep.tsx": {
-      "text_px": 2
-    },
     "components/whatsapp/TemplatesTab.tsx": {
       "text_px": 1
     },
@@ -606,7 +529,7 @@
     },
     "pages/AgentRunDetailPage.tsx": {
       "fixed_height": 4,
-      "text_px": 8
+      "text_px": 2
     },
     "pages/AgentSummaryPromptFormPage.tsx": {
       "fixed_height": 1
@@ -637,9 +560,6 @@
     "pages/DataRecordViewPage.tsx": {
       "inline_style": 1
     },
-    "pages/DataTableViewPage.tsx": {
-      "fixed_height": 1
-    },
     "pages/ExecutionProfileFormPage.tsx": {
       "text_px": 2
     },
@@ -648,8 +568,7 @@
       "text_px": 8
     },
     "pages/Executions.tsx": {
-      "fixed_height": 4,
-      "text_px": 11
+      "fixed_height": 4
     },
     "pages/GatewaysPage.tsx": {
       "text_px": 2
@@ -703,11 +622,12 @@
     }
   },
   "totals": {
-    "fixed_height": 115,
+    "fixed_height": 93,
     "hex_colour": 98,
-    "inline_style": 48,
-    "raw_element": 76,
-    "text_px": 390
+    "inline_style": 42,
+    "left_accent": 0,
+    "raw_element": 72,
+    "text_px": 339
   },
   "version": 1
 }

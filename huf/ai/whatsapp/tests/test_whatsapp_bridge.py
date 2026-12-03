@@ -10,6 +10,8 @@ from unittest.mock import MagicMock, patch
 import frappe
 
 from huf.ai.gateway_adapters import whatsapp_bridge as wb
+from huf.ai.gateway_adapters.whatsapp_parts.message_status_order import message_status_regresses
+from huf.ai.gateway_adapters.whatsapp_parts import header_upload
 
 NOW = datetime(2026, 1, 10, 12, 0, 0)
 ACCT = {
@@ -61,6 +63,14 @@ class FakeDoc(SimpleNamespace):
 
 def avail(value=True):
 	return patch.object(wb, "is_available", return_value=value)
+
+
+def approved(body="", header=""):
+	"""The local row of an approved template: a send without one is refused (G5, fail closed)."""
+	row = {"template": body, "status": "APPROVED", "category": "UTILITY", "whatsapp_account": "ACC", "language_code": "en_US"}
+	if header:
+		row.update(header_type="TEXT", header=header)
+	return patch.object(wb, "_template_row", return_value=row)
 
 
 class TestBridge(unittest.TestCase):
@@ -256,7 +266,7 @@ class TestBridge(unittest.TestCase):
 		doc = FakeDoc()
 		with avail(), patch.object(wb, "resolve_account", return_value=ACCT), patch.object(frappe, "get_doc", return_value=doc) as gd, patch.object(
 			wb, "_template_docname", return_value="hello_tpl-en_US"
-		), patch.object(frappe.db, "commit") as commit:
+		), approved("Hi {{1}} {{2}}"), patch.object(frappe.db, "commit") as commit:
 			wb.send_template("ACC", "+1 415", "hello_tpl", ["a", "b"])
 		v = gd.call_args.args[0]
 		self.assertEqual(v["use_template"], 1)
@@ -269,7 +279,7 @@ class TestBridge(unittest.TestCase):
 		doc = FakeDoc()
 		with avail(), patch.object(wb, "resolve_account", return_value=ACCT), patch.object(
 			frappe, "get_doc", return_value=doc
-		) as gd, patch.object(wb, "_template_docname", return_value="hello_tpl-en_US"), patch.object(
+		) as gd, patch.object(wb, "_template_docname", return_value="hello_tpl-en_US"), approved("Hi {{1}} {{2}}", "{{1}}"), patch.object(
 			wb, "_graph_post_message", return_value="wamid.G1"
 		) as post, patch.object(frappe, "has_permission", return_value=True):
 			res = wb.send_template("ACC", "+1 415", "hello_tpl", ["a", "b"], ["h"])
@@ -279,6 +289,16 @@ class TestBridge(unittest.TestCase):
 		v = gd.call_args.args[0]
 		self.assertEqual(v["message_id"], "wamid.G1")  # preset message_id: frappe_whatsapp will not send again
 		self.assertEqual(v["template_header_parameters"], "h")
+
+	def test_send_template_without_a_local_row_is_refused_and_nothing_is_sent(self):
+		with avail(), patch.object(wb, "resolve_account", return_value=ACCT), patch.object(frappe, "get_doc") as gd, patch.object(
+			wb, "_template_docname", return_value="nope"
+		), patch.object(wb, "_template_row", return_value=None), patch.object(wb, "_graph_post_message") as post:
+			with self.assertRaises(wb.BridgeError) as cm:
+				wb.send_template("ACC", "+1 415", "nope", ["a"], ["h"])
+		self.assertEqual(cm.exception.payload["error"], "template_not_approved")
+		post.assert_not_called()
+		gd.assert_not_called()
 
 	def test_trusted_sends_commit_right_after_insert(self):
 		for send in (
@@ -290,7 +310,7 @@ class TestBridge(unittest.TestCase):
 			doc.insert = lambda **kw: order.append("insert") or FakeDoc.insert(doc, **kw)
 			with avail(), patch.object(wb, "resolve_account", return_value=ACCT), patch.object(
 				frappe, "get_doc", return_value=doc
-			), patch.object(wb, "_template_docname", return_value="t"), patch.object(
+			), patch.object(wb, "_template_docname", return_value="t"), approved("Hi"), patch.object(
 				frappe.db, "commit", side_effect=lambda: order.append("commit")
 			):
 				send()
@@ -336,11 +356,8 @@ class TestBridge(unittest.TestCase):
 		with avail(False):
 			self.assertIsNone(wb.template_language("ACC", "reopen"))
 
-	def test_authentication_category_is_not_supported(self):
-		self.assertEqual(wb.TEMPLATE_CATEGORIES, ("MARKETING", "UTILITY"))
-		with avail(), patch.object(frappe, "has_permission", return_value=True):
-			res = wb.create_template("ACC", {"template_name": "otp", "category": "AUTHENTICATION", "language_code": "en"})
-		self.assertEqual(res["error"], "invalid_category")
+	def test_authentication_category_is_supported(self):
+		self.assertEqual(wb.TEMPLATE_CATEGORIES, ("MARKETING", "UTILITY", "AUTHENTICATION"))
 
 	def test_list_templates(self):
 		with avail(False):
@@ -657,7 +674,9 @@ class TestBridge(unittest.TestCase):
 				self.assertFalse(wb.forward_status(msg_change, _retry=True))
 				enq.assert_not_called()  # the retry never re-enqueues
 			mod.update_status.assert_not_called()
-			with patch.object(frappe.db, "exists", return_value=True):
+			# get_value is patched: an unpatched read would load a DocType meta inside patch.dict(sys.modules) and
+			# leave a re-imported DocField class that later fails to pickle (breaks the send_template tests).
+			with patch.object(frappe.db, "exists", return_value=True), patch.object(frappe.db, "get_value", return_value=None):
 				self.assertTrue(wb.forward_status(msg_change))
 			self.assertTrue(wb.forward_status(tpl_change))
 			mod.update_status.side_effect = RuntimeError("x")
@@ -667,6 +686,29 @@ class TestBridge(unittest.TestCase):
 		with avail():  # module missing -> ImportError swallowed
 			with patch.object(wb.importlib, "import_module", side_effect=ImportError):
 				self.assertFalse(wb.forward_status(tpl_change))
+
+	def test_message_status_regresses_only_backwards(self):
+		for cur, new, expected in [
+			(None, "sent", False), ("", "read", False), ("sent", "delivered", False), ("delivered", "read", False),
+			("read", "delivered", True), ("read", "sent", True), ("read", "read", True), ("read", "failed", True),
+			("delivered", "failed", True), ("sent", "failed", False), ("failed", "sent", True), ("failed", "delivered", False),
+			("failed", "read", False), ("READ", "Delivered", True),
+		]:
+			self.assertEqual(message_status_regresses(cur, new), expected, (cur, new))
+
+	def test_forward_status_drops_a_stale_status(self):
+		"""A failed (or late delivered) callback after read must not reach frappe_whatsapp's last-write-wins update."""
+		mod = ModuleType("frappe_whatsapp.utils.webhook")
+		mod.update_status = MagicMock()
+		change = lambda status: {"field": "messages", "value": {"statuses": [{"id": "w1", "status": status}]}}  # noqa: E731
+		with avail(), patch.dict(sys.modules, {"frappe_whatsapp.utils.webhook": mod}), patch.object(frappe.db, "exists", return_value=True):
+			with patch.object(frappe.db, "get_value", return_value="read"):
+				self.assertFalse(wb.forward_status(change("failed")))
+				self.assertFalse(wb.forward_status(change("delivered")))
+				mod.update_status.assert_not_called()
+			with patch.object(frappe.db, "get_value", return_value="delivered"):
+				self.assertTrue(wb.forward_status(change("read")))
+			mod.update_status.assert_called_once()
 
 	def test_retry_forward_status_waits_then_forwards_once(self):
 		change = {"field": "messages", "value": {"statuses": [{"id": "w1"}]}}
@@ -868,7 +910,7 @@ class TestSampleRedirects(unittest.TestCase):
 		calls = []
 		with patch.object(wb, "_is_private_host", side_effect=lambda h: h.startswith(("10.", "127.", "internal"))):
 			try:
-				return wb._read_header_sample(start, header, self._get(routes, calls)), calls
+				return header_upload._read_header_sample(start, header, self._get(routes, calls)), calls
 			except wb.BridgeError as exc:
 				return exc.payload, calls
 
@@ -1023,6 +1065,13 @@ class TestMediaLinkPreflight(unittest.TestCase):
 		resp = LinkResp(ctype="image/webp", content=b"RIFF" + b"\0" * 10, length=101 * 1024)
 		out, _ = self._run({"https://a.example/s.webp": resp}, "sticker", "https://a.example/s.webp")
 		self.assertEqual(out["error"], "media_link_too_large")
+
+	def test_sticker_wrong_dimensions_refused_before_graph(self):
+		head = b"RIFF\x00\x00\x00\x00WEBPVP8 " + b"\x00" * 7 + b"\x9d\x01\x2a\x00\x01\x00\x01" + b"\x00" * 8  # 256x256
+		resp = LinkResp(ctype="image/webp", content=head)
+		out, _ = self._run({"https://a.example/s.webp": resp}, "sticker", "https://a.example/s.webp")
+		self.assertEqual(out["error"], "media_link_invalid_dimensions")
+		self.assertIn("512x512", out["message"])
 
 	def test_redirect_to_private_ip_is_refused_before_fetching_it(self):
 		routes = {"https://a.example/horse.mp3": LinkResp(302, location="https://10.0.0.1/x"), "https://10.0.0.1/x": LinkResp()}

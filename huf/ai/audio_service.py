@@ -29,6 +29,7 @@ from frappe import _
 from frappe.utils.file_manager import save_file
 
 from huf.ai.transaction import commit_if_background
+from huf.permissions import can_read_file
 
 # Maximum accepted size for a decoded audio upload (25 MB).
 MAX_AUDIO_FILE_SIZE = 25 * 1024 * 1024
@@ -493,11 +494,8 @@ def _resolve_file_doc(file_id: str = None, file_url: str = None):
             file_name = file_url.replace("/files/", "")
             file_doc = frappe.get_doc("File", {"file_name": file_name})
 
-    if file_doc and not frappe.has_permission("File", "read", doc=file_doc):
-        frappe.throw(
-            _("Not permitted to read File {0}").format(file_doc.name),
-            frappe.PermissionError,
-        )
+    if file_doc and not can_read_file(file_doc):
+        frappe.throw(_("Not permitted to read File {0}").format(file_doc.name), frappe.PermissionError)
 
     return file_doc
 
@@ -536,6 +534,7 @@ def transcribe_audio_file(
             return {"success": False, "error": "Agent name not found in context"}
 
         agent_doc = frappe.get_doc("Agent", agent_name)
+        language = language or getattr(agent_doc, "voice_language", None) or None
 
         # Get audio file
         file_doc = None
@@ -654,6 +653,8 @@ def _call_stt_provider(
     """
     import litellm
 
+    from huf.ai.voice.language import stt_language_hint, transcription_prompt
+
     if provider_name in MULTIMODAL_STT_PROVIDERS:
         with open(file_path, "rb") as audio_file:
             audio_data = audio_file.read()
@@ -675,7 +676,7 @@ def _call_stt_provider(
             {
                 "role": "user",
                 "content": [
-                    {"type": "text", "text": "Please transcribe this audio exactly as it is spoken. Do not add any extra commentary or formatting. If there are multiple languages, transcribe them as spoken. If it is silent, just write [Silence]."},
+                    {"type": "text", "text": transcription_prompt(language)},
                     {"type": "input_audio", "input_audio": {"data": base64_audio, "format": audio_format}},
                 ],
             }
@@ -699,8 +700,8 @@ def _call_stt_provider(
     }
 
     # Add optional parameters
-    if language:
-        transcription_params["language"] = language
+    if stt_language_hint(language):
+        transcription_params["language"] = stt_language_hint(language)
 
     with open(file_path, "rb") as audio_file:
         upload_name, upload_mime = _stt_upload_name(file_path)
