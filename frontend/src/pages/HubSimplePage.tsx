@@ -8,7 +8,16 @@ import { HubConversationView } from '@/components/hub/HubConversationView';
 import { AutoGrowTextarea } from '@/components/hub/AutoGrowTextarea';
 import { HubRecentChats } from '@/components/hub/HubRecentChats';
 import { SlashCommandMenu } from '@/components/hub/SlashCommandMenu';
+import { Button } from '@/components/ui/button';
+import { KnowsChips } from '@/components/knowledge/mention/KnowsChips';
+import { useAgentKnows } from '@/components/knowledge/mention/useAgentKnows';
+import { useAttachableSources } from '@/components/agent/knowledge/useAttachableSources';
+import { isAttachable } from '@/components/agent/knowledge/sourceHealth';
+import { SidebarTrigger } from '@/components/ui/sidebar';
 import { getHubReadiness, HubReadiness } from '@/services/hubApi';
+import type { ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
+import { getRunToolResults, getStreamingToolResults } from '@/components/hub/runToolResults';
+import { describeSendFailure, hubMessagesFromRows, type HubMessage } from '@/components/hub/hubTurn';
 import { getConversationMessages } from '@/services/chatApi';
 import { sendMessage, streamingAvailable } from '@/services/streamChatApi';
 import {
@@ -17,10 +26,14 @@ import {
   SCENERY_IMAGE_URL,
 } from '@/lib/personalization';
 
-interface Message { role: 'user' | 'assistant'; content: string; _key?: string; }
+type Message = HubMessage;
 
 interface StarterPrompt {
   label: string;
+  /** Small right-aligned note, e.g. "4 sources". */
+  hint?: string;
+  /** Puts this text in the composer instead of sending. */
+  prefill?: string;
   route?: string;
   message?: string;
 }
@@ -28,9 +41,9 @@ interface StarterPrompt {
 const STARTER_PROMPTS: Record<string, StarterPrompt[]> = {
   admin: [
     { label: 'Create approval flow for ToDo', route: '/flows' },
-    { label: 'Invite user and assign Builder role', route: '/users' },
+    { label: 'Invite user and assign Builder role', route: '/members' },
     { label: 'Show weekly cost analysis', route: '/dashboard' },
-    { label: 'List failed automations today', route: '/executions' },
+    { label: 'List failed automations today', route: '/executions?status=Failed&range=today' },
   ],
   builder: [
     { label: 'Build a new flow', route: '/flows' },
@@ -45,6 +58,17 @@ const STARTER_PROMPTS: Record<string, StarterPrompt[]> = {
     { label: 'Generate cost report', route: '/dashboard' },
   ],
 };
+
+/** "Ask your documents" replaces the last generic suggestion once at least one source is ready (mockup c14). */
+function withDocumentsChip(prompts: StarterPrompt[], readySources: number): StarterPrompt[] {
+  if (readySources === 0) return prompts;
+  const chip: StarterPrompt = {
+    label: 'Ask your documents',
+    hint: `${readySources} ${readySources === 1 ? 'source' : 'sources'}`,
+    prefill: 'Search my documents for ',
+  };
+  return [...prompts.slice(0, -1), chip];
+}
 
 export default function HubSimplePage() {
   const navigate = useNavigate();
@@ -62,8 +86,17 @@ export default function HubSimplePage() {
   const [isInputFocused, setIsInputFocused] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  const hubKnows = useAgentKnows('Hub Orchestrator');
+  const { sources: knowledgeSources } = useAttachableSources(true);
+  const readySources = knowledgeSources.filter((x) => isAttachable(x.health)).length;
+
   const [hasProvider, setHasProvider] = useState<boolean | null>(null);
   const [readiness, setReadiness] = useState<HubReadiness | null>(null);
+  // Resolves once readiness is known, so a message sent before that waits instead of claiming no provider.
+  const readinessLoad = useRef<Promise<boolean> | null>(null);
+  const streamingKey = useRef<string | null>(null);
+  const seenRun = useRef<{ runId: string | null }>({ runId: null });
+  const [confirmations, setConfirmations] = useState<Record<string, ToolConfirmation>>({});
   const [conversationId, setConversationId] = useState<string | undefined>(undefined);
   const [isStreaming, setIsStreaming] = useState(false);
   const [scenery, setScenery] = useState(false);
@@ -96,14 +129,35 @@ export default function HubSimplePage() {
 
   // Check hub readiness on mount
   useEffect(() => {
-    getHubReadiness().then(result => {
+    readinessLoad.current = getHubReadiness().then(result => {
       setReadiness(result);
       setHasProvider(result.ready);
-    }).catch(() => setHasProvider(false));
+      return result.ready;
+    }).catch(() => {
+      setHasProvider(false);
+      return false;
+    });
   }, []);
 
+  // While a turn streams, surface its saved tool results (an approval card must show before the run ends).
+  useEffect(() => {
+    if (!isStreaming) return;
+    let stopped = false;
+    const poll = async () => {
+      const key = streamingKey.current;
+      const toolResults = key ? await getStreamingToolResults(seenRun.current).catch(() => []) : [];
+      if (stopped || !toolResults.length) return;
+      setMessages(prev => prev.map((m) => (
+        m._key === key && (m.toolResults?.length ?? 0) !== toolResults.length ? { ...m, toolResults } : m
+      )));
+    };
+    const timer = setInterval(poll, 2000);
+    return () => { stopped = true; clearInterval(timer); };
+  }, [isStreaming]);
+
   const sendToAgent = async (msg: string) => {
-    if (!hasProvider) {
+    const ready = hasProvider ?? await (readinessLoad.current ?? Promise.resolve(false));
+    if (!ready) {
       setTimeout(() => {
         setMessages(prev => [...prev, { role: 'assistant', content: '__NO_PROVIDER__' }]);
       }, 300);
@@ -113,6 +167,8 @@ export default function HubSimplePage() {
     // Optimistically insert empty assistant message — same pattern as ChatInput
     const assistantKey = `assistant-${Date.now()}`;
     setMessages(prev => [...prev, { role: 'assistant', content: '', _key: assistantKey }]);
+    streamingKey.current = assistantKey;
+    seenRun.current = { runId: null };
     setIsStreaming(true);
 
     const updateAssistantContent = (content: string) => {
@@ -138,8 +194,13 @@ export default function HubSimplePage() {
         message.run?.conversation_id ?? message.conversation_id ?? '';
       if (!useStream) updateAssistantContent(responseText);
       setConversationId(newConvId || undefined);
-    } catch {
-      updateAssistantContent("Hub Orchestrator agent is not configured yet. Go to Agents to set one up.");
+      const runId = (message as { agent_run_id?: string; run?: { agent_run_id?: string } }).run?.agent_run_id
+        ?? (message as { agent_run_id?: string }).agent_run_id;
+      // Flow-builder results (diff, validation, approval) arrive as saved tool results, not in the reply text.
+      const toolResults = runId ? await getRunToolResults(runId).catch(() => []) : [];
+      if (toolResults.length) setMessages(prev => prev.map((m) => (m._key === assistantKey ? { ...m, toolResults } : m)));
+    } catch (error) {
+      updateAssistantContent(describeSendFailure(error, readiness));
     } finally {
       setIsStreaming(false);
     }
@@ -169,7 +230,7 @@ export default function HubSimplePage() {
 
   const handleSlashSelect = (cmd: string) => {
     const routeMap: Record<string, string> = {
-      '/flow': '/flows', '/agent': '/agents', '/users': '/users',
+      '/flow': '/flows', '/agent': '/agents', '/users': '/members',
       '/runs': '/executions', '/knowledge': '/knowledge', '/settings': '/models', '/cost': '/dashboard',
     };
     const lastSlash = inputValue.lastIndexOf('/');
@@ -184,6 +245,11 @@ export default function HubSimplePage() {
   };
 
   const handlePromptClick = (prompt: StarterPrompt) => {
+    if (prompt.prefill) {
+      setInputValue(prompt.prefill);
+      textareaRef.current?.focus();
+      return;
+    }
     if (prompt.route) {
       navigate(prompt.route);
       return;
@@ -213,12 +279,7 @@ export default function HubSimplePage() {
   // Resume a previous Hub Orchestrator conversation picked from HubRecentChats
   const handleLoadConversation = async (id: string) => {
     const res = await getConversationMessages({ conversation: id, limit: 100 });
-    const loaded: Message[] = (res?.data ?? []).map(m => ({
-      role: m.isAgent ? 'assistant' : 'user',
-      content: m.content,
-      _key: m.id,
-    }));
-    setMessages(loaded);
+    setMessages(hubMessagesFromRows(res?.data ?? []));
     setConversationId(id);
   };
 
@@ -239,9 +300,10 @@ export default function HubSimplePage() {
       )}
       {/* Main Content — sidebar, header and user avatar are provided by
           UnifiedLayout/AppSidebar so the Hub matches the rest of the app. */}
-      <main className="relative z-10 flex-1 flex flex-col h-full overflow-hidden">
+      <div className="relative z-10 flex-1 flex flex-col h-full overflow-hidden">
         {/* Chat toolbar — new chat / resume a recent conversation */}
         <div className="absolute top-3 left-4 z-10 flex items-center gap-1">
+          <SidebarTrigger className="text-steel hover:text-ink" />
           <IconRailButton icon={Plus} label="New chat" onClick={handleNewChat} />
           <HubRecentChats onSelect={handleLoadConversation} />
         </div>
@@ -260,10 +322,12 @@ export default function HubSimplePage() {
               <div className="absolute inset-x-0 bottom-0 top-0 flex flex-col items-center justify-center px-4">
                 {/* Greeting */}
                 <div className="mb-8">
-                  <h1 className="font-display font-bold text-2xl uppercase tracking-wide text-ink text-center">
+                  <h1 className="font-display font-bold text-2xl tracking-wide text-ink text-center">
                     What can huf do for you today?
                   </h1>
                 </div>
+
+                {hubKnows.length > 0 && <div className="mb-3 w-full max-w-2xl"><KnowsChips sources={hubKnows} /></div>}
 
                 {/* Input composer */}
                 <div className="w-full max-w-2xl">
@@ -280,13 +344,15 @@ export default function HubSimplePage() {
                       placeholder="Ask anything or type / for commands..."
                       className="w-full px-4 py-3 pr-12 text-sm resize-none outline-none bg-transparent text-ink placeholder:text-steel-soft min-h-[52px]"
                     />
-                    <button
+                    <Button
                       onClick={handleSend}
                       disabled={!inputValue.trim()}
-                      className="absolute right-3 bottom-3 p-1.5 rounded-md bg-ink text-paper disabled:bg-paper-deep disabled:text-steel-soft hover:bg-signal transition-colors"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="absolute right-3 bottom-3 rounded-md bg-ink text-paper disabled:bg-paper-deep disabled:text-steel-soft hover:bg-signal hover:text-paper"
                     >
                       <Send className="w-3.5 h-3.5" />
-                    </button>
+                    </Button>
                     <SlashCommandMenu isVisible={showSlashMenu} query={slashQuery} onSelect={handleSlashSelect} />
                   </div>
 
@@ -296,16 +362,19 @@ export default function HubSimplePage() {
                     transition={{ duration: 0.15 }}
                     className={`mt-5 grid grid-cols-2 gap-2 ${showSlashMenu ? 'pointer-events-none' : ''}`}
                   >
-                    {(STARTER_PROMPTS[role] || STARTER_PROMPTS.admin).map((prompt, i) => (
+                    {withDocumentsChip(STARTER_PROMPTS[role] || STARTER_PROMPTS.admin, readySources).map((prompt, i) => (
                       <motion.button
                         key={prompt.label}
                         initial={{ opacity: 0, y: 4 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: 0.05 + i * 0.05 }}
                         onClick={() => handlePromptClick(prompt)}
-                        className="p-3 text-left rounded-lg border border-line hover:border-steel-soft hover:bg-paper-deep transition-all group"
+                        className={`p-3 text-left rounded-lg border transition-all group ${prompt.prefill ? 'border-signal/40 bg-signal/5 hover:border-signal' : 'border-line hover:border-steel-soft hover:bg-paper-deep'}`}
                       >
-                        <p className="text-xs text-steel group-hover:text-ink transition-colors line-clamp-2">{prompt.label}</p>
+                        <p className="flex items-center justify-between gap-2 text-xs text-steel group-hover:text-ink transition-colors line-clamp-2">
+                          <span>{prompt.label}</span>
+                          {prompt.hint && <span className="shrink-0 text-micro text-steel-soft">{prompt.hint}</span>}
+                        </p>
                       </motion.button>
                     ))}
                   </motion.div>
@@ -334,11 +403,14 @@ export default function HubSimplePage() {
                 onSendText={sendText}
                 isStreaming={isStreaming}
                 remediation={readiness?.remediation}
+                confirmations={confirmations}
+                onConfirmationUpdated={(c) => setConfirmations((prev) => ({ ...prev, [c.id]: c }))}
+                onConfirmationDecided={() => { if (conversationId) void handleLoadConversation(conversationId); }}
               />
             </motion.div>
           )}
         </AnimatePresence>
-      </main>
+      </div>
     </div>
   );
 }

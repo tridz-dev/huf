@@ -1,5 +1,6 @@
 "use client";
 
+import { citationLabel } from "@/lib/knowledge/citations";
 import { Badge } from "@/components/ui/badge";
 import {
   Carousel,
@@ -70,7 +71,7 @@ export const InlineCitationCardTrigger = ({
     >
       {sources[0] ? (
         <>
-          {new URL(sources[0]).hostname}{" "}
+          {citationLabel(sources[0])}{" "}
           {sources.length > 1 && `+${sources.length - 1}`}
         </>
       ) : (
