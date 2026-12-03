@@ -337,7 +337,13 @@ class TestExternalKeys:
 				file_url="/private/stored.txt", get_content=lambda: b"abc",
 			)
 			bulk_sources.scan_file_doc(ctx, doc, client_filename=logical_name)
-		first, second = [entry["external_key"] for entry in ctx.entries]
+		doc = types.SimpleNamespace(
+			name="FILE-2", file_name=filename, file_size=3, is_private=1,
+			file_url="/private/legacy.txt", get_content=lambda: b"def",
+		)
+		bulk_sources.scan_file_doc(ctx, doc)
+		first, second, file_only = [entry["external_key"] for entry in ctx.entries]
+		assert file_only == first
 		assert first != second and len(first) <= 255
 		prior_key = upload_identity.upload_key(filename, "FILE-1")
 		assert prior_key == upload_identity.upload_key(other_name, "FILE-1")
