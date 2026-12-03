@@ -325,6 +325,35 @@ class TestExternalKeys:
 		assert [entry["external_key"] for entry in ctx.entries] == ["upload-name://notes77ab12.txt"] * 2
 		assert [entry["client_filename"] for entry in ctx.entries] == ["notes77ab12.txt"] * 2
 
+	def test_long_upload_keys_adopt_only_exact_legacy_filename(self):
+		from huf.ai.knowledge.ingestion import upload_identity
+
+		bulk_sources, ctx = _scan_ctx()
+		filename = "x" * 242 + "a.txt"
+		other_name = "x" * 242 + "b.txt"
+		for logical_name in (filename, other_name):
+			doc = types.SimpleNamespace(
+				name="FILE-1", file_name="stored.txt", file_size=3, is_private=1,
+				file_url="/private/stored.txt", get_content=lambda: b"abc",
+			)
+			bulk_sources.scan_file_doc(ctx, doc, client_filename=logical_name)
+		first, second = [entry["external_key"] for entry in ctx.entries]
+		assert first != second and len(first) <= 255
+		prior_key = upload_identity.upload_key(filename, "FILE-1")
+		assert prior_key == upload_identity.upload_key(other_name, "FILE-1")
+		fake = MagicMock()
+		fake.db.get_value.return_value = types.SimpleNamespace(name="INPUT-1", file_name=filename)
+		fake.get_all.return_value = []
+		with patch.object(upload_identity, "frappe", fake):
+			assert upload_identity.adopt_legacy_row("KS", second, "FILE-1", other_name) is None
+			fake.db.set_value.assert_not_called()
+			assert upload_identity.adopt_legacy_row("KS", first, "FILE-1", filename) == "INPUT-1"
+		fake.db.get_value.assert_called_with(
+			"Knowledge Input", {"knowledge_source": "KS", "external_key": prior_key},
+			["name", "file_name"], as_dict=True,
+		)
+		fake.db.set_value.assert_called_once_with("Knowledge Input", "INPUT-1", "external_key", first, update_modified=False)
+
 	def test_zip_keys_use_file_docname_and_nest(self, tmp_path):
 		bulk_sources, ctx = _scan_ctx()
 		inner = io.BytesIO()

@@ -224,11 +224,8 @@ def scan_file_doc(
 	ctx: ScanContext, file_doc, force_zip: bool = False, *, client_filename: str | None = None
 ) -> None:
 	name = file_doc.file_name or file_doc.name
-	upload_key = (
-		make_external_key(upload_identity.NAME_KEY_PREFIX + client_filename.strip())
-		if client_filename is not None
-		else upload_identity.upload_key(file_doc.file_name, file_doc.name)
-	)
+	logical_name = (client_filename or name).strip() or file_doc.name
+	upload_key = make_external_key(upload_identity.NAME_KEY_PREFIX + logical_name)
 	if name.lower().endswith(".zip") or force_zip:
 		tmp = tempfile.mkdtemp(prefix="huf_zip_")
 		try:
