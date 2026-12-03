@@ -26,6 +26,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import type { MessageType } from './types';
 import { renderFlowBuilderResult, renderToolResultCard } from './flow-builder-cards';
 import { type ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
+import { isConfirmationResult, type ConfirmationResolution } from './confirmation/confirmationResult';
 import { MessageContentWithArtifacts } from './MessageContentWithArtifacts';
 import { ChatAttachmentCard } from './ChatAttachmentCard';
 import {
@@ -71,6 +72,8 @@ interface ChatMessageProps {
     onSendText?: (text: string) => void;
     /** Latest known confirmation states (realtime / decide results) keyed by confirmation id. */
     confirmationOverrides?: Record<string, ToolConfirmation>;
+    /** Recorded outcomes (`confirmation_result`) keyed by confirmation id: resolved cards never show live buttons. */
+    confirmationResolutions?: Record<string, ConfirmationResolution>;
     onConfirmationUpdated?: (confirmation: ToolConfirmation) => void;
     onConfirmationDecided?: (confirmation: ToolConfirmation) => void;
 }
@@ -86,6 +89,7 @@ export function ChatMessage({
     onRegenerate,
     onSendText,
     confirmationOverrides,
+    confirmationResolutions,
     onConfirmationUpdated,
     onConfirmationDecided,
 }: ChatMessageProps) {
@@ -185,7 +189,7 @@ export function ChatMessage({
 
     // Flow-builder diff/validation/test-run cards ride in tool results (`render` envelope); show them
     // for every tool of a live run, whether or not the collapsed tool rows are expanded.
-    const cardOptions = { confirmationOverrides, onUpdated: onConfirmationUpdated, onDecided: onConfirmationDecided };
+    const cardOptions = { confirmationOverrides, resolutions: confirmationResolutions, onUpdated: onConfirmationUpdated, onDecided: onConfirmationDecided };
     const toolCards = message.kind === 'Tool Result' ? [] : (message.tools ?? [])
         .map((tool, i) => { const card = renderFlowBuilderResult(tool.result, cardOptions); return card ? <div key={`card-${tool.tool_call_id || i}`} className="flex w-full flex-col">{card}</div> : null; })
         .filter(Boolean);
@@ -195,7 +199,11 @@ export function ChatMessage({
     if (message.kind === 'Tool Result') {
         // Persisted history groups a run's Tool Result rows into one message with several tools: show every card.
         const sources = (message.tools ?? []).map((t) => t.result).filter(Boolean);
-        const cards = (sources.length ? sources : [message.versions[0]?.content])
+        const candidates = sources.length ? sources : [message.versions[0]?.content];
+        // The recorded outcome is folded into its approval card above; never show the raw JSON as text.
+        const visible = candidates.filter((raw) => !isConfirmationResult(raw));
+        if (candidates.length && !visible.length) return null;
+        const cards = visible
             .map((raw) => renderToolResultCard(raw, cardOptions))
             .filter(Boolean);
         if (cards.length) return <div className="flex w-full flex-col gap-2">{cards.map((card, i) => <Fragment key={i}>{card}</Fragment>)}</div>;
