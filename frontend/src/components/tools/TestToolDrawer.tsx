@@ -70,22 +70,21 @@ export function TestToolDrawer({
 }: TestToolDrawerProps) {
   const argSpecs = useMemo(() => extractArgSpecs(functionDefinition), [functionDefinition]);
 
-  // GW-36: the WhatsApp send_template action is identified by its distinctive
-  // template_name/language_code/parameters argument trio. When present,
-  // those three raw args are edited through a structured template composer
-  // (name field + add/remove parameter rows) instead of generic text/JSON
-  // inputs, so sending a template never requires hand-writing the
-  // underlying components JSON. Every other argument (e.g. "to", "action")
-  // still uses the generic inputs below.
-  const WHATSAPP_TEMPLATE_ARG_NAMES = new Set(['template_name', 'language_code', 'parameters']);
-  const isWhatsAppTemplateTool =
-    argSpecs.some((spec) => spec.name === 'template_name') &&
-    argSpecs.some((spec) => spec.name === 'parameters');
+  const [values, setValues] = useState<Record<string, string | boolean>>({});
+  const isBuiltInWhatsApp = toolName === 'whatsapp' && argSpecs.some((spec) => spec.name === 'action');
+  const templateFields = isBuiltInWhatsApp
+    ? ['template_name', 'language_code', 'parameters', 'header_params', 'button_params']
+    : ['template_name', 'language_code', 'parameters'];
+  const hasTemplateName = argSpecs.some((spec) => spec.name === 'template_name');
+  const isWhatsAppTemplateTool = hasTemplateName && (
+    isBuiltInWhatsApp
+      ? values.action === 'send_template' && argSpecs.some((spec) => spec.name === 'button_params')
+      : argSpecs.some((spec) => spec.name === 'parameters')
+  );
   const genericArgSpecs = isWhatsAppTemplateTool
-    ? argSpecs.filter((spec) => !WHATSAPP_TEMPLATE_ARG_NAMES.has(spec.name))
+    ? argSpecs.filter((spec) => !templateFields.includes(spec.name))
     : argSpecs;
 
-  const [values, setValues] = useState<Record<string, string | boolean>>({});
   const [templateValue, setTemplateValue] = useState<WhatsAppTemplateValue>(DEFAULT_WHATSAPP_TEMPLATE_VALUE);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; payload: unknown; dryRun: boolean } | null>(

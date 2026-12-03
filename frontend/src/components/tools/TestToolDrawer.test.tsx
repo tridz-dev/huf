@@ -48,4 +48,35 @@ describe('WhatsApp template preview', () => {
       },
     });
   });
+  it('shows the composer for the installed WhatsApp tool only on its send-template action', () => {
+    render(
+      <TestToolDrawer
+        open
+        onOpenChange={vi.fn()}
+        toolName="whatsapp"
+        functionDefinition={{
+          parameters: {
+            properties: {
+              action: { type: 'string' },
+              template_name: { type: 'string' },
+              language_code: { type: 'string' },
+              header_params: { type: 'array' },
+              button_params: { type: 'array' },
+            },
+            required: ['action'],
+          },
+        }}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText(/^action/i), { target: { value: 'send_message' } });
+    expect(screen.queryByRole('button', { name: 'Add link ending' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^action/i), { target: { value: 'send_template' } });
+    expect(screen.getByRole('button', { name: 'Add link ending' })).toBeVisible();
+    expect(screen.queryByLabelText(/^button_params/i)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^template name/i), { target: { value: 'audit_order_update' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Dry run' }));
+    expect(screen.getByText('Payload preview')).toBeVisible();
+  });
+
 });
