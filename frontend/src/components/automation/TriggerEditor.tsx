@@ -72,7 +72,10 @@ export function TriggerEditor({ trigger, onChange, permissions, automationStatus
   const disabled = !permissions.canEdit;
 
   useEffect(() => {
-    if (trigger.trigger_type !== 'Doc Event' || disabled) return;
+    if (trigger.trigger_type !== 'Doc Event' || disabled) {
+      setLoadingDocTypes(false);
+      return;
+    }
     let cancelled = false;
     setLoadingDocTypes(true);
     getAutomationReferenceDocTypes()
