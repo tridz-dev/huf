@@ -91,3 +91,19 @@ describe('SearchSetup', () => {
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Invalid API key or credentials.'));
   });
 });
+
+describe('SearchSetup radio keys', () => {
+  it('Home and End move focus and selection, with a roving tab stop', () => {
+    render(<Harness />);
+    const radios = screen.getAllByRole('radio');
+    const checked = () => radios.findIndex((r) => r.getAttribute('aria-checked') === 'true');
+    expect(radios.filter((r) => r.tabIndex === 0)).toHaveLength(1);
+    radios[checked()].focus();
+    fireEvent.keyDown(radios[checked()], { key: 'End' });
+    expect(checked()).toBe(2);
+    expect(document.activeElement).toBe(radios[2]);
+    fireEvent.keyDown(radios[2], { key: 'Home' });
+    expect(checked()).toBe(0);
+    expect(document.activeElement).toBe(radios[0]);
+  });
+});

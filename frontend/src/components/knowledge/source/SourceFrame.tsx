@@ -160,6 +160,7 @@ export function SourceFrame(props: SourceFrameProps) {
             onCancelEdit={props.onRenameCancel}
             placeholder="e.g. Product documentation"
             className="max-w-full"
+            nested
           />
         }
         meta={
