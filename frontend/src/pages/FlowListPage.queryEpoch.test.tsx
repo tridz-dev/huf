@@ -7,6 +7,8 @@ import type { FlowCard as FlowCardData } from '@/services/flow/flowCardsApi';
 import { FlowListPage } from './FlowListPage';
 
 const mocks = vi.hoisted(() => ({
+  cloneFlow: vi.fn(),
+  permissions: { canCreate: false, canManage: false },
   listFlowCards: vi.fn(),
   listFlowCategories: vi.fn(),
   setActiveFlow: vi.fn(),
@@ -17,7 +19,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../services/flow/flowCardsApi', () => ({
   listFlowCards: mocks.listFlowCards,
   listFlowCategories: mocks.listFlowCategories,
-  cloneFlow: vi.fn(),
+  cloneFlow: mocks.cloneFlow,
 }));
 
 vi.mock('../contexts/FlowContext', () => ({
@@ -25,7 +27,7 @@ vi.mock('../contexts/FlowContext', () => ({
 }));
 
 vi.mock('@/hooks/flow/useFlowPermissions', () => ({
-  useFlowPermissions: () => ({ canCreate: false, canManage: false }),
+  useFlowPermissions: () => mocks.permissions,
 }));
 
 vi.mock('@/lib/toast', () => ({
@@ -74,6 +76,7 @@ afterEach(cleanup);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  Object.assign(mocks.permissions, { canCreate: false, canManage: false });
   mocks.listFlowCategories.mockResolvedValue([]);
 });
 
@@ -108,6 +111,34 @@ describe('FlowListPage query epoch', () => {
     expect(screen.queryByTestId('flow-list-item-stale-old-page')).toBeNull();
     expect(screen.getByTestId('flow-list-item-new-first')).toBeInTheDocument();
     expect(screen.getByText('5 flows')).toBeInTheDocument();
+  });
+
+  it('keeps the filtered results when a duplicate started under the previous query finishes', async () => {
+    const user = userEvent.setup();
+    const duplicate = deferred<{ flow_id: string; flow_name: string; needs_setup: [] }>();
+    Object.assign(mocks.permissions, { canCreate: true, canManage: true });
+    mocks.cloneFlow.mockReturnValueOnce(duplicate.promise);
+    mocks.listFlowCards.mockImplementation((query = {}) => Promise.resolve({
+      items: [card(query.search === 'new' ? 'new-first' : 'old-first')],
+      total: 1,
+    }));
+
+    renderOnFlowsRoute();
+    await screen.findByTestId('flow-list-item-old-first');
+    await user.click(screen.getByTestId('flow-card-menu'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Duplicate' }));
+    expect(mocks.cloneFlow).toHaveBeenCalledWith('old-first');
+
+    fireEvent.change(screen.getByRole('textbox', { name: /search flows/i }), { target: { value: 'new' } });
+    await screen.findByTestId('flow-list-item-new-first');
+
+    await act(async () => {
+      duplicate.resolve({ flow_id: 'copy', flow_name: 'Copy', needs_setup: [] });
+      await duplicate.promise;
+    });
+    expect(screen.getByTestId('flow-list-item-new-first')).toBeInTheDocument();
+    expect(screen.queryByTestId('flow-list-item-old-first')).toBeNull();
+    expect(mocks.listFlowCards).toHaveBeenCalledTimes(2);
   });
 
   it('keeps current-query paging and deduplicates a repeated flow row', async () => {

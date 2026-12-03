@@ -81,7 +81,7 @@ function FlowListPage() {
   }, []);
 
   const load = useCallback(
-    async (debounced: boolean, expectedEpoch = queryEpoch.current) => {
+    async (expectedEpoch: number) => {
       if (expectedEpoch !== queryEpoch.current) return;
       const epoch = expectedEpoch;
       const mine = ++requestId.current;
@@ -89,7 +89,7 @@ function FlowListPage() {
       setLoadingMore(false);
       try {
         const result = await listFlowCards({
-          search: debounced ? search.trim() || undefined : undefined,
+          search: search.trim() || undefined,
           status: status === 'all' ? undefined : status,
           category: category === 'all' ? undefined : category,
           sort,
@@ -109,21 +109,21 @@ function FlowListPage() {
     [search, status, category, sort],
   );
 
+  const renderedQueryEpoch = queryEpoch.current;
   const firstLoad = useRef(true);
   useEffect(() => {
     const wait = firstLoad.current ? 0 : 250;
     firstLoad.current = false;
-    const epoch = queryEpoch.current;
-    const timer = setTimeout(() => void load(true, epoch), wait);
+    const timer = setTimeout(() => void load(renderedQueryEpoch), wait);
     return () => clearTimeout(timer);
-  }, [load]);
+  }, [load, renderedQueryEpoch]);
 
   useEffect(() => {
     void listFlowCategories().then(setUsedCategories);
   }, []);
 
   const refresh = () => {
-    void load(true);
+    void load(renderedQueryEpoch);
     void listFlowCategories().then(setUsedCategories);
   };
 
