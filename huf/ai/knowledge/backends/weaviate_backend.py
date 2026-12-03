@@ -23,6 +23,9 @@ from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
 from .llamaindex_base import COMPARISON_OPERATORS, LLAMAINDEX_AVAILABLE, LlamaIndexBackend
 from .scoped_destroy import weaviate_drop_class_if_empty
 
+# 0.5 scored 12/24 paraphrase top-1 on the hybrid eval; 0.7 to 0.9 scored 21-22/24 (vector-only 22/24).
+DEFAULT_HYBRID_ALPHA = 0.75
+
 try:
 	import weaviate
 	from llama_index.vector_stores.weaviate import WeaviateVectorStore
@@ -123,10 +126,10 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 				"key": "weaviate_hybrid_alpha",
 				"label": "Hybrid Alpha",
 				"type": "number",
-				"default": 0.5,
+				"default": DEFAULT_HYBRID_ALPHA,
 				"min": 0,
 				"max": 1,
-				"help_text": "Balance between vector search (1.0) and keyword search (0.0) in hybrid mode.",
+				"help_text": "1.0 = meaning only; lower values let exact words override meaning. Measured: 0.5 lost half of the everyday-language questions, 0.75 or higher kept them.",
 				"visible_when": {"hybrid_search": True},
 			},
 		]
@@ -260,7 +263,7 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 			"query_embedding": query_embedding,
 			"similarity_top_k": top_k,
 			"mode": "hybrid",
-			"alpha": float(self.config.get("weaviate_hybrid_alpha") or 0.5),
+			"alpha": float(self.config.get("weaviate_hybrid_alpha") or DEFAULT_HYBRID_ALPHA),
 		}
 
 		if llama_filters:
