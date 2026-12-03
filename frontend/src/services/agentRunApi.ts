@@ -20,6 +20,69 @@ export interface AgentRunDoc {
   cost?: number | null;
   cost_source?: string | null;
   is_child?: number | boolean;
+  /** Set when the run was made by a Flow step (a tool call, agent or router). */
+  flow_run?: string | null;
+  flow_node_id?: string | null;
+  run_kind?: string | null;
+}
+
+/**
+ * One child Agent Run — a step within a parent run's execution trace
+ * (sub-agent spawn or orchestration step). See `parent_run` / `is_child`
+ * / `sequence` on the Agent Run doctype.
+ */
+export interface AgentRunStep {
+  name: string;
+  sequence?: number | null;
+  agent?: string | null;
+  run_kind?: string | null;
+  status?: string | null;
+  start_time?: string | null;
+  end_time?: string | null;
+  provider?: string | null;
+  model?: string | null;
+  input_tokens?: number | null;
+  output_tokens?: number | null;
+  cost?: number | null;
+  error_code?: string | null;
+  error_message?: string | null;
+}
+
+/**
+ * Fetch the child runs (trace steps) of a parent Agent Run, in execution
+ * order. Returns an empty array — never a fabricated step — when the run
+ * has no children, which is the common case for a direct (non-orchestrated)
+ * run.
+ */
+export async function getChildRuns(parentRunId: string): Promise<AgentRunStep[]> {
+  if (!parentRunId) return [];
+  try {
+    const rows = await db.getDocList(doctype['Agent Run'], {
+      fields: [
+        'name',
+        'sequence',
+        'agent',
+        'run_kind',
+        'status',
+        'start_time',
+        'end_time',
+        'provider',
+        'model',
+        'input_tokens',
+        'output_tokens',
+        'cost',
+        'error_code',
+        'error_message',
+      ],
+      filters: [['parent_run', '=', parentRunId]] as Filter<Record<string, unknown>>[],
+      orderBy: { field: 'sequence', order: 'asc' },
+      limit: 500,
+    });
+    return rows as AgentRunStep[];
+  } catch (error) {
+    handleFrappeError(error, 'Error fetching run trace');
+    return [];
+  }
 }
 
 /**
@@ -55,7 +118,7 @@ export async function getAgentRuns(
     // Backward compatibility: if no params, return simple array
     if (!params) {
       const runs = await db.getDocList(doctype['Agent Run'], {
-        fields: ['name', 'agent', 'start_time', 'end_time', 'status', 'is_child', 'cached_tokens'],
+        fields: ['name', 'agent', 'start_time', 'end_time', 'status', 'is_child', 'cached_tokens', 'cost', 'flow_run', 'flow_node_id', 'run_kind'],
         limit: 1000,
         orderBy: { field: 'creation', order: 'desc' },
       });
@@ -91,9 +154,14 @@ export async function getAgentRuns(
       passedFilters.forEach((fil)=>filters.push(fil))
     }
 
+    // Evaluation runs are kept out of the default executions list unless a run_kind filter is passed.
+    if (!filters.some(([field]) => field === 'run_kind')) {
+      filters.push(['run_kind', '!=', 'eval']);
+    }
+
     // Fetch data
     const runs = await db.getDocList(doctype['Agent Run'], {
-      fields: ['name', 'agent', 'start_time', 'end_time', 'status', 'is_child', 'cached_tokens'],
+      fields: ['name', 'agent', 'start_time', 'end_time', 'status', 'is_child', 'cached_tokens', 'cost', 'flow_run', 'flow_node_id', 'run_kind'],
       filters: filters.length > 0 ? (filters as Filter<Record<string, unknown>>[]) : undefined,
       limit: limit + 1, // Fetch one extra to check if there's more
       ...(start > 0 && { limit_start: start }),

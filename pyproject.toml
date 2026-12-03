@@ -20,12 +20,17 @@ dependencies = [
     "litellm>=1.74.7,!=1.82.7,!=1.82.8,<1.83.8",
     "llama-index-core>=0.10.0",
     "sqlite-vec",
+    "boto3",
     "pysqlite3-binary; platform_machine == 'x86_64' and python_version < '3.14'",
     "httpx>=0.24.0",
     "chromadb",
     "llama-index-vector-stores-chroma",
-    "llama-index-vector-stores-postgres",
+    # asyncpg>=0.30 is required for CPython 3.14 (frappe v16): 0.29 has no cp314
+    # build. Without it pip backtracks to old postgres stores pinning asyncpg<0.30.
+    "asyncpg>=0.30",
+    "llama-index-vector-stores-postgres>=0.9.0",
     "llama-index-vector-stores-weaviate",
+    "llama-index-vector-stores-qdrant>=0.3,<1",
     "llama-index-vector-stores-pinecone",
     "redisvl>=0.5",
     "zvec>=0.2.1",
@@ -47,6 +52,12 @@ dependencies = [
     "serpapi",
     "youtube-transcript-api",
     "paramiko>=3.4.0",
+    # Google Chat gateway adapter (huf/ai/gateway_adapters/google_chat.py):
+    # verifies inbound Bearer JWTs against Google's published certs, and
+    # mints an OAuth2 access token from a service account key for
+    # authenticated outbound REST replies.
+    "PyJWT>=2.8.0",
+    "cryptography>=41.0.0",
     # HTML sanitization for document artifact rendering
     # (huf.ai.artifacts.render.html). bleach.css_sanitizer.CSSSanitizer needs
     # tinycss2, pinned here at the version weasyprint (below) also needs —
@@ -58,13 +69,41 @@ dependencies = [
     "weasyprint>=68.0",
 ]
 
+[project.optional-dependencies]
+# Search-engine knowledge backends (huf/ai/knowledge/backends/elasticsearch_backend.py,
+# opensearch_backend.py). Imported lazily; the backends raise an install hint when missing.
+search-engines = [
+    "elasticsearch>=8.13,<9",
+    "opensearch-py>=2.4,<4",
+]
+# Realtime voice sidecar (huf/ai/voice/sidecar/app.py). Deliberately optional:
+# the sidecar is a standalone ASGI process an operator opts into running, not
+# something a normal huf install under gunicorn needs. Install with
+# `pip install -e ".[realtime]"` on the bench that runs the sidecar.
+# Optional OTLP trace export (huf/ai/observability/otel_export.py), imported lazily.
+otel = [
+    "opentelemetry-sdk",
+    "opentelemetry-exporter-otlp-proto-http",
+]
+# Local cross-encoder reranker (huf/ai/knowledge/rerank/bge_local.py), imported lazily.
+rerank-local = [
+    "sentence-transformers",
+]
+realtime = [
+    "fastapi",
+    "uvicorn[standard]",
+]
+
 [build-system]
 requires = ["flit_core >=3.4,<4"]
 build-backend = "flit_core.buildapi"
 
 # These dependencies are only installed when developer mode is enabled
 [tool.bench.dev-dependencies]
-# package_name = "~=1.1.0"
+pytest = ">=7.0"
+
+[tool.bench.frappe-dependencies]
+frappe = ">=15.0.0"
 
 [tool.ruff]
 line-length = 110
@@ -104,3 +143,8 @@ typing-modules = ["frappe.types.DF"]
 quote-style = "double"
 indent-style = "tab"
 docstring-code-format = true
+
+[tool.pytest.ini_options]
+# Bench-less pytest: stub `frappe` only when it is not importable (see scripts/pytest_frappe_stub.py).
+pythonpath = ["."]
+addopts = "-p scripts.pytest_frappe_stub -p scripts.pytest_frappe_site"

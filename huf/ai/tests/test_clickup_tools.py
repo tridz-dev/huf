@@ -7,10 +7,11 @@ import json
 import unittest
 from unittest.mock import MagicMock, patch
 
-from huf.ai.tools import clickup
-from huf.ai.tools._registry import ALL_INTEGRATION_TOOLS, CLICKUP_TOOLS
+from huf.ai.tools.project_management import clickup
+from huf.ai.tools._registry import ALL_INTEGRATION_TOOLS
+from huf.ai.tools.project_management.registry import CLICKUP_TOOLS
 
-MODULE = "huf.ai.tools.clickup"
+MODULE = "huf.ai.tools.project_management.clickup"
 
 
 def _mock_response(payload):
@@ -133,7 +134,7 @@ class TestRegistry(unittest.TestCase):
 		by_name = {t["tool_name"]: t for t in CLICKUP_TOOLS}
 		self.assertEqual(set(by_name), set(expected))
 		for tool_name, handler in expected.items():
-			self.assertEqual(by_name[tool_name]["function_path"], f"huf.ai.tools.clickup.{handler}")
+			self.assertEqual(by_name[tool_name]["function_path"], f"huf.ai.tools.project_management.clickup.{handler}")
 			self.assertTrue(callable(getattr(clickup, handler)))
 
 	def test_registered_in_all_integration_tools(self):

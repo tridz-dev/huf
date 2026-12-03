@@ -8,10 +8,11 @@ import json
 import unittest
 from unittest.mock import MagicMock, patch
 
-from huf.ai.tools import zoom
-from huf.ai.tools._registry import ALL_INTEGRATION_TOOLS, ZOOM_TOOLS
+from huf.ai.tools.project_management import zoom
+from huf.ai.tools._registry import ALL_INTEGRATION_TOOLS
+from huf.ai.tools.project_management.registry import ZOOM_TOOLS
 
-MODULE = "huf.ai.tools.zoom"
+MODULE = "huf.ai.tools.project_management.zoom"
 
 
 def _mock_response(payload):
@@ -164,7 +165,7 @@ class TestRegistry(unittest.TestCase):
 		by_name = {t["tool_name"]: t for t in ZOOM_TOOLS}
 		self.assertEqual(set(by_name), set(expected))
 		for tool_name, handler in expected.items():
-			self.assertEqual(by_name[tool_name]["function_path"], f"huf.ai.tools.zoom.{handler}")
+			self.assertEqual(by_name[tool_name]["function_path"], f"huf.ai.tools.project_management.zoom.{handler}")
 			self.assertTrue(callable(getattr(zoom, handler)))
 
 	def test_registered_in_all_integration_tools(self):

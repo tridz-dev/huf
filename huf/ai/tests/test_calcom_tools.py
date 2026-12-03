@@ -7,10 +7,11 @@ import json
 import unittest
 from unittest.mock import MagicMock, patch
 
-from huf.ai.tools import calcom
-from huf.ai.tools._registry import ALL_INTEGRATION_TOOLS, CALCOM_TOOLS
+from huf.ai.tools.project_management import calcom
+from huf.ai.tools._registry import ALL_INTEGRATION_TOOLS
+from huf.ai.tools.project_management.registry import CALCOM_TOOLS
 
-MODULE = "huf.ai.tools.calcom"
+MODULE = "huf.ai.tools.project_management.calcom"
 
 
 def _mock_response(payload, status_code=200):
@@ -201,7 +202,7 @@ class TestRegistry(unittest.TestCase):
 		by_name = {t["tool_name"]: t for t in CALCOM_TOOLS}
 		self.assertEqual(set(by_name), set(expected))
 		for tool_name, handler in expected.items():
-			self.assertEqual(by_name[tool_name]["function_path"], f"huf.ai.tools.calcom.{handler}")
+			self.assertEqual(by_name[tool_name]["function_path"], f"huf.ai.tools.project_management.calcom.{handler}")
 			self.assertTrue(callable(getattr(calcom, handler)))
 
 	def test_registered_in_all_integration_tools(self):

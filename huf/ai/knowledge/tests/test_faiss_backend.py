@@ -30,6 +30,13 @@ class TestFaissBackend(unittest.TestCase):
 		self._previous_site = getattr(frappe.local, "site", None)
 		frappe.local.site = "test_site"
 		# frappe.throw/msgprint and logging need these bound outside a site context.
+		# Save and restore them: replacing frappe.local.flags with a fresh _dict drops
+		# `currently_saving`, and because _dict returns None for a missing key rather than
+		# raising, every later Document.insert() in the SAME process then dies in
+		# set_user_and_timestamp with "NoneType has no attribute append". That leak was
+		# costing this suite dozens of unrelated errors per run.
+		self._previous_flags = getattr(frappe.local, "flags", None)
+		self._previous_message_log = getattr(frappe.local, "message_log", None)
 		frappe.local.flags = frappe._dict()
 		frappe.local.message_log = []
 
@@ -60,6 +67,18 @@ class TestFaissBackend(unittest.TestCase):
 				del frappe.local.site
 		else:
 			frappe.local.site = self._previous_site
+
+		if self._previous_flags is None:
+			if hasattr(frappe.local, "flags"):
+				del frappe.local.flags
+		else:
+			frappe.local.flags = self._previous_flags
+
+		if self._previous_message_log is None:
+			if hasattr(frappe.local, "message_log"):
+				del frappe.local.message_log
+		else:
+			frappe.local.message_log = self._previous_message_log
 
 	def _initialize(self, config=None, index_exists=False, sidecar=None):
 		"""Initialize the backend with faiss, FaissVectorStore, and the FS mocked."""
@@ -273,13 +292,24 @@ class TestFaissBackend(unittest.TestCase):
 		self.assertIsNone(query_obj.filters)
 		self.assertEqual(query_obj.similarity_top_k, 5)
 
-	def test_search_ignores_filters(self):
-		"""Caller filters are ignored: FAISS cannot evaluate metadata filters."""
+	def test_search_with_filters_raises_by_default(self):
+		"""FAISS cannot evaluate metadata filters, so a non-empty filter fails loudly."""
+		from huf.ai.knowledge.filters import UnsupportedFilterError
+
+		self._initialize()
+		self.backend.add_chunks(self._chunks(1))
+		with self.assertRaises(UnsupportedFilterError):
+			self.backend.search("test query", filters={"input_id": "other"})
+		self.mock_vector_store.query.assert_not_called()
+
+	def test_search_ignores_filters_in_warn_ignore_mode(self):
+		"""Legacy mode (site_config warn_ignore) keeps the old ignore behaviour."""
 		self._initialize()
 		self.backend.add_chunks(self._chunks(1))
 		self.mock_vector_store.query.return_value = SimpleNamespace(ids=["0"], similarities=[0.25])
 
-		results = self.backend.search("test query", filters={"input_id": "other"})
+		with patch.object(frappe, "conf", {"knowledge_filter_unsupported_mode": "warn_ignore"}):
+			results = self.backend.search("test query", filters={"input_id": "other"})
 
 		self.assertEqual(len(results), 1)
 		query_obj = self.mock_vector_store.query.call_args[0][0]
@@ -347,15 +377,14 @@ class TestFaissBackend(unittest.TestCase):
 		self.assertEqual(self.mock_faiss.IndexFlatL2.call_count, flat_calls_before)
 		self.assertEqual(len(self.backend._chunk_store), 2)
 
-	def test_delete_chunks_error_returns_zero(self):
+	def test_delete_chunks_error_propagates(self):
 		"""A failure during the rebuild is logged and reported as 0."""
 		self._initialize()
 		self.backend.add_chunks(self._chunks(2))
 
 		with patch.object(self.backend, "_rebuild_index", side_effect=RuntimeError("boom")):
-			deleted = self.backend.delete_chunks("input_1")
-
-		self.assertEqual(deleted, 0)
+			with self.assertRaises(RuntimeError):
+				self.backend.delete_chunks("input_1")
 
 	def test_clear(self):
 		"""Clear resets the index and sidecar to empty and persists them."""
@@ -383,7 +412,15 @@ class TestFaissBackend(unittest.TestCase):
 		self.assertEqual(stats["vector_dimension"], 1536)
 		self.assertEqual(stats["index_type"], "flat")
 		self.assertEqual(stats["chunk_count"], 2)
+		self.assertEqual(stats["input_count"], 1)
 		self.assertEqual(stats["faiss_ntotal"], 2)
+
+	def test_get_stats_counts_distinct_inputs(self):
+		"""input_count feeds Knowledge Source.total_inputs, so it counts inputs, not chunks."""
+		self._initialize()
+		self.backend.add_chunks(self._chunks(2, input_id="a") + self._chunks(1, input_id="b"))
+
+		self.assertEqual(self.backend.get_stats()["input_count"], 2)
 
 	def test_health_check(self):
 		"""Health check verifies initialization and the persist directory."""
@@ -440,10 +477,19 @@ class TestFaissBackendRegistry(unittest.TestCase):
 
 	def setUp(self):
 		self._clear_registry_cache()
-		# frappe.get_attr consults local.flags outside install/uninstall.
+		# frappe.get_attr consults local.flags outside install/uninstall; restored in
+		# tearDown because bench run-tests runs inside a real process with a real
+		# frappe.local.flags that the rest of the suite depends on.
+		self._previous_flags = getattr(frappe.local, "flags", None)
 		frappe.local.flags = frappe._dict()
 
 	def tearDown(self):
+		if self._previous_flags is None:
+			if hasattr(frappe.local, "flags"):
+				del frappe.local.flags
+		else:
+			frappe.local.flags = self._previous_flags
+
 		self._clear_registry_cache()
 
 	def test_faiss_is_builtin(self):

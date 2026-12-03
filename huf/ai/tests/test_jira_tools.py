@@ -10,10 +10,11 @@ import json
 import unittest
 from unittest.mock import MagicMock, patch
 
-from huf.ai.tools import jira
-from huf.ai.tools._registry import ALL_INTEGRATION_TOOLS, JIRA_TOOLS
+from huf.ai.tools.project_management import jira
+from huf.ai.tools._registry import ALL_INTEGRATION_TOOLS
+from huf.ai.tools.project_management.registry import JIRA_TOOLS
 
-MODULE = "huf.ai.tools.jira"
+MODULE = "huf.ai.tools.project_management.jira"
 
 
 def _mock_response(payload=None, status_code=200):
@@ -209,7 +210,7 @@ class TestRegistry(unittest.TestCase):
 		self.assertEqual(set(by_name), set(expected))
 		for tool_name, handler in expected.items():
 			tool = by_name[tool_name]
-			self.assertEqual(tool["function_path"], f"huf.ai.tools.jira.{handler}")
+			self.assertEqual(tool["function_path"], f"huf.ai.tools.project_management.jira.{handler}")
 			self.assertTrue(callable(getattr(jira, handler)))
 
 	def test_registered_in_all_integration_tools(self):

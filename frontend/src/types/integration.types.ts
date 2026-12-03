@@ -11,6 +11,7 @@ export interface IntegrationCredentialRow {
   key: string;
   value?: string;
   description?: string;
+  is_mandatory?: 0 | 1;
 }
 
 export interface IntegrationRecipientRow {
@@ -24,6 +25,8 @@ export interface IntegrationServiceDoc {
   name: string;
   service_name: string;
   category: string;
+  // Determines which UI surface owns the service (Integrations vs Gateways)
+  surface?: 'Integration' | 'Gateway';
   description?: string;
   documentation_url?: string;
   required_credentials?: string | CredentialSchemaItem[];
@@ -46,6 +49,14 @@ export interface IntegrationSettingsDoc {
   telegram_last_webhook_setup?: string;
   last_used?: string;
   last_error?: string;
+  /** A name the user chose (for example "Marketing Slack"). Empty: the service name and account are shown. */
+  display_label?: string;
+  /** Answer of the last Test connection on the saved credentials. */
+  last_test_status?: '' | 'Connected' | 'Rejected' | 'Not connected';
+  last_test_at?: string;
+  last_test_message?: string;
+  /** Who or what the credentials connect to (workspace, mailbox), learned from Test connection. */
+  account_label?: string;
   modified?: string;
 }
 
@@ -143,7 +154,7 @@ export function buildCredentialsPayload(
 ): IntegrationCredentialRow[] {
   const existingMap = credentialsToMap(existingCredentials);
 
-  return schema.flatMap((item) => {
+  return schema.flatMap((item): IntegrationCredentialRow[] => {
     const formValue = formValues[item.key]?.trim() ?? '';
     const existingRow = existingCredentials?.find((c) => c.key === item.key);
     const isRequired = item.required !== false;
@@ -156,6 +167,7 @@ export function buildCredentialsPayload(
         key: item.key,
         value: formValue,
         description: item.label,
+        is_mandatory: isRequired ? 1 : 0,
       }];
     }
 
@@ -170,6 +182,7 @@ export function buildCredentialsPayload(
       key: item.key,
       value,
       description: item.label,
+      is_mandatory: isRequired ? 1 : 0,
     }];
   });
 }
