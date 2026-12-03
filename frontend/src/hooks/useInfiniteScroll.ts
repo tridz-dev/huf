@@ -237,7 +237,7 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
   const debouncedSearch = useDebounce(search, debounceMs);
   const debouncedFilters = useDebounce(filters, debounceMs);
 
-  // Fetch data function
+  const queryPending = search !== debouncedSearch || filters !== debouncedFilters;
   const fetchData = useCallback(
     async (append = false) => {
       // A page append never overlaps another request; a first-page load always goes ahead,
@@ -371,10 +371,9 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
 
   // Load more data
   const loadMore = useCallback(async () => {
-    if (!isEnabled || !hasMore || loading || loadingMore || isFetchingRef.current) return;
-    if (search !== debouncedSearch || filters !== debouncedFilters) return;
+    if (!isEnabled || !hasMore || loading || loadingMore || isFetchingRef.current || queryPending) return;
     await fetchData(true);
-  }, [isEnabled, hasMore, loading, loadingMore, search, debouncedSearch, filters, debouncedFilters, fetchData]);
+  }, [isEnabled, hasMore, loading, loadingMore, queryPending, fetchData]);
 
   // Add an item to the beginning of the list
   const addItem = useCallback((item: TItem) => {
@@ -583,8 +582,7 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
       autoLoad &&
       isEnabled &&
       !error &&
-      search === debouncedSearch &&
-      filters === debouncedFilters &&
+      !queryPending &&
       !didFetchAtLeastOnceRef.current &&
       items.length === 0 &&
       !initialLoading &&
@@ -598,7 +596,7 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
       setLoading(false);
       setLoadingMore(false);
     }
-  }, [isEnabled, autoLoad, items.length, initialLoading, loading, fetchData, error, search, debouncedSearch, filters, debouncedFilters]);
+  }, [isEnabled, autoLoad, items.length, initialLoading, loading, fetchData, error, queryPending]);
 
   return {
     items,
