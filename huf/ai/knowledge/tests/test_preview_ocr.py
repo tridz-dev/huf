@@ -29,9 +29,10 @@ def _nltk_stopwords_missing():
 		import nltk
 
 		nltk.data.find("corpora/stopwords")
-		return False
 	except (ImportError, LookupError):
 		return True
+	else:
+		return False
 
 
 class TestSplitPreview(unittest.TestCase):
@@ -40,6 +41,7 @@ class TestSplitPreview(unittest.TestCase):
 		self.assertTrue(out["no_text"])
 		self.assertEqual(out["chunks"], [])
 
+	@unittest.skipIf(_nltk_stopwords_missing(), "NLTK stopwords corpus is not installed here (offline-safe skip)")
 	def test_smaller_size_gives_more_chunks(self):
 		text = " ".join(f"Sentence number {i} is here." for i in range(200))
 		big = preview.split_preview(text, 512, 20)
