@@ -1,9 +1,8 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useParams, useNavigate, useBlocker, useSearchParams, type Location } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodFormResolver } from '@/lib/forms/zodFormResolver';
 import { Form } from '../components/ui/form';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { toast } from 'sonner';
 import {
   getKnowledgeSource,
@@ -18,10 +17,13 @@ import type { KnowledgeInputDoc } from '../types/knowledge.types';
 import { getProviders } from '../services/providerApi';
 import type { AIProvider } from '../types/agent.types';
 import { getFrappeErrorMessage } from '../lib/frappe-error';
+import { ErrorState } from '../components/ui/resource-state';
+import { Button } from '../components/ui/button';
+import { classifySourceLoadError, type SourceLoadError } from '../components/knowledge/sourceLoadError';
 import { KnowledgeSourceHeader } from '../components/knowledge/KnowledgeSourceHeader';
 import { GeneralTab } from '../components/knowledge/GeneralTab';
-import { StatusTab } from '../components/knowledge/StatusTab';
-import { KnowledgeInputsModal } from '../components/knowledge/KnowledgeInputsModal';
+import { BasicsFields } from '../components/knowledge/form/BasicsFields';
+import { KnowledgeSourceView } from '../components/knowledge/KnowledgeSourceView';
 import {
   knowledgeSourceFormSchema,
   type KnowledgeSourceFormValues,
@@ -65,6 +67,7 @@ function mapDocToFormValues(doc: Partial<KnowledgeSourceDoc>): KnowledgeSourceFo
     disabled: doc.disabled === 1,
     embedding_model: doc.embedding_model || '',
     vector_dimension: doc.vector_dimension ?? 1536,
+    embedding_dimensions: doc.embedding_dimensions || undefined,
     embedding_provider: doc.embedding_provider || '',
     chroma_mode: doc.chroma_mode || 'File',
     chroma_host: doc.chroma_host || 'localhost',
@@ -96,99 +99,16 @@ function KnowledgeSourceFormPage() {
   const isNew = id === 'new';
   const skipBlockRef = useRef(false);
 
-  const tabConfig = {
-    general: {
-      label: 'General',
-      fields: [
-        'source_name',
-        'description',
-        'knowledge_type',
-        'scope',
-        'ingestion_decision_policy',
-        'ingestion_decision_mode',
-        'ingestion_tag_field',
-        'storage_mode',
-        'chunk_size',
-        'chunk_overlap',
-        'embedding_model',
-        'vector_dimension',
-        'embedding_provider',
-        'chroma_mode',
-        'chroma_host',
-        'chroma_port',
-        'chroma_ssl',
-        'pgvector_connection_mode',
-        'pgvector_table_name',
-        'pgvector_distance_metric',
-        'pgvector_index_type',
-        'pgvector_host',
-        'pgvector_port',
-        'pgvector_database',
-        'pgvector_user',
-        'pgvector_password',
-        'pgvector_sslmode',
-        'advanced_config',
-      ],
-      default: true,
-      disabled: false,
-    },
-    status: {
-      label: 'Status',
-      fields: [],
-      default: false,
-      disabled: isNew,
-    },
-  } as const;
-
-  const validTabs = useMemo(() => Object.keys(tabConfig), []);
-  const defaultTab = useMemo(
-    () => Object.entries(tabConfig).find(([, config]) => config.default)?.[0] || validTabs[0],
-    [validTabs],
-  );
-  const tabFieldMapping: TabFieldMapping = useMemo(
-    () =>
-      Object.fromEntries(
-        Object.entries(tabConfig).map(([key, config]) => [key, [...config.fields]]),
-      ),
-    [],
-  );
-  const tabLabels = useMemo(
-    () =>
-      Object.fromEntries(
-        Object.entries(tabConfig).map(([key, config]) => [key, config.label]),
-      ),
-    [],
-  );
-
-  const [activeTab, setActiveTab] = useState<string>(() => {
-    const hashFromUrl = window.location.hash.slice(1);
-    return hashFromUrl && validTabs.includes(hashFromUrl) ? hashFromUrl : defaultTab;
-  });
-
-  useEffect(() => {
-    const handleHashChange = () => {
-      const hashFromUrl = window.location.hash.slice(1);
-      const tab = hashFromUrl && validTabs.includes(hashFromUrl) ? hashFromUrl : defaultTab;
-      setActiveTab(tab);
-    };
-    window.addEventListener('hashchange', handleHashChange);
-    return () => window.removeEventListener('hashchange', handleHashChange);
-  }, [defaultTab, validTabs]);
-
-  const handleTabChange = (value: string) => {
-    setActiveTab(value);
-    if (value === defaultTab) {
-      window.history.replaceState(null, '', window.location.pathname);
-    } else {
-      window.location.hash = value;
-    }
-  };
+  const settingsFields = Object.keys(mapDocToFormValues({}));
+  const tabFieldMapping: TabFieldMapping = { settings: settingsFields };
+  const tabLabels = { settings: 'Settings' };
+  const activeTab = 'settings';
 
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
   const [rebuilding, setRebuilding] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const [inputsModalOpen, setInputsModalOpen] = useState(false);
+  const [addContentOpen, setAddContentOpen] = useState(false);
+  const [loadError, setLoadError] = useState<SourceLoadError | null>(null);
   const [sourceDoc, setSourceDoc] = useState<KnowledgeSourceDoc | null>(null);
   const [providers, setProviders] = useState<AIProvider[]>([]);
   const [inputs, setInputs] = useState<KnowledgeInputDoc[]>([]);
@@ -196,18 +116,14 @@ function KnowledgeSourceFormPage() {
   const allowNavigationRef = useRef(false);
 
   const form = useForm<KnowledgeSourceFormValues>({
-    resolver: zodResolver(knowledgeSourceFormSchema),
+    resolver: zodFormResolver(knowledgeSourceFormSchema),
     defaultValues: mapDocToFormValues({}),
   });
 
-  const watchDisabled = form.watch('disabled');
   const isDirty = form.formState.isDirty;
-  const [initialDisabled, setInitialDisabled] = useState(false);
-  const disabledChanged = watchDisabled !== initialDisabled;
-  const showSaveButton = isNew || isDirty || disabledChanged;
   // Deliberately excludes `isNew` - a blank new-source form has nothing to
   // lose, so it shouldn't block navigation until the user actually changes something.
-  const hasUnsavedChanges = isDirty || disabledChanged;
+  const hasUnsavedChanges = isDirty;
 
   const shouldBlock = useCallback(
     ({ currentLocation, nextLocation }: { currentLocation: Location; nextLocation: Location }) => {
@@ -232,13 +148,17 @@ function KnowledgeSourceFormPage() {
       try {
         const data = await getKnowledgeSource(name);
         setSourceDoc(data);
+        setLoadError(null);
         const formValues = mapDocToFormValues(data);
-        form.reset(formValues);
-        setInitialDisabled(formValues.disabled);
+        if (!form.formState.isDirty) form.reset(formValues);
       } catch (error) {
         console.error('Error loading knowledge source:', error);
-        const msg = getFrappeErrorMessage(error);
-        toast.error(msg || 'Failed to load knowledge source');
+        // Keep an already-loaded doc on background-poll failures; only a first
+        // load failure replaces the page with a recoverable error state.
+        setSourceDoc((prev) => {
+          if (!prev) setLoadError(classifySourceLoadError(error));
+          return prev;
+        });
       }
     },
     [form],
@@ -273,8 +193,7 @@ function KnowledgeSourceFormPage() {
     }
   }, [id, isNew, loadSource, loadInputs]);
 
-  // Poll source status + inputs while indexing/rebuilding is in flight, so the
-  // Status tab reflects progress without the user manually refreshing.
+  // Poll source status + inputs while indexing/rebuilding is in flight.
   const IN_PROGRESS_SOURCE_STATUSES = useMemo(() => new Set(['Indexing', 'Rebuilding']), []);
   const IN_PROGRESS_INPUT_STATUSES = useMemo(() => new Set(['Pending', 'Processing']), []);
   const isSourceInProgress = !!sourceDoc && IN_PROGRESS_SOURCE_STATUSES.has(sourceDoc.status);
@@ -292,11 +211,10 @@ function KnowledgeSourceFormPage() {
     return () => clearInterval(intervalId);
   }, [isNew, id, isSourceInProgress, hasInProgressInput, loadSource, loadInputs]);
 
-  // After a freshly-created source redirects here with ?upload=1, jump straight
-  // into the inputs modal so uploading files doesn't need an extra click.
+  // After a freshly-created source redirects here with ?upload=1, open Add content.
   useEffect(() => {
     if (!isNew && id && autoOpenUpload) {
-      setInputsModalOpen(true);
+      setAddContentOpen(true);
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
@@ -325,6 +243,7 @@ function KnowledgeSourceFormPage() {
         disabled: values.disabled ? 1 : 0,
         embedding_model: values.embedding_model || '',
         vector_dimension: values.vector_dimension ?? 1536,
+        embedding_dimensions: values.embedding_dimensions ?? 0,
         embedding_provider: values.embedding_provider || '',
         chroma_mode: values.chroma_mode,
         chroma_host: values.chroma_host || '',
@@ -347,7 +266,6 @@ function KnowledgeSourceFormPage() {
         const created = await createKnowledgeSource(payload);
         const formValues = mapDocToFormValues(created);
         form.reset(formValues);
-        setInitialDisabled(formValues.disabled);
 
         if (fromAgent) {
           const linkedRow = await linkKnowledgeToAgent(fromAgent, created.name);
@@ -370,7 +288,6 @@ function KnowledgeSourceFormPage() {
         setSourceDoc(updated);
         const formValues = mapDocToFormValues(updated);
         form.reset(formValues);
-        setInitialDisabled(formValues.disabled);
 
         if (updated.name && updated.name !== id) {
           skipBlockRef.current = true;
@@ -394,7 +311,7 @@ function KnowledgeSourceFormPage() {
 
   useSaveShortcut({
     onSave: handleFormSubmit,
-    enabled: showSaveButton,
+    enabled: isNew || isDirty,
     isSubmitting: saving,
   });
 
@@ -413,50 +330,85 @@ function KnowledgeSourceFormPage() {
     }
   };
 
-  const handleRefresh = async () => {
-    if (!id || isNew) return;
-    setRefreshing(true);
+  const handleToggleDisabled = async () => {
+    if (!id || !sourceDoc) return;
+    const next = sourceDoc.disabled === 1 ? 0 : 1;
     try {
-      await Promise.all([loadSource(id), loadInputs(id)]);
-      toast.success('Refreshed');
-    } catch {
-      toast.error('Failed to refresh');
-    } finally {
-      setRefreshing(false);
+      await updateKnowledgeSource(id, { disabled: next });
+      toast.success(next ? 'Turned off. Agents cannot use this source.' : 'Turned on');
+      await loadSource(id);
+      form.setValue('disabled', next === 1);
+    } catch (error) {
+      toast.error(getFrappeErrorMessage(error) || 'Could not update this source');
     }
   };
 
   const handleSourceChanged = async () => {
-    if (id && !isNew) {
-      await Promise.all([loadSource(id), loadInputs(id)]);
-    }
+    if (id && !isNew) await Promise.all([loadSource(id), loadInputs(id)]);
   };
 
-  const handleReprocessInput = async (name: string) => {
+  const runInputAction = async (action: () => Promise<void>, ok: string, fail: string) => {
     try {
-      await reprocessInput(name);
-      toast.success('Reprocessing started');
+      await action();
+      toast.success(ok);
       if (id) await Promise.all([loadSource(id), loadInputs(id)]);
     } catch (error) {
-      const msg = getFrappeErrorMessage(error);
-      toast.error(msg || 'Failed to reprocess knowledge input');
+      toast.error(getFrappeErrorMessage(error) || fail);
     }
   };
+  const handleReprocessInput = (name: string) =>
+    runInputAction(() => reprocessInput(name), 'Reprocessing started', 'Failed to reprocess document');
+  const handleDeleteInput = (name: string) =>
+    runInputAction(() => deleteKnowledgeInput(name), 'Document removed', 'Failed to remove document');
 
-  const handleDeleteInput = async (name: string) => {
+  const handleRenameCommit = async (name: string) => {
+    if (!id || isNew) return;
+    const trimmed = name.trim();
     try {
-      await deleteKnowledgeInput(name);
-      toast.success('Knowledge input deleted');
-      if (id) await Promise.all([loadSource(id), loadInputs(id)]);
+      const updated = await updateKnowledgeSource(id, { source_name: trimmed });
+      setSourceDoc(updated);
+      form.reset({ ...form.getValues(), source_name: updated.source_name ?? trimmed }, { keepDirtyValues: true });
+      toast.success('Name updated');
     } catch (error) {
-      const msg = getFrappeErrorMessage(error);
-      toast.error(msg || 'Failed to delete knowledge input');
+      toast.error(getFrappeErrorMessage(error) || 'Could not rename this source');
+      form.setValue('source_name', sourceDoc?.source_name ?? '', { shouldDirty: false });
     }
   };
-
-  const handleCancel = () => {
-    navigate(-1);
+  const handleRenameCancel = () => {
+    form.setValue('source_name', sourceDoc?.source_name ?? '', { shouldDirty: false });
   };
+
+  const handleCancel = () => navigate(-1);
+
+  if (!isNew && !sourceDoc && loadError && !loading) {
+    return (
+      <div className="h-full overflow-auto">
+        <div className="mx-auto max-w-xl p-6">
+          <ErrorState title={loadError.title} error={loadError.message} />
+          <p className="mb-3 text-center text-xs text-steel">
+            Source ID <code className="font-mono text-ink" data-testid="missing-source-id">{id}</code>
+            {loadError.detail && <span className="block text-steel-soft">{loadError.detail}</span>}
+          </p>
+          <div className="flex justify-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => navigate('/knowledge')}>
+              Back to library
+            </Button>
+            {id && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setLoading(true);
+                  void Promise.all([loadSource(id), loadInputs(id)]).then(() => setLoading(false));
+                }}
+              >
+                Retry
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (loading) {
     return (
@@ -469,57 +421,50 @@ function KnowledgeSourceFormPage() {
   return (
     <div className="h-full overflow-auto">
       <div className="p-6 space-y-6 max-w-6xl mx-auto">
-        <KnowledgeSourceHeader
-          form={form}
-          watchDisabled={watchDisabled}
-          isNew={isNew}
-          showSaveButton={showSaveButton}
-          saving={saving}
-          rebuilding={rebuilding}
-          refreshing={refreshing}
-          sourceStatus={sourceDoc?.status}
-          fromAgent={fromAgent || undefined}
-          onSave={handleFormSubmit}
-          onCancel={fromAgent ? handleCancel : undefined}
-          onRebuildIndex={handleRebuildIndex}
-          onRefresh={handleRefresh}
-          onOpenInputs={() => setInputsModalOpen(true)}
-        />
-
-        <Form {...form}>
-          <form onSubmit={handleFormSubmit} className="space-y-6">
-            <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
-              <TabsList layout="grid" cols={2}>
-                {Object.entries(tabConfig).map(([tabKey, config]) => (
-                  <TabsTrigger key={tabKey} value={tabKey} disabled={config.disabled}>
-                    {config.label}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-
-              <TabsContent value="general" className="space-y-4">
-                <GeneralTab form={form} isNew={isNew} providers={providers} />
-              </TabsContent>
-
-              <TabsContent value="status" className="space-y-4">
-                <StatusTab
-                  source={sourceDoc}
-                  inputs={inputs}
-                  inputsLoading={inputsLoading}
-                  onReprocessInput={handleReprocessInput}
-                  onDeleteInput={handleDeleteInput}
-                />
-              </TabsContent>
-            </Tabs>
-          </form>
-        </Form>
-
-        {!isNew && id && (
-          <KnowledgeInputsModal
-            open={inputsModalOpen}
-            onOpenChange={setInputsModalOpen}
-            knowledgeSource={id}
-            onSourceChanged={handleSourceChanged}
+        {isNew || !sourceDoc || !id ? (
+          <>
+            <KnowledgeSourceHeader
+              form={form}
+              isNew
+              disabled={false}
+              saving={saving}
+              rebuilding={false}
+              fromAgent={fromAgent || undefined}
+              onSave={handleFormSubmit}
+              onCancel={fromAgent ? handleCancel : undefined}
+              onRebuildIndex={handleRebuildIndex}
+              onAddContent={() => undefined}
+              onToggleDisabled={() => undefined}
+            />
+            <Form {...form}>
+              <form onSubmit={handleFormSubmit} className="space-y-6">
+                <BasicsFields form={form} showName />
+                <GeneralTab form={form} providers={providers} />
+              </form>
+            </Form>
+          </>
+        ) : (
+          <KnowledgeSourceView
+            form={form}
+            source={sourceDoc}
+            providers={providers}
+            inputs={inputs}
+            inputsLoading={inputsLoading}
+            dirty={isDirty}
+            saving={saving}
+            rebuilding={rebuilding}
+            fromAgent={fromAgent || undefined}
+            addOpen={addContentOpen}
+            onAddOpenChange={setAddContentOpen}
+            onSubmit={handleFormSubmit}
+            onCancel={fromAgent ? handleCancel : undefined}
+            onRebuildIndex={handleRebuildIndex}
+            onToggleDisabled={handleToggleDisabled}
+            onChanged={handleSourceChanged}
+            onRenameCommit={handleRenameCommit}
+            onRenameCancel={handleRenameCancel}
+            onReprocessInput={handleReprocessInput}
+            onDeleteInput={handleDeleteInput}
           />
         )}
 

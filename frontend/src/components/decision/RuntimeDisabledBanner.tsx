@@ -4,7 +4,6 @@ import { Link } from 'react-router-dom';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { getAgentSettings } from '@/services/agentSettingsApi';
 import { usePermissions } from '@/contexts/PermissionsContext';
-import { handleFrappeError } from '@/lib/frappe-error';
 
 /**
  * Banner shown when the Decision Runtime is disabled (kill switch off).
@@ -23,11 +22,9 @@ export function RuntimeDisabledBanner() {
         // decision_runtime_enabled is 0 (disabled) or 1 (enabled)
         setIsDisabled(!doc?.decision_runtime_enabled);
       })
-      .catch((error) => {
-        handleFrappeError(error, 'Error loading Agent Settings');
-        // Default to showing banner on error
-        setIsDisabled(true);
-      });
+      // Only system managers can read Agent Settings; for everyone else the state is unknown,
+      // so show the notice quietly instead of an error.
+      .catch(() => setIsDisabled(true));
   }, []);
 
   // Don't render if runtime is enabled or loading
@@ -40,7 +37,7 @@ export function RuntimeDisabledBanner() {
       <AlertCircle className="h-4 w-4" />
       <AlertTitle>Decision Runtime is off</AlertTitle>
       <AlertDescription>
-        The Decision Runtime is disabled. Enable it in{' '}
+        Decision Runtime is turned off, so policies are skipped. Turn it on in{' '}
         {hasCapability('decision.admin') ? (
           <Link to="/settings" className="underline hover:no-underline font-medium">
             Agent Settings

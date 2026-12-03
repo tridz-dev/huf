@@ -80,7 +80,7 @@ def run_agent_and_deliver(event, configured_gateway, agent_doc, *, run_result=No
 	run_result = run_result or {"agent_run_id": "AR-001", "response": "Hello back"}
 	send_result = send_result or SimpleNamespace(provider_message_id="tg-1")
 	mock_run = MagicMock(return_value=run_result)
-	with patch.dict(sys.modules, {"huf.ai.agent_integration": SimpleNamespace(run_agent_sync=mock_run)}), patch(
+	with patch.dict(sys.modules, {"huf.ai.agent.integration": SimpleNamespace(run_agent_sync=mock_run)}), patch(
 		"huf.ai.agent_access.check_agent_access", return_value=True
 	), patch("huf.ai.gateway_webhook.send_gateway_reply", return_value=send_result) as mock_send:
 		result = gateway_service.process_gateway_event(event.name)
@@ -131,7 +131,7 @@ class TestPreFilterEnforceSpam(unittest.TestCase):
 		with patch(
 			"huf.ai.decision.service.run_policy", return_value=success_result("spam")
 		) as run_policy, patch.dict(
-			sys.modules, {"huf.ai.agent_integration": SimpleNamespace(run_agent_sync=mock_run)}
+			sys.modules, {"huf.ai.agent.integration": SimpleNamespace(run_agent_sync=mock_run)}
 		):
 			result = gateway_service.process_gateway_event(event.name)
 
@@ -166,7 +166,7 @@ class TestPreFilterEnforceNoAgentNeeded(unittest.TestCase):
 		with patch(
 			"huf.ai.decision.service.run_policy", return_value=success_result("no_agent_needed")
 		), patch.dict(
-			sys.modules, {"huf.ai.agent_integration": SimpleNamespace(run_agent_sync=mock_run)}
+			sys.modules, {"huf.ai.agent.integration": SimpleNamespace(run_agent_sync=mock_run)}
 		), patch(
 			"huf.ai.gateway_webhook.send_gateway_reply",
 			return_value=SimpleNamespace(provider_message_id="tg-reply-1"),

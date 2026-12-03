@@ -20,6 +20,7 @@
   "run_immediately",
   "top_p",
   "disabled",
+  "solution",
   "reasoning_section",
   "reasoning_mode",
   "reasoning_effort",
@@ -62,6 +63,7 @@
   "voice_engine",
   "voice_config",
   "voice_greeting",
+  "voice_language",
   "embed_tab",
   "embed_enabled",
   "publishable_key",
@@ -132,6 +134,7 @@
   "code_execution_section",
   "allow_code_execution",
   "execution_profile",
+  "runtime_pool",
   "column_break_code_exec",
   "execution_shared_dir_limit_mb",
   "ssh_section",
@@ -149,13 +152,28 @@
   "access_control_section",
   "allow_all_users",
   "allowed_models",
+  "desktop_access_section",
+  "desktop_access_cli",
+  "desktop_access_files",
+  "column_break_desktop_access",
+  "desktop_access_skills",
+  "desktop_access_local_mcp",
+  "desktop_access_browser",
+  "desktop_access_installs",
+  "desktop_access_processes",
+  "allow_remote_desktop",
   "metadata_tab",
   "last_run",
   "total_run",
   "seeding_metadata_section",
   "source_app",
   "source_file",
-  "is_system"
+  "is_system",
+  "agent_icon",
+  "seed_snapshot",
+  "publication_section",
+  "publication_mode",
+  "published_snapshot"
  ],
  "fields": [
   {
@@ -324,6 +342,13 @@
   },
   {
    "depends_on": "eval:doc.voice_enabled",
+   "description": "Leave empty to auto-detect: the agent understands and replies in the language spoken. Set a language code or name (e.g. ml, Malayalam) to force transcription and replies into it.",
+   "fieldname": "voice_language",
+   "fieldtype": "Data",
+   "label": "Voice Language"
+  },
+  {
+   "depends_on": "eval:doc.voice_enabled",
    "description": "What the agent says first when a call starts.",
    "fieldname": "voice_greeting",
    "fieldtype": "Small Text",
@@ -358,7 +383,7 @@
    "label": "Allowed Origins"
   },
   {
-   "default": "1",
+   "default": "0.7",
    "description": "What sampling temperature to use, between 0 and 2. Higher values like 0.8 will make the output more random, while lower values like 0.2 will make it more focused and deterministic.",
    "fieldname": "temperature",
    "fieldtype": "Float",
@@ -486,23 +511,6 @@
    "fieldtype": "Table",
    "label": "Skills",
    "options": "Agent Skill"
-  },
-  {
-   "fieldname": "decisions_tab",
-   "fieldtype": "Tab Break",
-   "label": "Decisions"
-  },
-  {
-   "fieldname": "decisions_section",
-   "fieldtype": "Section Break",
-   "label": "Decision Bindings"
-  },
-  {
-   "description": "Policies binding decisions to this agent across different surfaces (Tool Selection, Routing, Filtering, etc.). Each binding controls when and how a policy advises or enforces a decision.",
-   "fieldname": "decision_bindings",
-   "fieldtype": "Table",
-   "label": "Decision Bindings",
-   "options": "Agent Decision Binding"
   },
   {
    "fieldname": "advance_settings_tab",
@@ -680,10 +688,10 @@
   },
   {
    "default": "1",
-   "description": "Applies only to Doc Event runs on the legacy Agent Trigger model: creates/maintains conversation history per initiating user (or trigger owner) when checked, otherwise a single shared history is used. Scheduled runs never read this field. Automations built on the newer Automation model (Schedule, Doc Event, Webhook, App Event) do not read this field either — they set conversation identity per-Automation via Conversation Mode instead.",
+   "description": "For automations with a Dedicated conversation, keeps a separate conversation per initiating user (the user who made the change, or the run-as user for schedules and webhooks) when checked; otherwise one shared conversation is used. Guest runs always start a new conversation. New and No-UI modes are unaffected.",
    "fieldname": "persist_user_history",
    "fieldtype": "Check",
-   "label": "Persist per User (Doc/Schedule)"
+   "label": "Persist per User"
   },
   {
    "fetch_from": "provider.provider_brand",
@@ -986,6 +994,13 @@
    "options": "Execution Profile"
   },
   {
+   "description": "Optional Runtime Pool for this agent's runs (concurrency cap, queue, priority). Overrides the Execution Profile pool. Empty = default routing.",
+   "fieldname": "runtime_pool",
+   "fieldtype": "Link",
+   "label": "Runtime Pool",
+   "options": "Runtime Pool"
+  },
+  {
    "fieldname": "column_break_code_exec",
    "fieldtype": "Column Break"
   },
@@ -1159,12 +1174,138 @@
    "default": "0",
    "label": "Auto-Archive After (days)",
    "description": "0 = disabled."
+  },
+  {
+   "fieldname": "desktop_access_section",
+   "fieldtype": "Section Break",
+   "label": "Desktop Access",
+   "description": "What a run pinned to a Huf Desktop may do on that computer. This is a ceiling: the desktop user's own policy is applied on top and the stricter wins. Attaching a desktop tool is still what exposes it to the model."
+  },
+  {
+   "default": "allowed",
+   "fieldname": "desktop_access_cli",
+   "fieldtype": "Select",
+   "label": "CLI (run commands)",
+   "options": "off\nask\nallowed"
+  },
+  {
+   "default": "allowed",
+   "fieldname": "desktop_access_files",
+   "fieldtype": "Select",
+   "label": "Files",
+   "options": "off\nask\nallowed"
+  },
+  {
+   "fieldname": "column_break_desktop_access",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "allowed",
+   "fieldname": "desktop_access_skills",
+   "fieldtype": "Select",
+   "label": "Local skills",
+   "options": "off\nask\nallowed"
+  },
+  {
+   "default": "allowed",
+   "fieldname": "desktop_access_local_mcp",
+   "fieldtype": "Select",
+   "label": "Local MCP servers",
+   "options": "off\nask\nallowed"
+  },
+  {
+   "default": "allowed",
+   "fieldname": "desktop_access_browser",
+   "fieldtype": "Select",
+   "label": "Browser",
+   "options": "off\nask\nallowed"
+  },
+  {
+   "default": "allowed",
+   "fieldname": "desktop_access_installs",
+   "fieldtype": "Select",
+   "label": "Installs",
+   "options": "off\nask\nallowed"
+  },
+  {
+   "default": "allowed",
+   "fieldname": "desktop_access_processes",
+   "fieldtype": "Select",
+   "label": "Background processes",
+   "options": "off\nask\nallowed"
+  },
+  {
+   "default": "0",
+   "description": "Allow runs started from a web or mobile client (same user) to use this agent's tools on a desktop that has remote control enabled.",
+   "fieldname": "allow_remote_desktop",
+   "fieldtype": "Check",
+   "label": "Allow Remote Desktop Control"
+  },
+  {
+   "fieldname": "solution",
+   "fieldtype": "Link",
+   "label": "Solution",
+   "options": "Solution",
+   "description": "Solution this agent belongs to."
+  },
+  {
+   "default": "SquareAsterisk",
+   "fieldname": "agent_icon",
+   "fieldtype": "Data",
+   "label": "Agent Icon",
+   "description": "lucide icon name"
+  },
+  {
+   "fieldname": "seed_snapshot",
+   "fieldtype": "Long Text",
+   "label": "Seed Snapshot",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "publication_section",
+   "fieldtype": "Section Break",
+   "label": "Publication",
+   "collapsible": 1
+  },
+  {
+   "default": "off",
+   "fieldname": "publication_mode",
+   "fieldtype": "Select",
+   "label": "Publication Mode",
+   "options": "off\ngated",
+   "description": "off: edits take effect immediately (default). gated: publishing requires a passing Evaluation Gate and creates an Agent Config Snapshot."
+  },
+  {
+   "fieldname": "published_snapshot",
+   "fieldtype": "Link",
+   "label": "Published Snapshot",
+   "options": "Agent Config Snapshot",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "decisions_tab",
+   "fieldtype": "Tab Break",
+   "label": "Decisions"
+  },
+  {
+   "fieldname": "decisions_section",
+   "fieldtype": "Section Break",
+   "label": "Decision Bindings"
+  },
+  {
+   "description": "Policies binding decisions to this agent across different surfaces (Tool Selection, Routing, Filtering, etc.). Each binding controls when and how a policy advises or enforces a decision.",
+   "fieldname": "decision_bindings",
+   "fieldtype": "Table",
+   "label": "Decision Bindings",
+   "options": "Agent Decision Binding"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-09-23 13:14:10.000000",
+ "modified": "2026-11-26 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Agent",
@@ -1216,6 +1357,11 @@
    "role": "Huf Viewer",
    "select": 1,
    "share": 1
+  },
+  {
+   "read": 1,
+   "role": "Huf Gateway User",
+   "select": 1
   }
  ],
  "row_format": "Dynamic",

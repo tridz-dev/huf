@@ -11,7 +11,7 @@ Decision Binding, so nothing changes behavior for an existing site until a
 user opts in.
 
 `seed_decision_system_one()` is called from both this patch's `execute()`
-(post_model_sync, after `retire_decision_provider`) and from
+(post_model_sync, before `retire_decision_provider`, which needs the seeded AI Provider to map old Decision Provider rows onto) and from
 `huf.install.after_install()`, so a fresh install and a migrated site end up
 with the same rows. Every upsert is keyed by the DocType's own key field
 (`provider_name`, `class_key`, `family_key`, `model_key`, `model_name`,
