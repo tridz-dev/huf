@@ -19,11 +19,12 @@ def run_committed(write):
 		try:
 			result = write()
 			frappe.db.commit()
-			return result
 		except Exception as exc:
 			conflict = bool(exc.args) and exc.args[0] == _SNAPSHOT_CONFLICT
 			if not conflict or attempt == _ATTEMPTS - 1:
 				raise
+		else:
+			return result
 	return None
 
 
