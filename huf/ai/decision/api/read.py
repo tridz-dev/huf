@@ -180,7 +180,7 @@ def list_decision_calls(
 	total = frappe.get_list(
 		"Decision Call",
 		filters=decoded_filters,
-		fields=["count(name) as total"],
+		fields=[{"COUNT": "name", "as": "total"}],
 	)[0]["total"]
 
 	return {"rows": rows, "total": total, "limit_start": limit_start, "limit_page_length": limit_page_length}
