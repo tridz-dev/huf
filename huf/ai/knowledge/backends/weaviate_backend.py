@@ -40,6 +40,14 @@ except ImportError:
 # only letters, digits, and underscores.
 VALID_INDEX_NAME = re.compile(r"^[A-Z][A-Za-z0-9_]*$")
 
+# Scope properties. Weaviate tokenizes text properties by word, so "A" also matches "A B";
+# collections created by Huf use field tokenization (exact match) for these.
+SCOPE_PROPS = ("site_name", "knowledge_source", "input_id")
+DELETE_BATCH = 100
+FETCH_PAGE = 500
+LEGACY_OVERFETCH = 4
+FOREIGN_MARK = "__foreign__"
+
 
 class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 	"""Weaviate vector backend for HUF knowledge storage.
@@ -63,6 +71,7 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 		self.http_port = 8080
 		self.grpc_port = 50051
 		self.client = None
+		self._exact_scope: bool | None = None
 
 	@classmethod
 	def get_advanced_config_schema(cls) -> list[dict[str, Any]]:
@@ -188,8 +197,74 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 			connect_kwargs["auth_credentials"] = weaviate.auth.AuthApiKey(api_key)
 		return weaviate.connect_to_custom(**connect_kwargs)
 
+	def _ensure_exact_collection(self) -> None:
+		"""Create a NEW collection with exact-match (field) scope properties.
+
+		An existing collection is left alone: it may be word-tokenized, which the
+		search/delete paths detect and handle with exact post-filtering.
+		"""
+		try:
+			from llama_index.vector_stores.weaviate.utils import NODE_SCHEMA
+
+			if self.client.collections.exists(self.index_name):
+				return
+			extra = [
+				{"name": name, "dataType": ["text"], "tokenization": "field", "description": "Exact-match scope"}
+				for name in SCOPE_PROPS
+			]
+			self.client.collections.create_from_dict(
+				{
+					"class": self.index_name,
+					"description": f"Class for {self.index_name}",
+					"properties": [*NODE_SCHEMA, *extra],
+				}
+			)
+		except Exception as exc:  # noqa: BLE001
+			# The adapter creates a default collection; searches then use the exact post-filter path.
+			frappe.logger().warning(f"Weaviate exact-scope collection not created: {exc!s}")
+
+	def _is_exact_scope(self) -> bool:
+		"""True when every scope property uses field tokenization (filters match exactly)."""
+		if self._exact_scope is None:
+			try:
+				config = self.client.collections.get(self.index_name).config.get()
+				tokens = {
+					p.name: str(getattr(p.tokenization, "value", p.tokenization)).lower()
+					for p in config.properties
+				}
+				self._exact_scope = all(tokens.get(name) == "field" for name in SCOPE_PROPS)
+			except Exception:  # noqa: BLE001
+				self._exact_scope = False
+		return self._exact_scope
+
+	def _is_own(self, props: dict[str, Any], input_id: str | None = None) -> bool:
+		"""Exact comparison of the scope properties (never a tokenized match)."""
+		if props.get("site_name") != frappe.local.site or props.get("knowledge_source") != self.knowledge_source:
+			return False
+		return input_id is None or props.get("input_id") == input_id
+
+	def _scoped_ids(self, input_id: str | None = None) -> list[Any]:
+		"""UUIDs of objects that exactly belong to this site + source (+ input)."""
+		collection = self.client.collections.get(self.index_name)
+		ids, after = [], None
+		while True:
+			kwargs = {"filters": self._scope_filter(input_id), "limit": FETCH_PAGE, "return_properties": list(SCOPE_PROPS)}
+			if after is not None:
+				kwargs["after"] = after
+			objects = collection.query.fetch_objects(**kwargs).objects
+			ids.extend(o.uuid for o in objects if self._is_own(dict(o.properties or {}), input_id))
+			if len(objects) < FETCH_PAGE:
+				return ids
+			after = objects[-1].uuid
+
+	def _delete_ids(self, ids: list[Any]) -> None:
+		collection = self.client.collections.get(self.index_name)
+		for i in range(0, len(ids), DELETE_BATCH):
+			collection.data.delete_many(where=WeaviateFilter.by_id().contains_any(ids[i : i + DELETE_BATCH]))
+
 	def _create_vector_store(self) -> Any:
 		self.client = self._create_weaviate_client()
+		self._ensure_exact_collection()
 		return WeaviateVectorStore(weaviate_client=self.client, index_name=self.index_name)
 
 	def _build_chunk_metadata(self, chunk: dict[str, Any], chunk_id: str) -> dict[str, Any]:
@@ -223,10 +298,12 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 		if not self.client:
 			return 0
 		try:
+			if not self._is_exact_scope():
+				return len(self._scoped_ids(input_id))
 			collection = self.client.collections.get(self.index_name)
 			result = collection.aggregate.over_all(filters=self._scope_filter(input_id), total_count=True)
 			return int(getattr(result, "total_count", 0) or 0)
-		except Exception as exc:
+		except Exception as exc:  # noqa: BLE001
 			frappe.logger().warning(f"Weaviate count failed for {self.knowledge_source}: {exc!s}")
 			return 0
 
@@ -238,6 +315,17 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 		sent alongside the embedding so Weaviate can fuse both rankings with
 		``weaviate_hybrid_alpha``.
 		"""
+		fetch_k = top_k if self._is_exact_scope() else top_k * LEGACY_OVERFETCH
+		results = self._search_raw(query, fetch_k, llama_filters)
+		return [r for r in results if not r.metadata.pop(FOREIGN_MARK, False)][:top_k]
+
+	def _node_to_chunk_result(self, node, result: Any, index: int) -> ChunkResult:
+		chunk = super()._node_to_chunk_result(node, result, index)
+		if not self._is_own(dict(node.metadata or {})):
+			chunk.metadata[FOREIGN_MARK] = True
+		return chunk
+
+	def _search_raw(self, query: str, top_k: int, llama_filters: Any) -> list[ChunkResult]:
 		if not self.config.get("hybrid_search"):
 			return super()._execute_search(query, top_k, llama_filters)
 
@@ -256,6 +344,7 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 			model=embed_config["model"],
 			api_key=embed_config.get("api_key"),
 			api_base=embed_config.get("api_base"),
+			dimensions=embed_config.get("dimensions"),
 		)
 
 		query_kwargs: dict[str, Any] = {
@@ -263,7 +352,7 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 			"query_embedding": query_embedding,
 			"similarity_top_k": top_k,
 			"mode": "hybrid",
-			"alpha": float(self.config.get("weaviate_hybrid_alpha") or DEFAULT_HYBRID_ALPHA),
+			"alpha": self._hybrid_alpha(),
 		}
 
 		if llama_filters:
@@ -277,12 +366,22 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 				results.append(self._node_to_chunk_result(node, result, index))
 		return results
 
+	def _hybrid_alpha(self) -> float:
+		"""Alpha 0 (keyword only) is valid: only a missing/blank value falls back to the default."""
+		raw = self.config.get("weaviate_hybrid_alpha")
+		return DEFAULT_HYBRID_ALPHA if raw is None or (isinstance(raw, str) and not raw.strip()) else float(raw)
+
 	def delete_chunks(self, input_id: str) -> int:
 		if not self._initialized:
 			raise RuntimeError("Backend not initialized. Call initialize() first.")
 
 		from llama_index.core.vector_stores.types import ExactMatchFilter, MetadataFilters
 
+		if not self._is_exact_scope():
+			ids = self._scoped_ids(input_id)
+			if ids:
+				self._delete_ids(ids)
+			return len(ids)
 		count_before = self._count_scoped(input_id=input_id)
 		if not count_before:
 			return 0
@@ -311,6 +410,8 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 		chunks = []
 		for obj in result.objects:
 			props = dict(obj.properties or {})
+			if not self._is_own(props, input_id):
+				continue
 			meta = {k: v for k, v in props.items() if k in ("chunk_index", "page", "page_end")}
 			chunks.append(
 				to_result(
@@ -325,6 +426,9 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 
 		from llama_index.core.vector_stores.types import ExactMatchFilter, MetadataFilters
 
+		if not self._is_exact_scope():
+			self._delete_ids(self._scoped_ids())
+			return
 		filters = MetadataFilters(
 			filters=[
 				ExactMatchFilter(key="site_name", value=frappe.local.site),

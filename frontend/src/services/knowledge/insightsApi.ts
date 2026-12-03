@@ -43,6 +43,8 @@ export interface SourceStat {
 export interface PlaygroundResponse {
   results: PlaygroundChunk[];
   excluded: PlaygroundChunk[];
+  /** Sources whose search failed (as opposed to finding nothing); absent on older servers. */
+  errors?: Array<{ source: string; reason: string }>;
   diagnostics: Array<{ source: string; status: string | null; reason: string }>;
   stats: {
     latency_ms: number;

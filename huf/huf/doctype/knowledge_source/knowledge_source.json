@@ -15,6 +15,7 @@
 		"vector_settings_section",
 		"embedding_model",
 		"vector_dimension",
+		"embedding_dimensions",
 		"column_break_vector",
 		"embedding_provider",
 		"embedding_tokens",
@@ -68,6 +69,7 @@
 		"status_section",
 		"status",
 		"last_indexed_at",
+		"search_note",
 		"column_break_status",
 		"total_chunks",
 		"total_inputs",
@@ -147,6 +149,14 @@
 			"description": "Must match the embedding model output dimensionality",
 			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)",
 			"mandatory_depends_on": "eval:['sqlite_vec', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
+		},
+		{
+			"fieldname": "embedding_dimensions",
+			"fieldtype": "Int",
+			"label": "Embedding Size",
+			"non_negative": 1,
+			"description": "Optional. Output size requested from models that allow it (OpenAI text-embedding-3, Gemini embedding). Leave empty for the model default.",
+			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone'].includes(doc.knowledge_type)"
 		},
 		{
 			"fieldname": "column_break_vector",
@@ -525,6 +535,13 @@
 			"fieldtype": "Datetime",
 			"label": "Last Indexed At",
 			"read_only": 1
+		},
+		{
+			"fieldname": "search_note",
+			"fieldtype": "Small Text",
+			"label": "Search Note",
+			"read_only": 1,
+			"description": "How search runs on this source, when something is worth knowing."
 		},
 		{
 			"fieldname": "column_break_status",

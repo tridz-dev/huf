@@ -19,6 +19,8 @@ export interface SourceFrameProps {
   form: UseFormReturn<KnowledgeSourceFormValues>;
   knowledgeSource: string;
   sourceStatus?: string;
+  /** Plain-language note about how search runs (e.g. exact scan on large embeddings). */
+  searchNote?: string | null;
   disabled: boolean;
   rebuilding: boolean;
   counts: InputCounts;
@@ -166,6 +168,7 @@ export function SourceFrame(props: SourceFrameProps) {
         meta={
           <span>
           <StatusLine counts={counts} disabled={disabled} sourceStatus={sourceStatus} indexing={indexing} importing={importing} agents={agents} onReview={props.onReview} onConnectAgent={props.onConnectAgent} />
+          {props.searchNote && <span className="mt-0.5 block text-xs text-steel" data-testid="search-note">{props.searchNote}</span>}
           </span>
         }
         actions={

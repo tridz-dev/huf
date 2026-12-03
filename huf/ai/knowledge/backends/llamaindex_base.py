@@ -113,6 +113,9 @@ class LlamaIndexBackend(KnowledgeBackend, ABC):
 	# ------------------------------------------------------------------
 	# Chunk metadata / Document conversion
 	# ------------------------------------------------------------------
+	def _prepare_document(self, document: Any, chunk: dict[str, Any]) -> None:
+		"""Hook: backends may adjust a Document before it is stored (default: no-op)."""
+
 	def _build_chunk_metadata(self, chunk: dict[str, Any], chunk_id: str) -> dict[str, Any]:
 		"""Build metadata dict attached to each LlamaIndex Document.
 
@@ -144,19 +147,20 @@ class LlamaIndexBackend(KnowledgeBackend, ABC):
 			model=embed_config["model"],
 			api_key=embed_config.get("api_key"),
 			api_base=embed_config.get("api_base"),
+			dimensions=embed_config.get("dimensions"),
 		)
 
 		documents = []
 		for chunk, embedding in zip(chunks, embeddings, strict=True):
 			chunk_id = chunk.get("chunk_id") or str(uuid.uuid4())
-			documents.append(
-				Document(
-					text=chunk["text"],
-					id_=chunk_id,
-					embedding=embedding,
-					metadata=self._build_chunk_metadata(chunk, chunk_id),
-				)
+			document = Document(
+				text=chunk["text"],
+				id_=chunk_id,
+				embedding=embedding,
+				metadata=self._build_chunk_metadata(chunk, chunk_id),
 			)
+			self._prepare_document(document, chunk)
+			documents.append(document)
 
 		if documents:
 			self.vector_store.add(documents)
@@ -271,6 +275,7 @@ class LlamaIndexBackend(KnowledgeBackend, ABC):
 			model=embed_config["model"],
 			api_key=embed_config.get("api_key"),
 			api_base=embed_config.get("api_base"),
+			dimensions=embed_config.get("dimensions"),
 		)
 
 		query_kwargs: dict[str, Any] = {

@@ -111,6 +111,7 @@ export function KnowledgeSourceView(props: KnowledgeSourceViewProps) {
         form={form}
         knowledgeSource={source.name}
         sourceStatus={source.status}
+        searchNote={source.search_note}
         disabled={source.disabled === 1}
         rebuilding={props.rebuilding}
         counts={counts}

@@ -32,7 +32,7 @@ def _creds(**overrides):
 
 
 def _client(**overrides):
-	with _creds(**overrides):
+	with _creds(**overrides), patch("huf.ai.tools.s3.ensure_host_allowed"):  # the guard has its own tests
 		return s3.get_s3_client()
 
 

@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import type { KnowledgeSourceFormValues } from '../types';
 import { dimensionForModel } from './createSourceHelpers';
+import { EmbeddingSizeField } from './EmbeddingSizeField';
 import { useEmbeddingModels } from './useEmbeddingModels';
 
 /** Model dropdown from configured providers, with the dimension filled in automatically. */
@@ -60,6 +61,7 @@ export function EmbeddingModelPicker() {
           </p>
         )
       )}
+      <EmbeddingSizeField />
       <p className="text-xs text-steel">Lists the models from the providers you have set up.</p>
     </div>
   );

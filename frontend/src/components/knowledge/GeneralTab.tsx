@@ -1,4 +1,5 @@
 import { FormField, FormItem, FormLabel, FormControl, FormDescription, FormMessage } from '@/components/ui/form';
+import { EmbeddingSizeField } from './create/EmbeddingSizeField';
 import { ClearableNumberInput } from './form/ClearableNumberInput';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -205,6 +206,8 @@ export function GeneralTab({ form, providers = [] }: GeneralTabProps) {
                 </FormItem>
               )}
             />
+
+            <div className="sm:col-span-2"><EmbeddingSizeField /></div>
 
             <FormField
               control={form.control}

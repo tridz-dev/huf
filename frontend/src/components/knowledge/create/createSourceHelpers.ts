@@ -60,6 +60,17 @@ export function embeddingProviderProblem(type: string | undefined, model: string
   return isSmartSearch(type) && model.trim() && !provider?.trim() ? NO_PROVIDER_MESSAGE : null;
 }
 
+/** Models whose APIs accept a reduced output size (mirrors the backend list). */
+export function supportsEmbeddingSize(model: string): boolean {
+  return /text-embedding-3|gemini-embedding/i.test(model);
+}
+
+export function embeddingSizeProblem(model: string, size: number | undefined | null): string | null {
+  if (!size) return null;
+  if (!supportsEmbeddingSize(model)) return `${model || 'This model'} does not support a custom embedding size. Leave it empty.`;
+  return null;
+}
+
 export function looksLikeEmbeddingModel(name: string): boolean {
   return /embed/i.test(name);
 }
@@ -80,6 +91,7 @@ export function buildCreatePayload(v: KnowledgeSourceFormValues): Partial<Knowle
     disabled: 0,
     embedding_model: v.embedding_model || '',
     vector_dimension: v.vector_dimension ?? 1536,
+    embedding_dimensions: v.embedding_dimensions ?? 0,
     embedding_provider: v.embedding_provider || '',
     chroma_mode: v.chroma_mode,
     chroma_host: v.chroma_host || '',

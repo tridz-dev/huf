@@ -11,7 +11,7 @@ import json
 
 import frappe
 
-from .ingestion.bulk_dedupe import already_added
+from huf.ai.knowledge.ingestion.bulk_dedupe import already_added
 from .bulk_runner import (
 	decide_idempotency,
 	should_adopt_row,

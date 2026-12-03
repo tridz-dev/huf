@@ -3,9 +3,7 @@
 import json
 from typing import Optional
 
-import frappe
 from huf.ai.knowledge.citations.prompt import CITE_INSTRUCTION, NO_COVERAGE, passage_label
-
 from huf.ai.gateways.safety import CITATION_RULE, untrusted_preamble, wrap_untrusted
 from .citations import MAX_PERSISTED, reserve_citations
 from .filters import FilterSpec, InvalidFilterError, UnsupportedFilterError, check_supported
@@ -270,7 +268,9 @@ def handle_knowledge_search(
 
 		frappe.local.knowledge_search_stats = None
 		min_score, mode = _agent_search_settings(agent_name, target_sources)
+		search_errors: list = []
 		results = _knowledge_search(
+			errors_out=search_errors,
 			query=query,
 			knowledge_sources=target_sources,
 			top_k=top_k,
@@ -289,7 +289,7 @@ def handle_knowledge_search(
 			else:
 				msg = f"No relevant results found for your query across sources: {', '.join(target_sources)}."
 			msg += "\n\n" + NO_COVERAGE
-			diagnostics = get_search_diagnostics(target_sources)
+			diagnostics = get_search_diagnostics(target_sources, errored={e["source"]: e["reason"] for e in search_errors})
 			if diagnostics:
 				diag = diagnostics[0]
 				if diag.get("reason"):

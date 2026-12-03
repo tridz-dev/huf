@@ -10,6 +10,7 @@ from huf.ai.api_support import require_permission
 from .api.safe_input import MAX_QUERY_CHARS
 from .backends import get_backend, ChunkResult, score_kind_for
 from .indexer import _build_backend_config
+from .library import search_health
 from .insights.retrieval_log import resolve_mode, write_log
 from .pipeline.stages.enrich_questions import collapse_question_hits
 from .ranking.order_merged import order_merged as _order_merged
@@ -118,7 +119,7 @@ def run_search(
 	"""
 	started = time.monotonic()
 	query = (query or "")[:MAX_QUERY_CHARS]  # backstop for callers that skipped the entry-point caps
-	excluded, per_source = [], []
+	excluded, per_source, errors = [], [], []
 	kept_by_source: Dict[str, List[Dict[str, Any]]] = {}
 	expandable: set = set()
 	dropped_by_filter = 0
@@ -138,12 +139,14 @@ def run_search(
 		return access_cache[input_name]
 
 	for source_name in sources:
+		flagged = False
 		info = {"source": source_name, "hits": 0, "skipped": None, "latency_ms": 0, "mode_applied": None, "mode_note": None}
 		per_source.append(info)
 		t0 = time.monotonic()
 		try:
 			source = frappe.get_doc("Knowledge Source", source_name)
-			if source.status != "Ready":
+			flagged = search_health.is_search_flagged(source)
+			if source.status != "Ready" and not flagged:
 				info["skipped"] = "not_ready"
 				continue
 			if source.disabled:
@@ -204,13 +207,20 @@ def run_search(
 						"mode": t_mode,
 					}
 			kept_by_source[source_name] = collapse_question_hits(rows)
+			search_health.record_success(source_name, flagged)
 			if expand_parents_enabled(getattr(source, "chunking_strategy", None), expand_overrides.get(source_name)):
 				expandable.add(source_name)
 		except (frappe.DoesNotExistError, frappe.ValidationError):
 			info["skipped"] = "missing"
-		except Exception:
+		except Exception as exc:  # noqa: BLE001
 			info["skipped"] = "error"
+			info["error"] = search_health.reason_for(exc)
+			errors.append({"source": source_name, "reason": info["error"]})
 			frappe.log_error(title=frappe.get_traceback(), message=f"Knowledge search error for {source_name}")
+			try:
+				search_health.record_failure(source_name, info["error"])
+			except Exception:
+				frappe.log_error(title=frappe.get_traceback(), message=f"Search health update failed for {source_name}")
 		finally:
 			info["latency_ms"] = int((time.monotonic() - t0) * 1000)
 
@@ -232,6 +242,7 @@ def run_search(
 	return {
 		"results": results,
 		"excluded": excluded,
+		"errors": errors,
 		"best_excluded": best_excluded,
 		"stats": {
 			"latency_ms": int((time.monotonic() - started) * 1000),
@@ -298,6 +309,7 @@ def _knowledge_search(
 	mode=None,
 	agent: str | None = None,
 	log: bool = True,
+	errors_out: list | None = None,
 	threshold_mode=None,
 	agent_name: str | None = None,
 	skipped_out: list | None = None,
@@ -319,6 +331,8 @@ def _knowledge_search(
 		return []
 	if log:
 		_log_outcome(query, outcome, top_k, min_score, agent)
+	if errors_out is not None:
+		errors_out.extend(outcome["errors"])
 	if skipped_out is not None:
 		skipped_out.extend(
 			{"source": i["source"], "why": i["skipped"]} for i in outcome["stats"]["per_source"] if i["skipped"]

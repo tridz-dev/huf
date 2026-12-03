@@ -86,7 +86,12 @@ export function PlaygroundResults({ run, running, error, minScore, mode, marks, 
         <b className="font-semibold text-ink">{label ?? 'Results'}</b>
         <span>{mixed ? '' : applied ? `${MODE_LABEL[applied]} ` : mode ? 'Backend default ' : ''}{mixed ? 'ranked across sources · scores differ by source' : '· ranked by score'}</span>
       </div>
-      {run.results.length === 0 && run.excluded.length === 0 ? (
+      {run.errors?.map((e) => (
+        <p key={e.source} role="alert" className="mb-2 text-ui-text text-destructive" data-testid="search-error">
+          {run.errors && run.errors.length > 1 ? `${e.source}: ` : ''}This source could not be searched. {e.reason}
+        </p>
+      ))}
+      {run.results.length === 0 && run.excluded.length === 0 && run.errors?.length ? null : run.results.length === 0 && run.excluded.length === 0 ? (
         <p className="text-ui-text text-steel" data-testid="no-results">No passages came back. See the diagnostics on the right for why.</p>
       ) : (
         <ol className="space-y-2">

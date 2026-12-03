@@ -9,10 +9,13 @@ from frappe import _
 from frappe.utils import strip_html
 
 from huf.ai.knowledge.api.secret_mask import PLACEHOLDER, is_secret_key, is_server_key
+from huf.ai.knowledge.api.safe_input import parse_int_arg, parse_json_arg, run_with_deadline
 from huf.ai.knowledge.backends import get_backend
 from huf.ai.knowledge.indexer import _build_backend_config
+from huf.ai.knowledge.library.allowlist import fresh_allowed_hosts
+from huf.ai.knowledge.library.external_errors import database_reason
 from huf.ai.knowledge.library.reasons import friendly_reason
-from huf.ai.knowledge.api.safe_input import parse_int_arg, parse_json_arg, run_with_deadline
+from huf.ai.knowledge.library.readonly_probes import PROBES
 
 PROBE_SOURCE = "connectiontest"
 GENERIC = "Could not connect. Check the connection details and try again."
@@ -79,13 +82,22 @@ def _readonly_probe(ktype: str, config: dict) -> tuple[bool, str] | None:
 		client = chromadb.HttpClient(host=config["host"], port=config["port"], ssl=config.get("ssl", False))
 		client.heartbeat()
 		return True, "Healthy"
+	if ktype in PROBES:
+		return PROBES[ktype](config)
 	if ktype == "pinecone":
 		from pinecone import Pinecone
 
 		key = (config.get("pinecone_api_key") or "").strip()
 		if not key:
 			frappe.throw(_("Pinecone API key is required"))
-		Pinecone(api_key=key).list_indexes()
+		from huf.ai.knowledge.backends.pinecone_backend import INDEX_NAME_RULE_MESSAGE, is_valid_index_name
+		from huf.ai.knowledge.library.pinecone_host import normalize_pinecone_host
+
+		# Name check first: no network call for an invalid index name.
+		if not is_valid_index_name(config.get("pinecone_index_name")):
+			frappe.throw(_(INDEX_NAME_RULE_MESSAGE))
+		host = normalize_pinecone_host(config.get("pinecone_host"))
+		Pinecone(api_key=key, **({"host": host} if host else {})).list_indexes()
 		return True, "Healthy"
 	return None
 
@@ -95,6 +107,7 @@ def _allowed_hosts() -> set[str]:
 	raw = frappe.conf.get("huf_knowledge_allowed_hosts") or []
 	if isinstance(raw, str):
 		raw = [h for h in raw.replace(",", " ").split() if h]
+	raw = [*raw, *fresh_allowed_hosts()]  # the file is read fresh, so set-config needs no restart
 	return {str(h).strip().lower() for h in raw if str(h).strip()}
 
 
@@ -193,5 +206,5 @@ def test_connection(values) -> dict:
 		ok, message = False, strip_html(str(exc))[:200] or GENERIC
 	except Exception as exc:  # noqa: BLE001 - surfaced as a friendly sentence
 		frappe.clear_messages()
-		ok, message = False, _plain(str(exc))
+		ok, message = False, (database_reason(exc) if ktype == "pgvector" else None) or _plain(str(exc))
 	return {"ok": bool(ok), "ms": int((time.monotonic() - started) * 1000), "message": message}
