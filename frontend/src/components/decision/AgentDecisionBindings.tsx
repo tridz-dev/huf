@@ -12,6 +12,10 @@ export const AGENT_DECISION_SURFACES = [
   'Procedure Selection',
   'RAG Filter',
   'Model Routing',
+  'Context Relevance',
+  'Input Guardrail',
+  'Output Guardrail',
+  'Output Verification',
 ] as const;
 
 interface AgentDecisionBindingsProps {

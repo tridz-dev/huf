@@ -57,6 +57,17 @@ from huf.ai.transaction import safe_commit, transaction_checkpoint
 from huf.ai.usage_extraction import extract_round_usage, normalise_usage_payload
 from huf.permissions import has_capability
 
+from huf.ai.agent.integration_parts.decision_guards import (
+    compact_history,
+    finish_blocked_run_stream,
+    finish_blocked_run_sync,
+    guard_output,
+    input_blocked_message,
+)
+from huf.ai.agent.integration_parts.message_links import (  # noqa: F401  moved out of this module
+    _history_without_pending_user_turn,
+    _link_preexisting_user_message,
+)
 from huf.ai.agent.integration_parts.desktop_pin import (  # noqa: F401  moved out of this module
     _desktop_ctx_from_runtime_context,
     _desktop_runtime_context,
@@ -1236,42 +1247,6 @@ def generate_conversation_title(conversation_name, agent_name):
             "Agent Conversation Title Error"
         )
 
-def _history_without_pending_user_turn(history, skip_user_message: bool):
-	"""When the user message was already persisted (e.g. file prepare), drop it from history.
-
-	The current ``prompt`` carries the full agent turn (including OCR context).
-	"""
-	if skip_user_message and history and history[-1].get("role") == "user":
-		return history[:-1]
-	return history
-
-
-def _link_preexisting_user_message(conversation_name: str, run_name: str):
-	"""Link an existing unlinked user message in a conversation to the newly created Agent Run."""
-	if not conversation_name or not run_name:
-		return
-	msg_name = frappe.db.get_value(
-		"Agent Message",
-		{"conversation": conversation_name, "role": "user", "agent_run": ("is", "not set")},
-		"name",
-		order_by="conversation_index desc",
-	)
-	if not msg_name:
-		unlinked = frappe.get_all(
-			"Agent Message",
-			filters={"conversation": conversation_name, "role": "user"},
-			fields=["name", "agent_run"],
-			order_by="conversation_index desc",
-			limit=5,
-		)
-		for m in unlinked:
-			if not m.get("agent_run"):
-				msg_name = m.name
-				break
-	if msg_name:
-		frappe.db.set_value("Agent Message", msg_name, "agent_run", run_name, update_modified=False)
-
-
 def desktop_executor_origin_ip():
     """IP literal of the request that starts a remote-origin run (see ``request_origin_ip``)."""
     from huf.ai.desktop.executor import request_origin_ip
@@ -2023,6 +1998,10 @@ def _execute_agent_run(
         fetch_limit = (agent_doc.history_limit or 20) + 10
         history = conv_manager.get_conversation_history(conversation.name, limit=fetch_limit)
         history = _history_without_pending_user_turn(history, user_message_persisted)
+        history = compact_history(agent_doc, conversation.name, history, agent_name=agent_name, agent_run=run_doc.name)
+        _blocked = input_blocked_message(agent_doc, prompt, agent_name=agent_name, run_doc=run_doc, conversation=conversation)
+        if _blocked:
+            return finish_blocked_run_sync(conv_manager, conversation, run_doc, _blocked, prompt=prompt, provider=resolved_provider, model=resolved_model, agent_name=agent_name)
 
         # Check for multi-run orchestration mode
         # Skip if already called from orchestration to prevent infinite loop
@@ -2429,6 +2408,7 @@ def _execute_agent_run(
                     )
 
         final_output = getattr(result, "final_output", str(result))
+        final_output = guard_output(agent_doc, final_output, agent_name=agent_name, run_doc=run_doc, conversation=conversation)
         usage = getattr(result, "usage", None)
         cost = getattr(result, "cost", 0)
         input_tokens = 0
@@ -3779,6 +3759,7 @@ async def _run_agent_stream_impl(
 
         history = conv_manager.get_conversation_history(conversation.name, limit=fetch_limit)
         history = _history_without_pending_user_turn(history, skip_user_message)
+        history = compact_history(agent_doc, conversation.name, history, agent_name=agent_name, agent_run=None)
 
         if client_idempotency_key:
             # Mirror run_agent_sync's dedupe: a retried streaming request for
@@ -3896,6 +3877,11 @@ async def _run_agent_stream_impl(
 
         if desktop_status is not None:
             yield {"type": "desktop_tools", **desktop_status}
+
+        _blocked = input_blocked_message(agent_doc, prompt, agent_name=agent_name, run_doc=run_doc, conversation=conversation)
+        if _blocked:
+            yield finish_blocked_run_stream(conv_manager, conversation, run_doc, _blocked, provider=resolved_provider, model=resolved_model, agent_name=agent_name)
+            return
 
         # Update agent stats
         total_runs, last_run_time = live_run_stats(agent_name)
@@ -4211,6 +4197,7 @@ async def _run_agent_stream_impl(
                         }
                         return
 
+                    full_response = guard_output(agent_doc, full_response, agent_name=agent_name, run_doc=run_doc, conversation=conversation)
                     usage = chunk.get("usage", {})
 
                     # Calculate metrics
