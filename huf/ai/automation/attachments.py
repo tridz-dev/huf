@@ -78,9 +78,10 @@ def readable_event_files(rows, event_doc, user):
 	for url in urls:
 		if not url.startswith(("/files/", "/private/files/")):
 			continue
-		file_id = frappe.db.get_value("File", {"file_url": url}, "name")
-		if file_id and frappe.has_permission("File", "read", doc=file_id, user=user):
-			files.append((file_id, url))
+		for file_id in frappe.get_all("File", filters={"file_url": url}, pluck="name", order_by="name asc"):
+			if frappe.has_permission("File", "read", doc=file_id, user=user):
+				files.append((file_id, url))
+				break
 	return files
 
 
