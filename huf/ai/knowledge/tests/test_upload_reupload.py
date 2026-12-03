@@ -112,3 +112,18 @@ class TestUploadReupload(unittest.TestCase):
 		self.assertEqual(len(rows), 1)
 		self.assertEqual(frappe.db.get_value("Knowledge Input", row.name, "external_key"), "upload-name://notes.txt")
 		self.assertFalse(self._backend().search("old"))
+
+
+class TestOriginalName(unittest.TestCase):
+	"""Frappe renames a colliding upload to <stem><hash6><ext>; the upload identity must ignore that."""
+
+	def test_strips_the_files_own_hash_suffix(self):
+		self.assertEqual(upload_identity.original_name("notes5335cc.txt", "x" * 10 + "5335cc"), "notes.txt")
+
+	def test_other_names_are_kept(self):
+		h = "a" * 10 + "5335cc"
+		self.assertEqual(upload_identity.original_name("notes.txt", h), "notes.txt")
+		self.assertEqual(upload_identity.original_name("notes1a2b3c.txt", h), "notes1a2b3c.txt")
+		self.assertEqual(upload_identity.original_name("5335cc.txt", h), "5335cc.txt")
+		self.assertIsNone(upload_identity.original_name(None, h))
+		self.assertEqual(upload_identity.original_name("notes.txt", None), "notes.txt")
