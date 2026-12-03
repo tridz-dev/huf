@@ -7,7 +7,7 @@ from .api.metadata import get_schema
 from .retriever import _knowledge_search as knowledge_search  # internal entry, accepts agent/ignore_permissions
 from .retriever import get_mandatory_knowledge
 from .retrieval.query_filters import infer_filters
-from .rag_filter_decision import apply_rag_filter_decision as _apply_rag_filter_decision
+from huf.ai.decision.agent_surfaces.rag_filter import apply_rag_filter_decision as _apply_rag_filter_decision
 
 
 def _auto_filter_settings(agent_name: str, source_name: str) -> tuple[bool, bool]:

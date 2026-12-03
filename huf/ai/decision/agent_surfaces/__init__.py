@@ -19,7 +19,7 @@ Per-mode contract (D14, D18, I-DR1):
   as if the binding were Off; the shadow job records its own answer against ``shadow_of``.
 - **Advise** (D18) -- runs inline under the same budget as Enforce. On success, ``candidates``
   are returned **unchanged** and a hint string is attached (built by
-  ``huf.ai.decision.advice.format_hint``); the caller injects the hint into LLM-visible text and
+  ``huf.ai.decision.ops.advice.format_hint``); the caller injects the hint into LLM-visible text and
   keeps offering every original candidate. Advise never narrows.
 - **Enforce** -- runs inline under budget and returns ``selected_ids``: an ordered tuple of the
   input candidates' ids, filtered and reranked by the decision, and **always a subset of the
@@ -59,7 +59,7 @@ from typing import Any
 import frappe
 
 from huf.ai.decision import service
-from huf.ai.decision.advice import format_hint
+from huf.ai.decision.ops.advice import format_hint
 from huf.ai.decision.binding import ResolvedBinding, resolve_agent_decision_binding
 from huf.ai.decision.types import CandidateSource, DecisionOrigin, DecisionStatus, Option
 
@@ -130,7 +130,7 @@ def build_surface_state(kwargs: dict, *, extra: dict | None = None) -> dict:
 	  populated by ``huf.ai.sdk_tools._merge_run_context`` from the Agents SDK run context
 	  (``conversation_id`` / ``agent_run_id`` / ``agent_name`` / ``request_text``, the last
 	  threaded in from ``AgentManager``'s ``context`` dict -- see
-	  ``huf.ai.agent_integration.AgentManager._setup_tools``).
+	  ``huf.ai.agent.integration.AgentManager._setup_tools``).
 	- **Tool build time** (``huf.ai.skills.loader.create_list_skills_tool``,
 	  ``huf.ai.graph.procedure_binding.build_procedure_binding_tools``): the same three keys
 	  are passed straight through from ``AgentManager._setup_tools`` -> ``create_agent_tools``

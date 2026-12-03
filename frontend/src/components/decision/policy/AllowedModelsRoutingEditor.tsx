@@ -1,3 +1,4 @@
+import { Label } from '@/components/ui/label';
 import { useState } from 'react';
 import { Plus, X, Info } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -19,7 +20,6 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog';
-import { FormLabel, FormDescription } from '@/components/ui/form';
 import {
   Select,
   SelectContent,
@@ -248,10 +248,10 @@ export function AllowedModelsRoutingEditor({
             </>
           )}
 
-          <FormDescription className="text-xs pt-2">
+          <p className="text-xs text-muted-foreground pt-2">
             Models in this list can be routed to via Decision Policies when Model Routing is enabled.
             Enable auto-routing to include this model in automatic decision evaluation.
-          </FormDescription>
+          </p>
         </CardContent>
       </Card>
 
@@ -265,7 +265,7 @@ export function AllowedModelsRoutingEditor({
 
           <div className="space-y-4">
             <div className="space-y-2">
-              <FormLabel>Provider</FormLabel>
+              <Label>Provider</Label>
               <Select value={formData.provider || ''} onValueChange={handleProviderChange}>
                 <SelectTrigger>
                   <SelectValue placeholder="Select provider" />
@@ -281,7 +281,7 @@ export function AllowedModelsRoutingEditor({
             </div>
 
             <div className="space-y-2">
-              <FormLabel>Model</FormLabel>
+              <Label>Model</Label>
               <Select value={formData.model || ''} onValueChange={(value) => setFormData({ ...formData, model: value })}>
                 <SelectTrigger disabled={!formData.provider}>
                   <SelectValue placeholder={formData.provider ? 'Select model' : 'Select provider first'} />
@@ -304,9 +304,9 @@ export function AllowedModelsRoutingEditor({
                 }
               />
               <div className="flex-1">
-                <label className="text-sm font-medium cursor-pointer">
+                <Label className="text-sm font-medium cursor-pointer">
                   Enable Auto Routing
-                </label>
+                </Label>
                 <p className="text-xs text-muted-foreground">
                   Include this model in automatic Decision Policy routing decisions
                 </p>
@@ -314,7 +314,7 @@ export function AllowedModelsRoutingEditor({
             </div>
 
             <div className="space-y-2">
-              <FormLabel>Routing Description (optional)</FormLabel>
+              <Label>Routing Description (optional)</Label>
               <Textarea
                 placeholder="e.g., 'For complex reasoning tasks', 'Fast, cheap fallback'"
                 value={formData.routing_description || ''}
@@ -329,7 +329,7 @@ export function AllowedModelsRoutingEditor({
             </div>
 
             <div className="space-y-2">
-              <FormLabel>Priority (optional)</FormLabel>
+              <Label>Priority (optional)</Label>
               <Input
                 type="number"
                 placeholder="0"

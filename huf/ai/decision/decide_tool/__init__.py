@@ -10,7 +10,7 @@ advisory -- it has no side effects and is never used to decide permissions.
 
 This module holds the surface-specific logic (which policies are bound, request shaping,
 response mapping); the model-facing ``@function_tool`` wrapper lives in
-``agent_integration.py`` (``AgentManager._setup_tools``), which is also where the
+``agent/integration.py`` (``AgentManager._setup_tools``), which is also where the
 registration gate -- an enabled binding *and* the site kill switch -- lives, so an agent
 run with neither pays no import/query cost for this module at all.
 
@@ -46,7 +46,7 @@ here the model did, so this module is the one place a model-declared id becomes 
   service call returns -- the whole point of Shadow is that the answer never reaches or
   influences the model.
 - Output is advisory only: the tool has no side effects and its description (set in
-  ``agent_integration.py``) says so; nothing here writes to any document or changes what
+  ``agent/integration.py``) says so; nothing here writes to any document or changes what
   other tools the model can call.
 """
 
@@ -137,7 +137,7 @@ def kill_switch_enabled() -> bool:
 	"""``Agent Settings.decision_runtime_enabled`` (D12) -- same read ``service.run_policy``
 
 	makes for the same setting; duplicated here (rather than imported) because the
-	registration gate in ``agent_integration.py`` must decide *before* any policy/service
+	registration gate in ``agent/integration.py`` must decide *before* any policy/service
 	call whether to build the tool at all, and importing ``service`` there is otherwise
 	unnecessary for that decision.
 	"""
@@ -145,7 +145,7 @@ def kill_switch_enabled() -> bool:
 
 
 def decide_tool_enabled(agent_doc: Any) -> bool:
-	"""Registration gate for ``agent_integration.py``: a bound policy AND the kill switch on."""
+	"""Registration gate for ``agent/integration.py``: a bound policy AND the kill switch on."""
 	return kill_switch_enabled() and has_agent_tool_binding(agent_doc)
 
 
@@ -209,7 +209,7 @@ def run_decide(
 ) -> dict:
 	"""Core ``decide`` tool logic. Never raises -- always returns a model-safe dict.
 
-	Called by the ``@function_tool``-wrapped closure in ``agent_integration.py`` with the
+	Called by the ``@function_tool``-wrapped closure in ``agent/integration.py`` with the
 	Agent's own document and a :class:`DecisionOrigin` built from the current run/
 	conversation, so this function stays pure Frappe-doc-in/dict-out and is easy to unit
 	test without a live agent run.

@@ -38,3 +38,15 @@ class TestKillSwitchGates(unittest.TestCase):
 			resolve.assert_not_called()
 			execute.assert_not_called()
 			logger.return_value.debug.assert_called_once()
+
+
+class TestDecideToolKillSwitch(unittest.TestCase):
+	def test_build_decide_tool_returns_none_when_not_enabled(self):
+		from huf.ai.decision.decide_tool import tool as decide_tool_module
+
+		with (
+			mock.patch.object(decide_tool_module, "decide_tool_enabled", return_value=False),
+			mock.patch.object(decide_tool_module, "get_agent_tool_bindings") as bindings,
+		):
+			self.assertIsNone(decide_tool_module.build_decide_tool(mock.Mock(name="agent")))
+			bindings.assert_not_called()

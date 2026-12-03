@@ -3,7 +3,6 @@
  * section save payloads. Pure data, no React.
  */
 import type { AgentDoc, AgentToolFunctionRef, AgentKnowledgeRow, AgentPermissionUserRow, AgentPermissionRoleRow } from '@/types/agent.types';
-import type { AgentDecisionBindingRow } from '@/components/decision/DecisionBindingControl';
 import type { AgentSkillRow } from '@/types/skill.types';
 import type { MCPServerRef } from '@/services/mcpApi';
 import { DESKTOP_ACCESS_DOC_FIELDS, type AgentConfigSection } from '@/services/agentApi';
@@ -108,6 +107,14 @@ export function mapAgentDocToFormValues(agent: Partial<AgentDoc>): AgentFormValu
     agent_color: agent.agent_color?.trim() || '',
     show_tool_execution_details: agent.show_tool_execution_details === 1,
     agent_skill: (agent.agent_skill ?? []) as AgentFormValues['agent_skill'],
+    allowed_models: (agent.allowed_models || []).map((row) => ({
+      name: row.name,
+      provider: row.provider,
+      model: row.model,
+      enable_auto_routing: row.enable_auto_routing === 1,
+      routing_description: row.routing_description || '',
+      priority: row.priority ?? undefined,
+    })),
     voice_enabled: agent.voice_enabled === 1,
     voice_engine: agent.voice_engine || undefined,
     voice_config: agent.voice_config || '{}',
@@ -224,12 +231,21 @@ export const DEFAULT_FORM_VALUES: AgentFormValues = {
   allow_rich_elements: false,
   allow_document_artifacts: false,
   agent_skill: [],
+  allowed_models: [],
 };
 
 /** Scalar Agent fields from form values, in Frappe doc format (0/1 flags). Child tables are added by the caller. */
 export function formValuesToDoc(values: AgentFormValues): Record<string, unknown> {
   return {
   agent_name: values.agent_name,
+  allowed_models: (values.allowed_models ?? []).map((row) => ({
+    ...(row.name ? { name: row.name } : {}),
+    provider: row.provider,
+    model: row.model,
+    enable_auto_routing: row.enable_auto_routing ? 1 : 0,
+    routing_description: row.routing_description || '',
+    priority: row.priority,
+  })),
   agent_modality: values.agent_modality,
   provider: values.provider,
   model: values.model,
@@ -353,30 +369,6 @@ export function skillRows(rows: AgentSkillRow[]) {
   }));
 }
 
-export function decisionRows(rows: AgentDecisionBindingRow[]) {
-  return rows.map((b) => ({
-    ...(b.name ? { name: b.name } : {}),
-    surface: b.surface,
-    policy: b.policy,
-    mode: b.mode,
-    latency_budget_ms: b.latency_budget_ms,
-    priority: b.priority ?? 100,
-    enabled: normalizeFlag(b.enabled ?? 1),
-  }));
-}
-
-export function toDecisionRows(items: Array<Partial<AgentDecisionBindingRow>> | undefined): AgentDecisionBindingRow[] {
-  return (items || []).map((item) => ({
-    name: item.name,
-    surface: item.surface as string,
-    policy: item.policy as string,
-    mode: item.mode || 'Off',
-    latency_budget_ms: item.latency_budget_ms,
-    priority: item.priority,
-    enabled: item.enabled === 0 ? 0 : 1,
-  })) as AgentDecisionBindingRow[];
-}
-
 export function toKnowledgeRows(items: Array<Partial<AgentKnowledgeRow>> | undefined): AgentKnowledgeRow[] {
   return (items || []).map((item) => ({
     name: item.name,
@@ -415,7 +407,7 @@ export function toMcpRefs(items: AgentMcpServerRow[] | undefined): MCPServerRef[
 
 /** Form fields owned by each backend section (config_api AGENT_SECTIONS). Child-table sections have no form fields. */
 export const SECTION_FIELDS: Record<AgentConfigSection, readonly (keyof AgentFormValues)[]> = {
-  general: ['agent_name', 'agent_modality', 'provider', 'model', 'temperature', 'top_p', 'disabled', 'run_immediately', 'description', 'instructions', 'starter_prompts', 'enable_prompt_caching', 'cache_control_type', 'cache_system_message', 'cache_conversation_history', 'prompt_cache_mode', 'prompt_mode', 'agent_prompt', 'prompt_version_locked', 'template_version_at_attach'],
+  general: ['allowed_models', 'agent_name', 'agent_modality', 'provider', 'model', 'temperature', 'top_p', 'disabled', 'run_immediately', 'description', 'instructions', 'starter_prompts', 'enable_prompt_caching', 'cache_control_type', 'cache_system_message', 'cache_conversation_history', 'prompt_cache_mode', 'prompt_mode', 'agent_prompt', 'prompt_version_locked', 'template_version_at_attach'],
   behavior: ['allow_chat', 'persist_conversation', 'persist_user_history', 'enable_multi_run', 'default_plan', 'allow_ask_user', 'allow_rich_elements', 'allow_document_artifacts'],
   voice: ['voice_enabled', 'voice_engine', 'voice_config', 'voice_greeting', 'voice_language', 'tts_model', 'tts_voice', 'stt_model'],
   embed: ['embed_enabled', 'publishable_key', 'allowed_origins'],

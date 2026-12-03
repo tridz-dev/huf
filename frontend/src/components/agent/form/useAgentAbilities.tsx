@@ -12,9 +12,10 @@ import { getToolFunction, updateToolFunction } from '@/services/toolApi';
 import { syncMCPTools, type MCPServerDoc, type MCPServerRef } from '@/services/mcpApi';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import type { AgentKnowledgeRow, AgentToolFunctionRef, ToolType } from '@/types/agent.types';
+import { decisionRows } from './decisionRows';
 import type { AgentSkillRow } from '@/types/skill.types';
 import type { AgentDecisionBindingRow } from '@/components/decision/DecisionBindingControl';
-import { decisionRows, knowledgeRows, mcpRows, sig, skillRows, toolRows } from './agentFormModel';
+import { knowledgeRows, mcpRows, sig, skillRows, toolRows } from './agentFormModel';
 import { attachMessage } from './attachFeedback';
 import type { SaveOutcome } from './useAgentSections';
 

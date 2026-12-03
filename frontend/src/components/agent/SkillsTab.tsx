@@ -15,23 +15,14 @@ import {
 } from '@/components/ui/select';
 import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import type { AgentSkillRow } from '@/types/skill.types';
-import { DecisionBindingControl, type AgentDecisionBindingRow } from '@/components/decision/DecisionBindingControl';
 
 interface SkillsTabProps {
   skills: AgentSkillRow[];
   skillOptions: { value: string; label: string; subtitle?: string }[];
   onChange: (skills: AgentSkillRow[]) => void;
-  decisionBinding?: AgentDecisionBindingRow;
-  onDecisionBindingChange?: (binding: AgentDecisionBindingRow | undefined) => void;
 }
 
-export function SkillsTab({
-  skills,
-  skillOptions,
-  onChange,
-  decisionBinding,
-  onDecisionBindingChange,
-}: SkillsTabProps) {
+export function SkillsTab({ skills, skillOptions, onChange }: SkillsTabProps) {
   const [selectedSkill, setSelectedSkill] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const comboboxRef = useRef<HTMLDivElement>(null);
@@ -184,14 +175,6 @@ export function SkillsTab({
               </div>
             ))}
           </div>
-        )}
-
-        {onDecisionBindingChange && (
-          <DecisionBindingControl
-            surface="Skill Selection"
-            value={decisionBinding}
-            onChange={onDecisionBindingChange}
-          />
         )}
       </CardContent>
     </Card>

@@ -18,9 +18,10 @@ import { getMCPServer, type MCPServerRef } from '@/services/mcpApi';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import type { AgentDoc } from '@/types/agent.types';
 import { writeToolDetailsSetting } from '@/components/chat/useChatAgentIdentity';
+import { decisionRows, toDecisionRows } from './decisionRows';
 import type { AgentFormValues } from '../types';
 import {
-  ALL_SECTIONS, SAVE_ORDER, decisionRows, toDecisionRows, SECTION_FIELDS, formValuesToDoc, isDesktopField, knowledgeRows, mapAgentDocToFormValues, mcpRows,
+  ALL_SECTIONS, SAVE_ORDER, SECTION_FIELDS, formValuesToDoc, isDesktopField, knowledgeRows, mapAgentDocToFormValues, mcpRows,
   pickFields, sig, skillRows, tabForField, toKnowledgeRows, toMcpRefs, toSkillRows, toolRows, type AgentMcpServerRow, type AgentToolRow, type TabKey,
 } from './agentFormModel';
 import type { AgentForm } from '../tabs/fields';

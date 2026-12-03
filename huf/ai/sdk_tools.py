@@ -50,11 +50,8 @@ def _merge_run_context(args_dict: dict, ctx) -> dict:
     only injected when the key is NOT already present in args_dict — the
     LLM's explicit arguments always win (setdefault semantics).
 
-    ``request_text`` (T4.13) is the current turn's prompt, set on the ``context`` dict by
-    ``huf.ai.agent_integration``'s run functions. It is not a declared parameter of any
-    lazy-discovery handler, so it always lands in that handler's ``**kwargs`` -- read from
-    there by ``huf.ai.decision.agent_surfaces.build_surface_state`` for the Tool Selection
-    decision surface's state.
+    ``request_text`` (T4.13) is the current turn's prompt, set by ``huf.ai.agent.integration``'s run
+    functions; handlers get it in ``**kwargs`` (read by ``build_surface_state``).
 
     ``call_id`` is the Agents SDK's own tool_call_id (``ctx.tool_call_id``,
     e.g. ``call_xyz``) rather than anything from the huf run context dict —
