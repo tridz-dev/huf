@@ -25,6 +25,7 @@ Guard tests: `python3 -m unittest discover -s scripts/tests` (also run by the St
   - a directory with more than 15 source files fails if it is new or grew past its baseline (a folder that merely stays over its baseline passes)
   - files over 300 lines only warn (`-v` lists them)
   - `--list` prints offenders, largest first
+- `check_undefined_names.py` (`undefined-names`): runs `ruff check --select F821` on `huf/`. A name used without an import raises NameError only when the line runs, and a broad `except` hides it; this fails the PR instead. Needs ruff (CI installs it; locally `pip install ruff`). No baseline: fix the import, do not suppress.
 - `check_repo_layout.py`: keeps workspace/agent files out of the repo (own workflow).
 - Other guards (UI drift, API calls, whitelist) register themselves in `standards.json`.
 
