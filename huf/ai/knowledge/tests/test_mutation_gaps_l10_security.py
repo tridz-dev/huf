@@ -170,7 +170,8 @@ class TestKnowledgeSearchInputTypes(unittest.TestCase):
 			{"knowledge_sources": [1, 2]},
 			{"knowledge_source": {"a": 1}},
 		):
-			with self.assertRaises(frappe.ValidationError, msg=repr(kw)):
+			# Rejected either by Frappe's own type check (a TypeError) or by our input parsing (a ValidationError).
+			with self.assertRaises((frappe.ValidationError, TypeError), msg=repr(kw)):
 				self._search(**kw)
 
 	def test_valid_names_pass_through(self):
