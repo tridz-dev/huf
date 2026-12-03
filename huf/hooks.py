@@ -395,7 +395,7 @@ scheduler_events["daily"].append("huf.ai.runtime.snapshots.purge_expired_snapsho
 # Testing
 # -------
 
-# before_tests = "huf.install.before_tests"
+before_tests = "huf.testing.before_tests.before_tests"
 
 # Ignore links to specified DocTypes when deleting documents
 # -----------------------------------------------------------

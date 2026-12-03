@@ -6,6 +6,7 @@ import json
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from huf.huf.doctype.agent.agent_validation import validate_max_upload_size, validate_voice_config
 from huf.ai.agent.hooks import clear_doc_event_agents_cache
 from frappe.utils import now_datetime
 from huf.ai.agent.integration import run_agent_sync 
@@ -183,6 +184,8 @@ class Agent(Document):
             self._validate_prompt_caching()
 
         self._validate_advanced_models()
+        validate_voice_config(self)
+        validate_max_upload_size(self)
         self._validate_skills()
         self._validate_starter_prompts()
         self._validate_allowed_users_and_roles()
