@@ -22,6 +22,15 @@
       ]
     },
     {
+      "id": "notification",
+      "name": "Notification",
+      "description": "Send an email, e.g. an acknowledgement to the contact on a triggering document.",
+      "icon": "mail",
+      "toolTypes": [
+        "Send Email"
+      ]
+    },
+    {
       "id": "external_api",
       "name": "External API Request",
       "description": "Connect to third-party services via HTTP/REST (e.g., Google Search, Stripe, Slack).",
@@ -34,7 +43,7 @@
     {
       "id": "platform_utility",
       "name": "Platform Utility",
-      "description": "Built-in capabilities like Speech-to-Text, Canvas operations, or Conversation data management.",
+      "description": "Built-in capabilities like Audio Transcription, Canvas operations, or Conversation data management.",
       "icon": "cpu",
       "toolTypes": [
         "Get Report Result",
@@ -46,10 +55,19 @@
       ]
     },
     {
+      "id": "web_search",
+      "name": "Web Search",
+      "description": "Search the web for live information via Perplexity AI.",
+      "icon": "search",
+      "toolTypes": [
+        "Perplexity Search"
+      ]
+    },
+    {
       "id": "run_agent",
       "name": "Run AI Agent",
       "description": "Delegate a task to another specialized AI Agent in your system.",
-      "icon": "bot",
+      "icon": "agent",
       "toolTypes": [
         "Run Agent"
       ]

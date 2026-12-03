@@ -7,11 +7,18 @@
     "engine": "InnoDB",
     "field_order": [
         "knowledge_source",
+        "enabled",
         "mode",
         "priority",
         "max_chunks",
         "token_budget",
-        "description"
+        "min_score",
+        "search_mode",
+        "description",
+        "rerank_enabled",
+        "expand_parents",
+        "auto_filter",
+        "auto_filter_fallback"
     ],
     "fields": [
         {
@@ -21,6 +28,14 @@
             "label": "Knowledge Source",
             "options": "Knowledge Source",
             "reqd": 1
+        },
+        {
+            "default": "1",
+            "description": "Turn off to keep the link but stop the agent using this source.",
+            "fieldname": "enabled",
+            "fieldtype": "Check",
+            "in_list_view": 1,
+            "label": "Enabled"
         },
         {
             "default": "Optional",
@@ -55,9 +70,53 @@
             "non_negative": 1
         },
         {
+            "description": "Drop retrieved chunks scoring below this. Empty keeps all.",
+            "fieldname": "min_score",
+            "fieldtype": "Float",
+            "label": "Min Score",
+            "non_negative": 1,
+            "precision": "3"
+        },
+        {
+            "description": "Applied only where the backend supports the mode.",
+            "fieldname": "search_mode",
+            "fieldtype": "Select",
+            "label": "Search Mode",
+            "options": "\nKeyword\nVector\nHybrid"
+        },
+        {
             "fieldname": "description",
             "fieldtype": "Small Text",
             "label": "Description"
+        },
+        {
+            "fieldname": "rerank_enabled",
+            "fieldtype": "Select",
+            "label": "Reranking",
+            "options": "\nOn\nOff",
+            "description": "Blank inherits the Knowledge Source setting; On/Off overrides it for this agent."
+        },
+        {
+            "fieldname": "expand_parents",
+            "fieldtype": "Select",
+            "label": "Parent Expansion",
+            "options": "\nOn\nOff",
+            "description": "Blank inherits the Knowledge Source setting (Parent-Child sources expand to parent text); Off disables expansion for this agent."
+        },
+        {
+            "default": "0",
+            "fieldname": "auto_filter",
+            "fieldtype": "Check",
+            "label": "Infer Metadata Filters",
+            "description": "Mandatory retrieval only: ask the model to derive metadata filters from the question. Inferred filters are validated against the source schema and never replace permission scope. Off by default."
+        },
+        {
+            "default": "1",
+            "fieldname": "auto_filter_fallback",
+            "fieldtype": "Check",
+            "label": "Retry Unfiltered When Filters Match Nothing",
+            "depends_on": "eval:doc.auto_filter",
+            "description": "If an inferred filter returns no chunks, retry the search without it so a wrong guess cannot hide the answer."
         }
     ],
     "grid_page_length": 50,

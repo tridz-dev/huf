@@ -63,6 +63,29 @@ repos:
                 huf/public/js/lib/.*
             )$
 
+  - repo: local
+    hooks:
+      - id: check-explicit-frappe-commits
+        name: Check for explicit frappe.db.commit()
+        entry: python scripts/check_explicit_commits.py
+        language: system
+        files: '^huf/.*\.py$'
+        pass_filenames: true
+
+      - id: check-repo-layout
+        name: Keep workspace/agent working files out of the repo
+        entry: python3 scripts/check_repo_layout.py
+        language: system
+        always_run: true
+        pass_filenames: false
+
+      - id: standards
+        name: Standards guards (file size, UI drift, API calls, whitelist)
+        entry: python3 scripts/run_standards.py
+        language: system
+        always_run: true
+        pass_filenames: false
+
 ci:
     autoupdate_schedule: weekly
     skip: []

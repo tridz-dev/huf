@@ -1,9 +1,12 @@
 # huf/ai/orchestration/orchestrator.py
 
 import frappe
+from frappe import _
 from frappe.utils import now_datetime
 from huf.ai.orchestration.planning import run_planning
-from huf.ai.agent_integration import run_agent_sync
+from huf.ai.agent.integration import run_agent_sync
+from huf.ai.transaction import commit_if_background, safe_commit
+from huf.ai.run_budget import get_current_budget, estimate_run_cost
 
 
 def create_orchestration(agent_name, user_prompt, parent_run_id=None, conversation_id=None, override_plan=None):
@@ -58,12 +61,12 @@ def create_orchestration(agent_name, user_prompt, parent_run_id=None, conversati
         orch.status = "Failed"
         orch.error_log = "Planning failed: No steps available from Agent or Generator"
         orch.save()
-        frappe.db.commit()
+        commit_if_background()
         return orch.name
 
     orch.status = "Running"
     orch.save()
-    frappe.db.commit()
+    commit_if_background()
 
     return orch.name
 
@@ -73,6 +76,8 @@ def recreate_orchestration_plan(orch_name):
     Requirement 3 (Button): Recreates the plan based on current Agent instructions.
     """
     orch = frappe.get_doc("Agent Orchestration", orch_name)
+    if not frappe.has_permission("Agent Orchestration", "write"):
+        frappe.throw(_("Not permitted"), frappe.PermissionError)
     agent_doc = frappe.get_doc("Agent", orch.agent)
     
     from huf.ai.prompt_resolver import resolve_prompt
@@ -132,17 +137,40 @@ def stop_orchestration(orch_name):
     orch.add_comment("Comment", "Orchestration manually stopped by user.")
     return True
 
-def execute_next_step(orch=None, orch_name=None):
-    if orch_name and not orch:
-        orch = frappe.get_doc("Agent Orchestration", orch_name)
-    
-    if not orch:
+def execute_next_step(orch_name=None):
+    from huf.ai.orchestration.scheduler import _orch_enqueue_lock_key
+
+    if not orch_name:
         frappe.log_error("No orchestration provided to execute_next_step", "Orchestrator Error")
         return "failed"
-        
-    if orch.status == "Cancelled":
+
+    # Always reload fresh — never trust a pickled Document carried across the
+    # RQ job boundary, which can go stale relative to what the scheduler
+    # writes concurrently (see ST-R1.3 / F-26).
+    orch = frappe.get_doc("Agent Orchestration", orch_name)
+
+    try:
+        return _execute_next_step(orch)
+    finally:
+        # Release the per-tick enqueue claim now that this step has reached
+        # a terminal per-tick state (in_progress set+saved, or an early
+        # return below before that point).
+        try:
+            frappe.cache().delete(_orch_enqueue_lock_key(orch_name))
+        except Exception:
+            pass
+
+
+def _execute_next_step(orch):
+    from huf.ai.orchestration.cancel import honour_cancel
+
+    if orch.status == "Cancelled" or honour_cancel(orch):
         return "cancelled"
-    
+
+    # Check recursion depth (ST-09.5)
+    budget = get_current_budget()
+    budget.check_depth()
+
     next_step = None
 
     for step in orch.agent_orchestration_plan:
@@ -153,7 +181,7 @@ def execute_next_step(orch=None, orch_name=None):
     if not next_step:
         orch.status = "Completed"
         orch.last_run_at = now_datetime()
-        orch.save(ignore_permissions=True)
+        orch.save()
         if orch.parent_run:
             frappe.db.set_value("Agent Run", orch.parent_run, {
                 "status": "Success",
@@ -169,7 +197,7 @@ def execute_next_step(orch=None, orch_name=None):
     next_step.status = "in_progress"
     orch.current_step = next_step.step_index
     orch.last_run_at = now_datetime()
-    orch.save(ignore_permissions=True)
+    orch.save()
     frappe.db.commit()
 
     try:
@@ -180,16 +208,26 @@ def execute_next_step(orch=None, orch_name=None):
         {orch.scratchpad or 'No previous context.'}
         Complete this step and provide a clear response."""
 
-        result = run_agent_sync(
-            agent_name=orch.agent,
-            prompt=step_prompt,
-            provider=agent_doc.provider,
-            model=agent_doc.model,
-            channel_id="orchestration",
-            parent_run_id=orch.parent_run,
-            orchestration_id=orch.name,
-            conversation_id=orch.conversation
-        )
+        # Check spend cap before enqueuing child run (ST-09.6)
+        budget = get_current_budget()
+        estimated_cost = estimate_run_cost(agent_doc, model=agent_doc.model, provider=agent_doc.provider)
+        budget.check_spend(estimated_cost)
+
+        from huf.ai.observability import propagation
+
+        # the worker has no span: step runs hang off the parent run's span (same trace)
+        with propagation.adopt_row("Agent Run", orch.parent_run):
+            result = run_agent_sync(
+                agent_name=orch.agent,
+                prompt=step_prompt,
+                provider=agent_doc.provider,
+                model=agent_doc.model,
+                channel_id="orchestration",
+                parent_run_id=orch.parent_run,
+                orchestration_id=orch.name,
+                conversation_id=orch.conversation,
+                now=True
+            )
 
         if result.get("success"):
             response = result.get("response", "")
@@ -214,7 +252,28 @@ def execute_next_step(orch=None, orch_name=None):
         orch.status = "Failed"
         frappe.log_error(frappe.get_traceback(), "Orchestration Step Error")
 
-    orch.save(ignore_permissions=True)
+    # The scheduler may have marked this orchestration Failed (stuck-step
+    # timeout) while this job was still running. If so, and this step
+    # nonetheless finished successfully, don't resurrect it by overwriting
+    # the scheduler's Failed status with a stale-in-progress save — abandon
+    # silently with logging instead (see ST-R1.3 / F-26).
+    current_status = frappe.db.get_value("Agent Orchestration", orch.name, "status")
+    if current_status == "Cancelled":
+        # Stopped by the user while this step ran: never write Running/Failed back over it.
+        safe_commit()
+        return "cancelled"
+    if current_status == "Failed" and next_step.status == "done":
+        frappe.log_error(
+            title="Orchestration Scheduler",
+            message=(
+                f"Orchestration {orch.name} step {next_step.step_index} completed "
+                f"after the scheduler already marked it Failed (stuck-step timeout). "
+                f"Abandoning write-back without save(). Step output:\n{next_step.output_ref}"
+            ),
+        )
+        return "abandoned"
+
+    orch.save()
     frappe.db.commit()
 
     return "ok" if next_step.status == "done" else "failed"

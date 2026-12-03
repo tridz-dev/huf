@@ -24,15 +24,15 @@ This file provides context and instructions for Claude Code and other AI coding 
 huf/
 ├── huf/                          # Backend (Frappe app)
 │   ├── ai/                       # Core AI logic
-│   │   ├── agent_integration.py  # AgentManager, run_agent_sync, run_agent_stream
-│   │   ├── agent_stream_renderer.py # SSE page renderer for streaming
-│   │   ├── agent_scheduler.py    # Scheduled agent execution
-│   │   ├── agent_hooks.py        # DocType event triggers
+│   │   ├── agent/integration.py  # AgentManager, run_agent_sync, run_agent_stream
+│   │   ├── agent/stream_renderer.py # SSE page renderer for streaming
+│   │   ├── agent/scheduler.py    # Scheduled agent execution
+│   │   ├── agent/hooks.py        # DocType event triggers
 │   │   ├── conversation_manager.py # Conversation history
 │   │   ├── sdk_tools.py          # Tool serialization
-│   │   ├── tool_functions.py     # CRUD operations
-│   │   ├── tool_registry.py      # Tool discovery from hooks
-│   │   ├── tool_serializer.py    # Provider-agnostic tool format
+│   │   ├── tools/functions.py    # CRUD operations
+│   │   ├── tools/registry.py     # Tool discovery from hooks
+│   │   ├── tools/serializer.py   # Provider-agnostic tool format
 │   │   ├── mcp_client.py         # MCP protocol support
 │   │   ├── http_handler.py       # HTTP tools with SSRF protection
 │   │   ├── run.py                # Provider routing layer
@@ -46,12 +46,12 @@ huf/
 │   │   │   ├── backends/         # Storage backends (SQLite FTS5)
 │   │   │   ├── extractors/       # Text extraction (PDF, DOCX, HTML)
 │   │   │   └── chunkers/         # Text chunking strategies
-│   │   ├── flow_engine.py        # Flow Engine: graph orchestration
-│   │   ├── flow_api.py           # Flow whitelisted API endpoints
-│   │   ├── flow_eval.py          # Safe expression evaluator for edges
-│   │   ├── flow_tool_executor.py # Deterministic tool execution
-│   │   ├── flow_orchestrator.py  # Router/orchestrator prompt + JSON parsing
-│   │   ├── flow_tools.py         # Flow tool definitions for huf_tools hook
+│   │   ├── flow/engine.py        # Flow Engine: graph orchestration
+│   │   ├── flow/api.py           # Flow whitelisted API endpoints
+│   │   ├── flow/eval.py          # Safe expression evaluator for edges
+│   │   ├── flow/tool_executor.py # Deterministic tool execution
+│   │   ├── flow/orchestrator.py  # Router/orchestrator prompt + JSON parsing
+│   │   ├── flow/tools.py         # Flow tool definitions for huf_tools hook
 │   │   └── orchestration/        # Multi-step workflow planning
 │   ├── huf/doctype/              # DocType definitions (47 total)
 │   ├── hooks.py                  # Frappe integration hooks
@@ -254,27 +254,27 @@ toast.success("Agent created");
 | **MCP Server** | Model Context Protocol server configuration |
 | **Agent Settings** | Global application settings (singleton) |
 | **Flow Definition** | Graph-based flow definition stored as JSON |
-| **Flow Run** | Single execution instance of a flow |
+| **Agent Flow Run** | Single execution instance of a flow |
 
 ## Key Backend Files
 
 ### Agent Execution Flow
-1. **`agent_integration.py`**: `AgentManager` prepares agents, provides both sync and streaming execution:
-   - `run_agent_sync()` - Synchronous execution, returns complete response (supports flow tagging via `flow_run_id`, `flow_node_id`, `run_kind`)
-   - `run_agent_stream()` - Async generator yielding chunks for real-time streaming
-2. **`agent_stream_renderer.py`**: SSE page renderer for `/huf/stream/<agent_name>` endpoint
+1. **`agent/integration.py`**: `AgentManager` prepares agents, provides both sync and streaming execution:
+   - `run_agent_sync()` - **Queue-first by default**: persists an `Agent Run` (Queued) and returns an acknowledgement; a per-conversation FIFO drainer executes it and emits `agent_run_status` realtime events. `now=true` or the Agent's advanced `run_immediately` policy selects direct inline execution (see `docs/queue-first-agent-runs.md`)
+   - `run_agent_stream()` - Async generator yielding chunks for real-time streaming; direct-execution mode, allowed only for agents with `run_immediately` enabled (enforced server-side in the stream renderer)
+2. **`agent/stream_renderer.py`**: SSE page renderer for `/huf/stream/<agent_name>` endpoint
 3. **`run.py`**: `RunProvider` routes to appropriate LLM provider
 4. **`providers/litellm.py`**: Unified provider handling via LiteLLM
 5. **`sdk_tools.py`**: Converts `Agent Tool Function` DocTypes to SDK tools
-6. **`tool_functions.py`**: Low-level Frappe database operations
+6. **`tools/functions.py`**: Low-level Frappe database operations
 
 ### Flow Engine
-1. **`flow_engine.py`**: Core engine - loads definitions, creates runs, executes nodes, evaluates edges
-2. **`flow_api.py`**: Whitelisted REST APIs for flow management and execution
-3. **`flow_eval.py`**: AST-based safe expression evaluator for edge conditions
-4. **`flow_tool_executor.py`**: Deterministic tool execution reusing sdk_tools handlers
-5. **`flow_orchestrator.py`**: Prompt construction and JSON parsing for router/orchestrator
-6. **`flow_tools.py`**: Tool definitions registered via `huf_tools` hook
+1. **`flow/engine.py`**: Core engine - loads definitions, creates runs, executes nodes, evaluates edges
+2. **`flow/api.py`**: Whitelisted REST APIs for flow management and execution
+3. **`flow/eval.py`**: AST-based safe expression evaluator for edge conditions
+4. **`flow/tool_executor.py`**: Deterministic tool execution reusing sdk_tools handlers
+5. **`flow/orchestrator.py`**: Prompt construction and JSON parsing for router/orchestrator
+6. **`flow/tools.py`**: Tool definitions registered via `huf_tools` hook
 
 ### Streaming Support
 HUF supports Server-Sent Events (SSE) for real-time agent response streaming:
@@ -283,8 +283,8 @@ HUF supports Server-Sent Events (SSE) for real-time agent response streaming:
 - **Chunk types**: `delta` (partial response), `tool_call`, `complete`, `error`
 
 ### Event-Driven Agents
-- **`agent_hooks.py`**: Document event triggers (`after_insert`, `on_submit`, etc.)
-- **`agent_scheduler.py`**: Scheduled agent execution
+- **`agent/hooks.py`**: Document event triggers (`after_insert`, `on_submit`, etc.)
+- **`agent/scheduler.py`**: Scheduled agent execution
 
 ### Knowledge System
 - **`knowledge/indexer.py`**: Ingestion pipeline with chunking
@@ -445,7 +445,7 @@ const agents = await db.getDocList('Agent', {
 const agent = await db.getDoc('Agent', agentName);
 
 // RPC calls (via call)
-const result = await call.post('huf.ai.agent_integration.run_agent_sync', {
+const result = await call.post('huf.ai.agent.integration.run_agent_sync', {
     agent_name: 'my-agent',
     prompt: 'Hello'
 });
@@ -459,16 +459,17 @@ const reader = response.body.getReader();
 ### Flow Engine API Calls
 ```python
 # Start a flow
-result = frappe.call('huf.ai.flow_api.run_flow', flow_id='my-flow', payload={'key': 'value'})
+result = frappe.call('huf.ai.flow.api.run_flow', flow_id='my-flow', payload={'key': 'value'})
 
 # Get flow run status
-status = frappe.call('huf.ai.flow_api.get_flow_run', flow_run_id='FR-00001')
+status = frappe.call('huf.ai.flow.api.get_flow_run', flow_run_id='FR-00001')
 
 # Approve a waiting flow
-frappe.call('huf.ai.flow_api.approve_flow_run', flow_run_id='FR-00001', comment='Looks good')
+frappe.call('huf.ai.flow.api.approve_flow_run', flow_run_id='FR-00001', comment='Looks good')
 
 # Webhook trigger (external)
-# POST /api/method/huf.ai.flow_api.flow_webhook?flow_id=my-flow&webhook_key=secret
+# POST /api/method/huf.ai.flow.api.flow_webhook?flow_id=my-flow
+# Header: X-Huf-Secret: <trigger.webhook config.secret>  (header only, never ?secret=; constant-time compare, fails closed; 60/min per IP then 429)
 ```
 
 ## Security Considerations
@@ -506,7 +507,7 @@ Test files are located in:
 
 ### Frontend
 - ESLint + TypeScript type checking
-- No unit tests currently
+- Vitest unit tests: `cd frontend && yarn test --run` (e.g. `chatMessageList.mappers` lifecycle-event tests)
 
 ## CI/CD Workflows
 
@@ -524,7 +525,7 @@ Test files are located in:
 3. **LiteLLM Dependency**: Required for LLM access, auto-installed via `bench setup requirements`
 4. **Model Names**: Can be user-friendly (`gpt-4-turbo`) or LiteLLM format (`openai/gpt-4-turbo`)
 5. **MCP Protocol**: HUF is an MCP client only (not a server)
-6. **Streaming vs Sync**: Use `run_agent_stream()` for chat UIs, `run_agent_sync()` for triggers/automation
+6. **Queue-first execution**: `run_agent_sync()` queues by default (FIFO per conversation, lifecycle events, polling via `get_agent_run_status`). Streaming (`run_agent_stream()`) is the direct-execution escape hatch, gated on the Agent's `run_immediately` policy both in the chat client and server-side. Never call the direct path (`now=1`) from code that may hold or contend with the conversation lock (e.g. sub-agent completion hooks) — it deadlocks. See `docs/queue-first-agent-runs.md`.
 7. **Flow Engine**: Graph orchestration via JSON definitions; no separate Node/Edge doctypes; Agent Run serves as node-run log
 8. **Flow Modes**: Normal (deterministic edges) vs Agentic (orchestrator-in-the-loop); both constrained to graph topology
 
@@ -541,9 +542,14 @@ Test files are located in:
 18. **Real-time**: Socket.io for live agent feedback (tool calls, new messages), SSE via fetch ReadableStream for streaming responses
 19. **Routing**: All routes are under `/huf` basename — use React Router `Link` and `useNavigate` for navigation
 20. **TypeScript Strictness**: The project enforces strict TypeScript settings. Always clean up and remove unused imports, variables, and functions to prevent build failures (e.g., TS6133).
+21. **User-facing copy**: Labels, placeholders, empty states, and error messages must read
+    as plain product copy, not implementation detail. Never expose internal mechanics in
+    UI text (e.g. "Search API records...", "Filter columns locally...", "Fetching via SSE").
+    Prefer "Search records...", "Filter...". If you're unsure whether a string is end-user
+    facing, write it as if the user has never heard of Frappe, doctypes, or REST/SSE.
 
 ### General
-21. **Docker Dev**: Use `docker/` for quick evaluation; use Frappe bench for full development
+22. **Docker Dev**: Use `docker/` for quick evaluation; use Frappe bench for full development
 
 ## Related Documentation
 
