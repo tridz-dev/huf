@@ -299,7 +299,7 @@ class TestModelRoutingDecision(IntegrationTestCase):
 			return_value=(RouteableModel(model=self.fast_model.name, provider=self.provider.name), "DC-003"),
 		) as mock_route:
 			provider, model, model_name = _resolve_effective_model(
-				agent, selection_context=selection_context, request_text="hello"
+				agent, selection_context=selection_context, request_text="hello", route=True
 			)
 		mock_route.assert_called_once()
 		self.assertEqual(model, self.fast_model.name)
@@ -311,7 +311,7 @@ class TestModelRoutingDecision(IntegrationTestCase):
 		agent = self._agent(decision_bindings=[self._binding(mode="Enforce")])
 		selection_context = {}
 		with patch("huf.ai.decision.model_routing.route_agent_model", return_value=(None, None)):
-			provider, model, model_name = _resolve_effective_model(agent, selection_context=selection_context)
+			provider, model, model_name = _resolve_effective_model(agent, selection_context=selection_context, route=True)
 		self.assertEqual(model, self.default_model.name)
 		self.assertEqual(selection_context["model_selection_source"], "agent_default")
 		self.assertIsNone(selection_context["decision_call"])
@@ -343,7 +343,7 @@ class TestModelRoutingDecision(IntegrationTestCase):
 			return_value=(RouteableModel(model=self.decision_model.name, provider=self.provider.name), "DC-004"),
 		):
 			with self.assertRaises(frappe.ValidationError):
-				_resolve_effective_model(agent)
+				_resolve_effective_model(agent, route=True)
 
 	def test_resolve_effective_model_does_not_touch_run_budget(self):
 		# get_current_budget() returns a *fresh default* RunBudget object every time its
@@ -360,7 +360,7 @@ class TestModelRoutingDecision(IntegrationTestCase):
 				"huf.ai.run_budget.set_current_budget",
 				side_effect=AssertionError("resolving the effective model must not touch RunBudget"),
 			):
-				_resolve_effective_model(agent)
+				_resolve_effective_model(agent, route=True)
 
 	def test_sync_and_stream_style_calls_resolve_to_the_same_route(self):
 		"""run_agent_sync's first resolution call (no conversation/agent_run yet) and
@@ -372,7 +372,7 @@ class TestModelRoutingDecision(IntegrationTestCase):
 		with patch("huf.ai.decision.model_routing.route_agent_model", return_value=routed):
 			sync_ctx, stream_ctx = {}, {}
 			sync_result = _resolve_effective_model(
-				agent, user="Administrator", request_text="hi", selection_context=sync_ctx
+				agent, user="Administrator", request_text="hi", selection_context=sync_ctx, route=True
 			)
 			stream_result = _resolve_effective_model(
 				agent,
@@ -380,6 +380,48 @@ class TestModelRoutingDecision(IntegrationTestCase):
 				conversation="some-conversation",
 				request_text="hi",
 				selection_context=stream_ctx,
+				route=True,
 			)
 		self.assertEqual(sync_result, stream_result)
 		self.assertEqual(sync_ctx["model_selection_source"], stream_ctx["model_selection_source"])
+
+	# =========================================================================
+	# Routing stays out of pure lookups; a run routes once and cost follows it
+	# =========================================================================
+
+	def test_lookup_callers_never_call_policy_service_or_enqueue_shadow(self):
+		for mode in ("Enforce", "Shadow"):
+			agent = self._agent(decision_bindings=[self._binding(mode=mode)])
+			with patch(
+				"huf.ai.decision.agent_surfaces.decide_for_surface",
+				side_effect=AssertionError("a lookup must not call the policy service"),
+			) as decide, patch(
+				"huf.ai.decision.model_routing.route_agent_model",
+				side_effect=AssertionError("a lookup must not route"),
+			), patch("frappe.enqueue", side_effect=AssertionError("a lookup must not enqueue")):
+				ctx = {}
+				_, model, _ = _resolve_effective_model(agent, selection_context=ctx)
+				_resolve_effective_model(agent, model=self.fast_model.name)
+			decide.assert_not_called()
+			self.assertEqual(model, self.default_model.name)
+			self.assertEqual(ctx["model_selection_source"], "agent_default")
+
+	def test_run_routes_once_and_cost_uses_the_routed_model(self):
+		from types import SimpleNamespace
+
+		from huf.ai.decision.model_routing import check_stream_spend
+
+		agent = self._agent(decision_bindings=[self._binding(mode="Enforce")])
+		routed = (RouteableModel(model=self.fast_model.name, provider=self.provider.name), "DC-007")
+		budget = SimpleNamespace(spend_cap_usd=1.0, check_spend=lambda cost: None)
+		with patch("huf.ai.decision.model_routing.route_agent_model", return_value=routed) as mock_route, patch(
+			"huf.ai.run_budget.estimate_run_cost", return_value=0.5
+		) as estimate:
+			# The run's single routing decision ...
+			provider, model, _ = _resolve_effective_model(agent, route=True)
+			# ... then the cost estimate for the run, carried with the chosen model.
+			check_stream_spend(budget, agent, False, model, provider)
+		mock_route.assert_called_once()
+		self.assertEqual(model, self.fast_model.name)
+		estimate.assert_called_once()
+		self.assertEqual(estimate.call_args.kwargs["model"], self.fast_model.name)
