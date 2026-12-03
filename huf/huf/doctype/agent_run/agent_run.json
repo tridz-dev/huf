@@ -10,12 +10,15 @@
   "agent",
   "prompt",
   "sequence",
+  "idempotency_key",
   "runtime_context",
   "response_tab",
   "response",
   "status",
   "error_code",
   "error_message",
+  "tool_setup_warnings",
+  "audit_incomplete",
   "metadata",
   "provider",
   "start_time",
@@ -32,12 +35,28 @@
   "end_time",
   "output_tokens",
   "cached_tokens",
+  "billed_input_tokens",
+  "peak_context_tokens",
+  "cache_creation_tokens",
+  "total_tokens",
+  "cache_skipped_unsupported_model",
+  "round_count",
+  "model_context_window",
+  "provider_path",
+  "execution_mode",
   "parent_run",
   "is_child",
   "agent_orchestration",
+  "budget_section",
+  "budget_deadline_at",
+  "budget_depth",
+  "budget_ancestry",
+  "budget_spend_usd",
   "knowledge_section",
   "knowledge_sources_used",
   "chunks_injected",
+  "knowledge_citations",
+  "knowledge_sources_skipped",
   "flow_section",
   "flow_run",
   "flow_node_id",
@@ -49,7 +68,26 @@
   "column_break_hbrm",
   "reference_name",
   "automation",
-  "automation_trigger"
+  "automation_trigger",
+  "gateway",
+  "gateway_event",
+  "requester_external_id",
+  "requester_user",
+  "solution",
+  "trace_section",
+  "trace_id",
+  "span_id",
+  "parent_span_id",
+  "attempt_section",
+  "attempt",
+  "max_attempts",
+  "lease_owner",
+  "lease_expires_at",
+  "last_heartbeat_at",
+  "column_break_attempt",
+  "runtime_pool",
+  "queue_name",
+  "deadline_at"
  ],
  "fields": [
   {
@@ -96,6 +134,18 @@
    "read_only": 1
   },
   {
+   "fieldname": "tool_setup_warnings",
+   "fieldtype": "Long Text",
+   "label": "Tool Setup Warnings",
+   "read_only": 1
+  },
+  {
+   "fieldname": "audit_incomplete",
+   "fieldtype": "Long Text",
+   "label": "Audit Incomplete",
+   "read_only": 1
+  },
+  {
    "fieldname": "response",
    "fieldtype": "Code",
    "label": "Response",
@@ -117,6 +167,15 @@
    "fieldtype": "Int",
    "hidden": 1,
    "label": "Sequence",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "idempotency_key",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Idempotency Key",
+   "length": 64,
    "read_only": 1,
    "search_index": 1
   },
@@ -187,6 +246,71 @@
    "read_only": 1
   },
   {
+   "description": "Sum of prompt_tokens across all rounds of this run. The cost-bearing number.",
+   "fieldname": "billed_input_tokens",
+   "fieldtype": "Int",
+   "label": "Billed Input Tokens",
+   "read_only": 1
+  },
+  {
+   "description": "prompt_tokens of the largest single round. The correct numerator for context-window fullness. Never sum this across runs.",
+   "fieldname": "peak_context_tokens",
+   "fieldtype": "Int",
+   "label": "Peak Context Tokens",
+   "read_only": 1
+  },
+  {
+   "description": "Cache write tokens. Promoted from usage_snapshot so it can be aggregated in SQL.",
+   "fieldname": "cache_creation_tokens",
+   "fieldtype": "Int",
+   "label": "Cache Creation Tokens",
+   "read_only": 1
+  },
+  {
+   "description": "Promoted from usage_snapshot so it can be aggregated in SQL.",
+   "fieldname": "total_tokens",
+   "fieldtype": "Int",
+   "label": "Total Tokens",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "cache_skipped_unsupported_model",
+   "fieldtype": "Check",
+   "label": "Cache Skipped (Unsupported Model)",
+   "read_only": 1
+  },
+  {
+   "description": "Number of LLM completions performed for this run. One Agent Run is not one model call.",
+   "fieldname": "round_count",
+   "fieldtype": "Int",
+   "label": "Round Count",
+   "read_only": 1
+  },
+  {
+   "description": "Snapshotted at call time so later AI Model edits cannot rewrite history.",
+   "fieldname": "model_context_window",
+   "fieldtype": "Int",
+   "label": "Model Context Window",
+   "read_only": 1
+  },
+  {
+   "description": "Which provider path served this run. legacy_fallback drops cache and cost data.",
+   "fieldname": "provider_path",
+   "fieldtype": "Select",
+   "label": "Provider Path",
+   "options": "\nlitellm\nlegacy_fallback",
+   "read_only": 1
+  },
+  {
+   "description": "Whether this run used the sync or streaming completion path.",
+   "fieldname": "execution_mode",
+   "fieldtype": "Select",
+   "label": "Execution Mode",
+   "options": "\nsync\nstream",
+   "read_only": 1
+  },
+  {
    "description": "Cost of generating this response. Might not be accurate.",
    "fieldname": "cost",
    "fieldtype": "Float",
@@ -247,6 +371,39 @@
    "read_only": 1
   },
   {
+   "fieldname": "budget_section",
+   "fieldtype": "Section Break",
+   "label": "Run Budget"
+  },
+  {
+   "description": "The wall-clock deadline when the run started.",
+   "fieldname": "budget_deadline_at",
+   "fieldtype": "Datetime",
+   "label": "Budget Deadline At",
+   "read_only": 1
+  },
+  {
+   "description": "The depth of this run in the recursion chain.",
+   "fieldname": "budget_depth",
+   "fieldtype": "Int",
+   "label": "Budget Depth",
+   "read_only": 1
+  },
+  {
+   "description": "List of parent run IDs in the ancestry chain (stored as JSON).",
+   "fieldname": "budget_ancestry",
+   "fieldtype": "JSON",
+   "label": "Budget Ancestry",
+   "read_only": 1
+  },
+  {
+   "description": "Actual spend for this run in USD.",
+   "fieldname": "budget_spend_usd",
+   "fieldtype": "Float",
+   "label": "Budget Spend USD",
+   "read_only": 1
+  },
+  {
    "fieldname": "trigger_reference_section",
    "fieldtype": "Section Break",
    "label": "Trigger Reference"
@@ -303,6 +460,18 @@
    "read_only": 1
   },
   {
+   "fieldname": "knowledge_citations",
+   "fieldtype": "JSON",
+   "label": "Knowledge Citations",
+   "read_only": 1
+  },
+  {
+   "fieldname": "knowledge_sources_skipped",
+   "fieldtype": "JSON",
+   "label": "Knowledge Sources Skipped",
+   "read_only": 1
+  },
+  {
    "fieldname": "flow_section",
    "fieldtype": "Section Break",
    "label": "Flow"
@@ -311,7 +480,7 @@
    "fieldname": "flow_run",
    "fieldtype": "Link",
    "label": "Flow Run",
-   "options": "Flow Run",
+   "options": "Agent Flow Run",
    "read_only": 1
   },
   {
@@ -335,18 +504,149 @@
    "fieldname": "run_kind",
    "fieldtype": "Select",
    "label": "Run Kind",
-   "options": "agent\ntool\norchestrator",
+   "options": "agent\ntool\norchestrator\nmemory_extraction\ndraft_test\neval",
    "read_only": 1
   },
   {
    "fieldname": "column_break_hbrm",
    "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "gateway",
+   "fieldtype": "Link",
+   "label": "Gateway",
+   "options": "Gateway",
+   "read_only": 1
+  },
+  {
+   "fieldname": "gateway_event",
+   "fieldtype": "Link",
+   "label": "Gateway Event",
+   "options": "Gateway Event",
+   "read_only": 1
+  },
+  {
+   "fieldname": "requester_external_id",
+   "fieldtype": "Data",
+   "label": "Requester external ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "requester_user",
+   "fieldtype": "Link",
+   "label": "Requester user",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "solution",
+   "fieldtype": "Link",
+   "label": "Solution",
+   "options": "Solution",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "trace_section",
+   "fieldtype": "Section Break",
+   "hidden": 1,
+   "label": "Trace"
+  },
+  {
+   "fieldname": "trace_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Trace ID",
+   "length": 32,
+   "no_copy": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "span_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Span ID",
+   "length": 16,
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "parent_span_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Parent Span ID",
+   "length": 16,
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "attempt_section",
+   "fieldtype": "Section Break",
+   "label": "Attempts & Lease",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "attempt",
+   "fieldtype": "Int",
+   "label": "Attempt",
+   "read_only": 1,
+   "description": "Execution attempt number (T01-PR4). 0/empty = never leased."
+  },
+  {
+   "fieldname": "max_attempts",
+   "fieldtype": "Int",
+   "label": "Max Attempts",
+   "read_only": 1,
+   "description": "Snapshot of the retry policy taken when the first attempt started."
+  },
+  {
+   "fieldname": "lease_owner",
+   "fieldtype": "Data",
+   "label": "Lease Owner",
+   "read_only": 1,
+   "description": "Worker id (hostname:pid) holding the lease; not a credential."
+  },
+  {
+   "fieldname": "lease_expires_at",
+   "fieldtype": "Datetime",
+   "label": "Lease Expires At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_heartbeat_at",
+   "fieldtype": "Datetime",
+   "label": "Last Heartbeat At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_attempt",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "runtime_pool",
+   "fieldtype": "Link",
+   "options": "Runtime Pool",
+   "label": "Runtime Pool",
+   "read_only": 1
+  },
+  {
+   "fieldname": "queue_name",
+   "fieldtype": "Data",
+   "label": "Queue Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "deadline_at",
+   "fieldtype": "Datetime",
+   "label": "Deadline At",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-07-14 16:40:35.708364",
+ "modified": "2026-12-02 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Agent Run",
@@ -399,6 +699,13 @@
    "role": "Huf Viewer",
    "share": 1,
    "write": 0
+  },
+  {
+   "create": 1,
+   "if_owner": 1,
+   "read": 1,
+   "role": "Huf Gateway User",
+   "write": 1
   }
  ],
  "row_format": "Dynamic",

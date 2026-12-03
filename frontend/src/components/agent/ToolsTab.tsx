@@ -1,4 +1,4 @@
-import { Plus, Server, Plug, Trash2, RefreshCw, Edit, Users } from 'lucide-react';
+import { Plus, Server, Plug, Trash2, RefreshCw, Edit, Users, ExternalLink } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -131,10 +131,18 @@ export function ToolsTab({
               </CardTitle>
               <CardDescription>The set of tools this agent is allowed to use to interact with the system.</CardDescription>
             </div>
-            <Button size="sm" variant="outline" onClick={onAddTools} type="button" disabled={locked}>
-              <Plus className="w-4 h-4 mr-2" />
-              Add tool
-            </Button>
+            <div className="flex items-center gap-2">
+              <Link to="/integrations">
+                <Button size="sm" variant="ghost" type="button" className="text-xs h-8">
+                  <ExternalLink className="w-3.5 h-3.5 mr-1.5" />
+                  Browse Integrations
+                </Button>
+              </Link>
+              <Button size="sm" variant="outline" onClick={onAddTools} type="button" disabled={locked}>
+                <Plus className="w-4 h-4 mr-2" />
+                Add tool
+              </Button>
+            </div>
           </div>
         </CardHeader>
         <CardContent>
@@ -171,7 +179,7 @@ export function ToolsTab({
                           {tool.description || 'No description available.'}
                         </p>
                         {isShared && (
-                          <div className="flex w-fit items-center text-white bg-warning px-2 py-0.5 rounded mt-2 text-[11px] font-semibold">
+                          <div className="flex w-fit items-center text-warning-foreground bg-warning px-2 py-0.5 rounded mt-2 text-[11px] font-semibold">
                             <Users className="w-3 h-3 mr-1.5" />
                             <span>Used in {usedByAgents.length} agent{usedByAgents.length > 1 ? 's' : ''}</span>
                           </div>

@@ -40,6 +40,7 @@ export type ToolType =
   | "Custom Function"
   | "App Provided"
   | "Attach File to Document"
+  | "Send Email"
   | "Get Report Result"
   | "Get Value"
   | "Set Value"
@@ -195,6 +196,8 @@ export interface AgentPermissionRoleRow {
 export interface AgentKnowledgeRow {
   name?: string;
   knowledge_source: string;
+  /** 0 = linked but turned off (the agent does not use it). Missing means on. */
+  enabled?: 0 | 1;
   mode: 'Mandatory' | 'Optional';
   priority: number;
   max_chunks: number;
@@ -276,6 +279,7 @@ export interface AgentDoc {
   total_run?: number; // Total number of runs
   agent_color?: string | null; // Hex color code for agent background
   show_tool_execution_details?: 0 | 1; // 0 or 1
+  allow_all_users?: boolean;
   allow_guest?: boolean;
   is_system?: number; // 0 or 1 — system agents are locked and hidden from non-admins
   allowed_users?: AgentPermissionUserRow[];
@@ -290,6 +294,7 @@ export interface AgentDoc {
   cache_control_type?: string | null; // ephemeral or auto (DocType)
   cache_system_message?: number; // 0 or 1
   cache_conversation_history?: number; // 0 or 1
+  prompt_cache_mode?: 'Auto' | 'Off' | 'Advanced' | null;
   context_strategy?: string | null; // Summarize, FIFO, or None
   summary_model?: string | null; // AI Model name for summarization when strategy is Summarize
   summary_ratio?: number | null; // Ratio of history to summarize (0-1)
@@ -306,6 +311,16 @@ export interface AgentDoc {
   max_knowledge_tokens?: number | null; // Maximum tokens for knowledge context
   max_turns?: number | null; // Maximum consecutive turns/steps
   max_context_chars?: number | null; // Maximum characters for tool results before truncation
+  /** Desktop access ceiling per capability: what a run pinned to a Huf Desktop may do there. */
+  desktop_access_cli?: 'off' | 'ask' | 'allowed';
+  desktop_access_files?: 'off' | 'ask' | 'allowed';
+  desktop_access_skills?: 'off' | 'ask' | 'allowed';
+  desktop_access_local_mcp?: 'off' | 'ask' | 'allowed';
+  desktop_access_browser?: 'off' | 'ask' | 'allowed';
+  desktop_access_installs?: 'off' | 'ask' | 'allowed';
+  desktop_access_processes?: 'off' | 'ask' | 'allowed';
+  /** Allow runs started from a web or mobile client (same user) to use a desktop with remote control on. */
+  allow_remote_desktop?: number; // 0 or 1
   enable_conversation_data?: number; // 0 or 1
   inject_conversation_data?: number; // 0 or 1
   conversation_data_api_permission?: '' | 'Read' | 'Write';
@@ -326,6 +341,9 @@ export interface AgentDoc {
   tts_model?: string | null;
   tts_voice?: string | null;
   stt_model?: string | null;
+  embed_enabled?: 0 | 1;
+  publishable_key?: string | null;
+  allowed_origins?: string | null;
   allow_file_upload?: 0 | 1;
   enable_ocr?: 0 | 1;
   max_upload_size_mb?: number | null;

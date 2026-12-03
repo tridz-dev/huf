@@ -127,7 +127,7 @@ export async function getProviders(
       filters: filters.length > 0 ? filters : undefined,
       limit: limit + 1, // Fetch one extra to check if there's more
       ...(start > 0 && { limit_start: start }), // Only include if start > 0
-      orderBy: { field: 'modified', order: 'desc' },
+      orderBy: { field: 'provider_name', order: 'asc' },
     });
 
     const mappedProviders = providers.map((p: Record<string, unknown>) => ({
@@ -209,6 +209,17 @@ export async function updateProvider(name: string, data: Partial<AIProviderDoc>)
     return updatedProvider as AIProviderDoc;
   } catch (error) {
     handleFrappeError(error, `Error updating provider ${name}`);
+  }
+}
+
+/**
+ * Delete an AI Provider document
+ */
+export async function deleteProvider(name: string): Promise<void> {
+  try {
+    await db.deleteDoc(doctype['AI Provider'], name);
+  } catch (error) {
+    handleFrappeError(error, `Error deleting provider ${name}`);
   }
 }
 
@@ -307,7 +318,7 @@ export async function getModels(
       filters: filters.length > 0 ? filters : undefined,
       limit: limit + 1,
       ...(start > 0 && { limit_start: start }),
-      orderBy: { field: 'modified', order: 'desc' },
+      orderBy: { field: 'model_name', order: 'asc' },
     });
 
     const mappedModels = models.map((m: Record<string, unknown>) => mapModelListItem(m));
@@ -392,6 +403,17 @@ export async function updateModel(name: string, data: Partial<AIModelDoc>): Prom
 }
 
 /**
+ * Delete an AI Model document
+ */
+export async function deleteModel(name: string): Promise<void> {
+  try {
+    await db.deleteDoc(doctype['AI Model'], name);
+  } catch (error) {
+    handleFrappeError(error, `Error deleting model ${name}`);
+  }
+}
+
+/**
  * Fetch modality options from AI Model DocType definition
  */
 export async function getModalityOptions(): Promise<string[]> {
@@ -409,4 +431,3 @@ export async function getModalityOptions(): Promise<string[]> {
     return ['Text', 'Image', 'Text-to-Speech', 'Transcription', 'Embeddings']; // Fallback
   }
 }
-

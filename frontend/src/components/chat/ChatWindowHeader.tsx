@@ -3,6 +3,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
     ArrowLeft,
+    BarChart3,
     Check,
     ChevronDown,
     MoreVertical,
@@ -12,6 +13,7 @@ import {
     Plus,
     Search,
     Settings,
+    Zap,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
@@ -23,12 +25,15 @@ import {
 } from "../ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { getInitials } from "@/utils/getInitials";
-import { getConversation } from "@/services/chatApi";
+import { getConversation, hostFromConversation, type DesktopHostRef } from "@/services/chatApi";
 import { getAgent, getChatAgents, type ChatAgentItem } from "@/services/agentApi";
 import type { AgentDoc } from "@/types/agent.types";
 import { DEFAULT_AGENT_COLOR } from "@/data/color";
 import { ConversationDataPanel } from "@/components/conversation/ConversationDataPanel";
 import { DEFAULT_COLD_START_AGENT } from "./useChatAgentIdentity";
+import { draftAutomationFromConversation } from "@/services/automationApi";
+import { DesktopHostBadge } from "./desktop/DesktopHostBadge";
+import { DesktopPermissionModeControl } from "./desktop/DesktopPermissionModeControl";
 
 interface ChatWindowHeaderProps {
     chatId?: string | null;
@@ -39,6 +44,12 @@ interface ChatWindowHeaderProps {
     /** Toggles the artifact preview pane. The toggle button only renders when
      * this is provided, so the control is never present-but-inert. */
     onToggleArtifactPane?: () => void;
+    /** Whether the right-docked conversation analytics pane is currently open.
+     * Sibling of artifactPaneOpen - drives the analytics toggle's fill state. */
+    analyticsPaneOpen?: boolean;
+    /** Toggles the analytics pane. Sibling of onToggleArtifactPane: the
+     * toggle button only renders when this is provided. */
+    onToggleAnalyticsPane?: () => void;
     /** Whether the left rail is collapsed. When true, the header gains a
      * leading icon cluster (expand rail, Dashboard, New, divider) in place
      * of the plain sidebar-open button (spec 28.5). */
@@ -53,6 +64,8 @@ export function ChatWindowHeader({
     onToggleSidebar,
     artifactPaneOpen,
     onToggleArtifactPane,
+    analyticsPaneOpen,
+    onToggleAnalyticsPane,
     railCollapsed,
     onExpandRail,
 }: ChatWindowHeaderProps) {
@@ -70,8 +83,55 @@ export function ChatWindowHeader({
     // model/title state above so `AgentSwitcher` can read it regardless of
     // whether `agent` has resolved yet.
     const [conversationProject, setConversationProject] = useState<string | null>(null);
+    // Where the open conversation runs when Huf Desktop hosts it; null for server conversations.
+    const [conversationHost, setConversationHost] = useState<DesktopHostRef | null>(null);
+    // Bumped when a rebind moves the conversation to another workspace, so the label re-reads.
+    const [hostRefreshKey, setHostRefreshKey] = useState(0);
     const [switcherOpen, setSwitcherOpen] = useState(false);
     const [dataPanelOpen, setDataPanelOpen] = useState(false);
+    const [creatingAutomation, setCreatingAutomation] = useState(false);
+
+    async function handleCreateAutomationFromChat() {
+        if (!chatId || creatingAutomation) return;
+        setCreatingAutomation(true);
+        try {
+            const draft = await draftAutomationFromConversation(chatId);
+            if (!draft?.agent) {
+                toast.error("Couldn't create an automation from this chat", {
+                    description: "This conversation isn't linked to an agent.",
+                });
+                return;
+            }
+            // AutomationFormPage already reads `?agent=` to pre-select the
+            // Agent on the create form; the rest (instruction, description)
+            // is left for the user to fill in from what they just discussed
+            // -- see huf.ai.automation.api.draft_automation_from_conversation.
+            navigate(`/automations/new?agent=${encodeURIComponent(draft.agent)}`);
+        } catch (error) {
+            // draftAutomationFromConversation re-throws via handleFrappeError
+            // (it never shows a toast itself) -- without this catch, any
+            // failure here (a permission edge case, a network blip) was
+            // completely silent: the menu just closed with no feedback at
+            // all, only a console.error nobody but a developer would see.
+            console.error('Error creating automation from chat:', error);
+            toast.error("Couldn't create an automation from this chat", {
+                description: "Please try again.",
+            });
+        } finally {
+            setCreatingAutomation(false);
+        }
+    }
+
+    useEffect(() => {
+        const onHostChanged = (event: Event) => {
+            const detail = (event as CustomEvent<{ conversationId?: string }>).detail;
+            if (!detail?.conversationId || detail.conversationId === chatId) {
+                setHostRefreshKey((n) => n + 1);
+            }
+        };
+        window.addEventListener('huf:conversation-host-changed', onHostChanged);
+        return () => window.removeEventListener('huf:conversation-host-changed', onHostChanged);
+    }, [chatId]);
 
     useEffect(() => {
         let cancelled = false;
@@ -80,6 +140,7 @@ export function ChatWindowHeader({
             setConversationModel(null);
             setConversationTitle(null);
             setConversationProject(null);
+            setConversationHost(null);
         }
 
         async function fetchAgentData() {
@@ -104,6 +165,7 @@ export function ChatWindowHeader({
                             setConversationModel(model);
                             setConversationTitle(title);
                             setConversationProject(conversation?.project ?? null);
+                            setConversationHost(conversation ? (hostFromConversation(conversation) ?? null) : null);
                         }
                     } catch (error) {
                         console.error('Error fetching conversation:', error);
@@ -157,7 +219,7 @@ export function ChatWindowHeader({
         return () => {
             cancelled = true;
         };
-    }, [chatId, searchParams]);
+    }, [chatId, searchParams, hostRefreshKey]);
 
     const showOpenSidebarBtn = !!onToggleSidebar;
 
@@ -207,21 +269,25 @@ export function ChatWindowHeader({
                     </button>
                 </AgentSwitcher>
                 <span className="flex-1" />
+                <AnalyticsPaneToggle open={analyticsPaneOpen} onToggle={onToggleAnalyticsPane} />
                 <ArtifactPaneToggle open={artifactPaneOpen} onToggle={onToggleArtifactPane} />
             </header>
         );
     }
 
-    // Spec 28.2: with the artifact pane open, the header simplifies down to
-    // the title, a flex spacer, and the artifact toggle — the picker
-    // chevron, model text, and overflow dots all drop out.
-    if (artifactPaneOpen) {
+    // Spec 28.2: with the artifact pane (or the sibling analytics pane) open,
+    // the header simplifies down to the title, a flex spacer, and the pane
+    // toggles — the picker chevron, model text, and overflow dots all drop out.
+    if (artifactPaneOpen || analyticsPaneOpen) {
         return (
             <header className={headerClassName}>
                 <span className="truncate text-[14px] font-[590] tracking-[-0.01em] text-ink">
                     {conversationTitle || agent.agent_name}
                 </span>
+                {conversationTitle && <span className="shrink-0 text-micro text-steel-soft">{agent.agent_name}</span>}
+                {conversationHost && <DesktopHostBadge host={conversationHost} compact />}
                 <span className="flex-1" />
+                <AnalyticsPaneToggle open={analyticsPaneOpen} onToggle={onToggleAnalyticsPane} />
                 <ArtifactPaneToggle open={artifactPaneOpen} onToggle={onToggleArtifactPane} />
             </header>
         );
@@ -258,13 +324,20 @@ export function ChatWindowHeader({
                     <span className="truncate text-[14px] font-[590] tracking-[-0.01em] text-ink">
                         {conversationTitle || agent.agent_name}
                     </span>
+                    {conversationTitle && <span className="shrink-0 text-micro text-steel-soft">{agent.agent_name}</span>}
                     <ChevronDown className="size-[14px] shrink-0 text-steel-soft" />
                 </button>
             </AgentSwitcher>
 
             {model && <span className="font-mono text-[11px] text-steel-soft">{model}</span>}
 
+            {conversationHost && (
+                <DesktopHostBadge host={conversationHost} className="max-w-[260px]" />
+            )}
+
             <span className="flex-1" />
+
+            {conversationHost && <DesktopPermissionModeControl deviceId={conversationHost.deviceId} />}
 
             <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
@@ -278,10 +351,10 @@ export function ChatWindowHeader({
                         <span className="sr-only">Conversation actions</span>
                     </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-[230px] px-0 py-[5px]">
+                <DropdownMenuContent align="end" className="w-[260px] px-0 py-[5px]">
                     <DropdownMenuItem
                         onSelect={() => navigate(`/agents/${agent.name}`)}
-                        className="h-[30px] gap-[9px] px-3 py-0 text-[13px]"
+                        className="h-[30px] gap-[9px] px-3 py-0 text-[13px] whitespace-nowrap"
                     >
                         <Settings className="size-[15px]" />
                         Agent settings
@@ -295,7 +368,7 @@ export function ChatWindowHeader({
                                     })
                                 );
                             }}
-                            className="h-[30px] gap-[9px] px-3 py-0 text-[13px]"
+                            className="h-[30px] gap-[9px] px-3 py-0 text-[13px] whitespace-nowrap"
                         >
                             <Pencil className="size-[15px]" />
                             Rename
@@ -307,9 +380,21 @@ export function ChatWindowHeader({
                                 // Let the menu finish closing before opening the sheet.
                                 setTimeout(() => setDataPanelOpen(true), 0);
                             }}
-                            className="h-[30px] gap-[9px] px-3 py-0 text-[13px]"
+                            className="h-[30px] gap-[9px] px-3 py-0 text-[13px] whitespace-nowrap"
                         >
                             Conversation data
+                        </DropdownMenuItem>
+                    )}
+                    {chatId && (
+                        <DropdownMenuItem
+                            disabled={creatingAutomation}
+                            onSelect={() => {
+                                void handleCreateAutomationFromChat();
+                            }}
+                            className="h-[30px] gap-[9px] px-3 py-0 text-[13px] whitespace-nowrap"
+                        >
+                            <Zap className="size-[15px]" />
+                            Create automation from this chat
                         </DropdownMenuItem>
                     )}
                 </DropdownMenuContent>
@@ -325,6 +410,7 @@ export function ChatWindowHeader({
                 />
             )}
 
+            <AnalyticsPaneToggle open={analyticsPaneOpen} onToggle={onToggleAnalyticsPane} />
             <ArtifactPaneToggle open={artifactPaneOpen} onToggle={onToggleArtifactPane} />
         </header>
     );
@@ -421,6 +507,34 @@ function ArtifactPaneToggle({ open, onToggle }: ArtifactPaneToggleProps) {
                 )}
             </svg>
             <span className="sr-only">{open ? "Hide artifacts" : "Show artifacts"}</span>
+        </Button>
+    );
+}
+
+interface AnalyticsPaneToggleProps {
+    open?: boolean;
+    onToggle?: () => void;
+}
+
+/**
+ * Sibling of `ArtifactPaneToggle`, following its exact shape: ghost icon
+ * button, `h-8 w-8`, `text-steel hover:text-ink` when closed / `text-ink`
+ * when open, rendered only when `onToggle` is provided so a conversation
+ * with no analytics available never shows an inert control.
+ */
+function AnalyticsPaneToggle({ open, onToggle }: AnalyticsPaneToggleProps) {
+    if (!onToggle) return null;
+
+    return (
+        <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={open ? "h-8 w-8 text-ink hover:text-ink" : "h-8 w-8 text-steel hover:text-ink"}
+            onClick={onToggle}
+        >
+            <BarChart3 className="size-[17px]" strokeWidth={open ? 2.25 : 2} aria-hidden="true" />
+            <span className="sr-only">{open ? "Hide analytics" : "Show analytics"}</span>
         </Button>
     );
 }
@@ -548,16 +662,16 @@ function AgentSwitcher({
                 align="start"
                 className="w-[300px] rounded-[12px] border-input p-0 shadow-lg"
             >
-                <div className="border-b border-[#f4f4f7] p-2">
+                <div className="border-b border-paper-deep p-2">
                     {/* 8px, not rounded-lg: --r-lg is 14px here, which reads as a pill
                         at 28px tall. Spec 28.4 draws a rounded rectangle. */}
-                    <div className="flex h-7 items-center gap-[7px] rounded-[8px] bg-[#f4f4f7] px-[9px]">
+                    <div className="flex h-7 items-center gap-[7px] rounded-[8px] bg-paper-deep px-[9px]">
                         <Search className="size-[14px] shrink-0 text-steel-soft" />
                         <input
                             value={search}
                             onChange={(event) => setSearch(event.target.value)}
                             placeholder="Search agents"
-                            className="w-full min-w-0 bg-transparent text-[13px] text-ink outline-none placeholder:text-[#98989d]"
+                            className="w-full min-w-0 bg-transparent text-[13px] text-ink outline-none placeholder:text-steel-soft"
                         />
                     </div>
                 </div>
@@ -587,7 +701,7 @@ function AgentSwitcher({
                                             type="button"
                                             onClick={() => handleSelect(agentItem.name)}
                                             className={
-                                                (isCurrent ? "bg-paper-deep " : "hover:bg-[#f9f9fb] ") +
+                                                (isCurrent ? "bg-paper-deep " : "hover:bg-paper-deep ") +
                                                 (hasModel ? "" : "opacity-55 ") +
                                                 "flex h-[34px] items-center gap-[9px] px-3 text-left"
                                             }

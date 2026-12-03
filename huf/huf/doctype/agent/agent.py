@@ -6,15 +6,16 @@ import json
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from huf.ai.agent_hooks import clear_doc_event_agents_cache
+from huf.huf.doctype.agent.agent_validation import validate_max_upload_size, validate_voice_config
+from huf.ai.agent.hooks import clear_doc_event_agents_cache
 from frappe.utils import now_datetime
-from huf.ai.agent_integration import run_agent_sync 
+from huf.ai.agent.integration import run_agent_sync 
 import random
 
 from huf.ai.prompt_cache_capabilities import model_supports_prompt_caching
 
 from huf.ai.orchestration.planning import run_planning
-from huf.ai.orchestration.orchestrator import parse_plan_steps, create_orchestration
+from huf.ai.orchestration.orchestrator import create_orchestration
 
 def get_permission_query_conditions(user):
     if not user:
@@ -25,7 +26,7 @@ def get_permission_query_conditions(user):
 
     from huf.permissions import has_capability
     if has_capability(user, "agent.view_all") or has_capability(user, "agent.edit"):
-        return "`tabAgent`.is_system = 0"
+        return "`tabAgent`.is_system = 0 AND `tabAgent`.disabled = 0"
 
     user_roles = frappe.get_roles(user)
     user_roles_str = "', '".join([r.replace("'", "''") for r in user_roles])
@@ -55,11 +56,66 @@ def get_permission_query_conditions(user):
                 NOT EXISTS (SELECT 1 FROM `tabAgent User` WHERE parent = `tabAgent`.name)
                 AND
                 NOT EXISTS (SELECT 1 FROM `tabAgent Role` WHERE parent = `tabAgent`.name)
+                AND
+                `tabAgent`.allow_all_users = 1
             )
         )
         AND `tabAgent`.is_system = 0
+        AND `tabAgent`.disabled = 0
     """
     return conditions
+
+
+@frappe.whitelist()
+def archive_agent(agent_name: str):
+    """Soft-delete an Agent by disabling it via a plain field update.
+
+    Never called from on_trash: on_trash runs inside Frappe's delete
+    transaction and any write it makes is rolled back if the subsequent
+    link check throws, so this must always be invoked as its own,
+    separate whitelisted action (see WP-R4 ST-R4.4).
+    """
+    from huf.permissions import has_capability
+
+    agent_doc = frappe.get_doc("Agent", agent_name)
+    user = frappe.session.user
+    if not (has_capability(user, "agent.edit") or agent_doc.owner == user):
+        frappe.throw(
+            _("You do not have permission to archive this agent."), frappe.PermissionError
+        )
+
+    frappe.db.set_value("Agent", agent_name, "disabled", 1)
+    clear_doc_event_agents_cache()
+
+
+@frappe.whitelist()
+def delete_agent_cascade(agent_name: str):
+    """Hard-delete an Agent and its children, System-Manager-only.
+
+    Deletes children before the parent so that Frappe's own
+    check_if_doc_is_linked finds nothing linked and the normal delete
+    path (including on_trash's system-agent guard) succeeds without
+    ignore_links=1. This is destructive and irreversible.
+    """
+    if "System Manager" not in frappe.get_roles(frappe.session.user):
+        frappe.throw(
+            _("Only System Manager may hard-delete an agent."), frappe.PermissionError
+        )
+
+    frappe.logger().info(
+        f"delete_agent_cascade: user={frappe.session.user} agent={agent_name}"
+    )
+
+    conversation_names = frappe.get_all(
+        "Agent Conversation", filters={"agent": agent_name}, pluck="name"
+    )
+    if conversation_names:
+        frappe.db.delete("Agent Message", {"conversation": ("in", conversation_names)})
+        frappe.db.delete("Agent Conversation", {"name": ("in", conversation_names)})
+
+    frappe.db.delete("Agent Run", {"agent": agent_name})
+
+    frappe.delete_doc("Agent", agent_name)
 
 
 def _check_model_supports_caching(model_name: str, provider_name: str) -> bool:
@@ -87,7 +143,11 @@ def _get_cacheable_models_for_provider(
 
 
 @frappe.whitelist()
-def get_cacheable_models(provider: str, model: str = None) -> dict:
+def get_cacheable_models(provider: str = None, model: str = None) -> dict:
+    from huf.permissions import has_capability
+    if not has_capability(frappe.session.user, "agent.edit"):
+        return []
+
     if not provider:
         return {"supported": False, "alternatives": []}
 
@@ -124,11 +184,12 @@ class Agent(Document):
             self._validate_prompt_caching()
 
         self._validate_advanced_models()
-        self._validate_voice_config()
-        self._validate_max_upload_size()
+        validate_voice_config(self)
+        validate_max_upload_size(self)
         self._validate_skills()
         self._validate_starter_prompts()
         self._validate_allowed_users_and_roles()
+        self._validate_max_turns_ceiling()
         self._update_mcp_tool_counts()
         self._ensure_publishable_key()
         self._sync_modality_voice_flag()
@@ -224,6 +285,23 @@ class Agent(Document):
         for row in prompts:
             if not row.prompt_text:
                 frappe.throw(_("Prompt Text is required for all starter prompts."))
+
+    def _validate_max_turns_ceiling(self):
+        """Warn (non-blocking) when max_turns exceeds Agent Settings ceiling.
+
+        The ceiling is enforced at run time by clamping, not by rejecting saves.
+        This allows pre-existing agents to remain editable even if their
+        max_turns exceed a newly-configured ceiling.
+        """
+        if not self.max_turns:
+            return
+        ceiling = frappe.get_cached_value("Agent Settings", None, "max_turns_ceiling") or 20
+        if self.max_turns > ceiling:
+            frappe.msgprint(
+                _("max_turns exceeds the site ceiling; it will be clamped to {0} at run time.").format(ceiling),
+                indicator="orange",
+                alert=True
+            )
 
     def _validate_system_field_tamper(self):
         """Prevent non-admins from flipping is_system via API/UI."""
@@ -366,47 +444,13 @@ class Agent(Document):
                     title=_("Invalid Model Capability"),
                 )
 
-    def _validate_voice_config(self):
-        """Ensure voice_config is valid JSON when voice is enabled."""
-        if not getattr(self, "voice_enabled", 0):
-            return
-
-        raw_config = getattr(self, "voice_config", None)
-        if not raw_config:
-            return
-
-        try:
-            json.loads(raw_config)
-        except (TypeError, ValueError):
-            frappe.throw(
-                _("Voice Configuration must be valid JSON."),
-                title=_("Invalid Voice Configuration"),
-            )
-
-    def _validate_max_upload_size(self):
-        """Reject a negative Max Upload Size (MB).
-
-        The `non_negative: 1` DocType constraint on this Int field is a UI
-        hint only (grays out the minus sign / shows a warning in Desk) — it is
-        not enforced by `Document.save()` for a value set programmatically
-        (e.g. via `frappe.get_doc(...).save()` or the REST API), so an
-        explicit check is required here. This mirrors the same pattern used
-        for other `non_negative` fields in this codebase, e.g.
-        `KnowledgeSource.validate_vector_settings` and
-        `ExecutionProfile.validate`, both of which also re-check in Python
-        despite already being marked `non_negative` in their DocType JSON.
-
-        A negative value here would silently break the upload-size gate in
-        `huf.ai.agent_chat`: `min(max_upload_size_mb, 25)` would pick the
-        negative value, producing a negative byte ceiling that makes every
-        upload appear to exceed the limit.
-        """
-        max_upload_size_mb = getattr(self, "max_upload_size_mb", None)
-        if max_upload_size_mb is not None and max_upload_size_mb < 0:
-            frappe.throw(
-                _("Max Upload Size (MB) cannot be negative."),
-                title=_("Invalid Upload Size"),
-            )
+        # OCR uses the agent's primary model (no dedicated model field), so validate that instead
+        if getattr(self, "enable_ocr", False) and getattr(self, "model", None):
+            if not _has_modality(self.model, "OCR"):
+                frappe.throw(
+                    _("OCR is enabled but the agent's model does not support modality: OCR"),
+                    title=_("Invalid Model Capability"),
+                )
 
     def _validate_prompt_caching(self):
         if not self.model:
@@ -508,8 +552,10 @@ class Agent(Document):
         if self.enable_multi_run and (
             prompt_changed or self.has_value_changed("enable_multi_run")
         ):
-            self.generate_default_plan()
-        
+            from huf.huf.doctype.agent.default_plan import enqueue_default_plan
+
+            enqueue_default_plan(self.name)
+
     def on_trash(self):
         if self.is_system and not (
             frappe.flags.in_install or frappe.flags.in_migrate or frappe.flags.in_uninstall
@@ -525,65 +571,10 @@ class Agent(Document):
             frappe.throw(_("System agents cannot be renamed."), title=_("System Agent Protected"))
 
     def generate_default_plan(self):
-        """
-        Generates the default plan using run_agent_sync directly.
-        Returns the agent_run_id so it can be used as a Parent Run.
-        """
-        from huf.ai.prompt_resolver import resolve_prompt
+        """Generate the default plan if empty; see ``default_plan.generate_default_plan``."""
+        from huf.huf.doctype.agent.default_plan import generate_default_plan
 
-        resolved = resolve_prompt(self)
-        if not resolved:
-            return None
-
-        planning_prompt = f"""You are a planning assistant. Break down the user's objective into a sequence of clear, atomic steps that can be executed one at a time.
-
-            Rules:
-            - Each step should be self-contained and actionable
-            - Steps should be in logical order
-            - Return ONLY a numbered list, nothing else
-            - Keep steps concise but clear
-
-            Example format:
-            1. First action to take
-            2. Second action to take
-
-            Now break down this objective:
-            {resolved}"""
-
-        try:
-            result = run_agent_sync(
-                agent_name=self.name,
-                prompt=planning_prompt,
-                provider=self.provider,
-                model=self.model,
-                channel_id="orchestration_planning",
-                now=True
-            )
-            
-            planning_run_id = result.get("agent_run_id")
-            plan_text = result.get("response", "")
-            
-            steps = parse_plan_steps(plan_text)
-            
-            if steps:
-                self.reload()
-                self.set("default_plan", [])
-                for idx, step in enumerate(steps, start=1):
-                    self.append("default_plan", {
-                        "step_index": idx,
-                        "instruction": step,
-                        "status": "pending"
-                    })
-                
-                self.flags.ignore_recursion = True
-                self.save()
-                self.flags.ignore_recursion = False
-            
-            return planning_run_id, steps
-
-        except (ValueError, TypeError, KeyError, AttributeError, json.JSONDecodeError, ImportError) as e:
-            frappe.log_error(f"Plan Generation Failed: {str(e)}", "Agent Plan Error")
-            return None
+        return generate_default_plan(self)
 
     def set_default_color(self):
         if not self.agent_color:
@@ -612,24 +603,20 @@ class Agent(Document):
         from huf.ai.prompt_resolver import resolve_prompt
         resolved = resolve_prompt(self)
         if self.enable_multi_run and resolved:
-            try:
-                planning_run_id, steps = self.generate_default_plan()
-                if planning_run_id:
-                    create_orchestration(
-                        agent_name=self.name,
-                        user_prompt=resolved,
-                        parent_run_id=planning_run_id,
-                        override_plan=steps
-                    )
-
-            except (ValueError, TypeError, KeyError, AttributeError, json.JSONDecodeError, ImportError) as e:
-                frappe.log_error(f"Multi-Run Setup Failed: {str(e)}", "Agent Creation Error")
+            frappe.enqueue(
+                "huf.huf.doctype.agent.agent.generate_default_plan_and_orchestration_job",
+                agent=self.name,
+                user_prompt=resolved,
+                enqueue_after_commit=True,
+                queue="long"
+            )
 
     
-    def has_permission(self, permission_type=None, verbose=False):
-        from huf.ai.agent_access import check_agent_access
+    def has_permission(self, permission_type=None, verbose=False, *, debug=False, user=None, **kwargs):
+        # Frappe calls doc.has_permission(ptype, debug=..., user=...); accept them instead of raising TypeError.
+        from huf.ai.agent.access import check_agent_access
         from huf.permissions import has_capability
-        user = frappe.session.user
+        user = user or frappe.session.user
 
         # System Manager always has full access
         if "System Manager" in frappe.get_roles(user):
@@ -650,5 +637,57 @@ class Agent(Document):
                 return True
 
         # Access/Read Permissions — delegated to the shared helper so this
-        # stays in sync with huf.ai.agent_integration's access checks.
+        # stays in sync with huf.ai.agent.integration's access checks.
         return check_agent_access(self, user)
+
+
+def generate_default_plan_job(agent: str) -> None:
+    """
+    Module-level job function to generate default plan for an agent.
+    Enqueued from Agent.on_update() to defer planning from request to queue.
+
+    Args:
+        agent: Agent name (string)
+    """
+    try:
+        agent_doc = frappe.get_doc("Agent", agent)
+        agent_doc.generate_default_plan()
+        frappe.logger().info(f"Planning enqueued for agent {agent}")
+    except Exception as e:
+        frappe.log_error(
+            title="Agent Planning Job Failed",
+            message=f"Failed to generate default plan for agent {agent}: {str(e)}"
+        )
+
+
+def generate_default_plan_and_orchestration_job(agent: str, user_prompt: str) -> None:
+    """
+    Module-level job function to generate the default plan and create the
+    Multi-Run orchestration for a newly created agent.
+
+    Enqueued from Agent.after_insert() to defer planning and orchestration
+    creation from the request to the queue, so agent creation does not block
+    a web worker on the LLM+tool loop.
+
+    Args:
+        agent: Agent name (string)
+        user_prompt: Resolved prompt captured at insert time
+    """
+    try:
+        agent_doc = frappe.get_doc("Agent", agent)
+        result = agent_doc.generate_default_plan()
+        if not result:
+            return
+        planning_run_id, steps = result
+        if planning_run_id:
+            create_orchestration(
+                agent_name=agent,
+                user_prompt=user_prompt,
+                parent_run_id=planning_run_id,
+                override_plan=steps
+            )
+    except Exception as e:
+        frappe.log_error(
+            title="Agent Creation Error",
+            message=f"Multi-Run Setup Failed: {str(e)}"
+        )

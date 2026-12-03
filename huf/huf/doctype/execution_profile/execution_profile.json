@@ -10,6 +10,9 @@
   "is_builtin",
   "disabled",
   "column_break_ep_general",
+  "isolation_tier",
+  "provider",
+  "provider_config",
   "approval_mode",
   "filesystem_policy",
   "network_policy",
@@ -20,6 +23,12 @@
   "column_break_ep_limits",
   "max_memory_mb",
   "max_output_bytes",
+  "runtime_section",
+  "pool",
+  "required_capabilities",
+  "column_break_ep_runtime",
+  "max_concurrency",
+  "deadline_s",
   "permissions_section",
   "permissions"
  ],
@@ -132,6 +141,65 @@
    "fieldtype": "Table",
    "label": "Permissions",
    "options": "Execution Profile Permission"
+  },
+  {
+   "default": "Restricted",
+   "description": "Isolation tier of this profile. Tools refuse to run below the tier they require (SSH and Docker tools need Trusted). Local python cannot be Untrusted.",
+   "fieldname": "isolation_tier",
+   "fieldtype": "Select",
+   "label": "Isolation Tier",
+   "options": "Trusted\nRestricted\nUntrusted"
+  },
+  {
+   "default": "local_python",
+   "description": "Execution provider. Only local_python and ssh are implemented currently.",
+   "fieldname": "provider",
+   "fieldtype": "Select",
+   "label": "Provider",
+   "options": "local_python\nssh\ndocker_local\ndocker_remote\ne2b\ndesktop"
+  },
+  {
+   "description": "Provider-specific JSON config (e2b: template, cpu, memory_mb, storage_mb, idle_timeout_s, cost_limit, cost_per_second).",
+   "fieldname": "provider_config",
+   "fieldtype": "JSON",
+   "label": "Provider Config"
+  },
+  {
+   "fieldname": "runtime_section",
+   "fieldtype": "Section Break",
+   "label": "Runtime Hints"
+  },
+  {
+   "description": "Runtime pool hint (resolved by a later release).",
+   "fieldname": "pool",
+   "fieldtype": "Data",
+   "label": "Pool"
+  },
+  {
+   "description": "JSON list of capabilities required of the worker, e.g. [\"docker\"].",
+   "fieldname": "required_capabilities",
+   "fieldtype": "JSON",
+   "label": "Required Capabilities"
+  },
+  {
+   "fieldname": "column_break_ep_runtime",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "description": "0 = unlimited.",
+   "fieldname": "max_concurrency",
+   "fieldtype": "Int",
+   "label": "Max Concurrency",
+   "non_negative": 1
+  },
+  {
+   "default": "0",
+   "description": "Deadline in seconds (0 = none).",
+   "fieldname": "deadline_s",
+   "fieldtype": "Int",
+   "label": "Deadline (s)",
+   "non_negative": 1
   }
  ],
  "grid_page_length": 50,

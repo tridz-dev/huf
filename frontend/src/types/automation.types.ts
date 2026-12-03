@@ -18,6 +18,8 @@ export type AutomationScheduledInterval = 'Hourly' | 'Daily' | 'Weekly' | 'Month
 
 export type AutomationMisfirePolicy = 'Skip' | 'Run Immediately' | 'Queue';
 
+export type AutomationExecutionMode = 'Realtime' | 'Batch';
+
 export type AutomationDocEvent =
   | 'before_insert'
   | 'after_insert'
@@ -76,6 +78,11 @@ export interface Automation {
   modified?: string;
 }
 
+/** An Automation as rendered in a list, with its trigger types resolved. */
+export interface AutomationRow extends Automation {
+  triggerTypes: AutomationTriggerType[];
+}
+
 /**
  * Automation Trigger doctype
  * (huf/huf/doctype/automation_trigger/automation_trigger.json).
@@ -105,6 +112,8 @@ export interface AutomationTrigger {
   misfire_policy?: AutomationMisfirePolicy | '';
   /** Legacy interval count field, preserved for migration compatibility. */
   interval_count?: number;
+  /** Schedule-only. Defaults to 'Realtime' server-side. */
+  execution_mode?: AutomationExecutionMode | '';
   last_execution?: string;
   next_execution?: string;
 
@@ -160,6 +169,14 @@ export interface AutomationTriggerSummary {
   trigger_type: AutomationTriggerType | '';
   schedule_type?: AutomationScheduleType | '';
   cron_expression?: string;
+  scheduled_interval?: AutomationScheduledInterval | '';
+  interval_count?: number;
+  execution_mode?: AutomationExecutionMode | '';
+  reference_doctype?: string;
+  doc_event?: AutomationDocEvent | '';
+  condition?: string;
+  prompt_field?: string;
+  prompt_field_mode?: AutomationPromptFieldMode | '';
   last_execution?: string;
   next_execution?: string;
   modified?: string;

@@ -19,6 +19,7 @@ import type { IntegrationServiceDoc } from '@/types/integration.types';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import { toast } from 'sonner';
 import { getServiceIdentity } from '@/data/serviceIdentity';
+import { getNewSettingRoute } from '@/utils/integrationRoutes';
 
 interface ServiceCatalogModalProps {
   open: boolean;
@@ -58,7 +59,11 @@ export function ServiceCatalogModal({
     const query = search.trim().toLowerCase();
     return services.filter((service) => {
       const isGateway = (service.surface || 'Integration') === 'Gateway';
-      const matchesKind = kind === 'channels' ? isGateway : !isGateway;
+      // The Integrations catalog (kind='integrations') also lists Gateway-surface
+      // services (WhatsApp, Slack, Telegram, ...) so they stay searchable there;
+      // the Gateways page's "Channel credentials" catalog (kind='channels') lists
+      // only Gateway-surface services.
+      const matchesKind = kind === 'channels' ? isGateway : true;
       const matchesCategory = category === 'all' || service.category === category;
       const matchesSearch =
         !query ||
@@ -73,8 +78,9 @@ export function ServiceCatalogModal({
     onOpenChange(false);
     setSearch('');
     setCategory('all');
-    const base = kind === 'channels' ? '/gateways' : '/integrations';
-    navigate(`${base}/new?service=${encodeURIComponent(serviceName)}`);
+    // Route by entry point (kind), not by the service's surface, so a flow
+    // started from Integrations stays under /integrations.
+    navigate(getNewSettingRoute(kind, serviceName));
   };
 
   return (
@@ -83,7 +89,7 @@ export function ServiceCatalogModal({
         <DialogHeader>
           <DialogTitle>{kind === 'channels' ? 'Add Channel' : 'Add Integration'}</DialogTitle>
           <DialogDescription>
-            Choose a service to connect. Required credentials are shown for each integration.
+            Choose the service you want to connect.
           </DialogDescription>
         </DialogHeader>
 
@@ -143,7 +149,7 @@ export function ServiceCatalogModal({
                     <CardContent className="space-y-2">
                       {credSchema.length > 0 && (
                         <p className="text-xs text-muted-foreground">
-                          Requires: {credSchema.map((c) => c.label).join(', ')}
+                          You will need {credSchema.length === 1 ? '1 detail' : `${credSchema.length} details`} from {identity.title}
                         </p>
                       )}
                       {service.documentation_url && (
