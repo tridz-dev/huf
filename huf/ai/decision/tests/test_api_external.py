@@ -370,3 +370,49 @@ class TestExternalAPIOriginTypeValidation(ExternalAPITestBase):
 				self._decision_call_names.append(result["decision_call"])
 		finally:
 			self._restore_session()
+
+
+class TestExternalCallerDeclaringInternalOrigin(ExternalAPITestBase):
+	"""An Authorization header makes the caller external whatever origin_type it declares."""
+
+	def _with_header(self):
+		from unittest import mock
+
+		self._simulate_api_request(self.api_user)
+		return mock.patch.object(frappe, "get_request_header", return_value="token k:s")
+
+	def test_header_playground_refused_when_switch_off(self):
+		frappe.db.set_single_value("Agent Settings", "decision_runtime_enabled", 0)
+		try:
+			with self._with_header():
+				with self.assertRaises(frappe.ValidationError):
+					api.run_decision(
+						policy=self.api_enabled_policy.name, state=json.dumps({"x": 1}), origin_type="Playground"
+					)
+				self.assertEqual(frappe.local.response.get("http_status_code"), 503)
+		finally:
+			self._restore_session()
+			frappe.db.set_single_value("Agent Settings", "decision_runtime_enabled", 1)
+
+	def test_header_playground_needs_allow_api_access(self):
+		with self._with_header():
+			try:
+				with self.assertRaises(frappe.PermissionError):
+					api.run_decision(
+						policy=self.api_disabled_policy.name, state=json.dumps({"x": 1}), origin_type="Playground"
+					)
+			finally:
+				self._restore_session()
+
+	def test_header_playground_refuses_ad_hoc(self):
+		with self._with_header():
+			try:
+				with self.assertRaises(frappe.PermissionError):
+					api.run_decision(
+						definition=self._definition("ad-hoc-hdr"),
+						decision_model=self.decision_model.name,
+						state=json.dumps({"x": 1}),
+						origin_type="Playground",
+					)
+			finally:
+				self._restore_session()

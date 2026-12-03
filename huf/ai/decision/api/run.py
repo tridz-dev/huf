@@ -18,8 +18,12 @@ from huf.ai.decision.types import (
 )
 
 
+@rate_limit(key="policy", limit=60, seconds=60, ip_based=False, user_based=True)
+def _enforce_external_rate_limit() -> None:
+	"""60 calls per 60s per caller and policy (ad-hoc calls are keyed by caller alone)."""
+
+
 @frappe.whitelist()
-@rate_limit(key="policy", limit=60, seconds=60)
 def run_decision(
 	policy: str | None = None,
 	definition: Any = None,
@@ -101,28 +105,31 @@ def run_decision(
 			callers, or ad-hoc definitions not allowed over external API.
 		frappe.ValidationError: bad ``origin_type``, or kill switch is off for external API.
 		frappe.RateLimitExceededError: external API rate limit exceeded (60 requests per 60s
-			per policy).
+			per caller and policy, external callers only).
 		ValueError: bad call shape, propagated from ``run_policy`` (both/neither of
 			``policy``/``definition``, missing ``decision_model`` for ad-hoc, unresolvable
 			policy/version/model, bad ``candidates``/``candidate_source`` shape).
 	"""
 	require_capability("decision.run")
 
-	# Check kill switch for external API calls (PLAN.md D17, D12, §3.12)
+	# External-ness comes from the request (Authorization header / no Desk session), never
+	# from the caller-supplied origin_type (PLAN.md D17, D12, §3.12).
 	is_external = _is_external_api_caller(origin_type)
 	if is_external:
-		kill_switch_enabled = frappe.db.get_single_value("Agent Settings", "decision_runtime_enabled")
-		if not kill_switch_enabled:
+		# A self-declared internal origin cannot be honoured on an external request.
+		origin_type = "API"
+		if not service.is_runtime_enabled():
 			frappe.local.response["http_status_code"] = 503
 			frappe.throw(
 				_("Decision runtime is currently disabled. Please contact your administrator."),
 				frappe.ValidationError,
 			)
+		# After the kill switch so refused calls are not counted.
+		_enforce_external_rate_limit()
 
 	if origin_type not in ("Playground", "API"):
 		frappe.throw(_("origin_type must be Playground or API"))
 
-	# External API calls: check policy allow_api_access and refuse ad-hoc definitions
 	if is_external:
 		_check_external_api_access(policy)
 		if definition is not None:
