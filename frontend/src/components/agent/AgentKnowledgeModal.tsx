@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -14,32 +13,41 @@ import {
   DialogScrollFooter,
   DialogScrollHeader,
 } from '@/components/ui/dialog-scroll';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { Combobox } from '@/components/ui/combobox';
-import { knowledgeModes } from '@/data/knowledge';
-import { getKnowledgeSources } from '@/services/knowledgeApi';
+import { PresetSelector } from '@/components/builder';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
+import { KnowledgeSourcePicker } from './knowledge/KnowledgeSourcePicker';
+import { KnowledgeAdvancedFields } from './knowledge/KnowledgeAdvancedFields';
+import { useAttachableSources } from './knowledge/useAttachableSources';
 import type { AgentKnowledgeRow } from '@/types/agent.types';
-import type { ComboboxOption } from '@/components/ui/combobox';
-import { linkRoutes } from '@/lib/link-routes';
 
 interface AgentKnowledgeModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSave: (row: AgentKnowledgeRow) => void;
   initialData?: AgentKnowledgeRow | null;
+  onCreateNew?: () => void;
+  /** Name shown in the subtitle. */
+  agentName?: string;
+  /** Sources this agent already links to (not selectable again). */
+  attached?: string[];
+  /** False when the agent is not saved yet, so the link is stored with it later. */
+  savesImmediately?: boolean;
 }
+
+const MODE_PRESETS = [
+  { value: 'Optional', label: 'Search when relevant', description: 'Looks it up only when a question needs it. Best for large sources.', recommended: true },
+  { value: 'Mandatory', label: 'Always include', description: 'Adds it to every reply. Best for short, essential rules.' },
+];
 
 export function AgentKnowledgeModal({
   open,
   onOpenChange,
   onSave,
   initialData,
+  onCreateNew,
+  agentName,
+  attached = [],
+  savesImmediately = true,
 }: AgentKnowledgeModalProps) {
   const [knowledgeSource, setKnowledgeSource] = useState('');
   const [mode, setMode] = useState<'Mandatory' | 'Optional'>('Optional');
@@ -47,19 +55,7 @@ export function AgentKnowledgeModal({
   const [maxChunks, setMaxChunks] = useState(5);
   const [tokenBudget, setTokenBudget] = useState(2000);
   const [description, setDescription] = useState('');
-  const [sourceOptions, setSourceOptions] = useState<ComboboxOption[]>([]);
-
-  useEffect(() => {
-    if (!open) return;
-
-    getKnowledgeSources({ limit: 500 }).then((res) => {
-      const opts = res.items.map((s) => ({
-        value: s.name,
-        label: s.source_name || s.name,
-      }));
-      setSourceOptions(opts);
-    });
-  }, [open]);
+  const { sources, loading, error: sourcesError, reload: reloadSources } = useAttachableSources(open);
 
   useEffect(() => {
     if (open && initialData) {
@@ -97,94 +93,91 @@ export function AgentKnowledgeModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogScrollContent className="sm:max-w-md">
+      <DialogScrollContent className="sm:max-w-lg">
         <DialogScrollHeader>
-          <DialogTitle>{initialData ? 'Edit Knowledge Link' : 'Add Knowledge Source'}</DialogTitle>
+          <DialogTitle>{initialData ? 'Edit knowledge source' : 'Add knowledge source'}</DialogTitle>
           <DialogDescription>
-            Link a knowledge source to this agent for RAG-based retrieval.
+            Give {agentName || 'this agent'} a source it can answer from.
           </DialogDescription>
         </DialogScrollHeader>
 
         <DialogScrollBody className="space-y-4 py-2">
           <div className="space-y-2">
-            <Label>Knowledge Source *</Label>
-            <Combobox
-              options={sourceOptions}
-              value={knowledgeSource}
-              onValueChange={setKnowledgeSource}
-              placeholder="Select knowledge source..."
-              searchPlaceholder="Search knowledge sources..."
-              emptyText="No knowledge sources found."
-              linkTo={linkRoutes.knowledgeSource}
-            />
+            <Label>Knowledge source *</Label>
+            {!loading && sourcesError ? (
+              <div role="alert" className="flex flex-col items-center gap-3 rounded-lg border border-dashed py-6 text-center">
+                <p className="text-sm text-steel">Could not load your knowledge sources.</p>
+                <Button type="button" size="sm" variant="outline" onClick={reloadSources}>
+                  Try again
+                </Button>
+              </div>
+            ) : !loading && sources.length === 0 ? (
+              <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed py-6 text-center">
+                <p className="text-sm text-steel">No knowledge sources yet</p>
+                {onCreateNew && (
+                  <Button type="button" size="sm" onClick={onCreateNew}>
+                    Create a new source
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <KnowledgeSourcePicker sources={sources} value={knowledgeSource} onChange={setKnowledgeSource} loading={loading}
+                disabledReasons={Object.fromEntries(attached.filter((n) => n !== initialData?.knowledge_source).map((n) => [n, 'Already added to this agent.']))} />
+            )}
+            {sources.length > 0 && onCreateNew && (
+              <Button type="button" variant="link" className="h-auto p-0 text-xs" onClick={onCreateNew}>
+                Don't see it? Create a new source
+              </Button>
+            )}
           </div>
 
           <div className="space-y-2">
-            <Label>Mode *</Label>
-            <Select value={mode} onValueChange={(v) => setMode(v as 'Mandatory' | 'Optional')}>
-              <SelectTrigger>
-                <SelectValue placeholder="Select mode" />
-              </SelectTrigger>
-              <SelectContent>
-                {knowledgeModes.map((opt) => (
-                  <SelectItem key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-steel-soft">
-              Mandatory: context injected into every prompt. Optional: agent queries via search tool.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-3 gap-3">
-            <div className="space-y-2">
-              <Label>Priority</Label>
-              <Input
-                type="number"
-                value={priority}
-                onChange={(e) => setPriority(Number(e.target.value))}
-                min={0}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Max Chunks</Label>
-              <Input
-                type="number"
-                value={maxChunks}
-                onChange={(e) => setMaxChunks(Number(e.target.value))}
-                min={1}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Token Budget</Label>
-              <Input
-                type="number"
-                value={tokenBudget}
-                onChange={(e) => setTokenBudget(Number(e.target.value))}
-                min={0}
-              />
-            </div>
+            <Label>How should the agent use it?</Label>
+            <PresetSelector label="Knowledge mode" presets={MODE_PRESETS} value={mode}
+              onChange={(v) => setMode(v as 'Mandatory' | 'Optional')} />
           </div>
 
           <div className="space-y-2">
-            <Label>Description</Label>
+            <Label htmlFor="knowledge-use-when">Use this when…</Label>
             <Textarea
+              id="knowledge-use-when"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Optional description for this knowledge link"
+              placeholder="the customer asks about order status, returns, refunds or delivery times."
               rows={2}
             />
+            <p className="text-xs text-steel">Helps the agent decide when to search this source.</p>
           </div>
+
+          <Accordion type="single" collapsible>
+            <AccordionItem value="advanced" className="border-b-0">
+              <AccordionTrigger className="text-sm">
+                <span className="flex w-full items-center justify-between pr-2">
+                  <span className="font-medium">Advanced budgets</span>
+                  <span className="text-xs font-normal text-steel">Priority {priority} · {maxChunks} chunks · {tokenBudget.toLocaleString()} tokens</span>
+                </span>
+              </AccordionTrigger>
+              <AccordionContent>
+                <KnowledgeAdvancedFields
+                  priority={priority}
+                  maxChunks={maxChunks}
+                  tokenBudget={tokenBudget}
+                  onPriority={setPriority}
+                  onMaxChunks={setMaxChunks}
+                  onTokenBudget={setTokenBudget}
+                />
+              </AccordionContent>
+            </AccordionItem>
+          </Accordion>
         </DialogScrollBody>
 
         <DialogScrollFooter>
+          <span className="mr-auto text-xs text-steel">{savesImmediately ? 'Saved to the agent immediately.' : 'Saved when you create the agent.'}</span>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           <Button type="button" onClick={handleSave} disabled={!isValid}>
-            {initialData ? 'Update' : 'Add'}
+            {initialData ? 'Update source' : 'Add source'}
           </Button>
         </DialogScrollFooter>
       </DialogScrollContent>

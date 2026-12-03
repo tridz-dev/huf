@@ -1,7 +1,6 @@
-import { Cpu, Settings, Loader2, DollarSign } from 'lucide-react';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '../components/ui/card';
+import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
+import { Cpu, Settings, Loader2, DollarSign, Trash2 } from 'lucide-react';
 import { Button } from '../components/ui/button';
-import { Badge } from '../components/ui/badge';
 import {
   Dialog,
   DialogContent,
@@ -10,6 +9,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../components/ui/dialog';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '../components/ui/alert-dialog';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Switch } from '../components/ui/switch';
@@ -20,13 +29,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../components/ui/select';
-import { PageLayout, FilterBar, GridView, LoadMoreButton } from '../components/dashboard';
+import { PageFrame } from '@/layouts/PageFrame';
+import { ProviderModelTabs } from '@/components/settings/ProviderModelTabs';
+import { FilterBar, GridView, ItemCard, LoadMoreButton, EmptyState } from '../components/dashboard';
 import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
 import {
   getModels,
   getModel,
   updateModel,
   createModel,
+  deleteModel,
   getProviders,
   getModalityOptions,
   buildProviderNameMap,
@@ -37,8 +49,11 @@ import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { AIModel, AIProvider } from '../types/agent.types';
 import { LinkFieldControl } from '../components/ui/link-field-control';
+import { MultiSelectCombobox } from '../components/ui/multi-select-combobox';
 import { linkRoutes } from '../lib/link-routes';
 import { useSaveShortcut } from '@/hooks/useSaveShortcut';
+import { getFrappeErrorMessage } from '@/lib/frappe-error';
+import { ModelsHeaderActions } from '@/components/ModelsHeaderActions';
 
 interface ModelsPageProps {
   addModelKey?: number;
@@ -47,21 +62,27 @@ interface ModelsPageProps {
 interface ModelFormData {
   model_name: string;
   provider: string;
-  modalities: string;
+  modalities: string[];
   use_custom_pricing: boolean;
   input_cost_per_1m_tokens: string;
   output_cost_per_1m_tokens: string;
   cached_input_cost_per_1m_tokens: string;
+  disable_ask_user: boolean;
+  disable_rich_elements: boolean;
+  disable_document_artifacts: boolean;
 }
 
 const emptyFormData: ModelFormData = {
   model_name: '',
   provider: '',
-  modalities: '',
+  modalities: [],
   use_custom_pricing: false,
   input_cost_per_1m_tokens: '',
   output_cost_per_1m_tokens: '',
   cached_input_cost_per_1m_tokens: '',
+  disable_ask_user: false,
+  disable_rich_elements: false,
+  disable_document_artifacts: false,
 };
 
 function parseModalityBadges(modalities?: string): string[] {
@@ -91,6 +112,9 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
   const [loadingModel, setLoadingModel] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formData, setFormData] = useState<ModelFormData>(emptyFormData);
+  const [deleteTarget, setDeleteTarget] = useState<AIModel | null>(null);
+  const access = useResourceAccess('model');
+  const [deleting, setDeleting] = useState(false);
 
   const providerMap = useMemo(() => buildProviderNameMap(providers), [providers]);
 
@@ -101,12 +125,14 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
     loadingMore,
     search,
     setSearch,
+    filters,
+    setFilter,
     loadMore,
     total,
     reset,
     error,
   } = useInfiniteScroll<
-    { page?: number; limit?: number; start?: number; search?: string },
+    { provider?: string; page?: number; limit?: number; start?: number; search?: string },
     AIModel
   >({
     fetchFn: async (params) => {
@@ -115,6 +141,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
         limit: params.limit,
         start: params.start,
         search: params.search,
+        provider: params.provider && params.provider !== 'all' ? params.provider : undefined,
       });
 
       if (Array.isArray(response)) {
@@ -132,7 +159,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
       };
     },
     initialParams: {},
-    pageSize: 10,
+    pageSize: 12,
     debounceMs: 300,
     autoLoad: true,
   });
@@ -188,7 +215,9 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
       setFormData({
         model_name: details.model_name || '',
         provider: details.provider || '',
-        modalities: details.modalities || '',
+        modalities: details.modalities
+          ? details.modalities.split(',').map((m) => m.trim()).filter(Boolean)
+          : [],
         use_custom_pricing: details.use_custom_pricing === 1,
         input_cost_per_1m_tokens:
           details.input_cost_per_1m_tokens != null ? String(details.input_cost_per_1m_tokens) : '',
@@ -198,6 +227,9 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
           details.cached_input_cost_per_1m_tokens != null
             ? String(details.cached_input_cost_per_1m_tokens)
             : '',
+        disable_ask_user: details.disable_ask_user === 1,
+        disable_rich_elements: details.disable_rich_elements === 1,
+        disable_document_artifacts: details.disable_document_artifacts === 1,
       });
     } catch (loadError) {
       toast.error('Failed to load model details');
@@ -249,8 +281,11 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
     const payload: Record<string, unknown> = {
       model_name: formData.model_name.trim(),
       provider: formData.provider,
-      modalities: formData.modalities,
+      modalities: formData.modalities.join(','),
       use_custom_pricing: formData.use_custom_pricing ? 1 : 0,
+      disable_ask_user: formData.disable_ask_user ? 1 : 0,
+      disable_rich_elements: formData.disable_rich_elements ? 1 : 0,
+      disable_document_artifacts: formData.disable_document_artifacts ? 1 : 0,
     };
 
     if (formData.use_custom_pricing) {
@@ -305,17 +340,51 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
     allowInDialog: true,
   });
 
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await deleteModel(deleteTarget.name);
+      toast.success('Model deleted');
+      setDeleteTarget(null);
+      reset();
+    } catch (deleteError) {
+      toast.error('Failed to delete model', {
+        description: getFrappeErrorMessage(deleteError),
+        duration: 8000,
+      });
+      console.error(deleteError);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const isFiltered = !!search || (filters.provider && filters.provider !== 'all');
+
   return (
-    <PageLayout
-      subtitle="Manage AI models and their capabilities"
+    <PageFrame
+      title="Models"
+      actions={<ModelsHeaderActions />}
       filters={
         <FilterBar
           searchPlaceholder="Search models..."
           searchValue={search}
           onSearchChange={setSearch}
+          filters={[
+            {
+              label: 'Provider',
+              value: filters.provider || 'all',
+              options: [
+                { label: 'All providers', value: 'all' },
+                ...providers.map((p) => ({ label: p.provider_name, value: p.name })),
+              ],
+              onChange: (value) => setFilter('provider', value),
+            },
+          ]}
         />
       }
     >
+      <ProviderModelTabs />
       {error && !initialLoading && (
         <div className="text-center py-12">
           <p className="text-destructive mb-4">Failed to load models</p>
@@ -327,57 +396,66 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
         columns={{ sm: 1, md: 2, lg: 3 }}
         loading={initialLoading}
         emptyState={
-          <div className="text-center py-12">
-            <p className="font-body text-steel-soft mb-4">No models found.</p>
-          </div>
+          isFiltered ? (
+            <EmptyState
+              variant="no-results"
+              icon={Cpu}
+              title="No models found"
+              filterTerm={search}
+              secondaryAction={{
+                label: 'Clear filters',
+                onClick: () => {
+                  setSearch('');
+                  setFilter('provider', 'all');
+                },
+              }}
+            />
+          ) : (
+            <EmptyState
+              variant="create"
+              icon={Cpu}
+              title="No models"
+              description="Add a model to use with your AI providers."
+              action={access.canCreate ? { label: 'Add model', onClick: handleAddModel } : undefined}
+            />
+          )
         }
         renderItem={(model) => {
           const pricingSummary = formatPricingSummary(model);
+          const modalities = parseModalityBadges(model.modalities);
 
           return (
-            <Card key={model.name} className="h-full flex flex-col">
-              <CardHeader>
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-none bg-primary/10 flex items-center justify-center">
-                      <Cpu className="w-5 h-5 text-primary" />
-                    </div>
-                    <div>
-                      <CardTitle className="text-base">{model.model_name}</CardTitle>
-                      <CardDescription className="text-xs">
-                        {resolveProviderName(model.provider, providerMap)}
-                      </CardDescription>
-                    </div>
-                  </div>
-                </div>
-              </CardHeader>
-              <CardContent className="flex-1 space-y-2">
-                <div className="flex flex-wrap gap-2">
-                  {parseModalityBadges(model.modalities).map((modality) => (
-                    <Badge key={modality} variant="secondary" className="text-xs">
-                      {modality}
-                    </Badge>
-                  ))}
-                </div>
-                {model.use_custom_pricing === 1 && (
-                  <div className="flex items-center gap-1.5 text-xs text-steel-soft">
-                    <DollarSign className="w-3 h-3" />
-                    <span>{pricingSummary || 'Custom pricing'}</span>
-                  </div>
-                )}
-              </CardContent>
-              <CardFooter>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="flex-1 gap-2"
-                  onClick={() => handleConfigure(model)}
-                >
-                  <Settings className="w-4 h-4" />
-                  Configure
-                </Button>
-              </CardFooter>
-            </Card>
+            <ItemCard
+              key={model.name}
+              title={model.model_name}
+              description={resolveProviderName(model.provider, providerMap)}
+              icon={Cpu}
+              metadata={[
+                { label: 'Provider', value: resolveProviderName(model.provider, providerMap), icon: undefined },
+                ...(pricingSummary ? [{ label: 'Pricing', value: pricingSummary, icon: DollarSign }] : []),
+              ]}
+              badges={modalities.map((modality) => ({
+                label: modality,
+                variant: 'secondary' as const,
+              }))}
+              actions={[
+                {
+                  icon: Settings,
+                  label: 'Configure',
+                  onClick: () => handleConfigure(model),
+                  variant: 'ghost',
+                },
+              ]}
+              menuActions={access.canDelete ? [
+                {
+                  icon: Trash2,
+                  label: 'Delete',
+                  onClick: () => setDeleteTarget(model),
+                  variant: 'destructive',
+                },
+              ] : []}
+              onClick={() => handleConfigure(model)}
+            />
           );
         }}
         keyExtractor={(model) => model.name}
@@ -453,23 +531,15 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
 
               <div className="space-y-2">
                 <Label htmlFor="modalities">Modality</Label>
-                <Select
-                  value={formData.modalities}
-                  onValueChange={(value) => setFormData({ ...formData, modalities: value })}
-                >
-                  <SelectTrigger id="modalities">
-                    <SelectValue placeholder="Select a modality" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {modalityOptions.map((opt) => (
-                      <SelectItem key={opt} value={opt}>
-                        {opt}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <MultiSelectCombobox
+                  options={modalityOptions.map((opt) => ({ value: opt, label: opt }))}
+                  values={formData.modalities}
+                  onValuesChange={(values) => setFormData({ ...formData, modalities: values })}
+                  placeholder="Select modalities"
+                  searchPlaceholder="Search modalities..."
+                />
                 <p className="text-xs text-steel-soft">
-                  Supported modalities / tasks for this model. Used to filter model pickers (e.g. image generation, TTS, transcription).
+                  Select one or more supported modalities / tasks for this model. Used to filter model pickers (e.g. image generation, TTS, transcription).
                 </p>
               </div>
 
@@ -479,7 +549,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
                 </p>
                 <div className="flex items-center justify-between">
                   <div className="space-y-0.5">
-                    <Label htmlFor="use_custom_pricing">Enable Custom Pricing</Label>
+                    <Label htmlFor="use_custom_pricing">Enable custom pricing</Label>
                     <p className="text-xs text-steel-soft">
                       Check this to activate the custom prices below. When unchecked, LiteLLM&apos;s automatic pricing is used regardless of what is entered below.
                     </p>
@@ -496,7 +566,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
                 {formData.use_custom_pricing && (
                   <div className="space-y-3">
                     <div className="space-y-2">
-                      <Label htmlFor="input_cost">Input Cost per 1M Tokens (USD)</Label>
+                      <Label htmlFor="input_cost">Input cost per 1M tokens (USD)</Label>
                       <p className="text-xs text-steel-soft">
                         Cost in USD per 1 million prompt/input tokens. E.g. enter 2.50 for $2.50 per 1M tokens. Enter 0 for free/self-hosted models.
                       </p>
@@ -513,7 +583,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label htmlFor="output_cost">Output Cost per 1M Tokens (USD)</Label>
+                      <Label htmlFor="output_cost">Output cost per 1M tokens (USD)</Label>
                       <p className="text-xs text-steel-soft">
                         Cost in USD per 1 million completion/output tokens. E.g. enter 10.00 for $10.00 per 1M tokens.
                       </p>
@@ -549,6 +619,60 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
                   </div>
                 )}
               </div>
+
+              <div className="border-t pt-4 space-y-4">
+                <div>
+                  <Label>Chat Capability Overrides</Label>
+                  <p className="text-xs text-steel-soft mt-0.5">
+                    Force these chat capabilities off for every agent using this model, regardless of each agent&apos;s own setting — useful for small/local models where the extra prompt instructions or tools would waste context.
+                  </p>
+                </div>
+                <div className="flex items-center justify-between">
+                  <div className="space-y-0.5">
+                    <Label htmlFor="disable_ask_user">Disable Ask User</Label>
+                    <p className="text-xs text-steel-soft">
+                      Force off the ask_user structured-question tool for agents using this model.
+                    </p>
+                  </div>
+                  <Switch
+                    id="disable_ask_user"
+                    checked={formData.disable_ask_user}
+                    onCheckedChange={(checked) =>
+                      setFormData({ ...formData, disable_ask_user: checked })
+                    }
+                  />
+                </div>
+                <div className="flex items-center justify-between">
+                  <div className="space-y-0.5">
+                    <Label htmlFor="disable_rich_elements">Disable Rich Elements</Label>
+                    <p className="text-xs text-steel-soft">
+                      Force off chart/HTML/SVG/mermaid/media rich-element instructions for agents using this model.
+                    </p>
+                  </div>
+                  <Switch
+                    id="disable_rich_elements"
+                    checked={formData.disable_rich_elements}
+                    onCheckedChange={(checked) =>
+                      setFormData({ ...formData, disable_rich_elements: checked })
+                    }
+                  />
+                </div>
+                <div className="flex items-center justify-between">
+                  <div className="space-y-0.5">
+                    <Label htmlFor="disable_document_artifacts">Disable Document Artifacts</Label>
+                    <p className="text-xs text-steel-soft">
+                      Force off document-artifact authoring/export/redline for agents using this model.
+                    </p>
+                  </div>
+                  <Switch
+                    id="disable_document_artifacts"
+                    checked={formData.disable_document_artifacts}
+                    onCheckedChange={(checked) =>
+                      setFormData({ ...formData, disable_document_artifacts: checked })
+                    }
+                  />
+                </div>
+              </div>
             </div>
           )}
 
@@ -576,6 +700,28 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </PageLayout>
+
+      <AlertDialog open={!!deleteTarget} onOpenChange={(open) => { if (!deleting && !open) setDeleteTarget(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete "{deleteTarget?.model_name}"?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete the model. Agents using this model will need to be
+              reconfigured with a different one. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDelete}
+              disabled={deleting}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deleting ? 'Deleting...' : 'Delete'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </PageFrame>
   );
 }

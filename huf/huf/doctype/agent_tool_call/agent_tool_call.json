@@ -6,6 +6,7 @@
  "engine": "InnoDB",
  "field_order": [
   "agent_run",
+  "agent_procedure_run",
   "conversation",
   "tool",
   "is_mcp_tool",
@@ -14,7 +15,30 @@
   "tool_result",
   "status",
   "call_id",
-  "error_message"
+  "error_message",
+  "execution_kind",
+  "execution_profile",
+  "ssh_connection",
+  "execution_profile_snapshot",
+  "code_ref",
+  "exit_status",
+  "resource_usage",
+  "limits_hit",
+  "trace_section",
+  "trace_id",
+  "span_id",
+  "parent_span_id",
+  "idempotency_section",
+  "idempotency_key",
+  "effect_class",
+  "attempt",
+  "replayed",
+  "flow_run",
+  "flow_node_id",
+  "started_at",
+  "ended_at",
+  "duration_ms",
+  "span_kind"
  ],
  "fields": [
   {
@@ -22,6 +46,14 @@
    "fieldtype": "Link",
    "label": "Agent Run",
    "options": "Agent Run",
+   "read_only": 1
+  },
+  {
+   "description": "Telemetry linkage (I5): Agent Run -> Agent Procedure Run -> many Agent Tool Call. Set when this call happened inside a Procedure run's execution.",
+   "fieldname": "agent_procedure_run",
+   "fieldtype": "Link",
+   "label": "Agent Procedure Run",
+   "options": "Agent Procedure Run",
    "read_only": 1
   },
   {
@@ -56,6 +88,12 @@
    "read_only": 1
   },
   {
+   "fieldname": "execution_kind",
+   "fieldtype": "Data",
+   "label": "Execution Kind",
+   "read_only": 1
+  },
+  {
    "fieldname": "status",
    "fieldtype": "Select",
    "hidden": 1,
@@ -82,12 +120,178 @@
    "label": "MCP Server",
    "options": "MCP Server",
    "read_only": 1
+  },
+  {
+   "description": "Execution Profile that governed this code execution call.",
+   "fieldname": "execution_profile",
+   "fieldtype": "Link",
+   "label": "Execution Profile",
+   "options": "Execution Profile",
+   "read_only": 1
+  },
+  {
+   "fieldname": "ssh_connection",
+   "fieldtype": "Link",
+   "label": "SSH Connection",
+   "options": "SSH Connection",
+   "read_only": 1
+  },
+  {
+   "description": "Snapshot of the governing execution policy captured at call time so later edits do not change the audit meaning of this record.",
+   "fieldname": "execution_profile_snapshot",
+   "fieldtype": "JSON",
+   "label": "Execution Profile Snapshot",
+   "read_only": 1
+  },
+  {
+   "description": "Hash / artifact reference of the executed payload. Never stores the raw command or code inline.",
+   "fieldname": "code_ref",
+   "fieldtype": "Data",
+   "label": "Code Reference",
+   "read_only": 1
+  },
+  {
+   "description": "How the sandboxed execution terminated.",
+   "fieldname": "exit_status",
+   "fieldtype": "Select",
+   "label": "Exit Status",
+   "options": "\nOk\nTimeout\nOOM\nError\nKilled",
+   "read_only": 1
+  },
+  {
+   "description": "Measured resource usage for the run (cpu_s, wall_s, mem_mb_peak, output_bytes).",
+   "fieldname": "resource_usage",
+   "fieldtype": "JSON",
+   "label": "Resource Usage",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "description": "Set when the execution hit one or more of its resource limits (wall/CPU/memory/output).",
+   "fieldname": "limits_hit",
+   "fieldtype": "Check",
+   "label": "Limits Hit",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "trace_section",
+   "fieldtype": "Section Break",
+   "hidden": 1,
+   "label": "Trace"
+  },
+  {
+   "fieldname": "trace_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Trace ID",
+   "length": 32,
+   "no_copy": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "span_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Span ID",
+   "length": 16,
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "parent_span_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Parent Span ID",
+   "length": 16,
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "idempotency_section",
+   "fieldtype": "Section Break",
+   "label": "Idempotency",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "idempotency_key",
+   "fieldtype": "Data",
+   "label": "Idempotency Key",
+   "read_only": 1,
+   "search_index": 1,
+   "description": "sha256(run, tool, hashed args, ordinal): stable across attempts of the same run."
+  },
+  {
+   "fieldname": "effect_class",
+   "fieldtype": "Select",
+   "options": "\nread\nwrite\nexternal",
+   "label": "Effect Class",
+   "read_only": 1
+  },
+  {
+   "fieldname": "attempt",
+   "fieldtype": "Int",
+   "label": "Attempt",
+   "read_only": 1
+  },
+  {
+   "fieldname": "replayed",
+   "fieldtype": "Check",
+   "label": "Replayed",
+   "read_only": 1,
+   "description": "Result answered from an earlier attempt's ledger row instead of re-executing."
+  },
+  {
+   "fieldname": "flow_run",
+   "fieldtype": "Link",
+   "label": "Flow Run",
+   "options": "Agent Flow Run",
+   "read_only": 1,
+   "no_copy": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "flow_node_id",
+   "fieldtype": "Data",
+   "label": "Flow Node ID",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "started_at",
+   "fieldtype": "Datetime",
+   "label": "Started At",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "ended_at",
+   "fieldtype": "Datetime",
+   "label": "Ended At",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "duration_ms",
+   "fieldtype": "Int",
+   "label": "Duration (ms)",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "span_kind",
+   "fieldtype": "Select",
+   "label": "Span Kind",
+   "options": "\ntool_call\nmcp_call\nssh_exec\ndocker_exec",
+   "read_only": 1,
+   "no_copy": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-06-18 07:05:00.000000",
+ "modified": "2026-12-02 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Agent Tool Call",
@@ -103,6 +307,37 @@
    "report": 1,
    "role": "System Manager",
    "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 0,
+   "email": 1,
+   "export": 0,
+   "print": 1,
+   "read": 1,
+   "report": 0,
+   "role": "Huf Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 0,
+   "email": 1,
+   "export": 0,
+   "print": 1,
+   "read": 1,
+   "report": 0,
+   "role": "Huf User",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "if_owner": 1,
+   "read": 1,
+   "role": "Huf Gateway User",
    "write": 1
   }
  ],

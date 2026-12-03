@@ -1,17 +1,20 @@
+import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { useEffect } from 'react';
-import { Calendar, KeyRound, Settings, Shield } from 'lucide-react';
+import { Puzzle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { PageLayout, FilterBar, GridView, ItemCard, LoadMoreButton } from '@/components/dashboard';
+import { PageFrame } from '@/layouts/PageFrame';
+import { FilterBar, GridView, ItemCard, LoadMoreButton, EmptyState } from '@/components/dashboard';
+import { CategoryFilter } from '@/components/integrations/connection/CategoryFilter';
 import { useInfiniteScroll } from '@/hooks/useInfiniteScroll';
 import { getIntegrationServicesPaginated } from '@/services/integrationApi';
 import { integrationCategoryFilterOptions } from '@/data/integrations';
-import { parseRequiredCredentials } from '@/types/integration.types';
 import type { IntegrationServiceDoc } from '@/types/integration.types';
-import { formatTimeAgo } from '@/utils/time';
+import { getServiceIdentity } from '@/data/serviceIdentity';
 
 export function IntegrationServicesListingPage() {
   const navigate = useNavigate();
+  const access = useResourceAccess('integrationService');
 
   const {
     items: services,
@@ -61,22 +64,19 @@ export function IntegrationServicesListingPage() {
   }, [error]);
 
   return (
-    <PageLayout
-      subtitle="Define integration service catalogs and credential schemas used by Integration Settings"
+    <PageFrame
       filters={
         <FilterBar
           searchPlaceholder="Search services..."
           searchValue={search}
           onSearchChange={setSearch}
-          filters={[
-            {
-              label: 'Category',
-              value: categoryFilter,
-              placeholder: 'Category',
-              options: integrationCategoryFilterOptions,
-              onChange: (value) => setFilter('category', value),
-            },
-          ]}
+          actions={
+            <CategoryFilter
+              value={categoryFilter}
+              categories={integrationCategoryFilterOptions.filter((o) => o.value !== 'all').map((o) => o.value)}
+              onChange={(value) => setFilter('category', value)}
+            />
+          }
         />
       }
     >
@@ -92,50 +92,40 @@ export function IntegrationServicesListingPage() {
         columns={{ sm: 1, md: 2, lg: 3 }}
         loading={initialLoading}
         emptyState={
-          <div className="text-center py-12">
-            <p className="font-body text-steel-soft mb-4">No integration services found.</p>
-            <button
-              type="button"
-              className="text-sm text-primary hover:underline"
-              onClick={() => navigate('/integration-services/new')}
-            >
-              Create your first service
-            </button>
-          </div>
+          search || categoryFilter !== 'all' ? (
+            <EmptyState
+              variant="no-results"
+              icon={Puzzle}
+              title="No integration services found"
+              filterTerm={search}
+              secondaryAction={{
+                label: 'Clear filters',
+                onClick: () => {
+                  setSearch('');
+                  setFilter('category', 'all');
+                },
+              }}
+            />
+          ) : (
+            <EmptyState
+              variant="create"
+              icon={Puzzle}
+              title="No integration services"
+              description="Define a service catalog to describe credentials and connection settings."
+              action={access.canCreate ? { label: 'New service', onClick: () => navigate('/integration-services/new') } : undefined}
+            />
+          )
         }
         renderItem={(service) => {
-          const credentialCount = parseRequiredCredentials(service.required_credentials).length;
-          const metadata = [
-            { label: 'Category', value: service.category },
-            {
-              label: 'Credentials',
-              value: `${credentialCount} field${credentialCount !== 1 ? 's' : ''}`,
-              icon: KeyRound,
-            },
-            ...(service.is_builtin
-              ? [{ label: 'Type', value: 'Built-in', icon: Shield }]
-              : []),
-            ...(service.modified
-              ? [{ label: 'Updated', value: formatTimeAgo(service.modified), icon: Calendar }]
-              : []),
-          ];
-
+          const identity = getServiceIdentity(service.service_name);
           return (
             <ItemCard
-              title={service.service_name.replace(/_/g, ' ')}
+              title={identity.title}
+              icon={identity.icon}
               description={service.description || 'No description'}
-              status={{
-                label: service.is_builtin ? 'built-in' : 'custom',
-                variant: service.is_builtin ? 'outline' : 'default',
-              }}
-              metadata={metadata}
-              actions={[
-                {
-                  icon: Settings,
-                  label: 'Configure',
-                  onClick: () =>
-                    navigate(`/integration-services/${encodeURIComponent(service.service_name)}`),
-                },
+              badges={[
+                ...(service.category ? [{ label: service.category, variant: 'secondary' as const }] : []),
+                ...(service.is_builtin ? [] : [{ label: 'Custom', variant: 'outline' as const }]),
               ]}
               onClick={() =>
                 navigate(`/integration-services/${encodeURIComponent(service.service_name)}`)
@@ -158,7 +148,7 @@ export function IntegrationServicesListingPage() {
           {total !== undefined ? `Showing all ${total} services` : 'No more services to load'}
         </div>
       )}
-    </PageLayout>
+    </PageFrame>
   );
 }
 

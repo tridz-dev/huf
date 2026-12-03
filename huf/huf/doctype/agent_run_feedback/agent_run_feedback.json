@@ -11,7 +11,20 @@
   "column_break_hkyi",
   "agent",
   "provider",
-  "model"
+  "model",
+  "annotation_section",
+  "agent_run",
+  "corrected_answer",
+  "review_status",
+  "disposition",
+  "column_break_annot",
+  "submitted_by",
+  "submitted_at",
+  "reviewed_by",
+  "reviewed_at",
+  "applied_ref_doctype",
+  "applied_ref_name",
+  "provenance_json"
  ],
  "fields": [
   {
@@ -54,12 +67,95 @@
    "fieldtype": "Link",
    "label": "Agent Message",
    "options": "Agent Message"
+  },
+  {
+   "fieldname": "annotation_section",
+   "fieldtype": "Section Break",
+   "label": "Corrected Answer",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "agent_run",
+   "fieldtype": "Link",
+   "label": "Agent Run",
+   "options": "Agent Run"
+  },
+  {
+   "fieldname": "corrected_answer",
+   "fieldtype": "Long Text",
+   "label": "Corrected Answer"
+  },
+  {
+   "fieldname": "review_status",
+   "fieldtype": "Select",
+   "label": "Review Status",
+   "options": "\nDraft\nPending Approval\nApproved\nRejected\nApplied\nWithdrawn",
+   "read_only": 1,
+   "no_copy": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "disposition",
+   "fieldtype": "Select",
+   "label": "Disposition",
+   "options": "\nFeedback-only\nKnowledge\nMemory\nEval Case\nApproved Response"
+  },
+  {
+   "fieldname": "column_break_annot",
+   "fieldtype": "Column Break",
+   "label": ""
+  },
+  {
+   "fieldname": "submitted_by",
+   "fieldtype": "Link",
+   "label": "Submitted By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "submitted_at",
+   "fieldtype": "Datetime",
+   "label": "Submitted At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reviewed_by",
+   "fieldtype": "Link",
+   "label": "Reviewed By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reviewed_at",
+   "fieldtype": "Datetime",
+   "label": "Reviewed At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "applied_ref_doctype",
+   "fieldtype": "Link",
+   "label": "Applied Ref DocType",
+   "options": "DocType",
+   "read_only": 1
+  },
+  {
+   "fieldname": "applied_ref_name",
+   "fieldtype": "Dynamic Link",
+   "label": "Applied Ref Name",
+   "options": "applied_ref_doctype",
+   "read_only": 1
+  },
+  {
+   "fieldname": "provenance_json",
+   "fieldtype": "JSON",
+   "label": "Provenance",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2025-11-27 19:10:25.930829",
+ "modified": "2026-12-02 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Agent Run Feedback",
@@ -76,6 +172,17 @@
    "role": "System Manager",
    "share": 1,
    "write": 1
+  },
+  {
+   "create": 1,
+   "if_owner": 1,
+   "read": 1,
+   "role": "Huf User"
+  },
+  {
+   "read": 1,
+   "write": 1,
+   "role": "Huf Reviewer"
   }
  ],
  "row_format": "Dynamic",
