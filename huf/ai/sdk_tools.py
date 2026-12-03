@@ -12,6 +12,7 @@ from frappe import _
 from huf.ai.conversation_data_tools import *
 from huf.ai.conversation_data_tools import _load_state
 from huf.ai.gateways.slack.flow_hooks import tool_executed, tool_gate
+from huf.ai.results.sdk_registration import add_result_tools
 from huf.ai.handlers.agent_runner import *
 
 # Re-export handler functions so existing function_path strings and imports keep working.
@@ -819,6 +820,9 @@ def create_agent_tools(agent, model_name: str = None, desktop_ctx: dict | None =
         )
         if tool:
             tools.append(tool)
+
+    # Result/Context Foundation V1 tools: bounded reads of stored tool/API results.
+    add_result_tools(tools, create_function_tool)
 
     return tools
 
