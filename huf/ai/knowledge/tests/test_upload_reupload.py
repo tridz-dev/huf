@@ -132,47 +132,51 @@ class TestUploadReupload(unittest.TestCase):
 		self.assertFalse(self._backend().search("old"))
 
 	def test_string_reference_adopts_legacy_row_after_ordinary_collision(self):
-		first = self._entry("v1 body", use_client_name=False)
+		first = self._entry(f"v1 body {self.name}", use_client_name=False)
 		materialize(self.ing.name, [dict(first, external_key=f"upload://{first['file']}")])
 		(row,) = self._inputs()
 		frappe.db.set_value("Knowledge Input", row.name, "file_name", self.filename)
 		self._index(row.name, "v1 body")
-		second = self._entry("v2 body", use_client_name=False)
-		self.assertTrue(second["file_url"].endswith(self._collision_name("v2 body")))
+		replacement = f"v2 body {self.name}"
+		second = self._entry(replacement, use_client_name=False)
+		self.assertEqual(frappe.db.get_value("File", second["file"], "file_name"), self._collision_name(replacement))
 		materialize(self.ing.name, [second])
 		(updated,) = self._inputs()
 		self.assertEqual(updated.name, row.name)
-		self.assertEqual(updated.external_checksum, _sha("v2 body"))
+		self.assertEqual(updated.external_checksum, _sha(replacement))
 		self.assertFalse(self._backend().search("v1"))
 
 	def _collision_name(self, content):
 		return f"{self.filename[:-4]}{get_content_hash(content)[-6:]}.txt"
 
 	def test_explicit_filename_preserves_genuine_hash_suffix(self):
-		materialize(self.ing.name, [self._entry("old content")])
+		materialize(self.ing.name, [self._entry(f"old content {self.name}")])
 		(row,) = self._inputs()
 		self._index(row.name, "old content")
-		filename = self._collision_name("distinct content")
-		entry = self._entry("distinct content", filename=filename)
-		self.assertTrue(entry["file_url"].endswith(filename))
+		content = f"distinct content {self.name}"
+		filename = self._collision_name(content)
+		entry = self._entry(content, filename=filename)
+		self.assertEqual(frappe.db.get_value("File", entry["file"], "file_name"), filename)
 		self.assertEqual(entry["external_key"], f"upload-name://{filename}")
 		materialize(self.ing.name, [entry])
 		self.assertEqual(len(self._inputs()), 2)
 		self.assertTrue(self._backend().search("old"))
 
 	def test_explicit_filename_reuses_row_after_second_collision(self):
-		materialize(self.ing.name, [self._entry("old content")])
+		materialize(self.ing.name, [self._entry(f"old content {self.name}")])
 		(row,) = self._inputs()
 		self._index(row.name, "old content")
-		filename = self._collision_name("replacement content")
-		self._file("occupies the hash-suffixed path", filename)
-		entry = self._entry("replacement content")
-		self.assertFalse(entry["file_url"].endswith((self.filename, filename)))
+		replacement = f"replacement content {self.name}"
+		filename = self._collision_name(replacement)
+		self._file(f"occupies the hash-suffixed path {self.name}", filename)
+		entry = self._entry(replacement)
+		stored = frappe.db.get_value("File", entry["file"], "file_name")
+		self.assertNotIn(stored, {self.filename, filename})
 		self.assertEqual(entry["external_key"], f"upload-name://{self.filename}")
 		materialize(self.ing.name, [entry])
 		(updated,) = self._inputs()
 		self.assertEqual(updated.name, row.name)
-		self.assertEqual(updated.external_checksum, _sha("replacement content"))
+		self.assertEqual(updated.external_checksum, _sha(replacement))
 		self.assertFalse(self._backend().search("old"))
 
 
