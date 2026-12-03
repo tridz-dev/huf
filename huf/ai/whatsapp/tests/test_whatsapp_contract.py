@@ -176,7 +176,7 @@ class TestParseMessages(WhatsAppContractBase):
 
 	def test_location_text_and_window_anchor(self):
 		event = self.parse("location.json").messages[0]
-		self.assertEqual(event.message_text, '[Location: 12.9716,77.5946 "Head office" MG Road, Bengaluru]')
+		self.assertEqual(event.message_text, '[Location: Head office, MG Road, Bengaluru (12.9716,77.5946)]')
 		self.assertEqual(event.kind, "message")
 		self.assertEqual(event.provider_event_id, WAMID)
 		self.assert_anchors_window(event, "location")
@@ -199,6 +199,15 @@ class TestParseMessages(WhatsAppContractBase):
 		self.assertIn("[+3 more contacts]", text)
 		self.assertIn("[Contact: C0 0 1 2]", text)
 
+	def test_contact_and_location_pii_not_persisted(self):
+		ev = self.parse("contacts.json").messages[0]
+		self.assertNotIn("555-0829", json.dumps(ev.raw_payload))
+		self.assertNotIn("650 555", json.dumps(ev.raw_payload))
+		ev = self.parse("location.json").messages[0]
+		self.assertNotIn("name", ev.raw_payload["message"]["location"])
+		self.assertNotIn("address", ev.raw_payload["message"]["location"])
+		self.assertNotIn('"', ev.message_text)
+
 	def test_order_text(self):
 		event = self.parse("order.json").messages[0]
 		self.assertEqual(
@@ -218,20 +227,20 @@ class TestParseMessages(WhatsAppContractBase):
 	def test_nfm_reply_flow_response_compacted(self):
 		event = self.parse("interactive_nfm_reply.json").messages[0]
 		self.assertEqual(
-			event.message_text, '[Form response: flow] {"flow_token":"unused","city":"Bengaluru","note":"café 😀"}'
+			event.message_text, 'Form submitted: city=Bengaluru, note=café 😀'
 		)
 		self.assert_anchors_window(event, "interactive")
 
 	def test_nfm_reply_capped_at_2kb(self):
 		big = json.dumps({"k": "é" * 5000})
 		text = render_message_text({"type": "interactive", "interactive": {"type": "nfm_reply", "nfm_reply": {"name": "f", "response_json": big}}})
-		payload = text.split("] ", 1)[1]
+		payload = text.split(": ", 1)[1]
 		self.assertLessEqual(len(payload.encode("utf-8")), 2048)
 		self.assertTrue(payload.endswith("..."))
 
 	def test_nfm_reply_invalid_json_passes_through(self):
 		text = render_message_text({"type": "interactive", "interactive": {"type": "nfm_reply", "nfm_reply": {"response_json": "not json"}}})
-		self.assertEqual(text, "[Form response: flow] not json")
+		self.assertEqual(text, "Form submitted: not json")
 
 	def test_system_message(self):
 		event = self.parse("system_number_change.json").messages[0]
@@ -436,7 +445,8 @@ class TestRecordIncomingMirror(WhatsAppContractBase):
 
 		from huf.ai.gateway_adapters import whatsapp_bridge as wb
 
-		message = self.parse(fixture).messages[0].raw_payload["message"]
+		event = self.parse(fixture).messages[0]
+		message = event.detail_source or event.raw_payload["message"]  # the webhook mirrors the full message
 		doc = MagicMock()
 		doc.name = "WAM-1"
 		with patch.object(wb, "is_available", return_value=True), patch.object(
@@ -447,7 +457,7 @@ class TestRecordIncomingMirror(WhatsAppContractBase):
 
 	def test_mirrored_types(self):
 		for fixture, content_type, text in (
-			("location.json", "location", '[Location: 12.9716,77.5946 "Head office" MG Road, Bengaluru]'),
+			("location.json", "location", '[Location: Head office, MG Road, Bengaluru (12.9716,77.5946)]'),
 			("contacts.json", "contact", None),
 			("order.json", "order", None),
 			("interactive_nfm_reply.json", "interactive", None),

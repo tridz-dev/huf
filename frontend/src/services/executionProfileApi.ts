@@ -16,6 +16,7 @@ export interface ExecutionProfileDoc {
   is_builtin?: 0 | 1;
   disabled?: 0 | 1;
   approval_mode?: 'Auto Approve' | 'Ask Every Time' | 'Never Allow';
+  isolation_tier?: 'Trusted' | 'Restricted' | 'Untrusted';
   filesystem_policy?: 'None' | 'Scratch Only' | 'Shared Directory';
   network_policy?: string;
   allowed_modules?: string;
@@ -54,6 +55,8 @@ export async function getExecutionProfiles(
           'is_builtin',
           'disabled',
           'approval_mode',
+        'isolation_tier',
+          'isolation_tier',
           'filesystem_policy',
           'network_policy',
           'allowed_modules',

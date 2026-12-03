@@ -189,6 +189,10 @@ class TestTypingIndicator(unittest.TestCase):
 
 
 class TestSendErrorClassification(unittest.TestCase):
+	# assertRaises(Exception) in classify() swallows the unbound-frappe error, so without a site the
+	# wrong exception is classified; scripts/pytest_frappe_site.py skips this class cleanly then.
+	requires_site = True
+
 	def classify(self, item):
 		http = FakeHttp([item])
 		with self.assertRaises(Exception) as ctx:

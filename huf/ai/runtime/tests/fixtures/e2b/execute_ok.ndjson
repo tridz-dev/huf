@@ -1,0 +1,3 @@
+{"type": "stdout", "text": "hello\n"}
+{"type": "stderr", "text": "warn\n"}
+{"type": "end_of_execution"}

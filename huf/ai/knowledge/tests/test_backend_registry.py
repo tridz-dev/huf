@@ -81,15 +81,15 @@ class TestBackendRegistry(unittest.TestCase):
 		def fake_hooks(hook_name, app_name=None):
 			if hook_name == "huf_knowledge_backends" and app_name == "my_app":
 				# Real Frappe shape: merged dict of lists, first declaration wins.
-				return {"qdrant": ["my_app.knowledge.qdrant.QdrantBackend"]}
+				return {"milvus": ["my_app.knowledge.qdrant.QdrantBackend"]}
 			return []
 
 		mock_get_hooks.side_effect = fake_hooks
 
 		registry = _discover_backends()
 
-		self.assertIn("qdrant", registry)
-		self.assertEqual(registry["qdrant"], "my_app.knowledge.qdrant.QdrantBackend")
+		self.assertIn("milvus", registry)
+		self.assertEqual(registry["milvus"], "my_app.knowledge.qdrant.QdrantBackend")
 		for key in _BUILTIN_BACKENDS:
 			self.assertIn(key, registry)
 
@@ -123,9 +123,9 @@ class TestBackendRegistry(unittest.TestCase):
 			if hook_name != "huf_knowledge_backends":
 				return []
 			if app_name == "app_a":
-				return {"qdrant": ["app_a.qdrant.QdrantBackend"]}
+				return {"milvus": ["app_a.qdrant.QdrantBackend"]}
 			if app_name == "app_b":
-				return {"qdrant": ["app_b.qdrant.OtherBackend"]}
+				return {"milvus": ["app_b.qdrant.OtherBackend"]}
 			return []
 
 		mock_get_hooks.side_effect = fake_hooks
@@ -133,10 +133,10 @@ class TestBackendRegistry(unittest.TestCase):
 		with patch("huf.ai.knowledge.backends.frappe.logger") as mock_logger:
 			registry = _discover_backends()
 
-		self.assertEqual(registry["qdrant"], "app_a.qdrant.QdrantBackend")
+		self.assertEqual(registry["milvus"], "app_a.qdrant.QdrantBackend")
 		mock_logger.return_value.warning.assert_called_once()
 		warning_message = mock_logger.return_value.warning.call_args[0][0]
-		self.assertIn("qdrant", warning_message)
+		self.assertIn("milvus", warning_message)
 		self.assertIn("duplicate", warning_message)
 
 	@patch("huf.ai.knowledge.backends.frappe.get_installed_apps")
@@ -149,14 +149,14 @@ class TestBackendRegistry(unittest.TestCase):
 
 		def fake_hooks(hook_name, app_name=None):
 			if hook_name == "huf_knowledge_backends" and app_name == "my_app":
-				return {"qdrant": ["my_app.qdrant.FirstBackend", "my_app.qdrant.SecondBackend"]}
+				return {"milvus": ["my_app.qdrant.FirstBackend", "my_app.qdrant.SecondBackend"]}
 			return []
 
 		mock_get_hooks.side_effect = fake_hooks
 
 		registry = _discover_backends()
 
-		self.assertEqual(registry["qdrant"], "my_app.qdrant.FirstBackend")
+		self.assertEqual(registry["milvus"], "my_app.qdrant.FirstBackend")
 
 	@patch("huf.ai.knowledge.backends.frappe.get_installed_apps")
 	@patch("huf.ai.knowledge.backends.frappe.get_hooks")

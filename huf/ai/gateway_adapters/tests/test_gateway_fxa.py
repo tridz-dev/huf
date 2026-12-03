@@ -26,7 +26,12 @@ class Store:
 		self.clock = NOW
 
 	def _match(self, row, filters):
-		for key, cond in (filters or {}).items():
+		# frappe accepts dict filters ({field: value | [op, value]}) and list filters ([[field, op, value], ...]).
+		if isinstance(filters, (list, tuple)):
+			pairs = [(f[0], f[2] if f[1] == "=" else [f[1], f[2]]) for f in filters]  # a field may repeat
+		else:
+			pairs = list((filters or {}).items())
+		for key, cond in pairs:
 			val = row.get(key)
 			if isinstance(cond, list):
 				op, arg = cond[0], cond[1]
@@ -52,7 +57,7 @@ class Store:
 		return [r["name"] for r in rows] if pluck else [dict(r) for r in rows]
 
 	def get_value(self, doctype, name, fieldname=None, as_dict=False, for_update=False, **kw):
-		if doctype == "Flow Run":
+		if doctype == "Agent Flow Run":
 			return self.flow_runs.get(name)
 		assert doctype == "Gateway Event"
 		if isinstance(name, dict):
@@ -260,6 +265,6 @@ class TestLinkedOptOut(unittest.TestCase):
 		store = Store()
 		recorded = []
 		event = SimpleNamespace(raw_payload={"bsuid": BSUID})
-		with store.patch(), patch.object(gs, "_record_opt_out", side_effect=lambda g, s, d=None: recorded.append(s)):
+		with store.patch(), patch.object(gs, "_record_opt_out", side_effect=lambda g, s, d=None, *_, **__: recorded.append(s)):
 			gs._record_opt_out_linked(self._gw(), event, PHONE, None)
 		self.assertEqual(recorded, [PHONE, BSUID])

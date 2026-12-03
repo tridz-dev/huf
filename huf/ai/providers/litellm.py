@@ -25,23 +25,28 @@ from types import SimpleNamespace
 
 import frappe
 import litellm
-from litellm import InternalServerError, RateLimitError, APIError, BadRequestError, ContextWindowExceededError
+from litellm import APIError, BadRequestError, ContextWindowExceededError, InternalServerError, RateLimitError
 from litellm.utils import trim_messages
-from huf.ai.tools.serializer import serialize_tools
-from huf.ai.prompt_cache_capabilities import model_supports_prompt_caching
-from huf.ai.prompt_cache.capabilities import resolve_capabilities
-from huf.ai.transaction import transaction_checkpoint
-from huf.ai.cost_calculator import calculate_cost
+from huf.ai.providers.stream_usage import drain_trailing_usage
+
+from huf.ai import run_delivery
 from huf.ai.conversation_manager import repair_message_sequence
-from huf.ai.usage_extraction import extract_round_usage, normalise_usage_payload
-from huf.ai.reasoning import (
-    ReasoningPolicy,
-    ReasoningResolution,
-    detect_model_capabilities,
-    resolve_reasoning,
-    build_reasoning_kwargs,
+from huf.ai.cost_calculator import calculate_cost
+from huf.ai.prompt_cache.capabilities import resolve_capabilities
+from huf.ai.prompt_cache_capabilities import model_supports_prompt_caching
+from huf.ai.reasoning import ReasoningPolicy, ReasoningResolution, build_reasoning_kwargs, detect_model_capabilities, merge_thinking_block_fragments, rejects_sampling_params, resolve_reasoning
+from huf.ai.providers.unavailable import (  # noqa: F401
+    ProviderUnavailableError,
+    _raise_provider_unavailable,
+    _sanitize_provider_error_message,
 )
-from huf.ai.run_budget import get_current_budget, RunBudgetExceeded
+from huf.ai.run_budget import RunBudgetExceeded, get_current_budget
+from huf.ai.providers.round_span import record_round_span as _record_round_span
+from huf.ai.providers.tool_context_cap import cap_for_tool
+from huf.ai.tools.serializer import serialize_tools
+from huf.ai.transaction import transaction_checkpoint
+from huf.ai.usage_extraction import extract_round_usage, normalise_usage_payload
+
 
 class _LazyLogger:
 	"""Defer frappe.logger() until first use so test discovery can import this module."""
@@ -82,73 +87,20 @@ class SimpleResult:
         self.cost = cost
 
 
-class ProviderUnavailableError(Exception):
-    """Raised when the LLM provider cannot serve this request (conn refused, model missing,
-    bad model prefix, auth). Distinct from content-level errors.
-
-    ``public_message`` is sent to clients: it must be curated text written in huf code, NEVER raw
-    exception or provider text (put that in ``log_message``). It is capped at 300 characters.
-    """
-
-    def __init__(self, public_message: str, *, log_message: str | None = None,
-                 kind: str | None = None, status_code=None):
-        public_message = public_message if isinstance(public_message, str) else str(public_message or "")
-        self.public_message = (
-            public_message if len(public_message) <= 300 else public_message[:299].rstrip() + "\u2026"
+def _empty_response_message(normalized_model: str) -> str:
+    """Error text for an empty completion; only blames the Ollama endpoint for Ollama models."""
+    if str(normalized_model).startswith("ollama/"):
+        return (
+            f"Model '{normalized_model}' returned an empty response. "
+            "Reasoning models such as gpt-oss require the Ollama chat "
+            "endpoint. Use the 'ollama_chat/' model prefix (e.g. "
+            "'ollama_chat/gpt-oss:20b') or select a provider whose brand "
+            "is 'Ollama' so Huf normalizes the prefix automatically."
         )
-        # str(e)/args carry only the capped, curated text; full detail lives in log_message.
-        super().__init__(self.public_message)
-        self.log_message = log_message or public_message
-        self.status_code = status_code
-        if kind is None:
-            from huf.ai.providers.errors import classify_text
-            kind = classify_text(f"{self.log_message} {public_message}")
-        self.kind = kind
-
-
-def _sanitize_provider_error_message(raw_message: str, normalized_model: str | None = None) -> str:
-    """Return a user-safe provider error message with no LiteLLM/provider internals."""
-    text = (raw_message or "").lower()
-
-    if "api key not configured" in text or "password not found" in text or "invalid api key" in text:
-        return "This provider is not configured correctly yet. Add or update its API key and try again."
-
-    if any(marker in text for marker in (
-        "no longer available",
-        "model not found",
-        "notfounderror",
-        "unsupported model",
-    )):
-        return "The selected model is no longer available from this provider. Choose a different model and try again."
-
-    if "ratelimit" in text or "rate limit" in text or "too many requests" in text:
-        return "This provider is rate-limiting requests right now. Please wait a moment and try again."
-
-    if "contextwindowexceedederror" in text or "context window" in text or "maximum context length" in text:
-        return "This conversation is too large for the selected model. Start a new conversation or reduce the context and try again."
-
-    if any(marker in text for marker in (
-        "internalservererror",
-        "server error",
-        "service unavailable",
-        "temporarily unavailable",
-        "connection refused",
-        "failed to connect",
-        "connection error",
-        "connection reset",
-        "broken pipe",
-        "unexpected eof",
-    )):
-        return "The AI provider is temporarily unavailable. Please try again in a moment."
-
-    model_hint = f" for {normalized_model}" if normalized_model else ""
-    return f"The AI provider could not complete this request{model_hint}. Please try again or choose a different model."
-
-
-def _raise_provider_unavailable(raw_message: str, normalized_model: str | None = None):
-    raise ProviderUnavailableError(
-        _sanitize_provider_error_message(raw_message, normalized_model),
-        log_message=raw_message,
+    return (
+        f"Model '{normalized_model}' returned an empty response. "
+        "Verify the model is available, the provider is reachable, and "
+        "the request is supported by this model."
     )
 
 
@@ -239,6 +191,28 @@ def _is_transient_litellm_error(exc: Exception) -> bool:
     return False
 
 
+SAMPLING_PARAM_KEYS = ("temperature", "top_p", "top_k")
+
+
+def _drop_sampling_params_if_rejected(completion_kwargs: dict, model_name: str) -> None:
+    """Remove sampling params from kwargs for models that reject them (Claude 5.x)."""
+    if rejects_sampling_params(model_name):
+        for key in SAMPLING_PARAM_KEYS:
+            completion_kwargs.pop(key, None)
+
+
+def _sampling_keys_rejected(err_msg: str, completion_kwargs: dict) -> list[str]:
+    """Sampling keys the provider rejected, judged from a BadRequestError message."""
+    msg = (err_msg or "").lower()
+    rejected = []
+    if "temperature" in completion_kwargs and "temperature" in msg and "deprecated" in msg:
+        rejected.append("temperature")
+    for key in ("top_p", "top_k"):
+        if key in completion_kwargs and key in msg and "not supported" in msg:
+            rejected.append(key)
+    return rejected
+
+
 async def _litellm_completion_with_retry(**completion_kwargs):
     """Call litellm.completion with transient-error retries and backoff."""
     max_retries = completion_kwargs.pop("_huf_max_retries", 2)
@@ -248,6 +222,34 @@ async def _litellm_completion_with_retry(**completion_kwargs):
     for attempt in range(max_retries + 1):
         try:
             return await asyncio.to_thread(litellm.completion, **completion_kwargs)
+        except BadRequestError as exc:
+            # Safety net: model rejects thinking.type=enabled -> retry once with adaptive.
+            thinking = completion_kwargs.get("thinking")
+            if (
+                "thinking.type.enabled" in str(exc)
+                and isinstance(thinking, dict)
+                and thinking.get("type") == "enabled"
+            ):
+                logger.warning("Model requires adaptive thinking; retrying with thinking.type=adaptive")
+                completion_kwargs = dict(completion_kwargs)
+                completion_kwargs["thinking"] = {"type": "adaptive"}
+                completion_kwargs.setdefault("output_config", {"effort": "medium"})
+                # Re-enter the retry loop (kwargs changed, so this BadRequest cannot recur) so a transient
+                # failure of the retried call gets the same transient handling as the first attempt.
+                return await _litellm_completion_with_retry(
+                    **completion_kwargs, _huf_max_retries=max_retries, _huf_base_delay=base_delay
+                )
+            # Safety net: model rejects sampling params -> retry once without them.
+            rejected = _sampling_keys_rejected(str(exc), completion_kwargs)
+            if rejected:
+                logger.warning(f"Model rejected sampling params {rejected}; retrying without them")
+                completion_kwargs = dict(completion_kwargs)
+                for key in rejected:
+                    completion_kwargs.pop(key, None)
+                return await _litellm_completion_with_retry(
+                    **completion_kwargs, _huf_max_retries=max_retries, _huf_base_delay=base_delay
+                )
+            raise
         except Exception as exc:
             # Broad catch so _is_transient_litellm_error can classify and retry only known transient failures.
             last_exc = exc
@@ -1067,6 +1069,10 @@ def _normalize_model_name(model: str, provider: str, brand: str = None) -> str:
         "moonshot": "moonshot",
     }
 
+    # A provider named anything (e.g. "Team OpenAI") still routes by its brand.
+    if brand and brand.lower() in provider_prefix_map:
+        return f"{provider_prefix_map[brand.lower()]}/{model}"
+
     prefix = provider_prefix_map.get(provider.lower(), provider.lower())
     return f"{prefix}/{model}"
 
@@ -1514,7 +1520,13 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
         tool_loop_repeats = 0
         MAX_TOOL_LOOP_REPEATS = 1
 
+        from huf.ai.run_control import is_run_cancelled
+
+        run_id = context.get("agent_run_id") if context else None
         for round_num in range(MAX_ROUNDS):
+            if is_run_cancelled(run_id):
+                break  # Stop pressed: the caller finalizes the run as cancelled.
+            _round_t0, round_cost = time.time(), None
             # Check deadline at the top of each round (ST-09.3)
             try:
                 budget = get_current_budget()
@@ -1584,7 +1596,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
             # first discovers and caches this.
             temperature_cache_key = _site_scoped_key(f"litellm_temperature_unsupported:{normalized_model}")
             top_p_cache_key = _site_scoped_key(f"litellm_top_p_unsupported:{normalized_model}")
-            if temperature is not None:
+            if temperature is not None and not rejects_sampling_params(normalized_model):
                 _temp_unsupported = _l1_get(temperature_cache_key)
                 if _temp_unsupported is None:
                     _temp_unsupported = frappe.cache().get_value(temperature_cache_key)
@@ -1625,7 +1637,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                 completion_kwargs["cached_content"] = gemini_cached_content
 
             # Only add top_p if explicitly configured and not overridden by temperature
-            if top_p is not None:
+            if top_p is not None and not rejects_sampling_params(normalized_model):
                 _tp_unsupported = _l1_get(top_p_cache_key)
                 if _tp_unsupported is None:
                     _tp_unsupported = frappe.cache().get_value(top_p_cache_key)
@@ -1818,6 +1830,8 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                     _raise_provider_unavailable(
                         f"{raw_msg} (exhausted {_RATE_LIMIT_MAX_ATTEMPTS} attempts with backoff: {backoff_exc})",
                         normalized_model,
+                        provider,
+                        getattr(backoff_exc, "status_code", None),
                     )
 
             except RateLimitError as e:
@@ -1840,7 +1854,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
             except APIError as e:
                 raw_msg = f"API error for model '{normalized_model}': {str(e)}"
                 frappe.log_error(message=raw_msg, title="LiteLLM Provider")
-                _raise_provider_unavailable(raw_msg, normalized_model)
+                _raise_provider_unavailable(raw_msg, normalized_model, provider, getattr(e, "status_code", None))
 
             except Exception as e:
                 raw_msg = f"LiteLLM error for model '{normalized_model}': {str(e)}"
@@ -1848,14 +1862,15 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                     message=f"{raw_msg}\n\n{frappe.get_traceback()}",
                     title="LiteLLM Provider"
                 )
-                if "ContextWindowExceededError" in str(e) or "RateLimitError" in str(e):
+                if "ContextWindowExceededError" in str(e):
                     raise e
 
-                _raise_provider_unavailable(raw_msg, normalized_model)
+                _raise_provider_unavailable(raw_msg, normalized_model, provider, getattr(e, "status_code", None))
 
-            # Empty-response guard: reasoning models (e.g. gpt-oss) on the 'ollama/'
-            # endpoint can return empty content with no tool calls. Retry the completion
-            # once; if still empty, fail loudly instead of storing an empty reply.
+            # Empty-response guard. Retry the completion once. A model that already ran tools
+            # this run may legitimately end with no text (the tool delivered the reply, e.g. a
+            # Telegram send), so that is a success with an empty final answer. Only an empty
+            # first answer is an error.
             for _empty_check in range(2):
                 _choice = response.choices[0].message
                 if getattr(_choice, "tool_calls", None) or (_choice.content or "").strip():
@@ -1866,12 +1881,10 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                         title="LiteLLM Empty Response"
                     )
                     response = await _litellm_completion_with_retry(**completion_kwargs)
+                elif run_delivery.current_run_delivered():
+                    break
                 else:
-                    raw_msg = (
-                        f"Model '{normalized_model}' returned an empty response. "
-                        "Known issue with reasoning models (e.g. gpt-oss) on the 'ollama/' "
-                        "endpoint — use the 'ollama_chat/' prefix or check the model."
-                    )
+                    raw_msg = _empty_response_message(normalized_model)
                     raise ProviderUnavailableError(raw_msg, log_message=raw_msg)
 
             # Extract response
@@ -1903,6 +1916,8 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
             except (ValueError, TypeError, AttributeError, KeyError):
                 # Cost calculation is best-effort; ignore rounding failures.
                 pass
+
+            _record_round_span(context, model, _round_t0, round_usage, round_cost, getattr(response.choices[0], "finish_reason", None), False)
 
             assistant_message = {
                 "role": "assistant",
@@ -1958,6 +1973,8 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                 raise ProviderUnavailableError(msg)
 
             for tool_call in choice.tool_calls:
+                if is_run_cancelled(run_id):
+                    break
                 function_call = tool_call.function
                 tool_name = function_call.name
                 tool_args = function_call.arguments
@@ -2017,7 +2034,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                         "role": "tool",
                         "tool_call_id": tool_call.id,
                         "name": tool_name,
-                        "content": _truncate_tool_result_for_context(result_content, max_context_chars),
+                        "content": _truncate_tool_result_for_context(result_content, cap_for_tool(agent_doc, tool_name, max_context_chars)),
                     }
                 )
 
@@ -2048,10 +2065,10 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
             title="LiteLLM Provider"
         )
 
-        if "ContextWindowExceededError" in str(e) or "RateLimitError" in str(e):
+        if "ContextWindowExceededError" in str(e):
             raise e
 
-        _raise_provider_unavailable(msg)
+        _raise_provider_unavailable(msg, locals().get("normalized_model"), provider, getattr(e, "status_code", None))
 
 
 async def get_simple_completion(model: str, messages: list, provider: str) -> str:
@@ -2079,6 +2096,7 @@ async def get_simple_completion(model: str, messages: list, provider: str) -> st
         if api_base:
             completion_kwargs["api_base"] = api_base
         
+        _drop_sampling_params_if_rejected(completion_kwargs, normalized_model)
         _setup_api_key(provider_name, api_key, completion_kwargs)
         
         try:
@@ -2133,6 +2151,7 @@ async def get_simple_completion_with_usage(
         if api_base:
             completion_kwargs["api_base"] = api_base
 
+        _drop_sampling_params_if_rejected(completion_kwargs, normalized_model)
         _setup_api_key(provider_name, api_key, completion_kwargs)
 
         try:
@@ -2424,7 +2443,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
         # and caches this. Mirrors run()'s equivalent block.
         temperature_cache_key = _site_scoped_key(f"litellm_temperature_unsupported:{normalized_model}")
         top_p_cache_key = _site_scoped_key(f"litellm_top_p_unsupported:{normalized_model}")
-        if temperature is not None:
+        if temperature is not None and not rejects_sampling_params(normalized_model):
             _temp_unsupported = _l1_get(temperature_cache_key)
             if _temp_unsupported is None:
                 _temp_unsupported = frappe.cache().get_value(temperature_cache_key)
@@ -2455,7 +2474,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
         completion_kwargs["messages"] = messages
 
         # Only add top_p if explicitly configured and not overridden by temperature
-        if top_p is not None:
+        if top_p is not None and not rejects_sampling_params(normalized_model):
             _tp_unsupported = _l1_get(top_p_cache_key)
             if _tp_unsupported is None:
                 _tp_unsupported = frappe.cache().get_value(top_p_cache_key)
@@ -2558,6 +2577,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
         stream_total_cost = 0.0
 
         for round_num in range(MAX_ROUNDS):
+            _round_t0, round_cost = time.time(), None
             # Check deadline at the top of each round (ST-09.3)
             try:
                 budget = get_current_budget()
@@ -2673,13 +2693,9 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                     chunk_usage = getattr(chunk, "usage", None)
                     if not chunk_usage and isinstance(chunk, dict):
                         chunk_usage = chunk.get("usage")
-                        
                     if chunk_usage:
                         stream_usage = chunk_usage
-                
                     if not chunk.choices:
-                        if chunk_usage:
-                             stream_usage = chunk_usage
                         continue
 
                     delta = chunk.choices[0].delta
@@ -2753,6 +2769,8 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                         # buffered tool calls at the end of a generation.
                         if current_tool_calls and finish_reason in ("tool_calls", "stop"):
                             had_tool_calls = True
+                            # include_usage sends usage in a trailing chunk after finish_reason
+                            stream_usage = drain_trailing_usage(stream, stream_usage)
                             # Yield tool calls
                             tool_calls_list = list(current_tool_calls.values())
 
@@ -2854,7 +2872,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                                                     tc_doc.save(ignore_permissions=True)
                                                 else:
                                                     if not frappe.has_permission("Agent Tool Call", "write", doc=tc_doc):
-                                                        frappe.throw(_("Not permitted to update Agent Tool Call"), frappe.PermissionError)
+                                                        frappe.throw(frappe._("Not permitted to update Agent Tool Call"), frappe.PermissionError)
                                                     tc_doc.save()
 
                                                 # Find the Agent Message to update. Prefer the in-memory
@@ -2886,7 +2904,9 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                                                     )
 
                                                 if message_name:
-                                                    from huf.ai.conversation_manager import update_tool_call_message
+                                                    from huf.ai.conversation_manager import (
+                                                    	update_tool_call_message,
+                                                    )
                                                     updated = update_tool_call_message(
                                                         message_name=message_name,
                                                         tool_call_id=call_id,
@@ -2927,7 +2947,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                                         "role": "tool",
                                         "tool_call_id": tool_call["id"],
                                         "name": tool_name,
-                                        "content": _truncate_tool_result_for_context(result_content, max_context_chars),
+                                        "content": _truncate_tool_result_for_context(result_content, cap_for_tool(agent_doc, tool_name, max_context_chars)),
                                     }
                                 )
 
@@ -2937,8 +2957,9 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                                 "content": streaming_content,
                                 "tool_calls": tool_calls_list,
                             }
-                            if accumulated_thinking_blocks:
-                                assistant_msg["thinking_blocks"] = accumulated_thinking_blocks
+                            merged_thinking = merge_thinking_block_fragments(accumulated_thinking_blocks)
+                            if merged_thinking:
+                                assistant_msg["thinking_blocks"] = merged_thinking
                             if accumulated_reasoning_content:
                                 assistant_msg["reasoning_content"] = accumulated_reasoning_content
 
@@ -2989,6 +3010,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                 except (ValueError, TypeError, AttributeError, KeyError):
                     # Cost calculation is best-effort; ignore rounding failures.
                     pass
+                _record_round_span(context, model, _round_t0, round_usage, round_cost, locals().get("finish_reason"), True)
 
                 if is_stop:
                     break
@@ -3034,21 +3056,8 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
         _finalize_usage_totals(stream_total_usage)
 
         # Never report an empty response as a successful completion.
-        if not full_response.strip() and not had_tool_calls:
-            if normalized_model.startswith("ollama/"):
-                msg = (
-                    f"Model '{normalized_model}' returned an empty response. "
-                    "Reasoning models such as gpt-oss require the Ollama chat "
-                    "endpoint. Use the 'ollama_chat/' model prefix (e.g. "
-                    "'ollama_chat/gpt-oss:20b') or select a provider whose brand "
-                    "is 'Ollama' so Huf normalizes the prefix automatically."
-                )
-            else:
-                msg = (
-                    f"Model '{normalized_model}' returned an empty response. "
-                    "Verify the model is loaded, the provider is reachable, and "
-                    "the request is supported by this model."
-                )
+        if not full_response.strip() and not run_delivery.current_run_delivered():
+            msg = _empty_response_message(normalized_model)
             frappe.log_error(message=msg, title="LiteLLM Empty Response")
             yield {"type": "error", "error": msg, "public": True}
             return

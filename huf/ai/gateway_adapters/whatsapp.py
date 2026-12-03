@@ -17,7 +17,10 @@ from typing import Any
 
 import frappe
 from huf.ai.whatsapp import account_events as account_events_mod
+from huf.ai.whatsapp.support import sender_identity as identity_mod
 from huf.ai.whatsapp import outbound_policy as policy
+from huf.ai.whatsapp import pre_send
+from huf.ai.whatsapp.pre_send import via_bridge as _via_bridge
 from huf.ai.gateway_adapters import whatsapp_bridge as bridge
 from huf.ai.gateway_adapters import whatsapp_calls as wc
 from huf.ai.gateway_adapters import whatsapp_errors as we
@@ -49,7 +52,7 @@ _TEMPLATE_FIELD_KINDS = {
 _MEDIA_TYPES = inbound.MEDIA_TYPES
 # Webhook fields whose content is ingested; a change on any other field yields zero events.
 _INGESTED_FIELDS = frozenset({"messages", "statuses", "calls"})
-_ACCOUNT_EVENT_FIELDS = frozenset({"account_update", "user_preferences"})
+_ACCOUNT_EVENT_FIELDS = frozenset({"account_update", "user_preferences", "phone_number_quality_update"})
 
 
 def _log_ignored(reason: str) -> None:
@@ -67,71 +70,13 @@ def _log_info(line: str) -> None:
 		pass
 
 
-class WhatsAppWindowClosed(frappe.ValidationError):
-	"""The 24h customer-service window is closed and no template fallback is configured."""
-
-
-class WhatsAppFallbackUnavailable(WhatsAppWindowClosed):
-	"""The window is closed and the configured fallback template cannot be sent.
-
-	Subclasses :class:`WhatsAppWindowClosed` so every caller that already treats a closed window as
-	"not sendable right now" handles it. ``code`` is the stable machine-readable reason (a refusal is a
-	raised typed error, not a delivery: ``OutboundDelivery`` requires a real provider message id).
-	"""
-
-	def __init__(self, message: str, code: str):
-		super().__init__(message)
-		self.code = code
-
-
-class WhatsAppSendError(ValueError):
-	"""A Graph send failed. ``classification`` is the :func:`whatsapp_errors.classify` result."""
-
-	def __init__(self, message: str, classification: dict[str, Any] | None = None):
-		super().__init__(message)
-		self.classification = classification or we.classify(message)
-
-
-class WhatsAppPartsError(Exception):
-	"""A multi-part text reply stopped part-way.
-
-	``sent_ids`` are the wamids already accepted by Meta (in order), ``remaining`` the formatted
-	parts still to send, ``cause`` the original error. Retry the SEND with ``remaining`` only.
-	"""
-
-	def __init__(self, cause: BaseException, sent_ids: list[str], remaining: list[str]):
-		super().__init__(str(cause))
-		self.cause = cause
-		self.sent_ids = list(sent_ids)
-		self.remaining = list(remaining)
-
-
-def classify_send_exception(exc: BaseException) -> dict[str, Any]:
-	"""Classify whatever a WhatsApp send path raised (parts error, bridge error, Graph error, timeout)."""
-	if isinstance(exc, WhatsAppPartsError):
-		return classify_send_exception(exc.cause)
-	if isinstance(exc, WhatsAppWindowClosed):
-		return we.classify((None, {"error": {"code": 131047, "message": str(exc)}}))
-	if isinstance(exc, WhatsAppSendError):
-		return exc.classification
-	if isinstance(exc, bridge.BridgeError):
-		payload = exc.payload if isinstance(exc.payload, dict) else {}
-		code = payload.get("graph_code")
-		if code is not None or payload.get("kind"):
-			base = we.classify((None, {"error": {"code": code, "message": payload.get("message") or ""}})) if code is not None else {}
-			return {
-				"code": code,
-				"subcode": payload.get("subcode"),
-				"kind": payload.get("kind") or base.get("kind") or "unknown",
-				"retryable": bool(payload.get("retryable", base.get("retryable"))),
-				"retry_after_hint": base.get("retry_after_hint"),
-				"operator_text": payload.get("operator_text") or base.get("operator_text") or "",
-				"user_msg": payload.get("user_msg"),
-				"message": payload.get("message") or "",
-				"http_status": base.get("http_status"),
-			}
-		return we.classify(str(payload.get("message") or payload.get("error") or exc))
-	return we.classify(exc)
+from huf.ai.gateway_adapters.whatsapp_parts.send_errors import (  # noqa: F401
+	WhatsAppFallbackUnavailable,
+	WhatsAppPartsError,
+	WhatsAppSendError,
+	WhatsAppWindowClosed,
+	classify_send_exception,
+)
 
 
 @dataclass(frozen=True)
@@ -159,12 +104,40 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 	provider_id = "whatsapp"
 	credential_schema = GatewayCredentialSchema(
 		(
-			GatewayCredentialField("phone_number_id", "Phone Number ID", secret=False),
-			GatewayCredentialField("access_token", "Meta Permanent/System Access Token"),
-			GatewayCredentialField("webhook_verify_token", "Webhook Verify Token"),
-			GatewayCredentialField("app_secret", "Meta App Secret (for HMAC signature verification)", required=True),
+			GatewayCredentialField(
+				"phone_number_id", "Phone Number ID", secret=False,
+				description="Meta app > WhatsApp > API setup, under the phone number.",
+			),
+			GatewayCredentialField(
+				"business_account_id", "WhatsApp Business Account ID", secret=False,
+				description="Meta app > WhatsApp > API setup, next to the phone number ID.",
+			),
+			GatewayCredentialField(
+				"app_id", "Meta App ID", secret=False,
+				description="Meta app dashboard > App settings > Basic.",
+			),
+			GatewayCredentialField(
+				"access_token", "Permanent Access Token",
+				description="A system user token from Meta Business settings, with WhatsApp messaging and management access.",
+			),
+			GatewayCredentialField(
+				"app_secret", "Meta App Secret",
+				description="Meta app dashboard > App settings > Basic. Used to confirm messages really come from Meta.",
+			),
+			GatewayCredentialField(
+				"webhook_verify_token", "Webhook Verify Token",
+				description="Any phrase you choose. Paste the same phrase into Meta when you add the webhook URL.",
+			),
+			GatewayCredentialField(
+				"graph_api_version", "Graph API Version", required=False, secret=False,
+				description=f"Optional. Defaults to {bridge.GRAPH_DEFAULT_VERSION}.",
+			),
 		)
 	)
+	# Needed to receive and send. The rest of the schema is required when the credential is saved
+	# (it feeds templates, account linking and webhook subscription) but older gateways created
+	# before those fields existed must keep running.
+	runtime_credentials = ("phone_number_id", "access_token", "webhook_verify_token", "app_secret")
 	capabilities = GatewayCapabilities(
 		frozenset({"webhook"}),
 		supports_text_reply=True,
@@ -180,7 +153,7 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 		http_post: Callable[..., Any] = _requests_post,
 		gateway_context: Mapping[str, Any] | None = None,
 	) -> None:
-		missing = self.credential_schema.missing_required(credentials)
+		missing = [key for key in self.runtime_credentials if not str(credentials.get(key) or "").strip()]
 		if missing:
 			raise ValueError(f"WhatsApp adapter is missing required credentials: {', '.join(missing)}")
 		self._phone_number_id = str(credentials["phone_number_id"]).strip()
@@ -356,6 +329,9 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 		bsuid = bridge.normalize_phone(msg.get("from_user_id") or msg.get("user_id"))
 		if not bridge.is_bsuid(bsuid):
 			bsuid = ""
+		change = identity_mod.parse_change(msg)
+		if change:
+			sender, bsuid = change["phone"] or change["bsuid"], change["bsuid"]
 		if not sender and bsuid:
 			sender = bsuid  # BSUID-only sender: key kept verbatim, never digit-normalised
 			_log_info(f"WhatsApp bsuid_only_sender ingested tail=...{bsuid[-4:]}")
@@ -367,13 +343,13 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 			_log_ignored("echo_shaped_message_dropped")
 			return None
 		try:
-			return self._build_event(msg, msg_type, provider_event_id, sender, metadata, names, bsuid)
+			return self._build_event(msg, msg_type, provider_event_id, sender, metadata, names, bsuid, change)
 		except Exception:  # never let one odd message break a batch
 			return None
 
 	def _build_event(
 		self, msg: dict, msg_type: str, provider_event_id: str, sender: str,
-		metadata: Mapping[str, Any], names: Mapping[str, str], bsuid: str = "",
+		metadata: Mapping[str, Any], names: Mapping[str, str], bsuid: str = "", change: dict | None = None,
 	) -> NormalizedGatewayEvent | None:
 		emoji, reaction_to = "", ""
 		kind = inbound.message_kind(msg_type)
@@ -404,7 +380,7 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 		context = msg.get("context") if isinstance(msg.get("context"), dict) else {}
 		quoted = str(context.get("id") or "") or None
 		raw: dict[str, Any] = {
-			"message": msg,
+			"message": inbound.scrub_pii(msg),
 			"metadata": dict(metadata),
 			"quoted_message_id": quoted,
 			"reply_to_message_id": quoted,
@@ -415,6 +391,8 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 			raw["contact_name"] = contact_name  # for the fallback template's default parameter
 		if bsuid:
 			raw["bsuid"] = bsuid  # kept next to the phone key for a later identity merge
+		if change:
+			raw["identity_change"] = {k: change[k] for k in ("kind", "old", "new")}
 		referral = msg.get("referral") if isinstance(msg.get("referral"), dict) else {}
 		referral_tag = inbound.extract_referral_tag(msg, message_text)  # before the ad prefix is added
 		if referral_tag:
@@ -453,6 +431,7 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 			kind=kind,
 			reaction_emoji=emoji,
 			reaction_to=reaction_to,
+			detail_source=msg if inbound.structured_detail(msg) else None,
 		)
 
 	# ------------------------------------------------------------------ egress
@@ -568,11 +547,7 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 
 	def _send_text_part(self, to: str, text: str, reply_to: str | None) -> OutboundDelivery:
 		if self._bridge_mode():
-			return _delivery_from_bridge(
-				bridge.send_text(
-					self._account, to, text, reply_to=reply_to, trusted=True, preview_url=self._preview_url
-				)
-			)
+			return self._bridge_delivery(bridge.send_text, self._account, to, text, reply_to=reply_to, trusted=True, preview_url=self._preview_url)
 		data: dict[str, Any] = {
 			"messaging_product": "whatsapp",
 			"recipient_type": "individual",
@@ -686,12 +661,7 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 		self, to, kind, link=None, media_id=None, caption=None, filename=None, reply_to=None, trusted=False, voice=None
 	) -> OutboundDelivery:
 		if self._bridge_mode():
-			return _delivery_from_bridge(
-				bridge.send_media(
-					self._account, to, kind, link=link, media_id=media_id, caption=caption,
-					filename=filename, reply_to=reply_to, trusted=trusted, voice=voice,
-				)
-			)
+			return self._bridge_delivery(bridge.send_media, self._account, to, kind, link=link, media_id=media_id, caption=caption, filename=filename, reply_to=reply_to, trusted=trusted, voice=voice)
 		media, errors = wt.validate_media_request(kind, link, media_id, caption, filename, voice)
 		if errors:
 			raise bridge.BridgeError(wt.validation_error(errors))
@@ -705,9 +675,7 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 		"""Send a webp sticker by public link or uploaded media id (free-form: needs an open 24h window)."""
 		self._ensure_window(to)
 		if self._bridge_mode():
-			return _delivery_from_bridge(
-				bridge.send_sticker(self._account, to, link=link, media_id=media_id, reply_to=reply_to, trusted=trusted)
-			)
+			return self._bridge_delivery(bridge.send_sticker, self._account, to, link=link, media_id=media_id, reply_to=reply_to, trusted=trusted)
 		return self._send_built(wm.build_sticker_payload(bridge.normalize_phone(to), link, media_id, reply_to))
 
 	def send_location(
@@ -716,17 +684,13 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 	) -> OutboundDelivery:
 		self._ensure_window(to)
 		if self._bridge_mode():
-			return _delivery_from_bridge(
-				bridge.send_location(
-					self._account, to, latitude, longitude, name=name, address=address, reply_to=reply_to, trusted=trusted
-				)
-			)
+			return self._bridge_delivery(bridge.send_location, self._account, to, latitude, longitude, name=name, address=address, reply_to=reply_to, trusted=trusted)
 		return self._send_built(wm.build_location_payload(bridge.normalize_phone(to), latitude, longitude, name, address, reply_to))
 
 	def send_contacts(self, to: str, contacts: Any, reply_to: str | None = None, trusted: bool = False) -> OutboundDelivery:
 		self._ensure_window(to)
 		if self._bridge_mode():
-			return _delivery_from_bridge(bridge.send_contacts(self._account, to, contacts, reply_to=reply_to, trusted=trusted))
+			return self._bridge_delivery(bridge.send_contacts, self._account, to, contacts, reply_to=reply_to, trusted=trusted)
 		return self._send_built(wm.build_contacts_payload(bridge.normalize_phone(to), contacts, reply_to))
 
 	def send_reaction(
@@ -735,9 +699,7 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 		"""React to an inbound message (<= 30 days old); an empty emoji / ``remove=True`` removes the reaction."""
 		self._ensure_window(to)
 		if self._bridge_mode():
-			return _delivery_from_bridge(
-				bridge.send_reaction(self._account, to, message_id, emoji, remove=remove, trusted=trusted)
-			)
+			return self._bridge_delivery(bridge.send_reaction, self._account, to, message_id, emoji, remove=remove, trusted=trusted)
 		return self._send_built(wm.build_reaction_payload(bridge.normalize_phone(to), message_id, emoji, remove))
 
 	def send_interactive(
@@ -746,13 +708,13 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 		"""Reply buttons / list / CTA URL / flow / location request; ``spec`` carries that kind's fields."""
 		self._ensure_window(to)
 		if self._bridge_mode():
-			return _delivery_from_bridge(
-				bridge.send_interactive(self._account, to, kind, spec, reply_to=reply_to, trusted=trusted)
-			)
+			return self._bridge_delivery(bridge.send_interactive, self._account, to, kind, spec, reply_to=reply_to, trusted=trusted)
 		return self._send_built(wm.build_interactive_payload(bridge.normalize_phone(to), kind, spec or {}, reply_to))
 
-	def upload_media(self, content: bytes, mime_type: str, filename: str = "", kind: str | None = None, voice: bool = False) -> str:
-		"""Upload bytes to Meta (``POST /{phone_id}/media``) and return the media id."""
+	def upload_media(self, content: bytes, mime_type: str, filename: str = "", kind: str | None = None, voice: bool = False, to: str | None = None) -> str:
+		"""Upload bytes to Meta (``POST /{phone_id}/media``) and return the media id. ``to`` gates first (pre_send)."""
+		if to:
+			pre_send.check_graph(self._gateway_name, {"type": "document" if kind not in ("image", "audio", "video", "sticker") else kind, "to": to})
 		if self._bridge_mode():
 			return bridge.upload_media(self._account, content, mime_type, filename, kind, voice, trusted=True)["media_id"]
 		mime = wm.normalize_mime(mime_type)
@@ -801,7 +763,8 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 				usage["run_id"] = run_id or self._run_id
 			if solution or self._solution:
 				usage["solution"] = solution or self._solution
-			result = bridge.send_template(
+			result = _via_bridge(
+				bridge.send_template,
 				self._account, to, template_name, params, header_params=header_arg,
 				trusted=trusted, language_code=language_code, button_params=list(button_params or []),
 				gateway_name=self._gateway_name or None, **usage,
@@ -826,7 +789,11 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 			policy.record_template_outreach(self._gateway_name, to)
 		return delivery
 
+	def _bridge_delivery(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> OutboundDelivery:
+		return _delivery_from_bridge(_via_bridge(fn, *args, gateway_name=self._gateway_name or None, **kwargs))
+
 	def _graph_send(self, data: dict[str, Any]) -> OutboundDelivery:
+		pre_send.check_graph(self._gateway_name, data)
 		refusal = account_events_mod.send_refusal(self._phone_number_id)
 		if refusal:
 			raise WhatsAppSendError(refusal["message"], {"kind": "gateway_disconnected", "retryable": False, "message": refusal["message"]})

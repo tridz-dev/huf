@@ -425,5 +425,48 @@ class TestDispatchAndMirror(unittest.TestCase):
 		self.assertEqual(wm.mirror_summary(wm.build_cta_url_payload(TO, "Go now", "go", "https://a.example")[0]), ("interactive", "Go now"))
 
 
+def _vp8x(w, h):
+	return b"RIFF\x00\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00\x00\x00\x00\x00" + (w - 1).to_bytes(3, "little") + (h - 1).to_bytes(3, "little") + b"\x00" * 8
+
+
+def _vp8(w, h):
+	return b"RIFF\x00\x00\x00\x00WEBPVP8 \x00\x00\x00\x00\x00\x00\x00\x9d\x01\x2a" + w.to_bytes(2, "little") + h.to_bytes(2, "little") + b"\x00" * 4
+
+
+def _vp8l(w, h):
+	bits = (w - 1) | ((h - 1) << 14)
+	return b"RIFF\x00\x00\x00\x00WEBPVP8L\x00\x00\x00\x00\x2f" + bits.to_bytes(4, "little") + b"\x00" * 8
+
+
+class TestStickerDimensions(unittest.TestCase):
+	"""BUG-A: a sticker that is not 512x512 is refused before any Graph call (Meta answers 131053)."""
+
+	def test_header_parsers(self):
+		self.assertEqual(wm.webp_dimensions(_vp8x(512, 512)), (512, 512))
+		self.assertEqual(wm.webp_dimensions(_vp8(256, 256)), (256, 256))
+		self.assertEqual(wm.webp_dimensions(_vp8l(512, 600)), (512, 600))
+		self.assertIsNone(wm.webp_dimensions(b"not a webp"))
+
+	def test_256_sticker_is_rejected_for_every_webp_flavour(self):
+		for head in (_vp8x(256, 256), _vp8(256, 256), _vp8l(256, 256)):
+			self.assertEqual(codes(wm.validate_media_file("sticker", "image/webp", 20 * 1024, head)), ["invalid_dimensions"])
+
+	def test_larger_and_non_square_are_rejected(self):
+		for head in (_vp8(1024, 1024), _vp8x(512, 256)):
+			self.assertEqual(codes(wm.validate_media_file("sticker", "image/webp", 20 * 1024, head)), ["invalid_dimensions"])
+
+	def test_512_sticker_passes(self):
+		for head in (_vp8x(512, 512), _vp8(512, 512), _vp8l(512, 512)):
+			self.assertEqual(wm.validate_media_file("sticker", "image/webp", 20 * 1024, head), [])
+
+	def test_upload_validation_reports_dimensions(self):
+		kind, errors = wm.validate_upload("image/webp", _vp8(256, 256) + b"\x00" * 100, "sticker")
+		self.assertEqual((kind, codes(errors)), ("sticker", ["invalid_dimensions"]))
+		self.assertIn("512x512", errors[0]["message"])
+
+	def test_other_kinds_ignore_dimensions(self):
+		self.assertEqual(wm.validate_media_file("image", "image/png", 1024, _vp8(256, 256)), [])
+
+
 if __name__ == "__main__":
 	unittest.main()

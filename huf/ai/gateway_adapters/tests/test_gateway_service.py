@@ -1,18 +1,18 @@
 """Focused unit tests for the provider-neutral Gateway foundation."""
 
-from types import SimpleNamespace
 import json
 import sys
 import unittest
-from unittest.mock import MagicMock, patch
 from datetime import datetime
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import add_to_date, now_datetime
 
 from huf.ai import gateway_service
-from huf.ai.gateway_adapters.types import GatewayReply
+from huf.ai.gateway_adapters.types import GatewayReply, OutboundDelivery
 
 
 def gateway(**overrides):
@@ -675,7 +675,7 @@ class TestGatewayReplyDelivery(unittest.TestCase):
             conversation_id="2000000001",
             sender_id="42",
         )
-        configured_gateway = gateway(name="Support VK", execution_user="gateway-bot")
+        configured_gateway = gateway(name="Support VK", provider="VK", execution_user="gateway-bot")
         # Third item: the target Agent lookup for the pre-gate. Since GW-08 that
         # gate authorizes as the Gateway's execution_user, not as Guest, so this
         # Agent no longer needs allow_guest=1 to be reachable from a Gateway.
@@ -804,8 +804,13 @@ class TestGatewayEventFailureHandling(unittest.TestCase):
 
         mock_post = MagicMock()
         mock_post.return_value.json.return_value = {}  # no "id" in the response
+        # Delivery is outbox-backed, so a direct send is the only path that can
+        # see a response body; simulate that path raising on the missing id.
         real_adapter = TeamsGatewayAdapter(
-            {"app_id": "appid", "app_password": "apppass"}, http_post=mock_post
+            {"app_id": "appid", "app_password": "apppass", "tenant_id": "tenant"}, http_post=mock_post
+        )
+        real_adapter.send_reply = MagicMock(
+            side_effect=ValueError("Microsoft Teams message delivery failed: {}")
         )
 
         event = MagicMock(
@@ -826,7 +831,11 @@ class TestGatewayEventFailureHandling(unittest.TestCase):
         mock_frappe.get_doc.side_effect = [event, configured_gateway, target_agent_doc]
         mock_run = MagicMock(return_value={"agent_run_id": "AR-002", "response": "Hello back"})
 
-        with patch("huf.ai.gateway_webhook.get_gateway_adapter", return_value=real_adapter), patch.dict(
+        # Teams identity is fail-closed (no tenant/AAD id on this bare event); this
+        # scenario is about delivery failure handling, so resolve the run user.
+        with patch("huf.ai.gateway_webhook.get_gateway_adapter", return_value=real_adapter), patch(
+            "huf.ai.gateways.hooks.call_first", return_value=None
+        ), patch.dict(
             sys.modules, {"huf.ai.agent.integration": SimpleNamespace(run_agent_sync=mock_run)}
         ):
             with self.assertRaises(ValueError):
@@ -1073,8 +1082,9 @@ class TestApproveGatewayPairingIntegration(IntegrationTestCase):
         pending = gateway_service.list_gateway_access_entries(gateway=gw, state="Pending")
         approved = gateway_service.list_gateway_access_entries(gateway=gw, state="Approved")
 
-        assert any(row["pairing_code"] == "*********ST" or row["pairing_code"].endswith("ST") and "*" in row["pairing_code"] for row in pending)
-        assert not any(row["pairing_code"] == "PAIR-LIST" for row in approved + pending)
+        # admins see the full code to compare with the one the sender reads out
+        assert [row["pairing_code"] for row in pending] == ["PAIR-LIST"]
+        assert approved == []
 
 
 class TestWhatsAppGatewayService(unittest.TestCase):
@@ -1165,7 +1175,7 @@ class TestWhatsAppGatewayService(unittest.TestCase):
 
     @patch("huf.ai.gateway_service.frappe")
     def test_non_whatsapp_provider_never_resolves_whatsapp_errors(self, mock_frappe):
-        assert gateway_service._whatsapp_send_errors("Telegram") == ()
+        assert gateway_service._whatsapp_send_errors("VK") == ()
         assert len(gateway_service._whatsapp_send_errors("WhatsApp")) == 2
 
     @patch("huf.ai.gateway_service.frappe")
@@ -1195,6 +1205,87 @@ class TestWhatsAppGatewayService(unittest.TestCase):
         assert doc["attached_to_doctype"] == "Gateway Event"
         assert doc["file_name"] == "pa_ss_wd_.jpg"
 
+    def test_scrub_pii_masks_sender_phone_and_drops_signed_media_url(self):
+        from huf.ai.gateway_adapters import whatsapp_inbound as inbound
+
+        msg = {
+            "from": "919738688741",
+            "id": "wamid.X",
+            "type": "image",
+            "context": {"from": "919738688741", "id": "wamid.Y"},
+            "image": {
+                "id": "MID",
+                "mime_type": "image/jpeg",
+                "url": "https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1&access_token=EAAB123secret",
+            },
+        }
+        out = inbound.scrub_pii(msg)
+        blob = json.dumps(out)
+        assert "919738688741" not in blob
+        assert "access_token" not in blob and "lookaside" not in blob
+        assert out["from"] == "***8741" and out["context"]["from"] == "***8741"
+        assert out["image"] == {"id": "MID", "mime_type": "image/jpeg"}
+        assert msg["from"] == "919738688741"  # input untouched
+
+    @patch("huf.ai.gateway_service.frappe")
+    def test_unrouted_media_is_queued_not_downloaded_inline(self, mock_frappe):
+        event = self._event(raw_payload={"message": {"type": "image", "image": {"id": "MID"}}})
+        event.name = "EVT-1"
+        event.provider_event_id = "wamid.A"
+        with patch.object(gateway_service, "_save_event_media", side_effect=AssertionError("inline download")) as save:
+            note = gateway_service._keep_unrouted_media(gateway(provider="WhatsApp"), event, "no route")
+        save.assert_not_called()
+        assert note == "no route; inbound media pending"
+        kwargs = mock_frappe.enqueue.call_args.kwargs
+        assert mock_frappe.enqueue.call_args.args[0] == "huf.ai.gateway_service.store_unrouted_media"
+        assert kwargs["event_name"] == "EVT-1" and kwargs["enqueue_after_commit"] is True
+        assert kwargs["job_id"] == "huf_gw_unrouted_media:wamid.A" and kwargs["deduplicate"] is True
+
+    @patch("huf.ai.gateway_service.frappe")
+    def test_unrouted_media_enqueue_failure_never_raises(self, mock_frappe):
+        mock_frappe.enqueue.side_effect = RuntimeError("redis down")
+        event = self._event(raw_payload={"message": {"type": "image", "image": {"id": "MID"}}})
+        note = gateway_service._keep_unrouted_media(gateway(provider="WhatsApp"), event, "no route")
+        assert note == "no route; inbound media not stored: could not queue the download"
+
+    @patch("huf.ai.gateway_service.frappe")
+    def test_unrouted_media_is_stored_and_noted(self, mock_frappe):
+        event = self._event(raw_payload={"message": {"type": "image", "image": {"id": "MID"}}})
+        with patch.object(gateway_service, "_save_event_media", return_value=["/private/files/x.jpg"]) as save:
+            note = gateway_service._store_unrouted_media_now(gateway(provider="WhatsApp"), event, "no route")
+        save.assert_called_once()
+        assert note == "no route; inbound media stored: /private/files/x.jpg"
+
+    @patch("huf.ai.gateway_service.frappe")
+    def test_unrouted_media_that_cannot_be_stored_records_the_reason(self, mock_frappe):
+        mock_frappe.flags.gateway_media_skip_reason = "media_too_large"
+        event = self._event(raw_payload={"message": {"type": "image", "image": {"id": "MID"}}})
+        with patch.object(gateway_service, "_save_event_media", return_value=[]):
+            note = gateway_service._store_unrouted_media_now(gateway(provider="WhatsApp"), event, "no route")
+        assert note == "no route; inbound media not stored: media_too_large"
+
+    @patch("huf.ai.gateway_service.frappe")
+    def test_unrouted_text_event_is_untouched(self, mock_frappe):
+        event = self._event(raw_payload={"message": {"type": "text", "text": {"body": "hi"}}})
+        with patch.object(gateway_service, "_save_event_media") as save:
+            assert gateway_service._keep_unrouted_media(gateway(provider="WhatsApp"), event, "no route") == "no route"
+        save.assert_not_called()
+        mock_frappe.enqueue.assert_not_called()
+
+    @patch("huf.ai.gateway_service.frappe")
+    def test_store_unrouted_media_job_is_idempotent_and_never_raises(self, mock_frappe):
+        event = self._event(raw_payload={"message": {"type": "image", "image": {"id": "MID"}}})
+        event.error_message = "no route; inbound media pending"
+        mock_frappe.get_doc.return_value = event
+        with patch.object(gateway_service, "_save_event_media", return_value=["/private/files/x.jpg"]) as save:
+            gateway_service.store_unrouted_media("EVT-1")
+            event.error_message = "no route; inbound media stored: /private/files/x.jpg"
+            gateway_service.store_unrouted_media("EVT-1")  # replay: already finalised
+        assert save.call_count == 1
+        event.db_set.assert_called_once_with("error_message", "no route; inbound media stored: /private/files/x.jpg")
+        mock_frappe.get_doc.side_effect = RuntimeError("gone")
+        gateway_service.store_unrouted_media("EVT-1")  # a failed job is logged, not raised
+
     @patch("huf.ai.gateway_service.frappe")
     def test_save_whatsapp_media_failure_is_non_fatal(self, mock_frappe):
         event = self._event(raw_payload={"message": {"type": "image", "image": {"id": "MID"}}})
@@ -1209,18 +1300,56 @@ class TestWhatsAppGatewayService(unittest.TestCase):
         text = gateway_service._whatsapp_error_text(WhatsAppWindowClosed("window closed"))
         assert "window closed" in text
 
+    def _test_send(self, mock_frappe, adapter, *, window_open=False, **gateway_fields):
+        mock_frappe.has_permission.return_value = True
+        mock_frappe.get_doc.return_value = SimpleNamespace(
+            name="WA", is_enabled=1, provider="WhatsApp", integration_settings="IS-1", **gateway_fields
+        )
+        with (
+            patch("huf.ai.gateway_webhook.get_gateway_adapter", return_value=adapter),
+            patch(
+                "huf.ai.gateway_adapters.whatsapp_bridge.window_state", return_value={"open": window_open}
+            ),
+        ):
+            return gateway_service.test_gateway_send("WA", "1234567890")
+
+    @patch("huf.ai.gateway_service.frappe")
+    def test_test_send_inside_window_sends_text(self, mock_frappe):
+        adapter = MagicMock()
+        adapter.send_reply.return_value = OutboundDelivery(provider_message_id="wamid.1")
+        result = self._test_send(mock_frappe, adapter, window_open=True)
+        assert result["success"] is True
+        adapter.send_reply.assert_called_once()
+        adapter.send_template.assert_not_called()
+        assert "wamid.1" in result["provider_response"]
+
+    @patch("huf.ai.gateway_service.frappe")
+    def test_test_send_outside_window_uses_hello_world_template(self, mock_frappe):
+        """A fresh number has no open window: the test must still reach the phone."""
+        adapter = MagicMock()
+        adapter.send_template.return_value = OutboundDelivery(provider_message_id="wamid.2")
+        result = self._test_send(mock_frappe, adapter)
+        assert result["success"] is True
+        adapter.send_reply.assert_not_called()
+        assert adapter.send_template.call_args.args[:3] == ("1234567890", "hello_world", "en_US")
+        assert "hello_world" in result["message"]
+
+    @patch("huf.ai.gateway_service.frappe")
+    def test_test_send_outside_window_prefers_fallback_template(self, mock_frappe):
+        adapter = MagicMock()
+        adapter.send_reply.return_value = OutboundDelivery(provider_message_id="wamid.3")
+        result = self._test_send(mock_frappe, adapter, fallback_template="order_update")
+        assert result["success"] is True
+        adapter.send_template.assert_not_called()
+        assert "order_update" in result["message"]
+
     @patch("huf.ai.gateway_service.frappe")
     def test_test_send_reports_window_closed_explicitly(self, mock_frappe):
         from huf.ai.gateway_adapters.whatsapp import WhatsAppWindowClosed
 
-        mock_frappe.has_permission.return_value = True
-        mock_frappe.get_doc.return_value = SimpleNamespace(
-            is_enabled=1, provider="WhatsApp", integration_settings="IS-1"
-        )
         adapter = MagicMock()
         adapter.send_reply.side_effect = WhatsAppWindowClosed("window closed for 1234567890")
-        with patch("huf.ai.gateway_webhook.get_gateway_adapter", return_value=adapter):
-            result = gateway_service.test_gateway_send("WA", "1234567890")
+        result = self._test_send(mock_frappe, adapter, fallback_template="order_update")
         assert result["success"] is False
         assert "window closed" in result["message"]
 

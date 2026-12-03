@@ -19,6 +19,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import time
+
 import frappe
 
 CONNECTED, DEGRADED, DISCONNECTED = "Connected", "Degraded", "Disconnected"
@@ -66,6 +68,8 @@ def is_relevant(field: str, value: Any) -> bool:
 	"""Whether the adapter should hand this change to the account handler (else it is just ignored)."""
 	if field == "account_update":
 		return classify_account_update(value) is not None
+	if field == "phone_number_quality_update":
+		return isinstance(value, dict)
 	return field == "user_preferences" and isinstance(value, dict)
 
 
@@ -112,9 +116,16 @@ def apply_account_event(event: dict, gateway: str) -> list[str]:
 	waba_id = str(event.get("waba_id") or "").strip()
 	phone_id = str(event.get("phone_id") or "").strip()
 	value = {k: v for k, v in event.items() if k not in ("field", "waba_id", "phone_id")}
-	if not gateway or field not in ("account_update", "user_preferences"):
+	if not gateway or field not in ("account_update", "user_preferences", "phone_number_quality_update"):
 		return []
 	own = _gateway_identity(gateway)
+	if field == "phone_number_quality_update":
+		# no phone metadata in this payload: routed by the WABA id like account_update (F10)
+		if not waba_id or waba_id != own.get("waba_id"):
+			return []
+		from huf.ai.whatsapp import whatsapp_phone_health
+
+		return [gateway] if whatsapp_phone_health.apply_quality_update(value, gateway) else []
 	if field == "account_update":
 		verdict = classify_account_update(value)
 		if not verdict or not waba_id or waba_id != own.get("waba_id"):
@@ -204,14 +215,29 @@ def _meta_ts(value: Any) -> int | None:
 	return ts if ts > 0 else None
 
 
-def _insert_consent(gateway: str, sender: str, category: str, value: str, detail: str = "", timestamp: Any = None) -> bool:
-	"""Insert one consent row; False when Meta's (gateway, sender, category, value, timestamp) was already stored."""
+def _insert_consent(
+	gateway: str,
+	sender: str,
+	category: str,
+	value: str,
+	detail: str = "",
+	timestamp: Any = None,
+	source: str = "user_preferences",
+	attested_by: str | None = None,
+	attestation_note: str | None = None,
+) -> bool:
+	"""Insert one consent row; False when Meta's (gateway, sender, category, value, timestamp) was already stored.
+
+	``source`` says where the opt-in came from (``Gateway Consent.source``). ``attested_by``/``attestation_note``
+	are set for import and API captures only.
+	"""
 	meta_ts = _meta_ts(timestamp)
 	if meta_ts is not None and frappe.db.exists(
 		"Gateway Consent",
 		{"gateway": gateway, "sender_id": sender, "category": category, "value": value, "meta_timestamp": meta_ts},
 	):
 		return False
+	now = frappe.utils.now_datetime()
 	frappe.get_doc(
 		{
 			"doctype": "Gateway Consent",
@@ -219,13 +245,28 @@ def _insert_consent(gateway: str, sender: str, category: str, value: str, detail
 			"sender_id": sender,
 			"category": category,
 			"value": value,
+			"source": source,
 			"detail": (detail or "")[:500],
-			"changed_at": frappe.utils.now_datetime(),
-			# Meta's event time orders rows; a missing one falls back to receipt time
-			"meta_timestamp": meta_ts or int(frappe.utils.now_datetime().timestamp()),
+			"attested_by": attested_by,
+			"attestation_note": (attestation_note or "").strip()[:500] or None,
+			"captured_at": now,
+			"changed_at": now,
+			# Meta's event time (UTC epoch) orders rows; a missing one falls back to receipt time as a UTC epoch
+			# (now_datetime() is naive site-tz, so its .timestamp() would be skewed by the site offset)
+			"meta_timestamp": meta_ts or int(time.time()),
 		}
 	).insert(ignore_permissions=True)
 	return True
+
+
+def _skip_broadcast_rows(gateway: str, sender: str) -> None:
+	"""A marketing stop skips that contact's pending broadcast rows. Never raises."""
+	try:
+		from huf.ai.whatsapp.broadcast import status as broadcast_status
+
+		broadcast_status.apply_user_stop(gateway, sender)
+	except Exception:
+		frappe.log_error(title="WhatsApp broadcast user-stop failed", message=frappe.get_traceback())
 
 
 def record_user_preferences(gateway: str, items: Any) -> int:
@@ -239,6 +280,8 @@ def record_user_preferences(gateway: str, items: Any) -> int:
 			if sender:
 				if _insert_consent(gateway, sender, MARKETING, item["value"], str(item.get("detail") or ""), item.get("timestamp")):
 					count += 1
+				if item["value"] == "stop":
+					_skip_broadcast_rows(gateway, sender)
 	return count
 
 
@@ -259,3 +302,16 @@ def is_marketing_allowed(gateway: str, sender: Any) -> bool:
 	if not key:
 		return True
 	return _latest_consent(gateway, key, MARKETING) != "stop"
+
+
+def record_inbound_opt_in(gateway: str, sender: Any) -> bool:
+	"""Record the inbound opt-in: the contact sent START after a STOP (the existing opt-in keyword).
+
+	Provenance only: a Meta marketing ``stop`` is never overridden by a keyword, so nothing is written when the
+	latest marketing preference is ``stop``. Returns True when a row was added. The caller decides when START
+	counts (today: only from a sender in the opted-out state).
+	"""
+	key = _norm_sender(sender)
+	if not gateway or not key or _latest_consent(gateway, key, MARKETING) == "stop":
+		return False
+	return _insert_consent(gateway, key, MARKETING, "resume", "inbound START keyword", source="inbound")

@@ -1,3 +1,4 @@
+import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { type ColumnDef } from '@tanstack/react-table';
@@ -55,6 +56,8 @@ import type { IntegrationSettingsDoc } from '@/types/integration.types';
 import { formatTimeAgo } from '@/utils/time';
 import { gatewayErrorText } from '@/utils/gatewayErrorCopy';
 import { getGatewayReadiness } from '@/utils/gatewayReadiness';
+import { defaultDirectPolicy } from '@/components/gateway/directPolicy';
+import { DirectPolicyField } from '@/components/gateway/DirectPolicyField';
 import { getGatewayWebhookUrl } from '@/utils/gatewayWebhook';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import {
@@ -93,6 +96,7 @@ const providerNames: Record<GatewayProvider, string> = {
   Email: 'Shared Email Inbox',
   'Google Chat': 'Google Workspace Chat',
   'Microsoft Teams': 'MS Teams Channel',
+  SMS: 'SMS Number',
 };
 
 const uiProviders: GatewayProvider[] = [
@@ -102,8 +106,7 @@ const uiProviders: GatewayProvider[] = [
   'Telegram',
   'Slack',
   'Email',
-  'Google Chat',
-  'Microsoft Teams',
+  'Google Chat', 'Microsoft Teams', 'SMS',
 ];
 
 // Interim mitigation (Phase 5, "G1-G6: Google Chat finish path"): Google Chat's
@@ -143,6 +146,7 @@ export default function GatewaysPage() {
 
   // Draft Creation State
   const [showSetup, setShowSetup] = useState(false);
+  const access = useResourceAccess('gateway');
   const [creating, setCreating] = useState(false);
   const [gatewayName, setGatewayName] = useState('');
   const [provider, setProvider] = useState<GatewayProvider>('WhatsApp');
@@ -217,14 +221,14 @@ export default function GatewaysPage() {
   }
 
   async function handleRevokeEntry(entry: GatewayAccessEntry) {
-    if (!confirm(`Revoke the pairing request from ${entry.display_label || entry.external_id}?`)) return;
+    if (!confirm(`Decline the request from ${entry.display_label || entry.external_id}? They can ask again after a day.`)) return;
     setRowActionName(entry.name);
     try {
       await revokeGatewayAccessEntry(entry.name);
-      toast.success('Access request revoked.');
+      toast.success('Request declined.');
       setPendingEntries((prev) => prev.filter((e) => e.name !== entry.name));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not revoke this request.');
+      toast.error(err instanceof Error ? err.message : 'Could not decline this request.');
     } finally {
       setRowActionName(null);
     }
@@ -291,7 +295,7 @@ export default function GatewaysPage() {
                 disabled={busy}
                 onClick={() => handleRevokeEntry(entry)}
               >
-                <Trash2 className="mr-1 h-3.5 w-3.5" /> Revoke
+                <Trash2 className="mr-1 h-3.5 w-3.5" /> Decline
               </Button>
             </div>
           );
@@ -326,6 +330,11 @@ export default function GatewaysPage() {
   async function handleCreateGateway(event: FormEvent) {
     event.preventDefault();
     if (!gatewayName.trim()) return;
+    // WhatsApp numbers are connected through the Channels setup flow, not a bare gateway draft.
+    if (provider === 'WhatsApp') {
+      navigate('/channels/whatsapp/setup');
+      return;
+    }
     setCreating(true);
     setError('');
     try {
@@ -343,7 +352,7 @@ export default function GatewaysPage() {
         // permanently empty Pending access tab. 'Pairing' is safe and self-explaining out of
         // the box: the sender gets a code, the admin gets a request to approve. This also
         // matches setup_gateway()'s own default on the backend.
-        direct_policy: 'Pairing',
+        direct_policy: defaultDirectPolicy(provider),
         execution_user: user?.name,
       })) as GatewayDoc;
       setGateways((current) => [created, ...current]);
@@ -555,6 +564,7 @@ export default function GatewaysPage() {
           <h2 className="font-semibold text-base text-ink">Active Gateways</h2>
           <p className="text-xs text-steel">Configure routing targets, access control, and webhooks in real time.</p>
         </div>
+        {access.canCreate && (
         <Button size="sm" onClick={() => setShowSetup((v) => !v)}>
           {showSetup ? (
             <>
@@ -566,10 +576,11 @@ export default function GatewaysPage() {
             </>
           )}
         </Button>
+        )}
       </div>
 
       {/* Quick Add Form */}
-      {showSetup && (
+      {showSetup && access.canCreate && (
         <form
           className="mb-6 rounded-xl border border-primary/30 bg-panel p-5 shadow-sm"
           onSubmit={handleCreateGateway}
@@ -623,7 +634,7 @@ export default function GatewaysPage() {
             icon={Network}
             title="No gateways"
             description="Connect WhatsApp, Messenger, Instagram, Telegram, or Slack to let people message your agents."
-            action={{ label: 'Add gateway', onClick: () => setShowSetup(true) }}
+            action={access.canCreate ? { label: 'Add gateway', onClick: () => setShowSetup(true) } : undefined}
           />
         }
         renderItem={(gateway) => {
@@ -670,7 +681,16 @@ export default function GatewaysPage() {
                       {
                         icon: MessageSquare,
                         label: 'Manage WhatsApp',
-                        onClick: () => navigate(`/whatsapp?gateway=${encodeURIComponent(gateway.name)}`),
+                        onClick: () => navigate(`/channels/whatsapp/n/${encodeURIComponent(gateway.name)}/home`),
+                      },
+                    ]
+                  : []),
+                ...(gateway.provider === 'Telegram'
+                  ? [
+                      {
+                        icon: MessageSquare,
+                        label: 'Manage Telegram',
+                        onClick: () => navigate(`/telegram?gateway=${encodeURIComponent(gateway.name)}`),
                       },
                     ]
                   : []),
@@ -844,7 +864,7 @@ export default function GatewaysPage() {
                         onValueChange={(v) =>
                           setEditingGateway({
                             ...editingGateway,
-                            default_target_type: (v === '__none' ? '' : v) as any,
+                            default_target_type: (v === '__none' ? '' : v) as GatewayDoc['default_target_type'],
                           })
                         }
                       >
@@ -919,28 +939,11 @@ export default function GatewaysPage() {
               </div>
 
               {/* Direct Access Policy */}
-              <Field label="Direct message security policy">
-                {({ id }) => (
-                  <Select
-                    value={editingGateway.direct_policy || 'Allow list'}
-                    onValueChange={(v) =>
-                      setEditingGateway({
-                        ...editingGateway,
-                        direct_policy: v as GatewayPolicy,
-                      })
-                    }
-                  >
-                    <SelectTrigger id={id}>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Allow list">Allow list — Require approved Gateway Access Entry</SelectItem>
-                      <SelectItem value="Pairing">Pairing — require pairing request approval</SelectItem>
-                      <SelectItem value="Disabled">Disabled — reject direct messages</SelectItem>
-                    </SelectContent>
-                  </Select>
-                )}
-              </Field>
+              <DirectPolicyField
+                provider={editingGateway.provider}
+                value={editingGateway.direct_policy}
+                onChange={(direct_policy) => setEditingGateway({ ...editingGateway, direct_policy })}
+              />
 
               {/* GW-18: room/group-chat admission policy */}
               <div className="grid gap-3 rounded-lg border border-line bg-paper p-4">
@@ -1027,6 +1030,7 @@ export default function GatewaysPage() {
 
             {/* Footer Controls */}
             <div className="flex items-center justify-between border-t border-line pt-4">
+              {access.canDelete ? (
               <Button
                 variant="destructive"
                 size="sm"
@@ -1034,6 +1038,7 @@ export default function GatewaysPage() {
               >
                 <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Delete Gateway
               </Button>
+              ) : <span />}
 
               <div className="flex items-center gap-2">
                 <Button variant="outline" size="sm" onClick={() => setEditingGateway(null)}>

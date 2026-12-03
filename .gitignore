@@ -8,6 +8,7 @@ __pycache__
 **/yarn.lock
 
 huf/public/frontend
+huf/public/embed
 huf/public/docs
 huf/www/huf.html
 huf/www/chat.html
@@ -46,3 +47,6 @@ dist/
 SWARM_STATE*.md
 OPUS_REVIEW*.md
 live.env
+
+# Mocked site paths written by unit tests running under a stubbed frappe
+/MagicMock/
