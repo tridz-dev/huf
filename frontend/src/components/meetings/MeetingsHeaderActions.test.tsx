@@ -62,8 +62,8 @@ describe('Meetings header actions', () => {
       rejectStart = reject;
     }));
     render(<MemoryRouter><MeetingStartProvider><MeetingsHeaderActions /><MeetingsPage /></MeetingStartProvider></MemoryRouter>);
-    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Quick start', exact: true })).toHaveLength(2));
-    const [header, empty] = screen.getAllByRole('button', { name: 'Quick start', exact: true });
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Quick start$/ })).toHaveLength(2));
+    const [header, empty] = screen.getAllByRole('button', { name: /^Quick start$/ });
     fireEvent.click(empty);
     expect((header as HTMLButtonElement).disabled).toBe(true);
     expect((empty as HTMLButtonElement).disabled).toBe(true);
