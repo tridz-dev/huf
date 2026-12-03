@@ -219,20 +219,20 @@ export function AddContentDialog({
       if (tab === 'upload') {
         const patch = (id: string, change: Partial<StagedFile>) =>
           setStaged((list) => list.map((x) => (x.id === id ? { ...x, ...change } : x)));
-        const uploads: Array<{ file: string; client_filename: string }> = [];
+        const names: string[] = [];
         let failedCount = 0;
         // Upload each file on its own: one failure must not lose the others, and a
         // retry only re-sends files that have not uploaded yet.
         for (const s of accepted) {
           if (s.uploaded) {
-            uploads.push({ file: s.uploaded, client_filename: s.file.name });
+            names.push(s.uploaded);
             continue;
           }
           patch(s.id, { progress: 0, failed: undefined });
           try {
             const name = await uploadPrivate(s.file, (pct) => patch(s.id, { progress: pct }));
             patch(s.id, { progress: 100, uploaded: name });
-            uploads.push({ file: name, client_filename: s.file.name });
+            names.push(name);
           } catch (err) {
             failedCount += 1;
             patch(s.id, { progress: undefined, failed: friendlyUploadError(err), detail: uploadErrorDetail(err) });
@@ -247,10 +247,10 @@ export function AddContentDialog({
         }
         if (accepted.length === 1 && isZip(accepted[0].file)) {
           kind = 'Zip';
-          config = { file: uploads[0].file };
+          config = { file: names[0] };
         } else {
           kind = 'Upload';
-          config = { files: uploads };
+          config = { files: names };
         }
       } else if (tab === 'directory') {
         kind = 'Directory';
