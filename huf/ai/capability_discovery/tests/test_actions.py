@@ -1,7 +1,9 @@
 """Unit tests for huf.ai.capability_discovery.actions (action capability discovery)."""
 
 import json
-from unittest.mock import patch
+import os
+import tempfile
+from unittest.mock import MagicMock, patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
@@ -46,7 +48,13 @@ class TestCapabilityActions(IntegrationTestCase):
             "params": json.dumps({"type": "object", "properties": {}}),
         }
         fields.update(overrides)
-        doc = frappe.get_doc(fields).insert(ignore_permissions=True)
+        # App Provided rows are only accepted for paths a huf_tools hook declares; the
+        # fixture path is synthetic, so declare it for the duration of the insert.
+        with patch(
+            "huf.huf.doctype.agent_tool_function.agent_tool_function.get_hook_declared_function_paths",
+            return_value={fields["function_path"]},
+        ):
+            doc = frappe.get_doc(fields).insert(ignore_permissions=True)
         self._tool_names.append(doc.name)
         return doc
 
@@ -170,7 +178,7 @@ class TestZeroConfigDiscovery(IntegrationTestCase):
         # to prove huf.ai.capability_discovery.api.search_app_actions has NO huf_tools declaration
         # (i.e. declared_actions_for_app / huf_tools scanning alone would never surface it),
         # so its presence below proves the new zero-config discovery path is doing real work.
-        from huf.ai.tool_registry import _normalize_hook_tools
+        from huf.ai.tools.registry import _normalize_hook_tools
 
         declared_paths = set()
         for hook_entry in frappe.get_hooks("huf_tools", app_name=REAL_APP) or []:
@@ -217,3 +225,73 @@ class TestZeroConfigDiscovery(IntegrationTestCase):
         self.assertEqual(descriptor["id"], capability_id)
         self.assertEqual(descriptor["function_path"], target_function_path)
         self.assertEqual(descriptor["source_type"], "framework_discovered")
+
+
+_REAL_WALK = os.walk
+
+
+class TestCapabilityDiscoveryDeterminism(IntegrationTestCase):
+    """Regression: os.walk order is filesystem dependent and the old limit=200 truncated the stream."""
+
+    def _make_tree(self, root, count):
+        # Created in reverse alphabetical order on purpose (unsorted creation order).
+        names = [f"mod_{i:03d}" for i in range(count)]
+        for name in reversed(names):
+            pkg = os.path.join(root, "fakeapp", name)
+            os.makedirs(pkg)
+            with open(os.path.join(pkg, "z_api.py"), "w") as f:
+                f.write("")
+            with open(os.path.join(pkg, "api.py"), "w") as f:
+                f.write("")
+        return names
+
+    def _reversed_walk(self, path):
+        # Simulates the worst-case filesystem order: reverse of sorted, at every level.
+        for dirpath, dirs, files in _REAL_WALK(path):
+            dirs.reverse()
+            files.reverse()
+            yield dirpath, dirs, files
+
+    def test_api_module_paths_sorted_regardless_of_walk_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._make_tree(tmp, 5)
+            app_path = os.path.join(tmp, "fakeapp")
+            with (
+                patch("huf.ai.capability_discovery.actions.frappe.get_installed_apps", return_value=["fakeapp"]),
+                patch("huf.ai.capability_discovery.actions.frappe.get_app_path", return_value=app_path),
+                patch("huf.ai.capability_discovery.actions.os.walk", self._reversed_walk),
+            ):
+                paths = list(_iter_app_api_module_paths("fakeapp"))
+        self.assertEqual(paths, sorted(paths))
+        self.assertEqual(len(paths), 10)
+
+    def test_discovery_covers_more_than_200_candidates_and_is_stable(self):
+        candidates = [f"fakeapp.m{i:04d}.api.fn" for i in range(300)]
+        with (
+            patch("huf.ai.capability_discovery.actions._iter_discoverable_function_paths", return_value=iter(candidates)),
+            patch(
+                "huf.ai.capability_discovery.actions.get_function_metadata",
+                return_value={"function_name": "fn", "parameters": []},
+            ),
+        ):
+            found = discover_whitelisted_actions_for_app("fakeapp")
+        self.assertEqual(len(found), 300)
+
+    def test_truncation_keeps_first_candidates_and_warns(self):
+        candidates = [f"fakeapp.m{i:04d}.api.fn" for i in range(10)]
+        logger = MagicMock()
+        with (
+            patch("huf.ai.capability_discovery.actions._iter_discoverable_function_paths", return_value=iter(candidates)),
+            patch(
+                "huf.ai.capability_discovery.actions.get_function_metadata",
+                return_value={"function_name": "fn", "parameters": []},
+            ),
+            patch("huf.ai.capability_discovery.actions.frappe.logger", return_value=logger),
+        ):
+            found = discover_whitelisted_actions_for_app("fakeapp", limit=4)
+        self.assertEqual([d["function_path"] for d in found], candidates[:4])
+        logger.warning.assert_called()
+
+    def test_search_app_actions_found_in_real_app(self):
+        found = {d["function_path"] for d in discover_whitelisted_actions_for_app(REAL_APP)}
+        self.assertIn("huf.ai.capability_discovery.api.search_app_actions", found)

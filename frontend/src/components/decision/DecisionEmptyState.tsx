@@ -75,9 +75,9 @@ export function DecisionEmptyState({
   return (
     <div className={cn('flex flex-col items-center justify-center text-center p-10', className)}>
       {Icon && <Icon className="h-[22px] w-[22px] text-steel-soft" />}
-      {title && <h3 className="text-[15px] font-medium text-ink mt-3">{title}</h3>}
+      {title && <h3 className="text-body-text font-medium text-ink mt-3">{title}</h3>}
       {description && (
-        <p className="font-body text-[13px] text-steel mt-1 max-w-[30ch] text-pretty">
+        <p className="font-body text-ui-text text-steel mt-1 max-w-[30ch] text-pretty">
           {description}
         </p>
       )}
@@ -90,7 +90,7 @@ export function DecisionEmptyState({
         <Button
           variant={action ? 'link' : 'outline'}
           size="sm"
-          className={cn('mt-1 h-auto p-0 text-[12px]', !action && 'mt-5')}
+          className={cn('mt-1 h-auto p-0 text-micro', !action && 'mt-5')}
           onClick={secondaryAction.onClick}
         >
           {secondaryAction.label}

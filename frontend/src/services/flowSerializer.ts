@@ -4,6 +4,8 @@
  *
  * Every save/load must go through serializeFlow / deserializeFlow.
  *
+ * v0.4 — Schema-exact: field names follow docs/flow/FIELD_CONTRACT.md; routing
+ *   pointers are recomputed from edges on every save (never stored in canvas config).
  * v0.3 — Migrated to the shared graph-IR shape (huf/ai/graph/graph_ir.schema.json
  *   `$defs/FlowGraph`): nodes carry their own `next`/`on_error` pointers, there is no
  *   top-level `edges` array, and `schema_version` is the literal string "1.0.0". A
@@ -12,208 +14,306 @@
  *   serialize time, and reconstructs it from those pointers at deserialize time. See
  *   huf/huf/doctype/flow_definition/flow_definition.py's `_validate_definition_json`
  *   for the server-side gate this shape now has to satisfy, and
- *   Tracks/safwan-erooth.DeterministicAgent/spec/graph-ir.md for the shape itself.
+ *   the DeterministicAgent workspace track for the shape itself.
  */
 
-import type { Flow, FlowNode, FlowEdge, FlowNodeData, FlowStatus } from '@/types/flow.types';
-import type { BackendFlowGraph, BackendNode, BackendNodeType, BackendContract, BackendEdge } from './flowApi';
+import type {
+    ActionConfig, ActionType, Flow, FlowEdge, FlowEdgeRoute, FlowNode, FlowNodeData, FlowStatus, TriggerConfig,
+} from '@/types/flow.types';
+import type { BackendFlowGraph, BackendNode, BackendNodeType } from './flowApi';
+import { layoutWhenUnplaced } from '../lib/flow/flowLayout';
+import { NODE_TYPE_TO_TRIGGER, REQUIRED_CONFIG_KEYS, TRIGGER_CONFIG_KEYS, TRIGGER_TO_NODE_TYPE, gatewayConfigOut, getDefaultIcon, storedNodeTitle } from './flow/serializerTables';
+import { endOutcomeConfig } from './flow/endOutcome'; import { defaultContract, deriveContract, placeholderFingerprint } from './flow/flowContract';
 
-// ─── Contract defaults ────────────────────────────────────────────────
+export { defaultContract };
 
-/**
- * A permissive, empty-blast-radius default contract. The graph-IR `contract` is
- * required on every graph (input/output schema, applies_when, permission envelope,
- * limits) but the canvas has no way to derive a real permission envelope or I/O schema
- * for a hand-drawn Flow -- that derivation is `huf.ai.graph.permissions.compute_static_envelope`'s
- * job, run server-side against the actual node configs once the tool/agent registry is
- * reachable. This default keeps a freshly drawn Flow schema-valid (empty envelope,
- * generous but finite limits) until a real permission-authoring UI exists; a Flow that
- * needs elevated read/write/http/code permissions still has to have those added to its
- * `contract.permission_envelope` by hand today.
- */
-export function defaultContract(): BackendContract {
-    return {
-        input_schema: { type: 'object' },
-        output_schema: { type: 'object' },
-        applies_when: [],
-        permission_envelope: { read: [], write: [], http: 'none', code: 'none' },
-        limits: {
-            max_nodes: 200,
-            max_rows: 10_000,
-            max_output_bytes: 1_000_000,
-            max_parallel_calls: 4,
-            max_foreach_iterations: 1_000,
-            max_external_calls: 200,
-            max_writes: 100,
-            max_wall_time_ms: 5 * 60 * 1000,
-            fail_closed: true,
-        },
-    };
+// ─── Shared tables ───────────────────────────────────────────────────
+
+/** Canvas action discriminator -> graph-IR node type. */
+export const ACTION_TO_BACKEND_TYPE: Record<ActionType, BackendNodeType> = {
+    'agent-run': 'agent.run',
+    'tool-call': 'tool.call',
+    'router': 'router.llm',
+    'router-decision': 'router.decision',
+    'human.approval': 'human.approval',
+    'condition': 'condition',
+    'foreach': 'foreach',
+    'validate': 'validate',
+    'transform': 'transform',
+    'state-get': 'state.get',
+    'state-set': 'state.set',
+    'state-delete': 'state.delete',
+    'doc-create': 'doc.create',
+    'code-run': 'code.run',
+    'wait': 'wait',
+    'stop': 'stop',
+    'doc-get': 'doc.get',
+    'doc-update': 'doc.update',
+    'flow-call': 'flow.call',
+    'member-set': 'member.set',
+    'send-message': 'send.message',
+    'split': 'split',
+    'parallel': 'parallel',
+};
+
+const PARALLEL_BACKEND_TYPE: BackendNodeType = 'parallel';
+
+const BACKEND_TO_ACTION_TYPE: Record<string, ActionType> = Object.fromEntries(
+    Object.entries(ACTION_TO_BACKEND_TYPE).map(([a, b]) => [b, a as ActionType])
+);
+
+/** Branch number of a body edge, read from its deterministic id (`source:body#<n>->target`). */
+function bodyIndex(edge: FlowEdge): number {
+    const match = /#(\d+)->/.exec(edge.id);
+    return match ? Number(match[1]) : 0;
 }
 
-/**
- * A non-cryptographic, deterministic placeholder fingerprint. The graph-IR schema only
- * checks the *shape* of `fingerprint` (64 lowercase hex chars, graph-ir.md section 7) --
- * it does not itself recompute and compare it against the graph's canonical form, so a
- * stable placeholder is schema-valid. A real content-addressed fingerprint (matching
- * `huf.ai.procedure_versioning.compute_fingerprint`'s algorithm) is intentionally left
- * as backend-computed, not duplicated in the frontend.
- */
-function placeholderFingerprint(seed: string): string {
-    let h1 = 0xdeadbeef;
-    let h2 = 0x41c6ce57;
-    for (let i = 0; i < seed.length; i++) {
-        const ch = seed.charCodeAt(i);
-        h1 = Math.imul(h1 ^ ch, 2654435761);
-        h2 = Math.imul(h2 ^ ch, 1597334677);
-    }
-    h1 = (h1 ^ (h1 >>> 16)) >>> 0;
-    h2 = (h2 ^ (h2 >>> 16)) >>> 0;
-    const hex = (h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0')).repeat(4);
-    return hex.slice(0, 64);
-}
+/** Config keys that are routing pointers: derived from edges, never held in canvas config. */
+const ROUTING_KEYS: Partial<Record<BackendNodeType, string[]>> = {
+    'condition': ['on_true', 'on_false'],
+    'router.llm': ['options'],
+    'router.decision': ['options'],
+    'human.approval': ['approve_next', 'reject_next', 'timeout_next'],
+    'foreach': ['body'],
+    'split': ['options'],
+    // Branches are the step's body edges: recomputed from edges on every save.
+    [PARALLEL_BACKEND_TYPE]: ['branches'],
+    // Hand to a person: its "When time runs out" step is the Timed out connection on the canvas.
+    ['handoff' as BackendNodeType]: ['timeout_next'],
+};
+
+/** Node types with no `next` key at all. */
+const NO_NEXT_TYPES = new Set<string>(['condition', 'router.llm', 'router.decision', 'human.approval', 'output', 'stop', 'split']);
+
+export { FLOW_EDGE_ROUTES, edgeRoute, makeFlowEdgeId, makeFlowEdge } from './flow/edges/flowEdges';
+import type { MakeFlowEdgeOptions } from './flow/edges/flowEdges';
+export type { MakeFlowEdgeOptions };
+import { edgeRoute, makeFlowEdge } from './flow/edges/flowEdges';
 
 // ─── Frontend → Backend ──────────────────────────────────────────────
 
 /**
- * Convert a frontend Flow object into the backend graph JSON.
+ * Convert a frontend Flow object into the backend graph JSON. Output is schema-valid
+ * for any canvas state in which every required field has been filled in; required
+ * routing fields whose edge is missing are omitted (never defaulted to a stale target).
  */
 export function serializeFlow(flow: Flow): BackendFlowGraph {
-    const entryNode = flow.nodes.find(
-        (n) => n.data?.nodeType === 'trigger'
-    );
+    const ids = new Set(flow.nodes.map((n) => n.id));
 
-    // Outgoing edges per source node id, used to derive each node's own next/on_error/
-    // self-routing pointers below -- the graph-IR has no independent edge list.
+    // Outgoing edges per source; dangling edges (missing source/target) are dropped.
     const outgoingBySource = new Map<string, FlowEdge[]>();
     for (const edge of flow.edges) {
+        if (!ids.has(edge.source) || !ids.has(edge.target)) continue;
         const list = outgoingBySource.get(edge.source) ?? [];
         list.push(edge);
         outgoingBySource.set(edge.source, list);
     }
 
+    // `next` target of each node: body/branch chains are followed through it.
+    const nextOf = new Map<string, string>();
+    for (const [source, edges] of outgoingBySource) {
+        const e = edges.find((x) => edgeRoute(x) === 'next');
+        if (e) nextOf.set(source, e.target);
+    }
+
+    const nodes = flow.nodes.map((node) => serializeNode(node, outgoingBySource.get(node.id) ?? [], nextOf));
+    const triggerIds = flow.nodes.filter((n) => n.data?.nodeType === 'trigger').map((n) => n.id);
+
     return {
         schema_version: '1.0.0',
         profile: 'flow',
-        fingerprint: placeholderFingerprint(JSON.stringify(flow.nodes.map((n) => n.id))),
-        entry: entryNode?.id || flow.nodes[0]?.id || '',
-        nodes: flow.nodes.map((node) => serializeNode(node, outgoingBySource.get(node.id) ?? [])),
-        contract: defaultContract(),
+        fingerprint: placeholderFingerprint(JSON.stringify(nodes.map((n) => [n.id, n.type, n.config, n.next, n.on_error]))),
+        entry: triggerIds.length ? triggerIds : flow.nodes[0]?.id ?? '',
+        nodes,
+        ...(flow.errorHandler && ids.has(flow.errorHandler) ? { error_handler: { next: flow.errorHandler } } : {}),
+        contract: deriveContract(nodes),
     };
 }
 
-/** Which routing outcome a React Flow edge represents, read off its own data. */
-function edgeOutcome(edge: FlowEdge): 'always' | 'on_success' | 'on_failure' | 'expression' {
-    const data = edge.data as Record<string, unknown> | undefined;
-    return (data?.edgeType as BackendEdge['type']) || 'always';
+/** Follow `next` from a chain head collecting ids (cycle-safe). */
+function walkChain(head: string, nextOf: Map<string, string>, seen: Set<string>): string[] {
+    const out: string[] = [];
+    let cur: string | undefined = head;
+    while (cur && !seen.has(cur)) {
+        seen.add(cur);
+        out.push(cur);
+        cur = nextOf.get(cur);
+    }
+    return out;
 }
 
-function serializeNode(node: FlowNode, outgoing: FlowEdge[]): BackendNode {
-    const backendType = mapFrontendNodeTypeToBackend(node);
-    const config = extractNodeConfig(node, backendType, outgoing);
+function serializeNode(node: FlowNode, outgoing: FlowEdge[], nextOf: Map<string, string>): BackendNode {
+    const type = mapFrontendNodeTypeToBackend(node);
+    const config = extractNodeConfig(node, type);
+    const byRoute = (route: FlowEdgeRoute) => outgoing.filter((e) => edgeRoute(e) === route);
+    const first = (route: FlowEdgeRoute) => byRoute(route)[0]?.target;
+    const setIf = (key: string, value: unknown) => { if (value !== undefined) config[key] = value; };
 
-    const successEdge = outgoing.find((e) => edgeOutcome(e) !== 'on_failure') ?? outgoing[0];
-    const failureEdge = outgoing.find((e) => edgeOutcome(e) === 'on_failure');
-
-    const base: BackendNode = {
-        id: node.id,
-        type: backendType,
-        config,
-        _position: node.position,
-        _label: node.data?.label,
-        _icon: node.data?.icon,
-    };
-
-    // condition/router.llm/human.approval carry their branch targets inside their own
-    // config (on_true/on_false, options/default, approve_next/reject_next) rather than
-    // a single linear `next` -- see extractNodeConfig. Every other node type routes
-    // through `next` (its "always"/"on_success" outgoing edge, if any).
-    if (backendType !== 'condition' && backendType !== 'router.llm' && backendType !== 'human.approval') {
-        base.next = successEdge?.target ?? null;
+    switch (type) {
+        case 'condition':
+            setIf('on_true', first('true'));
+            setIf('on_false', first('false'));
+            // fallback_next stays in canvas config only to show the optional "Can't tell" handle; the edge decides.
+            delete config.fallback_next;
+            setIf('fallback_next', first('fallback'));
+            break;
+        case 'router.llm':
+        case 'router.decision': {
+            const options = byRoute('option').map((e) => ({
+                label: typeof e.label === 'string' && e.label !== '' ? e.label : e.target,
+                node_id: e.target,
+                ...(typeof e.data?.expression === 'string' ? { expression: e.data.expression } : {}),
+            }));
+            config.options = options;
+            // Recomputed from current edges: a default that is no longer a routed target is dropped.
+            const routed = new Set([...options.map((o) => o.node_id), ...byRoute('default').map((e) => e.target)]);
+            const wanted = first('default') ?? (typeof config.default === 'string' ? config.default : undefined);
+            delete config.default;
+            setIf('default', wanted && routed.has(wanted) ? wanted : options[0]?.node_id);
+            // Let AI decide: the rule paths are the choices and the Otherwise path is taken when it is unsure.
+            if (type === 'router.decision' && config.decision && typeof config.decision === 'object') {
+                const decision: Record<string, unknown> = { ...(config.decision as Record<string, unknown>) };
+                decision.candidates = options.map((o) => ({ node_id: o.node_id, label: o.label }));
+                delete decision.uncertain_next;
+                const unsure = first('default');
+                if (unsure) decision.uncertain_next = unsure;
+                config.decision = decision;
+                // Rule checks are not used in this mode: an empty one must not reach the server.
+                config.options = options.map((o) => (o.expression ? o : { label: o.label, node_id: o.node_id }));
+            }
+            break;
+        }
+        case 'split':
+            config.options = byRoute('option').map((e) => ({
+                label: typeof e.label === 'string' && e.label !== '' ? e.label : e.target,
+                node_id: e.target,
+                weight: typeof e.data?.weight === 'number' ? e.data.weight : 0,
+            }));
+            break;
+        case 'human.approval':
+            setIf('approve_next', first('approve'));
+            setIf('reject_next', first('reject'));
+            setIf('timeout_next', config.timeout_ms ? first('timeout') : undefined); // a Timed out path exists only with a time limit
+            break;
+        case 'handoff' as BackendNodeType:
+            setIf('timeout_next', config.timeout_ms ? first('timeout') : undefined);
+            break;
+        case 'wait': {
+            // The Timed out path of a "until continued" wait lives inside `resume`; it exists only with a time limit.
+            const resume: Record<string, unknown> = { ...(config.resume as Record<string, unknown> | undefined) };
+            delete resume.timeout_next;
+            if (config.mode === 'resume' && resume.timeout_ms) {
+                const target = first('timeout');
+                if (target !== undefined) resume.timeout_next = target;
+            }
+            if (config.mode === 'resume' && Object.keys(resume).length) config.resume = resume;
+            else delete config.resume;
+            break;
+        }
+        case 'foreach': {
+            const seen = new Set<string>();
+            const body = byRoute('body').flatMap((e) => walkChain(e.target, nextOf, seen));
+            if (body.length) config.body = body;
+            break;
+        }
+        case PARALLEL_BACKEND_TYPE: {
+            // One branch per body edge, in branch order; each branch is the chain that starts at its edge's target.
+            const seen = new Set<string>();
+            const heads = [...byRoute('body')].sort((a, b) => bodyIndex(a) - bodyIndex(b));
+            config.branches = heads.map((e) => walkChain(e.target, nextOf, seen));
+            break;
+        }
+        case 'output':
+            if (config.value === undefined) config.value = null;
+            break;
+        case 'tool.call':
+            if (config.input === undefined) config.input = {};
+            break;
+        case 'code.run':
+            if (config.inputs === undefined || config.inputs === null || typeof config.inputs !== 'object') config.inputs = {};
+            if (typeof config.timeout_s !== 'number') delete config.timeout_s;
+            break;
+        default:
+            break;
     }
-    if (failureEdge) {
-        base.on_error = failureEdge.target;
-    }
 
-    return base;
+    const out: BackendNode = { id: node.id, type, config };
+    if (!NO_NEXT_TYPES.has(type)) {
+        const next = first('next');
+        if (next !== undefined) out.next = next;
+    }
+    const onError = first('error');
+    if (onError !== undefined) out.on_error = onError;
+
+    out._position = node.position;
+    if (node.data?.label !== undefined) out._label = node.data.label;
+    if (node.data?.icon !== undefined) out._icon = node.data.icon;
+    if (node.data?.disabled) out._disabled = true;
+    if (node.data?.notes) out._notes = node.data.notes;
+    if (node.data?.sample !== undefined && node.data.sample !== null) {
+        out._sample = node.data.sample;
+        if (node.data.sampleAt) out._sample_at = node.data.sampleAt;
+    }
+    return out;
 }
 
-function mapFrontendNodeTypeToBackend(node: FlowNode): BackendNodeType {
+export function mapFrontendNodeTypeToBackend(node: FlowNode): BackendNodeType {
     const nodeType = node.data?.nodeType;
-
-    // The shared IR's Flow profile has no "end" node type -- FlowNode's terminal shape
-    // is "output" (NodeCommon with no `next`). See graph_ir.schema.json OutputNode.
     if (nodeType === 'end') return 'output';
 
     if (nodeType === 'trigger') {
-        const triggerType = node.data?.triggerConfig?.type;
-        if (triggerType === 'schedule') return 'trigger.schedule';
-        if (triggerType === 'doc-event') return 'trigger.doc-event';
-        return 'trigger.webhook';
+        // No trigger chosen yet (fresh flow), or a kind with no entry: never invent a webhook.
+        const kind = node.data?.triggerConfig?.type;
+        return (kind && TRIGGER_TO_NODE_TYPE[kind] || 'trigger.unset') as BackendNodeType;
     }
 
-    // Action nodes — map by actionConfig.type
-    const actionType = node.data?.actionConfig?.type;
-    switch (actionType) {
-        case 'agent-run': return 'agent.run';
-        case 'tool-call': return 'tool.call';
-        case 'router': return 'router.llm';
-        case 'human.approval': return 'human.approval';
-        case 'condition': return 'condition';
-        case 'http-request': return 'http_request';
-        case 'transform': return 'transform';
-        case 'loop': return 'loop';
-        default: return 'tool.call'; // fallback for unmapped action types
+    const cfg = node.data?.actionConfig;
+    if (cfg?.type === 'unknown') return cfg.backend_type as BackendNodeType;
+    if (cfg?.type && cfg.type in ACTION_TO_BACKEND_TYPE) return ACTION_TO_BACKEND_TYPE[cfg.type as ActionType];
+    return 'tool.call'; // unconfigured action placeholder
+}
+
+/** Drop `type` (and `backend_type`) discriminators and undefined values. */
+function plainConfig(cfg: { type?: string } & Record<string, unknown>): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(cfg)) {
+        if (k === 'type' || v === undefined) continue;
+        if (cfg.type === 'unknown' && k === 'backend_type') continue;
+        out[k] = v;
     }
+    return out;
 }
 
-/** Strip the `type` discriminator from a config object — backend infers type from node.type */
-function omitType<T extends { type?: string }>(obj: T): Omit<T, 'type'> {
-    const rest = { ...obj };
-    delete rest.type;
-    return rest;
-}
-
-function extractNodeConfig(
-    node: FlowNode,
-    backendType: BackendNodeType,
-    outgoing: FlowEdge[]
-): Record<string, unknown> {
+function extractNodeConfig(node: FlowNode, backendType: BackendNodeType): Record<string, unknown> {
     const data = node.data;
     let config: Record<string, unknown> = {};
 
-    if (data?.triggerConfig && data.triggerConfig.type) {
-        config = omitType(data.triggerConfig) as Record<string, unknown>;
-    } else if (data?.actionConfig && data.actionConfig.type) {
-        config = omitType(data.actionConfig) as Record<string, unknown>;
+    if (backendType === 'output') {
+        const { value, outcome } = data?.endConfig ?? {};
+        return { ...(value === undefined ? {} : { value }), ...endOutcomeConfig(outcome) };
+    }
+    if (backendType === 'trigger.unset') return {};
+
+    if (backendType.startsWith('trigger.')) {
+        config = plainConfig((data?.triggerConfig ?? {}) as Record<string, unknown>);
+        const allowed = TRIGGER_CONFIG_KEYS[backendType] ?? [];
+        const kept = Object.fromEntries(Object.entries(config).filter(([k]) => allowed.includes(k)));
+        return allowed.includes('params') ? gatewayConfigOut(kept) : kept;
     }
 
-    // Self-routing node types fold their outgoing edges into their own config, per the
-    // shared IR (graph_ir.schema.json ConditionNode/RouterLlmNode/HumanApprovalNode).
-    if (backendType === 'condition') {
-        const trueEdge = outgoing.find((e) => (e.data as Record<string, unknown> | undefined)?.condition !== 'false');
-        const falseEdge = outgoing.find((e) => e !== trueEdge);
-        config.on_true = (config.on_true as string | undefined) ?? trueEdge?.target;
-        config.on_false = (config.on_false as string | undefined) ?? falseEdge?.target;
-    } else if (backendType === 'router.llm') {
-        const options = (config.options as Array<{ label: string; node_id: string }> | undefined)
-            ?? outgoing.map((e) => ({ label: (e.label as string) || e.target, node_id: e.target }));
-        config.options = options;
-        config.default = (config.default as string | undefined) ?? outgoing[0]?.target;
-    } else if (backendType === 'human.approval') {
-        const approveEdge = outgoing.find((e) => edgeOutcome(e) !== 'on_failure') ?? outgoing[0];
-        const rejectEdge = outgoing.find((e) => edgeOutcome(e) === 'on_failure');
-        config.approve_next = (config.approve_next as string | undefined) ?? approveEdge?.target;
-        config.reject_next = (config.reject_next as string | undefined) ?? rejectEdge?.target;
+    if (data?.actionConfig?.type) {
+        config = plainConfig(data.actionConfig as Record<string, unknown>);
+        // Routing pointers are never read from canvas config; they are recomputed from edges.
+        for (const key of ROUTING_KEYS[backendType] ?? []) delete config[key];
     }
-
     return config;
 }
 
 // ─── Backend → Frontend ──────────────────────────────────────────────
 
 /**
- * Convert a backend graph JSON into a frontend Flow object.
+ * Convert a backend graph JSON into a frontend Flow object. Exact inverse of serializeFlow
+ * for every canvas state serializeFlow can emit (positions fall back to a vertical layout).
  */
 export function deserializeFlow(
     flowId: string,
@@ -221,126 +321,80 @@ export function deserializeFlow(
     status: string,
     graph: BackendFlowGraph
 ): Flow {
-    // Auto-layout nodes if positions aren't stored
-    const nodes = graph.nodes.map((node, index) =>
-        deserializeNode(node, index)
-    );
-
+    const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+    const edges = graph.nodes.flatMap((n) => deserializeEdgesForNode(n, byId));
     return {
         id: flowId,
         name: flowName,
         status: mapBackendStatusToFrontend(status),
-        nodes,
-        edges: graph.nodes.flatMap(deserializeEdgesForNode),
+        nodes: layoutWhenUnplaced(graph.nodes.map((node, index) => deserializeNode(node, index)), edges, graph.nodes.some((n) => !n._position)),
+        edges,
+        ...(graph.error_handler?.next ? { errorHandler: graph.error_handler.next } : {}),
         createdAt: new Date(),
         updatedAt: new Date(),
-        // The graph-IR carries no per-graph `version`/`settings` any more -- version
-        // lives on the Flow Definition doctype record, and run settings (mode,
-        // max_hops, conversation_mode) are now engine-side defaults
-        // (huf.ai.flow_engine.DEFAULT_MAX_HOPS et al.) rather than authored per-Flow.
+        // Version lives on the Flow Definition doctype record, not in the graph.
         version: 1,
     };
 }
 
 function deserializeNode(node: BackendNode, index: number): FlowNode {
-    // Use stored position, or auto-layout vertically
-    const position = node._position || { x: 250, y: index * 150 };
-
     return {
         id: node.id,
         type: mapBackendNodeTypeToFrontend(node.type),
-        position,
+        position: node._position || { x: 250, y: index * 150 },
         data: buildNodeData(node),
     };
 }
 
-function mapBackendNodeTypeToFrontend(
-    backendType: string
-): string {
+function mapBackendNodeTypeToFrontend(backendType: string): string {
     if (backendType === 'output') return 'end';
     if (backendType.startsWith('trigger.')) return 'trigger';
     return 'action';
+}
+
+/** Computed from the real stored config, so the "unconfigured" warning survives reload. */
+export function isBackendNodeConfigured(node: BackendNode): boolean {
+    if (node.type === 'trigger.unset') return false;
+    const config = (node.config ?? {}) as Record<string, unknown>;
+    return (REQUIRED_CONFIG_KEYS[node.type] ?? []).every((key) => {
+        if (key === 'secret' && config.secret_hidden === true) return true; // set, but hidden from a viewer
+        const v = config[key];
+        return v != null && !(typeof v === 'string' && v.trim() === '');
+    });
 }
 
 function buildNodeData(node: BackendNode): FlowNodeData {
     const frontendType = mapBackendNodeTypeToFrontend(node.type);
 
     const base: FlowNodeData = {
-        label: node._label || getDefaultLabel(node.type),
+        label: storedNodeTitle(node.type, node._label, node.config),
         nodeType: frontendType as FlowNodeData['nodeType'],
         icon: node._icon || getDefaultIcon(node.type),
-        configured: true,
+        configured: isBackendNodeConfigured(node),
+        ...(node._disabled === true ? { disabled: true } : {}),
+        ...(typeof node._notes === 'string' && node._notes ? { notes: node._notes } : {}),
+        ...(node._sample !== undefined && node._sample !== null ? { sample: node._sample, ...(typeof node._sample_at === 'string' ? { sampleAt: node._sample_at } : {}) } : {}),
     };
 
-    if (frontendType === 'trigger') {
-        const triggerType =
-            node.type === 'trigger.schedule'
-                ? ('schedule' as const)
-                : node.type === 'trigger.doc-event'
-                    ? ('doc-event' as const)
-                    : ('webhook' as const);
-        base.triggerConfig = {
-            type: triggerType,
-            ...node.config,
-        } as FlowNodeData['triggerConfig'];
-    } else if (frontendType === 'action') {
-        base.actionConfig = {
-            type: mapBackendActionType(node.type),
-            ...node.config,
-        } as FlowNodeData['actionConfig'];
+    if (node.type === 'trigger.unset') {
+        base.description = 'Select a trigger';
+        base.triggerConfig = { type: undefined };
+    } else if (frontendType === 'trigger') {
+        const type = NODE_TYPE_TO_TRIGGER[node.type];
+        base.triggerConfig = (type ? { type, ...node.config } : { type: undefined }) as TriggerConfig;
+    } else if (frontendType === 'end') {
+        base.endConfig = { ...(node.config.value !== undefined ? { value: node.config.value } : {}), ...endOutcomeConfig(node.config.outcome) };
+    } else {
+        const config: Record<string, unknown> = { ...node.config };
+        for (const key of ROUTING_KEYS[node.type] ?? []) delete config[key];
+        const actionType = BACKEND_TO_ACTION_TYPE[node.type];
+        base.actionConfig = (actionType
+            ? { type: actionType, ...config }
+            // Never coerce an unrecognised type into a tool call (it would be silently rewritten on save).
+            : { type: 'unknown', backend_type: node.type, ...config }) as ActionConfig;
     }
 
     return base;
-}
-
-function getDefaultLabel(backendType: string): string {
-    const labels: Record<string, string> = {
-        'trigger.webhook': 'Webhook trigger',
-        'trigger.schedule': 'Schedule trigger',
-        'trigger.doc-event': 'Document event trigger',
-        'agent.run': 'Run agent',
-        'tool.call': 'Call tool',
-        'router.llm': 'LLM router',
-        'human.approval': 'Human approval',
-        'condition': 'Condition (IF)',
-        'http_request': 'HTTP request',
-        'transform': 'Transform data',
-        'loop': 'Loop',
-        'output': 'End',
-    };
-    return labels[backendType] || backendType;
-}
-
-function getDefaultIcon(backendType: string): string {
-    const icons: Record<string, string> = {
-        'trigger.webhook': 'Webhook',
-        'trigger.schedule': 'Clock',
-        'trigger.doc-event': 'Database',
-        'agent.run': 'Bot',
-        'tool.call': 'Play',
-        'router.llm': 'GitBranch',
-        'human.approval': 'UserCheck',
-        'condition': 'GitBranch',
-        'http_request': 'Globe',
-        'transform': 'Repeat',
-        'loop': 'RotateCw',
-        'output': 'CheckCircle2',
-    };
-    return icons[backendType] || 'Play';
-}
-
-function mapBackendActionType(backendType: string): string {
-    const map: Record<string, string> = {
-        'agent.run': 'agent-run',
-        'tool.call': 'tool-call',
-        'router.llm': 'router',
-        'human.approval': 'human.approval',
-        'condition': 'condition',
-        'http_request': 'http-request',
-        'transform': 'transform',
-        'loop': 'loop',
-    };
-    return map[backendType] || 'tool-call';
 }
 
 export function mapBackendStatusToFrontend(status: string): FlowStatus {
@@ -352,43 +406,62 @@ export function mapBackendStatusToFrontend(status: string): FlowStatus {
     return map[status] || 'draft';
 }
 
-/** Reconstruct this node's outgoing React Flow edge(s) from its own next/on_error/
- * self-routing config -- the inverse of serializeNode's folding. */
-function deserializeEdgesForNode(node: BackendNode): FlowEdge[] {
+/** Reconstruct this node's outgoing React Flow edges from its own next/on_error/
+ * routing config -- the inverse of serializeNode's folding. */
+function deserializeEdgesForNode(node: BackendNode, byId: Map<string, BackendNode>): FlowEdge[] {
     const edges: FlowEdge[] = [];
-
-    const push = (to: string | null | undefined, outcome: BackendEdge['type'], label?: string) => {
-        if (!to) return;
-        edges.push({
-            id: `${node.id}->${to}`,
-            source: node.id,
-            target: to,
-            type: 'default',
-            label,
-            data: { edgeType: outcome },
-        });
+    const cfg = (node.config ?? {}) as Record<string, unknown>;
+    const push = (to: unknown, route: FlowEdgeRoute, opts: MakeFlowEdgeOptions = {}) => {
+        if (typeof to === 'string' && to) edges.push(makeFlowEdge(node.id, to, route, opts));
     };
+    /** Heads of the chains in `ids`: an id is a head unless its predecessor's `next` is that id. */
+    const heads = (ids: string[]) => ids.filter((id, i) => i === 0 || byId.get(ids[i - 1])?.next !== id);
 
-    if (node.type === 'condition') {
-        const cfg = node.config as { on_true?: string; on_false?: string };
-        push(cfg.on_true, 'expression', 'true');
-        push(cfg.on_false, 'expression', 'false');
-    } else if (node.type === 'router.llm') {
-        const cfg = node.config as { options?: Array<{ label: string; node_id: string }> };
-        for (const option of cfg.options ?? []) {
-            push(option.node_id, 'expression', option.label);
+    switch (node.type) {
+        case 'condition':
+            push(cfg.on_true, 'true');
+            push(cfg.on_false, 'false');
+            push(cfg.fallback_next, 'fallback');
+            break;
+        case 'router.llm':
+        case 'router.decision': {
+            const options = (cfg.options as Array<{ label: string; node_id: string; expression?: string }> | undefined) ?? [];
+            options.forEach((o, index) => push(o.node_id, 'option', { label: o.label, index, expression: o.expression }));
+            if (typeof cfg.default === 'string' && !options.some((o) => o.node_id === cfg.default)) push(cfg.default, 'default');
+            break;
         }
-    } else if (node.type === 'human.approval') {
-        const cfg = node.config as { approve_next?: string; reject_next?: string };
-        push(cfg.approve_next, 'on_success', 'approved');
-        push(cfg.reject_next, 'on_failure', 'rejected');
-    } else {
-        push(node.next, 'always');
+        case 'split': {
+            const options = (cfg.options as Array<{ label?: string; node_id: string; weight?: number }> | undefined) ?? [];
+            options.forEach((o, index) => push(o.node_id, 'option', { label: o.label ?? o.node_id, index, weight: o.weight }));
+            break;
+        }
+        case 'human.approval':
+            push(cfg.approve_next, 'approve');
+            push(cfg.reject_next, 'reject');
+            push(cfg.timeout_next, 'timeout');
+            break;
+        case 'wait':
+            push((cfg.resume as { timeout_next?: string } | undefined)?.timeout_next, 'timeout');
+            push(node.next, 'next');
+            break;
+        case 'handoff' as BackendNodeType:
+            push(cfg.timeout_next, 'timeout');
+            push(node.next, 'next');
+            break;
+        case 'foreach':
+            heads((cfg.body as string[] | undefined) ?? []).forEach((id, index) => push(id, 'body', { index }));
+            push(node.next, 'next');
+            break;
+        case PARALLEL_BACKEND_TYPE:
+            ((cfg.branches as string[][] | undefined) ?? []).forEach((chain, index) => {
+                if (Array.isArray(chain)) push(chain[0], 'body', { index });
+            });
+            push(node.next, 'next');
+            break;
+        default:
+            push(node.next, 'next');
     }
 
-    if (node.on_error) {
-        push(node.on_error, 'on_failure');
-    }
-
+    push(node.on_error, 'error');
     return edges;
 }

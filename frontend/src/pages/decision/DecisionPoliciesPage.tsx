@@ -19,7 +19,7 @@ import { doctype } from '@/data/doctypes';
 import { handleFrappeError } from '@/lib/frappe-error';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import { RuntimeDisabledBanner } from '@/components/decision/RuntimeDisabledBanner';
-import { listDecisionModels, type DecisionModel } from '@/services/decisionApi';
+import { listDecisionModels, type DecisionModel } from '@/services/decision/decisionApi';
 
 export { DecisionPoliciesPage };
 export default DecisionPoliciesPage;
@@ -156,7 +156,7 @@ function DecisionPoliciesPage() {
           const flat: Record<string, number> = {};
           for (const [policy, agents] of Object.entries(counts)) flat[policy] = agents.size;
           setBindingCountByPolicy(flat);
-        } catch (error) {
+        } catch {
           // No permission (or endpoint unavailable) to read bindings directly --
           // "Used by" falls back to Flow references only (see get_references below).
           setBindingCountByPolicy(null);

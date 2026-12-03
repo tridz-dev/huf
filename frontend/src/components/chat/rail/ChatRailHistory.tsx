@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronRight, MessageSquare } from 'lucide-react';
+import { ChevronRight, MessageSquare, Mic } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { ChatListItem } from '@/services/chatApi';
 import { useLocalStorageBoolean } from '@/hooks/useLocalStorageBoolean';
@@ -8,6 +8,7 @@ import { Skeleton } from '../../ui/skeleton';
 import { useChatList } from '../useChatList';
 import ConversationTitle, { type ConversationTitleRef } from '../ConversationTitle';
 import ConversationMenu from '../ConversationMenu';
+import { DesktopHostBadge } from '../desktop/DesktopHostBadge';
 
 const UNTITLED_CONVERSATION_TITLE = 'Untitled Chat';
 
@@ -24,6 +25,8 @@ export interface ChatRailHistoryProps {
    * project-scoped variant. Omit for the global/unscoped rail.
    */
   project?: string;
+  /** When set, scopes Recents to conversations belonging to this agent. */
+  agent?: string;
   onRename: (conversationId: string) => void;
   onFork: (conversationId: string, title: string, agentName: string) => void;
   titleRefs: React.MutableRefObject<Map<string, ConversationTitleRef>>;
@@ -57,6 +60,7 @@ function ConversationRow({
   onProjectChange,
   onPinChange,
 }: ConversationRowProps) {
+  const RowIcon = chat.isVoice ? Mic : MessageSquare;
   return (
     <ConversationMenu
       conversationId={chat.id}
@@ -88,7 +92,8 @@ function ConversationRow({
           isSelected ? 'bg-chat-row-selected' : 'hover:bg-chat-row-hover'
         )}
       >
-        <MessageSquare
+        <RowIcon
+          aria-label={chat.isVoice ? 'Voice call' : undefined}
           className={cn('h-[15px] w-[15px] shrink-0', isSelected ? 'text-steel' : 'text-steel-soft')}
         />
         <ConversationTitle
@@ -102,6 +107,7 @@ function ConversationRow({
           animate={animatingConversationId === chat.id}
           className={cn('min-w-0 flex-1 truncate', isUntitledConversationTitle(chat.title) && 'italic text-steel-soft')}
         />
+        {chat.host && <DesktopHostBadge host={chat.host} compact className="flex-none" />}
       </Link>
     </ConversationMenu>
   );
@@ -138,6 +144,7 @@ export function ChatRailHistory({
   selectedChatId,
   pinnedChats = [],
   project,
+  agent,
   onRename,
   onFork,
   titleRefs,
@@ -155,7 +162,7 @@ export function ChatRailHistory({
     scrollRef,
     addItem,
     refresh,
-  } = useChatList({ refreshOnRouteChange: false, project });
+  } = useChatList({ refreshOnRouteChange: false, project, agent });
 
   // A12: a conversation moved in/out of a Project (via ConversationMenu)
   // may enter or leave this list's scope - re-fetch from the first page
@@ -188,7 +195,6 @@ export function ChatRailHistory({
     }
   }, [addItem, onAddItemReady]);
 
-  const hasPinned = pinnedChats.length > 0;
 
   // §19 collapse-state-persistence: Pinned/Recents each persist their
   // expand/collapse choice separately for the global vs. project-scoped
@@ -205,8 +211,16 @@ export function ChatRailHistory({
   );
 
   // A conversation shown under Pinned must not also appear under Recents.
-  const pinnedIds = useMemo(() => new Set(pinnedChats.map((chat) => chat.id)), [pinnedChats]);
-  const recentChats = useMemo(() => chats.filter((chat) => !pinnedIds.has(chat.id)), [chats, pinnedIds]);
+  const visiblePinned = useMemo(
+    () => (agent ? pinnedChats.filter((chat) => chat.agent === agent) : pinnedChats),
+    [agent, pinnedChats]
+  );
+  const hasPinned = visiblePinned.length > 0;
+  const pinnedIds = useMemo(() => new Set(visiblePinned.map((chat) => chat.id)), [visiblePinned]);
+  const recentChats = useMemo(
+    () => chats.filter((chat) => !pinnedIds.has(chat.id) && (!agent || chat.agent === agent)),
+    [agent, chats, pinnedIds]
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-2">
@@ -218,7 +232,7 @@ export function ChatRailHistory({
             onToggle={() => setPinnedExpanded(!pinnedExpanded)}
           />
           {pinnedExpanded &&
-            pinnedChats.map((chat) => (
+            visiblePinned.map((chat) => (
               <ConversationRow
                 key={chat.id}
                 chat={chat}

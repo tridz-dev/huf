@@ -4,9 +4,10 @@ import { Loader2, AlertTriangle, ExternalLink } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
+import { RuntimeDisabledBanner } from '@/components/decision/RuntimeDisabledBanner';
 import { PageFrame } from '@/layouts/PageFrame';
 import { cn } from '@/lib/utils';
-import { getDecisionCall } from '@/services/decisionApi';
+import { getDecisionCall } from '@/services/decision/decisionApi';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import { formatTimeAgo } from '@/utils/time';
 import { usePermissions } from '@/contexts/PermissionsContext';
@@ -15,10 +16,10 @@ import { usePermissions } from '@/contexts/PermissionsContext';
 function DefinitionRow({ label, value, mono }: { label: string; value: ReactNode; mono?: boolean }) {
   return (
     <div className="flex h-[26px] items-center justify-between gap-4">
-      <span className="text-[13px] text-steel shrink-0">{label}</span>
+      <span className="text-ui-text text-steel shrink-0">{label}</span>
       <span
         className={cn(
-          'text-[13px] tabular-nums truncate text-right text-ink',
+          'text-ui-text tabular-nums truncate text-right text-ink',
           mono && 'font-mono'
         )}
       >
@@ -32,7 +33,7 @@ function DefinitionRow({ label, value, mono }: { label: string; value: ReactNode
 function DefinitionColumn({ heading, children }: { heading: string; children: ReactNode }) {
   return (
     <div>
-      <div className="font-mono text-[10px] uppercase tracking-widest text-steel pb-1.5">
+      <div className="font-mono text-eyebrow uppercase tracking-widest text-steel pb-1.5">
         {heading}
       </div>
       <div className="divide-y divide-line">{children}</div>
@@ -207,6 +208,7 @@ export default function DecisionCallDetail() {
       title="Decision Call"
       meta={data.name}
     >
+      <RuntimeDisabledBanner />
       <div className="max-w-4xl space-y-6">
         {/* Status and basic info card */}
         <Card>
@@ -290,7 +292,7 @@ export default function DecisionCallDetail() {
             <DefinitionColumn heading="PROBABILITIES">
               <DefinitionRow
                 label="Distribution"
-                value={<div className="text-xs">{formatProbabilities(data.probabilities_json as any)}</div>}
+                value={<div className="text-xs">{formatProbabilities(data.probabilities_json as Record<string, number> | string | undefined)}</div>}
               />
             </DefinitionColumn>
 
