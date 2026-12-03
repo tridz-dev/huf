@@ -79,7 +79,7 @@ def _repoint_deployments(mapping: dict[str, str]) -> list[str]:
 def _backfill_calls(mapping: dict[str, str]) -> list[str]:
 	"""Fill Decision Call.resolved_provider from the legacy decision_provider column."""
 	unresolved = []
-	if not _has_column("tabDecision Call", "decision_provider"):
+	if not _has_column("Decision Call", "decision_provider"):
 		return unresolved
 	old_names = frappe.db.sql(
 		"""select distinct decision_provider from `tabDecision Call`
