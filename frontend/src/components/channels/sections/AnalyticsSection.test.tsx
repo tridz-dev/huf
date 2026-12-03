@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('@/layouts/PageFrame', () => ({ PageFrame: ({ children, actions }: never) => <div>{actions}{children}</div> }));
-const selection = vi.hoisted(() => ({ gateway: 'GW-1' }));
+const selection = vi.hoisted(() => ({ gateway: 'GW-1' as string | null }));
 vi.mock('../useChannelGateway', () => ({ useChannelGateway: () => selection.gateway }));
 vi.mock('@/services/channels/analyticsApi', () => ({ getAnalytics: vi.fn(), getRateCard: vi.fn(), saveRateCard: vi.fn() }));
 vi.mock('@/components/ui/chart', () => ({
@@ -111,6 +111,47 @@ describe('AnalyticsSection', () => {
     expect(await screen.findByText('USD 34.00')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(getAnalytics).toHaveBeenCalledTimes(3);
+  });
+
+  it('ignores an older refresh failure for the same selection', async () => {
+    let rejectOlder!: (reason: Error) => void;
+    vi.mocked(saveRateCard).mockResolvedValue({ ok: true, data: { currency: 'USD', rows: [] } });
+    vi.mocked(getAnalytics)
+      .mockResolvedValueOnce({ ok: true, data: data(12) })
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectOlder = reject; }))
+      .mockResolvedValueOnce({ ok: true, data: data(34) });
+    render(<AnalyticsSection />);
+    await screen.findByText('USD 12.00');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit rate card' }));
+    const save = await screen.findByRole('button', { name: 'Save rate card' });
+    fireEvent.click(save);
+    await waitFor(() => expect(getAnalytics).toHaveBeenCalledTimes(2));
+    fireEvent.click(save);
+    await screen.findByText('USD 34.00');
+
+    await act(async () => rejectOlder(new Error('Obsolete refresh failure')));
+    expect(screen.getByText('USD 34.00')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('clears analytics and ignores pending refresh failures when deselected', async () => {
+    let rejectRefresh!: (reason: Error) => void;
+    vi.mocked(saveRateCard).mockResolvedValue({ ok: true, data: { currency: 'USD', rows: [] } });
+    vi.mocked(getAnalytics)
+      .mockResolvedValueOnce({ ok: true, data: data(12) })
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectRefresh = reject; }));
+    const { rerender } = render(<AnalyticsSection />);
+    await screen.findByText('USD 12.00');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit rate card' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save rate card' }));
+    await waitFor(() => expect(getAnalytics).toHaveBeenCalledTimes(2));
+
+    selection.gateway = null;
+    rerender(<AnalyticsSection />);
+    expect(screen.queryByText('USD 12.00')).not.toBeInTheDocument();
+    await act(async () => rejectRefresh(new Error('Obsolete refresh failure')));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(getAnalytics).toHaveBeenCalledTimes(2);
   });
 
 });
