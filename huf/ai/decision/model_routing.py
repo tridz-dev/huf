@@ -202,10 +202,14 @@ def apply_model_routing(
 	run_context=None,
 	override_source="caller_override",
 	selection_context=None,
+	route=False,
 ):
 	"""Return ``(model, provider)`` after the Model Routing decision surface (IP §12, D14, D18).
 
-	Routing only runs when the caller passed neither ``model`` nor ``provider``; any error,
+	Routing only runs when ``route=True`` (the run entry points ``run_agent_sync`` and
+	``run_agent_stream``, once per run) and the caller passed neither ``model`` nor
+	``provider``; pure lookups (cost, render, validation) keep ``route=False`` and never call the
+	policy service or enqueue a shadow call. Any error,
 	timeout, Shadow, disabled binding, disabled runtime or budget exhaustion keeps the Agent's
 	default. ``selection_context``, when given, receives ``model_selection_source``
 	(``decision_policy``, ``agent_default``, or ``override_source``) and ``decision_call``.
@@ -216,6 +220,7 @@ def apply_model_routing(
 	decision_call = None
 	if model is None and provider is None:
 		source = "agent_default"
+	if route and model is None and provider is None:
 		routed, decision_call = route_agent_model(
 			agent_doc,
 			user=user,
@@ -232,3 +237,20 @@ def apply_model_routing(
 		selection_context["model_selection_source"] = source
 		selection_context["decision_call"] = decision_call
 	return model, provider
+
+
+def check_stream_spend(budget, agent_doc, is_guest, model, provider):
+	"""Spend-cap check for a stream run: the pre-run estimate uses the unrouted model; after the
+	run's single routing decision it is repeated for the model the run will actually use."""
+	if not budget.spend_cap_usd:
+		return
+	from huf.ai.agent.integration import _resolve_effective_model
+	from huf.ai.run_budget import estimate_run_cost
+
+	# Guests may not choose the model, so they must not choose the price either.
+	prov, mdl, _name = _resolve_effective_model(
+		agent_doc,
+		model=None if is_guest else model,
+		provider=None if is_guest else provider,
+	)
+	budget.check_spend(estimate_run_cost(agent_doc, model=mdl, provider=prov))
