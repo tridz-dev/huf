@@ -144,3 +144,32 @@ describe('RunFlowDialog', () => {
     expect(screen.queryByTestId('variable-inspector')).toBeNull();
   });
 });
+
+describe('RunFlowDialog after submit', () => {
+  const renderOpen = (onRun: ReturnType<typeof vi.fn>) => {
+    getFlowDefinition.mockResolvedValue(definition([webhook]));
+    const onOpenChange = vi.fn();
+    render(<RunFlowDialog open flowId="flow-1" flowName="Orders" onOpenChange={onOpenChange} onRun={onRun} />);
+    return onOpenChange;
+  };
+
+  it('closes the run dialog when the run id is reported and opens the inspector', async () => {
+    renderOpen(vi.fn().mockResolvedValue({ flowRunId: 'run-9' }));
+    const start = await screen.findByTestId('flow-run-start');
+    await waitFor(() => expect(start).not.toBeDisabled());
+    fireEvent.click(start);
+    await waitFor(() => expect(screen.queryByTestId('flow-run-dialog')).toBeNull());
+    expect(await screen.findByTestId('variable-inspector')).toBeTruthy();
+  });
+
+  it('stays open and shows the problem when the run could not start', async () => {
+    const onOpenChange = renderOpen(vi.fn().mockRejectedValue(new Error('Flow is disabled.')));
+    const start = await screen.findByTestId('flow-run-start');
+    await waitFor(() => expect(start).not.toBeDisabled());
+    fireEvent.click(start);
+    expect(await screen.findByTestId('flow-run-note')).toHaveTextContent('Flow is disabled.');
+    expect(screen.getByTestId('flow-run-dialog')).toBeTruthy();
+    expect(screen.queryByTestId('variable-inspector')).toBeNull();
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+});

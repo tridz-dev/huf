@@ -157,11 +157,14 @@ export function RunFlowDialog({ open, flowId, flowName, onOpenChange, onRun, tes
       const started = await onRun(parsed.value, mode);
       const runId = mode === 'test' && started && typeof started === 'object' ? started.flowRunId : null;
       if (runId) {
-        // Keep the dialog's flow context and open the inspector on the new test run.
+        // The run started: the Variables drawer takes over and this dialog steps aside.
         setDebugRunId(runId);
       } else {
         onOpenChange(false);
       }
+    } catch (e) {
+      // The run could not start: keep the dialog open and say why.
+      setNote(e instanceof Error && e.message ? e.message : 'The run could not be started.');
     } finally {
       setRunning(false);
     }
@@ -210,7 +213,7 @@ export function RunFlowDialog({ open, flowId, flowName, onOpenChange, onRun, tes
 
   return (
     <>
-    <Dialog open={open} onOpenChange={(next) => !running && onOpenChange(next)}>
+    <Dialog open={open && debugRunId === null} onOpenChange={(next) => !running && onOpenChange(next)}>
       <DialogScrollContent
         className="sm:max-w-[560px]"
         data-testid="flow-run-dialog"
