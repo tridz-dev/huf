@@ -17,13 +17,17 @@ from huf.api.v1.router import ApiV1Router, _resolve_switch_user
 def _make_router(context, handler_return=None, endpoint="agents"):
 	router = ApiV1Router.__new__(ApiV1Router)
 	router.path = f"huf/api/v1/{endpoint}"
-	frappe.form_dict = frappe._dict({"endpoint": endpoint})
+	frappe.local.form_dict = frappe._dict({"endpoint": endpoint})
 	router._build_context = MagicMock(return_value=context)
 	router.build_response = MagicMock(side_effect=lambda body, headers=None, http_status_code=200: body)
 	return router
 
 
 class TestRouterSetUser(IntegrationTestCase):
+	def setUp(self):
+		super().setUp()
+		self.addCleanup(setattr, frappe.local, "form_dict", getattr(frappe.local, "form_dict", None))
+
 	def test_resolve_switch_user_for_api_key(self):
 		"""API_KEY context whose user differs from the current user switches."""
 		context = RequestContext(user="alice@example.com", auth_mode=AuthMode.API_KEY)
