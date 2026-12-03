@@ -6,6 +6,9 @@ export interface Citation {
   ref: string | null;
   score: number;
   snippet: string;
+  /** Contract C-2 (server, computed after the run); absent on older runs. */
+  cited?: boolean;
+  cited_via?: 'marker' | 'filename' | null;
 }
 
 export interface SourceGroup {
@@ -33,6 +36,8 @@ export function parseCitations(raw: unknown): Citation[] {
       ref: c.ref == null ? null : String(c.ref),
       score: typeof c.score === 'number' ? c.score : 0,
       snippet: String(c.snippet ?? ''),
+      ...(typeof c.cited === 'boolean' ? { cited: c.cited } : {}),
+      ...(c.cited_via === 'marker' || c.cited_via === 'filename' ? { cited_via: c.cited_via } : {}),
     }));
 }
 

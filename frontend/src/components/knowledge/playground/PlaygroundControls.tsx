@@ -8,7 +8,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
 import type { SearchMode } from '@/services/knowledge/insightsApi';
-import { MODE_LABEL, type Variant } from './playgroundLogic';
+import { MAX_QUERY_CHARS, MODE_LABEL, type Variant } from './playgroundLogic';
+import { effectiveMode } from './effectiveMode';
 import type { PlaygroundState } from './usePlayground';
 
 const MODES: SearchMode[] = ['vector', 'keyword', 'hybrid'];
@@ -24,7 +25,7 @@ function Label({ children, value }: { children: string; value?: string }) {
 
 export function VariantFields({ v, onChange, idPrefix, supported, scoreMax, appliedMode = null }: { v: Variant; onChange: (v: Variant) => void; idPrefix: string; supported: SearchMode[] | null; scoreMax: number; appliedMode?: SearchMode | null }) {
   // With no explicit pick the backend chooses; show the mode it actually ran so one segment is always selected.
-  const shown = v.mode ?? appliedMode;
+  const shown = effectiveMode(v.mode, appliedMode, supported);
   return (
     <div className="space-y-3">
       <div>
@@ -40,6 +41,15 @@ export function VariantFields({ v, onChange, idPrefix, supported, scoreMax, appl
           }}
           className="w-full"
           aria-label="Search mode"
+          onKeyDown={(e) => {
+            // APG radio group: arrows select as well as move focus.
+            const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+            if (!step) return;
+            const at = MODES.indexOf(((e.target as HTMLElement).closest('[data-testid]')?.getAttribute('data-testid') ?? '').replace(`${idPrefix}-mode-`, '') as SearchMode);
+            if (at < 0) return;
+            const next = MODES[(at + step + MODES.length) % MODES.length];
+            if (next !== v.mode) onChange({ ...v, mode: next });
+          }}
         >
           {MODES.map((m) => (
             <ToggleGroupItem key={m} value={m} className="flex-1 border border-line data-[state=on]:border-ink data-[state=on]:bg-ink data-[state=on]:text-paper" data-testid={`${idPrefix}-mode-${m}`}>
@@ -65,6 +75,7 @@ export function VariantFields({ v, onChange, idPrefix, supported, scoreMax, appl
             value={[v.minScore ?? 0]}
             onValueChange={([s]) => onChange({ ...v, minScore: s === 0 ? null : s })}
             aria-label="Min score"
+            valueText={(x) => (x === 0 ? 'Off' : x.toFixed(scoreMax > 1 ? 1 : 2))}
           />
         </div>
       </div>
@@ -91,7 +102,7 @@ export function PlaygroundControls({ state: s, sourceOptions, supportedModes, sc
   return (
     <form onSubmit={onSubmit} className="flex h-full flex-col gap-4 p-4" aria-label="Playground settings">
       <div>
-        <Label>Query</Label>
+        <Label value={`${s.query.length} / ${MAX_QUERY_CHARS}`}>Query</Label>
         <Textarea
           value={s.query}
           onChange={(e) => s.setQuery(e.target.value)}
@@ -99,6 +110,7 @@ export function PlaygroundControls({ state: s, sourceOptions, supportedModes, sc
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) s.run();
           }}
           rows={3}
+          maxLength={MAX_QUERY_CHARS}
           placeholder="Ask what an agent would ask"
           aria-label="Query"
           data-testid="playground-query"
@@ -110,6 +122,7 @@ export function PlaygroundControls({ state: s, sourceOptions, supportedModes, sc
           options={sourceOptions}
           values={s.sources}
           onValuesChange={(v) => s.setSources(v.length ? v : s.sources)}
+          aria-label="Sources"
           placeholder="Choose sources"
           searchPlaceholder="Find a source"
         />

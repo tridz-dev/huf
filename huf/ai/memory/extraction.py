@@ -25,8 +25,8 @@ def should_extract_memory(agent_doc, run_kind=None) -> bool:
 	an explicit policy always extracts (its own gating applies in the job), and
 	the default policy skips agent-builder test chats.
 	"""
-	if run_kind == MEMORY_EXTRACTION_RUN_KIND:
-		return False
+	if run_kind in (MEMORY_EXTRACTION_RUN_KIND, "eval"):
+		return False  # extraction runs (no recursion) and evaluation runs never write memory
 	getter = agent_doc.get if isinstance(agent_doc, dict) else lambda k, d=None: getattr(agent_doc, k, d)
 	if not getter("enable_memory"):
 		return False
