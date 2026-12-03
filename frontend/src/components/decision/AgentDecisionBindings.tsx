@@ -14,6 +14,10 @@ export const AGENT_DECISION_SURFACES = [
   'Model Routing',
 ] as const;
 
+/** Agent Routing applies to the Hub Orchestrator only (matches backend HUB_AGENT_NAME). */
+const HUB_AGENT_NAME = 'Hub Orchestrator';
+const AGENT_ROUTING_SURFACE = 'Agent Routing';
+
 interface AgentDecisionBindingsProps {
   agentName?: string;
   bindings: AgentDecisionBindingRow[];
@@ -41,6 +45,10 @@ export function AgentDecisionBindings({ agentName, bindings, onChange, locked }:
 
   if (!canUse) return null;
 
+  const surfaces: readonly string[] = agentName === HUB_AGENT_NAME
+    ? [...AGENT_DECISION_SURFACES, AGENT_ROUTING_SURFACE]
+    : AGENT_DECISION_SURFACES;
+
   const update = (surface: string, next: AgentDecisionBindingRow | undefined) => {
     const rest = bindings.filter((b) => b.surface !== surface);
     onChange(next ? [...rest, next] : rest);
@@ -50,7 +58,7 @@ export function AgentDecisionBindings({ agentName, bindings, onChange, locked }:
     <div className="space-y-2" data-testid="agent-decision-bindings">
       <RuntimeDisabledBanner />
       <p className="text-ui-text text-steel">Decision policies that shape what this agent sees. Off by default.</p>
-      {AGENT_DECISION_SURFACES.map((surface) => {
+      {surfaces.map((surface) => {
         const value = bindings.find((b) => b.surface === surface);
         return (
           <DecisionBindingControl
