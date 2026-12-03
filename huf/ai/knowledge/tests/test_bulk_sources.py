@@ -314,6 +314,17 @@ class TestExternalKeys:
 		keys = [e["external_key"] for e in ctx.entries]
 		assert keys == ["upload-name://notes.pdf", "upload-name://notes.pdf"]
 
+	def test_same_client_filename_survives_storage_rename(self):
+		bulk_sources, ctx = _scan_ctx()
+		for stored in ("notes77ab12.txt", "notes77ab12c34def.txt"):
+			doc = types.SimpleNamespace(
+				name=stored, file_name=stored, file_size=3, is_private=1,
+				file_url=f"/private/{stored}", get_content=lambda: b"abc",
+			)
+			bulk_sources.scan_file_doc(ctx, doc, client_filename="notes77ab12.txt")
+		assert [entry["external_key"] for entry in ctx.entries] == ["upload-name://notes77ab12.txt"] * 2
+		assert [entry["client_filename"] for entry in ctx.entries] == ["notes77ab12.txt"] * 2
+
 	def test_zip_keys_use_file_docname_and_nest(self, tmp_path):
 		bulk_sources, ctx = _scan_ctx()
 		inner = io.BytesIO()
@@ -548,6 +559,13 @@ class TestStartImportValidation:
 		fake.db.exists.side_effect = lambda dt, *a: "ING-9" if dt == "Knowledge Ingestion" else True
 		with pytest.raises(_Throw):
 			mod.start_import("KS-1", "S3", {"bucket": "b"})
+
+	def test_upload_refs_keep_legacy_shape_and_check_file_permissions(self, api):
+		mod, fake = api
+		config = {"files": ["F1", {"file": "F2", "client_filename": "notes.txt"}]}
+		assert mod.validate_config("Upload", config) == config
+		mod._check_ref_permissions("Upload", config)
+		assert [call.kwargs["doc"] for call in fake.has_permission.call_args_list] == ["F1", "F2"]
 
 	def test_happy_path_acks_scanning_and_enqueues(self, api):
 		mod, fake = api
