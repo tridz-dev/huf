@@ -1,4 +1,5 @@
-"""Guards for the permission_query_conditions hook mapping."""
+"""Guards for the permission_query_conditions hook mapping (defined in huf/hooks_permissions.py,
+re-exported by hooks.py)."""
 import ast
 import os
 import unittest
@@ -11,7 +12,7 @@ from huf.huf.doctype.agent_procedure_run import agent_procedure_run as apr
 
 
 def _hooks_keys():
-    path = os.path.join(os.path.dirname(__file__), "..", "..", "hooks.py")
+    path = os.path.join(os.path.dirname(__file__), "..", "..", "hooks_permissions.py")
     with open(path) as f:
         tree = ast.parse(f.read())
     for node in tree.body:

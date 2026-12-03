@@ -15,12 +15,15 @@ import { Button } from '@/components/ui/button';
 import { getDocTypes } from '@/services/agentApi';
 import { TriggerFieldsRenderer } from './TriggerFieldsRenderer';
 import { TriggerDocEventExtras } from './TriggerDocEventExtras';
+import { AppEventPicker } from './AppEventPicker';
+import { DraftAutomationNotice } from './AppEventNotices';
 import { AUTOMATION_TRIGGER_TYPES, triggerTypeHelpText } from './TriggerFieldsConfig';
 import type {
   AutomationTrigger,
   AutomationTriggerAttachment,
   AutomationTriggerType,
 } from '@/types/automation.types';
+import { copyText } from '@/lib/clipboard';
 
 /**
  * Automation-scoped trigger data as edited in the form: same shape as the
@@ -47,6 +50,8 @@ export interface TriggerEditorProps {
   trigger: EditableAutomationTrigger;
   onChange: (patch: Partial<EditableAutomationTrigger>) => void;
   permissions: TriggerEditorPermissions;
+  /** Status of the parent automation; undefined while still loading; any status other than Active never fires App Event triggers. */
+  automationStatus?: string;
 }
 
 const WEBHOOK_ENDPOINT_PATH = '/api/method/huf.ai.automation.webhook.handle_automation_webhook';
@@ -60,9 +65,10 @@ const WEBHOOK_ENDPOINT_PATH = '/api/method/huf.ai.automation.webhook.handle_auto
  * in a page (not a modal), since `AutomationFormPage.tsx` edits 0-N triggers
  * inline rather than one trigger per dialog.
  */
-export function TriggerEditor({ trigger, onChange, permissions }: TriggerEditorProps) {
+export function TriggerEditor({ trigger, onChange, permissions, automationStatus }: TriggerEditorProps) {
   const [docTypes, setDocTypes] = useState<Array<{ name: string }>>([]);
   const [loadingDocTypes, setLoadingDocTypes] = useState(false);
+  const [manualAppEvent, setManualAppEvent] = useState(false);
   const disabled = !permissions.canEdit;
 
   useEffect(() => {
@@ -88,18 +94,16 @@ export function TriggerEditor({ trigger, onChange, permissions }: TriggerEditorP
   const handleCopyWebhookUrl = () => {
     if (!trigger.webhook_slug) return;
     const url = `${window.location.origin}${WEBHOOK_ENDPOINT_PATH}?slug=${encodeURIComponent(trigger.webhook_slug)}`;
-    navigator.clipboard
-      .writeText(url)
-      .then(() => toast.success('Webhook URL copied'))
-      .catch(() => toast.error('Could not copy webhook URL'));
+    void copyText(url).then((ok) =>
+      ok ? toast.success('Webhook URL copied') : toast.error('Could not copy webhook URL'),
+    );
   };
 
   const handleCopyWebhookKey = () => {
     if (!trigger.webhook_key) return;
-    navigator.clipboard
-      .writeText(trigger.webhook_key)
-      .then(() => toast.success('Webhook key copied'))
-      .catch(() => toast.error('Could not copy webhook key'));
+    void copyText(trigger.webhook_key).then((ok) =>
+      ok ? toast.success('Webhook key copied') : toast.error('Could not copy webhook key'),
+    );
   };
 
   return (
@@ -161,8 +165,21 @@ export function TriggerEditor({ trigger, onChange, permissions }: TriggerEditorP
         </div>
       )}
 
+      {trigger.trigger_type === 'App Event' && (
+        <AppEventPicker
+          appName={trigger.app_name}
+          eventName={trigger.event_name}
+          onChange={(patch) => onChange(patch)}
+          onCustomModeChange={setManualAppEvent}
+          disabled={disabled}
+        />
+      )}
+      {trigger.trigger_type === 'App Event' && automationStatus !== undefined && automationStatus !== 'Active' && (
+        <DraftAutomationNotice status={automationStatus} />
+      )}
+
       {(trigger.trigger_type === 'Schedule' ||
-        trigger.trigger_type === 'App Event' ||
+        (trigger.trigger_type === 'App Event' && manualAppEvent) ||
         trigger.trigger_type === 'Doc Event') && (
         <TriggerFieldsRenderer
           triggerType={trigger.trigger_type}

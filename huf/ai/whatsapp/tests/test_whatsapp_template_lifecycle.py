@@ -71,6 +71,15 @@ class TestPureHelpers(unittest.TestCase):
 			q = bridge.edit_quota(status, [], now)
 			self.assertEqual((q["editable"], q["editable_reason"]), (False, "status_not_editable"), status)
 
+	def test_not_editable_message_is_plain_language(self):
+		now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+		for status, phrase in (("PENDING", "in review by WhatsApp"), ("IN_APPEAL", "in appeal"), ("PENDING_DELETION", "This template can't be edited right now.")):
+			msg = bridge.edit_quota(status, [], now)["editable_message"]
+			self.assertIn(phrase, msg)
+			self.assertNotRegex(msg, r"[A-Z]{4,}")
+		self.assertNotRegex(bridge.edit_quota("", [], now)["editable_message"], r"UNKNOWN|None")
+		self.assertNotIn("pending deletion", bridge.edit_quota("PENDING_DELETION", [], now)["editable_message"])
+
 	def test_manager_url_has_no_invented_params(self):
 		self.assertEqual(
 			bridge.manager_url("123"), "https://business.facebook.com/latest/whatsapp_manager/message_templates"
@@ -81,6 +90,20 @@ class TestPureHelpers(unittest.TestCase):
 			self.assertIsNone(bridge.record_template_state(name="x", language="en", status="APPROVED"))
 		self.assertIsNone(bridge.record_template_state())  # nothing to identify the template
 		self.assertIsNone(bridge.record_template_webhook({"unexpected": object()}))
+
+
+_HOOK_CALLS: list = []
+
+
+def _record_hook(template, event, payload_masked):
+	_HOOK_CALLS.append((template, event, payload_masked))
+
+
+def _raising_hook(template, event, payload_masked):
+	raise RuntimeError("boom")
+
+
+_HOOK_PATH = f"{__name__}._record_hook"
 
 
 class LifecycleCase(fgc.FakeGraphCase):
@@ -95,6 +118,13 @@ class LifecycleCase(fgc.FakeGraphCase):
 		"""State rows are keyed per account; sites without frappe_whatsapp use the unscoped bucket."""
 		account = self.account.name if account is None and self.account else account
 		return frappe.get_doc(STATE, bridge.state_key(account, docname))
+
+	def _agent(self, action, **kwargs):
+		"""Call the agent tool the way a run does: the run's gateway is bound server-side (never a tool argument)."""
+		# these tool actions manage the gateway's bridge account: point the run's gateway at it (rolled back with the test)
+		frappe.db.set_value("Gateway", self.direct_gateway.name, "whatsapp_account", self.account.name)
+		with wa_tool.trusted_gateway(self.direct_gateway.name):
+			return wa_tool.handle_action(action, **kwargs)
 
 	def _acct(self):
 		return {"account": self.account.name} if self.account else {}
@@ -162,6 +192,42 @@ class TestWebhookState(LifecycleCase):
 		st = self._state("lc_hook-en_US")
 		self.assertEqual((st.status, st.rejected_reason, st.rejection_recommendation), ("APPROVED", "", ""))
 		self.assertEqual(self._statuses()[-1], {"template": "lc_hook-en_US", "status": "APPROVED", "reason": ""})
+
+	def _hooked(self, payload, hooks=None):
+		_HOOK_CALLS.clear()
+		hooks = [_HOOK_PATH] if hooks is None else hooks
+		real = frappe.get_hooks
+		with patch.object(frappe, "get_hooks", lambda k=None, *a, **kw: hooks if k == "huf_template_status_changed" else real(k, *a, **kw)):
+			self._hook(payload)
+		return list(_HOOK_CALLS)
+
+	def test_template_hook_fires_once_per_status_quality_category_event(self):
+		srv, tid = self.server, "900000000000801"
+		calls = self._hooked(fake.template_status_webhook(srv.waba_id, tid, "lc_h", "en_US", "APPROVED"))
+		self.assertEqual([(c[0], c[1]) for c in calls], [("lc_h-en_US", "APPROVED")])
+		self.assertNotEqual(calls[0][2].get("message_template_id"), tid)
+		calls = self._hooked(fake.template_quality_webhook(srv.waba_id, tid, "lc_h", "en_US", "GREEN", "RED"))
+		self.assertEqual([(c[1], c[2]["new_quality_score"]) for c in calls], [("QUALITY_UPDATE", "RED")])
+		self.assertEqual(self._state("lc_h-en_US").quality_score, "RED")
+		self._state("lc_h-en_US").db_set("correct_category", "UTILITY")
+		calls = self._hooked(fake.template_category_webhook(srv.waba_id, tid, "lc_h", "en_US", "UTILITY", "MARKETING"))
+		self.assertEqual([(c[1], c[2]["previous_category"], c[2]["new_category"]) for c in calls], [("CATEGORY_UPDATE", "UTILITY", "MARKETING")])
+		st = self._state("lc_h-en_US")
+		self.assertEqual((st.category, st.previous_category, st.correct_category), ("MARKETING", "UTILITY", "UTILITY"))
+
+	def test_template_hook_error_never_fails_the_webhook(self):
+		args = (self.server.waba_id, "900000000000802", "lc_hx", "en_US", "REJECTED")
+		self._hooked(fake.template_status_webhook(*args), hooks=[f"{__name__}._raising_hook", _HOOK_PATH])
+		self.assertEqual(self._state("lc_hx-en_US").status, "REJECTED")
+		self.assertEqual(len(_HOOK_CALLS), 1)  # the next hook still ran
+
+	def test_paused_still_pauses_broadcasts_and_unknown_kind_is_ignored(self):
+		with patch("huf.ai.whatsapp.broadcast.status.pause_on_template_update") as pause:
+			self._hooked(fake.template_status_webhook(self.server.waba_id, "900000000000803", "lc_hp", "en_US", "PAUSED"))
+		self.assertEqual(pause.call_count, 1)
+		_HOOK_CALLS.clear()
+		self.assertIsNone(bridge.record_template_webhook({"kind": "bogus", "message_template_name": "x"}))
+		self.assertEqual(_HOOK_CALLS, [])
 
 	def test_all_documented_status_events_map_to_status(self):
 		for i, event in enumerate(
@@ -299,7 +365,7 @@ class TestDrafts(LifecycleCase):
 		self._need_bridge()
 		frappe.flags.huf_current_agent_run_id = "RUN-LC-1"
 		with patch.object(wa_tool, "_server_flag", side_effect=lambda g, n: n == "allow_whatsapp_management"):
-			out = json.loads(wa_tool.handle_action(
+			out = json.loads(self._agent(
 				"create_template", auto_submit_templates=True, allow_whatsapp_management=True, **_payload(),
 			))  # LLM-supplied flags are discarded
 		self.assertTrue(out["success"], out)
@@ -308,20 +374,20 @@ class TestDrafts(LifecycleCase):
 		self.assertEqual(self.server.requests, [])
 		doc = frappe.get_doc(DRAFT, out["data"]["draft"])
 		self.assertEqual((doc.status, doc.requested_via, doc.agent_run, doc.whatsapp_account), ("Pending Review", "Agent run", "RUN-LC-1", self.account.name))
-		status = json.loads(wa_tool.handle_action("get_template_status", template_name=doc.name))
+		status = json.loads(self._agent("get_template_status", template_name=doc.name))
 		self.assertEqual(status["data"]["draft"]["status"], "Pending Review")
 
 	def test_agent_create_template_still_needs_management_flag(self):
 		self._need_bridge()
 		with patch.object(wa_tool, "_server_flag", return_value=False):
-			out = json.loads(wa_tool.handle_action("create_template", **_payload()))
+			out = json.loads(self._agent("create_template", **_payload()))
 		self.assertEqual(out["error"], "management_not_permitted")
 		self.assertEqual(frappe.db.count(DRAFT, {"template_name": "lc_promo"}), 0)  # scoped: a live bench may hold other drafts
 
 	def test_agent_auto_submit_server_flag_submits_directly(self):
 		self._need_bridge()
 		with patch.object(wa_tool, "_server_flag", return_value=True):
-			out = json.loads(wa_tool.handle_action("create_template", **_payload()))
+			out = json.loads(self._agent("create_template", **_payload()))
 		self.assertTrue(out["success"], out)
 		self.assertEqual(len(self.server.requests_to("POST", "/message_templates")), 1)
 		self.assertEqual(frappe.db.count(DRAFT, {"template_name": "lc_promo"}), 0)
@@ -331,11 +397,11 @@ class TestDrafts(LifecycleCase):
 		self.server.add_template("lc_rej", "en_US", "UTILITY", "REJECTED", rejected_reason="INVALID_FORMAT",
 			quality_score={"score": "RED"})
 		mgmt.sync_templates(account=self.account.name)
-		out = json.loads(wa_tool.handle_action("get_template_status", template_name="lc_rej-en_US"))["data"]
+		out = json.loads(self._agent("get_template_status", template_name="lc_rej-en_US"))["data"]
 		self.assertEqual((out["status"], out["reason"], out["quality"]), ("REJECTED", "INVALID_FORMAT", "RED"))
-		missing = json.loads(wa_tool.handle_action("get_template_status", template_name="nope"))
+		missing = json.loads(self._agent("get_template_status", template_name="nope"))
 		self.assertEqual(missing["error"], "not_found")
-		rows = json.loads(wa_tool.handle_action("list_templates"))["data"]
+		rows = json.loads(self._agent("list_templates"))["data"]
 		row = next(r for r in rows if r["name"] == "lc_rej-en_US")
 		self.assertEqual((row["status"], row["rejected_reason"]), ("REJECTED", "INVALID_FORMAT"))
 

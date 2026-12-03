@@ -1,8 +1,9 @@
+import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodFormResolver } from '@/lib/forms/zodFormResolver';
 import { toast } from 'sonner';
 import { Form, FormField, FormItem, FormLabel, FormControl, FormDescription, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
@@ -43,6 +44,7 @@ type SSHConnectionFormValues = z.infer<typeof sshConnectionSchema>;
 export function SSHConnectionFormPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const access = useResourceAccess('sshConnection');
   const location = useLocation();
   const isNew = id === 'new';
   const [loading, setLoading] = useState(!isNew);
@@ -54,7 +56,7 @@ export function SSHConnectionFormPage() {
   const [connectionDoc, setConnectionDoc] = useState<SSHConnectionDoc | null>(null);
 
   const form = useForm<SSHConnectionFormValues>({
-    resolver: zodResolver(sshConnectionSchema),
+    resolver: zodFormResolver(sshConnectionSchema),
     defaultValues: {
       display_name: '',
       enabled: true,
@@ -278,9 +280,11 @@ export function SSHConnectionFormPage() {
                 {testing ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Play className="h-4 w-4 mr-2 text-steel" />}
                 Test connection
               </Button>
+              {access.canDelete && (
               <Button variant="outline" size="sm" onClick={handleDelete} disabled={deleting || saving} className="border-line hover:border-ink hover:bg-paper-deep">
                 {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4 text-destructive" />}
               </Button>
+              )}
             </>
           )}
           <Button onClick={form.handleSubmit(onSubmit)} disabled={saving}>

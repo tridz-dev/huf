@@ -58,15 +58,18 @@ written. The tool never switches the session user.
 import contextvars
 import json
 from contextlib import contextmanager
-from typing import Optional, Any
+from typing import Any, Optional
 
 import frappe
 import requests
 
-from huf.ai.whatsapp import send_file as send_file
-from huf.ai.gateway_adapters import whatsapp_bridge as bridge
-from huf.ai.gateway_adapters import whatsapp_messages as wm
-from huf.ai.gateway_adapters import whatsapp_templates as wt
+from huf.ai import run_delivery
+from huf.ai.whatsapp import pre_send, send_file as send_file
+from huf.ai.whatsapp.parts.carousel_args import _carousel_list
+from huf.ai.whatsapp.parts.tool_args import _body_values, _json_list
+from huf.ai.gateway_adapters import whatsapp_bridge as bridge, whatsapp_messages as wm, whatsapp_templates as wt
+from huf.ai.gateway_adapters.whatsapp_template_parts import limited_offer as lto_parts
+from huf.ai.tools.whatsapp_messages import list_messages as _list_messages
 
 META_GRAPH_URL = f"https://graph.facebook.com/{bridge.GRAPH_DEFAULT_VERSION}"
 
@@ -114,10 +117,8 @@ _GATEWAY_FLAG_FIELDS = {
 _BOUND_KWARGS = ("gateway_name", "whatsapp_account")
 _SEND_ACTIONS = {
 	"send_message", "send_media", "send_voice_note", "send_location", "send_contact", "send_reaction",
-	"send_template", "create_template", *_MEDIA_ACTIONS, *_INTERACTIVE_ACTIONS,
+	"send_template", "create_template", *_MEDIA_ACTIONS, *_INTERACTIVE_ACTIONS, "send_products",
 }
-_LIST_DEFAULT_LIMIT = 20
-_LIST_MAX_LIMIT = 50
 
 
 _trusted_gateway: contextvars.ContextVar = contextvars.ContextVar("huf_whatsapp_trusted_gateway", default="")
@@ -386,7 +387,14 @@ def _capped_dispatch(action: str, kwargs: dict, gateway_name: str, run_id: Optio
 	refusal = send_scope.check_caps(gateway_name, run_id, **({"solution": solution} if solution else {}))
 	if refusal:
 		return refusal
-	return _dispatch(action, kwargs)
+	raw = _dispatch(action, kwargs)
+	if action.startswith("send_") and action != "send_reaction":
+		try:
+			if json.loads(raw).get("success"):
+				run_delivery.mark(run_id)
+		except Exception:
+			pass
+	return raw
 
 
 def _dispatch(action: str, kwargs: dict) -> str:
@@ -406,6 +414,10 @@ def _dispatch(action: str, kwargs: dict) -> str:
 		return _send_reaction(kwargs)
 	elif action in _INTERACTIVE_ACTIONS:
 		return _send_interactive(kwargs, _INTERACTIVE_ACTIONS[action])
+	elif action == "send_products":
+		from huf.ai.channels.commerce import messages as commerce_messages
+
+		return commerce_messages.deliver(kwargs, _deliver_typed)
 	elif action == "send_template":
 		return _send_template(kwargs)
 	elif action == "list_messages":
@@ -493,7 +505,7 @@ def _send_message(kwargs: dict) -> str:
 	acct = _resolve_bridge_account(kwargs)
 	if acct:
 		try:
-			res = bridge.send_text(acct["name"], recipient, message)
+			res = bridge.send_text(acct["name"], recipient, message, gateway_name=kwargs.get("gateway_name") or None)
 		except bridge.BridgeError as e:
 			return json.dumps(e.payload, default=str)
 		except frappe.PermissionError:
@@ -519,6 +531,8 @@ def _send_message(kwargs: dict) -> str:
 		"text": {"preview_url": False, "body": message},
 	}
 
+	if blocked := _pre_send_refusal(kwargs, recipient, "text", "text"):
+		return blocked
 	try:
 		res = requests.post(url, json=payload, headers=headers, timeout=15)
 		data = res.json()
@@ -550,20 +564,6 @@ def _send_message(kwargs: dict) -> str:
 		return _error(f"Failed to send WhatsApp message: {str(e)}")
 
 
-def _json_list(value: Any) -> Optional[list]:
-	"""A list argument that may arrive as a JSON string; None when it is not a list."""
-	if value in (None, ""):
-		return []
-	if isinstance(value, str):
-		try:
-			value = json.loads(value)
-		except ValueError:
-			return None
-	if isinstance(value, dict):
-		return [value]
-	return value if isinstance(value, list) else None
-
-
 def _recipient(kwargs: dict) -> str:
 	return bridge.normalize_phone(kwargs.get("to") or kwargs.get("recipient") or kwargs.get("phone_number") or "")
 
@@ -581,8 +581,28 @@ def _is_opted_out(kwargs: dict, recipient: str) -> bool:
 		return True  # fail closed
 
 
+def _allowlist_refusal(recipient: str) -> Optional[str]:
+	"""Site allow-list (``wa_outbound_allowlist``) for sends that bypass the outbound policy choke point."""
+	from huf.ai.whatsapp import outbound_policy as policy
+
+	try:
+		policy.check_allowlist(recipient)
+	except policy.OutboundRefused as e:
+		return _refused(e.code, str(e))
+	return None
+
+
+def _pre_send_refusal(kwargs: dict, recipient: str, kind: str, subtype: str) -> Optional[str]:
+	"""``huf_gateway_pre_send`` for a direct Graph POST: a refusal JSON (non-retryable) or None."""
+	gated = pre_send.agent_tool_gate(kwargs.get("gateway_name"), recipient, kind, subtype)
+	return _refused(*gated) if gated else None
+
+
 def _free_form_refusal(kwargs: dict, recipient: str, what: str) -> Optional[str]:
-	"""Server-side gate of every free-form non-text send: opt-out, then window / allow_proactive."""
+	"""Server-side gate of every free-form non-text send: allow-list, opt-out, then window / allow_proactive."""
+	refusal = _allowlist_refusal(recipient)
+	if refusal:
+		return refusal
 	if _is_opted_out(kwargs, recipient):
 		return _refused("opted_out", "This contact opted out (STOP); no messages are sent until they opt back in (START).")
 	if _is_proactive_send(kwargs, recipient) and not (
@@ -618,6 +638,9 @@ def _deliver_typed(kwargs: dict, recipient: str, built: tuple, bridge_call: Any,
 	phone_number_id, access_token = _get_whatsapp_credentials(kwargs)
 	if not phone_number_id or not access_token:
 		return _error("WhatsApp credentials not found", definite=True)
+	msg_type = str(payload.get("type") or "")
+	if blocked := _pre_send_refusal(kwargs, recipient, pre_send.kind_of(msg_type), msg_type):
+		return blocked
 	try:
 		res = requests.post(
 			f"{_graph_root(kwargs['gateway_name'])}/{phone_number_id}/messages",
@@ -659,7 +682,7 @@ def _send_media(kwargs: dict) -> str:
 		lambda account: bridge.send_media(
 			account, recipient, media["kind"], link=media["link"], media_id=media["media_id"],
 			caption=media["caption"], filename=media["filename"], voice=media["voice"],
-			reply_to=(kwargs.get("reply_to") or "").strip() or None,
+			reply_to=(kwargs.get("reply_to") or "").strip() or None, gateway_name=kwargs.get("gateway_name") or None,
 		),
 		"media",
 	)
@@ -707,6 +730,8 @@ def _send_media_file(kwargs: dict, recipient: str) -> str:
 		_, errors = wm.validate_media_message(prepared["kind"], "", "pending", first, filename, prepared["voice"])
 		if errors:
 			return json.dumps(wt.validation_error(errors), default=str)
+		if blocked := _pre_send_refusal(kwargs, recipient, "media", prepared["kind"]):  # before anything reaches Meta
+			return blocked
 		media_id = _upload_for_send(kwargs, prepared)
 	except send_file.FileSendError as e:
 		return _file_error(e)
@@ -749,7 +774,7 @@ def _send_location(kwargs: dict) -> str:
 	reply_to = (kwargs.get("reply_to") or "").strip() or None
 	return _deliver_typed(
 		kwargs, recipient, wm.build_location_payload(recipient, *args, reply_to),
-		lambda account: bridge.send_location(account, recipient, *args[:2], name=args[2], address=args[3], reply_to=reply_to),
+		lambda account: bridge.send_location(account, recipient, *args[:2], name=args[2], address=args[3], reply_to=reply_to, gateway_name=kwargs.get("gateway_name") or None),
 		"a location",
 	)
 
@@ -773,7 +798,7 @@ def _send_contact(kwargs: dict) -> str:
 	reply_to = (kwargs.get("reply_to") or "").strip() or None
 	return _deliver_typed(
 		kwargs, recipient, wm.build_contacts_payload(recipient, contacts, reply_to),
-		lambda account: bridge.send_contacts(account, recipient, contacts, reply_to=reply_to),
+		lambda account: bridge.send_contacts(account, recipient, contacts, reply_to=reply_to, gateway_name=kwargs.get("gateway_name") or None),
 		"a contact",
 	)
 
@@ -787,7 +812,7 @@ def _send_reaction(kwargs: dict) -> str:
 	message_id = kwargs.get("message_id")
 	return _deliver_typed(
 		kwargs, recipient, wm.build_reaction_payload(recipient, message_id, emoji, remove),
-		lambda account: bridge.send_reaction(account, recipient, str(message_id or ""), emoji, remove=remove),
+		lambda account: bridge.send_reaction(account, recipient, str(message_id or ""), emoji, remove=remove, gateway_name=kwargs.get("gateway_name") or None),
 		"a reaction",
 	)
 
@@ -820,16 +845,9 @@ def _send_interactive(kwargs: dict, kind: str) -> str:
 	reply_to = (kwargs.get("reply_to") or "").strip() or None
 	return _deliver_typed(
 		kwargs, recipient, wm.build_interactive_payload(recipient, kind, spec, reply_to),
-		lambda account: bridge.send_interactive(account, recipient, kind, spec, reply_to=reply_to),
+		lambda account: bridge.send_interactive(account, recipient, kind, spec, reply_to=reply_to, gateway_name=kwargs.get("gateway_name") or None),
 		"an interactive message",
 	)
-
-
-def _body_values(parameters: Any) -> Any:
-	"""Body parameters as the bridge takes them: strings in a list, or a ``{name: value}`` map."""
-	if isinstance(parameters, dict):
-		return {str(k): str(v) for k, v in parameters.items()}
-	return [p if isinstance(p, dict) else str(p) for p in parameters]
 
 
 def _send_template(kwargs: dict) -> str:
@@ -847,27 +865,43 @@ def _send_template(kwargs: dict) -> str:
 	parameters = kwargs.get("parameters") or []
 	header_params = _json_list(kwargs.get("header_params"))
 	button_params = _json_list(kwargs.get("button_params"))
+	carousel_params = _carousel_list(kwargs.get("carousel_params"))
 
 	if not recipient or not template_name:
 		return _error("Recipient ('to') and 'template_name' are required")
 	if not isinstance(parameters, (list, dict)):
 		return _error("'parameters' must be a list of strings (or a {name: value} map for a named-variable template)")
-	if header_params is None or button_params is None:
-		return _error("'header_params' and 'button_params' must be lists (or JSON lists)")
+	if header_params is None or button_params is None or carousel_params is None:
+		return _error("'header_params', 'button_params' and 'carousel_params' must be lists (or JSON lists; carousel_params may be {\"cards\": [...]})")
 
+	lto, lto_errors = lto_parts.resolve_expiry(kwargs.get("limited_time_offer"))
+	if lto_errors:
+		return json.dumps(
+			{"success": False, "error": "validation_failed", "message": lto_errors[0]["message"], "errors": lto_errors, "definite": True}
+		)
+
+	refusal = _allowlist_refusal(recipient)
+	if refusal:
+		return refusal
 	if _is_opted_out(kwargs, recipient):
 		return _refused("opted_out", "This contact opted out (STOP); no messages are sent until they opt back in (START).")
 	if bridge.is_bsuid(recipient):
 		return _refused("bsuid_recipient", "A BSUID cannot be used as a recipient; send to the contact's phone number.")
 
 	acct = _resolve_bridge_account(kwargs)
+	if lto and not acct:
+		return _refused("lto_needs_bridge", "A limited-time-offer template can only be sent through the gateway's WhatsApp Account.")
 	if acct:
 		try:
 			extra: dict[str, Any] = {"gateway_name": kwargs.get("gateway_name")}
+			if lto:
+				extra["limited_time_offer"] = lto
 			if header_params:
 				extra["header_params"] = header_params
 			if button_params:
 				extra["button_params"] = button_params
+			if carousel_params:
+				extra["carousel_params"] = carousel_params
 			if kwargs.get("language_code"):
 				extra["language_code"] = language_code
 			run_id = _effective_run_id()
@@ -908,6 +942,8 @@ def _send_template(kwargs: dict) -> str:
 		"template": template,
 	}
 
+	if blocked := _pre_send_refusal(kwargs, recipient, "template", "template"):
+		return blocked
 	try:
 		res = requests.post(url, json=payload, headers=headers, timeout=15)
 		data = res.json()
@@ -920,43 +956,6 @@ def _send_template(kwargs: dict) -> str:
 		return _success(data)
 	except Exception as e:
 		return _error(f"Failed to send WhatsApp template: {str(e)}")
-
-
-def _clamp_limit(value: Any) -> int:
-	try:
-		number = int(value)
-	except (TypeError, ValueError):
-		number = _LIST_DEFAULT_LIMIT
-	return max(1, min(number, _LIST_MAX_LIMIT))
-
-
-def _list_messages(kwargs: dict) -> str:
-	"""Messages exchanged with ONE contact through the run's own gateway (newest first, cursor paged).
-
-	Built on ``list_message_log`` so it is gateway scoped and permission checked for the run user;
-	each item carries the wamid in ``message_id``.
-	"""
-	contact = bridge.normalize_phone(kwargs.get("to") or kwargs.get("recipient") or kwargs.get("phone_number") or "")
-	if not contact:
-		return _refused("contact_required", "Name the contact ('to') whose messages should be listed.")
-	from huf.ai.whatsapp import management as mgmt
-
-	try:
-		result = mgmt.list_message_log(
-			gateway_name=kwargs["gateway_name"],
-			phone=contact,
-			cursor=(kwargs.get("cursor") or "").strip() or None,
-			limit=_clamp_limit(kwargs.get("limit")),
-		)
-	except frappe.PermissionError:
-		return _refused("permission_denied", "Not permitted to read WhatsApp messages")
-	except Exception as e:
-		return _error(f"Failed to fetch WhatsApp messages: {str(e)}")
-	if not result.get("success"):
-		return json.dumps(result, default=str)
-	return _success(
-		{"items": result.get("items") or [], "next_cursor": result.get("next_cursor"), "has_more": bool(result.get("has_more"))}
-	)
 
 
 def _get_account_info(kwargs: dict) -> str:

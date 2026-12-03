@@ -130,6 +130,7 @@ export const agentFormSchema = z.object({
   voice_engine: z.string().optional(),
   voice_config: z.string().optional(),
   voice_greeting: z.string().optional(),
+  voice_language: z.string().optional(),
 
   // Advanced model overrides
   image_generation_model: z.string().optional(),
@@ -170,6 +171,13 @@ export const agentFormSchema = z.object({
         message: 'Model is required',
       });
     }
+  }
+  if (values.prompt_mode !== "Template" && !values.instructions?.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["instructions"],
+      message: 'Add instructions so it knows what to do',
+    });
   }
   if (values.prompt_mode === "Template" && !values.agent_prompt?.trim()) {
     ctx.addIssue({

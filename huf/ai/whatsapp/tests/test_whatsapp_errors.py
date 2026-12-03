@@ -282,6 +282,16 @@ class TestBackoff(unittest.TestCase):
 		self.assertFalse(we.should_retry(c, we.MAX_ATTEMPTS))
 		self.assertFalse(we.should_retry(we.classify(body(131026)), 1))
 
+	def test_131042_is_a_non_retryable_business_payment_issue(self):
+		c = we.classify({"errors": [{"code": 131042, "title": "Business eligibility payment issue", "message": "m"}]})
+		self.assertEqual(c["code"], 131042)
+		self.assertEqual(c["kind"], "payment")
+		self.assertIn("payment", we.KINDS)
+		self.assertFalse(c["retryable"])
+		self.assertTrue(we.is_permanent(c))
+		self.assertFalse(we.should_retry(c, 1))
+		self.assertIn("payment", c["operator_text"].lower())
+
 	def test_is_permanent_bad_input(self):
 		self.assertTrue(we.is_permanent({}))
 		self.assertTrue(we.is_permanent(None))

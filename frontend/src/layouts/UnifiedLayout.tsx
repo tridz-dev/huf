@@ -1,7 +1,7 @@
-import { ReactNode, createContext, useContext, useMemo, useState } from 'react';
+import { ReactNode, createContext, useContext, useMemo, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { AppSidebar } from '../components/app-sidebar';
-import { UnifiedHeader, AncestryCrumb } from './UnifiedHeader';
+import { UnifiedHeader, AncestryCrumb, HeaderApprovals } from './UnifiedHeader';
 import {
   SidebarProvider,
   SidebarInset,
@@ -9,7 +9,10 @@ import {
 } from '../components/ui/sidebar';
 import { Separator } from '../components/ui/separator';
 import { ShortcutsHelpProvider } from '../components/shortcuts/ShortcutsHelpContext';
+import { SkipLink, FallbackH1, MAIN_ID } from './a11yLandmarks';
+import { getPageTitle } from './pageTitle';
 import { cn } from '../lib/utils';
+import { NAV_COLLAPSE_AT } from '../lib/ui/responsive';
 
 export interface BreadcrumbItem {
   label: string;
@@ -61,6 +64,9 @@ interface UnifiedLayoutProps {
 interface PageChromeContextValue {
   railToggle: ReactNode;
   ancestryCrumb: ReactNode;
+  approvals: ReactNode;
+  /** The route's `headerActions`: the head bar shows them when the page passes no `actions` of its own. */
+  headerActions: ReactNode;
   setFramed: (framed: boolean) => void;
 }
 
@@ -74,6 +80,7 @@ export function UnifiedLayout({ children, hideHeader, hideRail, headerActions, b
   const location = useLocation();
   const defaultOpen = location.pathname !== '/';
   const [framed, setFramed] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
 
   const railToggle = useMemo(
     () => (
@@ -91,13 +98,14 @@ export function UnifiedLayout({ children, hideHeader, hideRail, headerActions, b
   );
 
   const chromeValue = useMemo<PageChromeContextValue>(
-    () => ({ railToggle, ancestryCrumb, setFramed }),
-    [railToggle, ancestryCrumb],
+    () => ({ railToggle, ancestryCrumb, approvals: <HeaderApprovals />, headerActions, setFramed }),
+    [railToggle, ancestryCrumb, headerActions],
   );
 
   return (
     <ShortcutsHelpProvider>
-      <SidebarProvider defaultOpen={defaultOpen}>
+      <SkipLink />
+      <SidebarProvider defaultOpen={defaultOpen} collapseBelow={NAV_COLLAPSE_AT}>
         {!hideRail && <AppSidebar />}
         <SidebarInset className="h-svh max-h-svh overflow-hidden">
           {!hideHeader && !framed && (
@@ -105,7 +113,7 @@ export function UnifiedLayout({ children, hideHeader, hideRail, headerActions, b
               className={cn(
                 'flex shrink-0 items-center gap-2 transition-[width,height] ease-linear border-b border-line bg-panel',
                 compact
-                  ? 'h-[46px] group-has-[[data-collapsible=icon]]/sidebar-wrapper:h-[46px]'
+                  ? 'min-h-[46px] md:h-[46px] md:group-has-[[data-collapsible=icon]]/sidebar-wrapper:h-[46px]'
                   : 'h-[60px] group-has-[[data-collapsible=icon]]/sidebar-wrapper:h-[60px]',
               )}
             >
@@ -117,11 +125,13 @@ export function UnifiedLayout({ children, hideHeader, hideRail, headerActions, b
                   breadcrumbs={breadcrumbs}
                   leftContent={leftContent}
                   showCurrentCrumb={showCurrentCrumb}
+                  stackOnPhone={compact}
                 />
               </div>
             </header>
           )}
-          <main className="flex-1 overflow-hidden flex flex-col min-h-0">
+          <main ref={mainRef} id={MAIN_ID} tabIndex={-1} className="flex-1 overflow-hidden flex flex-col min-h-0 focus:outline-none">
+            <FallbackH1 mainRef={mainRef} title={breadcrumbs?.[breadcrumbs.length - 1]?.label || getPageTitle(location.pathname)} />
             {hideHeader ? (
               children || <Outlet />
             ) : (

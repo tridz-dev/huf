@@ -8,11 +8,21 @@ Each entry is a dict with:
   - category: Agent Tool Type label
   - parameters: list of parameter definitions
 """
-
+from huf.ai.tools import telegram_admin_spec, telegram_tool_spec
+from huf.ai.tools.integration.registry_entries import with_service as _with_service
+from huf.ai.tools.s3.registry import S3_TOOLS
+from huf.ai.tools.registry_defs.params import p as _p
+from huf.ai.tools.registry_defs.flow_builder_tools import (  # noqa: F401 (re-exported)
+	FLOW_BUILDER_DIAGNOSIS_TOOLS, FLOW_BUILDER_PUBLISH_TOOLS, FLOW_BUILDER_READ_TOOLS, FLOW_BUILDER_TEST_TOOLS,
+	FLOW_BUILDER_TOOLS, FLOW_BUILDER_WRITE_TOOLS, SOLUTION_ASSET_TOOLS, SOLUTION_MANIFEST_TOOLS,
+)
+from huf.ai.tools.registry_defs.side_effects import SIDE_EFFECT_NONE_TOOLS, SIDE_EFFECT_OVERRIDES, _with_side_effect, side_effect_classified  # noqa: F401,E501
+from huf.ai.tools.messaging.outbound_actions import flag_outbound as _flag_outbound
+from huf.ai.tools.channel_specs import CHANNEL_TOOLS, COMMERCE_TOOLS, HANDOFF_TOOLS, LMS_TOOLS  # noqa: F401 (re-exported)
 
 # Array parameters whose elements are objects (the doctype row has no item-type field, so the schema
 # builders look the fieldname up here instead of declaring every array as an array of strings).
-OBJECT_ARRAY_PARAMS = frozenset({"edits", "nodes", "edges", "data", "questions"})
+OBJECT_ARRAY_PARAMS = frozenset({"edits", "nodes", "edges", "data", "questions", "commands"})
 
 
 def is_registry_function_path(function_path):
@@ -29,16 +39,6 @@ def array_items_schema(fieldname, function_path=None):
 	if function_path is not None and not is_registry_function_path(function_path):
 		return {"type": "string"}
 	return {"type": "object"} if fieldname in OBJECT_ARRAY_PARAMS else {"type": "string"}
-
-
-def _p(name, type="string", required=False, description=""):
-	return {
-		"label": name.replace("_", " ").title(),
-		"fieldname": name,
-		"type": type,
-		"required": int(required),
-		"description": description,
-	}
 
 
 def _ask_user_description():
@@ -70,24 +70,6 @@ RECIPIENT_TOOLS = [
 		"parameters": [
 			_p("service", required=True, description="The service name, e.g. 'telegram', 'slack', 'discord'"),
 			_p("recipient_name", required=True, description="Human-friendly recipient name as stored in Integration Settings, e.g. 'John Doe'"),
-		],
-	},
-]
-
-HANDOFF_TOOLS = [
-	{
-		"tool_name": "handoff_to_solution",
-		"description": (
-			"Hand the current gateway chat over to another Live solution. From the next message on, the contact is "
-			"served by that solution. Sends no message itself; tell the contact what is happening in your own reply. "
-			"Only works inside a gateway conversation. Arguments: solution (the solution name or title), "
-			"reason (optional, short)."
-		),
-		"function_path": "huf.ai.tools.handoff.handle_handoff_to_solution",
-		"category": "Communication Tools",
-		"parameters": [
-			_p("solution", required=True, description="Name or title of the Live solution to hand this chat to"),
-			_p("reason", description="Optional short reason for the handoff"),
 		],
 	},
 ]
@@ -223,41 +205,28 @@ TELEGRAM_TOOLS = [
 	{
 		"tool_name": "telegram",
 		"description": (
-			"Manage a Telegram bot. Actions: send_message (chat_id or recipient_name, text/message, parse_mode), "
-			"reply_to_message (chat_id or recipient_name, text/message, reply_to_message_id), "
-			"send_photo (chat_id or recipient_name, photo/file/file_url, caption), "
-			"send_document (chat_id or recipient_name, document/file/file_url, caption), "
-			"edit_message_text (chat_id or recipient_name, message_id, text/message), "
-			"delete_message (chat_id or recipient_name, message_id), "
-			"get_updates (offset, limit), get_chat_info (chat_id or recipient_name), get_me, "
-			"set_webhook (url, secret_token), delete_webhook. "
-			"Use get_integration_recipient to resolve a human name to a Telegram chat ID."
+			"Manage a Telegram bot: send text, media, polls and other messages, edit or delete them, react, read chat "
+			"info, files and recent messages. In a Telegram gateway conversation chat_id is optional and defaults to the "
+			"current chat (other chats are refused unless the gateway allows them; sends are capped per run and per day; "
+			"get_updates, set_webhook and delete_webhook are not available). "
+			"Chat-state changes (pinning, unpinning, forum topic management) are NOT in this tool: use telegram_admin "
+			"pin/unpin (owner-run + human Approve) or ask a chat admin. "
+			"Pass ONLY the arguments listed for the action (? = optional); an unknown argument, a missing required "
+			"argument or a wrongly typed value is refused with invalid_argument (naming the valid arguments) before "
+			"anything is sent. "
+			"Media sources: Telegram file_id, public https URL, or a Frappe File name/file_url (max 50 MB, photos 10 MB). "
+			"send_speech synthesizes speech with the agent's TTS model and sends a voice note (errors if no TTS is "
+			"configured; then send text). "
+			"set_reaction needs emoji, or remove=true to clear. "
+			"Editing a message removes its buttons unless reply_markup is passed again. "
+			"send_checklist needs business access enabled on the gateway. "
+			"get_file saves to a private Frappe File (max 20 MB) and returns file_url. "
+			"Use get_integration_recipient to resolve a human name to a Telegram chat ID. "
+			"Arguments per action: " + telegram_tool_spec.usage_summary() + "."
 		),
 		"function_path": "huf.ai.tools.telegram.handle_action",
 		"category": "Communication Tools",
-		"parameters": [
-			_action(
-				"send_message|reply_to_message|send_photo|send_document|"
-				"edit_message_text|delete_message|get_updates|get_chat_info|get_me|set_webhook|delete_webhook"
-			),
-			_p("chat_id", description="Telegram chat/channel ID (numeric or @username). Alternative to recipient_name."),
-			_p("recipient_name", description="Human-friendly recipient name from Integration Settings (alternative to chat_id)."),
-			_p("message", description="Message text (alias for text)."),
-			_p("text", description="Message or edited text."),
-			_p("photo", description="Photo source: Telegram file_id, public URL, or Frappe File docname/file_url."),
-			_p("document", description="Document source: Telegram file_id, public URL, or Frappe File docname/file_url."),
-			_p("file", description="Generic file source alias for photo/document."),
-			_p("file_url", description="Public file URL alias for photo/document."),
-			_p("caption", description="Caption for photo/document messages."),
-			_p("parse_mode", description="Text formatting: Markdown, HTML, or MarkdownV2."),
-			_p("reply_to_message_id", type="integer", description="Message ID to reply to."),
-			_p("message_id", type="integer", description="Message ID to edit or delete."),
-			_p("url", description="Webhook URL for set_webhook."),
-			_p("secret_token", description="Secret token for webhook verification."),
-			_p("offset", type="integer", description="Update offset for get_updates."),
-			_p("limit", type="integer", description="Max updates for get_updates (max 100)."),
-			_p("disable_notification", type="boolean", description="Send message silently."),
-		],
+		"parameters": telegram_tool_spec.registry_parameters(_p),
 	},
 ]
 
@@ -278,7 +247,7 @@ WHATSAPP_TOOLS = [
 			"send_list (to, body, button_text, sections [{title, rows: [{id, title, description}]}] up to 10 rows, optional header and footer), "
 			"send_cta_url (to, body, display_text, url, optional header and footer). "
 			"All send_* media, location, contact, reaction and interactive actions are free-form: they need an open 24h window (or the gateway's proactive-send setting), are refused for contacts who opted out, and are validated against Meta's limits before sending; "
-			"send_template (to/recipient, template_name, language_code, parameters, header_params, button_params), "
+			"send_template (to/recipient, template_name, language_code, parameters, header_params, button_params, carousel_params for carousel templates, limited_time_offer for limited-time-offer templates), "
 			"list_messages (to: the contact, limit, cursor; newest first, each item has the wamid in message_id), get_account_info, "
 			"list_templates (status; rows include review status and rejection reason), "
 			"create_template (template_name, category, language_code, body, sample_values, optional header_type/header/sample, "
@@ -301,10 +270,7 @@ WHATSAPP_TOOLS = [
 			_p("message", description="Message text for send_message. Alias: text."),
 			_p("text", description="Alias for 'message'."),
 			_p("template_name", description="Template name for send_template, or the new template's name for create_template."),
-			_p(
-				"category",
-				description="Template category for create_template: MARKETING or UTILITY.",
-			),
+			_p("category", description="Template category for create_template: MARKETING or UTILITY."),
 			_p("language_code", description="Template language code, e.g. 'en' or 'en_US' (default 'en')."),
 			_p("body", description="create_template: template body text (use {{1}}, {{2}} for variables). send_buttons / send_list / send_cta_url: the message text (buttons and cta_url max 1024, list max 4096)."),
 			_p("sample_values", description="Comma-separated example values for the body placeholders (create_template)."),
@@ -319,6 +285,8 @@ WHATSAPP_TOOLS = [
 			),
 			_p("header_params", type="array", description="send_template header parameter: one text value, or one {type: image|document, link} object."),
 			_p("button_params", type="array", description="send_template URL button parameters: [{index: 0, sub_type: 'url', text: '<url suffix>'}]."),
+			_p("carousel_params", type="array", description="send_template for a media-carousel template: one entry per card, [{header: {id} or {link} or an https URL, body: [values], buttons: [{index, sub_type: 'url'|'quick_reply', text}]}] in card order (2-10 cards). A JSON list or {cards: [...]} also works."),
+			_p("limited_time_offer", description="send_template for a limited-time-offer template: when the offer expires, as an ISO 8601 datetime (e.g. 2026-12-31T18:00:00+05:30; no offset means the site timezone) or a number of minutes from now (e.g. 120). Must be in the future and within 366 days."),
 			_p("kind", description="Media kind for send_media: image, document, audio, video or sticker (the send_image/send_video/... actions set it for you)."),
 			_p("link", description="Public https URL of the media (send_media, send_image, send_video, send_audio, send_document, send_sticker). Give only one of link, media_id, file_url, file_id."),
 			_p("file_url", description="Media actions: file_url (/private/files/... or /files/...) of a Huf File created in this conversation (e.g. generate_image / generate_audio output) or uploaded by the user. Give exactly one of link, media_id, file_url, file_id. Other files are refused."),
@@ -700,6 +668,21 @@ FRAPPE_GENERIC_TOOLS = [
             _p("order_by", description="SQL-style order-by clause"),
         ],
     },
+]
+
+HTTP_TOOLS = [
+	{
+		"tool_name": "http_request",
+		"description": "Make an outbound HTTP request to a public URL. Private/internal addresses are blocked, redirects are re-validated, Guest users are blocked. Returns JSON {success, status_code, headers, body}; success is false for non-2xx.",
+		"function_path": "huf.ai.http_handler.http_request",
+		"category": "Developer Tools",
+		"parameters": [
+			_p("url", required=True, description="Absolute http(s) URL"),
+			_p("method", description="GET, POST, PUT, PATCH, DELETE or HEAD (default GET)"),
+			_p("headers", type="object", description="Request headers as a JSON object"),
+			_p("body", description="Request body: JSON object/array or raw string"),
+		],
+	},
 ]
 
 GMAIL_TOOLS = [
@@ -1506,6 +1489,14 @@ BUILDER_TOOLS = [
 		],
 	},
 	{
+		"tool_name": "delegate_to_agent",
+		"description": "Run an existing agent for the current user in its own new conversation and return its answer (waits up to ~75s, else returns a link). Use after find_existing_agents for data/report tasks.",
+		"function_path": "huf.ai.tools.hub.delegate.delegate_to_agent",
+		"category": "Builder",
+		"parameters": [_p("target_agent_name", required=True, description="Exact name of the agent to run"),
+			_p("prompt", required=True, description="The user's request, passed to that agent as its prompt")],
+	},
+	{
 		"tool_name": "get_agent",
 		"description": (
 			"Get a single Agent's summary (read-only) — agent_name, description, provider, "
@@ -2182,16 +2173,32 @@ FRAPPE_CLOUD_TOOLS = [
 	},
 ]
 
-def _with_service(tools: list[dict], service: str) -> list[dict]:
-	"""Stamp the owning Integration Service key onto each tool definition.
-
-	Tools are already grouped one list per service in this file, so the
-	association is declared once here instead of repeated on every entry. The
-	key must match an `Integration Service` docname, because that link is what
-	lets the UI tell a user which account a tool needs before they attach it.
-	An entry that already names a service keeps its own value.
-	"""
-	return [{**tool, "service": tool.get("service") or service} for tool in tools]
+TELEGRAM_ADMIN_TOOLS = [
+	{
+		"tool_name": "telegram_admin",
+		"description": (
+			"Telegram group administration, bot profile and secretary (business) actions. Only inside a Telegram gateway "
+			"conversation and only the groups the gateway admin enabled; otherwise refused with action_not_permitted. "
+			"The bot must be an admin with the needed right in the target chat (chat_id defaults to the current chat). "
+			"EVERY state change (all actions except get_admins and get_business_connection) is accepted only from a bound "
+			"admin's private cockpit chat and returns pending_human_approval: it runs only after a human Admin presses "
+			"Approve in Telegram (there is no confirm argument: passing confirm or confirmation_token is refused; do not retry). From any other "
+			"chat it is refused with owner_required: ask a bound admin instead. Business actions and set_chat_menu_button "
+			"with a chat_id obey the gateway recipient scope and send "
+			"caps. Never targets paired admins; ban/restrict/promote never target chat admins. Capped per run. "
+			"Group actions: ban..get_admins; profile: set_my_*; business: *_business_*. "
+			"Pass ONLY the arguments listed for the action (? = optional); anything else is refused before any approval is "
+			"requested, and a required argument that is missing is refused. For set_my_name / set_my_description / "
+			"set_my_short_description the value argument must be present: an explicit empty string is the only way to clear, "
+			"a missing argument never clears. Arguments per action: "
+			+ telegram_admin_spec.usage_summary()
+			+ "."
+		),
+		"function_path": "huf.ai.tools.telegram_admin_tools.handle_action",
+		"category": "Communication Tools",
+		"parameters": telegram_admin_spec.registry_parameters(_p),
+	},
+]
 
 
 DOCUMENT_ARTIFACT_TOOLS = [
@@ -2803,6 +2810,7 @@ ALL_INTEGRATION_TOOLS = (
 	+ ERPNEXT_REPORT_TOOLS
 	+ FRAPPE_GENERIC_TOOLS
 	+ BUILDER_TOOLS
+	+ FLOW_BUILDER_TOOLS
 	+ SSH_TOOLS
 	+ DOCKER_TOOLS
 	+ DOCUMENT_ARTIFACT_TOOLS
@@ -2812,11 +2820,13 @@ ALL_INTEGRATION_TOOLS = (
 	+ DESKTOP_PROCESS_TOOLS
 	+ DESKTOP_LOCAL_MCP_TOOLS
 	+ LAZY_DISCOVERY_TOOLS
+	+ HTTP_TOOLS
 	# Tools backed by a connectable service. Keys match Integration Service
 	# docnames and the SERVICE_NAME each tool module uses for credentials.
 	+ _with_service(SLACK_TOOLS, "slack")
 	+ _with_service(GOOGLE_CHAT_TOOLS, "google_chat")
 	+ _with_service(TELEGRAM_TOOLS, "telegram")
+	+ _with_service(TELEGRAM_ADMIN_TOOLS, "telegram")
 	+ _with_service(WHATSAPP_TOOLS, "whatsapp")
 	+ _with_service(MESSENGER_TOOLS, "messenger")
 	+ _with_service(GITHUB_TOOLS, "github")
@@ -2829,8 +2839,11 @@ ALL_INTEGRATION_TOOLS = (
 	+ _with_service(GOOGLE_PLACES_TOOLS, "google_maps")
 	+ _with_service(GOOGLE_DRIVE_TOOLS, "google_drive")
 	+ _with_service(GOOGLE_MEET_TOOLS, "google_meet")
+	+ _with_service(S3_TOOLS, "S3")
 	+ _with_service(SERP_HOTEL_TOOLS, "serpapi")
 	+ _with_service(SERP_REVIEW_TOOLS, "serpapi")
 	+ _with_service(SERP_YOUTUBE_TOOLS, "serpapi")
 	+ FRAPPE_CLOUD_TOOLS  # entries already declare service="frappe_cloud"
 )
+ALL_INTEGRATION_TOOLS = _flag_outbound((*ALL_INTEGRATION_TOOLS, *CHANNEL_TOOLS))
+ALL_INTEGRATION_TOOLS = _with_side_effect(ALL_INTEGRATION_TOOLS)

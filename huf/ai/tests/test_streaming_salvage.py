@@ -175,6 +175,9 @@ class TestStreamSalvageOnDisconnect(unittest.TestCase):
 			patch.object(agent_integration.frappe.db, "sql", _fake_sql, create=True),
 			patch.object(agent_integration.frappe.db, "get_value", _fake_get_value, create=True),
 			patch.object(agent_integration.frappe.db, "count", lambda *a, **k: 0, create=True),
+			# RunBudget reads Agent Settings before the run is written; loading that doctype's meta would
+			# go through the faked get_value above. None means "use the budget defaults".
+			patch.object(agent_integration.frappe.db, "get_single_value", lambda *a, **k: None, create=True),
 			patch.object(agent_integration.frappe, "log_error", lambda *a, **k: None, create=True),
 			patch.object(agent_integration.frappe, "logger", lambda *a, **k: MagicMock(), create=True),
 			patch.object(agent_integration, "assert_agent_access", lambda *a, **k: None),
@@ -218,7 +221,7 @@ class TestStreamSalvageOnDisconnect(unittest.TestCase):
 			p.start()
 			self.addCleanup(p.stop)
 
-	def _drive_partial_stream(self, chunk_texts, take):
+	def _drive_partial_stream(self, chunk_texts, take, stream_cls=_FakeProviderStream):
 		"""Start `run_agent_stream`, pull `take` chunks, then `aclose()` it
 		-- exactly the sequence ST-R1.1's `stream_generator()` finally
 		block performs on disconnect.
@@ -234,7 +237,7 @@ class TestStreamSalvageOnDisconnect(unittest.TestCase):
 		(and suspend at) the gate, cancel that task, then `aclose()`.
 		"""
 		gate = asyncio.Event() if take == 0 else None
-		fake_stream = _FakeProviderStream(chunk_texts, gate=gate)
+		fake_stream = stream_cls(chunk_texts, gate=gate)
 		with patch.object(agent_integration.RunProvider, "run_stream", lambda *a, **k: fake_stream):
 			gen = agent_integration.run_agent_stream(
 				agent_name="test-agent",
@@ -331,6 +334,22 @@ class TestStreamSalvageOnDisconnect(unittest.TestCase):
 		self._agent_run_status = "Success"
 		self._drive_partial_stream(["a", "b", "c", "d", "e"], take=3)
 		self.assertEqual(self.set_value_calls, [])
+
+
+	def test_stream_publishes_run_id_flag_to_tools_and_clears_it(self):
+		"""Tools (knowledge citations, handoff) read frappe.flags.huf_current_agent_run_id: it must be the
+		streamed run while the provider streams, and cleared once the generator closes (disconnect)."""
+		seen = []
+
+		class _Recording(_FakeProviderStream):
+			async def __anext__(self):
+				seen.append(getattr(agent_integration.frappe.flags, "huf_current_agent_run_id", None))
+				return await super().__anext__()
+
+		self._drive_partial_stream(["a", "b", "c", "d", "e"], take=2, stream_cls=_Recording)
+		self.assertTrue(seen)
+		self.assertEqual(set(seen), {self.run_doc.name})
+		self.assertIsNone(getattr(agent_integration.frappe.flags, "huf_current_agent_run_id", None))
 
 
 if __name__ == "__main__":

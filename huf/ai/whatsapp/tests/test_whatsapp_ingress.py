@@ -132,6 +132,22 @@ class TestWhatsAppIngress(unittest.TestCase):
 		self.assertTrue(result["success"])
 		self.assertEqual(result["forwarded"], 0)
 
+	def test_forward_failure_is_logged_masked_not_swallowed(self):
+		with patch("huf.ai.gateway_webhook._warn") as warn:
+			result = self._call(
+				_payload(statuses=[{"id": "w", "status": "sent"}]),
+				forward=MagicMock(side_effect=RuntimeError("db down for 15551234567 access_token=EAABsecret")),
+			)
+		self.assertTrue(result["success"])
+		warn.assert_called_once()
+		text = warn.call_args.args[0]
+		self.assertIn("forward", text.lower())
+		self.assertIn("RuntimeError", text)
+		self.assertIn("WA", text)
+		self.assertNotIn("15551234567", text)
+		self.assertNotIn("EAABsecret", text)
+		self.assertIn("4567", text)  # last four digits only
+
 	def test_forged_signature_is_401_and_counts_against_budget(self):
 		result = self._call(_payload([_msg("wamid.1")]), secret="wrong")
 		self.assertEqual(result, {"success": False, "error": "Provider verification failed"})
