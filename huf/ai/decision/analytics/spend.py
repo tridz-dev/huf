@@ -154,8 +154,8 @@ def get_decision_spend_summary(
 			COALESCE(SUM(`tabDecision Call`.output_tokens), 0) as output_tokens,
 			COALESCE(SUM(`tabDecision Call`.cost), 0.0) as cost
 		FROM `tabDecision Call`
-		WHERE `tabDecision Call`.started_at >= {frappe.db.escape(start)}
-		  AND `tabDecision Call`.started_at < {frappe.db.escape(end)}
+		WHERE `tabDecision Call`.started_at >= {frappe.db.escape(str(start))}
+		  AND `tabDecision Call`.started_at < {frappe.db.escape(str(end))}
 	"""
 
 	if perm_where:
@@ -179,8 +179,8 @@ def get_decision_spend_summary(
 			COALESCE(SUM(`tabDecision Call`.output_tokens), 0) as output_tokens,
 			COALESCE(SUM(`tabDecision Call`.cost), 0.0) as cost
 		FROM `tabDecision Call`
-		WHERE `tabDecision Call`.started_at >= {frappe.db.escape(start)}
-		  AND `tabDecision Call`.started_at < {frappe.db.escape(end)}
+		WHERE `tabDecision Call`.started_at >= {frappe.db.escape(str(start))}
+		  AND `tabDecision Call`.started_at < {frappe.db.escape(str(end))}
 	"""
 
 	if perm_where:
@@ -336,8 +336,8 @@ def get_decision_spend_timeseries(
 				COALESCE(SUM(`tabDecision Call`.output_tokens), 0) as output_tokens,
 				COALESCE(SUM(`tabDecision Call`.cost), 0.0) as cost
 			FROM `tabDecision Call`
-			WHERE `tabDecision Call`.started_at >= {frappe.db.escape(start)}
-			  AND `tabDecision Call`.started_at < {frappe.db.escape(end)}
+			WHERE `tabDecision Call`.started_at >= {frappe.db.escape(str(start))}
+			  AND `tabDecision Call`.started_at < {frappe.db.escape(str(end))}
 		"""
 
 		if perm_where:
@@ -357,8 +357,8 @@ def get_decision_spend_timeseries(
 				COALESCE(SUM(`tabDecision Call`.output_tokens), 0) as output_tokens,
 				COALESCE(SUM(`tabDecision Call`.cost), 0.0) as cost
 			FROM `tabDecision Call`
-			WHERE `tabDecision Call`.started_at >= {frappe.db.escape(start)}
-			  AND `tabDecision Call`.started_at < {frappe.db.escape(end)}
+			WHERE `tabDecision Call`.started_at >= {frappe.db.escape(str(start))}
+			  AND `tabDecision Call`.started_at < {frappe.db.escape(str(end))}
 		"""
 
 		if perm_where:
