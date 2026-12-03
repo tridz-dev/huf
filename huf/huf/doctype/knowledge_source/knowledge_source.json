@@ -17,6 +17,8 @@
 		"vector_dimension",
 		"column_break_vector",
 		"embedding_provider",
+		"embedding_tokens",
+		"embedding_cost",
 		"chroma_server_section",
 		"chroma_mode",
 		"chroma_host",
@@ -157,6 +159,26 @@
 			"options": "AI Provider",
 			"description": "AI Provider for API key resolution",
 			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
+		},
+		{
+			"fieldname": "embedding_tokens",
+			"fieldtype": "Float",
+			"label": "Embedding Tokens Used",
+			"default": "0",
+			"precision": "0",
+			"read_only": 1,
+			"no_copy": 1,
+			"description": "Total tokens sent to the embedding model while indexing this source"
+		},
+		{
+			"fieldname": "embedding_cost",
+			"fieldtype": "Float",
+			"label": "Estimated Embedding Cost (USD)",
+			"default": "0",
+			"precision": "6",
+			"read_only": 1,
+			"no_copy": 1,
+			"description": "Estimated from the model's list price when LiteLLM knows it; 0 otherwise"
 		},
 		{
 			"fieldname": "chroma_server_section",

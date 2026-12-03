@@ -425,6 +425,15 @@ class FaissBackend(LlamaIndexBackend, KnowledgeBackend):
 		self.storage_context = StorageContext.from_defaults(vector_store=self.vector_store)
 		self._persist()
 
+	def destroy(self) -> None:
+		"""Remove the whole persist directory (index and chunks.pkl sidecar with chunk text)."""
+		from huf.ai.knowledge.sources.storage_cleanup import remove_path
+
+		remove_path(self.persist_dir)
+		self._chunk_store = {}
+		self._initialized = False
+
+
 	def get_stats(self) -> dict[str, Any]:
 		stats = {
 			"backend_type": "faiss",

@@ -46,7 +46,7 @@ describe('searchModeOf', () => {
 describe('SearchSetup', () => {
   beforeEach(() => {
     providers.list = [{ name: 'Google', label: 'Google' }];
-    providers.models = [{ model_name: 'gemini-embedding-001', provider: 'Google' }, { model_name: 'gemini-flash', provider: 'Google' }];
+    providers.models = [{ model_name: 'gemini-embedding-001', provider: 'Google', model_id: 'gemini/gemini-embedding-001' }, { model_name: 'gemini-flash', provider: 'Google', model_id: 'gemini/gemini-flash' }];
     probe.mockReset();
   });
 
@@ -62,7 +62,7 @@ describe('SearchSetup', () => {
     expect(formRef!.getValues('knowledge_type')).toBe('zvec');
     fireEvent.click(await screen.findByRole('combobox'));
     fireEvent.click(await screen.findByText('Google · gemini-embedding-001'));
-    expect(formRef!.getValues('embedding_model')).toBe('gemini-embedding-001');
+    expect(formRef!.getValues('embedding_model')).toBe('gemini/gemini-embedding-001');
     expect(formRef!.getValues('vector_dimension')).toBe(3072);
     expect(await screen.findByTestId('dimension-note')).toHaveTextContent('3072 dimensions detected automatically');
   });
