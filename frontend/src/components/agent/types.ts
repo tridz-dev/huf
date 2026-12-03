@@ -1,9 +1,35 @@
 import * as z from 'zod';
 
+/** Ceiling on what a run pinned to a Huf Desktop may do on that computer, per capability. */
+export const DESKTOP_ACCESS_LEVELS = ['off', 'ask', 'allowed'] as const;
+export type DesktopAccessLevel = (typeof DESKTOP_ACCESS_LEVELS)[number];
+
+/** The seven per-capability selectors, in display order. Fieldnames match the Agent doctype. */
+export const DESKTOP_ACCESS_FIELDS = [
+  { name: 'desktop_access_cli', label: 'Run commands' },
+  { name: 'desktop_access_files', label: 'Files' },
+  { name: 'desktop_access_skills', label: 'Local skills' },
+  { name: 'desktop_access_local_mcp', label: 'Local MCP servers' },
+  { name: 'desktop_access_browser', label: 'Browser' },
+  { name: 'desktop_access_installs', label: 'Installs' },
+  { name: 'desktop_access_processes', label: 'Background processes' },
+] as const;
+export type DesktopAccessFieldName = (typeof DESKTOP_ACCESS_FIELDS)[number]['name'];
+
+const desktopAccessSchema = z.enum(DESKTOP_ACCESS_LEVELS).optional();
+
+/** Read a stored level, treating anything unknown or missing as the server default (`allowed`). */
+export function toDesktopAccessLevel(value: unknown): DesktopAccessLevel {
+  return (DESKTOP_ACCESS_LEVELS as readonly string[]).includes(value as string)
+    ? (value as DesktopAccessLevel)
+    : 'allowed';
+}
+
 export const agentFormSchema = z.object({
   agent_name: z.string().min(1, 'Agent name is required'),
-  provider: z.string().min(1, 'Provider is required'),
-  model: z.string().min(1, 'Model is required'),
+  agent_modality: z.enum(['Text', 'Voice', 'Both']).default('Both'),
+  provider: z.string().optional(),
+  model: z.string().optional(),
   temperature: z.number().min(0).max(2),
   top_p: z.number().min(0).max(1),
   disabled: z.boolean(),
@@ -26,9 +52,16 @@ export const agentFormSchema = z.object({
   ).default([]),
 
   prompt_mode: z.enum(["Local", "Template"]).default("Local"),
+  starter_prompts: z.array(
+    z.object({
+      name: z.string().optional(),
+      prompt_text: z.string().min(1, 'Prompt text is required'),
+    })
+  ).max(3, 'A maximum of 3 starter prompts is allowed.').default([]),
   agent_prompt: z.string().optional(),
   prompt_version_locked: z.boolean().optional(),
   template_version_at_attach: z.number().optional(),
+  allow_all_users: z.boolean().default(false),
   allow_guest: z.boolean().default(false),
   allowed_users: z.array(z.string()).default([]),
   allowed_roles: z.array(z.string()).default([]),
@@ -37,6 +70,7 @@ export const agentFormSchema = z.object({
   cache_control_type: z.string().optional(),
   cache_system_message: z.boolean().optional(),
   cache_conversation_history: z.boolean().optional(),
+  prompt_cache_mode: z.enum(['Auto', 'Off', 'Advanced']).default('Auto').optional(),
   context_strategy: z.string().optional(),
   summary_model: z.string().optional(),
   summary_ratio: z.number().optional(),
@@ -49,6 +83,14 @@ export const agentFormSchema = z.object({
   max_knowledge_tokens: z.number().optional(),
   max_turns: z.number().optional(),
   max_context_chars: z.number().optional(),
+  desktop_access_cli: desktopAccessSchema,
+  desktop_access_files: desktopAccessSchema,
+  desktop_access_skills: desktopAccessSchema,
+  desktop_access_local_mcp: desktopAccessSchema,
+  desktop_access_browser: desktopAccessSchema,
+  desktop_access_installs: desktopAccessSchema,
+  desktop_access_processes: desktopAccessSchema,
+  allow_remote_desktop: z.boolean().optional(),
   enable_conversation_data: z.boolean().optional(),
   inject_conversation_data: z.boolean().optional(),
   conversation_data_api_permission: z.string().optional(),
@@ -57,6 +99,11 @@ export const agentFormSchema = z.object({
   memory_policy: z.string().optional(),
   enable_memory_search_tool: z.boolean().optional(),
   enable_memory_write_tool: z.boolean().optional(),
+
+  reasoning_mode: z.enum(['Auto', 'Off', 'On']).default('Auto').optional(),
+  reasoning_effort: z.enum(['Auto', 'Low', 'Medium', 'High']).default('Auto').optional(),
+  reasoning_budget_tokens: z.number().optional(),
+  reasoning_summary: z.enum(['None', 'Concise', 'Detailed']).default('None').optional(),
 
   agent_color: z
     .string()
@@ -78,22 +125,60 @@ export const agentFormSchema = z.object({
     })
   ).default([]),
 
+  // Voice
+  voice_enabled: z.boolean().optional(),
+  voice_engine: z.string().optional(),
+  voice_config: z.string().optional(),
+  voice_greeting: z.string().optional(),
+  voice_language: z.string().optional(),
+
   // Advanced model overrides
   image_generation_model: z.string().optional(),
   tts_model: z.string().optional(),
   tts_voice: z.string().optional(),
   stt_model: z.string().optional(),
 
+  embed_enabled: z.boolean().optional(),
+  publishable_key: z.string().optional(),
+  allowed_origins: z.string().optional(),
+
   allow_file_upload: z.boolean().optional(),
   enable_ocr: z.boolean().optional(),
-  max_upload_size_mb: z.number().int().positive().optional(),
+  max_upload_size_mb: z.number().int().nonnegative().optional(),
 
   allow_code_execution: z.boolean().optional(),
   execution_profile: z.string().optional(),
-  execution_shared_dir_limit_mb: z.number().int().positive().optional(),
+  execution_shared_dir_limit_mb: z.number().int().nonnegative().optional(),
   allow_ssh: z.boolean().optional(),
   ssh_connections: z.array(z.string()).default([]),
+
+  allow_ask_user: z.boolean().optional(),
+  allow_rich_elements: z.boolean().optional(),
+  allow_document_artifacts: z.boolean().optional(),
 }).superRefine((values, ctx) => {
+  if (values.agent_modality !== 'Voice') {
+    if (!values.provider?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["provider"],
+        message: 'Provider is required',
+      });
+    }
+    if (!values.model?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["model"],
+        message: 'Model is required',
+      });
+    }
+  }
+  if (values.prompt_mode !== "Template" && !values.instructions?.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["instructions"],
+      message: 'Add instructions so it knows what to do',
+    });
+  }
   if (values.prompt_mode === "Template" && !values.agent_prompt?.trim()) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
@@ -101,7 +186,11 @@ export const agentFormSchema = z.object({
       message: 'Select an Agent Prompt when using Template mode',
     });
   }
-  if (values.summary_prompt_mode === "Template" && !values.summary_prompt_template?.trim()) {
+  if (
+    values.context_strategy === "Summarize" &&
+    values.summary_prompt_mode === "Template" &&
+    !values.summary_prompt_template?.trim()
+  ) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ["summary_prompt_template"],

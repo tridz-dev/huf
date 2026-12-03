@@ -16,16 +16,34 @@ from typing import Any
 import frappe
 from frappe import _
 
+from huf.ai.knowledge.filters import (
+	LEGACY_EQUALITY,
+	FilterCapabilities,
+	FilterSpec,
+	_is_spec_dict,
+	check_supported,
+	combine_scope,
+	compile_llamaindex,
+)
+
 from . import ChunkResult, KnowledgeBackend
 
 try:
 	from llama_index.core import Document, StorageContext
 	from llama_index.core.vector_stores import VectorStoreQuery
-	from llama_index.core.vector_stores.types import ExactMatchFilter, MetadataFilters
+	from llama_index.core.vector_stores.types import (
+		ExactMatchFilter,
+		MetadataFilters,
+	)
 
 	LLAMAINDEX_AVAILABLE = True
 except ImportError:
 	LLAMAINDEX_AVAILABLE = False
+
+
+# Operators the LlamaIndex adapters (pgvector/chroma/pinecone/weaviate) can honour.
+# ``exists``/``contains`` are deliberately absent: no adapter evaluates them uniformly.
+COMPARISON_OPERATORS = frozenset({"eq", "ne", "in", "nin", "gt", "gte", "lt", "lte", "between"})
 
 
 class LlamaIndexBackend(KnowledgeBackend, ABC):
@@ -38,6 +56,10 @@ class LlamaIndexBackend(KnowledgeBackend, ABC):
 	"""
 
 	_backend_type: str = "llamaindex"
+
+	# Filter operators this backend's LlamaIndex adapter really honours. Subclasses
+	# widen it; nothing is advertised without a translator test.
+	_filter_capabilities: FilterCapabilities = LEGACY_EQUALITY
 
 	def __init__(self):
 		self.knowledge_source = None
@@ -91,6 +113,9 @@ class LlamaIndexBackend(KnowledgeBackend, ABC):
 	# ------------------------------------------------------------------
 	# Chunk metadata / Document conversion
 	# ------------------------------------------------------------------
+	def _prepare_document(self, document: Any, chunk: dict[str, Any]) -> None:
+		"""Hook: backends may adjust a Document before it is stored (default: no-op)."""
+
 	def _build_chunk_metadata(self, chunk: dict[str, Any], chunk_id: str) -> dict[str, Any]:
 		"""Build metadata dict attached to each LlamaIndex Document.
 
@@ -122,19 +147,20 @@ class LlamaIndexBackend(KnowledgeBackend, ABC):
 			model=embed_config["model"],
 			api_key=embed_config.get("api_key"),
 			api_base=embed_config.get("api_base"),
+			dimensions=embed_config.get("dimensions"),
 		)
 
 		documents = []
 		for chunk, embedding in zip(chunks, embeddings, strict=True):
 			chunk_id = chunk.get("chunk_id") or str(uuid.uuid4())
-			documents.append(
-				Document(
-					text=chunk["text"],
-					id_=chunk_id,
-					embedding=embedding,
-					metadata=self._build_chunk_metadata(chunk, chunk_id),
-				)
+			document = Document(
+				text=chunk["text"],
+				id_=chunk_id,
+				embedding=embedding,
+				metadata=self._build_chunk_metadata(chunk, chunk_id),
 			)
+			self._prepare_document(document, chunk)
+			documents.append(document)
 
 		if documents:
 			self.vector_store.add(documents)
@@ -154,17 +180,56 @@ class LlamaIndexBackend(KnowledgeBackend, ABC):
 		"""Metadata keys stripped from ``ChunkResult.metadata``."""
 		return {"chunk_id", "source_title", "knowledge_source", "site_name"}
 
-	def _build_search_filters(self, filters: dict[str, Any] | None) -> MetadataFilters | None:
+	def _mandatory_scope_pairs(self) -> list[tuple[str, Any]]:
+		"""Equality pairs AND-ed into every search (e.g. ``site_name``/``knowledge_source``).
+
+		Overridden by backends that share one index between sources. User filters can
+		only narrow these, never widen them.
+		"""
+		return []
+
+	def filter_capabilities(self) -> FilterCapabilities:
+		return self._filter_capabilities
+
+	def _guard_filter_value(self, key: str, value: Any) -> None:
+		"""Hook: reject values the adapter cannot bind safely. Default: accept."""
+
+	def _spec_to_llama_filters(self, spec: FilterSpec) -> MetadataFilters | None:
+		"""Translate the typed AST to ``MetadataFilters``, adding mandatory scope.
+
+		Delegates to :func:`huf.ai.knowledge.filters.compile_llamaindex`, the shared
+		translator for the filter contract.
+		"""
+		return compile_llamaindex(
+			spec,
+			scope_pairs=self._mandatory_scope_pairs(),
+			backend=self._backend_type,
+			typed_date=self.filter_capabilities().typed_date,
+			emulate_in=bool(getattr(self, "_emulate_in_filters", False)),
+			guard=self._guard_filter_value,
+		)
+
+	def _build_search_filters(self, filters: Any) -> MetadataFilters | None:
 		"""Build LlamaIndex metadata filters for a search query.
 
-		The default implementation applies only the caller-supplied filters.
-		Backends that scope by ``site_name``/``knowledge_source`` should
-		override this method to add those mandatory filters.
+		Accepts a legacy flat dict (equality only, unchanged behaviour), a typed
+		filter spec (dict/JSON/``FilterSpec``) or ``None``. The backend's mandatory
+		scope pairs are always AND-ed in.
 		"""
-		llama_filters = []
-		if filters:
-			llama_filters.extend(ExactMatchFilter(key=key, value=value) for key, value in filters.items())
-		return MetadataFilters(filters=llama_filters) if llama_filters else None
+		if isinstance(filters, dict) and filters and not _is_spec_dict(filters):
+			for key, value in filters.items():
+				self._guard_filter_value(key, value)
+			legacy = [ExactMatchFilter(key=k, value=v) for k, v in self._mandatory_scope_pairs()]
+			legacy.extend(ExactMatchFilter(key=key, value=value) for key, value in filters.items())
+			return MetadataFilters(filters=legacy)
+		spec = FilterSpec.parse(filters)
+		check_supported(spec, self.filter_capabilities(), type(self).__name__)
+		return self._spec_to_llama_filters(spec)
+
+	def search_with_filter(self, query: str, top_k: int = 5, spec: Any = None, scope: Any = None):
+		combined = combine_scope(scope, spec)
+		check_supported(combined, self.filter_capabilities(), type(self).__name__)
+		return self._execute_search(query, top_k, self._spec_to_llama_filters(combined))
 
 	def _node_to_chunk_result(self, node, result: Any, index: int) -> ChunkResult:
 		"""Convert a single LlamaIndex node to a HUF ChunkResult."""
@@ -193,6 +258,15 @@ class LlamaIndexBackend(KnowledgeBackend, ABC):
 		if not self._initialized:
 			raise RuntimeError("Backend not initialized. Call initialize() first.")
 
+		return self._execute_search(query, top_k, self._build_search_filters(filters))
+
+	def _execute_search(self, query: str, top_k: int, llama_filters: Any) -> list[ChunkResult]:
+		"""Embed the query and run the vector-store query with prepared filters."""
+		if not query or not query.strip():
+			return []
+		if not self._initialized:
+			raise RuntimeError("Backend not initialized. Call initialize() first.")
+
 		from huf.ai.knowledge.embedding import get_embedding, resolve_embedding_config
 
 		embed_config = resolve_embedding_config(self.knowledge_source)
@@ -201,6 +275,7 @@ class LlamaIndexBackend(KnowledgeBackend, ABC):
 			model=embed_config["model"],
 			api_key=embed_config.get("api_key"),
 			api_base=embed_config.get("api_base"),
+			dimensions=embed_config.get("dimensions"),
 		)
 
 		query_kwargs: dict[str, Any] = {
@@ -209,7 +284,6 @@ class LlamaIndexBackend(KnowledgeBackend, ABC):
 			"mode": "default",
 		}
 
-		llama_filters = self._build_search_filters(filters)
 		if llama_filters:
 			query_kwargs["filters"] = llama_filters
 

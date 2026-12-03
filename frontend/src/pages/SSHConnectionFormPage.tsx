@@ -1,8 +1,9 @@
+import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodFormResolver } from '@/lib/forms/zodFormResolver';
 import { toast } from 'sonner';
 import { Form, FormField, FormItem, FormLabel, FormControl, FormDescription, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
@@ -11,8 +12,8 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { Save, Trash2, Terminal, Loader2, Play, ShieldCheck, CheckCircle2, XCircle, RefreshCw } from 'lucide-react';
+import { StatusDot } from '@/components/dashboard';
+import { Save, Trash2, Terminal, Loader2, Play, ShieldCheck, RefreshCw } from 'lucide-react';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import {
   createSSHConnection,
@@ -24,7 +25,6 @@ import {
   type SSHConnectionDoc,
   type SSHTestResult,
 } from '@/services/sshConnectionApi';
-import { InlineEditName } from '@/components/common/InlineEditName';
 
 const sshConnectionSchema = z.object({
   display_name: z.string().min(1, 'Display name is required'),
@@ -44,6 +44,7 @@ type SSHConnectionFormValues = z.infer<typeof sshConnectionSchema>;
 export function SSHConnectionFormPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const access = useResourceAccess('sshConnection');
   const location = useLocation();
   const isNew = id === 'new';
   const [loading, setLoading] = useState(!isNew);
@@ -55,7 +56,7 @@ export function SSHConnectionFormPage() {
   const [connectionDoc, setConnectionDoc] = useState<SSHConnectionDoc | null>(null);
 
   const form = useForm<SSHConnectionFormValues>({
-    resolver: zodResolver(sshConnectionSchema),
+    resolver: zodFormResolver(sshConnectionSchema),
     defaultValues: {
       display_name: '',
       enabled: true,
@@ -260,19 +261,14 @@ export function SSHConnectionFormPage() {
   return (
     <div className="space-y-6 max-w-4xl mx-auto pb-12">
       <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-primary/10 text-primary">
-            <Terminal className="h-6 w-6" />
-          </div>
+        <div className="flex items-start gap-3">
+          <Terminal className="h-8 w-8 text-steel-soft shrink-0 mt-1" strokeWidth={1.6} />
           <div>
-            <InlineEditName
-              value={form.watch('display_name') || (isNew ? 'New SSH Connection' : id!)}
-              onChange={(name: string) => form.setValue('display_name', name, { shouldDirty: true })}
-              placeholder="Display Name"
-              className="text-2xl font-bold tracking-tight"
-            />
-            <p className="text-sm text-muted-foreground">
-              {isNew ? 'Create a new remote SSH target connection' : `ID: ${id}`}
+            <h1 className="font-display text-[34px] leading-tight text-ink">
+              {form.watch('display_name') || (isNew ? 'New SSH Connection' : id!)}
+            </h1>
+            <p className="font-mono text-[12px] text-steel mt-1">
+              {isNew ? 'Create a new remote SSH target connection' : `ID ${id}`}
             </p>
           </div>
         </div>
@@ -280,13 +276,15 @@ export function SSHConnectionFormPage() {
         <div className="flex items-center gap-2">
           {!isNew && (
             <>
-              <Button variant="outline" size="sm" onClick={handleTestConnection} disabled={testing}>
-                {testing ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Play className="h-4 w-4 mr-2 text-emerald-600" />}
-                Test Connection
+              <Button variant="outline" size="sm" onClick={handleTestConnection} disabled={testing} className="border-line hover:border-ink hover:bg-paper-deep">
+                {testing ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Play className="h-4 w-4 mr-2 text-steel" />}
+                Test connection
               </Button>
-              <Button variant="outline" size="sm" onClick={handleDelete} disabled={deleting || saving}>
+              {access.canDelete && (
+              <Button variant="outline" size="sm" onClick={handleDelete} disabled={deleting || saving} className="border-line hover:border-ink hover:bg-paper-deep">
                 {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4 text-destructive" />}
               </Button>
+              )}
             </>
           )}
           <Button onClick={form.handleSubmit(onSubmit)} disabled={saving}>
@@ -298,10 +296,10 @@ export function SSHConnectionFormPage() {
 
       <Form {...form}>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-          <Card>
+          <Card className="border-line bg-panel">
             <CardHeader>
-              <CardTitle>Connection Details</CardTitle>
-              <CardDescription>Specify target hostname, port, and authentication credentials</CardDescription>
+              <CardTitle className="text-subtitle">Connection details</CardTitle>
+              <CardDescription className="font-body text-ui-text text-steel">Specify target hostname, port, and authentication credentials</CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
               <FormField
@@ -309,7 +307,7 @@ export function SSHConnectionFormPage() {
                 name="display_name"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Display Name</FormLabel>
+                    <FormLabel>Display name</FormLabel>
                     <FormControl>
                       <Input placeholder="e.g. Production Web Worker 01" {...field} />
                     </FormControl>
@@ -323,9 +321,9 @@ export function SSHConnectionFormPage() {
                 control={form.control}
                 name="enabled"
                 render={({ field }) => (
-                  <FormItem className="flex flex-row items-center justify-between rounded-lg border p-4">
+                  <FormItem className="flex flex-row items-center justify-between border border-line bg-paper p-4">
                     <div className="space-y-0.5">
-                      <FormLabel className="text-base">Enable Connection</FormLabel>
+                      <FormLabel className="text-base">Enable connection</FormLabel>
                       <FormDescription>Disabled connections cannot be executed against by AI agents.</FormDescription>
                     </div>
                     <FormControl>
@@ -341,7 +339,7 @@ export function SSHConnectionFormPage() {
                   name="host"
                   render={({ field }) => (
                     <FormItem className="sm:col-span-2">
-                      <FormLabel>Host / IP Address</FormLabel>
+                      <FormLabel>Host / IP address</FormLabel>
                       <FormControl>
                         <Input placeholder="192.168.1.10 or server.example.com" {...field} />
                       </FormControl>
@@ -370,7 +368,7 @@ export function SSHConnectionFormPage() {
                 name="username"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>SSH Username</FormLabel>
+                    <FormLabel>SSH username</FormLabel>
                     <FormControl>
                       <Input placeholder="root or ubuntu or deploy" {...field} />
                     </FormControl>
@@ -384,7 +382,7 @@ export function SSHConnectionFormPage() {
                 name="auth_method"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Authentication Method</FormLabel>
+                    <FormLabel>Authentication method</FormLabel>
                     <Select onValueChange={field.onChange} value={field.value}>
                       <FormControl>
                         <SelectTrigger>
@@ -429,7 +427,7 @@ export function SSHConnectionFormPage() {
                     name="private_key"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Private Key (PEM format)</FormLabel>
+                        <FormLabel>Private key (PEM format)</FormLabel>
                         <FormControl>
                           <Textarea
                             placeholder={isNew ? '-----BEGIN OPENSSH PRIVATE KEY-----...' : 'Leave blank to keep existing private key'}
@@ -447,7 +445,7 @@ export function SSHConnectionFormPage() {
                     name="private_key_passphrase"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Passphrase (Optional)</FormLabel>
+                        <FormLabel>Passphrase (optional)</FormLabel>
                         <FormControl>
                           <Input
                             type="password"
@@ -465,50 +463,55 @@ export function SSHConnectionFormPage() {
           </Card>
 
           {!isNew && connectionDoc && (
-            <Card>
+            <Card className="border-line bg-panel">
               <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <ShieldCheck className="h-5 w-5 text-primary" />
-                  Host Key Security & Status
+                <CardTitle className="flex items-center gap-2 text-subtitle">
+                  <ShieldCheck className="h-5 w-5 text-steel-soft" strokeWidth={1.6} />
+                  Host key security & status
                 </CardTitle>
-                <CardDescription>Pinned host key verification prevents MITM attacks</CardDescription>
+                <CardDescription className="font-body text-ui-text text-steel">Pinned host key verification prevents MITM attacks</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="grid gap-4 sm:grid-cols-2 rounded-lg border p-4 text-sm">
+                <div className="grid gap-4 sm:grid-cols-2 border border-line bg-paper p-4 text-sm">
                   <div>
-                    <span className="text-muted-foreground block text-xs">Host Key Fingerprint</span>
-                    <span className="font-mono font-medium text-xs break-all">
+                    <span className="font-mono text-[10px] uppercase tracking-wide text-steel-soft block">Host Key Fingerprint</span>
+                    <span className="font-mono text-[12px] text-ink break-all">
                       {connectionDoc.host_key_fingerprint || 'Not enrolled yet'}
                     </span>
                   </div>
 
                   <div>
-                    <span className="text-muted-foreground block text-xs">Host Key Type</span>
-                    <span className="font-mono font-medium text-xs">
+                    <span className="font-mono text-[10px] uppercase tracking-wide text-steel-soft block">Host Key Type</span>
+                    <span className="font-mono text-[12px] text-ink">
                       {connectionDoc.host_key_type || 'N/A'}
                     </span>
                   </div>
 
                   <div>
-                    <span className="text-muted-foreground block text-xs">Last Test Status</span>
-                    <div className="mt-1">
+                    <span className="font-mono text-[10px] uppercase tracking-wide text-steel-soft block">Last Test Status</span>
+                    <div className="mt-1 flex items-center gap-2">
                       {connectionDoc.last_test_status === 'Success' ? (
-                        <Badge variant="outline" className="text-emerald-600 border-emerald-600">
-                          <CheckCircle2 className="h-3 w-3 mr-1" /> Success
-                        </Badge>
+                        <>
+                          <StatusDot variant="ok" />
+                          <span className="font-body text-[13px] text-steel">Success</span>
+                        </>
                       ) : connectionDoc.last_test_status ? (
-                        <Badge variant="destructive">
-                          <XCircle className="h-3 w-3 mr-1" /> Failed
-                        </Badge>
+                        <>
+                          <StatusDot variant="fail" />
+                          <span className="font-body text-[13px] text-steel">Failed</span>
+                        </>
                       ) : (
-                        <span className="text-muted-foreground text-xs">Not tested</span>
+                        <>
+                          <StatusDot variant="idle" />
+                          <span className="font-body text-[13px] text-steel">Not tested</span>
+                        </>
                       )}
                     </div>
                   </div>
 
                   <div>
-                    <span className="text-muted-foreground block text-xs">Last Error</span>
-                    <span className="text-xs text-destructive break-words">
+                    <span className="font-mono text-[10px] uppercase tracking-wide text-steel-soft block">Last Error</span>
+                    <span className="font-mono text-[12px] text-destructive break-words">
                       {connectionDoc.last_error || 'None'}
                     </span>
                   </div>
@@ -521,11 +524,12 @@ export function SSHConnectionFormPage() {
                     size="sm"
                     onClick={handleEnrollHostKey}
                     disabled={enrolling}
+                    className="border-line hover:border-ink hover:bg-paper-deep"
                   >
                     {enrolling ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-2" />}
-                    Enroll / Update Host Key
+                    Enroll / update host key
                   </Button>
-                  <span className="text-xs text-muted-foreground">
+                  <span className="font-body text-xs text-steel">
                     Connects to target server to automatically fetch and pin its public host key fingerprint.
                   </span>
                 </div>

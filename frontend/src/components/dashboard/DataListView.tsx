@@ -60,7 +60,7 @@ export function DataListView<TData, TValue>({
 						    placeholder="Filter..."
 						    value={globalFilter ?? ''}
 						    onChange={(e) => setGlobalFilter(e.target.value)}
-						    className="h-8 w-[200px] pl-8 rounded-none border-line bg-panel text-ink"
+						    className="h-8 w-[200px] pl-8 rounded border-line bg-panel text-ink"
 					    />
                     </div>
 				</div>
@@ -70,12 +70,12 @@ export function DataListView<TData, TValue>({
                     </span>
 					<DropdownMenu>
 						<DropdownMenuTrigger asChild>
-							<Button variant="outline" size="sm" className="hidden h-8 lg:flex rounded-none border-line text-steel hover:bg-paper-deep">
+							<Button variant="outline" size="sm" className="hidden lg:flex border-line text-steel hover:bg-paper-deep">
 								<Settings2 className="mr-2 h-4 w-4" />
 								Columns
 							</Button>
 						</DropdownMenuTrigger>
-						<DropdownMenuContent align="end" className="w-[150px] rounded-none border-line bg-panel">
+						<DropdownMenuContent align="end" className="w-[150px] rounded-lg border-line bg-panel">
 							{table
 								.getAllColumns()
 								.filter((column) => typeof column.accessorFn !== 'undefined' && column.getCanHide())
@@ -83,7 +83,7 @@ export function DataListView<TData, TValue>({
 									return (
 										<DropdownMenuCheckboxItem
 											key={column.id}
-											className="capitalize rounded-none text-ink hover:bg-paper-deep focus:bg-paper-deep cursor-pointer"
+											className="capitalize rounded text-ink hover:bg-paper-deep focus:bg-paper-deep cursor-pointer"
 											checked={column.getIsVisible()}
 											onCheckedChange={(value) => column.toggleVisibility(!!value)}
 										>
@@ -95,59 +95,57 @@ export function DataListView<TData, TValue>({
 					</DropdownMenu>
 				</div>
 			</div>
-			<div className="rounded-none border border-line bg-panel">
-				<Table>
-					<TableHeader>
-						{table.getHeaderGroups().map((headerGroup) => (
-							<TableRow key={headerGroup.id} className="border-line hover:bg-transparent">
-								{headerGroup.headers.map((header) => {
-									return (
-										<TableHead key={header.id} className="text-steel">
-											{header.isPlaceholder
-												? null
-												: flexRender(header.column.columnDef.header, header.getContext())}
-										</TableHead>
-									);
-								})}
-							</TableRow>
-						))}
-					</TableHeader>
-					<TableBody>
-						{loading ? (
-							<TableRow className="border-line hover:bg-transparent">
-								<TableCell colSpan={columns.length} className="h-24 text-center">
-									<div className="space-y-2">
-										{[...Array(5)].map((_, i) => (
-											<div key={i} className="h-12 bg-line rounded-none animate-pulse" />
-										))}
-									</div>
-								</TableCell>
-							</TableRow>
-						) : table.getRowModel().rows?.length ? (
-							table.getRowModel().rows.map((row) => (
-								<TableRow
-									key={row.id}
-									data-state={row.getIsSelected() && 'selected'}
-									className={`border-line transition-colors hover:bg-paper-deep ${onRowClick ? 'cursor-pointer' : ''}`}
-									onClick={() => onRowClick?.(row.original)}
-								>
-									{row.getVisibleCells().map((cell) => (
-										<TableCell key={cell.id} className="text-ink">
-											{flexRender(cell.column.columnDef.cell, cell.getContext())}
-										</TableCell>
-									))}
+			{loading || table.getRowModel().rows?.length ? (
+				<div className="rounded-lg border border-line bg-panel">
+					<Table>
+						<TableHeader>
+							{table.getHeaderGroups().map((headerGroup) => (
+								<TableRow key={headerGroup.id} className="border-line hover:bg-transparent">
+									{headerGroup.headers.map((header) => {
+										return (
+											<TableHead key={header.id} className="text-steel">
+												{header.isPlaceholder
+													? null
+													: flexRender(header.column.columnDef.header, header.getContext())}
+											</TableHead>
+										);
+									})}
 								</TableRow>
-							))
-						) : (
-							<TableRow className="border-line hover:bg-transparent">
-								<TableCell colSpan={columns.length} className="h-24 text-center text-steel">
-									{emptyState || 'No results.'}
-								</TableCell>
-							</TableRow>
-						)}
-					</TableBody>
-				</Table>
-			</div>
+							))}
+						</TableHeader>
+						<TableBody>
+							{loading ? (
+								<TableRow className="border-line hover:bg-transparent">
+									<TableCell colSpan={columns.length} className="h-24 text-center">
+										<div className="space-y-2">
+											{[...Array(5)].map((_, i) => (
+												<div key={i} className="h-12 bg-line rounded-md animate-pulse" />
+											))}
+										</div>
+									</TableCell>
+								</TableRow>
+							) : (
+								table.getRowModel().rows.map((row) => (
+									<TableRow
+										key={row.id}
+										data-state={row.getIsSelected() && 'selected'}
+										className={`border-line transition-colors hover:bg-paper-deep ${onRowClick ? 'cursor-pointer' : ''}`}
+										onClick={() => onRowClick?.(row.original)}
+									>
+										{row.getVisibleCells().map((cell) => (
+											<TableCell key={cell.id} className="text-ink">
+												{flexRender(cell.column.columnDef.cell, cell.getContext())}
+											</TableCell>
+										))}
+									</TableRow>
+								))
+							)}
+						</TableBody>
+					</Table>
+				</div>
+			) : (
+				emptyState || 'No results.'
+			)}
 		</div>
 	);
 }

@@ -1,8 +1,10 @@
+import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { useEffect } from 'react';
-import { Calendar, Settings, Tag } from 'lucide-react';
+import { Calendar, Settings, Tag, Server } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { PageLayout, FilterBar, GridView, ItemCard, LoadMoreButton } from '../components/dashboard';
+import { PageFrame } from '@/layouts/PageFrame';
+import { FilterBar, GridView, ItemCard, LoadMoreButton, EmptyState } from '../components/dashboard';
 import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
 import { getMCPServers } from '../services/mcpApi';
 import { formatTimeAgo } from '../utils/time';
@@ -21,6 +23,7 @@ function getMcpStatus(server: MCPServerDoc): { label: string; variant: BadgeVari
 
 export default function McpListingPage() {
   const navigate = useNavigate();
+  const access = useResourceAccess('mcp');
 
   const {
     items: servers,
@@ -77,9 +80,8 @@ export default function McpListingPage() {
   }, [error]);
 
   return (
-    <PageLayout
-      title="MCP Servers"
-      subtitle="Connect Model Context Protocol servers."
+    <PageFrame
+      title="MCP servers"
       filters={
         <FilterBar
           searchPlaceholder="Search MCP servers..."
@@ -99,9 +101,23 @@ export default function McpListingPage() {
         columns={{ sm: 1, md: 2, lg: 3 }}
         loading={initialLoading}
         emptyState={
-          <div className="text-center py-12">
-            <p className="font-body text-steel-soft mb-4">No MCP servers found.</p>
-          </div>
+          search ? (
+            <EmptyState
+              variant="no-results"
+              icon={Server}
+              title="No MCP servers found"
+              filterTerm={search}
+              secondaryAction={{ label: 'Clear search', onClick: () => setSearch('') }}
+            />
+          ) : (
+            <EmptyState
+              variant="create"
+              icon={Server}
+              title="No MCP servers"
+              description="Connect a server to expand agent capabilities."
+              action={access.canCreate ? { label: 'New MCP server', onClick: () => navigate('/mcp/new') } : undefined}
+            />
+          )
         }
         renderItem={(server) => {
           const status = getMcpStatus(server);
@@ -115,7 +131,7 @@ export default function McpListingPage() {
               }}
               metadata={[
                 ...(server.tool_namespace ? [{ label: 'Namespace', value: server.tool_namespace, icon: Tag }] : []),
-                { label: 'Last Sync', value: server.last_sync ? formatTimeAgo(server.last_sync) : 'Never', icon: Calendar },
+                { label: 'Last sync', value: server.last_sync ? formatTimeAgo(server.last_sync) : 'Never', icon: Calendar },
               ]}
               actions={[
                 {
@@ -141,6 +157,6 @@ export default function McpListingPage() {
           {total !== undefined ? `Showing all ${total} MCP servers` : 'No more MCP servers to load'}
         </div>
       )}
-    </PageLayout>
+    </PageFrame>
   );
 }

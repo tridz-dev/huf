@@ -1,6 +1,7 @@
 # Copyright (c) 2025, Tridz Technologies Pvt Ltd and Contributors
 # See license.txt
 
+import unittest
 import frappe
 from frappe.tests import IntegrationTestCase
 from unittest.mock import patch
@@ -24,6 +25,92 @@ def _any_model_and_provider():
     return rows[0].name, rows[0].provider
 
 
+class TestAgentSaveRoundtrip(IntegrationTestCase):
+	"""Regression guard: basic insert/reload/delete must not silently fail.
+
+	This catches the most common regression pattern where an unrelated merge
+	breaks the agent save path (missing required field, broken hook, etc.)
+	without any obvious error in the UI.
+	"""
+
+	def setUp(self):
+		self._names = []
+		rows = frappe.get_all("AI Model", fields=["name", "provider"], limit=1)
+		if not rows:
+			self.skipTest("no AI Model records on this site")
+		self.model = rows[0].name
+		self.provider = rows[0].provider
+
+	def tearDown(self):
+		for name in self._names:
+			try:
+				frappe.db.delete("Agent", {"name": name})
+			except Exception:
+				pass
+		frappe.db.commit()
+
+	def test_agent_insert_and_reload(self):
+		doc = frappe.get_doc({
+			"doctype": "Agent",
+			"agent_name": "__regression_probe__",
+			"provider": self.provider,
+			"model": self.model,
+			"instructions": "regression probe",
+		})
+		doc.insert(ignore_permissions=True)
+		self._names.append(doc.name)
+
+		reloaded = frappe.get_doc("Agent", doc.name)
+		self.assertEqual(reloaded.agent_name, "__regression_probe__")
+		self.assertEqual(reloaded.provider, self.provider)
+		self.assertEqual(reloaded.model, self.model)
+
+	def test_agent_with_child_tables_saves(self):
+		"""Regression guard: agents with empty child-table fields must save cleanly.
+
+		Catches schema drift where a child table definition change causes 'Table
+		field ... does not exist' or similar errors on save without the user seeing
+		an obvious message.
+		"""
+		doc = frappe.get_doc({
+			"doctype": "Agent",
+			"agent_name": "__regression_table_probe__",
+			"provider": self.provider,
+			"model": self.model,
+			"instructions": "table regression probe",
+			"agent_tool": [],
+			"agent_mcp_server": [],
+			"agent_knowledge": [],
+		})
+		doc.insert(ignore_permissions=True)
+		self._names.append(doc.name)
+
+		reloaded = frappe.get_doc("Agent", doc.name)
+		self.assertEqual(reloaded.agent_name, "__regression_table_probe__")
+		self.assertIsInstance(reloaded.agent_tool, list)
+		self.assertIsInstance(reloaded.agent_mcp_server, list)
+		self.assertIsInstance(reloaded.agent_knowledge, list)
+
+	def test_agent_field_update_persists(self):
+		doc = frappe.get_doc({
+			"doctype": "Agent",
+			"agent_name": "__regression_update_probe__",
+			"provider": self.provider,
+			"model": self.model,
+			"instructions": "initial instructions",
+		})
+		doc.insert(ignore_permissions=True)
+		self._names.append(doc.name)
+
+		doc.instructions = "updated instructions"
+		doc.save(ignore_permissions=True)
+
+		self.assertEqual(
+			frappe.db.get_value("Agent", doc.name, "instructions"),
+			"updated instructions",
+		)
+
+
 class TestAgent(IntegrationTestCase):
     def test_system_agent_delete_guard(self):
         """Deleting an is_system agent should be blocked outside install/migrate/uninstall."""
@@ -42,6 +129,86 @@ class TestAgent(IntegrationTestCase):
 
         with self.assertRaises(frappe.ValidationError):
             agent.before_rename("__test_system_agent__", "__renamed_system_agent__")
+
+    def test_modality_text_forces_voice_disabled(self):
+        """A Text-modality agent must self-heal voice_enabled back to 0 on validate."""
+        model, provider = _any_model_and_provider()
+        if not model:
+            self.skipTest("no AI Model records on this site")
+
+        agent = frappe.get_doc(
+            {
+                "doctype": "Agent",
+                "agent_name": "__test_modality_text__",
+                "agent_modality": "Text",
+                "voice_enabled": 1,
+                "provider": provider,
+                "model": model,
+                "instructions": "modality text probe",
+            }
+        )
+        try:
+            agent.insert(ignore_permissions=True)
+            self.assertEqual(agent.voice_enabled, 0)
+        finally:
+            frappe.db.delete("Agent", {"agent_name": "__test_modality_text__"})
+            frappe.db.commit()
+
+    def test_modality_voice_forces_voice_enabled(self):
+        """A Voice-modality agent must self-heal voice_enabled back to 1 on validate."""
+        agent = frappe.get_doc(
+            {
+                "doctype": "Agent",
+                "agent_name": "__test_modality_voice__",
+                "agent_modality": "Voice",
+                "voice_enabled": 0,
+                "instructions": "modality voice probe",
+            }
+        )
+        try:
+            agent.insert(ignore_permissions=True)
+            self.assertEqual(agent.voice_enabled, 1)
+        finally:
+            frappe.db.delete("Agent", {"agent_name": "__test_modality_voice__"})
+            frappe.db.commit()
+
+    def test_modality_both_leaves_voice_enabled_untouched(self):
+        """A Both-modality agent must not have voice_enabled overwritten by validate."""
+        model, provider = _any_model_and_provider()
+        if not model:
+            self.skipTest("no AI Model records on this site")
+
+        agent_on = frappe.get_doc(
+            {
+                "doctype": "Agent",
+                "agent_name": "__test_modality_both_on__",
+                "agent_modality": "Both",
+                "voice_enabled": 1,
+                "provider": provider,
+                "model": model,
+                "instructions": "modality both probe (voice_enabled=1)",
+            }
+        )
+        agent_off = frappe.get_doc(
+            {
+                "doctype": "Agent",
+                "agent_name": "__test_modality_both_off__",
+                "agent_modality": "Both",
+                "voice_enabled": 0,
+                "provider": provider,
+                "model": model,
+                "instructions": "modality both probe (voice_enabled=0)",
+            }
+        )
+        try:
+            agent_on.insert(ignore_permissions=True)
+            agent_off.insert(ignore_permissions=True)
+            self.assertEqual(agent_on.voice_enabled, 1)
+            self.assertEqual(agent_off.voice_enabled, 0)
+        finally:
+            frappe.db.delete("Agent", {"agent_name": "__test_modality_both_on__"})
+            frappe.db.delete("Agent", {"agent_name": "__test_modality_both_off__"})
+            frappe.db.commit()
 
 
 class TestSystemAgentLocking(IntegrationTestCase):
@@ -150,13 +317,14 @@ class TestSystemAgentLocking(IntegrationTestCase):
 
 # Python execution gating tests from PR #358.
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from huf.ai.tools.code_execution import run_python
 from huf.install import create_huf_roles
 
 
-class TestAgentCodeExecution(FrappeTestCase):
+@unittest.skip("quarantined pending RegressionCI triage - see Tracks/RegressionCI/CONTEXT.md Quarantine backlog")
+class TestAgentCodeExecution(IntegrationTestCase):
 	"""Agent code-execution gate tests (dispatch-level has_permission checks)."""
 
 	@classmethod

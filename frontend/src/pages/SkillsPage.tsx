@@ -1,16 +1,29 @@
-import { useEffect } from 'react';
-import { Sparkles, Settings } from 'lucide-react';
+import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
+import { useEffect, useState } from 'react';
+import { Sparkles, Settings, Trash2, Ban, CheckCircle2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { PageLayout, FilterBar, GridView, ItemCard, LoadMoreButton } from '../components/dashboard';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '../components/ui/alert-dialog';
+import { PageFrame } from '@/layouts/PageFrame';
+import { FilterBar, GridView, ItemCard, LoadMoreButton, EmptyState } from '../components/dashboard';
 import { ExperimentalBadge } from '../components/common/ExperimentalBadge';
+import { SkillsHeaderActions } from '../components/skills/SkillsHeaderActions';
 import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
-import { getSkills } from '../services/skillApi';
+import { getSkills, deleteSkill, updateSkill } from '../services/skillApi';
 import { formatTimeAgo } from '../utils/time';
 import type { SkillDoc } from '../types/skill.types';
 
 const skillStatuses = [
-  { label: 'All Statuses', value: 'all' },
+  { label: 'All statuses', value: 'all' },
   { label: 'Active', value: 'Active' },
   { label: 'Draft', value: 'Draft' },
   { label: 'Error', value: 'Error' },
@@ -18,7 +31,7 @@ const skillStatuses = [
 ];
 
 const sourceTypes = [
-  { label: 'All Sources', value: 'all' },
+  { label: 'All sources', value: 'all' },
   { label: 'Local', value: 'Local' },
   { label: 'Git', value: 'Git' },
   { label: 'Common Destination', value: 'Common Destination' },
@@ -42,6 +55,9 @@ function getStatusVariant(status: string): 'default' | 'secondary' | 'destructiv
 
 export function SkillsPage() {
   const navigate = useNavigate();
+  const access = useResourceAccess('skill');
+  const [deleteSkillTarget, setDeleteSkillTarget] = useState<SkillDoc | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const {
     items: skills,
@@ -89,11 +105,41 @@ export function SkillsPage() {
     }
   }, [error]);
 
+  const handleToggleStatus = async (skill: SkillDoc) => {
+    const nextStatus = skill.status === 'Disabled' ? 'Active' : 'Disabled';
+    try {
+      await updateSkill(skill.name, { status: nextStatus });
+      toast.success(nextStatus === 'Disabled' ? 'Skill disabled' : 'Skill enabled');
+      window.location.reload();
+    } catch (err) {
+      toast.error('Failed to update skill', {
+        description: err instanceof Error ? err.message : 'An error occurred.',
+      });
+    }
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!deleteSkillTarget) return;
+    setDeleting(true);
+    try {
+      await deleteSkill(deleteSkillTarget.name);
+      toast.success('Skill deleted');
+      setDeleteSkillTarget(null);
+      window.location.reload();
+    } catch (err) {
+      toast.error('Failed to delete skill', {
+        description: err instanceof Error ? err.message : 'An error occurred.',
+      });
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
-    <PageLayout
+    <PageFrame
       title="Skills"
       badge={<ExperimentalBadge />}
-      subtitle="Manage reusable skill bundles for your agents"
+      actions={<SkillsHeaderActions onImportSuccess={() => window.location.reload()} />}
       filters={
         <FilterBar
           searchPlaceholder="Search skills..."
@@ -129,9 +175,32 @@ export function SkillsPage() {
         columns={{ sm: 1, md: 2, lg: 3 }}
         loading={initialLoading}
         emptyState={
-          <div className="text-center py-12">
-            <p className="text-muted-foreground mb-4">No skills found.</p>
-          </div>
+          search ||
+          (filters.status && filters.status !== 'all') ||
+          (filters.source_type && filters.source_type !== 'all') ? (
+            <EmptyState
+              variant="no-results"
+              icon={Sparkles}
+              title="No skills found"
+              filterTerm={search}
+              secondaryAction={{
+                label: 'Clear filters',
+                onClick: () => {
+                  setSearch('');
+                  setFilter('status', 'all');
+                  setFilter('source_type', 'all');
+                },
+              }}
+            />
+          ) : (
+            <EmptyState
+              variant="create"
+              icon={Sparkles}
+              title="No skills"
+              description="Create a skill to get started."
+              action={access.canCreate ? { label: 'New skill', onClick: () => navigate('/skills/new') } : undefined}
+            />
+          )
         }
         renderItem={(skill) => (
           <ItemCard
@@ -154,6 +223,16 @@ export function SkillsPage() {
                 onClick: () => navigate(`/skills/${skill.name}`),
               },
             ]}
+            menuActions={[
+              {
+                icon: skill.status === 'Disabled' ? CheckCircle2 : Ban,
+                label: skill.status === 'Disabled' ? 'Enable' : 'Disable',
+                onClick: () => handleToggleStatus(skill),
+              },
+              ...(access.canDelete
+                ? [{ icon: Trash2, label: 'Delete skill', variant: 'destructive' as const, onClick: () => setDeleteSkillTarget(skill) }]
+                : []),
+            ]}
             onClick={() => navigate(`/skills/${skill.name}`)}
           />
         )}
@@ -170,7 +249,26 @@ export function SkillsPage() {
           {total !== undefined ? `Showing all ${total} skills` : 'No more skills to load'}
         </div>
       )}
-    </PageLayout>
+      <AlertDialog open={!!deleteSkillTarget} onOpenChange={(open) => !open && setDeleteSkillTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Delete skill "{deleteSkillTarget?.title || deleteSkillTarget?.skill_name || deleteSkillTarget?.name}"?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently deletes the skill. Skills attached to an agent cannot be deleted —
+              remove them from any agent first.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDeleteConfirm} disabled={deleting}>
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </PageFrame>
   );
 }
 
