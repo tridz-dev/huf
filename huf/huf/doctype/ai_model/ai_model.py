@@ -85,6 +85,20 @@ def is_decision_only_model(ai_model_name_or_doc) -> bool:
 	return items == {"Decision"}
 
 
+def get_first_non_decision_model(provider=None, order_by="creation asc"):
+	"""Return the first ``AI Model`` name that is not Decision-only, or None.
+
+	Use this wherever code needs "any model" as a default or a fixture. A bare
+	first-row lookup on AI Model can return the seeded Decision-only model,
+	which an Agent refuses as its Model.
+	"""
+	filters = {"provider": provider} if provider else {}
+	for row in frappe.get_all("AI Model", filters=filters, fields=["name", "modalities"], order_by=order_by):
+		if not is_decision_only_model(row):
+			return row.name
+	return None
+
+
 @frappe.whitelist()
 def get_models_by_modality(doctype, txt, searchfield, start, page_len, filters):
 	"""

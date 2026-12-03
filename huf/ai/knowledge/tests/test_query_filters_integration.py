@@ -6,6 +6,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from huf.ai.knowledge import context_builder as cb
+from huf.testing.factories import ensure_non_decision_ai_model
 from huf.ai.knowledge.retrieval.query_filters import InferredFilters
 
 AGENT = "T02PR13 Filter Agent"
@@ -36,7 +37,7 @@ def _ensure_fixture():
 				"instructions": "Answer from the knowledge base.",
 				"agent_modality": "Text",
 				"provider": frappe.db.get_value("AI Provider", {}, "name"),
-				"model": frappe.db.get_value("AI Model", {}, "name"),
+				"model": ensure_non_decision_ai_model(),
 				"agent_knowledge": [{"knowledge_source": SOURCE, "mode": "Mandatory", "max_chunks": 3}],
 			}
 		).insert(ignore_permissions=True)
