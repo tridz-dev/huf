@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunFlowDialog } from './RunFlowDialog';
+
+type OnRun = ComponentProps<typeof RunFlowDialog>['onRun'];
 
 const getFlowDefinition = vi.fn();
 const getLastWebhookRequest = vi.fn();
@@ -146,7 +149,7 @@ describe('RunFlowDialog', () => {
 });
 
 describe('RunFlowDialog after submit', () => {
-  const renderOpen = (onRun: ReturnType<typeof vi.fn>) => {
+  const renderOpen = (onRun: OnRun) => {
     getFlowDefinition.mockResolvedValue(definition([webhook]));
     const onOpenChange = vi.fn();
     render(<RunFlowDialog open flowId="flow-1" flowName="Orders" onOpenChange={onOpenChange} onRun={onRun} />);
@@ -154,7 +157,7 @@ describe('RunFlowDialog after submit', () => {
   };
 
   it('closes the run dialog when the run id is reported and opens the inspector', async () => {
-    renderOpen(vi.fn().mockResolvedValue({ flowRunId: 'run-9' }));
+    renderOpen(vi.fn<OnRun>().mockResolvedValue({ flowRunId: 'run-9' }));
     const start = await screen.findByTestId('flow-run-start');
     await waitFor(() => expect(start).not.toBeDisabled());
     fireEvent.click(start);
@@ -163,7 +166,7 @@ describe('RunFlowDialog after submit', () => {
   });
 
   it('stays open and shows the problem when the run could not start', async () => {
-    const onOpenChange = renderOpen(vi.fn().mockRejectedValue(new Error('Flow is disabled.')));
+    const onOpenChange = renderOpen(vi.fn<OnRun>().mockRejectedValue(new Error('Flow is disabled.')));
     const start = await screen.findByTestId('flow-run-start');
     await waitFor(() => expect(start).not.toBeDisabled());
     fireEvent.click(start);
