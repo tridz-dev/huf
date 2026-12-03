@@ -19,7 +19,6 @@ from huf.ai.runtime.dispatcher import model_call
 from huf.ai.runtime.tests import test_runner_protocol as _rp
 from huf.ai.runtime.tests.test_runner_protocol import FakeRunner
 
-
 SECRET = "zz-proxy-test-secret-0123456789"
 REQ = {"messages": [{"role": "user", "content": "hi"}], "params": {"max_tokens": 50}}
 
