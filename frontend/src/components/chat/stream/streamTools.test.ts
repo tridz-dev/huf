@@ -17,7 +17,7 @@ describe('stream tool rows', () => {
   });
   it('titles a running knowledge search in plain language', () => {
     expect(toolTitle('knowledge_search_tool', 'input-available')).toBe('Searching knowledge...');
-    expect(toolTitle('knowledge_search_tool', 'output-available')).toBe('knowledge_search_tool');
+    expect(toolTitle('knowledge_search_tool', 'output-available')).toBe('Searched knowledge');
     expect(toolTitle('other', 'input-available')).toBe('other');
   });
   it('hides citation markers but not code or links', () => {

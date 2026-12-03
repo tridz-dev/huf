@@ -18,8 +18,8 @@ export function KnowledgeTabs() {
       <NavLink to="/knowledge/needs-attention" className={tab}>
         Needs attention
         {problems > 0 && (
-          <span className="rounded-full bg-destructive px-1.5 text-meta font-semibold leading-[16px] text-destructive-foreground" data-testid="problems-count" title={`${problems} ${problems === 1 ? 'document needs' : 'documents need'} attention`}>
-            {problems} {problems === 1 ? 'doc' : 'docs'}
+          <span className="rounded-full bg-destructive px-1.5 text-meta font-semibold leading-[16px] text-destructive-foreground" data-testid="problems-count" title={`${problems} ${problems === 1 ? 'issue' : 'issues'}: failed or stalled documents, and sources that are not working`}>
+            {problems} {problems === 1 ? 'issue' : 'issues'}
           </span>
         )}
       </NavLink>

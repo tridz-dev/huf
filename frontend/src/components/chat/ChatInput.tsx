@@ -1,4 +1,5 @@
 import { SourceMention } from '@/components/knowledge/mention/SourceMention';
+import { friendlyModelName } from '@/lib/display/modelName';
 import { useAgentKnows } from '@/components/knowledge/mention/useAgentKnows';
 import { useState, useRef, useEffect, useCallback, useImperativeHandle, forwardRef } from "react";
 import { toast } from "sonner";
@@ -1214,7 +1215,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                             )}
                             <span className="flex-1" />
                             {agentModel && (
-                                <span className="text-[12px] text-steel">{agentModel}</span>
+                                <span className="text-[12px] text-steel" title={agentModel}>{friendlyModelName(agentModel)}</span>
                             )}
                             {showVoice && (voiceOnly || !message.trim()) && !pendingFile && (
                                 <SpeechInput

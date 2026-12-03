@@ -11,7 +11,7 @@ from huf.ai.knowledge.library.health import (
 	sort_rows,
 	summarize,
 )
-from huf.ai.knowledge.library.reasons import friendly_reason
+from huf.ai.knowledge.library.reasons import friendly_reason, is_page_item, item_reason, unreadable_summary
 
 MAX_PAGE_SIZE = 100
 MAX_SOURCES = 5000
@@ -36,32 +36,33 @@ def _like_escape(term: str) -> str:
 	return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def _failure_reasons(failing: set[str]) -> dict[str, str]:
-	"""Most recent failed document's plain reason per source."""
+def _failure_reasons(failing: set[str]) -> dict[str, tuple[str, bool]]:
+	"""Most recent failed document's plain reason per source, and whether every failed item is a web page."""
 	if not failing:
 		return {}
 	rows = frappe.get_list(
 		"Knowledge Input",
 		filters={"status": "Error", "knowledge_source": ["in", list(failing)]},
-		fields=["knowledge_source", "error_message"],
+		fields=["knowledge_source", "error_message", "url", "file_name"],
 		order_by="modified desc",
 		limit_page_length=2000,
 	)
-	out: dict[str, str] = {}
+	out: dict[str, tuple[str, bool]] = {}
 	for r in rows:
-		out.setdefault(r["knowledge_source"], friendly_reason(r.get("error_message")))
+		page = is_page_item(r.get("url"), r.get("file_name"))
+		reason, pages = out.get(r["knowledge_source"], (item_reason(r.get("error_message"), r.get("url"), r.get("file_name")), True))
+		out[r["knowledge_source"]] = (reason, pages and page)
 	return out
 
 
-def _reason(row: dict, reasons: dict[str, str]) -> str:
+def _reason(row: dict, reasons: dict[str, tuple[str, bool]]) -> str:
 	counts = row["counts"]
 	if row["health"] == "broken":
 		return friendly_reason(row.get("error_message"), source=True)
 	if row["health"] == "attention":
 		n = counts["failed"]
-		first = reasons.get(row["name"], "")
-		head = f"{n} {'document' if n == 1 else 'documents'} could not be read."
-		return f"{head} {first}".strip()
+		first, pages = reasons.get(row["name"], ("", False))
+		return unreadable_summary(n, first, pages)
 	if row["health"] == "updating":
 		return f"Indexing {counts['indexed']:,} of {counts['total']:,} documents. You can still search what is ready."
 	return ""

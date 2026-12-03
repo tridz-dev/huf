@@ -6,11 +6,12 @@ IN_PROGRESS_SOURCE = ("Indexing", "Rebuilding")
 
 
 def fold_counts(rows) -> dict:
-	"""Fold ``{status, count}`` rows into total/indexed/pending/failed (skipped inputs ignored)."""
-	c = {"total": 0, "indexed": 0, "pending": 0, "failed": 0}
+	"""Fold ``{status, count}`` rows into total/indexed/pending/failed. Skipped inputs are counted apart and never in ``total``."""
+	c = {"total": 0, "indexed": 0, "pending": 0, "failed": 0, "skipped": 0}
 	for r in rows:
 		status, n = r.get("status"), int(r.get("count") or 0)
 		if status == "Skipped":
+			c["skipped"] += n
 			continue
 		c["total"] += n
 		if status == "Indexed":
@@ -26,7 +27,9 @@ def evaluate_health(disabled, status, counts) -> str:
 	"""Mirror of evaluateHealth in frontend/src/components/agent/knowledge/sourceHealth.ts."""
 	if disabled:
 		return "paused"
-	if status == "Error":
+	if status == "Error" and counts["failed"] == 0:
+		# A source error that no document explains. Failed documents alone are "attention":
+		# search still runs over the documents that are ready.
 		return "broken"
 	if counts["pending"] > 0 or status in IN_PROGRESS_SOURCE:
 		return "updating"
