@@ -9,7 +9,8 @@ import { useInfiniteScroll } from '@/hooks/useInfiniteScroll';
 import { useMeetingsOverviewSocket } from '@/hooks/useMeetingsOverviewSocket';
 import { MeetingCard } from '@/components/meetings/MeetingCard';
 import { MeetingStatusSummary } from '@/components/meetings/MeetingStatusSummary';
-import { beginMeetingRecording, listMeetings } from '@/services/meetingApi';
+import { listMeetings } from '@/services/meetingApi';
+import { useMeetingStart } from '@/components/meetings/MeetingStartProvider';
 import type { MeetingListItem, MeetingStatus } from '@/types/meeting.types';
 
 const STATUS_FILTER_OPTIONS: Array<{ label: string; value: string }> = [
@@ -24,6 +25,7 @@ const STATUS_FILTER_OPTIONS: Array<{ label: string; value: string }> = [
 export default function MeetingsPage() {
   const navigate = useNavigate();
   const access = useResourceAccess('meeting');
+  const { mode: startMode, start } = useMeetingStart();
 
   const { overview, version } = useMeetingsOverviewSocket();
 
@@ -61,17 +63,6 @@ export default function MeetingsPage() {
     debounceMs: 300,
     autoLoad: true,
   });
-
-  const handleEmptyStateQuickStart = async () => {
-    try {
-      const { meeting_name: meetingName } = await beginMeetingRecording({});
-      navigate(`/meetings/${meetingName}/record`);
-    } catch (err) {
-      toast.error('Could not start recording', {
-        description: err instanceof Error ? err.message : 'An unexpected error occurred.',
-      });
-    }
-  };
 
   useEffect(() => {
     if (error) {
@@ -130,7 +121,11 @@ export default function MeetingsPage() {
               icon={Mic}
               title="No meetings yet"
               description={access.canCreate ? 'Start your first recording — you can add a title and participants later.' : 'There are no meetings to show.'}
-              action={access.canCreate ? { label: 'Quick start', onClick: handleEmptyStateQuickStart } : undefined}
+              action={access.canCreate ? {
+                label: 'Quick start',
+                onClick: () => void start('quick', {}),
+                disabled: startMode !== null,
+              } : undefined}
             />
           )
         }

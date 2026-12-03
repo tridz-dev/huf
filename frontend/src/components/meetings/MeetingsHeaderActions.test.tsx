@@ -1,17 +1,22 @@
 // @vitest-environment jsdom
+import { MeetingStartProvider } from '@/components/meetings/MeetingStartProvider';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { beginMeetingRecording } from '@/services/meetingApi';
+import { beginMeetingRecording, listMeetings } from '@/services/meetingApi';
+import MeetingsPage from '@/pages/MeetingsPage';
 import { MeetingsHeaderActions } from './MeetingsHeaderActions';
 
 vi.mock('@/hooks/permissions/useResourceAccess', () => ({
   useResourceAccess: () => ({ canCreate: true }),
 }));
-vi.mock('@/services/meetingApi', () => ({ beginMeetingRecording: vi.fn() }));
+vi.mock('@/services/meetingApi', () => ({ beginMeetingRecording: vi.fn(), listMeetings: vi.fn() }));
+vi.mock('@/hooks/useMeetingsOverviewSocket', () => ({
+  useMeetingsOverviewSocket: () => ({ overview: new Map(), version: 0 }),
+}));
 
 function renderActions() {
-  render(<MemoryRouter><MeetingsHeaderActions /></MemoryRouter>);
+  render(<MemoryRouter><MeetingStartProvider><MeetingsHeaderActions /></MeetingStartProvider></MemoryRouter>);
 }
 
 describe('Meetings header actions', () => {
@@ -50,4 +55,22 @@ describe('Meetings header actions', () => {
     fireEvent.click(opener);
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
+  it('shares the start guard with the empty-state action', async () => {
+    vi.mocked(listMeetings).mockResolvedValue({ meetings: [], has_more: false } as Awaited<ReturnType<typeof listMeetings>>);
+    let rejectStart!: (error: Error) => void;
+    vi.mocked(beginMeetingRecording).mockReturnValueOnce(new Promise((_, reject) => {
+      rejectStart = reject;
+    }));
+    render(<MemoryRouter><MeetingStartProvider><MeetingsHeaderActions /><MeetingsPage /></MeetingStartProvider></MemoryRouter>);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Quick start', exact: true })).toHaveLength(2));
+    const [header, empty] = screen.getAllByRole('button', { name: 'Quick start', exact: true });
+    fireEvent.click(empty);
+    expect((header as HTMLButtonElement).disabled).toBe(true);
+    expect((empty as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(header);
+    expect(beginMeetingRecording).toHaveBeenCalledTimes(1);
+    rejectStart(new Error('Synthetic recording failure'));
+    await waitFor(() => expect((empty as HTMLButtonElement).disabled).toBe(false));
+  });
+
 });
