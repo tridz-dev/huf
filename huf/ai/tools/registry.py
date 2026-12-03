@@ -371,6 +371,7 @@ def sync_discovered_tools(apps_to_scan=None, use_cache=True):
     commit_if_background()
     # BATCH 2: Validate all functions first (before any DB operations)
     validated_tools = []
+    failed_tool_declarations = set()
     validation_cache = {}  # function_path -> bool
     
     for app, d in tools_to_process:
@@ -406,6 +407,7 @@ def sync_discovered_tools(apps_to_scan=None, use_cache=True):
             if validation_cache[func_path]:
                 validated_tools.append((app, d))
             else:
+                failed_tool_declarations.add((app, tool_name, func_path))
                 errors.append(f"App '{app}': Tool '{tool_name}': Function '{func_path}' is not callable")
         except (frappe.DoesNotExistError, frappe.ValidationError, ValueError, KeyError, AttributeError, TypeError) as e:
             errors.append(f"App '{app}': Error processing tool: {str(e)}")
@@ -511,10 +513,11 @@ def sync_discovered_tools(apps_to_scan=None, use_cache=True):
             existing_tools = frappe.get_all(
                 "Agent Tool Function",
                 filters={"types": "App Provided"},
-                fields=["name", "tool_name"]
+                fields=["name", "tool_name", "function_path", "provider_app"]
             )
             for t in existing_tools:
-                if t.tool_name not in valid_tool_names:
+                exact_failed_declaration = (t.provider_app, t.tool_name, t.function_path) in failed_tool_declarations
+                if t.tool_name not in valid_tool_names and not exact_failed_declaration:
                     try:
                         frappe.delete_doc("Agent Tool Function", t.name, ignore_permissions=True, force=True)
                     except Exception as e:
