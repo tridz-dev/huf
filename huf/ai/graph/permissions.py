@@ -41,7 +41,7 @@ Any new code path that authorizes a tool.call node by reading ``permission_envel
 without going through ``authorize_tool_call`` (and therefore without a live
 ``frappe.has_permission`` call), is a defect, not an optimisation (T-14 warning, PLAN.md).
 
-This module builds on ``huf.ai.tool_registry.PermissionAwareToolRegistry`` -- its
+This module builds on ``huf.ai.tools.registry.PermissionAwareToolRegistry`` -- its
 ``TOOL_PERMISSIONS`` map and its per-tool gating classmethods (``_can_use_tool``,
 ``_allows_code_execution``, ``_allows_ssh_execution``, ``_allows_docker_execution``,
 ``_allows_ask_user``, ``_allows_document_artifact_tools``, the last two of which already
@@ -56,7 +56,7 @@ from typing import Callable, Iterable, Iterator
 
 import frappe
 
-from huf.ai.tool_registry import PermissionAwareToolRegistry
+from huf.ai.tools.registry import PermissionAwareToolRegistry
 
 TOOL_DOCTYPE = "Agent Tool Function"
 
@@ -146,6 +146,7 @@ def iter_reachable_nodes(graph: dict) -> Iterator[dict]:
 	nodes_by_id = {node["id"]: node for node in graph.get("nodes", [])}
 	visited: set[str] = set()
 	worklist: list[str | None] = list(_entry_roots(graph))
+	worklist.append((graph.get("error_handler") or {}).get("next"))
 
 	while worklist:
 		node_id = worklist.pop()
@@ -166,13 +167,16 @@ def iter_reachable_nodes(graph: dict) -> Iterator[dict]:
 		if ntype == "condition":
 			worklist.append(config.get("on_true"))
 			worklist.append(config.get("on_false"))
-		elif ntype == "router.llm":
+			worklist.append(config.get("fallback_next"))
+		elif ntype in {"router.llm", "router.decision", "split"}:
 			for option in config.get("options", []) or []:
 				worklist.append(option.get("node_id"))
 			worklist.append(config.get("default"))
 		elif ntype == "human.approval":
 			worklist.append(config.get("approve_next"))
 			worklist.append(config.get("reject_next"))
+			worklist.append(config.get("timeout_next"))
+		elif ntype == "handoff":
 			worklist.append(config.get("timeout_next"))
 		elif ntype == "foreach":
 			worklist.extend(config.get("body", []) or [])

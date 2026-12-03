@@ -8,6 +8,8 @@
  * minimal changes. Methods that were synchronous are now async.
  */
 
+import { announceRunChanged } from '@/lib/flow-run/runChanged';
+import { cancelFlowRun as apiCancelFlowRun, continueWaitingRun as apiContinueWaitingRun, getResumeLink as apiGetResumeLink } from './flow/flowRunActionsApi';
 import { Flow, FlowMetadata, FlowNode, FlowEdge, FlowStatus } from '../types/flow.types';
 import {
   getFlowDefinitions,
@@ -22,10 +24,15 @@ import {
   approveFlowRun as apiApproveFlowRun,
   rejectFlowRun as apiRejectFlowRun,
   resumeFlowRun as apiResumeFlowRun,
+  markFlowRunFailed as apiMarkFlowRunFailed,
+  publishFlow as apiPublishFlow,
+  unpublishFlow as apiUnpublishFlow,
 } from './flowApi';
-import type { FlowRunSummary, FlowRunDetail } from './flowApi';
+import type { FlowRunSummary, FlowRunDetail, FlowDefinitionDoc } from './flowApi';
 import { serializeFlow, deserializeFlow, mapBackendStatusToFrontend, defaultContract } from './flowSerializer';
 import type { BackendFlowGraph } from './flowApi';
+import { isEmbedPath, postToHost as reportToHost } from '@/embed/bridge';
+import { validateFlow } from '@/lib/flow-graph/flowValidation';
 
 class FlowService {
   private listeners: Set<() => void> = new Set();
@@ -50,9 +57,9 @@ class FlowService {
     return items.map(item => ({
       id: item.flow_id,
       name: item.flow_name,
-      description: undefined,
+      description: item.description || undefined,
       status: mapBackendStatusToFrontend(item.status),
-      category: undefined,
+      category: item.category || undefined,
       nodeCount: 0, // Will be populated when flow is loaded individually
       createdAt: new Date(item.modified),
       updatedAt: new Date(item.modified),
@@ -65,16 +72,24 @@ class FlowService {
       const doc = await getFlowDefinition(id);
       if (!doc) return null;
 
-      const graph = typeof doc.definition_json === 'string'
-        ? JSON.parse(doc.definition_json) as BackendFlowGraph
-        : doc.definition_json;
-
-      const flow = deserializeFlow(doc.flow_id, doc.flow_name, doc.status, graph);
-      this.flowCache.set(id, flow);
-      return flow;
+      return this.cacheDefinition(id, doc);
     } catch {
       return null;
     }
+  }
+
+  /** Put an already fetched Flow Definition in the cache. */
+  cacheDefinition(id: string, doc: FlowDefinitionDoc): Flow {
+    const graph = typeof doc.definition_json === 'string'
+      ? JSON.parse(doc.definition_json) as BackendFlowGraph
+      : doc.definition_json;
+
+    const flow = deserializeFlow(doc.flow_id, doc.flow_name, doc.status, graph);
+    // Name, description and category live on the Flow Definition record, not in the graph.
+    flow.description = doc.description || '';
+    flow.category = doc.category || 'Uncategorized';
+    this.flowCache.set(id, flow);
+    return flow;
   }
 
   /** Get a flow from the local cache (no API call) */
@@ -97,23 +112,25 @@ class FlowService {
       nodes: [
         {
           id: 'empty_trigger',
-          type: 'trigger.webhook',
-          config: { method: 'POST' },
+          type: 'trigger.unset',
+          config: {},
           next: null,
           _position: { x: 250, y: 100 },
-          _label: 'Select trigger',
-          _icon: 'Webhook',
+          _label: 'Choose what starts this flow',
+          _icon: 'CircleDashed',
         },
       ],
       contract: defaultContract(),
     };
 
     await saveFlowDefinition(flowId, defaultGraph);
+    // The first save names the record after its id; store the real name and category.
+    await updateFlowDefinitionFields(flowId, { flow_name: name, category: category || 'Uncategorized' });
 
     const newFlow: Flow = {
       id: flowId,
       name,
-      description: 'New automation flow',
+      description: '',
       status: 'draft',
       category: category || 'Uncategorized',
       nodes: [
@@ -122,9 +139,9 @@ class FlowService {
           type: 'trigger',
           position: { x: 250, y: 100 },
           data: {
-            label: 'Select trigger',
+            label: 'Choose what starts this flow',
             nodeType: 'trigger',
-            description: 'Empty Trigger',
+            description: 'Choose what starts this flow',
             configured: false,
           },
         },
@@ -143,7 +160,14 @@ class FlowService {
   /** Save the current flow state to the backend */
   async saveFlow(flow: Flow): Promise<void> {
     const graph = serializeFlow(flow);
-    await saveFlowDefinition(flow.id, graph);
+    let saved: { version: number };
+    try {
+      saved = await saveFlowDefinition(flow.id, graph);
+    } catch (error) {
+      reportToHost('guest.error', { code: 'save_failed', flow_id: flow.id });
+      throw error;
+    }
+    reportToHost('guest.saved', { flow_id: flow.id, version: saved?.version, unfinished: isEmbedPath() ? validateFlow(flow.nodes, flow.edges).length : 0 });
     this.flowCache.set(flow.id, { ...flow, updatedAt: new Date() });
     this.notifyListeners();
   }
@@ -154,43 +178,34 @@ class FlowService {
     return getFlowConversionStatus(id);
   }
 
-  /** Update a flow locally and save to backend */
+  /**
+   * Change a flow's name, description or category: only those record fields are written. The steps are NOT saved
+   * here (that is the editor's Save), so unfinished edits can never make this call fail, and nothing is saved
+   * behind the person's back.
+   */
   async updateFlow(id: string, updates: Partial<Flow>): Promise<Flow | null> {
-    const flow = this.flowCache.get(id);
-    if (!flow) return null;
-
-    // Keep DocType fields in sync when renaming
-    if (typeof updates.name === 'string' && updates.name.trim()) {
-      await updateFlowDefinitionFields(id, { flow_name: updates.name });
+    const fields: { flow_name?: string; description?: string; category?: string } = {};
+    if (typeof updates.name === 'string' && updates.name.trim()) fields.flow_name = updates.name;
+    if (typeof updates.description === 'string') fields.description = updates.description;
+    if (typeof updates.category === 'string') fields.category = updates.category;
+    if (Object.keys(fields).length) {
+      await updateFlowDefinitionFields(id, fields);
     }
 
-    const updatedFlow: Flow = {
-      ...flow,
-      ...updates,
-      updatedAt: new Date(),
-      version: flow.version + 1,
-    };
-
+    const flow = this.flowCache.get(id);
+    if (!flow) return null;
+    const updatedFlow: Flow = { ...flow, ...updates, updatedAt: new Date() };
     this.flowCache.set(id, updatedFlow);
     this.notifyListeners();
-
-    // Save to backend
-    const graph = serializeFlow(updatedFlow);
-    await saveFlowDefinition(id, graph);
-
     return updatedFlow;
   }
 
-  /** Delete a flow from the backend */
+  /** Delete a flow from the backend. A refusal (not allowed, still in use) is thrown so the caller can say so. */
   async deleteFlow(id: string): Promise<boolean> {
-    try {
-      await deleteFlowDefinition(id);
-      this.flowCache.delete(id);
-      this.notifyListeners();
-      return true;
-    } catch {
-      return false;
-    }
+    await deleteFlowDefinition(id);
+    this.flowCache.delete(id);
+    this.notifyListeners();
+    return true;
   }
 
   /** Update flow name (backend + cache) */
@@ -211,9 +226,23 @@ class FlowService {
     return this.updateFlowLocal(id, { status });
   }
 
+  /** Publish (status Active) or unpublish (back to Draft) a flow, then mirror the status in the cache. */
+  async setPublished(id: string, published: boolean, note?: string): Promise<Flow | null> {
+    if (published) {
+      try {
+        await apiPublishFlow(id, note);
+      } catch (error) {
+        reportToHost('guest.error', { code: 'publish_refused', flow_id: id });
+        throw error;
+      }
+    } else await apiUnpublishFlow(id);
+    reportToHost('guest.publish_state', { flow_id: id, status: published ? 'Active' : 'Draft' });
+    return this.updateFlowLocal(id, { status: published ? 'active' : 'draft' });
+  }
+
   /** Run a flow via the backend */
-  async runFlow(flowId: string, payload?: Record<string, unknown>): Promise<{ flow_run_id: string; status: string }> {
-    return apiRunFlow(flowId, payload);
+  async runFlow(flowId: string, payload?: Record<string, unknown>, mode: 'test' | 'real' = 'real'): Promise<{ flow_run_id: string; status: string }> {
+    return apiRunFlow(flowId, payload, mode);
   }
 
   // ─── Flow Run API Wrappers ──────────────────────────────────────────
@@ -227,15 +256,37 @@ class FlowService {
   }
 
   async approveFlowRun(flowRunId: string, comment?: string) {
-    return apiApproveFlowRun(flowRunId, comment);
+    const answer = await apiApproveFlowRun(flowRunId, comment);
+    announceRunChanged(flowRunId);
+    return answer;
   }
 
   async rejectFlowRun(flowRunId: string, comment?: string) {
-    return apiRejectFlowRun(flowRunId, comment);
+    const answer = await apiRejectFlowRun(flowRunId, comment);
+    announceRunChanged(flowRunId);
+    return answer;
   }
 
   async resumeFlowRun(flowRunId: string, input?: Record<string, unknown>) {
-    return apiResumeFlowRun(flowRunId, input);
+    const answer = await apiResumeFlowRun(flowRunId, input);
+    announceRunChanged(flowRunId);
+    return answer;
+  }
+
+  async markFlowRunFailed(flowRunId: string) {
+    return apiMarkFlowRunFailed(flowRunId);
+  }
+
+  async cancelFlowRun(flowRunId: string) {
+    return apiCancelFlowRun(flowRunId);
+  }
+
+  async continueWaitingRun(flowRunId: string) {
+    return apiContinueWaitingRun(flowRunId);
+  }
+
+  async getResumeLink(flowRunId: string) {
+    return apiGetResumeLink(flowRunId);
   }
 
   // ─── Local-only mutation helpers (update cache, notify) ────────────
@@ -245,6 +296,11 @@ class FlowService {
    * Does NOT save to backend — used for local-only field updates
    * where the backend was already updated separately.
    */
+  /** The step that runs once after a failure no step routed (undefined = off); local until the flow is saved. */
+  setErrorHandler(id: string, next: string | undefined): Flow | null {
+    return this.updateFlowLocal(id, { errorHandler: next });
+  }
+
   private updateFlowLocal(id: string, updates: Partial<Flow>): Flow | null {
     const flow = this.flowCache.get(id);
     if (!flow) return null;

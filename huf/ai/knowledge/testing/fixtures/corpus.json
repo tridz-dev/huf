@@ -1,0 +1,571 @@
+{
+ "dimension": 64,
+ "chunks": [
+  {
+   "chunk_id": "onboarding-guide-0",
+   "input_id": "onboarding-guide",
+   "input_type": "Text",
+   "source_title": "Employee Onboarding Guide",
+   "chunk_index": 0,
+   "text": "New hires receive a laptop and badge on the first day of orientation.",
+   "metadata": {
+    "department": "hr",
+    "year": 2023
+   }
+  },
+  {
+   "chunk_id": "onboarding-guide-1",
+   "input_id": "onboarding-guide",
+   "input_type": "Text",
+   "source_title": "Employee Onboarding Guide",
+   "chunk_index": 1,
+   "text": "The buddy program pairs every newcomer with a mentor for ninety days.",
+   "metadata": {
+    "department": "hr",
+    "year": 2023
+   }
+  },
+  {
+   "chunk_id": "onboarding-guide-2",
+   "input_id": "onboarding-guide",
+   "input_type": "Text",
+   "source_title": "Employee Onboarding Guide",
+   "chunk_index": 2,
+   "text": "Probation reviews happen at the thirty sixty and ninety day marks.",
+   "metadata": {
+    "department": "hr",
+    "year": 2023
+   }
+  },
+  {
+   "chunk_id": "onboarding-guide-3",
+   "input_id": "onboarding-guide",
+   "input_type": "Text",
+   "source_title": "Employee Onboarding Guide",
+   "chunk_index": 3,
+   "text": "Benefits enrollment must be completed within two weeks of joining.",
+   "metadata": {
+    "department": "hr",
+    "year": 2023
+   }
+  },
+  {
+   "chunk_id": "onboarding-guide-4",
+   "input_id": "onboarding-guide",
+   "input_type": "Text",
+   "source_title": "Employee Onboarding Guide",
+   "chunk_index": 4,
+   "text": "Mandatory compliance training covers harassment and code of conduct.",
+   "metadata": {
+    "department": "hr",
+    "year": 2023
+   }
+  },
+  {
+   "chunk_id": "leave-policy-0",
+   "input_id": "leave-policy",
+   "input_type": "Text",
+   "source_title": "Leave Policy",
+   "chunk_index": 0,
+   "text": "Annual leave accrues at two days per month of service.",
+   "metadata": {
+    "department": "hr",
+    "year": 2024
+   }
+  },
+  {
+   "chunk_id": "leave-policy-1",
+   "input_id": "leave-policy",
+   "input_type": "Text",
+   "source_title": "Leave Policy",
+   "chunk_index": 1,
+   "text": "Sick leave requires a medical certificate after three consecutive days.",
+   "metadata": {
+    "department": "hr",
+    "year": 2024
+   }
+  },
+  {
+   "chunk_id": "leave-policy-2",
+   "input_id": "leave-policy",
+   "input_type": "Text",
+   "source_title": "Leave Policy",
+   "chunk_index": 2,
+   "text": "Parental leave offers sixteen weeks of paid absence for primary caregivers.",
+   "metadata": {
+    "department": "hr",
+    "year": 2024
+   }
+  },
+  {
+   "chunk_id": "leave-policy-3",
+   "input_id": "leave-policy",
+   "input_type": "Text",
+   "source_title": "Leave Policy",
+   "chunk_index": 3,
+   "text": "Unused vacation days may be carried over up to a maximum of five days.",
+   "metadata": {
+    "department": "hr",
+    "year": 2024
+   }
+  },
+  {
+   "chunk_id": "leave-policy-4",
+   "input_id": "leave-policy",
+   "input_type": "Text",
+   "source_title": "Leave Policy",
+   "chunk_index": 4,
+   "text": "Bereavement leave grants five paid days for immediate family.",
+   "metadata": {
+    "department": "hr",
+    "year": 2024
+   }
+  },
+  {
+   "chunk_id": "password-security-0",
+   "input_id": "password-security",
+   "input_type": "Text",
+   "source_title": "Password Security Standard",
+   "chunk_index": 0,
+   "text": "Passwords must contain at least fourteen characters with mixed case.",
+   "metadata": {
+    "department": "it",
+    "year": 2024
+   }
+  },
+  {
+   "chunk_id": "password-security-1",
+   "input_id": "password-security",
+   "input_type": "Text",
+   "source_title": "Password Security Standard",
+   "chunk_index": 1,
+   "text": "Multifactor authentication is required for every remote VPN session.",
+   "metadata": {
+    "department": "it",
+    "year": 2024
+   }
+  },
+  {
+   "chunk_id": "password-security-2",
+   "input_id": "password-security",
+   "input_type": "Text",
+   "source_title": "Password Security Standard",
+   "chunk_index": 2,
+   "text": "Password managers are approved for storing shared service credentials.",
+   "metadata": {
+    "department": "it",
+    "year": 2024
+   }
+  },
+  {
+   "chunk_id": "password-security-3",
+   "input_id": "password-security",
+   "input_type": "Text",
+   "source_title": "Password Security Standard",
+   "chunk_index": 3,
+   "text": "Compromised credentials must be rotated within four hours of detection.",
+   "metadata": {
+    "department": "it",
+    "year": 2024
+   }
+  },
+  {
+   "chunk_id": "password-security-4",
+   "input_id": "password-security",
+   "input_type": "Text",
+   "source_title": "Password Security Standard",
+   "chunk_index": 4,
+   "text": "Hardware security keys protect administrator accounts from phishing.",
+   "metadata": {
+    "department": "it",
+    "year": 2024
+   }
+  },
+  {
+   "chunk_id": "backup-runbook-0",
+   "input_id": "backup-runbook",
+   "input_type": "Text",
+   "source_title": "Backup Runbook",
+   "chunk_index": 0,
+   "text": "Nightly database snapshots are encrypted and replicated offsite.",
+   "metadata": {
+    "department": "it",
+    "year": 2022
+   }
+  },
+  {
+   "chunk_id": "backup-runbook-1",
+   "input_id": "backup-runbook",
+   "input_type": "Text",
+   "source_title": "Backup Runbook",
+   "chunk_index": 1,
+   "text": "Restore drills are executed every quarter to verify snapshot integrity.",
+   "metadata": {
+    "department": "it",
+    "year": 2022
+   }
+  },
+  {
+   "chunk_id": "backup-runbook-2",
+   "input_id": "backup-runbook",
+   "input_type": "Text",
+   "source_title": "Backup Runbook",
+   "chunk_index": 2,
+   "text": "Retention policy keeps daily backups for thirty days and monthly for a year.",
+   "metadata": {
+    "department": "it",
+    "year": 2022
+   }
+  },
+  {
+   "chunk_id": "backup-runbook-3",
+   "input_id": "backup-runbook",
+   "input_type": "Text",
+   "source_title": "Backup Runbook",
+   "chunk_index": 3,
+   "text": "Backup failures page the on-call engineer through the alert pipeline.",
+   "metadata": {
+    "department": "it",
+    "year": 2022
+   }
+  },
+  {
+   "chunk_id": "backup-runbook-4",
+   "input_id": "backup-runbook",
+   "input_type": "Text",
+   "source_title": "Backup Runbook",
+   "chunk_index": 4,
+   "text": "Object storage versioning protects against accidental file deletion.",
+   "metadata": {
+    "department": "it",
+    "year": 2022
+   }
+  },
+  {
+   "chunk_id": "expense-policy-0",
+   "input_id": "expense-policy",
+   "input_type": "Text",
+   "source_title": "Expense Policy",
+   "chunk_index": 0,
+   "text": "Travel expenses above five hundred dollars need manager pre-approval.",
+   "metadata": {
+    "department": "finance",
+    "year": 2024
+   }
+  },
+  {
+   "chunk_id": "expense-policy-1",
+   "input_id": "expense-policy",
+   "input_type": "Text",
+   "source_title": "Expense Policy",
+   "chunk_index": 1,
+   "text": "Receipts must be uploaded within thirty days of the purchase date.",
+   "metadata": {
+    "department": "finance",
+    "year": 2024
+   }
+  },
+  {
+   "chunk_id": "expense-policy-2",
+   "input_id": "expense-policy",
+   "input_type": "Text",
+   "source_title": "Expense Policy",
+   "chunk_index": 2,
+   "text": "Per diem meal allowance is capped at sixty dollars for domestic trips.",
+   "metadata": {
+    "department": "finance",
+    "year": 2024
+   }
+  },
+  {
+   "chunk_id": "expense-policy-3",
+   "input_id": "expense-policy",
+   "input_type": "Text",
+   "source_title": "Expense Policy",
+   "chunk_index": 3,
+   "text": "Corporate cards are issued only to employees with a finance sponsor.",
+   "metadata": {
+    "department": "finance",
+    "year": 2024
+   }
+  },
+  {
+   "chunk_id": "expense-policy-4",
+   "input_id": "expense-policy",
+   "input_type": "Text",
+   "source_title": "Expense Policy",
+   "chunk_index": 4,
+   "text": "Mileage reimbursement is calculated at the published government rate.",
+   "metadata": {
+    "department": "finance",
+    "year": 2024
+   }
+  },
+  {
+   "chunk_id": "budget-cycle-0",
+   "input_id": "budget-cycle",
+   "input_type": "Text",
+   "source_title": "Annual Budget Cycle",
+   "chunk_index": 0,
+   "text": "Department heads submit headcount requests in September.",
+   "metadata": {
+    "department": "finance",
+    "year": 2025
+   }
+  },
+  {
+   "chunk_id": "budget-cycle-1",
+   "input_id": "budget-cycle",
+   "input_type": "Text",
+   "source_title": "Annual Budget Cycle",
+   "chunk_index": 1,
+   "text": "The forecast model projects revenue using trailing twelve month growth.",
+   "metadata": {
+    "department": "finance",
+    "year": 2025
+   }
+  },
+  {
+   "chunk_id": "budget-cycle-2",
+   "input_id": "budget-cycle",
+   "input_type": "Text",
+   "source_title": "Annual Budget Cycle",
+   "chunk_index": 2,
+   "text": "Capital expenditure proposals require a three year payback analysis.",
+   "metadata": {
+    "department": "finance",
+    "year": 2025
+   }
+  },
+  {
+   "chunk_id": "budget-cycle-3",
+   "input_id": "budget-cycle",
+   "input_type": "Text",
+   "source_title": "Annual Budget Cycle",
+   "chunk_index": 3,
+   "text": "Variance reports compare actual spend against the approved budget monthly.",
+   "metadata": {
+    "department": "finance",
+    "year": 2025
+   }
+  },
+  {
+   "chunk_id": "budget-cycle-4",
+   "input_id": "budget-cycle",
+   "input_type": "Text",
+   "source_title": "Annual Budget Cycle",
+   "chunk_index": 4,
+   "text": "Contingency reserves hold two percent of total operating costs.",
+   "metadata": {
+    "department": "finance",
+    "year": 2025
+   }
+  },
+  {
+   "chunk_id": "data-privacy-0",
+   "input_id": "data-privacy",
+   "input_type": "Text",
+   "source_title": "Data Privacy Notice",
+   "chunk_index": 0,
+   "text": "Personal data is processed only for the purposes disclosed at collection.",
+   "metadata": {
+    "department": "legal",
+    "year": 2025
+   }
+  },
+  {
+   "chunk_id": "data-privacy-1",
+   "input_id": "data-privacy",
+   "input_type": "Text",
+   "source_title": "Data Privacy Notice",
+   "chunk_index": 1,
+   "text": "Data subjects may request erasure of their records within thirty days.",
+   "metadata": {
+    "department": "legal",
+    "year": 2025
+   }
+  },
+  {
+   "chunk_id": "data-privacy-2",
+   "input_id": "data-privacy",
+   "input_type": "Text",
+   "source_title": "Data Privacy Notice",
+   "chunk_index": 2,
+   "text": "Cross border transfers rely on standard contractual clauses.",
+   "metadata": {
+    "department": "legal",
+    "year": 2025
+   }
+  },
+  {
+   "chunk_id": "data-privacy-3",
+   "input_id": "data-privacy",
+   "input_type": "Text",
+   "source_title": "Data Privacy Notice",
+   "chunk_index": 3,
+   "text": "Breach notifications must reach regulators within seventy two hours.",
+   "metadata": {
+    "department": "legal",
+    "year": 2025
+   }
+  },
+  {
+   "chunk_id": "data-privacy-4",
+   "input_id": "data-privacy",
+   "input_type": "Text",
+   "source_title": "Data Privacy Notice",
+   "chunk_index": 4,
+   "text": "Retention schedules delete customer records after seven years.",
+   "metadata": {
+    "department": "legal",
+    "year": 2025
+   }
+  },
+  {
+   "chunk_id": "vendor-contracts-0",
+   "input_id": "vendor-contracts",
+   "input_type": "Text",
+   "source_title": "Vendor Contract Guidelines",
+   "chunk_index": 0,
+   "text": "Every vendor agreement must include an indemnification clause.",
+   "metadata": {
+    "department": "legal",
+    "year": 2023
+   }
+  },
+  {
+   "chunk_id": "vendor-contracts-1",
+   "input_id": "vendor-contracts",
+   "input_type": "Text",
+   "source_title": "Vendor Contract Guidelines",
+   "chunk_index": 1,
+   "text": "Auto renewal terms require legal review before signature.",
+   "metadata": {
+    "department": "legal",
+    "year": 2023
+   }
+  },
+  {
+   "chunk_id": "vendor-contracts-2",
+   "input_id": "vendor-contracts",
+   "input_type": "Text",
+   "source_title": "Vendor Contract Guidelines",
+   "chunk_index": 2,
+   "text": "Service level agreements define uptime credits for outages.",
+   "metadata": {
+    "department": "legal",
+    "year": 2023
+   }
+  },
+  {
+   "chunk_id": "vendor-contracts-3",
+   "input_id": "vendor-contracts",
+   "input_type": "Text",
+   "source_title": "Vendor Contract Guidelines",
+   "chunk_index": 3,
+   "text": "Confidentiality obligations survive termination for five years.",
+   "metadata": {
+    "department": "legal",
+    "year": 2023
+   }
+  },
+  {
+   "chunk_id": "vendor-contracts-4",
+   "input_id": "vendor-contracts",
+   "input_type": "Text",
+   "source_title": "Vendor Contract Guidelines",
+   "chunk_index": 4,
+   "text": "Procurement escalates contracts over fifty thousand dollars to counsel.",
+   "metadata": {
+    "department": "legal",
+    "year": 2023
+   }
+  }
+ ],
+ "queries": [
+  {
+   "id": "q01",
+   "query": "probation reviews thirty sixty ninety days",
+   "expected": [
+    "onboarding-guide-2"
+   ]
+  },
+  {
+   "id": "q02",
+   "query": "parental leave sixteen weeks caregivers",
+   "expected": [
+    "leave-policy-2"
+   ]
+  },
+  {
+   "id": "q03",
+   "query": "multifactor authentication VPN remote",
+   "expected": [
+    "password-security-1"
+   ]
+  },
+  {
+   "id": "q04",
+   "query": "restore drills quarter snapshot integrity",
+   "expected": [
+    "backup-runbook-1"
+   ]
+  },
+  {
+   "id": "q05",
+   "query": "receipts uploaded within thirty days purchase",
+   "expected": [
+    "expense-policy-1"
+   ]
+  },
+  {
+   "id": "q06",
+   "query": "contingency reserves operating costs",
+   "expected": [
+    "budget-cycle-4"
+   ]
+  },
+  {
+   "id": "q07",
+   "query": "breach notification regulators seventy two hours",
+   "expected": [
+    "data-privacy-3"
+   ]
+  },
+  {
+   "id": "q08",
+   "query": "indemnification clause vendor agreement",
+   "expected": [
+    "vendor-contracts-0"
+   ]
+  },
+  {
+   "id": "q09",
+   "query": "hardware security keys administrator phishing",
+   "expected": [
+    "password-security-4"
+   ]
+  },
+  {
+   "id": "q10",
+   "query": "mileage reimbursement government rate",
+   "expected": [
+    "expense-policy-4"
+   ]
+  },
+  {
+   "id": "q11",
+   "query": "sick leave medical certificate consecutive days",
+   "expected": [
+    "leave-policy-1"
+   ]
+  },
+  {
+   "id": "q12",
+   "query": "capital expenditure payback analysis",
+   "expected": [
+    "budget-cycle-2"
+   ]
+  }
+ ]
+}

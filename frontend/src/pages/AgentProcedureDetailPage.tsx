@@ -20,7 +20,7 @@ import { formatTimeAgo } from '@/utils/time';
 /** System Manager maps to the "Huf Admin" Huf role server-side (see AgentsPage.tsx /
  * AgentFormPage.tsx for the same convention) -- Huf Admin and Huf Manager are both
  * eligible to approve/reject a write Procedure per
- * huf.ai.procedure_approval_api.APPROVAL_MANAGER_ROLES. */
+ * huf.ai.procedure.approval_api.APPROVAL_MANAGER_ROLES. */
 function canApproveProcedures(hufRole: string | null): boolean {
   return hufRole === 'Huf Admin' || hufRole === 'Huf Manager';
 }
@@ -249,7 +249,9 @@ function AgentProcedureDetailPage() {
             <div>
               <CardTitle className="flex items-center gap-3">
                 {procedure.procedure_name || procedure.name}
-                <Badge variant="secondary">{procedure.tier || 'Draft'}</Badge>
+                {procedure.tier && procedure.tier !== (procedure.status || 'Draft') && (
+                  <Badge variant="secondary">{procedure.tier}</Badge>
+                )}
                 <Badge variant="outline">{procedure.status || 'Draft'}</Badge>
               </CardTitle>
               <CardDescription className="mt-1">{procedure.name}</CardDescription>

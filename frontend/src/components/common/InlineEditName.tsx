@@ -7,31 +7,47 @@ import { cn } from '@/lib/utils';
 interface InlineEditNameProps {
   value: string;
   onChange: (value: string) => void;
+  /** Fires on Enter/blur with a non-empty, changed value. */
+  onCommit?: (value: string) => void;
+  /** Fires on Esc, after the value is reverted. */
+  onCancelEdit?: () => void;
   placeholder?: string;
   className?: string;
   disabled?: boolean;
+  /** Render the name as a plain span when an ancestor (e.g. PageFrame) already supplies the h1. */
+  nested?: boolean;
 }
 
 export function InlineEditName({
   value,
   onChange,
+  onCommit,
+  onCancelEdit,
   placeholder,
   className,
   disabled,
+  nested,
 }: InlineEditNameProps) {
   const [isEditing, setIsEditing] = React.useState(false);
   const snapshotRef = React.useRef(value);
+  const doneRef = React.useRef(false);
 
   const commit = () => {
+    if (doneRef.current) return;
+    doneRef.current = true;
     setIsEditing(false);
     if (!value.trim()) {
       onChange(snapshotRef.current);
+    } else if (value !== snapshotRef.current) {
+      onCommit?.(value);
     }
   };
 
   const revert = () => {
+    doneRef.current = true;
     setIsEditing(false);
     onChange(snapshotRef.current);
+    onCancelEdit?.();
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -46,6 +62,7 @@ export function InlineEditName({
 
   const startEditing = () => {
     snapshotRef.current = value;
+    doneRef.current = false;
     setIsEditing(true);
   };
 
@@ -84,9 +101,11 @@ export function InlineEditName({
 
   return (
     <div className={cn('inline-flex items-center gap-2 max-w-md min-w-0', className)}>
-      <h1 className="font-display text-title text-ink min-w-0 max-w-full truncate">
-        {value || placeholder}
-      </h1>
+      {React.createElement(
+        nested ? 'span' : 'h1',
+        { className: 'font-display text-title text-ink min-w-0 max-w-full truncate', title: value || undefined },
+        value || placeholder,
+      )}
       {editButton}
     </div>
   );
