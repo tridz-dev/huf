@@ -122,7 +122,7 @@ export function CreateProjectDialog({ open, onOpenChange, onCreated }: CreatePro
           </div>
 
           {submitFailed && (
-            <p role="alert" className="mb-4 text-[13px] text-destructive">Could not create project. Try again.</p>
+            <p role="alert" className="mb-4 text-ui-text text-destructive">Could not create project. Try again.</p>
           )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>

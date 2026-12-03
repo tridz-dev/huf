@@ -55,7 +55,7 @@ export default function ChatProjectPage() {
       <div className="flex h-full w-full flex-col overflow-hidden">
         {currentResult?.project === null ? (
           <div className="flex items-center gap-3 border-b border-line px-6 py-5">
-            <p role="alert" className="text-[13px] text-destructive">Could not load project.</p>
+            <p role="alert" className="text-ui-text text-destructive">Could not load project.</p>
             <Button variant="outline" size="sm" onClick={() => setAttempt((value) => value + 1)}>
               Retry
             </Button>

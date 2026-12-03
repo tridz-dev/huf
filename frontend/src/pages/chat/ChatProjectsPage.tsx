@@ -58,7 +58,7 @@ export function ChatProjectsPage() {
         <div className="flex-1 px-6 py-5">
           {loadFailed && (
             <div className="mb-4 flex items-center gap-3">
-              <p role="alert" className="text-[13px] text-destructive">Could not load projects.</p>
+              <p role="alert" className="text-ui-text text-destructive">Could not load projects.</p>
               <Button variant="outline" size="sm" onClick={refresh}>Retry</Button>
             </div>
           )}
