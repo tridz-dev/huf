@@ -15,10 +15,13 @@ Entry points:
 """
 
 import json
+import re
 from contextlib import contextmanager
 from pathlib import Path
 
 import frappe
+
+from huf.ai.model_catalogue import RETIRED
 
 logger = frappe.logger("huf")
 
@@ -28,20 +31,19 @@ SEED_FILE = "hub-orchestrator.json"
 # Ordered chat-model preferences; the first one present in AI Model for the
 # chosen provider wins. Falls back to the provider's first non-specialized model.
 PREFERRED_MODELS = [
-    "gpt-4o-mini",
-    "gemini-3.5-flash",
-    "claude-haiku-4.5",
-    "claude-sonnet-4.5",
-    "openai/gpt-4o-mini",
-    "google/gemini-3.5-flash",
+    "gemini-flash-lite-latest",
+    "gemini-flash-latest",
+    "gemini-3.5-flash-lite",
+    "gpt-5.4-mini",
+    "claude-haiku-5-5",
+    "~google/gemini-flash-latest",
+    "~openai/gpt-mini-latest",
     "sonar",
     "command-a-03-2025",
 ]
 
-DEPRECATED_MODELS = {
-    "gemini-2.5-flash",
-    "google/gemini-2.5-flash",
-}
+# Retired models are never auto-selected (single source: the catalogue).
+DEPRECATED_MODELS = frozenset(RETIRED)
 
 # Model names matching these are not chat models; never auto-select them.
 _NON_CHAT_MARKERS = ("embedding", "whisper", "dall-e", "gpt-image", "tts", "image", "alternate")
@@ -61,6 +63,50 @@ BUILDER_TOOL_NAMES = (
     "create_agent_tool",
     "list_provider_options",
     "ask_user",
+    "list_agents",
+    "find_existing_agents",
+    "discover_site_capabilities",
+    "delegate_to_agent",
+    "get_agent",
+    "list_apps",
+    "get_app",
+    "draft_app",
+    "update_app",
+    "install_app",
+    "set_app_icon",
+    "list_app_components",
+    "render_app_component",
+    "list_flows",
+    "get_flow",
+    "list_flow_node_types",
+    "describe_flow_node_type",
+    "list_flow_step_tools",
+    "describe_doctype_for_flow",
+    "get_flow_data_catalog",
+    "validate_flow_draft",
+    "get_flow_run_trace",
+    "diagnose_flow_run",
+    "get_agent_run_trace",
+    "create_flow_draft",
+    "update_flow_draft",
+    "fork_flow_to_draft",
+    "generate_flow_test_payload",
+    "dry_run_flow",
+    "propose_procedure",
+    "create_procedure_from_proposal",
+    "draft_skill",
+    "propose_eval_cases",
+    "get_solution_plan",
+    "test_solution",
+    "deploy_solution_plan",
+    "preview_flow_publish",
+    "publish_flow_draft",
+    "resolve_recent_resource",
+    "erpnext_list_reports",
+    "test_gateway_health",
+    "list_pairing_requests",
+    "approve_pairing_code",
+    "setup_gateway",
 )
 
 
@@ -154,11 +200,11 @@ def _default_model_for_provider(provider_name):
 def _fallback_provider_model():
     """
     Provider/model to store when nothing has a key yet. Mirrors the
-    demo-assistant convention (OpenAI + gpt-4o-mini) so the record passes
+    demo-assistant convention (OpenAI + gpt-5.4-mini) so the record passes
     Link and mandatory validation while staying disabled.
     """
-    if frappe.db.exists("AI Provider", "OpenAI") and frappe.db.exists("AI Model", "gpt-4o-mini"):
-        return "OpenAI", "gpt-4o-mini"
+    if frappe.db.exists("AI Provider", "OpenAI") and frappe.db.exists("AI Model", "gpt-5.4-mini"):
+        return "OpenAI", "gpt-5.4-mini"
     providers = frappe.get_all("AI Provider", pluck="name", order_by="creation asc", limit=1)
     if providers:
         model = _default_model_for_provider(providers[0])
@@ -184,6 +230,7 @@ def create_hub_orchestrator_agent() -> bool:
     if frappe.db.exists("Agent", HUB_AGENT_NAME):
         provision_hub_orchestrator()
         ensure_hub_orchestrator_tools()
+        ensure_hub_orchestrator_instructions()
         return False
 
     seed = _load_seed_data()
@@ -217,6 +264,63 @@ def create_hub_orchestrator_agent() -> bool:
     with _seeding_flag():
         doc.insert(ignore_permissions=True)
     logger.info(f"Hub Orchestrator agent seeded (disabled={doc.disabled}).")
+    return True
+
+
+# Bumped with each instructions change so already-installed sites pick up the new instructions.
+INSTRUCTIONS_MARKER = "HUB DELEGATE v1"
+
+
+_PLAYBOOK_RE = re.compile(r"\[FLOW BUILDER PLAYBOOK v(\d+)\].*?\[/FLOW BUILDER PLAYBOOK v\d+\]", re.DOTALL)
+
+
+def _playbook_block(text: str):
+    """The marked FLOW BUILDER playbook block in ``text`` as (block, version), or (None, 0)."""
+    match = _PLAYBOOK_RE.search(text or "")
+    return (match.group(0), int(match.group(1))) if match else (None, 0)
+
+
+def _merge_playbook(current: str, seeded: str):
+    """``current`` with the seeded playbook block added or upgraded; everything else stays as the admin left it.
+
+    Returns None when nothing changes (no block in the seed, or the site already has this version or newer).
+    """
+    block, version = _playbook_block(seeded)
+    if not block:
+        return None
+    old_block, old_version = _playbook_block(current)
+    if old_block:
+        if old_version >= version:
+            return None
+        return current.replace(old_block, block, 1)
+    return current.rstrip("\n") + "\n\n" + block + "\n"
+
+
+def ensure_hub_orchestrator_instructions() -> bool:
+    """Push the seeded instructions onto an existing Hub Orchestrator.
+
+    The generic provisioning never re-reads the seed file, so already-installed
+    sites would keep the pre-triage prompt. The agent is a locked system record.
+    Instructions lacking the full-refresh marker are replaced by the seed (legacy
+    behaviour). Instructions that carry it are never replaced: only the marked
+    FLOW BUILDER playbook block is appended or upgraded, so admin edits survive.
+    Idempotent.
+    """
+    if not frappe.db.exists("Agent", HUB_AGENT_NAME):
+        return False
+    current = frappe.db.get_value("Agent", HUB_AGENT_NAME, "instructions") or ""
+    seeded = _load_seed_data().get("instructions")
+    if not seeded or seeded == current:
+        return False
+    if INSTRUCTIONS_MARKER in current:
+        merged = _merge_playbook(current, seeded)
+        if merged is None:
+            return False
+        frappe.db.set_value("Agent", HUB_AGENT_NAME, "instructions", merged)
+        logger.info("Hub Orchestrator flow builder playbook updated.")
+        return True
+    frappe.db.set_value("Agent", HUB_AGENT_NAME, "instructions", seeded)
+    logger.info("Hub Orchestrator instructions refreshed from seed.")
     return True
 
 
@@ -261,4 +365,4 @@ def on_ai_provider_update(doc, method=None):
         if doc.get_password("api_key", raise_exception=False):
             provision_hub_orchestrator(provider_doc=doc)
     except Exception as e:
-        frappe.log_error(f"Hub Orchestrator re-provisioning failed: {e}", "Hub Orchestrator")
+        frappe.log_error(title="Hub Orchestrator", message=f"Hub Orchestrator re-provisioning failed: {e}")

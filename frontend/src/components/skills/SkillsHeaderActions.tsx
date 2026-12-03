@@ -1,3 +1,4 @@
+import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { useState } from 'react';
 import { Plus, Download, Store } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -13,6 +14,9 @@ export function SkillsHeaderActions({ onImportSuccess }: SkillsHeaderActionsProp
   const navigate = useNavigate();
   const [importOpen, setImportOpen] = useState(false);
   const [marketplaceOpen, setMarketplaceOpen] = useState(false);
+  const { canCreate } = useResourceAccess('skill');
+
+  if (!canCreate) return null;
 
   return (
     <>
@@ -27,7 +31,7 @@ export function SkillsHeaderActions({ onImportSuccess }: SkillsHeaderActionsProp
         </Button>
         <Button size="sm" onClick={() => navigate('/skills/new')}>
           <Plus className="w-4 h-4 mr-2" />
-          New Skill
+          New skill
         </Button>
       </div>
       <SkillImportModal open={importOpen} onOpenChange={setImportOpen} onSuccess={onImportSuccess} />

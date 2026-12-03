@@ -3,6 +3,7 @@ import { CodeBlock } from '../ai-elements/code-block';
 import { Button } from './button';
 import { Copy, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { copyText } from '@/lib/clipboard';
 
 interface JsonViewerProps {
   value: string | object;
@@ -33,7 +34,7 @@ export function JsonViewer({ value, className, showCopyButton = true }: JsonView
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(jsonString);
+      if (!(await copyText(jsonString))) throw new Error('Copy failed');
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch (error) {
@@ -53,7 +54,7 @@ export function JsonViewer({ value, className, showCopyButton = true }: JsonView
             type="button"
           >
             {copied ? (
-              <Check className="h-4 w-4 text-green-500" />
+              <Check className="h-4 w-4 text-good" />
             ) : (
               <Copy className="h-4 w-4" />
             )}

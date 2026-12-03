@@ -14,6 +14,8 @@ export type AgentConfigSection =
   | 'knowledge'
   | 'skills'
   | 'permissions'
+  | 'voice'
+  | 'embed'
   | 'advanced';
 
 export interface AgentSectionResponse {
@@ -28,7 +30,7 @@ export async function getAgentSection(
   section: AgentConfigSection,
 ): Promise<AgentSectionResponse> {
   try {
-    const result = await call.get('huf.ai.agent_config_api.get_agent_section', {
+    const result = await call.get('huf.ai.agent.config_api.get_agent_section', {
       agent_name: name,
       section,
     });
@@ -45,7 +47,7 @@ export async function updateAgentSection(
   expectedModified: string,
 ): Promise<AgentSectionResponse> {
   try {
-    const result = await call.post('huf.ai.agent_config_api.update_agent_section', {
+    const result = await call.post('huf.ai.agent.config_api.update_agent_section', {
       agent_name: name,
       section,
       values: JSON.stringify(values),
@@ -54,6 +56,49 @@ export async function updateAgentSection(
     return result.message as AgentSectionResponse;
   } catch (error) {
     handleFrappeError(error, `Error updating ${section} settings for agent ${name}`);
+  }
+}
+
+/**
+ * Desktop access fields. The section endpoint (`update_agent_section`) does not list them, so they
+ * are read and written with ordinary document calls, next to a section save from the Permissions tab.
+ */
+export const DESKTOP_ACCESS_DOC_FIELDS = [
+  'desktop_access_cli',
+  'desktop_access_files',
+  'desktop_access_skills',
+  'desktop_access_local_mcp',
+  'desktop_access_browser',
+  'desktop_access_installs',
+  'desktop_access_processes',
+  'allow_remote_desktop',
+] as const;
+
+export type DesktopAccessDocValues = Pick<AgentDoc, (typeof DESKTOP_ACCESS_DOC_FIELDS)[number]>;
+
+export async function getAgentDesktopAccess(name: string): Promise<Partial<DesktopAccessDocValues>> {
+  try {
+    const rows = await db.getDocList(doctype.Agent, {
+      fields: [...DESKTOP_ACCESS_DOC_FIELDS],
+      filters: [['name', '=', name]],
+      limit: 1,
+    });
+    return ((rows as Partial<DesktopAccessDocValues>[])[0] ?? {}) as Partial<DesktopAccessDocValues>;
+  } catch (error) {
+    handleFrappeError(error, `Error loading desktop access for agent ${name}`);
+  }
+}
+
+/** Writes the desktop access fields and returns the agent's new `modified` (its revision). */
+export async function updateAgentDesktopAccess(
+  name: string,
+  values: Partial<DesktopAccessDocValues>,
+): Promise<string | undefined> {
+  try {
+    const doc = (await db.updateDoc(doctype.Agent, name, values)) as { modified?: string };
+    return doc?.modified;
+  } catch (error) {
+    handleFrappeError(error, `Error saving desktop access for agent ${name}`);
   }
 }
 
@@ -95,6 +140,7 @@ const AGENT_LIST_FIELDS = [
   'agent_prompt',
   'enable_multi_run',
   'enable_prompt_caching',
+  'prompt_cache_mode',
   'allow_guest',
   'is_system',
   'provider_brand',
@@ -102,11 +148,73 @@ const AGENT_LIST_FIELDS = [
 ];
 
 /**
+ * Fetch all active AI Models with their provider details for the inline
+ * model switcher in chat. Only models whose provider exists are returned.
+ */
+export interface AIModelItem {
+  id: string;
+  name: string;
+  provider: string;
+  providerBrand: string;
+  providerBrandLabel: string;
+  modelName: string;
+  modalities?: string[];
+}
+
+export async function getAIModels(): Promise<AIModelItem[]> {
+  try {
+    const [models, providerResult] = await Promise.all([
+      db.getDocList(doctype['AI Model'], {
+        fields: ['name', 'model_name', 'provider', 'modalities'],
+        limit: 1000,
+        orderBy: { field: 'modified', order: 'desc' },
+      }),
+      call.get('huf.huf.doctype.ai_provider.ai_provider.get_configured_providers'),
+    ]);
+
+    const providers = (providerResult?.message ?? providerResult) as Array<{
+      name: string;
+      provider_brand?: string;
+    }>;
+
+    const providerBrandMap = new Map(
+      providers.map((p) => [p.name, p.provider_brand || 'other'])
+    );
+
+    return (models as Array<{
+      name: string;
+      model_name?: string;
+      provider?: string;
+      modalities?: string;
+    }>)
+      .filter((m) => m.provider && providerBrandMap.has(m.provider))
+      .map((m) => {
+        const brand = providerBrandMap.get(m.provider!) || 'other';
+        return {
+          id: m.name,
+          name: m.model_name || m.name,
+          provider: m.provider!,
+          providerBrand: brand,
+          providerBrandLabel: getBrandLabel(brand),
+          modelName: m.model_name || m.name,
+          modalities: m.modalities
+            ? m.modalities.split(',').map((x) => x.trim()).filter(Boolean)
+            : undefined,
+        };
+      });
+  } catch (error) {
+    handleFrappeError(error, 'Error fetching AI models');
+    return [];
+  }
+}
+
+/**
  * Fields needed for model selector (agents as models)
  */
 const AGENT_MODEL_FIELDS = [
   'name',
   'agent_name',
+  'provider',
   'provider_brand',
   'model',
   'agent_color',
@@ -120,6 +228,7 @@ const CHAT_AGENT_FIELDS = [
   'name',
   'agent_name',
   'description',
+  'provider',
   'model',
   'agent_color',
 ];
@@ -185,8 +294,27 @@ export interface ChatAgentItem {
   name: string;
   agent_name: string;
   description?: string | null;
+  provider?: string | null;
   model?: string | null;
   agent_color?: string | null;
+}
+
+/**
+ * Return the set of existing AI Provider document names.
+ * Used to filter out agents whose provider link is stale/deleted.
+ */
+async function getValidProviderNames(): Promise<Set<string>> {
+  try {
+    const providers = await db.getDocList(doctype['AI Provider'], {
+      fields: ['name'],
+      limit: 1000,
+    });
+    return new Set((providers as Array<{ name: string }>).map((p) => p.name));
+  } catch (error) {
+    // Fail-open: if the caller cannot read AI Provider, do not hide agents.
+    console.error('Failed to load AI Provider names for agent filtering', error);
+    return new Set<string>();
+  }
 }
 
 /**
@@ -260,17 +388,24 @@ export async function getAgents(
 
 export async function getChatAgents(): Promise<ChatAgentItem[]> {
   try {
-    const agents = await db.getDocList(doctype.Agent, {
-      fields: CHAT_AGENT_FIELDS,
-      filters: [
-        ['allow_chat', '=', 1],
-        ['disabled', '=', 0],
-      ],
-      limit: 1000,
-      orderBy: { field: 'modified', order: 'desc' },
-    });
+    const [agents, validProviders] = await Promise.all([
+      db.getDocList(doctype.Agent, {
+        fields: CHAT_AGENT_FIELDS,
+        filters: [
+          ['allow_chat', '=', 1],
+          ['disabled', '=', 0],
+        ],
+        limit: 1000,
+        orderBy: { field: 'modified', order: 'desc' },
+      }),
+      getValidProviderNames(),
+    ]);
 
-    return agents as ChatAgentItem[];
+    const validAgents = (agents as ChatAgentItem[]).filter(
+      (agent) => agent.provider && validProviders.has(agent.provider)
+    );
+
+    return validAgents;
   } catch (error) {
     handleFrappeError(error, 'Error fetching chat agents');
     return [];
@@ -311,6 +446,9 @@ export interface AgentTriggerDoc {
   disabled?: 0 | 1;
   scheduled_interval?: string;
   interval_count?: number;
+  /** Only meaningful for Schedule triggers: run the agent instantly (default) or as an
+   * end-of-day batch at lower cost. */
+  execution_mode?: 'Realtime' | 'Batch';
   reference_doctype?: string;
   doc_event?: string;
   condition?: string;
@@ -403,6 +541,95 @@ export async function getRoles(): Promise<Array<{ name: string }>> {
 }
 
 /**
+ * Search enabled Users for the Agent Permissions "Allowed Users" picker.
+ * Excludes system accounts (Administrator, Guest) and disabled users.
+ */
+export async function searchUsers(query: string, limit = 25): Promise<Array<{ name: string }>> {
+  try {
+    const filters: Array<[string, string, unknown]> = [
+      ['enabled', '=', 1],
+      ['name', 'not in', ['Administrator', 'Guest']],
+    ];
+    if (query) {
+      filters.push(['name', 'like', `%${query}%`]);
+    }
+    const users = await db.getDocList('User', {
+      fields: ['name'],
+      filters: filters as Filter<Record<string, unknown>>[],
+      limit,
+      orderBy: { field: 'name', order: 'asc' },
+    });
+    return users as Array<{ name: string }>;
+  } catch (error) {
+    handleFrappeError(error, 'Error searching users');
+    return [];
+  }
+}
+
+/**
+ * Search Roles for the Agent Permissions "Allowed Roles" picker.
+ * Excludes the Guest role, mirroring the previous eager-fetch behavior.
+ */
+export async function searchRoles(query: string, limit = 100): Promise<Array<{ name: string }>> {
+  try {
+    const filters: Array<[string, string, unknown]> = [['name', '!=', 'Guest']];
+    if (query) {
+      filters.push(['name', 'like', `%${query}%`]);
+    }
+    const roles = await db.getDocList('Role', {
+      fields: ['name'],
+      filters: filters as Filter<Record<string, unknown>>[],
+      limit,
+      orderBy: { field: 'name', order: 'asc' },
+    });
+    return roles as Array<{ name: string }>;
+  } catch (error) {
+    handleFrappeError(error, 'Error searching roles');
+    return [];
+  }
+}
+
+/**
+ * Resolve specific User names (e.g. an agent's currently-selected allowed
+ * users) so they render as labeled options even if outside the default/search set.
+ */
+export async function fetchUsersByName(names: string[]): Promise<Array<{ name: string }>> {
+  if (!names.length) {
+    return [];
+  }
+  try {
+    const users = await db.getDocList('User', {
+      fields: ['name'],
+      filters: [['name', 'in', names]] as Filter<Record<string, unknown>>[],
+    });
+    return users as Array<{ name: string }>;
+  } catch (error) {
+    handleFrappeError(error, 'Error fetching users by name');
+    return [];
+  }
+}
+
+/**
+ * Resolve specific Role names (e.g. an agent's currently-selected allowed
+ * roles) so they render as labeled options even if outside the default/search set.
+ */
+export async function fetchRolesByName(names: string[]): Promise<Array<{ name: string }>> {
+  if (!names.length) {
+    return [];
+  }
+  try {
+    const roles = await db.getDocList('Role', {
+      fields: ['name'],
+      filters: [['name', 'in', names]] as Filter<Record<string, unknown>>[],
+    });
+    return roles as Array<{ name: string }>;
+  } catch (error) {
+    handleFrappeError(error, 'Error fetching roles by name');
+    return [];
+  }
+}
+
+/**
  * DocType metadata field shape (subset of Frappe DocField used by consumers)
  */
 export interface DocTypeMetaField {
@@ -423,7 +650,15 @@ export interface DocTypeMetaResponse {
  */
 export async function getDocTypeMeta(doctypeName: string): Promise<DocTypeMetaResponse> {
   try {
-    return (await db.getDoc('DocType', doctypeName)) as DocTypeMetaResponse;
+    const response = await call.get<{ docs?: DocTypeMetaResponse[] }>(
+      'frappe.desk.form.load.getdoctype',
+      { doctype: doctypeName },
+    );
+    const meta = response.docs?.[0];
+    if (!meta) {
+      throw new Error(`No metadata returned for DocType ${doctypeName}`);
+    }
+    return meta;
   } catch (error) {
     handleFrappeError(error, `Error fetching DocType meta for ${doctypeName}`);
   }
@@ -684,7 +919,10 @@ export interface AgentModelItem {
   name: string;
   providerBrand: string;
   providerBrandLabel: string;
+  provider?: string;
   model?: string;
+  modelName?: string;
+  modalities?: string[];
   agent_color?: string | null;
   description?: string | null;
 }
@@ -751,7 +989,7 @@ export async function runAgentTest(params: RunAgentTestParams): Promise<RunAgent
     if (params.now !== undefined) {
       payload.now = params.now;
     }
-    const result = await call.post('huf.ai.agent_integration.run_agent_sync', payload);
+    const result = await call.post('huf.ai.agent.integration.run_agent_sync', payload);
     return result as RunAgentTestResponse;
   } catch (error) {
     handleFrappeError(error, 'Error running agent test');
@@ -788,24 +1026,29 @@ export async function getAgentModels(
     }
 
     // Fetch data
-    const agents = await db.getDocList(doctype.Agent, {
-      fields: AGENT_MODEL_FIELDS,
-      filters: filters.length > 0 ? (filters as Filter<Record<string, unknown>>[]) : undefined,
-      limit: limit + 1, // Fetch one extra to check if there's more
-      ...(start > 0 && { limit_start: start }), // Only include if start > 0
-      orderBy: { field: 'modified', order: 'desc' },
-    });
+    const [agents, validProviders] = await Promise.all([
+      db.getDocList(doctype.Agent, {
+        fields: AGENT_MODEL_FIELDS,
+        filters: filters.length > 0 ? (filters as Filter<Record<string, unknown>>[]) : undefined,
+        limit: limit + 1, // Fetch one extra to check if there's more
+        ...(start > 0 && { limit_start: start }), // Only include if start > 0
+        orderBy: { field: 'modified', order: 'desc' },
+      }),
+      getValidProviderNames(),
+    ]);
 
-    // Map agents to model format
-    const mappedModels: AgentModelItem[] = (agents as Array<Record<string, string>>).map((agent) => ({
-      id: agent.name,
-      name: agent.agent_name || agent.name,
-      providerBrand: agent.provider_brand || 'other',
-      providerBrandLabel: getBrandLabel(agent.provider_brand),
-      model: agent.model || '',
-      agent_color: agent.agent_color || null,
-      description: agent.description || null,
-    }));
+    // Map agents to model format, dropping agents whose provider no longer exists
+    const mappedModels: AgentModelItem[] = (agents as Array<Record<string, string>>)
+      .filter((agent) => agent.provider && validProviders.has(agent.provider))
+      .map((agent) => ({
+        id: agent.name,
+        name: agent.agent_name || agent.name,
+        providerBrand: agent.provider_brand || 'other',
+        providerBrandLabel: getBrandLabel(agent.provider_brand),
+        model: agent.model || '',
+        agent_color: agent.agent_color || null,
+        description: agent.description || null,
+      }));
 
     const hasMore = mappedModels.length > limit;
     const items = hasMore ? mappedModels.slice(0, limit) : mappedModels;

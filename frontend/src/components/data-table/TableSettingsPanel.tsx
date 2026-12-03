@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Input } from '@/components/ui/input';
+import { Field } from '@/components/ui/field';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -10,6 +11,7 @@ import {
 	SelectValue,
 } from '@/components/ui/select';
 import { TABLE_ICONS, TABLE_ICON_MAP } from '@/data/tableIcons';
+import { LAYOUT_FIELD_TYPES } from '@/data/fieldTypes';
 import { getTableGroups } from '@/services/dataTableApi';
 import type { DataTableFieldDef } from '@/types/dataTable.types';
 
@@ -22,6 +24,8 @@ interface TableSettingsPanelProps {
 	tableGroup: string;
 	fields: DataTableFieldDef[];
 	isEdit: boolean;
+	/** Inline validation message for the table name. */
+	tableNameError?: string;
 	onTableNameChange: (value: string) => void;
 	onDescriptionChange: (value: string) => void;
 	onIconChange: (value: string) => void;
@@ -39,6 +43,7 @@ export function TableSettingsPanel({
 	tableGroup,
 	fields,
 	isEdit,
+	tableNameError,
 	onTableNameChange,
 	onDescriptionChange,
 	onIconChange,
@@ -47,7 +52,7 @@ export function TableSettingsPanel({
 	onTableGroupChange,
 }: TableSettingsPanelProps) {
 	const dataFields = fields.filter(
-		(f) => f.fieldtype !== 'Section Break' && f.fieldtype !== 'Column Break'
+		(f) => !LAYOUT_FIELD_TYPES.includes(f.fieldtype)
 	);
 
 	const [existingGroups, setExistingGroups] = useState<string[]>([]);
@@ -58,29 +63,27 @@ export function TableSettingsPanel({
 	return (
 		<div className="space-y-4 relative">
 			<div className="sticky top-0 z-10 bg-panel border-b border-line pb-3 -mx-1 px-1 mb-4">
-				<h3 className="font-medium text-sm">Table Settings</h3>
+				<h3 className="font-medium text-sm">Table settings</h3>
 				<p className="text-xs text-steel-soft mt-1">
 					Configure your table properties
 				</p>
 			</div>
 
 			{/* Primary fields — what the table is */}
-			<div className="space-y-1.5">
-				<Label htmlFor="table-name" className="text-xs">
-					Table Name *
-				</Label>
-				<Input
-					id="table-name"
-					value={tableName}
-					onChange={(e) => onTableNameChange(e.target.value)}
-					placeholder="e.g. Products, Contacts"
-					className="h-8 text-sm"
-					disabled={isEdit}
-				/>
-			</div>
+			<Field label="Table name" required error={tableNameError} id="table-name">
+				{(c) => (
+					<Input
+						{...c}
+						value={tableName}
+						onChange={(e) => onTableNameChange(e.target.value)}
+						placeholder="e.g. Products, Contacts"
+						disabled={isEdit}
+					/>
+				)}
+			</Field>
 
 			<div className="space-y-1.5">
-				<Label htmlFor="table-description" className="text-xs">
+				<Label htmlFor="table-description" size="sm">
 					Description
 				</Label>
 				<Textarea
@@ -97,12 +100,12 @@ export function TableSettingsPanel({
 			    touch these beyond their defaults, so they get less visual weight and sit
 			    below the fields that define what the table actually is. */}
 			<div className="space-y-3 pt-2 border-t border-line">
-				<h4 className="text-xs font-medium text-steel-soft uppercase tracking-wide">
-					Additional Settings
+				<h4 className="text-xs font-medium text-steel-soft tracking-wide">
+					Additional settings
 				</h4>
 
 				<div className="space-y-1">
-					<Label htmlFor="table-group" className="text-xs text-steel">
+					<Label htmlFor="table-group" size="sm" tone="muted">
 						Group
 					</Label>
 					<Input
@@ -127,7 +130,7 @@ export function TableSettingsPanel({
 				</div>
 
 				<div className="space-y-1">
-					<Label htmlFor="table-icon" className="text-xs text-steel">
+					<Label htmlFor="table-icon" size="sm" tone="muted">
 						Icon
 					</Label>
 					<Select value={icon || '_none'} onValueChange={(v) => onIconChange(v === '_none' ? '' : v)}>
@@ -159,8 +162,8 @@ export function TableSettingsPanel({
 				</div>
 
 				<div className="space-y-1">
-					<Label htmlFor="table-autoname" className="text-xs text-steel">
-						Naming Method
+					<Label htmlFor="table-autoname" size="sm" tone="muted">
+						Naming method
 					</Label>
 					<Select value={autonameMethod} onValueChange={onAutonameMethodChange}>
 						<SelectTrigger className="h-7 text-xs">
@@ -168,16 +171,16 @@ export function TableSettingsPanel({
 						</SelectTrigger>
 						<SelectContent>
 							<SelectItem value="Autoincrement">Auto-increment (1, 2, 3...)</SelectItem>
-							<SelectItem value="Hash">Random Hash</SelectItem>
-							<SelectItem value="By Field">By Field Value</SelectItem>
+							<SelectItem value="Hash">Random hash</SelectItem>
+							<SelectItem value="By Field">By field value</SelectItem>
 						</SelectContent>
 					</Select>
 				</div>
 
 				{autonameMethod === 'By Field' && (
 					<div className="space-y-1">
-						<Label htmlFor="table-title-field" className="text-xs text-steel">
-							Title Field
+						<Label htmlFor="table-title-field" size="sm" tone="muted">
+							Title field
 						</Label>
 						<Select value={titleField} onValueChange={onTitleFieldChange}>
 							<SelectTrigger className="h-7 text-xs">

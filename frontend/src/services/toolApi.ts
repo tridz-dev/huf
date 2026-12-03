@@ -6,6 +6,7 @@ import type { ParameterData } from '@/components/tools/ParameterCard';
 import type { HttpHeaderData } from '@/components/tools/HttpHeaderCard';
 import type { ToolFormData } from '@/types/toolTemplate.types';
 import { handleFrappeError } from '@/lib/frappe-error';
+import { invalidateServiceTools } from './serviceToolsCache';
 
 /** Tool parameter row after ID enrichment (returned by getToolFunction) */
 export type ToolFunctionParameter = ParameterData & { id: string };
@@ -78,7 +79,7 @@ export async function getToolTypes(): Promise<AgentToolType[]> {
 export async function getToolFunctions(toolTypeFilter?: string): Promise<AgentToolFunctionRef[]> {
   try {
     const options = {
-      fields: ["name", "tool_name", "description", "tool_type", "types", "reference_doctype"],
+      fields: ["name", "tool_name", "description", "tool_type", "types", "reference_doctype", "service", "function_path"],
       limit: 1000,
       filters: [] as Array<{ field: string; operator: string; value: string }>,
     };
@@ -105,7 +106,7 @@ export async function getToolFunctionsByName(toolNames: string[]): Promise<Agent
     if (toolNames.length === 0) return [];
     
     const tools = await db.getDocList(doctype['Agent Tool Function'], {
-      fields: ["name", "tool_name", "description", "tool_type", "types", "reference_doctype"],
+      fields: ["name", "tool_name", "description", "tool_type", "types", "reference_doctype", "service"],
       filters: [["name", "in", toolNames]],
       limit: 1000,
     });
@@ -226,6 +227,9 @@ export async function updateToolFunction(name: string, data: {
     }
 
     const updatedTool = await db.updateDoc(doctype['Agent Tool Function'], name, toolData);
+    // A tool's name/description/service association may have changed —
+    // invalidate rather than try to patch every cached service's list.
+    invalidateServiceTools();
     return {
       name: updatedTool.name,
       tool_name: updatedTool.tool_name as string,
@@ -314,6 +318,9 @@ export async function createToolFunction(data: {
     }
 
     const newTool = await db.createDoc(doctype['Agent Tool Function'], toolData);
+    // A brand-new tool could belong to any service's group — invalidate so
+    // the next "Add to Agent" / tool-count lookup picks it up.
+    invalidateServiceTools();
     return {
       name: newTool.name,
       tool_name: newTool.tool_name as string,
@@ -376,4 +383,32 @@ export async function fetchToolParametersFromCode(functionPath: string): Promise
   } catch (error) {
     handleFrappeError(error, 'Error fetching parameters from function code');
   }
+}
+
+/**
+ * A tool the flow builder can call — either a persisted Agent Tool Function ("builtin")
+ * or an MCP tool surfaced live from a connected MCP server ("mcp"). Backed by
+ * `huf.ai.flow.api.list_flow_tools`. See huf/ai/mcp_client.py for how MCP tools are
+ * discovered on the backend.
+ */
+export interface FlowTool {
+  name: string;
+  label: string;
+  description?: string;
+  source: 'builtin' | 'mcp';
+  mcp_server: string | null;
+  /** JSON Schema for this tool's arguments. `{}` when the schema is unknown. */
+  params_json_schema: Record<string, unknown>;
+}
+
+/**
+ * Fetch the unified list of tools a flow's "Call Tool" node can invoke: built-in
+ * Agent Tool Functions plus any tools exposed by connected MCP servers.
+ *
+ * This endpoint may not exist on older backends — callers should catch and fall back
+ * to `getToolFunctions()` rather than surfacing an error to the user.
+ */
+export async function getFlowTools(): Promise<FlowTool[]> {
+  const result = await call.get('huf.ai.flow.api.list_flow_tools');
+  return ((result?.message ?? result) || []) as FlowTool[];
 }
