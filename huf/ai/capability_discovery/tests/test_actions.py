@@ -227,6 +227,9 @@ class TestZeroConfigDiscovery(IntegrationTestCase):
         self.assertEqual(descriptor["source_type"], "framework_discovered")
 
 
+_REAL_WALK = os.walk
+
+
 class TestCapabilityDiscoveryDeterminism(IntegrationTestCase):
     """Regression: os.walk order is filesystem dependent and the old limit=200 truncated the stream."""
 
@@ -244,7 +247,7 @@ class TestCapabilityDiscoveryDeterminism(IntegrationTestCase):
 
     def _reversed_walk(self, path):
         # Simulates the worst-case filesystem order: reverse of sorted, at every level.
-        for dirpath, dirs, files in os.walk(path):
+        for dirpath, dirs, files in _REAL_WALK(path):
             dirs.reverse()
             files.reverse()
             yield dirpath, dirs, files
