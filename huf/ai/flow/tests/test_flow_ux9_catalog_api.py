@@ -224,7 +224,7 @@ class TestNodeTypeCatalogApi(IntegrationTestCase):
 				"type": "huf.demo_echo", "label": "Demo echo", "category": "Demo", "icon": "message-square",
 				"description": "Echoes text",
 				"config_schema": {"type": "object", "properties": {"text": {"type": "string"}}},
-				"routing": "next", "outputs": [], "app": "huf", "builtin": False,
+				"routing": "next", "outputs": [], "app": "huf", "builtin": False, "generated": False,
 			},
 		)
 		# Built-in step types are not part of the app catalog.

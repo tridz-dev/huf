@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import frappe
+from frappe import _
 
 from huf.ai.knowledge.extractors import TextExtractor
 from huf.ai.transaction import commit_if_background
@@ -749,3 +750,6 @@ async def extract_document(
             _log_error(f"Error creating Agent Message for OCR: {e}", "OCR Message Creation")
 
     return result
+
+
+from huf.ai.handlers.ocr_pipeline import extract_for_pipeline, find_ocr_model, validate_pipeline_file  # noqa: E402, F401

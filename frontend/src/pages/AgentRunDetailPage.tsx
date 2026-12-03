@@ -19,24 +19,11 @@ import { getAgentRunStatusVariant } from '@/utils/status';
 import { getRunContextMetrics } from '@/services/runContextMetricsApi';
 import type { RunContextMetricsResponse } from '@/types/runContextMetrics.types';
 import { ContextBar } from '@/components/ui/context-bar';
-import {
-  ColumnDef,
-  flexRender,
-  getCoreRowModel,
-  getSortedRowModel,
-  SortingState,
-  useReactTable,
-} from '@tanstack/react-table';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
+import { ColumnDef, flexRender, getCoreRowModel, getSortedRowModel, SortingState, useReactTable } from '@tanstack/react-table';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { getFlowStepLabels } from '@/services/flowApi';
 import { ContextStat, CopyableTextPanel, DefinitionColumn, DefinitionRow } from '@/components/executions/RunDetailParts';
+import { RunTraceSection } from '@/components/trace/RunTraceSection';
 import { humanizeToolPrompt } from '@/lib/flow/flowIntegrations';
 interface AgentRunDetail extends AgentRunDoc {
   flow_id?: string | null;
@@ -482,7 +469,9 @@ function AgentRunDetailPage() {
           <CopyableTextPanel title="Response" content={run.response} emptyText="No response recorded." />
         </div>
 
-        {/* Agent Orchestration Table */}
+        {runId && <RunTraceSection runName={runId} runDoctype="Agent Run" />}
+
+        {/* Agent Orchestration Table (fallback view kept until the trace tree replaces it) */}
         {childRuns.length > 0 && (
           <Card>
             <CardHeader>

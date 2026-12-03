@@ -7,6 +7,7 @@ import type { AIProvider } from '@/types/agent.types';
 import type { KnowledgeSourceDoc } from '@/types/knowledge.types';
 import { BasicsFields } from '../form/BasicsFields';
 import { GeneralTab } from '../GeneralTab';
+import { MetadataSchemaEditor } from './MetadataSchemaEditor';
 import type { KnowledgeSourceFormValues } from '../types';
 
 interface SourceSettingsSheetProps {
@@ -21,9 +22,11 @@ interface SourceSettingsSheetProps {
   onSave: () => void;
   /** Opens the confirm dialog; the sheet never deletes directly. */
   onDelete: () => void;
+  /** Write access on knowledge sources; gates the metadata schema editor. */
+  canWrite?: boolean;
 }
 
-export function SourceSettingsSheet({ open, onOpenChange, form, source, providers, documentCount, dirty, saving, onSave, onDelete }: SourceSettingsSheetProps) {
+export function SourceSettingsSheet({ open, onOpenChange, form, source, providers, documentCount, dirty, saving, onSave, onDelete, canWrite = false }: SourceSettingsSheetProps) {
   const docs = documentCount.toLocaleString();
   return (
     <SettingsSheet
@@ -41,6 +44,9 @@ export function SourceSettingsSheet({ open, onOpenChange, form, source, provider
       <Form {...form}>
         <SettingsSection>
           <BasicsFields form={form} showName showDisabled />
+        </SettingsSection>
+        <SettingsSection title="Metadata">
+          <MetadataSchemaEditor knowledgeSource={source.name} canWrite={canWrite} />
         </SettingsSection>
         <SettingsAdvanced>
           <GeneralTab form={form} providers={providers} />

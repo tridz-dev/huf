@@ -3,8 +3,62 @@
 from typing import List, Dict, Any
 import frappe
 
-from .retriever import knowledge_search, get_mandatory_knowledge
+from .api.metadata import get_schema
+from .retriever import _knowledge_search as knowledge_search  # internal entry, accepts agent/ignore_permissions
+from .retriever import get_mandatory_knowledge
+from .retrieval.query_filters import infer_filters
+
+
+def _auto_filter_settings(agent_name: str, source_name: str) -> tuple[bool, bool]:
+	"""``(auto_filter, auto_filter_fallback)`` from the agent's Agent Knowledge row. Off by default.
+
+	Never raises: a failed lookup means plain unfiltered retrieval, so it cannot hide a source's skip reason.
+	"""
+	try:
+		row = frappe.db.get_value(
+			"Agent Knowledge",
+			{
+				"parent": agent_name,
+				"parenttype": "Agent",
+				"parentfield": "agent_knowledge",
+				"knowledge_source": source_name,
+			},
+			["auto_filter", "auto_filter_fallback"],
+			as_dict=True,
+		)
+	except Exception:  # noqa: BLE001 - optional feature; retrieval must go on without it
+		return False, False
+	if not row:
+		return False, False
+	return row.auto_filter in (1, True), row.auto_filter_fallback in (1, True)
+
+
+def _infer_source_filters(agent_name: str, user_query: str, source_name: str) -> dict | None:
+	"""Validated metadata filter for one source, or None. Never raises: failure means unfiltered."""
+	try:
+		agent = frappe.db.get_value("Agent", agent_name, ["provider", "model"], as_dict=True) or {}
+		schema, _enforce = get_schema(source_name)
+		if not schema or not agent.get("provider") or not agent.get("model"):
+			return None
+		inferred = infer_filters(user_query, schema, provider=agent["provider"], model=agent["model"])
+	except Exception:  # noqa: BLE001 - inference failure must fall back to unfiltered retrieval
+		frappe.log_error(title="Knowledge filter inference error", message=frappe.get_traceback())
+		return None
+	frappe.logger("huf.knowledge").info(
+		f"Filter inference for {source_name}: applied={inferred.spec is not None} "
+		f"confidence={inferred.confidence:.2f} dropped={len(inferred.dropped)}"
+	)
+	return inferred.spec
 from .scope import MENTION_RE, parse_mentions
+
+
+SKIP_REASONS = {
+	"not_ready": "Not ready yet: its index is still building or failed.",
+	"disabled": "This source is turned off.",
+	"permission": "No permission to read this source.",
+	"missing": "This source no longer exists.",
+	"error": "Search failed, so this source was skipped.",
+}
 
 
 def build_knowledge_context(
@@ -48,6 +102,7 @@ def build_knowledge_context(
 	
 	all_chunks = []
 	sources_used = []
+	inferred_filters = []
 	skipped_sources = []  # warn-and-skip: a failing Mandatory source never aborts the run
 	
 	for source_config in mandatory_sources:
@@ -64,13 +119,39 @@ def build_knowledge_context(
 				skipped_sources.append({"source": source_name, "reason": "No permission to read this source."})
 				continue
 
+			# Internal entry: the HTTP knowledge_search() takes no ignore_permissions/agent arguments, and calling it
+			# with them raised a TypeError that was swallowed below, so every Mandatory source was silently skipped.
+			not_searched = []
+			auto_filter, auto_fallback = _auto_filter_settings(agent_name, source_name)
+			spec = _infer_source_filters(agent_name, user_query, source_name) if auto_filter else None
+
 			results = knowledge_search(
 				query=user_query,
 				knowledge_source=source_name,
 				top_k=max_chunks,
 				ignore_permissions=False,
+				agent=agent_name,
+				skipped_out=not_searched,
+				**({"filters": spec} if spec else {}),
 			)
-			
+			fallback_used = False
+			if spec and not results and auto_fallback and not not_searched:
+				# Inferred filter matched nothing: retry unfiltered so a wrong guess cannot hide the answer.
+				# A source that was not searched at all (not ready, no permission, ...) is reported, not retried.
+				fallback_used = True
+				results = knowledge_search(
+					query=user_query,
+					knowledge_source=source_name,
+					top_k=max_chunks,
+					ignore_permissions=False,
+					agent=agent_name,
+					skipped_out=not_searched,
+				)
+			if auto_filter:
+				inferred_filters.append({"source": source_name, "filters": spec, "fallback_used": fallback_used})
+			for row in not_searched:
+				skipped_sources.append({"source": row["source"], "reason": SKIP_REASONS.get(row["why"], SKIP_REASONS["error"])})
+
 			if results:
 				all_chunks.extend(results)
 				sources_used.append(source_name)
@@ -115,16 +196,31 @@ def build_knowledge_context(
 			"chunk_id": chunk["chunk_id"],
 			"source": chunk["source"],
 			"title": chunk.get("title"),
+			"parent_id": (chunk.get("metadata") or {}).get("parent_id"),
 		})
 		
+		# Parent-expanded hits carry parent text, so this counts the expanded length.
 		estimated_tokens += chunk_tokens
 	
-	return {
+	# Persist the injected passages with the same contract the search tool uses, so the Sources drawer works.
+	from .citations import reserve_citations
+
+	used_ids = {c["chunk_id"] for c in chunks_used}
+	try:
+		citations = reserve_citations([c for c in all_chunks if c["chunk_id"] in used_ids])
+	except Exception:  # noqa: BLE001 - provenance is best effort; never abort the run for it
+		citations = []
+
+	result = {
 		"context_text": "".join(context_parts),
 		"sources_used": sources_used,
 		"chunks_used": chunks_used,
+		"citations": citations,
 		"skipped_sources": skipped_sources,
 	}
+	if inferred_filters:  # key only present when auto_filter ran, so default output is unchanged
+		result["inferred_filters"] = inferred_filters
+	return result
 
 
 def inject_knowledge_context(
