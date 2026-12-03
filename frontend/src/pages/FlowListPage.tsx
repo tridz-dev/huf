@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Workflow } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { PageFrame } from '@/layouts/PageFrame';
@@ -122,10 +122,19 @@ function FlowListPage() {
     void listFlowCategories().then(setUsedCategories);
   }, []);
 
-  const refresh = () => {
-    void load(renderedQueryEpoch);
-    void listFlowCategories().then(setUsedCategories);
-  };
+  const refreshCurrentQuery = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    refreshCurrentQuery.current = () => {
+      void load(renderedQueryEpoch);
+      void listFlowCategories().then(setUsedCategories);
+    };
+    return () => {
+      refreshCurrentQuery.current = null;
+    };
+  }, [load, renderedQueryEpoch]);
+
+  // A mutation can finish after the user switches to a different query.
+  const refresh = () => refreshCurrentQuery.current?.();
 
   const loadMore = async () => {
     const revision = itemsRevision;

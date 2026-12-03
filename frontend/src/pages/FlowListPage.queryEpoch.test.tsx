@@ -113,15 +113,17 @@ describe('FlowListPage query epoch', () => {
     expect(screen.getByText('5 flows')).toBeInTheDocument();
   });
 
-  it('keeps the filtered results when a duplicate started under the previous query finishes', async () => {
+  it('refreshes the current filtered results when a duplicate started under the previous query finishes', async () => {
     const user = userEvent.setup();
     const duplicate = deferred<{ flow_id: string; flow_name: string; needs_setup: [] }>();
     Object.assign(mocks.permissions, { canCreate: true, canManage: true });
     mocks.cloneFlow.mockReturnValueOnce(duplicate.promise);
-    mocks.listFlowCards.mockImplementation((query = {}) => Promise.resolve({
-      items: [card(query.search === 'new' ? 'new-first' : 'old-first')],
-      total: 1,
-    }));
+    let copied = false;
+    mocks.listFlowCards.mockImplementation((query = {}) => {
+      const items = query.search === 'new' ? [card('new-first')] : [card('old-first')];
+      if (query.search === 'new' && copied) items.push(card('copy'));
+      return Promise.resolve({ items, total: items.length });
+    });
 
     renderOnFlowsRoute();
     await screen.findByTestId('flow-list-item-old-first');
@@ -133,12 +135,15 @@ describe('FlowListPage query epoch', () => {
     await screen.findByTestId('flow-list-item-new-first');
 
     await act(async () => {
+      copied = true;
       duplicate.resolve({ flow_id: 'copy', flow_name: 'Copy', needs_setup: [] });
       await duplicate.promise;
     });
     expect(screen.getByTestId('flow-list-item-new-first')).toBeInTheDocument();
     expect(screen.queryByTestId('flow-list-item-old-first')).toBeNull();
-    expect(mocks.listFlowCards).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('flow-list-item-copy')).toBeInTheDocument();
+    expect(screen.getByText('2 flows')).toBeInTheDocument();
+    expect(mocks.listFlowCards).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'new' }));
   });
 
   it('keeps current-query paging and deduplicates a repeated flow row', async () => {
