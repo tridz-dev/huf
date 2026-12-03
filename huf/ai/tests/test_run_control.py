@@ -436,7 +436,10 @@ class TestStaleSweep(unittest.TestCase):
 		captured = {}
 
 		def fake_get_all(doctype, **kw):
-			captured.update(kw)
+			# Only the candidate query is under test; the per-run skip checks and permission lookups call
+			# get_all too and would otherwise overwrite the captured filters.
+			if doctype == "Agent Run":
+				captured.update(kw)
 			return [{"name": n, "conversation": None, "agent_orchestration": None, "execution_mode": "stream",
 				"modified": None} for n in ("A", "B", "C")]
 
@@ -968,7 +971,7 @@ class TestDrainSkipsCancelledRun(unittest.TestCase):
 	def test_not_cancelled_still_executes(self):
 		import huf.ai.agent.integration as ai
 
-		run = SimpleNamespace(name="R1", conversation="C1", runtime_context="{}")
+		run = SimpleNamespace(name="R1", conversation="C1", runtime_context="{}", agent="A")
 		with patch.object(rc, "is_run_cancelled", return_value=False), patch.object(
 			ai, "_guarded_fail_queued_run"
 		) as fq, patch.object(ai, "_execute_agent_run", return_value={"ok": 1}) as execute, patch.object(
@@ -987,11 +990,11 @@ class TestPartialReplySaveIsolated(unittest.TestCase):
 
 		cm = MagicMock()
 		cm.add_message.side_effect = RuntimeError("db gone")
-		self.assertFalse(ai._save_partial_reply(cm, MagicMock(), "hi", "p", "m", "agent", "R1"))
+		self.assertFalse(ai._save_partial_reply(cm, SimpleNamespace(name="C1"), "hi", "p", "m", "agent", "R1"))
 		cm.add_message.assert_called_once()
 
 	def test_add_message_ok(self):
 		import huf.ai.agent.integration as ai
 
 		cm = MagicMock()
-		self.assertTrue(ai._save_partial_reply(cm, MagicMock(), "hi", "p", "m", "agent", "R1"))
+		self.assertTrue(ai._save_partial_reply(cm, SimpleNamespace(name="C1"), "hi", "p", "m", "agent", "R1"))

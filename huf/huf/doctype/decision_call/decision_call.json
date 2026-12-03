@@ -44,7 +44,10 @@
   "deployment_fallback_chain",
   "deployment_fallback_count",
   "error_code",
-  "error_message"
+  "error_message",
+  "trace_id",
+  "span_id",
+  "parent_span_id"
  ],
  "fields": [
   {
@@ -127,7 +130,7 @@
    "fieldname": "flow_run",
    "fieldtype": "Link",
    "label": "Flow Run",
-   "options": "Flow Run"
+   "options": "Agent Flow Run"
   },
   {
    "fieldname": "flow_node_id",
@@ -267,6 +270,34 @@
    "fieldname": "error_message",
    "fieldtype": "Small Text",
    "label": "Error Message"
+  },
+  {
+   "fieldname": "trace_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Trace ID",
+   "length": 32,
+   "no_copy": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "span_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Span ID",
+   "length": 16,
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "parent_span_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Parent Span ID",
+   "length": 16,
+   "no_copy": 1,
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,

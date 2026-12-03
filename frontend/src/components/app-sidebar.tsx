@@ -1,6 +1,6 @@
 import { ConnectionIndicator } from './common/ConnectionIndicator';
 import * as React from "react"
-import { ArrowLeft, Home, ChartColumnIncreasing, SquareAsterisk, FileText, Workflow, Database, Layers, MessageSquare, Zap, Server, Users, BookOpen, Link2, Terminal, Settings, LayoutGrid, Brain, Sparkles, SquareChevronRight, ChevronsLeftRightEllipsis, GlobeLock, MessageCircle, Send, Keyboard, SlidersHorizontal, Boxes, type LucideIcon } from "lucide-react"
+import { ArrowLeft, Home, ChartColumnIncreasing, SquareAsterisk, FileText, Workflow, Database, Layers, MessageSquare, Clock, Activity, Cpu, Server, Users, BookOpen, Link2, Terminal, Settings, LayoutGrid, Brain, Sparkles, SquareChevronRight, ChevronsLeftRightEllipsis, GlobeLock, MessageCircle, Send, Keyboard, SlidersHorizontal, Boxes, type LucideIcon } from "lucide-react"
 import { SOLUTIONS_WORD } from "@/components/solutions/labels"
 import { useLocation } from "react-router-dom"
 
@@ -11,6 +11,7 @@ import { usePermissions } from "@/contexts/PermissionsContext"
 import { PAGE_ACCESS } from "@/lib/permissions/pageAccess"
 import { fetchDocCountQuiet } from "@/services/utilsApi"
 import { doctype } from "@/data/doctypes"
+import { useProblemCount } from "@/components/knowledge/problems/useProblems"
 import { ShortcutKey } from "@/components/ui/shortcut-key"
 import { useShortcutsHelp } from "@/components/shortcuts/ShortcutsHelpContext"
 import {
@@ -103,7 +104,7 @@ export const buildNavItems = [
   {
     title: "Automations",
     url: "/automations",
-    icon: Zap,
+    icon: Clock,
     capability: "agent.use",
     badge: "Experimental",
   },
@@ -122,10 +123,16 @@ export const libraryNavItems = [
     capability: "agent.use",
   },
   {
-    title: "Sources",
+    title: "Knowledge",
     url: "/knowledge",
     icon: BookOpen,
     capability: "agent.use",
+  },
+  {
+    title: "Providers",
+    url: "/providers",
+    icon: Cpu,
+    capability: "system.providers.manage",
   },
   {
     title: "Tables",
@@ -149,7 +156,7 @@ export const operateNavItems = [
 	{
 		title: "Executions",
 		url: "/executions",
-		icon: Zap,
+		icon: Activity,
 		capability: "agent.use",
 		badge: "Experimental",
 	},
@@ -170,7 +177,7 @@ export const settingsNavGroups: Array<{ label?: string; items: Array<{ title: st
   {
     items: [
       { title: "General", url: "/settings/general", icon: SlidersHorizontal, capability: null },
-      { title: "AI providers & models", url: "/providers", icon: Layers, capability: "system.providers.manage" },
+      { title: "AI providers & models", url: "/providers", icon: Cpu, capability: "system.providers.manage" },
       { title: "MCP servers", url: "/mcp", icon: Server, capability: "system.mcp.manage" },
       { title: "Gateways", url: "/gateways", icon: GlobeLock, capability: "system.integrations.manage" },
       { title: "Channels", url: "/channels", icon: MessageCircle, capability: "system.integrations.manage" },
@@ -184,6 +191,7 @@ export const settingsNavGroups: Array<{ label?: string; items: Array<{ title: st
         icon: Users,
         capability: ["users.manage", "roles.manage"],
       },
+      { title: "Extensions", url: "/settings/extensions", icon: Terminal, capability: "roles.manage" },
       { title: "Developer", url: "/settings/developer", icon: Terminal, capability: null },
     ],
   },
@@ -244,7 +252,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 	const buildItems = filterItemsByCapability(buildNavItems, hasCapability, isLoading).map((item) =>
 		item.title === "Agents" ? { ...item, count: agentCount } : item
 	)
-	const libraryItems = filterItemsByCapability(libraryNavItems, hasCapability, isLoading)
+	const knowledgeProblems = useProblemCount(hasCapability("agent.use"))
+	const libraryItems = filterItemsByCapability(libraryNavItems, hasCapability, isLoading).map((item) =>
+		item.title === "Knowledge" ? { ...item, alert: knowledgeProblems } : item
+	)
 	const operateItems = filterItemsByCapability(operateNavItems, hasCapability, isLoading)
   const settingsGroups = settingsNavGroups
     .map((group) => ({

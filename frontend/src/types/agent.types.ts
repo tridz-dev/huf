@@ -196,6 +196,8 @@ export interface AgentPermissionRoleRow {
 export interface AgentKnowledgeRow {
   name?: string;
   knowledge_source: string;
+  /** 0 = linked but turned off (the agent does not use it). Missing means on. */
+  enabled?: 0 | 1;
   mode: 'Mandatory' | 'Optional';
   priority: number;
   max_chunks: number;

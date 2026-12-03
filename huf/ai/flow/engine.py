@@ -42,39 +42,92 @@ What changed in T-22, and why (defect ids are from the track plan):
   here. Exactly one record per atomic operation.
 """
 
+import contextlib
 import json
 import re
+import threading
 
 import frappe
 from frappe import _
+from frappe.realtime import get_doc_room, get_user_room
 from frappe.utils import now_datetime
 
-from huf.ai.flow import create_doc as flow_create_doc, state as flow_state
-from huf.ai.flow.runs.outcome import record_outcome
-from huf.ai.flow.support.approval_card import waiting_fields
-from huf.ai.flow.support.approval_notifications import _clear_flow_notifications, _send_approval_notifications
-from huf.ai.flow.support.approvers import approval_expired, check_approver
-from huf.ai.flow.integrations import friendly_tool_error
-from huf.ai.gateways.slack import flow_hooks
-from huf.ai.graph.permissions import envelope_declares
-from huf.ai.flow.support.router_text import (
-	build_router_llm_prompt,
-	choose_option,
-	render_text_refs,
-	resolve_router_model,
-	_router_completion,
+from huf.ai.flow import state as flow_state  # noqa: F401  tests patch engine.flow_state
+from huf.ai.flow.app_scope.access import flow_access
+from huf.ai.flow.catalog import node_registry
+from huf.ai.flow.engine_parts.code_run import (  # noqa: F401  moved out of this module; kept importable here
+	_exec_code_run,
+	_finish_code_step,
+	_json_dict,
+	fail_waiting_code_run,
+	resume_code_node,
 )
+from huf.ai.flow.engine_parts.router_llm import _exec_router_llm, _router_llm_ai_block  # noqa: F401  moved out of this module; kept importable here
+from huf.ai.flow.engine_parts.run_lock import (  # noqa: F401  moved out of this module; kept importable here
+	_acquire_run_lock,
+	_release_run_lock,
+	_run_lock_key,
+	_start_run_lock_heartbeat,
+	_stop_run_lock_heartbeat,
+)
+from huf.ai.flow.engine_parts.state_nodes import (  # noqa: F401  moved out of this module; kept importable here
+	_exec_state_delete,
+	_exec_state_get,
+	_exec_state_set,
+	_state_node,
+)
+from huf.ai.flow.integrations import friendly_tool_error
+from huf.ai.flow.engine_parts.foreach_node import _exec_foreach, _run_sub_chain  # noqa: F401  moved out of this module
+from huf.ai.flow.engine_parts.parallel_nodes import _exec_parallel, _pure_node_runner  # noqa: F401  moved out of this module
+from huf.ai.flow.extract.node import exec_llm_extract as _exec_llm_extract
+from huf.ai.flow.parallel import executor as parallel_exec
+from huf.ai.flow.parallel import safety as parallel_safety
+from huf.ai.flow.nodes import adapters, subflow
+from huf.ai.flow.nodes.routing.condition import exec_facts_condition
+from huf.ai.flow.nodes.error_handler import first_error, run_error_handler
+from huf.ai.flow.nodes.retry import policy_of as retry_policy_of
+from huf.ai.flow.nodes.retry import run_with_retry
+from huf.ai.flow.nodes.wait import exec_wait
 from huf.ai.flow.orchestrator import (
 	build_flow_context_system_message,
 	build_router_prompt,
 )
-from huf.ai.flow.support.redact import pinned_json
-from huf.ai.flow.support.tool_result import normalize_tool_result
+from huf.ai.flow.runs import member as flow_member
+from huf.ai.flow.runs.edges import edges_from_nodes
+from huf.ai.flow.runs.outcome import record_outcome
+from huf.ai.flow.support import facts
+from huf.ai.flow.support.approval_card import waiting_fields
+from huf.ai.flow.support.approval_notifications import _clear_flow_notifications, _send_approval_notifications
+from huf.ai.flow.support.approvals.approver_veto import refuse_if_vetoed
+from huf.ai.flow.support.approvals.approvers import approval_expired, check_approver, evaluate_approval_policy
+from huf.ai.flow.support.pii import log_flow_error, mask_text
 from huf.ai.flow.support.plain.transform_text import plain_transform_error
-from huf.ai.flow.testrun import gate as test_gate, stored_mode
-from huf.ai.flow.support.turned_off import is_turned_off, turned_off_result
-from huf.ai.flow.tool_executor import execute as execute_tool, with_step_limit
-from huf.ai.flow.tool_executor import tool_run_context
+from huf.ai.flow.support.redact import pinned_json
+from huf.ai.flow.support.router_text import (
+	_router_completion,
+	build_router_llm_prompt,
+	choose_option,
+	render_text_refs,
+	resolve_router_model,
+)
+from huf.ai.flow.support.results.tool_result import normalize_tool_result
+from huf.ai.flow.support.results.turned_off import is_turned_off, turned_off_result
+from huf.ai.flow.testrun import gate as test_gate
+from huf.ai.flow.testrun import stored_mode
+from huf.ai.flow.tool_executor import execute as execute_tool
+from huf.ai.flow.tool_executor import tool_run_context, with_step_limit
+from huf.ai.gateways.slack import flow_hooks
+from huf.ai.graph.error_copy import (
+	approval_timeout_message,
+	describe_exception,
+	describe_run_error,
+	no_route_message,
+	plain_error,
+	step_failed_sentence,
+	step_ref,
+	step_title,
+	tool_timeout_message,
+)
 from huf.ai.graph.executor import (
 	ExecutionPolicy,
 	ExecutionResult,
@@ -86,29 +139,57 @@ from huf.ai.graph.executor import (
 	Outcome,
 	PauseRequest,
 	PinnedVersion,
+	Router,
 	RoutingError,
 	RoutingMode,
-	Router,
-)
-from huf.ai.graph.error_copy import (
-	approval_timeout_message, describe_exception, describe_run_error, no_route_message, plain_error,
-	step_failed_sentence, step_ref, step_title, tool_timeout_message,
 )
 from huf.ai.graph.expressions import ExpressionLimitError, evaluate_bool, parse_expression
-from huf.ai.graph.transforms import Limits as TransformLimits
 from huf.ai.graph.templates import TemplateError, render_template
+from huf.ai.graph.transforms import Limits as TransformLimits
 from huf.ai.graph.transforms import run_transform
 from huf.ai.output_budget import OutputBudget, OutputBudgetExceeded, enforce_output_budget
 from huf.ai.tools.invocation import RunContext
 from huf.ai.transaction import commit_if_background
 
+from huf.ai.flow.engine_parts.foreach_node import (  # noqa: F401  moved out of this module
+    _exec_foreach,
+    _run_sub_chain,
+)
+from huf.ai.flow.engine_parts.parallel_nodes import (  # noqa: F401  moved out of this module
+    _exec_parallel,
+    _pure_node_runner,
+)
 
 DEFAULT_MAX_HOPS = 100
 
-RUN_LOCK_TTL_SECONDS = 600
-"""How long a run lock survives if its holder dies mid-execution."""
+RUN_LOCK_STEP_SECONDS = 90
+"""The step duration the run lock TTL is sized for. Not a limit: longer steps are covered by the heartbeat."""
 
-WAITING_STATUSES = ("Waiting User", "Waiting Approval", "Waiting Code")
+RUN_LOCK_MARGIN_SECONDS = 30
+
+RUN_LOCK_TTL_SECONDS = RUN_LOCK_STEP_SECONDS + RUN_LOCK_MARGIN_SECONDS
+"""How long a run lock survives if its holder dies mid-execution: step time + margin.
+
+The lock is held for a whole walk of the graph, and a step (agent, tool, code) has no hard upper bound, so the
+TTL alone must never decide whether a worker is alive: the holder refreshes it from a heartbeat thread every
+:data:`RUN_LOCK_HEARTBEAT_SECONDS`. A killed worker takes the thread with it and the lock expires within the TTL.
+"""
+
+RUN_LOCK_HEARTBEAT_SECONDS = RUN_LOCK_TTL_SECONDS / 4
+
+_run_lock_heartbeats: dict[str, threading.Event] = {}
+
+_run_lock_tokens: dict[str, str] = {}
+"""The owner token this process wrote into each run lock it holds (key -> token)."""
+
+# Compare-and-delete / compare-and-expire: act on the key only while it still holds our token, so a
+# holder whose lock expired (and was taken by another worker) can neither extend nor release it.
+_RELEASE_IF_OWNER = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0"
+_EXPIRE_IF_OWNER = (
+	"if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('expire', KEYS[1], ARGV[2]) end return 0"
+)
+
+WAITING_STATUSES = ("Waiting User", "Waiting Approval", "Waiting Code", "Waiting Timer")
 
 ADVANCEABLE_STATUSES = ("Running", "Queued")
 
@@ -120,6 +201,9 @@ NODE_ROUTING = {
 	"condition": RoutingMode.SELF_ROUTED,
 	"router.llm": RoutingMode.SELF_ROUTED,
 	"router.decision": RoutingMode.SELF_ROUTED,
+	"split": RoutingMode.SELF_ROUTED,
+	"wait": RoutingMode.SELF_ROUTED,
+	"handoff": RoutingMode.SELF_ROUTED,
 	# "output" is always terminal per spec/graph-ir.md section 2 ("next must be
 	# absent or null") -- true for both the Procedure and Flow profiles.
 	"output": RoutingMode.TERMINAL,
@@ -155,10 +239,20 @@ class FlowRunContext(dict):
 		self.flow_run = flow_run
 		self.version = version
 		self.context = context if context is not None else GraphContext()
+		if version:
+			self.context.step_ids = _step_ids(version.graph)
 		self.flow_id = getattr(flow_run, "flow_id", None)
 		self.run_id = getattr(flow_run, "name", None)
 		self.mode = (getattr(flow_run, "mode", "") or "normal").lower()
 		self.conversation = getattr(flow_run, "conversation", None)
+		self.agent = getattr(flow_run, "agent", None) or None  # whose AI policy applies (huf_ai_feature_map)
+
+	@property
+	def budget(self):
+		"""The run budget set in this worker (deadline, spend cap), or None."""
+		from huf.ai.run_budget import peek_current_budget
+
+		return peek_current_budget()
 
 	@property
 	def definition(self) -> dict:
@@ -189,9 +283,65 @@ The key is split back out by :func:`load_context` and is never visible as run in
 def dump_context(ctx: GraphContext) -> str:
 	"""Serialise the run context together with the node outputs recorded so far."""
 	payload = dict(ctx.data)
+	payload.pop(NODE_OUTPUTS_KEY, None)  # only recorded outputs are ever stored under it
 	if ctx.node_outputs:
 		payload[NODE_OUTPUTS_KEY] = ctx.node_outputs
 	return json.dumps(payload, default=str)
+
+
+GATEWAY_EVENT_KEY = "gateway_event"
+"""Payload key naming the Gateway Event a run answers; it selects the run's trusted send binding."""
+
+
+ENGINE_KEYS = frozenset(
+	{
+		NODE_OUTPUTS_KEY,
+		GATEWAY_EVENT_KEY,  # set by gateway ingestion through ``create_flow_run``
+		"_schedule_trigger",
+		"_doc_event_trigger",
+	}
+)
+"""Context keys only the engine writes (with ``_huf_*`` and ``_WRITES_KEY``)."""
+
+
+def _step_ids(graph: dict | None) -> frozenset:
+	"""Ids of the steps whose output is read by name: every node of ``graph`` that is not a trigger."""
+	return frozenset(
+		node.get("id")
+		for node in (graph or {}).get("nodes") or []
+		if not str(node.get("type") or "").startswith("trigger.")
+	)
+
+
+def strip_reserved_keys(values: dict, graph: dict | None = None, trigger_type: str | None = None) -> dict:
+	"""``values`` from a caller without anything the engine owns, so they are never read as the run's own state
+	(a forged approval decision, a skipped error handler, a borrowed gateway send binding).
+
+	Dropped: :data:`ENGINE_KEYS`, ``_huf_*`` run state, the document write counter, ``_trigger`` unless a Doc Event
+	run is being created, and objects shaped like an engine record: the error handler's ``error``, a decision under a
+	step's name, ``member`` with ``vars``, a ``foreach`` frame.
+
+	Everything else is the caller's data and is kept, even under a step's name or ``member``: ``input.<key>`` reads it,
+	and :meth:`GraphContext.resolve_reference` never answers a step, member or loop reference from it.
+	"""
+	steps = _step_ids(graph)
+
+	def owned(key, value) -> bool:
+		if key in ENGINE_KEYS or key == _WRITES_KEY or str(key).startswith("_huf_"):
+			return True
+		if key == "_trigger":
+			return trigger_type != "Doc Event"
+		if not isinstance(value, dict):
+			return False
+		if key == "error":
+			return "node_id" in value and "message" in value
+		if key == "member":
+			return "vars" in value
+		if key == "foreach":
+			return "item" in value or "index" in value
+		return key in steps and "decision" in value
+
+	return {key: value for key, value in values.items() if not owned(key, value)}
 
 
 def load_context(raw, **kwargs) -> GraphContext:
@@ -218,7 +368,12 @@ def _context_of(flow_run, settings) -> GraphContext:
 	run_ctx = _run_context(settings)
 	if run_ctx is not None:
 		return run_ctx.context
-	return load_context(getattr(flow_run, "context_json", None))
+	context = load_context(getattr(flow_run, "context_json", None))
+	# e.g. outbox delivery: references resolve by the same rules as during the run
+	version = PinnedVersion.from_json(getattr(flow_run, "pinned_definition", None))
+	if version:
+		context.step_ids = _step_ids(version.graph)
+	return context
 
 
 def _persist_context(flow_run, ctx: GraphContext, settings=None) -> None:
@@ -258,6 +413,10 @@ def load_definition(flow_id: str) -> dict:
 	return defn
 
 
+class FlowDefinitionGone(Exception):
+	"""A run woke up after its Flow Definition was deleted and carries no pinned snapshot."""
+
+
 def _pinned_version(flow_run) -> PinnedVersion:
 	"""The exact graph this run executes, for the whole life of the run.
 
@@ -272,7 +431,10 @@ def _pinned_version(flow_run) -> PinnedVersion:
 	if pinned is not None:
 		return pinned
 
-	version = PinnedVersion.pin(load_definition(getattr(flow_run, "flow_id", None)))
+	flow_id = getattr(flow_run, "flow_id", None)
+	if not frappe.db.exists("Flow Definition", flow_id):
+		raise FlowDefinitionGone(_("This flow was deleted, so the run cannot continue."))
+	version = PinnedVersion.pin(load_definition(flow_id))
 	_store_pin(flow_run, version)
 	return version
 
@@ -284,7 +446,7 @@ def _store_pin(flow_run, version: PinnedVersion) -> None:
 	migrated yet simply keeps resolving the pin per run instead of erroring.
 	"""
 	try:
-		if not frappe.db.has_column("Flow Run", "pinned_definition"):
+		if not frappe.db.has_column("Agent Flow Run", "pinned_definition"):
 			return
 		flow_run.db_set({"pinned_fingerprint": version.fingerprint, "pinned_definition": pinned_json(version)})
 	except Exception:
@@ -315,7 +477,7 @@ def sweep_stale_runs(now=None, minutes: int | None = None) -> list[str]:
 
 	cutoff = (now or now_datetime()) - timedelta(minutes=minutes or STALE_RUN_SWEEP_MINUTES)
 	names = frappe.get_all(
-		"Flow Run",
+		"Agent Flow Run",
 		filters={"status": ["in", ["Queued", "Running"]], "modified": ["<", cutoff]},
 		pluck="name",
 		limit_page_length=200,
@@ -325,45 +487,14 @@ def sweep_stale_runs(now=None, minutes: int | None = None) -> list[str]:
 		try:
 			if frappe.cache().get(_run_lock_key(name)):
 				continue  # a worker is still advancing it
-			flow_run = frappe.get_doc("Flow Run", name)
+			flow_run = frappe.get_doc("Agent Flow Run", name)
 			if flow_run.status not in ("Queued", "Running"):
 				continue
 			_fail_flow_run(flow_run, STALE_RUN_SWEEP_REASON)
 			failed.append(name)
 		except Exception:
-			frappe.log_error(frappe.get_traceback(), f"Flow stale run sweep: {name}")
+			log_flow_error(frappe.get_traceback(), f"Flow stale run sweep: {name}")
 	return failed
-
-
-def _run_lock_key(flow_run_name: str) -> str:
-	return f"huf:flow:run_lock:{flow_run_name}"
-
-
-def _acquire_run_lock(flow_run_name: str) -> bool:
-	"""Take the single-writer lock for a run.
-
-	Same shape as the distributed lock in ``agent/integration.py``: a Redis
-	``SET key value EX ttl NX``, which is atomic, so exactly one of two
-	concurrent callers gets ``True``. Before T-22 ``run_flow`` took no lock at
-	all and two concurrent calls could both advance the same cursor (F-4).
-	"""
-	try:
-		return bool(frappe.cache().set(_run_lock_key(flow_run_name), 1, ex=RUN_LOCK_TTL_SECONDS, nx=True))
-	except Exception:
-		# A cache that cannot serve the lock must not silently serialize
-		# nothing *and* block execution; the executor's status guard is the
-		# second line of defence.
-		return True
-
-
-def _release_run_lock(flow_run_name: str) -> None:
-	try:
-		# ``delete`` (raw key), not ``delete_value``: the lock is taken with a raw
-		# ``SET NX``, while ``delete_value`` removes the site-prefixed key, so the lock
-		# would otherwise survive until its TTL and silently block approve/resume.
-		frappe.cache().delete(_run_lock_key(flow_run_name))
-	except Exception:
-		pass
 
 
 #: A run in one of these statuses is finished: nothing may move it again.
@@ -386,7 +517,7 @@ def _transition_run(
 	of the row each of them read before. Returns True when this call made the change; on success
 	the in-memory document is updated to match.
 	"""
-	table = frappe.qb.DocType("Flow Run")
+	table = frappe.qb.DocType("Agent Flow Run")
 	query = frappe.qb.update(table)
 	for field, value in values.items():
 		query = query.set(table[field], value)
@@ -413,6 +544,16 @@ def _transition_run(
 	return changed
 
 
+def run_cancelled(flow_run_name: str, *, lock: bool = False) -> bool:
+	"""Whether the run was cancelled while this worker holds it.
+
+	With ``lock`` the run row stays locked until the transaction ends, so a send queued in it is committed before
+	a cancel can happen, and that cancel withdraws it.
+	"""
+	commit_if_background()  # a fresh snapshot
+	return frappe.db.get_value("Agent Flow Run", flow_run_name, "status", for_update=lock) == "Cancelled"
+
+
 # ---------------------------------------------------------------------------
 # Public entry points
 # ---------------------------------------------------------------------------
@@ -424,6 +565,7 @@ TRIGGER_NODE_TYPES = {
 	"Schedule": "trigger.schedule",
 	"Doc Event": "trigger.doc-event",
 	"Gateway": ("trigger.gateway", "trigger.whatsapp", "trigger.telegram"),
+	"App": "trigger.app",
 }
 
 
@@ -457,6 +599,9 @@ def create_flow_run(
 	trigger_type: str = "Manual",
 	ignore_permissions: bool = False,
 	mode: str = "real",
+	member_key: str | None = None,
+	gateway_event: str | None = None,
+	entry_marker: str | None = None,
 ) -> "frappe.Document":
 	"""
 	Create a new FlowRun document from a FlowDefinition. This is the public
@@ -476,12 +621,26 @@ def create_flow_run(
 	    ignore_permissions: for trusted callers that already authorised the route (Gateway)
 	    mode: ``"real"`` or ``"test"``. A test run skips every step that would send or change something
 	        outside the flow (see :mod:`huf.ai.flow.testrun`); every later continuation reads it from the run.
+	    member_key: the member a real run is about, when the caller knows it (``runs.start``); otherwise it is
+	        told from the trigger.
+	    gateway_event: the inbound Gateway Event this run answers. Only gateway ingestion passes it; the same
+	        key in ``payload`` is dropped.
+	    entry_marker: ``runs.start``'s once-per-entry marker; the same key in ``payload`` is dropped.
 
 	Returns:
 	    Flow Run document
 	"""
 	defn_doc = frappe.get_doc("Flow Definition", flow_id)
 	defn = json.loads(defn_doc.definition_json) if isinstance(defn_doc.definition_json, str) else defn_doc.definition_json
+
+	if isinstance(payload, dict):
+		payload = strip_reserved_keys(payload, defn, trigger_type)
+	if gateway_event:
+		payload = {**(payload or {}), GATEWAY_EVENT_KEY: gateway_event}
+	if entry_marker:
+		from huf.ai.flow.runs.start import ENTRY_MARKER
+
+		payload = {**(payload or {}), ENTRY_MARKER: entry_marker}
 
 	from huf.ai.graph.validation.flow_validation import check_runnable
 	from huf.huf.doctype.flow_definition.activation_rules import entry_is_unset
@@ -509,10 +668,10 @@ def create_flow_run(
 	max_hops = DEFAULT_MAX_HOPS
 
 	# Every run owns a shared conversation for its agent steps
-	conversation = _create_flow_conversation(flow_id, entry_node)
+	conversation = _create_flow_conversation(flow_id, entry_node, ignore_permissions)
 
 	fields = {
-		"doctype": "Flow Run",
+		"doctype": "Agent Flow Run",
 		"flow_definition": flow_id,
 		"flow_id": flow_id,
 		"flow_version": defn_doc.version,
@@ -532,6 +691,11 @@ def create_flow_run(
 		fields["pinned_fingerprint"] = version.fingerprint
 		fields["pinned_definition"] = pinned_json(version)
 
+	member_key = member_key or flow_member.key_for_new_run(trigger_type, payload, mode)
+	if member_key:
+		fields["member_key"] = member_key
+	fields.update(_trace_ids())  # T03-PR2: joins the current trace (subflow/agent tool), else a new root
+
 	flow_run = frappe.get_doc(fields)
 	# Authenticated callers are already verified by the public API.
 	# Webhook triggers run as Guest after HMAC validation, so the internal
@@ -539,17 +703,33 @@ def create_flow_run(
 	if ignore_permissions or frappe.session.user == "Guest":
 		flow_run.insert(ignore_permissions=True)
 	else:
-		if not frappe.has_permission("Flow Run", "create", doc=flow_run):
+		if not frappe.has_permission("Agent Flow Run", "create", doc=flow_run):
 			frappe.throw(_("You do not have permission to run flows. Ask an admin for access."), frappe.PermissionError)
-		flow_run.insert()
+		# checked above; the controller only accepts inserts made by server code (runs.write_guard)
+		flow_run.insert(ignore_permissions=True)
+		flow_run.flags.ignore_permissions = False  # later saves of the returned document are checked again
+	if member_key:
+		flow_member.upsert_member(flow_id, member_key, flow_run.name)
 	commit_if_background()
 
 	return flow_run
 
 
+def _trace_ids(parent_doctype: str | None = None, parent_name: str | None = None) -> dict:
+	from huf.ai.observability import propagation
+
+	return propagation.child_ids(parent_doctype, parent_name)
+
+
+def _tool_trace_fields(span_kind: str, flow_run_name: str, node_id: str | None) -> dict:
+	from huf.ai.observability import propagation
+
+	return propagation.tool_call_fields(span_kind, flow_run=flow_run_name, flow_node_id=node_id)
+
+
 def _has_pin_columns() -> bool:
 	try:
-		return bool(frappe.db.has_column("Flow Run", "pinned_definition"))
+		return bool(frappe.db.has_column("Agent Flow Run", "pinned_definition"))
 	except Exception:
 		return False
 
@@ -569,13 +749,26 @@ def run_flow(flow_run_name: str):
 		# writer is exactly the race F-4 describes.
 		return
 
+	from contextlib import ExitStack
+
+	from huf.ai.observability import propagation
+
+	trace_scope = ExitStack()
 	try:
-		flow_run = frappe.get_doc("Flow Run", flow_run_name)
+		# durable: the trace is read from the row (also on resume after a park), never from the queue payload
+		trace_scope.enter_context(propagation.adopt_row("Agent Flow Run", flow_run_name))
+		flow_run = frappe.get_doc("Agent Flow Run", flow_run_name)
+		if flow_run.status in TERMINAL_STATUSES:
+			return  # finished or cancelled while this job was queued: never revive it
 		if flow_run.status in WAITING_STATUSES:
 			# A queued job for a run that has since paused again: only approve / resume / expiry move a
 			# waiting run (they set it Running first). Re-entering here would run the paused step twice.
 			return
-		version = _pinned_version(flow_run)
+		try:
+			version = _pinned_version(flow_run)
+		except FlowDefinitionGone as e:
+			_fail_flow_run(flow_run, str(e))
+			return
 		defn = version.graph
 
 		nodes_map = {n["id"]: n for n in defn.get("nodes", [])}
@@ -589,11 +782,15 @@ def run_flow(flow_run_name: str):
 		commit_if_background()
 
 		try:
-			_execute_loop(flow_run, nodes_map, edges_list, run_ctx)
+			from huf.ai.channels.outbound import guard
+
+			with guard.batch():  # one run's sends share template reads and consent allows (H-W2-19)
+				_execute_loop(flow_run, nodes_map, edges_list, run_ctx)
 		except Exception as e:
 			_fail_flow_run(flow_run, describe_exception(e))
-			frappe.log_error(f"Flow engine error: {frappe.get_traceback()}", "Flow Engine")
+			log_flow_error(f"Flow engine error: {frappe.get_traceback()}", "Flow Engine")
 	finally:
+		trace_scope.close()
 		_release_run_lock(flow_run_name)
 
 
@@ -609,6 +806,7 @@ def _build_run_context(flow_run, version: PinnedVersion) -> FlowRunContext:
 			"fingerprint": version.fingerprint,
 		},
 	)
+	context.member = flow_member.run_member_context(flow_run)
 	return FlowRunContext(
 		{},
 		flow_run=flow_run,
@@ -639,7 +837,7 @@ def resume_flow_run(flow_run_name: str, user_input: dict | None = None):
 
 	complete = False
 	try:
-		flow_run = frappe.get_doc("Flow Run", flow_run_name)
+		flow_run = frappe.get_doc("Agent Flow Run", flow_run_name)
 
 		if flow_run.status not in WAITING_STATUSES:
 			frappe.throw(_("This run is not waiting for anything right now."))
@@ -665,7 +863,7 @@ def resume_flow_run(flow_run_name: str, user_input: dict | None = None):
 			frappe.throw(_("This run was already resumed by someone else."))
 
 		if user_input:
-			run_ctx.context.update(user_input)
+			run_ctx.context.update(strip_reserved_keys(dict(user_input), version.graph))
 			run_ctx.save_context()
 		complete = not next_node_id
 		if complete:
@@ -716,6 +914,8 @@ def approve_flow_run(flow_run_name: str, decision: str, comment: str | None = No
 	    decision: "approved" or "rejected"
 	    comment: Optional comment
 	"""
+	from huf.ai.flow.app_scope.api_guards import guard_run
+	guard_run(flow_run_name, "approve")
 	if decision not in APPROVAL_DECISIONS:
 		frappe.throw(_("Choose Approve or Reject."))
 
@@ -725,7 +925,7 @@ def approve_flow_run(flow_run_name: str, decision: str, comment: str | None = No
 	next_node = None
 	flow_run = None
 	try:
-		flow_run = frappe.get_doc("Flow Run", flow_run_name)
+		flow_run = frappe.get_doc("Agent Flow Run", flow_run_name)
 
 		if flow_run.status != "Waiting Approval":
 			frappe.throw(_("This run is not waiting for approval any more."))
@@ -736,6 +936,9 @@ def approve_flow_run(flow_run_name: str, decision: str, comment: str | None = No
 
 		if approval_expired(waiting, now_datetime()):
 			frappe.throw(_("This approval has expired"))
+
+		# The owning app may refuse this decider; asked before anything is claimed or changed.
+		refuse_if_vetoed(flow_run, frappe.session.user, decision)
 
 		version = _pinned_version(flow_run)
 		run_ctx = _build_run_context(flow_run, version)
@@ -786,7 +989,7 @@ def _refuse_lost_claim(flow_run_name: str) -> None:
 	decided (or expired) the run, or the database refused the write itself (snapshot conflict) and the
 	run is still waiting. Either way the caller gets an error, never a success."""
 	frappe.db.rollback()  # nothing of this call is written yet; end the snapshot so the re-read is current
-	if frappe.db.get_value("Flow Run", flow_run_name, "status") == "Waiting Approval":
+	if frappe.db.get_value("Agent Flow Run", flow_run_name, "status") == "Waiting Approval":
 		frappe.throw(_(DECISION_NOT_SAVED))
 	frappe.throw(_("This approval was already decided"))
 
@@ -795,7 +998,7 @@ def _ensure_claim_durable(flow_run_name: str) -> None:
 	"""After the claim's commit the run must have left ``Waiting Approval``. The database can roll a
 	transaction back behind the code's back (deadlock victim, snapshot conflict); the commit then commits
 	nothing, so refuse instead of confirming a decision that was not recorded."""
-	if frappe.db.get_value("Flow Run", flow_run_name, "status") == "Waiting Approval":
+	if frappe.db.get_value("Agent Flow Run", flow_run_name, "status") == "Waiting Approval":
 		frappe.throw(_(DECISION_NOT_SAVED))
 
 
@@ -827,7 +1030,7 @@ def expire_approval(flow_run_name: str, now=None, enqueue: bool = False) -> bool
 	if not _acquire_run_lock(flow_run_name):
 		return False  # another caller is advancing this run right now
 	try:
-		flow_run = frappe.get_doc("Flow Run", flow_run_name)
+		flow_run = frappe.get_doc("Agent Flow Run", flow_run_name)
 		if flow_run.status != "Waiting Approval":
 			return False
 		waiting = _load_waiting(flow_run)
@@ -899,7 +1102,7 @@ def _build_program(nodes_map: dict, edges_list: list, settings) -> GraphProgram:
 			id=node_id,
 			type=node_type,
 			config=config,
-			routing=NODE_ROUTING.get(node_type, RoutingMode.DEFAULT),
+			routing=node_registry.routing_for(node_type, NODE_ROUTING),
 			raw=node,
 		)
 	return GraphProgram(version, specs, _first_entry(version.graph), settings=dict(settings or {}))
@@ -913,7 +1116,12 @@ def _first_entry(graph: dict) -> str | None:
 
 
 def _build_router(
-	flow_run, settings, edges_list: list, state: ExecutionState, unhandled_failures: list | None = None
+	flow_run,
+	settings,
+	edges_list: list,
+	state: ExecutionState,
+	unhandled_failures: list | None = None,
+	failed_node_ids: list | None = None,
 ) -> Router:
 	"""One routing path for every node type (structural knots 3 and 4).
 
@@ -922,6 +1130,8 @@ def _build_router(
 	one), so the run can still end ``Failed`` after an ``always`` edge ran cleanup nodes.
 	"""
 	def default_resolver(node: NodeSpec, outcome: Outcome, context: GraphContext):
+		if node.type == "human.approval" and outcome.status == "success" and outcome.extra.get("approval_outcome"):
+			return labelled_resolver(node.id, outcome.extra["approval_outcome"])  # a policy skipped the wait
 		chosen = _resolve_default(node, outcome, context)
 		if outcome.status == "failed" and unhandled_failures is not None:
 			# No edge chosen -> the executor falls back to the node's ``on_error``.
@@ -931,6 +1141,8 @@ def _build_router(
 			)
 			if not handled:
 				unhandled_failures.append(step_failed_sentence(step_title(node.raw), outcome.error))
+				if failed_node_ids is not None:
+					failed_node_ids.append(node.id)
 		return chosen
 
 	def _resolve_default(node: NodeSpec, outcome: Outcome, context: GraphContext):
@@ -967,11 +1179,19 @@ class _FlowStateStore:
 	on its hot path.
 	"""
 
-	def __init__(self, flow_run):
+	def __init__(self, flow_run, settings=None):
 		self.flow_run = flow_run
+		self.settings = settings
 
 	def save_cursor(self, cursor: str) -> None:
-		self.flow_run.db_set("current_node_id", cursor)
+		from huf.ai.flow.support import step_keys
+
+		# the visit of the step being left counts now, in the same write as the cursor (G2)
+		context = _context_of(self.flow_run, self.settings)
+		if step_keys.advance(context.data, self.flow_run.current_node_id):
+			self.flow_run.db_set({"current_node_id": cursor, "context_json": dump_context(context)})
+		else:
+			self.flow_run.db_set("current_node_id", cursor)
 
 	def save_hops(self, hop_count: int) -> None:
 		self.flow_run.db_set("hop_count", hop_count)
@@ -1013,19 +1233,71 @@ def failed_node_record(outcome: Outcome) -> dict:
 	if outcome.output is not None and not isinstance(outcome.output, dict):
 		record["result"] = outcome.output
 	record["status"] = "failed"
-	record["error"] = str(outcome.error or record.get("error") or "The step failed")
+	record["error"] = mask_text(str(outcome.error or record.get("error") or "The step failed"))
 	return record
+
+
+def _with_step_key(flow_run, node: dict, settings) -> dict:
+	"""``node`` carrying its step key (H-W2-13): completed visits folded with the retry attempt."""
+	from huf.ai.flow.runs import park
+	from huf.ai.flow.support import step_keys
+
+	waiting = park.is_reentry(flow_run, node) or {}
+	retry = int((waiting.get("extra") or {}).get("attempt") or 0) + 1 if waiting.get("reason") == "retry" else 1
+	data = _context_of(flow_run, settings).data
+	return step_keys.with_key(node, step_keys.key_for(flow_run.name, node.get("id") or "", data, retry))
+
+
+def _decided_send(flow_run, node: dict, settings) -> dict | None:
+	"""The recorded result of a send step already decided (blocked, queued, sent), or None (G2).
+
+	A re-delivered job replays its own step key. Inside the error-handler chain, a send step reached again
+	replays its previous visit as well: a handler, retry or republish path never sends twice.
+	"""
+	from huf.ai.flow.nodes import send
+	from huf.ai.flow.nodes.error_handler import first_error
+	from huf.ai.flow.support import step_keys
+
+	data = _context_of(flow_run, settings).data
+	node_id = node.get("id") or ""
+	done = step_keys.replay(data, step_keys.key_of(node))
+	visits = step_keys.visits(data, node_id)
+	if done is None and visits and first_error(flow_run, settings, None):
+		previous = step_keys.step_key(flow_run.name, node_id, (visits - 1) * step_keys.VISIT_STRIDE + 1)
+		done = step_keys.replay(data, previous)
+	if done is None or (done.get("output") or {}).get("status") not in send.FINAL_STATUSES:
+		return None
+	return done
 
 
 def _make_node_handler(flow_run, settings):
 	"""Bridge one Flow node executor into the executor's handler contract."""
 
 	def handler(node: NodeSpec, context: GraphContext, state: ExecutionState):
-		try:
-			result = _execute_node(flow_run, node.raw, settings)
-		except Exception as exc:
-			frappe.log_error(frappe.get_traceback(), f"Flow node {node.id} raised")
-			result = {"status": "failed", "error": describe_exception(exc)}
+		# stop here: no step of a cancelled run starts ("Cancelled" in memory: an earlier step reloaded the run)
+		status = getattr(flow_run, "status", None)
+		if status == "Cancelled" or (status == "Running" and run_cancelled(flow_run.name)):
+			flow_run.status = "Cancelled"
+			return Outcome.paused(PauseRequest(kind="user", status_label="Cancelled"))
+		raw = _with_step_key(flow_run, node.raw, settings)
+		stopped = _debug_before_step(flow_run, raw, settings)  # test runs only: snapshot, breakpoint
+		if stopped is not None:
+			return stopped
+		if node.type == "send.message":
+			decided = _decided_send(flow_run, raw, settings)
+			if decided is not None:
+				return _with_reason_code(Outcome.from_mapping(decided))
+
+		def run_once():
+			try:
+				return _execute_node(flow_run, raw, settings)
+			except Exception as exc:
+				log_flow_error(frappe.get_traceback(), f"Flow node {node.id} raised")
+				return {"status": "failed", "error": describe_exception(exc)}
+
+		result = run_with_retry(flow_run, node.raw, settings, run_once)
+		if isinstance(result, Outcome):  # parked for a retry
+			return result
 		outcome = Outcome.from_mapping(result)
 		if outcome.status == "failed":
 			outcome.output = failed_node_record(outcome)
@@ -1039,9 +1311,39 @@ def _make_node_handler(flow_run, settings):
 				pass
 			if getattr(flow_run, "status", None) in WAITING_STATUSES:
 				return Outcome.paused(PauseRequest(kind="user", status_label=flow_run.status))
-		return outcome
+		return _with_reason_code(outcome)
 
 	return handler
+
+
+def _debug_before_step(flow_run, node: dict, settings):
+	"""Test-run debugger hook (T05-PR10): a no-op for real runs. Never breaks a run: a debugger fault is logged."""
+	from huf.ai.flow.debug import inspector, runtime
+
+	if not inspector.is_debuggable(flow_run):
+		return None
+	try:
+		ctx = _context_of(flow_run, settings)
+		return runtime.before_step(flow_run, node, dump_context(ctx), lambda: _persist_context(flow_run, ctx, settings))
+	except Exception:
+		log_flow_error(frappe.get_traceback(), "Flow debugger")
+		return None
+
+
+def _with_reason_code(outcome: Outcome) -> Outcome:
+	"""Stamp the step record with its registered reason code (H-W2-11): blocked, deferred, skipped steps (G2)."""
+	from huf.ai.flow.support import reason_codes
+
+	outcome.output = reason_codes.stamp(outcome.output)
+	if outcome.output is None and outcome.extra.get("skipped") is True:
+		# a turned-off step keeps its None output (later steps read it); its code goes on the outcome record
+		outcome.extra = reason_codes.stamp(outcome.extra)
+	return outcome
+
+
+def _loop_node_types() -> tuple:
+	"""Every step type the run loop can execute: engine built-ins, ``trigger.app`` and app-registered types."""
+	return (*_NODE_TYPES, node_registry.APP_TRIGGER_TYPE, *node_registry.registered_types())
 
 
 def _execute_loop(flow_run, nodes_map: dict, edges_list: list, settings: dict):
@@ -1056,9 +1358,10 @@ def _execute_loop(flow_run, nodes_map: dict, edges_list: list, settings: dict):
 	program = _build_program(nodes_map, edges_list, settings)
 	state = _flow_state(flow_run)
 	unhandled_failures: list = []
-	router = _build_router(flow_run, settings, edges_list, state, unhandled_failures)
+	failed_node_ids: list = []
+	router = _build_router(flow_run, settings, edges_list, state, unhandled_failures, failed_node_ids)
 	handler = _make_node_handler(flow_run, settings)
-	handlers = {node_type: handler for node_type in _NODE_TYPES}
+	handlers = {node_type: handler for node_type in _loop_node_types()}
 
 	policy = ExecutionPolicy(
 		max_hops=getattr(flow_run, "max_hops", None) or DEFAULT_MAX_HOPS,
@@ -1069,7 +1372,7 @@ def _execute_loop(flow_run, nodes_map: dict, edges_list: list, settings: dict):
 		handlers,
 		router=router,
 		policy=policy,
-		store=_FlowStateStore(flow_run),
+		store=_FlowStateStore(flow_run, settings),
 		listener=_FlowEventListener(flow_run),
 	)
 
@@ -1084,6 +1387,8 @@ def _execute_loop(flow_run, nodes_map: dict, edges_list: list, settings: dict):
 	_persist_context(flow_run, _context_of(flow_run, settings), settings)
 
 	if result.status == ExecutionResult.PAUSED:
+		if getattr(flow_run, "status", None) == "Cancelled":
+			return result  # the cancel already published its own event
 		_publish_flow_event(
 			flow_run,
 			"flow_paused",
@@ -1093,14 +1398,29 @@ def _execute_loop(flow_run, nodes_map: dict, edges_list: list, settings: dict):
 
 	if result.status == ExecutionResult.FAILED:
 		_publish_flow_event(flow_run, "flow_error", {"error": result.error})
-		_fail_flow_run(flow_run, describe_run_error(result.error, {i: step_title(n.raw) for i, n in program.nodes.items()}))
+		message = describe_run_error(result.error, {i: step_title(n.raw) for i, n in program.nodes.items()})
+		paused = run_error_handler(flow_run, program, router, handlers, policy, settings, result.node_id, message)
+		if paused is not None:
+			return paused
+		_fail_flow_run(flow_run, first_error(flow_run, settings, message))
 		return result
 
 	if unhandled_failures:
 		# A failure no on_failure/on_error route handled: cleanup nodes may have run
 		# via an ``always`` edge, but the run is still Failed (first failure wins).
 		_publish_flow_event(flow_run, "flow_error", {"error": unhandled_failures[0]})
-		_fail_flow_run(flow_run, unhandled_failures[0])
+		paused = run_error_handler(
+			flow_run, program, router, handlers, policy, settings, failed_node_ids[0], unhandled_failures[0]
+		)
+		if paused is not None:
+			return paused
+		_fail_flow_run(flow_run, first_error(flow_run, settings, unhandled_failures[0]))
+		return result
+
+	handled = first_error(flow_run, settings, None)
+	if handled:  # the error handler parked, then resumed to its end: the run still ends Failed
+		_publish_flow_event(flow_run, "flow_error", {"error": handled})
+		_fail_flow_run(flow_run, handled)
 		return result
 
 	_complete_flow_run(flow_run, reply_text=_flow_reply_text(flow_run, settings, result))
@@ -1124,7 +1444,11 @@ def _execute_node(flow_run, node: dict, settings: dict) -> dict:
 	node_type = node.get("type")
 	config = node.get("config", {})
 
-	executor = _NODE_EXECUTORS.get(node_type) or frappe.throw(_("Unknown node type: {0}").format(node_type))
+	executor = _NODE_EXECUTORS.get(node_type) or node_registry.executor_for(node_type)
+	if executor is None:
+		if node_registry.is_app_type_id(node_type):
+			return {"status": "failed", "error": _("This step type is no longer available ({0}). The app that provided it may have been uninstalled.").format(node_type)}
+		frappe.throw(_("Unknown node type: {0}").format(node_type))
 
 	if is_turned_off(node):
 		return turned_off_result()
@@ -1133,11 +1457,43 @@ def _execute_node(flow_run, node: dict, settings: dict) -> dict:
 		simulated = test_gate.simulate_node(node, _context_of(flow_run, settings).resolve)
 		if simulated is not None:
 			return simulated
-	try:
-		return executor(flow_run, node, config, settings)
-	except TemplateError as exc:
-		# Authoring error in a {"$template": ...} value: fail this node (so on_error applies).
-		return {"status": "failed", "error": plain_error(str(exc))}
+	with _step_span(flow_run, node) as span:
+		try:
+			result = executor(flow_run, node, config, settings)
+		except TemplateError as exc:
+			# Authoring error in a {"$template": ...} value: fail this node (so on_error applies).
+			result = {"status": "failed", "error": plain_error(str(exc))}
+		return _with_step_trace(result, span)
+
+
+#: Step spans per flow run in this process (T05-PR12). Bounds span volume in very large foreach loops.
+STEP_SPAN_LIMIT = 200
+
+
+@contextlib.contextmanager
+def _step_span(flow_run, node: dict):
+	"""A ``flow_step`` span for one node, a child of the current span (the run, a subflow or an enclosing foreach step).
+
+	Sampled: after :data:`STEP_SPAN_LIMIT` spans for the same run document, steps run untraced. Yields the no-op span
+	when observability is off, so a disabled flag changes nothing.
+	"""
+	from huf.ai.observability import context as trace_context
+
+	count = getattr(flow_run, "_trace_step_spans", 0) if flow_run is not None else STEP_SPAN_LIMIT
+	if count >= STEP_SPAN_LIMIT:
+		yield trace_context.NULL_SPAN
+		return
+	if flow_run is not None:
+		flow_run._trace_step_spans = count + 1
+	with trace_context.start_span("flow_step", str(node.get("id") or ""), {"node_type": node.get("type")}) as span:
+		yield span
+
+
+def _with_step_trace(result, span):
+	"""Carry the step's span ids on its result (``trace``), only when a span was recorded."""
+	if isinstance(result, dict) and getattr(span, "is_recording", False):
+		return {**result, "trace": span.ids()}
+	return result
 
 
 def _exec_trigger_webhook(flow_run, node: dict, config: dict, settings: dict) -> dict:
@@ -1266,7 +1622,8 @@ def _bound_gateway(flow_run, run_id: str = ""):
 	"""Trusted gateway for the WhatsApp tool: the gateway that started this flow.
 
 	Model/tool arguments never select it, and no node config does (the schema has no gateway
-	field); empty means the tool fails closed (gateway_context_required).
+	field); empty means the tool fails closed (gateway_context_required). The event must name this run
+	as its own (``Gateway Event.flow_run``, written by ingestion): the run row alone is not trusted.
 	"""
 	from huf.ai.tools.whatsapp import trusted_gateway
 
@@ -1277,7 +1634,9 @@ def _bound_gateway(flow_run, run_id: str = ""):
 		payload = json.loads(payload) if isinstance(payload, str) else (payload or {})
 		event = payload.get("gateway_event") if isinstance(payload, dict) else None
 		if event:
-			row = frappe.db.get_value("Gateway Event", event, ["gateway", "sender_id"], as_dict=True) or {}
+			row = frappe.db.get_value("Gateway Event", event, ["gateway", "sender_id", "flow_run"], as_dict=True) or {}
+			if row.get("flow_run") != flow_run.name:
+				row = {}
 			gateway = row.get("gateway") or ""
 			contact = row.get("sender_id") or ""
 	except Exception:
@@ -1329,6 +1688,7 @@ def _exec_tool_call(flow_run, node: dict, config: dict, settings: dict) -> dict:
 	invocation_ctx = RunContext(
 		conversation_id=_conversation_of(flow_run, run_ctx),
 		agent_run_id=getattr(run_doc, "name", None),
+		extra={"flow_run": flow_run.name, "flow_node_id": node.get("id")},
 	)
 
 	tool_call_doc = None
@@ -1345,6 +1705,7 @@ def _exec_tool_call(flow_run, node: dict, config: dict, settings: dict) -> dict:
 			"tool_args": json.dumps(args, default=str) if args else None,
 			"status": "Started",
 			"call_id": f"call_{uuid4().hex[:12]}",
+			**_tool_trace_fields("mcp_call", flow_run.name, node.get("id")),
 		})
 		tool_call_doc.insert(ignore_permissions=True)
 
@@ -1352,9 +1713,9 @@ def _exec_tool_call(flow_run, node: dict, config: dict, settings: dict) -> dict:
 
 	try:
 		if mcp_server:
-			from huf.ai.mcp_client import execute_mcp_tool
-
 			import asyncio
+
+			from huf.ai.mcp_client import execute_mcp_tool
 
 			# A Requires Approval tool only runs when the node is explicitly marked
 			# ``approved`` (the flow author places it behind a human.approval step).
@@ -1433,72 +1794,16 @@ def _exec_tool_call(flow_run, node: dict, config: dict, settings: dict) -> dict:
 		return {"status": "failed", "error": error_text}
 
 
-def _exec_router_llm(flow_run, node: dict, config: dict, settings: dict) -> dict:
-	"""Execute router.llm node (config: ``prompt``, ``options[{label,node_id}]``, ``default``, ``model``).
-
-	The model picks an option by label; no match, an unusable reply, or any failure routes to
-	``default`` (required, so routing is total). ``model`` is an optional AI Model name; absent means
-	the first keyed provider's default chat model. Output is
-	``{"label", "node_id", "reason", "model", "provider"}`` (``model`` is the one used, or attempted).
-	"""
-	options = [o for o in (config.get("options") or []) if isinstance(o, dict) and o.get("node_id")]
-	default = config.get("default")
-	if not default:
-		return {"status": "failed", "error": "Choose which path to take when the AI cannot decide, then run again."}
-	if not options:
-		return {"status": "failed", "error": "Add at least one path for the AI to choose from, then run again."}
-
-	ctx = _context_of(flow_run, settings)
-	chosen, reason = None, ""
-	provider, model = None, config.get("model") or None
-	try:
-		provider, model = resolve_router_model(model)
-		reply = _router_completion(
-			build_router_llm_prompt(
-				render_text_refs(config.get("prompt") or "", ctx),
-				options,
-				{"input": ctx.as_dict(), "steps": ctx.node_outputs},
-			),
-			provider,
-			model,
-		)
-		if not reply:
-			reason = "The AI did not answer, so the default path was taken."
-		else:
-			chosen = choose_option(reply, options)
-			reason = "matched" if chosen else "The answer did not match any path, so the default path was taken."
-	except Exception as e:
-		reason = f"The AI could not be asked, so the default path was taken. {describe_exception(e)}"
-
-	if chosen:
-		node_id, label = chosen["node_id"], chosen.get("label")
-	else:
-		node_id, label = default, "default"
-	return {
-		"status": "success",
-		"next_node_id": node_id,
-		"output": {"label": label, "node_id": node_id, "reason": reason, "model": model, "provider": provider},
-	}
-
-
-def _exec_router_decision(flow_run, node: dict, config: dict, settings: dict) -> dict:
-	"""Execute router.decision node (config: ``policy``, ``options``, ``default``).
-
-	Not offered by the UI and never activates a provider: it always routes to ``default``
-	(routing is total) and says so in its output.
-	"""
-	default = config.get("default")
-	if not default:
-		return {"status": "failed", "error": "Choose which path to take by default, then run again."}
-	valid_node_ids = {o["node_id"] for o in (config.get("options") or []) if isinstance(o, dict) and o.get("node_id")}
-	if not valid_node_ids:
-		return {"status": "failed", "error": "Add at least one path to choose from, then run again."}
-
-	return {
-		"status": "success",
-		"next_node_id": default,
-		"output": {"node_id": default, "reason": "Choosing a path by rule is not turned on, so the default path was taken."},
-	}
+_exec_router_decision = adapters.exec_router_decision
+_exec_knowledge_search = adapters.exec_knowledge_search
+_exec_handoff = adapters.exec_handoff
+_exec_stop = adapters.exec_stop
+_exec_member_set = adapters.exec_member_set
+_exec_send_message = adapters.exec_send_message
+_exec_split = adapters.exec_split
+_exec_doc_get = adapters.exec_doc_get
+_exec_doc_update = adapters.exec_doc_update
+_exec_flow_call = adapters.exec_flow_call
 
 
 def _exec_human_approval(flow_run, node: dict, config: dict, settings: dict) -> dict:
@@ -1506,7 +1811,10 @@ def _exec_human_approval(flow_run, node: dict, config: dict, settings: dict) -> 
 
 	Config: ``message``, ``approve_next``, ``reject_next``, ``timeout_next``, ``timeout_ms``,
 	``approver_type`` (``role`` / ``user``), ``approver_role``, ``approver_users``. Without a
-	declared approver only a System Manager can decide (:func:`check_approver`). Returns a pause
+	declared approver only a System Manager can decide (:func:`check_approver`). An app's
+	``huf_flow_approval_policy`` hook may name the approver roles or say that no approval is needed;
+	then the step records an automatic approval and takes ``approve_next``
+	(:func:`evaluate_approval_policy`, fail closed). Returns a pause
 	as a *value*; the executor never has to reload the document and compare status strings to
 	notice (structural knot 2). The decision record is the node's output once decided.
 	"""
@@ -1514,6 +1822,25 @@ def _exec_human_approval(flow_run, node: dict, config: dict, settings: dict) -> 
 		return {"status": "waiting_approval"}
 
 	ctx = _context_of(flow_run, settings)
+
+	policy = evaluate_approval_policy(
+		flow_run.flow_id,
+		node,
+		{"flow_run": flow_run.name, "test_run": test_gate.is_test_run(flow_run), "data": ctx.reference_roots()},
+	)
+	# Without an approved route there is nowhere to go on automatically, so the step waits as usual.
+	if not policy.required and config.get("approve_next"):
+		return {
+			"status": "success",
+			"approval_outcome": "approved",
+			"output": {
+				"decision": "approved",
+				"comment": None,
+				"decided_by": None,
+				"decided_at": _utc_now_iso(),
+				"reason": policy.reason,
+			},
+		}
 
 	timeout_ms = config.get("timeout_ms")
 	timeout_at = None
@@ -1533,7 +1860,15 @@ def _exec_human_approval(flow_run, node: dict, config: dict, settings: dict) -> 
 		"timeout_next": config.get("timeout_next"),
 		"timeout_ms": timeout_ms,
 		"timeout_at": timeout_at,
+		"policy_reason": policy.reason,
 	}
+	if policy.approver_roles:
+		waiting_data.update(
+			approver_type="role",
+			approver_role=policy.approver_roles[0],
+			approver_roles=list(policy.approver_roles),
+			approver_users=[],
+		)
 
 	# Persist earlier nodes' outputs so downstream {"$from": ...} still resolves after the pause.
 	_persist_context(flow_run, ctx, settings)
@@ -1550,166 +1885,9 @@ def _exec_human_approval(flow_run, node: dict, config: dict, settings: dict) -> 
 	return {"status": "waiting_approval"}
 
 
-# ---------------------------------------------------------------------------
-# code.run -- run Python in the sandbox, park the run until it finishes
-# ---------------------------------------------------------------------------
-
-def _exec_code_run(flow_run, node: dict, config: dict, settings: dict):
-	"""``code.run``: config ``code``, ``profile``, ``inputs`` (name -> value / ``$from``), ``timeout_s``.
-
-	The code and profile are read from ``config`` of the node in the run's PINNED definition (the
-	published flow); ``inputs`` are resolved to plain data and reach the code as the ``inputs`` variable.
-	The code runs in an RQ worker (or waits behind an approval), so this node PAUSES the run in
-	``Waiting Code``; :func:`resume_code_node` moves it on, and the step is entered once more to turn
-	the finished audit row into its output (``stdout``, ``result``, ``exit_status``, ``truncated``) or a
-	readable failure that ``on_error`` routes. Output: see :func:`huf.ai.flow.code_node.output_from_call`.
-	"""
-	from huf.ai.flow import code_node
-	from huf.ai.tools import code_execution
-
-	node_id = node.get("id")
-	ctx = _context_of(flow_run, settings)
-	waiting = _load_waiting(flow_run)
-
-	if waiting.get("type") == "code" and waiting.get("node_id") == node_id:
-		if flow_run.status == "Waiting Code":
-			return Outcome.paused(PauseRequest(kind="code", status_label="Waiting Code"))
-		return _finish_code_step(flow_run, waiting)
-
-	problem = code_node.run_problem(flow_run, config)
-	if problem:
-		return {"status": "failed", "error": problem}
-	done = code_node.runs_so_far(flow_run.name)
-	if done >= code_node.MAX_CODE_RUNS_PER_FLOW_RUN:
-		return {
-			"status": "failed",
-			"error": f"This run already ran {code_node.MAX_CODE_RUNS_PER_FLOW_RUN} code steps, which is the most one run may start. Use fewer code steps or a smaller loop.",
-		}
-	try:
-		inputs = json.loads(json.dumps(ctx.resolve(config.get("inputs") or {}), default=str))
-	except (TypeError, ValueError) as exc:
-		return {"status": "failed", "error": "The data given to this code step could not be read. Check the values you pass in."}
-
-	try:
-		dispatched = code_execution.run_flow_code(
-			flow_run, node, config.get("code"), config.get("profile"), inputs, timeout_s=config.get("timeout_s")
-		)
-	except (frappe.PermissionError, frappe.ValidationError) as exc:
-		return {"status": "failed", "error": plain_error(str(exc)) or "This code step was not allowed to run."}
-
-	call_name = dispatched["agent_tool_call"]
-	approval = dispatched.get("approval")
-	snapshot = _json_dict(frappe.db.get_value("Agent Tool Call", call_name, "execution_profile_snapshot"))
-	wall = int((snapshot.get("limits") or {}).get("max_wall_time_s") or code_node.DEFAULT_TIMEOUT_S)
-	waiting_data = {
-		"type": "code",
-		"node_id": node_id,
-		"agent_tool_call": call_name,
-		"agent_run": dispatched.get("agent_run"),
-		"approval": approval,
-		"timeout_at": code_node.deadline_iso(wall, dispatched.get("expires_on") if approval else None),
-		"message": "Waiting for an approval" if approval else "Running in the sandbox",
-	}
-
-	status = frappe.db.get_value("Agent Tool Call", call_name, "status")
-	if status in ("Completed", "Failed"):
-		# It already ran (in-process execution, as in tests): no need to park.
-		return _finish_code_step(flow_run, waiting_data)
-
-	_persist_context(flow_run, ctx, settings)
-	if not _transition_run(
-		flow_run,
-		{"status": "Waiting Code", "waiting": json.dumps(waiting_data)},
-		not_from_statuses=TERMINAL_STATUSES,
-	):
-		return {"status": "failed", "error": "The run had already ended before this code step could start."}
-	commit_if_background()
-	return Outcome.paused(PauseRequest(kind="code", status_label="Waiting Code"))
-
-
-def _json_dict(value) -> dict:
-	if isinstance(value, str):
-		try:
-			value = json.loads(value)
-		except (TypeError, ValueError):
-			return {}
-	return value if isinstance(value, dict) else {}
-
-
-def _finish_code_step(flow_run, waiting: dict):
-	"""Turn the finished audit row of a code step into the node's outcome, and close its Agent Run."""
-	from huf.ai.flow import code_node
-
-	call = frappe.get_doc("Agent Tool Call", waiting.get("agent_tool_call"))
-	ok, output, error = code_node.output_from_call(call)
-	if getattr(flow_run, "waiting", None):
-		flow_run.db_set("waiting", None)
-		flow_run.waiting = None
-	run_name = waiting.get("agent_run")
-	if run_name and frappe.db.exists("Agent Run", run_name):
-		frappe.db.set_value(
-			"Agent Run",
-			run_name,
-			{
-				"status": "Success" if ok else "Failed",
-				"response": json.dumps(output, default=str),
-				"error_message": error if not ok else None,
-				"end_time": now_datetime(),
-			},
-		)
-		flow_run.db_set("last_agent_run", run_name)
-	commit_if_background()
-	if ok:
-		return {"status": "success", "result": output, "output": output}
-	return {"status": "failed", "error": error, "output": output}
-
-
-def resume_code_node(flow_run_name: str) -> bool:
-	"""Move a run out of ``Waiting Code`` once its step's audit row is final (completed, failed, rejected, expired).
-
-	Takes the run lock (briefly retried: the worker may finish while the run that parked is still
-	releasing it) and leaves the waiting state with one conditional UPDATE, so a worker nudge and the
-	sweeper cannot both advance the run. The step itself is entered again by :func:`run_flow` and
-	reads the outcome from the audit row (:func:`_finish_code_step`). Returns True when it resumed.
-	"""
-	import time
-
-	if frappe.db.get_value("Flow Run", flow_run_name, "status") != "Waiting Code":
-		return False  # nothing to continue (already moved on, or the step ran in-process)
-	for _attempt in range(50):
-		if _acquire_run_lock(flow_run_name):
-			break
-		time.sleep(0.2)
-	else:
-		return False
-	try:
-		flow_run = frappe.get_doc("Flow Run", flow_run_name)
-		if flow_run.status != "Waiting Code":
-			return False
-		waiting = _load_waiting(flow_run)
-		status = frappe.db.get_value("Agent Tool Call", waiting.get("agent_tool_call"), "status")
-		if status not in ("Completed", "Failed"):
-			return False
-		if not _transition_run(flow_run, {"status": "Running"}, from_statuses=("Waiting Code",)):
-			return False
-		frappe.db.commit()  # nosemgrep
-	finally:
-		_release_run_lock(flow_run_name)
-	run_flow(flow_run_name)
-	return True
-
-
-def fail_waiting_code_run(flow_run_name: str, reason: str) -> bool:
-	"""Fail a run parked on a code step whose record is gone (operator / sweeper path)."""
-	flow_run = frappe.get_doc("Flow Run", flow_run_name)
-	if flow_run.status != "Waiting Code":
-		return False
-	return _fail_flow_run(flow_run, reason)
-
-
 def _exec_condition(flow_run, node: dict, config: dict, settings: dict) -> dict:
 	"""
-	Execute condition node (config: ``expression``, ``on_true``, ``on_false``).
+	Execute condition node (config: ``expression``, ``on_true``, ``on_false``, ``fallback_next``).
 
 	The expression is the shared graph-IR expression language
 	(``huf.ai.graph.expressions``, e.g. ``input['amount'] > 100``) evaluated against the run's
@@ -1728,7 +1906,10 @@ def _exec_condition(flow_run, node: dict, config: dict, settings: dict) -> dict:
 	ctx = _context_of(flow_run, settings)
 
 	try:
-		result = evaluate_bool(parse_expression(expression), ctx.reference_roots(), raise_limits=True)
+		parsed = parse_expression(expression)
+		if any(facts.names_used(parsed)):  # reads app facts: fetched for this evaluation only, fail closed
+			return exec_facts_condition(flow_run, node, config, ctx, parsed)
+		result = evaluate_bool(parsed, ctx.reference_roots(), raise_limits=True)
 	except Exception as e:
 		return {"status": "failed", "error": str(e) if isinstance(e, ExpressionLimitError) else "This condition could not be checked against the data it received. Check what you compare, and that earlier steps give it that data."}
 
@@ -1777,128 +1958,6 @@ def _flow_nodes_by_id(settings: dict) -> dict:
 	run_ctx = _run_context(settings)
 	graph = run_ctx.definition if run_ctx is not None else {}
 	return {n["id"]: n for n in graph.get("nodes", []) if isinstance(n, dict) and "id" in n}
-
-
-def _run_sub_chain(flow_run, settings: dict, node_ids: list) -> dict:
-	"""Walk one self-contained chain of node ids (a ``foreach`` body) to completion, re-using :func:`_execute_node`'s own
-	dispatch table so every node type -- including a nested ``condition`` --
-	behaves exactly as it would on the main chain. Bounded by the chain's own
-	length (+2 headroom, mirroring ``procedure_runtime._sub_executor``): this
-	is a distinct budget from the run's ``max_hops``, never charged against it.
-
-	Records each visited node's output into the shared ``GraphContext`` (the
-	same ``node_id -> output`` bookkeeping ``GraphExecutor.run`` does for the
-	main chain, executor.py:744) so a ``foreach.config.collect`` reference
-	into a body node's output -- or any ``{"$from": "<node_id>...."}`` inside
-	the chain itself -- resolves, instead of silently returning ``None``.
-	"""
-	ctx = _context_of(flow_run, settings)
-	by_id = _flow_nodes_by_id(settings)
-	cursor = node_ids[0] if node_ids else None
-	max_hops = len(node_ids) + 2
-	hops = 0
-	last_result = {"status": "success"}
-
-	while cursor is not None:
-		hops += 1
-		if hops > max_hops:
-			return {"status": "failed", "error": "The steps inside this loop kept going without ending. Check how they are connected."}
-
-		node = by_id.get(cursor)
-		if node is None:
-			return {"status": "failed", "error": "A step inside this loop points at a step that no longer exists. Reconnect it."}
-		if node.get("type") == "human.approval":
-			return {"status": "failed", "error": f'{step_ref(node, True)} waits for approval, which a loop cannot do. Move it outside the loop.'}
-		if node.get("type") == "code.run":
-			return {"status": "failed", "error": f'{step_ref(node, True)} runs code, which a loop cannot do. Move it outside the loop.'}
-
-		last_result = _execute_node(flow_run, node, settings)
-		ctx.record_output(cursor, last_result.get("output", last_result.get("result")))
-		if last_result.get("status") == "failed":
-			on_error = node.get("on_error")
-			if not on_error:
-				return last_result
-			cursor = on_error
-			continue
-
-		if NODE_ROUTING.get(node.get("type")) == RoutingMode.SELF_ROUTED:
-			cursor = last_result.get("next_node_id")
-		else:
-			cursor = node.get("next")
-
-	return last_result
-
-
-def _exec_foreach(flow_run, node: dict, config: dict, settings: dict) -> dict:
-	"""
-	Execute foreach node: run ``config.body`` once per element of ``config.items``
-	(graph_ir.schema.json ``ForeachNode``).
-
-	Config: ``items`` (reference to a list), ``body`` (node ids, chain order), ``max_iterations``,
-	``on_item_error`` (``fail`` stops the loop and fails the node; ``skip`` drops that item and
-	carries on), ``collect`` (reference evaluated after each successful item; the results form the
-	node's output list), ``item_var`` / ``index_var`` (names the current item / index are also bound
-	to in the run input while the body runs; ``foreach.item`` / ``foreach.index`` always work).
-	The done edge is the node's own ``next``, taken by the router once this node succeeds.
-
-	The body is a self-contained chain walked by :func:`_run_sub_chain`, never re-entering the main
-	chain, and the iteration cap is its own budget, never the run's ``max_hops`` (spec/graph-ir.md
-	section 2.1).
-	"""
-	node_id = node.get("id")
-	ctx = _context_of(flow_run, settings)
-	items = ctx.resolve(config.get("items"))
-	if not isinstance(items, list):
-		return {"status": "failed", "error": f'{step_ref(node, True)} needs a list to go through, but got something else. Choose a list from an earlier step.'}
-
-	run_ctx = _run_context(settings)
-	contract_limits = ((run_ctx.definition.get("contract") or {}).get("limits") or {}) if run_ctx is not None else {}
-	caps = [c for c in (config.get("max_iterations"), contract_limits.get("max_foreach_iterations")) if c is not None]
-	effective_cap = min(caps) if caps else len(items)
-	if len(items) > effective_cap:
-		return {
-			"status": "failed",
-			"error": f'{step_ref(node, True)} got {len(items)} items, but its limit is {effective_cap}. Raise the limit or send fewer items.',
-		}
-
-	body_ids = config.get("body") or []
-	collect_ref = config.get("collect")
-	on_item_error = config.get("on_item_error", "fail")
-	item_var = config.get("item_var") or "item"
-	index_var = config.get("index_var") or "index"
-
-	_MISSING = object()
-	saved = {k: ctx.data.get(k, _MISSING) for k in (item_var, index_var)}
-
-	results = []
-	skipped = []
-	try:
-		for index, item in enumerate(items):
-			ctx.push_foreach(item, index)
-			ctx.data[item_var] = item
-			ctx.data[index_var] = index
-			try:
-				outcome = _run_sub_chain(flow_run, settings, body_ids)
-				if outcome.get("status") != "success":
-					if on_item_error == "skip":
-						skipped.append({"index": index, "error": outcome.get("error")})
-						continue
-					return {
-						"status": "failed",
-						"error": f'{step_ref(node, True)} stopped at item {index + 1}: {outcome.get("error")}',
-					}
-				results.append(ctx.resolve(collect_ref) if collect_ref is not None else None)
-			finally:
-				ctx.pop_foreach()
-	finally:
-		for key, value in saved.items():
-			if value is _MISSING:
-				ctx.data.pop(key, None)
-			else:
-				ctx.data[key] = value
-
-	_persist_context(flow_run, ctx, settings)
-	return {"status": "success", "result": results, "output": results, "skipped": skipped}
 
 
 def _exec_validate(flow_run, node: dict, config: dict, settings: dict) -> dict:
@@ -1976,56 +2035,6 @@ def _exec_output(flow_run, node: dict, config: dict, settings: dict) -> dict:
 	return {"status": "success", "output": value, "result": value}
 
 
-# ---------------------------------------------------------------------------
-# Per-key flow state (state.get / state.set / state.delete)
-# ---------------------------------------------------------------------------
-
-
-def _state_node(flow_run, node: dict, config: dict, settings: dict, allowed: set, op):
-	"""Shared shell: validate config keys, resolve inputs, scope to the *running* flow."""
-	unknown = sorted(set(config) - allowed)
-	if unknown:
-		return {"status": "failed", "error": f'{step_ref(node, True)} has settings this step does not use. Remove them and save again.'}
-	flow_id = getattr(flow_run, "flow_id", None)
-	ctx = _context_of(flow_run, settings)
-	resolved = {k: ctx.resolve(v) for k, v in config.items()}
-	try:
-		output = op(flow_id, resolved)
-	except flow_state.FlowStateError as exc:
-		return {"status": "failed", "error": plain_error(str(exc))}
-	except frappe.QueryDeadlockError:  # another run saved the same key at the same moment
-		return {"status": "failed", "error": f'{step_ref(node, True)} could not save because another run was saving the same data at that moment. Run it again.'}
-	return {"status": "success", "result": output, "output": output}
-
-
-def _exec_state_get(flow_run, node: dict, config: dict, settings: dict) -> dict:
-	"""``state.get``: config ``key`` (required), ``default``. Output ``{"found": bool, "value": ...}``."""
-
-	def op(flow_id, cfg):
-		found, value = flow_state.get_state(flow_id, cfg.get("key"))
-		return {"found": found, "value": value if found else cfg.get("default")}
-
-	return _state_node(flow_run, node, config, settings, {"key", "default"}, op)
-
-
-def _exec_state_set(flow_run, node: dict, config: dict, settings: dict) -> dict:
-	"""``state.set``: config ``key``, ``value``, ``ttl_seconds`` (default 24h). Output ``{"stored": true}``."""
-
-	def op(flow_id, cfg):
-		flow_state.set_state(flow_id, cfg.get("key"), cfg.get("value"), cfg.get("ttl_seconds"))
-		return {"stored": True}
-
-	return _state_node(flow_run, node, config, settings, {"key", "value", "ttl_seconds"}, op)
-
-
-def _exec_state_delete(flow_run, node: dict, config: dict, settings: dict) -> dict:
-	"""``state.delete``: config ``key``. Output ``{"deleted": bool}``."""
-
-	def op(flow_id, cfg):
-		return {"deleted": flow_state.delete_state(flow_id, cfg.get("key"))}
-
-	return _state_node(flow_run, node, config, settings, {"key"}, op)
-
 
 # ---------------------------------------------------------------------------
 # doc.create -- insert an allow-listed document as the run's user
@@ -2034,65 +2043,58 @@ def _exec_state_delete(flow_run, node: dict, config: dict, settings: dict) -> di
 _WRITES_KEY = "_doc_create_count"
 
 
-def _exec_doc_create(flow_run, node: dict, config: dict, settings: dict) -> dict:
+_exec_doc_create = adapters.exec_doc_create
+
+
+_NODE_EXECUTORS: dict = {}
+
+
+def register_executor(node_type: str, executor) -> None:
+	"""Register the executor for a built-in node type.
+
+	This is the seam new built-in node types plug into: one call per type, in this module.
+	Registration order is the order of :data:`_NODE_TYPES`.
 	"""
-	``doc.create``: config ``doctype`` (literal) and ``fields`` (object of values / references).
-	Output ``{"doctype", "name"}`` so later nodes can use ``{"$from": "<node>.name"}``.
-
-	Policy lives in :mod:`huf.ai.flow.create_doc` (allow-list, field validation, no
-	``ignore_permissions``). Each created document also counts against the graph contract's
-	``limits.max_writes`` for the run (absent or 0 means no writes are allowed).
-	"""
-	unknown = sorted(set(config) - {"doctype", "fields"})
-	if unknown or "doctype" not in config or "fields" not in config:
-		return {"status": "failed", "error": f'{step_ref(node, True)} is missing its record type or fields, or has settings it does not use. Open the step and check it.'}
-	ctx = _context_of(flow_run, settings)
-	run_ctx = _run_context(settings)
-	limits = ((run_ctx.definition.get("contract") or {}).get("limits") or {}) if run_ctx is not None else {}
-	max_writes = limits.get("max_writes") or 0
-	envelope = ((run_ctx.definition.get("contract") or {}).get("permission_envelope") or {}) if run_ctx is not None else {}
-	doctype = config["doctype"]
-	try:  # the site allow-list first: its message is the clearer one for an unsupported doctype
-		flow_create_doc.check_doctype(doctype, flow_create_doc.allowed_doctypes(frappe.conf))
-	except flow_create_doc.CreateDocError as exc:
-		return {"status": "failed", "error": plain_error(str(exc))}
-	if not isinstance(doctype, str) or not envelope_declares(envelope, ptype="create", doctype=doctype):
-		return {"status": "failed", "error": f'{step_ref(node, True)} is not allowed to create "{doctype}" records. Ask an admin to allow it for this flow.'}
-	done = ctx.data.get(_WRITES_KEY) or 0
-	if done >= max_writes:
-		return {"status": "failed", "error": f'{step_ref(node, True)} would create more records than this flow is allowed to ({max_writes}). Ask an admin to raise the limit.'}
-	try:
-		result = flow_create_doc.create_document(config["doctype"], ctx.resolve(config["fields"]))
-	except flow_create_doc.CreateDocError as exc:
-		return {"status": "failed", "error": plain_error(str(exc))}
-	except frappe.PermissionError:
-		return {"status": "failed", "error": f'You do not have permission to create "{doctype}" records. Ask an admin for access.'}
-	ctx.set(_WRITES_KEY, done + 1)
-	return {"status": "success", "result": result, "output": result}
+	_NODE_EXECUTORS[node_type] = executor
 
 
-_NODE_EXECUTORS = {
-	"trigger.webhook": _exec_trigger_webhook,
-	"trigger.schedule": _exec_trigger_schedule,
-	"trigger.unset": _exec_trigger_unset,
-	"trigger.doc-event": _exec_trigger_doc_event,
-	**dict.fromkeys(("trigger.gateway", "trigger.whatsapp", "trigger.telegram"), _exec_trigger_webhook),
-	"agent.run": _exec_agent_run,
-	"tool.call": _exec_tool_call,
-	"router.llm": _exec_router_llm,
-	"router.decision": _exec_router_decision,
-	"human.approval": _exec_human_approval,
-	"condition": _exec_condition,
-	"transform": _exec_transform,
-	"foreach": _exec_foreach,
-	"validate": _exec_validate,
-	"output": _exec_output,
-	"state.get": _exec_state_get,
-	"state.set": _exec_state_set,
-	"state.delete": _exec_state_delete,
-	"doc.create": _exec_doc_create,
-	"code.run": _exec_code_run,
-}
+register_executor("trigger.webhook", _exec_trigger_webhook)
+register_executor("trigger.schedule", _exec_trigger_schedule)
+register_executor("trigger.unset", _exec_trigger_unset)
+register_executor("trigger.doc-event", _exec_trigger_doc_event)
+for _node_type in ("trigger.gateway", "trigger.whatsapp", "trigger.telegram"):
+	register_executor(_node_type, _exec_trigger_webhook)
+del _node_type
+register_executor("agent.run", _exec_agent_run)
+register_executor("tool.call", _exec_tool_call)
+register_executor("router.llm", _exec_router_llm)
+register_executor("router.decision", _exec_router_decision)
+register_executor("split", _exec_split)
+register_executor("human.approval", _exec_human_approval)
+register_executor("condition", _exec_condition)
+register_executor("transform", _exec_transform)
+register_executor("foreach", _exec_foreach)
+register_executor("parallel", _exec_parallel)
+register_executor("validate", _exec_validate)
+register_executor("output", _exec_output)
+register_executor("state.get", _exec_state_get)
+register_executor("state.set", _exec_state_set)
+register_executor("state.delete", _exec_state_delete)
+register_executor("doc.create", _exec_doc_create)
+register_executor("code.run", _exec_code_run)
+register_executor("wait", exec_wait)
+register_executor("stop", _exec_stop)
+register_executor("member.set", _exec_member_set)
+register_executor("send.message", _exec_send_message)
+register_executor("doc.get", _exec_doc_get)
+register_executor("doc.update", _exec_doc_update)
+register_executor("flow.call", _exec_flow_call)
+register_executor("knowledge.search", _exec_knowledge_search)
+register_executor("handoff", _exec_handoff)
+register_executor("llm.extract", _exec_llm_extract)
+
+#: The executors a parallel branch may call on a worker thread (see ``huf/ai/flow/parallel/safety.py``).
+_PURE_EXECUTORS = {"transform": _exec_transform, "condition": _exec_condition, "validate": _exec_validate}
 
 _NODE_TYPES = tuple(_NODE_EXECUTORS)
 
@@ -2109,62 +2111,6 @@ def effective_edges(defn: dict) -> list[dict]:
 	or one of its per-type routing fields. See :func:`edges_from_nodes`.
 	"""
 	return edges_from_nodes(defn.get("nodes", []))
-
-
-def edges_from_nodes(nodes: list) -> list[dict]:
-	"""Decode the graph IR's node-native routing pointers into ``{from, to, type, meta}`` edges.
-
-	``next`` and ``on_error`` apply to every node; the self-routing types carry their targets in
-	``config``: ``condition.on_true`` / ``on_false``, ``router.llm`` / ``router.decision``
-	``options[].node_id`` / ``default``, ``human.approval.approve_next`` / ``reject_next`` /
-	``timeout_next``. ``foreach.body`` is not an edge: the body is run inline by the loop and
-	``next`` is the loop's done edge. The edge list is what the router
-	and the approval flow route over.
-	"""
-	edges: list[dict] = []
-	for node in nodes:
-		if not isinstance(node, dict):
-			continue
-		node_id = node.get("id")
-		node_type = node.get("type")
-		config = node.get("config") or {}
-
-		if node_type == "condition":
-			if config.get("on_true"):
-				edges.append({"from": node_id, "to": config["on_true"], "type": "always", "meta": {"label": "true"}})
-			if config.get("on_false"):
-				edges.append({"from": node_id, "to": config["on_false"], "type": "always", "meta": {"label": "false"}})
-		elif node_type in ("router.llm", "router.decision"):
-			for option in config.get("options") or []:
-				to = (option or {}).get("node_id")
-				if to:
-					edges.append({"from": node_id, "to": to, "type": "always", "meta": {"label": (option or {}).get("label")}})
-			default = config.get("default")
-			if default:
-				edges.append({"from": node_id, "to": default, "type": "always", "meta": {"label": "default"}})
-		elif node_type == "human.approval":
-			if config.get("approve_next"):
-				edges.append(
-					{"from": node_id, "to": config["approve_next"], "type": "outcome", "meta": {"outcome": "approved"}}
-				)
-			if config.get("reject_next"):
-				edges.append(
-					{"from": node_id, "to": config["reject_next"], "type": "outcome", "meta": {"outcome": "rejected"}}
-				)
-			if config.get("timeout_next"):
-				edges.append(
-					{"from": node_id, "to": config["timeout_next"], "type": "outcome", "meta": {"outcome": "timeout"}}
-				)
-		else:
-			next_id = node.get("next")
-			if next_id:
-				edges.append({"from": node_id, "to": next_id, "type": "always"})
-
-		on_error = node.get("on_error")
-		if on_error:
-			edges.append({"from": node_id, "to": on_error, "type": "on_failure"})
-
-	return edges
 
 
 def _evaluate_edges(flow_run, node_id: str, node_result: dict, edges_list: list) -> str | None:
@@ -2243,6 +2189,7 @@ def _create_flow_agent_run(flow_run, node: dict, run_kind: str, prompt: str = ""
 			"flow_id": flow_run.flow_id,
 			"run_kind": run_kind,
 			"start_time": now_datetime(),
+			**_trace_ids("Agent Flow Run", flow_run.name),
 		}
 	)
 	# Agent Run records are internal execution logs. Authenticated users
@@ -2258,8 +2205,8 @@ def _create_flow_agent_run(flow_run, node: dict, run_kind: str, prompt: str = ""
 	return run_doc
 
 
-def _create_flow_conversation(flow_id: str, entry_node_id: str) -> "frappe.Document":
-	"""Create a shared Agent Conversation for a flow run."""
+def _create_flow_conversation(flow_id: str, entry_node_id: str, ignore_permissions: bool = False) -> "frappe.Document":
+	"""Create a shared Agent Conversation for a flow run (``ignore_permissions``: the caller already authorised the run)."""
 	from uuid import uuid4
 
 	conv = frappe.get_doc(
@@ -2272,7 +2219,7 @@ def _create_flow_conversation(flow_id: str, entry_node_id: str) -> "frappe.Docum
 	)
 	# Flow conversations are created by the engine. Authenticated callers
 	# use standard permissions; Guest/webhook triggers rely on the system.
-	if frappe.session.user == "Guest":
+	if ignore_permissions or frappe.session.user == "Guest":
 		conv.insert(ignore_permissions=True)
 	else:
 		if not frappe.has_permission("Agent Conversation", "create", doc=conv):
@@ -2330,6 +2277,7 @@ def _complete_flow_run(flow_run, reply_text: str | None = None) -> bool:
 		return False
 	commit_if_background()
 	_sync_gateway_event(flow_run, "Success", reply_text)
+	subflow.on_child_finished(flow_run, "Success")
 	return True
 
 
@@ -2341,7 +2289,7 @@ def _fail_flow_run(flow_run, error_msg: str) -> bool:
 	"""
 	if not _transition_run(
 		flow_run,
-		{"status": "Failed", "last_error": error_msg, "completed_at": now_datetime()},
+		{"status": "Failed", "last_error": mask_text(error_msg), "completed_at": now_datetime()},
 		not_from_statuses=TERMINAL_STATUSES,
 	):
 		return False
@@ -2349,6 +2297,7 @@ def _fail_flow_run(flow_run, error_msg: str) -> bool:
 	_sync_gateway_event(flow_run, "Failed", error=error_msg)
 	_publish_flow_event(flow_run, "flow_failed", {"error": error_msg})
 	flow_hooks.notify_failure(flow_run.name)
+	subflow.on_child_finished(flow_run, "Failed", error_msg)
 	return True
 
 
@@ -2358,17 +2307,27 @@ def _fail_flow_run(flow_run, error_msg: str) -> bool:
 
 
 def _publish_flow_event(flow_run, event_type: str, data: dict):
-	"""Publish a Frappe Realtime event for live flow UI tracking."""
+	"""Publish a Frappe Realtime event for live flow UI tracking.
+
+	Never to the site room (every desk user joins it). It goes to the run's document room, where subscribing
+	needs read permission on the run, and to the person who started the run while they may still view its flow
+	(app editors never read run documents, but follow their own runs on the canvas). Error text is masked.
+	"""
 	try:
-		frappe.publish_realtime(
-			event=event_type,
-			message={
-				"flow_run_id": flow_run.name,
-				"flow_id": flow_run.flow_id,
-				**data,
-			},
-			after_commit=False,
-		)
+		message = {"flow_run_id": flow_run.name, "flow_id": flow_run.flow_id, **data}
+		if message.get("error"):
+			message["error"] = plain_error(mask_text(str(message["error"])))
+		for room in _flow_event_rooms(flow_run):
+			# An explicit room: inside a background task Frappe would otherwise pick the task's room.
+			frappe.publish_realtime(event=event_type, message=message, room=room, after_commit=False)
 	except Exception:
 		# Realtime is best-effort; don't break execution if it fails
 		pass
+
+
+def _flow_event_rooms(flow_run) -> list[str]:
+	rooms = [get_doc_room("Agent Flow Run", flow_run.name)]
+	user = flow_run.owner
+	if user and user != "Guest" and flow_access(user, flow_run.flow_definition, "view"):
+		rooms.append(get_user_room(user))
+	return rooms

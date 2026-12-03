@@ -27,26 +27,22 @@ import frappe
 import litellm
 from litellm import APIError, BadRequestError, ContextWindowExceededError, InternalServerError, RateLimitError
 from litellm.utils import trim_messages
+from huf.ai.providers.stream_usage import drain_trailing_usage
 
 from huf.ai import run_delivery
 from huf.ai.conversation_manager import repair_message_sequence
 from huf.ai.cost_calculator import calculate_cost
 from huf.ai.prompt_cache.capabilities import resolve_capabilities
 from huf.ai.prompt_cache_capabilities import model_supports_prompt_caching
-from huf.ai.reasoning import (
-	ReasoningPolicy,
-	ReasoningResolution,
-	build_reasoning_kwargs,
-	detect_model_capabilities,
-	rejects_sampling_params,
-	resolve_reasoning,
-)
+from huf.ai.reasoning import ReasoningPolicy, ReasoningResolution, build_reasoning_kwargs, detect_model_capabilities, merge_thinking_block_fragments, rejects_sampling_params, resolve_reasoning
 from huf.ai.providers.unavailable import (  # noqa: F401
     ProviderUnavailableError,
     _raise_provider_unavailable,
     _sanitize_provider_error_message,
 )
 from huf.ai.run_budget import RunBudgetExceeded, get_current_budget
+from huf.ai.providers.round_span import record_round_span as _record_round_span
+from huf.ai.providers.tool_context_cap import cap_for_tool
 from huf.ai.tools.serializer import serialize_tools
 from huf.ai.transaction import transaction_checkpoint
 from huf.ai.usage_extraction import extract_round_usage, normalise_usage_payload
@@ -1524,7 +1520,13 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
         tool_loop_repeats = 0
         MAX_TOOL_LOOP_REPEATS = 1
 
+        from huf.ai.run_control import is_run_cancelled
+
+        run_id = context.get("agent_run_id") if context else None
         for round_num in range(MAX_ROUNDS):
+            if is_run_cancelled(run_id):
+                break  # Stop pressed: the caller finalizes the run as cancelled.
+            _round_t0, round_cost = time.time(), None
             # Check deadline at the top of each round (ST-09.3)
             try:
                 budget = get_current_budget()
@@ -1915,6 +1917,8 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                 # Cost calculation is best-effort; ignore rounding failures.
                 pass
 
+            _record_round_span(context, model, _round_t0, round_usage, round_cost, getattr(response.choices[0], "finish_reason", None), False)
+
             assistant_message = {
                 "role": "assistant",
                 "content": choice.content,
@@ -1969,6 +1973,8 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                 raise ProviderUnavailableError(msg)
 
             for tool_call in choice.tool_calls:
+                if is_run_cancelled(run_id):
+                    break
                 function_call = tool_call.function
                 tool_name = function_call.name
                 tool_args = function_call.arguments
@@ -2028,7 +2034,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                         "role": "tool",
                         "tool_call_id": tool_call.id,
                         "name": tool_name,
-                        "content": _truncate_tool_result_for_context(result_content, max_context_chars),
+                        "content": _truncate_tool_result_for_context(result_content, cap_for_tool(agent_doc, tool_name, max_context_chars)),
                     }
                 )
 
@@ -2571,6 +2577,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
         stream_total_cost = 0.0
 
         for round_num in range(MAX_ROUNDS):
+            _round_t0, round_cost = time.time(), None
             # Check deadline at the top of each round (ST-09.3)
             try:
                 budget = get_current_budget()
@@ -2686,13 +2693,9 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                     chunk_usage = getattr(chunk, "usage", None)
                     if not chunk_usage and isinstance(chunk, dict):
                         chunk_usage = chunk.get("usage")
-                        
                     if chunk_usage:
                         stream_usage = chunk_usage
-                
                     if not chunk.choices:
-                        if chunk_usage:
-                             stream_usage = chunk_usage
                         continue
 
                     delta = chunk.choices[0].delta
@@ -2766,6 +2769,8 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                         # buffered tool calls at the end of a generation.
                         if current_tool_calls and finish_reason in ("tool_calls", "stop"):
                             had_tool_calls = True
+                            # include_usage sends usage in a trailing chunk after finish_reason
+                            stream_usage = drain_trailing_usage(stream, stream_usage)
                             # Yield tool calls
                             tool_calls_list = list(current_tool_calls.values())
 
@@ -2942,7 +2947,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                                         "role": "tool",
                                         "tool_call_id": tool_call["id"],
                                         "name": tool_name,
-                                        "content": _truncate_tool_result_for_context(result_content, max_context_chars),
+                                        "content": _truncate_tool_result_for_context(result_content, cap_for_tool(agent_doc, tool_name, max_context_chars)),
                                     }
                                 )
 
@@ -2952,8 +2957,9 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                                 "content": streaming_content,
                                 "tool_calls": tool_calls_list,
                             }
-                            if accumulated_thinking_blocks:
-                                assistant_msg["thinking_blocks"] = accumulated_thinking_blocks
+                            merged_thinking = merge_thinking_block_fragments(accumulated_thinking_blocks)
+                            if merged_thinking:
+                                assistant_msg["thinking_blocks"] = merged_thinking
                             if accumulated_reasoning_content:
                                 assistant_msg["reasoning_content"] = accumulated_reasoning_content
 
@@ -3004,6 +3010,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                 except (ValueError, TypeError, AttributeError, KeyError):
                     # Cost calculation is best-effort; ignore rounding failures.
                     pass
+                _record_round_span(context, model, _round_t0, round_usage, round_cost, locals().get("finish_reason"), True)
 
                 if is_stop:
                     break

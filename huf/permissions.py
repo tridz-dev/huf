@@ -71,7 +71,11 @@ CAPABILITIES: dict[str, str] = {
 	"roles.manage": "Manage Roles",
 	# --- Code Execution ---
 	"execution_profile.manage": "Manage Execution Profiles",
+	"runtime_pool.manage": "Manage Runtime Pools",
+	"runner.manage": "Manage Runners and Runner Tokens",
+	"executor.manage": "Manage Executors (own entries)",
 	"network_access_policy.manage": "Manage Network Access Policies",
+	"workspace.manage": "Manage Workspaces and Bindings",
 	"execution.approve": "Approve Code Executions",
 	"code_execution.run": "Run Code Execution Tool",
 	# --- SSH Execution ---
@@ -85,6 +89,11 @@ CAPABILITIES: dict[str, str] = {
 	# --- Developer Platform ---
 	"developer.access": "Access Developer Platform",
 	"developer.keys.manage": "Manage Developer API Keys",
+	# --- Evaluations ---
+	"evals.read": "View Evaluation Datasets",
+	"evals.write": "Edit Evaluation Datasets",
+	"evals.run": "Run Evaluations",
+	"evals.override": "Override Failed Evaluation Gates",
 }
 
 # Capabilities granted to each default Huf Role.
@@ -92,6 +101,7 @@ CAPABILITIES: dict[str, str] = {
 DEFAULT_ROLE_CAPABILITIES: dict[str, list[str]] = {
 	"Huf Admin": list(CAPABILITIES.keys()),  # everything
 	"Huf Manager": [
+		"executor.manage",
 		"agent.use",
 		"agent.create",
 		"agent.edit",
@@ -115,7 +125,9 @@ DEFAULT_ROLE_CAPABILITIES: dict[str, list[str]] = {
 		"data.records.view_all",
 		"data.records.edit_all",
 		"execution_profile.manage",
+		"runtime_pool.manage",
 		"network_access_policy.manage",
+		"workspace.manage",
 		"execution.approve",
 		"code_execution.run",
 		"ssh_connection.manage",
@@ -124,6 +136,9 @@ DEFAULT_ROLE_CAPABILITIES: dict[str, list[str]] = {
 		"docker.run",
 		"developer.access",
 		"developer.keys.manage",
+		"evals.read",
+		"evals.write",
+		"evals.run",
 	],
 	"Huf User": [
 		"agent.use",
@@ -356,6 +371,33 @@ def get_me() -> dict:
 		# Granted by the Huf Role but not usable: the user's Frappe roles cannot write Flow Definition. The screens say so
 		# instead of leaving the person to wonder why a "Manage flows" role shows no editing buttons.
 		"withheld_capabilities": withheld,
+		# Create / write / delete rights that come from DocType role permissions rather than a Huf capability.
+		"doc_permissions": _doc_permissions(user),
+	}
+
+
+# DocTypes whose create / write / delete buttons the screens show or hide from the user's own DocType permissions.
+UI_GATED_DOCTYPES = (
+	"Agent Prompt",
+	"Agent Summary Prompt",
+	"Skill",
+	"Automation",
+	"Meeting",
+	"Knowledge Source",
+	"Memory Policy",
+	"MCP Server",
+	"AI Provider",
+	"AI Model",
+	"Integration Settings",
+	"Integration Service",
+	"Gateway",
+)
+
+
+def _doc_permissions(user: str) -> dict:
+	return {
+		doctype: {ptype: bool(frappe.has_permission(doctype, ptype, user=user)) for ptype in ("create", "write", "delete")}
+		for doctype in UI_GATED_DOCTYPES
 	}
 
 

@@ -13,7 +13,9 @@
   "category",
   "column_break_gen1",
   "status",
+  "live_send",
   "solution",
+  "owner_app",
   "version",
   "schema_version",
   "definition_section",
@@ -27,7 +29,14 @@
   "auto_convert_to_procedure",
   "column_break_proc1",
   "converted_procedure",
-  "conversion_note"
+  "conversion_note",
+  "tool_section",
+  "expose_as_tool",
+  "tool_name",
+  "tool_description",
+  "column_break_tool1",
+  "tool_requires_approval",
+  "exposed_version"
  ],
  "fields": [
   {
@@ -71,6 +80,13 @@
    "in_list_view": 1,
    "label": "Status",
    "options": "Draft\nActive\nArchived"
+  },
+  {
+   "default": "0",
+   "description": "Off: sends are previewed, nothing goes out. Turned off again on every republish.",
+   "fieldname": "live_send",
+   "fieldtype": "Check",
+   "label": "Live Send"
   },
   {
    "default": "1",
@@ -163,11 +179,66 @@
    "fieldtype": "Link",
    "label": "Solution",
    "options": "Solution"
+  },
+  {
+   "fieldname": "owner_app",
+   "fieldtype": "Data",
+   "label": "Owner App",
+   "read_only": 1,
+   "search_index": 1,
+   "set_only_once": 1,
+   "no_copy": 1,
+   "permlevel": 1,
+   "description": "The app that created this flow through its server. Set once by the server; empty for Huf flows."
+  },
+  {
+   "fieldname": "tool_section",
+   "fieldtype": "Section Break",
+   "label": "Agent Tool Exposure"
+  },
+  {
+   "default": "0",
+   "description": "Let agents call this flow as a tool. Only eligible flows (published, typed input, no waiting steps) can be bound.",
+   "fieldname": "expose_as_tool",
+   "fieldtype": "Check",
+   "label": "Expose As Agent Tool"
+  },
+  {
+   "depends_on": "expose_as_tool",
+   "description": "Optional override; letters, digits, underscore, dash.",
+   "fieldname": "tool_name",
+   "fieldtype": "Data",
+   "label": "Tool Name"
+  },
+  {
+   "depends_on": "expose_as_tool",
+   "fieldname": "tool_description",
+   "fieldtype": "Small Text",
+   "label": "Tool Description"
+  },
+  {
+   "fieldname": "column_break_tool1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "depends_on": "expose_as_tool",
+   "fieldname": "tool_requires_approval",
+   "fieldtype": "Check",
+   "label": "Tool Requires Approval"
+  },
+  {
+   "depends_on": "expose_as_tool",
+   "description": "The Flow Version recorded when exposure was switched on.",
+   "fieldname": "exposed_version",
+   "fieldtype": "Int",
+   "label": "Exposed Version",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-08-24 00:00:00.000000",
+ "modified": "2026-11-27 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Flow Definition",

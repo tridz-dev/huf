@@ -14,6 +14,7 @@ import time
 
 import frappe
 
+from huf.ai.telegram_session.stored import _session_row_data, _stored_sid  # noqa: F401
 from huf.ai.telegram_web_access_paths import (
 	MARKER_KEY,
 	PRIVILEGED_ROLES,
@@ -246,6 +247,7 @@ def _revoke_current_session() -> None:
 	try:
 		sid = frappe.local.session.get("sid") or frappe.session.sid
 		if sid:
+			sid = _stored_sid(sid)  # the request holds the raw sid
 			frappe.db.delete("Sessions", {"sid": sid})
 			frappe.cache.hdel("session", sid)
 			frappe.db.commit()
@@ -523,7 +525,7 @@ def revoke_binding_sessions(
 	sids = []
 	for sid, raw in rows:
 		try:
-			data = frappe.safe_eval(raw or "{}")  # Frappe stores str(data) (a Python repr, not JSON)
+			data = _session_row_data(raw)
 		except Exception:
 			continue
 		m = data.get(MARKER_KEY) if isinstance(data, dict) else None

@@ -2,7 +2,9 @@
 Knowledge Backend Abstraction
 
 This module provides a unified interface for knowledge storage backends.
-Supported: SQLite FTS (keyword search), SQLite Vec (vector search), SQLite Hybrid (RRF), ChromaDB (vector search), PGVector (vector search), Zvec (vector search), Pinecone (vector search)
+Built-in backends (keys of ``_BUILTIN_BACKENDS``): sqlite_fts (keyword), sqlite_vec and sqlite_hybrid (RRF),
+chroma, pgvector, zvec, weaviate, faiss, pinecone, qdrant, elasticsearch and opensearch (vector). The redis backend is registered in
+``huf/hooks.py`` (``huf_knowledge_backends``), not in ``_BUILTIN_BACKENDS``.
 
 """
 
@@ -13,6 +15,16 @@ from typing import Any
 
 import frappe
 from frappe import _
+
+from huf.ai.knowledge.filters import (  # noqa: F401  (re-exported for backends)
+	LEGACY_EQUALITY,
+	FilterCapabilities,
+	FilterSpec,
+	InvalidFilterError,
+	UnsupportedFilterError,
+	check_supported,
+	combine_scope,
+)
 
 # Built-in backend registry. Hooked backends are merged on top per request.
 _BUILTIN_BACKENDS = {
@@ -25,13 +37,49 @@ _BUILTIN_BACKENDS = {
 	"weaviate": "huf.ai.knowledge.backends.weaviate_backend.WeaviateBackend",
 	"faiss": "huf.ai.knowledge.backends.faiss_backend.FaissBackend",
 	"pinecone": "huf.ai.knowledge.backends.pinecone_backend.PineconeBackend",
+	"qdrant": "huf.ai.knowledge.backends.qdrant_backend.QdrantBackend",
+	"elasticsearch": "huf.ai.knowledge.backends.elasticsearch_backend.ElasticsearchBackend",
+	"opensearch": "huf.ai.knowledge.backends.opensearch_backend.OpenSearchBackend",
+	"external_http": "huf.ai.knowledge.backends.external_http_backend.ExternalHTTPBackend",
+	"external_mcp": "huf.ai.knowledge.backends.external_mcp_backend.ExternalMCPBackend",
 }
+
+# What each built-in backend's ``ChunkResult.score`` means (see ``ai/knowledge/scoring.py``).
+# Hooked backends declare a ``score_kind`` class attribute instead.
+BUILTIN_SCORE_KINDS = {
+	"sqlite_fts": "bm25",
+	"sqlite_vec": "distance",
+	"sqlite_hybrid": "rrf",
+	"chroma": "cosine",
+	"pgvector": "cosine",
+	"zvec": "cosine",
+	"weaviate": "cosine",
+	"faiss": "distance",
+	"pinecone": "cosine",
+	"qdrant": "cosine",
+}
+
+
+def score_kind_for(knowledge_type: str | None, config: dict[str, Any] | None = None, backend_class=None) -> str:
+	"""Score kind of results from ``knowledge_type``; ``unknown`` when it cannot be established."""
+	config = config or {}
+	if knowledge_type == "pgvector" and (config.get("distance_metric") or "cosine") != "cosine":
+		return "unknown"
+	if knowledge_type == "zvec":
+		metric = (config.get("zvec_metric_type") or "cosine").lower()
+		return {"cosine": "cosine", "l2": "distance"}.get(metric, "unknown")
+	if knowledge_type in BUILTIN_SCORE_KINDS:
+		return BUILTIN_SCORE_KINDS[knowledge_type]
+	declared = getattr(backend_class, "score_kind", None)
+	return declared if isinstance(declared, str) and declared else "unknown"
+
 
 _SAFE_FILTER_KEY = re.compile(r"^[A-Za-z0-9_]+$")
 
 
 def validate_filter_key(key: str) -> str:
 	"""Validate metadata filter keys before they are interpolated into SQL JSON paths."""
+	key = key if isinstance(key, str) else None
 	if not _SAFE_FILTER_KEY.match(key or ""):
 		raise ValueError(f"Invalid filter key: {key!r}")
 	return key
@@ -48,6 +96,15 @@ class ChunkResult:
 	source: str | None = None
 	metadata: dict[str, Any] | None = None
 	ref: str | None = None  # record/URL reference for citations
+	score_kind: str | None = None  # cosine|distance|bm25|rrf|rerank|unknown (see scoring.py)
+	norm_score: float | None = None  # 0..1, comparable across kinds (None = not comparable)
+
+
+class BackendNotInitializedError(RuntimeError):
+	"""A backend was used before ``initialize()``."""
+
+	def __init__(self):
+		super().__init__("Backend not initialized. Call initialize() first.")
 
 
 class KnowledgeBackend(ABC):
@@ -78,10 +135,63 @@ class KnowledgeBackend(ABC):
 		"""Clear all chunks from the backend."""
 		pass
 
+	def destroy(self) -> None:
+		"""Remove the source's index entirely (chunk text and vectors).
+
+		Default: clear the backend's data. Local-file backends delete their files or
+		directory; external stores drop only this source's collection/namespace/rows.
+		"""
+		self.clear()
+
 	@abstractmethod
 	def get_stats(self) -> dict[str, Any]:
 		"""Get backend statistics (chunk count, size, etc.)."""
 		pass
+
+	def filter_capabilities(self) -> FilterCapabilities:
+		"""Advertise which metadata filters this backend honours.
+
+		Default is the legacy contract: flat equality only. Override to widen
+		(or return ``NO_FILTERS`` when filters are ignored).
+		"""
+		return LEGACY_EQUALITY
+
+	def supports_filters(self) -> bool:
+		return self.filter_capabilities().supports_filters
+
+	def supports_hybrid_search(self) -> bool:
+		return False
+
+	def search_with_filter(
+		self,
+		query: str,
+		top_k: int = 5,
+		spec: Any = None,
+		scope: Any = None,
+	) -> list[ChunkResult]:
+		"""Search with a typed filter and an optional mandatory ``scope``.
+
+		``scope`` (permission/tenant restrictions) is AND-ed with the user ``spec`` and
+		can never be widened by it. Filters the backend cannot honour raise
+		``UnsupportedFilterError``; they are never silently dropped. The default
+		implementation serves flat-equality combinations through ``search(filters=...)``.
+		"""
+		combined = combine_scope(scope, spec)
+		check_supported(combined, self.filter_capabilities(), type(self).__name__)
+		if not combined.is_flat_equality():
+			raise UnsupportedFilterError(f"{type(self).__name__} only supports flat equality filters")
+		return self.search(query, top_k=top_k, filters=combined.to_flat_dict() or None)
+
+	def get_chunks(
+		self, input_id: str, start: int = 0, limit: int = 20
+	) -> tuple[list[ChunkResult], int] | None:
+		"""List the stored chunks of one input, in document order.
+
+		Returns ``(page, total)`` (``ChunkResult.metadata["chunk_index"]`` is the
+		position), or ``None`` when the backend cannot list chunks. Optional:
+		backends that do not override this are reported as "preview unavailable".
+		"""
+		return None
 
 	@classmethod
 	def get_advanced_config_schema(cls) -> list[dict[str, Any]]:

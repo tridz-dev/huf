@@ -1,7 +1,9 @@
 [pre_model_sync]
 # Patches added in this section will be executed before doctypes are migrated
 # Read docs to understand patches: https://frappeframework.com/docs/v14/user/en/database-migrations
+huf.patches.v1.rename_flow_run_to_agent_flow_run
 huf.patches.v1.migrate_provider_brand
+huf.patches.v1.dedupe_flow_member_state
 
 [post_model_sync]
 # Patches added in this section will be executed after doctypes are migrated
@@ -40,3 +42,17 @@ huf.patches.v1.gate_existing_mcp_write_tools
 huf.patches.v1.refresh_model_catalogue
 
 huf.patches.v1.rewrite_moved_module_paths
+huf.patches.v1.gateway_event_unique_provider_id
+huf.patches.v1.add_agent_flow_run_status_resume_index
+huf.patches.v1.flow_owner_app_empty
+huf.patches.v1.add_trace_ids_indexes
+huf.patches.v1.backfill_execution_profile_tier
+huf.patches.v1.backfill_flow_versions
+huf.patches.v1.backfill_agent_procedure_binding_target_type
+huf.patches.v1.add_comment_node_id_field
+huf.patches.v1.add_huf_reviewer_role
+huf.patches.v1.backfill_knowledge_pipeline_version
+huf.patches.v1.backfill_huf_plugin_rows
+huf.patches.v1.wrap_runner_token_verifiers
+huf.patches.v1.knowledge_source_move_secrets
+huf.patches.v1.knowledge_source_scrub_error_log

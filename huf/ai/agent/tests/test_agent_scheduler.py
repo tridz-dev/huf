@@ -39,9 +39,10 @@ class TestAgentSchedulerPreClaim(unittest.TestCase):
 			"execution_mode": "Batch",
 		}
 
+	@patch("huf.ai.agent.scheduler.enqueue_job")
 	@patch("huf.ai.agent.scheduler.frappe")
 	@patch("huf.ai.agent.scheduler.automation_runtime_is_new")
-	def test_enqueues_when_pre_claim_wins(self, mock_automation_runtime_is_new, mock_frappe):
+	def test_enqueues_when_pre_claim_wins(self, mock_automation_runtime_is_new, mock_frappe, mock_enqueue):
 		"""A tick that wins the conditional-UPDATE claim (rowcount == 1) enqueues execute_scheduled_agent."""
 		mock_automation_runtime_is_new.return_value = False
 		mock_frappe.session.user = "Administrator"
@@ -53,9 +54,10 @@ class TestAgentSchedulerPreClaim(unittest.TestCase):
 
 		run_scheduled_agents()
 
-		mock_frappe.enqueue.assert_called_once()
-		call_kwargs = mock_frappe.enqueue.call_args
-		self.assertEqual(call_kwargs[0][0], "huf.ai.agent.scheduler.execute_scheduled_agent")
+		mock_enqueue.assert_called_once()
+		call_kwargs = mock_enqueue.call_args
+		self.assertEqual(call_kwargs[0][0], "automation")
+		self.assertEqual(call_kwargs[0][1], "huf.ai.agent.scheduler.execute_scheduled_agent")
 		self.assertEqual(call_kwargs[1]["agent_trigger"], "trigger-batch-001")
 
 	@patch("huf.ai.agent.scheduler.frappe")

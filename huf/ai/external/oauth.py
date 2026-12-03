@@ -41,6 +41,19 @@ def build_metadata(base: str, scopes: list[str] | None = None) -> dict:
 	return doc
 
 
+_PUBLIC_METADATA_KEYS = frozenset(
+	{"resource", "authorization_servers", "bearer_methods_supported", "resource_name", "scopes_supported"}
+)
+
+
+def _verify_public_metadata(doc: dict) -> dict:
+	"""The unauthenticated answer may carry only the documented public keys."""
+	extra = set(doc) - _PUBLIC_METADATA_KEYS
+	if extra:
+		frappe.throw(frappe._("Unexpected metadata keys."), frappe.PermissionError)
+	return doc
+
+
 def _configured_scopes() -> list[str]:
 	raw = frappe.get_cached_value("OAuth Settings", "OAuth Settings", "scopes_supported") or ""
 	return [line.strip() for line in raw.splitlines() if line.strip()]
@@ -51,7 +64,7 @@ def _configured_scopes() -> list[str]:
 def protected_resource() -> None:
 	"""Serve the gateway's protected-resource metadata as the whole response body."""
 	frappe.local.allow_cors = "*"
-	frappe.local.response.update(build_metadata(frappe.utils.get_url(), _configured_scopes()))
+	frappe.local.response.update(_verify_public_metadata(build_metadata(frappe.utils.get_url(), _configured_scopes())))
 
 
 def add_auth_challenge(response=None, request=None) -> None:

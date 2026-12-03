@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Play, History, Upload, Loader2, Save, CheckCircle2, Circle, Settings, CircleOff } from 'lucide-react';
+import { Play, History, Upload, Loader2, Save, CheckCircle2, Circle, Settings, CircleOff, Users, GitCompare } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Button } from './ui/button';
 import { useFlowContext } from '../contexts/FlowContext';
 import { FlowRunHistory } from './FlowRunHistory';
+import { FlowVersionHistoryDrawer } from './flow/versions/FlowVersionHistoryDrawer';
+import { FlowMembersPanel } from './flow/members/FlowMembersPanel';
 import { FlowRunViewer } from './FlowRunViewer';
 import { FlowSettingsModal } from './modals/FlowSettingsModal';
 import { ConvertToProcedureDialog } from './ConvertToProcedureDialog';
@@ -59,6 +61,8 @@ export function FlowsHeaderActions() {
     codePublishBlockedReason(activeFlow?.nodes ?? [], codeStatus);
   const [showHistory, setShowHistory] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showMembers, setShowMembers] = useState(false);
+  const [showVersions, setShowVersions] = useState(false);
   const [showConvert, setShowConvert] = useState(false);
   const [selectedRunId, setSelectedRunId] = useRunParam();
   useStepParam();
@@ -178,6 +182,14 @@ export function FlowsHeaderActions() {
             <History className="w-4 h-4" />
             <span className="hidden min-[1440px]:inline">Runs</span>
           </Button>
+          <Button variant="outline" size="sm" className={hit} data-testid="flow-versions-open" aria-label="Versions" title="Versions: every publish, compare and roll back" onClick={() => setShowVersions(true)} disabled={!activeFlow}>
+            <GitCompare className="w-4 h-4" />
+            <span className="hidden min-[1440px]:inline">Versions</span>
+          </Button>
+          <Button variant="outline" size="sm" className={hit} data-testid="flow-members-open" aria-label="People" title="People: who has gone through this flow" onClick={() => setShowMembers(true)} disabled={!activeFlow}>
+            <Users className="w-4 h-4" />
+            <span className="hidden min-[1440px]:inline">People</span>
+          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -243,6 +255,7 @@ export function FlowsHeaderActions() {
           hasSteps={(activeFlow?.nodes.length ?? 0) > 1}
           convertedProcedure={convertedProcedure}
           onOpenRuns={() => setShowHistory(true)}
+          onOpenMembers={() => setShowMembers(true)}
           onOpenSettings={() => setShowSettings(true)}
           onTidy={tidyLayout}
           onConvert={() => setShowConvert(true)}
@@ -262,7 +275,7 @@ export function FlowsHeaderActions() {
           steps={activeFlow.nodes}
           problems={issues.map((i) => ({ title: i.nodeLabel, message: i.message }))}
           publishing={header.isPublishing}
-          onConfirm={() => void header.confirmPublish()}
+          onConfirm={(note) => void header.confirmPublish(note)}
         />
       )}
       <UnpublishFlowDialog
@@ -274,6 +287,19 @@ export function FlowsHeaderActions() {
         onConfirm={() => void header.handleUnpublish()}
       />
 
+      {activeFlow && (
+        <FlowVersionHistoryDrawer
+          flowId={activeFlow.id}
+          open={showVersions}
+          onOpenChange={setShowVersions}
+          canManage={canManage}
+          onApplied={() => window.location.reload()}
+          stepName={(id) => activeFlow.nodes.find((n) => n.id === id)?.data.label}
+        />
+      )}
+      {activeFlow && (
+        <FlowMembersPanel flowId={activeFlow.id} open={showMembers} onOpenChange={setShowMembers} stepName={(id) => activeFlow.nodes.find((n) => n.id === id)?.data.label} />
+      )}
       {activeFlow && (
         <FlowRunHistory flowId={activeFlow.id} open={showHistory} onOpenChange={setShowHistory} onSelectRun={setSelectedRunId} onRunTest={() => { setShowHistory(false); void header.handleRun(); }} />
       )}

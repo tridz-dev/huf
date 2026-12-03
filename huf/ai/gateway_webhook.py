@@ -9,6 +9,7 @@ adapter package or required credentials are unavailable.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 import frappe
@@ -18,7 +19,10 @@ from frappe.rate_limiter import rate_limit
 from huf.ai.gateway_adapters import provider_hooks
 from huf.ai.gateway_adapters.provider_ids import provider_to_service_id
 from huf.ai.gateway_adapters.registered import get_adapter_class
+from huf.ai.gateway_core.webhook_helpers import adapter_unavailable_response, reply_status_values, untracked_status_hook
 from huf.ai.whatsapp.broadcast import status as broadcast_status
+from huf.ai.whatsapp.gateway_hooks import fire_hook
+from huf.ai.gateway_delivery.failed_status import _FAILED_STATUS_TTL, _record_failed_status  # noqa: F401
 
 EXEMPT_AUTH_ROUTES: frozenset[str] = frozenset(
 	{
@@ -224,7 +228,8 @@ def _inbound_request():
 		body=request.get_data(),
 		headers=dict(request.headers),
 		query=dict(request.args),
-		method=request.method,
+		method=request.method, url=request.url or "", path=request.path or "",
+		query_string=(request.query_string or b"").decode("utf-8", "replace"),
 	)
 
 
@@ -238,7 +243,9 @@ def _event_context(event) -> dict[str, Any]:
 		if isinstance(e, dict) and e.get("code") is not None
 	]
 	kind = getattr(event, "kind", "message")
+	unsupported = message.get("unsupported") if isinstance(message.get("unsupported"), dict) else {}
 	return {
+		"unsupported_type": str(unsupported.get("type") or ""),
 		"kind": kind if isinstance(kind, str) and kind else "message",
 		"original_message_id": str(raw.get("original_message_id") or ""),
 		"provider_error_codes": codes,
@@ -312,7 +319,7 @@ def _transient_error_types() -> tuple[type, ...]:
 # Errors worth a provider retry (Meta redelivers on non-2xx; ingest is deduped).
 # Everything else is deterministic: retrying the same payload cannot succeed.
 _TRANSIENT_ERRORS = _transient_error_types()
-_TEMPLATE_BAD_STATES = frozenset({"REJECTED", "PAUSED", "DISABLED"})
+from huf.ai.gateway_parts.gateway_webhook_templates import _TEMPLATE_BAD_STATES, _TEMPLATE_KIND_FIELDS, _template_update_text  # noqa: F401
 _GATEWAY_ERROR_MAX = 500
 
 
@@ -363,13 +370,6 @@ def _has_webhook_signals(gateway) -> bool:
 	return bool(hook()) if hook is not None else False
 
 
-def _record_failed_status(gateway_name: str, status: dict, provider: str | None = None) -> None:
-	"""Record a failed outbound delivery status through the provider's ``failed_status`` hook."""
-	hook = provider_hooks.get(provider, "failed_status")
-	if hook is not None:
-		hook(gateway_name, status)
-
-
 def _record_failed_status_whatsapp(gateway_name: str, status: dict) -> None:
 	"""A failed outbound delivery must be visible even when nothing is forwarded (direct mode)."""
 	try:
@@ -407,38 +407,31 @@ def _reply_status_wins(current: str, state: str) -> bool:
 	return _REPLY_STATUS_RANK.get(state, 0) >= _REPLY_STATUS_RANK.get(current, 0)
 
 
-def _update_reply_status(gateway_name: str, status: dict) -> None:
-	"""Mirror a Meta delivery status onto the Gateway Event that sent the reply. Never raises."""
+def _update_reply_status(gateway_name: str, status: dict) -> bool:
+	"""Mirror a Meta delivery status onto the Gateway Event that sent the reply; fires ``huf_gateway_delivery_status`` on a change. Never raises. True if a Gateway Event matched."""
+	payload = None
 	try:
 		state = str(status.get("status") or "").lower()
 		message_id = str(status.get("id") or "")
 		if state not in _REPLY_STATUSES or not message_id:
 			return
-		row = frappe.db.get_value(
-			"Gateway Event",
-			{"gateway": gateway_name, "reply_message_id": message_id},
-			["name", "reply_status"],
-			as_dict=True,
-		)
+		row = frappe.db.get_value("Gateway Event", {"gateway": gateway_name, "reply_message_id": message_id}, ["name", "reply_status", "delivery_error"], as_dict=True)
 		if not isinstance(row, dict):
 			return
 		current = row.get("reply_status") or ""
 		if not _reply_status_wins(current, state):
-			return  # out-of-order webhook: never regress delivered/read, never resurrect failed with sent
-		values: dict[str, Any] = {"reply_status": state}
-		if state == "failed":
-			from huf.ai.gateway_service import _redact_error_text
-
-			errors = status.get("errors") if isinstance(status.get("errors"), list) else []
-			first = errors[0] if errors and isinstance(errors[0], dict) else {}
-			code = first.get("code") or "unknown"
-			title = first.get("title") or first.get("message") or "no detail"
-			values["delivery_error"] = _redact_error_text(f"error {code}: {title}")[:_GATEWAY_ERROR_MAX]
-		elif current == "failed":
-			values["delivery_error"] = ""
+			return True  # out-of-order webhook: never regress delivered/read, never resurrect failed with sent
+		values, error_code, error_title = reply_status_values(status, state, current, row.get("delivery_error"), _GATEWAY_ERROR_MAX)
+		if values is None:
+			return True  # replay, or an identical failed replay
 		frappe.db.set_value("Gateway Event", row["name"], values, update_modified=False)
+		payload = {"gateway": gateway_name, "provider_message_id": message_id, "status": state,
+			"error_code": error_code, "error_title": error_title, "event_name": row["name"]}
 	except Exception:
 		pass
+	if payload is not None:
+		fire_hook("huf_gateway_delivery_status", **payload)
+	return payload is not None
 
 
 _LAST_EVENT_THROTTLE_SECONDS = 60
@@ -496,33 +489,15 @@ def _record_unknown_phone_ids(gateway_name: str, phone_ids) -> None:
 		_set_gateway_error(gateway_name, text, touch_event=True)
 
 
-_TEMPLATE_BAD_QUALITY = frozenset({"LOW", "RED"})
-_TEMPLATE_KIND_FIELDS = {
-	"quality": "message_template_quality_update",
-	"category": "template_category_update",
-}
+_LONG_DIGITS = re.compile(r"\d{7,}")
 
 
-def _template_update_text(update: dict, name: str) -> str | None:
-	"""Operator-facing note for an update that needs attention, else None."""
-	kind = update.get("kind") or ("quality" if "new_quality_score" in update else "category" if "new_category" in update else "status")
-	if kind == "quality":
-		score = str(update.get("new_quality_score") or "").upper()
-		if score not in _TEMPLATE_BAD_QUALITY:
-			return None
-		previous = str(update.get("previous_quality_score") or "").upper()
-		return f"Fallback template {name} quality dropped to {score}" + (f" (was {previous})" if previous else "")
-	if kind == "category":
-		new = str(update.get("new_category") or "").upper()
-		if not new:
-			return None
-		previous = str(update.get("previous_category") or "").upper()
-		return f"Fallback template {name} category changed to {new}" + (f" (was {previous})" if previous else "")
-	state = str(update.get("event") or update.get("status") or "").upper()
-	if state not in _TEMPLATE_BAD_STATES:
-		return None
-	reason = str(update.get("reason") or "").strip()
-	return f"Fallback template {name} is {state}" + (f" ({reason})" if reason and reason != "NONE" else "")
+def _masked_error_text(exc: BaseException) -> str:
+	"""Exception text safe for a log line: credentials redacted, long digit runs (phone numbers) cut to the last four."""
+	from huf.ai.gateway_core.redaction import _redact_error_text
+
+	text = re.sub(r"(?i)(access_token|token|secret)=\S+", r"\1=[redacted]", _redact_error_text(str(exc)))
+	return _LONG_DIGITS.sub(lambda m: f"***{m.group(0)[-4:]}", text)[:300]
 
 
 def _warn(text: str) -> None:
@@ -698,6 +673,10 @@ def _handle_batched_payload(gateway, adapter, request) -> dict:
 		if ingested >= MAX_INGEST_PER_REQUEST:
 			cap_hit_at = index
 			break
+		from huf.ai.whatsapp import inbound_detail
+
+		# the full values go to the system of record BEFORE any scrubbed copy is stored; outside the ingest savepoint
+		stored_raw, full_message, detail_name = inbound_detail.persist_before_scrub(gateway.name, event)
 		_savepoint("gw_ingest")
 		try:
 			result = ingest_gateway_event(
@@ -705,7 +684,7 @@ def _handle_batched_payload(gateway, adapter, request) -> dict:
 				event.provider_event_id,
 				_event_context(event),
 				verified_sender=True,
-				raw_payload=dict(event.raw_payload),
+				raw_payload=stored_raw,
 			)
 		except Exception as exc:
 			frappe.log_error(frappe.get_traceback(), "WhatsApp gateway ingest failed")
@@ -717,11 +696,17 @@ def _handle_batched_payload(gateway, adapter, request) -> dict:
 				dead_lettered += _dead_letter(gateway.name, event, exc)  # ... but never lose the message
 			continue
 		results.append(result)
+		inbound_detail.link_event(detail_name, result.get("event_name"))
 		if result.get("duplicate"):
 			duplicates += 1
 			continue
 		ingested += 1
 		touch_last_event(gateway)
+		change = (event.raw_payload or {}).get("identity_change")
+		if change:
+			from huf.ai.whatsapp.support import sender_identity
+
+			sender_identity.emit_change(gateway.name, change)  # masked ids only (G4)
 		if result.get("status") in ("Rejected", "Recorded"):
 			continue  # rejected or record-only (reaction/edit/revoke/system/unknown/unsupported): not mirrored
 		try:  # best-effort mirror into frappe_whatsapp (A4)
@@ -733,14 +718,15 @@ def _handle_batched_payload(gateway, adapter, request) -> dict:
 						f"WhatsApp gateway {gateway.name}: no WhatsApp Account linked; "
 						"inbound messages are not mirrored into frappe_whatsapp"
 					)
-			message = (event.raw_payload or {}).get("message")
+			message = full_message or (stored_raw or {}).get("message")  # the mirror shows the real content
 			payload_phone_id = str(((event.raw_payload or {}).get("metadata") or {}).get("phone_number_id") or "")
 			if (
 				account_name
 				and isinstance(message, dict)
 				and bridge.account_matches_phone_id(account_name, payload_phone_id)
 			):
-				bridge.record_incoming(account_name, message, getattr(event, "display_name", "") or None)
+				mirrored = bridge.record_incoming(account_name, message, getattr(event, "display_name", "") or None)
+				inbound_detail.link_event(detail_name, whatsapp_message=mirrored)
 		except Exception:
 			frappe.log_error(frappe.get_traceback(), "WhatsApp record_incoming failed")
 
@@ -771,8 +757,9 @@ def _handle_batched_payload(gateway, adapter, request) -> dict:
 	account_applied = forwarded = 0
 	if not deferred:
 		for status in parsed.statuses:
-			_update_reply_status(gateway.name, status)
-			broadcast_status.apply_from_webhook(status, gateway.name)
+			handled = _update_reply_status(gateway.name, status)
+			if not (broadcast_status.apply_from_webhook(status, gateway.name) or handled):
+				untracked_status_hook(gateway.name, status, _reply_status_wins, fire_hook)
 			if str(status.get("status") or "").lower() == "failed":
 				_record_failed_status(gateway.name, status, getattr(gateway, "provider", None))
 		routed_updates = [update for update in parsed.template_updates if _record_template_update(update, gateway.name)]
@@ -791,8 +778,11 @@ def _handle_batched_payload(gateway, adapter, request) -> dict:
 			try:
 				if bridge.forward_status(change):
 					forwarded += 1
-			except Exception:
-				pass  # best effort, never fail the ack
+			except Exception as exc:  # best effort, never fail the ack, but never hide it either
+				_warn(
+					f"WhatsApp gateway {gateway.name}: forwarding a {change.get('field')} change to frappe_whatsapp "
+					f"failed: {type(exc).__name__}: {_masked_error_text(exc)}"
+				)
 
 	if first_transient is not None:
 		raise first_transient
@@ -857,7 +847,10 @@ def handle_gateway_webhook() -> dict | None:
 		frappe.local.response.http_status_code = 413
 		return {"success": False, "error": "Payload too large"}
 
-	adapter = get_gateway_adapter(gateway)
+	try:
+		adapter = get_gateway_adapter(gateway)
+	except (frappe.ValidationError, ValueError):
+		return adapter_unavailable_response(frappe)  # missing credentials: answer 403/200, never 5xx (provider would retry forever)
 	request = _inbound_request()
 	if len(getattr(request, "body", b"") or b"") > MAX_BODY_BYTES:
 		frappe.local.response.http_status_code = 413
@@ -901,13 +894,17 @@ def handle_gateway_webhook() -> dict | None:
 
 	event = adapter.normalize_inbound(request)
 	frappe.local.gateway_response_override = None  # never inherit a stale override
+	from huf.ai.whatsapp import inbound_detail
+
+	stored_raw, _full, detail_name = inbound_detail.persist_before_scrub(gateway.name, event)
 	result = ingest_gateway_event(
 		gateway.name,
 		event.provider_event_id,
 		_event_context(event),
 		verified_sender=True,
-		raw_payload=dict(event.raw_payload),
+		raw_payload=stored_raw,
 	)
+	inbound_detail.link_event(detail_name, result.get("event_name"))
 	response = finish_response(frappe, gateway, event, result)
 	if response is not None:
 		return response

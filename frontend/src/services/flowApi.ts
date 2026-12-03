@@ -50,14 +50,15 @@ export interface BackendFlowGraph {
     /** One node id, or (when the graph starts from one or more triggers) an array of trigger node ids. */
     entry: string | string[];
     nodes: BackendNode[];
+    error_handler?: { next: string }; // optional flow-level handler: run once after a failure no step routed
     contract: BackendContract;
 }
 
 export type BackendNodeType =
     | 'trigger.webhook' | 'trigger.schedule' | 'trigger.doc-event' | 'trigger.unset' | 'trigger.gateway' | 'trigger.whatsapp' | 'trigger.telegram'
-    | 'agent.run' | 'tool.call' | 'router.llm' | 'router.decision' | 'human.approval'
+    | 'agent.run' | 'tool.call' | 'router.llm' | 'router.decision' | 'member.set' | 'wait' | 'human.approval'
     | 'condition' | 'transform' | 'foreach' | 'validate' | 'output'
-    | 'state.get' | 'state.set' | 'state.delete' | 'doc.create' | 'code.run';
+    | 'state.get' | 'state.set' | 'state.delete' | 'doc.create' | 'code.run' | 'stop' | 'doc.get' | 'doc.update' | 'flow.call' | 'send.message' | 'split' | 'parallel';
 
 export interface BackendNode {
     id: string;
@@ -125,7 +126,7 @@ export interface FlowRunSummary extends RunStoryFields {
     flow_version: number;
     mode: string;
     run_mode?: 'Real' | 'Test';
-    status: 'Queued' | 'Running' | 'Waiting Approval' | 'Waiting User' | 'Waiting Code' | 'Success' | 'Failed';
+    status: 'Queued' | 'Running' | 'Waiting Approval' | 'Waiting User' | 'Waiting Code' | 'Waiting Timer' | 'Cancelled' | 'Success' | 'Failed';
     current_node_id: string;
     hop_count: number;
     trigger_type: string;
@@ -309,9 +310,9 @@ export async function getTriggerDoctypeInfo(doctype: string): Promise<{ doctype:
 }
 
 /** Publish a flow (status Active): its triggers start firing. */
-export async function publishFlow(flowId: string): Promise<{ flow_id: string; status: string }> {
+export async function publishFlow(flowId: string, note?: string): Promise<{ flow_id: string; status: string }> {
     try {
-        const result = await call.post('huf.ai.flow.api.publish_flow', { flow_id: flowId });
+        const result = await call.post('huf.ai.flow.api.publish_flow', note ? { flow_id: flowId, note } : { flow_id: flowId });
         return result.message as { flow_id: string; status: string };
     } catch (error) {
         handleFrappeError(error, `Error publishing flow ${flowId}`);
