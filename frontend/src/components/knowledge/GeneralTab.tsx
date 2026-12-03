@@ -1,6 +1,8 @@
 import { FormField, FormItem, FormLabel, FormControl, FormDescription, FormMessage } from '@/components/ui/form';
+import { EmbeddingSizeField } from './create/EmbeddingSizeField';
+import { ClearableNumberInput } from './form/ClearableNumberInput';
+import { IngestionDecisionCard } from './IngestionDecisionCard';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Combobox } from '@/components/ui/combobox';
@@ -9,14 +11,13 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { ChevronDown } from 'lucide-react';
 import { UseFormReturn } from 'react-hook-form';
-import { useMemo, useState, useEffect } from 'react';
-import { db } from '@/lib/frappe-sdk';
+import { useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { knowledgeTypes, knowledgeScopes, knowledgeTypePresets, chromaModes, isVectorKnowledgeType } from '@/data/knowledge';
 import type { KnowledgeTypePresetId } from '@/data/knowledge';
 import { linkRoutes } from '@/lib/link-routes';
 import type { KnowledgeSourceFormValues } from './types';
-import { AdvancedConfigFields } from './AdvancedConfigFields';
+import { AdvancedConfigFields } from './form/AdvancedConfigFields';
 
 interface ProviderOption {
   name: string;
@@ -25,7 +26,6 @@ interface ProviderOption {
 
 interface GeneralTabProps {
   form: UseFormReturn<KnowledgeSourceFormValues>;
-  isNew: boolean;
   providers?: ProviderOption[];
 }
 
@@ -41,11 +41,10 @@ function presetIdForKnowledgeType(knowledgeType: string | undefined): KnowledgeT
   return preset ? preset.id : 'custom';
 }
 
-export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
+export function GeneralTab({ form, providers = [] }: GeneralTabProps) {
   const watchKnowledgeType = form.watch('knowledge_type');
   const watchChromaMode = form.watch('chroma_mode');
   const watchPGVectorConnectionMode = form.watch('pgvector_connection_mode');
-  const [policyOptions, setPolicyOptions] = useState<Array<{ value: string; label: string }>>([]);
 
   const [presetId, setPresetId] = useState<KnowledgeTypePresetId>(() =>
     presetIdForKnowledgeType(form.getValues('knowledge_type')),
@@ -55,25 +54,6 @@ export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
     () => providers.map((p) => ({ value: p.name, label: p.provider_name || p.name })),
     [providers],
   );
-
-  // Load available Decision Policies on mount
-  useEffect(() => {
-    db.getDocList('Decision Policy', {
-      fields: ['name'],
-      limit: 500,
-    })
-      .then((policies: Array<{ name: string }>) => {
-        setPolicyOptions(
-          policies.map((p) => ({
-            value: p.name,
-            label: p.name,
-          }))
-        );
-      })
-      .catch((error: Error) => {
-        console.error('Error loading policies:', error);
-      });
-  }, []);
 
   const handlePresetChange = (id: KnowledgeTypePresetId) => {
     setPresetId(id);
@@ -94,46 +74,10 @@ export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <CardTitle>Details</CardTitle>
-          <CardDescription>Name and description for this knowledge source</CardDescription>
+          <CardTitle>Who can use it</CardTitle>
+          <CardDescription>Choose which agents can search this source</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-6">
-          {isNew && (
-            <FormField
-              control={form.control}
-              name="source_name"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Name</FormLabel>
-                  <FormControl>
-                    <Input placeholder="e.g. Product documentation" {...field} />
-                  </FormControl>
-                  <FormDescription>A friendly title for this knowledge source, shown throughout the app</FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          )}
-
-          <FormField
-            control={form.control}
-            name="description"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Description</FormLabel>
-                <FormControl>
-                  <Textarea
-                    placeholder="What this knowledge source contains"
-                    className="min-h-[80px] resize-y"
-                    {...field}
-                  />
-                </FormControl>
-                <FormDescription>Human-readable description of the knowledge source</FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-
           <FormField
             control={form.control}
             name="scope"
@@ -164,90 +108,7 @@ export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Knowledge Ingestion Decision</CardTitle>
-          <CardDescription>Tag and filter chunks during ingestion using a Decision Policy</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-6 sm:grid-cols-2">
-          <FormField
-            control={form.control}
-            name="ingestion_decision_policy"
-            render={({ field }) => (
-              <FormItem className="sm:col-span-2">
-                <FormLabel>Decision Policy</FormLabel>
-                <FormControl>
-                  <Combobox
-                    options={policyOptions}
-                    value={field.value ?? ''}
-                    onValueChange={field.onChange}
-                    placeholder="Select a policy..."
-                    searchPlaceholder="Search policies..."
-                    emptyText="No policies found."
-                  />
-                </FormControl>
-                <FormDescription>
-                  Decision Policy used to evaluate and tag chunks during ingestion. Leave empty to disable decision-based tagging.
-                </FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-
-          {form.watch('ingestion_decision_policy') && (
-            <>
-              <FormField
-                control={form.control}
-                name="ingestion_decision_mode"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Decision Mode</FormLabel>
-                    <Select onValueChange={field.onChange} value={field.value || 'Off'}>
-                      <FormControl>
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select mode" />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        <SelectItem value="Off">Off</SelectItem>
-                        <SelectItem value="Shadow">Shadow</SelectItem>
-                        <SelectItem value="Enforce">Enforce</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <FormDescription>
-                      Off: no evaluation. Shadow: log only, no tags. Enforce: evaluate and tag chunks.
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              {form.watch('ingestion_decision_mode') === 'Enforce' && (
-                <FormField
-                  control={form.control}
-                  name="ingestion_tag_field"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Tag Field</FormLabel>
-                      <FormControl>
-                        <Input
-                          placeholder="e.g. decision_classification"
-                          {...field}
-                          value={field.value ?? ''}
-                        />
-                      </FormControl>
-                      <FormDescription>
-                        Metadata field name where decision tags are stored in chunk metadata.
-                      </FormDescription>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              )}
-            </>
-          )}
-        </CardContent>
-      </Card>
+      <IngestionDecisionCard form={form} />
 
       <Card>
         <CardHeader>
@@ -258,7 +119,7 @@ export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
           <RadioGroup
             value={presetId}
             onValueChange={(value) => handlePresetChange(value as KnowledgeTypePresetId)}
-            className="grid gap-3 sm:grid-cols-3"
+            className="grid grid-cols-1 gap-3"
           >
             {knowledgeTypePresets.map((preset) => (
               <label
@@ -341,19 +202,15 @@ export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
                 <FormItem>
                   <FormLabel>Vector dimension</FormLabel>
                   <FormControl>
-                    <Input
-                      type="number"
-                      placeholder="1536"
-                      {...field}
-                      value={field.value ?? 1536}
-                      onChange={(e) => field.onChange(e.target.value ? Number(e.target.value) : undefined)}
-                    />
+                    <ClearableNumberInput ref={field.ref} onBlur={field.onBlur} name={field.name} placeholder="1536" value={field.value} onChange={field.onChange} />
                   </FormControl>
                   <FormDescription>Must match the embedding model output dimensionality</FormDescription>
                   <FormMessage />
                 </FormItem>
               )}
             />
+
+            <div className="sm:col-span-2"><EmbeddingSizeField /></div>
 
             <FormField
               control={form.control}
@@ -442,13 +299,7 @@ export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
                     <FormItem>
                       <FormLabel>Chroma port</FormLabel>
                       <FormControl>
-                        <Input
-                          type="number"
-                          placeholder="8000"
-                          {...field}
-                          value={field.value ?? 8000}
-                          onChange={(e) => field.onChange(e.target.value ? Number(e.target.value) : undefined)}
-                        />
+                        <ClearableNumberInput ref={field.ref} onBlur={field.onBlur} name={field.name} placeholder="8000" value={field.value} onChange={field.onChange} />
                       </FormControl>
                       <FormDescription>Port of the Chroma server</FormDescription>
                       <FormMessage />
@@ -594,13 +445,7 @@ export function GeneralTab({ form, isNew, providers = [] }: GeneralTabProps) {
                     <FormItem>
                       <FormLabel>Port</FormLabel>
                       <FormControl>
-                        <Input
-                          type="number"
-                          placeholder="5432"
-                          {...field}
-                          value={field.value ?? 5432}
-                          onChange={(e) => field.onChange(e.target.value ? Number(e.target.value) : undefined)}
-                        />
+                        <ClearableNumberInput ref={field.ref} onBlur={field.onBlur} name={field.name} placeholder="5432" value={field.value} onChange={field.onChange} />
                       </FormControl>
                       <FormMessage />
                     </FormItem>

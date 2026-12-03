@@ -1,10 +1,11 @@
+import { Label } from '@/components/ui/label';
 import { useMemo, useState, useEffect } from 'react';
 import { Input } from '@/components/ui/input';
 import { Combobox } from '@/components/ui/combobox';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Info } from 'lucide-react';
 import { db } from '@/lib/frappe-sdk';
-import type { BindingStats } from '@/services/decisionApi';
+import type { BindingStats } from '@/services/decision/decisionApi';
 
 /**
  * Agent Decision Binding row from child table
@@ -108,10 +109,6 @@ export function DecisionBindingControl({
       });
   }, []);
 
-  if (disabled) {
-    return null;
-  }
-
   const isAdviseApplicable = ADVISE_SURFACES.has(surface);
   const modeOptions = isAdviseApplicable
     ? ['Off', 'Shadow', 'Advise', 'Enforce']
@@ -139,6 +136,10 @@ export function DecisionBindingControl({
     }
     return parts.length > 0 ? parts.join(', ') : null;
   }, [stats, value?.mode]);
+
+  if (disabled) {
+    return null;
+  }
 
   const handleModeChange = (newMode: string) => {
     if (!value) {
@@ -210,7 +211,7 @@ export function DecisionBindingControl({
 
       <div className="space-y-2 pl-0">
         <div className="grid gap-2">
-          <label className="text-sm font-medium">Policy</label>
+          <Label className="text-sm font-medium">Policy</Label>
           <Combobox
             options={policyOptions}
             value={value?.policy || ''}
@@ -225,7 +226,7 @@ export function DecisionBindingControl({
         </div>
 
         <div className="grid gap-2">
-          <label className="text-sm font-medium">Mode</label>
+          <Label className="text-sm font-medium">Mode</Label>
           <div className="flex gap-2">
             {modeOptions.map((mode) => (
               <TooltipProvider key={mode}>
@@ -259,10 +260,10 @@ export function DecisionBindingControl({
 
         {value?.mode !== 'Off' && (
           <div className="grid gap-2">
-            <label className="text-sm font-medium">
+            <Label className="text-sm font-medium">
               Latency Budget (ms)
               <span className="font-normal text-muted-foreground ml-1">(optional override)</span>
-            </label>
+            </Label>
             <Input
               type="number"
               value={value?.latency_budget_ms ?? ''}

@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Plus, Sparkles, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -12,26 +13,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import type { AgentSkillRow } from '@/types/skill.types';
-import { DecisionBindingControl, type AgentDecisionBindingRow } from '@/components/decision/DecisionBindingControl';
 
 interface SkillsTabProps {
   skills: AgentSkillRow[];
   skillOptions: { value: string; label: string; subtitle?: string }[];
   onChange: (skills: AgentSkillRow[]) => void;
-  decisionBinding?: AgentDecisionBindingRow;
-  onDecisionBindingChange?: (binding: AgentDecisionBindingRow | undefined) => void;
 }
 
-export function SkillsTab({
-  skills,
-  skillOptions,
-  onChange,
-  decisionBinding,
-  onDecisionBindingChange,
-}: SkillsTabProps) {
+export function SkillsTab({ skills, skillOptions, onChange }: SkillsTabProps) {
   const [selectedSkill, setSelectedSkill] = useState('');
+  const [pickerOpen, setPickerOpen] = useState(false);
   const comboboxRef = useRef<HTMLDivElement>(null);
+  const { canCreate } = useResourceAccess('skill');
 
   const handleAdd = () => {
     if (!selectedSkill || skills.some((s) => s.skill === selectedSkill)) return;
@@ -69,6 +64,14 @@ export function SkillsTab({
             </CardTitle>
             <CardDescription>Reusable capability bundles attached to this agent</CardDescription>
           </div>
+          {canCreate && (
+            <Button asChild size="sm" variant="outline">
+              <Link to="/skills/new">
+                <Plus className="w-4 h-4 mr-2" />
+                New skill
+              </Link>
+            </Button>
+          )}
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -81,6 +84,8 @@ export function SkillsTab({
               placeholder="Select a skill..."
               searchPlaceholder="Search skills..."
               emptyText="No skills found"
+              open={pickerOpen}
+              onOpenChange={setPickerOpen}
             />
           </div>
           <Button type="button" size="sm" variant="outline" onClick={handleAdd} disabled={!selectedSkill}>
@@ -97,7 +102,10 @@ export function SkillsTab({
             </p>
             <div className="flex items-center justify-center gap-2 flex-wrap">
               <Button
-                onClick={() => comboboxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })}
+                onClick={() => {
+                  comboboxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                  setPickerOpen(true);
+                }}
                 variant="outline"
                 type="button"
               >
@@ -167,14 +175,6 @@ export function SkillsTab({
               </div>
             ))}
           </div>
-        )}
-
-        {onDecisionBindingChange && (
-          <DecisionBindingControl
-            surface="Skill Selection"
-            value={decisionBinding}
-            onChange={onDecisionBindingChange}
-          />
         )}
       </CardContent>
     </Card>
