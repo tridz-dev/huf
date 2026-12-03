@@ -35,6 +35,7 @@
     --ink-soft:   #2A2F36;
     --steel:      #6E6E73;
     --steel-soft: #98989D;
+    --steel-soft-ink: #6F6F75; /* AA text step of steel-soft (4.5:1+) */
     --line:       #ECECF0;
     --line-marketing: #ECECF0;
     --line-dark:  #343A42;
@@ -226,6 +227,7 @@
     --ink-soft:   #2A2F36;
     --steel:      #5A636F;
     --steel-soft: #8A929C;
+    --steel-soft-ink: #5A636F; /* AA text step of steel-soft (4.5:1+) */
     --line:       #DEE1D9;
     --line-marketing: #C7CCC0;
     --line-dark:  #343A42;
@@ -261,6 +263,7 @@
     --ink-soft:   #D1D1D6;
     --steel:      #98989D;
     --steel-soft: #636366;
+    --steel-soft-ink: #8E8E93; /* AA text step of steel-soft (4.5:1+) */
     --line:       #38383A;
     --line-marketing: #38383A;
     --line-dark:  #545458;
@@ -274,7 +277,7 @@
        (destructive/good buttons), not foreground-on-page-background — in
        dark mode var(--paper) resolves to black, which would be invisible on
        a red/orange fill. */
-    --destructive-foreground: #FFFFFF;
+    --destructive-foreground: #1D1D1F; /* was #FFFFFF: 3.4:1 on #FF453A; dark text is 4.9:1 */
     --warning:      #FFB020;
     --warning-tint: #3A2E0A;
     /* Fixed dark text, not var(--paper): light theme's --warning (#8A5A00)
@@ -296,16 +299,17 @@
     --panel:      #FFFCF3;
     --ink:        #1C1608;
     --ink-soft:   #3D3520;
-    --steel:      #8A7A4A;
+    --steel:      #6B5E32; /* was #8A7A4A (3.4:1); 5.2:1 on --paper-deep */
     --steel-soft: #B3A278;
+    --steel-soft-ink: #5C5C61; /* AA text step of steel-soft (4.5:1+) */
     --line:       #F0DFA8;
     --line-marketing: #E8D9A8;
     --line-dark:  #5A4F32;
     --signal:     #FF5A1F;
-    --signal-ink: #D6440F;
-    --good:       #2E9A4E;
+    --signal-ink: #B83A0A; /* was #D6440F (3.6:1); 4.65:1 on --paper-deep */
+    --good:       #1A6F33; /* was #2E9A4E (3.3:1) */
     --destructive-tint: #FFF0E6;
-    --destructive: #C0392B;
+    --destructive: #A82F22;
     --destructive-foreground: var(--paper);
     /* One step darker than this theme's --paper-deep (#F5E6C0), matching
        the default theme's relationship between --paper-deep and its own
@@ -320,16 +324,17 @@
     --panel:      #FFF8F4;
     --ink:        #241511;
     --ink-soft:   #4A3029;
-    --steel:      #9C6A55;
+    --steel:      #7A4F3C; /* was #9C6A55 (3.3:1); 5.1:1 on --paper-deep */
     --steel-soft: #C79A85;
+    --steel-soft-ink: #5C5C61; /* AA text step of steel-soft (4.5:1+) */
     --line:       #F0C9B4;
     --line-marketing: #ECC9B4;
     --line-dark:  #6B4A3B;
     --signal:     #E8531F;
-    --signal-ink: #BC3E0F;
-    --good:       #4E8F5C;
+    --signal-ink: #A5330A; /* was #BC3E0F (4.0:1) */
+    --good:       #2A6A3A; /* was #4E8F5C (3.2:1) */
     --destructive-tint: #FCECE6;
-    --destructive: #C0392B;
+    --destructive: #A82F22;
     --destructive-foreground: var(--paper);
     /* One step darker than this theme's --paper-deep (#F5D6C5), matching
        the default theme's relationship between --paper-deep and its own
@@ -348,6 +353,7 @@
     --ink-soft:   #2A2F36;
     --steel:      #6E6E73;
     --steel-soft: #98989D;
+    --steel-soft-ink: #6F6F75; /* AA text step of steel-soft (4.5:1+) */
     --line:       #ECECF0;
     --line-marketing: #ECECF0;
     --line-dark:  #343A42;

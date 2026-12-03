@@ -110,12 +110,12 @@ _NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _PHONE_CLEAN_RE = re.compile(r"[\s\-().]")
 _PHONE_RE = re.compile(r"^\+[1-9]\d{4,18}$")
 _BAD_PARAM_RE = re.compile(r"[\n\r\t]| {4,}")
-_EMAIL_RE = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
-_DIGIT_RUN_RE = re.compile(r"\d{7,}")
-_SAMPLE_SEP_RE = re.compile(r"[\s\-().+]")
 
+from huf.ai.gateway_adapters.whatsapp_parts.whatsapp_template_samples import _parse_named_samples, _personal_data  # noqa: E402,F401
 from huf.ai.gateway_adapters.whatsapp_template_parts import authentication, send_params
 from huf.ai.gateway_adapters.whatsapp_template_parts import carousel as carousel_parts  # noqa: E402  (after constants: parts read them via ``wt``)
+from huf.ai.gateway_adapters.whatsapp_template_parts import limited_offer as lto_parts  # noqa: E402
+from huf.ai.gateway_adapters.whatsapp_template_parts.limited_offer import LTO_MAX_AHEAD_MS  # noqa: E402,F401
 
 
 def _e(field: str, code: str, message: str) -> dict[str, str]:
@@ -179,39 +179,6 @@ def _split_samples(raw: Any) -> list[str]:
 
 def normalize_button_type(raw: Any) -> str | None:
 	return _BUTTON_ALIASES.get(str(raw or "").strip().upper().replace("-", "_"))
-
-
-def _parse_named_samples(field: str, raw: Any, errors: list[dict[str, str]]) -> dict[str, str] | None:
-	"""``{name: example}`` dict, or list of ``{name, example}`` -> ordered dict; None when absent."""
-	if raw in (None, "", [], {}):
-		return None
-	out: dict[str, str] = {}
-	if isinstance(raw, dict):
-		items = [{"name": k, "example": v} for k, v in raw.items()]
-	elif isinstance(raw, (list, tuple)):
-		items = list(raw)
-	else:
-		errors.append(_e(field, "invalid", "Named samples must be a list of {name, example} or a name->example map."))
-		return None
-	for i, item in enumerate(items):
-		if not isinstance(item, dict):
-			errors.append(_e(f"{field}[{i}]", "invalid", "Each named sample must be {name, example}."))
-			continue
-		name = str(item.get("name") or item.get("param_name") or "").strip()
-		example = item.get("example") if item.get("example") is not None else item.get("value")
-		if not name:
-			errors.append(_e(f"{field}[{i}].name", "required", "Named sample needs a name."))
-			continue
-		out[name] = str(example if example is not None else "").strip()
-	return out
-
-
-def _personal_data(field: str, value: str, errors: list[dict[str, str]]) -> None:
-	# Meta asks for examples without real customer data. The exact detector is ours.  # unverified (from memory)
-	if _EMAIL_RE.search(value) or _DIGIT_RUN_RE.search(_SAMPLE_SEP_RE.sub("", value)):
-		errors.append(
-			_e(field, "sample_looks_like_personal_data", "Samples must not look like a phone number or email address.")
-		)
 
 
 def _ttl_value(payload: dict[str, Any]) -> Any:
@@ -420,9 +387,13 @@ def validate_template_spec(payload: dict[str, Any]) -> tuple[dict[str, Any], lis
 	cards, card_errors = carousel_parts._validate_cards(payload, category, bool(header_type), footer, payload.get("buttons"), body)
 	errors.extend(card_errors)
 
+	lto, lto_errors = lto_parts.validate(payload, category, header_type, footer, body, buttons, bool(cards) or bool(payload.get("cards")))
+	errors.extend(lto_errors)
+
 	hvar = (header_pos or header_named or [""])[0] if header_type == "TEXT" else ""
 	spec = {
 		"cards": cards,
+		"limited_time_offer": lto,
 		"body": body,
 		"parameter_format": parameter_format,
 		"sample_values": samples,
@@ -631,6 +602,8 @@ def build_meta_components(spec: dict[str, Any], media_header: dict[str, Any] | N
 			)
 	elif htype == "LOCATION":
 		components.append({"type": "HEADER", "format": "LOCATION"})
+	if spec.get("limited_time_offer"):
+		components.append(lto_parts.build_component(spec["limited_time_offer"]))
 	components.append(body)
 	if spec.get("cards"):
 		components.append(carousel_parts._build_carousel_template(spec["cards"]))
@@ -749,7 +722,9 @@ def _template_view(template: Any) -> dict[str, Any]:
 		for c in (template if isinstance(template, list) else [])
 	)
 	cards = template.get("carousel_cards") if isinstance(template, dict) else carousel_parts.carousel_cards(template)
+	lto = template.get("limited_time_offer") if isinstance(template, dict) else lto_parts.definition(template)
 	return {
+		"lto": lto if isinstance(lto, dict) else None,
 		"fmt": fmt, "body_vars": body_vars, "header_vars": header_vars, "header_type": htype, "auth": is_auth,
 		"carousel": cards if isinstance(cards, list) else None,
 	}
@@ -788,8 +763,13 @@ def build_send_components(
 	header_params: Any = None,
 	button_params: Any = None,
 	carousel_params: Any = None,
+	limited_time_offer: Any = None,
+	now_ms: int | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
 	"""Graph ``template.components`` for a send, validating the raw parameters.
+
+	``limited_time_offer`` is ``{"expiration_time_ms": <future UNIX ms>}`` for a limited-time-offer template (see
+	:mod:`whatsapp_template_parts.limited_offer`); it is refused on any other template.
 
 	``template`` is a validated spec or a Meta ``components`` list (``parameter_format`` is
 	read from the spec, else inferred from the variables). For NAMED templates every body /
@@ -831,6 +811,14 @@ def build_send_components(
 		texts = [send_params.validate_param_text(f"body_params[{i}]", v, errors) for i, v in enumerate(items)]
 		if texts:
 			components.append({"type": "body", "parameters": [{"type": "text", "text": t} for t in texts]})
+
+	# limited-time offer (after the body, before the buttons)
+	if view["lto"] is not None:
+		lto_comp = lto_parts.build_send_component(view["lto"], limited_time_offer, errors, now_ms)
+		if lto_comp:
+			components.append(lto_comp)
+	elif limited_time_offer not in (None, "", {}, []):
+		errors.append(_e("limited_time_offer", "lto_not_expected", "This template has no limited-time offer."))
 
 	# buttons
 	buttons_n, berr = send_params.normalize_button_params(button_params)

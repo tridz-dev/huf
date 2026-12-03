@@ -139,7 +139,7 @@ class TestAppNodes(IntegrationTestCase):
 
 	def test_unnamespaced_or_colliding_id_refused(self):
 		self.entries = [_entry("demo"), _entry("other.demo"), _entry("tool.call"), _entry("huf.")]
-		self.assertEqual(node_registry.registered_types(), {})
+		self.assertEqual({k for k, v in node_registry.registered_types().items() if not v.generated}, set())
 
 	def test_config_schema_violation_blocks_publish(self):
 		self.entries = [_entry("huf.demo", validate=f"{M}.check")]
@@ -238,7 +238,7 @@ class TestScopedPalette(IntegrationTestCase):
 		self.addCleanup(frappe.set_user, "Administrator")
 
 	def _types(self, **kw):
-		return {t["type"] for t in catalog_api.list_node_types(**kw)}
+		return {t["type"] for t in catalog_api.list_node_types(**kw) if not t.get("generated")}
 
 	def test_scope_is_app_types_and_allowed_builtins(self):
 		rows = catalog_api.list_node_types(app="huf")

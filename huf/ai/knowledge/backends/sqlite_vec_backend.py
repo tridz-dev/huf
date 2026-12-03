@@ -15,6 +15,13 @@ from frappe import _
 from frappe.utils import get_files_path
 
 from . import ChunkResult, KnowledgeBackend
+from huf.ai.knowledge.filters import (
+	SQLITE_CAPABILITIES,
+	FilterSpec,
+	check_supported,
+	combine_scope,
+	compile_sqlite,
+)
 
 
 def check_sqlite_vec_available() -> bool:
@@ -117,7 +124,13 @@ class SQLiteVecBackend(KnowledgeBackend):
 		try:
 			import sqlite_vec  # type: ignore
 
-			sqlite_vec.load(conn)
+			# sqlite_vec.load() does not enable extension loading itself (Python's default is off), so
+			# without this every connection failed with 'not authorized'.
+			conn.enable_load_extension(True)
+			try:
+				sqlite_vec.load(conn)
+			finally:
+				conn.enable_load_extension(False)
 		except ImportError:
 			frappe.throw(
 				_("sqlite-vec package is required for sqlite_vec knowledge type. "
@@ -151,6 +164,7 @@ class SQLiteVecBackend(KnowledgeBackend):
 			model=embed_config["model"],
 			api_key=embed_config.get("api_key"),
 			api_base=embed_config.get("api_base"),
+			dimensions=embed_config.get("dimensions"),
 		)
 
 		with self._get_connection() as conn:
@@ -207,12 +221,23 @@ class SQLiteVecBackend(KnowledgeBackend):
 			cursor = conn.execute("DELETE FROM chunks WHERE input_id = ?", (input_id,))
 			return cursor.rowcount
 
+	def filter_capabilities(self):
+		return SQLITE_CAPABILITIES
+
+	def search_with_filter(self, query: str, top_k: int = 5, spec: Any = None, scope: Any = None):
+		combined = combine_scope(scope, spec)
+		check_supported(combined, self.filter_capabilities(), type(self).__name__)
+		return self._search_spec(query, top_k, combined)
+
 	def search(
 		self,
 		query: str,
 		top_k: int = 5,
 		filters: Optional[Dict[str, Any]] = None,
 	) -> List[ChunkResult]:
+		return self._search_spec(query, top_k, FilterSpec.parse(filters))
+
+	def _search_spec(self, query: str, top_k: int, spec: FilterSpec) -> List[ChunkResult]:
 		if not query or not query.strip():
 			return []
 
@@ -224,25 +249,12 @@ class SQLiteVecBackend(KnowledgeBackend):
 			model=embed_config["model"],
 			api_key=embed_config.get("api_key"),
 			api_base=embed_config.get("api_base"),
+			dimensions=embed_config.get("dimensions"),
 		)
 
-		from . import validate_filter_key
-		filter_clauses = []
-		params: List[Any] = [json.dumps(query_embedding), top_k]
-
-		if filters:
-			top_level_cols = ["input_id", "input_type", "source_title", "chunk_index"]
-			for key, value in filters.items():
-				if key in top_level_cols:
-					filter_clauses.append(f"c.{key} = ?")
-				else:
-					validate_filter_key(key)
-					filter_clauses.append(f"json_extract(c.metadata, '$.{key}') = ?")
-				params.append(value)
-
-		where_sql = ""
-		if filter_clauses:
-			where_sql = " AND " + " AND ".join(filter_clauses)
+		filter_sql, filter_values = compile_sqlite(spec)
+		params: List[Any] = [json.dumps(query_embedding), top_k] + filter_values
+		where_sql = f" AND {filter_sql}" if filter_sql else ""
 
 		with self._get_connection(readonly=True) as conn:
 			cursor = conn.execute(
@@ -299,6 +311,13 @@ class SQLiteVecBackend(KnowledgeBackend):
 		with self._get_connection() as conn:
 			conn.execute("DELETE FROM chunks_vec")
 			conn.execute("DELETE FROM chunks")
+
+	def destroy(self) -> None:
+		"""Delete the SQLite file(s) including WAL/SHM side files."""
+		from huf.ai.knowledge.sources.storage_cleanup import remove_sqlite_files
+
+		remove_sqlite_files(self.db_path)
+
 
 	def get_stats(self) -> Dict[str, Any]:
 		stats = {

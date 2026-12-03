@@ -1,3 +1,5 @@
+import { Fragment } from 'react';
+import { KNOWLEDGE_SEARCH_TOOL, toolTitle } from './stream/streamTools';
 import { useNavigate } from 'react-router-dom';
 import { BrainIcon, ChevronDownIcon } from 'lucide-react';
 import { toast } from 'sonner';
@@ -11,6 +13,8 @@ import { Shimmer } from '@/components/ai-elements/shimmer';
 import type { ToolUIPart } from 'ai';
 import { HubAskUser, splitAskUserBlocks } from '../hub/HubAskUser';
 import { MessageActions } from './MessageActions';
+import { SourcesFooter } from '@/components/knowledge/run/SourcesFooter';
+import { useRunKnowledge } from '@/lib/knowledge/useRunKnowledge';
 import { ProposeProcedureAction } from './ProposeProcedureAction';
 import { MessageLoadingState } from './MessageLoadingState';
 import { StoppingIndicator } from './composer/StoppingIndicator';
@@ -20,8 +24,9 @@ import { Image } from '@/components/ai-elements/image';
 import { Video } from '@/components/ai-elements/video';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { MessageType } from './types';
-import { ToolConfirmationCard } from './confirmation/ToolConfirmationCard';
-import { parseConfirmationRequest, type ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
+import { renderFlowBuilderResult, renderToolResultCard } from './flow-builder-cards';
+import { type ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
+import { isConfirmationResult, type ConfirmationResolution } from './confirmation/confirmationResult';
 import { MessageContentWithArtifacts } from './MessageContentWithArtifacts';
 import { ChatAttachmentCard } from './ChatAttachmentCard';
 import {
@@ -67,6 +72,8 @@ interface ChatMessageProps {
     onSendText?: (text: string) => void;
     /** Latest known confirmation states (realtime / decide results) keyed by confirmation id. */
     confirmationOverrides?: Record<string, ToolConfirmation>;
+    /** Recorded outcomes (`confirmation_result`) keyed by confirmation id: resolved cards never show live buttons. */
+    confirmationResolutions?: Record<string, ConfirmationResolution>;
     onConfirmationUpdated?: (confirmation: ToolConfirmation) => void;
     onConfirmationDecided?: (confirmation: ToolConfirmation) => void;
 }
@@ -82,6 +89,7 @@ export function ChatMessage({
     onRegenerate,
     onSendText,
     confirmationOverrides,
+    confirmationResolutions,
     onConfirmationUpdated,
     onConfirmationDecided,
 }: ChatMessageProps) {
@@ -93,6 +101,10 @@ export function ChatMessage({
     );
 
     const isBusy = status === 'submitted' || status === 'streaming';
+    const runDone = isAssistant && !!runId && message.runStatus !== 'Started' && message.runStatus !== 'Queued';
+    const { data: runKnowledge, settled: knowledgeSettled } = useRunKnowledge(runDone ? runId : undefined);
+    // Hide raw [n] markers only while citations may still arrive; once the load settles (even empty or failed) show the text as is.
+    const citationsPending = !!message.tools?.some((t) => t.name === KNOWLEDGE_SEARCH_TOOL) && (runDone ? !knowledgeSettled : isBusy);
     const handleRegenerate = precedingUserMessage && onRegenerate
         ? () => onRegenerate(precedingUserMessage)
         : undefined;
@@ -154,7 +166,7 @@ export function ChatMessage({
 
     const toToolGroupCall = (tool: NonNullable<MessageType['tools']>[number]): ToolGroupCall => ({
         callId: tool.tool_call_id,
-        name: tool.name,
+        name: toolTitle(tool.name, tool.status),
         state: tool.status,
         input: tool.parameters,
         output: tool.result,
@@ -175,22 +187,26 @@ export function ChatMessage({
         }
     };
 
+    // Flow-builder diff/validation/test-run cards ride in tool results (`render` envelope); show them
+    // for every tool of a live run, whether or not the collapsed tool rows are expanded.
+    const cardOptions = { confirmationOverrides, resolutions: confirmationResolutions, onUpdated: onConfirmationUpdated, onDecided: onConfirmationDecided };
+    const toolCards = message.kind === 'Tool Result' ? [] : (message.tools ?? [])
+        .map((tool, i) => { const card = renderFlowBuilderResult(tool.result, cardOptions); return card ? <div key={`card-${tool.tool_call_id || i}`} className="flex w-full flex-col">{card}</div> : null; })
+        .filter(Boolean);
+
     // N06: a persisted `confirmation_request` Tool Result renders as an inline
     // approval card, regardless of the tool-details toggle (approvals must be seen).
     if (message.kind === 'Tool Result') {
-        const parsed = parseConfirmationRequest(message.versions[0]?.content)
-            ?? parseConfirmationRequest(message.tools?.[0]?.result);
-        if (parsed) {
-            return (
-                <div className="flex w-full flex-col">
-                    <ToolConfirmationCard
-                        confirmation={confirmationOverrides?.[parsed.id] ?? parsed}
-                        onUpdated={onConfirmationUpdated}
-                        onDecided={onConfirmationDecided}
-                    />
-                </div>
-            );
-        }
+        // Persisted history groups a run's Tool Result rows into one message with several tools: show every card.
+        const sources = (message.tools ?? []).map((t) => t.result).filter(Boolean);
+        const candidates = sources.length ? sources : [message.versions[0]?.content];
+        // The recorded outcome is folded into its approval card above; never show the raw JSON as text.
+        const visible = candidates.filter((raw) => !isConfirmationResult(raw));
+        if (candidates.length && !visible.length) return null;
+        const cards = visible
+            .map((raw) => renderToolResultCard(raw, cardOptions))
+            .filter(Boolean);
+        if (cards.length) return <div className="flex w-full flex-col gap-2">{cards.map((card, i) => <Fragment key={i}>{card}</Fragment>)}</div>;
     }
 
     // Skip rendering ALL tool-related messages when tool execution details are hidden
@@ -204,7 +220,7 @@ export function ChatMessage({
         const hasToolsOnly = message.tools && message.tools.length > 0 &&
             (!message.versions[0]?.content || message.versions[0].content.trim() === '');
         if (hasToolsOnly) {
-            return null;
+            return toolCards.length ? <div className="flex w-full flex-col gap-2">{toolCards}</div> : null;
         }
     }
 
@@ -240,7 +256,7 @@ export function ChatMessage({
                     ) : looseTools.length === 1 ? (
                         <Tool key={`${message.key}-tool-0`}>
                             <ToolHeader
-                                title={looseTools[0].name}
+                                title={toolTitle(looseTools[0].name, looseTools[0].status)}
                                 type={`tool-${looseTools[0].name}` as ToolUIPart['type']}
                                 state={looseTools[0].status}
                                 durationMs={looseTools[0].durationMs}
@@ -257,9 +273,24 @@ export function ChatMessage({
                             </ToolContent>
                         </Tool>
                     ) : null}
+                    {toolCards.length > 0 && <div className="mt-1.5 flex w-full flex-col gap-2">{toolCards}</div>}
                     {isAssistant && message.runStatus !== 'Started' && message.runStatus !== 'Queued' && runId && (
                         <div className="mt-1.5 flex items-center">
                             <ProposeProcedureAction agentRunName={runId} />
+                        </div>
+                    )}
+                    {/* A live run merges its tool calls and its final answer into one message; without this
+                        the answer stayed invisible until the conversation was reloaded. */}
+                    {isAssistant && !isEmpty && !message.error && message.kind !== 'Tool Result' && message.kind !== 'Tool Call' && (
+                        <div className="mt-2 w-full max-w-chat-measure text-ui-text font-normal leading-[1.65]" data-testid="live-answer-with-tools">
+                            <MessageContentWithArtifacts
+                                content={message.versions[0]?.content || ''}
+                                messageId={message.versions[0]?.id ?? message.key}
+                                citations={runKnowledge?.citations}
+                                metadata={(message as { metadata?: unknown }).metadata}
+                                hideMarkers={citationsPending}
+                            />
+                            {runDone && runId && <SourcesFooter runId={runId} />}
                         </div>
                     )}
                 </div>
@@ -406,6 +437,8 @@ export function ChatMessage({
                                                     <MessageContentWithArtifacts
                                                         content={text}
                                                         messageId={message.versions[0]?.id ?? message.key}
+                                                        citations={runKnowledge?.citations}
+                                metadata={(message as { metadata?: unknown }).metadata}
                                                     />
                                                 )}
                                                 {blocks.map((block, blockIndex) => (
@@ -428,6 +461,7 @@ export function ChatMessage({
                                 </>
                             )}
                         </MessageContent>
+                        {runDone && runId && <SourcesFooter runId={runId} />}
                         {/* Actions for assistant messages — hidden at rest, revealed on hover
                             (matches the user-message action row below) so a finished answer
                             reads as plain prose, not a permanent 5-icon toolbar. */}

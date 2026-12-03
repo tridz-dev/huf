@@ -9,6 +9,7 @@ import { isEndpointUnavailable, runAgentDraftTest, type DraftOverrides } from '@
 
 export interface AgentTryPanelProps {
   agentName: string | undefined;
+  chatEnabled?: boolean;
   getDraftOverrides: () => DraftOverrides;
   starters?: string[];
   /** Coaching banner slot; receives the last reply's tool-call names. */
@@ -26,7 +27,7 @@ export const isMissingKeyError = (r: { error?: string | null; error_code?: strin
 
 const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
 
-export function AgentTryPanel({ agentName, getDraftOverrides, starters = [], renderBanner, modelLabel, badge = 'Draft · not published' }: AgentTryPanelProps) {
+export function AgentTryPanel({ agentName, chatEnabled = true, getDraftOverrides, starters = [], renderBanner, modelLabel, badge = 'Draft · not published' }: AgentTryPanelProps) {
   const [messages, setMessages] = useState<TryMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
@@ -68,7 +69,7 @@ export function AgentTryPanel({ agentName, getDraftOverrides, starters = [], ren
     } catch (e) {
       settle({
         content: isEndpointUnavailable(e)
-          ? 'Testing unsaved edits needs a backend update. Save your changes and use the chat to test for now.'
+          ? 'Draft testing is unavailable on this server.'
           : 'Could not run the test. Try again.',
         inspector: [{ kind: 'call', label: 'Failed', failed: true }],
       });
@@ -79,9 +80,19 @@ export function AgentTryPanel({ agentName, getDraftOverrides, starters = [], ren
 
   const reset = () => { setMessages([]); setRunId(undefined); setLast(null); setDraft(''); };
 
+  const coaching = renderBanner?.(last);
+  const banner = chatEnabled ? coaching : (
+    <>
+      <p className="px-4 py-3 text-ui-text text-steel">
+        Chat in HUF is off. You can still send a test prompt to this draft. Each test runs on its own.
+      </p>
+      {coaching}
+    </>
+  );
+
   return (
     <TryPanel badge={badge} onReset={reset} messages={messages} draft={draft} onDraftChange={setDraft}
-      onSend={() => void send()} busy={busy} banner={renderBanner?.(last)}
+      onSend={() => void send()} busy={busy} banner={banner}
       empty={starters.length > 0 ? <TemplateChips label="Suggestions" items={starters.map((s) => ({ id: s, label: s }))} onPick={(s) => void send(s)} /> : undefined}
       footer={<>
         <span>{modelLabel}</span>

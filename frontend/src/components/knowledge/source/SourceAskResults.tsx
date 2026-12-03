@@ -7,6 +7,7 @@ import { ResultCard, ResultsNote } from '@/components/patterns';
 import { testSearch } from '@/services/knowledgeApi';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import type { KnowledgeSourceDoc } from '@/types/knowledge.types';
+import { ImageThumbs } from './ImageThumbs';
 import { dedupeLines, locationOf, matchLevels, normalizeResults, type TestResult } from '../import/testSearchHelpers';
 
 export function useSourceAsk(source: KnowledgeSourceDoc) {
@@ -99,8 +100,8 @@ export function SourceAskResults({ asked, searching, results, error, blocked, on
       {results.map((r, i) => {
         const name = r.input_title || r.title || 'Untitled document';
         return (
+          <div key={r.chunk_id ?? i} className="space-y-2">
           <ResultCard
-            key={r.chunk_id ?? i}
             title={name}
             type={typeOf(name)}
             location={locationOf(r) || undefined}
@@ -110,6 +111,8 @@ export function SourceAskResults({ asked, searching, results, error, blocked, on
             onOpen={() => onOpenDocument(r)}
             openLabel="Open document"
           />
+          <ImageThumbs metadata={r.metadata} />
+          </div>
         );
       })}
     </div>

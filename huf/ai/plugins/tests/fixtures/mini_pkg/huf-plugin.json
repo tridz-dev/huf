@@ -1,0 +1,8 @@
+{
+  "manifest_version": 1,
+  "id": "com.acme.minipkg",
+  "type": "integration_package",
+  "name": "Mini Tracker",
+  "version": "1.0.0",
+  "provides": {"tools": ["minitracker"]}
+}

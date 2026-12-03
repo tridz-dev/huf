@@ -7,9 +7,11 @@ export interface InputCounts {
   indexed: number;
   pending: number;
   failed: number;
+  /** Not an error: we could not use the document (no text, too large, duplicate). */
+  skipped: number;
 }
 
-export const EMPTY_COUNTS: InputCounts = { total: 0, indexed: 0, pending: 0, failed: 0 };
+export const EMPTY_COUNTS: InputCounts = { total: 0, indexed: 0, pending: 0, failed: 0, skipped: 0 };
 
 export const HEALTH_LABEL: Record<SourceHealth, string> = {
   ready: 'Ready',
@@ -38,13 +40,17 @@ export const HEALTH_BADGE: Record<SourceHealth, 'pill-success' | 'pill-info' | '
   paused: 'pill-neutral',
 };
 
-/** Fold per-status Knowledge Input rows into the four numbers the health model needs. */
+/**
+ * Fold per-status Knowledge Input rows into the numbers the health model needs.
+ * `total` counts every row, Skipped included, so it matches the source page and
+ * `countFromStatusRows` (import/ingestionLabels.ts).
+ */
 export function foldCounts(rows: Array<{ status: string; count: number }>): InputCounts {
   const c = { ...EMPTY_COUNTS };
   for (const r of rows) {
-    if (r.status === 'Skipped') continue;
     c.total += r.count;
-    if (r.status === 'Indexed') c.indexed += r.count;
+    if (r.status === 'Skipped') c.skipped += r.count;
+    else if (r.status === 'Indexed') c.indexed += r.count;
     else if (r.status === 'Pending' || r.status === 'Processing') c.pending += r.count;
     else if (r.status === 'Error') c.failed += r.count;
   }

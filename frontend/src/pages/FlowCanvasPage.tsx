@@ -13,6 +13,7 @@ import { setPhoneFlowView, usePhoneFlowView } from '@/components/flow/phone/useP
 import { FLOW_PANEL_ATTR } from '@/components/flow/canvas/KeepSelectedVisible';
 import { StepPanelResizer } from '@/components/flow/panel/StepPanelResizer';
 import { useStepPanelLayout } from '@/components/flow/panel/useStepPanelLayout';
+import { NodeAnnotationsProvider } from '@/components/flow/annotations/NodeAnnotationsContext';
 import { useViewport } from '@/lib/ui/responsive';
 
 export function FlowCanvasPage() {
@@ -90,6 +91,7 @@ export function FlowCanvasPage() {
 
   const showSteps = isPhone && phoneView === 'steps';
   return (
+    <NodeAnnotationsProvider flowId={activeFlow.id} onSelectNode={setSelectedNode} onShowPanel={() => { if (!sheetMode) setShowRightSidebar(true); }}>
     <div ref={rootRef} className="flex h-full w-full flex-col overflow-hidden" data-testid="flow-page" data-layout={isPhone ? 'phone' : layout.mode}>
       {isPhone && <PhoneBanner />}
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -154,5 +156,6 @@ export function FlowCanvasPage() {
         </Sheet>
       )}
     </div>
+    </NodeAnnotationsProvider>
   );
 }

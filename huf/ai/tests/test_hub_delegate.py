@@ -80,6 +80,8 @@ class _Env:
 		with (
 			patch.dict(sys.modules, mods),
 			patch.object(delegate, "frappe", self.frappe),
+			# the carrier wrapper falls through to frappe.enqueue when no span is current
+			patch("huf.ai.observability.propagation.frappe", self.frappe),
 			patch.object(delegate, "safe_commit") as commit,
 			patch.object(delegate.asyncio, "sleep", new=AsyncMock()) as sleep,
 		):

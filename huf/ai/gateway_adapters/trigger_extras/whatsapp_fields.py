@@ -42,7 +42,8 @@ def location_of(message: dict) -> dict | None:
 	loc = _dict(message.get("location"))
 	if not loc:
 		return None
-	return {"lat": _number(loc.get("latitude")), "lng": _number(loc.get("longitude")), "name": loc.get("name") or "", "address": loc.get("address") or ""}
+	lat, lng = inbound.coordinate(loc.get("latitude"), 90), inbound.coordinate(loc.get("longitude"), 180)
+	return {"lat": lat, "lng": lng, "name": loc.get("name") or "", "address": loc.get("address") or ""}
 
 
 def contacts_of(message: dict) -> list[dict]:

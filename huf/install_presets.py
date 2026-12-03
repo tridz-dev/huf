@@ -40,6 +40,7 @@ def create_default_execution_profiles():
 	profiles = [
 		{
 			"profile_name": "Restricted",
+			"isolation_tier": "Restricted",
 			"approval_mode": "Ask Every Time",
 			"is_builtin": 1,
 			"filesystem_policy": "Scratch Only",
@@ -50,6 +51,7 @@ def create_default_execution_profiles():
 		},
 		{
 			"profile_name": "Trusted",
+			"isolation_tier": "Trusted",
 			"approval_mode": "Auto Approve",
 			"is_builtin": 1,
 			"filesystem_policy": "Scratch Only",
@@ -62,6 +64,7 @@ def create_default_execution_profiles():
 			# The profile an "Execute code" Flow step starts with: runs on its own (nobody has to
 			# approve each run), a private scratch folder, no network, small fixed limits.
 			"profile_name": "Flow Scratch",
+			"isolation_tier": "Restricted",
 			"approval_mode": "Auto Approve",
 			"is_builtin": 1,
 			"filesystem_policy": "Scratch Only",
@@ -72,6 +75,7 @@ def create_default_execution_profiles():
 		},
 		{
 			"profile_name": "Blocked",
+			"isolation_tier": "Restricted",
 			"approval_mode": "Never Allow",
 			"is_builtin": 1,
 			"filesystem_policy": "None",
@@ -83,6 +87,11 @@ def create_default_execution_profiles():
 	]
 	for profile in profiles:
 		if frappe.db.exists("Execution Profile", profile["profile_name"]):
+			# Existing sites: only fill a missing tier, never overwrite an operator choice.
+			if not frappe.db.get_value("Execution Profile", profile["profile_name"], "isolation_tier"):
+				frappe.db.set_value(
+					"Execution Profile", profile["profile_name"], "isolation_tier", profile["isolation_tier"]
+				)
 			continue
 		try:
 			doc = frappe.new_doc("Execution Profile")

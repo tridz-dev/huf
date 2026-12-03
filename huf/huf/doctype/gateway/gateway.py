@@ -379,6 +379,9 @@ class Gateway(Document):
         attempts = self.get("retry_max_attempts")
         if attempts is not None and not 0 <= int(attempts) <= 10:
             frappe.throw(_("Reply send attempts must be between 1 and 10 (0 uses the default of 4)."))
+        cta = (self.get("unsupported_reply_flow_cta") or "").strip()
+        if len(cta) > 20:
+            frappe.throw(_("The unsupported reply button label must be 20 characters or fewer."))
         text = (self.get("error_reply_text") or "").strip()
         if len(text) > 1000:
             frappe.throw(_("Error reply text must be 1000 characters or fewer."))

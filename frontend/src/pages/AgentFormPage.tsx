@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBlocker, useLocation, useNavigate, useParams, type Location } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodFormResolver } from '@/lib/forms/zodFormResolver';
 import { Lock } from 'lucide-react';
 import { toast } from 'sonner';
 import { Form } from '@/components/ui/form';
@@ -22,7 +22,9 @@ import type { AgentDoc } from '@/types/agent.types';
 import { AgentHeader } from '@/components/agent/AgentHeader';
 import { agentFormSchema, type AgentFormValues } from '@/components/agent/types';
 import { SetupTab, type WorkspaceDefaultModel } from '@/components/agent/tabs/SetupTab';
-import { AbilitiesTab, type KnowledgeStatus } from '@/components/agent/tabs/AbilitiesTab';
+import { AbilitiesTab } from '@/components/agent/tabs/AbilitiesTab';
+import { useInheritedKnowledge } from '@/components/agent/knowledge/useInheritedKnowledge';
+import { knowledgeStatusFor } from '@/components/agent/knowledge/knowledgeStatus';
 import { ChannelsTab } from '@/components/agent/tabs/ChannelsTab';
 import { AdvancedPresetsTab } from '@/components/agent/tabs/AdvancedPresetsTab';
 import { AgentCreateCard, type AgentCreateValues } from '@/components/agent/create/AgentCreateCard';
@@ -59,7 +61,7 @@ export function AgentFormPage() {
   const skipBlockRef = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
 
-  const form = useForm<AgentFormValues>({ resolver: zodResolver(agentFormSchema), defaultValues: DEFAULT_FORM_VALUES });
+  const form = useForm<AgentFormValues>({ resolver: zodFormResolver(agentFormSchema), defaultValues: DEFAULT_FORM_VALUES });
   const values = form.watch();
   const modality = values.agent_modality;
   const isVoiceOnly = modality === 'Voice';
@@ -102,17 +104,11 @@ export function AgentFormPage() {
     ? { provider: defaultModel.provider, model: defaultModel.model, label: options.allModels.find((m) => m.name === defaultModel.model)?.model_name || defaultModel.model }
     : undefined;
 
-  // Knowledge status lines from the Knowledge Source health model.
-  const attachable = useAttachableSources(abilities.knowledge.length > 0);
-  const knowledgeStatus = useMemo(() => {
-    const out: Record<string, KnowledgeStatus> = {};
-    for (const s of attachable.sources) {
-      if (s.health === 'ready') out[s.name] = { state: 'ready' };
-      else if (s.health === 'broken' || s.health === 'attention') out[s.name] = { state: 'failed' };
-      else if (s.health === 'empty') out[s.name] = { state: 'empty' };
-    }
-    return out;
-  }, [attachable.sources]);
+  // Knowledge health (pill + reason) for the agent's own sources and the ones its skills bring in.
+  const inheritedKnowledge = useInheritedKnowledge(abilities.skills, !isNew);
+  const attachable = useAttachableSources(!isNew && (abilities.knowledge.length > 0 || inheritedKnowledge.length > 0));
+  const knowledgeStatus = useMemo(() => knowledgeStatusFor(attachable.sources), [attachable.sources]);
+  abilities.persistRef.current = sections.persistNow;
 
   const [dialog, setDialog] = useState<'provider' | 'model' | null>(null);
   const [showDelete, setShowDelete] = useState(false);
@@ -184,6 +180,8 @@ export function AgentFormPage() {
 
   const modelName = options.allModels.find((m) => m.name === values.model)?.model_name || values.model;
   const starters = (values.starter_prompts ?? []).map((s) => s.prompt_text?.trim()).filter(Boolean) as string[];
+  // Draft tests use the saved run mode until the Channels changes are saved.
+  const canTryDraft = !isVoiceOnly && !values.enable_multi_run && !sections.persistedMultiRun;
   const title = values.agent_name || agentId || 'Agent';
 
   return (
@@ -200,13 +198,13 @@ export function AgentFormPage() {
             <AlertDescription>You don't have permission to edit this agent. You can use it, but changes won't be saved.</AlertDescription></Alert>
         )}
 
-        <BuilderLayout asideLabel="Try it" asideSize="lg" aside={
-          <AgentTryPanel agentName={agentId} getDraftOverrides={getDraftOverrides} starters={starters} modelLabel={modelName ? `Model: ${modelName}` : undefined}
+        <BuilderLayout asideLabel="Try it" asideSize="lg" aside={canTryDraft && (
+          <AgentTryPanel agentName={agentId} chatEnabled={values.allow_chat} getDraftOverrides={getDraftOverrides} starters={starters} modelLabel={modelName ? `Model: ${modelName}` : undefined}
             badge={values.disabled ? 'Draft · not published' : 'Published'}
             renderBanner={(last) => last && !last.errored && last.toolNames.length === 0 && abilities.tools.length > 0 ? (
               <AttentionBanner message="That answer did not use any of its actions." action={{ label: 'Fix in Abilities', onClick: () => setActiveTab('abilities') }} />
             ) : null} />
-        }>
+        )}>
           <AgentHeader
             title={title} disabled={!!values.disabled} modelLabel={isVoiceOnly ? undefined : modelName || 'Model'}
             isSystem={sections.isSystem} locked={locked}
@@ -263,7 +261,8 @@ export function AgentFormPage() {
                       <ProcedureBindingsTab agentId={agentId} />
                     </FormSection>
                   ) : (
-                    <AbilitiesTab {...abilities.tabProps} knowledgeStatus={knowledgeStatus} locked={systemLocked}
+                    <AbilitiesTab {...abilities.tabProps} knowledgeStatus={knowledgeStatus} inheritedKnowledge={inheritedKnowledge}
+                      agentTokenCap={values.max_knowledge_tokens || undefined} locked={systemLocked}
                       skillOptions={options.skillOptions} agentId={agentId} />
                   )}
                 </TabsContent>

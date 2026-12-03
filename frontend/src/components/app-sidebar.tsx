@@ -11,6 +11,7 @@ import { usePermissions } from "@/contexts/PermissionsContext"
 import { PAGE_ACCESS } from "@/lib/permissions/pageAccess"
 import { fetchDocCountQuiet } from "@/services/utilsApi"
 import { doctype } from "@/data/doctypes"
+import { useProblemCount } from "@/components/knowledge/problems/useProblems"
 import { ShortcutKey } from "@/components/ui/shortcut-key"
 import { useShortcutsHelp } from "@/components/shortcuts/ShortcutsHelpContext"
 import {
@@ -190,6 +191,7 @@ export const settingsNavGroups: Array<{ label?: string; items: Array<{ title: st
         icon: Users,
         capability: ["users.manage", "roles.manage"],
       },
+      { title: "Extensions", url: "/settings/extensions", icon: Terminal, capability: "roles.manage" },
       { title: "Developer", url: "/settings/developer", icon: Terminal, capability: null },
     ],
   },
@@ -250,7 +252,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 	const buildItems = filterItemsByCapability(buildNavItems, hasCapability, isLoading).map((item) =>
 		item.title === "Agents" ? { ...item, count: agentCount } : item
 	)
-	const libraryItems = filterItemsByCapability(libraryNavItems, hasCapability, isLoading)
+	const knowledgeProblems = useProblemCount(hasCapability("agent.use"))
+	const libraryItems = filterItemsByCapability(libraryNavItems, hasCapability, isLoading).map((item) =>
+		item.title === "Knowledge" ? { ...item, alert: knowledgeProblems } : item
+	)
 	const operateItems = filterItemsByCapability(operateNavItems, hasCapability, isLoading)
   const settingsGroups = settingsNavGroups
     .map((group) => ({
