@@ -372,8 +372,9 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
   // Load more data
   const loadMore = useCallback(async () => {
     if (!isEnabled || !hasMore || loading || loadingMore || isFetchingRef.current) return;
+    if (search !== debouncedSearch || filters !== debouncedFilters) return;
     await fetchData(true);
-  }, [isEnabled, hasMore, loading, loadingMore, fetchData]);
+  }, [isEnabled, hasMore, loading, loadingMore, search, debouncedSearch, filters, debouncedFilters, fetchData]);
 
   // Add an item to the beginning of the list
   const addItem = useCallback((item: TItem) => {
@@ -518,6 +519,7 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
   const setSearch = useCallback((value: string) => {
     setSearchRaw(value);
     currentPageRef.current = 0;
+    setError(null);
     setHasMore(true);
   }, []);
 
@@ -533,6 +535,7 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
       return newFilters;
     });
     currentPageRef.current = 0;
+    setError(null);
     setHasMore(true);
   }, []);
 
@@ -540,6 +543,7 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
   const setFilters = useCallback((newFilters: Record<string, string>) => {
     setFiltersRaw(newFilters);
     currentPageRef.current = 0;
+    setError(null);
     setHasMore(true);
   }, []);
 
@@ -579,6 +583,8 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
       autoLoad &&
       isEnabled &&
       !error &&
+      search === debouncedSearch &&
+      filters === debouncedFilters &&
       !didFetchAtLeastOnceRef.current &&
       items.length === 0 &&
       !initialLoading &&
@@ -592,7 +598,7 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
       setLoading(false);
       setLoadingMore(false);
     }
-  }, [isEnabled, autoLoad, items.length, initialLoading, loading, fetchData, error]);
+  }, [isEnabled, autoLoad, items.length, initialLoading, loading, fetchData, error, search, debouncedSearch, filters, debouncedFilters]);
 
   return {
     items,

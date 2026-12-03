@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
@@ -109,6 +109,26 @@ describe('MeetingsPage pagination recovery', () => {
     expect(screen.getAllByText('Earlier meeting')).toHaveLength(1);
     expect(screen.queryByText('Failed to load meetings')).toBeNull();
     expect(screen.getByText('No more meetings to load')).toBeInTheDocument();
+  });
+
+  it('clears an append retry as soon as the search changes', async () => {
+    listMeetings
+      .mockResolvedValueOnce({ meetings: [firstMeeting], has_more: true })
+      .mockRejectedValueOnce(new Error('temporary page two failure'))
+      .mockResolvedValueOnce({ meetings: [secondMeeting], has_more: false });
+    const user = userEvent.setup();
+    renderMeetingsRoute();
+
+    await screen.findByText('Earlier meeting');
+    await user.click(screen.getByRole('button', { name: 'Load More' }));
+    await screen.findByRole('button', { name: 'Retry' });
+
+    fireEvent.change(screen.getByPlaceholderText('Search meetings...'), { target: { value: 'Later' } });
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(listMeetings).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText('Later meeting')).toBeInTheDocument();
+    expect(listMeetings).toHaveBeenNthCalledWith(3, expect.objectContaining({ start: 0, search: 'Later' }));
+    expect(screen.queryByText('Earlier meeting')).toBeNull();
   });
 
   it('appends a successful second page without duplicating the first row', async () => {
