@@ -1,6 +1,7 @@
 import importlib
 import frappe
 from frappe import _
+from huf.ai.tools.support.registry_cleanup import remove_orphaned_tools
 from huf.ai.tools.support.scan_cache import _get_apps_to_scan, _update_cached_scans
 from huf.ai.transaction import commit_if_background
 from huf.ai.tools.http_operation import http_operation_allowed
@@ -509,24 +510,8 @@ def sync_discovered_tools(apps_to_scan=None, use_cache=True):
 
     # Only cleanup orphaned tools if scanning all apps (not incremental)
     if apps_to_scan is None:
-        try:
-            existing_tools = frappe.get_all(
-                "Agent Tool Function",
-                filters={"types": "App Provided"},
-                fields=["name", "tool_name", "function_path", "provider_app"]
-            )
-            for t in existing_tools:
-                exact_failed_declaration = (t.provider_app, t.tool_name, t.function_path) in failed_tool_declarations
-                if t.tool_name not in valid_tool_names and not exact_failed_declaration:
-                    try:
-                        frappe.delete_doc("Agent Tool Function", t.name, ignore_permissions=True, force=True)
-                    except Exception as e:
-                        errors.append(f"Failed to delete orphaned tool '{t.tool_name}': {str(e)}")
-                        logger.warning(f"Failed to delete orphaned tool '{t.tool_name}': {e!s}")
-        except Exception as e:
-            errors.append(f"Failed to cleanup orphaned tools: {str(e)}")
-            logger.warning(f"Failed to cleanup orphaned tools: {e!s}")
-    
+        errors.extend(remove_orphaned_tools(valid_tool_names, failed_tool_declarations, logger))
+
     # Log summary of errors if any
     if errors:
         logger.warning(

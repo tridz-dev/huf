@@ -100,6 +100,7 @@ def _run_sync(apps, hooks, rows, import_errors=(), apps_to_scan=None):
 
 	with (
 		patch.object(tool_registry, "frappe", store),
+		patch("huf.ai.tools.support.registry_cleanup.frappe", store),
 		patch.object(tool_registry, "logger", logging.getLogger("tool-registry-sync-fixture")),
 		patch.object(tool_registry, "importlib", SimpleNamespace(import_module=import_module)),
 		patch.object(tool_registry, "commit_if_background"),
