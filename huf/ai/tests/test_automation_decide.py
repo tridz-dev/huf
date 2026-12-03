@@ -3,11 +3,11 @@
 
 """
 Real-Frappe (Layer B) integration tests for the Automation Decide runtime
-(PLAN.md §3.7, T6.02): ``huf.ai.automation_runner._execute``'s Decision
+(PLAN.md §3.7, T6.02): ``huf.ai.automation.runner._execute``'s Decision
 branch (``_execute_decision``) and the recursion guard in
 ``huf.ai.automation_hooks.run_hooked_automations``.
 
-Exercised through ``huf.ai.automation_runner.run_automation`` directly with a
+Exercised through ``huf.ai.automation.runner.run_automation`` directly with a
 hand-built ``trigger_context`` carrying ``reference_doctype``/``reference_name``
 -- the same two keys ``huf.ai.automation_hooks.run_automation_for_doc`` would
 supply for a real Doc Event trigger. This is the same shortcut
@@ -52,8 +52,8 @@ from frappe.model.document import Document
 from frappe.tests import IntegrationTestCase
 
 from huf.ai import automation_hooks
-from huf.ai.automation_runner import run_automation
-from huf.ai.tests.factories import make_agent, make_automation
+from huf.ai.automation.runner import run_automation
+from huf.testing.factories import make_agent, make_automation
 
 PREFIX = "_Test Automation Decide Exec"
 
@@ -349,7 +349,7 @@ class TestAutomationDecisionExecute(IntegrationTestCase):
     # -- Permission check -----------------------------------------------------------
 
     def test_permission_denied_blocks_write_and_marks_error(self):
-        with patch("huf.ai.automation_runner.frappe.has_permission", return_value=False):
+        with patch("huf.ai.automation.runner.frappe.has_permission", return_value=False):
             result = self._run()
 
         self.assertFalse(result["success"])
@@ -430,7 +430,7 @@ class TestAutomationDecisionExecute(IntegrationTestCase):
             instruction="Do the deterministic test thing.",
         )
         try:
-            with patch("huf.ai.agent_integration.run_agent_sync") as mock_run_agent_sync:
+            with patch("huf.ai.agent.integration.run_agent_sync") as mock_run_agent_sync:
                 mock_run_agent_sync.return_value = {
                     "success": True,
                     "agent_run_id": f"AR-{PREFIX}-{self.suffix}",

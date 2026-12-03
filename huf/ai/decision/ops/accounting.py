@@ -59,7 +59,7 @@ def _resolve_budget(agent_run: str) -> RunBudget:
 	:func:`~huf.ai.run_budget.get_current_budget`'s own docstring: "does not cross process
 	boundaries"). Falls back to the in-process cache if the Agent Run cannot be loaded (e.g.
 	it was deleted concurrently). Mirrors the existing spend-cap check in
-	``huf.ai.automation_runner._execute`` (ST-09.6), which resolves the same way.
+	``huf.ai.automation.runner._execute`` (ST-09.6), which resolves the same way.
 	"""
 	try:
 		run_doc = frappe.get_doc("Agent Run", agent_run)
@@ -128,7 +128,7 @@ def record_call(
 			{"total_decision_calls": 1, "total_decision_cost": cost},
 		)
 		if decision_call:
-			# Idempotent with huf.ai.automation_runner._update_automation_bookkeeping's own
+			# Idempotent with huf.ai.automation.runner._update_automation_bookkeeping's own
 			# last_decision_call write (T6.02) -- last write wins, and setting the same
 			# value twice is harmless.
 			frappe.db.set_value(

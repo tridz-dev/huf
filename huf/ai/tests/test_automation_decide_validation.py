@@ -19,8 +19,8 @@ Run with:
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from huf.ai.automation_service import validate_automation
-from huf.ai.tests.factories import make_agent, make_automation
+from huf.ai.automation.service import validate_automation
+from huf.testing.factories import make_agent, make_automation
 
 PREFIX = "_Test Automation Decide"
 
@@ -63,7 +63,7 @@ class TestAutomationDecideValidation(IntegrationTestCase):
     def _make_test_agent(self):
         """Create a test Agent (reuses or creates Test Provider)."""
         if not frappe.db.exists("AI Provider", "Test_Provider"):
-            from huf.ai.tests.factories import make_ai_provider, make_ai_model
+            from huf.testing.factories import make_ai_provider, make_ai_model
 
             provider = make_ai_provider(provider_name="Test_Provider")
             self._track("AI Provider", provider.name)
