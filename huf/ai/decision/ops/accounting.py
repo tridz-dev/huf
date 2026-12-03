@@ -111,7 +111,7 @@ def record_call(
 
 	if origin.flow_run:
 		_increment(
-			"Flow Run",
+			"Agent Flow Run",
 			origin.flow_run,
 			{
 				"decision_call_count": 1,

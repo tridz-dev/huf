@@ -106,8 +106,8 @@ def get_permission_query_conditions(user=None):
 		")"
 	)
 
-	# 3. User can read the Flow Run origin
-	# Flow Run permissions: owner or System Manager (built-in Frappe permissions)
+	# 3. User can read the Agent Flow Run origin
+	# Agent Flow Run permissions: owner or System Manager (built-in Frappe permissions)
 	flow_run_condition = (
 		f"`tabDecision Call`.flow_run IN ("
 		f"SELECT name FROM `tabAgent Flow Run` "

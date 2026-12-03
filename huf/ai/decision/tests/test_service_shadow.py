@@ -221,7 +221,7 @@ class TestShadowMode(FrappeTestCase):
 	def test_run_shadow_job_deserializes_and_executes(self):
 		"""run_shadow_job should deserialize payload and execute the decision."""
 		# Mock the telemetry sink to capture the call
-		with patch("huf.ai.decision.service.make_frappe_telemetry_sink") as mock_sink_factory:
+		with patch("huf.ai.decision.service.sinks.make_frappe_telemetry_sink") as mock_sink_factory:
 			call_capture = []
 
 			def capture_call(call):

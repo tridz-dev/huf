@@ -3,7 +3,7 @@
 PLAN.md §4.7 (Service, PR 2A). Every consumer (Agent bindings, the Hub Orchestrator, the
 Flow Decision Router, Automation Decide, the `decide` tool, the Playground and the public
 `run_decision` API) calls :func:`run_policy`; nothing constructs a :class:`DecisionRuntime`
-or calls :func:`~huf.ai.decision.deployment_loader.load_chain` directly. That means the
+or calls :func:`~huf.ai.decision.ops.deployment_loader.load_chain` directly. That means the
 contract here -- the exact status values, when a ``Decision Call`` is persisted, and how a
 kill switch / a missing key / a slow provider degrade -- is load-bearing for the whole
 programme; see PLAN.md §3.19 ("Failure modes") for the table this module implements.
@@ -27,7 +27,7 @@ Dispatch, in order:
    ``Manual`` is the label the Playground/API path (T2A.8, `run_decision`) uses for a call
    with no Agent Decision Binding behind it; it takes the same inline path as Enforce.
 5. Deadline = ``latency_budget_ms`` or the surface default (PLAN.md §3.6 latency table).
-   :func:`~huf.ai.decision.deployment_loader.load_chain` builds live backends eagerly and
+   :func:`~huf.ai.decision.ops.deployment_loader.load_chain` builds live backends eagerly and
    turns a missing-key / unhealthy deployment into simply not being a candidate (it never
    raises for that); an empty chain flows into
    :meth:`~huf.ai.decision.runtime.DecisionRuntime.evaluate_deployment_chain`, which already
@@ -43,13 +43,13 @@ Dispatch, in order:
 7. On any non-``SUCCESS`` result, :meth:`DecisionRuntime.apply_policy_fallback` records the
    policy's ``fallback_action`` and persists a second row for it (existing, tested runtime
    behavior -- one row per deployment attempt plus one for the fallback wrap).
-8. Spend accounting (D15), :mod:`huf.ai.decision.accounting`. Before the runtime evaluates
-   the chain, :func:`~huf.ai.decision.accounting.precheck_spend` checks ``origin.agent_run``'s
+8. Spend accounting (D15), :mod:`huf.ai.decision.ops.accounting`. Before the runtime evaluates
+   the chain, :func:`~huf.ai.decision.ops.accounting.precheck_spend` checks ``origin.agent_run``'s
    :class:`~huf.ai.run_budget.RunBudget`, returning :data:`BUDGET_EXCEEDED` with zero network
    when the call would exceed ``Agent Settings.spend_cap_usd``; origins without an
    ``agent_run`` (Flow Run, Automation, Playground, API) have no budget to check and always
    proceed. After every completed call (Enforce, Manual or Shadow, success or billed
-   failure), :func:`~huf.ai.decision.accounting.record_call` atomically adds usage/cost to the
+   failure), :func:`~huf.ai.decision.ops.accounting.record_call` atomically adds usage/cost to the
    origin's Agent Run / Flow Run / Automation totals.
 9. Returns :class:`~huf.ai.decision.types.ServiceResult`.
 """
@@ -58,21 +58,19 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, replace
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
 import frappe
 
-from huf.ai.decision import accounting
+from huf.ai.decision.ops import accounting
 from huf.ai.decision.binding import ADVISE_SURFACES
 from huf.ai.decision.deployment import DeploymentChain
-from huf.ai.decision.deployment_loader import load_chain
-from huf.ai.decision.persistence import make_frappe_telemetry_sink
+from huf.ai.decision.ops.deployment_loader import load_chain
 from huf.ai.decision.policy import validate_policy_data
 from huf.ai.decision.runtime import DecisionRuntime
-from huf.ai.decision.telemetry import DecisionCall
-from huf.ai.decision.throughput import check_throughput_bucket, mark_deployment_cooldown
+from huf.ai.decision.ops.throughput import check_throughput_bucket
 from huf.ai.decision.types import (
 	CandidateSource,
 	DecisionOrigin,
@@ -96,7 +94,7 @@ from huf.ai.decision.types import (
 #   - DISABLED: kill switch is off (D12). Zero network, nothing built, nothing persisted.
 #   - SHADOW_ENQUEUED: the job (T2A.11) has not run yet; its own success/failure is recorded
 #     against `shadow_of` by that job, not by this ServiceResult.
-#   - BUDGET_EXCEEDED: the RunBudget spend-cap pre-check (huf.ai.decision.accounting,
+#   - BUDGET_EXCEEDED: the RunBudget spend-cap pre-check (huf.ai.decision.ops.accounting,
 #     PLAN.md §4.7 step 8 / D15) would exceed `Agent Settings.spend_cap_usd`; the provider
 #     was never called.
 DISABLED = "disabled"
@@ -136,6 +134,7 @@ _SURFACE_LATENCY_BUDGET_MS = {
 	"Agent Tool": 5000,  # the `decide` tool (D9)
 }
 _DEFAULT_LATENCY_BUDGET_MS = 3000
+
 
 
 def run_policy(
@@ -190,7 +189,7 @@ def run_policy(
 			``Decision Policy.current_version``. The pinned version may be ``Retired`` (a
 			newer one has since published) but must exist and belong to ``policy``.
 		pinned_deployment: Passed straight through to
-			:func:`~huf.ai.decision.deployment_loader.load_chain` -- narrows the chain to one
+			:func:`~huf.ai.decision.ops.deployment_loader.load_chain` -- narrows the chain to one
 			``Decision Deployment`` regardless of priority/default.
 		latency_budget_ms: Overrides the surface default deadline.
 
@@ -458,294 +457,5 @@ def _execute_inline(
 	)
 
 
-def _capturing_sink(
-	*, origin: DecisionOrigin, mode: str, policy_name: str | None, box: list[str | None]
-) -> Callable[[DecisionCall], None]:
-	"""Wrap ``make_frappe_telemetry_sink()`` to fill in ``mode``/``origin``/``policy``, and
-	capture the inserted docname.
-
-	Two things ``DecisionRuntime._emit`` cannot fill in on its own, because it only sees the
-	provider-neutral ``DecisionRequest``/``DecisionResponse``, not this module's caller-facing
-	arguments:
-
-	- ``mode`` / ``origin``: service-level concepts; changing ``DecisionRuntime``'s
-	  constructor to know about them is out of this task's file scope, so the sink is wrapped
-	  here instead.
-	- ``policy_id`` -> ``Decision Call.policy``: ``make_decision_call`` sets
-	  ``DecisionCall.policy_id`` from ``request.policy.policy_id``, the *semantic* id inside
-	  a policy's ``definition_json`` (author-chosen, e.g. ``"support_urgency"``) -- not the
-	  ``Decision Policy`` docname (autoname is ``field:policy_name``, e.g. ``"Escalate to
-	  human_a1b2c3d4"``). ``persistence.py`` writes that value straight into ``policy``, a
-	  Link to ``Decision Policy``; unless the two happen to coincide, ``doc.insert()`` fails
-	  Frappe's Link-target validation on the very first named-policy call. This overrides
-	  ``policy_id`` with the resolved policy's real docname (``None`` for an ad-hoc
-	  definition, which has no ``Decision Policy`` row -- the Link stays blank, which is
-	  valid; the semantic id and the fingerprint are still on ``policy_fingerprint``).
-
-	Every ``DecisionCall`` the runtime emits (one per deployment attempt, plus one more if
-	``apply_policy_fallback`` runs) is replaced with a copy carrying these overrides before it
-	reaches the real Frappe sink. ``box[0]`` ends up holding the *last* row written, which is
-	exactly the one ``ServiceResult.decision_call`` should point to (the fallback-wrapped row
-	on failure, or the successful attempt's row).
-	"""
-	base_persist = make_frappe_telemetry_sink()
-
-	def sink(call: DecisionCall) -> None:
-		enriched = replace(
-			call,
-			policy_id=policy_name,
-			mode=mode,
-			origin_type=origin.origin_type,
-			agent=origin.agent,
-			agent_run=origin.agent_run,
-			conversation=origin.conversation,
-			flow_run=origin.flow_run,
-			flow_node_id=origin.flow_node_id,
-			automation=origin.automation,
-			owner_user=origin.owner_user,
-			shadow_of=origin.shadow_of,
-			resolved_deployment=call.resolved_identity.deployment,
-			resolved_provider=call.resolved_identity.provider,
-		)
-
-		# Mark deployment as degraded (60s cool-down) on RATE_LIMITED (429) response (T2A.11).
-		if call.status == DecisionStatus.RATE_LIMITED.value and call.resolved_identity.deployment:
-			mark_deployment_cooldown(deployment_name=call.resolved_identity.deployment)
-
-		box[0] = base_persist(enriched)
-
-	return sink
-
-
-# -- Shadow dispatch (T2A.10 wiring; T2A.11 implements run_shadow_job) --------------------
-
-
-def _enqueue_shadow(
-	*,
-	resolved: _ResolvedPolicy,
-	state: Any,
-	candidates: Sequence[Option],
-	candidate_source: CandidateSource | None,
-	candidate_resolver_id: str | None,
-	surface: str,
-	origin: DecisionOrigin,
-	pinned_deployment: str | None,
-) -> ServiceResult:
-	"""PLAN.md §4.7 step 3: serialize the request and enqueue, returning immediately.
-
-	``huf.ai.decision.service.run_shadow_job`` (the target below) is T2A.11's function, not
-	defined in this module -- ``frappe.enqueue`` resolves the string only when a worker
-	dequeues the job, so referencing it ahead of that task landing is safe (nothing here
-	calls or imports it). T2A.11 also owns the Shadow rate cap
-	(``Agent Settings.decision_shadow_rate_per_minute``) and the per-deployment enforce
-	throughput bucket (``throughput.py``); this function only does the unconditional
-	dispatch PLAN.md §4.7 step 3 describes as part of ``run_policy`` itself. When T2A.11
-	adds the rate cap, it drops/counts *before* this enqueue (or wraps this function) rather
-	than after -- enqueuing and then dropping would already have paid the enqueue cost this
-	step exists to avoid.
-
-	T2A.11: Check the site's shadow rate cap before enqueuing. Drop and count if exceeded.
-	"""
-	# Check shadow rate cap from Agent Settings.decision_shadow_rate_per_minute (T2A.11).
-	shadow_rate_per_minute = frappe.db.get_single_value(
-		"Agent Settings", "decision_shadow_rate_per_minute"
-	) or 0
-	if shadow_rate_per_minute > 0 and not _check_shadow_rate_cap(shadow_rate_per_minute):
-		# Rate cap exceeded; drop the call and count it.
-		_increment_shadow_drop_counter()
-		return ServiceResult(status=SHADOW_ENQUEUED)
-
-	payload: dict[str, Any] = {
-		"policy": resolved.policy_name,
-		"policy_version": resolved.policy_version_name,
-		"definition": None if resolved.policy_name else _policy_definition(resolved.policy),
-		"decision_model": resolved.decision_model,
-		"state": state,
-		"candidates": [{"id": item.id, "description": item.description} for item in candidates],
-		"candidate_source": candidate_source.value if candidate_source is not None else None,
-		"candidate_resolver_id": candidate_resolver_id,
-		"surface": surface,
-		"origin": asdict(origin),
-		"pinned_deployment": pinned_deployment,
-	}
-	frappe.enqueue(
-		"huf.ai.decision.service.run_shadow_job",
-		queue="short",
-		enqueue_after_commit=True,
-		is_async=True,
-		**payload,
-	)
-	return ServiceResult(status=SHADOW_ENQUEUED)
-
-
-def _policy_definition(policy: DecisionPolicy) -> dict[str, Any]:
-	"""Re-serialize a resolved ad-hoc :class:`DecisionPolicy` back to the JSON shape
-	:func:`~huf.ai.decision.policy.validate_policy_data` accepts, so an ad-hoc Shadow call
-	can be reconstructed from the enqueued payload without re-sending raw Option objects.
-	"""
-	return {
-		"policy_id": policy.policy_id,
-		"version": policy.version,
-		"minimum_confidence": policy.minimum_confidence,
-		"fallback_action": policy.fallback_action,
-		"store_state": policy.store_state,
-		"max_state_bytes": policy.max_state_bytes,
-		"required_modalities": sorted(policy.required_modalities),
-		"state_bindings": [{"name": item.name, "path": item.path} for item in policy.state_bindings],
-		"questions": [
-			{
-				"id": question.id,
-				"kind": question.kind.value,
-				"instructions": question.instructions,
-				"options": [{"id": option.id, "description": option.description} for option in question.options],
-				"allow_none": question.allow_none,
-				"positive_criteria": question.positive_criteria,
-				"negative_criteria": question.negative_criteria,
-			}
-			for question in policy.questions
-		],
-	}
-
-# -- Shadow job and rate capping (T2A.11) -----------------------------------------------
-
-
-def run_shadow_job(
-	*,
-	policy: str | None = None,
-	policy_version: str | None = None,
-	definition: dict[str, Any] | None = None,
-	decision_model: str | None = None,
-	state: Any = None,
-	candidates: Sequence[dict[str, str]] = (),
-	candidate_source: str | None = None,
-	candidate_resolver_id: str | None = None,
-	surface: str | None = None,
-	origin: dict[str, Any] | None = None,
-	pinned_deployment: str | None = None,
-) -> None:
-	"""Execute a shadow decision call enqueued by ``run_policy(mode="Shadow")``.
-
-	This job is fired asynchronously by ``frappe.enqueue`` from ``_enqueue_shadow``, which
-	already serialized the decision request (policy, state, candidates) into job arguments
-	(PLAN.md §4.7 step 3 / D6). This function deserializes them, calls the shared
-	``_execute_inline`` core with ``deadline=None`` (no wall-clock budget beyond provider
-	timeouts, PLAN.md §4.7 step 3), and persists the result with ``shadow_of`` set to the
-	production outcome reference (T2A.11).
-
-	Args:
-		All args come from ``_enqueue_shadow``'s payload: policy name or ad-hoc definition,
-		decision model, state, candidates as serialized dicts, surface, origin as dict, etc.
-	"""
-	# Deserialize origin back into a DecisionOrigin dataclass.
-	origin_dict = origin or {}
-	origin_obj = DecisionOrigin(
-		origin_type=origin_dict.get("origin_type", "Playground"),
-		agent=origin_dict.get("agent"),
-		agent_run=origin_dict.get("agent_run"),
-		conversation=origin_dict.get("conversation"),
-		flow_run=origin_dict.get("flow_run"),
-		flow_node_id=origin_dict.get("flow_node_id"),
-		automation=origin_dict.get("automation"),
-		owner_user=origin_dict.get("owner_user"),
-		shadow_of=origin_dict.get("shadow_of"),
-	)
-
-	# Deserialize candidates back into Option objects.
-	candidate_objects = [Option(id=item["id"], description=item.get("description", "")) for item in candidates]
-
-	# Deserialize candidate_source back into CandidateSource enum if present.
-	candidate_source_enum = None
-	if candidate_source:
-		try:
-			candidate_source_enum = CandidateSource(candidate_source)
-		except (ValueError, KeyError):
-			pass
-
-	# Call the shared inline execution core with no deadline (T2A.11 / PLAN.md §4.7 step 3).
-	_execute_inline(
-		resolved=_resolve_policy(
-			policy=policy,
-			definition=definition,
-			decision_model=decision_model,
-			policy_version=policy_version,
-		),
-		state=state,
-		candidates=candidate_objects,
-		candidate_source=candidate_source_enum,
-		candidate_resolver_id=candidate_resolver_id,
-		surface=surface or "Playground",
-		mode=MODE_SHADOW,
-		origin=origin_obj,
-		pinned_deployment=pinned_deployment,
-		deadline=None,
-	)
-
-
-def _check_shadow_rate_cap(shadow_rate_per_minute: int) -> bool:
-	"""Check if a shadow call fits within the site's per-minute rate cap.
-
-	Uses a Redis-backed sliding-window counter stored in ``frappe.cache()``. Returns
-	``True`` if a call may proceed (a token was consumed from the bucket); ``False`` if
-	the cap is exhausted and this call should be dropped.
-
-	Args:
-		shadow_rate_per_minute: The configured limit from ``Agent Settings``.
-
-	Returns:
-		``True`` if the call may proceed; ``False`` if dropped.
-	"""
-	if shadow_rate_per_minute <= 0:
-		return True  # No limit; all calls proceed.
-
-	cache_key = "huf_decision_shadow_rate_limit"
-	window_key = f"{cache_key}:window"
-	cache = frappe.cache()
-
-	try:
-		current = cache.get_value(cache_key)
-		window_str = cache.get_value(window_key)
-	except Exception:
-		# Cache read failure: fail open.
-		return True
-
-	now = time.time()
-	window_start = float(window_str) if window_str else now
-
-	# Reset the bucket every minute.
-	if now - window_start >= 60:
-		try:
-			cache.set_value(cache_key, shadow_rate_per_minute - 1, expires_in_sec=60)
-			cache.set_value(window_key, str(now), expires_in_sec=60)
-		except Exception:
-			# Cache write failure: fail open.
-			pass
-		return True
-
-	# Within the current minute window: check and decrement the count.
-	current_int = int(current) if current else shadow_rate_per_minute
-	if current_int <= 0:
-		# Cap exhausted.
-		return False
-
-	# Consume one token.
-	try:
-		cache.set_value(cache_key, current_int - 1, expires_in_sec=60)
-	except Exception:
-		# Cache write failure: fail open.
-		pass
-
-	return True
-
-
-def _increment_shadow_drop_counter() -> None:
-	"""Increment the counter of shadow calls dropped due to rate capping.
-
-	Best-effort: failures are logged but do not raise.
-	"""
-	try:
-		cache_key = "huf_decision_shadow_dropped_count"
-		cache = frappe.cache()
-		current = int(cache.get_value(cache_key) or 0)
-		cache.set_value(cache_key, current + 1, expires_in_sec=3600)  # Keep for 1 hour.
-	except Exception as exc:
-		frappe.logger("huf").debug(f"Failed to increment shadow drop counter: {exc!s}")
+from huf.ai.decision.service.sinks import _capturing_sink  # noqa: E402,F401
+from huf.ai.decision.service.shadow import _enqueue_shadow, run_shadow_job  # noqa: E402,F401

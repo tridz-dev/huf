@@ -1,4 +1,4 @@
-"""Frappe integration tests for huf.ai.decision.deployment_loader.load_chain.
+"""Frappe integration tests for huf.ai.decision.ops.deployment_loader.load_chain.
 
 Covers PLAN.md §4.6 / task T2A.09 acceptance: default-first-then-priority ordering,
 disabled/unhealthy/cool-down exclusion, adapter_override vs family adapter_id, pinned
@@ -13,7 +13,7 @@ import uuid
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
-from huf.ai.decision.deployment_loader import invalidate_deployment_chain_cache, load_chain
+from huf.ai.decision.ops.deployment_loader import invalidate_deployment_chain_cache, load_chain
 
 
 class TestDeploymentLoader(FrappeTestCase):
