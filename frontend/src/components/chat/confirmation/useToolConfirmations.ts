@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getConversationMessages, type ChatMessage } from '@/services/chatApi';
 import type { ApprovalEvent } from '@/hooks/useChatSocket';
+import type { MessageType } from '../types';
+import { useConfirmationResolutions } from './confirmationResult';
 import { getPendingConfirmations, normalize as normalizeConfirmation, type ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
 
-export function useToolConfirmations(chatId: string | undefined, appendConversationItems: (items: ChatMessage[]) => void) {
+export function useToolConfirmations(chatId: string | undefined, appendConversationItems: (items: ChatMessage[]) => void, messages: MessageType[] = []) {
+  const confirmationResolutions = useConfirmationResolutions(messages);
   // N06 confirm-before-send: latest known state per confirmation id.
   const [confirmations, setConfirmations] = useState<Record<string, ToolConfirmation>>({});
   const upsertConfirmation = useCallback((c: ToolConfirmation) => {
@@ -77,5 +80,5 @@ export function useToolConfirmations(chatId: string | undefined, appendConversat
 
   refreshHistoryRef.current = async () => { await refreshHistory(); };
 
-  return { confirmations, upsertConfirmation, handleApproval, handleConfirmationDecided };
+  return { confirmations, confirmationResolutions, upsertConfirmation, handleApproval, handleConfirmationDecided };
 }
