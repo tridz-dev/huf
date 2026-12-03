@@ -26,10 +26,10 @@ def open_sftp(connection_name: str):
 		frappe.throw(_("The selected SSH connection is disabled."))
 	if not (connection_doc.host_key_fingerprint or "").strip():
 		frappe.throw(_("The selected SSH connection has no enrolled host key fingerprint."))
-	from huf.ai.knowledge.library.host_guard import ensure_host_allowed
+	from huf.ai.knowledge.library.pinned_sftp import pin_connection
 
-	ensure_host_allowed(connection_doc.host)  # private-address guard, same rules as Test connection
-	transport, _fingerprint, _key_type = _connect_transport(connection_doc, {})
+	# Resolve once, validate, and dial that IP (no second DNS lookup); host key is checked by fingerprint.
+	transport, _fingerprint, _key_type = _connect_transport(pin_connection(connection_doc), {})
 	try:
 		return transport, paramiko.SFTPClient.from_transport(transport)
 	except Exception:
