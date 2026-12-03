@@ -5,7 +5,7 @@
 Chat guard test suite for Decision-only AI Models.
 
 Tests the rejection of Decision-modality-only AI Models in chat/generation paths:
-- _resolve_effective_model (agent_integration.py) guard
+- _resolve_effective_model (agent/integration.py) guard
 - Agent._validate_advanced_models (agent.py) guard
 - is_decision_only_model classification (ai_model.py)
 - get_models_by_modality legacy-model inclusion (ai_model.py)
@@ -36,11 +36,11 @@ from types import SimpleNamespace
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from huf.ai.agent_integration import _resolve_effective_model
+from huf.ai.agent.integration import _resolve_effective_model
 from huf.ai.hub_api import get_model_catalog_proposals
 from huf.huf.doctype.ai_model.ai_model import is_decision_only_model, get_models_by_modality
 from huf.ai.app_seeding.hub_orchestrator import _default_model_for_provider
-from huf.ai.tests.factories import make_ai_provider, make_ai_model, make_agent
+from huf.testing.factories import make_ai_provider, make_ai_model, make_agent
 
 
 PREFIX = "_Test ChatGuard"

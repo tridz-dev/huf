@@ -67,7 +67,7 @@ def declared_actions_for_app(app_name):
     """Return capability descriptors for App-Provided Agent Tool Function records.
 
     These are tools already synced from `app_name`'s `huf_tools` hook entries via
-    huf.ai.tool_registry.sync_discovered_tools (types == "App Provided").
+    huf.ai.tools.registry.sync_discovered_tools (types == "App Provided").
     """
     if not app_name:
         return []
@@ -106,12 +106,12 @@ def declared_actions_for_app(app_name):
 def _iter_declared_function_paths(app_name):
     """Yield distinct dotted function paths declared by `app_name`'s huf_tools hook.
 
-    This reuses the same hook-scanning surface as huf.ai.tool_registry (the only
+    This reuses the same hook-scanning surface as huf.ai.tools.registry (the only
     safe, existing app-scoped enumeration of functions in this codebase) rather than
     walking the filesystem. It intentionally does not attempt to discover whitelisted
     functions that are not referenced by a huf_tools entry.
     """
-    from huf.ai.tool_registry import _normalize_hook_tools
+    from huf.ai.tools.registry import _normalize_hook_tools
 
     if app_name not in frappe.get_installed_apps():
         return
@@ -145,9 +145,12 @@ def _iter_app_api_module_paths(app_name):
     skip_dirs = {"tests", "test", "patches", "__pycache__", "node_modules", "public", "templates", ".git"}
 
     for dirpath, dirs, files in os.walk(app_path):
-        dirs[:] = [d for d in dirs if d not in skip_dirs and not d.startswith(".")]
+        # Sorted: os.walk order is filesystem-dependent (ext4 hash order differs per volume), and the
+        # discovery limit below truncates the candidate stream, so an unsorted walk made which actions
+        # survive (and the tests that look one up) depend on the machine.
+        dirs[:] = sorted(d for d in dirs if d not in skip_dirs and not d.startswith("."))
 
-        for filename in files:
+        for filename in sorted(files):
             if filename == "api.py" or filename.endswith("_api.py"):
                 filepath = os.path.join(dirpath, filename)
                 rel_path = os.path.relpath(filepath, parent_dir)
@@ -185,6 +188,7 @@ def _iter_discoverable_function_paths(app_name):
     """Yield distinct candidate function paths for `app_name` from both discovery surfaces:
     huf_tools-declared paths, then api.py/*_api.py-defined functions. Callers must still
     verify each candidate is actually whitelisted (this only enumerates, it does not check).
+    Order is deterministic: declared paths first, then api modules in sorted path order.
     """
     seen = set()
 
@@ -200,7 +204,7 @@ def _iter_discoverable_function_paths(app_name):
                 yield function_path
 
 
-def discover_whitelisted_actions_for_app(app_name, limit=200):
+def discover_whitelisted_actions_for_app(app_name, limit=1000):
     """Discovery of Frappe-whitelisted functions for `app_name`, for zero-config apps too.
 
     Two enumeration surfaces feed candidate function paths (see
@@ -222,6 +226,11 @@ def discover_whitelisted_actions_for_app(app_name, limit=200):
     descriptors = []
     for function_path in _iter_discoverable_function_paths(app_name):
         if len(descriptors) >= limit:
+            # The cap bounds import + metadata-resolution work per call. The walk is sorted, so which
+            # candidates survive truncation is deterministic; say so instead of dropping silently.
+            frappe.logger("huf").warning(
+                f"discover_whitelisted_actions_for_app: result truncated at limit={limit} for app '{app_name}'"
+            )
             break
 
         try:

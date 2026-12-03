@@ -20,6 +20,8 @@ export function NavMain({
     icon?: LucideIcon
     count?: number
     badge?: string
+    /** Red count pill for things that need action (distinct from the muted `count`). */
+    alert?: number
   }[]
   label?: string
 }) {
@@ -56,7 +58,7 @@ export function NavMain({
                   <span className="font-body text-[13.5px] group-data-[collapsible=icon]:hidden">
                     {item.title}
                   </span>
-                  {(item.badge || typeof item.count === 'number') && (
+                  {(item.badge || typeof item.count === 'number' || !!item.alert) && (
                     <div className="ml-auto flex items-center gap-1.5 group-data-[collapsible=icon]:hidden">
                       {item.badge && (
                         <span
@@ -68,8 +70,18 @@ export function NavMain({
                           <FlaskConical className="!size-[12.5px]" strokeWidth={1.5} />
                         </span>
                       )}
+                      {!!item.alert && (
+                        <span
+                          className="min-w-5 rounded-full bg-destructive px-1.5 text-center text-meta font-semibold leading-[18px] text-white"
+                          aria-label={`${item.alert} ${item.alert === 1 ? 'document needs' : 'documents need'} attention`}
+                          title={`${item.alert} ${item.alert === 1 ? 'document needs' : 'documents need'} attention`}
+                          data-testid="nav-alert"
+                        >
+                          {item.alert}
+                        </span>
+                      )}
                       {typeof item.count === 'number' && (
-                        <span className="font-mono text-[10.5px] text-steel-soft">
+                        <span className="font-mono text-[10.5px] text-steel">
                           {item.count}
                         </span>
                       )}

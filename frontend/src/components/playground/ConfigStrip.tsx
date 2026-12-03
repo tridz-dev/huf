@@ -55,7 +55,7 @@ export function ConfigStripCell({
 
 /** Select trigger restyled to sit flush inside a strip cell (no box of its own). */
 export const flushTriggerClass =
-  'h-auto w-auto justify-start gap-2 rounded-none border-0 bg-transparent px-0 py-0 text-[13.5px] text-ink shadow-none focus:ring-0 focus:ring-offset-0 disabled:opacity-40 [&>span]:truncate';
+  'h-auto w-auto justify-start gap-2 rounded-none border-0 bg-transparent px-0 py-0 text-ui-text text-ink shadow-none focus:ring-0 focus:ring-offset-0 disabled:opacity-40 [&>span]:truncate';
 
 export function ConfigStrip({ agents, providers, config, onChange, compact }: ConfigStripProps) {
   const [models, setModels] = useState<AIModel[]>([]);
@@ -145,7 +145,7 @@ export function ConfigStrip({ agents, providers, config, onChange, compact }: Co
       disabled={!config.provider}
     >
       <SelectTrigger
-        className={cn(flushTriggerClass, 'font-mono text-[12.5px]')}
+        className={cn(flushTriggerClass, 'font-mono text-micro')}
         icon={<ChevronDown className="h-3.5 w-3.5 text-steel" strokeWidth={1.8} />}
       >
         <SelectValue placeholder={config.provider ? 'Select model' : 'Pick a provider first'} />
@@ -161,7 +161,7 @@ export function ConfigStrip({ agents, providers, config, onChange, compact }: Co
   );
 
   const generationControl = (
-    <div className="flex items-center gap-1.5 font-mono text-[12.5px] text-ink">
+    <div className="flex items-center gap-1.5 font-mono text-micro text-ink">
       <input
         value={config.temperature}
         onChange={(e) => update({ temperature: e.target.value })}
