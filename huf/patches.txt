@@ -55,3 +55,4 @@ huf.patches.v1.backfill_knowledge_pipeline_version
 huf.patches.v1.backfill_huf_plugin_rows
 huf.patches.v1.wrap_runner_token_verifiers
 huf.patches.v1.knowledge_source_move_secrets
+huf.patches.v1.knowledge_source_scrub_error_log
