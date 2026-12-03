@@ -331,6 +331,34 @@ class TestAutomationDecisionExecute(IntegrationTestCase):
         self.assertEqual(self.automation.last_status, "Active")
         self.assertEqual(self.automation.last_error, "")
 
+    # -- Kill switch off: nothing at all ----------------------------------------------
+
+    def test_kill_switch_off_fallback_value_not_written(self):
+        self.automation.db_set("decision_on_failure", "Set Fallback Value", update_modified=False)
+        self.automation.db_set("decision_fallback_value", "Low", update_modified=False)
+        before = frappe.db.get_value("ToDo", self.todo.name, "priority")
+        frappe.db.set_single_value("Agent Settings", "decision_runtime_enabled", 0)
+
+        result = self._run()
+
+        self.assertTrue(result["success"])
+        self.assertFalse(result["wrote"])
+        self.todo.reload()
+        self.assertEqual(self.todo.priority, before)
+        self.assertNotEqual(self.todo.priority, "Low")
+
+    def test_kill_switch_off_mark_error_records_no_error(self):
+        self.automation.db_set("decision_on_failure", "Mark Error", update_modified=False)
+        frappe.db.set_single_value("Agent Settings", "decision_runtime_enabled", 0)
+
+        result = self._run()
+
+        self.assertTrue(result["success"])
+        self.assertFalse(result["wrote"])
+        self.automation.reload()
+        self.assertNotEqual(self.automation.last_status, "Error")
+        self.assertFalse(self.automation.last_error)
+
     # -- No target document (Manual/Schedule/Webhook/App Event) ---------------------
 
     def test_no_reference_document_marks_error_not_silent_skip(self):

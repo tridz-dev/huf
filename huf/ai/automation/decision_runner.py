@@ -37,6 +37,16 @@ def _execute_decision(automation, trigger_name, trigger_context, commit=True):
 	from huf.ai.decision import service
 	from huf.ai.decision.types import CandidateSource, DecisionOrigin, DecisionStatus
 
+	# Kill switch (D12): with the runtime off, do nothing at all -- no policy call,
+	# no fallback write, no error record, no bookkeeping. Without this gate the
+	# DISABLED service status would fall through to decision_on_failure and
+	# "Set Fallback Value" / "Mark Error" would still act.
+	if not service.is_runtime_enabled():
+		frappe.logger("huf.decision").debug(
+			"Decision runtime disabled; skipping Decision automation %s", automation.name
+		)
+		return {"success": True, "status": "disabled", "decision_call": None, "wrote": False}
+
 	error_message = None
 	decision_call_id = None
 	status = None
