@@ -6,14 +6,14 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import type { PlaygroundChunk, PlaygroundResponse } from '@/services/knowledge/insightsApi';
-import { LEVEL_PILL, MODE_LABEL, scoreLevel } from './playgroundLogic';
+import { MODE_LABEL, scorePill } from './playgroundLogic';
 import { fmtScore, fmtThreshold } from './scoreScale';
 import type { Mark } from './usePlayground';
 
 function ChunkRow({
   chunk, rank, all, excluded, mark, onMark, showSource,
 }: { chunk: PlaygroundChunk; rank: number; all: number[]; excluded: boolean; mark?: Mark; onMark: (m: Mark) => void; showSource: boolean }) {
-  const level = scoreLevel(chunk.score, all);
+  const openEnded = Math.max(0, ...all) > 1;
   const pct = Math.max(0, Math.min(100, (all[0] > 1 ? chunk.score / all[0] : chunk.score) * 100));
   const section = (chunk.metadata?.section ?? chunk.metadata?.heading) as string | undefined;
   return (
@@ -24,7 +24,7 @@ function ChunkRow({
       <div className="flex items-center gap-2.5">
         <span className="flex h-5 w-5 flex-none items-center justify-center rounded-full bg-paper-deep font-mono text-meta text-steel">{rank}</span>
         <span className="min-w-0 flex-1 truncate text-ui-text font-semibold text-ink">{chunk.input_title || chunk.title || 'Untitled'}</span>
-        <Badge variant={LEVEL_PILL[level]} className="font-mono" title={`Raw score ${chunk.score}`}>
+        <Badge variant={scorePill(chunk.score, all)} className="font-mono" title={openEnded ? `Keyword score ${chunk.score} (open-ended scale, not 0 to 1)` : `Raw score ${chunk.score}`}>
           {showSource && <span className="mr-1 font-sans text-steel">{chunk.source}</span>}
           {fmtScore(chunk.score)}
         </Badge>

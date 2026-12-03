@@ -257,3 +257,11 @@ def test_unreadable_documents_use_singular_and_skip_repeated_generic_sentence():
 	assert h["problems"][0]["reason"] == "1 document could not be read."
 	h = overview.compute_health(sources, {"E": {"count": 3, "error": "No text"}})
 	assert h["problems"][0]["reason"].startswith("3 documents could not be read. No readable text")
+
+
+@patch.object(overview, "_", new=lambda text, *a: text)
+def test_source_error_explained_by_failed_documents_is_needs_attention():
+	sources = [{"name": "B", "status": "Error", "disabled": 0, "error_message": "No text"}]
+	h = overview.compute_health(sources, {"B": {"count": 2, "error": "No text"}})
+	assert h["not_working"] == 1
+	assert [p["pill"] for p in h["problems"]] == ["Needs attention"]

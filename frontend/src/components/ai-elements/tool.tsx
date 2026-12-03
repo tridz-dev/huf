@@ -1,6 +1,6 @@
 "use client";
 
-import { summarizeToolGroup } from "@/lib/knowledge/toolGroupSummary";
+import { plainToolName, summarizeToolGroup } from "@/lib/knowledge/toolGroupSummary";
 import {
   Collapsible,
   CollapsibleContent,
@@ -502,7 +502,7 @@ function ToolGroupCallRows({
               <span className={cn("size-[5px] shrink-0 rounded-full", STATUS_DOT_CLASSES[call.state])} />
             )}
             <span className="max-w-[40%] shrink-0 truncate font-mono text-[12px] text-foreground">
-              {call.name}
+              {plainToolName(call.name)}
             </span>
             <span
               className={cn(

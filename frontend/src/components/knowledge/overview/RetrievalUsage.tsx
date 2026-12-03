@@ -2,7 +2,7 @@
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import type { OverviewData } from '@/services/knowledge/insightsApi';
-import { deltaLabel, formatMoney, formatPct, NO_DATA, sparkPoints } from './overviewFormat';
+import { deltaLabel, formatMoney, formatPct, NO_DATA, sparkPoints, sumDisplayedMoney } from './overviewFormat';
 import { NotAvailable, Panel, Stat } from './Panels';
 
 /** A trend line needs a few days of data; fewer points would draw stray dots. */
@@ -67,7 +67,7 @@ export function UsagePanel({ usage }: { usage: OverviewData['usage'] }) {
               {usage.agents.map((a) => (
                 <tr key={a.agent} className="border-t border-line"><td className="py-1.5 text-ink">{a.agent}</td><td className="py-1.5 text-right tabular-nums">{n(a.searches)}</td><td className="py-1.5 text-right tabular-nums">{formatMoney(a.cost)}</td></tr>
               ))}
-              <tr className="border-t border-line font-semibold"><td className="py-1.5">Total</td><td className="py-1.5 text-right tabular-nums">{n(usage.total_searches)}</td><td className="py-1.5 text-right tabular-nums">{formatMoney(usage.total_cost)}</td></tr>
+              <tr className="border-t border-line font-semibold"><td className="py-1.5">Total</td><td className="py-1.5 text-right tabular-nums">{n(usage.total_searches)}</td><td className="py-1.5 text-right tabular-nums">{formatMoney(sumDisplayedMoney(usage.agents.map((a) => a.cost)))}</td></tr>
             </tbody>
           </table>
           <p className="mt-2 text-micro text-steel">{usage.cost_note}</p>
@@ -122,7 +122,7 @@ export function MissedPanel({ missed }: { missed: OverviewData['missed'] }) {
           {missed.rows.map((q) => (
             <li key={`${q.source}-${q.query}`} className="flex items-center gap-2.5 border-b border-line py-2 last:border-b-0">
               <div className="min-w-0 flex-1">
-                <span className="block truncate text-ui-text text-ink">&ldquo;{q.query}&rdquo;</span>
+                <span className="line-clamp-2 break-words text-ui-text text-ink" title={q.query}>&ldquo;{q.query}&rdquo;</span>
                 <small className="block text-micro text-steel">
                   {q.count} {q.count === 1 ? 'time' : 'times'} · {q.top_score == null ? 'no results' : `best match ${q.top_score.toFixed(2)}`}
                 </small>

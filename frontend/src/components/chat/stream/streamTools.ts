@@ -1,3 +1,4 @@
+import { plainToolName } from '@/lib/knowledge/toolGroupSummary';
 import type { MessageType } from '../types';
 
 type StreamTool = NonNullable<MessageType['tools']>[number];
@@ -42,7 +43,7 @@ export function settleStreamTools(tools: StreamTool[] | undefined, now = Date.no
 /** Row title: a running knowledge search reads as plain language instead of the tool name. */
 export function toolTitle(name: string, state: string): string {
   if (name === KNOWLEDGE_SEARCH_TOOL && (state === 'input-available' || state === 'input-streaming')) return 'Searching knowledge...';
-  return name;
+  return plainToolName(name);
 }
 
 /** Hides `[n]` markers (and a half-typed `[1`) until citations can render them as pills. Code is left alone. */

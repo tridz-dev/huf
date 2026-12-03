@@ -70,7 +70,8 @@ export interface HealthInput {
 /** Single source of truth for the source health rules. */
 export function evaluateHealth(i: HealthInput): SourceHealth {
   if (i.disabled) return 'paused';
-  if (i.status === 'Error') return 'broken';
+  // Only a source-level error that no failed document explains; otherwise search still runs over ready documents.
+  if (i.status === 'Error' && i.failed === 0) return 'broken';
   if (i.activeIngestion || i.inProgress > 0 || i.status === 'Indexing' || i.status === 'Rebuilding') return 'updating';
   if (i.total === 0) return 'empty';
   if (i.failed > 0) return 'attention';

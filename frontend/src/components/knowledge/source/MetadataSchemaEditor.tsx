@@ -73,7 +73,7 @@ export function MetadataSchemaEditor({ knowledgeSource, canWrite }: Props) {
       <p className="text-sm text-steel">
         Declare the business fields documents can carry (for example year or department). Agents see them and can filter on them.
       </p>
-      {fields.length === 0 && <p className="text-sm text-steel">No fields yet. Filters stay free-form.</p>}
+      {fields.length === 0 && <p className="text-sm text-steel">No fields yet. Filters accept any value.</p>}
       {fields.map((f, i) => (
         <div key={i} className="grid gap-2 rounded-md border p-3 sm:grid-cols-3" data-testid="metadata-field-row">
           <Input aria-label="Field name" placeholder="field_name" value={f.fieldname} disabled={!canWrite}
@@ -117,7 +117,7 @@ export function MetadataSchemaEditor({ knowledgeSource, canWrite }: Props) {
               <Plus className="mr-2 h-4 w-4" /> Add field
             </Button>
             <Button type="button" size="sm" onClick={save} disabled={saving} data-testid="save-metadata-schema">
-              <Save className="mr-2 h-4 w-4" /> {saving ? 'Saving...' : 'Save schema'}
+              <Save className="mr-2 h-4 w-4" /> {saving ? 'Saving...' : 'Save fields'}
             </Button>
           </div>
         </>

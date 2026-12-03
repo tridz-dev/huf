@@ -17,7 +17,7 @@ from frappe import _
 from frappe.utils import add_days, add_to_date, cint, get_datetime, getdate
 
 from huf.ai.knowledge.insights.retrieval_log import group_key
-from huf.ai.knowledge.library.reasons import friendly_reason, unreadable_summary
+from huf.ai.knowledge.library.reasons import friendly_reason, item_reason, unreadable_summary
 from huf.ai.knowledge.api.safe_input import parse_list_arg
 from huf.ai.knowledge.ranking.score_scale import miss_below
 
@@ -72,7 +72,7 @@ def compute_health(sources: list[dict[str, Any]], failed_inputs: dict[str, dict[
 		label = s.get("source_name") or name
 		if s.get("disabled"):
 			counts["paused"] += 1
-		elif s["status"] == "Error":
+		elif s["status"] == "Error" and not failed_inputs.get(name):
 			counts["not_working"] += 1
 			problems.append(
 				{
@@ -127,7 +127,7 @@ def _ingestion() -> dict[str, Any]:
 	rows = frappe.get_list(
 		"Knowledge Input",
 		filters={"status": ["in", ["Pending", "Processing", "Error"]]},
-		fields=["name", "title", "file_name", "knowledge_source", "status", "error_message"],
+		fields=["name", "title", "file_name", "url", "knowledge_source", "status", "error_message"],
 		order_by="modified desc",
 		limit_page_length=QUEUE_LIMIT,
 	)
@@ -148,7 +148,7 @@ def _ingestion() -> dict[str, Any]:
 				"document": r["title"] or r["file_name"] or r["name"],
 				"source": r["knowledge_source"],
 				"status": r["status"],
-				"error": (friendly_reason(r["error_message"]) if r["status"] == "Error" else None),
+				"error": (item_reason(r["error_message"], r.get("url"), r.get("file_name")) if r["status"] == "Error" else None),
 			}
 			for r in rows
 		],

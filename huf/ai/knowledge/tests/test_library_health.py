@@ -3,7 +3,7 @@
 import unittest
 
 from huf.ai.knowledge.library.health import evaluate_health, fold_counts, sort_rows, summarize
-from huf.ai.knowledge.library.reasons import friendly_reason
+from huf.ai.knowledge.library.reasons import as_page, friendly_reason, item_reason
 
 
 def counts(total=0, indexed=0, pending=0, failed=0):
@@ -14,6 +14,8 @@ class TestHealth(unittest.TestCase):
 	def test_rules(self):
 		self.assertEqual(evaluate_health(1, "Ready", counts(3, 3)), "paused")
 		self.assertEqual(evaluate_health(0, "Error", counts(3, 3)), "broken")
+		# Failed documents explain a source Error: search still runs over the ready ones.
+		self.assertEqual(evaluate_health(0, "Error", counts(3, 2, 0, 1)), "attention")
 		self.assertEqual(evaluate_health(0, "Ready", counts(3, 1, 2)), "updating")
 		self.assertEqual(evaluate_health(0, "Rebuilding", counts(3, 3)), "updating")
 		self.assertEqual(evaluate_health(0, "Ready", counts()), "empty")
@@ -55,3 +57,11 @@ class TestReasons(unittest.TestCase):
 			friendly_reason(raw, source=True), "Search is unavailable. Open the source to see why."
 		)
 		self.assertEqual(friendly_reason(None), "We could not read this file.")
+
+
+class TestPageWording(unittest.TestCase):
+	def test_url_items_say_page(self):
+		self.assertEqual(as_page("We could not read this file."), "We could not read this page.")
+		self.assertEqual(item_reason("boom", url="https://x.test/a"), "We could not read this page.")
+		self.assertEqual(item_reason("boom", url="https://x.test/a", file_name="a.pdf"), "We could not read this file.")
+		self.assertEqual(item_reason("boom"), "We could not read this file.")
