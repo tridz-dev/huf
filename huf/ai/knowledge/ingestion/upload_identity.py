@@ -17,11 +17,27 @@ Semantics (per Knowledge Source):
 
 from __future__ import annotations
 
+import os
+
 import frappe
 
 NAME_KEY_PREFIX = "upload-name://"
 LEGACY_KEY_PREFIX = "upload://"
 MAX_KEY_LEN = 255
+
+
+def original_name(file_name: str | None, content_hash: str | None) -> str | None:
+	"""The name the user uploaded, undoing Frappe's collision rename.
+
+	When ``notes.txt`` already exists, Frappe stores the next upload as ``notes<hash6>.txt``, where ``hash6`` is the
+	tail of that file's own content hash. Strip exactly that suffix so a re-upload keeps the same identity."""
+	if not file_name or not content_hash or len(content_hash) < 6:
+		return file_name
+	stem, ext = os.path.splitext(file_name)
+	suffix = content_hash[-6:]
+	if len(stem) > len(suffix) and stem.endswith(suffix):
+		return stem[: -len(suffix)] + ext
+	return file_name
 
 
 def upload_key(file_name: str | None, fallback: str) -> str:
@@ -41,7 +57,8 @@ def adopt_legacy_row(source_name: str, external_key: str, file_ref: str | None) 
 	rows share the name."""
 	if not is_name_key(external_key) or not file_ref:
 		return None
-	file_name = frappe.db.get_value("File", file_ref, "file_name")
+	stored = frappe.db.get_value("File", file_ref, ["file_name", "content_hash"])
+	file_name = original_name(*stored) if stored else None
 	if not file_name:
 		return None
 	rows = frappe.get_all(
