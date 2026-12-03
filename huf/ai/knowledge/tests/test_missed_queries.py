@@ -56,3 +56,24 @@ def test_playground_per_source_carries_contract_fields():
 	assert by["H"]["score_kind"] == "distance_inverse" and by["H"]["suggested_min_score"] == 0.53
 	assert by["K"]["score_kind"] == "bm25" and by["K"]["supported_modes"] == ["keyword"]
 	assert by["C"]["score_kind"] == "cosine" and by["C"]["suggested_min_score"] == 0.45
+
+
+def test_rates_and_missed_list_share_one_definition():
+	types = {"F": "faiss", "K": "sqlite_fts"}
+	rows = [
+		_row("Refund Policy", "F", 0, None),
+		_row("Late fees", "F", 2, 0.2),
+		_row("kw", "K", 2, 0.1),  # bm25: no floor, not a miss
+		_row("ok", "F", 2, 0.9),
+	]
+	s = overview.summarize(rows, types)
+	missed = overview.top_missed(rows, types)
+	assert (s["zero_result_rate"], s["low_score_rate"]) == (0.25, 0.25)
+	assert sum(m["count"] for m in missed) == 2
+	assert {m["query"] for m in missed} == {"Refund Policy", "Late fees"}
+
+
+def test_logged_query_keeps_its_casing():
+	from huf.ai.knowledge.insights.retrieval_log import display_query
+
+	assert display_query("  Refund   Policy? ") == "Refund Policy?"

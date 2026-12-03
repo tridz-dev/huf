@@ -78,12 +78,12 @@ export function NavUser() {
                   </span>
                 )}
               </div>
-              <div className="grid flex-1 text-left leading-tight group-data-[collapsible=icon]:hidden">
-                <span className="truncate font-body text-[13px] font-semibold text-ink">
+              <div className="grid min-w-0 flex-1 text-left leading-tight group-data-[collapsible=icon]:hidden">
+                <span className="truncate font-body text-[13px] font-semibold text-ink" title={displayName}>
                   {displayName}
                 </span>
                 {displayEmail && (
-                  <span className="truncate font-mono text-[10.5px] text-steel">
+                  <span className="truncate font-mono text-[10.5px] text-steel" title={displayEmail}>
                     {displayEmail}
                   </span>
                 )}
@@ -100,10 +100,10 @@ export function NavUser() {
             <DropdownMenuLabel className="p-0 font-normal">
               <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
                 <UserAvatar />
-                <div className="grid flex-1 text-left text-sm leading-tight">
+                <div className="grid min-w-0 flex-1 text-left text-sm leading-tight">
                   <span className="truncate font-semibold">{displayName}</span>
                   {displayEmail && (
-                    <span className="truncate text-xs">{displayEmail}</span>
+                    <span className="truncate text-xs" title={displayEmail}>{displayEmail}</span>
                   )}
                 </div>
               </div>

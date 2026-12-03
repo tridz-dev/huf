@@ -1,4 +1,5 @@
 import { Badge } from '@/components/ui/badge';
+import { documentCountLabel } from '@/lib/knowledge/documentCount';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { cn } from '@/lib/utils';
 import type { AttachableSource } from './useAttachableSources';
@@ -20,7 +21,6 @@ export function KnowledgeSourcePicker({ sources, value, onChange, loading, disab
     .sort((a, b) => Number(b.health === 'ready') - Number(a.health === 'ready'));
   const blocked = sources.filter((s) => !usable.includes(s));
   const row = (s: AttachableSource, ok: boolean) => {
-    const docs = s.counts.total;
     const selected = value === s.name;
     return (
       <CommandItem
@@ -37,7 +37,7 @@ export function KnowledgeSourcePicker({ sources, value, onChange, loading, disab
             <Badge variant={disabledReasons[s.name] ? 'pill-neutral' : HEALTH_BADGE[s.health]} className="shrink-0">{disabledReasons[s.name] ? 'Added' : HEALTH_LABEL[s.health]}</Badge>
           </div>
           {ok ? (
-            <p className="text-xs text-steel">{docs} {docs === 1 ? 'document' : 'documents'} · {searchMethodLabel(s.knowledgeType)}</p>
+            <p className="text-xs text-steel">{documentCountLabel(s.counts)} · {searchMethodLabel(s.knowledgeType)}</p>
           ) : (
             <p className="text-xs text-destructive">{disabledReasons[s.name] ?? HEALTH_HINT[s.health]}</p>
           )}

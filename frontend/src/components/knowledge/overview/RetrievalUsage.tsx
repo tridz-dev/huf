@@ -115,6 +115,7 @@ export function MissedPanel({ missed }: { missed: OverviewData['missed'] }) {
   if (!missed.available) return <Panel title="Top missed queries"><NotAvailable reason={missed.reason} /></Panel>;
   return (
     <Panel title="Top missed queries">
+      <p className="mb-2 text-micro text-steel">Searches with no result or only a weak match: the ones counted in the no-answer rate and weak matches above.</p>
       {missed.rows.length === 0 ? (
         <p className="text-ui-text text-steel">No searches came back empty or weak.</p>
       ) : (
@@ -122,7 +123,7 @@ export function MissedPanel({ missed }: { missed: OverviewData['missed'] }) {
           {missed.rows.map((q) => (
             <li key={`${q.source}-${q.query}`} className="flex items-center gap-2.5 border-b border-line py-2 last:border-b-0">
               <div className="min-w-0 flex-1">
-                <span className="line-clamp-2 break-words text-ui-text text-ink" title={q.query}>&ldquo;{q.query}&rdquo;</span>
+                <span className="block whitespace-normal break-words text-ui-text text-ink [hyphens:none]" title={q.query}>&ldquo;{q.query}&rdquo;</span>
                 <small className="block text-micro text-steel">
                   {q.count} {q.count === 1 ? 'time' : 'times'} · {q.top_score == null ? 'no results' : `best match ${q.top_score.toFixed(2)}`}
                 </small>

@@ -44,10 +44,12 @@ export function scoreLevel(score: number, all: number[]): ScoreLevel {
 }
 
 /** Open-ended (keyword) scores have no fixed top, so a low one is not a failure: no red. */
-export function scorePill(score: number, all: number[]): 'pill-success' | 'pill-warning' | 'pill-danger' | 'pill-neutral' {
+export function scorePill(score: number, all: number[], passed = false): 'pill-success' | 'pill-warning' | 'pill-danger' | 'pill-neutral' {
   const level = scoreLevel(score, all);
   const openEnded = Math.max(0, ...all) > 1;
   if (score <= 0 || (openEnded && level === 'low')) return 'pill-neutral';
+  // A passage that got through the minimum score, or any keyword score, is never shown in warning amber.
+  if (level === 'mid' && (passed || openEnded)) return 'pill-neutral';
   return LEVEL_PILL[level];
 }
 

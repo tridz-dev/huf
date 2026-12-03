@@ -13,4 +13,10 @@ describe('clipConversationTitle', () => {
   it('never cuts mid-word when a boundary exists', () => {
     expect(clipAtWord('one two three four', 10)).toBe('one two…');
   });
+  it('backs up to a word even when the boundary is early', () => {
+    expect(clipAtWord('Hi extraordinarilylongword', 12)).toBe('Hi…');
+  });
+  it('treats a newline as a boundary', () => {
+    expect(clipAtWord('first line\nsecondlinehere', 15)).toBe('first line…');
+  });
 });

@@ -165,7 +165,22 @@ def p95(values: list[int]):
 	return vals[min(len(vals) - 1, round(0.95 * (len(vals) - 1)))]
 
 
-def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
+def miss_kind(row: dict[str, Any], types: dict[str, str] | None = None) -> str | None:
+	"""The one definition of a missed search, shared by the no-answer rate, weak matches and the missed list.
+
+	``"no_results"`` when nothing came back; ``"low_score"`` when the top score is under that backend's own
+	floor (``miss_below``; BM25, rank-fusion and unknown scales have no absolute floor, so only empty results
+	count for them); otherwise ``None``.
+	"""
+	if not row["result_count"]:
+		return "no_results"
+	floor = miss_below((types or {}).get(row.get("knowledge_source")))
+	if floor is not None and (row.get("top_score") or 0) < floor:
+		return "low_score"
+	return None
+
+
+def summarize(rows: list[dict[str, Any]], types: dict[str, str] | None = None) -> dict[str, Any]:
 	n = len(rows)
 	if not n:
 		return {
@@ -176,8 +191,9 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
 			"p95_latency_ms": None,
 		}
 	scored = [r["top_score"] for r in rows if r.get("top_score") is not None]
-	zero = sum(1 for r in rows if not r["result_count"])
-	low = sum(1 for r in rows if r["result_count"] and (r.get("top_score") or 0) < LOW_SCORE)
+	kinds = [miss_kind(r, types) for r in rows]
+	zero = kinds.count("no_results")
+	low = kinds.count("low_score")
 	return {
 		"searches": n,
 		"avg_top_score": round(statistics.fmean(scored), 3) if scored else None,
@@ -187,14 +203,14 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
 	}
 
 
-def daily_series(rows: list[dict[str, Any]], start, days: int) -> list[dict[str, Any]]:
+def daily_series(rows: list[dict[str, Any]], start, days: int, types: dict[str, str] | None = None) -> list[dict[str, Any]]:
 	by_day: dict[Any, list[dict[str, Any]]] = defaultdict(list)
 	for r in rows:
 		by_day[getdate(r["creation"])].append(r)
 	out = []
 	for i in range(days):
 		day = getdate(start) + timedelta(days=i)
-		s = summarize(by_day.get(day, []))
+		s = summarize(by_day.get(day, []), types)
 		out.append(
 			{
 				"day": str(day),
@@ -209,17 +225,16 @@ def daily_series(rows: list[dict[str, Any]], start, days: int) -> list[dict[str,
 def top_missed(rows: list[dict[str, Any]], types: dict[str, str] | None = None) -> list[dict[str, Any]]:
 	"""Queries that came back empty or weak, grouped by normalised query across sources.
 
-	A search is a miss when it returned nothing, or when its top score is under that backend's
-	own floor (``miss_below``): BM25, rank-fusion and unknown scales have no absolute floor, so
-	only empty results count for them. ``types`` maps source name to knowledge type.
+	Uses ``miss_kind``, the same definition as the no-answer rate plus weak matches on the Overview,
+	so every listed query is counted in those two numbers. ``types`` maps source name to knowledge type.
 	"""
 	types = types or {}
 	groups: dict[str, dict[str, Any]] = {}
 	for r in rows:
-		floor = miss_below(types.get(r["knowledge_source"]))
-		empty = not r["result_count"]
-		if not empty and (floor is None or (r.get("top_score") or 0) >= floor):
+		kind = miss_kind(r, types)
+		if kind is None:
 			continue
+		empty = kind == "no_results"
 		g = groups.setdefault(
 			group_key(r["query_text"]),
 			{"query": r["query_text"], "sources": {}, "count": 0, "empty": 0, "top_score": None},
@@ -376,15 +391,16 @@ def get_overview(days: int = 7, include_playground=0) -> dict[str, Any]:
 		with_pg = cint(include_playground) == 1
 		rows = _log_rows(since, include_playground=with_pg)
 		prior = _log_rows(prior_since, since, include_playground=with_pg)
+		types = _source_types()
 		out["retrieval"] = {
 			"available": True,
-			"current": summarize(rows),
-			"prior": summarize(prior),
-			"series": daily_series(rows, since, days),
+			"current": summarize(rows, types),
+			"prior": summarize(prior, types),
+			"series": daily_series(rows, since, days, types),
 			"low_score_threshold": LOW_SCORE,
 		}
 		out["usage"] = usage_by_agent(rows)
-		out["missed"] = {"available": True, "rows": top_missed(rows, _source_types())}
+		out["missed"] = {"available": True, "rows": top_missed(rows, types)}
 	else:
 		reason = _("You do not have access to retrieval logs.")
 		out["retrieval"], out["usage"], out["missed"] = (

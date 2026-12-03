@@ -69,3 +69,11 @@ describe('scorePill', () => {
     expect(scorePill(0.2, [0.9, 0.2])).toBe('pill-danger');
   });
 });
+
+describe('scorePill amber rules', () => {
+  it('never uses amber for keyword scores or passages above the minimum', () => {
+    expect(scorePill(5, [9, 5, 1])).not.toBe('pill-warning');
+    expect(scorePill(0.6, [0.9, 0.6], true)).toBe('pill-neutral');
+    expect(scorePill(0.6, [0.9, 0.6], false)).toBe('pill-warning');
+  });
+});

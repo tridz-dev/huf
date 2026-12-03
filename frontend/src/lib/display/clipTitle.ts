@@ -3,8 +3,10 @@ export function clipAtWord(text: string, limit: number): string {
   const t = text.trim();
   if (t.length <= limit) return t;
   const cut = t.slice(0, limit);
-  const space = /\s/.test(t[limit]) ? limit : cut.lastIndexOf(' ');
-  return `${(space > limit / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+  if (/\s/.test(t[limit])) return `${cut.trimEnd()}…`;
+  const m = cut.match(/\s\S*$/);
+  // Back up to the last whitespace; only a single unbroken token is cut where it stands.
+  return `${(m ? cut.slice(0, m.index) : cut).trimEnd()}…`;
 }
 
 /** Character budget for a conversation title in a list, by list style. */

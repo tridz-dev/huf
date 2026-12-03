@@ -3,7 +3,7 @@ import { citedNumbers, linkCitations } from './linkCitations';
 
 describe('linkCitations', () => {
   it('links known numbers only', () => {
-    expect(linkCitations('Refund in 30 days [1]. Else [2] or [9].', [1, 2])).toBe('Refund in 30 days [1](#huf-cite-1). Else [2](#huf-cite-2) or [9].');
+    expect(linkCitations('Refund in 30 days [1]. Else [2] or [9].', [1, 2])).toBe('Refund in 30 days.\u2060[1](#huf-cite-1) Else\u2060[2](#huf-cite-2) or [9].');
   });
   it('leaves code, links and array syntax alone', () => {
     const t = 'use `a[1]` and [1](http://x) and\n```\nb[1]\n```';
@@ -16,6 +16,10 @@ describe('linkCitations', () => {
 
 describe('linkCitations cleanup', () => {
   it('closes the gap between a pill and the punctuation after it', () => {
-    expect(linkCitations('Price is 5 [1] .', [1])).toBe('Price is 5 [1](#huf-cite-1).');
+    expect(linkCitations('Price is 5 [1] .', [1])).toBe('Price is 5.\u2060[1](#huf-cite-1)');
+  });
+  it('keeps the period before the marker and joins the marker to the last word', () => {
+    expect(linkCitations('See the policy [1][2].', [1, 2])).toBe('See the policy.\u2060[1](#huf-cite-1)[2](#huf-cite-2)');
+    expect(linkCitations('See policy [1] now', [1])).toBe('See policy\u2060[1](#huf-cite-1) now');
   });
 });
