@@ -15,7 +15,7 @@ describe('useAgentKnows', () => {
     let resolveOlder!: (value: KnownSource[]) => void;
     fetchSources.mockImplementationOnce(() => new Promise((resolve) => { resolveOlder = resolve; }));
     fetchSources.mockResolvedValueOnce(sources);
-    const { result, rerender } = renderHook(({ agent }: { agent?: string }) => useAgentKnows(agent), {
+    const { result, rerender } = renderHook<KnownSource[], { agent?: string }>(({ agent }) => useAgentKnows(agent), {
       initialProps: { agent: 'older' },
     });
 
