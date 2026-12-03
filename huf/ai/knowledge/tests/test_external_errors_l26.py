@@ -261,7 +261,7 @@ class TestHostGuard(unittest.TestCase):
 	def test_sftp_blocked_before_connect(self):
 		from huf.ai.knowledge.sources import sftp_client
 
-		doc = SimpleNamespace(enabled=1, host_key_fingerprint="fp", host="localhost")
+		doc = SimpleNamespace(enabled=1, host_key_fingerprint="fp", host="localhost", port=22)
 		with (
 			patch.object(sftp_client.frappe, "get_doc", return_value=doc),
 			patch("huf.ai.tools.ssh_execution._connect_transport") as connect,
