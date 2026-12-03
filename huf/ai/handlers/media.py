@@ -1100,9 +1100,9 @@ async def handle_generate_video(
     Generate a video using the agent's configured provider and video generation model.
 
     STATUS (honest scoping, see the hub-orchestrator unified builder plan (archived in the workspace)
-    section A.4 and Phase 10): as of litellm==1.95.0 (the version pinned/
-    installed for this app) there is NO generic ``litellm.video_generation``
-    (or equivalent) call, unlike ``litellm.image_generation``. Video
+    section A.4 and Phase 10): litellm exposes
+    ``litellm.video_generation`` (verified in 1.83.0, 1.103.2 and 1.112.0) but this
+    handler does not use it yet. Video
     generation support across providers (e.g. Google Veo via Vertex AI,
     Kling, Runway, etc.) is sparse, provider-specific, and typically
     asynchronous/polling-based (submit job -> poll for completion -> fetch
@@ -1175,12 +1175,11 @@ async def handle_generate_video(
             }
 
         # TODO(video-generation): No provider-specific video generation call
-        # is implemented yet. litellm==1.95.0 has no generic
-        # video_generation()-style function (confirmed by inspecting the
-        # installed package). A real implementation needs to pick a specific
-        # provider (e.g. Google Veo via Vertex AI) and implement its actual
-        # submit/poll/fetch job contract here, then persist the result to
-        # Agent Message.generated_video the same way handle_generate_image
+        # is implemented yet. litellm exposes video_generation() (present in
+        # 1.83.0, 1.103.2 and 1.112.0) but it is not wired in here. A real
+        # implementation needs to pick a specific provider (e.g. Google Veo via Vertex AI)
+        # and implement its actual submit/poll/fetch job contract here, then persist the
+        # result to Agent Message.generated_video the same way handle_generate_image
         # persists to generated_image. Raising NotImplementedError rather
         # than returning a fabricated success/failure keeps this honest.
         raise NotImplementedError(
