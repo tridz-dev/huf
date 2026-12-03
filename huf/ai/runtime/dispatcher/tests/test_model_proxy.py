@@ -68,9 +68,18 @@ class TestModelProxyBench(unittest.TestCase):
 		self.ctx = self._runner(self.pool)
 		self.runner = FakeRunner(self.ctx)
 		self.log = _LogCapture()
-		for name in ("huf.runner", "huf"):
-			frappe.logger(name).addHandler(self.log)
-			self.addCleanup(frappe.logger(name).removeHandler, self.log)
+		real_logger = frappe.logger
+		captured = logging.getLogger("huf.test.model_proxy")
+		captured.addHandler(self.log)
+		captured.setLevel(logging.DEBUG)
+		self.addCleanup(captured.removeHandler, self.log)
+
+		def logger(module=None, *args, **kwargs):
+			return captured if module in ("huf", "huf.runner") else real_logger(module, *args, **kwargs)
+
+		lp = patch.object(frappe, "logger", side_effect=logger)
+		lp.start()
+		self.addCleanup(lp.stop)
 
 	# fixtures ---------------------------------------------------------------
 	def _provider(self, name):
