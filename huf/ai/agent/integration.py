@@ -149,11 +149,14 @@ class AgentManager:
     # Class-level default so instances built without __init__ (tests) still work.
     desktop_ctx = None
 
-    def __init__(self, agent_name, file_handler=None, provider_override=None, model_override=None, conversation_id=None, desktop_ctx=None, draft_overrides=None):
+    def __init__(self, agent_name, file_handler=None, provider_override=None, model_override=None, conversation_id=None, desktop_ctx=None, draft_overrides=None, agent_run_id=None, request_text=None):
         self.agent_doc = apply_draft_overrides(frappe.get_doc("Agent", agent_name), draft_overrides) if draft_overrides else frappe.get_cached_doc("Agent", agent_name)
         self.conversation_id = conversation_id
         # Pinned Huf Desktop executor context (None for every non-desktop run).
         self.desktop_ctx = desktop_ctx
+        # T4.13: current-turn context for the Selection decision surfaces (optional).
+        self.agent_run_id = agent_run_id
+        self.request_text = request_text
         (
             self.effective_provider,
             self.effective_model,
@@ -250,6 +253,8 @@ class AgentManager:
                 model_name=self.effective_model,
                 conversation_id=self.conversation_id,
                 agent_name=self.agent_doc.name,
+                agent_run_id=self.agent_run_id,
+                request_text=self.request_text,
                 desktop_ctx=self.desktop_ctx,
             )
             if agent_tools:
@@ -302,7 +307,7 @@ class AgentManager:
             from huf.ai.skills.loader import create_list_skills_tool, create_load_skill_tool
 
             for skill_tool in (
-                create_list_skills_tool(self.agent_doc.agent_name),
+                create_list_skills_tool(self.agent_doc.agent_name, conversation_id=self.conversation_id, agent_run_id=self.agent_run_id, request_text=self.request_text),
                 create_load_skill_tool(self.agent_doc.agent_name),
             ):
                 if skill_tool and skill_tool.name not in {t.name for t in self.tools}:
@@ -350,6 +355,18 @@ class AgentManager:
         except (ImportError, AttributeError, TypeError, ValueError, RuntimeError) as e:
             logger.warning(f"Failed to load knowledge tools: {e!s}")
             self.tool_setup_warnings.append(f"knowledge tools: {e!s}")
+
+        # `decide` tool (D9, Agent Tool surface): only with an enabled binding AND the kill switch on.
+        try:
+            from huf.ai.decision.decide_tool.tool import build_decide_tool
+
+            decide = build_decide_tool(self.agent_doc, self.conversation_id)
+            if decide and decide.name not in {tool.name for tool in self.tools}:
+                self.tools.append(decide)
+                self.tool_sources[decide.name] = "internal_capability"
+        except (ImportError, AttributeError, TypeError, ValueError, RuntimeError) as e:
+            logger.warning(f"Failed to load decide tool: {e!s}")
+            self.tool_setup_warnings.append(f"decide tool: {e!s}")
 
         # A caller handling untrusted content (Telegram secretary runs) restricts the run to an explicit
         # allow-list of tool names; an empty list means no tools at all.
@@ -2050,6 +2067,8 @@ def _execute_agent_run(
             model_override=resolved_model,
             conversation_id=conversation_id,
             desktop_ctx=desktop_ctx, draft_overrides=draft_overrides,
+            agent_run_id=run_doc.name,
+            request_text=prompt,
         )
 
         if manager.tool_setup_warnings:
@@ -2072,7 +2091,8 @@ def _execute_agent_run(
             knowledge_context = build_knowledge_context(
                 agent_name=agent_name,
                 user_query=prompt,
-                max_tokens=agent_doc.max_knowledge_tokens or 4000
+                max_tokens=agent_doc.max_knowledge_tokens or 4000,
+                agent_doc=agent_doc,
             )
         except (ImportError, ValueError, TypeError, KeyError, AttributeError, RuntimeError,
                 frappe.DoesNotExistError, frappe.ValidationError, frappe.PermissionError):
@@ -2112,6 +2132,8 @@ def _execute_agent_run(
             "agent_run_id": run_doc.name,
             "prompt_cache_options": resolved_prompt_cache,
             "files": files,
+            # T4.13: current turn's request text (see agent_surfaces.build_surface_state).
+            "request_text": prompt,
         }
 
         context_strategy = agent_doc.context_strategy or "Summarize"
@@ -2235,6 +2257,7 @@ def _execute_agent_run(
             "agent_run_id": run_doc.name,
             "prompt_cache_options": resolved_prompt_cache,
             "files": files,
+            "request_text": prompt,
         }
         async def _run_with_mcp_pool():
             from huf.ai.mcp_client import mcp_session_pool
@@ -3888,6 +3911,8 @@ async def _run_agent_stream_impl(
             model_override=resolved_model,
             conversation_id=conversation.name,
             desktop_ctx=desktop_ctx,
+            agent_run_id=run_doc.name,
+            request_text=prompt,
         )
 
         if manager.tool_setup_warnings:
@@ -3918,6 +3943,7 @@ async def _run_agent_stream_impl(
             "prompt_cache_options": resolved_prompt_cache,
             "_tool_call_message_map": tool_call_message_map,
             "files": files,
+            "request_text": prompt,
         }
 
         stored_summary = conv_manager.get_stored_summary(conversation.name)
@@ -3962,7 +3988,8 @@ async def _run_agent_stream_impl(
             knowledge_context = build_knowledge_context(
                 agent_name=agent_name,
                 user_query=prompt,
-                max_tokens=agent_doc.max_knowledge_tokens or 4000
+                max_tokens=agent_doc.max_knowledge_tokens or 4000,
+                agent_doc=agent_doc,
             )
         except (ImportError, ValueError, TypeError, KeyError, AttributeError, RuntimeError,
                 frappe.DoesNotExistError, frappe.ValidationError, frappe.PermissionError):

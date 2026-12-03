@@ -34,4 +34,5 @@ from huf.ai.decision.api.run import (  # noqa: F401
 	_serialize_usage,
 	run_decision,
 )
+from huf.ai.decision.api.stats import get_binding_stats  # noqa: F401
 from huf.ai.decision.api.setup import get_setup_catalog, setup_deployment, test_deployment  # noqa: F401

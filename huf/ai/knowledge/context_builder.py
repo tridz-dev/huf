@@ -1,12 +1,13 @@
 """Build knowledge context for agent prompts."""
 
-from typing import List, Dict, Any
+from typing import Any, Dict, List, Optional
 import frappe
 
 from .api.metadata import get_schema
 from .retriever import _knowledge_search as knowledge_search  # internal entry, accepts agent/ignore_permissions
 from .retriever import get_mandatory_knowledge
 from .retrieval.query_filters import infer_filters
+from huf.ai.decision.agent_surfaces.rag_filter import apply_rag_filter_decision as _apply_rag_filter_decision
 
 
 def _auto_filter_settings(agent_name: str, source_name: str) -> tuple[bool, bool]:
@@ -65,6 +66,7 @@ def build_knowledge_context(
 	agent_name: str,
 	user_query: str,
 	max_tokens: int = 4000,
+	agent_doc: Optional[Any] = None,
 ) -> Dict[str, Any]:
 	"""
 	Build knowledge context to inject into agent prompt.
@@ -167,6 +169,9 @@ def build_knowledge_context(
 			"chunks_used": [],
 			"skipped_sources": skipped_sources,
 		}
+
+	# Apply RAG Filter decision (T8.02)
+	all_chunks, rag_filter_hint = _apply_rag_filter_decision(agent_doc, all_chunks, user_query)
 	
 	# Build context text with source attribution
 	from huf.ai.gateways.safety import CITATION_RULE, untrusted_preamble, wrap_untrusted
@@ -217,6 +222,7 @@ def build_knowledge_context(
 		"chunks_used": chunks_used,
 		"citations": citations,
 		"skipped_sources": skipped_sources,
+		"rag_filter_hint": rag_filter_hint,
 	}
 	if inferred_filters:  # key only present when auto_filter ran, so default output is unchanged
 		result["inferred_filters"] = inferred_filters
@@ -229,13 +235,16 @@ def inject_knowledge_context(
 ) -> str:
 	"""
 	Inject knowledge context into the agent prompt.
-	
-	Places knowledge before the user's message.
+
+	Places knowledge before the user's message. If RAG Filter Advise mode produced
+	a hint, it is included after the knowledge sections but before the user prompt.
 	"""
-	if not knowledge_context.get("context_text"):
+	parts = []
+	if knowledge_context.get("context_text"):
+		parts.append(knowledge_context["context_text"])
+	if knowledge_context.get("rag_filter_hint"):
+		parts.append(f"## {knowledge_context['rag_filter_hint']}")
+	if not parts:
 		return prompt
-	
-	context_text = knowledge_context["context_text"]
-	
-	# Insert context before the prompt
-	return f"{context_text}\n---\n\n{prompt}"
+	parts.append(prompt)
+	return "\n---\n\n".join(parts)

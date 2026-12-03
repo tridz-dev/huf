@@ -31,6 +31,8 @@ import type { AgentSkillRow } from '@/types/skill.types';
 import { getToolIconForType } from '../../tools/toolIconMap';
 import { SkillsTab } from '../SkillsTab';
 import { ProcedureBindingsTab } from '../ProcedureBindingsTab';
+import { AgentDecisionBindings } from '@/components/decision/AgentDecisionBindings';
+import type { AgentDecisionBindingRow } from '@/components/decision/DecisionBindingControl';
 import { KnowledgeSection, type KnowledgeStatus } from './KnowledgeSection';
 import type { InheritedKnowledge } from '../knowledge/useInheritedKnowledge';
 
@@ -69,6 +71,8 @@ export interface AbilitiesTabProps {
   onSkillsChange: (skills: AgentSkillRow[]) => void;
   /** Procedure bindings need a saved agent. */
   agentId?: string;
+  decisionBindings?: AgentDecisionBindingRow[];
+  onDecisionBindingsChange?: (bindings: AgentDecisionBindingRow[]) => void;
 }
 
 const isOn = (v: boolean | number | undefined) => v === undefined || v === true || v === 1;
@@ -154,6 +158,11 @@ export function AbilitiesTab(p: AbilitiesTabProps) {
       <SettingsAdvanced label="Skills, MCP servers, procedures">
         <SkillsTab skills={p.skills} skillOptions={p.skillOptions} onChange={p.onSkillsChange} />
         <ProcedureBindingsTab agentId={p.agentId} />
+        {p.onDecisionBindingsChange && (
+          <FormSection title="Decision policies" description="Optional policies that pick tools, skills, procedures, knowledge or the model.">
+            <AgentDecisionBindings agentName={p.agentId} bindings={p.decisionBindings ?? []} onChange={p.onDecisionBindingsChange} locked={p.locked} />
+          </FormSection>
+        )}
       </SettingsAdvanced>
 
     </div>
