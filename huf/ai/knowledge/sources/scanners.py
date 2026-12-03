@@ -25,6 +25,7 @@ from frappe.utils import now_datetime
 
 from ..bulk_api import enqueue_first_slice
 from ..bulk_runner import serialize_manifest
+from ..ingestion import upload_identity
 from .file_checks import unusable_reason
 from .safety import (
 	SourceSafetyError,
@@ -219,7 +220,7 @@ def scan_zip(ctx: ScanContext, config: dict) -> None:
 
 def scan_file_doc(ctx: ScanContext, file_doc, force_zip: bool = False) -> None:
 	name = file_doc.file_name or file_doc.name
-	upload_key = f"upload://{file_doc.name}"
+	upload_key = upload_identity.upload_key(file_doc.file_name, file_doc.name)
 	if name.lower().endswith(".zip") or force_zip:
 		tmp = tempfile.mkdtemp(prefix="huf_zip_")
 		try:
