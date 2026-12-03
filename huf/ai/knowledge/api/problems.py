@@ -4,7 +4,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_to_date, cint, now_datetime
 
-from huf.ai.knowledge.library.reasons import friendly_reason
+from huf.ai.knowledge.library.reasons import friendly_reason, item_reason
 
 STALL_MINUTES = 30
 PREVIEW_ROWS = 5
@@ -106,6 +106,9 @@ def _collect() -> list[dict]:
 		order_by="modified desc",
 		limit_page_length=SCAN_LIMIT,
 	)
+	failing = {r["knowledge_source"] for r in failed}
+	# A source marked Error only because some documents failed is reported through those documents.
+	broken = [b for b in broken if b["name"] not in failing]
 	ids = {r["knowledge_source"] for r in failed + stalled} | {b["name"] for b in broken}
 	agents = _agents_by_source(ids)
 	labels = _source_labels(ids)
@@ -124,7 +127,7 @@ def _collect() -> list[dict]:
 	groups: list[dict] = []
 	by_reason: dict[str, list[dict]] = {}
 	for r in failed:
-		reason = friendly_reason(r.get("error_message"))
+		reason = item_reason(r.get("error_message"), r.get("url"), r.get("file_name"))
 		by_reason.setdefault(reason, []).append(doc_row(r, reason))
 	for reason, rows in sorted(by_reason.items(), key=lambda kv: -len(kv[1])):
 		groups.append(
@@ -207,14 +210,15 @@ def get_problems(expand: str = "") -> dict:
 
 @frappe.whitelist()
 def get_problem_count() -> int:
-	"""Cheap number for the sidebar badge (failed + stalled documents, broken sources)."""
+	"""Sidebar badge: same total as get_problems (failed and stalled documents, plus sources not working for a reason no document explains)."""
 	if not frappe.has_permission("Knowledge Source", "read"):
 		return 0
 	cutoff = add_to_date(now_datetime(), minutes=-STALL_MINUTES)
-	failed = len(
-		frappe.get_list(
-			"Knowledge Input", filters={"status": "Error"}, pluck="name", limit_page_length=SCAN_LIMIT
-		)
+	failed_rows = frappe.get_list(
+		"Knowledge Input",
+		filters={"status": "Error"},
+		fields=["knowledge_source"],
+		limit_page_length=SCAN_LIMIT,
 	)
 	stalled = len(
 		frappe.get_list(
@@ -224,15 +228,15 @@ def get_problem_count() -> int:
 			limit_page_length=SCAN_LIMIT,
 		)
 	)
-	broken = len(
-		frappe.get_list(
-			"Knowledge Source",
-			filters={"status": "Error", "disabled": 0},
-			pluck="name",
-			limit_page_length=SCAN_LIMIT,
-		)
+	broken_names = frappe.get_list(
+		"Knowledge Source",
+		filters={"status": "Error", "disabled": 0},
+		pluck="name",
+		limit_page_length=SCAN_LIMIT,
 	)
-	return failed + stalled + broken
+	failing = {r["knowledge_source"] for r in failed_rows}
+	broken = len([n for n in broken_names if n not in failing])
+	return len(failed_rows) + stalled + broken
 
 
 MAX_RETRY = 100

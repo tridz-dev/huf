@@ -100,6 +100,17 @@ def friendly_reason(raw: str | None, *, source: bool = False) -> str:
 	return _GENERIC_SOURCE if source else _GENERIC
 
 
+def as_page(reason: str) -> str:
+	"""Same reason worded for a web page: a URL item is never called a file."""
+	return re.sub(r"\bfile\b", "page", reason)
+
+
+def item_reason(raw: str | None, url: str | None = None, file_name: str | None = None) -> str:
+	"""Reason for one failed document, worded 'page' when the item is a URL and 'file' otherwise."""
+	reason = friendly_reason(raw)
+	return as_page(reason) if url and not file_name else reason
+
+
 def unreadable_summary(count: int, first_reason: str = "") -> str:
 	"""'1 document could not be read.' plus the cause, unless the cause only repeats the generic sentence."""
 	head = f"{count} {'document' if count == 1 else 'documents'} could not be read."

@@ -26,7 +26,9 @@ def evaluate_health(disabled, status, counts) -> str:
 	"""Mirror of evaluateHealth in frontend/src/components/agent/knowledge/sourceHealth.ts."""
 	if disabled:
 		return "paused"
-	if status == "Error":
+	if status == "Error" and counts["failed"] == 0:
+		# A source error that no document explains. Failed documents alone are "attention":
+		# search still runs over the documents that are ready.
 		return "broken"
 	if counts["pending"] > 0 or status in IN_PROGRESS_SOURCE:
 		return "updating"

@@ -43,6 +43,14 @@ export function scoreLevel(score: number, all: number[]): ScoreLevel {
   return v >= good ? 'good' : v >= mid ? 'mid' : 'low';
 }
 
+/** Open-ended (keyword) scores have no fixed top, so a low one is not a failure: no red. */
+export function scorePill(score: number, all: number[]): 'pill-success' | 'pill-warning' | 'pill-danger' | 'pill-neutral' {
+  const level = scoreLevel(score, all);
+  const openEnded = Math.max(0, ...all) > 1;
+  if (score <= 0 || (openEnded && level === 'low')) return 'pill-neutral';
+  return LEVEL_PILL[level];
+}
+
 /** Index of the first excluded row when scores are ranked best-first (list length when none). -1 without a threshold. */
 export function thresholdIndex(scores: number[], minScore: number | null): number {
   if (minScore == null) return -1;
