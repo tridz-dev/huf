@@ -50,6 +50,11 @@ def _build_mapping(rows: list[dict]) -> dict[str, str]:
 	return mapping
 
 
+def _ai_provider_name(name):
+	"""The stored AI Provider name for `name` (the lookup ignores case), or None."""
+	return frappe.db.get_value("AI Provider", name, "name") if name else None
+
+
 def _has_column(table: str, column: str) -> bool:
 	return frappe.db.has_column(table, column)
 
@@ -64,10 +69,7 @@ def _repoint_deployments(mapping: dict[str, str]) -> list[str]:
 		if dep.ai_model:
 			target = frappe.db.get_value("AI Model", dep.ai_model, "provider")
 		if not target and dep.provider:
-			if frappe.db.exists("AI Provider", dep.provider):
-				target = dep.provider
-			else:
-				target = mapping.get(dep.provider)
+			target = _ai_provider_name(dep.provider) or mapping.get(dep.provider)
 		if target:
 			if target != dep.provider:
 				frappe.db.set_value("Decision Deployment", dep.name, "provider", target, update_modified=False)
@@ -87,7 +89,7 @@ def _backfill_calls(mapping: dict[str, str]) -> list[str]:
 		pluck=True,
 	)
 	for old in old_names:
-		target = old if frappe.db.exists("AI Provider", old) else mapping.get(old)
+		target = _ai_provider_name(old) or mapping.get(old)
 		if not target:
 			unresolved.append(old)
 			continue
@@ -124,8 +126,8 @@ def _log_rows(rows: list[dict], mapping: dict[str, str], unresolved: list[str]) 
 
 def execute():
 	"""Repoint references, preserve data, then retire the Decision Provider DocType."""
-	if not frappe.db.table_exists("Decision Provider"):
-		frappe.logger().info("retire_decision_provider: Decision Provider table does not exist. Skipping.")
+	if not frappe.db.exists("DocType", "Decision Provider") or not frappe.db.table_exists("Decision Provider"):
+		frappe.logger().info("retire_decision_provider: Decision Provider is already retired. Skipping.")
 		return
 
 	rows = frappe.get_all(
