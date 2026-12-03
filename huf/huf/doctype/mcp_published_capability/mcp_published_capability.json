@@ -1,0 +1,204 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-01 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "general_tab",
+  "capability_key",
+  "title",
+  "description",
+  "enabled",
+  "column_break_gen1",
+  "target_type",
+  "target_doctype",
+  "target_name",
+  "schema_section",
+  "input_schema",
+  "output_schema",
+  "schema_version",
+  "access_tab",
+  "visibility",
+  "allowed_roles",
+  "clients",
+  "column_break_acc1",
+  "requires_approval",
+  "approval_policy",
+  "max_calls_per_hour"
+ ],
+ "fields": [
+  {
+   "fieldname": "general_tab",
+   "fieldtype": "Tab Break",
+   "label": "General"
+  },
+  {
+   "fieldname": "capability_key",
+   "fieldtype": "Data",
+   "label": "Capability Key",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "description": "Lowercase slug [a-z0-9_.-], exposed as huf.<key>. Immutable once saved.",
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Title",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Description"
+  },
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled",
+   "default": "0",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "column_break_gen1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "target_type",
+   "fieldtype": "Select",
+   "label": "Target Type",
+   "options": "Procedure\nFlow\nAgent",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "target_doctype",
+   "fieldtype": "Data",
+   "label": "Target DocType",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "target_name",
+   "fieldtype": "Dynamic Link",
+   "label": "Target",
+   "options": "target_doctype",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "schema_section",
+   "fieldtype": "Section Break",
+   "label": "Schemas"
+  },
+  {
+   "fieldname": "input_schema",
+   "fieldtype": "JSON",
+   "label": "Input Schema",
+   "description": "JSON Schema (2020-12). Left empty it is derived from the target."
+  },
+  {
+   "fieldname": "output_schema",
+   "fieldtype": "JSON",
+   "label": "Output Schema"
+  },
+  {
+   "fieldname": "schema_version",
+   "fieldtype": "Data",
+   "label": "Schema Version",
+   "read_only": 1,
+   "description": "Hash of the input/output schemas, for drift detection at invoke time."
+  },
+  {
+   "fieldname": "access_tab",
+   "fieldtype": "Tab Break",
+   "label": "Access"
+  },
+  {
+   "fieldname": "visibility",
+   "fieldtype": "Select",
+   "label": "Visibility",
+   "options": "Private\nRole\nSite",
+   "default": "Private",
+   "reqd": 1,
+   "in_standard_filter": 1,
+   "description": "Private: owner only. Role: allowed roles. Site: any site user. Never grants access to the target itself; the target permission is checked per call as the caller."
+  },
+  {
+   "fieldname": "allowed_roles",
+   "fieldtype": "Table",
+   "label": "Allowed Roles",
+   "options": "MCP Capability Role",
+   "depends_on": "eval:doc.visibility=='Role'"
+  },
+  {
+   "fieldname": "clients",
+   "fieldtype": "Table",
+   "label": "Authorized Clients",
+   "options": "MCP Capability Client"
+  },
+  {
+   "fieldname": "column_break_acc1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "requires_approval",
+   "fieldtype": "Select",
+   "label": "Requires Approval",
+   "options": "Never\nAlways\nPer Policy",
+   "default": "Never",
+   "reqd": 1
+  },
+  {
+   "fieldname": "approval_policy",
+   "fieldtype": "Data",
+   "label": "Approval Policy",
+   "depends_on": "eval:doc.requires_approval=='Per Policy'",
+   "mandatory_depends_on": "eval:doc.requires_approval=='Per Policy'"
+  },
+  {
+   "fieldname": "max_calls_per_hour",
+   "fieldtype": "Int",
+   "label": "Max Calls Per Hour",
+   "default": "0",
+   "description": "0 = unlimited."
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-12-01 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "MCP Published Capability",
+ "owner": "Administrator",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "field:capability_key",
+ "naming_rule": "By fieldname",
+ "track_changes": 1,
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Huf Manager"
+  }
+ ]
+}

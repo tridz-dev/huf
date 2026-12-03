@@ -57,6 +57,7 @@ if not _HAS_REAL_FRAPPE:
 	sys.modules["agents"] = _mock_agents
 
 from huf.ai import memory_tools
+from huf.ai.memory import extraction
 from huf.ai.sdk_tools import create_agent_tools
 
 
@@ -316,23 +317,23 @@ class TestInjectModeRelevance(unittest.TestCase):
             token_budget=1000,
         )
 
-    @patch.object(memory_tools, "search_memory_records")
+    @patch.object(memory_tools, "_query_readable_rows")
     def test_relevant_only_passes_query_through(self, mock_search):
-        mock_search.return_value = {"success": True, "results": []}
+        mock_search.return_value = []
         memory_tools.get_injected_memory_text(
             "agent-1", self._make_policy("Relevant Only"), query="renewal date"
         )
-        self.assertEqual(mock_search.call_args.kwargs["query"], "renewal date")
+        self.assertEqual(mock_search.call_args.args[0], "renewal date")
 
-    @patch.object(memory_tools, "search_memory_records")
+    @patch.object(memory_tools, "_query_readable_rows")
     def test_always_ignores_query(self, mock_search):
-        mock_search.return_value = {"success": True, "results": []}
+        mock_search.return_value = []
         memory_tools.get_injected_memory_text(
             "agent-1", self._make_policy("Always"), query="renewal date"
         )
-        self.assertIsNone(mock_search.call_args.kwargs["query"])
+        self.assertIsNone(mock_search.call_args.args[0])
 
-    @patch.object(memory_tools, "search_memory_records")
+    @patch.object(memory_tools, "_query_readable_rows")
     def test_never_and_tool_only_do_not_retrieve(self, mock_search):
         for mode in ("Never", "Tool Only"):
             mock_search.reset_mock()
@@ -341,6 +342,69 @@ class TestInjectModeRelevance(unittest.TestCase):
             )
             self.assertIsNone(result)
             mock_search.assert_not_called()
+
+
+@unittest.skipIf(_HAS_REAL_FRAPPE, _SKIP_REASON)
+class TestMemoryExtractionGating(unittest.TestCase):
+    """Background extraction must not run with memory off or loop on itself."""
+
+    def setUp(self):
+        _mock_frappe.db.get_value.reset_mock()
+        _mock_frappe.db.get_value.side_effect = None
+        _mock_frappe.get_doc.reset_mock()
+
+    def tearDown(self):
+        _mock_frappe.db.get_value.side_effect = None
+        _mock_frappe.db.get_value.return_value = None
+
+    def test_memory_disabled_with_stale_policy_does_not_extract(self):
+        agent = MagicMock(enable_memory=0, memory_policy="Research")
+        self.assertFalse(extraction.should_extract_memory(agent, "agent"))
+
+    def test_extraction_run_never_queues_another_extraction(self):
+        agent = MagicMock(enable_memory=1, memory_policy="Research")
+        self.assertFalse(
+            extraction.should_extract_memory(agent, extraction.MEMORY_EXTRACTION_RUN_KIND)
+        )
+
+    def test_memory_enabled_with_policy_extracts(self):
+        agent = MagicMock(enable_memory=1, memory_policy="Research")
+        self.assertTrue(extraction.should_extract_memory(agent, "agent"))
+        self.assertTrue(extraction.should_extract_memory(agent, None))
+
+    def _set_db_values(self, run, agent):
+        def get_value(doctype, name, fields=None, as_dict=False):
+            if doctype == "Agent Run":
+                return frappe_dict(run)
+            if doctype == "Agent":
+                return frappe_dict(agent)
+            return None
+
+        _mock_frappe.db.get_value.side_effect = get_value
+
+    def test_extract_skips_when_memory_disabled(self):
+        self._set_db_values(
+            {"agent": "A", "conversation": "C", "run_kind": "agent"},
+            {"enable_memory": 0, "memory_policy": "Research"},
+        )
+        extraction.extract_memory_from_run("RUN-1")
+        _mock_frappe.get_doc.assert_not_called()
+
+    def test_extract_skips_extraction_runs(self):
+        self._set_db_values(
+            {"agent": "A", "conversation": "C", "run_kind": extraction.MEMORY_EXTRACTION_RUN_KIND},
+            {"enable_memory": 1, "memory_policy": "Research"},
+        )
+        extraction.extract_memory_from_run("RUN-1")
+        _mock_frappe.get_doc.assert_not_called()
+
+
+def frappe_dict(values):
+    """Attribute-and-key access dict, like frappe._dict."""
+    obj = MagicMock()
+    obj.configure_mock(**values)
+    obj.get.side_effect = values.get
+    return obj
 
 
 if __name__ == "__main__":

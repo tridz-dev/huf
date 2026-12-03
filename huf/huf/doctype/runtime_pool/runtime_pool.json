@@ -1,0 +1,190 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "autoname": "field:pool_name",
+ "creation": "2026-07-12 04:30:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "pool_name",
+  "disabled",
+  "cb1",
+  "queue_name",
+  "priority",
+  "limits_section",
+  "max_concurrency",
+  "default_deadline_s",
+  "tenant_quota",
+  "cb2",
+  "failure_policy",
+  "retry_count",
+  "workspace_affinity",
+  "credential_section",
+  "allow_raw_provider_key_lease",
+  "caps_section",
+  "required_capabilities",
+  "hint_section",
+  "autoscaling_hint"
+ ],
+ "fields": [
+  {
+   "fieldname": "pool_name",
+   "fieldtype": "Data",
+   "label": "Pool Name",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "disabled",
+   "fieldtype": "Check",
+   "label": "Disabled",
+   "default": "0",
+   "description": "Disabled pools are ignored: runs route exactly as if no pool were set."
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break",
+   "label": ""
+  },
+  {
+   "fieldname": "queue_name",
+   "fieldtype": "Data",
+   "label": "Queue Name",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "RQ queue (lowercase letters, digits, dashes; max 40 incl. priority suffix). A worker must listen on it."
+  },
+  {
+   "fieldname": "priority",
+   "fieldtype": "Select",
+   "label": "Priority",
+   "options": "Normal\nHigh\nLow",
+   "default": "Normal",
+   "description": "RQ has no native priority: High/Low append -high/-low to the queue name."
+  },
+  {
+   "fieldname": "limits_section",
+   "fieldtype": "Section Break",
+   "label": "Admission"
+  },
+  {
+   "fieldname": "max_concurrency",
+   "fieldtype": "Int",
+   "label": "Max Concurrency",
+   "default": "0",
+   "description": "Maximum simultaneously executing runs in this pool. 0 = unlimited."
+  },
+  {
+   "fieldname": "default_deadline_s",
+   "fieldtype": "Int",
+   "label": "Default Deadline (s)",
+   "default": "0"
+  },
+  {
+   "fieldname": "tenant_quota",
+   "fieldtype": "JSON",
+   "label": "Tenant Quota",
+   "description": "Per-tenant (user) caps, e.g. {\"per_user\": 2, \"roles\": {\"Huf User\": 1}}. Enforced server-side."
+  },
+  {
+   "fieldname": "cb2",
+   "fieldtype": "Column Break",
+   "label": ""
+  },
+  {
+   "fieldname": "failure_policy",
+   "fieldtype": "Select",
+   "label": "Failure Policy",
+   "options": "Fail\nRetry N\nRequeue elsewhere",
+   "default": "Fail",
+   "description": "Stored and exposed here; consumed by run attempts (T01-PR4)."
+  },
+  {
+   "fieldname": "retry_count",
+   "fieldtype": "Int",
+   "label": "Retry Count",
+   "default": "0"
+  },
+  {
+   "fieldname": "workspace_affinity",
+   "fieldtype": "Check",
+   "label": "Workspace Affinity",
+   "default": "0"
+  },
+  {
+   "fieldname": "caps_section",
+   "fieldtype": "Section Break",
+   "label": "Capabilities"
+  },
+  {
+   "fieldname": "required_capabilities",
+   "fieldtype": "Table",
+   "label": "Required Capabilities",
+   "options": "Runtime Pool Capability"
+  },
+  {
+   "fieldname": "hint_section",
+   "fieldtype": "Section Break",
+   "label": "Hints"
+  },
+  {
+   "fieldname": "autoscaling_hint",
+   "fieldtype": "JSON",
+   "label": "Autoscaling Hint",
+   "description": "Informational only; no autoscaler runs here."
+  },
+  {
+   "fieldname": "credential_section",
+   "fieldtype": "Section Break",
+   "label": "Credentials"
+  },
+  {
+   "fieldname": "allow_raw_provider_key_lease",
+   "fieldtype": "Check",
+   "label": "Allow Raw Provider Key Lease",
+   "default": "0",
+   "description": "DANGEROUS. When on, runners of this pool may receive the provider's permanent API key via lease_credential. A compromised runner can exfiltrate it and use it after the lease expires. Leave off: runners should use the HUF model proxy path instead."
+  }
+ ],
+ "modified": "2026-07-12 04:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "Runtime Pool",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "select": 1,
+   "report": 1,
+   "export": 1,
+   "create": 1,
+   "write": 1,
+   "delete": 1,
+   "share": 1
+  },
+  {
+   "role": "Huf Manager",
+   "read": 1,
+   "select": 1,
+   "report": 1,
+   "export": 1,
+   "create": 1,
+   "write": 1,
+   "delete": 1,
+   "share": 1
+  },
+  {
+   "role": "Huf User",
+   "read": 1,
+   "select": 1,
+   "report": 1,
+   "export": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}
