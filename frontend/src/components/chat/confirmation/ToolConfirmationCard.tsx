@@ -109,6 +109,9 @@ export function ToolConfirmationCard({ confirmation, onUpdated, onDecided, now =
 				{state !== 'pending' && (
 					<span className="text-micro text-steel" data-testid="confirmation-state">{STATE_LABEL[state] ?? state}</span>
 				)}
+				{state !== 'pending' && (confirmation.outcome || confirmation.error) && (
+					<span className="text-micro text-steel whitespace-pre-wrap" data-testid="confirmation-outcome">{confirmation.outcome || confirmation.error}</span>
+				)}
 			</ConfirmationTitle>
 			<ConfirmationRequest>
 				<ConfirmationActions>
