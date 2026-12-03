@@ -300,7 +300,7 @@ export default function HubSimplePage() {
       )}
       {/* Main Content — sidebar, header and user avatar are provided by
           UnifiedLayout/AppSidebar so the Hub matches the rest of the app. */}
-      <main className="relative z-10 flex-1 flex flex-col h-full overflow-hidden">
+      <div className="relative z-10 flex-1 flex flex-col h-full overflow-hidden">
         {/* Chat toolbar — new chat / resume a recent conversation */}
         <div className="absolute top-3 left-4 z-10 flex items-center gap-1">
           <SidebarTrigger className="text-steel hover:text-ink" />
@@ -410,7 +410,7 @@ export default function HubSimplePage() {
             </motion.div>
           )}
         </AnimatePresence>
-      </main>
+      </div>
     </div>
   );
 }

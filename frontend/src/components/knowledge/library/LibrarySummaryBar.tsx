@@ -37,7 +37,7 @@ export function LibrarySummaryBar({ summary, health, sort, onHealth, onSort }: P
           type="button"
           aria-pressed={health === 'all'}
           onClick={() => onHealth('all')}
-          className={cn('rounded-full px-3 py-1 text-sm font-semibold', health === 'all' ? 'bg-ink text-white' : 'text-ink hover:bg-muted')}
+          className={cn('rounded-full px-3 py-1 text-sm font-semibold', health === 'all' ? 'bg-ink text-paper' : 'text-ink hover:bg-muted')}
         >
           {summary.total} {summary.total === 1 ? 'source' : 'sources'}
         </button>
@@ -49,7 +49,7 @@ export function LibrarySummaryBar({ summary, health, sort, onHealth, onSort }: P
             onClick={() => onHealth(health === c.key ? 'all' : c.key)}
             className={cn(
               'rounded-full border px-3 py-1 text-xs',
-              health === c.key ? 'border-ink bg-ink text-white' : 'border-border text-steel hover:border-ink',
+              health === c.key ? 'border-ink bg-ink text-paper' : 'border-border text-steel hover:border-ink',
             )}
           >
             {c.label(summary[c.key])}

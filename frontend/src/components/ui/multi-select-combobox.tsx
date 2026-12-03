@@ -31,6 +31,10 @@ interface MultiSelectComboboxProps {
   disabled?: boolean;
   className?: string;
   maxBadges?: number;
+  /** Accessible name when no visible label element is associated. */
+  'aria-label'?: string;
+  'aria-labelledby'?: string;
+  id?: string;
   searchValue?: string;
   onSearchChange?: (value: string) => void;
 }
@@ -48,6 +52,9 @@ export function MultiSelectCombobox({
   maxBadges = 3,
   searchValue,
   onSearchChange,
+  id,
+  'aria-label': ariaLabel,
+  'aria-labelledby': ariaLabelledBy,
 }: MultiSelectComboboxProps) {
   const [open, setOpen] = React.useState(false);
 
@@ -79,6 +86,9 @@ export function MultiSelectCombobox({
             type="button"
             variant="outline"
             role="combobox"
+            id={id}
+            aria-label={ariaLabel}
+            aria-labelledby={ariaLabelledBy}
             aria-expanded={open}
             className="w-full justify-between"
             disabled={disabled}
