@@ -189,14 +189,13 @@ class TestAgentProcedureRunLock(_FlagsSafeIntegrationTestCase):
 	def setUp(self):
 		self.run_name = f"__test_lock_run_{frappe.generate_hash(length=8)}__"
 
-	def tearDown(self):
-		procedure_lock.release_run_lock(self.run_name)
-
 	def test_second_acquire_fails_while_first_holds_on_real_cache(self):
-		self.assertTrue(procedure_lock.acquire_run_lock(self.run_name))
-		self.assertFalse(procedure_lock.acquire_run_lock(self.run_name))
-		procedure_lock.release_run_lock(self.run_name)
-		self.assertTrue(procedure_lock.acquire_run_lock(self.run_name))
+		with procedure_lock.ProcedureRunLock(self.run_name) as first:
+			self.assertTrue(first.acquired)
+			with procedure_lock.ProcedureRunLock(self.run_name) as contender:
+				self.assertFalse(contender.acquired)
+		with procedure_lock.ProcedureRunLock(self.run_name) as successor:
+			self.assertTrue(successor.acquired)
 
 
 class TestAgentToolCallProcedureRunLinkage(_FlagsSafeIntegrationTestCase):
