@@ -1,5 +1,7 @@
 """Describe completed tool exchanges for the Context Relevance decision surface."""
 
+import json
+
 import frappe
 
 from huf.ai.conversation.history import _tool_call_group_intervals, _tool_call_ids_from_assistant
