@@ -51,18 +51,23 @@ class TestRouterSetUser(IntegrationTestCase):
 		frappe.session.user = "Guest"
 		try:
 			context = RequestContext(user="alice@example.com", auth_mode=AuthMode.API_KEY)
-			router = _make_router(context)
+			router = _make_router(context, endpoint="responses")
+			frappe.form_dict.update(agent_id="synthetic-agent", input="synthetic prompt")
 
-			seen_user_during_handler = {}
+			seen = {}
 
 			def fake_handler(ctx):
-				seen_user_during_handler["user"] = frappe.session.user
+				seen["user"] = frappe.session.user
+				seen["args"] = dict(frappe.form_dict)
 				return {"ok": True}
 
 			with patch("huf.api.v1.router._match_route", return_value=(fake_handler, True)):
 				router.render()
 
-			assert seen_user_during_handler["user"] == "alice@example.com"
+			assert seen["user"] == "alice@example.com"
+			assert seen["args"] == {
+				"endpoint": "responses", "agent_id": "synthetic-agent", "input": "synthetic prompt",
+			}
 			assert frappe.session.user == "Guest"
 		finally:
 			frappe.session.user = original_user
