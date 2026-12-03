@@ -260,7 +260,7 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
           setInitialLoading(true);
         }
 
-        setError(null);
+        if (!append) setError(null);
 
         // Build params with current page ref for accurate pagination
         const start = currentPageRef.current * pageSize;
@@ -287,6 +287,7 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
 
         const response = await fetchFnRef.current(params);
         if (superseded()) return;
+        setError(null);
 
         if (append) {
           setItems((prev) =>
@@ -335,9 +336,11 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
         if (superseded()) return;
         const error = err instanceof Error ? err : new Error('Failed to fetch data');
         setError(error);
-        setItems([]);
-        setHasMore(false);
-        setTotal(undefined); // Reset total on error
+        if (!append) {
+          setItems([]);
+          setHasMore(false);
+          setTotal(undefined); // Reset total on first-page error
+        }
       } finally {
         if (!superseded()) {
           setLoading(false);
@@ -540,14 +543,13 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
     setHasMore(true);
   }, []);
 
-  // Reset and reload when search or filters change (debounced)
-  // Don't auto-load if there's an error (prevents infinite retries)
+  // Reset and reload when search or filters change (debounced).
   useEffect(() => {
-    if (autoLoad && isEnabled && !error) {
+    if (autoLoad && isEnabled) {
       reset();
     }
-     
-  }, [debouncedSearch, debouncedFilters, autoLoad, isEnabled, reset, error]);
+
+  }, [debouncedSearch, debouncedFilters, autoLoad, isEnabled, reset]);
 
   // Reload when initial params change or component mounts
   // Note: Don't include isEnabled here - we handle it separately to preserve items
