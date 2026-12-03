@@ -1,5 +1,6 @@
+import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { useMemo, useState } from 'react';
-import { ArrowUpDown, Loader2 } from 'lucide-react';
+import { ArrowUpDown, FileText, Loader2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import {
   ColumnDef,
@@ -9,10 +10,10 @@ import {
   SortingState,
   useReactTable,
 } from '@tanstack/react-table';
-import { FilterBar, LoadMoreButton, PageLayout } from '@/components/dashboard';
+import { PageFrame } from '@/layouts/PageFrame';
+import { FilterBar, LoadMoreButton, EmptyState } from '@/components/dashboard';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Combobox } from '@/components/ui/combobox';
 import {
   Table,
   TableBody,
@@ -28,6 +29,7 @@ import {
   type GetAgentSummaryPromptsParams,
 } from '@/services/agentSummaryPromptApi';
 import { formatTimeAgo } from '@/utils/time';
+import { PromptLibraryTabs } from '@/components/agent/PromptLibraryTabs';
 
 function getStatusVariant(enabled: 0 | 1): 'success' | 'secondary' {
   return enabled === 1 ? 'success' : 'secondary';
@@ -35,6 +37,7 @@ function getStatusVariant(enabled: 0 | 1): 'success' | 'secondary' {
 
 export function AgentSummaryPromptsPage() {
   const navigate = useNavigate();
+  const access = useResourceAccess('summaryPrompt');
   const [sorting, setSorting] = useState<SortingState>([]);
 
   const {
@@ -153,39 +156,62 @@ export function AgentSummaryPromptsPage() {
   });
 
   const statusOptions = [
-    { label: 'All Status', value: 'all' },
+    { label: 'All status', value: 'all' },
     { label: 'Active', value: 'active' },
     { label: 'Inactive', value: 'inactive' },
   ];
 
   return (
-    <PageLayout
-      subtitle="Manage shared summary prompt templates for agents"
+    <PageFrame
       filters={
         <FilterBar
           searchPlaceholder="Search summary prompts..."
           searchValue={search}
           onSearchChange={setSearch}
-          actions={
-            <div className="w-full sm:w-48">
-              <Combobox
-                options={statusOptions}
-                value={filters.status || 'all'}
-                onValueChange={(value) => setFilter('status', value || 'all')}
-                placeholder="Status"
-              />
-            </div>
-          }
+          filters={[
+            {
+              label: 'Status',
+              value: filters.status || 'all',
+              options: statusOptions,
+              onChange: (value) => setFilter('status', value || 'all'),
+              placeholder: 'All',
+            },
+          ]}
         />
       }
     >
+      <PromptLibraryTabs />
       <div className="w-full">
         {initialLoading ? (
           <div className="flex items-center justify-center py-12">
             <Loader2 className="h-6 w-6 animate-spin text-steel-soft" />
           </div>
+        ) : prompts.length === 0 ? (
+          !!search || (filters.status && filters.status !== 'all') ? (
+            <EmptyState
+              variant="no-results"
+              icon={FileText}
+              title="No summary prompts found"
+              filterTerm={search}
+              secondaryAction={{
+                label: 'Clear filters',
+                onClick: () => {
+                  setSearch('');
+                  setFilter('status', 'all');
+                },
+              }}
+            />
+          ) : (
+            <EmptyState
+              variant="create"
+              icon={FileText}
+              title="No summary prompts"
+              description="Create a summary prompt template to share across agents."
+              action={access.canCreate ? { label: 'New summary prompt', onClick: () => navigate('/summary-prompts/new') } : undefined}
+            />
+          )
         ) : (
-          <div className="overflow-hidden rounded-none border">
+          <div className="border border-line bg-panel">
             <Table>
               <TableHeader>
                 {table.getHeaderGroups().map((headerGroup) => (
@@ -201,27 +227,19 @@ export function AgentSummaryPromptsPage() {
                 ))}
               </TableHeader>
               <TableBody>
-                {table.getRowModel().rows.length ? (
-                  table.getRowModel().rows.map((row) => (
-                    <TableRow
-                      key={row.id}
-                      className="cursor-pointer hover:bg-paper-deep"
-                      onClick={() => navigate(`/summary-prompts/${row.original.name}`)}
-                    >
-                      {row.getVisibleCells().map((cell) => (
-                        <TableCell key={cell.id}>
-                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))
-                ) : (
-                  <TableRow>
-                    <TableCell colSpan={columns.length} className="h-24 text-center">
-                      <div className="font-body text-steel">No Agent Summary Prompts found.</div>
-                    </TableCell>
+                {table.getRowModel().rows.map((row) => (
+                  <TableRow
+                    key={row.id}
+                    className="cursor-pointer hover:bg-paper-deep"
+                    onClick={() => navigate(`/summary-prompts/${row.original.name}`)}
+                  >
+                    {row.getVisibleCells().map((cell) => (
+                      <TableCell key={cell.id}>
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </TableCell>
+                    ))}
                   </TableRow>
-                )}
+                ))}
               </TableBody>
             </Table>
           </div>
@@ -240,7 +258,7 @@ export function AgentSummaryPromptsPage() {
           {total !== undefined ? `Showing all ${total} summary prompts` : 'No more summary prompts to load'}
         </div>
       )}
-    </PageLayout>
+    </PageFrame>
   );
 }
 

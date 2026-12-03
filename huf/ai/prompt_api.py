@@ -16,6 +16,18 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 
+from huf.ai.prompts.versioning import create_version
+from huf.permissions import has_capability
+
+
+def _require(capability: str) -> None:
+	"""Throw a PermissionError if the current user lacks *capability*."""
+	if not has_capability(frappe.session.user, capability):
+		frappe.throw(
+			_("You don't have permission to perform this action."),
+			frappe.PermissionError,
+		)
+
 
 @frappe.whitelist()
 def create_new_version(prompt_name, prompt_body, title=None, description=None):
@@ -34,63 +46,19 @@ def create_new_version(prompt_name, prompt_body, title=None, description=None):
 
 	Returns:
 		dict: ``{"name": "<new_prompt_name>", "version": <int>}``
+
+	Requires: agent.create
 	"""
+	_require("agent.create")
 	current = frappe.get_doc("Agent Prompt", prompt_name)
 
 	if current.is_system:
 		frappe.throw(_("System prompts cannot be versioned by users."))
 
-	new_version = cint(current.version) + 1
-
-	# Mark current as no longer latest
-	frappe.db.set_value("Agent Prompt", prompt_name, "is_latest", 0, update_modified=False)
-
-	new_prompt = frappe.get_doc({
-		"doctype": "Agent Prompt",
-		"title": title or current.title,
-		"category": current.category,
-		"description": description or current.description,
-		"prompt_body": prompt_body,
-		"visibility": current.visibility,
-		"is_active": current.is_active,
-		"is_system": 0,
-		"tags": current.tags,
-		"version": new_version,
-		"is_latest": 1,
-		"previous_version": prompt_name,
-		"forked_from": current.forked_from,
-		"prompt_group": current.prompt_group or prompt_name,
-	})
-	new_prompt.insert(ignore_permissions=True)
-
-	# Update agents that point to the old version and are NOT locked
-	_update_agent_links(prompt_name, new_prompt.name, new_version)
-
-	frappe.db.commit()
-
-	return {"name": new_prompt.name, "version": new_version}
-
-
-def _update_agent_links(old_prompt_name, new_prompt_name, new_version):
-	"""Point unlocked agents from old prompt to new version."""
-	agents = frappe.get_all(
-		"Agent",
-		filters={
-			"prompt_mode": "Template",
-			"agent_prompt": old_prompt_name,
-			"prompt_version_locked": 0,
-		},
-		pluck="name",
+	new_prompt = create_version(
+		"Agent Prompt", current, prompt_body, title=title, description=description
 	)
-	for agent_name in agents:
-		frappe.db.set_value(
-			"Agent", agent_name,
-			{
-				"agent_prompt": new_prompt_name,
-				"template_version_at_attach": new_version,
-			},
-			update_modified=False,
-		)
+	return {"name": new_prompt.name, "version": cint(new_prompt.version)}
 
 
 @frappe.whitelist()
@@ -108,7 +76,10 @@ def fork_prompt(prompt_name, title=None):
 
 	Returns:
 		dict: ``{"name": "<new_prompt_name>", "version": 1}``
+
+	Requires: agent.create
 	"""
+	_require("agent.create")
 	source = frappe.get_doc("Agent Prompt", prompt_name)
 
 	forked = frappe.get_doc({
@@ -126,8 +97,7 @@ def fork_prompt(prompt_name, title=None):
 		"previous_version": None,
 		"forked_from": prompt_name,
 	})
-	forked.insert(ignore_permissions=True)
-	frappe.db.commit()
+	forked.insert()
 
 	return {"name": forked.name, "version": 1}
 
@@ -145,7 +115,10 @@ def detach_from_template(agent_name):
 
 	Returns:
 		dict: ``{"success": True, "prompt_mode": "Local"}``
+
+	Requires: agent.edit
 	"""
+	_require("agent.edit")
 	agent = frappe.get_doc("Agent", agent_name)
 
 	if (agent.prompt_mode or "Local") != "Template":
@@ -164,8 +137,7 @@ def detach_from_template(agent_name):
 	agent.prompt_mode = "Local"
 	agent.prompt_version_locked = 0
 	agent.template_version_at_attach = 0
-	agent.save(ignore_permissions=True)
-	frappe.db.commit()
+	agent.save()
 
 	return {"success": True, "prompt_mode": "Local"}
 
@@ -186,7 +158,10 @@ def save_as_template(agent_name, title, category=None, visibility="Private", des
 
 	Returns:
 		dict: ``{"name": "<prompt_name>", "version": 1}``
+
+	Requires: agent.create
 	"""
+	_require("agent.create")
 	agent = frappe.get_doc("Agent", agent_name)
 
 	if not agent.instructions:
@@ -204,8 +179,7 @@ def save_as_template(agent_name, title, category=None, visibility="Private", des
 		"version": 1,
 		"is_latest": 1,
 	})
-	prompt.insert(ignore_permissions=True)
-	frappe.db.commit()
+	prompt.insert()
 
 	return {"name": prompt.name, "version": 1}
 
@@ -224,7 +198,10 @@ def attach_template(agent_name, prompt_name, lock_version=0):
 
 	Returns:
 		dict: ``{"success": True, "prompt_mode": "Template", "version": <int>}``
+
+	Requires: agent.edit
 	"""
+	_require("agent.edit")
 	agent = frappe.get_doc("Agent", agent_name)
 	prompt = frappe.get_doc("Agent Prompt", prompt_name)
 
@@ -235,8 +212,7 @@ def attach_template(agent_name, prompt_name, lock_version=0):
 	agent.agent_prompt = prompt_name
 	agent.prompt_version_locked = cint(lock_version)
 	agent.template_version_at_attach = prompt.version
-	agent.save(ignore_permissions=True)
-	frappe.db.commit()
+	agent.save()
 
 	return {"success": True, "prompt_mode": "Template", "version": prompt.version}
 
@@ -255,7 +231,10 @@ def get_version_history(prompt_name):
 		list[dict]: Ordered list of versions (newest first) with
 		            ``name``, ``version``, ``title``, ``is_latest``,
 		            ``modified``, and ``owner``.
+
+	Requires: agent.use
 	"""
+	_require("agent.use")
 	return _get_version_history("Agent Prompt", prompt_name)
 
 
@@ -280,65 +259,19 @@ def create_new_summary_version(prompt_name, prompt_body, title=None, description
 
 	Returns:
 		dict: ``{"name": "<new_prompt_name>", "version": <int>}``
+
+	Requires: agent.create
 	"""
+	_require("agent.create")
 	current = frappe.get_doc("Agent Summary Prompt", prompt_name)
 
 	if current.is_system:
 		frappe.throw(_("System summary prompts cannot be versioned by users."))
 
-	new_version = cint(current.version) + 1
-
-	# Mark current as no longer latest
-	frappe.db.set_value(
-		"Agent Summary Prompt", prompt_name, "is_latest", 0, update_modified=False
+	new_prompt = create_version(
+		"Agent Summary Prompt", current, prompt_body, title=title, description=description
 	)
-
-	new_prompt = frappe.get_doc({
-		"doctype": "Agent Summary Prompt",
-		"title": title or current.title,
-		"category": current.category,
-		"description": description or current.description,
-		"prompt_body": prompt_body,
-		"visibility": current.visibility,
-		"is_active": current.is_active,
-		"is_system": 0,
-		"tags": current.tags,
-		"version": new_version,
-		"is_latest": 1,
-		"previous_version": prompt_name,
-		"forked_from": current.forked_from,
-		"prompt_group": current.prompt_group or prompt_name,
-	})
-	new_prompt.insert(ignore_permissions=True)
-
-	# Update agents that point to the old version and are NOT locked
-	_update_summary_agent_links(prompt_name, new_prompt.name, new_version)
-
-	frappe.db.commit()
-
-	return {"name": new_prompt.name, "version": new_version}
-
-
-def _update_summary_agent_links(old_prompt_name, new_prompt_name, new_version):
-	"""Point unlocked agents from old summary prompt to new version."""
-	agents = frappe.get_all(
-		"Agent",
-		filters={
-			"summary_prompt_mode": "Template",
-			"summary_prompt_template": old_prompt_name,
-			"summary_prompt_version_locked": 0,
-		},
-		pluck="name",
-	)
-	for agent_name in agents:
-		frappe.db.set_value(
-			"Agent", agent_name,
-			{
-				"summary_prompt_template": new_prompt_name,
-				"summary_template_version_at_attach": new_version,
-			},
-			update_modified=False,
-		)
+	return {"name": new_prompt.name, "version": cint(new_prompt.version)}
 
 
 @frappe.whitelist()
@@ -356,7 +289,10 @@ def fork_summary_prompt(prompt_name, title=None):
 
 	Returns:
 		dict: ``{"name": "<new_prompt_name>", "version": 1}``
+
+	Requires: agent.create
 	"""
+	_require("agent.create")
 	source = frappe.get_doc("Agent Summary Prompt", prompt_name)
 
 	forked = frappe.get_doc({
@@ -374,8 +310,7 @@ def fork_summary_prompt(prompt_name, title=None):
 		"previous_version": None,
 		"forked_from": prompt_name,
 	})
-	forked.insert(ignore_permissions=True)
-	frappe.db.commit()
+	forked.insert()
 
 	return {"name": forked.name, "version": 1}
 
@@ -393,7 +328,10 @@ def detach_from_summary_template(agent_name):
 
 	Returns:
 		dict: ``{"success": True, "summary_prompt_mode": "Local"}``
+
+	Requires: agent.edit
 	"""
+	_require("agent.edit")
 	agent = frappe.get_doc("Agent", agent_name)
 
 	if (agent.summary_prompt_mode or "Local") != "Template":
@@ -411,8 +349,7 @@ def detach_from_summary_template(agent_name):
 	agent.summary_prompt_mode = "Local"
 	agent.summary_prompt_version_locked = 0
 	agent.summary_template_version_at_attach = 0
-	agent.save(ignore_permissions=True)
-	frappe.db.commit()
+	agent.save()
 
 	return {"success": True, "summary_prompt_mode": "Local"}
 
@@ -433,7 +370,10 @@ def save_as_summary_template(agent_name, title, category=None, visibility="Priva
 
 	Returns:
 		dict: ``{"name": "<prompt_name>", "version": 1}``
+
+	Requires: agent.create
 	"""
+	_require("agent.create")
 	agent = frappe.get_doc("Agent", agent_name)
 
 	if not agent.summary_prompt:
@@ -451,8 +391,7 @@ def save_as_summary_template(agent_name, title, category=None, visibility="Priva
 		"version": 1,
 		"is_latest": 1,
 	})
-	prompt.insert(ignore_permissions=True)
-	frappe.db.commit()
+	prompt.insert()
 
 	return {"name": prompt.name, "version": 1}
 
@@ -471,7 +410,10 @@ def attach_summary_template(agent_name, prompt_name, lock_version=0):
 
 	Returns:
 		dict: ``{"success": True, "summary_prompt_mode": "Template", "version": <int>}``
+
+	Requires: agent.edit
 	"""
+	_require("agent.edit")
 	agent = frappe.get_doc("Agent", agent_name)
 	prompt = frappe.get_doc("Agent Summary Prompt", prompt_name)
 
@@ -482,15 +424,18 @@ def attach_summary_template(agent_name, prompt_name, lock_version=0):
 	agent.summary_prompt_template = prompt_name
 	agent.summary_prompt_version_locked = cint(lock_version)
 	agent.summary_template_version_at_attach = prompt.version
-	agent.save(ignore_permissions=True)
-	frappe.db.commit()
+	agent.save()
 
 	return {"success": True, "summary_prompt_mode": "Template", "version": prompt.version}
 
 
 @frappe.whitelist()
 def get_summary_version_history(prompt_name):
-	"""Return the full version history for a summary prompt lineage."""
+	"""Return the full version history for a summary prompt lineage.
+
+	Requires: agent.use
+	"""
+	_require("agent.use")
 	return _get_version_history("Agent Summary Prompt", prompt_name)
 
 

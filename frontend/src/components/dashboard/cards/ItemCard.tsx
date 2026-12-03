@@ -1,13 +1,28 @@
-import { ReactNode } from 'react';
+import { ComponentType, ReactNode } from 'react';
 import { LucideIcon, MoreVertical } from 'lucide-react';
 import { CardHeader, CardTitle, CardDescription, CardContent, CardAction } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { BaseCard } from './BaseCard';
+import { StatusDot, type StatusDotVariant } from '@/components/dashboard/ledger/LedgerSection';
 import { cn } from '@/lib/utils';
 
 type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'success' | 'outline';
+
+function badgeVariantToStatusDot(variant?: BadgeVariant): StatusDotVariant {
+  switch (variant) {
+    case 'success':
+    case 'default':
+      return 'ok';
+    case 'destructive':
+      return 'fail';
+    case 'secondary':
+    case 'outline':
+    default:
+      return 'idle';
+  }
+}
 
 interface MetadataItem {
   label: string;
@@ -25,14 +40,16 @@ interface ActionButton {
 interface ItemCardProps {
   title: string;
   description?: string;
-  icon?: LucideIcon;
+  icon?: ComponentType<{ className?: string }>;
   avatarColor?: string | null;
   status?: {
     label: string;
     variant?: BadgeVariant;
+    /** Replaces the dot + word (for example a StatusPill). `label` stays the accessible text. */
+    node?: ReactNode;
   };
   metadata?: MetadataItem[];
-  badges?: Array<{ label: string; variant?: BadgeVariant }>;
+  badges?: Array<{ label: ReactNode; variant?: BadgeVariant }>;
   actions?: ActionButton[];
   menuActions?: ActionButton[];
   menuIcon?: LucideIcon;
@@ -67,25 +84,28 @@ export function ItemCard({
       ) : null}
       <div className="flex flex-col flex-1">
         <CardHeader className="pb-3">
-          <CardTitle className="font-body font-semibold text-[15px] line-clamp-1 flex items-center gap-2">
+          <CardTitle className={`flex min-w-0 items-center gap-2 text-body-text font-semibold ${status ? 'pr-24' : ''}`}>
             {avatarColor && (
               <span
-                className="w-3 h-3 rounded-full shrink-0 border border-border"
+                className="w-3 h-3 rounded-sm shrink-0 border border-border"
                 style={{ backgroundColor: avatarColor }}
                 aria-hidden
               />
             )}
             {TitleIcon && <TitleIcon className="w-5 h-5 shrink-0 text-steel-soft" />}
-            {title}
+            <span className="min-w-0 truncate" title={title}>{title}</span>
           </CardTitle>
           {description && (
-            <CardDescription className="text-steel text-[13px] line-clamp-2 min-h-[2.5rem]">{description}</CardDescription>
+            <CardDescription className="text-steel text-ui-text line-clamp-2 min-h-[2.5rem]" title={description}>{description}</CardDescription>
           )}
           {status && (
-            <CardAction className="top-5">
-              <Badge variant={status.variant || 'default'} className="text-xs">
-                {status.label}
-              </Badge>
+            <CardAction className="top-5 flex items-center gap-2">
+              {status.node ?? (
+                <>
+                  <StatusDot variant={badgeVariantToStatusDot(status.variant)} />
+                  <span className="font-body text-[13px] font-medium text-steel">{status.label}</span>
+                </>
+              )}
             </CardAction>
           )}
         </CardHeader>
@@ -99,7 +119,7 @@ export function ItemCard({
                     key={index}
                     className="flex items-center justify-between text-sm leading-tight"
                   >
-                    <div className="flex items-center gap-1 font-mono text-[11px] uppercase tracking-wide text-steel-soft">
+                    <div className="flex items-center gap-1 font-mono text-eyebrow uppercase text-steel">
                       {item.icon && <item.icon className="w-3 h-3" />}
                       <span>{item.label}</span>
                     </div>
@@ -111,8 +131,8 @@ export function ItemCard({
 
             {badges.length > 0 && (
               <div className="flex flex-wrap gap-1.5 mt-2">
-                {badges.map((badge) => (
-                  <Badge key={badge.label} variant={badge.variant || 'secondary'} className="text-xs">
+                {badges.map((badge, index) => (
+                  <Badge key={index} variant={badge.variant || 'secondary'} size="sm">
                     {badge.label}
                   </Badge>
                 ))}

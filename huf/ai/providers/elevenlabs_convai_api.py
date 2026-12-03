@@ -2,11 +2,14 @@ import frappe
 import requests
 import hmac
 import hashlib
+import json
 import time
 from datetime import datetime, timedelta
 from huf.ai.conversation_manager import ConversationManager
 from frappe.utils.file_manager import save_file
 from frappe.rate_limiter import rate_limit
+from huf.ai.voice import history as voice_history
+from huf.ai.api_support import require_permission
 
 SETTINGS_DOCTYPE = "Elevenlabs Settings"
 
@@ -27,7 +30,7 @@ def _get_settings():
     return agent_id, api_key
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist()
 def health():
     agent_id, api_key = _get_settings()
 
@@ -39,9 +42,11 @@ def health():
         },
     }
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist()
 @rate_limit(limit=10, seconds=60)
 def get_signed_url():
+    # Mints a signed URL with the shared provider key: signed-in users only.
+    require_permission(frappe.session.user != "Guest", "Login required")
     agent_id, api_key = _get_settings()
 
     if not agent_id or not api_key:
@@ -77,7 +82,7 @@ def get_signed_url():
     return {"signedUrl": data.get("signed_url")}
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist()
 @rate_limit(limit=10, seconds=60)
 def get_agent_id():
     agent_id, _ = _get_settings()
@@ -126,7 +131,6 @@ def handle_elevenlabs_webhook(type=None, data=None, event_timestamp=None):
     secret = el_settings.get_password("webhook_secret")
     provider = frappe.get_doc("AI Provider", el_settings.provider)
     api_key = provider.get_password("api_key")
-    stored_agent_id = el_settings.agent_id
 
     if not secret:
         frappe.log_error("Webhook Secret missing in Elevenlabs Settings", "Huf Webhook")
@@ -142,34 +146,92 @@ def handle_elevenlabs_webhook(type=None, data=None, event_timestamp=None):
         return {"status": "ignored"}
 
     incoming_agent_id = data.get("agent_id")
+    conversation_id = data.get("conversation_id")
+    if not conversation_id:
+        return {"status": "ignored"}
 
-    if incoming_agent_id != stored_agent_id:
+    # The nonce is the only client-echoed value used, and only as a lookup key.
+    nonce = (data.get("conversation_initiation_client_data") or {}).get("dynamic_variables", {}).get(
+        voice_history.NONCE_VARIABLE
+    )
+
+    # NOTE: the Elevenlabs Settings singleton is not the authority here -- many
+    # Agents can share this AI Provider, each with its own agent_id in its own
+    # voice_config. The nonce only chooses among agents the signed payload
+    # already maps to; it never adds one.
+    candidates = []
+    for candidate in frappe.get_all(
+        "Agent",
+        filters={"voice_enabled": 1, "voice_engine": "elevenlabs_convai"},
+        fields=["name", "voice_config"],
+        ignore_permissions=True,
+    ):
+        try:
+            voice_config = json.loads(candidate.voice_config or "{}")
+        except (TypeError, ValueError):
+            continue
+        if voice_config.get("agent_id") == incoming_agent_id:
+            candidates.append(candidate.name)
+
+    if not candidates:
         frappe.log_error(
-            f"Agent ID mismatch. Expected {stored_agent_id}, got {incoming_agent_id}",
-            "Huf Webhook",
+            title="Huf Webhook",
+            message=f"No Huf Agent found with voice_config.agent_id {incoming_agent_id}",
         )
-        return {"status": "error", "message": "Agent ID mismatch"}
-    agent_name = frappe.db.get_value("Agent", {"provider": provider.name}, "name")
-    model = frappe.db.get_value("Agent", agent_name, "model")
-
-    if not agent_name:
-        frappe.log_error("No Huf Agent found with provider 'ElevenLabs'", "Huf Webhook")
         return {"status": "error", "message": "Internal Agent not found"}
+    nonce_agent = voice_history.find_nonce_agent(nonce)
+    agent_name = nonce_agent if nonce_agent in candidates else candidates[0]
 
+    if voice_history.is_duplicate(conversation_id):
+        return {"status": "duplicate"}
+
+    agent_doc = frappe.get_doc("Agent", agent_name)
+    try:
+        attr = voice_history.claim_nonce(agent_doc, nonce, conversation_id) or voice_history.claim_guest(
+            agent_doc, conversation_id
+        )
+    except voice_history.DuplicateCall:
+        return {"status": "duplicate"}
+    if attr is None:
+        frappe.log_error(
+            title="Huf Webhook",
+            message=f"Agent '{agent_name}' not accessible for this call; not saved",
+        )
+        return {"status": "error", "message": "Agent not accessible"}
+
+    with voice_history.acting_as(attr.writer):
+        run_name = _save_call(agent_doc, attr, data, provider, api_key)
+    voice_history.mark_outcome(
+        attr.session_row,
+        outcome="Attributed" if attr.owner_user else "Anonymous",
+        agent_run=run_name,
+    )
+    return {"status": "success", "run_id": run_name}
+
+
+def _save_call(agent_doc, attr, data, provider, api_key):
+    """Write the conversation, Agent Run, recording and messages. Runs as attr.writer."""
+    agent_name = agent_doc.name
+    model = frappe.db.get_value("Agent", agent_name, "model")
     conversation_id = data.get("conversation_id")
     transcript = data.get("transcript", [])
     analysis = data.get("analysis", {})
     metadata = data.get("metadata", {})
 
-    client_data = data.get("conversation_initiation_client_data", {})
-    lead_name = client_data.get("dynamic_variables", {}).get("lead_name", "User")
-
     cm = ConversationManager(
         agent_name=agent_name, channel="elevenlabs_voice", external_id=conversation_id
     )
-
-    title = f"Voice Call: {lead_name}"
-    conversation = cm.get_or_create_conversation(title=title)
+    title = f"Voice Call: {agent_doc.agent_name or agent_name}"
+    try:
+        conversation = cm.get_or_create_conversation(title=title, conversation_id=attr.conversation)
+    except frappe.PermissionError:
+        # The recorded conversation was validated at mint; if it was since deleted,
+        # deactivated or reassigned, keep the call by starting a fresh conversation.
+        frappe.log_error(
+            title="Huf Webhook",
+            message=f"Recorded conversation rejected for agent '{agent_name}'; using a fresh conversation",
+        )
+        conversation = cm.get_or_create_conversation(title=title)
 
     start_time_unix = metadata.get("start_time_unix_secs")
     start_time = (
@@ -191,10 +253,10 @@ def handle_elevenlabs_webhook(type=None, data=None, event_timestamp=None):
             "response": analysis.get("transcript_summary", "Voice call completed."),
             "provider": provider.name,
             "model": model,
-            "total_cost": metadata.get("cost", 0),
+            "cost": metadata.get("cost", 0),
         }
     )
-    run_doc.insert(ignore_permissions=True)
+    run_doc.insert()
     if api_key and conversation_id:
         try:
             audio_url = f"https://api.elevenlabs.io/v1/convai/conversations/{conversation_id}/audio"
@@ -205,27 +267,21 @@ def handle_elevenlabs_webhook(type=None, data=None, event_timestamp=None):
                     fname=f"call_{conversation_id}.mp3",
                     content=audio_res.content,
                     dt="Agent Run",
-                    dn=run_doc.name
+                    dn=run_doc.name,
                 )
-                
-
                 run_doc.db_set("call_recording", saved_file.file_url)
             else:
-                frappe.log_error(f"Failed to fetch audio: {audio_res.text}", "ElevenLabs Audio")
+                frappe.log_error(title="ElevenLabs Audio", message=f"Failed to fetch audio: {audio_res.text}")
         except Exception as e:
-            frappe.log_error(f"Audio Download Error: {str(e)}", "ElevenLabs Audio")
+            frappe.log_error(title="ElevenLabs Audio", message=f"Audio Download Error: {str(e)}")
 
-    
-    transcript.sort(key=lambda x: x.get('time_in_call_secs', 0))
+    transcript.sort(key=lambda x: x.get("time_in_call_secs", 0))
     for turn in transcript:
         role = "agent" if turn.get("role") == "agent" else "user"
         msg_content = turn.get("message")
-        
-        msg_time_offset = turn.get("time_in_call_secs", 0)
-        msg_timestamp = start_time + timedelta(seconds=msg_time_offset)
-
+        msg_timestamp = start_time + timedelta(seconds=turn.get("time_in_call_secs", 0))
         if msg_content:
-            msg_doc=cm.add_message(
+            msg_doc = cm.add_message(
                 conversation=conversation,
                 role=role,
                 content=msg_content,
@@ -235,6 +291,4 @@ def handle_elevenlabs_webhook(type=None, data=None, event_timestamp=None):
                 run_name=run_doc.name,
             )
             msg_doc.db_set("creation", msg_timestamp)
-
-    frappe.db.commit()
-    return {"status": "success", "run_id": run_doc.name}
+    return run_doc.name
