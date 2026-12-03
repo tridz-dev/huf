@@ -7,19 +7,69 @@ and approve channel gateway pairings directly via chat or API.
 from __future__ import annotations
 
 import json
-import secrets
 from typing import Any
 
 import frappe
 from frappe import _
-from frappe.utils import add_to_date, now_datetime
+from frappe.utils import now_datetime
+
+from huf.ai.gateway_adapters.provider_ids import provider_to_service_id
+
+
+def _require_integrations_manager() -> None:
+	"""Hub gateway tools are admin-only: the session user needs ``system.integrations.manage``.
+
+	Raises ``frappe.PermissionError``. Used by tools whose pre-existing contract is to raise
+	(``list_pairing_requests``).
+	"""
+	if _integrations_denial():
+		frappe.throw(_("Managing integrations is not permitted for this user."), frappe.PermissionError)
+
+
+def _integrations_denial() -> dict[str, Any] | None:
+	"""Return a denial result when the session user lacks ``system.integrations.manage``, else None.
+
+	Tools that return result dicts (``setup_gateway``, ``approve_pairing_code``, ``test_gateway_health``)
+	return this shape so the agent gets a normal tool result. The check runs before any read or write.
+	"""
+	from huf.permissions import has_capability
+
+	if has_capability(frappe.session.user, "system.integrations.manage"):
+		return None
+	return {
+		"success": False,
+		"error": _("Managing integrations is not permitted for this user."),
+		"permission_denied": True,
+	}
+
+
+_NON_SECRET_WHITELIST = {
+	"WhatsApp": {"phone_number_id", "waba_id", "business_account_id", "app_id", "display_phone_number", "display_name"},
+}
+_GENERIC_NON_SECRET = {"chat", "chat_id", "bot_username", "username", "display_name", "workspace", "team_id", "app_id"}
+
+
+def _redact_text(text: str) -> str:
+	from huf.ai.secrets import redact
+
+	return redact(str(text))
+
+
+def _disallowed_non_secret_keys(provider: str, fields: dict) -> list[str]:
+	"""Keys that are not whitelisted for the provider or look like secrets."""
+	from huf.ai.secrets import _SECRET_KEY_RE
+
+	allowed = _NON_SECRET_WHITELIST.get(provider, _GENERIC_NON_SECRET)
+	return [str(k) for k in fields if _SECRET_KEY_RE.search(str(k)) or str(k) not in allowed]
 
 
 def setup_gateway(
 	provider: str,
 	gateway_name: str,
-	credentials: dict[str, str],
+	credentials: dict[str, str] | None = None,
 	*,
+	credentials_ref: str | None = None,
+	non_secret_fields: dict[str, str] | None = None,
 	default_target_type: str = "Agent",
 	default_agent: str | None = None,
 	default_flow: str | None = None,
@@ -42,11 +92,40 @@ def setup_gateway(
 		room_policy: "Allow list", "Open", or "Disabled"
 		room_sender_policy: "Allow list" or "Open"
 		mention_required: Whether group messages require explicit @mentioning the bot
+		credentials_ref: Stash reference from ``huf.ai.secrets.stash_secret``; resolved (and consumed) server-side
+		non_secret_fields: Non-secret credential-row values (e.g. phone_number_id) merged with the stash
 		execution_user: User account to run agent/flow under (defaults to current session user)
 
 	Returns:
 		Dict containing setup result, webhook URL, and status details.
 	"""
+	from huf.ai.secrets import in_agent_tool_call, resolve_and_consume
+
+	if denied := _integrations_denial():
+		return denied
+	if credentials and in_agent_tool_call():
+		return {
+			"success": False,
+			"error": "Plaintext credentials are not accepted from an agent. Collect them with the secret form and pass credentials_ref.",
+		}
+	if non_secret_fields:
+		if not isinstance(non_secret_fields, dict):
+			return {"success": False, "error": "non_secret_fields must be an object."}
+		if bad := _disallowed_non_secret_keys(provider, non_secret_fields):
+			return {
+				"success": False,
+				"error": f"non_secret_fields keys not allowed for {provider}: {', '.join(bad)}. Secrets must go through the secret form.",
+			}
+	if credentials_ref:
+		if credentials:
+			return {"success": False, "error": "Pass either credentials or credentials_ref, not both."}
+		try:
+			credentials = resolve_and_consume(credentials_ref, frappe.session.user)
+		except (frappe.ValidationError, frappe.PermissionError) as exc:
+			return {"success": False, "error": _redact_text(str(exc))}
+	if non_secret_fields:
+		credentials = {**(credentials or {}), **{k: str(v) for k, v in non_secret_fields.items()}}
+
 	if not provider or not gateway_name or not credentials:
 		return {"success": False, "error": "Provider, gateway_name, and credentials are required."}
 
@@ -56,12 +135,12 @@ def setup_gateway(
 	try:
 		adapter_cls = _adapter_class_for_provider(provider)
 	except Exception as exc:
-		return {"success": False, "error": f"Unsupported or uninstalled channel provider '{provider}': {exc}"}
+		return {"success": False, "error": _redact_text(f"Unsupported or uninstalled channel provider '{provider}': {exc}")}
 
 	try:
 		adapter = adapter_cls(credentials)
 	except ValueError as exc:
-		return {"success": False, "error": f"Credential validation failed for {provider}: {exc}"}
+		return {"success": False, "error": _redact_text(f"Credential validation failed for {provider}: {exc}")}
 
 	# 2. Save Integration Settings
 	#
@@ -75,14 +154,14 @@ def setup_gateway(
 	existing_gateway = frappe.db.get_value("Gateway", gateway_name, "integration_settings")
 	if existing_gateway and frappe.db.exists("Integration Settings", existing_gateway):
 		int_doc = frappe.get_doc("Integration Settings", existing_gateway)
-		int_doc.service = provider.lower().replace(" ", "_")
+		int_doc.service = provider_to_service_id(provider)
 		int_doc.is_active = 1
 		int_doc.credentials = []
 	else:
 		int_doc = frappe.get_doc(
 			{
 				"doctype": "Integration Settings",
-				"service": provider.lower().replace(" ", "_"),
+				"service": provider_to_service_id(provider),
 				"is_active": 1,
 			}
 		)
@@ -130,7 +209,9 @@ def setup_gateway(
 	gw_doc.save(ignore_permissions=True)
 
 	# 4. Generate webhook URL
-	host_url = frappe.utils.get_url()
+	from huf.ai.telegram_public_url import public_base_url
+
+	host_url = public_base_url() if provider == "Telegram" else frappe.utils.get_url()
 	webhook_url = f"{host_url.rstrip('/')}/api/method/huf.ai.gateway_webhook.handle_gateway_webhook?gateway_name={frappe.utils.quoted(gateway_name)}"
 
 	# 5. Provider-specific auto-registration (e.g. Telegram setWebhook)
@@ -139,8 +220,12 @@ def setup_gateway(
 		try:
 			import requests
 
+			from huf.ai.gateway_adapters.telegram_client import bot_api_url
+
 			res = requests.post(
-				f"https://api.telegram.org/bot{credentials['token']}/setWebhook",
+				bot_api_url(
+					credentials["token"], "setWebhook", test_environment=bool(gw_doc.get("telegram_test_environment"))
+				),
 				json={"url": webhook_url},
 				timeout=10,
 			)
@@ -148,9 +233,9 @@ def setup_gateway(
 			if res_data.get("ok"):
 				auto_webhook_status = "Auto-configured with Telegram API"
 			else:
-				auto_webhook_status = f"Telegram setWebhook notice: {res_data.get('description')}"
+				auto_webhook_status = _redact_text(f"Telegram setWebhook notice: {res_data.get('description')}")
 		except Exception as e:
-			auto_webhook_status = f"Webhook auto-set attempted: {e}"
+			auto_webhook_status = _redact_text(f"Webhook auto-set attempted: {e}")
 
 	return {
 		"success": True,
@@ -166,7 +251,9 @@ def setup_gateway(
 
 
 def list_pairing_requests(gateway_name: str | None = None) -> list[dict[str, Any]]:
-	"""List pending DM/Room pairing access requests.
+	"""List active (unexpired) pending DM/Room pairing access requests.
+
+	Admin-only: pairing codes are approval credentials.
 
 	Args:
 		gateway_name: Optional gateway filter name
@@ -174,6 +261,10 @@ def list_pairing_requests(gateway_name: str | None = None) -> list[dict[str, Any
 	Returns:
 		List of pending pairing request dictionaries
 	"""
+	_require_integrations_manager()
+	from huf.ai.gateway_service import _mask_code, _require_gateway_admin
+
+	_require_gateway_admin()
 	filters: dict[str, Any] = {"state": "Pending"}
 	if gateway_name:
 		filters["gateway"] = gateway_name
@@ -196,8 +287,11 @@ def list_pairing_requests(gateway_name: str | None = None) -> list[dict[str, Any
 		order_by="creation desc",
 	)
 
+	now = now_datetime()
 	results = []
 	for entry in entries:
+		if entry.get("expires_at") and entry["expires_at"] < now:
+			continue
 		results.append(
 			{
 				"entry_id": entry["name"],
@@ -205,7 +299,7 @@ def list_pairing_requests(gateway_name: str | None = None) -> list[dict[str, Any
 				"provider": entry["provider"],
 				"entry_type": entry["entry_type"],
 				"external_id": entry["external_id"],
-				"pairing_code": entry.get("pairing_code") or "N/A",
+				"pairing_code": _mask_code(entry["pairing_code"]) if entry.get("pairing_code") else "N/A",
 				"expires_at": str(entry.get("expires_at") or ""),
 				"created_at": str(entry["creation"]),
 			}
@@ -214,93 +308,43 @@ def list_pairing_requests(gateway_name: str | None = None) -> list[dict[str, Any
 	return results
 
 
-def approve_pairing_code(pairing_code_or_id: str, notes: str | None = None) -> dict[str, Any]:
-	"""Approve a pending pairing request using its 8-character pairing code or entry ID.
+def approve_pairing_code(
+	pairing_code_or_id: str, notes: str | None = None, gateway_name: str | None = None
+) -> dict[str, Any]:
+	"""Approve a pending pairing request using its pairing code or entry ID.
+
+	Thin wrapper over ``gateway_service.approve_gateway_pairing`` (the single
+	canonical approval path): admin-only, gateway-scoped, brute-force limited.
 
 	Args:
-		pairing_code_or_id: The pairing code (e.g. "PAIR-7A9K") or entry ID
+		pairing_code_or_id: The pairing code (e.g. "PAIR-7A9KXM4Q") or entry ID
 		notes: Optional notes regarding the approval
+		gateway_name: Gateway the code belongs to (required when using a code)
 
 	Returns:
 		Dict with approval status and sender details
 	"""
+	if denied := _integrations_denial():
+		return denied
 	if not pairing_code_or_id:
 		return {"success": False, "error": "pairing_code_or_id is required."}
 
-	code_clean = pairing_code_or_id.strip().upper()
+	from huf.ai.gateway_service import approve_gateway_pairing
 
-	# Match by pairing_code first, then by name or external_id
-	entries = frappe.get_all(
-		"Gateway Access Entry",
-		filters=[
-			["state", "=", "Pending"],
-			[
-				"pairing_code",
-				"=",
-				code_clean,
-			],
-		],
-		fields=["name", "gateway", "provider", "external_id", "entry_type"],
-		limit_page_length=1,
-	)
-
-	if not entries:
-		entries = frappe.get_all(
-			"Gateway Access Entry",
-			filters={
-				"name": pairing_code_or_id.strip(),
-				"state": "Pending",
-			},
-			fields=["name", "gateway", "provider", "external_id", "entry_type"],
-			limit_page_length=1,
-		)
-
-	if not entries:
-		return {"success": False, "error": f"No pending pairing request found matching '{pairing_code_or_id}'."}
-
-	entry = entries[0]
-	doc = frappe.get_doc("Gateway Access Entry", entry["name"])
-	doc.state = "Approved"
-	doc.approved_by = frappe.session.user if frappe.session.user != "Guest" else "Administrator"
-	doc.approved_at = now_datetime()
-	if notes:
-		doc.notes = notes
-	doc.save(ignore_permissions=True)
-
-	# Notify approved sender on external platform
-	notification_status = "Not attempted"
 	try:
-		gw_doc = frappe.get_doc("Gateway", doc.gateway)
-		if gw_doc.integration_settings:
-			int_doc = frappe.get_doc("Integration Settings", gw_doc.integration_settings)
-			creds = {}
-			for row in getattr(int_doc, "credentials", []):
-				creds[row.key] = row.get_password("value") if hasattr(row, "get_password") else row.value
-
-			from huf.ai.gateway_webhook import _adapter_class_for_provider
-			from huf.ai.gateway_adapters.types import GatewayReply
-
-			adapter_cls = _adapter_class_for_provider(gw_doc.provider)
-			adapter = adapter_cls(creds)
-
-			welcome_text = (
-				f"🎉 Your access pairing request has been approved!\n\n"
-				f"You can now interact directly with this assistant."
-			)
-			adapter.send_reply(GatewayReply(conversation_id=doc.external_id, text=welcome_text))
-			notification_status = "Welcome message sent to sender"
-	except Exception as exc:
-		notification_status = f"Approval saved, welcome message notice: {exc}"
+		result = approve_gateway_pairing(pairing_code_or_id, notes=notes, gateway=gateway_name)
+	except (frappe.ValidationError, frappe.PermissionError, frappe.TooManyRequestsError) as exc:
+		return {"success": False, "error": str(exc)}
 
 	return {
 		"success": True,
-		"entry_id": doc.name,
-		"gateway": doc.gateway,
-		"provider": doc.provider,
-		"external_id": doc.external_id,
+		"entry_id": result["name"],
+		"gateway": result["gateway"],
+		"provider": result["provider"],
+		"external_id": result["external_id"],
 		"state": "Approved",
-		"notification_status": notification_status,
-		"message": f"Pairing request '{pairing_code_or_id}' for {doc.provider} user {doc.external_id} approved successfully!",
+		"notification_status": result["notification_status"],
+		"message": f"Pairing request '{pairing_code_or_id}' for {result['provider']} user {result['external_id']} approved successfully!",
 	}
 
 
@@ -313,6 +357,8 @@ def test_gateway_health(gateway_name: str) -> dict[str, Any]:
 	Returns:
 		Health diagnostic report
 	"""
+	if denied := _integrations_denial():
+		return denied
 	if not frappe.db.exists("Gateway", gateway_name):
 		return {"success": False, "error": f"Gateway '{gateway_name}' does not exist."}
 

@@ -10,18 +10,43 @@ export interface ContextBarCacheState {
 export interface ContextBarProps {
   segments: SegmentTokens;
   cacheState?: ContextBarCacheState;
-  total: number;
+  /**
+   * The model's context window, in tokens. Null when the window is
+   * unknown (unresolvable model metadata) — in that case the composition
+   * strip is rendered proportionally against the sum of known segments
+   * instead of a guessed denominator, and no headroom is drawn, so the
+   * user is never shown a made-up "free space" figure.
+   */
+  total: number | null;
   size?: 'sm' | 'md';
+  /** Render a visible swatch legend below the bars (run detail context panel). */
+  showLegend?: boolean;
   className?: string;
   onClick?: () => void;
 }
 
+/**
+ * Cache economics ramp. Red would read as failure, so cached and uncached
+ * tokens share the neutral ramp and only cache reads get the accent.
+ */
+const CACHE_READ_COLOR = 'bg-signal';
+const CACHE_WRITE_COLOR = 'bg-steel';
+const UNCACHED_COLOR = 'bg-steel-soft';
+const FREE_COLOR = 'bg-muted';
+
+function LegendSwatch({ color }: { color: string }) {
+  return <span aria-hidden className={cn('inline-block h-[7px] w-[7px] rounded-[1px] shrink-0', color)} />;
+}
+
 const SEGMENT_ORDER: Array<{ key: keyof SegmentTokens; label: string; color: string }> = [
-  { key: 'system', label: 'System', color: 'bg-slate-500' },
-  { key: 'tools', label: 'Tools', color: 'bg-indigo-500' },
-  { key: 'knowledge', label: 'Knowledge', color: 'bg-emerald-500' },
-  { key: 'history', label: 'History', color: 'bg-amber-500' },
-  { key: 'message', label: 'Message', color: 'bg-rose-500' },
+  { key: 'system', label: 'System', color: 'bg-signal' },
+  { key: 'tools', label: 'Tools', color: 'bg-signal' },
+  { key: 'knowledge', label: 'Knowledge', color: 'bg-good' },
+  { key: 'history', label: 'History', color: 'bg-warning' },
+  { key: 'message', label: 'Message', color: 'bg-signal' },
+  // Neutral tone (shared with cache-write below): red is reserved for
+  // failure states, so tool exchange gets steel rather than a new hue.
+  { key: 'tool_exchange', label: 'Tool exchange', color: 'bg-steel' },
 ];
 
 /**
@@ -30,10 +55,24 @@ const SEGMENT_ORDER: Array<{ key: keyof SegmentTokens; label: string; color: str
  * economics (what each token cost this turn). Same component at every
  * scope: chat header (size="sm"), run detail / agent / fleet (size="md").
  */
-export function ContextBar({ segments, cacheState, total, size = 'md', className, onClick }: ContextBarProps) {
-  const height = size === 'sm' ? 'h-1' : 'h-2.5';
+export function ContextBar({
+  segments,
+  cacheState,
+  total,
+  size = 'md',
+  showLegend = false,
+  className,
+  onClick,
+}: ContextBarProps) {
+  const height = size === 'sm' ? 'h-1' : 'h-2';
   const known = SEGMENT_ORDER.reduce((sum, { key }) => sum + (segments[key] ?? 0), 0);
-  const headroom = total > known ? total - known : 0;
+  const hasWindow = typeof total === 'number' && total > 0;
+  // With no known window, fall back to the sum of known segments as the
+  // denominator so the composition strip always fills 100% of what was
+  // actually measured, instead of drawing a headroom sliver against a
+  // fabricated total.
+  const denominator = hasWindow ? (total as number) : known;
+  const headroom = hasWindow && (total as number) > known ? (total as number) - known : 0;
 
   const cacheTotal = cacheState ? cacheState.cacheRead + cacheState.cacheWrite + cacheState.uncached : 0;
 
@@ -45,11 +84,14 @@ export function ContextBar({ segments, cacheState, total, size = 'md', className
       onClick={onClick}
       type={onClick ? 'button' : undefined}
     >
-      <div className={cn('flex w-full overflow-hidden rounded-full bg-muted', height)}>
+      <div
+        className={cn('flex w-full overflow-hidden rounded-full bg-muted', height)}
+        title={!hasWindow ? 'Context window size is not known for this run — showing measured composition only.' : undefined}
+      >
         {SEGMENT_ORDER.map(({ key, label, color }) => {
           const value = segments[key];
           if (!value) return null;
-          const pct = total > 0 ? (value / total) * 100 : 0;
+          const pct = denominator > 0 ? (value / denominator) * 100 : 0;
           return (
             <div
               key={key}
@@ -62,31 +104,64 @@ export function ContextBar({ segments, cacheState, total, size = 'md', className
         {headroom > 0 && (
           <div
             className="bg-transparent"
-            style={{ width: `${(headroom / total) * 100}%` }}
+            style={{ width: `${(headroom / denominator) * 100}%` }}
             title={`Headroom: ${headroom.toLocaleString()} tokens`}
           />
         )}
       </div>
+      {!hasWindow && (
+        <span className="text-[11px] text-steel">Context window not measured — showing known composition only.</span>
+      )}
 
       {cacheState && cacheTotal > 0 && (
         <div className={cn('flex w-full overflow-hidden rounded-full bg-muted', height)}>
           <div
-            className="bg-sky-500"
+            className={CACHE_READ_COLOR}
             style={{ width: `${(cacheState.cacheRead / cacheTotal) * 100}%` }}
             title={`Cache read (~0.1x): ${cacheState.cacheRead.toLocaleString()} tokens`}
           />
           <div
-            className="bg-orange-500"
+            className={CACHE_WRITE_COLOR}
             style={{ width: `${(cacheState.cacheWrite / cacheTotal) * 100}%` }}
             title={`Cache write (~1.25x): ${cacheState.cacheWrite.toLocaleString()} tokens`}
           />
           <div
-            className="bg-red-400"
+            className={UNCACHED_COLOR}
             style={{ width: `${(cacheState.uncached / cacheTotal) * 100}%` }}
-            title={`Uncached (1x): ${cacheState.uncached.toLocaleString()} tokens`}
+            title={`Fresh input (1x): ${cacheState.uncached.toLocaleString()} tokens`}
           />
+        </div>
+      )}
+
+      {showLegend && cacheState && cacheTotal > 0 && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5 text-[11px] text-steel">
+          <span className="flex items-center gap-1.5">
+            <LegendSwatch color={CACHE_READ_COLOR} />
+            Cache reads {formatPct(cacheState.cacheRead / cacheTotal)}
+          </span>
+          {cacheState.cacheWrite > 0 && (
+            <span className="flex items-center gap-1.5">
+              <LegendSwatch color={CACHE_WRITE_COLOR} />
+              Cache writes {formatPct(cacheState.cacheWrite / cacheTotal)}
+            </span>
+          )}
+          <span className="flex items-center gap-1.5">
+            <LegendSwatch color={UNCACHED_COLOR} />
+            Fresh input {formatPct(cacheState.uncached / cacheTotal)}
+          </span>
+          {hasWindow && (
+            <span className="flex items-center gap-1.5">
+              <LegendSwatch color={cn(FREE_COLOR, 'border border-line')} />
+              Window free {formatPct(headroom / denominator)}
+            </span>
+          )}
         </div>
       )}
     </Wrapper>
   );
+}
+
+function formatPct(ratio: number) {
+  if (!Number.isFinite(ratio) || ratio <= 0) return '0%';
+  return `${Math.round(ratio * 100)}%`;
 }

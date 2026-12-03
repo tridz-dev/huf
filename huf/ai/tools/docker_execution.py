@@ -145,7 +145,86 @@ def _run_via_ssh_connection(ssh_connection, cmd_str, timeout=DEFAULT_TIMEOUT_SEC
     finally:
         transport.close()
 
+def _check_image_allowlist(image, strict):
+    """Strict mode: when ``huf_docker_image_allowlist`` is configured the image must be on it."""
+    if not strict or not image:
+        return None
+    try:
+        allowlist = frappe.conf.get("huf_docker_image_allowlist")
+    except Exception:
+        allowlist = None
+    if not isinstance(allowlist, (list, tuple)) or not allowlist:
+        return None
+    if image not in allowlist:
+        return "Rejected by isolation policy: image is not in the docker image allowlist"
+    return None
+
+
+def _check_compose_policy(kwargs, up_args, ssh_connection, timeout):
+    """Render `docker compose config --format json` and enforce the policy; None if OK."""
+    from huf.ai.runtime.isolation import reject_compose_config
+
+    # Reuse the global compose flags (project dir, -f, -p) of the up command.
+    base = up_args[: up_args.index("up")] + ["config", "--format", "json"]
+    try:
+        if ssh_connection:
+            result = _run_via_ssh_connection(ssh_connection, "docker " + shlex.join(base), timeout=timeout)
+        else:
+            result = _run_subprocess(_build_docker_base_cmd(kwargs) + base, timeout=timeout)
+        if not result.get("success"):
+            return "compose config is not renderable"
+        config = json.loads(result.get("output") or "")
+    except Exception:
+        return "compose config is not renderable"
+    return reject_compose_config(config)
+
+
+def _agent_profile(agent_doc):
+    name = getattr(agent_doc, "execution_profile", None) if agent_doc is not None else None
+    if not name:
+        return None
+    try:
+        return frappe.get_doc("Execution Profile", name)
+    except Exception:
+        return None
+
+
 def handle_action(**kwargs):
+    """Run a docker action inside a ``docker_exec`` trace span (action/exit status only, no argv)."""
+    from huf.ai.observability.spans import recorded_span
+
+    attrs = {"action": kwargs.get("action"), "via_ssh": bool(kwargs.get("ssh_connection")),
+             "profile": getattr(kwargs.get("agent_doc"), "execution_profile", None)}
+    with recorded_span("docker_exec", f"docker.{kwargs.get('action') or 'unknown'}", attrs) as span:
+        result = _handle_action(**kwargs)
+        if isinstance(result, dict):
+            span.set_attr("exit_status", result.get("exit_code", 0 if result.get("success") else None))
+            if not result.get("success"):
+                span.set_status("error")
+        return result
+
+
+def _handle_action(**kwargs):
+    # ``agent_doc`` is injected by the trusted tool builder (sdk_tools), never the model.
+    agent_doc = kwargs.pop("agent_doc", None)
+    from huf.ai.runtime.isolation import (
+        KIND_DOCKER_CLI,
+        IsolationTierError,
+        assert_tier,
+        enforcement_enabled,
+        wrapper_strict,
+    )
+
+    strict = wrapper_strict()
+    try:
+        assert_tier(
+            _agent_profile(agent_doc),
+            KIND_DOCKER_CLI,
+            enforce=True if strict else None,
+            context={"tool": "docker_execution", "strict": strict},
+        )
+    except IsolationTierError as exc:
+        return {"success": False, "error": str(exc)}
     action = kwargs.get("action")
     ssh_connection = kwargs.get("ssh_connection")
     if (action in DESTRUCTIVE_ACTIONS or action in COMPOSE_DESTRUCTIVE_ACTIONS) and not kwargs.get("confirm_destructive"):
@@ -208,9 +287,16 @@ def handle_action(**kwargs):
                 args.extend(shlex.split(kwargs["command"]))
         elif action == "exec_container":
             args = ["exec"]
+            if kwargs.get("privileged"):
+                args.append("--privileged")
+            if kwargs.get("user"):
+                args.extend(["--user", str(kwargs["user"])])
             if kwargs.get("workdir"):
                 args.extend(["--workdir", kwargs["workdir"]])
-            args.extend([_require_value(kwargs, "container")])
+            container = _require_value(kwargs, "container")
+            if str(container).startswith("-"):
+                return {"success": False, "error": "Rejected by isolation policy: invalid container name"}
+            args.extend([container])
             args.extend(shlex.split(_require_value(kwargs, "command")))
         else:
             return {"success": False, "error": f"Unknown action: {action}"}
@@ -232,6 +318,35 @@ def handle_action(**kwargs):
         "remove_container", "pull_image", "run_container", "exec_container",
     }:
         return {"success": False, "error": f"Unknown action: {action}"}
+
+    if action in ("run_container", "pull_image"):
+        image_error = _check_image_allowlist(kwargs.get("image"), strict)
+        if image_error:
+            return {"success": False, "error": image_error}
+
+    if action == "run_container":
+        from huf.ai.runtime.isolation import is_hard_block, reject_docker_args
+
+        reason = reject_docker_args(args)
+        if reason:
+            # docker.sock / host-root / --privileged stay blocked even with strict=0.
+            if strict or enforcement_enabled() or is_hard_block(reason):
+                return {"success": False, "error": f"Rejected by isolation policy: {reason}"}
+            frappe.logger("huf").warning(f"[isolation-tier] WARN docker argv: {reason}")
+            frappe.log_error(title="Huf docker argv hardening (strict=0, warn-only)", message=reason)
+
+    if action == "exec_container":
+        from huf.ai.runtime.isolation import reject_exec_args
+
+        reason = reject_exec_args(args[1:args.index(kwargs["container"])])
+        if reason:
+            return {"success": False, "error": f"Rejected by isolation policy: {reason}"}
+
+    if action == "compose_up":
+        # Fail closed: render the effective config and apply the run policy per service.
+        compose_error = _check_compose_policy(kwargs, args, ssh_connection, timeout)
+        if compose_error:
+            return {"success": False, "error": f"Rejected by isolation policy: {compose_error}"}
 
     if ssh_connection:
         cmd_str = "docker " + shlex.join(args)

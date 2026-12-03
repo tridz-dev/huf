@@ -1,0 +1,13 @@
+{"openapi":"3.0.3","info":{"title":"Petstore","version":"1"},
+ "servers":[{"url":"https://pets.example.com/v1"}],
+ "security":[{"api_key":[]}],
+ "components":{"schemas":{"Pet":{"type":"object","required":["name"],"properties":{"id":{"type":"integer"},"name":{"type":"string","description":"Pet name"},"tag":{"type":"string","nullable":true},"status":{"type":"string","enum":["available","sold"]}}}}},
+ "paths":{
+  "/pets":{"parameters":[{"name":"X-Trace","in":"header","schema":{"type":"string"}}],
+   "get":{"operationId":"listPets","summary":"List","tags":["pets"],"parameters":[{"name":"limit","in":"query","schema":{"type":"integer"}}],
+     "responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"type":"array","items":{"$ref":"#/components/schemas/Pet"}}}}}}},
+   "post":{"operationId":"createPet","requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Pet"}}}},
+     "responses":{"201":{"description":"c"}}}},
+  "/pets/{petId}":{"get":{"parameters":[{"name":"petId","in":"path","schema":{"type":"string"}}],"deprecated":true,"security":[],"responses":{"200":{"description":"x"}}},
+   "delete":{"operationId":"list pets","parameters":[{"name":"petId","in":"path","schema":{"type":"string"}}],"responses":{"204":{"description":"x"}}}}
+ }}

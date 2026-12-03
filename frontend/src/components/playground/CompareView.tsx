@@ -1,19 +1,23 @@
 import { useMemo, useState } from 'react';
-import {
-  ArrowLeftRight,
-  ArrowRightLeft,
-  Copy,
-  GitCompare,
-  Pencil,
-} from 'lucide-react';
+import { ArrowRightLeft, Copy, GitCompare, Pencil } from 'lucide-react';
 import type { AgentDoc, AIProvider } from '@/types/agent.types';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { ShortcutKey } from '@/components/ui/shortcut-key';
+import { useKeyboardShortcut } from '@/lib/shortcuts/useKeyboardShortcut';
+import { formatBinding } from '@/lib/shortcuts/registry';
+import { usePlatform } from '@/lib/shortcuts/platform';
 import { ConfigStrip } from './ConfigStrip';
 import { PromptPanel } from './PromptPanel';
 import { ResponsePanel } from './ResponsePanel';
 import { RunLedger, type RunLedgerProps } from './RunLedger';
 import { wordDiff } from './wordDiff';
 import type { PlaygroundConfig, SlotState } from './types';
+
+const COPY_A_TO_B_BINDING = { key: 'c', mod: true, shift: true } as const;
+const SWAP_BINDING = { key: 'x', mod: true, shift: true } as const;
+const TOGGLE_DIFF_BINDING = { key: 'd', mod: true, shift: true } as const;
 
 interface CompareViewProps {
   agents: AgentDoc[];
@@ -40,6 +44,7 @@ interface EditableLabelProps {
 function EditableLabel({ glyph, label, onLabelChange }: EditableLabelProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(label);
+  const isColumnA = glyph === 'A';
 
   const commit = () => {
     const trimmed = draft.trim();
@@ -49,7 +54,14 @@ function EditableLabel({ glyph, label, onLabelChange }: EditableLabelProps) {
 
   return (
     <div className="mb-2 flex items-center gap-2">
-      <span className="font-sans text-[12px] font-medium uppercase tracking-[.06em] text-steel">{glyph}</span>
+      <span
+        className={cn(
+          'inline-flex h-[18px] w-[18px] items-center justify-center rounded-[6px] text-[11px] font-medium',
+          isColumnA ? 'bg-ink text-paper' : 'bg-signal text-white',
+        )}
+      >
+        {glyph}
+      </span>
       {editing ? (
         <input
           autoFocus
@@ -67,17 +79,18 @@ function EditableLabel({ glyph, label, onLabelChange }: EditableLabelProps) {
           className="w-32 border-b border-dashed border-ink bg-transparent text-[12.5px] text-ink outline-none"
         />
       ) : (
-        <button
+        <Button
           type="button"
+          variant="ghost"
           onClick={() => {
             setDraft(label);
             setEditing(true);
           }}
-          className="flex items-center gap-1.5 text-[12.5px] text-steel transition-colors hover:text-ink"
+          className="h-auto gap-1.5 p-0 text-[12.5px] font-normal text-steel hover:bg-transparent hover:text-ink"
         >
           <span className="border-b border-dashed border-line">{label}</span>
           <Pencil className="h-3 w-3 text-steel-soft" strokeWidth={1.8} />
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -101,6 +114,7 @@ export function CompareView({
   const [labelA, setLabelA] = useState('Baseline');
   const [labelB, setLabelB] = useState('Challenger');
   const [diffEnabled, setDiffEnabled] = useState(true);
+  const platform = usePlatform();
 
   const diff = useMemo(() => {
     if (!diffEnabled) return null;
@@ -127,54 +141,22 @@ export function CompareView({
     setLabelB(nextLabelB);
   };
 
+  const toggleDiff = () => setDiffEnabled((on) => !on);
+
+  useKeyboardShortcut(COPY_A_TO_B_BINDING, handleCopyAtoB, { allowInEditable: true });
+  useKeyboardShortcut(SWAP_BINDING, handleSwap, { allowInEditable: true });
+  useKeyboardShortcut(TOGGLE_DIFF_BINDING, toggleDiff, { allowInEditable: true });
+
   return (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto">
-      {/* Control row */}
-      <div className="flex items-center justify-between px-5 pt-3">
-        <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[.08em] text-steel-soft">
-          <ArrowLeftRight className="h-3.5 w-3.5" strokeWidth={1.8} />
-          Comparing two configurations
-        </div>
-        <div className="flex items-center gap-4">
-          <button
-            type="button"
-            onClick={handleCopyAtoB}
-            className="flex items-center gap-1.5 text-[12.5px] text-steel transition-colors hover:text-ink"
-          >
-            <Copy className="h-3.5 w-3.5" strokeWidth={1.8} />
-            Copy A → B
-          </button>
-          <button
-            type="button"
-            onClick={handleSwap}
-            className="flex items-center gap-1.5 text-[12.5px] text-steel transition-colors hover:text-ink"
-          >
-            <ArrowRightLeft className="h-3.5 w-3.5" strokeWidth={1.8} />
-            Swap
-          </button>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={diffEnabled}
-            onClick={() => setDiffEnabled((on) => !on)}
-            className="flex items-center gap-1.5 text-[12.5px] text-ink"
-          >
-            <GitCompare className="h-3.5 w-3.5 text-steel" strokeWidth={1.8} />
-            Diff responses
-            <span className="relative inline-block h-[14px] w-[26px] rounded border border-ink">
-              <span
-                className={cn(
-                  'absolute top-[1px] h-[10px] w-[11px] transition-all',
-                  diffEnabled ? 'right-[1px] bg-signal' : 'left-[1px] bg-steel-soft',
-                )}
-              />
-            </span>
-          </button>
+      <div className="flex items-center px-5 pt-3">
+        <div className="flex items-center gap-2 font-mono text-eyebrow uppercase text-steel-soft">
+          Two configurations
         </div>
       </div>
 
-      {/* Columns */}
-      <div className="grid flex-1 grid-cols-1 gap-4 p-5 lg:grid-cols-2">
+      {/* Columns, with a center console acting on both */}
+      <div className="grid flex-1 grid-cols-1 gap-4 p-5 lg:grid-cols-[1fr_auto_1fr] lg:items-stretch">
         <div>
           <EditableLabel glyph="A" label={labelA} onLabelChange={setLabelA} />
           <ConfigStrip
@@ -199,6 +181,72 @@ export function CompareView({
             onRun={onRunA}
             className="mt-4 min-h-[170px]"
           />
+        </div>
+
+        <div className="flex flex-row items-center justify-center gap-3 border-y border-line py-2 lg:h-full lg:w-14 lg:flex-col lg:justify-center lg:gap-4 lg:border-x lg:border-y-0 lg:py-4">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={handleCopyAtoB}
+                aria-label="Copy A to B"
+                className="text-steel hover:bg-paper-deep hover:text-ink"
+              >
+                <Copy className="h-3.5 w-3.5" strokeWidth={1.8} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="right" className="flex items-center gap-2">
+              <span>Copy A → B</span>
+              <ShortcutKey keys={formatBinding(COPY_A_TO_B_BINDING, platform)} size="sm" />
+            </TooltipContent>
+          </Tooltip>
+
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={handleSwap}
+                aria-label="Swap A and B"
+                className="text-steel hover:bg-paper-deep hover:text-ink"
+              >
+                <ArrowRightLeft className="h-3.5 w-3.5" strokeWidth={1.8} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="right" className="flex items-center gap-2">
+              <span>Swap A and B</span>
+              <ShortcutKey keys={formatBinding(SWAP_BINDING, platform)} size="sm" />
+            </TooltipContent>
+          </Tooltip>
+
+          <div className="h-6 w-px bg-line lg:h-px lg:w-6" />
+
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                role="switch"
+                aria-checked={diffEnabled}
+                aria-label="Toggle diff responses"
+                onClick={toggleDiff}
+                className={cn(
+                  'hover:bg-paper-deep',
+                  diffEnabled ? 'text-signal' : 'text-steel',
+                )}
+              >
+                <GitCompare className="h-3.5 w-3.5" strokeWidth={1.8} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="right" className="flex items-center gap-2">
+              <span>Diff responses: {diffEnabled ? 'on' : 'off'}</span>
+              <ShortcutKey keys={formatBinding(TOGGLE_DIFF_BINDING, platform)} size="sm" />
+            </TooltipContent>
+          </Tooltip>
         </div>
 
         <div>
