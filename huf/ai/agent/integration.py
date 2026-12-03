@@ -18,6 +18,7 @@ from huf.ai import run_delivery
 from huf.ai.agent.access import (
 	TRIGGER_DIRECT_API,
 	assert_agent_access,
+	assert_native_execution,
 	resolve_run_identity_and_authorize,
 )
 from huf.ai.agent.access import (
@@ -140,7 +141,9 @@ class AgentManager:
     desktop_ctx = None
 
     def __init__(self, agent_name, file_handler=None, provider_override=None, model_override=None, conversation_id=None, desktop_ctx=None, draft_overrides=None):
-        self.agent_doc = apply_draft_overrides(frappe.get_doc("Agent", agent_name), draft_overrides) if draft_overrides else frappe.get_cached_doc("Agent", agent_name)
+        self.agent_doc = assert_native_execution(
+            apply_draft_overrides(frappe.get_doc("Agent", agent_name), draft_overrides) if draft_overrides else frappe.get_cached_doc("Agent", agent_name)
+        )
         self.conversation_id = conversation_id
         # Pinned Huf Desktop executor context (None for every non-desktop run).
         self.desktop_ctx = desktop_ctx
