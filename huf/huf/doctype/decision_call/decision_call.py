@@ -4,7 +4,10 @@ from frappe.model.document import Document
 
 
 class DecisionCall(Document):
-	pass
+	def validate(self):
+		from huf.ai.observability.guard import guard_trace_fields
+
+		guard_trace_fields(self)
 
 
 def has_permission(doc, ptype=None, user=None):
@@ -13,7 +16,7 @@ def has_permission(doc, ptype=None, user=None):
 	Visibility rules (D5):
 	- decision.admin or System Manager: see all
 	- Others: see calls where:
-	  - User owns the origin run (Agent Run / Flow Run / Automation), OR
+	  - User owns the origin run (Agent Run / Agent Flow Run / Automation), OR
 	  - User owns the call and it has no origin (Playground, API)
 	
 	Args:
@@ -45,7 +48,7 @@ def has_permission(doc, ptype=None, user=None):
 			return True
 	
 	if doc.flow_run:
-		owner = frappe.db.get_value("Flow Run", doc.flow_run, "owner")
+		owner = frappe.db.get_value("Agent Flow Run", doc.flow_run, "owner")
 		if owner == user:
 			return True
 	
@@ -71,7 +74,7 @@ def get_permission_query_conditions(user=None):
 	Visibility rules (D5):
 	- decision.admin or System Manager: return None (see all)
 	- Others: see calls where:
-	  - User can read the origin run (Agent Run / Flow Run / Automation via subquery), OR
+	  - User can read the origin run (Agent Run / Agent Flow Run / Automation via subquery), OR
 	  - User owns the call and it has no origin (Playground, API)
 	"""
 	from huf.permissions import has_capability, SYSTEM_MANAGER
@@ -107,7 +110,7 @@ def get_permission_query_conditions(user=None):
 	# Flow Run permissions: owner or System Manager (built-in Frappe permissions)
 	flow_run_condition = (
 		f"`tabDecision Call`.flow_run IN ("
-		f"SELECT name FROM `tabFlow Run` "
+		f"SELECT name FROM `tabAgent Flow Run` "
 		f"WHERE owner = {frappe.db.escape(user)}"
 		")"
 	)

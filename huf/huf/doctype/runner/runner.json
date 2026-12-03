@@ -1,0 +1,52 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "field:runner_name",
+ "creation": "2026-12-02 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "runner_name",
+  "kind",
+  "disabled",
+  "cb1",
+  "pool",
+  "status",
+  "last_seen",
+  "version",
+  "caps_section",
+  "capabilities",
+  "capability_warning",
+  "meta_section",
+  "registered_by"
+ ],
+ "fields": [
+  {"fieldname": "runner_name", "fieldtype": "Data", "label": "Runner Name", "reqd": 1, "unique": 1, "in_list_view": 1},
+  {"fieldname": "kind", "fieldtype": "Select", "label": "Kind", "options": "Process\nContainer\nRemote Host", "default": "Process", "in_list_view": 1},
+  {"fieldname": "disabled", "fieldtype": "Check", "label": "Disabled", "default": "0", "description": "A disabled runner cannot authenticate; its tokens are rejected immediately."},
+  {"fieldname": "cb1", "fieldtype": "Column Break"},
+  {"fieldname": "pool", "fieldtype": "Link", "label": "Runtime Pool", "options": "Runtime Pool", "reqd": 1, "in_list_view": 1, "description": "A runner is bound to exactly one pool. Its tokens can never act on another pool."},
+  {"fieldname": "status", "fieldtype": "Select", "label": "Status", "options": "Registered\nOnline\nOffline\nDisabled", "default": "Registered", "read_only": 1, "in_list_view": 1},
+  {"fieldname": "last_seen", "fieldtype": "Datetime", "label": "Last Seen", "read_only": 1},
+  {"fieldname": "version", "fieldtype": "Data", "label": "Runner Version", "read_only": 1},
+  {"fieldname": "caps_section", "fieldtype": "Section Break", "label": "Capabilities"},
+  {"fieldname": "capabilities", "fieldtype": "JSON", "label": "Capabilities", "read_only": 1, "description": "Reported by the runner at registration: max_concurrency, tiers, providers, gpu, browser, docker, ssh."},
+  {"fieldname": "capability_warning", "fieldtype": "Small Text", "label": "Capability Warning", "read_only": 1},
+  {"fieldname": "meta_section", "fieldtype": "Section Break", "label": "Registration"},
+  {"fieldname": "registered_by", "fieldtype": "Link", "label": "Registered By", "options": "User", "read_only": 1}
+ ],
+ "modified": "2026-12-02 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "Runner",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {"role": "System Manager", "read": 1, "select": 1, "report": 1, "export": 1, "create": 1, "write": 1, "delete": 1},
+  {"role": "Huf Admin", "read": 1, "select": 1, "report": 1, "create": 1, "write": 1, "delete": 1}
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

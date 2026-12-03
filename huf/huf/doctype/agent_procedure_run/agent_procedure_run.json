@@ -11,6 +11,8 @@
   "column_break_gen1",
   "status",
   "agent_run",
+  "automation",
+  "automation_trigger",
   "pinned_definition_tab",
   "pinned_fingerprint",
   "pinned_definition_json",
@@ -30,7 +32,11 @@
   "pending_writes",
   "intermediate_outputs",
   "error",
-  "safe_recovery_actions"
+  "safe_recovery_actions",
+  "trace_section",
+  "trace_id",
+  "span_id",
+  "parent_span_id"
  ],
  "fields": [
   {
@@ -77,6 +83,22 @@
    "in_standard_filter": 1,
    "label": "Agent Run",
    "options": "Agent Run",
+   "read_only": 1
+  },
+  {
+   "description": "Set when this run was started by an Automation.",
+   "fieldname": "automation",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Automation",
+   "options": "Automation",
+   "read_only": 1
+  },
+  {
+   "fieldname": "automation_trigger",
+   "fieldtype": "Link",
+   "label": "Automation Trigger",
+   "options": "Automation Trigger",
    "read_only": 1
   },
   {
@@ -194,11 +216,46 @@
    "fieldname": "safe_recovery_actions",
    "fieldtype": "JSON",
    "label": "Safe Recovery Actions"
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "trace_section",
+   "fieldtype": "Section Break",
+   "hidden": 1,
+   "label": "Trace"
+  },
+  {
+   "fieldname": "trace_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Trace ID",
+   "length": 32,
+   "no_copy": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "span_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Span ID",
+   "length": 16,
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "parent_span_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Parent Span ID",
+   "length": 16,
+   "no_copy": 1,
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-08-23 10:00:00.000000",
+ "modified": "2026-12-01 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Agent Procedure Run",

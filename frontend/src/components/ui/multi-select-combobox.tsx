@@ -31,6 +31,10 @@ interface MultiSelectComboboxProps {
   disabled?: boolean;
   className?: string;
   maxBadges?: number;
+  /** Accessible name when no visible label element is associated. */
+  'aria-label'?: string;
+  'aria-labelledby'?: string;
+  id?: string;
   searchValue?: string;
   onSearchChange?: (value: string) => void;
 }
@@ -48,6 +52,9 @@ export function MultiSelectCombobox({
   maxBadges = 3,
   searchValue,
   onSearchChange,
+  id,
+  'aria-label': ariaLabel,
+  'aria-labelledby': ariaLabelledBy,
 }: MultiSelectComboboxProps) {
   const [open, setOpen] = React.useState(false);
 
@@ -79,6 +86,9 @@ export function MultiSelectCombobox({
             type="button"
             variant="outline"
             role="combobox"
+            id={id}
+            aria-label={ariaLabel}
+            aria-labelledby={ariaLabelledBy}
             aria-expanded={open}
             className="w-full justify-between"
             disabled={disabled}
@@ -91,8 +101,12 @@ export function MultiSelectCombobox({
             <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
           </Button>
         </PopoverTrigger>
-        <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
-          <Command>
+        <PopoverContent
+          className="flex max-h-[var(--radix-popover-content-available-height)] w-[var(--radix-popover-trigger-width)] flex-col overflow-hidden p-0"
+          align="start"
+          collisionPadding={8}
+        >
+          <Command className="min-h-0 flex-1">
             <div className="flex items-center justify-between border-b px-3 py-2">
               <span className="text-xs font-medium text-muted-foreground">Select options</span>
               <Button
@@ -110,7 +124,7 @@ export function MultiSelectCombobox({
               placeholder={searchPlaceholder}
               {...(onSearchChange ? { value: searchValue, onValueChange: onSearchChange } : {})}
             />
-            <CommandList className="max-h-[min(50vh,280px)]">
+            <CommandList className="min-h-0 max-h-[min(50vh,280px)] flex-1">
               <CommandEmpty>{emptyText}</CommandEmpty>
               <CommandGroup>
                 {options.map((option) => {

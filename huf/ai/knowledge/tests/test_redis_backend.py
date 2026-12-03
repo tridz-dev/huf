@@ -301,19 +301,28 @@ class TestRedisBackend(unittest.TestCase):
 		# implementation path calls. Deletion goes through ft().search + delete.
 		self.mock_index.query.assert_not_called()
 
+	def test_delete_chunks_error_propagates(self):
+		"""A RediSearch failure during delete propagates so re-index never appends duplicates."""
+		self._initialize()
+		mock_ft = MagicMock()
+		mock_ft.search.side_effect = RuntimeError("boom")
+		self.mock_redis_client.ft.return_value = mock_ft
+
+		with self.assertRaises(RuntimeError):
+			self.backend.delete_chunks("input_1")
+
 	def test_delete_chunks_escapes_tag_query(self):
 		"""Non-alphanumeric characters in the input_id are escaped for the tag query."""
 		self.assertEqual(rb._escape_tag("KI-0001/abc"), "KI\\-0001\\/abc")
 
 	def test_clear(self):
-		"""Clear drops the index (with documents) and recreates it."""
+		"""Clear removes only this site's documents; the shared index stays."""
 		self._initialize()
+		self.mock_redis_client.ft.return_value.search.return_value = MagicMock(docs=[])
 
 		self.backend.clear()
 
-		self.mock_index.delete.assert_called_once_with(drop=True)
-		# Index is recreated so it exists for subsequent operations.
-		self.assertEqual(self.mock_index_cls.call_count, 2)
+		self.mock_index.delete.assert_not_called()
 
 	def test_get_stats(self):
 		"""Stats report backend metadata and num_docs from ft().info()."""
