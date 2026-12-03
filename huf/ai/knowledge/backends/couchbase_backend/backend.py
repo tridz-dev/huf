@@ -182,6 +182,11 @@ class CouchbaseBackend(LlamaIndexBackend):
 		)
 		return [self._node_to_chunk_result(node, kept, i) for i, node in enumerate(kept.nodes)]
 
+	def _node_to_chunk_result(self, node, result: Any, index: int) -> ChunkResult:
+		chunk = super()._node_to_chunk_result(node, result, index)
+		chunk.score_kind = self.score_kind
+		return chunk
+
 	def filter_capabilities(self) -> FilterCapabilities:
 		return self._filter_capabilities
 

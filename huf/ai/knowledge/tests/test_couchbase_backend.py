@@ -61,7 +61,6 @@ def make_backend(config_over=None, store=None, source="src"):
 	store = store or FakeStore()
 	cfg = {**BASE, **(config_over or {})}
 	patches = [
-		patch.object(frappe.local, "site", SITE, create=True),
 		patch.object(cb_backend.client, "dependencies_available", return_value=True),
 		patch.object(cb_backend.client, "connect", return_value=MagicMock(name="cluster")),
 		patch.object(cb_backend.client, "new_search_store", return_value=store),
@@ -334,6 +333,7 @@ class TestSearch(CouchbaseTestCase):
 			{"metadata.site_name": SITE, "metadata.knowledge_source": "src"},
 		)
 		self.assertNotIn("site_name", results[0].metadata or {})
+		self.assertEqual(results[0].score_kind, "unknown")
 
 	def test_search_with_filter_translates_and_verifies(self):
 		store = FakeStore()
