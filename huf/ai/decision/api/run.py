@@ -6,14 +6,21 @@ from typing import Any
 
 import frappe
 from frappe import _
+from frappe.rate_limiter import rate_limit
 
 from huf.ai.decision import service
+from huf.ai.decision.api.external import _check_external_api_access, _is_external_api_caller
 from huf.ai.decision.api.common import _is_admin, _json_arg, require_capability
 from huf.ai.decision.types import (
 	CandidateSource,
 	DecisionOrigin,
 	Option,
 )
+
+
+@rate_limit(key="policy", limit=60, seconds=60, ip_based=False, user_based=True)
+def _enforce_external_rate_limit() -> None:
+	"""60 calls per 60s per caller and policy (ad-hoc calls are keyed by caller alone)."""
 
 
 @frappe.whitelist()
@@ -94,20 +101,42 @@ def run_decision(
 	Raises:
 		frappe.PermissionError: missing ``decision.run`` (always required), missing
 			``decision.author`` (ad-hoc ``definition``), or missing ``decision.admin``
-			(``pinned_deployment``).
-		frappe.ValidationError: bad ``origin_type``.
+			(``pinned_deployment``), missing policy ``allow_api_access`` for external API
+			callers, or ad-hoc definitions not allowed over external API.
+		frappe.ValidationError: bad ``origin_type``, or kill switch is off for external API.
+		frappe.RateLimitExceededError: external API rate limit exceeded (60 requests per 60s
+			per caller and policy, external callers only).
 		ValueError: bad call shape, propagated from ``run_policy`` (both/neither of
 			``policy``/``definition``, missing ``decision_model`` for ad-hoc, unresolvable
 			policy/version/model, bad ``candidates``/``candidate_source`` shape).
 	"""
-	# NOTE(PR 9 hook): when the caller is not a Desk session (external API, Authorization
-	# header) this is the point to check `Decision Policy.allow_api_access` on the resolved
-	# `policy` (403 if unset) and to apply `@rate_limit(key="policy", limit=60,
-	# seconds=60)` (PLAN.md §3.12) -- neither is implemented in PR 2A.
 	require_capability("decision.run")
+
+	# External-ness comes from the request (Authorization header / no Desk session), never
+	# from the caller-supplied origin_type (PLAN.md D17, D12, §3.12).
+	is_external = _is_external_api_caller(origin_type)
+	if is_external:
+		# A self-declared internal origin cannot be honoured on an external request.
+		origin_type = "API"
+		if not service.is_runtime_enabled():
+			frappe.local.response["http_status_code"] = 503
+			frappe.throw(
+				_("Decision runtime is currently disabled. Please contact your administrator."),
+				frappe.ValidationError,
+			)
+		# After the kill switch so refused calls are not counted.
+		_enforce_external_rate_limit()
 
 	if origin_type not in ("Playground", "API"):
 		frappe.throw(_("origin_type must be Playground or API"))
+
+	if is_external:
+		_check_external_api_access(policy)
+		if definition is not None:
+			frappe.throw(
+				_("Ad-hoc policy definitions are not allowed over the external API. Use a published policy instead."),
+				frappe.PermissionError,
+			)
 
 	decoded_definition = _json_arg(definition)
 	if decoded_definition is not None:
