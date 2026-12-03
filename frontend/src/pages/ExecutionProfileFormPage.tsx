@@ -1,8 +1,10 @@
+import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useLocation, Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { executionProfileSchema } from '@/components/execution-profile/executionProfileSchema';
+import { zodFormResolver } from '@/lib/forms/zodFormResolver';
 import { toast } from 'sonner';
 import { Form, FormField, FormItem, FormLabel, FormControl, FormDescription, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
@@ -28,33 +30,14 @@ import {
   ExecutionProfilePermissionCard,
   type ExecutionProfilePermissionFormRow,
 } from '@/components/execution-profile/ExecutionProfilePermissionCard';
-
-const executionProfilePermissionSchema = z.object({
-  name: z.string().optional(),
-  capability: z.string(),
-  reference_doctype: z.string().optional(),
-  is_read_only: z.boolean().optional(),
-});
-
-const executionProfileSchema = z.object({
-  profile_name: z.string().min(1, 'Profile name is required'),
-  disabled: z.boolean().default(false),
-  approval_mode: z.enum(['Auto Approve', 'Ask Every Time', 'Never Allow']).default('Ask Every Time'),
-  filesystem_policy: z.enum(['None', 'Scratch Only', 'Shared Directory']).default('None'),
-  network_policy: z.string().optional(),
-  allowed_modules: z.string().optional(),
-  max_wall_time_s: z.coerce.number().min(1, 'Wall time limit must be at least 1s').default(30),
-  max_cpu_seconds: z.coerce.number().min(1, 'CPU limit must be at least 1s').default(30),
-  max_memory_mb: z.coerce.number().min(1, 'Memory limit must be at least 1MB').default(256),
-  max_output_bytes: z.coerce.number().min(1024, 'Output limit must be at least 1024 bytes').default(1048576),
-  permissions: z.array(executionProfilePermissionSchema).default([]),
-});
+import { IsolationTierField } from '@/components/execution-profile/IsolationTierField';
 
 type ExecutionProfileFormValues = z.infer<typeof executionProfileSchema>;
 
 export function ExecutionProfileFormPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const access = useResourceAccess('executionProfile');
   const location = useLocation();
   const isNew = id === 'new';
   const [loading, setLoading] = useState(!isNew);
@@ -67,11 +50,12 @@ export function ExecutionProfileFormPage() {
   const [loadingDocTypes, setLoadingDocTypes] = useState(true);
 
   const form = useForm<ExecutionProfileFormValues>({
-    resolver: zodResolver(executionProfileSchema),
+    resolver: zodFormResolver(executionProfileSchema),
     defaultValues: {
       profile_name: '',
       disabled: false,
       approval_mode: 'Ask Every Time',
+      isolation_tier: 'Restricted',
       filesystem_policy: 'None',
       network_policy: '',
       allowed_modules: '["math", "json", "re", "datetime", "random", "typing"]',
@@ -150,6 +134,7 @@ export function ExecutionProfileFormPage() {
           profile_name: profile.profile_name || profile.name,
           disabled: profile.disabled === 1,
           approval_mode: profile.approval_mode || 'Ask Every Time',
+          isolation_tier: profile.isolation_tier || 'Restricted',
           filesystem_policy: profile.filesystem_policy || 'None',
           network_policy: profile.network_policy || '',
           allowed_modules: profile.allowed_modules || '[]',
@@ -243,6 +228,7 @@ export function ExecutionProfileFormPage() {
         profile_name: values.profile_name,
         disabled: values.disabled ? 1 : 0,
         approval_mode: values.approval_mode,
+        isolation_tier: values.isolation_tier,
         filesystem_policy: values.filesystem_policy,
         network_policy: values.network_policy || undefined,
         allowed_modules: values.allowed_modules,
@@ -326,7 +312,7 @@ export function ExecutionProfileFormPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          {!isNew && (
+          {!isNew && access.canDelete && (
             <Button variant="outline" size="sm" onClick={handleDelete} disabled={deleting || saving} className="border-line hover:border-ink hover:bg-paper-deep">
               {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4 text-destructive" />}
             </Button>
@@ -402,6 +388,7 @@ export function ExecutionProfileFormPage() {
                   )}
                 />
 
+                <IsolationTierField control={form.control} />
                 <FormField
                   control={form.control}
                   name="filesystem_policy"

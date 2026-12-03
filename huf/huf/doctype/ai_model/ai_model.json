@@ -11,12 +11,16 @@
   "modalities",
   "capabilities_section",
   "supports_reasoning",
+  "is_latest_alias",
   "reasoning_config_override",
+  "context_window",
+  "max_output_tokens",
   "pricing_section",
   "use_custom_pricing",
   "input_cost_per_1m_tokens",
   "output_cost_per_1m_tokens",
   "cached_input_cost_per_1m_tokens",
+  "cached_input_write_cost_per_1m_tokens",
   "chat_capability_overrides_section",
   "disable_ask_user",
   "disable_rich_elements",
@@ -45,7 +49,7 @@
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "Modality",
-   "options": "\nText\nImage\nText-to-Speech\nTranscription\nEmbeddings\nVision\nOCR\nSpeech-to-Speech"
+   "options": "\nText\nImage\nText-to-Speech\nTranscription\nEmbeddings\nVision\nOCR\nSpeech-to-Speech\nVideo"
   },
   {
    "description": "Configure internal model reasoning support and overrides.",
@@ -61,11 +65,33 @@
    "label": "Supports Reasoning"
   },
   {
+   "default": "0",
+   "description": "Set by the seeded catalogue: this model name is a provider alias that always resolves to the provider's newest model of its family (e.g. gemini-flash-latest), rather than a pinned snapshot.",
+   "fieldname": "is_latest_alias",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Latest Alias",
+   "read_only": 1
+  },
+  {
    "description": "Optional JSON object to override reasoning capabilities (e.g. supports_thinking_blocks, supported_efforts).",
    "fieldname": "reasoning_config_override",
    "fieldtype": "Code",
    "label": "Reasoning Configuration Override (JSON)",
    "options": "JSON"
+  },
+  {
+   "description": "Maximum total tokens this model accepts. Seeded from LiteLLM's model-cost table where available; editable for custom or local models. Leave 0 to fall back to the LiteLLM lookup.",
+   "fieldname": "context_window",
+   "fieldtype": "Int",
+   "label": "Context Window (tokens)"
+  },
+  {
+   "description": "Maximum completion tokens. Leave 0 to fall back to the LiteLLM lookup.",
+   "fieldname": "max_output_tokens",
+   "fieldtype": "Int",
+   "label": "Max Output Tokens"
   },
   {
    "description": "Enable custom prices to override LiteLLM's automatic pricing lookup. When disabled, LiteLLM's built-in price table is used as fallback. Values are in USD per 1 million tokens.",
@@ -105,6 +131,14 @@
    "depends_on": "eval:doc.use_custom_pricing"
   },
   {
+   "depends_on": "eval:doc.use_custom_pricing",
+   "description": "Price of cache-creation (write) tokens. Several providers bill writes at a premium; without this, caching ROI is overstated.",
+   "fieldname": "cached_input_write_cost_per_1m_tokens",
+   "fieldtype": "Float",
+   "label": "Cached Input Write Cost per 1M Tokens",
+   "precision": "8"
+  },
+  {
    "fieldname": "chat_capability_overrides_section",
    "fieldtype": "Section Break",
    "label": "Chat Capability Overrides",
@@ -135,7 +169,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-08-09 03:51:03.550222",
+ "modified": "2026-10-22 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "AI Model",

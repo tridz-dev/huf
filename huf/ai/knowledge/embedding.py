@@ -9,6 +9,8 @@ from typing import Any
 
 import frappe
 
+from .ingestion.embedding_usage import record_response
+
 # Maximum texts per batch request (most APIs cap at 2048, we use conservative default)
 DEFAULT_BATCH_SIZE = 100
 
@@ -18,6 +20,7 @@ def get_embedding(
 	model: str,
 	api_key: str | None = None,
 	api_base: str | None = None,
+	dimensions: int | None = None,
 ) -> list[float]:
 	"""
 	Get embedding vector for a single text string.
@@ -44,8 +47,11 @@ def get_embedding(
 		kwargs["api_base"] = api_base
 
 	kwargs["request_timeout"] = timeout
+	if dimensions:
+		kwargs["dimensions"] = int(dimensions)
 
 	response = litellm.embedding(**kwargs)
+	record_response(response, model)
 	return response.data[0]["embedding"]
 
 
@@ -55,6 +61,7 @@ def get_embeddings(
 	api_key: str | None = None,
 	api_base: str | None = None,
 	batch_size: int = DEFAULT_BATCH_SIZE,
+	dimensions: int | None = None,
 ) -> list[list[float]]:
 	"""
 	Get embedding vectors for multiple texts with batched requests.
@@ -71,6 +78,7 @@ def get_embeddings(
 		api_key: Optional API key.
 		api_base: Optional API base URL.
 		batch_size: Number of texts per API call. Default: 100.
+		dimensions: Optional output size (None = model default); passed to LiteLLM as ``dimensions``.
 
 	Returns:
 		List of embedding vectors, one per input text (preserves order).
@@ -97,6 +105,8 @@ def get_embeddings(
 			kwargs["api_base"] = api_base
 
 		kwargs["request_timeout"] = timeout
+		if dimensions:
+			kwargs["dimensions"] = int(dimensions)
 
 		try:
 			response = litellm.embedding(**kwargs)
@@ -110,6 +120,7 @@ def get_embeddings(
 			else:
 				raise
 
+		record_response(response, model)
 		# Sort by index to guarantee order matches input
 		sorted_data = sorted(response.data, key=lambda x: x["index"])
 		batch_embeddings = [item["embedding"] for item in sorted_data]
@@ -136,6 +147,10 @@ def resolve_embedding_config(knowledge_source: str) -> dict[str, Any]:
 
 	model = source.embedding_model
 	dimension = source.vector_dimension or 1536
+	# Optional chosen output size; the stored vector dimension must follow it.
+	dimensions = source.get("embedding_dimensions") or None
+	if dimensions:
+		dimension = int(dimensions)
 
 	api_key = None
 	api_base = None
@@ -143,29 +158,32 @@ def resolve_embedding_config(knowledge_source: str) -> dict[str, Any]:
 	if source.embedding_provider:
 		provider = frappe.get_doc("AI Provider", source.embedding_provider)
 		api_key = provider.get_password("api_key") if provider.api_key else None
-		# Precedence: api_base_url field > url+port (local LLM) > site_config fallback
-		api_base = (getattr(provider, "api_base_url", None) or "").strip() or None
-		if not api_base and getattr(provider, "is_local_llm", False):
-			url = (getattr(provider, "url", None) or "").strip() or None
-			port = str(getattr(provider, "port", None) or "").strip() or None
-			if url:
-				url = url.rstrip("/")
-				api_base = f"{url}:{port}" if port and not url.endswith(f":{port}") else url
+		# The AI Provider field is ``api_base_url`` (there is no ``api_base`` field); same precedence as chat:
+		# api_base_url first, then url+port for local providers. Without this, embeddings for a provider that
+		# only sets api_base_url went to the hosted default endpoint, with the provider's key.
+		from huf.ai.providers.litellm import _resolve_api_base
+
+		api_base = _resolve_api_base(provider)
+
+		# Bare names ('gemini-embedding-001') would be routed by LiteLLM to Vertex AI; derive the
+		# id from the provider brand like chat does (idempotent for ids that already carry a prefix).
+		from huf.ai.knowledge.ingestion.embedding_model_id import effective_embedding_model
+
+		model = effective_embedding_model(
+			model,
+			provider.get("provider_name") or source.embedding_provider,
+			provider.get("provider_brand"),
+			api_base,
+		)
 
 	# Fallback to site_config for Ollama
 	if not api_base:
 		api_base = frappe.conf.get("ollama_api_base") or None
 
-	# LiteLLM requires a provider-prefixed model identifier (e.g. "ollama/nomic-embed-text").
-	# If the stored model name is not already prefixed, prepend the linked provider's brand.
-	if model and "/" not in model and source.embedding_provider:
-		provider_brand = frappe.db.get_value("AI Provider", source.embedding_provider, "provider_brand")
-		if provider_brand:
-			model = f"{provider_brand}/{model}"
-
 	return {
 		"model": model,
 		"dimension": dimension,
+		"dimensions": dimensions,
 		"api_key": api_key,
 		"api_base": api_base,
 	}

@@ -12,6 +12,9 @@ export default {
   ],
   theme: {
     extend: {
+      // steel-soft as TEXT uses the AA ink step in every variant (hover:, placeholder:,
+      // disabled:, group-hover:, dark:, ...). Border/bg/ring keep the raw swatch.
+      textColor: { 'steel-soft': 'var(--steel-soft-ink)' },
       colors: {
         // HUF Design System tokens
         paper:          'var(--paper)',
@@ -28,7 +31,10 @@ export default {
         good:           'var(--good)',
         'good-tint':    'var(--good-tint)',
         'destructive-tint': 'var(--destructive-tint)',
-        warning:        'var(--warning)',
+        warning: {
+          DEFAULT:    'var(--warning)',
+          foreground: 'var(--warning-foreground)',
+        },
         'warning-tint': 'var(--warning-tint)',
         'chat-row-hover':    'var(--chat-row-hover)',
         'chat-row-selected': 'var(--chat-row-selected)',
@@ -101,6 +107,7 @@ export default {
         'control-sm':    'var(--control-px-sm)',
         'control-lg':    'var(--control-px-lg)',
         'control-y':     'var(--control-py)',
+        'field-gap':     'var(--field-gap)',
         'chat-turn':     'var(--chat-turn-gap)',
         'chat-rail':     'var(--chat-rail-w)',
       },
@@ -108,9 +115,13 @@ export default {
         'control-sm': 'var(--control-h-sm)',
         'control-md': 'var(--control-h-md)',
         'control-lg': 'var(--control-h-lg)',
+        'field-label': 'var(--field-label-h)',
         'chat-row':    'var(--chat-row-h)',
         'chat-header': 'var(--chat-header-h)',
         'chat-footer': 'var(--chat-footer-h)',
+      },
+      minHeight: {
+        'field-note': 'var(--field-note-h)',
       },
       width: {
         'control-sm': 'var(--control-h-sm)',

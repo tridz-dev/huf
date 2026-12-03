@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Button } from "../ui/button";
 import { Check, Copy } from "lucide-react";
 import { toast } from "sonner";
+import { copyText } from '@/lib/clipboard';
 
 export function CopyButton({ content}: { content: string}) {
   const [copied, setCopied] = useState(false);
@@ -20,10 +21,7 @@ export function CopyButton({ content}: { content: string}) {
     }
 
     try {
-      if (!navigator?.clipboard) {
-        throw new Error('Clipboard API not available');
-      }
-      await navigator.clipboard.writeText(content);
+      if (!(await copyText(content))) throw new Error('Copy failed');
       setCopied(true);
       toast.success('Response copied');
     } catch (error) {
@@ -35,12 +33,12 @@ export function CopyButton({ content}: { content: string}) {
     <Button
           type="button"
           variant="ghost"
-          size="icon"
-          className="!h-7 !w-7 text-steel-soft hover:text-ink"
+          size="icon-sm"
+          className="text-steel-soft hover:text-ink"
           onClick={handleCopy}
           aria-label={copied ? 'Copied' : 'Copy response'}
         >
-          {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+          {copied ? <Check className="size-[15px]" /> : <Copy className="size-[15px]" />}
         </Button>
   )
 }

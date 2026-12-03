@@ -20,12 +20,14 @@
   "run_immediately",
   "top_p",
   "disabled",
+  "solution",
   "reasoning_section",
   "reasoning_mode",
   "reasoning_effort",
   "reasoning_budget_tokens",
   "reasoning_summary",
   "prompt_caching_section",
+  "prompt_cache_mode",
   "enable_prompt_caching",
   "cache_control_type",
   "cache_system_message",
@@ -61,6 +63,7 @@
   "voice_engine",
   "voice_config",
   "voice_greeting",
+  "voice_language",
   "embed_tab",
   "embed_enabled",
   "publishable_key",
@@ -103,6 +106,7 @@
   "agent_behaviors_section",
   "autonaming_of_conversation_title",
   "enable_conversation_data",
+  "enable_lazy_tools",
   "column_break_fl05",
   "conversation_lifecycle_section",
   "conversation_retention_policy",
@@ -127,6 +131,7 @@
   "code_execution_section",
   "allow_code_execution",
   "execution_profile",
+  "runtime_pool",
   "column_break_code_exec",
   "execution_shared_dir_limit_mb",
   "ssh_section",
@@ -141,13 +146,31 @@
   "allowed_users",
   "column_break_3mhl",
   "allowed_roles",
+  "access_control_section",
+  "allow_all_users",
+  "allowed_models",
+  "desktop_access_section",
+  "desktop_access_cli",
+  "desktop_access_files",
+  "column_break_desktop_access",
+  "desktop_access_skills",
+  "desktop_access_local_mcp",
+  "desktop_access_browser",
+  "desktop_access_installs",
+  "desktop_access_processes",
+  "allow_remote_desktop",
   "metadata_tab",
   "last_run",
   "total_run",
   "seeding_metadata_section",
   "source_app",
   "source_file",
-  "is_system"
+  "is_system",
+  "agent_icon",
+  "seed_snapshot",
+  "publication_section",
+  "publication_mode",
+  "published_snapshot"
  ],
  "fields": [
   {
@@ -316,6 +339,13 @@
   },
   {
    "depends_on": "eval:doc.voice_enabled",
+   "description": "Leave empty to auto-detect: the agent understands and replies in the language spoken. Set a language code or name (e.g. ml, Malayalam) to force transcription and replies into it.",
+   "fieldname": "voice_language",
+   "fieldtype": "Data",
+   "label": "Voice Language"
+  },
+  {
+   "depends_on": "eval:doc.voice_enabled",
    "description": "What the agent says first when a call starts.",
    "fieldname": "voice_greeting",
    "fieldtype": "Small Text",
@@ -350,7 +380,7 @@
    "label": "Allowed Origins"
   },
   {
-   "default": "1",
+   "default": "0.7",
    "description": "What sampling temperature to use, between 0 and 2. Higher values like 0.8 will make the output more random, while lower values like 0.2 will make it more focused and deterministic.",
    "fieldname": "temperature",
    "fieldtype": "Float",
@@ -393,8 +423,8 @@
    "label": "Async"
   },
   {
-   "default": "1",
-   "description": "When disabled, runs are queued to avoid holding web workers during long LLM and tool calls. Enable only for trusted calls that require a direct response.",
+   "default": "0",
+   "description": "If checked, planning and runs execute immediately in the request. Default is to queue (recommended for stability). Existing agents retain their setting.",
    "fieldname": "run_immediately",
    "fieldtype": "Check",
    "label": "Run immediately (advanced)"
@@ -655,10 +685,10 @@
   },
   {
    "default": "1",
-   "description": "Applies only to Doc Event runs on the legacy Agent Trigger model: creates/maintains conversation history per initiating user (or trigger owner) when checked, otherwise a single shared history is used. Scheduled runs never read this field. Automations built on the newer Automation model (Schedule, Doc Event, Webhook, App Event) do not read this field either — they set conversation identity per-Automation via Conversation Mode instead.",
+   "description": "For automations with a Dedicated conversation, keeps a separate conversation per initiating user (the user who made the change, or the run-as user for schedules and webhooks) when checked; otherwise one shared conversation is used. Guest runs always start a new conversation. New and No-UI modes are unaffected.",
    "fieldname": "persist_user_history",
    "fieldtype": "Check",
-   "label": "Persist per User (Doc/Schedule)"
+   "label": "Persist per User"
   },
   {
    "fetch_from": "provider.provider_brand",
@@ -680,6 +710,14 @@
    "fieldname": "prompt_caching_section",
    "fieldtype": "Section Break",
    "label": "Prompt Caching"
+  },
+  {
+   "default": "Auto",
+   "description": "How HUF places prompt-cache breakpoints. Auto lets HUF choose the provider-appropriate plan. Off disables all HUF-injected cache controls. Advanced exposes granular per-segment controls.",
+   "fieldname": "prompt_cache_mode",
+   "fieldtype": "Select",
+   "label": "Prompt Cache Mode",
+   "options": "Auto\nOff\nAdvanced"
   },
   {
    "default": "0",
@@ -756,10 +794,29 @@
   },
   {
    "fieldname": "allowed_roles",
-   "description": "Roles that may run this agent. If both Allowed Users and Allowed Roles are empty, every logged-in user may run this agent.",
+   "description": "Roles that may run this agent. If both Allowed Users and Allowed Roles are empty, whether every logged-in user may run this agent depends on the Allow All Users setting below.",
    "fieldtype": "Table MultiSelect",
    "label": "Allowed Roles",
    "options": "Agent Role"
+  },
+  {
+   "fieldname": "access_control_section",
+   "fieldtype": "Section Break",
+   "label": "Access control"
+  },
+  {
+   "default": "0",
+   "description": "If checked (and both Allowed Users and Allowed Roles are empty), every logged-in user may run this agent. If unchecked, an agent with empty Allowed Users and Allowed Roles is closed to everyone except its owner, System Manager, and holders of the agent.view_all or agent.edit capability. New agents default to closed (unchecked); existing agents are migrated to preserve their current open behaviour.",
+   "fieldname": "allow_all_users",
+   "fieldtype": "Check",
+   "label": "Allow All Users"
+  },
+  {
+   "description": "Allowed provider/model overrides. An empty list means only the agent's configured model is accepted; any override attempt requires the agent.model.override capability. A non-empty list restricts overrides to the models in it (subject to the same capability check for access control).",
+   "fieldname": "allowed_models",
+   "fieldtype": "Table",
+   "label": "Allowed Model Overrides",
+   "options": "Agent Allowed Model"
   },
   {
    "default": "0",
@@ -767,6 +824,13 @@
    "fieldname": "enable_conversation_data",
    "fieldtype": "Check",
    "label": "Allow Conversation Data Management"
+  },
+  {
+   "default": "0",
+   "description": "Enable lazy discovery of tools to reduce token usage by loading tools on-demand instead of eager loading.",
+   "fieldname": "enable_lazy_tools",
+   "fieldtype": "Check",
+   "label": "Enable Lazy Tool Discovery"
   },
   {
    "default": "1",
@@ -926,6 +990,13 @@
    "fieldtype": "Link",
    "label": "Execution Profile",
    "options": "Execution Profile"
+  },
+  {
+   "description": "Optional Runtime Pool for this agent's runs (concurrency cap, queue, priority). Overrides the Execution Profile pool. Empty = default routing.",
+   "fieldname": "runtime_pool",
+   "fieldtype": "Link",
+   "label": "Runtime Pool",
+   "options": "Runtime Pool"
   },
   {
    "fieldname": "column_break_code_exec",
@@ -1101,12 +1172,121 @@
    "default": "0",
    "label": "Auto-Archive After (days)",
    "description": "0 = disabled."
+  },
+  {
+   "fieldname": "desktop_access_section",
+   "fieldtype": "Section Break",
+   "label": "Desktop Access",
+   "description": "What a run pinned to a Huf Desktop may do on that computer. This is a ceiling: the desktop user's own policy is applied on top and the stricter wins. Attaching a desktop tool is still what exposes it to the model."
+  },
+  {
+   "default": "allowed",
+   "fieldname": "desktop_access_cli",
+   "fieldtype": "Select",
+   "label": "CLI (run commands)",
+   "options": "off\nask\nallowed"
+  },
+  {
+   "default": "allowed",
+   "fieldname": "desktop_access_files",
+   "fieldtype": "Select",
+   "label": "Files",
+   "options": "off\nask\nallowed"
+  },
+  {
+   "fieldname": "column_break_desktop_access",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "allowed",
+   "fieldname": "desktop_access_skills",
+   "fieldtype": "Select",
+   "label": "Local skills",
+   "options": "off\nask\nallowed"
+  },
+  {
+   "default": "allowed",
+   "fieldname": "desktop_access_local_mcp",
+   "fieldtype": "Select",
+   "label": "Local MCP servers",
+   "options": "off\nask\nallowed"
+  },
+  {
+   "default": "allowed",
+   "fieldname": "desktop_access_browser",
+   "fieldtype": "Select",
+   "label": "Browser",
+   "options": "off\nask\nallowed"
+  },
+  {
+   "default": "allowed",
+   "fieldname": "desktop_access_installs",
+   "fieldtype": "Select",
+   "label": "Installs",
+   "options": "off\nask\nallowed"
+  },
+  {
+   "default": "allowed",
+   "fieldname": "desktop_access_processes",
+   "fieldtype": "Select",
+   "label": "Background processes",
+   "options": "off\nask\nallowed"
+  },
+  {
+   "default": "0",
+   "description": "Allow runs started from a web or mobile client (same user) to use this agent's tools on a desktop that has remote control enabled.",
+   "fieldname": "allow_remote_desktop",
+   "fieldtype": "Check",
+   "label": "Allow Remote Desktop Control"
+  },
+  {
+   "fieldname": "solution",
+   "fieldtype": "Link",
+   "label": "Solution",
+   "options": "Solution",
+   "description": "Solution this agent belongs to."
+  },
+  {
+   "default": "SquareAsterisk",
+   "fieldname": "agent_icon",
+   "fieldtype": "Data",
+   "label": "Agent Icon",
+   "description": "lucide icon name"
+  },
+  {
+   "fieldname": "seed_snapshot",
+   "fieldtype": "Long Text",
+   "label": "Seed Snapshot",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "publication_section",
+   "fieldtype": "Section Break",
+   "label": "Publication",
+   "collapsible": 1
+  },
+  {
+   "default": "off",
+   "fieldname": "publication_mode",
+   "fieldtype": "Select",
+   "label": "Publication Mode",
+   "options": "off\ngated",
+   "description": "off: edits take effect immediately (default). gated: publishing requires a passing Evaluation Gate and creates an Agent Config Snapshot."
+  },
+  {
+   "fieldname": "published_snapshot",
+   "fieldtype": "Link",
+   "label": "Published Snapshot",
+   "options": "Agent Config Snapshot",
+   "read_only": 1,
+   "no_copy": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-08-09 03:51:03.550222",
+ "modified": "2026-11-26 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Agent",
@@ -1158,6 +1338,11 @@
    "role": "Huf Viewer",
    "select": 1,
    "share": 1
+  },
+  {
+   "read": 1,
+   "role": "Huf Gateway User",
+   "select": 1
   }
  ],
  "row_format": "Dynamic",

@@ -1,6 +1,7 @@
 # Copyright (c) 2025, Tridz Technologies Pvt Ltd and contributors
 # For license information, please see license.txt
 
+import copy
 import inspect
 import json
 import re
@@ -9,18 +10,16 @@ import typing
 import frappe
 from frappe import _, is_whitelisted
 from frappe.model.document import Document
+from huf.ai.tools.http_operation import http_operation_schema, validate_http_operation_row
+from huf.ai.tools.registry import get_hook_declared_function_paths
 
 
-def _json_schema_type(param_type):
-	"""Map a stored Agent Function Params `type` value to a valid JSON Schema type.
-
-	"float" is offered in the doctype's Select field for UX familiarity but is not a
-	valid JSON Schema type (json-schema.org only defines number/integer/string/boolean/
-	object/array/null); LLM providers reject or mishandle tool schemas containing it.
-	"""
-	if param_type == "float":
-		return "number"
-	return param_type
+from huf.huf.doctype.agent_tool_function.tool_function_helpers import (  # noqa: F401
+	OTP_TOOL_DENYLIST,
+	RESERVED_IDENTIFIER_PARAMS,
+	_json_schema_type,
+	is_otp_tool_path,
+)
 
 
 def _annotation_to_param_type(annotation):
@@ -50,6 +49,22 @@ def resolve_function_descriptor(function_path):
 		frappe.throw(_("Could not find function at {0}: {1}").format(function_path, str(e)))
 
 	return func
+
+
+def declared_params_schema(function_path):
+	"""A hand-written JSON schema a tool function declares via ``tool_params_schema``.
+
+	Lets a tool whose arguments are nested (arrays of objects) publish a strict schema
+	the flat Agent Function Params table cannot express. None when absent/unresolvable.
+	"""
+	if not function_path:
+		return None
+	try:
+		func = frappe.get_attr(function_path)
+	except Exception:
+		return None
+	schema = getattr(func, "tool_params_schema", None)
+	return copy.deepcopy(schema) if isinstance(schema, dict) else None
 
 
 def inspect_function_parameters(func):
@@ -124,6 +139,8 @@ def _inspect_function_parameters(function_path):
 @frappe.whitelist()
 def fetch_tool_parameters_from_code(function_path):
 	"""Return tool parameters inferred from a Python function signature (for React UI)."""
+	frappe.only_for("Huf Manager")
+
 	if not function_path:
 		frappe.throw(_("Please provide a Function Path first."))
 
@@ -137,6 +154,7 @@ class AgentToolFunction(Document):
 		self.validate_base_url()
 		self.validate_http_headers()
 		self.validate_http_parameter_names()
+		validate_http_operation_row(self)
 		self.prepare_function_params()
 		self.validate_json()
 		self.validate_tool_name()
@@ -151,7 +169,7 @@ class AgentToolFunction(Document):
 
 	def validate_base_url(self):
 		"""Validate that base_url is a proper HTTP(S) URL when set."""
-		if self.types in ("GET", "POST") and self.base_url:
+		if self.types in ("GET", "POST", "HTTP Operation") and self.base_url:
 			from urllib.parse import urlparse
 
 			parsed = urlparse(self.base_url)
@@ -230,6 +248,8 @@ class AgentToolFunction(Document):
 				if not docfield:
 					frappe.throw(_("Field {0} not found in {1}").format(param.fieldname, child_table.options))
 			else:
+				if param.fieldname in RESERVED_IDENTIFIER_PARAMS.get(self.types, ()):
+					continue
 
 				field = doctype.get_field(param.fieldname)
 
@@ -575,8 +595,8 @@ class AgentToolFunction(Document):
 					},
 					"model": {
 						"type": "string",
-						"description": "Speech model to use (default: whisper-1)",
-						"default": "whisper-1"
+						"description": "Speech model to use (default: gpt-transcribe)",
+						"default": "gpt-transcribe"
 					},
 					"provider": {
 						"type": "string",
@@ -665,8 +685,10 @@ class AgentToolFunction(Document):
 				"additionalProperties": False
 			}
 
+		elif self.types == "HTTP Operation":
+			params = http_operation_schema(self)
 		else:
-			params = self.build_params_json_from_table()
+			params = declared_params_schema(self.function_path) or self.build_params_json_from_table()
 
 		self.params = json.dumps(params, indent=4)
 
@@ -689,6 +711,14 @@ class AgentToolFunction(Document):
 			required.append("document_id")
 
 		for param in self.parameters:
+			if (
+				not param.child_table_name
+				and param.fieldname in RESERVED_IDENTIFIER_PARAMS.get(self.types, ())
+				and param.fieldname in properties
+			):
+				# Already added above; avoid duplicating it in properties/required.
+				continue
+
 			obj = {
 				"type": _json_schema_type(param.type),
 				"description": param.description or param.label,
@@ -699,7 +729,9 @@ class AgentToolFunction(Document):
 				obj["additionalProperties"] = True
 
 			if param.type == "array":
-				obj["items"] = {"type": "string"}
+				from huf.ai.tools._registry import array_items_schema
+
+				obj["items"] = array_items_schema(param.fieldname, self.function_path or '')
 
 			if param.type == "string" and param.options:
 				obj["enum"] = param.options.split("\n")
@@ -770,6 +802,8 @@ class AgentToolFunction(Document):
 			self.params = json.dumps(json.loads(self.params), indent=4)
 
 	def validate(self):
+		if is_otp_tool_path(self.function_path):
+			frappe.throw(_("OTP functions cannot be exposed as agent tools."))
 
 		INVALID_FUNCTION_NAMES = [
 			"get_document",
@@ -812,6 +846,15 @@ class AgentToolFunction(Document):
 				frappe.throw(_("Function not found"))
 
 			is_whitelisted(f)
+
+		elif self.types == "App Provided":
+			allowed_paths = get_hook_declared_function_paths()
+			if self.function_path not in allowed_paths:
+				frappe.throw(
+					_("Function path {0} is not declared by any installed app's huf_tools hook.").format(
+						self.function_path
+					)
+				)
 
 	def before_save(self):
 

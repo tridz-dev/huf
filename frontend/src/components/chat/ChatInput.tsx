@@ -1,12 +1,15 @@
+import { SourceMention } from '@/components/knowledge/mention/SourceMention';
+import { useAgentKnows } from '@/components/knowledge/mention/useAgentKnows';
 import { useState, useRef, useEffect, useCallback, useImperativeHandle, forwardRef } from "react";
 import { toast } from "sonner";
-import { ArrowUp, Plus, Square } from "lucide-react";
+import { ArrowUp, Mic, MicOff, Phone, PhoneOff, Plus, Square } from "lucide-react";
 import { Button } from "../ui/button";
 import {
   sendMessage,
   streamingAvailable,
   setStreamingAvailable,
 } from "@/services/streamChatApi";
+import { patchMessage, streamToolHandlers, toolsUpdater, type ToolsUpdater } from "./stream/streamTools";
 import { transcribeAudio, prepareMessageWithFile, uploadFileAttachment } from "@/services/chatApi";
 import type { PrepareMessageWithFileFile, TranscribeAudioResponse, ClientToolCallPayload } from "@/services/chatApi";
 import { executeClientToolCallsFromResponse } from "@/lib/clientToolDispatcher";
@@ -18,6 +21,13 @@ import { cn } from "@/lib/utils";
 import type { MessageType } from './types';
 import { cacheReasoning } from './chatMessageList.mappers';
 import { cacheAgentNameForChat } from './useChatAgentIdentity';
+import { useVoiceCall } from '@/hooks/useVoiceCall';
+import { VoiceCallOverlay } from './VoiceCallOverlay';
+import { useRunStop } from './composer/useRunStop';
+import { useComposerMode } from './composer/composerMode';
+import { DesktopRunBanner } from './desktop/DesktopRunBanner';
+import { DesktopRunError, parseDesktopRunFailure, rebindDesktopConversation } from '@/services/desktopHostApi';
+import { refreshDesktopHosts } from '@/hooks/useDesktopHosts';
 
 export type LoadingType = 'default' | 'transcribing';
 
@@ -30,6 +40,7 @@ const RUN_RESPONSE_TIMEOUT_MS = 180_000;
 
 export interface ChatInputHandle {
     send(text: string): Promise<void>;
+    insertText(text: string): void;
 }
 
 interface ChatInputProps {
@@ -61,6 +72,12 @@ interface ChatInputProps {
      * disclaimer). Sending still works via Return; the attach/mic/send
      * controls are simply out of view until the pane is closed again. */
     artifactPaneOpen?: boolean;
+    /** Device id when the open conversation is hosted on a desktop. Such turns always use the
+     * request/response path (never SSE), because the server pins them to that computer and may
+     * answer with a structured "offline / rebind / remote off" result instead of a run. */
+    hostedDeviceId?: string | null;
+    /** Newest Queued/Started run of the open conversation (drives Stop for queued runs). */
+    pendingRunId?: string | null;
 }
 
 export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput({
@@ -79,8 +96,15 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     maxUploadSizeMb,
     runImmediately = false,
     artifactPaneOpen = false,
+    hostedDeviceId = null,
+    pendingRunId = null,
 }: ChatInputProps, ref) {
     const [message, setMessage] = useState('');
+    // A hosted-conversation turn the server declined (desktop offline, workspace changed, remote
+    // control off). `text` is the message to send again on Retry.
+    const [desktopFailure, setDesktopFailure] = useState<{ error: DesktopRunError; text: string } | null>(null);
+    const [desktopBannerBusy, setDesktopBannerBusy] = useState(false);
+    const [desktopBannerNote, setDesktopBannerNote] = useState<string | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
     // True only while the current turn is actually going over SSE — the only
     // path with a real in-flight request a "Stop" button can cancel. The
@@ -91,6 +115,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     // has its own job and is untouched by this.
     const abortControllerRef = useRef<AbortController | null>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const knownSources = useAgentKnows(agentName);
     const isAudioRecordingFlowRef = useRef(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     // Hang guard refs (see RUN_RESPONSE_TIMEOUT_MS): the pending bubble
@@ -106,6 +131,45 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         status: 'uploading' | 'ready' | 'error';
         error?: string;
     } | null>(null);
+
+    // "Talk to this agent" voice call; call/dictation follow the agent's modality.
+    const composerMode = useComposerMode(agentName);
+    const voiceOnly = composerMode === 'voice';
+    const showVoice = composerMode !== 'text';
+    const voiceCall = useVoiceCall(agentName, chatId ?? undefined);
+    const voiceCallErrorRef = useRef<string | null>(null);
+    useEffect(() => {
+        if (voiceCall.status === 'error' && voiceCall.error && voiceCall.error !== voiceCallErrorRef.current) {
+            voiceCallErrorRef.current = voiceCall.error;
+            toast.error(voiceCall.error);
+        }
+        if (voiceCall.status !== 'error') {
+            voiceCallErrorRef.current = null;
+        }
+    }, [voiceCall.status, voiceCall.error]);
+
+    const handleStartVoiceCall = useCallback(() => {
+        void voiceCall.start();
+    }, [voiceCall]);
+
+    const handleEndVoiceCall = useCallback(() => {
+        void voiceCall.stop();
+    }, [voiceCall]);
+
+    // Which view represents a live/connecting call: the full-viewport
+    // overlay (default) or the collapsed compact bar. Purely a UI
+    // preference — unrelated to useVoiceCall's own state machine — so it
+    // lives here rather than inside the hook. Each new call defaults back
+    // to the prominent overlay, so a "minimized" choice from a previous
+    // call never carries over.
+    const [isVoiceOverlayMinimized, setIsVoiceOverlayMinimized] = useState(false);
+    const prevVoiceStatusRef = useRef(voiceCall.status);
+    useEffect(() => {
+        if (prevVoiceStatusRef.current === 'idle' && voiceCall.status === 'connecting') {
+            setIsVoiceOverlayMinimized(false);
+        }
+        prevVoiceStatusRef.current = voiceCall.status;
+    }, [voiceCall.status]);
 
     const clearRunTimeout = useCallback(() => {
         if (runTimeoutRef.current) {
@@ -177,6 +241,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             assistantMessageId: string;
             updateAssistantContent: (content: string) => void;
             updateAssistantReasoning?: (reasoning: string) => void;
+            updateAssistantTools?: ToolsUpdater;
             skipUserMessage?: boolean;
             files?: PrepareMessageWithFileFile[];
             signal?: AbortSignal;
@@ -186,7 +251,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             // explicit direct-execution mode, used only for agents with the
             // advanced `run_immediately` policy when the stream endpoint is
             // reachable.
-            const useStreaming = streamingAvailable && runImmediately;
+            const useStreaming = streamingAvailable && runImmediately && !hostedDeviceId;
             armRunTimeout(params.assistantMessageId);
             const trackActivity = (content: string) => {
                 lastRunActivityRef.current = Date.now();
@@ -213,6 +278,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                         useStreaming,
                         onDelta: useStreaming ? trackActivity : undefined,
                         onReasoningDelta: useStreaming ? trackReasoningActivity : undefined,
+                        ...(useStreaming ? streamToolHandlers(params.updateAssistantTools) : {}),
                         skipUserMessage: params.skipUserMessage,
                         files: params.files,
                         signal: params.signal,
@@ -234,6 +300,10 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     (runAck?.client_side_tool_calls as ClientToolCallPayload[] | undefined);
                 executeClientToolCallsFromResponse(clientSideToolCalls);
                 const runSuccess = (msg?.success as boolean | undefined) ?? (runAck?.success as boolean | undefined);
+                // A hosted conversation the server could not pin to its desktop answers with a
+                // structured failure and creates nothing: surface it as a banner, not a failed run.
+                const desktopFailureResult = parseDesktopRunFailure(msg) ?? parseDesktopRunFailure(runAck);
+                if (desktopFailureResult) throw desktopFailureResult;
                 if (runSuccess === false) {
                     const errorText =
                         (msg?.error as string) ||
@@ -252,7 +322,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 // so the pending bubble never gets `runStatus` and the polling fallback never engages.
                 const queued =
                     msg?.queued === true || runAck?.queued === true;
-                if (!useStreaming && responseText && !queued) {
+                // Streaming too: a reply recovered after a gateway timeout sent no deltas.
+                if (responseText && !queued) {
                     trackActivity(responseText);
                 }
                 const agentMessageId =
@@ -271,7 +342,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 clearRunTimeout();
             }
         },
-        [agentName, project, runImmediately, armRunTimeout, clearRunTimeout]
+        [agentName, project, runImmediately, hostedDeviceId, armRunTimeout, clearRunTimeout]
     );
 
     const syncAssistantMessageId = useCallback(
@@ -324,8 +395,10 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         onStatusChange('submitted');
         const controller = new AbortController();
         abortControllerRef.current = controller;
-        const willStream = streamingAvailable && runImmediately;
+        const willStream = streamingAvailable && runImmediately && !hostedDeviceId;
         setIsStreamingResponse(willStream);
+        setDesktopFailure(null);
+        setDesktopBannerNote(null);
 
         const userMessageKey = `user-${Date.now()}`;
         const userMessage: MessageType = {
@@ -354,16 +427,11 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             scrollToBottomAfterPaint?.(false);
         };
         const updateAssistantReasoning = (reasoning: string) => {
-            setMessages((prev) =>
-                prev.map((msg) =>
-                    msg.key === assistantMessageId
-                        ? { ...msg, reasoning, reasoningStreaming: true }
-                        : msg
-                )
-            );
+            patchMessage(setMessages, assistantMessageId, { reasoning, reasoningStreaming: true });
             scrollToBottomAfterPaint?.(false);
         };
 
+        const updateAssistantTools = toolsUpdater(setMessages, assistantMessageId);
         let assistantKey = assistantMessageId;
         try {
             if (!chatId) isCreatingConversationRef.current = true;
@@ -373,6 +441,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 assistantMessageId,
                 updateAssistantContent,
                 updateAssistantReasoning,
+                updateAssistantTools,
                 signal: controller.signal,
             });
             if (runTimedOutRef.current) {
@@ -412,6 +481,18 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             }
             setTimeout(() => textareaRef.current?.focus(), chatId ? 100 : 200);
         } catch (error) {
+            if (error instanceof DesktopRunError) {
+                // Nothing was created: take the optimistic bubbles back, put the text back in the
+                // composer, and explain what to do. Streaming stays available.
+                isCreatingConversationRef.current = false;
+                onStatusChange('ready');
+                setMessages((prev) =>
+                    prev.filter((msg) => msg.key !== userMessageKey && msg.key !== assistantKey && msg.key !== assistantMessageId)
+                );
+                setMessage((current) => current || text);
+                setDesktopFailure({ error, text });
+                return;
+            }
             if (streamingAvailable) setStreamingAvailable(false);
             isCreatingConversationRef.current = false;
             onStatusChange('error');
@@ -429,15 +510,64 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             setIsStreamingResponse(false);
             abortControllerRef.current = null;
         }
-    }, [agentName, chatId, onConversationCreated, onStatusChange, isCreatingConversationRef, newlyCreatedConversationIdRef, setMessages, scrollToBottomAfterPaint, runAgentAndUpdateAssistant, syncAssistantMessageId, linkUserMessageToRun, markAssistantError, runImmediately]);
+    }, [agentName, chatId, onConversationCreated, onStatusChange, isCreatingConversationRef, newlyCreatedConversationIdRef, setMessages, scrollToBottomAfterPaint, runAgentAndUpdateAssistant, syncAssistantMessageId, linkUserMessageToRun, markAssistantError, runImmediately, hostedDeviceId]);
 
     useImperativeHandle(ref, () => ({
         send: sendTextMessage,
+        insertText: (t) => { setMessage((m) => (m ? `${m.trimEnd()} ` : '') + t); textareaRef.current?.focus(); },
     }));
 
-    const handleStop = useCallback(() => {
-        abortControllerRef.current?.abort();
-    }, []);
+    const { canStop, handleStop } = useRunStop({
+        isStreaming: isStreamingResponse, pendingRunId, hasDraft: !!message.trim() || !!pendingFile, abortControllerRef, setMessages,
+    });
+
+    const handleDesktopRetry = useCallback(async () => {
+        if (!desktopFailure || isSubmitting) return;
+        setDesktopBannerBusy(true);
+        try {
+            await sendTextMessage(desktopFailure.text);
+        } finally {
+            setDesktopBannerBusy(false);
+        }
+    }, [desktopFailure, isSubmitting, sendTextMessage]);
+
+    const handleDesktopRebind = useCallback(async () => {
+        if (!chatId || !desktopFailure || isSubmitting) return;
+        const failed = desktopFailure;
+        setDesktopBannerBusy(true);
+        setDesktopBannerNote(null);
+        try {
+            const result = await rebindDesktopConversation(chatId);
+            if (result.ok) {
+                window.dispatchEvent(
+                    new CustomEvent('huf:conversation-host-changed', { detail: { conversationId: chatId } })
+                );
+                void refreshDesktopHosts();
+                toast.success('Conversation moved to the open workspace');
+                setDesktopFailure(null);
+                await sendTextMessage(failed.text);
+                return;
+            }
+            const err = result.error;
+            if (err?.code === 'desktop_offline') {
+                setDesktopFailure({
+                    error: new DesktopRunError('desktop_offline', err.message, {
+                        lastSeen: err.lastSeen ?? null,
+                        hostLabel: failed.error.hostLabel,
+                    }),
+                    text: failed.text,
+                });
+            } else if (err?.code === 'run_in_progress') {
+                setDesktopBannerNote('A turn is still running. Wait for it to finish, then rebind.');
+            } else {
+                setDesktopBannerNote(err?.message ?? 'The conversation could not be rebound.');
+            }
+        } catch (error) {
+            setDesktopBannerNote(error instanceof Error ? error.message : 'The conversation could not be rebound.');
+        } finally {
+            setDesktopBannerBusy(false);
+        }
+    }, [chatId, desktopFailure, isSubmitting, sendTextMessage]);
 
     const handleSubmit = useCallback(async (e: React.FormEvent) => {
         e.preventDefault();
@@ -597,7 +727,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     isCreatingConversationRef.current = false;
                     return;
                 }
-                if (streamingAvailable) setStreamingAvailable(false);
+                if (streamingAvailable && !(error instanceof DesktopRunError)) setStreamingAvailable(false);
                 isCreatingConversationRef.current = false;
                 onStatusChange('error');
                 const errorText = error instanceof Error ? error.message : 'Failed to send file';
@@ -913,14 +1043,119 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         return null;
     }
 
+    // 'connecting'/'live' default to the prominent full-viewport overlay —
+    // this is the "just started a call" moment where a takeover view matters
+    // most. 'error'/'ended' are terminal/transient and stay on the compact
+    // bar below (a full-screen takeover for an error is overkill). Minimizing
+    // the overlay also falls back to the compact bar without ending the call.
+    if ((voiceCall.status === 'connecting' || voiceCall.status === 'live') && !isVoiceOverlayMinimized) {
+        return (
+            <VoiceCallOverlay
+                voiceCall={voiceCall}
+                agentName={agentName}
+                onEndCall={handleEndVoiceCall}
+                onStartCall={handleStartVoiceCall}
+                onMinimize={() => setIsVoiceOverlayMinimized(true)}
+            />
+        );
+    }
+
+    if (voiceCall.status !== 'idle') {
+        const statusLabel =
+            voiceCall.status === 'connecting'
+                ? 'Connecting…'
+                : voiceCall.status === 'live'
+                    ? (voiceCall.isMuted ? 'Muted' : 'Live')
+                    : voiceCall.status === 'error'
+                        ? (voiceCall.error || 'Call error')
+                        : 'Call ended';
+
+        return (
+            <div className="flex-none px-[26px] pb-4 animate-drop motion-reduce:animate-none">
+                <div
+                    key={voiceCall.status}
+                    className="flex items-center gap-2.5 rounded-chat-bubble border border-input bg-panel px-[13px] py-[11px] transition-colors duration-300 animate-drop motion-reduce:animate-none"
+                >
+                    {/* Orb: glows/pulses while the agent's audio is live and unmuted,
+                        a subtler idle pulse while connecting, and a static muted/idle
+                        look otherwise — mirrors the loading-state visual language in
+                        MessageLoadingState.tsx (icon + shimmer) at a glance-able size. */}
+                    <span className="relative flex size-7 shrink-0 items-center justify-center">
+                        {voiceCall.status === 'live' && !voiceCall.isMuted && (
+                            <span className="absolute inset-0 rounded-full bg-destructive/40 animate-ping motion-reduce:animate-none" />
+                        )}
+                        <span
+                            className={cn(
+                                "relative rounded-full transition-all duration-300 ease-out",
+                                voiceCall.status === 'live' && !voiceCall.isMuted && "size-3.5 bg-destructive shadow-md",
+                                voiceCall.status === 'live' && voiceCall.isMuted && "size-2.5 bg-steel-soft opacity-70",
+                                voiceCall.status === 'connecting' && "size-2.5 bg-steel-soft animate-pulse motion-reduce:animate-none",
+                                (voiceCall.status === 'error' || voiceCall.status === 'ended') && "size-2 bg-steel-soft"
+                            )}
+                        />
+                    </span>
+                    <span className="flex-1 text-[13px] text-ui-text truncate">{statusLabel}</span>
+                    {voiceCall.status === 'live' && (
+                        <button
+                            type="button"
+                            onClick={voiceCall.isMuted ? voiceCall.unmute : voiceCall.mute}
+                            className="shrink-0 text-steel hover:text-ink"
+                            aria-label={voiceCall.isMuted ? "Unmute microphone" : "Mute microphone"}
+                            title={voiceCall.isMuted ? "Unmute microphone" : "Mute microphone"}
+                        >
+                            {voiceCall.isMuted ? <MicOff className="size-[17px]" /> : <Mic className="size-[17px]" />}
+                        </button>
+                    )}
+                    {(voiceCall.status === 'live' || voiceCall.status === 'connecting') && (
+                        <Button
+                            type="button"
+                            onClick={handleEndVoiceCall}
+                            className="shrink-0 !h-[26px] !w-[26px] !p-0 rounded-chat-send bg-destructive hover:bg-destructive/90 text-destructive-foreground"
+                            aria-label="End call"
+                            title="End call"
+                        >
+                            <PhoneOff className="size-3.5" />
+                        </Button>
+                    )}
+                    {showVoice && (voiceCall.status === 'error' || voiceCall.status === 'ended') && (
+                        <Button
+                            type="button"
+                            onClick={handleStartVoiceCall}
+                            className="shrink-0 !h-[26px] !w-[26px] !p-0 rounded-chat-send bg-ink hover:bg-ink/90 text-paper"
+                            aria-label="Talk to this agent"
+                            title="Talk to this agent"
+                        >
+                            <Phone className="size-3.5" />
+                        </Button>
+                    )}
+                </div>
+            </div>
+        );
+    }
+
     return (
-        <div className="flex-none px-[26px] pb-4">
+        <div className="flex-none px-[26px] pb-4 animate-drop motion-reduce:animate-none">
+            {desktopFailure && (
+                <DesktopRunBanner
+                    error={desktopFailure.error}
+                    agentName={agentName}
+                    busy={desktopBannerBusy || isSubmitting}
+                    note={desktopBannerNote}
+                    onRetry={() => void handleDesktopRetry()}
+                    onRebind={() => void handleDesktopRebind()}
+                    onDismiss={() => {
+                        setDesktopFailure(null);
+                        setDesktopBannerNote(null);
+                    }}
+                />
+            )}
             <form onSubmit={handleSubmit}>
                 <div className={cn(
                     "rounded-chat-bubble border border-input bg-panel",
                     artifactPaneOpen && "px-[12px] py-[10px]"
                 )}>
-                    <textarea
+                    {!voiceOnly && <SourceMention textareaRef={textareaRef} value={message} onChange={setMessage} sources={knownSources} />}
+                    {!voiceOnly && <textarea
                         ref={textareaRef}
                         value={message}
                         onChange={(e) => {
@@ -938,7 +1173,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                             height: `${MIN_HEIGHT}px`
                         }}
                         disabled={isSubmitting}
-                    />
+                    />}
                     {pendingFile && (
                         <div className="px-3 pt-2 w-full">
                             <ChatAttachmentCard
@@ -954,7 +1189,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                             />
                         </div>
                     )}
-                    {!artifactPaneOpen && (
+                    {(!artifactPaneOpen || voiceOnly) && (
                     <div className="flex items-center gap-2.5 px-2.5 pb-2 pt-1.5">
                             {allowFileUpload && (
                                 <>
@@ -981,7 +1216,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                             {agentModel && (
                                 <span className="text-[12px] text-steel">{agentModel}</span>
                             )}
-                            {!message.trim() && !pendingFile && (
+                            {showVoice && (voiceOnly || !message.trim()) && !pendingFile && (
                                 <SpeechInput
                                     onTranscriptionChange={handleTranscriptionChange}
                                     onAudioRecorded={handleAudioRecorded}
@@ -994,16 +1229,30 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                                     className="shrink-0"
                                 />
                             )}
-                            {isStreamingResponse ? (
+                            {showVoice && (voiceOnly || !message.trim()) && !pendingFile && voiceCall.status === 'idle' && (
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={handleStartVoiceCall}
+                                    disabled={isSubmitting}
+                                    className="shrink-0 bg-transparent text-steel hover:bg-transparent hover:text-ink"
+                                    aria-label="Talk to this agent"
+                                    title="Talk to this agent"
+                                >
+                                    <Phone className="size-[17px]" />
+                                </Button>
+                            )}
+                            {canStop ? (
                                 <Button
                                     type="button"
                                     onClick={handleStop}
-                                    className="shrink-0 !h-[26px] !w-[26px] !p-0 rounded-chat-send bg-ink hover:bg-ink/90 text-white"
+                                    className="shrink-0 !h-[26px] !w-[26px] !p-0 rounded-chat-send bg-ink hover:bg-ink/90 text-paper"
                                     aria-label="Stop generating response"
                                 >
                                     <Square className="size-3.5" fill="currentColor" />
                                 </Button>
-                            ) : (
+                            ) : (voiceOnly && !pendingFile) ? null : (
                                 <Button
                                     type="submit"
                                     disabled={
@@ -1011,7 +1260,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                                         ((!message.trim() && !(pendingFile?.status === 'ready' && pendingFile.fileId)) ||
                                             isSubmitting)
                                     }
-                                    className="shrink-0 !h-[26px] !w-[26px] !p-0 rounded-chat-send bg-ink hover:bg-ink/90 text-white"
+                                    className="shrink-0 !h-[26px] !w-[26px] !p-0 rounded-chat-send bg-ink hover:bg-ink/90 text-paper"
                                     aria-label="Send message"
                                 >
                                     <ArrowUp className="size-[15px]" />

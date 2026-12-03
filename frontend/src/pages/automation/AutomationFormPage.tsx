@@ -17,17 +17,21 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   TriggerEditor,
   type EditableAutomationTrigger,
 } from '@/components/automation/TriggerEditor';
 import { AUTOMATION_TRIGGER_TYPES } from '@/components/automation/TriggerFieldsConfig';
 import {
+  archiveAutomation,
   createAutomation,
   createTrigger,
   deleteTrigger,
   getAutomation,
   listTriggers,
+  pauseAutomation,
+  resumeAutomation,
   updateAutomation,
   updateTrigger,
 } from '@/services/automationApi';
@@ -35,16 +39,15 @@ import { getAgents, getAIModels, type AIModelItem } from '@/services/agentApi';
 import { listProjects } from '@/services/projectApi';
 import { db } from '@/lib/frappe-sdk';
 import { doctype } from '@/data/doctypes';
+import { automationStatusBadgeVariant, automationStatusToggleAction } from '@/utils/automationDisplay';
 import type {
   Automation,
   AutomationConversationMode,
-  AutomationStatus,
   AutomationTrigger as AutomationTriggerDoc,
 } from '@/types/automation.types';
 import type { AgentDoc } from '@/types/agent.types';
 import type { HufProject } from '@/services/projectApi';
 
-const AUTOMATION_STATUSES: AutomationStatus[] = ['Draft', 'Active', 'Paused', 'Error', 'Archived'];
 const CONVERSATION_MODES: AutomationConversationMode[] = ['New', 'Dedicated', 'No-UI'];
 
 let localTriggerCounter = 0;
@@ -76,14 +79,14 @@ function toTriggerRow(trigger: AutomationTriggerDoc): TriggerRow {
  * Automation Trigger's autoname is `field:trigger_name` (reqd, unique) --
  * the UI never surfaces a "trigger name" field to the user (not in this
  * track's field lists for any trigger type), so generate a stable, unique
- * one client-side. NOTE: as of this writing `automation_api.create_trigger`
+ * one client-side. NOTE: as of this writing `automation.api.create_trigger`
  * deliberately excludes `trigger_name` from the set of fields it copies out
  * of `kwargs` (see its `_TRIGGER_FIELDS` docstring -- the exclusion was
  * meant to stop *renames* going through the generic update path, but
  * `create_trigger` uses the same tuple and so also drops it on create,
  * which will make `doc.insert()` fail on the field's `reqd` constraint).
  * This is a pre-existing backend gap outside this task's file list
- * (`automation_api.py`) -- sending the value here is still correct so the
+ * (`automation/api.py`) -- sending the value here is still correct so the
  * frontend contract is right the moment that gap is closed.
  */
 function generateTriggerName(automationName: string, triggerType: string): string {
@@ -126,6 +129,8 @@ export function AutomationFormPage() {
 
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
+  const [statusActionPending, setStatusActionPending] = useState<'toggle' | 'archive' | null>(null);
+  const [activeTab, setActiveTab] = useState('general');
   const [automation, setAutomation] = useState<Automation | null>(null);
 
   // General
@@ -133,7 +138,6 @@ export function AutomationFormPage() {
   const [description, setDescription] = useState('');
   const [agent, setAgent] = useState(preselectedAgent || '');
   const [project, setProject] = useState('');
-  const [status, setStatus] = useState<AutomationStatus>('Draft');
 
   // Task
   const [instruction, setInstruction] = useState('');
@@ -186,7 +190,6 @@ export function AutomationFormPage() {
       setDescription(automationDoc.description || '');
       setAgent(automationDoc.agent);
       setProject(automationDoc.project || '');
-      setStatus(automationDoc.status);
       setInstruction(automationDoc.instruction || '');
       setModelOverride(automationDoc.model_override || '');
       setConversationMode(automationDoc.conversation_mode || 'New');
@@ -239,6 +242,40 @@ export function AutomationFormPage() {
     setTriggerRows((rows) => rows.filter((r) => r._localId !== row._localId));
   };
 
+  const handleStatusToggle = async () => {
+    if (!automation || !automationId) return;
+    const action = automationStatusToggleAction(automation.status);
+    if (!action) return;
+    setStatusActionPending('toggle');
+    try {
+      if (action.kind === 'pause') {
+        await pauseAutomation(automationId);
+      } else {
+        await resumeAutomation(automationId);
+      }
+      toast.success(`Automation ${action.kind === 'pause' ? 'paused' : 'activated'}`);
+      await loadExisting(automationId);
+    } catch {
+      // pauseAutomation/resumeAutomation already surface a toast on failure.
+    } finally {
+      setStatusActionPending(null);
+    }
+  };
+
+  const handleArchive = async () => {
+    if (!automationId) return;
+    setStatusActionPending('archive');
+    try {
+      await archiveAutomation(automationId);
+      toast.success('Automation archived');
+      await loadExisting(automationId);
+    } catch {
+      // archiveAutomation already surfaces a toast on failure.
+    } finally {
+      setStatusActionPending(null);
+    }
+  };
+
   const validate = (): string | null => {
     if (!automationName.trim()) return 'Name is required.';
     if (!agent) return 'Select an Agent.';
@@ -289,7 +326,6 @@ export function AutomationFormPage() {
           description: description.trim(),
           agent,
           project: project || undefined,
-          status,
           model_override: modelOverride || undefined,
           run_as_user: runAsUser || undefined,
           instruction: instruction.trim(),
@@ -317,6 +353,7 @@ export function AutomationFormPage() {
             disabled: fields.disabled,
             scheduled_interval: fields.scheduled_interval,
             interval_count: fields.interval_count,
+            execution_mode: fields.execution_mode,
             reference_doctype: fields.reference_doctype,
             doc_event: fields.doc_event,
             condition: fields.condition,
@@ -333,6 +370,7 @@ export function AutomationFormPage() {
             disabled: fields.disabled,
             scheduled_interval: fields.scheduled_interval,
             interval_count: fields.interval_count,
+            execution_mode: fields.execution_mode,
             reference_doctype: fields.reference_doctype,
             doc_event: fields.doc_event,
             condition: fields.condition,
@@ -373,6 +411,7 @@ export function AutomationFormPage() {
   }
 
   return (
+    <div className="h-full overflow-auto">
     <div className="mx-auto max-w-3xl space-y-6 p-6">
       <div className="flex items-center justify-between">
         <div>
@@ -383,7 +422,13 @@ export function AutomationFormPage() {
           </p>
         </div>
         <div className="flex gap-2">
-          <Button type="button" variant="outline" onClick={() => navigate(-1)}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() =>
+              navigate(agent ? `/agents/${encodeURIComponent(agent)}#triggers` : '/automations', { replace: true })
+            }
+          >
             Cancel
           </Button>
           <Button type="button" onClick={handleSave} disabled={saving}>
@@ -393,7 +438,19 @@ export function AutomationFormPage() {
         </div>
       </div>
 
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+        <TabsList className="w-full">
+          <TabsTrigger value="general">General</TabsTrigger>
+          <TabsTrigger value="task">Task</TabsTrigger>
+          <TabsTrigger value="trigger">
+            Trigger{triggerRows.length > 0 ? ` (${triggerRows.length})` : ''}
+          </TabsTrigger>
+          <TabsTrigger value="execution">Execution</TabsTrigger>
+          {!isNew && automation && <TabsTrigger value="history">History</TabsTrigger>}
+        </TabsList>
+
       {/* General */}
+      <TabsContent value="general" className="space-y-6">
       <Card>
         <CardHeader>
           <CardTitle>General</CardTitle>
@@ -439,31 +496,48 @@ export function AutomationFormPage() {
               />
             </div>
           </div>
-          {!isNew && (
+          {!isNew && automation && (
             <div className="space-y-1.5">
               <Label>Status</Label>
-              <Select onValueChange={(v) => setStatus(v as AutomationStatus)} value={status}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {AUTOMATION_STATUSES.map((s) => (
-                    <SelectItem key={s} value={s}>
-                      {s}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <p className="text-xs text-steel-soft">
-                Prefer the Automations tab&apos;s Pause/Resume actions for normal use -- this is a direct
-                override.
-              </p>
+              <div className="flex items-center gap-2">
+                <Badge variant={automationStatusBadgeVariant(automation.status)}>{automation.status}</Badge>
+                {(() => {
+                  const action = automationStatusToggleAction(automation.status);
+                  if (!action) return null;
+                  return (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleStatusToggle}
+                      disabled={statusActionPending !== null}
+                    >
+                      {statusActionPending === 'toggle' && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                      {action.label}
+                    </Button>
+                  );
+                })()}
+                {automation.status !== 'Archived' && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleArchive}
+                    disabled={statusActionPending !== null}
+                  >
+                    {statusActionPending === 'archive' && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                    Archive
+                  </Button>
+                )}
+              </div>
             </div>
           )}
         </CardContent>
       </Card>
+      </TabsContent>
 
       {/* Task */}
+      <TabsContent value="task" className="space-y-6">
       <Card>
         <CardHeader>
           <CardTitle>Task</CardTitle>
@@ -515,8 +589,10 @@ export function AutomationFormPage() {
           </div>
         </CardContent>
       </Card>
+      </TabsContent>
 
       {/* Trigger */}
+      <TabsContent value="trigger" className="space-y-6">
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0">
           <div>
@@ -551,14 +627,16 @@ export function AutomationFormPage() {
               <TriggerEditor
                 trigger={row}
                 onChange={(patch) => handleTriggerChange(row._localId, patch)}
-                permissions={{ canEdit: true }}
+                permissions={{ canEdit: true }} automationStatus={isNew ? 'Draft' : automation?.status}
               />
             </div>
           ))}
         </CardContent>
       </Card>
+      </TabsContent>
 
       {/* Execution */}
+      <TabsContent value="execution" className="space-y-6">
       <Card>
         <CardHeader>
           <CardTitle>Execution</CardTitle>
@@ -587,9 +665,11 @@ export function AutomationFormPage() {
           </div>
         </CardContent>
       </Card>
+      </TabsContent>
 
       {/* History */}
       {!isNew && automation && (
+        <TabsContent value="history" className="space-y-6">
         <Card>
           <CardHeader>
             <CardTitle>History</CardTitle>
@@ -616,7 +696,10 @@ export function AutomationFormPage() {
             </Button>
           </CardContent>
         </Card>
+        </TabsContent>
       )}
+      </Tabs>
+    </div>
     </div>
   );
 }
