@@ -5,6 +5,7 @@ import asyncio
 import unittest
 from unittest.mock import MagicMock, patch
 
+import httpx
 from litellm import BadRequestError
 
 from huf.ai.providers import litellm as prov
@@ -49,7 +50,7 @@ class TestAdaptiveThinking(unittest.TestCase):
 			message='"thinking.type.enabled" is not supported for this model. Use "thinking.type.adaptive"',
 			model="claude-x",
 			llm_provider="anthropic",
-			response=MagicMock(),
+			response=httpx.Response(400, request=httpx.Request("POST", "http://x")),
 		)
 
 	def test_retry_on_400(self):
