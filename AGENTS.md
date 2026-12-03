@@ -87,6 +87,14 @@ This keeps the source checkout clean, prevents unrelated local changes from leak
 -   Baselined files (`scripts/baselines/`) default to a growth budget of 0 (wiring allowance only); put new logic in new modules.
 -   Never raise a baseline to pass; `--update --force` needs reviewed owner approval.
 
+## Commits and PRs
+-   Author and committer are the contributor's own configured git identity (for this team the project owner uses `Safwan Erooth <esafwan@gmail.com>`). Never use agent or bot identities.
+-   No `Co-Authored-By` trailers, no "Generated with" footers, and no mention of AI assistants or the tooling that wrote a change in commit messages, PR titles or bodies, code comments, or docs. Product references to model providers inside the app are fine.
+-   Before pushing, check both are clean for the base you branched from:
+    -   `git log --format=%B <base>..HEAD | rg -i 'claude|anthropic|co-authored|generated with'` prints nothing.
+    -   `git log --format='%an <%ae>' <base>..HEAD | sort -u` shows only the intended identity.
+-   Fix forward; do not rewrite shared history.
+
 ## UI Verification Before Merge (agents)
 -   A UI-touching change (nodes, panels, forms, settings, list views) is not merge-ready on unit tests alone. Run it on a live bench in a real browser and check: every new backend field is reachable in the UI, defaults and labels are right, no placeholder or scaffold values are active, save and reload persists, status states render, and the console is clean.
 -   Record what you checked (screenshots or a short report) in the PR. If your environment has a UI-verification skill (for example `visual-bench-verify`), use it; otherwise do the same checks by hand. The skill is optional, the checks are not.

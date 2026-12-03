@@ -550,6 +550,7 @@ Test files are located in:
 
 ### General
 22. **Docker Dev**: Use `docker/` for quick evaluation; use Frappe bench for full development
+23. **Commits and PRs**: Use your own configured git identity, no agent or bot identities, no `Co-Authored-By` trailers, no "Generated with" footers, and no mention of AI assistants or tooling in commits, PRs, code comments or docs. Run the pre-push checks in the "Commits and PRs" section of `AGENTS.md`.
 
 ## Related Documentation
 
