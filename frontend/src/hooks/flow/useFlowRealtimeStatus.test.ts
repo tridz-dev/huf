@@ -40,6 +40,21 @@ describe('useFlowRealtimeStatus', () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
+  it('replaces the listener when the selected flow changes', () => {
+    const setFlow = vi.fn();
+    const refresh = vi.fn();
+    const { rerender } = renderHook(({ id }) => useFlowRealtimeStatus(id, setFlow, refresh), {
+      initialProps: { id: 'flow-a' },
+    });
+    rerender({ id: 'flow-b' });
+    emit('flow_node_start', { flow_id: 'flow-a', node_id: 'node-1' });
+    expect(setFlow).not.toHaveBeenCalled();
+
+    emit('flow_node_start', { flow_id: 'flow-b', node_id: 'node-1' });
+    expect(setFlow).toHaveBeenCalledOnce();
+    expect(setFlow.mock.calls[0][0](makeFlow('flow-b')).nodes[0].data.status).toBe('running');
+  });
+
   it('applies matching events and refreshes after matching completion', () => {
     const setFlow = vi.fn<Dispatch<SetStateAction<Flow | null>>>();
     const refresh = vi.fn();
