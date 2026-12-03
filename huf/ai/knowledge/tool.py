@@ -3,6 +3,8 @@
 import json
 from typing import Optional
 
+import frappe
+
 from huf.ai.knowledge.citations.prompt import CITE_INSTRUCTION, NO_COVERAGE, passage_label
 from huf.ai.gateways.safety import CITATION_RULE, untrusted_preamble, wrap_untrusted
 from .citations import MAX_PERSISTED, reserve_citations
