@@ -80,6 +80,13 @@ class TestClassification(unittest.TestCase):
 				self.assertEqual(redact_text(original), expected)
 				self.assertEqual(redact_text(expected), expected)
 
+	def test_redacts_an_incomplete_authorization_value(self):
+		for ending in ("", "\nStatus: 401", "\\"):
+			with self.subTest(ending=ending):
+				error = ProviderError.from_http(401, '{"Authorization": "Dummy synthetic material' + ending, "Demo")
+				self.assertNotIn("synthetic material", error.log_message)
+				self.assertIn("[redacted]", error.log_message)
+
 	def test_provider_error_keeps_only_sanitized_header_detail(self):
 		error = ProviderError.from_http(401, "Authorization: Bearer synthetic-placeholder\nStatus: 401", "Demo")
 		self.assertEqual(error.kind, "auth")

@@ -36,7 +36,7 @@ PUBLIC_MESSAGES = {
 
 _AUTHORIZATION_MAPPING = re.compile(
 	r"""(?i)(?P<label>(?P<key_quote>["'])authorization(?P=key_quote)\s*:\s*)"""
-	r"""(?P<quote>["'])(?:\\[^\r\n]|(?!(?P=quote))[^\\\r\n])*(?P=quote)"""
+	r"""(?P<quote>["'])(?:\\[^\r\n]|(?!(?P=quote))[^\\\r\n])*(?:(?P=quote)|\\?(?=\r?\n|\Z))"""
 )
 _AUTHORIZATION_LINE = re.compile(r"(?i)((?<![\w-])authorization[ \t]*[:=][ \t]*)[^\r\n]*")
 
