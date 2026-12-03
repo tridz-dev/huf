@@ -314,46 +314,6 @@ class TestExternalKeys:
 		keys = [e["external_key"] for e in ctx.entries]
 		assert keys == ["upload-name://notes.pdf", "upload-name://notes.pdf"]
 
-	def test_same_client_filename_survives_storage_rename(self):
-		bulk_sources, ctx = _scan_ctx()
-		for stored in ("notes77ab12.txt", "notes77ab12c34def.txt"):
-			doc = types.SimpleNamespace(
-				name=stored, file_name=stored, file_size=3, is_private=1,
-				file_url=f"/private/{stored}", get_content=lambda: b"abc",
-			)
-			bulk_sources.scan_file_doc(ctx, doc, client_filename="notes77ab12.txt")
-		assert [entry["external_key"] for entry in ctx.entries] == ["upload-name://notes77ab12.txt"] * 2
-		assert [entry["client_filename"] for entry in ctx.entries] == ["notes77ab12.txt"] * 2
-
-	def test_long_upload_keys_adopt_only_exact_legacy_filename(self):
-		from huf.ai.knowledge.ingestion import upload_identity
-
-		bulk_sources, ctx = _scan_ctx()
-		filename = "x" * 242 + "a.txt"
-		other_name = "x" * 242 + "b.txt"
-		for logical_name in (filename, other_name):
-			doc = types.SimpleNamespace(
-				name="FILE-1", file_name="stored.txt", file_size=3, is_private=1,
-				file_url="/private/stored.txt", get_content=lambda: b"abc",
-			)
-			bulk_sources.scan_file_doc(ctx, doc, client_filename=logical_name)
-		first, second = [entry["external_key"] for entry in ctx.entries]
-		assert first != second and len(first) <= 255
-		prior_key = upload_identity.upload_key(filename, "FILE-1")
-		assert prior_key == upload_identity.upload_key(other_name, "FILE-1")
-		fake = MagicMock()
-		fake.db.get_value.return_value = types.SimpleNamespace(name="INPUT-1", file_name=filename)
-		fake.get_all.return_value = []
-		with patch.object(upload_identity, "frappe", fake):
-			assert upload_identity.adopt_legacy_row("KS", second, "FILE-1", other_name) is None
-			fake.db.set_value.assert_not_called()
-			assert upload_identity.adopt_legacy_row("KS", first, "FILE-1", filename) == "INPUT-1"
-		fake.db.get_value.assert_called_with(
-			"Knowledge Input", {"knowledge_source": "KS", "external_key": prior_key},
-			["name", "file_name"], as_dict=True,
-		)
-		fake.db.set_value.assert_called_once_with("Knowledge Input", "INPUT-1", "external_key", first, update_modified=False)
-
 	def test_zip_keys_use_file_docname_and_nest(self, tmp_path):
 		bulk_sources, ctx = _scan_ctx()
 		inner = io.BytesIO()
@@ -588,13 +548,6 @@ class TestStartImportValidation:
 		fake.db.exists.side_effect = lambda dt, *a: "ING-9" if dt == "Knowledge Ingestion" else True
 		with pytest.raises(_Throw):
 			mod.start_import("KS-1", "S3", {"bucket": "b"})
-
-	def test_upload_refs_keep_legacy_shape_and_check_file_permissions(self, api):
-		mod, fake = api
-		config = {"files": ["F1", {"file": "F2", "client_filename": "notes.txt"}]}
-		assert mod.validate_config("Upload", config) == config
-		mod._check_ref_permissions("Upload", config)
-		assert [call.kwargs["doc"] for call in fake.has_permission.call_args_list] == ["F1", "F2"]
 
 	def test_happy_path_acks_scanning_and_enqueues(self, api):
 		mod, fake = api

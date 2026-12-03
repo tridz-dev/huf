@@ -342,7 +342,7 @@ export interface ImportOptions {
 }
 
 export type ImportConfig =
-  | { files: Array<string | { file: string; client_filename: string }> }
+  | { files: string[] }
   | { file: string }
   | { path: string }
   | { bucket: string; prefix: string }

@@ -12,7 +12,7 @@ import frappe
 from huf.ai.knowledge.backends import get_backend
 from huf.ai.knowledge.bulk_materialize import materialize
 from huf.ai.knowledge.indexer import _build_backend_config
-from huf.ai.knowledge.sources.scanners import ScanContext, load_limits, scan_upload
+from huf.ai.knowledge.ingestion import upload_identity
 
 
 def _sha(text):
@@ -22,9 +22,7 @@ def _sha(text):
 class TestUploadReupload(unittest.TestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
-		self.name = f"rag-up-{frappe.generate_hash(length=12)}"
-		self.filename = f"{self.name}.txt"
-		self.files = []
+		self.name = f"rag-up-{frappe.generate_hash(length=6)}"
 		self.src = frappe.get_doc(
 			{"doctype": "Knowledge Source", "source_name": self.name, "knowledge_type": "sqlite_fts",
 			 "scope": "Site", "storage_mode": "Frappe File"}
@@ -39,20 +37,17 @@ class TestUploadReupload(unittest.TestCase):
 		for dt in ("Knowledge Input", "Knowledge Ingestion"):
 			frappe.db.delete(dt, {"knowledge_source": self.name})
 		frappe.db.delete("Knowledge Source", {"name": self.name})
-		for name in self.files:
-			frappe.delete_doc("File", name, ignore_permissions=True)
 		frappe.db.commit()
 
-	def _entry(self, content):
-		doc = frappe.get_doc(
-			{"doctype": "File", "file_name": self.filename, "content": content, "is_private": 1}
+	def _file(self, content):
+		return frappe.get_doc(
+			{"doctype": "File", "file_name": "notes.txt", "content": content, "is_private": 1}
 		).insert(ignore_permissions=True)
-		self.files.append(doc.name)
-		ctx = ScanContext(self.ing.name, self.name, load_limits(frappe.conf))
-		scan_upload(ctx, {"files": [{"file": doc.name, "client_filename": self.filename}]})
-		(entry,) = ctx.entries
-		self.assertNotIn("skip_reason", entry)
-		return entry
+
+	def _entry(self, content):
+		f = self._file(content)
+		return {"file": f.name, "file_url": f.file_url,
+			"external_key": upload_identity.upload_key("notes.txt", f.name), "checksum": _sha(content)}
 
 	def _backend(self):
 		src = frappe.get_doc("Knowledge Source", self.name)
@@ -110,14 +105,38 @@ class TestUploadReupload(unittest.TestCase):
 		legacy = dict(e, external_key=f"upload://{e['file']}")
 		materialize(self.ing.name, [legacy])
 		(row,) = self._inputs()
-		frappe.db.set_value("Knowledge Input", row.name, {"file_name": self.filename, "status": "Indexed"})
+		frappe.db.set_value("Knowledge Input", row.name, {"file_name": "notes.txt", "status": "Indexed"})
 		self._index(row.name, "old body")
-		replacement = self._entry("new body")
-		self.assertNotEqual(e["file_url"], replacement["file_url"])
-		materialize(self.ing.name, [replacement])
+		materialize(self.ing.name, [self._entry("new body")])
 		rows = self._inputs()
 		self.assertEqual(len(rows), 1)
-		self.assertEqual(rows[0].name, row.name)
-		self.assertEqual(frappe.db.get_value("Knowledge Input", row.name, "external_key"), f"upload-name://{self.filename}")
-		self.assertEqual(frappe.db.get_value("Knowledge Input", row.name, "file"), replacement["file_url"])
+		self.assertEqual(frappe.db.get_value("Knowledge Input", row.name, "external_key"), "upload-name://notes.txt")
 		self.assertFalse(self._backend().search("old"))
+
+	def test_legacy_row_is_adopted_when_frappe_renamed_the_new_file(self):
+		# A second same-named file with other content is stored by Frappe as
+		# notes<hash>.txt; identity must still be the uploaded name.
+		first = self._entry("v1 body")
+		materialize(self.ing.name, [dict(first, external_key=f"upload://{first['file']}")])
+		(row,) = self._inputs()
+		frappe.db.set_value("Knowledge Input", row.name, {"file_name": "notes.txt", "status": "Indexed"})
+		f2 = frappe.get_doc(
+			{"doctype": "File", "file_name": "notes.txt", "content": "v2 body", "is_private": 1}
+		).insert(ignore_permissions=True)
+		name = upload_identity.original_file_name(f2.file_name, f2.content_hash)
+		self.assertEqual(name, "notes.txt")
+		self.assertEqual(
+			upload_identity.adopt_legacy_row(self.name, upload_identity.upload_key(name, f2.name), f2.name),
+			row.name,
+		)
+
+
+class TestOriginalFileName(unittest.TestCase):
+	def test_strips_collision_suffix_matching_content_hash(self):
+		self.assertEqual(upload_identity.original_file_name("notes1f37ea.txt", "x" * 10 + "1f37ea"), "notes.txt")
+
+	def test_keeps_names_without_matching_suffix(self):
+		self.assertEqual(upload_identity.original_file_name("notes1f37ea.txt", "a" * 16), "notes1f37ea.txt")
+		self.assertEqual(upload_identity.original_file_name("notes.txt", "a" * 16), "notes.txt")
+		self.assertEqual(upload_identity.original_file_name("notes.txt", None), "notes.txt")
+		self.assertIsNone(upload_identity.original_file_name(None, "abc123"))
