@@ -504,7 +504,6 @@ describe('action cards (src/data/actions.ts)', () => {
   it('has a contract mapping for every card and no Execute Code card', () => {
     const ids = actionOptions.map((a) => a.id);
     expect(ids).not.toContain('code');
-    expect(ids).not.toContain('parallel');
     // End is a real palette card but serializes to `output`, not a canvas action config.
     expect(ids.filter((id) => id !== 'end').sort()).toEqual(Object.keys(ACTION_CARD_CONTRACT).sort());
   });

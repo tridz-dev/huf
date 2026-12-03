@@ -15,6 +15,9 @@ import { useAttachableSources } from '@/components/agent/knowledge/useAttachable
 import { isAttachable } from '@/components/agent/knowledge/sourceHealth';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { getHubReadiness, HubReadiness } from '@/services/hubApi';
+import type { ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
+import { getRunToolResults, getStreamingToolResults } from '@/components/hub/runToolResults';
+import { describeSendFailure, hubMessagesFromRows, type HubMessage } from '@/components/hub/hubTurn';
 import { getConversationMessages } from '@/services/chatApi';
 import { sendMessage, streamingAvailable } from '@/services/streamChatApi';
 import {
@@ -23,7 +26,7 @@ import {
   SCENERY_IMAGE_URL,
 } from '@/lib/personalization';
 
-interface Message { role: 'user' | 'assistant'; content: string; _key?: string; }
+type Message = HubMessage;
 
 interface StarterPrompt {
   label: string;
@@ -89,6 +92,11 @@ export default function HubSimplePage() {
 
   const [hasProvider, setHasProvider] = useState<boolean | null>(null);
   const [readiness, setReadiness] = useState<HubReadiness | null>(null);
+  // Resolves once readiness is known, so a message sent before that waits instead of claiming no provider.
+  const readinessLoad = useRef<Promise<boolean> | null>(null);
+  const streamingKey = useRef<string | null>(null);
+  const seenRun = useRef<{ runId: string | null }>({ runId: null });
+  const [confirmations, setConfirmations] = useState<Record<string, ToolConfirmation>>({});
   const [conversationId, setConversationId] = useState<string | undefined>(undefined);
   const [isStreaming, setIsStreaming] = useState(false);
   const [scenery, setScenery] = useState(false);
@@ -121,14 +129,35 @@ export default function HubSimplePage() {
 
   // Check hub readiness on mount
   useEffect(() => {
-    getHubReadiness().then(result => {
+    readinessLoad.current = getHubReadiness().then(result => {
       setReadiness(result);
       setHasProvider(result.ready);
-    }).catch(() => setHasProvider(false));
+      return result.ready;
+    }).catch(() => {
+      setHasProvider(false);
+      return false;
+    });
   }, []);
 
+  // While a turn streams, surface its saved tool results (an approval card must show before the run ends).
+  useEffect(() => {
+    if (!isStreaming) return;
+    let stopped = false;
+    const poll = async () => {
+      const key = streamingKey.current;
+      const toolResults = key ? await getStreamingToolResults(seenRun.current).catch(() => []) : [];
+      if (stopped || !toolResults.length) return;
+      setMessages(prev => prev.map((m) => (
+        m._key === key && (m.toolResults?.length ?? 0) !== toolResults.length ? { ...m, toolResults } : m
+      )));
+    };
+    const timer = setInterval(poll, 2000);
+    return () => { stopped = true; clearInterval(timer); };
+  }, [isStreaming]);
+
   const sendToAgent = async (msg: string) => {
-    if (!hasProvider) {
+    const ready = hasProvider ?? await (readinessLoad.current ?? Promise.resolve(false));
+    if (!ready) {
       setTimeout(() => {
         setMessages(prev => [...prev, { role: 'assistant', content: '__NO_PROVIDER__' }]);
       }, 300);
@@ -138,6 +167,8 @@ export default function HubSimplePage() {
     // Optimistically insert empty assistant message — same pattern as ChatInput
     const assistantKey = `assistant-${Date.now()}`;
     setMessages(prev => [...prev, { role: 'assistant', content: '', _key: assistantKey }]);
+    streamingKey.current = assistantKey;
+    seenRun.current = { runId: null };
     setIsStreaming(true);
 
     const updateAssistantContent = (content: string) => {
@@ -163,8 +194,13 @@ export default function HubSimplePage() {
         message.run?.conversation_id ?? message.conversation_id ?? '';
       if (!useStream) updateAssistantContent(responseText);
       setConversationId(newConvId || undefined);
-    } catch {
-      updateAssistantContent("Hub Orchestrator agent is not configured yet. Go to Agents to set one up.");
+      const runId = (message as { agent_run_id?: string; run?: { agent_run_id?: string } }).run?.agent_run_id
+        ?? (message as { agent_run_id?: string }).agent_run_id;
+      // Flow-builder results (diff, validation, approval) arrive as saved tool results, not in the reply text.
+      const toolResults = runId ? await getRunToolResults(runId).catch(() => []) : [];
+      if (toolResults.length) setMessages(prev => prev.map((m) => (m._key === assistantKey ? { ...m, toolResults } : m)));
+    } catch (error) {
+      updateAssistantContent(describeSendFailure(error, readiness));
     } finally {
       setIsStreaming(false);
     }
@@ -243,12 +279,7 @@ export default function HubSimplePage() {
   // Resume a previous Hub Orchestrator conversation picked from HubRecentChats
   const handleLoadConversation = async (id: string) => {
     const res = await getConversationMessages({ conversation: id, limit: 100 });
-    const loaded: Message[] = (res?.data ?? []).map(m => ({
-      role: m.isAgent ? 'assistant' : 'user',
-      content: m.content,
-      _key: m.id,
-    }));
-    setMessages(loaded);
+    setMessages(hubMessagesFromRows(res?.data ?? []));
     setConversationId(id);
   };
 
@@ -269,7 +300,7 @@ export default function HubSimplePage() {
       )}
       {/* Main Content — sidebar, header and user avatar are provided by
           UnifiedLayout/AppSidebar so the Hub matches the rest of the app. */}
-      <main className="relative z-10 flex-1 flex flex-col h-full overflow-hidden">
+      <div className="relative z-10 flex-1 flex flex-col h-full overflow-hidden">
         {/* Chat toolbar — new chat / resume a recent conversation */}
         <div className="absolute top-3 left-4 z-10 flex items-center gap-1">
           <SidebarTrigger className="text-steel hover:text-ink" />
@@ -372,11 +403,14 @@ export default function HubSimplePage() {
                 onSendText={sendText}
                 isStreaming={isStreaming}
                 remediation={readiness?.remediation}
+                confirmations={confirmations}
+                onConfirmationUpdated={(c) => setConfirmations((prev) => ({ ...prev, [c.id]: c }))}
+                onConfirmationDecided={() => { if (conversationId) void handleLoadConversation(conversationId); }}
               />
             </motion.div>
           )}
         </AnimatePresence>
-      </main>
+      </div>
     </div>
   );
 }

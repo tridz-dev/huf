@@ -8,7 +8,7 @@ from frappe import _
 from frappe.utils import now_datetime
 
 from .backends import get_backend
-from .chunkers.sentence import chunk_text
+from .ingestion.source_stats import update_source_stats
 from .ingestion import direct as direct_ingestion
 from .ingestion.ocr import apply_ocr_fallback, has_text
 from .pages import chunk_metadata
@@ -26,7 +26,7 @@ def _build_backend_config(source) -> dict:
 		"chunk_overlap": source.chunk_overlap,
 	}
 
-	if source.knowledge_type in ("sqlite_vec", "sqlite_hybrid", "chroma", "pgvector", "redis", "zvec", "weaviate", "faiss", "pinecone"):
+	if source.knowledge_type in ("sqlite_vec", "sqlite_hybrid", "chroma", "pgvector", "redis", "zvec", "weaviate", "faiss", "pinecone", "qdrant", "elasticsearch", "opensearch"):
 
 		config["embedding_model"] = source.embedding_model
 		config["vector_dimension"] = source.vector_dimension
@@ -108,37 +108,24 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 				source.save(ignore_permissions=True)
 				frappe.db.commit()
 
-			# Extract text
-			extracted = _extract_text(doc)
+			# Malware scan BEFORE any extractor touches the file
+			quarantined = _scan_before_extract(doc)
+			if quarantined:
+				# Do not leave the source stuck in "Indexing" after a quarantine.
+				if source.status != "Rebuilding":
+					source.status = "Ready"
+					source.save(ignore_permissions=True)
+					from .hooks import recompute_source_status
 
-			# Chunk text
-			# A blank extraction (scanned PDF, empty page) must index nothing: the splitter
-			# would otherwise return one whitespace chunk and the input would read "Ready".
-			chunks = (
-				chunk_text(
-					text=extracted.text,
-					chunk_size=source.chunk_size or 512,
-					chunk_overlap=source.chunk_overlap or 50,
-				)
-				if has_text(extracted.text)
-				else []
-			)
+					recompute_source_status(source.name)
+					frappe.db.commit()
+				return quarantined
 
-			# Prepare chunk data
-			chunk_data = []
-			for chunk in chunks:
-				chunk_data.append(
-					{
-						"input_id": doc.name,
-						"input_type": doc.input_type,
-						"source_title": (doc.get("title") or "").strip() or extracted.title or doc.file_name,
-						"chunk_index": chunk.chunk_index,
-						"text": chunk.text,
-						"char_start": chunk.char_start,
-						"char_end": chunk.char_end,
-						"metadata": chunk_metadata(extracted.metadata, chunk.char_start, chunk.char_end),
-					}
-				)
+			# Run the ingestion pipeline (extract -> preprocess -> chunk -> enrich).
+			# With no configured stages this is the legacy extract + chunk flow.
+			pdoc, config_hash = _run_ingestion_pipeline(doc, source)
+			extracted = pdoc  # exposes .character_count like the old ExtractedText
+			chunk_data = _build_chunk_data(doc, pdoc)
 
 			# Initialize backend and add chunks
 			backend_class = get_backend(source.knowledge_type)
@@ -150,6 +137,7 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 
 			# Add new chunks
 			chunks_added = backend.add_chunks(chunk_data)
+			_write_parents(source, doc, pdoc)
 
 			# Update input status
 			doc.status = "Indexed"
@@ -157,6 +145,8 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 			doc.character_count = extracted.character_count
 			doc.processed_at = now_datetime()
 			doc.error_message = None
+			doc.pipeline_config_hash = config_hash
+			doc.stage_trace = json.dumps(pdoc.trace)
 			doc.save(ignore_permissions=True)
 
 			# Update source stats
@@ -189,6 +179,8 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 		doc.reload()
 		doc.status = "Error"
 		doc.error_message = str(e)[:500]
+		if getattr(e, "trace", None):
+			doc.stage_trace = json.dumps(e.trace)
 		doc.save(ignore_permissions=True)
 
 		source.reload()
@@ -260,6 +252,9 @@ def rebuild_knowledge_index(knowledge_source: str) -> dict:
 			backend = backend_class()
 			backend.initialize(source.name, _build_backend_config(source))
 			backend.clear()
+			from .parent_store import delete_parents_for_source
+
+			delete_parents_for_source(source.name)
 
 			# Reset all input statuses
 			frappe.db.sql(
@@ -317,6 +312,144 @@ def rebuild_knowledge_index(knowledge_source: str) -> dict:
 		}
 
 
+def _run_ingestion_pipeline(doc, source):
+	"""Execute the source's configured stages. Returns ``(PipelineDoc, config_hash)``."""
+	from .pipeline.base import PipelineChunk, StageContext
+	from .pipeline.runner import chunking_signature, compute_pipeline_hash, resolve_stages, run_pipeline
+
+	chunk_size = source.chunk_size or 512
+	chunk_overlap = source.chunk_overlap or 50
+	specs = resolve_stages(getattr(source, "pipeline_stages", None))
+	ctx = StageContext(source=source, input_doc=doc, chunk_size=chunk_size, chunk_overlap=chunk_overlap)
+
+	def default_extract(pdoc):
+		extracted = _extract_text(doc)
+		pdoc.text = extracted.text
+		pdoc.title = extracted.title
+		pdoc.metadata = extracted.metadata
+		pdoc.character_count = extracted.character_count
+
+	def default_chunk(pdoc):
+		# A blank extraction (scanned PDF, empty page) must index nothing: the splitter
+		# would otherwise return one whitespace chunk and the input would read "Ready".
+		if not has_text(pdoc.text):
+			return
+		from .chunkers.registry import chunker_key_for_source, get_chunker
+		from .pipeline.base import PipelineChunk
+
+		key = chunker_key_for_source(source)
+		out = get_chunker(key).chunk(
+			pdoc.text,
+			chunk_size=chunk_size,
+			chunk_overlap=chunk_overlap,
+			parent_size=getattr(source, "parent_chunk_size", None) or 2048,
+			child_size=getattr(source, "child_chunk_size", None) or 512,
+			child_overlap=0,
+			scope=doc.name,
+		)
+		pdoc.parents = out.parents
+		for c in out.chunks:
+			pdoc.chunks.append(
+				PipelineChunk(c.text, c.chunk_index, c.char_start, c.char_end, dict(c.metadata))
+			)
+
+	pdoc = run_pipeline(specs, ctx, default_extract, default_chunk)
+	return pdoc, compute_pipeline_hash(specs, chunk_size, chunk_overlap, chunking_signature(source))
+
+
+def _write_parents(source, doc, pdoc) -> None:
+	from . import parent_store
+
+	if pdoc.parents:
+		offsets = (pdoc.metadata or {}).get("page_offsets")
+		rows = parent_store.parent_rows(pdoc.parents, offsets)
+		parent_store.write_parents(source.name, doc.name, rows)
+	else:
+		# Sentence strategy (or strategy switched back): leave no stale parents.
+		parent_store.delete_parents_for_input(doc.name)
+
+
+def _input_metadata(doc) -> dict:
+	"""Per-input business metadata (``metadata_json``) as a dict; invalid values are ignored."""
+	from .metadata_schema import RESERVED_KEYS
+
+	raw = doc.get("metadata_json")
+	if not raw:
+		return {}
+	try:
+		data = json.loads(raw) if isinstance(raw, str) else raw
+	except ValueError:
+		return {}
+	if not isinstance(data, dict):
+		return {}
+	return {k: v for k, v in data.items() if str(k).lower() not in RESERVED_KEYS}
+
+
+def _build_chunk_data(doc, pdoc) -> list[dict]:
+	title = (doc.get("title") or "").strip() or pdoc.title or doc.file_name
+	input_meta = _input_metadata(doc)
+	chunk_data = []
+	for chunk in pdoc.chunks:
+		metadata = chunk_metadata(pdoc.metadata, chunk.char_start, chunk.char_end)
+		if chunk.metadata:
+			metadata = {**(metadata or {}), **chunk.metadata}
+		if input_meta:
+			# Business metadata wins over extracted values; reserved keys are
+			# rejected at validation so it cannot clobber page/offset fields.
+			metadata = {**(metadata or {}), **input_meta}
+		chunk_data.append(
+			{
+				"input_id": doc.name,
+				"input_type": doc.input_type,
+				"source_title": title,
+				"chunk_index": chunk.chunk_index,
+				"text": chunk.text,
+				"char_start": chunk.char_start,
+				"char_end": chunk.char_end,
+				"metadata": metadata,
+			}
+		)
+	return chunk_data
+
+
+def _scan_before_extract(doc) -> dict | None:
+	"""ClamAV gate for File inputs. Returns a result dict when the input was
+	quarantined, raises when blocked (fail-closed), None to continue."""
+	if doc.input_type != "File":
+		return None
+	from .security import malware
+
+	cfg = malware.get_config()
+	if not cfg["enabled"]:
+		return None
+	file_doc = frappe.get_doc("File", {"file_url": doc.file})
+	verdict, result = malware.check_file(file_doc.get_full_path(), cfg)
+	doc.scanned_at = now_datetime()
+	if verdict == "quarantine":
+		doc.scan_status = "Suspicious"
+		doc.scan_signature = (result.signature or "")[:140]
+		doc.status = "Skipped"
+		doc.skip_reason = "Quarantined"
+		doc.error_message = None
+		doc.save(ignore_permissions=True)
+		frappe.db.commit()
+		frappe.log_error(
+			title="Knowledge Input quarantined",
+			message=f"{doc.name}: signature {result.signature}",
+		)
+		return {"status": "quarantined", "signature": result.signature}
+	if verdict == "block":
+		doc.scan_status = "Scan Error"
+		doc.save(ignore_permissions=True)
+		frappe.db.commit()
+		raise frappe.ValidationError(
+			_("Malware scan unavailable and fail mode is closed: {0}").format(result.error or "scanner error")
+		)
+	doc.scan_status = "Clean" if result.status == "clean" else "Scan Error"
+	doc.save(ignore_permissions=True)
+	return None
+
+
 def _extract_text(doc) -> ExtractedText:
 	"""Extract text from a Knowledge Input document."""
 	if doc.input_type == "Text":
@@ -343,15 +476,3 @@ def _extract_text(doc) -> ExtractedText:
 	
 	else:
 		frappe.throw(_("Unsupported input type: {0}").format(doc.input_type))
-
-
-def update_source_stats(source, backend):
-	"""Update knowledge source statistics from backend."""
-	try:
-		stats = backend.get_stats()
-		source.total_chunks = stats.get("chunk_count", 0)
-		source.total_inputs = stats.get("input_count", 0)
-		source.index_size_bytes = stats.get("size_bytes", 0)
-		source.save(ignore_permissions=True)
-	except Exception as e:
-		frappe.logger().warning(f"Failed to update knowledge source stats: {e!s}")

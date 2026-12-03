@@ -62,7 +62,7 @@ export function IngestionPanel({ ingestion, onRetry, retrying }: { ingestion: Ov
                 <th className="py-1.5 pr-2 font-normal">Document</th>
                 <th className="py-1.5 pr-2 font-normal">Source</th>
                 <th className="py-1.5 pr-2 font-normal">Status</th>
-                <th />
+                <th className="w-0 p-0"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>

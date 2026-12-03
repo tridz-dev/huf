@@ -85,6 +85,8 @@ class RunBudget:
 
     def is_deadline_exceeded(self) -> bool:
         """Check if wall-clock deadline has passed."""
+        if self.deadline_at is None:  # legacy run rows carry no deadline
+            return False
         return datetime.now() > self.deadline_at
 
     def check_deadline(self):
@@ -170,6 +172,9 @@ class RunBudget:
         deadline_at = run_doc.get("budget_deadline_at")
         if isinstance(deadline_at, str):
             deadline_at = get_datetime(deadline_at)
+        if not deadline_at:
+            # Rows created before the budget fields existed (e.g. after an upgrade) have NULL here.
+            deadline_at = datetime.now() + timedelta(seconds=900)
 
         ancestry = run_doc.get("budget_ancestry")
         if isinstance(ancestry, str):

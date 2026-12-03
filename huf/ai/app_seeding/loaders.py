@@ -69,8 +69,11 @@ def _snapshot_security(doc) -> dict:
     return snap
 
 
-def _enforce_only_tighten(doc, before: dict, data: dict) -> list:
-    """Restore the stricter of existing/seed for security fields. Returns warning strings."""
+def _enforce_only_tighten(doc, before: dict, data: dict, strict: bool = False) -> list:
+    """Restore the stricter of existing/seed for security fields. Returns warning strings.
+
+    ``strict`` (declarative plugins, T08-PR11): any loosening attempt raises instead of warning.
+    """
     warnings = []
     label = f"{doc.doctype} {doc.name}"
     for k, tight in _TIGHT_CHECKS.items():
@@ -96,13 +99,32 @@ def _enforce_only_tighten(doc, before: dict, data: dict) -> list:
             warnings.append(f"{label}: ignored seed additions to {k} {sorted(set(seeded) - set(existing))}")
         if final != seeded:
             doc.set(k, [{"role": r} for r in final] if is_table else ", ".join(final))
+    if strict and warnings:
+        from huf.ai.plugins.boundary import BoundaryViolation
+
+        raise BoundaryViolation("Declarative plugin update rejected: " + "; ".join(warnings))
     for w in warnings:
         frappe.logger("huf").warning("[app_seeding] %s", w)
     return warnings
 
 
-def _apply_seed_preserving_edits(doc, data: dict) -> list:
-    """Apply seed values; returns warnings about ignored security-loosening changes."""
+def _apply_seed_preserving_edits(doc, data: dict, trust: str | None = None) -> list:
+    """Apply seed values; returns warnings about ignored security-loosening changes.
+
+    ``trust`` is the owning plugin's trust level. For ``Declarative`` the payload is checked
+    against the restricted boundary, write tools are forced to confirmation, and any attempt
+    to loosen a security field raises ``BoundaryViolation``.
+    """
+    from huf.ai.plugins import boundary
+
+    if trust is None:
+        trust = boundary.plugin_trust(boundary.plugin_id_from_tag(data.get("source_app")))
+    strict = boundary.is_declarative(trust)
+    if strict and doc.doctype == "Agent Tool Function":
+        data = {**boundary.harden_tool_data(data, trust), "source_app": data.get("source_app"),
+                "source_file": data.get("source_file")}
+    elif strict and (issues := boundary.tool_data_violations(data)):
+        raise boundary.BoundaryViolation("; ".join(issues))
     before = _snapshot_security(doc)
     new = _seed_values(data)
     try:
@@ -117,7 +139,7 @@ def _apply_seed_preserving_edits(doc, data: dict) -> list:
         doc.set(key, data[key])
     doc.source_app = data.get("source_app")
     doc.source_file = data.get("source_file")
-    warnings = _enforce_only_tighten(doc, before, data)
+    warnings = _enforce_only_tighten(doc, before, data, strict=strict)
     doc.seed_snapshot = json.dumps(new)
     return warnings
 
@@ -217,6 +239,20 @@ def _validate_link_refs(doctype: str, data: dict) -> list:
     return missing
 
 
+def _harden_new_seed(doctype: str, data: dict) -> dict:
+    """First insert of a record owned by a declarative plugin passes the same boundary checks."""
+    from huf.ai.plugins import boundary
+
+    trust = boundary.plugin_trust(boundary.plugin_id_from_tag(data.get("source_app")))
+    if not boundary.is_declarative(trust):
+        return data
+    if doctype == "Agent Tool Function":
+        return boundary.harden_tool_data(data, trust)
+    if issues := boundary.tool_data_violations(data):
+        raise boundary.BoundaryViolation("; ".join(issues))
+    return data
+
+
 def _upsert_doc(doctype: str, key_field: str, data: dict, source_app: str, source_file: str) -> tuple:
     """
     Generic upsert for a seed document.
@@ -247,6 +283,7 @@ def _upsert_doc(doctype: str, key_field: str, data: dict, source_app: str, sourc
             doc.save(ignore_permissions=True)
         else:
             data["doctype"] = doctype
+            data = _harden_new_seed(doctype, data)
             doc = frappe.get_doc(data)
             if tracks:
                 doc.seed_snapshot = json.dumps(_seed_values(data))
@@ -274,7 +311,7 @@ VALID_TYPES = [
     "Cancel Document", "Get Amended Document", "Custom Function", "App Provided",
     "Attach File to Document", "Get Report Result", "Get Value", "Set Value",
     "GET", "POST", "Run Agent", "Client Side Tool", "Get Conversation Data",
-    "Set Conversation Data", "Load Conversation Data", "Perplexity Search"
+    "Set Conversation Data", "Load Conversation Data", "Perplexity Search", "HTTP Operation",
 ]
 
 def upsert_tool(data: dict, source_app: str, source_file: str) -> tuple:
@@ -284,6 +321,11 @@ def upsert_tool(data: dict, source_app: str, source_file: str) -> tuple:
     if is_otp_tool_path(data.get("function_path")):
         return False, "OTP functions cannot be seeded as agent tools"
     if data.get("types") not in VALID_TYPES:
+        from huf.ai.plugins import boundary
+
+        if boundary.is_declarative(boundary.plugin_trust(boundary.plugin_id_from_tag(source_app))):
+            # Coercing to App Provided would hand a declarative plugin a code path.
+            return False, f"Tool type '{data.get('types')}' is not allowed in a declarative plugin"
         data["types"] = "App Provided"
         
     # Agent Tool Function.tool_type is mandatory; external apps rarely know the category taxonomy.

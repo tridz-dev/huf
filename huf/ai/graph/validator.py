@@ -79,6 +79,7 @@ from typing import Any
 from huf.ai.graph import transforms
 from huf.ai.graph.expressions import ExpressionError, parse_expression
 from huf.ai.graph.validation import step_checks
+from huf.ai.graph.validation.parallel_checks import check_parallel_mode, check_parallel_nodes
 from huf.ai.graph.checks.flow_step_checks import _check_app_trigger_on_error, _check_split_weights
 from huf.ai.graph.validation.result import GraphValidationError, ValidationError, ValidationResult
 from huf.ai.graph.validation.schema_stage import (  # noqa: F401 -- re-exported: other modules import these from here
@@ -136,16 +137,20 @@ FLOW_ONLY_NODE_TYPES: frozenset[str] = frozenset(
 		"doc.create",
 		"code.run",
 		"wait", "stop", "doc.get", "doc.update", "flow.call", "member.set", "send.message", "split",
-		"knowledge.search", "handoff",
+		"knowledge.search", "handoff", "llm.extract",
 	}
 ) | {"trigger.gateway", "trigger.whatsapp", "trigger.telegram"}  # chat triggers: huf/ai/flow/gateways
 
-# ``parallel`` is a Procedure-only node: Flow has no concurrent branches.
+# ``parallel`` is not in the static Flow set: a Flow may use it only while ``Agent Settings.flow_parallel_enabled`` is
+# on (T05-PR2), which :func:`get_flow_node_types` adds at validation time. Flag off, every Flow behaves as before.
 FLOW_NODE_TYPES: frozenset[str] = (PROCEDURE_NODE_TYPES - {"parallel"}) | FLOW_ONLY_NODE_TYPES
 
 def get_flow_node_types() -> frozenset[str]:
 	"""Built-in Flow step types plus those installed apps register through the ``huf_flow_nodes`` hook."""
-	return FLOW_NODE_TYPES | step_checks.registered_node_types()
+	types = FLOW_NODE_TYPES | step_checks.registered_node_types()
+	from huf.ai.flow.parallel.safety import parallel_enabled
+
+	return types | {"parallel"} if parallel_enabled() else types
 
 
 # Policy ceilings for contract.limits (requirement 6: "within policy", not merely "present").
@@ -235,6 +240,8 @@ def validate_graph(
 	errors.extend(_check_reachability(graph, nodes_by_id))
 	errors.extend(_check_app_trigger_on_error(nodes))
 	errors.extend(_check_acyclic(graph, nodes_by_id))
+	errors.extend(check_parallel_nodes(nodes, nodes_by_id))
+	errors.extend(check_parallel_mode(nodes, nodes_by_id, profile))
 	errors.extend(step_checks.check_tool_ids_literal(nodes))
 	errors.extend(step_checks.check_app_node_validators(nodes, profile))
 	errors.extend(_check_transform_ops(nodes))

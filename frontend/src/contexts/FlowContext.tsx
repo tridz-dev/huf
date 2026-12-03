@@ -66,7 +66,7 @@ interface FlowContextType {
   redoLabel?: string;
   saveFlow: () => Promise<void>;
   /** Publish or unpublish a flow; the active flow and the list pick up the new status. */
-  setFlowPublished: (flowId: string, published: boolean) => Promise<void>;
+  setFlowPublished: (flowId: string, published: boolean, note?: string) => Promise<void>;
   refreshFlows: () => Promise<void>;
 }
 
@@ -235,8 +235,8 @@ export function FlowProvider({ children }: { children: ReactNode }) {
     }
   }, [activeFlowId, refreshFlows]);
 
-  const setFlowPublished = useCallback(async (flowId: string, published: boolean) => {
-    await flowService.setPublished(flowId, published);
+  const setFlowPublished = useCallback(async (flowId: string, published: boolean, note?: string) => {
+    await flowService.setPublished(flowId, published, note);
     const cached = flowService.getCachedFlow(flowId);
     if (cached && flowId === activeFlowRef.current?.id) {
       setActiveFlowState(prev => (prev ? { ...prev, status: cached.status } : prev));
