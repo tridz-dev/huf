@@ -11,14 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { RuntimeDisabledBanner } from '@/components/decision/RuntimeDisabledBanner';
 import { PageFrame } from '@/layouts/PageFrame';
 import { ProviderModelTabs } from '@/components/settings/ProviderModelTabs';
 import { FilterBar, GridView, EmptyState, ItemCard } from '@/components/dashboard';
@@ -38,11 +31,12 @@ import {
   setupDeployment,
   type DecisionDeployment,
   type SetupCatalogEntry,
-} from '@/services/decisionApi';
+} from '@/services/decision/decisionApi';
 import { getProviders } from '@/services/providerApi';
 import type { AIProvider } from '@/types/agent.types';
 import { call } from '@/lib/frappe-sdk';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
+import { AddDeploymentDialog } from '@/components/decision/AddDeploymentDialog';
 import { useSaveShortcut } from '@/hooks/useSaveShortcut';
 
 /** One card per deployment, carrying the Decision Model it serves. */
@@ -57,8 +51,6 @@ function healthOf(d: DecisionDeployment): Health {
   if (d.health_status) return 'unhealthy';
   return 'unknown';
 }
-
-const catalogKey = (e: SetupCatalogEntry) => `${e.provider_brand}::${e.model_name}`;
 
 export function DecisionModelsPage() {
   const navigate = useNavigate();
@@ -81,8 +73,6 @@ export function DecisionModelsPage() {
   const [addOpen, setAddOpen] = useState(false);
   const [catalog, setCatalog] = useState<SetupCatalogEntry[]>([]);
   const [providers, setProviders] = useState<AIProvider[]>([]);
-  const [addEntryKey, setAddEntryKey] = useState('');
-  const [addProvider, setAddProvider] = useState('');
   const [adding, setAdding] = useState(false);
 
   const loadRows = async () => {
@@ -218,25 +208,18 @@ export function DecisionModelsPage() {
   // ---- add dialog --------------------------------------------------------
 
   function openAdd() {
-    setAddEntryKey('');
-    setAddProvider('');
     setAddOpen(true);
     getSetupCatalog().then(setCatalog);
   }
 
-  const addEntry = catalog.find((e) => catalogKey(e) === addEntryKey) || null;
-  const brandProviders = addEntry
-    ? providers.filter((p) => p.provider_brand === addEntry.provider_brand)
-    : [];
-
-  const handleAdd = async () => {
-    if (!addEntry || !addProvider) {
+  const handleAdd = async (entry: SetupCatalogEntry, provider: string) => {
+    if (!provider) {
       toast.error('Choose a model and a provider');
       return;
     }
     setAdding(true);
     try {
-      const result = await setupDeployment(addProvider, addEntry.model_name);
+      const result = await setupDeployment(provider, entry.model_name);
       if (result.probe.status === 'success') {
         toast.success(`Deployment added and enabled (${result.probe.latency_ms}ms)`);
       } else {
@@ -253,11 +236,11 @@ export function DecisionModelsPage() {
     }
   };
 
-  const goToProviders = () => {
+  const goToProviders = (entry: SetupCatalogEntry | null, provider: string) => {
     setAddOpen(false);
-    if (addProvider) {
-      navigate(`/providers?configure=${encodeURIComponent(addProvider)}`);
-    } else if (addEntry?.provider_brand === 'openrouter') {
+    if (provider) {
+      navigate(`/providers?configure=${encodeURIComponent(provider)}`);
+    } else if (entry?.provider_brand === 'openrouter') {
       navigate('/providers?starter=openrouter');
     } else {
       navigate('/providers');
@@ -305,6 +288,7 @@ export function DecisionModelsPage() {
         />
       }
     >
+      <RuntimeDisabledBanner />
       <ProviderModelTabs />
       <GridView
         items={filtered}
@@ -478,101 +462,15 @@ export function DecisionModelsPage() {
       </Dialog>
 
       {/* Add a new deployment from the catalog */}
-      <Dialog open={addOpen} onOpenChange={(open) => !adding && setAddOpen(open)}>
-        <DialogContent className="sm:max-w-[520px] max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Add deployment</DialogTitle>
-            <DialogDescription>
-              Connect a catalog decision model through one of your providers. A connection test runs
-              on create; the deployment is enabled only if it passes.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="add_entry">
-                Model <span className="text-destructive">*</span>
-              </Label>
-              <Select
-                value={addEntryKey}
-                onValueChange={(v) => {
-                  setAddEntryKey(v);
-                  const entry = catalog.find((e) => catalogKey(e) === v);
-                  const match = entry ? providers.filter((p) => p.provider_brand === entry.provider_brand) : [];
-                  setAddProvider(match.length === 1 ? match[0].name : '');
-                }}
-              >
-                <SelectTrigger id="add_entry">
-                  <SelectValue placeholder={catalog.length ? 'Select a model' : 'Loading catalog...'} />
-                </SelectTrigger>
-                <SelectContent>
-                  {catalog.map((e) => (
-                    <SelectItem key={catalogKey(e)} value={catalogKey(e)}>
-                      {e.model_name} · {e.provider_brand}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {addEntry && (
-                <p className="text-xs text-steel-soft">
-                  {addEntry.canonical_model} ({addEntry.model_family}, {addEntry.model_class}) ·{' '}
-                  {addEntry.wire_protocol} · {addEntry.endpoint_path}
-                </p>
-              )}
-            </div>
-
-            {addEntry && (
-              <div className="space-y-2">
-                <Label htmlFor="add_provider">
-                  Provider <span className="text-destructive">*</span>
-                </Label>
-                {brandProviders.length > 0 ? (
-                  <Select value={addProvider} onValueChange={setAddProvider}>
-                    <SelectTrigger id="add_provider">
-                      <SelectValue placeholder="Select a provider" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {brandProviders.map((p) => (
-                        <SelectItem key={p.name} value={p.name}>
-                          {p.provider_name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : (
-                  <p className="text-sm text-steel">
-                    No {addEntry.provider_brand} provider is set up yet.
-                  </p>
-                )}
-                <p className="text-xs text-steel-soft">
-                  {addEntry.provider_ready
-                    ? 'Providers and API keys are managed on the Providers page.'
-                    : `A ${addEntry.provider_brand} provider needs an API key before this can connect.`}{' '}
-                  <button type="button" className="underline hover:text-ink" onClick={goToProviders}>
-                    {brandProviders.length > 0 ? 'Manage provider' : 'Set up provider'}
-                  </button>
-                </p>
-              </div>
-            )}
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setAddOpen(false)} disabled={adding}>
-              Cancel
-            </Button>
-            <Button onClick={handleAdd} disabled={adding || !addEntry || !addProvider}>
-              {adding ? (
-                <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Adding...
-                </>
-              ) : (
-                'Add & test'
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <AddDeploymentDialog
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        adding={adding}
+        catalog={catalog}
+        providers={providers}
+        onAdd={handleAdd}
+        onManageProviders={goToProviders}
+      />
     </PageFrame>
   );
 }

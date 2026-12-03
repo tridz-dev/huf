@@ -19,6 +19,7 @@ import { getAgentRunStatusVariant } from '@/utils/status';
 import { getRunContextMetrics } from '@/services/runContextMetricsApi';
 import type { RunContextMetricsResponse } from '@/types/runContextMetrics.types';
 import { ContextBar } from '@/components/ui/context-bar';
+import { DecisionCostRows } from '@/components/decision/DecisionCostParts';
 import { RunDecisionsSection } from '@/components/decision/RunDecisionsSection';
 import { ColumnDef, flexRender, getCoreRowModel, getSortedRowModel, SortingState, useReactTable } from '@tanstack/react-table';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -41,10 +42,6 @@ interface AgentRunDetail extends AgentRunDoc {
   round_count?: number | null;
   execution_mode?: 'sync' | 'stream' | null;
   provider_path?: 'litellm' | 'legacy_fallback' | null;
-  decision_call_count?: number | null;
-  decision_input_tokens?: number | null;
-  decision_output_tokens?: number | null;
-  decision_cost?: number | null;
 }
 
 async function fetchAgentRunDetail(name: string): Promise<AgentRunDetail | null> {
@@ -328,7 +325,7 @@ function AgentRunDetailPage() {
           <div className="flex flex-wrap items-center gap-3 pb-4">
             <h2 className="text-[17px] font-[600] text-ink">{isFlowStep ? 'Flow step run' : 'Agent run'}</h2>
             <Badge variant={getAgentRunStatusVariant(run.status)}>{status}</Badge>
-            <span className="text-[13px] text-steel" data-testid="agent-run-source">
+            <span className="text-ui-text text-steel" data-testid="agent-run-source">
               {isFlowStep ? flowLabel || 'Flow step' : run.agent || 'Unknown agent'}
             </span>
           </div>
@@ -411,22 +408,7 @@ function AgentRunDetailPage() {
                 value={typeof run.cost === 'number' ? `$${run.cost.toFixed(6)}` : 'Not available'}
               />
               <DefinitionRow label="Cost source" value={run.cost_source || 'Not available'} />
-              {typeof run.decision_cost === 'number' && run.decision_cost > 0 && (
-                <>
-                  <DefinitionRow
-                    label="Decision input"
-                    value={typeof run.decision_input_tokens === 'number' ? run.decision_input_tokens.toLocaleString() : '0'}
-                  />
-                  <DefinitionRow
-                    label="Decision output"
-                    value={typeof run.decision_output_tokens === 'number' ? run.decision_output_tokens.toLocaleString() : '0'}
-                  />
-                  <DefinitionRow
-                    label="Decision cost"
-                    value={`$${run.decision_cost.toFixed(6)}`}
-                  />
-                </>
-              )}
+              <DecisionCostRows run={run} />
             </DefinitionColumn>
           </div>
         </div>

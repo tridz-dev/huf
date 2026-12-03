@@ -1,4 +1,5 @@
 import { PageFrame } from '@/layouts/PageFrame';
+import { RuntimeDisabledBanner } from '@/components/decision/RuntimeDisabledBanner';
 import { DecisionCallsList } from '@/components/executions/DecisionCallsList';
 import { ExecutionsTabsBar } from '@/components/executions/ExecutionsTabsBar';
 
@@ -6,6 +7,7 @@ import { ExecutionsTabsBar } from '@/components/executions/ExecutionsTabsBar';
 export function ExecutionsDecisionsTab() {
   return (
     <PageFrame title="Executions" tabs={<ExecutionsTabsBar active="decisions" />}>
+      <RuntimeDisabledBanner />
       <DecisionCallsList />
     </PageFrame>
   );

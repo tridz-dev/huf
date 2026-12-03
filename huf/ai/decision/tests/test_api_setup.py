@@ -161,7 +161,7 @@ class TestSetupDeployment(FrappeTestCase):
 		if hasattr(cls, "_prev_kill_switch"):
 			frappe.db.set_single_value("Agent Settings", "decision_runtime_enabled", cls._prev_kill_switch)
 
-	@mock.patch("huf.ai.decision.api.test_deployment")
+	@mock.patch("huf.ai.decision.api.setup.test_deployment")
 	def test_setup_deployment_uses_chosen_catalog_entry(self, mock_probe):
 		"""Picking OpenRouter produces an OpenRouter deployment, not the OpenCode Zen one."""
 		frappe.set_user(self.admin_user)

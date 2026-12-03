@@ -26,7 +26,7 @@ class DecisionPolicy(Document):
 		this policy by name. If found, raises an exception with the list of
 		references, preventing deletion.
 		"""
-		from huf.ai.decision.policy_references import get_policy_references
+		from huf.ai.decision.ops.policy_references import get_policy_references
 
 		# Check if this policy is referenced by any active Flow Definitions
 		references = get_policy_references(self.name)
@@ -75,7 +75,7 @@ class DecisionPolicy(Document):
 		Returns:
 			List of dicts with flow_id, flow_name, node_id, node_label, flow_def_name
 		"""
-		from huf.ai.decision.policy_references import get_policy_references
+		from huf.ai.decision.ops.policy_references import get_policy_references
 
 		# Permission check: user must have read permission on this policy
 		if not frappe.has_permission("Decision Policy", "read", self.name):

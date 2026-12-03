@@ -374,3 +374,11 @@ export async function testDeployment(deployment: string): Promise<TestDeployment
     throw error;
   }
 }
+
+/** Decision totals a run record carries once decisions were made during it. */
+export interface DecisionTotals {
+  decision_call_count?: number | null;
+  decision_input_tokens?: number | null;
+  decision_output_tokens?: number | null;
+  decision_cost?: number | null;
+}

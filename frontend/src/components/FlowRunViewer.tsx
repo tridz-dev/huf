@@ -28,6 +28,7 @@ import { RunStatusBanner } from './flow/run/RunStatusBanner';
 import { RunWaitingCard } from './flow/run/RunWaitingCard';
 import { RunDetailsFold } from './flow/run/RunDetailsFold';
 import { RunInputBlocks } from './flow/run/RunInputBlocks';
+import type { DecisionTotals } from '@/services/decision/decisionApi';
 import { RunDecisionsSection } from './decision/RunDecisionsSection';
 import { RunError } from './flow/run/RunError';
 import { plainRunError } from '@/lib/flow-run/story/runErrors';
@@ -234,7 +235,7 @@ export function FlowRunViewer({ runId, onClose, onBack }: FlowRunViewerProps) {
 
                         <RunStatusBanner run={run} canManage={canManage} onStop={handleStop} onCancel={handleCancel} onContinue={handleContinueNow} onCopyResumeLink={handleCopyResumeLink} />
 
-                        {typeof run.decision_call_count === 'number' && run.decision_call_count > 0 && (
+                        {((run as DecisionTotals).decision_call_count ?? 0) > 0 && (
                             <RunDecisionsSection flowRunName={run.flow_run_id} />
                         )}
 

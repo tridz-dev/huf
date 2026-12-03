@@ -166,10 +166,6 @@ export interface FlowRunDetail extends RunStoryFields {
     /** UTC ISO strings. */
     started_at: string | null;
     completed_at: string | null;
-    decision_call_count?: number | null;
-    decision_input_tokens?: number | null;
-    decision_output_tokens?: number | null;
-    decision_cost?: number | null;
     stale: boolean;
     can_mark_failed: boolean;
     stale_after_minutes: number;

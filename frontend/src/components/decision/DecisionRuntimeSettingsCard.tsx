@@ -4,7 +4,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
-import { FormControl, FormDescription, FormItem, FormLabel } from '@/components/ui/form';
+import { Label } from '@/components/ui/label';
+import { HelperText } from '@/components/decision/HelperText';
 import { getAgentSettings, updateAgentSettings, type AgentSettingsDoc } from '@/services/agentSettingsApi';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import { toast } from '@/lib/toast';
@@ -45,28 +46,27 @@ export function DecisionRuntimeSettingsCard() {
         <CardDescription>Turn on policy-based decisions for this site and set how many test calls may run.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
-        <FormItem className="flex flex-row items-center justify-between rounded-md border p-4">
+        <div className="flex flex-row items-center justify-between rounded-md border p-4">
           <div className="space-y-0.5 pr-4 flex-1">
-            <FormLabel className="text-base">Decision Runtime enabled</FormLabel>
-            <FormDescription>
+            <Label htmlFor="decision-runtime-enabled" className="text-base">Decision Runtime enabled</Label>
+            <HelperText>
               When off, decision policies are skipped and no decision calls are made. Flows follow their uncertain path.
-            </FormDescription>
+            </HelperText>
           </div>
-          <FormControl>
-            <Switch
+          <Switch
+            id="decision-runtime-enabled"
               checked={settings?.decision_runtime_enabled === 1}
               disabled={!settings}
               onCheckedChange={(checked) =>
                 setSettings((current) => (current ? { ...current, decision_runtime_enabled: checked ? 1 : 0 } : current))
               }
             />
-          </FormControl>
-        </FormItem>
+        </div>
 
-        <FormItem>
-          <FormLabel>Shadow calls per minute</FormLabel>
-          <FormControl>
+        <div className="space-y-1.5">
+          <Label htmlFor="decision-shadow-rate">Shadow calls per minute</Label>
             <Input
+              id="decision-shadow-rate"
               type="number"
               placeholder={String(DEFAULT_SHADOW_RATE)}
               value={settings?.decision_shadow_rate_per_minute || DEFAULT_SHADOW_RATE}
@@ -79,11 +79,10 @@ export function DecisionRuntimeSettingsCard() {
                 )
               }
             />
-          </FormControl>
-          <FormDescription>
+          <HelperText>
             The most test calls allowed per minute across the site. Test calls show a policy's effect without changing live results.
-          </FormDescription>
-        </FormItem>
+          </HelperText>
+        </div>
 
         <div className="flex justify-end">
           <Button onClick={handleSave} disabled={saving || !settings}>

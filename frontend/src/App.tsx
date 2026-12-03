@@ -118,7 +118,7 @@ const AgentSettingsPage = lazy(() => import('./pages/AgentSettingsPage'));
 const GeneralSettingsPage = lazy(() => import('./pages/GeneralSettingsPage'));
 const DeveloperSettingsPage = lazy(() => import('./pages/DeveloperSettingsPage'));
 const DecisionModelsPage = lazy(() =>
-  import('./pages/DecisionModelsPage').then((m) => ({ default: m.DecisionModelsPage }))
+  import('./pages/decision/DecisionModelsPage').then((m) => ({ default: m.DecisionModelsPage }))
 );
 const DecisionPoliciesPage = lazy(() => import('./pages/decision/DecisionPoliciesPage'));
 const DecisionPolicyEditor = lazy(() => import('./pages/decision/DecisionPolicyEditor'));
