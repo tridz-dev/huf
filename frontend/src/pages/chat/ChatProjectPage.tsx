@@ -5,6 +5,7 @@ import { ChatShellFrame } from '@/components/chat/rail/ChatShellFrame';
 import { ProjectHeader } from '@/components/chat/projects/ProjectHeader';
 import { EmptyState } from '@/components/dashboard/views/EmptyState';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Button } from '@/components/ui/button';
 import { getProject, type HufProject } from '@/services/projectApi';
 import { useChatList } from '@/components/chat/useChatList';
 import { cn } from '@/lib/utils';
@@ -16,25 +17,30 @@ export default function ChatProjectPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const navigate = useNavigate();
 
-  const [project, setProject] = useState<HufProject | null>(null);
-  const [projectLoading, setProjectLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
+  const [projectResult, setProjectResult] = useState<
+    { projectId: string; attempt: number; project: HufProject | null } | undefined
+  >();
+  const currentResult = projectResult?.projectId === projectId && projectResult?.attempt === attempt
+    ? projectResult
+    : undefined;
 
   useEffect(() => {
     let cancelled = false;
     if (!projectId) return;
 
-    setProjectLoading(true);
-    getProject(projectId).then((result) => {
-      if (!cancelled) {
-        setProject(result ?? null);
-        setProjectLoading(false);
-      }
-    });
+    const finish = (project: HufProject | null) => {
+      if (!cancelled) setProjectResult({ projectId, attempt, project });
+    };
+    void getProject(projectId).then(
+      (project) => finish(project ?? null),
+      () => finish(null),
+    );
 
     return () => {
       cancelled = true;
     };
-  }, [projectId]);
+  }, [projectId, attempt]);
 
   const { chats, initialLoading, loadingMore, hasMore, error, sentinelRef } = useChatList({
     project: projectId,
@@ -47,7 +53,16 @@ export default function ChatProjectPage() {
   return (
     <ChatShellFrame>
       <div className="flex h-full w-full flex-col overflow-hidden">
-        <ProjectHeader project={project} loading={projectLoading} onNewChat={handleNewChat} />
+        {currentResult?.project === null ? (
+          <div className="flex items-center gap-3 border-b border-line px-6 py-5">
+            <p role="alert" className="text-[13px] text-destructive">Could not load project.</p>
+            <Button variant="outline" size="sm" onClick={() => setAttempt((value) => value + 1)}>
+              Retry
+            </Button>
+          </div>
+        ) : (
+          <ProjectHeader project={currentResult?.project ?? null} loading={!currentResult} onNewChat={handleNewChat} />
+        )}
 
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="px-6 py-4 text-[11px] font-medium tracking-wide text-steel-soft">
