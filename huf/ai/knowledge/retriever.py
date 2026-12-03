@@ -145,16 +145,19 @@ def run_search(
 		t0 = time.monotonic()
 		try:
 			source = frappe.get_doc("Knowledge Source", source_name)
-			flagged = search_health.is_search_flagged(source)
-			if source.status != "Ready" and not flagged:
-				info["skipped"] = "not_ready"
-				continue
 			if source.disabled:
 				info["skipped"] = "disabled"
 				continue
 			if not ignore_permissions and not frappe.has_permission("Knowledge Source", "read", source_name):
 				info["skipped"] = "permission"
 				continue
+			flagged = search_health.is_search_flagged(source)
+			partial_inputs = []
+			if source.status != "Ready" and (not flagged or source.knowledge_type == "sqlite_fts"):
+				partial_inputs = search_health.partial_sqlite_input_ids(source)
+				if not partial_inputs:
+					info["skipped"] = "not_ready"
+					continue
 
 			info["knowledge_type"] = source.knowledge_type
 			info["mode_applied"], info["mode_note"] = resolve_mode(source.knowledge_type, _per_source(mode, source_name))
@@ -165,7 +168,10 @@ def run_search(
 			info["metric"] = config.get("zvec_metric_type") if source.knowledge_type == "zvec" else None
 			labels = _input_labels(source_name) if document_filter else {}
 
-			results = backend.search(query, top_k=fetch_k, filters=filters)
+			if partial_inputs:
+				results = backend.search_indexed_inputs(query, partial_inputs, top_k=fetch_k, filters=filters)
+			else:
+				results = backend.search(query, top_k=fetch_k, filters=filters)
 			apply_normalization(results, score_kind_for(source.knowledge_type, config, backend_class))
 			t_mode = resolve_threshold_mode(
 				_per_source(threshold_mode, source_name) or getattr(source, "score_threshold_mode", None)
@@ -207,7 +213,10 @@ def run_search(
 						"mode": t_mode,
 					}
 			kept_by_source[source_name] = collapse_question_hits(rows)
-			search_health.record_success(source_name, flagged)
+			clear_search_error = flagged and not (
+				partial_inputs and search_health.has_unsettled_inputs(source_name)
+			)
+			search_health.record_success(source_name, clear_search_error)
 			if expand_parents_enabled(getattr(source, "chunking_strategy", None), expand_overrides.get(source_name)):
 				expandable.add(source_name)
 		except (frappe.DoesNotExistError, frappe.ValidationError):

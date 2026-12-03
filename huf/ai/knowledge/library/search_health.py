@@ -24,6 +24,25 @@ def is_search_flagged(source) -> bool:
 	return source.status == "Error" and (source.get("error_message") or "") in SEARCH_REASONS
 
 
+def partial_sqlite_input_ids(source) -> list[str]:
+	"""Restrict incremental SQLite FTS searches to successfully indexed inputs."""
+	if source.status not in ("Error", "Indexing") or source.get("knowledge_type") != "sqlite_fts":
+		return []
+	return frappe.get_all(
+		"Knowledge Input",
+		filters={"knowledge_source": source.name, "status": "Indexed", "chunks_created": (">", 0)},
+		pluck="name",
+	)
+
+
+def has_unsettled_inputs(source_name: str) -> bool:
+	"""A successful search must not clear an overlapping ingestion failure."""
+	return bool(frappe.db.exists(
+		"Knowledge Input",
+		{"knowledge_source": source_name, "status": ("in", ("Error", "Pending", "Processing"))},
+	))
+
+
 def record_failure(source: str, reason: str | None = None) -> bool:
 	"""Count a failed search; mark the source Error after FAIL_LIMIT within WINDOW_SECONDS, or at once for a rejected key.
 
