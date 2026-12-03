@@ -21,6 +21,7 @@ from huf.ai.handlers.crud import *
 from huf.ai.handlers.crud import _sanitize_for_doctype
 from huf.ai.handlers.media import *
 from huf.ai.handlers.media import _resolve_tts_config
+from huf.ai.desktop.run_pin import pin_run_identity as _pin_run_identity
 from huf.ai.tools.invocation import (
     CLIENT_SIDE_TOOL_FUNCTION_PATH,
     CLIENT_SIDE_TOOL_TYPE,
@@ -32,20 +33,14 @@ from huf.ai.tools.invocation import (
     check_tool_permission as _check_tool_permission,
 )
 from huf.ai.tools.registry import PermissionAwareToolRegistry
+from huf.ai.tools.support.run_context import _frappe_run_context_dict, _pin_code_execution_identity
+from huf.ai.memory.subject import MEMORY_TOOL_TYPES, pin_memory_run_context
+from huf.ai.tools.support.guest_guard import guest_scope_error
+from huf.ai.tools import http_operation
 from huf.ai.tools.types import _GUEST_DOCTYPE_PINNED_TYPES, _GUEST_REPORT_PINNED_TYPES
 from huf.ai.tools.perplexity import handle_perplexity_search
 
 logger = frappe.logger("huf")
-
-
-def _frappe_run_context_dict(ctx) -> dict:
-    """Huf run context may be a dict or an Agents SDK ToolContext wrapping that dict."""
-    if ctx is None:
-        return {}
-    if isinstance(ctx, dict):
-        return ctx
-    inner = getattr(ctx, "context", None)
-    return inner if isinstance(inner, dict) else {}
 
 
 def _merge_run_context(args_dict: dict, ctx) -> dict:
@@ -86,49 +81,6 @@ def _merge_run_context(args_dict: dict, ctx) -> dict:
         # Overwrite: the model must not choose the id that scopes idempotency and audit linkage.
         args_dict["call_id"] = tool_call_id
 
-    return args_dict
-
-
-def _pin_code_execution_identity(args_dict: dict, ctx) -> dict:
-    """Overwrite ``conversation`` / ``agent_run`` (run_python's audit linkage) from the run
-    context, discarding model-supplied values for them and for the ``*_id`` aliases."""
-    huf_ctx = _frappe_run_context_dict(ctx)
-    for key in ("conversation", "agent_run", "conversation_id", "agent_run_id"):
-        args_dict.pop(key, None)
-    if huf_ctx.get("conversation_id"):
-        args_dict["conversation"] = huf_ctx["conversation_id"]
-        args_dict["conversation_id"] = huf_ctx["conversation_id"]
-    if huf_ctx.get("agent_run_id"):
-        args_dict["agent_run"] = huf_ctx["agent_run_id"]
-        args_dict["agent_run_id"] = huf_ctx["agent_run_id"]
-    return args_dict
-
-
-def _pin_run_identity(args_dict: dict, ctx, nonce: str = None) -> dict:
-    """Overwrite (never default) the run identity args from the server-side run context.
-
-    Used by tools that must not trust the model for who/what run they act on
-    (Desktop Workspace tools): ``agent_run_id`` and ``conversation_id`` come only from
-    the run context, and ``call_id`` is derived deterministically from the run and the
-    SDK ``tool_call_id`` so a redelivered or retried call dedupes. Anything the model
-    sent for these keys is discarded.
-    """
-    from huf.ai.desktop.executor import derive_call_id
-
-    huf_ctx = _frappe_run_context_dict(ctx)
-    for key in ("agent_run_id", "conversation_id"):
-        args_dict.pop(key, None)
-        if huf_ctx.get(key):
-            args_dict[key] = huf_ctx[key]
-    args_dict.pop("call_id", None)
-    args_dict.pop("_dx_pin", None)  # minted below by the caller, never taken from the model
-    tool_call_id = getattr(ctx, "tool_call_id", None)
-    if tool_call_id and args_dict.get("agent_run_id"):
-        args_dict["call_id"] = derive_call_id(args_dict["agent_run_id"], tool_call_id, nonce)
-    # The exact LLM-issued id, sent on its own so the desktop can join its feed to the chat row.
-    args_dict.pop("tool_call_id", None)
-    if tool_call_id and isinstance(tool_call_id, str):
-        args_dict["tool_call_id"] = tool_call_id[:256]
     return args_dict
 
 
@@ -620,10 +572,10 @@ def create_agent_tools(agent, model_name: str = None, desktop_ctx: dict | None =
                     try:
                         params = json.loads(function_doc.params)
                     except json.JSONDecodeError as e:
-                        frappe.logger("huf").debug(
-                            f"Error parsing params for {function_doc.name}: {e!s}"
-                        )
+                        frappe.logger("huf").debug(f"Error parsing params for {function_doc.name}: {e!s}")
 
+                if function_doc.types == "HTTP Operation":
+                    params = http_operation.tool_input_schema(function_doc)
                 if "additionalProperties" in params:
                     del params["additionalProperties"]
 
@@ -639,6 +591,9 @@ def create_agent_tools(agent, model_name: str = None, desktop_ctx: dict | None =
                 _tool_doc_dict["agent_doc"] = agent
                 extra_args = build_extra_args(_tool_doc_dict)
                 extra_args.pop("tool_name", None)
+                if function_path == "huf.ai.tools.docker_execution.handle_action":
+                    # Trusted: lets the docker tool resolve the agent's isolation tier.
+                    extra_args["agent_doc"] = agent
 
                 # Client Side Tool calls block (waiting on the browser to report a
                 # result via submit_client_tool_result); run them off the event loop.
@@ -659,16 +614,16 @@ def create_agent_tools(agent, model_name: str = None, desktop_ctx: dict | None =
                     tool_type=function_doc.types,
                     allowed_for_guest=bool(function_doc.allowed_for_guest),
                     blocking=is_blocking,
-                    requires_confirmation=bool(getattr(function_doc, "requires_confirmation", 0)),
+                    requires_confirmation=bool(
+                        getattr(function_doc, "requires_confirmation", 0) or getattr(function_doc, "is_outbound", 0)
+                    ),
                 )
 
                 if tool:
                     tools.append(tool)
 
         except (frappe.DoesNotExistError, frappe.ValidationError, ValueError, KeyError, AttributeError) as e:
-            frappe.logger("huf").debug(
-                f"Error processing function {function_doc.name}: {e!s}"
-            )
+            frappe.logger("huf").debug(f"Error processing function {function_doc.name}: {e!s}")
 
     if desktop_attached_docs:
         tools.extend(_build_desktop_tools(desktop_attached_docs, desktop_ctx, agent=agent))
@@ -710,13 +665,9 @@ def create_agent_tools(agent, model_name: str = None, desktop_ctx: dict | None =
         from huf.ai.skills.loader import load_all_skill_tools
         skill_tools = load_all_skill_tools(agent, frappe.session.user)
         if skill_tools:
-            # Skill-attached tools must not bypass the desktop ctx gate.
-            from huf.ai.tools._registry import DESKTOP_DYNAMIC_TOOL_PREFIXES, DESKTOP_TOOL_NAMES
-            tools.extend(
-                t for t in skill_tools
-                if getattr(t, "name", "") not in DESKTOP_TOOL_NAMES
-                and not str(getattr(t, "name", "")).startswith(DESKTOP_DYNAMIC_TOOL_PREFIXES)
-            )
+            # Skill-attached tools must not bypass the desktop ctx gate or duplicate names.
+            from huf.ai.skills.tool_merge import merge_skill_tools
+            merge_skill_tools(tools, skill_tools)
     except Exception as e:
         frappe.log_error(
             title="Skill Tool Loading Error",
@@ -948,6 +899,9 @@ def create_function_tool(
                     # whatever the model sent for it is discarded.
                     _pin_code_execution_identity(args_dict, ctx)
 
+                if tool_type in MEMORY_TOOL_TYPES:
+                    pin_memory_run_context(args_dict, ctx)  # the model cannot pick conversation/run/agent
+
                 if pin_run_context:
                     # N8: only this path can mint the token the Desktop handlers require, so
                     # flows / procedures / direct API calls cannot reach them.
@@ -960,7 +914,17 @@ def create_function_tool(
                     )
 
                 args_dict.pop("ignore_permissions", None)
-                if (_gate := tool_gate(name, args_dict, _frappe_run_context_dict(ctx), requires_confirmation)) is not None:
+                from huf.ai.tools.registry import assert_tool_role
+
+                _tool_docname = frappe.db.get_value("Agent Tool Function", {"tool_name": name}, "name")
+                if _tool_docname:
+                    try:
+                        assert_tool_role(frappe.get_cached_doc("Agent Tool Function", _tool_docname))
+                    except frappe.PermissionError as e:
+                        return json.dumps({"error": str(e), "denied": True})
+
+                _gate_ctx = {**_frappe_run_context_dict(ctx), "tool_call_id": getattr(ctx, "tool_call_id", None)}
+                if (_gate := tool_gate(name, args_dict, _gate_ctx, requires_confirmation)) is not None:
                     return _gate  # gateway tool policy / confirm gate
 
                 if allowed_for_guest and frappe.session.user == "Guest":
@@ -980,6 +944,8 @@ def create_function_tool(
                             ),
                             "denied": True,
                         })
+                    if scope_error := guest_scope_error(tool_type, _extra_args, args_dict):
+                        return json.dumps({"error": scope_error, "denied": True})
                     args_dict["ignore_permissions"] = True
 
                     # Override report_name with reference_report if pinned for guest.
@@ -988,7 +954,7 @@ def create_function_tool(
                     if _extra_args.get("reference_report"):
                         args_dict["report_name"] = _extra_args["reference_report"]
 
-                if _function.__name__ in ["handle_get_request", "handle_post_request"]:
+                if _function.__name__ in ["handle_get_request", "handle_post_request", "invoke_http_operation"]:
                     args_dict["tool_name"] = name
 
                 sig = inspect.signature(_function)
@@ -1037,6 +1003,15 @@ def create_function_tool(
                     f"Error in on_invoke_tool for tool '{name}': {e!s}\n{frappe.get_traceback()}"
                 )
                 return json.dumps({"error": str(e)})
+
+        _inner_invoke_tool = on_invoke_tool
+
+        async def on_invoke_tool(ctx=None, args_json: str = None) -> str:
+            # Mark agent tool execution so credential-taking tools can refuse plaintext secrets.
+            from huf.ai.secrets import agent_tool_context
+
+            with agent_tool_context():
+                return await _inner_invoke_tool(ctx, args_json)
 
         safe_name = re.sub(r'[^a-zA-Z0-9_-]', '_', (name or ""))
         if len(safe_name) > 128:

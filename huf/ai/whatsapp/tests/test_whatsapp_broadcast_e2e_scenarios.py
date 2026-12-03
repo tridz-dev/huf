@@ -106,6 +106,9 @@ def _user(email: str, roles: tuple[str, ...] = ()) -> None:
 
 
 def setUpModule() -> None:
+	if not bridge.is_available():
+		# The scenarios drive real WhatsApp Account / WhatsApp Templates / WhatsApp Message rows.
+		raise unittest.SkipTest("frappe_whatsapp is not installed (needs the WhatsApp Account doctype)")
 	frappe.set_user("Administrator")
 	_purge()
 	frappe.get_doc(
@@ -141,6 +144,8 @@ def setUpModule() -> None:
 
 
 def tearDownModule() -> None:
+	if not bridge.is_available():
+		return
 	frappe.set_user("Administrator")
 	policy.set_values({lim.key: None for lim in policy.LIMITS if lim.editable})
 	_purge()
@@ -456,7 +461,13 @@ class TestScenario2Warnings(G2Case):
 
 	def test_api_key_caller_needs_override_but_no_typed_count(self):
 		b = self.ready(8, base=230)
-		with meta("RED", 250), patch.object(frappe, "get_request_header", return_value="token key:secret"):
+		# _is_api_key_caller returns False without a bound request (background jobs), so bind one as well as the header
+		with (
+			meta("RED", 250),
+			patch.object(frappe.local, "request", object(), create=True),
+			patch.object(frappe.local, "request_ip", "127.0.0.1", create=True),  # the start endpoint's rate limiter keys on it
+			patch.object(frappe, "get_request_header", return_value="token key:secret"),
+		):
 			self.assertTrue(bapi._is_api_key_caller())
 			no_override = self.start(b)  # no typed count: allowed for API keys; warnings still must be named
 			self.assertEqual(no_override.get("error"), "warnings_changed", no_override)
@@ -646,7 +657,7 @@ class TestScenario4Audiences(G2Case):
 		with as_user(READER):
 			out = aapi.list_members(audience=a)
 		self.assertTrue(out["masked"])
-		self.assertEqual([m["recipient"] for m in out["members"]], ["********" + num(460)[-4:], "********" + num(461)[-4:]])
+		self.assertEqual([m["recipient"] for m in out["members"]], ["****" + num(460)[-4:], "****" + num(461)[-4:]])
 		with as_user(WRITER):
 			full = aapi.list_members(audience=a)
 		self.assertFalse(full["masked"])

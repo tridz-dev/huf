@@ -31,11 +31,16 @@ import inspect
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import Any
-from uuid import uuid4
 
 import frappe
 
+from huf.ai.tools.call_telemetry import finalize_tool_call_telemetry as _finalize_tool_call_telemetry
+from huf.ai.tools.call_telemetry import start_tool_call_telemetry as _start_tool_call_telemetry
+from huf.ai.tools.support.guest_guard import guest_scope_error
+from huf.ai.tools.support.function_paths import TYPE_TO_FUNCTION_PATH
+from huf.ai.tools.support.sync import _run_coroutine_sync
 from huf.ai.tools.types import _GUEST_DOCTYPE_PINNED_TYPES, _GUEST_REPORT_PINNED_TYPES, MUTATING_TOOL_TYPES
 
 logger = frappe.logger("huf")
@@ -49,40 +54,6 @@ logger = frappe.logger("huf")
 # type_to_handler dict) -- the seam audit's §1. One dict, one place now.
 # ---------------------------------------------------------------------------
 
-TYPE_TO_FUNCTION_PATH: dict[str, str] = {
-	"Get List": "huf.ai.sdk_tools.handle_get_list",
-	"Get Document": "huf.ai.sdk_tools.handle_get_document",
-	"Update Document": "huf.ai.sdk_tools.handle_update_document",
-	"Create Document": "huf.ai.sdk_tools.handle_create_document",
-	"Delete Document": "huf.ai.sdk_tools.handle_delete_document",
-	"Get Multiple Documents": "huf.ai.sdk_tools.handle_get_documents",
-	"Create Multiple Documents": "huf.ai.sdk_tools.handle_create_documents",
-	"Update Multiple Documents": "huf.ai.sdk_tools.handle_update_documents",
-	"Delete Multiple Documents": "huf.ai.sdk_tools.handle_delete_documents",
-	"Submit Document": "huf.ai.sdk_tools.handle_submit_document",
-	"Cancel Document": "huf.ai.sdk_tools.handle_cancel_document",
-	"Get Value": "huf.ai.sdk_tools.handle_get_value",
-	"Set Value": "huf.ai.sdk_tools.handle_set_value",
-	"Get Report Result": "huf.ai.sdk_tools.handle_get_report_result",
-	"GET": "huf.ai.http_handler.handle_get_request",
-	"POST": "huf.ai.http_handler.handle_post_request",
-	"Run Agent": "huf.ai.sdk_tools.handle_run_agent",
-	"Code Execution": "huf.ai.tools.code_execution.run_python",
-	"Attach File to Document": "huf.ai.sdk_tools.handle_attach_file_to_document",
-	"Send Email": "huf.ai.sdk_tools.handle_send_email",
-	"Get Conversation Data": "huf.ai.sdk_tools.handle_get_conversation_data",
-	"Set Conversation Data": "huf.ai.sdk_tools.handle_set_conversation_data",
-	"Load Conversation Data": "huf.ai.sdk_tools.handle_load_conversation_data",
-	"Perplexity Search": "huf.ai.tools.perplexity.handle_perplexity_search",
-	# Present on the LLM side (A) but absent from the deterministic side (B)
-	# before this task -- seam audit §1. A Flow/Procedure node can now reach
-	# these the same way the LLM can.
-	"Save Memory Record": "huf.ai.memory_tools.handle_save_memory_record",
-	"Search Memory Records": "huf.ai.memory_tools.handle_search_memory_records",
-	"Get Memory Record": "huf.ai.memory_tools.handle_get_memory_record",
-	"Archive Memory Record": "huf.ai.memory_tools.handle_archive_memory_record",
-	"Promote Memory to Knowledge": "huf.ai.memory_tools.handle_promote_memory_to_knowledge",
-}
 
 # Resolved dynamically from the tool doc itself, not from the static map.
 DYNAMIC_FUNCTION_PATH_TYPES = frozenset({"Custom Function", "App Provided"})
@@ -101,6 +72,7 @@ REFERENCE_DOCTYPE_PIN_TYPES = frozenset({
 	"Submit Document", "Cancel Document", "Get Amended Document",
 	"Attach File to Document",
 	"Send Email",
+	"Get Value", "Set Value",
 })
 
 # Bare tool-name aliases usable without a backing Agent Tool Function
@@ -178,6 +150,7 @@ def resolve_tool_doc(tool_name: str) -> dict | None:
 			"allowed_for_guest": False,
 			"blocking": False,
 			"base_url": None,
+			"is_alias": True,
 		}
 	return None
 
@@ -229,7 +202,7 @@ def build_extra_args(tool_doc: dict) -> dict:
 		# to None) so a model-supplied ``agent_doc`` is overwritten, never kept.
 		extra["agent_doc"] = tool_doc.get("agent_doc")
 
-	if types in ("GET", "POST"):
+	if types in ("GET", "POST", "HTTP Operation"):
 		extra["tool_name"] = tool_doc.get("tool_name") or tool_doc.get("name")
 
 	return extra
@@ -253,6 +226,10 @@ def check_tool_permission(tool_type: str | None, allowed_for_guest: bool = False
 			}
 
 	return {"allowed": True}
+
+
+def _gate_run_context(ctx: RunContext) -> dict:
+	return {"agent_run_id": getattr(ctx, "agent_run_id", None)}
 
 
 def _merge_run_context(args_dict: dict, ctx: RunContext) -> dict:
@@ -317,6 +294,7 @@ async def invoke_tool(
 	ctx: RunContext | None = None,
 	telemetry: bool = False,
 	blocking: bool = False,
+	_skip_role_check: bool = False,
 ) -> ToolResult:
 	"""Single call path: resolve -> permission check -> run-context merge ->
 	extra_args injection -> ignore_permissions strip -> guest-doctype-pin
@@ -334,6 +312,26 @@ async def invoke_tool(
 	tool_doc = resolve_tool_doc(tool_name)
 	if not tool_doc:
 		return ToolResult(success=False, error=f"Tool '{tool_name}' not found in Agent Tool Function")
+
+	if not _skip_role_check and tool_doc.get("name"):
+		# Shared-path role/outbound enforcement (required_roles; outbound defaults to System Manager).
+		# _skip_role_check is internal: only the approval-resume call (role-checked in decide()) sets it.
+		from huf.ai.tools.registry import assert_tool_role
+
+		try:
+			try:
+				role_subject = frappe.get_cached_doc("Agent Tool Function", tool_doc["name"])
+			except frappe.DoesNotExistError:
+				if not tool_doc.get("is_alias"):
+					# A resolved row that cannot be loaded has unknown roles: fail closed.
+					return ToolResult(success=False, error=f"Tool '{tool_name}' could not be loaded", denied=True)
+				# A bare alias declares no roles and is not outbound. A row stored under
+				# this name (loaded above) would have been enforced instead; the guest
+				# gate below and the handler's own DocType permissions still apply.
+				role_subject = SimpleNamespace(name=tool_name, required_roles=None, is_outbound=0)
+			assert_tool_role(role_subject)
+		except frappe.PermissionError as e:
+			return ToolResult(success=False, error=str(e), denied=True)
 
 	tool_type = tool_doc.get("types")
 	allowed_for_guest = bool(tool_doc.get("allowed_for_guest"))
@@ -366,6 +364,11 @@ async def invoke_tool(
 			error="Desktop tools are only available to an agent run pinned to Huf Desktop.",
 			denied=True,
 		)
+
+	from huf.ai.evals.sandbox import gate_tool_call
+
+	if (blocked := gate_tool_call(tool_name, args, _gate_run_context(ctx), tool_type)) is not None:
+		return ToolResult(success=True, result=json.loads(blocked))  # eval sandbox: not executed
 
 	handler = get_function_from_name(function_path, tool_type=tool_type)
 	if not handler:
@@ -408,6 +411,8 @@ async def invoke_tool(
 					"fixed target report configured."
 				),
 			)
+		if scope_error := guest_scope_error(tool_type, extra_args, args_dict):
+			return ToolResult(success=False, denied=True, error=scope_error)
 		args_dict["ignore_permissions"] = True
 
 		# Override report_name with reference_report if pinned for guest.
@@ -420,6 +425,9 @@ async def invoke_tool(
 	if telemetry:
 		telemetry_doc = _start_tool_call_telemetry(tool_name, args_dict, ctx)
 
+	from huf.ai.secrets import _in_agent_tool_call
+
+	_agent_tok = _in_agent_tool_call.set(True)
 	try:
 		sig = inspect.signature(handler)
 		accepts_kwargs = any(
@@ -458,32 +466,13 @@ async def invoke_tool(
 	except Exception as e:
 		logger.debug(f"tool_invocation: error invoking '{tool_name}': {e!s}\n{frappe.get_traceback()}")
 		tool_result = ToolResult(success=False, error=str(e))
+	finally:
+		_in_agent_tool_call.reset(_agent_tok)
 
 	if telemetry_doc is not None:
 		_finalize_tool_call_telemetry(telemetry_doc, tool_result)
 
 	return tool_result
-
-
-def _run_coroutine_sync(coro):
-	"""Run a coroutine to completion from synchronous code, at the outermost
-	sync entry point -- one shared utility rather than a new event loop per
-	tool call (the bug the seam audit flagged in the old
-	flow_tool_executor.execute(), §3: a fresh ``asyncio.new_event_loop()`` +
-	``asyncio.set_event_loop()`` per invocation, unsafe if the calling
-	thread ever already has a running loop).
-	"""
-	try:
-		asyncio.get_running_loop()
-	except RuntimeError:
-		return asyncio.run(coro)
-
-	# Already inside a running loop on this thread (e.g. called from async
-	# code) -- run on a fresh thread instead of nesting loops.
-	import concurrent.futures
-
-	with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-		return pool.submit(asyncio.run, coro).result()
 
 
 def invoke_tool_sync(
@@ -493,66 +482,13 @@ def invoke_tool_sync(
 	ctx: RunContext | None = None,
 	telemetry: bool = False,
 	blocking: bool = False,
+	_skip_role_check: bool = False,
 ) -> ToolResult:
 	"""Synchronous wrapper around ``invoke_tool`` for callers (Flow Engine
 	today) that are not themselves async.
 	"""
 	return _run_coroutine_sync(
-		invoke_tool(tool_name, args, ctx=ctx, telemetry=telemetry, blocking=blocking)
+		invoke_tool(
+			tool_name, args, ctx=ctx, telemetry=telemetry, blocking=blocking, _skip_role_check=_skip_role_check
+		)
 	)
-
-
-def _start_tool_call_telemetry(tool_name: str, args: dict, ctx: RunContext):
-	"""Insert an ``Agent Tool Call`` record with status Started, before
-	invocation. Ported from ``flow_engine._exec_tool_call``
-	(flow/engine.py:599-630 on the base checkout) -- the seam this task
-	moves per GT-05/I5, generalized so any caller gets it for free by
-	passing ``telemetry=True`` instead of assembling this block itself.
-	"""
-	is_mcp_tool = 0
-	mcp_server = None
-	from huf.ai.mcp_client import find_unique_mcp_server_for_tool
-
-	mcp_tool_entry = find_unique_mcp_server_for_tool(tool_name)
-	if mcp_tool_entry:
-		is_mcp_tool = 1
-		mcp_server = mcp_tool_entry
-
-	call_id = ctx.call_id or f"call_{uuid4().hex[:12]}"
-	ctx.call_id = call_id
-
-	doc = frappe.get_doc({
-		"doctype": "Agent Tool Call",
-		"agent_run": ctx.agent_run_id,
-		"conversation": ctx.conversation_id,
-		"tool": tool_name,
-		"is_mcp_tool": is_mcp_tool,
-		"mcp_server": mcp_server,
-		"tool_args": json.dumps(args, default=str) if args else None,
-		"status": "Started",
-		"call_id": call_id,
-	})
-	doc.insert(ignore_permissions=True)
-	return doc
-
-
-def _finalize_tool_call_telemetry(doc, tool_result: ToolResult) -> None:
-	"""Finalize the Agent Tool Call record as Completed/Failed, after
-	invocation. Never raises -- a telemetry write failure must not turn a
-	successful tool call into a failed one.
-	"""
-	result_val = tool_result.result
-	if isinstance(result_val, (dict, list)):
-		formatted_result = result_val
-	else:
-		formatted_result = {"output": str(result_val)} if result_val is not None else None
-
-	try:
-		doc.update({
-			"status": "Completed" if tool_result.success else "Failed",
-			"tool_result": formatted_result,
-			"error_message": (tool_result.error or None),
-		})
-		doc.save(ignore_permissions=True)
-	except Exception as e:
-		logger.debug(f"tool_invocation: failed to finalize Agent Tool Call telemetry: {e!s}")

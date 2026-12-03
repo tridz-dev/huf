@@ -12,14 +12,14 @@ raising it lets it continue. Speed settings are read when each work slice starts
 
 | Key | Limit | Type | Default | Range | Unit | Note |
 | --- | --- | --- | --- | --- | --- | --- |
-| `template_approved_only` | Templates must be approved | Set by Meta | on | - | - | Meta only delivers APPROVED templates to start a conversation. |
+| `template_approved_only` | Templates must be approved | Set by Meta | on | - | - | WhatsApp only delivers templates that have been approved when you start a conversation. |
 | `messaging_tier_24h` | Unique contacts per 24 hours | Set by Meta | - | - | contacts | Set by your WhatsApp messaging tier (250, 1K, 10K, 100K, unlimited). Read live from Meta when a broadcast is chosen. |
 | `quality_rating` | Number quality rating | Set by Meta | - | - | - | Set by Meta from user feedback; a low rating can reduce your tier. |
-| `marketing_stop_131050` | Contacts who stopped marketing | Set by Meta | on | - | - | Meta rejects marketing messages to contacts who chose to stop them (error 131050); they are skipped. |
+| `marketing_stop_131050` | Contacts who stopped marketing | Set by Meta | on | - | - | WhatsApp does not deliver marketing messages to people who chose to stop them; they are skipped. |
 | `opt_out_stop` | STOP replies | Set by Meta | on | - | - | Contacts who reply STOP are never messaged again until they opt back in. |
 | `bsuid_refused` | Username-only contacts | Internal | on | - | - | Meta allows messaging a business-scoped user ID (recipient field, from a number in the same business portfolio; not for one-tap, zero-tap or copy-code authentication templates). Huf does not send by user ID yet, so these contacts are skipped; send to the phone number. |
 | `us_plus_one_marketing` | US (+1) marketing | Set by Meta | on | - | - | Meta does not deliver marketing templates to US phone numbers (+1 with a US area code; Canadian +1 numbers are not affected). |
-| `per_user_marketing_limit_131049` | Per-contact marketing cap | Set by Meta | on | - | - | Meta limits how many marketing messages one person receives (error 131049); that contact is skipped. |
+| `per_user_marketing_limit_131049` | Per-contact marketing cap | Set by Meta | on | - | - | WhatsApp limits how many marketing messages one person receives; that person is skipped. |
 | `header_text_max` | Header text length | Set by Meta | 60 | - | characters | Template header text is limited to 60 characters. |
 | `copy_code_max` | Copy-code length | Set by Meta | 15 | - | characters | Huf allows up to 15 letters or digits. Meta's template docs give up to 20 characters for the button example; the send-time limit was not confirmed, so Huf keeps the lower value. (Not verified against Meta's documentation.) |
 | `max_phone_digits` | Phone number length | Set by Meta | 15 | - | digits | E.164 allows at most 15 digits. |
@@ -74,6 +74,8 @@ raising it lets it continue. Speed settings are read when each work slice starts
 | `audience_max_members` | Contacts per audience | Huf setting | 200000 | 1 to 1e+07 | contacts | An audience stops accepting new contacts at this size. |
 | `audience_inline_import_rows` | Import size run immediately | Huf setting | 10000 | 1 to 1e+06 | rows | Larger imports run in the background. |
 | `audience_max_import_rows` | Contacts per import | Huf setting | 200000 | 1 to 1e+07 | rows | Most contacts one import may hold. |
+| `audience_external_max_members` | Contacts per external refresh | Internal | 50000 | - | contacts | Most contacts one call from a connected app may send in a single refresh. |
+| `audience_refresh_timeout_seconds` | Audience refresh wait | Internal | 30 | - | seconds | How long starting a broadcast waits for a connected app to refresh its audience before refusing to start. |
 | `audience_max_csv_mb` | Audience CSV size | Huf setting | 20 | 1 to 200 | MB | Largest CSV text accepted for an audience import. |
 | `audience_max_tags_per_member` | Tags per contact | Huf setting | 20 | 1 to 100 | tags | Most tags one contact can carry. |
 | `audience_max_tag_length` | Tag length | Huf setting | 50 | 1 to 200 | characters | Longest tag accepted. |

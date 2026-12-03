@@ -6,139 +6,15 @@ import frappe
 from frappe import _
 from frappe.utils import now
 
+from huf.ai.conversation.history import (  # noqa: F401
+    _is_tool_message,
+    _tool_call_group_intervals,
+    _tool_call_ids_from_assistant,
+    safe_history_slice,
+    safe_history_split,
+)
+from huf.ai.conversation.tool_results import _synthesize_assistant_tool_call, supersede_duplicate_tool_results
 from huf.permissions import has_capability
-
-
-def _is_tool_message(msg) -> bool:
-    """Return True if the context message represents a tool result."""
-    return isinstance(msg, dict) and msg.get("role") == "tool"
-
-
-def _tool_call_ids_from_assistant(msg: dict) -> list:
-    """Extract tool_call ids from an assistant message."""
-    if not isinstance(msg, dict):
-        return []
-    ids = []
-    for tc in msg.get("tool_calls") or []:
-        tc_id = tc.get("id") if isinstance(tc, dict) else getattr(tc, "id", None)
-        if tc_id:
-            ids.append(tc_id)
-    return ids
-
-
-def _tool_call_group_intervals(history: list) -> list:
-    """
-    Return intervals (start_index, end_index) of assistant/tool-call groups.
-    A group starts at the assistant message that declared a tool_call and ends
-    at the last matching role='tool' result message.
-    """
-    if not history:
-        return []
-
-    declarations = {}
-    for idx, msg in enumerate(history):
-        if isinstance(msg, dict) and msg.get("role") == "assistant":
-            for cid in _tool_call_ids_from_assistant(msg):
-                if cid not in declarations:
-                    declarations[cid] = idx
-
-    intervals = []
-    seen = set()
-    for idx, msg in enumerate(history):
-        if isinstance(msg, dict) and msg.get("role") == "tool":
-            cid = msg.get("tool_call_id")
-            if cid and cid in declarations and cid not in seen:
-                start = declarations[cid]
-                intervals.append((start, idx))
-                seen.add(cid)
-    return intervals
-
-
-def safe_history_slice(history: list, limit: int) -> list:
-    """
-    Return the last `limit` messages without splitting tool-call pairs.
-
-    OpenAI requires every role='tool' message to follow an assistant message
-    that declared the matching tool_call. A naive slice can drop the assistant
-    message while keeping its tool results, causing BadRequestError. This
-    helper shifts the cut point backward until it no longer starts inside a
-    tool-call result group.
-    """
-    if not history or len(history) <= limit:
-        return history
-
-    intervals = _tool_call_group_intervals(history)
-
-    cut_index = len(history) - limit
-    # Move cut point backward while it would start inside an open tool-call group
-    while cut_index > 0:
-        inside = any(start < cut_index <= end for start, end in intervals)
-        if not inside:
-            break
-        cut_index -= 1
-
-    return history[cut_index:]
-
-
-def safe_history_split(history: list, split_index: int) -> tuple:
-    """
-    Split history into (left, right) at a boundary that does not break
-    assistant/tool-call pairs. The right (remaining) part is guaranteed not
-    to start with an orphaned tool message.
-    """
-    if not history:
-        return [], []
-
-    if split_index <= 0:
-        return [], list(history)
-
-    if split_index >= len(history):
-        return list(history), []
-
-    intervals = _tool_call_group_intervals(history)
-
-    # Move split backward while it would leave the right side starting inside a group
-    while split_index > 0:
-        inside = any(start < split_index <= end for start, end in intervals)
-        if not inside:
-            break
-        split_index -= 1
-
-    return history[:split_index], history[split_index:]
-
-
-def _synthesize_assistant_tool_call(tool_call_id: str, conversation_name: str | None) -> dict | None:
-    """
-    Try to rebuild an assistant tool_calls message from the persisted
-    Agent Tool Call document. Returns None if no matching record exists.
-    """
-    if not tool_call_id or not conversation_name:
-        return None
-    try:
-        doc = frappe.db.get_value(
-            "Agent Tool Call",
-            {"conversation": conversation_name, "call_id": tool_call_id},
-            ["tool", "tool_args"],
-            as_dict=True,
-        )
-        if not doc:
-            return None
-        return {
-            "role": "assistant",
-            "content": None,
-            "tool_calls": [
-                {
-                    "id": tool_call_id,
-                    "type": "function",
-                    "function": {
-                        "name": doc.tool or "",
-                        "arguments": doc.tool_args or "{}",
-                    },
-                }
-            ],
-        }
-    except (frappe.DoesNotExistError, frappe.DataError):
-        return None
 
 
 def update_tool_call_message(
@@ -245,6 +121,8 @@ def repair_message_sequence(messages: list, conversation_name: str | None = None
     """
     if not messages:
         return messages
+
+    messages = supersede_duplicate_tool_results(messages)
 
     # First pass: identify assistant declarations and tool results.
     assistant_declarations = []  # (index, message, call_ids)
@@ -413,7 +291,10 @@ class ConversationManager:
             # callers can enumerate conversation ids (existence oracle).
             try:
                 conversation = frappe.get_doc("Agent Conversation", conversation_id)
-                accessible = conversation.agent == self.agent_name and (
+                # A Flow's shared conversation is created by the engine before any agent is known
+                # (agent unset), so the steps of that flow may all join it.
+                joins_flow = not conversation.agent and (conversation.session_id or "").startswith("flow:")
+                accessible = (conversation.agent == self.agent_name or joins_flow) and (
                     conversation.owner == frappe.session.user
                     or conversation.session_id == self.session_id
                     or has_capability(frappe.session.user, "chat.view_all")
@@ -573,7 +454,7 @@ class ConversationManager:
             frappe.log_error(title="Conversation Manager", message=f"Error adding message: {str(e)}")
             raise
 
-    def get_conversation_history(self, conversation_name, limit=20):
+    def get_conversation_history(self, conversation_name, limit=20, exclude_runs=None):
         """Get conversation history for model context, applying context policies."""
         messages = frappe.get_all(
             "Agent Message",
@@ -590,6 +471,7 @@ class ConversationManager:
                 "tool_call",
                 "tool_call_id",
                 "tool_calls",
+                "agent_run",
                 "creation"
             ],
             order_by="conversation_index desc",
@@ -597,6 +479,8 @@ class ConversationManager:
         )
 
         messages.reverse()
+        if exclude_runs:
+            messages = [m for m in messages if m.get("agent_run") not in exclude_runs]
 
         result = []
         for msg in messages:
@@ -606,7 +490,7 @@ class ConversationManager:
                     result.extend(ctx)
                 else:
                     result.append(ctx)
-        return result
+        return supersede_duplicate_tool_results(result)
 
     def _resolve_tool_call_details(self, tool_call_id: str, tool_call_link: str):
         """Return (call_id, tool_name, tool_args) for a tool call, preferring the

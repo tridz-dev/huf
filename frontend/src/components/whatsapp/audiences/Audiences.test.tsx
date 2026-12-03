@@ -50,6 +50,29 @@ beforeEach(() => {
   }));
 });
 
+describe('externally managed audiences', () => {
+  it('shows the source and hides edit actions', async () => {
+    m.listAudiences.mockResolvedValue(ok({ audiences: [aud({ externally_managed: true, managed_by: 'crm' }), aud({ name: 'AUD-2', title: 'Newsletter' })] }));
+    const user = userEvent.setup();
+    render(<AudiencesPage gateway="GW" />);
+    expect(await screen.findByText('Managed by crm')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Import' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Delete' })).toHaveLength(1);
+    await user.click(screen.getAllByRole('button', { name: 'View contacts' })[0]);
+    await screen.findByText('Asha');
+    expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull();
+  });
+
+  it('refuses a save from the form', async () => {
+    const user = userEvent.setup();
+    const { AudienceFormDialog } = await import('./AudienceFormDialog');
+    render(<AudienceFormDialog gateway="GW" audience={aud({ externally_managed: true, managed_by: 'crm' }) as never} onClose={() => {}} onSaved={() => {}} />);
+    await user.click(screen.getByRole('button', { name: /save/i }));
+    expect(await screen.findByText(/Managed by crm/)).toBeTruthy();
+    expect(m.updateAudience).not.toHaveBeenCalled();
+  });
+});
+
 describe('csv helpers', () => {
   it('parses quotes', () => {
     const { headers, rows } = csvToObjects('phone,name\r\n9198,"Doe, J"\n');
@@ -63,6 +86,8 @@ describe('AudiencesPage', () => {
     const user = userEvent.setup();
     render(<AudiencesPage gateway="G" />);
     expect((await screen.findAllByText(/12 contacts, 2 opted out/))[0]).toBeTruthy();
+    expect(screen.getAllByText('Marketing').length).toBeGreaterThan(0);
+    expect(screen.queryByText('marketing')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'New audience' }));
     await user.type(await screen.findByLabelText(/^Name/), 'Fresh');
     await user.click(screen.getByRole('button', { name: 'Create audience' }));

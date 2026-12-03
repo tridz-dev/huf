@@ -54,7 +54,8 @@ if isinstance(sys.modules.get("frappe"), MagicMock):
 
 from huf.ai.flow import engine as flow_engine  # noqa: E402
 from huf.ai.graph.executor import GraphContext, PinnedVersion  # noqa: E402
-from huf.ai.graph.validator import FLOW_NODE_TYPES, PROCEDURE_NODE_TYPES  # noqa: E402
+from huf.ai.graph.validator import FLOW_NODE_TYPES, PROCEDURE_NODE_TYPES, get_flow_node_types  # noqa: E402
+from huf.ai.flow.catalog import node_registry  # noqa: E402
 
 
 class _FakeFlowRun:
@@ -93,14 +94,25 @@ class TestNodeTypeAllowListMatchesSchemaIntent(unittest.TestCase):
 	plus the six Flow-only ones -- output/foreach/parallel/validate are Procedure types,
 	so they are (and must remain) Flow-usable too."""
 
-	def test_output_foreach_parallel_validate_are_flow_usable(self):
-		for node_type in ("output", "foreach", "parallel", "validate"):
+	def test_output_foreach_validate_are_flow_usable(self):
+		for node_type in ("output", "foreach", "validate"):
 			self.assertIn(node_type, PROCEDURE_NODE_TYPES)
 			self.assertIn(node_type, FLOW_NODE_TYPES)
 
+	def test_parallel_is_procedure_only(self):
+		self.assertIn("parallel", PROCEDURE_NODE_TYPES)
+		self.assertNotIn("parallel", FLOW_NODE_TYPES)
+
 	def test_every_flow_node_type_has_an_executor(self):
-		missing = sorted(FLOW_NODE_TYPES - set(flow_engine._NODE_EXECUTORS))
+		# built-ins need an engine executor; app-registered types resolve through the registry
+		allowed = get_flow_node_types()
+		missing = sorted(t for t in allowed - set(flow_engine._NODE_EXECUTORS) if node_registry.executor_for(t) is None)
 		self.assertEqual(missing, [], f"FLOW_NODE_TYPES has no flow_engine executor for: {missing}")
+
+	def test_every_advertised_type_is_known_to_the_run_loop(self):
+		"""The loop looks handlers up by type: an executor alone is not enough (trigger.app was missing)."""
+		missing = sorted(get_flow_node_types() - set(flow_engine._loop_node_types()))
+		self.assertEqual(missing, [], f"the run loop has no handler for: {missing}")
 
 
 class TestExecOutput(unittest.TestCase):
@@ -216,46 +228,15 @@ class TestExecForeach(unittest.TestCase):
 		result = flow_engine._exec_foreach(_FakeFlowRun(), foreach_node, foreach_node["config"], settings)
 
 		self.assertEqual(result["status"], "failed")
-		self.assertIn("max_iterations", result["error"])
+		self.assertIn("its limit is 2", result["error"])
 
 
-class TestExecParallel(unittest.TestCase):
-	def test_runs_every_branch_to_completion(self):
-		branch_a = {
-			"id": "a1",
-			"type": "transform",
-			"config": {"op": "coalesce", "input": {"values": [{"$from": "input.x"}]}},
-		}
-		branch_b = {
-			"id": "b1",
-			"type": "transform",
-			"config": {"op": "coalesce", "input": {"values": [{"$from": "input.y"}]}},
-		}
-		parallel_node = {
-			"id": "fan_out",
-			"type": "parallel",
-			"config": {"branches": [["a1"], ["b1"]], "join": "all"},
-		}
-		settings = _settings_for([parallel_node, branch_a, branch_b], data={"x": 1, "y": 2})
+class TestParallelFlagGated(unittest.TestCase):
+	"""T05-PR2: the executor exists, but ``parallel`` is not a static Flow type: only the flag adds it."""
 
-		result = flow_engine._exec_parallel(_FakeFlowRun(), parallel_node, parallel_node["config"], settings)
-
-		self.assertEqual(result["status"], "success")
-		self.assertEqual(result["result"]["branches_completed"], 2)
-
-	def test_one_failing_branch_fails_the_node(self):
-		branch_a = {"id": "a1", "type": "transform", "config": {"op": "coalesce", "input": {"values": []}}}
-		branch_b = {"id": "b1", "type": "transform", "config": {"op": "not_a_real_op", "input": {}}}
-		parallel_node = {
-			"id": "fan_out",
-			"type": "parallel",
-			"config": {"branches": [["a1"], ["b1"]], "join": "all"},
-		}
-		settings = _settings_for([parallel_node, branch_a, branch_b], data={})
-
-		result = flow_engine._exec_parallel(_FakeFlowRun(), parallel_node, parallel_node["config"], settings)
-
-		self.assertEqual(result["status"], "failed")
+	def test_parallel_executor_exists_but_is_not_a_static_flow_type(self):
+		self.assertIn("parallel", flow_engine._NODE_EXECUTORS)
+		self.assertNotIn("parallel", FLOW_NODE_TYPES)
 
 
 if __name__ == "__main__":
@@ -267,4 +248,4 @@ class TestTriggerUnsetExecutor(unittest.TestCase):
 		node = {"id": "start", "type": "trigger.unset", "config": {}}
 		result = flow_engine._exec_trigger_unset(_FakeFlowRun(), node, {}, _settings_for([node]))
 		self.assertEqual(result["status"], "failed")
-		self.assertIn("not runnable", result["error"])
+		self.assertIn("no trigger yet", result["error"])

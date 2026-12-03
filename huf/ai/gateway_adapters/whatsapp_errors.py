@@ -6,7 +6,7 @@ tuple, requests-style exception or response, or a string) into one dict:
 	code, subcode, kind, retryable, retry_after_hint, operator_text, user_msg, message,
 	http_status
 
-``kind`` is one of: auth, informational, rate_limited, pair_rate_limited, window_closed, pacing_dropped, template,
+``kind`` is one of: auth, informational, rate_limited, pair_rate_limited, window_closed, pacing_dropped, payment, template,
 media, recipient, permission, param, server, timeout, unknown.
 
 ``backoff_seconds(kind, attempt)`` and ``is_permanent(classification)`` form the retry
@@ -15,7 +15,7 @@ pair rate limit (131056). The caller re-enqueues a job with that delay; nothing 
 
 Provenance of the code table ("V" = listed in Meta's error-code documentation as recorded in
 gap/META_CAPABILITIES.md, "M" = from memory, not re-verified against the live docs):
-	V: 190, 80007, 130429, 131026, 131031, 131047, 131048, 131049, 131051, 131052, 131053,
+	V: 190, 80007, 130429, 131026, 131031, 131042, 131047, 131048, 131049, 131051, 131052, 131053,
 	   131056, 132000, 132001, 132005, 132007, 132012, 132015, 132016, 133010, 368, 100, 131009
 	M: 1, 2, 3, 4, 10, 17, 32, 33, 102, 200-299 range, 613, 131000, 131005, 131008, 131016,
 	   131021, 131057, 130472, 2388xxx subcodes, 463/467 token subcodes
@@ -38,6 +38,7 @@ KINDS = (
 	"media",
 	"recipient",
 	"pacing_dropped",
+	"payment",
 	"permission",
 	"param",
 	"server",
@@ -64,6 +65,7 @@ _CODES: dict[int, tuple[str, bool, float | None, str]] = {
 	3: ("permission", False, None, "The app lacks the required capability for this call. Check the app permissions."),  # M
 	131005: ("permission", False, None, "Access denied. Check the token's WhatsApp permissions and the assigned assets."),  # M
 	131031: ("permission", False, None, "The business account is restricted or the two-step PIN is wrong. Resolve it in WhatsApp Manager."),  # V
+	131042: ("payment", False, None, "Message blocked by a business payment issue (payment method missing, expired or declined; or the account is over its credit line). Fix billing in WhatsApp Manager; do not retry."),  # V
 	131048: ("permission", False, None, "Message blocked because the sender was flagged for spam. Improve quality and wait before sending more."),  # V
 	133010: ("permission", False, None, "The sending phone number is not registered. Register the number with the Cloud API."),  # V
 	368: ("permission", False, None, "The account is temporarily blocked for a policy violation. Review Meta's account quality and policy notices."),  # V
@@ -83,6 +85,7 @@ _CODES: dict[int, tuple[str, bool, float | None, str]] = {
 	# --- window / recipient
 	131047: ("window_closed", False, None, "More than 24 hours since the customer's last message. Send an approved template message instead."),  # V
 	131026: ("recipient", False, None, "Message undeliverable: the number is not on WhatsApp, has not accepted the terms, or runs an old client. Do not retry."),  # V
+	131063: ("param", False, None, "Request rejected by Meta (parameter problem). Check the payload and the phone number id."),  # M
 	131030: ("recipient", False, None, "Recipient is not in the allowed list (test numbers). Add the number in the Meta app or use a production number."),  # U
 	131021: ("recipient", False, None, "The recipient is the same as the sender. Use a different recipient."),  # M
 	130472: ("recipient", False, None, "The recipient number is part of a Meta experiment and cannot be messaged right now."),  # M
@@ -97,6 +100,7 @@ _CODES: dict[int, tuple[str, bool, float | None, str]] = {
 	100: ("param", False, None, "Invalid parameter in the request. Check the payload (for example body over 4096 characters or a bad media id)."),  # V
 	33: ("param", False, None, "The referenced object does not exist or is not accessible. Check the phone number id."),  # M
 	# --- template
+	132018: ("template", False, None, "There is a problem with the parameters in the template (for example a variable contains newlines, tabs or too many spaces). Fix the values."),  # M
 	132000: ("template", False, None, "Template parameter count does not match the template definition."),  # V
 	132001: ("template", False, None, "Template does not exist in this language or is not approved."),  # V
 	132005: ("template", False, None, "Translated template text is too long."),  # V

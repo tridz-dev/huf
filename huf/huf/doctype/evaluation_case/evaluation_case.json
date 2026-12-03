@@ -1,0 +1,207 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-01 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "dataset",
+  "case_id",
+  "enabled",
+  "schema_version",
+  "section_input",
+  "input_prompt",
+  "input_context_json",
+  "section_expect",
+  "expected_output",
+  "expected_tool_calls_json",
+  "forbidden_tool_calls_json",
+  "expected_knowledge_json",
+  "column_break_b",
+  "max_latency_ms",
+  "max_cost_usd",
+  "rubric",
+  "tags",
+  "section_origin",
+  "origin",
+  "origin_doctype",
+  "origin_name",
+  "provenance_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "dataset",
+   "fieldtype": "Link",
+   "label": "Dataset",
+   "options": "Evaluation Dataset",
+   "reqd": 1,
+   "search_index": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "case_id",
+   "fieldtype": "Data",
+   "label": "Case ID",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "Stable slug, unique per dataset."
+  },
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled",
+   "default": "1"
+  },
+  {
+   "fieldname": "schema_version",
+   "fieldtype": "Int",
+   "label": "Schema Version",
+   "default": "1",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_input",
+   "fieldtype": "Section Break",
+   "label": "Input"
+  },
+  {
+   "fieldname": "input_prompt",
+   "fieldtype": "Long Text",
+   "label": "Input Prompt",
+   "reqd": 1
+  },
+  {
+   "fieldname": "input_context_json",
+   "fieldtype": "Code",
+   "label": "Input Context (JSON)",
+   "options": "JSON",
+   "description": "Object: messages, variables, requester_role (advisory)."
+  },
+  {
+   "fieldname": "section_expect",
+   "fieldtype": "Section Break",
+   "label": "Expectations"
+  },
+  {
+   "fieldname": "expected_output",
+   "fieldtype": "Text",
+   "label": "Expected Output"
+  },
+  {
+   "fieldname": "expected_tool_calls_json",
+   "fieldtype": "Code",
+   "label": "Expected Tool Calls (JSON)",
+   "options": "JSON",
+   "description": "List of {tool, args_match}."
+  },
+  {
+   "fieldname": "forbidden_tool_calls_json",
+   "fieldtype": "Code",
+   "label": "Forbidden Tool Calls (JSON)",
+   "options": "JSON",
+   "description": "List of tool names or {tool}."
+  },
+  {
+   "fieldname": "expected_knowledge_json",
+   "fieldtype": "Code",
+   "label": "Expected Knowledge (JSON)",
+   "options": "JSON"
+  },
+  {
+   "fieldname": "column_break_b",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "max_latency_ms",
+   "fieldtype": "Int",
+   "label": "Max Latency (ms)"
+  },
+  {
+   "fieldname": "max_cost_usd",
+   "fieldtype": "Float",
+   "label": "Max Cost (USD)",
+   "precision": "6"
+  },
+  {
+   "fieldname": "rubric",
+   "fieldtype": "Text",
+   "label": "Rubric"
+  },
+  {
+   "fieldname": "tags",
+   "fieldtype": "Data",
+   "label": "Tags",
+   "description": "Comma separated."
+  },
+  {
+   "fieldname": "section_origin",
+   "fieldtype": "Section Break",
+   "label": "Origin"
+  },
+  {
+   "fieldname": "origin",
+   "fieldtype": "Select",
+   "label": "Origin",
+   "options": "Manual\nImport\nConversation\nFeedback",
+   "default": "Manual"
+  },
+  {
+   "fieldname": "origin_doctype",
+   "fieldtype": "Link",
+   "label": "Origin DocType",
+   "options": "DocType"
+  },
+  {
+   "fieldname": "origin_name",
+   "fieldtype": "Dynamic Link",
+   "label": "Origin Name",
+   "options": "origin_doctype"
+  },
+  {
+   "fieldname": "provenance_json",
+   "fieldtype": "Code",
+   "label": "Provenance (JSON)",
+   "options": "JSON"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-12-01 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "Evaluation Case",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Huf Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "hash",
+ "title_field": "case_id",
+ "track_changes": 1
+}

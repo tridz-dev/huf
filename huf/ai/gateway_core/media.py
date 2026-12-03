@@ -59,12 +59,21 @@ def _media_file_name(msg_type: str, media: dict, media_id: str, downloaded: dict
     return name
 
 
+PDF_REFUSED_REASON = "pdf_unreadable_or_unsafe"
+
+
+def _is_pdf(name: str, downloaded: dict) -> bool:
+    mime = str(downloaded.get("mime_type") or "").split(";")[0].strip().lower()
+    return mime == "application/pdf" or name.lower().endswith(".pdf")
+
+
 def _save_whatsapp_media(event, gateway, frappe=frappe) -> list[str]:
     """Best-effort download of inbound WhatsApp media into private Files (A9).
 
     Never raises: any failure is logged and the text flow continues.
     """
     saved: list[str] = []
+    frappe.flags.gateway_media_skip_reason = None
     try:
         raw = event.raw_payload
         if isinstance(raw, str):
@@ -92,7 +101,7 @@ def _save_whatsapp_media(event, gateway, frappe=frappe) -> list[str]:
             account, media_id, credentials=direct, kind=msg_type, filename=(media or {}).get("filename")
         )
         name = _media_file_name(msg_type, media, media_id, downloaded)
-        file_doc = frappe.get_doc(
+        new_file = frappe.get_doc(
             {
                 "doctype": "File",
                 "file_name": name,
@@ -101,11 +110,51 @@ def _save_whatsapp_media(event, gateway, frappe=frappe) -> list[str]:
                 "attached_to_name": event.name,
                 "is_private": 1,
             }
-        ).insert(ignore_permissions=True)
+        )
+        try:
+            file_doc = new_file.insert(ignore_permissions=True)
+        except Exception as exc:
+            if _is_pdf(name, downloaded):
+                # Frappe parses every PDF before saving it and refuses unparsable ones and ones with embedded
+                # script; the raw parser message ("startxref not found") says nothing to an operator.
+                raise ValueError(PDF_REFUSED_REASON) from exc
+            raise
         saved.append(file_doc.file_url)
     except Exception as exc:
-        frappe.logger("huf").warning(f"WhatsApp media download skipped: {_redact_error_text(str(exc))}")
+        reason = _redact_error_text(str(exc))
+        frappe.flags.gateway_media_skip_reason = reason[:200]
+        frappe.logger("huf").warning(f"WhatsApp media download skipped: {reason}")
     return saved
+
+
+MEDIA_SAVED_TTL = 7200
+
+
+def save_event_media(event, gateway, hook, frappe=frappe) -> list[str]:
+    """Run the provider ``media_save`` hook once per event.
+
+    A ``media saved`` marker is set after the hook returns. Files already attached to the event are reused only when
+    that marker is set (a Flow start that falls through to the default agent asks twice). Without the marker, files
+    found on the event come from an interrupted earlier try, so the hook runs again and downloads the rest."""
+    key = f"huf_gw_media_saved:{getattr(event, 'name', '')}"
+    try:
+        saved_before = bool(frappe.cache.get_value(key))
+        existing = frappe.get_all(
+            "File",
+            filters={"attached_to_doctype": "Gateway Event", "attached_to_name": getattr(event, "name", "")},
+            pluck="file_url",
+            order_by="creation asc",
+        )
+    except Exception:
+        saved_before, existing = False, []
+    if saved_before and all(isinstance(u, str) and u for u in existing):
+        return list(existing)
+    urls = hook(event, gateway)
+    try:
+        frappe.cache.set_value(key, 1, expires_in_sec=MEDIA_SAVED_TTL)
+    except Exception:
+        pass
+    return urls
 
 
 def _describe_attachments(raw_payload: Any) -> str:

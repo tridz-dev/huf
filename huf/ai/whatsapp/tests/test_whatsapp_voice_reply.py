@@ -15,7 +15,7 @@ from unittest.mock import MagicMock, patch
 
 from huf.ai import gateway_service
 from huf.ai.whatsapp import send_file as send_file
-from huf.ai.whatsapp import voice_reply as voice
+from huf.ai.whatsapp.support import voice_reply as voice
 
 VOICE_PAYLOAD = {"message": {"type": "audio", "audio": {"id": "m1", "voice": True}}}
 AUDIO_PAYLOAD = {"message": {"type": "audio", "audio": {"id": "m1"}}}
@@ -47,7 +47,7 @@ class FakeAdapter:
 	def __init__(self):
 		self.uploads, self.sends = [], []
 
-	def upload_media(self, content, mime, filename="", kind=None, voice=False):
+	def upload_media(self, content, mime, filename="", kind=None, voice=False, to=None):
 		self.uploads.append({"content": content, "mime": mime, "filename": filename, "kind": kind, "voice": voice})
 		return "media-1"
 

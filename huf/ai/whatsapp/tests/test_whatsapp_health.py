@@ -222,6 +222,9 @@ class TestReads(unittest.TestCase):
 	def setUp(self):
 		p = patch("huf.ai.whatsapp.health.frappe")
 		self.frappe = p.start()
+		_extra = patch("huf.ai.whatsapp.setup.credential_view.frappe", self.frappe)
+		_extra.start()
+		self.addCleanup(_extra.stop)
 		self.addCleanup(p.stop)
 
 	def test_fallback_template_status_is_account_scoped(self):
@@ -373,6 +376,9 @@ class TestScopedSetupStatus(unittest.TestCase):
 	def setUp(self):
 		p = patch("huf.ai.whatsapp.management.frappe")
 		self.frappe = p.start()
+		_extra = patch("huf.ai.whatsapp.setup.credential_view.frappe", self.frappe)
+		_extra.start()
+		self.addCleanup(_extra.stop)
 		self.addCleanup(p.stop)
 		self.frappe.PermissionError = PermissionError
 		self.frappe.get_roles.return_value = ["System Manager"]
@@ -427,8 +433,8 @@ class TestScopedSetupStatus(unittest.TestCase):
 				"success": True,
 				"connector_available": True,
 				"gateways": [
-					{"name": "GW-A", "health": "healthy", "enabled": True},
-					{"name": "GW-B", "health": "disabled", "enabled": False},
+					{"name": "GW-A", "health": "healthy", "enabled": True, "setup_stage": "not_connected"},
+					{"name": "GW-B", "health": "disabled", "enabled": False, "setup_stage": "off"},
 				],
 			},
 		)

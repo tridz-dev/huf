@@ -9,6 +9,8 @@ import json
 
 import frappe
 
+from huf.install_presets import create_default_execution_profiles, create_default_memory_policies  # noqa: F401
+from huf.install_ocr_tool import create_ocr_document_tool  # noqa: F401
 from huf.utils import is_frappe_16
 
 logger = frappe.logger("huf")
@@ -125,6 +127,7 @@ def after_install():
     seed_skill_categories()
     from huf.ai.tools.registry import sync_discovered_tools
     sync_discovered_tools(use_cache=False)
+    ensure_whatsapp_message_status_fields()  # no-op until frappe_whatsapp is installed (then see on_app_installed_*)
     frappe.db.commit()
     """
 	Called after app installation.
@@ -157,12 +160,45 @@ def after_install():
 		)
 
 
+#: Frappe's scheduler wakes every ``scheduler_tick_interval`` seconds (default 240). Flow approval
+#: timeouts and "every minute" schedules are only as precise as that tick, so Huf wants 60.
+FLOW_SCHEDULER_TICK_SECONDS = 60
+
+
+def ensure_scheduler_tick():
+	"""Set ``scheduler_tick_interval`` to 60 s when the bench has not chosen a value.
+
+	Frappe reads the tick in the bench-wide scheduler process, which has no site context, so only
+	``common_site_config.json`` is honoured: a value in a site's ``site_config.json`` is ignored.
+	An explicit value already in the common config is respected. The running ``bench schedule``
+	process reads the value at start, so it must be restarted once for a change to apply.
+	"""
+	try:
+		import json
+		import os
+
+		from frappe.installer import update_site_config
+
+		path = os.path.join(frappe.local.sites_path or "sites", "common_site_config.json")
+		with open(path) as fh:
+			if json.load(fh).get("scheduler_tick_interval"):
+				return
+		update_site_config("scheduler_tick_interval", FLOW_SCHEDULER_TICK_SECONDS, site_config_path=path)
+		frappe.logger("huf").info(
+			"Set scheduler_tick_interval=%s in common_site_config.json (restart the scheduler to apply)",
+			FLOW_SCHEDULER_TICK_SECONDS,
+		)
+	except Exception:
+		frappe.log_error(title="huf after_migrate: scheduler_tick_interval not set", message=frappe.get_traceback())
+
+
 def after_migrate():
 	"""
 	Called after app migration.
 	Syncs all discovered tools from all installed apps.
 	"""
 	create_huf_roles()
+	ensure_scheduler_tick()
 	try:
 		from huf.ai.document_search import ensure_fulltext_indexes
 
@@ -251,6 +287,7 @@ def after_migrate():
 		logger.warning(f"Failed to seed WhatsApp HUF App after migrate: {e!s}")
 
 	ensure_whatsapp_message_indexes()
+	ensure_whatsapp_message_status_fields()
 
 	try:
 		from huf.ai.app_seeding.apps_loader import sync_huf_apps
@@ -538,12 +575,12 @@ def create_whatsapp_app():
 
 	Mirrors create_meeting_recorder_app: inserted once, then only the managed
 	fields are refreshed so an admin's hand-edit of ``enabled`` survives migrate.
-	Visibility is decided at request time by ``can_launch_whatsapp_app``.
+	Opens the Channels app (/huf/channels/whatsapp). Visibility is decided at request time by ``can_launch_whatsapp_app``.
 	"""
 	fields = {
 		"title": "WhatsApp",
-		"description": "Manage WhatsApp templates and see messages handled by your agents.",
-		"route": "/huf/whatsapp",
+		"description": "Set up and automate WhatsApp: AI agents, broadcasts, templates, handoff to Help Desk/CRM",
+		"route": "/huf/channels/whatsapp",
 		"icon": "message-circle",
 		"category": "Communicate",
 		"sort_order": 110,
@@ -598,326 +635,55 @@ def ensure_whatsapp_message_indexes():
 		logger.warning(f"WhatsApp Message index setup skipped: {e!s}")
 
 
-def create_image_generation_tool():
-    """Create the image generation tool in Agent Tool Function DocType."""
-    tool_name = "generate_image"
-    # Check if tool already exists
-    if frappe.db.exists("Agent Tool Function", {"tool_name": tool_name}):
-        return
-    if not frappe.db.exists("Agent Tool Type","Generation"):
-        tool_type_doc=frappe.new_doc("Agent Tool Type")
-        tool_type_doc.name1="Generation"
-        tool_type_doc.insert()
-    # Define tool parameters (child table entries)
-    parameters = [
-        {
-            "label": "Prompt",
-            "fieldname": "prompt",
-            "type": "string",
-            "required": 1,
-            "description": "A detailed text description of the image to generate. Be specific about style, colors, composition, and subject matter."
-        },
-        {
-            "label": "Size",
-            "fieldname": "size",
-            "type": "string",
-            "required": 0,
-            "description": "Image dimensions. Default: 'auto'. Options vary by model. <a href='https://docs.litellm.ai/docs/image_generation#optional-litellm-fields'>Documentation</a>",
-            "options": "auto"
-        },
-        {
-            "label": "Quality",
-            "fieldname": "quality",
-            "type": "string",
-            "required": 0,
-            "description": "Image quality. Default 'auto'. Options vary by model. <a href='https://docs.litellm.ai/docs/image_generation#optional-litellm-fields'>Documentation</a>",
-            "options": "auto"
-        },
-        {
-            "label": "Number of Images",
-            "fieldname": "n",
-            "type": "integer",
-            "required": 0,
-            "description": "Number of images to generate. Default: 1. Some models only support n=1."
-        },
-        {
-            "label": "Response Format",
-            "fieldname": "response_format",
-            "type": "string",
-            "required": 0,
-            "description": "Response format. Default 'url'",
-            "options": "url\nb64_json."
-        }
-    ]
-    
-    # Create tool document
-    tool_doc = frappe.get_doc({
-        "doctype": "Agent Tool Function",
-        "tool_name": tool_name,
-        "description": "Generate an image from a text description using AI. Use this when the user asks for image creation, visualization, or artwork generation. Do not show the image URL in the output message.",
-        "types": "Custom Function",
-        "function_path": "huf.ai.sdk_tools.handle_generate_image",
-        "pass_parameters_as_json": 1,
-        "parameters": parameters,
-        "tool_type": "Generation"
-    })
-    try:
-        tool_doc.insert()
-    except Exception as e:
-        logger.warning(f"Error creating image generation tool: {e!s}")
+WHATSAPP_MESSAGE_STATUS_FIELDS = {
+	"pricing_billable": "Data", "pricing_model": "Data", "pricing_category": "Data",
+	"conversation_id": None, "conversation_origin_type": "Data", "conversation_expiration": "Data",
+	"status_error_code": "Data", "status_meta": "JSON",
+}
 
 
-def create_ocr_document_tool():
-    """Create or update the ocr_document tool in Agent Tool Function DocType."""
-    tool_name = "ocr_document"
-    
-    # Ensure OCR tool type exists
-    if not frappe.db.exists("Agent Tool Type", "OCR"):
-        tool_type_doc = frappe.new_doc("Agent Tool Type")
-        tool_type_doc.name1 = "OCR"
-        tool_type_doc.insert()
-    
-    # Check if tool already exists
-    tool_exists = frappe.db.exists("Agent Tool Function", {"tool_name": tool_name})
-    
-    if tool_exists:
-        # Update existing tool
-        tool_doc = frappe.get_doc("Agent Tool Function", tool_name)
-        tool_doc.description = "Extract text from documents and images using OCR. Supports PDFs, images, scanned documents, Word/Excel/PowerPoint documents (DOCX/XLSX/PPTX), text files (TXT/MD/CSV/JSON/XML/LOG), and HTML. Uses local extractors when possible, vision models for images, and OCR endpoints or vision models for PDFs."
-        tool_doc.function_path = "huf.ai.sdk_tools.handle_ocr_document"
-        tool_doc.tool_type = "OCR"
-        try:
-            tool_doc.save()
-        except Exception as e:
-            logger.warning(f"Error updating ocr_document tool: {e!s}")
-    else:
-        # Create new tool
-        parameters = [
-            {
-                "label": "File ID",
-                "fieldname": "file_id",
-                "type": "string",
-                "required": 0,
-                "description": "File document ID from Frappe (preferred). File must exist in the system."
-            },
-            {
-                "label": "File URL",
-                "fieldname": "file_url",
-                "type": "string",
-                "required": 0,
-                "description": "File URL/path (alternative to file_id). Example: /files/document.pdf"
-            },
-            {
-                "label": "Pages",
-                "fieldname": "pages",
-                "type": "string",
-                "required": 0,
-                "description": "Comma-separated page numbers to process (e.g., '0,1,2'). Leave empty for all pages. Only for PDFs."
-            },
-            {
-                "label": "Include Images",
-                "fieldname": "include_images",
-                "type": "boolean",
-                "required": 0,
-                "description": "Extract images from document as base64. Only for PDFs with OCR endpoint."
-            },
-            {
-                "label": "Model",
-                "fieldname": "model",
-                "type": "string",
-                "required": 0,
-                "description": "Optional OCR/Vision model override. Defaults based on provider and file type."
-            }
-        ]
-        
-        tool_doc = frappe.get_doc({
-            "doctype": "Agent Tool Function",
-            "tool_name": tool_name,
-            "description": "Extract text from documents and images using OCR. Supports PDFs, images, scanned documents, Word/Excel/PowerPoint documents (DOCX/XLSX/PPTX), text files (TXT/MD/CSV/JSON/XML/LOG), and HTML. Uses local extractors when possible, vision models for images, and OCR endpoints or vision models for PDFs.",
-            "types": "Custom Function",
-            "function_path": "huf.ai.sdk_tools.handle_ocr_document",
-            "pass_parameters_as_json": 1,
-            "parameters": parameters,
-            "tool_type": "OCR"
-        })
-        
-        try:
-            tool_doc.insert()
-        except Exception as e:
-            logger.warning(f"Error creating ocr_document tool: {e!s}")
-
-def create_generate_audio_tool():
-    """Create or update the generate_audio tool in Agent Tool Function DocType."""
-    tool_name = "generate_audio"
-
-    parameters = [
-        {
-            "label": "Input Text",
-            "fieldname": "input",
-            "type": "string",
-            "required": 1,
-            "description": "The text to convert to speech. Maximum length varies by provider."
-        },
-        {
-            "label": "Voice",
-            "fieldname": "voice",
-            "type": "string",
-            "required": 0,
-            "description": (
-                "Voice identifier for the TTS provider. "
-                "IMPORTANT: Leave this blank - the voice is automatically determined by the agent's TTS configuration (tts_voice field). Only set this if the user has explicitly asked for a specific voice AND provided the exact voice ID for the active TTS provider."
-            )
-        },
-        {
-            "label": "Model",
-            "fieldname": "model",
-            "type": "string",
-            "required": 0,
-            "description": (
-                "TTS model override."
-                "IMPORTANT: Leave this blank — the model is automatically determined by the agent's TTS configuration (tts_model field). Only set this if the user has explicitly asked to use a specific TTS model."
-            )
-        },
-        {
-            "label": "Speed",
-            "fieldname": "speed",
-            "type": "number",
-            "required": 0,
-            "description": "Speech speed from 0.25 to 4.0. Default: 1.0."
-        },
-        {
-            "label": "Response Format",
-            "fieldname": "response_format",
-            "type": "string",
-            "required": 0,
-            "description": "Audio format. Default: 'mp3'. Options: mp3, opus, aac, flac, wav, pcm.",
-            "options": "mp3\nopus\naac\nflac\nwav\npcm"
-        }
-    ]
-
-    # Ensure Audio Generation tool type exists
-    if not frappe.db.exists("Agent Tool Type", "Audio Generation"):
-        tool_type_doc = frappe.new_doc("Agent Tool Type")
-        tool_type_doc.name1 = "Audio Generation"
-        tool_type_doc.insert()
-
-    # Check if tool already exists
-    tool_exists = frappe.db.exists("Agent Tool Function", {"tool_name": tool_name})
+def on_app_installed_ensure_whatsapp_fields(app_name):
+	"""``after_app_install``: frappe_whatsapp installed after Huf has no status columns until some later migrate;
+	create them as soon as the app arrives."""
+	if app_name == "frappe_whatsapp":
+		ensure_whatsapp_message_status_fields()
 
 
-    if tool_exists:
-        # Update existing tool - add missing parameters if needed
-        tool_doc = frappe.get_doc("Agent Tool Function", tool_name)
-        tool_doc.description = "Generate audio (speech) from text using AI text-to-speech. Use this when the user asks to convert text to speech, create voice narration, or generate audio. Supports multiple providers via LiteLLM (OpenAI, Gemini, ElevenLabs, etc.)."
-        tool_doc.function_path = "huf.ai.sdk_tools.handle_generate_audio"
-        tool_doc.tool_type = "Audio Generation"
-        tool_doc.set("parameters", [])
-        for p in parameters:
-            tool_doc.append("parameters", p)
-        try:
-            tool_doc.save()
-        except Exception as e:
-            logger.warning(f"Error updating generate_audio tool: {e!s}")
-    else:
-        # Create new tool
-        tool_doc = frappe.get_doc({
-            "doctype": "Agent Tool Function",
-            "tool_name": tool_name,
-            "description": "Generate audio (speech) from text using AI text-to-speech. Use this when the user asks to convert text to speech, create voice narration, or generate audio. Supports multiple providers via LiteLLM (OpenAI, Gemini, ElevenLabs, etc.).",
-            "types": "Custom Function",
-            "function_path": "huf.ai.sdk_tools.handle_generate_audio",
-            "pass_parameters_as_json": 1,
-            "parameters": parameters,
-            "tool_type": "Audio Generation"
-        })
-        
-        try:
-            tool_doc.insert()
-        except Exception as e:
-            logger.warning(f"Error creating generate_audio tool: {e!s}")
+def ensure_whatsapp_message_status_fields():
+	"""Idempotent nullable custom fields (read-only) for status-callback pricing/conversation/error capture (F3).
 
-def create_transcribe_audio_tool():
-    """Create or update the transcribe_audio tool in Agent Tool Function DocType."""
-    tool_name = "transcribe_audio"
-    
-    parameters = [
-        {
-            "label": "File ID",
-            "fieldname": "file_id",
-            "type": "string",
-            "required": 0,
-            "description": "File document ID from Frappe (preferred). File must exist in the system."
-        },
-        {
-            "label": "File URL",
-            "fieldname": "file_url",
-            "type": "string",
-            "required": 0,
-            "description": "File URL/path (alternative to file_id). Example: /files/audio.mp3"
-        },
-        {
-            "label": "File Path",
-            "fieldname": "file_path",
-            "type": "string",
-            "required": 0,
-            "description": "Absolute server path inside an allowed audio import directory"
-        },
-        {
-            "label": "Language",
-            "fieldname": "language",
-            "type": "string",
-            "required": 0,
-            "description": "Optional language code in ISO 639-1 format (e.g., 'en', 'es', 'fr', 'de'). If omitted, language is auto-detected."
-        },
-        {
-            "label": "Model",
-            "fieldname": "model",
-            "type": "string",
-            "required": 0,
-            "description": "Optional transcription model. Defaults based on provider: OpenAI uses 'gpt-transcribe', Groq uses 'groq/whisper-large-v3-turbo', Google uses 'gemini/gemini-flash-latest', Deepgram uses 'deepgram/nova-3'."
-        }
-    ]
+	``conversation_id`` already exists on frappe_whatsapp's DocType, so it is skipped. No-op without the DocType.
+	"""
+	try:
+		if not frappe.db.exists("DocType", "WhatsApp Message"):
+			return
+		from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
-    # Ensure Transcription tool type exists
-    if not frappe.db.exists("Agent Tool Type", "Transcription"):
-        tool_type_doc = frappe.new_doc("Agent Tool Type")
-        tool_type_doc.name1 = "Transcription"
-        tool_type_doc.insert()
-    
-    # Check if tool already exists
-    tool_exists = frappe.db.exists("Agent Tool Function", {"tool_name": tool_name})
-    
-    if tool_exists:
-        # Update existing tool - add missing parameters if needed
-        tool_doc = frappe.get_doc("Agent Tool Function", tool_name)
-        # Update description and function path if needed
-        tool_doc.description = "Transcribe audio files to text using AI. Use this when the user uploads an audio file or asks to transcribe audio. Supports multiple providers via LiteLLM (OpenAI, Groq, Deepgram, etc.)."
-        tool_doc.function_path = "huf.ai.sdk_tools.handle_transcribe_audio"
-        tool_doc.tool_type = "Transcription"
-        tool_doc.set("parameters", [])
-        for p in parameters:
-            tool_doc.append("parameters", p)
-        try:
-            tool_doc.save()
-        except Exception as e:
-            logger.warning(f"Error updating transcribe_audio tool: {e!s}")
-    else:
-        # Create new tool
-        tool_doc = frappe.get_doc({
-            "doctype": "Agent Tool Function",
-            "tool_name": tool_name,
-            "description": "Transcribe audio files to text using AI. Use this when the user uploads an audio file or asks to transcribe audio. Supports multiple providers via LiteLLM (OpenAI, Groq, Deepgram, etc.).",
-            "types": "Custom Function",
-            "function_path": "huf.ai.sdk_tools.handle_transcribe_audio",
-            "pass_parameters_as_json": 1,
-            "parameters": parameters,
-            "tool_type": "Transcription"
-        })
-        
-        try:
-            tool_doc.insert()
-        except Exception as e:
-            logger.warning(f"Error creating transcribe_audio tool: {e!s}")
+		fields = [
+			{"fieldname": name, "label": name.replace("_", " ").title(), "fieldtype": ftype, "read_only": 1, "no_copy": 1}
+			for name, ftype in WHATSAPP_MESSAGE_STATUS_FIELDS.items()
+			if ftype and not frappe.get_meta("WhatsApp Message").has_field(name)
+		]
+		if fields:
+			create_custom_fields({"WhatsApp Message": fields})
+	except Exception as e:
+		logger.warning(f"WhatsApp Message status field setup skipped: {e!s}")
+
+
+from huf.install_media_tools import (  # noqa: F401
+    create_generate_audio_tool,
+    create_image_generation_tool,
+    create_transcribe_audio_tool,
+)
+
+
+def ensure_reviewer_role():
+	"""Idempotent: Frappe Role that approves corrected-answer annotations (no auto-grant)."""
+	if not frappe.db.exists("Role", "Huf Reviewer"):
+		frappe.get_doc({"doctype": "Role", "role_name": "Huf Reviewer", "desk_access": 1}).insert(
+			ignore_permissions=True
+		)
+
 
 def create_huf_roles():
 	"""
@@ -937,6 +703,16 @@ def create_huf_roles():
 				"desk_access": 0 if frappe_role_name == "Huf Gateway User" else 1,
 			}).insert(ignore_permissions=True)
 
+
+	ensure_reviewer_role()
+
+	# Service role for OTP delivery callers (huf.ai.whatsapp.otp); no desk access, never auto-granted.
+	if not frappe.db.exists("Role", "HUF OTP Sender"):
+		frappe.get_doc({"doctype": "Role", "role_name": "HUF OTP Sender", "desk_access": 0}).insert(ignore_permissions=True)
+
+	# Role for the generic WhatsApp audience/broadcast agent tools; no desk access, never auto-granted.
+	if not frappe.db.exists("Role", "HUF Messaging Manager"):
+		frappe.get_doc({"doctype": "Role", "role_name": "HUF Messaging Manager", "desk_access": 0}).insert(ignore_permissions=True)
 
 	# 2. Create (or update) the four Huf Role documents.
 	role_meta = [
@@ -1154,7 +930,13 @@ def _adapter_required_credentials(provider_id, extra_fields=None):
 # (see huf/huf/doctype/gateway/gateway.py) and consumed by slack_events.py, not by
 # SlackGatewayAdapter itself, so it can't be discovered from credential_schema alone.
 _EXTRA_REQUIRED_CREDENTIALS = {
-	"slack": [{"key": "signing_secret", "label": "Slack Signing Secret", "required": True}],
+	# Optional: no Slack tool uses it; only needed to receive Slack events (Gateway still enforces it).
+	"slack": [{
+		"key": "signing_secret",
+		"label": "Slack Signing Secret",
+		"required": False,
+		"description": "Only needed to receive Slack events",
+	}],
 }
 
 
@@ -1230,6 +1012,13 @@ def register_integration_services():
 			"surface": "Gateway",
 			"description": "Microsoft Teams bot for messaging",
 			"required_credentials": _adapter_required_credentials("microsoft_teams")
+		},
+		{
+			"service_name": "sms",
+			"category": "Communication",
+			"surface": "Gateway",
+			"description": "SMS via Twilio (two-way, signed inbound), Twilio send-only or Frappe SMS Settings",
+			"required_credentials": _adapter_required_credentials("sms")
 		},
 
 
@@ -1317,7 +1106,10 @@ def register_integration_services():
 			]
 		},
 	]
-	
+	from huf.ai.tools.s3.registry import S3_SERVICE
+
+	services.append(S3_SERVICE)
+
 	# Create or update each service
 	for service_data in services:
 		try:
@@ -1581,78 +1373,5 @@ def create_code_execution_tools():
 		tool_doc.save(ignore_permissions=True)
 	else:
 		tool_doc.insert(ignore_permissions=True)
-
-	frappe.db.commit()
-
-
-def create_default_memory_policies():
-	"""Create default Memory Policy presets."""
-	presets = [
-		{"policy_name": "Conservative", "description": "Nothing is captured automatically. Memory is written only via explicit tool calls and always needs human approval before it's used, so it's a safe default for agents handling sensitive or high-stakes conversations.", "scope_type": "Agent", "capture_mode": "Manual", "approval_required": 1, "default_status": "Draft", "inject_mode": "Relevant Only", "max_records": 5, "token_budget": 1500, "auto_promote_to_knowledge": 0, "allow_agent_write": 0},
-		{"policy_name": "Conversational", "description": "For chat agents that should remember users across sessions with minimal friction. Every run is reviewed in the background and captured facts/preferences are injected into every future conversation automatically, no approval step.", "scope_type": "Agent", "capture_mode": "Automatic", "approval_required": 0, "default_status": "Draft", "inject_mode": "Always", "max_records": 10, "token_budget": 2000, "auto_promote_to_knowledge": 0, "allow_agent_write": 1},
-		{"policy_name": "Research", "description": "For agents doing extended research or knowledge work. The agent proposes what's worth remembering after each run, retrieval is narrowed to what's relevant to the current turn, and a larger token budget supports longer-running context.", "scope_type": "Agent", "capture_mode": "Agent Suggested", "approval_required": 0, "default_status": "Active", "inject_mode": "Relevant Only", "max_records": 20, "token_budget": 4000, "auto_promote_to_knowledge": 0, "promotion_min_confidence": 0.5, "promotion_min_importance": 0.5, "allow_agent_write": 1},
-		{"policy_name": "Operational", "description": "For task/ops agents where memory should stay out of the way. Nothing is captured or injected automatically — the agent can write memory via a tool call and pull it back only when it explicitly searches for it.", "scope_type": "Agent", "capture_mode": "Manual", "approval_required": 0, "default_status": "Active", "inject_mode": "Tool Only", "max_records": 10, "token_budget": 1000, "auto_promote_to_knowledge": 0, "allow_agent_write": 1},
-	]
-	for preset in presets:
-		if frappe.db.exists("Memory Policy", preset["policy_name"]):
-			continue
-		try:
-			doc = frappe.new_doc("Memory Policy")
-			doc.update(preset)
-			doc.insert(ignore_permissions=True)
-		except Exception as e:
-			frappe.log_error(
-				title="Memory Policy Creation",
-				message=f"Error creating memory policy {preset['policy_name']}: {str(e)}",
-			)
-
-	frappe.db.commit()
-
-
-def create_default_execution_profiles():
-	"""Create default Execution Profile presets shipped with Huf."""
-	profiles = [
-		{
-			"profile_name": "Restricted",
-			"approval_mode": "Ask Every Time",
-			"is_builtin": 1,
-			"filesystem_policy": "Scratch Only",
-			"max_wall_time_s": 30,
-			"max_cpu_seconds": 30,
-			"max_memory_mb": 256,
-			"max_output_bytes": 1048576,
-		},
-		{
-			"profile_name": "Trusted",
-			"approval_mode": "Auto Approve",
-			"is_builtin": 1,
-			"filesystem_policy": "Scratch Only",
-			"max_wall_time_s": 60,
-			"max_cpu_seconds": 60,
-			"max_memory_mb": 512,
-			"max_output_bytes": 2097152,
-		},
-		{
-			"profile_name": "Blocked",
-			"approval_mode": "Never Allow",
-			"is_builtin": 1,
-			"filesystem_policy": "None",
-			"max_wall_time_s": 5,
-			"max_cpu_seconds": 5,
-			"max_memory_mb": 128,
-			"max_output_bytes": 65536,
-		},
-	]
-	for profile in profiles:
-		if frappe.db.exists("Execution Profile", profile["profile_name"]):
-			continue
-		try:
-			doc = frappe.new_doc("Execution Profile")
-			doc.update(profile)
-			doc.insert(ignore_permissions=True)
-		except Exception as e:
-			logger.warning(
-				f"Failed to create default execution profile {profile['profile_name']}: {e!s}"
-			)
 
 	frappe.db.commit()

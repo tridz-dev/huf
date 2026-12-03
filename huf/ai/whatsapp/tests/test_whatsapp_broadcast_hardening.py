@@ -16,6 +16,7 @@ if isinstance(frappe, MagicMock):
 
 from huf.ai.whatsapp.broadcast import recipients as br  # noqa: E402
 from huf.ai.whatsapp.broadcast import policy  # noqa: E402
+from huf.ai.whatsapp import broadcast as _broadcast_pkg  # noqa: E402
 from huf.ai.whatsapp.broadcast import api as mgmt
 from huf.ai.whatsapp.broadcast import api_read as mgmt_read  # noqa: E402
 from huf.huf.doctype.whatsapp_broadcast import whatsapp_broadcast as wb  # noqa: E402
@@ -64,6 +65,15 @@ class _Base(unittest.TestCase):
 	def setUp(self):
 		p = patch("huf.ai.whatsapp.management.frappe")
 		self.frappe = p.start()
+		_extra = patch("huf.ai.whatsapp.setup.credential_view.frappe", self.frappe)
+		_extra.start()
+		self.addCleanup(_extra.stop)
+		_extra = patch("huf.ai.whatsapp.broadcast.support.api_controls.frappe", self.frappe)
+		_extra.start()
+		self.addCleanup(_extra.stop)
+		_extra = patch("huf.ai.whatsapp.broadcast.support.api_helpers.frappe", self.frappe)
+		_extra.start()
+		self.addCleanup(_extra.stop)
 		patch("huf.ai.whatsapp.broadcast.api.frappe", self.frappe).start()
 		patch("huf.ai.whatsapp.broadcast.api_read.frappe", self.frappe).start()
 		self.addCleanup(patch.stopall)
@@ -80,6 +90,9 @@ class _Base(unittest.TestCase):
 		self.runner = MagicMock()
 		self.runner.start.return_value = {}
 		patch.dict(sys.modules, {"huf.ai.whatsapp.broadcast.recipients": br, "huf.ai.whatsapp.broadcast.runner": self.runner}).start()
+		# `from pkg import runner` reads the package attribute first: once another module imported the real
+		# runner, sys.modules alone no longer reaches the code under test (order-dependent failures).
+		patch.object(_broadcast_pkg, "runner", self.runner, create=True).start()
 
 
 class TestIntakeLimits(_Base):
@@ -132,8 +145,8 @@ class TestStartAndPreview(_Base):
 		limits = MagicMock()
 		limits.preview.return_value = {}
 		self.frappe.db.count.return_value = int(token)
-		with patch.dict(sys.modules, {"huf.ai.whatsapp.broadcast.cost": cost, "huf.ai.whatsapp.broadcast.limits": limits}), \
-			patch("huf.ai.whatsapp.broadcast.cost", cost, create=True), patch("huf.ai.whatsapp.broadcast.limits", limits, create=True):
+		with patch.dict(sys.modules, {"huf.ai.whatsapp.broadcast.support.cost": cost, "huf.ai.whatsapp.broadcast.limits": limits}), \
+			patch("huf.ai.whatsapp.broadcast.support.cost", cost, create=True), patch("huf.ai.whatsapp.broadcast.limits", limits, create=True):
 			return mgmt.preview_broadcast(BC)
 
 	def test_confirm_required_reflects_count_and_persists_estimate(self):
@@ -158,7 +171,7 @@ class TestMasking(_Base):
 
 	def test_read_only_user_gets_masked_numbers(self):
 		r = self._list(False)
-		self.assertEqual(r["recipient"], "*******1111")
+		self.assertEqual(r["recipient"], "****1111")
 		self.assertNotIn("15550001111", json.dumps(r))
 
 	def test_writer_gets_full_numbers(self):

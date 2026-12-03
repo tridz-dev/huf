@@ -79,9 +79,39 @@ def consent_required():
 	return True
 
 
+def _exact_shared_fields(event, gateway) -> dict:
+	"""Location / contacts as sent, from the system of record (the stored raw_payload is only a diagnostic copy)."""
+	from huf.ai.whatsapp import inbound_detail
+
+	try:
+		detail = inbound_detail.get_for_event(gateway.name, getattr(event, "provider_event_id", None) or event.get("provider_event_id"))
+	except Exception:
+		return {}
+	if not detail:
+		return {}
+	payload = detail["payload"]
+	if detail["kind"] == "location":
+		return {"location": {"lat": payload.get("latitude"), "lng": payload.get("longitude"), "name": payload.get("name") or "", "address": payload.get("address") or ""}}
+	from huf.ai.gateway_adapters.trigger_extras import whatsapp_fields as wf
+
+	return {"contacts": wf.contacts_of({"contacts": payload.get("contacts")})}
+
+
 @_hook("extra_event_fields")
 def extra_event_fields(event, gateway, sender):
-	return {"wa_id": sender}
+	"""Structured fields for a flow trigger (button, ad, location, contacts, order...); see ``trigger_extras``."""
+	from huf.ai.gateway_adapters.trigger_extras import whatsapp_fields as wf
+
+	extras = wf.message_extras(wf.load_raw(event), sender)
+	extras.update(_exact_shared_fields(event, gateway))
+	extras["wa_id"] = sender
+	try:
+		hours = wf.hours_since_previous(gateway.name, sender, event.get("received_at"))
+	except Exception:
+		hours = None
+	if hours is not None:
+		extras["hours_since_last_customer_message"] = hours
+	return extras
 
 
 @_hook("recover_reply_parts")

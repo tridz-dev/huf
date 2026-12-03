@@ -103,6 +103,39 @@ class TestSendFallback(unittest.TestCase):
 			self.assertFalse(gs._send_fallback_once(_event(), _gw(), "error"))
 
 
+class TestProviderDownReplyIsGeneric(unittest.TestCase):
+	"""F-error-reply: the text a user sees when the model provider is down carries no internals."""
+
+	LEAKS = ("traceback", "exception", "litellm", "openai", "api key", "sk-", "http", "502", "timeout", "gateway", "frappe", "agent run")
+
+	def test_default_texts_have_no_internals_in_any_language(self):
+		for lang, texts in gs._FALLBACK_TEXTS.items():
+			for kind, text in texts.items():
+				low = text.lower()
+				self.assertEqual([w for w in self.LEAKS if w in low], [], f"{lang}/{kind}: {text}")
+				self.assertLess(len(text), 200)
+
+	def test_provider_outage_sends_only_the_generic_text_not_the_error(self):
+		outage = "litellm.APIConnectionError: https://api.openai.com/v1 502 Bad Gateway sk-live-SECRET Traceback (most recent call last)"
+		event = _event()
+		cache = MagicMock()
+		cache.set.return_value = True
+		with (
+			patch.object(gs.frappe, "cache", return_value=cache),
+			patch.object(gs, "is_opted_out", return_value=False),
+			patch("huf.ai.gateway_webhook.send_gateway_reply", return_value=SimpleNamespace(provider_message_id="w1")) as send,
+			patch.object(gs, "_record_reply_sent"),
+			patch.object(gs.frappe, "log_error"),
+			patch.object(gs.frappe, "db", MagicMock(), create=True),
+		):
+			gs._fail_event_for_agent_run(event, _gw(), {"success": False, "error": outage}, "agent_run_failed", outage)
+		send.assert_called_once()
+		sent = send.call_args.args[2]
+		self.assertEqual(sent, gs._FALLBACK_TEXTS["en"]["error"])
+		for leak in ("litellm", "sk-live", "502", "Traceback", "openai"):
+			self.assertNotIn(leak, sent)
+
+
 class TestPaths(unittest.TestCase):
 	def test_agent_run_failure_sends_default_fallback(self):
 		with patch.object(gs, "_send_fallback_once", return_value=True) as fb, patch.object(gs.frappe, "log_error"):

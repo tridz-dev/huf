@@ -40,7 +40,7 @@ PNG = (
 )
 
 WEBP_STATIC = b"RIFF\x00\x00\x00\x00WEBPVP8 " + b"\x00" * 64
-WEBP_ANIMATED = b"RIFF\x00\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00\x02" + b"\x00" * 64
+WEBP_ANIMATED = b"RIFF\x00\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00\x02\x00\x00\x00\xff\x01\x00\xff\x01\x00" + b"\x00" * 64
 OGG = b"OggS" + b"\x00" * 64
 
 
@@ -50,6 +50,19 @@ def _tool(action, **kwargs):
 	# The chat contact is the recipient under test, so recipient scope passes and the 24h window rules decide.
 	with wa_tool.trusted_gateway(kwargs.get("gateway_name") or "", contact=str(kwargs.get("to") or "")):
 		return wa_tool.handle_action(action, **kwargs)
+
+
+def _blank_pdf() -> bytes:
+	"""A real one-page PDF (Frappe's File check parses PDFs with pypdf, so a stub body is refused)."""
+	from io import BytesIO
+
+	from pypdf import PdfWriter
+
+	writer = PdfWriter()
+	writer.add_blank_page(72, 72)
+	buf = BytesIO()
+	writer.write(buf)
+	return buf.getvalue()
 
 
 class FakeGraphCase(IntegrationTestCase):
@@ -330,6 +343,69 @@ class TestDirectMode(FakeGraphCase):
 		self.assertEqual(open(file_doc.get_full_path(), "rb").read(), PNG)
 		self.assertEqual(file_doc.is_private, 1)
 
+	def test_inbound_pdf_document_stores_file_row(self):
+		pdf = _blank_pdf()
+		self.server.add_media("MID-PDF1", "application/pdf", pdf)
+		payload = fake.inbound_media_webhook(
+			self.server.phone_id, SENDER, "wamid.PDF1", "document", "MID-PDF1", "application/pdf", "invoice"
+		)
+		payload["entry"][0]["changes"][0]["value"]["messages"][0]["document"]["filename"] = "Invoice (1).pdf"
+		self.assertTrue(self._deliver_webhook(self.direct_gateway, payload)["success"])
+		event = frappe.get_doc("Gateway Event", frappe.get_all("Gateway Event", filters={"gateway": self.direct_gateway.name, "provider_event_id": "wamid.PDF1"}, pluck="name")[0])
+		saved = gateway_service._save_whatsapp_media(event, self.direct_gateway)
+		self.assertEqual(len(saved), 1, getattr(frappe.flags, "gateway_media_skip_reason", None))
+		file_doc = frappe.get_doc("File", {"file_url": saved[0]})
+		self.assertEqual(file_doc.is_private, 1)
+		self.assertTrue(file_doc.file_name.endswith(".pdf"), file_doc.file_name)
+		self.assertEqual(open(file_doc.get_full_path(), "rb").read(), pdf)
+		self.assertEqual(file_doc.attached_to_name, event.name)
+
+	def _inbound_document(self, wamid, media_id, body, filename="Invoice.pdf"):
+		self.server.add_media(media_id, "application/pdf", body)
+		payload = fake.inbound_media_webhook(self.server.phone_id, SENDER, wamid, "document", media_id, "application/pdf")
+		payload["entry"][0]["changes"][0]["value"]["messages"][0]["document"]["filename"] = filename
+		self.assertTrue(self._deliver_webhook(self.direct_gateway, payload)["success"])
+		return frappe.get_doc("Gateway Event", frappe.get_all("Gateway Event", filters={"gateway": self.direct_gateway.name, "provider_event_id": wamid}, pluck="name")[0])
+
+	def test_unrouted_pdf_is_kept_as_file_row(self):
+		event = self._inbound_document("wamid.PDF2", "MID-PDF2", _blank_pdf())
+		note = gateway_service._store_unrouted_media_now(self.direct_gateway, event, "No enabled route matches this message")
+		self.assertIn("inbound media stored", note)
+		self.assertEqual(frappe.db.count("File", {"attached_to_doctype": "Gateway Event", "attached_to_name": event.name}), 1)
+
+	def test_unrouted_media_webhook_returns_before_the_download_and_the_job_stores_it(self):
+		import time
+
+		self.server.add_media("MID-SLOW", "image/png", PNG)
+		payload = fake.inbound_media_webhook(self.server.phone_id, SENDER, "wamid.SLOW1", "image", "MID-SLOW", "image/png")
+		real = bridge.download_media
+
+		def slow(*args, **kwargs):
+			time.sleep(3)
+			return real(*args, **kwargs)
+
+		with patch.object(bridge, "download_media", side_effect=slow) as dl:
+			started = time.monotonic()
+			self.assertTrue(self._deliver_webhook(self.direct_gateway, payload)["success"])
+			elapsed = time.monotonic() - started
+			self.assertLess(elapsed, 2, "the webhook request must not wait for the media download")
+			dl.assert_not_called()
+		event = frappe.get_doc("Gateway Event", {"gateway": self.direct_gateway.name, "provider_event_id": "wamid.SLOW1"})
+		self.assertIn("inbound media pending", event.error_message)
+		self.assertEqual(frappe.db.count("File", {"attached_to_doctype": "Gateway Event", "attached_to_name": event.name}), 0)
+		gateway_service.store_unrouted_media(event.name)
+		gateway_service.store_unrouted_media(event.name)  # a replay changes nothing
+		self.assertEqual(frappe.db.count("File", {"attached_to_doctype": "Gateway Event", "attached_to_name": event.name}), 1)
+		self.assertIn("inbound media stored", frappe.db.get_value("Gateway Event", event.name, "error_message"))
+
+	def test_unreadable_pdf_reports_a_clear_reason_not_a_parser_error(self):
+		event = self._inbound_document("wamid.PDF3", "MID-PDF3", b"%PDF-1.4\nnot really a pdf\n")
+		saved = gateway_service._save_whatsapp_media(event, self.direct_gateway)
+		self.assertEqual(saved, [])
+		self.assertEqual(frappe.flags.gateway_media_skip_reason, "pdf_unreadable_or_unsafe")
+		note = gateway_service._store_unrouted_media_now(self.direct_gateway, event, "no route")
+		self.assertIn("inbound media not stored: pdf_unreadable_or_unsafe", note)
+
 	def test_media_download_allowlist_is_not_weakened(self):
 		self.server.add_media("MID-X", "image/png", PNG)
 		creds = {"token": self.server.token, "url": self.server.url}
@@ -546,9 +622,10 @@ class TestBridgeMode(FakeGraphCase):
 			header_params=json.dumps(["A-100"]), button_params=json.dumps([{"index": 0, "sub_type": "url", "text": "A-100"}]),
 			gateway_name=self.bridge_gateway.name,
 		)
-		self.assertEqual(early["error"], "send_failed")
-		self.assertIn("APPROVED", early["message"])
-		self.server.violations.clear()  # expected rejection
+		# the outbound policy refuses a template that is not APPROVED locally, so nothing reaches Meta
+		self.assertEqual(early["error"], "template_not_approved")
+		self.assertIn("not approved", early["message"])
+		self.assertEqual(self.server.sent, [])
 
 		self.server.approve("fg_order_update")
 		synced = mgmt.sync_templates(account=self.account.name)
@@ -636,6 +713,8 @@ class TestBridgeMode(FakeGraphCase):
 		self.assertTrue(comps["HEADER"]["example"]["header_handle"][0].startswith("4:"))
 		self.assertEqual([b["type"] for b in comps["BUTTONS"]["buttons"]], ["QUICK_REPLY", "QUICK_REPLY"])
 		self.server.approve("fg_promo_image")
+		synced = mgmt.sync_templates(account=self.account.name)  # the local status gates sends: sync the approval first
+		self.assertTrue(synced["success"], synced)
 		# media header with no link is a structured error
 		no_link = mgmt.send_template_message(to=SENDER, template_name="fg_promo_image", body_params=json.dumps(["Ann"]), gateway_name=self.bridge_gateway.name)
 		# an IMAGE header falls back to the template's own sample link (frappe_whatsapp behaviour)
@@ -728,7 +807,7 @@ class TestBridgeMode(FakeGraphCase):
 		ok = json.loads(_tool("send_media", **args))
 		self.assertTrue(ok["success"], ok)
 		self.assertEqual(self.server.sent[-1]["type"], "image")
-		refused = json.loads(_tool("create_template", template_name="t_x", category="UTILITY", language_code="en_US", body="hi"))
+		refused = json.loads(_tool("create_template", gateway_name=self.bridge_gateway.name, template_name="t_x", category="UTILITY", language_code="en_US", body="hi"))
 		self.assertEqual(refused["error"], "management_not_permitted")
 
 	def test_inbound_media_download_via_bridge_account(self):
@@ -1118,6 +1197,252 @@ class TestTemplateWizard(FakeGraphCase):
 		self.assertEqual(len(self.server.requests_to("POST", "/message_templates")), 1)
 		extra = self._extra(approved["submitted_template"])
 		self.assertEqual((extra["parameter_format"], extra["ttl_seconds"], extra["created_via"]), ("NAMED", 900, "Huf"))
+
+
+class TestUnsupportedReplyOncePer24h(FakeGraphCase):
+	"""The fixed 'unsupported message' reply goes out at most once per sender per 24h; every event is recorded."""
+
+	MODE = "direct"
+
+	def _unsupported(self, wamid, utype="unknown", code=131051, mtype="unsupported"):
+		payload = fake.inbound_text_webhook(self.server.phone_id, SENDER, wamid, "")
+		msg = payload["entry"][0]["changes"][0]["value"]["messages"][0]
+		msg.pop("text")
+		msg["type"] = mtype
+		msg["unsupported"] = {"type": utype}
+		msg["errors"] = [{"code": code, "title": "Message type is not currently supported"}]
+		result = self._deliver_webhook(self.direct_gateway, payload)
+		self.assertTrue(result["success"], result)
+		return frappe.get_doc(
+			"Gateway Event",
+			frappe.get_all("Gateway Event", filters={"gateway": self.direct_gateway.name, "provider_event_id": wamid}, pluck="name")[0],
+		)
+
+	def _replies(self):
+		return [m for m in self.server.sent if m.get("text", {}).get("body") == gateway_service.UNSUPPORTED_REPLY]
+
+	def test_first_unsupported_gets_one_reply_and_is_recorded(self):
+		event = self._unsupported("wamid.U1")
+		self.assertEqual(event.status, "Recorded")
+		self.assertEqual(event.error_message, "unsupported_recorded: fixed reply, no run")
+		self.assertEqual(len(self._replies()), 1)
+
+	def test_second_within_24h_is_recorded_without_reply(self):
+		self._unsupported("wamid.U1")
+		second = self._unsupported("wamid.U2")  # e.g. an edit of a Message-Event: a new wamid, still type unknown
+		self.assertEqual(second.status, "Recorded")
+		self.assertIn("within 24h", second.error_message)
+		self.assertEqual(len(self._replies()), 1)
+
+	def test_reply_survives_a_cache_clear(self):
+		self._unsupported("wamid.U1")
+		frappe.cache.flushall() if hasattr(frappe.cache, "flushall") else None
+		self._unsupported("wamid.U2")
+		self.assertEqual(len(self._replies()), 1)
+
+	def test_after_24h_a_new_reply_is_sent(self):
+		first = self._unsupported("wamid.U1")
+		old = frappe.utils.add_to_date(frappe.utils.now_datetime(), hours=-25)
+		frappe.db.set_value("Gateway Event", first.name, "creation", old, update_modified=False)
+		self._unsupported("wamid.U2")
+		self.assertEqual(len(self._replies()), 2)
+
+	def test_follow_on_types_are_recorded_without_reply(self):
+		for i, utype in enumerate(("edit", "reaction", "poll_update", "pin", "keep_in_chat")):
+			event = self._unsupported(f"wamid.F{i}", utype=utype)
+			self.assertEqual(event.status, "Recorded", utype)
+			self.assertIn("follow-on", event.error_message, utype)
+		self.assertEqual(self._replies(), [])
+
+	def test_follow_on_does_not_consume_the_reply(self):
+		self._unsupported("wamid.F1", utype="poll_update")
+		self._unsupported("wamid.U1")
+		self.assertEqual(len(self._replies()), 1)
+
+	def test_replay_is_a_noop(self):
+		self._unsupported("wamid.U1")
+		self._unsupported("wamid.U1")
+		self.assertEqual(len(self._replies()), 1)
+		self.assertEqual(frappe.db.count("Gateway Event", {"gateway": self.direct_gateway.name, "provider_event_id": "wamid.U1"}), 1)
+
+	def test_replay_after_expiry_is_still_a_noop(self):
+		first = self._unsupported("wamid.U1")
+		old = frappe.utils.add_to_date(frappe.utils.now_datetime(), hours=-25)
+		frappe.db.set_value("Gateway Event", first.name, "creation", old, update_modified=False)
+		self._unsupported("wamid.U1")
+		self.assertEqual(len(self._replies()), 1)
+
+
+class TestUnsupportedFlowCta(FakeGraphCase):
+	"""Optional per-gateway ``unsupported_reply_flow``: the once-per-24h reply becomes a Flow call-to-action."""
+
+	MODE = "bridge"
+
+	def setUp(self):
+		super().setUp()
+		self._need_bridge()
+		self.gw = self.bridge_gateway
+
+	def _flow(self, fid="FLOW1", name="huf_unsupported_demo_t1", status="PUBLISHED"):
+		return frappe.get_doc(
+			{"doctype": "WhatsApp Flow Cache", "gateway": self.gw.name, "flow_id": fid, "flow_name": name, "status": status}
+		).insert(ignore_permissions=True)
+
+	def _configure(self, flow, cta=None):
+		self.gw.reload()
+		self.gw.unsupported_reply_flow = flow
+		if cta is not None:
+			self.gw.unsupported_reply_flow_cta = cta
+		self.gw.save(ignore_permissions=True)
+
+	def _unsupported(self, wamid, utype="unknown", code=131051):
+		payload = fake.inbound_text_webhook(self.server.phone_id, SENDER, wamid, "")
+		msg = payload["entry"][0]["changes"][0]["value"]["messages"][0]
+		msg.pop("text")
+		msg["type"] = "unsupported"
+		msg["unsupported"] = {"type": utype}
+		msg["errors"] = [{"code": code, "title": "Message type is not currently supported"}]
+		result = self._deliver_webhook(self.gw, payload)
+		self.assertTrue(result["success"], result)
+		return frappe.get_doc(
+			"Gateway Event", frappe.get_all("Gateway Event", filters={"gateway": self.gw.name, "provider_event_id": wamid}, pluck="name")[0]
+		)
+
+	def _flows(self):
+		return [m for m in self.server.sent if (m.get("interactive") or {}).get("type") == "flow"]
+
+	def _texts(self):
+		return [m for m in self.server.sent if m.get("type") == "text"]
+
+	def test_default_is_unchanged_plain_text(self):
+		self._flow()
+		event = self._unsupported("wamid.U1")
+		self.assertEqual(event.error_message, gateway_service.UNSUPPORTED_REPLY_NOTE)
+		self.assertEqual(len(self._texts()), 1)
+		self.assertEqual(self._flows(), [])
+
+	def test_flow_set_sends_one_flow_cta_instead_of_text(self):
+		self._flow()
+		self._configure("huf_unsupported_demo_t1", cta="Open form")
+		event = self._unsupported("wamid.U1")
+		self.assertEqual(event.status, "Recorded")
+		self.assertEqual(event.error_message, gateway_service.UNSUPPORTED_REPLY_NOTE)
+		self.assertEqual(len(self._flows()), 1)
+		self.assertEqual(self._texts(), [])
+		params = self._flows()[0]["interactive"]["action"]["parameters"]
+		self.assertEqual((params["flow_id"], params["flow_cta"]), ("FLOW1", "Open form"))
+		self.assertNotIn("mode", params)  # PUBLISHED: no draft mode
+		self.assertTrue(self._flows()[0]["interactive"]["body"]["text"])
+		event.reload()
+		self.assertEqual(event.reply_status, "sent")
+		self.assertTrue(event.reply_message_id)
+
+	def test_flow_cta_is_sent_when_the_webhook_runs_as_guest(self):
+		"""Real webhooks run as Guest, which has no WhatsApp Message create permission: the gateway's own
+		reply must still go out as the Flow (found live: it silently fell back to plain text)."""
+		self._flow()
+		self._configure("FLOW1")
+		frappe.set_user("Guest")
+		self.addCleanup(frappe.set_user, "Administrator")
+		self._unsupported("wamid.U1")
+		frappe.set_user("Administrator")
+		self.assertEqual((len(self._flows()), len(self._texts())), (1, 0))
+
+	def test_flow_can_be_named_by_id(self):
+		self._flow()
+		self._configure("FLOW1")
+		self._unsupported("wamid.U1")
+		self.assertEqual(len(self._flows()), 1)
+
+	def test_default_cta_label(self):
+		self._flow()
+		self._configure("FLOW1")
+		self._unsupported("wamid.U1")
+		self.assertTrue(self._flows()[0]["interactive"]["action"]["parameters"]["flow_cta"])
+
+	def test_draft_flow_is_sent_in_draft_mode(self):
+		self._flow(status="DRAFT")
+		self._configure("FLOW1")
+		self._unsupported("wamid.U1")
+		self.assertEqual(self._flows()[0]["interactive"]["action"]["parameters"]["mode"], "draft")
+
+	def test_token_is_signed_with_event_and_sender_and_expires(self):
+		from huf.ai.channels import wa_flows
+
+		self._flow()
+		self._configure("FLOW1")
+		event = self._unsupported("wamid.U1")
+		token = self._flows()[0]["interactive"]["action"]["parameters"]["flow_token"]
+		ok = wa_flows.verify_flow_token(token, sender=SENDER)
+		self.assertEqual((ok["flow_id"], ok["event"]), ("FLOW1", event.name))
+		self.assertIsNone(wa_flows.verify_flow_token(token, sender="15550000000"))
+		self.assertIsNone(wa_flows.verify_flow_token(token[:-1] + ("0" if token[-1] != "0" else "1"), sender=SENDER))
+		later = frappe.utils.add_to_date(frappe.utils.now_datetime(), hours=25)
+		self.assertIsNone(wa_flows.verify_flow_token(token, sender=SENDER, now=later))
+		self.assertNotIn(SENDER, token)
+
+	def test_second_within_24h_sends_nothing(self):
+		self._flow()
+		self._configure("FLOW1")
+		self._unsupported("wamid.U1")
+		second = self._unsupported("wamid.U2")
+		self.assertIn("within 24h", second.error_message)
+		self.assertEqual(len(self._flows()), 1)
+		self.assertEqual(self._texts(), [])
+
+	def test_follow_ons_stay_silent_and_do_not_consume_the_cta(self):
+		self._flow()
+		self._configure("FLOW1")
+		for i, utype in enumerate(("edit", "reaction", "poll_update", "pin")):
+			self._unsupported(f"wamid.F{i}", utype=utype)
+		self.assertEqual(self.server.sent, [])
+		self._unsupported("wamid.U1")
+		self.assertEqual(len(self._flows()), 1)
+
+	def test_after_24h_a_new_flow_cta_is_sent(self):
+		self._flow()
+		self._configure("FLOW1")
+		first = self._unsupported("wamid.U1")
+		old = frappe.utils.add_to_date(frappe.utils.now_datetime(), hours=-25)
+		frappe.db.set_value("Gateway Event", first.name, "creation", old, update_modified=False)
+		self._unsupported("wamid.U2")
+		self.assertEqual(len(self._flows()), 2)
+
+	def test_replay_is_a_noop(self):
+		self._flow()
+		self._configure("FLOW1")
+		self._unsupported("wamid.U1")
+		self._unsupported("wamid.U1")
+		self.assertEqual(len(self._flows()), 1)
+
+	def test_unknown_or_unsendable_flow_falls_back_to_the_plain_text(self):
+		self._configure("no_such_flow")
+		self._unsupported("wamid.U1")
+		self.assertEqual((len(self._texts()), len(self._flows())), (1, 0))
+		self.server.sent.clear()
+		self._flow(fid="OLD", name="old_flow", status="DEPRECATED")
+		self._configure("old_flow")
+		first = self._unsupported("wamid.U2")
+		self.assertIn("within 24h", first.error_message)  # the earlier plain reply already counts
+		frappe.db.set_value("Gateway Event", frappe.get_all("Gateway Event", filters={"gateway": self.gw.name, "provider_event_id": "wamid.U1"}, pluck="name")[0], "creation", frappe.utils.add_to_date(frappe.utils.now_datetime(), hours=-25), update_modified=False)
+		self._unsupported("wamid.U3")
+		self.assertEqual((len(self._texts()), len(self._flows())), (1, 0))
+
+	def test_opted_out_sender_gets_no_flow(self):
+		self._flow()
+		self._configure("FLOW1")
+		frappe.db.set_value(
+			"Gateway Access Entry", {"gateway": self.gw.name, "external_id": SENDER}, "state", gateway_service.ENTRY_STATE_OPTED_OUT
+		)
+		self._unsupported("wamid.U1")
+		self.assertEqual(self._flows(), [])
+
+	def test_cta_over_the_meta_limit_is_refused_on_save(self):
+		self.gw.reload()
+		self.gw.unsupported_reply_flow = "FLOW1"
+		self.gw.unsupported_reply_flow_cta = "x" * 21
+		with self.assertRaises(frappe.ValidationError):
+			self.gw.save(ignore_permissions=True)
 
 
 class TestFakeGraphServerEnforcesSchema(unittest.TestCase):

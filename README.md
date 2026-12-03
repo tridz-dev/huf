@@ -8,11 +8,21 @@ HUF is a complete, self-hosted AI layer built on open standards. It gives teams 
 
 <br/>
 
-<img width="1905" height="928" alt="HUF Dashboard" src="./huf/public/Images/HUF Agent Home.png" />
+<table>
+<tr><td width="33%" align="center" valign="top"><a href="#knowledge-grounding"><img src="./docs/screenshots/knowledge/05-ask-citations.png" alt="Ask your documents, with page citations" /></a><br/><sub><b>Ask your documents, with page citations</b></sub></td><td width="33%" align="center" valign="top"><a href="#knowledge-grounding"><img src="./docs/screenshots/knowledge/04-import-progress.png" alt="Bulk import from Upload, Zip, Folder, S3/R2, SFTP" /></a><br/><sub><b>Bulk import from Upload, Zip, Folder, S3/R2, SFTP</b></sub></td><td width="33%" align="center" valign="top"><a href="#visual-flow-builder"><img src="./docs/screenshots/flows/03-builder-steps.png" alt="Visual flow builder with agents and approvals" /></a><br/><sub><b>Visual flow builder with agents and approvals</b></sub></td></tr>
+<tr><td width="33%" align="center" valign="top"><a href="#data-tables"><img src="./docs/screenshots/tables/03-builder.png" alt="Data tables your agents can read and write" /></a><br/><sub><b>Data tables your agents can read and write</b></sub></td><td width="33%" align="center" valign="top"><a href="#agent-system--scoped-memory"><img src="./docs/screenshots/agents/04-tools.png" alt="Agents with tools, knowledge and memory" /></a><br/><sub><b>Agents with tools, knowledge and memory</b></sub></td><td width="33%" align="center" valign="top"><a href="#multi-channel-gateways"><img src="./docs/screenshots/whatsapp/01-setup.png" alt="Multi-channel gateways (WhatsApp and more)" /></a><br/><sub><b>Multi-channel gateways (WhatsApp and more)</b></sub></td></tr>
+</table>
 
 <br/>
 
-> **Note:** HUF is under active development.  
+> **Note:** HUF is under active development.
+
+## What's new in beta.10
+
+- **Event Alias fix:** the Event Alias hook could recurse when the `Event Alias` table did not exist yet, for example on the first `bench migrate` after upgrading to beta.9. It is now inert until migrated, and it no longer skips legitimate events.
+- **Duplicate-event protection:** the dedupe for repeated events did not work in beta.9 and could fire an automation twice. It now works.
+
+Upgrade with `bench migrate`. Full notes: [v1.0.0-beta.10](./docs/releases/v1.0.0-beta.10.md).
 
 ---
 
@@ -108,6 +118,10 @@ Use HUF to **embed AI capabilities directly into products** without building cus
 
 ### Agent System & Scoped Memory
 
+[![Agent editor](./docs/screenshots/agents/02-editor.png)](./docs/features/agents.md)
+
+*Configure instructions, model, tools and knowledge per agent.* [Read more](./docs/features/agents.md)
+
 Create AI agents with tailored instructions, tool access, execution profiles, and memory retention policies:
 
 - **CRUD Operations** — Read, create, update, delete any Frappe document out of the box
@@ -133,8 +147,14 @@ Organize AI capabilities into modular, reusable packages:
 - **Skills Catalog** — Combine system prompts, tools, knowledge sources, and MCP configurations into shareable skills
 - **Huf Apps** — Package complete agentic applications (agents, flows, data tables, skills) into installable Huf Apps
 - **App Discovery** — Automatically discover and register installed apps and skill dependencies
+- **Official Skills Catalog** — [`tridz-dev/huf-skills`](https://github.com/tridz-dev/huf-skills) is the curated, official collection of skills for Huf agents, and the default source in skill settings
+- **Coding Agent Skill** — [`tridz-dev/huf_app_skill`](https://github.com/tridz-dev/huf_app_skill) helps AI coding agents (Claude Code, Codex, Cursor, OpenCode, Kimi) build Huf Apps. Clone it and run `./install.sh` from the repo directory, as described in its README
 
 ### Multi-Channel Gateways
+
+[![WhatsApp setup (not connected)](./docs/screenshots/whatsapp/01-setup.png)](./docs/features/whatsapp.md)
+
+*WhatsApp setup, shown without a connected Meta account.* [Read more](./docs/features/whatsapp.md)
 
 Connect your agents to inbound and outbound communication channels:
 
@@ -157,6 +177,10 @@ Connect your agents to inbound and outbound communication channels:
 
 ### Knowledge Grounding
 
+[![Knowledge source](./docs/screenshots/knowledge/02-source-ready.png)](./docs/features/knowledge.md)
+
+*A ready source with 18 documents in mixed formats (PDF, Word, Excel, PowerPoint, HTML, text and Markdown).* [Read more](./docs/features/knowledge.md)
+
 Ground AI responses in real business knowledge and structured databases:
 
 - **Multi-Backend Search** — Full-text search (SQLite FTS5 / BM25), semantic vector search (ChromaDB), and PostgreSQL vector search (pgvector)
@@ -164,6 +188,10 @@ Ground AI responses in real business knowledge and structured databases:
 - **Automatic Chunking** — Intelligent document segmentation with configurable chunk sizes and overlap
 
 ### Data Tables
+
+[![Data table builder](./docs/screenshots/tables/03-builder.png)](./docs/features/tables.md)
+
+*The table builder: typed fields, a selected Status field with its options, and required, read-only and list-view settings.* [Read more](./docs/features/tables.md)
 
 Create and manage custom structured datasets directly inside HUF:
 
@@ -182,6 +210,10 @@ Run agents automatically based on real-time events:
 
 ### Visual Flow Builder
 
+[![Flow builder](./docs/screenshots/flows/03-builder-steps.png)](./docs/features/flows.md)
+
+*A webhook flow with a condition, an agent step, a human approval and a saved result, with the agent step's settings open.* [Read more](./docs/features/flows.md)
+
 Design complex workflows through a modern React Flow / XYFlow visual canvas:
 
 - **Drag-and-Drop Canvas** — Connect triggers, agents, router/orchestrator nodes, conditions, and HTTP actions
@@ -197,6 +229,10 @@ Connect agents to external software and services:
 - **Integration Services & Recipients** — Map integration tools and notifications to specific users or teams
 
 ### Models & Providers
+
+[![AI providers](./docs/screenshots/settings/01-providers.png)](./docs/features/README.md)
+
+*Provider cards with configured models.* [Read more](./docs/features/README.md)
 
 Connect to any AI provider or run local models on private hardware:
 
@@ -342,6 +378,12 @@ Upstream incident thread: https://github.com/BerriAI/litellm/issues/24518
 ## Documentation
 
 - [**Full Documentation**](https://docs.huf.ai/) — Guides, tutorials, and API reference
+- [**Feature guides**](./docs/features/README.md) — Knowledge, Agents, Tables, Flows, WhatsApp, with screenshots
+- [**Release notes: v1.0.0-beta.10**](./docs/releases/v1.0.0-beta.10.md)
+- [Release notes: v1.0.0-beta.9](./docs/releases/v1.0.0-beta.9.md)
+- [Release notes: v1.0.0-beta.8](./docs/releases/v1.0.0-beta.8.md)
+- [Release notes: v1.0.0-beta.7](./docs/releases/v1.0.0-beta.7.md)
+- [**Bulk ingestion contract**](./docs/bulk-ingestion-contract.md), [**Flow docs**](./docs/flow/USER_GUIDE.md), [**WhatsApp docs**](./docs/whatsapp/README.md)
 - [**Bruno API Collection**](./api-docs/bruno/) — Ready-to-use API collection for testing and exploration
 - [**AGENTS.md**](./AGENTS.md) — Technical context for AI agents. Adopts the [agents.md](https://agents.md) standard.
 - [**CLAUDE.md**](./CLAUDE.md) — Defines coding standards, review criteria, and project-specific rules.

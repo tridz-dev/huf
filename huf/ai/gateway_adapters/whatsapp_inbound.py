@@ -20,6 +20,7 @@ MAX_FORM_BYTES = 2048
 _NAME_CAP = 100
 _PHONE_CAP = 32
 _PLACE_CAP = 200
+_URL_CAP = 500
 _ID_CAP = 128
 _TITLE_CAP = 200
 
@@ -70,21 +71,134 @@ def cap_bytes(text: str, limit: int) -> str:
 	return raw[: limit - 3].decode("utf-8", "ignore") + "..."
 
 
+def coordinate(value: Any, limit: float) -> float | None:
+	"""The exact latitude/longitude as a float, or None when it is not valid data (not a number, NaN/inf,
+	outside +-``limit`` = 90 for latitude, 180 for longitude). Never -0.0. Nothing is rounded."""
+	if isinstance(value, bool):
+		return None
+	try:
+		number = float(value)
+	except (TypeError, ValueError):
+		return None
+	if number != number or abs(number) > limit:
+		return None
+	return number + 0.0 if number != 0 else 0.0
+
+
+def coarse_coordinate(value: Any, limit: float = 180) -> float | None:
+	"""Rounded to 2 decimals. ONLY for technical diagnostics (raw_payload debug copy, logs), never business-facing fields."""
+	number = coordinate(value, limit)
+	if number is None:
+		return None
+	return round(number, 2) + 0.0 if round(number, 2) != 0 else 0.0
+
+
+def _num_text(number: float) -> str:
+	text = repr(number)
+	return text[:-2] if text.endswith(".0") else text
+
+
+def _lat_lng(loc: dict) -> tuple[float | None, float | None]:
+	return coordinate(loc.get("latitude"), 90), coordinate(loc.get("longitude"), 180)
+
+
 def render_location(loc: Any) -> str:
+	"""Business-facing text with the real values: ``[Location: <name>, <address> (<lat>,<lng>) <url>]``."""
 	loc = _dict(loc)
-	parts = []
-	lat, lng = loc.get("latitude"), loc.get("longitude")
-	if lat is not None and lng is not None:
-		parts.append(f"{cap(lat, 32)},{cap(lng, 32)}")
-	elif lat is not None or lng is not None:
-		parts.append(cap(lat if lat is not None else lng, 32))
-	name = cap(loc.get("name"), _PLACE_CAP)
-	if name:
-		parts.append(f'"{name}"')
-	address = cap(loc.get("address"), _PLACE_CAP)
-	if address:
-		parts.append(address)
+	lat, lng = _lat_lng(loc)
+	pin = ",".join(_num_text(n) for n in (lat, lng) if n is not None)
+	place = ", ".join(p for p in (cap(loc.get("name"), _NAME_CAP), cap(loc.get("address"), _PLACE_CAP)) if p)
+	url = cap(loc.get("url"), _URL_CAP)
+	parts = [place] if place else []
+	if pin:
+		parts.append(f"({pin})" if place else pin)
+	if url:
+		parts.append(url)
 	return f"[Location: {' '.join(parts)}]" if parts else "[Location]"
+
+
+def structured_detail(msg: Any) -> tuple[str, dict] | None:
+	"""(kind, full payload) of what the sender shared, for the system of record; None when there is nothing structured.
+
+	Coordinates that are not valid numbers are left out (invalid data is not user information); everything else is kept as sent."""
+	msg = _dict(msg)
+	mtype = msg.get("type")
+	if mtype == "location" and isinstance(msg.get("location"), dict) and msg["location"]:
+		loc = msg["location"]
+		lat, lng = _lat_lng(loc)
+		payload = {k: v for k, v in (("latitude", lat), ("longitude", lng)) if v is not None}
+		payload.update({k: loc[k] for k in ("name", "address", "url") if loc.get(k)})
+		return ("location", payload) if payload else None
+	if mtype == "contacts":
+		cards = [c for c in _list(msg.get("contacts")) if isinstance(c, dict)]
+		return ("contacts", {"contacts": cards}) if cards else None
+	return None
+
+
+def mask_phone(value: Any) -> str:
+	"""``***`` plus the last four digits; a raw contact number never reaches text or storage."""
+	digits = "".join(ch for ch in str(value or "") if ch.isdigit())
+	return f"***{digits[-4:]}" if digits else ""
+
+
+_MEDIA_URL_KEYS = ("url", "link", "media_url")
+
+
+# A signed media URL: Meta's media hosts, or any URL carrying an access token. Ordinary links stay.
+_SIGNED_URL = re.compile(
+	r"https?://(?:[\w-]+\.)*(?:fbsbx\.com|fbcdn\.net|whatsapp\.net)[^\s\"'<>]*|https?://[^\s\"'<>]*[?&]access_token=[^\s\"'<>]*",
+	re.IGNORECASE,
+)
+SIGNED_URL_PLACEHOLDER = "[media-url-removed]"
+
+
+def strip_signed_media_urls(value: Any) -> Any:
+	"""Copy of ``value`` with every signed media URL, at any depth and in any string, replaced by a placeholder.
+
+	Catches media nested where the top-level ``MEDIA_TYPES`` pass does not look (edit/revoke bodies, context,
+	interactive replies, unknown message shapes)."""
+	if isinstance(value, str):
+		return _SIGNED_URL.sub(SIGNED_URL_PLACEHOLDER, value)
+	if isinstance(value, dict):
+		return {k: strip_signed_media_urls(v) for k, v in value.items()}
+	if isinstance(value, (list, tuple)):
+		return [strip_signed_media_urls(v) for v in value]
+	return value
+
+
+def scrub_pii(msg: dict) -> dict:
+	"""Technical DIAGNOSTIC copy (Gateway Event raw_payload): sender and contact phones masked, location pin rounded to
+	2 decimals with place name/address/url left out, signed media URLs removed. Business-facing text is never built from
+	this copy; the full values live in WhatsApp Inbound Detail and are written there BEFORE this copy is used."""
+	out = dict(msg)
+	for key in ("from", "wa_id"):
+		if out.get(key):
+			out[key] = mask_phone(out[key])
+	ctx = out.get("context")
+	if isinstance(ctx, dict) and ctx.get("from"):
+		out["context"] = {**ctx, "from": mask_phone(ctx["from"])}
+	for kind in MEDIA_TYPES:
+		media = out.get(kind)
+		if isinstance(media, dict):
+			out[kind] = {k: v for k, v in media.items() if k not in _MEDIA_URL_KEYS}
+	loc = out.get("location")
+	if isinstance(loc, dict):
+		coarse = {"latitude": coarse_coordinate(loc.get("latitude"), 90), "longitude": coarse_coordinate(loc.get("longitude"), 180)}
+		out["location"] = {k: v for k, v in coarse.items() if v is not None}
+	cards = out.get("contacts")
+	if isinstance(cards, list):
+		safe = []
+		for card in cards:
+			if not isinstance(card, dict):
+				continue
+			card = {k: v for k, v in card.items() if k in ("name",) or k == "phones"}
+			card["phones"] = [
+				{"phone": mask_phone(ph.get("phone") or ph.get("wa_id"))}
+				for ph in _list(card.get("phones")) if isinstance(ph, dict)
+			]
+			safe.append(card)
+		out["contacts"] = safe
+	return strip_signed_media_urls(out)
 
 
 def render_contacts(contacts: Any) -> str:
@@ -127,20 +241,32 @@ def render_order(order: Any) -> str:
 	return f"{text} {note}" if note else text
 
 
-def render_form_response(nfm: Any) -> str:
-	nfm = _dict(nfm)
-	name = cap(nfm.get("name"), _NAME_CAP) or "flow"
-	raw = nfm.get("response_json")
-	compact = ""
-	if isinstance(raw, (dict, list)):
-		compact = json.dumps(raw, ensure_ascii=False, separators=(",", ":"))
-	elif isinstance(raw, str) and raw.strip():
+def parse_form_response(nfm: Any) -> dict:
+	"""``response_json`` of an nfm_reply as a dict (``{}`` when absent; a non-object value is kept under ``_raw``)."""
+	raw = _dict(nfm).get("response_json")
+	if isinstance(raw, str) and raw.strip():
 		try:
-			compact = json.dumps(json.loads(raw), ensure_ascii=False, separators=(",", ":"))
+			raw = json.loads(raw)
 		except ValueError:
-			compact = raw.strip()
-	head = f"[Form response: {name}]"
-	return f"{head} {cap_bytes(compact, MAX_FORM_BYTES)}" if compact else head
+			return {"_raw": raw.strip()}
+	if isinstance(raw, dict):
+		return raw
+	return {"_raw": raw} if raw else {}
+
+
+def render_form_response(nfm: Any) -> str:
+	"""Agent-readable summary: ``Form submitted: key=value, ...`` (the flow token is not shown)."""
+	data = parse_form_response(nfm)
+	if "_raw" in data:
+		body = str(data["_raw"]) if not isinstance(data["_raw"], (dict, list)) else json.dumps(data["_raw"], ensure_ascii=False)
+	else:
+		body = ", ".join(
+			f"{k}={v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, separators=(',', ':'))}"
+			for k, v in data.items()
+			if k != "flow_token"
+		)
+	head = "Form submitted:"
+	return f"{head} {cap_bytes(body, MAX_FORM_BYTES)}" if body else "Form submitted"
 
 
 def render_interactive(interactive: Any) -> str:
