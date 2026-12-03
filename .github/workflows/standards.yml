@@ -17,8 +17,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install pytest
-        run: python3 -m pip install pytest
+      - name: Install pytest and ruff
+        run: python3 -m pip install pytest "ruff==0.8.6"
       - name: Guard script tests
         run: python3 -m pytest scripts/tests -q
       - name: Run standards guards
