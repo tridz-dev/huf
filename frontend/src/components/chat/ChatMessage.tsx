@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { KNOWLEDGE_SEARCH_TOOL, toolTitle } from './stream/streamTools';
 import { useNavigate } from 'react-router-dom';
 import { BrainIcon, ChevronDownIcon } from 'lucide-react';
@@ -23,8 +24,8 @@ import { Image } from '@/components/ai-elements/image';
 import { Video } from '@/components/ai-elements/video';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { MessageType } from './types';
-import { ToolConfirmationCard } from './confirmation/ToolConfirmationCard';
-import { parseConfirmationRequest, type ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
+import { renderFlowBuilderResult, renderToolResultCard } from './flow-builder-cards';
+import { type ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
 import { MessageContentWithArtifacts } from './MessageContentWithArtifacts';
 import { ChatAttachmentCard } from './ChatAttachmentCard';
 import {
@@ -182,22 +183,22 @@ export function ChatMessage({
         }
     };
 
+    // Flow-builder diff/validation/test-run cards ride in tool results (`render` envelope); show them
+    // for every tool of a live run, whether or not the collapsed tool rows are expanded.
+    const cardOptions = { confirmationOverrides, onUpdated: onConfirmationUpdated, onDecided: onConfirmationDecided };
+    const toolCards = message.kind === 'Tool Result' ? [] : (message.tools ?? [])
+        .map((tool, i) => { const card = renderFlowBuilderResult(tool.result, cardOptions); return card ? <div key={`card-${tool.tool_call_id || i}`} className="flex w-full flex-col">{card}</div> : null; })
+        .filter(Boolean);
+
     // N06: a persisted `confirmation_request` Tool Result renders as an inline
     // approval card, regardless of the tool-details toggle (approvals must be seen).
     if (message.kind === 'Tool Result') {
-        const parsed = parseConfirmationRequest(message.versions[0]?.content)
-            ?? parseConfirmationRequest(message.tools?.[0]?.result);
-        if (parsed) {
-            return (
-                <div className="flex w-full flex-col">
-                    <ToolConfirmationCard
-                        confirmation={confirmationOverrides?.[parsed.id] ?? parsed}
-                        onUpdated={onConfirmationUpdated}
-                        onDecided={onConfirmationDecided}
-                    />
-                </div>
-            );
-        }
+        // Persisted history groups a run's Tool Result rows into one message with several tools: show every card.
+        const sources = (message.tools ?? []).map((t) => t.result).filter(Boolean);
+        const cards = (sources.length ? sources : [message.versions[0]?.content])
+            .map((raw) => renderToolResultCard(raw, cardOptions))
+            .filter(Boolean);
+        if (cards.length) return <div className="flex w-full flex-col gap-2">{cards.map((card, i) => <Fragment key={i}>{card}</Fragment>)}</div>;
     }
 
     // Skip rendering ALL tool-related messages when tool execution details are hidden
@@ -211,7 +212,7 @@ export function ChatMessage({
         const hasToolsOnly = message.tools && message.tools.length > 0 &&
             (!message.versions[0]?.content || message.versions[0].content.trim() === '');
         if (hasToolsOnly) {
-            return null;
+            return toolCards.length ? <div className="flex w-full flex-col gap-2">{toolCards}</div> : null;
         }
     }
 
@@ -264,6 +265,7 @@ export function ChatMessage({
                             </ToolContent>
                         </Tool>
                     ) : null}
+                    {toolCards.length > 0 && <div className="mt-1.5 flex w-full flex-col gap-2">{toolCards}</div>}
                     {isAssistant && message.runStatus !== 'Started' && message.runStatus !== 'Queued' && runId && (
                         <div className="mt-1.5 flex items-center">
                             <ProposeProcedureAction agentRunName={runId} />

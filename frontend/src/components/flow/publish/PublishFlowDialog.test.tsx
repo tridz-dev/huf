@@ -40,6 +40,19 @@ describe('PublishFlowDialog', () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
+  it('passes the trimmed version note on confirm, and undefined when empty', async () => {
+    const onConfirm = vi.fn();
+    const { unmount } = wrap(<PublishFlowDialog {...base} onConfirm={onConfirm} trigger={{ type: 'webhook' }} />);
+    await userEvent.type(screen.getByTestId('flow-publish-note'), '  fix retries  ');
+    await userEvent.click(screen.getByTestId('flow-publish-confirm'));
+    expect(onConfirm).toHaveBeenCalledWith('fix retries');
+    unmount();
+    const second = vi.fn();
+    wrap(<PublishFlowDialog {...base} onConfirm={second} trigger={{ type: 'webhook' }} />);
+    await userEvent.click(screen.getByTestId('flow-publish-confirm'));
+    expect(second).toHaveBeenCalledWith(undefined);
+  });
+
   it('says when a schedule or a record change starts the flow', () => {
     const { unmount } = wrap(<PublishFlowDialog {...base} trigger={{ type: 'schedule', cron: '0 9 * * *' }} />);
     expect(screen.getByTestId('flow-publish-summary')).toHaveTextContent('This flow will start every day at 09:00');

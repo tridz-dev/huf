@@ -18,6 +18,9 @@ from dataclasses import dataclass, field
 
 # Extensions the knowledge extractors can actually read.
 DEFAULT_EXTENSIONS = (".pdf", ".docx", ".xlsx", ".pptx", ".txt", ".csv", ".md", ".markdown", ".html", ".htm")
+# Image types, accepted only when an OCR/vision extract stage is enabled on the source.
+IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".tiff")
+IMAGE_STAGES = ("extract_ocr", "extract_vision")
 DEFAULT_MAX_FILE_MB = 50
 DEFAULT_MAX_FILES = 1000
 DEFAULT_MAX_UNCOMPRESSED_MB = 1024
@@ -59,6 +62,20 @@ def load_limits(conf) -> Limits:
 		max_files=_num("huf_bulk_max_files", DEFAULT_MAX_FILES),
 		max_uncompressed_bytes=_num("huf_bulk_max_uncompressed_mb", DEFAULT_MAX_UNCOMPRESSED_MB) * 1024 * 1024,
 		extensions=exts or DEFAULT_EXTENSIONS,
+	)
+
+
+def limits_for_stages(limits: Limits, stage_names) -> Limits:
+	"""Widen the extension allowlist with images only if an OCR/vision stage is enabled."""
+	if not set(stage_names or ()) & set(IMAGE_STAGES):
+		return limits
+	exts = tuple(sorted(set(limits.extensions) | set(IMAGE_EXTENSIONS)))
+	return Limits(
+		max_file_bytes=limits.max_file_bytes,
+		max_files=limits.max_files,
+		max_uncompressed_bytes=limits.max_uncompressed_bytes,
+		extensions=exts,
+		max_zip_depth=limits.max_zip_depth,
 	)
 
 

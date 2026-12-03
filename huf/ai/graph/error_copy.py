@@ -229,6 +229,8 @@ def describe_error(graph: dict | None, err) -> str:
 		return f"{who} uses a value from a step that has not run yet. Pick a value from an earlier step."
 	if code == "PROFILE_VIOLATION":
 		return f"{who} uses a step type that flows do not support. Delete it."
+	if code in {"PARALLEL_BRANCH_UNSAFE", "PARALLEL_DISABLED"}:
+		return err.message  # already a plain sentence
 	if code == "BAD_EXPRESSION":
 		return f"{who} has an expression that cannot be read. Check the value you typed."
 	if code == "TRIGGER_ON_ERROR":

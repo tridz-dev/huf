@@ -4,6 +4,7 @@ from frappe.utils import add_to_date, now_datetime
 
 from huf.ai.agent.integration import _run_async_safely, run_agent_sync
 from huf.ai.automation.runtime_flag import automation_runtime_is_new
+from huf.ai.runtime.queues import enqueue_job
 
 _PROVIDER_BRAND_TO_BATCH_JOB_PROVIDER = {
 	"openai": "OpenAI",
@@ -168,12 +169,12 @@ def run_scheduled_agents():
 				continue
 
 			# This tick owns the claim: enqueue the scheduled run
-			frappe.enqueue(
+			enqueue_job(
+				"automation",
 				"huf.ai.agent.scheduler.execute_scheduled_agent",
 				agent_trigger=t["name"],
 				agent=t.get("agent"),
 				enqueue_after_commit=True,
-				queue="long",
 			)
 
 		except Exception:

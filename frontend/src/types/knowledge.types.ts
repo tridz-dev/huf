@@ -127,5 +127,6 @@ export interface KnowledgeInputDoc {
 	chunks_created: number;
 	character_count: number;
 	processed_at?: string | null;
+	metadata_json?: string | null;
 	error_message?: string | null;
 }

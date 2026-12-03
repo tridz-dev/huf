@@ -1,6 +1,6 @@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { KnowledgeActivityTab } from '../KnowledgeActivityTab';
-import { EmbeddingUsageLine } from './EmbeddingUsageLine';
+import { EmbeddingUsageLine } from './usage/EmbeddingUsageLine';
 
 interface SourceHistorySheetProps {
   open: boolean;

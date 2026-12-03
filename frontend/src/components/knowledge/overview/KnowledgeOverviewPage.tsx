@@ -16,6 +16,7 @@ export default function KnowledgeOverviewPage() {
         </Button>
       }
     >
+      <h1 className="sr-only">Knowledge overview</h1>
       <KnowledgeOverview />
     </PageFrame>
   );

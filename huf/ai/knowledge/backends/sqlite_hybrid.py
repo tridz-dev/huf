@@ -24,6 +24,14 @@ from huf.ai.knowledge.ranking.hybrid_fusion import (
 	similarity_from_distance,
 )
 
+from huf.ai.knowledge.filters import (
+	SQLITE_CAPABILITIES,
+	FilterSpec,
+	check_supported,
+	combine_scope,
+	compile_sqlite,
+)
+
 CANDIDATES = 100
 
 
@@ -252,12 +260,26 @@ class SQLiteHybridBackend(KnowledgeBackend):
 	def _escape_fts_query(self, query: str):
 		return build_fts_query(query)
 
+	def filter_capabilities(self):
+		return SQLITE_CAPABILITIES
+
+	def supports_hybrid_search(self) -> bool:
+		return True
+
+	def search_with_filter(self, query: str, top_k: int = 5, spec: Any = None, scope: Any = None):
+		combined = combine_scope(scope, spec)
+		check_supported(combined, self.filter_capabilities(), type(self).__name__)
+		return self._search_spec(query, top_k, combined)
+
 	def search(
 		self,
 		query: str,
 		top_k: int = 5,
 		filters: dict[str, Any] | None = None,
 	) -> list[ChunkResult]:
+		return self._search_spec(query, top_k, FilterSpec.parse(filters))
+
+	def _search_spec(self, query: str, top_k: int, spec: FilterSpec) -> list[ChunkResult]:
 		if not query or not query.strip():
 			return []
 
@@ -272,7 +294,7 @@ class SQLiteHybridBackend(KnowledgeBackend):
 			dimensions=embed_config.get("dimensions"),
 		)
 
-		join_sql, where_sql, filter_values = self._filter_sql(filters)
+		join_sql, where_sql, filter_values = self._filter_sql(spec)
 		# The keyword leg only runs when the question carries an identifier-shaped token (see
 		# ranking.hybrid_fusion); everyday-language questions keep the pure vector order.
 		fts_query = self._escape_fts_query(query) if keyword_gate_open(query) else None
@@ -309,22 +331,12 @@ class SQLiteHybridBackend(KnowledgeBackend):
 			return self._chunk_results(conn, order, distances)
 
 	@staticmethod
-	def _filter_sql(filters: dict[str, Any] | None):
-		"""(join, extra where, values). Filters are applied inside both candidate queries."""
-		if not filters:
+	def _filter_sql(spec):
+		"""(join, extra where, values). The compiled filter is applied inside both candidate queries."""
+		filter_sql, values = compile_sqlite(spec if isinstance(spec, FilterSpec) else FilterSpec.parse(spec))
+		if not filter_sql:
 			return "", "", []
-		from . import validate_filter_key
-
-		top_level_cols = ["input_id", "input_type", "source_title", "chunk_index"]
-		clauses, values = [], []
-		for key, value in filters.items():
-			if key in top_level_cols:
-				clauses.append(f"c.{key} = ?")
-			else:
-				validate_filter_key(key)
-				clauses.append(f"json_extract(c.metadata, '$.{key}') = ?")
-			values.append(value)
-		return "JOIN chunks c ON c.rowid = v.rowid", " AND " + " AND ".join(clauses), values
+		return "JOIN chunks c ON c.rowid = v.rowid", " AND " + filter_sql, list(values)
 
 	@staticmethod
 	def _distances_for(conn, query_embedding, rowids: list[int]) -> dict[int, float]:

@@ -14,6 +14,7 @@ permission_query_conditions = {
     "Agent Run Prompt Snapshot": "huf.ai.agent.integration.get_prompt_snapshot_permission_conditions",
     "Huf API Key": "huf.huf.doctype.huf_api_key.huf_api_key.get_api_key_permission_conditions",
     "Flow Definition": "huf.huf.doctype.flow_definition.flow_definition.get_permission_query_conditions",
+    "Flow Version": "huf.huf.doctype.flow_version.flow_version.get_permission_query_conditions",
     "Agent Flow Run": "huf.ai.flow.app_scope.access.get_run_permission_query_conditions",
     "Flow Member State": "huf.ai.flow.app_scope.access.get_member_state_permission_query_conditions",
     "Agent Procedure": "huf.huf.doctype.agent_procedure.agent_procedure.get_permission_query_conditions",
@@ -32,10 +33,15 @@ permission_query_conditions = {
     "Template Usage": "huf.ai.gateway_webhook.get_permission_query_conditions_gateway_family",
     "HUF Document": "huf.huf.doctype.huf_document.huf_document.get_permission_query_conditions",
     "HUF Document Comment": "huf.huf.doctype.huf_document_comment.huf_document_comment.get_permission_query_conditions",
+    "Executor": "huf.huf.doctype.executor.executor.get_permission_query_conditions",
+    "Huf Workspace": "huf.huf.doctype.huf_workspace.huf_workspace.get_permission_query_conditions",
+    "Workspace Binding": "huf.huf.doctype.workspace_binding.workspace_binding.get_permission_query_conditions",
+    "Workspace Snapshot": "huf.huf.doctype.workspace_snapshot.workspace_snapshot.get_permission_query_conditions",
 }
 
 has_permission = {
 	"Flow Definition": "huf.ai.flow.app_scope.access.has_permission_flow_definition",
+	"Flow Version": "huf.huf.doctype.flow_version.flow_version.has_permission",
 	"Agent Flow Run": "huf.ai.flow.app_scope.access.has_permission_flow_run",
 	"Flow Member State": "huf.ai.flow.app_scope.access.has_permission_member_state",
 	"Agent Run": "huf.ai.hooks.has_permission_agent_run",
@@ -55,4 +61,8 @@ has_permission = {
 	"Template Usage": "huf.ai.gateway_webhook.has_permission_gateway_family",
 	"HUF Document": "huf.huf.doctype.huf_document.huf_document.has_permission",
 	"HUF Document Comment": "huf.huf.doctype.huf_document_comment.huf_document_comment.has_permission",
+	"Executor": "huf.huf.doctype.executor.executor.has_permission",
+	"Huf Workspace": "huf.huf.doctype.huf_workspace.huf_workspace.has_permission",
+	"Workspace Binding": "huf.huf.doctype.workspace_binding.workspace_binding.has_permission",
+	"Workspace Snapshot": "huf.huf.doctype.workspace_snapshot.workspace_snapshot.has_permission",
 }

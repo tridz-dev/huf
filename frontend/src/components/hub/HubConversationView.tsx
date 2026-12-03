@@ -9,12 +9,11 @@ import { AutoGrowTextarea } from './AutoGrowTextarea';
 import { Button } from '@/components/ui/button';
 import { MessageContentWithArtifacts } from '@/components/chat/MessageContentWithArtifacts';
 import type { HubRemediation } from '@/services/hubApi';
+import type { ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
+import { renderToolResultCard } from '@/components/chat/flow-builder-cards';
+import type { HubMessage } from './hubTurn';
 
-interface Message {
-  role: 'user' | 'assistant';
-  content: string;
-  _key?: string;
-}
+type Message = HubMessage;
 
 interface HubConversationViewProps {
   messages: Message[];
@@ -29,12 +28,16 @@ interface HubConversationViewProps {
   onSendText?: (text: string) => void;
   isStreaming?: boolean;
   remediation?: HubRemediation[];
+  confirmations?: Record<string, ToolConfirmation>;
+  onConfirmationUpdated?: (c: ToolConfirmation) => void;
+  onConfirmationDecided?: () => void;
 }
 
 export function HubConversationView({
   messages, inputValue, setInputValue, onSend,
   showSlashMenu, slashQuery, onSlashSelect, onNewChat, onHome,
   onSendText, isStreaming, remediation,
+  confirmations, onConfirmationUpdated, onConfirmationDecided,
 }: HubConversationViewProps) {
   const { user } = useUser();
   const navigate = useNavigate();
@@ -112,16 +115,16 @@ export function HubConversationView({
                   </div>
                 )}
                 {msg.content === '__NO_PROVIDER__' ? (
-                  <div className="inline-block max-w-[85%] px-4 py-3 rounded-sm bg-warning border border-warning text-left">
+                  <div className="inline-block max-w-[85%] px-4 py-3 rounded-sm bg-warning-tint border border-warning text-left">
                     <p className="text-sm font-medium text-warning mb-1">No AI Provider configured</p>
                     {remediation && remediation.length > 0 ? (
-                      <ul className="text-xs text-warning mb-3 space-y-1">
+                      <ul className="text-xs text-ink mb-3 space-y-1">
                         {remediation.map((item) => (
                           <li key={item.code}>{item.message}</li>
                         ))}
                       </ul>
                     ) : (
-                      <p className="text-xs text-warning mb-3">Add a provider and model to start using Hub Orchestrator.</p>
+                      <p className="text-xs text-ink mb-3">Add a provider and model to start using Hub Orchestrator.</p>
                     )}
                     <a href={remediation?.[0]?.action_route || '/models'} className="text-xs px-3 py-1.5 rounded-sm bg-signal text-white hover:bg-signal-ink transition-colors inline-block">
                       Add Provider →
@@ -143,6 +146,14 @@ export function HubConversationView({
                               messageId={msg._key ?? `hub-msg-${i}`}
                             />
                           )}
+                          {(msg.toolResults ?? []).map((raw, ti) => {
+                            const card = renderToolResultCard(raw, {
+                              confirmationOverrides: confirmations,
+                              onUpdated: onConfirmationUpdated,
+                              onDecided: onConfirmationDecided,
+                            });
+                            return card ? <div key={`${msg._key ?? i}-card-${ti}`} className="mb-2">{card}</div> : null;
+                          })}
                           {blocks.map((block, bi) => (
                             <HubAskUser
                               key={`${msg._key ?? i}-ask-${bi}`}

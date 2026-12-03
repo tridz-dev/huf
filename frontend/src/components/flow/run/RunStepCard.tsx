@@ -7,6 +7,13 @@ import { redactSecrets } from '@/lib/flow/flowToolSummary';
 import type { StoryStep } from '@/lib/flow-run/story/runSteps';
 import { cn } from '@/lib/utils';
 
+/** Span ids of a step (T05-PR12). Optional: older runs and steps without a recorded span carry none. */
+export interface StepTraceIds {
+  trace_id?: string | null;
+  span_id?: string | null;
+  parent_span_id?: string | null;
+}
+
 export interface RunStepCardProps {
   step: StoryStep;
   names: Record<string, string>;
@@ -64,10 +71,14 @@ export function RunStepCard({ step, names, titleOf, toolIdOf, canManage, onOpenS
   const failed = step.status === 'failed';
   const showName = step.title && step.title !== step.phrase;
   const output = step.hideOutput ? undefined : step.output;
+  const trace = (step as StoryStep & { trace?: StepTraceIds }).trace;
   return (
     <li
       data-testid={`flow-run-step-${step.id}`}
       data-step-status={step.status === 'done' ? 'done' : step.status}
+      data-trace-id={trace?.trace_id ?? undefined}
+      data-span-id={trace?.span_id ?? undefined}
+      data-parent-span-id={trace?.parent_span_id ?? undefined}
       className={cn('rounded-lg border bg-panel p-3', failed && 'border-destructive/40', step.status === 'waiting' && 'border-warning/50', nested && 'bg-paper')}
     >
       <div className="flex items-start gap-2">

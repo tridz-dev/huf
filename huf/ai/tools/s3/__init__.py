@@ -101,6 +101,31 @@ def download_object(client, bucket, key, max_bytes) -> bytes:
 	return data
 
 
+def upload_file(client, bucket, key, path) -> None:
+	"""Upload a local file to ``bucket/key`` (boto3 multipart-aware)."""
+	client.upload_file(path, bucket, key)
+
+
+def download_to_file(client, bucket, key, dest_path, max_bytes) -> int:
+	"""Stream an object to ``dest_path``; raise ValueError past ``max_bytes``. Returns bytes written."""
+	resp = client.get_object(Bucket=bucket, Key=key)
+	declared = resp.get("ContentLength")
+	if declared is not None and declared > max_bytes:
+		raise ValueError(f"Object '{key}' is {declared} bytes, over the {max_bytes} byte limit")
+	written = 0
+	with open(dest_path, "wb") as fh:
+		for chunk in iter(lambda: resp["Body"].read(1024 * 1024), b""):
+			written += len(chunk)
+			if written > max_bytes:
+				raise ValueError(f"Object '{key}' is over the {max_bytes} byte limit")
+			fh.write(chunk)
+	return written
+
+
+def delete_object(client, bucket, key) -> None:
+	client.delete_object(Bucket=bucket, Key=key)
+
+
 def _fail(op: str, error: Exception) -> str:
 	logger.warning(f"S3 Error ({op}): {error}")
 	update_last_error(SERVICE_LABEL, str(error))

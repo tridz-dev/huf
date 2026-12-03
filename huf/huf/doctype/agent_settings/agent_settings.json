@@ -11,6 +11,7 @@
   "security_section",
   "allow_self_approval",
   "allow_code_in_flows",
+  "flow_parallel_enabled",
   "run_budget_section",
   "max_turns_ceiling",
   "max_depth",
@@ -18,7 +19,19 @@
   "spend_cap_usd",
   "skills_section",
   "skill_destinations",
-  "last_skill_scans"
+  "last_skill_scans",
+  "evals_section",
+  "huf_evals_enabled",
+  "observability_section",
+  "observability_enabled",
+  "observability_span_sample_rate",
+  "trust_inbound_traceparent",
+  "column_break_obs1",
+  "otel_enabled",
+  "otel_endpoint",
+  "otel_headers",
+  "otel_sample_rate",
+  "otel_capture_content"
  ],
  "fields": [
   {
@@ -55,6 +68,14 @@
    "fieldname": "allow_code_in_flows",
    "fieldtype": "Check",
    "label": "Allow Code Execution In Flows",
+   "permlevel": 1
+  },
+  {
+   "default": "0",
+   "description": "Lets Flows run steps side by side (the Run in parallel step and parallel loops). Off by default. Only simple steps that read no stored data may run inside a parallel branch.",
+   "fieldname": "flow_parallel_enabled",
+   "fieldtype": "Check",
+   "label": "Allow Parallel Steps In Flows",
    "permlevel": 1
   },
   {
@@ -106,13 +127,90 @@
    "fieldtype": "JSON",
    "hidden": 1,
    "label": "Last Skill Scans"
+  },
+  {
+   "fieldname": "evals_section",
+   "fieldtype": "Section Break",
+   "label": "Evaluations"
+  },
+  {
+   "fieldname": "huf_evals_enabled",
+   "fieldtype": "Check",
+   "label": "Enable Evaluations",
+   "default": "0",
+   "description": "Feature flag for the evaluation framework (datasets, cases, runs). Off by default."
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "observability_section",
+   "fieldtype": "Section Break",
+   "label": "Observability"
+  },
+  {
+   "default": "1",
+   "description": "Master switch for trace ids and spans.",
+   "fieldname": "observability_enabled",
+   "fieldtype": "Check",
+   "label": "Observability Enabled"
+  },
+  {
+   "default": "1",
+   "description": "Fraction (0-1) of successful spans kept. Error and cancelled spans are always kept.",
+   "fieldname": "observability_span_sample_rate",
+   "fieldtype": "Float",
+   "label": "Span Sample Rate"
+  },
+  {
+   "default": "0",
+   "description": "Accept a W3C traceparent sent by external callers (webhooks, API).",
+   "fieldname": "trust_inbound_traceparent",
+   "fieldtype": "Check",
+   "label": "Trust Inbound Traceparent"
+  },
+  {
+   "fieldname": "column_break_obs1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "otel_enabled",
+   "fieldtype": "Check",
+   "label": "OpenTelemetry Export Enabled"
+  },
+  {
+   "depends_on": "otel_enabled",
+   "fieldname": "otel_endpoint",
+   "fieldtype": "Data",
+   "label": "OTLP Endpoint"
+  },
+  {
+   "depends_on": "otel_enabled",
+   "fieldname": "otel_headers",
+   "fieldtype": "Password",
+   "label": "OTLP Headers",
+   "length": 1000
+  },
+  {
+   "default": "1",
+   "depends_on": "otel_enabled",
+   "description": "Fraction (0-1) of successful spans exported, decided per trace. Error spans are always exported.",
+   "fieldname": "otel_sample_rate",
+   "fieldtype": "Float",
+   "label": "OTLP Sample Rate"
+  },
+  {
+   "default": "0",
+   "description": "Export prompt and tool content. Off keeps only metadata.",
+   "fieldname": "otel_capture_content",
+   "fieldtype": "Check",
+   "label": "Capture Content in Export"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-10-28 09:00:00.000000",
+ "modified": "2026-12-01 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Agent Settings",
