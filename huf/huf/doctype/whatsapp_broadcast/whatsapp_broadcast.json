@@ -24,6 +24,7 @@
   "header_params",
   "button_params",
   "carousel_params",
+  "limited_time_offer",
   "section_consent",
   "consent_source",
   "consent_attested",
@@ -189,6 +190,12 @@
    "fieldtype": "Long Text",
    "label": "Default carousel params",
    "description": "JSON: {cards:[...]}; merged under each recipient's params.carousel. Carousel templates only."
+  },
+  {
+   "fieldname": "limited_time_offer",
+   "fieldtype": "Long Text",
+   "label": "Limited-time offer expiry",
+   "description": "JSON, limited-time-offer templates only: {\"expires_in_minutes\": N} (from each send) or {\"expires_at\": \"<ISO datetime>\"}. Future, within 366 days."
   },
   {
    "fieldname": "section_consent",

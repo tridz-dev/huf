@@ -149,6 +149,7 @@ after_app_install = [
     "huf.install.on_app_installed_ensure_whatsapp_fields",
     "huf.ai.app_seeding.seeder.on_app_installed",
     "huf.ai.skills.hooks.sync_app_skills",
+    "huf.ai.plugins.lifecycle.sync_app_plugins",
 ]
 after_migrate = [
     "huf.install.after_migrate",
@@ -157,6 +158,7 @@ after_migrate = [
     "huf.install.seed_voice_engines",
     "huf.ai.channels.run_as.ensure_all_audit_fields",
     "huf.ai.flow.app_scope.docperms.sync_app_flow_docperms",
+    "huf.ai.plugins.lifecycle.sync_app_plugins",
 ]
 
 # Uninstallation
@@ -182,7 +184,10 @@ after_uninstall = [
 # Name of the app being uninstalled is passed as an argument
 
 # before_app_uninstall = "huf.utils.before_app_uninstall"
-after_app_uninstall = "huf.ai.app_seeding.apps_loader.on_app_uninstalled"
+after_app_uninstall = [
+    "huf.ai.plugins.lifecycle.on_app_uninstalled",
+    "huf.ai.app_seeding.apps_loader.on_app_uninstalled",
+]
 
 # Desk Notifications
 # ------------------
@@ -294,7 +299,6 @@ doc_events = {
     "Knowledge Source": {
         "after_insert": "huf.ai.knowledge.hooks.on_knowledge_source_created",
         "on_update": "huf.ai.knowledge.hooks.on_knowledge_source_updated",
-        "on_trash": "huf.ai.knowledge.hooks.on_knowledge_source_deleted",
     },
     "Knowledge Input": {
         "on_trash": "huf.ai.knowledge.hooks.on_knowledge_input_deleted",
@@ -318,13 +322,16 @@ scheduler_events = {
         "huf.ai.knowledge.maintenance.cleanup_orphaned_files",
         "huf.ai.telegram_admin.send_daily_digests",
         "huf.ai.knowledge.maintenance.optimize_indexes",
+        "huf.ai.knowledge.ingestion.direct.resync_due_urls",
         "huf.ai.memory_tools.expire_stale_memory_records",
         "huf.ai.agent.chat.purge_trashed_conversations",
         "huf.ai.agent.agent_form_api.purge_draft_test_records",
         "huf.ai.context_artifacts.purge_expired_context_artifacts",
         "huf.ai.gateway_service.purge_old_rejected_gateway_events",
+        "huf.ai.whatsapp.inbound_detail.purge_expired",
         "huf.ai.gateway_service.cleanup_stale_access_entries",
         "huf.ai.flow.state.purge_expired",
+        "huf.ai.observability.retention.prune_trace_spans",
         "huf.ai.flow.runs.member.purge_inactive",
         "huf.ai.flow.policy.frequency_cap.purge_expired",
         "huf.ai.flow.code_node.purge_scratch",  # leftover Execute-code scratch folders (killed workers)
@@ -344,6 +351,7 @@ scheduler_events = {
             "huf.ai.flow.runs.park.wake_due_waits",
             "huf.ai.flow.code_node.sweep_code_waits",  # runs parked on Execute code: continue finished, give up lost
             "huf.ai.knowledge.bulk_recovery.recover_stalled_ingestions",  # bulk ingestion safety net
+            "huf.ai.runtime.runners.mark_offline_runners",  # T01-PR7: runners that stopped heartbeating
         ],
         "*/10 * * * *": [
             "huf.ai.gateway_service.reap_stuck_gateway_events",
@@ -367,6 +375,7 @@ scheduler_events = {
         ]
     },
     "hourly": [
+        "huf.ai.evals.scheduler.run_due_schedules",
         "huf.ai.tool_confirmation.sweep_expired",
         "huf.ai.channels.commerce.cart_recovery.run_cart_recovery",
         "huf.ai.mcp_client.auto_sync_mcp_server_tools",
@@ -378,7 +387,10 @@ scheduler_events = {
 
 # >>> H-W5-05 AI memory retention (site config huf_ai_memory_retention_days; unset keeps everything)
 scheduler_events["daily"].append("huf.ai.memory.purge.purge_expired_memory")
+scheduler_events["daily"].append("huf.huf.doctype.huf_device_login.huf_device_login.purge_expired")
 # <<< H-W5-05
+scheduler_events["all"].append("huf.ai.observability.otel_export.enqueue_export")  # no-op unless otel_enabled
+scheduler_events["daily"].append("huf.ai.runtime.snapshots.purge_expired_snapshots")  # workspace snapshot retention
 
 # Testing
 # -------
@@ -388,7 +400,8 @@ scheduler_events["daily"].append("huf.ai.memory.purge.purge_expired_memory")
 # Ignore links to specified DocTypes when deleting documents
 # -----------------------------------------------------------
 
-# ignore_links_on_delete = ["Communication", "ToDo"]
+# Knowledge Source deletion removes these itself (after_delete); they must not block it.
+ignore_links_on_delete = ["Knowledge Input", "Knowledge Ingestion", "Knowledge Retrieval Log"]
 
 # Request Events
 # ----------------
@@ -448,11 +461,15 @@ huf_tools = [
 # upserted as "App Provided" Skills by huf.ai.skills.hooks.sync_app_skills.
 huf_skills = [{"skill_name": "huf_knowledge_skill", "function_path": "huf.ai.skills.builtin_knowledge.get_knowledge_skill_manifest"}]
 
-# Extra knowledge backends for the registry in huf.ai.knowledge.backends (built-ins
-# sqlite_fts/sqlite_vec/chroma/pgvector/zvec/weaviate/faiss/pinecone cannot be overridden).
+# Extra knowledge backends for the registry in huf.ai.knowledge.backends (built-in keys cannot be overridden).
 huf_knowledge_backends = {
     "redis": "huf.ai.knowledge.backends.redis_backend.RedisBackend",
 }
+
+# Extra rerankers / pipeline stages / chunkers: {key: dotted path} (built-in keys cannot be overridden).
+huf_knowledge_rerankers = {}
+huf_knowledge_pipeline_stages = {}
+huf_knowledge_chunkers = {}
 
 # Voice Engines Hook
 # ------------------

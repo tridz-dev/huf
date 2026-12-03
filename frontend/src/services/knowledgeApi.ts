@@ -139,9 +139,7 @@ export async function deleteKnowledgeSource(name: string): Promise<void> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Knowledge Source actions
-// ---------------------------------------------------------------------------
+// --- Knowledge Source actions ---
 
 export async function rebuildIndex(
   knowledgeSource: string,
@@ -188,6 +186,9 @@ export interface AdvancedConfigSchemaEntry {
   min?: number;
   max?: number;
   visible_when?: Record<string, unknown>;
+  secret?: boolean;
+  pattern?: string;
+  pattern_message?: string;
 }
 
 export async function getAdvancedConfigSchema(
@@ -227,6 +228,7 @@ const KNOWLEDGE_INPUT_LIST_FIELDS = [
   'character_count',
   'processed_at',
   'error_message',
+  'metadata_json',
 ];
 
 let inputTitleSupport: Promise<boolean> | null = null;
@@ -315,6 +317,8 @@ const SOURCES_API = 'huf.ai.knowledge.bulk_sources_api';
 const BULK_API = 'huf.ai.knowledge.bulk_api';
 
 export type SourceKind = 'Upload' | 'Zip' | 'Directory' | 'S3' | 'SFTP';
+/** Ingestion headers also exist for Web page and Text inputs (P2-4); they are never imported from the dialog. */
+export type IngestionSourceKind = SourceKind | 'URL' | 'Text';
 
 export type IngestionStatus =
   | 'Scanning'
@@ -361,7 +365,7 @@ export interface IngestionHeader {
   error_message?: string | null;
   modified?: string;
   /** Not returned by older backends. */
-  source_kind?: SourceKind | null;
+  source_kind?: IngestionSourceKind | null;
   source_config?: Partial<{ bucket: string; prefix: string; ssh_connection: string; root_path: string; path: string }> | null;
 }
 

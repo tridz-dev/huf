@@ -77,6 +77,7 @@ from huf.ai.graph.idempotency import (
 	release_idempotency_key,
 	reserve_idempotency_key,
 )
+from huf.ai.graph.parallel.helpers import evaluate_join, policy_from_config
 from huf.ai.graph.scheduler import (
 	DEFAULT_MAX_GRAPH_CONCURRENCY,
 	DEFAULT_MAX_TOOL_CONCURRENCY,
@@ -899,7 +900,8 @@ class _Runner:
 		]
 
 		try:
-			kwargs = {"max_parallel_calls": max_parallel_calls, "graph_semaphore": self.graph_semaphore}
+			policy = policy_from_config(cfg)
+			kwargs = {"max_parallel_calls": max_parallel_calls, "graph_semaphore": self.graph_semaphore, "policy": policy}
 			if timeout_s is not None:
 				kwargs["timeout_s"] = timeout_s
 			results = run_parallel_branches(branch_fns, **kwargs)
@@ -911,13 +913,12 @@ class _Runner:
 		# Replay every branch's locally-recorded visits, and merge its context diffs, in
 		# ascending branch-index order -- the only order this method ever produces,
 		# regardless of actual completion order (determinism).
-		failure: BranchResult | None = None
+		verdict = evaluate_join(results, policy)
+		failure: BranchResult | None = verdict.failure
 		for result in results:
 			for visit_node, visit_outcome in result.visits:
 				self.recorder.node_end(visit_node, visit_outcome)
 			if not result.ok:
-				if failure is None:
-					failure = result
 				continue
 			for key, value in result.node_outputs.items():
 				context.node_outputs[key] = value
@@ -932,11 +933,16 @@ class _Runner:
 				context.data[key] = value
 				context.dirty = True
 
-		if failure is not None:
+		if not verdict.ok:
+			if failure is None:
+				return Outcome.failed(f"parallel '{node.id}' join '{policy.join}' was not satisfied")
 			reason = "timed out" if failure.timed_out else failure.error
 			return Outcome.failed(f"parallel '{node.id}' branch {failure.index} failed: {reason}")
 
-		return Outcome.succeeded({"branches_completed": len(results), "join": cfg.get("join", "all")})
+		if policy.is_default:
+			return Outcome.succeeded({"branches_completed": len(results), "join": cfg.get("join", "all")})
+		failed = sum(1 for r in results if not r.ok and not r.skipped)
+		return Outcome.succeeded({"branches_completed": sum(1 for r in results if r.ok), "branches_failed": failed, "join": policy.join})
 
 
 def execute_procedure(

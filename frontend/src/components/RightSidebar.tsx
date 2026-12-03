@@ -6,6 +6,7 @@ import { useFlowContext } from '../contexts/FlowContext';
 import { EdgeConnectionPanel } from './flow/canvas/EdgeConnectionPanel';
 import { StepFrame } from './flow/frame/StepFrame';
 import { resetFrame } from './flow/frame/frameStore';
+import { NodeCommentsPanel } from './flow/annotations/NodeCommentsPanel';
 import { useFlowPermissions } from '@/hooks/flow/useFlowPermissions';
 
 interface RightSidebarProps {
@@ -59,6 +60,7 @@ export function RightSidebar({ onToggle, variant = 'panel' }: RightSidebarProps)
           )}
         </div>
       )}
+      {selectedNode && !selectedEdge && <NodeCommentsPanel key={selectedNode.id} nodeId={selectedNode.id} />}
       <DeleteStepDialog nodeId={showDeleteConfirm ? selectedNodeId : null} onOpenChange={setShowDeleteConfirm} />
     </div>
   );

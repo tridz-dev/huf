@@ -9,6 +9,9 @@ import re
 
 class AgentRun(Document):
 	def validate(self):
+		from huf.ai.observability.guard import guard_trace_fields
+
+		guard_trace_fields(self)
 		self.guard_runtime_context()
 		self.guard_desktop_run_identity()
 		self.extract_reference_from_prompt()

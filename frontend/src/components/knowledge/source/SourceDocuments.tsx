@@ -99,7 +99,9 @@ export function SourceDocuments({
   const [openName, setOpenName] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const selectable = useResourceAccess('knowledge').canDelete && !!onBulkDeleted;
+  const access = useResourceAccess('knowledge');
+  const writable = access.canWrite;
+  const selectable = access.canDelete && !!onBulkDeleted;
 
   const retryAll = async () => {
     setRetrying(true);
@@ -177,7 +179,7 @@ export function SourceDocuments({
   return (
     <>
       <ResourceList label="Documents">
-        {slot}
+        {slot && <ResourceListSlot>{slot}</ResourceListSlot>}
         {selectable && rows.length > 0 && (
           <ResourceListSlot>
             <div className="flex items-center gap-3 border-b border-line px-4 py-2 text-meta text-steel">
@@ -194,7 +196,7 @@ export function SourceDocuments({
           <ResourceListSlot>
             <AttentionBanner
               count={counts.failed}
-              message={`${counts.failed.toLocaleString()} documents could not be added.`}
+              message={`${counts.failed.toLocaleString()} ${counts.failed === 1 ? 'document' : 'documents'} could not be added.`}
               action={{ label: 'Retry all', onClick: () => void retryAll(), busy: retrying }}
               secondary={{ label: 'Show them', onClick: () => onFilterChange('attention') }}
             />
@@ -260,7 +262,11 @@ export function SourceDocuments({
           }}
         />
       )}
-      <DocumentDetailSheet input={inputs.find((i) => i.name === openName) ?? null} onOpenChange={(o) => !o && setOpenName(null)} />
+      <DocumentDetailSheet
+        input={inputs.find((i) => i.name === openName) ?? null}
+        onOpenChange={(o) => !o && setOpenName(null)}
+        canWrite={writable}
+      />
       <ConfirmActionDialog
         open={removeTarget !== null}
         onOpenChange={(o) => !o && setRemoveTarget(null)}

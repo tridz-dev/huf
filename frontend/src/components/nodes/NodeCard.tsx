@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { NODE_CARD_BASE, NODE_ICON_WELL } from './nodeStyles';
 import { compactGrowth, counterScale, lodForKey, tileIconSize, zoomKey, zoomOfKey } from '@/lib/flow-canvas/zoomLod';
 import type { CardStatus, CardStatusKind } from '../../lib/flow/flowNodeCard';
+import { NodeMarkers } from '../flow/annotations/NodeMarkers';
 
 /**
  * The one card layout for every step on the canvas: icon, ONE title line (full text in the tooltip), ONE
@@ -205,6 +206,7 @@ export function NodeCard({ id, icon: Icon, iconClass, title, subtitle, frameClas
     return (
       <Card className={cn(NODE_CARD_BASE, 'flow-card group/card !justify-center', frameClass)} data-lod="compact">
         {deleteButton}
+        <NodeMarkers id={id} />
         <div className="flex min-w-0 items-center" style={sized({ gap: 10 * k })}>
           <div className={cn(NODE_ICON_WELL, 'shrink-0 text-ink', iconClass)} style={sized({ width: 28 * k, height: 28 * k, borderRadius: 8 * k })}>
             <Icon style={square(20 * k)} aria-hidden />
@@ -227,6 +229,7 @@ export function NodeCard({ id, icon: Icon, iconClass, title, subtitle, frameClas
   return (
     <Card className={cn(NODE_CARD_BASE, 'flow-card group/card', frameClass)} data-lod="full">
       {deleteButton}
+      <NodeMarkers id={id} />
       <div className="flex min-w-0 items-start gap-2.5">
         <div className={cn(NODE_ICON_WELL, 'shrink-0 text-ink', iconClass)}>
           <Icon className="h-5 w-5" aria-hidden />

@@ -6,6 +6,7 @@ import { ToolCallForm } from './forms/tool/ToolCallForm';
 import { RouterForm } from './forms/RouterForm';
 import { SwitchForm } from './forms/steps/SwitchForm';
 import { SplitForm } from './forms/steps/SplitForm';
+import { ParallelForm } from './forms/steps/ParallelForm';
 import { ConditionForm } from './forms/ConditionForm';
 import { LoopForm } from './forms/LoopForm';
 import { ApprovalForm } from './forms/approval/ApprovalForm';
@@ -52,6 +53,8 @@ export function ActionConfigForm({ nodeId }: { nodeId: string }) {
       return <SwitchForm {...common} />;
     case 'split':
       return <SplitForm {...common} />;
+    case 'parallel':
+      return <ParallelForm {...common} />;
     case 'condition':
       return <ConditionForm {...common} />;
     case 'foreach':

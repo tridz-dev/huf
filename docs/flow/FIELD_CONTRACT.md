@@ -110,11 +110,11 @@ Results are read by later nodes as `{"$from": "<node_id>"}` (or `<node_id>.field
 "save result to context key".
 
 `transform.op` enum (from `huf.ai.graph.transforms.REGISTRY`): `select`, `filter`, `sort`, `limit`, `group_by`,
-`aggregate`, `join`, `lookup`, `batch`, `distinct`, `coalesce`, `lower`, `upper`, `trim`, `replace`, `contains`,
+`aggregate`, `join`, `lookup`, `batch`, `distinct`, `coalesce`, `coalesce_non_empty`, `concat_lists`, `merge_object`, `branch_map`, `lower`, `upper`, `trim`, `replace`, `contains`,
 `starts_with`, `split_first`, `regex_extract`, `concat`. Input keys per op: select(`rows`,`fields`),
 filter(`rows`,`where`), sort(`rows`,`key`,`order`), limit(`rows`,`count`), group_by(`rows`,`key`),
 aggregate(`rows`,`field`,`op`), join(`left`,`right`,`left_key`,`right_key`,`how`), lookup(`rows`,`from`,`key`,`on`,`as`),
-batch(`rows`,`size`), distinct(`rows`,`key`), coalesce(`values`), concat(`parts`), regex_extract(`text`,`pattern`,`group`,`default`),
+batch(`rows`,`size`), distinct(`rows`,`key`), coalesce(`values`), coalesce_non_empty(`values`), concat_lists(`lists`), merge_object(`objects`,`strategy`), branch_map(`mappings`), concat(`parts`), regex_extract(`text`,`pattern`,`group`,`default`),
 text ops take `text`. The old UI modes map as: **Copy** = a `{"$from": ...}` reference used directly in a later node's input (no node needed;
 or `coalesce`), **Map** = `select`, **Template** = a `{"$template", "vars"}` Value (or `concat`). The legacy
 `transformations: [{source_field, target_field, operation}]` shape does not exist.

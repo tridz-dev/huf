@@ -1,7 +1,7 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useParams, useNavigate, useBlocker, useSearchParams, type Location } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodFormResolver } from '@/lib/forms/zodFormResolver';
 import { Form } from '../components/ui/form';
 import { toast } from 'sonner';
 import {
@@ -17,9 +17,12 @@ import type { KnowledgeInputDoc } from '../types/knowledge.types';
 import { getProviders } from '../services/providerApi';
 import type { AIProvider } from '../types/agent.types';
 import { getFrappeErrorMessage } from '../lib/frappe-error';
+import { ErrorState } from '../components/ui/resource-state';
+import { Button } from '../components/ui/button';
+import { classifySourceLoadError, type SourceLoadError } from '../components/knowledge/sourceLoadError';
 import { KnowledgeSourceHeader } from '../components/knowledge/KnowledgeSourceHeader';
 import { GeneralTab } from '../components/knowledge/GeneralTab';
-import { BasicsFields } from '../components/knowledge/BasicsFields';
+import { BasicsFields } from '../components/knowledge/form/BasicsFields';
 import { KnowledgeSourceView } from '../components/knowledge/KnowledgeSourceView';
 import {
   knowledgeSourceFormSchema,
@@ -64,6 +67,7 @@ function mapDocToFormValues(doc: Partial<KnowledgeSourceDoc>): KnowledgeSourceFo
     disabled: doc.disabled === 1,
     embedding_model: doc.embedding_model || '',
     vector_dimension: doc.vector_dimension ?? 1536,
+    embedding_dimensions: doc.embedding_dimensions || undefined,
     embedding_provider: doc.embedding_provider || '',
     chroma_mode: doc.chroma_mode || 'File',
     chroma_host: doc.chroma_host || 'localhost',
@@ -101,6 +105,7 @@ function KnowledgeSourceFormPage() {
   const [saving, setSaving] = useState(false);
   const [rebuilding, setRebuilding] = useState(false);
   const [addContentOpen, setAddContentOpen] = useState(false);
+  const [loadError, setLoadError] = useState<SourceLoadError | null>(null);
   const [sourceDoc, setSourceDoc] = useState<KnowledgeSourceDoc | null>(null);
   const [providers, setProviders] = useState<AIProvider[]>([]);
   const [inputs, setInputs] = useState<KnowledgeInputDoc[]>([]);
@@ -108,7 +113,7 @@ function KnowledgeSourceFormPage() {
   const allowNavigationRef = useRef(false);
 
   const form = useForm<KnowledgeSourceFormValues>({
-    resolver: zodResolver(knowledgeSourceFormSchema),
+    resolver: zodFormResolver(knowledgeSourceFormSchema),
     defaultValues: mapDocToFormValues({}),
   });
 
@@ -140,12 +145,17 @@ function KnowledgeSourceFormPage() {
       try {
         const data = await getKnowledgeSource(name);
         setSourceDoc(data);
+        setLoadError(null);
         const formValues = mapDocToFormValues(data);
         if (!form.formState.isDirty) form.reset(formValues);
       } catch (error) {
         console.error('Error loading knowledge source:', error);
-        const msg = getFrappeErrorMessage(error);
-        toast.error(msg || 'Failed to load knowledge source');
+        // Keep an already-loaded doc on background-poll failures; only a first
+        // load failure replaces the page with a recoverable error state.
+        setSourceDoc((prev) => {
+          if (!prev) setLoadError(classifySourceLoadError(error));
+          return prev;
+        });
       }
     },
     [form],
@@ -227,6 +237,7 @@ function KnowledgeSourceFormPage() {
         disabled: values.disabled ? 1 : 0,
         embedding_model: values.embedding_model || '',
         vector_dimension: values.vector_dimension ?? 1536,
+        embedding_dimensions: values.embedding_dimensions ?? 0,
         embedding_provider: values.embedding_provider || '',
         chroma_mode: values.chroma_mode,
         chroma_host: values.chroma_host || '',
@@ -362,6 +373,36 @@ function KnowledgeSourceFormPage() {
   };
 
   const handleCancel = () => navigate(-1);
+
+  if (!isNew && !sourceDoc && loadError && !loading) {
+    return (
+      <div className="h-full overflow-auto">
+        <div className="mx-auto max-w-xl p-6">
+          <ErrorState title={loadError.title} error={loadError.message} />
+          <p className="mb-3 text-center text-xs text-steel">
+            Source ID <code className="font-mono text-ink" data-testid="missing-source-id">{id}</code>
+            {loadError.detail && <span className="block text-steel-soft">{loadError.detail}</span>}
+          </p>
+          <div className="flex justify-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => navigate('/knowledge')}>
+              Back to library
+            </Button>
+            {id && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setLoading(true);
+                  void Promise.all([loadSource(id), loadInputs(id)]).then(() => setLoading(false));
+                }}
+              >
+                Retry
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (loading) {
     return (

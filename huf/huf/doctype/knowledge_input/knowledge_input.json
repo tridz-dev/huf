@@ -14,6 +14,7 @@
   "title",
   "text",
   "url",
+  "resync_frequency",
   "external_key",
   "external_checksum",
   "status_section",
@@ -24,7 +25,13 @@
   "chunks_created",
   "character_count",
   "processed_at",
-  "error_message"
+  "error_message",
+  "scan_status",
+  "scan_signature",
+  "scanned_at",
+  "pipeline_config_hash",
+  "stage_trace",
+  "metadata_json"
  ],
  "fields": [
   {
@@ -88,6 +95,14 @@
    "label": "URL"
   },
   {
+   "depends_on": "eval:doc.input_type == 'URL'",
+   "description": "Fetch this page again on a schedule so the index follows the site.",
+   "fieldname": "resync_frequency",
+   "fieldtype": "Select",
+   "label": "Re-sync",
+   "options": "\nDaily\nWeekly"
+  },
+  {
    "fieldname": "external_key",
    "fieldtype": "Data",
    "label": "External Key",
@@ -116,7 +131,7 @@
    "fieldname": "skip_reason",
    "fieldtype": "Select",
    "label": "Skip Reason",
-   "options": "\nDuplicate\nUnchanged\nNo Text\nToo Large\nUnsupported\nUnsafe"
+   "options": "\nDuplicate\nUnchanged\nNo Text\nToo Large\nUnsupported\nUnsafe\nQuarantined\nDamaged"
   },
   {
    "fieldname": "source_hash",
@@ -151,11 +166,53 @@
    "read_only": 1
   },
   {
+   "fieldname": "scan_status",
+   "fieldtype": "Select",
+   "label": "Scan Status",
+   "options": "Not Scanned\nClean\nSuspicious\nScan Error",
+   "default": "Not Scanned",
+   "read_only": 1
+  },
+  {
+   "fieldname": "scan_signature",
+   "fieldtype": "Data",
+   "label": "Scan Signature",
+   "read_only": 1
+  },
+  {
+   "fieldname": "scanned_at",
+   "fieldtype": "Datetime",
+   "label": "Scanned At",
+   "read_only": 1
+  },
+  {
    "fieldname": "status",
    "fieldtype": "Select",
    "label": "Status",
    "options": "Pending\nProcessing\nIndexed\nError\nSkipped",
    "read_only": 1
+  },
+  {
+   "fieldname": "pipeline_config_hash",
+   "fieldtype": "Data",
+   "label": "Pipeline Config Hash",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "stage_trace",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "label": "Stage Trace",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "metadata_json",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "label": "Metadata",
+   "description": "Business metadata merged into every chunk of this document. Validated against the source's metadata schema."
   }
  ],
  "index_web_pages_for_search": 1,

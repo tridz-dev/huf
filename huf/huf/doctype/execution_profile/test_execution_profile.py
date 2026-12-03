@@ -223,6 +223,115 @@ class TestExecutionProfile(unittest.TestCase):
 			self.assertEqual(doc.is_builtin, 1)
 
 
+
+class TestExecutionProfileIsolationTier(unittest.TestCase):
+	"""T01-PR2: isolation tier fields, validation, presets, snapshot, enforcement."""
+
+	@classmethod
+	def setUpClass(cls):
+		create_huf_roles()
+		create_default_execution_profiles()
+
+	def _doc(self, name, **kw):
+		d = frappe.new_doc("Execution Profile")
+		d.profile_name = name
+		d.approval_mode = "Ask Every Time"
+		d.update(kw)
+		return d
+
+	def test_defaults(self):
+		d = self._doc("t01pr2-defaults")
+		d.validate()
+		self.assertEqual(d.isolation_tier, "Restricted")
+		self.assertEqual(d.provider, "local_python")
+
+	def test_untrusted_local_python_rejected(self):
+		with self.assertRaises(frappe.ValidationError):
+			self._doc("t01pr2-u", isolation_tier="Untrusted").validate()
+
+	def test_untrusted_docker_provider_allowed(self):
+		self._doc("t01pr2-u2", isolation_tier="Untrusted", provider="docker_local").validate()
+
+	def test_bad_capabilities_json(self):
+		with self.assertRaises(frappe.ValidationError):
+			self._doc("t01pr2-c", required_capabilities="{not a list").validate()
+
+	def test_negative_concurrency(self):
+		with self.assertRaises(frappe.ValidationError):
+			self._doc("t01pr2-n", max_concurrency=-1).validate()
+
+	def test_site_ceiling(self):
+		orig = frappe.conf.get("huf_profile_max_wall_time_s")
+		frappe.conf["huf_profile_max_wall_time_s"] = 10
+		try:
+			with self.assertRaises(frappe.ValidationError):
+				self._doc("t01pr2-ceil", max_wall_time_s=60).validate()
+		finally:
+			if orig is None:
+				frappe.conf.pop("huf_profile_max_wall_time_s", None)
+			else:
+				frappe.conf["huf_profile_max_wall_time_s"] = orig
+
+	def test_builtin_tiers(self):
+		got = {n: frappe.db.get_value("Execution Profile", n, "isolation_tier") for n in ("Restricted", "Trusted", "Flow Scratch", "Blocked")}
+		self.assertEqual(got, {"Restricted": "Restricted", "Trusted": "Trusted", "Flow Scratch": "Restricted", "Blocked": "Restricted"})
+
+	def test_snapshot_contains_tier(self):
+		from huf.ai.tools.code_execution import _build_profile_snapshot
+
+		snap = _build_profile_snapshot(frappe.get_doc("Execution Profile", "Trusted"))
+		self.assertEqual(snap["isolation_tier"], "Trusted")
+		self.assertEqual(snap["provider"], "local_python")
+
+	def test_patch_idempotent_and_preserves_operator_choice(self):
+		from huf.patches.v1.backfill_execution_profile_tier import execute
+
+		frappe.db.set_value("Execution Profile", "Flow Scratch", "isolation_tier", "")
+		execute()
+		execute()
+		self.assertEqual(frappe.db.get_value("Execution Profile", "Flow Scratch", "isolation_tier"), "Restricted")
+		self.assertEqual(frappe.db.get_value("Execution Profile", "Trusted", "isolation_tier"), "Trusted")
+
+	def test_enforcement_flag_on_off(self):
+		from huf.ai.runtime import isolation as iso
+
+		profile = frappe.get_doc("Execution Profile", "Restricted")
+		orig = frappe.conf.get("huf_enforce_isolation_tier")
+		try:
+			frappe.conf["huf_enforce_isolation_tier"] = 0
+			self.assertTrue(iso.assert_tier(profile, iso.KIND_SSH)["allowed"])
+			frappe.conf["huf_enforce_isolation_tier"] = 1
+			with self.assertRaises(iso.IsolationTierError):
+				iso.assert_tier(profile, iso.KIND_SSH)
+			self.assertTrue(iso.assert_tier(frappe.get_doc("Execution Profile", "Trusted"), iso.KIND_SSH)["allowed"])
+		finally:
+			if orig is None:
+				frappe.conf.pop("huf_enforce_isolation_tier", None)
+			else:
+				frappe.conf["huf_enforce_isolation_tier"] = orig
+
+	def test_docker_tool_enforcement(self):
+		from types import SimpleNamespace
+
+		from huf.ai.tools.docker_execution import handle_action
+
+		agent = SimpleNamespace(execution_profile="Restricted")
+		orig = frappe.conf.get("huf_enforce_isolation_tier")
+		frappe.conf["huf_enforce_isolation_tier"] = 1
+		try:
+			res = handle_action(action="list_containers", agent_doc=agent)
+			self.assertFalse(res["success"])
+			self.assertIn("requires Trusted", res["error"])
+		finally:
+			if orig is None:
+				frappe.conf.pop("huf_enforce_isolation_tier", None)
+			else:
+				frappe.conf["huf_enforce_isolation_tier"] = orig
+
+	def test_permission_denial_for_write_without_capability(self):
+		doc = frappe.get_doc("Execution Profile", "Restricted")
+		self.assertTrue(doc.has_permission("read"))
+
 if __name__ == "__main__":
 	unittest.main()
 

@@ -154,6 +154,11 @@ export async function getAgentRuns(
       passedFilters.forEach((fil)=>filters.push(fil))
     }
 
+    // Evaluation runs are kept out of the default executions list unless a run_kind filter is passed.
+    if (!filters.some(([field]) => field === 'run_kind')) {
+      filters.push(['run_kind', '!=', 'eval']);
+    }
+
     // Fetch data
     const runs = await db.getDocList(doctype['Agent Run'], {
       fields: ['name', 'agent', 'start_time', 'end_time', 'status', 'is_child', 'cached_tokens', 'cost', 'flow_run', 'flow_node_id', 'run_kind'],

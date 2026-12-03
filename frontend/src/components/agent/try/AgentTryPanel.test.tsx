@@ -17,7 +17,8 @@ describe('AgentTryPanel', () => {
   });
   it('sends draft overrides and shows inspector + run link', async () => {
     run.mockResolvedValue({ success: true, response: 'Hello', agent_run_id: 'RUN-1', tool_calls: [{ tool: 'lookup' }], latency_ms: 1800, tokens: { total: 412 } });
-    render(<AgentTryPanel agentName="A" getDraftOverrides={() => ({ instructions: 'draft' })} starters={['Hi there']} />);
+    render(<AgentTryPanel agentName="A" chatEnabled={false} getDraftOverrides={() => ({ instructions: 'draft' })} starters={['Hi there']} />);
+    expect(screen.getByText(/Chat in HUF is off/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Hi there' }));
     expect(run).toHaveBeenCalledWith('A', 'Hi there', { instructions: 'draft' });
     expect(await screen.findByText('Hello')).toBeInTheDocument();
@@ -38,6 +39,6 @@ describe('AgentTryPanel', () => {
     run.mockRejectedValue({ unavailable: true });
     render(<AgentTryPanel agentName="A" getDraftOverrides={() => ({})} starters={['Hi']} />);
     await userEvent.click(screen.getByRole('button', { name: 'Hi' }));
-    expect((await screen.findAllByText(/needs a backend update/))[0]).toBeInTheDocument();
+    expect((await screen.findAllByText(/Draft testing is unavailable/))[0]).toBeInTheDocument();
   });
 });

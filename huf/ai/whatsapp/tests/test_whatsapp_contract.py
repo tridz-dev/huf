@@ -176,7 +176,7 @@ class TestParseMessages(WhatsAppContractBase):
 
 	def test_location_text_and_window_anchor(self):
 		event = self.parse("location.json").messages[0]
-		self.assertEqual(event.message_text, '[Location: 12.9716,77.5946]')
+		self.assertEqual(event.message_text, '[Location: Head office, MG Road, Bengaluru (12.9716,77.5946)]')
 		self.assertEqual(event.kind, "message")
 		self.assertEqual(event.provider_event_id, WAMID)
 		self.assert_anchors_window(event, "location")
@@ -188,7 +188,7 @@ class TestParseMessages(WhatsAppContractBase):
 		event = self.parse("contacts.json").messages[0]
 		self.assertEqual(
 			event.message_text,
-			"[Contact: Barbara J. Johnson ***0829 ***0100]\n[Contact: Zoë 山田]",
+			"[Contact: Barbara J. Johnson +1 (415) 555-0829 +1 650 555 0100]\n[Contact: Zoë 山田]",
 		)
 		self.assert_anchors_window(event, "contacts")
 
@@ -197,7 +197,7 @@ class TestParseMessages(WhatsAppContractBase):
 		text = render_message_text({"type": "contacts", "contacts": cards})
 		self.assertEqual(text.count("[Contact:"), 5)
 		self.assertIn("[+3 more contacts]", text)
-		self.assertIn("[Contact: C0 ***0 ***1 ***2]", text)
+		self.assertIn("[Contact: C0 0 1 2]", text)
 
 	def test_contact_and_location_pii_not_persisted(self):
 		ev = self.parse("contacts.json").messages[0]
@@ -445,7 +445,8 @@ class TestRecordIncomingMirror(WhatsAppContractBase):
 
 		from huf.ai.gateway_adapters import whatsapp_bridge as wb
 
-		message = self.parse(fixture).messages[0].raw_payload["message"]
+		event = self.parse(fixture).messages[0]
+		message = event.detail_source or event.raw_payload["message"]  # the webhook mirrors the full message
 		doc = MagicMock()
 		doc.name = "WAM-1"
 		with patch.object(wb, "is_available", return_value=True), patch.object(
@@ -456,7 +457,7 @@ class TestRecordIncomingMirror(WhatsAppContractBase):
 
 	def test_mirrored_types(self):
 		for fixture, content_type, text in (
-			("location.json", "location", '[Location: 12.9716,77.5946]'),
+			("location.json", "location", '[Location: Head office, MG Road, Bengaluru (12.9716,77.5946)]'),
 			("contacts.json", "contact", None),
 			("order.json", "order", None),
 			("interactive_nfm_reply.json", "interactive", None),

@@ -20,6 +20,7 @@ MAX_FORM_BYTES = 2048
 _NAME_CAP = 100
 _PHONE_CAP = 32
 _PLACE_CAP = 200
+_URL_CAP = 500
 _ID_CAP = 128
 _TITLE_CAP = 200
 
@@ -70,16 +71,68 @@ def cap_bytes(text: str, limit: int) -> str:
 	return raw[: limit - 3].decode("utf-8", "ignore") + "..."
 
 
+def coordinate(value: Any, limit: float) -> float | None:
+	"""The exact latitude/longitude as a float, or None when it is not valid data (not a number, NaN/inf,
+	outside +-``limit`` = 90 for latitude, 180 for longitude). Never -0.0. Nothing is rounded."""
+	if isinstance(value, bool):
+		return None
+	try:
+		number = float(value)
+	except (TypeError, ValueError):
+		return None
+	if number != number or abs(number) > limit:
+		return None
+	return number + 0.0 if number != 0 else 0.0
+
+
+def coarse_coordinate(value: Any, limit: float = 180) -> float | None:
+	"""Rounded to 2 decimals. ONLY for technical diagnostics (raw_payload debug copy, logs), never business-facing fields."""
+	number = coordinate(value, limit)
+	if number is None:
+		return None
+	return round(number, 2) + 0.0 if round(number, 2) != 0 else 0.0
+
+
+def _num_text(number: float) -> str:
+	text = repr(number)
+	return text[:-2] if text.endswith(".0") else text
+
+
+def _lat_lng(loc: dict) -> tuple[float | None, float | None]:
+	return coordinate(loc.get("latitude"), 90), coordinate(loc.get("longitude"), 180)
+
+
 def render_location(loc: Any) -> str:
+	"""Business-facing text with the real values: ``[Location: <name>, <address> (<lat>,<lng>) <url>]``."""
 	loc = _dict(loc)
-	parts = []
-	lat, lng = loc.get("latitude"), loc.get("longitude")
-	if lat is not None and lng is not None:
-		parts.append(f"{cap(lat, 32)},{cap(lng, 32)}")
-	elif lat is not None or lng is not None:
-		parts.append(cap(lat if lat is not None else lng, 32))
-	# PII: place name / address are deliberately not rendered or stored (coordinates only).
+	lat, lng = _lat_lng(loc)
+	pin = ",".join(_num_text(n) for n in (lat, lng) if n is not None)
+	place = ", ".join(p for p in (cap(loc.get("name"), _NAME_CAP), cap(loc.get("address"), _PLACE_CAP)) if p)
+	url = cap(loc.get("url"), _URL_CAP)
+	parts = [place] if place else []
+	if pin:
+		parts.append(f"({pin})" if place else pin)
+	if url:
+		parts.append(url)
 	return f"[Location: {' '.join(parts)}]" if parts else "[Location]"
+
+
+def structured_detail(msg: Any) -> tuple[str, dict] | None:
+	"""(kind, full payload) of what the sender shared, for the system of record; None when there is nothing structured.
+
+	Coordinates that are not valid numbers are left out (invalid data is not user information); everything else is kept as sent."""
+	msg = _dict(msg)
+	mtype = msg.get("type")
+	if mtype == "location" and isinstance(msg.get("location"), dict) and msg["location"]:
+		loc = msg["location"]
+		lat, lng = _lat_lng(loc)
+		payload = {k: v for k, v in (("latitude", lat), ("longitude", lng)) if v is not None}
+		payload.update({k: loc[k] for k in ("name", "address", "url") if loc.get(k)})
+		return ("location", payload) if payload else None
+	if mtype == "contacts":
+		cards = [c for c in _list(msg.get("contacts")) if isinstance(c, dict)]
+		return ("contacts", {"contacts": cards}) if cards else None
+	return None
 
 
 def mask_phone(value: Any) -> str:
@@ -114,8 +167,9 @@ def strip_signed_media_urls(value: Any) -> Any:
 
 
 def scrub_pii(msg: dict) -> dict:
-	"""Copy of an inbound message safe to persist: the sender phone and contact phones masked, location
-	name/address dropped, and any signed media URL removed from the media object (G4)."""
+	"""Technical DIAGNOSTIC copy (Gateway Event raw_payload): sender and contact phones masked, location pin rounded to
+	2 decimals with place name/address/url left out, signed media URLs removed. Business-facing text is never built from
+	this copy; the full values live in WhatsApp Inbound Detail and are written there BEFORE this copy is used."""
 	out = dict(msg)
 	for key in ("from", "wa_id"):
 		if out.get(key):
@@ -129,7 +183,8 @@ def scrub_pii(msg: dict) -> dict:
 			out[kind] = {k: v for k, v in media.items() if k not in _MEDIA_URL_KEYS}
 	loc = out.get("location")
 	if isinstance(loc, dict):
-		out["location"] = {k: v for k, v in loc.items() if k in ("latitude", "longitude")}
+		coarse = {"latitude": coarse_coordinate(loc.get("latitude"), 90), "longitude": coarse_coordinate(loc.get("longitude"), 180)}
+		out["location"] = {k: v for k, v in coarse.items() if v is not None}
 	cards = out.get("contacts")
 	if isinstance(cards, list):
 		safe = []
@@ -154,7 +209,7 @@ def render_contacts(contacts: Any) -> str:
 		phones = []
 		for ph in _list(card.get("phones"))[:MAX_PHONES_PER_CONTACT]:
 			if isinstance(ph, dict):
-				num = mask_phone(ph.get("phone") or ph.get("wa_id"))
+				num = cap(ph.get("phone") or ph.get("wa_id"), _PHONE_CAP)
 				if num:
 					phones.append(num)
 		body = " ".join(p for p in [name, " ".join(phones)] if p)

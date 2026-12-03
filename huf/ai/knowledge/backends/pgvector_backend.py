@@ -10,8 +10,11 @@ from typing import Any, ClassVar
 import frappe
 from frappe import _
 
+from huf.ai.knowledge.filters import FilterCapabilities, InvalidFilterError
+from huf.ai.knowledge.library.external_errors import DB_EXTENSION, database_reason
+
 from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
-from .llamaindex_base import LLAMAINDEX_AVAILABLE, LlamaIndexBackend
+from .llamaindex_base import COMPARISON_OPERATORS, LLAMAINDEX_AVAILABLE, LlamaIndexBackend
 
 try:
 	from llama_index.vector_stores.postgres import PGVectorStore
@@ -25,6 +28,9 @@ except ImportError:
 VALID_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
+_UNSAFE_PG_VALUE = re.compile(r"['\\]|(?<![:\w\\]):\w")
+
+
 class PGVectorBackend(LlamaIndexBackend, KnowledgeBackend):
 	"""PostgreSQL/pgvector backend for HUF knowledge storage.
 
@@ -33,6 +39,10 @@ class PGVectorBackend(LlamaIndexBackend, KnowledgeBackend):
 	"""
 
 	_backend_type = "pgvector"
+	# Everything except ``contains``/``exists``/``not``; ISO dates compare as text.
+	_filter_capabilities = FilterCapabilities(
+		operators=COMPARISON_OPERATORS, supports_or=True, typed_numeric=True, typed_date=True,
+	)
 
 	PGVECTOR_DISTANCE_TO_OPS: ClassVar[dict[str, str]] = {
 		"cosine": "vector_cosine_ops",
@@ -144,6 +154,9 @@ class PGVectorBackend(LlamaIndexBackend, KnowledgeBackend):
 				else:
 					skip_index = True
 
+			from huf.ai.knowledge.library.search_note import exact_scan_note, set_search_note
+
+			set_search_note(self.knowledge_source, exact_scan_note(self.dimension) if skip_index else None)
 			if skip_index:
 				frappe.logger().warning(
 					f"PGVector: {self.dimension}-dimension embeddings exceed the "
@@ -249,13 +262,9 @@ class PGVectorBackend(LlamaIndexBackend, KnowledgeBackend):
 			with engine.begin() as conn:
 				conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
 		except Exception as exc:
-			frappe.throw(
-				_(
-					"Unable to ensure PostgreSQL pgvector extension. "
-					"Create it manually with `CREATE EXTENSION IF NOT EXISTS vector;` "
-					"or grant the database user permission. Error: {0}"
-				).format(str(exc))
-			)
+			# Plain sentence only: the driver text names the host, port and user.
+			frappe.logger().warning(f"PGVector extension check failed: {type(exc).__name__}")
+			frappe.throw(database_reason(exc) or DB_EXTENSION)
 
 	def _build_chunk_metadata(self, chunk: dict[str, Any], chunk_id: str) -> dict[str, Any]:
 		return {
@@ -271,16 +280,20 @@ class PGVectorBackend(LlamaIndexBackend, KnowledgeBackend):
 			**(chunk.get("metadata") or {}),
 		}
 
-	def _build_search_filters(self, filters: dict[str, Any] | None) -> Any:
-		from llama_index.core.vector_stores.types import ExactMatchFilter, MetadataFilters
+	def _guard_filter_value(self, key: str, value: Any) -> None:
+		"""The LlamaIndex PG adapter interpolates values into ``text()`` SQL.
 
-		llama_filters = [
-			ExactMatchFilter(key="site_name", value=frappe.local.site),
-			ExactMatchFilter(key="knowledge_source", value=self.knowledge_source),
-		]
-		if filters:
-			llama_filters.extend(ExactMatchFilter(key=key, value=value) for key, value in filters.items())
-		return MetadataFilters(filters=llama_filters)
+		Quotes, backslashes and ``:name`` (a SQLAlchemy bind marker) would break out of
+		the literal, so such string values are refused instead of being sent.
+		"""
+		if isinstance(value, str) and _UNSAFE_PG_VALUE.search(value):
+			raise InvalidFilterError(
+				f"Filter value for '{key}' contains characters pgvector filters cannot bind safely "
+				"(single quote, backslash or ':name')"
+			)
+
+	def _mandatory_scope_pairs(self) -> list[tuple[str, Any]]:
+		return [("site_name", frappe.local.site), ("knowledge_source", self.knowledge_source)]
 
 	def _count_by_filters(
 		self, extra_where: str = "", params: dict[str, Any] | None = None

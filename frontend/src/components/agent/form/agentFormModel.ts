@@ -333,6 +333,7 @@ export function knowledgeRows(rows: AgentKnowledgeRow[]) {
   return rows.map((ks) => ({
     ...(ks.name ? { name: ks.name } : {}),
     knowledge_source: ks.knowledge_source,
+    enabled: ks.enabled === 0 ? 0 : 1,
     mode: ks.mode,
     priority: ks.priority,
     max_chunks: ks.max_chunks,
@@ -355,6 +356,7 @@ export function toKnowledgeRows(items: Array<Partial<AgentKnowledgeRow>> | undef
   return (items || []).map((item) => ({
     name: item.name,
     knowledge_source: item.knowledge_source as string,
+    enabled: item.enabled === 0 ? 0 : 1,
     mode: item.mode || 'Optional',
     priority: item.priority ?? 0,
     max_chunks: item.max_chunks ?? 5,

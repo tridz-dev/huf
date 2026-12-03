@@ -4,6 +4,8 @@ import json
 
 import frappe
 
+from huf.ai.knowledge.library.host_guard import ensure_host_allowed, guard_s3_client
+from huf.ai.knowledge.library.pinned_s3 import pin_s3_client
 from huf.ai.tools.credentials import require_credential, update_last_error
 from huf.ai.tools.integration.provider_errors import ProviderCredentialError, not_connected_message
 
@@ -51,7 +53,9 @@ def get_s3_client(credential: str | None = None):
 	config_kwargs = {"signature_version": "s3v4", "retries": {"max_attempts": 3, "mode": "standard"}}
 	if endpoint_url:
 		config_kwargs["s3"] = {"addressing_style": "path"}
-	return boto3.client(
+	if endpoint_url:
+		ensure_host_allowed(endpoint_url)  # private-address guard, same rules as Test connection
+	client = boto3.client(
 		"s3",
 		aws_access_key_id=access_key,
 		aws_secret_access_key=secret_key,
@@ -59,6 +63,10 @@ def get_s3_client(credential: str | None = None):
 		region_name=region,
 		config=Config(**config_kwargs),
 	)
+	if endpoint_url:
+		guard_s3_client(client)
+		pin_s3_client(client, endpoint_url)  # connect to the validated IP, not a re-resolved name
+	return client
 
 
 def list_objects_page(client, bucket, prefix="", continuation_token=None, page_size=1000):
@@ -93,6 +101,31 @@ def download_object(client, bucket, key, max_bytes) -> bytes:
 	if len(data) > max_bytes:
 		raise ValueError(f"Object '{key}' is over the {max_bytes} byte limit")
 	return data
+
+
+def upload_file(client, bucket, key, path) -> None:
+	"""Upload a local file to ``bucket/key`` (boto3 multipart-aware)."""
+	client.upload_file(path, bucket, key)
+
+
+def download_to_file(client, bucket, key, dest_path, max_bytes) -> int:
+	"""Stream an object to ``dest_path``; raise ValueError past ``max_bytes``. Returns bytes written."""
+	resp = client.get_object(Bucket=bucket, Key=key)
+	declared = resp.get("ContentLength")
+	if declared is not None and declared > max_bytes:
+		raise ValueError(f"Object '{key}' is {declared} bytes, over the {max_bytes} byte limit")
+	written = 0
+	with open(dest_path, "wb") as fh:
+		for chunk in iter(lambda: resp["Body"].read(1024 * 1024), b""):
+			written += len(chunk)
+			if written > max_bytes:
+				raise ValueError(f"Object '{key}' is over the {max_bytes} byte limit")
+			fh.write(chunk)
+	return written
+
+
+def delete_object(client, bucket, key) -> None:
+	client.delete_object(Bucket=bucket, Key=key)
 
 
 def _fail(op: str, error: Exception) -> str:

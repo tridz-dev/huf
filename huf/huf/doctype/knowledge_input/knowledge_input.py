@@ -7,13 +7,47 @@ import frappe
 from frappe.model.document import Document
 from frappe import _
 
+from huf.ai.knowledge.lifecycle.reindex_on_edit import mark_updating, queue_if_edited
+
 
 class KnowledgeInput(Document):
 	def validate(self):
+		self.validate_source_writable()
 		self.validate_input()
+		self.validate_metadata()
 		self.compute_source_hash()
 		self.check_duplicate()
+		mark_updating(self)
+
+	def on_update(self):
+		queue_if_edited(self)
 	
+	def validate_metadata(self):
+		"""Validate metadata_json against the source schema; reserved keys always rejected."""
+		from huf.ai.knowledge.api.metadata import get_schema
+		from huf.ai.knowledge.metadata_schema import MetadataSchemaError, validate_metadata
+
+		if not self.metadata_json:
+			return
+		schema, enforce = get_schema(self.knowledge_source) if self.knowledge_source else ([], False)
+		try:
+			clean = validate_metadata(self.metadata_json, schema, enforce=enforce)
+		except MetadataSchemaError as exc:
+			frappe.throw(_("Invalid metadata: {0}").format(exc))
+		import json
+
+		self.metadata_json = json.dumps(clean, sort_keys=True, default=str)
+
+	def validate_source_writable(self):
+		"""Read-only sources (e.g. external_http) hold no local content, so inputs make no sense."""
+		if not self.knowledge_source or not self.is_new():
+			return
+		ktype = frappe.db.get_value("Knowledge Source", self.knowledge_source, "knowledge_type")
+		if ktype == "external_http":
+			frappe.throw(_("External HTTP knowledge sources are read-only; content is managed by the remote service"))
+		if ktype == "external_mcp":
+			frappe.throw(_("External MCP knowledge sources are read-only; content is managed by the MCP server"))
+
 	def validate_input(self):
 		if self.input_type == "File" and not self.file:
 			frappe.throw(_("File is required for File input type"))
