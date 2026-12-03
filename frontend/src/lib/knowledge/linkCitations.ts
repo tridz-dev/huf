@@ -9,8 +9,10 @@ export function linkCitations(text: string, known: number[]): string {
   const ok = new Set(known);
   return text
     .split(/(```[\s\S]*?```|`[^`\n]*`|\[[^\]]*\]\([^)]*\))/g)
-    .map((part, i) => (i % 2 === 1 ? part : part.replace(/\[(\d{1,3})\](?!\()/g, (m, n) => (ok.has(Number(n)) ? `[${n}](${CITE_PREFIX}${n})` : m))))
-    .join('');
+    .map((part, i) => (i % 2 === 1 ? part : part.replace(/(\s?)\[(\d{1,3})\](?!\()/g, (m, sp, n) => (ok.has(Number(n)) ? `${sp}[${n}](${CITE_PREFIX}${n})` : m))))
+    .join('')
+    // No space between a citation pill and the punctuation that follows it.
+    .replace(/(\]\(#huf-cite-\d+\))[ \t]+([.,;:!?])/g, '$1$2');
 }
 
 /** Distinct citation numbers referenced in `text`, in order of first use. */

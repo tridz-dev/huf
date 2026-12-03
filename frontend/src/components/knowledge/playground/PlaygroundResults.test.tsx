@@ -21,7 +21,7 @@ describe('PlaygroundResults', () => {
     expect(screen.getAllByTestId('chunk')).toHaveLength(2);
     expect(screen.getAllByTestId('chunk-excluded')).toHaveLength(1);
     expect(screen.getByTestId('threshold-line')).toHaveTextContent('MIN SCORE 0.65');
-    expect(screen.getByText(/1 below threshold/)).toBeInTheDocument();
+    expect(screen.getByText(/1 below the minimum score/)).toBeInTheDocument();
   });
 
   it('labels the ordering honestly for one source versus several', () => {

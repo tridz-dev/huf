@@ -1,4 +1,4 @@
-/** Left pane of the retrieval playground: query, sources, mode, Top K, min score, document filter, compare. */
+/** Left pane of the retrieval playground: query, sources, mode, results to return, min score, document filter, compare. */
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label as FieldLabel } from '@/components/ui/label';
@@ -69,13 +69,13 @@ export function VariantFields({ v, onChange, idPrefix, supported, scoreMax, appl
           })}
         </ToggleGroup>
         {!multiSource && modes && v.mode && !modes.includes(v.mode) && (
-          <p className="mt-1 text-micro text-steel">Not available for this backend. It runs {modes.length ? modes.map((s) => MODE_LABEL[s]).join(', ') : 'its default mode'}.</p>
+          <p className="mt-1 text-micro text-steel">This source runs {modes.length ? modes.map((s) => MODE_LABEL[s]).join(', ') : 'its default mode'} only.</p>
         )}
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <Label value={String(v.topK)}>Top K</Label>
-          <Slider min={1} max={20} step={1} value={[v.topK]} onValueChange={([k]) => onChange({ ...v, topK: k })} aria-label="Top K" />
+          <Label value={String(v.topK)}>Results to return</Label>
+          <Slider min={1} max={20} step={1} value={[v.topK]} onValueChange={([k]) => onChange({ ...v, topK: k })} aria-label="Results to return" />
         </div>
         <div>
           <Label value={v.minScore == null ? 'Off' : (scale.decimals === 3 ? v.minScore.toFixed(3) : fmtThreshold(v.minScore))}>Min score</Label>
@@ -161,7 +161,7 @@ export function PlaygroundControls({ state: s, sourceOptions, supportedModes, sc
       </div>
       <div className="rounded-lg border border-line bg-paper-deep p-3">
         <div className="flex items-center justify-between">
-          <FieldLabel htmlFor="compare-b" className="text-ui-text font-medium text-ink">Compare variant B</FieldLabel>
+          <FieldLabel htmlFor="compare-b" className="text-ui-text font-medium text-ink">Compare with a second setup</FieldLabel>
           <Switch id="compare-b" checked={s.compare} onCheckedChange={s.setCompare} />
         </div>
         {s.compare && (

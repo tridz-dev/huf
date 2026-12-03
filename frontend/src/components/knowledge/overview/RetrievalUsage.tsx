@@ -5,6 +5,9 @@ import type { OverviewData } from '@/services/knowledge/insightsApi';
 import { deltaLabel, formatMoney, formatPct, NO_DATA, sparkPoints } from './overviewFormat';
 import { NotAvailable, Panel, Stat } from './Panels';
 
+/** A trend line needs a few days of data; fewer points would draw stray dots. */
+export const MIN_TREND_POINTS = 3;
+
 const n = (v: number) => v.toLocaleString();
 
 export function RetrievalPanel({ retrieval }: { retrieval: OverviewData['retrieval'] }) {
@@ -17,6 +20,7 @@ export function RetrievalPanel({ retrieval }: { retrieval: OverviewData['retriev
   const dScore = deltaLabel(c.avg_top_score, p.avg_top_score, 'score');
   const dZero = deltaLabel(c.zero_result_rate, p.zero_result_rate, 'rate-bad');
   // Keyword (BM25) scores are open-ended: scale the line to the period's best day so it stays on the chart.
+  const hasTrend = series.filter((d) => d.avg_top_score != null).length >= MIN_TREND_POINTS;
   const scoreMax = Math.max(1, ...series.map((d) => d.avg_top_score ?? 0));
   const scoreLine = sparkPoints(series.map((d) => (d.avg_top_score == null ? null : d.avg_top_score / scoreMax)), 400, 90);
   const zeroLine = sparkPoints(series.map((d) => d.zero_result_rate), 400, 90);
@@ -24,10 +28,11 @@ export function RetrievalPanel({ retrieval }: { retrieval: OverviewData['retriev
     <Panel title="Retrieval quality">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat value={n(c.searches)} label="searches" note={dSearch?.text} />
-        <Stat value={c.avg_top_score == null ? NO_DATA : c.avg_top_score.toFixed(2)} label="avg top score" note={dScore?.text} tone={dScore?.tone === 'bad' ? 'bad' : undefined} />
+        <Stat value={c.avg_top_score == null ? NO_DATA : c.avg_top_score.toFixed(2)} label="average match score" note={dScore?.text} tone={dScore?.tone === 'bad' ? 'bad' : undefined} />
         <Stat value={formatPct(c.zero_result_rate)} label="zero-result" note={dZero?.text} tone={dZero?.tone === 'bad' ? 'bad' : undefined} />
-        <Stat value={formatPct(c.low_score_rate)} label={`top score under ${retrieval.low_score_threshold}`} note={c.p95_latency_ms != null ? `p95 ${n(c.p95_latency_ms)} ms` : null} />
+        <Stat value={formatPct(c.low_score_rate)} label="weak matches" note={c.p95_latency_ms != null ? `95% of searches finish within ${n(c.p95_latency_ms)} ms` : null} />
       </div>
+      {hasTrend && (<>
       <svg viewBox="-8 -8 416 106" preserveAspectRatio="none" className="mt-4 h-32 w-full" role="img" aria-label="Average top score and zero-result rate per day">
         <polyline fill="none" className="stroke-signal" strokeWidth="2" points={scoreLine} />
         <polyline fill="none" className="stroke-destructive" strokeWidth="1.5" strokeDasharray="3 3" points={zeroLine} />
@@ -39,10 +44,11 @@ export function RetrievalPanel({ retrieval }: { retrieval: OverviewData['retriev
         )}
       </svg>
       <div className="mt-1 flex gap-4 text-micro text-steel">
-        <span className="text-signal-ink">avg top score</span>
+        <span className="text-signal-ink">average match score</span>
         <span className="text-destructive">zero-result rate</span>
         <span className="ml-auto">{series[0]?.day} to {series[series.length - 1]?.day}</span>
       </div>
+      </>)}
     </Panel>
   );
 }
@@ -118,7 +124,7 @@ export function MissedPanel({ missed }: { missed: OverviewData['missed'] }) {
               <div className="min-w-0 flex-1">
                 <span className="block truncate text-ui-text text-ink">&ldquo;{q.query}&rdquo;</span>
                 <small className="block text-micro text-steel">
-                  {q.count} {q.count === 1 ? 'time' : 'times'} · {q.top_score == null ? 'no results' : `top score ${q.top_score.toFixed(2)}`}
+                  {q.count} {q.count === 1 ? 'time' : 'times'} · {q.top_score == null ? 'no results' : `best match ${q.top_score.toFixed(2)}`}
                 </small>
               </div>
               <Button asChild size="sm" variant="outline">

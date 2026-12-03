@@ -11,7 +11,7 @@ from huf.ai.knowledge.library.health import (
 	sort_rows,
 	summarize,
 )
-from huf.ai.knowledge.library.reasons import friendly_reason
+from huf.ai.knowledge.library.reasons import friendly_reason, unreadable_summary
 
 MAX_PAGE_SIZE = 100
 MAX_SOURCES = 5000
@@ -60,8 +60,7 @@ def _reason(row: dict, reasons: dict[str, str]) -> str:
 	if row["health"] == "attention":
 		n = counts["failed"]
 		first = reasons.get(row["name"], "")
-		head = f"{n} {'document' if n == 1 else 'documents'} could not be read."
-		return f"{head} {first}".strip()
+		return unreadable_summary(n, first)
 	if row["health"] == "updating":
 		return f"Indexing {counts['indexed']:,} of {counts['total']:,} documents. You can still search what is ready."
 	return ""

@@ -177,7 +177,7 @@ def test_compute_health_counts_and_problem_reasons():
 		{"name": "E", "status": "Ready", "disabled": 0},
 	]
 	h = overview.compute_health(sources, {"E": {"count": 2, "error": "No text"}})
-	assert (h["sources"], h["working"], h["not_working"], h["indexing"], h["paused"]) == (5, 2, 1, 1, 1)
+	assert (h["sources"], h["working"], h["not_working"], h["indexing"], h["paused"]) == (5, 1, 2, 1, 1)
 	assert [p["source"] for p in h["problems"]] == ["B", "E"]
 	assert h["problems"][0]["reason"] == "Invalid API key or credentials." and h["problems"][1]["pill"] == "Needs attention"
 
@@ -198,7 +198,7 @@ def test_compute_health_never_shows_raw_nltk_text():
 	assert h["problems"][0]["reason"] == friendly_reason(NLTK_RAW, source=True)
 	for p in h["problems"]:
 		assert "nltk" not in p["reason"].lower() and "Downloader" not in p["reason"]
-	assert h["problems"][1]["reason"] == "1 document(s) could not be read. We could not read this file."
+	assert h["problems"][1]["reason"] == "1 document could not be read."
 
 
 def test_daily_series_covers_every_day_including_today():
@@ -248,3 +248,12 @@ def test_apply_to_agent_empty_string_clears_explicitly():
 	with patch.object(playground.frappe, "get_doc", return_value=doc):
 		playground.apply_to_agent("A", "KS", min_score="", mode="")
 	assert (row.max_chunks, row.min_score, row.search_mode) == (5, 0, "")
+
+
+@patch.object(overview, "_", new=lambda text, *a: text)
+def test_unreadable_documents_use_singular_and_skip_repeated_generic_sentence():
+	sources = [{"name": "E", "status": "Ready", "disabled": 0}]
+	h = overview.compute_health(sources, {"E": {"count": 1, "error": "something odd"}})
+	assert h["problems"][0]["reason"] == "1 document could not be read."
+	h = overview.compute_health(sources, {"E": {"count": 3, "error": "No text"}})
+	assert h["problems"][0]["reason"].startswith("3 documents could not be read. No readable text")

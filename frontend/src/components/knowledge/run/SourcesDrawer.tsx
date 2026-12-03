@@ -29,7 +29,7 @@ function Passages({ citations, activeN }: { citations: Citation[]; activeN?: num
                 </div>
                 {isCitedByFilename(c) && <p className="mt-1 text-micro text-steel" data-testid="cited-by-filename">Cited by file name</p>}
                 {c.snippet && <p className="mt-1.5 break-words text-xs text-steel">{c.snippet}</p>}
-                <p className="mt-1 text-xs text-steel-soft">{c.score <= 1 ? `Match ${Math.round(c.score * 100)}%` : `Score ${c.score.toFixed(2)}`}</p>
+                <p className="mt-1 text-xs text-steel-soft">Score {c.score.toFixed(2)}</p>
               </li>
             ))}
           </ul>

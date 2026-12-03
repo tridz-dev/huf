@@ -59,3 +59,17 @@ export const LEVEL_PILL: Record<ScoreLevel, 'pill-success' | 'pill-warning' | 'p
 /** Longest search text the server accepts (matches the backend limit). */
 export const MAX_QUERY_CHARS = 2000;
 export const clampQuery = (text: string): string => text.slice(0, MAX_QUERY_CHARS);
+
+/** "1 passage", "3 passages". */
+export function plural(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? '' : 's'}`;
+}
+
+/** Shorten text at a word boundary with an ellipsis, never mid-word. */
+export function clipAtWord(text: string, limit: number): string {
+  const t = text.trim();
+  if (t.length <= limit) return t;
+  const cut = t.slice(0, limit);
+  const space = /\s/.test(t[limit]) ? limit : cut.lastIndexOf(' ');
+  return `${(space > limit / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}

@@ -27,6 +27,13 @@ interface Props {
   onSort: (s: LibrarySort) => void;
 }
 
+/** Say the real cause: a broken connection, or documents that could not be read. */
+export function attentionHint(s: Pick<LibrarySummary, 'broken' | 'attention'>): string {
+  if (s.broken > 0 && s.attention > 0) return 'Check the connection or credentials, and open each source to see which documents could not be read.';
+  if (s.attention > 0) return 'Some documents could not be read. Open the source to see which ones; the rest are still searchable.';
+  return `Check the connection or credentials to bring ${s.broken === 1 ? 'it' : 'them'} back.`;
+}
+
 /** One line of totals; every count is a filter chip. Counts come from the server, not the loaded page. */
 export function LibrarySummaryBar({ summary, health, sort, onHealth, onSort }: Props) {
   const problems = summary.broken + summary.attention;
@@ -76,7 +83,7 @@ export function LibrarySummaryBar({ summary, health, sort, onHealth, onSort }: P
             <strong className="font-semibold">
               {problems} {problems === 1 ? 'source needs' : 'sources need'} attention.
             </strong>{' '}
-            Fix the connection or credentials to bring {problems === 1 ? 'it' : 'them'} back.
+            {attentionHint(summary)}
           </span>
         </div>
       )}

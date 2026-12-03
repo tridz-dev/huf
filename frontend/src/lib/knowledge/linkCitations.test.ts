@@ -13,3 +13,9 @@ describe('linkCitations', () => {
   it('lists cited numbers once, in order', () => expect(citedNumbers('a [2] b [1] c [2] [7]', [1, 2])).toEqual([2, 1]));
   it('does not count markers inside code', () => expect(citedNumbers('use `a[2]` then\n```\nb[1]\n```\nsee [2]', [1, 2])).toEqual([2]));
 });
+
+describe('linkCitations cleanup', () => {
+  it('closes the gap between a pill and the punctuation after it', () => {
+    expect(linkCitations('Price is 5 [1] .', [1])).toBe('Price is 5 [1](#huf-cite-1).');
+  });
+});

@@ -103,7 +103,7 @@ export function PlaygroundResults({ run, running, error, minScore, mode, marks, 
               <span className="whitespace-nowrap">MIN SCORE {fmtThreshold(minScore)}</span>
               <span className="flex-1 border-t border-dashed border-destructive/50" aria-hidden="true" />
               <span className="font-sans text-micro text-steel">
-                {run.excluded.length} below threshold, left out of agent context
+                {run.excluded.length} below the minimum score, left out of agent context
               </span>
             </li>
           )}

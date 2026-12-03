@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareRuns, scoreLevel, summarizeRun, thresholdIndex, DEFAULT_VARIANT, variantBFrom, clampQuery, MAX_QUERY_CHARS } from './playgroundLogic';
+import { clipAtWord, plural, compareRuns, scoreLevel, summarizeRun, thresholdIndex, DEFAULT_VARIANT, variantBFrom, clampQuery, MAX_QUERY_CHARS } from './playgroundLogic';
 import type { PlaygroundChunk } from '@/services/knowledge/insightsApi';
 
 const chunk = (id: string, score: number): PlaygroundChunk => ({ chunk_id: id, score, text: id, source: 'KS' });
@@ -46,5 +46,16 @@ describe('playgroundLogic', () => {
     expect(clampQuery('x'.repeat(2000))).toHaveLength(2000);
     expect(clampQuery('x'.repeat(2001))).toHaveLength(2000);
     expect(clampQuery('hi')).toBe('hi');
+  });
+});
+
+describe('plain-language helpers', () => {
+  it('pluralises', () => {
+    expect(plural(1, 'passage')).toBe('1 passage');
+    expect(plural(2, 'passage')).toBe('2 passages');
+  });
+  it('clips at a word boundary with an ellipsis', () => {
+    expect(clipAtWord('one two three four', 10)).toBe('one two…');
+    expect(clipAtWord('short', 10)).toBe('short');
   });
 });

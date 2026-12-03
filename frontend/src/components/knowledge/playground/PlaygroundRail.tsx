@@ -11,7 +11,7 @@ import {
   type PlaygroundResponse,
   type SearchMode,
 } from '@/services/knowledge/insightsApi';
-import { compareRuns, summarizeRun, MODE_LABEL, type Variant } from './playgroundLogic';
+import { clipAtWord, compareRuns, plural, summarizeRun, MODE_LABEL, type Variant } from './playgroundLogic';
 
 const n = (v: number) => v.toLocaleString();
 
@@ -43,7 +43,6 @@ export function Diagnostics({ run }: { run: PlaygroundResponse | null }) {
       <Kv k="Returned to agent" v={n(run.results.length)} />
       <Kv k="Dropped by min score" v={n(stats.dropped_by_min_score)} warn={stats.dropped_by_min_score > 0} />
       <Kv k="Dropped by filter" v={n(stats.dropped_by_filter)} />
-      <Kv k="Hits per method" v="Not available for this backend" />
       {note && <Kv k="Mode" v={note} warn />}
       {stats.per_source.filter((s) => s.skipped).map((s) => (
         <p key={s.source} className="mt-1 text-micro text-warning">
@@ -64,7 +63,7 @@ export function TokenPreview({ run }: { run: PlaygroundResponse | null }) {
   const shades = ['fill-ink', 'fill-signal', 'fill-signal/60', 'fill-signal/30'];
   return (
     <div data-testid="token-preview">
-      <Heading value={`${n(tp.used)} / ${n(tp.budget)}`}>Token preview</Heading>
+      <Heading value={`${n(tp.used)} / ${n(tp.budget)}`}>Sent to the agent</Heading>
       <svg className="my-1.5 block h-2.5 w-full" preserveAspectRatio="none" role="img" aria-label={`${tp.used} of ${tp.budget} tokens used`}>
         <rect width="100%" height="100%" rx="5" className="fill-line" />
         {tp.segments.filter((s) => s.included).map((s, i, all) => (
@@ -78,7 +77,7 @@ export function TokenPreview({ run }: { run: PlaygroundResponse | null }) {
         ))}
       </svg>
       <pre className="max-h-24 overflow-hidden whitespace-pre-wrap rounded-lg bg-paper-deep p-2 font-mono text-meta text-steel">
-        {tp.segments.filter((s) => s.included).slice(0, 3).map((s) => `[${s.rank}] ${s.text.slice(0, 120)}`).join('\n') || 'Nothing would be sent.'}
+        {tp.segments.filter((s) => s.included).slice(0, 3).map((s) => `[${s.rank}] ${clipAtWord(s.text, 120)}`).join('\n') || 'Nothing would be sent.'}
       </pre>
       <p className="mt-1 text-micro text-steel">Estimated at 4 characters per token.</p>
     </div>
@@ -95,13 +94,13 @@ export function CompareAB({ a, b, va, vb }: { a: PlaygroundResponse; b: Playgrou
       <Heading>A vs B</Heading>
       <div className="flex items-center gap-2 py-0.5 text-micro">
         <span className="flex h-4 w-4 items-center justify-center rounded-full bg-ink font-mono text-meta text-panel">A</span>
-        {label(va)} · {sa.count} chunks{sa.avg != null && ` · avg ${sa.avg.toFixed(2)}`}
+        {label(va)} · {plural(sa.count, 'passage')}{sa.avg != null && ` · avg ${sa.avg.toFixed(2)}`}
       </div>
       <div className="flex items-center gap-2 py-0.5 text-micro">
         <span className="flex h-4 w-4 items-center justify-center rounded-full bg-signal font-mono text-meta text-panel">B</span>
-        {label(vb)} · {sb.count} chunks{sb.avg != null && ` · avg ${sb.avg.toFixed(2)}`}
+        {label(vb)} · {plural(sb.count, 'passage')}{sb.avg != null && ` · avg ${sb.avg.toFixed(2)}`}
       </div>
-      <Kv k="Shared chunks" v={n(cmp.shared)} />
+      <Kv k="Shared passages" v={n(cmp.shared)} />
       <Kv k="Only in B" v={cmp.onlyB.length ? `${cmp.onlyB.length} (${cmp.onlyB.map((c) => c.score.toFixed(2)).join(', ')})` : '0'} />
       <Kv k="Only in A" v={n(cmp.onlyA.length)} />
     </div>
@@ -149,9 +148,9 @@ export function ApplyToAgent({ knowledgeSource, variant, canApply }: { knowledge
         </Select>
       )}
       <Button type="button" onClick={apply} disabled={!canApply || saving}>
-        {saving ? 'Applying' : 'Apply A to agent'}
+        {saving ? 'Applying' : 'Use setup A for the agent'}
       </Button>
-      <p className="text-center text-micro text-steel">{current?.label} · updates Top K, min score, mode</p>
+      <p className="text-center text-micro text-steel">{current?.label} · updates results to return, minimum score and search mode</p>
     </div>
   );
 }
