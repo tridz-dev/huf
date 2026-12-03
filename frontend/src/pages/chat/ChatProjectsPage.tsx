@@ -42,10 +42,7 @@ export function ChatProjectsPage() {
     navigate(`/chat/projects/${project.name}`);
   };
 
-  const handleCreated = async (project: HufProject) => {
-    await refresh();
-    navigate(`/chat/projects/${project.name}`);
-  };
+  const handleCreated = handleSelect;
 
   return (
     <ChatShellFrame>

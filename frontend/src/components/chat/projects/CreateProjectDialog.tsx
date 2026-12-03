@@ -1,7 +1,7 @@
 // A7: Create-project dialog opened from the Projects landing page's
 // "+ Project" button. Collects project_name (required) plus optional
 // description/instructions, then delegates to projectApi.createProject.
-// The caller (ChatProjectsPage) owns list refresh + navigate-to-detail
+// The caller (ChatProjectsPage) owns navigation to the project detail
 // after a successful create - this component only knows how to submit.
 
 import { useState } from 'react';

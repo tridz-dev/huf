@@ -72,9 +72,8 @@ describe('Chat project failures', () => {
     expect(await screen.findByText('Launch plan')).toBeInTheDocument();
   });
 
-  it('preserves the draft on create failure and reaches the new project if refresh fails', async () => {
-    vi.mocked(listProjects).mockResolvedValueOnce([{ ...project, name: 'existing', project_name: 'Existing project' }])
-      .mockRejectedValueOnce(new Error('Refresh unavailable'));
+  it('preserves the draft on create failure and opens the new project without another list request', async () => {
+    vi.mocked(listProjects).mockResolvedValueOnce([{ ...project, name: 'existing', project_name: 'Existing project' }]);
     vi.mocked(createProject).mockRejectedValueOnce(new Error('Create unavailable')).mockResolvedValueOnce(project);
     vi.mocked(getProject).mockResolvedValueOnce(project);
     renderProjects();
@@ -93,7 +92,7 @@ describe('Chat project failures', () => {
     expect(await screen.findByText('Launch plan')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(createProject).toHaveBeenCalledTimes(2);
-    expect(listProjects).toHaveBeenCalledTimes(2);
+    expect(listProjects).toHaveBeenCalledTimes(1);
     expect(getProject).toHaveBeenCalledWith('launch');
   });
 });
