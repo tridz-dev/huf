@@ -8,6 +8,7 @@ from frappe import _
 from frappe.utils import now_datetime
 
 from .backends import get_backend
+from .lifecycle import reindex_on_edit
 from .ingestion.source_stats import update_source_stats
 from .ingestion import direct as direct_ingestion
 from .ingestion.ocr import apply_ocr_fallback, has_text
@@ -96,6 +97,7 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 	lock_key = f"knowledge_index_{source.name}"
 	if not skip_lock and not frappe.cache().set(lock_key, 1, ex=300, nx=True):
 		return {"status": "busy", "knowledge_input": knowledge_input}
+	owns_lock = not skip_lock
 
 	try:
 		# Update status
@@ -144,14 +146,13 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 			_write_parents(source, doc, pdoc)
 
 			# Update input status
-			doc.status = "Indexed"
-			doc.chunks_created = chunks_added
-			doc.character_count = extracted.character_count
-			doc.processed_at = now_datetime()
-			doc.error_message = None
-			doc.pipeline_config_hash = config_hash
-			doc.stage_trace = json.dumps(pdoc.trace)
-			doc.save(ignore_permissions=True)
+			reindex_on_edit.save_indexed(
+				doc,
+				chunks_added,
+				extracted.character_count,
+				now_datetime(),
+				extra={"pipeline_config_hash": config_hash, "stage_trace": json.dumps(pdoc.trace)},
+			)
 
 			# Update source stats
 			update_source_stats(source, backend)
@@ -167,6 +168,7 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 
 			record_embedding_usage(source.name, embed_usage)  # SQL increment, after the saves
 			frappe.db.commit()
+			reindex_on_edit.finish_or_rerun(doc.name)
 
 			return {
 				"status": "success",
@@ -175,10 +177,16 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 			}
 
 		finally:
-			if not skip_lock:
+			if owns_lock:
 				frappe.cache().delete(lock_key)
+				owns_lock = False
 
 	except Exception as e:
+		if reindex_on_edit.is_edit_conflict(e):
+			if owns_lock:  # conflict on the Processing save: free the lock for the rerun
+				frappe.cache().delete(lock_key)
+			reindex_on_edit.handle_edit_conflict(doc)
+			return {"status": "edited", "knowledge_input": knowledge_input}
 		frappe.db.rollback()
 
 		doc.reload()
