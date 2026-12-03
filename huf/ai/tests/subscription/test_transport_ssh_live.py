@@ -1,7 +1,7 @@
 """Live integration test for SSHExecTransport against a real sshd.
 
 Unlike test_transport_ssh.py (fully mocked Paramiko), this test exercises the
-actual SSHExecTransport / ssh_connection_primitive code against a real SSH
+actual SSHExecTransport / ssh_primitive code against a real SSH
 server, to prove strict host-key pinning and the exec/SFTP round trip work
 end to end and not just against mocks.
 
@@ -30,7 +30,7 @@ import pytest
 paramiko = pytest.importorskip("paramiko")
 
 from huf.ai.subscription.transports.ssh import SSHExecTransport
-from huf.ai.tools.ssh_connection_primitive import fingerprint_for_key
+from huf.ai.tools.execution.ssh_primitive import fingerprint_for_key
 
 HOST = "127.0.0.1"
 PORT = 2222

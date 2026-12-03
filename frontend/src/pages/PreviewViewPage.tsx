@@ -19,7 +19,6 @@ import {
 	parseMessagePreviewContent,
 	hasJsxOrChartContent,
 } from '@/utils/messageContentParser';
-import { readPreviewCache } from '@/utils/previewCache';
 import { JSXPreviewRenderer } from '@/components/chat/JSXPreviewRenderer';
 
 /** Lazy load MessageResponse (Streamdown) - ~1.2MB, only needed for full message view */
@@ -105,16 +104,6 @@ export function PreviewViewPage() {
 		}
 
 		async function loadPreview() {
-			const cached = readPreviewCache(messageId!);
-			if (cached) {
-				setTextContent(cached.textContent);
-				setJsxPreviews(cached.jsxPreviews);
-				setWebPreviews(cached.webPreviews);
-				setArtifacts(cached.artifacts);
-				setLoading(false);
-				return;
-			}
-
 			try {
 				let agentMessage = await fetchMessageContentById(messageId!);
 

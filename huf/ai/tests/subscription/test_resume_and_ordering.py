@@ -5,7 +5,7 @@
 Layer A (no bench / no live Frappe site) unit tests for T-06-D (resume-side
 subscription CLI passthrough work):
 
-- claim-ordering fix in `huf.ai.agent_integration._next_queued_run`
+- claim-ordering fix in `huf.ai.agent.integration._next_queued_run`
 - `huf.ai.subscription.resume.resume_after_auth_success`
 - the SESSION_LOST vs AUTH_REQUIRED distinction in
   `huf.ai.subscription.executor.SubscriptionPassthroughExecutor.execute`
@@ -23,7 +23,7 @@ from unittest import mock
 
 import frappe
 
-import huf.ai.agent_integration as agent_integration
+import huf.ai.agent.integration as agent_integration
 from huf.ai.subscription import executor as executor_module
 from huf.ai.subscription import resume as resume_module
 from huf.ai.subscription.executor import SubscriptionPassthroughExecutor
@@ -163,7 +163,7 @@ class TestResumeAfterAuthSuccess(unittest.TestCase):
 			mock.patch.object(frappe.db, "get_value", side_effect=fake_get_value), \
 			mock.patch.object(frappe.db, "commit"), \
 			mock.patch.object(agent_integration, "_enqueue_drain") as mock_enqueue_drain, \
-			mock.patch.dict("sys.modules", {"huf.ai.agent_integration": agent_integration}):
+			mock.patch.dict("sys.modules", {"huf.ai.agent.integration": agent_integration}):
 
 			resumed = resume_module.resume_after_auth_success("RUNTIME-1")
 

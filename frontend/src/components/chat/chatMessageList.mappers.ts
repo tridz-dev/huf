@@ -3,6 +3,7 @@ import type { AgentRunStatusResponse, ChatMessage, PendingConversationRun } from
 import type { ToolUIPart } from 'ai';
 import { mapToolStatusToState } from './utils';
 import type { MessageType } from './types';
+import { upsertWaitingAuthentication } from './realtime/waitingAuth';
 
 // Reasoning text is streamed client-side only and is NOT persisted on the server.
 // When ChatMessageList remounts (e.g. after new-conversation navigation), prev=[],
@@ -243,34 +244,7 @@ export function upsertAgentRunStatusFromSocket(
     versions: [{ id: event.agent_run_id, content }],
   });
 
-  // Parked run waiting on subscription-runtime auth — a normal, recoverable
-  // waiting state (never treated as `error`/`Failed`). Sets `runtimeName` so
-  // `ChatMessage.tsx`'s `runStatus === 'Waiting Authentication'` branch can
-  // actually render `SubscriptionAuthCard` instead of bailing out early on a
-  // missing runtime name.
-  if (event.status === 'Waiting Authentication') {
-    if (runIndex >= 0) {
-      const updated = [...prev];
-      updated[runIndex] = {
-        ...updated[runIndex],
-        runStatus: 'Waiting Authentication',
-        agentRunId: event.agent_run_id || updated[runIndex].agentRunId,
-        runtimeName: event.runtime_name || updated[runIndex].runtimeName,
-      };
-      return updated;
-    }
-    return [
-      ...prev,
-      {
-        key: event.agent_run_id,
-        from: 'assistant',
-        runStatus: 'Waiting Authentication',
-        agentRunId: event.agent_run_id,
-        runtimeName: event.runtime_name,
-        versions: [{ id: event.agent_run_id, content: '' }],
-      },
-    ];
-  }
+  if (event.status === 'Waiting Authentication') return upsertWaitingAuthentication(prev, runIndex, event);
 
   if (event.status === 'Queued' || event.status === 'Started') {
     if (runIndex >= 0) {
@@ -434,27 +408,15 @@ export function applyPolledRunStatus(
   return withStatus;
 }
 
-// "Waiting Authentication" is included alongside Queued/Started here: it is
-// an open (non-terminal) Agent Run state just like them, and a parked run's
-// temp bubble must survive re-merges with server-fetched conversation items
-// the same way a Queued/Started one does (see isPendingRunMessage/
-// shouldPreserveTempMessage below) — otherwise reloading persisted messages
-// while a run is parked would silently drop the auth card.
-const PENDING_RUN_STATUSES = new Set<MessageType['runStatus']>([
-  'Queued',
-  'Started',
-  'Waiting Authentication',
-]);
+const PENDING_RUN_STATUSES = new Set<MessageType['runStatus']>(['Queued', 'Started', 'Waiting Authentication']);
 
 function isPendingRunMessage(msg: MessageType): boolean {
-  return (
-    msg.runStatus === 'Queued' ||
-    msg.runStatus === 'Started' ||
-    msg.runStatus === 'Waiting Authentication'
-  );
+  return PENDING_RUN_STATUSES.has(msg.runStatus);
 }
 
-function normalizeRunStatus(status: string): 'Queued' | 'Started' | 'Waiting Authentication' | null {
+type PendingRunStatus = 'Queued' | 'Started' | 'Waiting Authentication';
+
+function normalizeRunStatus(status: string): PendingRunStatus | null {
   const normalized = CANONICAL_RUN_STATUSES[status.trim().toLowerCase()];
   if (normalized === 'Queued' || normalized === 'Started' || normalized === 'Waiting Authentication') {
     return normalized;
@@ -535,12 +497,7 @@ export function mergePendingRunsIntoMessages(
 
   const runsToHydrate = runs
     .map((run) => ({ run, status: normalizeRunStatus(run.status) }))
-    .filter(
-      (
-        entry
-      ): entry is { run: PendingConversationRun; status: 'Queued' | 'Started' | 'Waiting Authentication' } =>
-        entry.status !== null
-    )
+    .filter((entry): entry is { run: PendingConversationRun; status: PendingRunStatus } => entry.status !== null)
     .filter(({ run }) => !completedAssistantRunIds.has(run.name))
     .filter(({ run }) => !run.prompt?.startsWith('[SILENT_TRIGGER]'))
     .sort((a, b) => {

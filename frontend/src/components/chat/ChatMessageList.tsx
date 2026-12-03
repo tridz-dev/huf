@@ -1,13 +1,16 @@
 import { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { getConversationMessages, createAgentRunFeedback, getConversation, type ChatMessage } from "@/services/chatApi";
+import { getConversationMessages, createAgentRunFeedback, getConversation, hostFromConversation, type ChatMessage } from "@/services/chatApi";
 import { cn } from "@/lib/utils";
 
 import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
-import { useChatSocket, type ToolCallEvent, type NewAgentMessageEvent, type AgentRunStatusEvent, type ConversationTitleUpdatedEvent, type FrontendToolCallEvent, type SubscriptionAuthRequiredEvent } from '@/hooks/useChatSocket';
-import { executeClientToolCall, resetClientToolCallTracking } from '@/lib/clientToolDispatcher';
+import { useChatSocket, type ToolCallEvent, type NewAgentMessageEvent, type AgentRunStatusEvent, type ConversationTitleUpdatedEvent } from '@/hooks/useChatSocket';
+import { resetClientToolCallTracking } from '@/lib/clientToolDispatcher';
 import { ChatMessage as ChatMessageComponent } from './ChatMessage';
+import { PendingConfirmationCards } from './confirmation/PendingConfirmationCards';
+import { useFrontendToolCall } from './realtime/useFrontendToolCall';
+import { useToolConfirmations } from './confirmation/useToolConfirmations';
 import { ChatInput, type ChatInputHandle } from './ChatInput';
 import { ColdStartHero, StarterPromptGrid } from './EmptyChatState';
 import { OutputsCard } from './OutputsCard';
@@ -19,6 +22,8 @@ import { useChatAgentIdentity } from './useChatAgentIdentity';
 import { useChatScrollToBottom } from './useChatScrollToBottom';
 import { useRunStatusPolling } from './useRunStatusPolling';
 import { usePendingRunHydration } from './usePendingRunHydration';
+import { findPendingRunId } from './composer/activeRun';
+import { useCancelledRuns } from './composer/cancelledRuns';
 import {
     dispatchConversationTitleUpdated,
     useConversationTitlePostSuccessFallback,
@@ -75,6 +80,9 @@ export function ChatMessageList({
     const [isTransitioningToNewConversation, setIsTransitioningToNewConversation] = useState(false);
     const [conversationTitle, setConversationTitle] = useState<string | null>(null);
     const [runSucceeded, setRunSucceeded] = useState(false);
+    // Device id when this conversation is hosted on a desktop (ChatInput uses it to keep such
+    // turns on the request/response path).
+    const [hostedDeviceId, setHostedDeviceId] = useState<string | null>(null);
 
     const {
         agentName,
@@ -95,6 +103,7 @@ export function ChatMessageList({
         if (!chatId) {
             setConversationTitle(null);
             setRunSucceeded(false);
+            setHostedDeviceId(null);
             return;
         }
 
@@ -104,11 +113,13 @@ export function ChatMessageList({
             .then((conversation) => {
                 if (!cancelled) {
                     setConversationTitle(conversation?.title ?? null);
+                    setHostedDeviceId(conversation ? (hostFromConversation(conversation)?.deviceId ?? null) : null);
                 }
             })
             .catch(() => {
                 if (!cancelled) {
                     setConversationTitle(null);
+                    setHostedDeviceId(null);
                 }
             });
 
@@ -155,6 +166,7 @@ export function ChatMessageList({
         hasMore,
         sentinelRef,
         error: messagesError,
+        appendItems: appendConversationItems,
     } = useInfiniteScroll<
         { limit?: number; start?: number },
         ChatMessage
@@ -202,23 +214,6 @@ export function ChatMessageList({
         setMessages((prev) => upsertAgentRunStatusFromSocket(prev, event));
     }, [chatId]);
 
-    // Handle the custom `subscription_auth_required` event (backend:
-    // `SubscriptionPassthroughExecutor._park_for_auth`). A standard
-    // `agent_run_status` "Waiting Authentication" event is published
-    // alongside it and already routes through `handleAgentRunStatus` above,
-    // so this handler's only job is to layer the runtime/challenge details
-    // that event doesn't carry onto the same message.
-    const handleSubscriptionAuthRequired = useCallback((event: SubscriptionAuthRequiredEvent) => {
-        if (event.conversation_id !== chatId) return;
-        setMessages((prev) => upsertAgentRunStatusFromSocket(prev, {
-            type: 'agent_run_status',
-            agent_run_id: event.agent_run_id,
-            conversation_id: event.conversation_id,
-            status: 'Waiting Authentication',
-            runtime_name: event.runtime_name,
-        }));
-    }, [chatId]);
-
     const handleConversationTitleUpdated = useCallback((event: ConversationTitleUpdatedEvent) => {
         if (event.conversation_id !== chatId) return;
         setConversationTitle(event.title);
@@ -238,28 +233,18 @@ export function ChatMessageList({
         resetClientToolCallTracking();
     }, [chatId]);
 
-    // Handle backend-initiated client-side ("frontend") tool calls
-    const handleFrontendToolCall = useCallback((event: FrontendToolCallEvent) => {
-        if (event.conversation_id !== chatId) return;
+    const handleFrontendToolCall = useFrontendToolCall(chatId ?? undefined);
 
-        const callId = event.tool_call_ref ?? event.call_id;
-        if (!callId) return;
-
-        void executeClientToolCall({
-            callId,
-            functionName: event.function_name,
-            toolParams: event.tool_params,
-        });
-    }, [chatId]);
+    const { confirmations, confirmationResolutions, upsertConfirmation, handleApproval, handleConfirmationDecided } = useToolConfirmations(chatId ?? undefined, appendConversationItems, messages);
 
     useChatSocket({
         conversationId: chatId,
+        onApproval: handleApproval,
         onToolUpdate: handleToolUpdate,
         onNewMessage: handleNewMessage,
         onAgentRunStatus: handleAgentRunStatus,
         onConversationTitleUpdated: handleConversationTitleUpdated,
         onFrontendToolCall: handleFrontendToolCall,
-        onSubscriptionAuthRequired: handleSubscriptionAuthRequired,
     });
 
     useConversationTitlePostSuccessFallback({
@@ -362,10 +347,12 @@ export function ChatMessageList({
         }
     }, [chatId]);
 
+    const shownMessages = useCancelledRuns(chatId, conversationItemsForChat, messages, hasMore);
+
     const { scrollContainerRef, scrollToBottomAfterPaint } = useChatScrollToBottom({
         chatId,
         initialLoading,
-        messages,
+        messages: shownMessages,
     });
 
     const handleFeedback = useCallback(
@@ -405,8 +392,8 @@ export function ChatMessageList({
     }, []);
 
     // Don't show loading state if we already have messages (e.g., during transition)
-    const shouldShowLoading = initialLoading && messages.length === 0;
-    const isColdStart = isNewChat && messages.length === 0;
+    const shouldShowLoading = initialLoading && shownMessages.length === 0;
+    const isColdStart = isNewChat && shownMessages.length === 0;
 
     return (
         <div className="flex-1 flex flex-col overflow-hidden min-h-0">
@@ -454,12 +441,12 @@ export function ChatMessageList({
                                     Loading previous messages...
                                 </div>
                             )}
-                            {messages.map((message, index) => {
+                            {shownMessages.map((message, index) => {
                                 let precedingUserMessage: string | undefined;
                                 if (message.from === 'assistant') {
                                     for (let i = index - 1; i >= 0; i--) {
-                                        if (messages[i].from === 'user') {
-                                            precedingUserMessage = messages[i].versions[0]?.content;
+                                        if (shownMessages[i].from === 'user') {
+                                            precedingUserMessage = shownMessages[i].versions[0]?.content;
                                             break;
                                         }
                                     }
@@ -477,9 +464,11 @@ export function ChatMessageList({
                                         precedingUserMessage={precedingUserMessage}
                                         onRegenerate={handleRegenerate}
                                         onSendText={(text) => chatInputRef.current?.send(text)}
+                                        confirmationOverrides={confirmations} confirmationResolutions={confirmationResolutions} onConfirmationUpdated={upsertConfirmation} onConfirmationDecided={handleConfirmationDecided}
                                     />
                                 );
                             })}
+                            <PendingConfirmationCards confirmations={confirmations} messages={messages} resolutions={confirmationResolutions} onUpdated={upsertConfirmation} onDecided={handleConfirmationDecided} />
                             {artifacts && artifacts.length > 0 && onOpenArtifact && (
                                 <OutputsCard
                                     artifacts={artifacts}
@@ -510,6 +499,8 @@ export function ChatMessageList({
                 maxUploadSizeMb={maxUploadSizeMb}
                 runImmediately={runImmediately}
                 artifactPaneOpen={artifactPaneOpen}
+                hostedDeviceId={hostedDeviceId}
+                pendingRunId={findPendingRunId(messages)}
             />
             </div>
         </div>

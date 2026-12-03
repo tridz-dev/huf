@@ -4,7 +4,7 @@ Sandbox/CI environments that run these tests outside a full Frappe bench have
 no `frappe`, `litellm`, or `agents` (openai-agents SDK) packages installed at
 all. `huf/ai/tests/conftest.py` already stubs `frappe` for exactly this case,
 but that stub runs too late for any test module that imports
-`huf.ai.agent_integration` or `huf.ai.run`: pytest resolves that inner
+`huf.ai.agent.integration` or `huf.ai.run`: pytest resolves that inner
 conftest's own dotted module name (`huf.ai.tests.conftest`) by first importing
 the `huf` package, and `huf/__init__.py` does `import frappe` unconditionally
 at the top — before the inner conftest's stubbing code ever runs.

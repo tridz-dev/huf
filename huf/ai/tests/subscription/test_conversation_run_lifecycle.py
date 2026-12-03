@@ -30,7 +30,7 @@ SKIPPED AS ALREADY COVERED (see report for detail):
 
 GAPS FOUND (reported, not fixed here -- see final report):
 - Idempotent duplicate request: the guard is real and provider-agnostic
-  (huf/ai/agent_integration.py, run_agent_sync, ~line 1397), but it happens
+  (huf/ai/agent/integration.py, run_agent_sync, ~line 1397), but it happens
   once, above ANY provider_mode branching -- there is no subscription-specific
   duplicate check inside SubscriptionPassthroughExecutor.execute() itself.
   This is *not* a gap in the shipped behavior, just documented here since the
@@ -48,7 +48,7 @@ from unittest import mock
 
 import frappe
 
-import huf.ai.agent_integration as agent_integration
+import huf.ai.agent.integration as agent_integration
 from huf.ai.subscription import executor as executor_module
 from huf.ai.subscription import session_binding
 from huf.ai.subscription.executor import SubscriptionPassthroughExecutor
@@ -87,6 +87,7 @@ def _fake_agent_doc(**overrides):
 
 def _fake_conversation(**overrides):
 	defaults = dict(
+		model="MODEL-1",
 		name="CONV-1",
 		subscription_provider_session_id=None,
 		subscription_provider_session_status="Uninitialized",
@@ -180,7 +181,7 @@ class TestIdempotentDuplicateRequestGuardIsProviderAgnostic(unittest.TestCase):
 	create a duplicate provider turn.
 
 	FINDING (not a gap, but worth stating precisely): `run_agent_sync`'s
-	idempotency-key lookup (huf/ai/agent_integration.py ~line 1397) runs
+	idempotency-key lookup (huf/ai/agent/integration.py ~line 1397) runs
 	BEFORE any provider_mode branching -- it is a single check shared by every
 	provider, including Subscription CLI. `SubscriptionPassthroughExecutor
 	.execute()` itself contains NO idempotency check of its own, and needs
@@ -212,6 +213,7 @@ class TestIdempotentDuplicateRequestGuardIsProviderAgnostic(unittest.TestCase):
 			provider="PROVIDER-SUB",
 			conversation="CONV-1",
 			sequence=1,
+			runtime_context=None,
 		)
 
 		identity = types.SimpleNamespace(authorized=True, reason=None)

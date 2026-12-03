@@ -6,7 +6,7 @@ Layer A (no bench / no live Frappe site) unit tests for the Subscription CLI
 passthrough execution branch (Track-Item: T-06-C):
 
 - huf/ai/subscription/executor.py (SubscriptionPassthroughExecutor)
-- the dispatch branches added to huf/ai/agent_integration.py
+- the dispatch branches added to huf/ai/agent/integration.py
   (_execute_agent_run, run_agent_stream, generate_conversation_title,
   run_background_summarization)
 - the fail-closed guard added to huf/ai/run.py (RunProvider._assert_not_subscription_cli)
@@ -27,7 +27,8 @@ from unittest import mock
 
 import frappe
 
-import huf.ai.agent_integration as agent_integration
+import huf.ai.agent.integration as agent_integration
+from huf.ai.subscription import agent_hooks
 import huf.ai.run as run_module
 from huf.ai.subscription import executor as executor_module
 from huf.ai.subscription.executor import SubscriptionPassthroughExecutor
@@ -436,7 +437,7 @@ class TestStreamingPathNeverBuildsAgentManagerForPassthrough(unittest.TestCase):
 	"""`run_agent_stream` must intercept before its own history-fetch/AgentManager
 	construction and never call AgentManager/RunProvider directly for a
 	passthrough run; it queues + drains under the sync path's lock instead
-	(see `_run_subscription_stream_interim`)."""
+	(see `run_subscription_stream_interim`)."""
 
 	def test_stream_defers_to_queued_drain_and_polls_for_terminal_status(self):
 		import asyncio
@@ -473,7 +474,7 @@ class TestStreamingPathNeverBuildsAgentManagerForPassthrough(unittest.TestCase):
 
 				async def collect():
 					chunks = []
-					async for chunk in agent_integration._run_subscription_stream_interim(
+					async for chunk in agent_hooks.run_subscription_stream_interim(
 						agent_name="AGENT-1",
 						agent_doc=_fake_agent_doc(),
 						conversation=conversation,

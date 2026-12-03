@@ -55,6 +55,8 @@
   "knowledge_section",
   "knowledge_sources_used",
   "chunks_injected",
+  "knowledge_citations",
+  "knowledge_sources_skipped",
   "flow_section",
   "flow_run",
   "flow_node_id",
@@ -67,6 +69,25 @@
   "reference_name",
   "automation",
   "automation_trigger",
+  "gateway",
+  "gateway_event",
+  "requester_external_id",
+  "requester_user",
+  "solution",
+  "trace_section",
+  "trace_id",
+  "span_id",
+  "parent_span_id",
+  "attempt_section",
+  "attempt",
+  "max_attempts",
+  "lease_owner",
+  "lease_expires_at",
+  "last_heartbeat_at",
+  "column_break_attempt",
+  "runtime_pool",
+  "queue_name",
+  "deadline_at",
   "billing_mode",
   "usage_source",
   "provider_session_id_snapshot",
@@ -103,7 +124,7 @@
    "hidden": 1,
    "in_list_view": 1,
    "label": "Status",
-   "options": "\nStarted\nQueued\nSuccess\nFailed\nWaiting Authentication",
+   "options": "\nStarted\nQueued\nSuccess\nFailed",
    "read_only": 1
   },
   {
@@ -284,7 +305,7 @@
    "fieldname": "provider_path",
    "fieldtype": "Select",
    "label": "Provider Path",
-   "options": "\nlitellm\nlegacy_fallback\nsubscription_cli",
+   "options": "\nlitellm\nlegacy_fallback",
    "read_only": 1
   },
   {
@@ -306,7 +327,7 @@
    "fieldname": "cost_source",
    "fieldtype": "Select",
    "label": "Cost Source",
-   "options": "unknown\nprovider_reported\ncustom\nlitellm\nsubscription_unmetered",
+   "options": "unknown\nprovider_reported\ncustom\nlitellm",
    "read_only": 1
   },
   {
@@ -445,6 +466,18 @@
    "read_only": 1
   },
   {
+   "fieldname": "knowledge_citations",
+   "fieldtype": "JSON",
+   "label": "Knowledge Citations",
+   "read_only": 1
+  },
+  {
+   "fieldname": "knowledge_sources_skipped",
+   "fieldtype": "JSON",
+   "label": "Knowledge Sources Skipped",
+   "read_only": 1
+  },
+  {
    "fieldname": "flow_section",
    "fieldtype": "Section Break",
    "label": "Flow"
@@ -453,7 +486,7 @@
    "fieldname": "flow_run",
    "fieldtype": "Link",
    "label": "Flow Run",
-   "options": "Flow Run",
+   "options": "Agent Flow Run",
    "read_only": 1
   },
   {
@@ -477,12 +510,143 @@
    "fieldname": "run_kind",
    "fieldtype": "Select",
    "label": "Run Kind",
-   "options": "agent\ntool\norchestrator\nmemory_extraction",
+   "options": "agent\ntool\norchestrator\nmemory_extraction\ndraft_test\neval",
    "read_only": 1
   },
   {
    "fieldname": "column_break_hbrm",
    "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "gateway",
+   "fieldtype": "Link",
+   "label": "Gateway",
+   "options": "Gateway",
+   "read_only": 1
+  },
+  {
+   "fieldname": "gateway_event",
+   "fieldtype": "Link",
+   "label": "Gateway Event",
+   "options": "Gateway Event",
+   "read_only": 1
+  },
+  {
+   "fieldname": "requester_external_id",
+   "fieldtype": "Data",
+   "label": "Requester external ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "requester_user",
+   "fieldtype": "Link",
+   "label": "Requester user",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "solution",
+   "fieldtype": "Link",
+   "label": "Solution",
+   "options": "Solution",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "trace_section",
+   "fieldtype": "Section Break",
+   "hidden": 1,
+   "label": "Trace"
+  },
+  {
+   "fieldname": "trace_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Trace ID",
+   "length": 32,
+   "no_copy": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "span_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Span ID",
+   "length": 16,
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "parent_span_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Parent Span ID",
+   "length": 16,
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "attempt_section",
+   "fieldtype": "Section Break",
+   "label": "Attempts & Lease",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "attempt",
+   "fieldtype": "Int",
+   "label": "Attempt",
+   "read_only": 1,
+   "description": "Execution attempt number (T01-PR4). 0/empty = never leased."
+  },
+  {
+   "fieldname": "max_attempts",
+   "fieldtype": "Int",
+   "label": "Max Attempts",
+   "read_only": 1,
+   "description": "Snapshot of the retry policy taken when the first attempt started."
+  },
+  {
+   "fieldname": "lease_owner",
+   "fieldtype": "Data",
+   "label": "Lease Owner",
+   "read_only": 1,
+   "description": "Worker id (hostname:pid) holding the lease; not a credential."
+  },
+  {
+   "fieldname": "lease_expires_at",
+   "fieldtype": "Datetime",
+   "label": "Lease Expires At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_heartbeat_at",
+   "fieldtype": "Datetime",
+   "label": "Last Heartbeat At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_attempt",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "runtime_pool",
+   "fieldtype": "Link",
+   "options": "Runtime Pool",
+   "label": "Runtime Pool",
+   "read_only": 1
+  },
+  {
+   "fieldname": "queue_name",
+   "fieldtype": "Data",
+   "label": "Queue Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "deadline_at",
+   "fieldtype": "Datetime",
+   "label": "Deadline At",
+   "read_only": 1
   },
   {
    "description": "The billing mode for this run.",
@@ -529,7 +693,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-09-17 12:00:00.000000",
+ "modified": "2026-12-02 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Agent Run",
@@ -582,6 +746,13 @@
    "role": "Huf Viewer",
    "share": 1,
    "write": 0
+  },
+  {
+   "create": 1,
+   "if_owner": 1,
+   "read": 1,
+   "role": "Huf Gateway User",
+   "write": 1
   }
  ],
  "row_format": "Dynamic",
