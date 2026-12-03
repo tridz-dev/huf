@@ -117,3 +117,11 @@ runner can serve real agents end to end; the bench test injects them. Tracked fo
 - Bench: `bench --site <site> run-tests --module huf.ai.runtime.tests.test_runner_reference_e2e`.
 - Model proxy: `huf.ai.runtime.dispatcher.tests.test_model_request` (no site) and
   `huf.ai.runtime.dispatcher.tests.test_model_proxy` (bench).
+
+## Isolation of sandboxed code
+
+Untrusted execution profiles can run under gVisor (`huf_docker_untrusted_runtime`)
+or the opt-in `microvm` provider (Kata). Both fail closed when the runtime is
+missing. See "Untrusted hardening: gVisor and microVM" in
+`docs/adr/0002-distributed-runtime.md` for configuration, what is verified and
+what is not.
