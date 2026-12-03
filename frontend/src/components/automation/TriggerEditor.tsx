@@ -12,7 +12,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
-import { getDocTypes } from '@/services/agentApi';
+import { getAutomationReferenceDocTypes } from '@/services/automation/triggerMetadataApi';
 import { TriggerFieldsRenderer } from './TriggerFieldsRenderer';
 import { TriggerDocEventExtras } from './TriggerDocEventExtras';
 import { AppEventPicker } from './AppEventPicker';
@@ -72,12 +72,15 @@ export function TriggerEditor({ trigger, onChange, permissions, automationStatus
   const disabled = !permissions.canEdit;
 
   useEffect(() => {
-    if (trigger.trigger_type !== 'Doc Event') return;
+    if (trigger.trigger_type !== 'Doc Event' || disabled) return;
     let cancelled = false;
     setLoadingDocTypes(true);
-    getDocTypes()
+    getAutomationReferenceDocTypes()
       .then((result) => {
         if (!cancelled) setDocTypes(result || []);
+      })
+      .catch(() => {
+        if (!cancelled) setDocTypes([]);
       })
       .finally(() => {
         if (!cancelled) setLoadingDocTypes(false);
@@ -85,7 +88,7 @@ export function TriggerEditor({ trigger, onChange, permissions, automationStatus
     return () => {
       cancelled = true;
     };
-  }, [trigger.trigger_type]);
+  }, [trigger.trigger_type, disabled]);
 
   const handleFieldChange = (field: string, value: string | number | undefined) => {
     onChange({ [field]: value } as Partial<EditableAutomationTrigger>);
