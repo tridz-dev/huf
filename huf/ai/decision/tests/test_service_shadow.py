@@ -218,6 +218,22 @@ class TestShadowMode(FrappeTestCase):
 
 	# -- Run shadow job execution ---------------------------------------------------
 
+	def test_run_shadow_job_noop_when_kill_switch_off(self):
+		"""Jobs queued before the switch went Off must not reach the provider."""
+		frappe.db.set_single_value("Agent Settings", "decision_runtime_enabled", 0)
+		try:
+			with patch("huf.ai.decision.service.shadow._execute_inline") as execute:
+				service.run_shadow_job(
+					policy=self.policy.name,
+					state={"x": 1},
+					candidates=[{"id": "opt1", "description": "Option 1"}],
+					surface="Tool Selection",
+					origin={"origin_type": "Playground"},
+				)
+				execute.assert_not_called()
+		finally:
+			frappe.db.set_single_value("Agent Settings", "decision_runtime_enabled", 1)
+
 	def test_run_shadow_job_deserializes_and_executes(self):
 		"""run_shadow_job should deserialize payload and execute the decision."""
 		# Mock the telemetry sink to capture the call

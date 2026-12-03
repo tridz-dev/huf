@@ -10,7 +10,7 @@ from typing import Any
 import frappe
 
 from huf.ai.decision.types import CandidateSource, DecisionOrigin, DecisionPolicy, Option, ServiceResult
-from huf.ai.decision.service import MODE_SHADOW, SHADOW_ENQUEUED, _ResolvedPolicy, _execute_inline, _resolve_policy
+from huf.ai.decision.service import MODE_SHADOW, is_runtime_enabled, SHADOW_ENQUEUED, _ResolvedPolicy, _execute_inline, _resolve_policy
 
 
 # -- Shadow dispatch (T2A.10 wiring; T2A.11 implements run_shadow_job) --------------------
@@ -132,6 +132,11 @@ def run_shadow_job(
 		All args come from ``_enqueue_shadow``'s payload: policy name or ad-hoc definition,
 		decision model, state, candidates as serialized dicts, surface, origin as dict, etc.
 	"""
+	# Jobs queued before the kill switch was turned Off must not reach a provider.
+	if not is_runtime_enabled():
+		frappe.logger("huf").debug("Decision Runtime is Off; skipping queued shadow job")
+		return
+
 	# Deserialize origin back into a DecisionOrigin dataclass.
 	origin_dict = origin or {}
 	origin_obj = DecisionOrigin(

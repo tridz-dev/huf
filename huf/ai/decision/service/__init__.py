@@ -137,6 +137,11 @@ _DEFAULT_LATENCY_BUDGET_MS = 3000
 
 
 
+def is_runtime_enabled() -> bool:
+	"""Kill switch (D12): ``Agent Settings.decision_runtime_enabled``. One scalar read, no network."""
+	return bool(frappe.db.get_single_value("Agent Settings", "decision_runtime_enabled"))
+
+
 def run_policy(
 	policy: str | None = None,
 	*,
@@ -222,7 +227,7 @@ def run_policy(
 		raise ValueError("origin is required and must be a DecisionOrigin")
 
 	# 1. Kill switch (D12). A single scalar read -- no doc load, no chain, no network.
-	if not frappe.db.get_single_value("Agent Settings", "decision_runtime_enabled"):
+	if not is_runtime_enabled():
 		return ServiceResult(status=DISABLED)
 
 	# 2. Resolve policy: published version, pinned version (D10), or validated ad-hoc.

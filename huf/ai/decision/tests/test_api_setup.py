@@ -276,6 +276,18 @@ class TestTestDeployment(FrappeTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			api.test_deployment(self.deployment.name)
 
+	def test_test_deployment_off_throws_without_probe(self):
+		"""With the kill switch Off, test_deployment refuses and makes no backend call."""
+		frappe.set_user(self.admin_user)
+		frappe.db.set_single_value("Agent Settings", "decision_runtime_enabled", 0)
+		try:
+			with mock.patch("huf.ai.decision.api.setup.DecisionRuntime") as runtime:
+				with self.assertRaises(frappe.ValidationError):
+					api.test_deployment(self.deployment.name)
+				runtime.assert_not_called()
+		finally:
+			frappe.db.set_single_value("Agent Settings", "decision_runtime_enabled", 1)
+
 	def test_test_deployment_success(self):
 		"""test_deployment updates health_status on completion."""
 		frappe.set_user(self.admin_user)
