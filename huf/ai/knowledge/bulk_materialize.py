@@ -72,7 +72,9 @@ def materialize(ingestion_name: str, entries: list) -> dict:
 				{"knowledge_source": source_name, "external_key": external_key},
 			)
 			if not existing_name:
-				existing_name = upload_identity.adopt_legacy_row(source_name, external_key, entry.get("file"))
+				existing_name = upload_identity.adopt_legacy_row(
+					source_name, external_key, entry.get("file"), entry.get("client_filename")
+				)
 			existing_status = existing_checksum = existing_meta = None
 			if existing_name:
 				existing_status, existing_checksum, existing_meta = frappe.db.get_value(

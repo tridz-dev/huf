@@ -84,7 +84,7 @@ class ScanContext:
 		)
 		self.touch()
 
-	def add_content(self, key: str, filename: str, content: bytes) -> None:
+	def add_content(self, key: str, filename: str, content: bytes, *, client_filename: str | None = None) -> None:
 		if self.full:
 			self.truncated = True
 			return
@@ -106,6 +106,7 @@ class ScanContext:
 				"file_url": file_doc.file_url,
 				"external_key": make_external_key(key),
 				"checksum": hashlib.sha256(content).hexdigest(),
+				**({"client_filename": client_filename} if client_filename is not None else {}),
 			}
 		)
 		self.heartbeat()
@@ -204,11 +205,12 @@ def _add_expanded(ctx: ScanContext, result) -> None:
 # --- Scanners (each fills ctx.entries) -------------------------------------
 
 def scan_upload(ctx: ScanContext, config: dict) -> None:
-	for ref in config.get("files") or []:
-		file_doc = frappe.get_doc("File", ref)
+	for entry in config.get("files") or []:
+		file_doc = frappe.get_doc("File", upload_identity.upload_file_ref(entry))
 		if not frappe.has_permission("File", "read", doc=file_doc):
 			continue
-		scan_file_doc(ctx, file_doc)
+		client_filename = entry.get("client_filename") if isinstance(entry, dict) else None
+		scan_file_doc(ctx, file_doc, client_filename=client_filename)
 
 
 def scan_zip(ctx: ScanContext, config: dict) -> None:
@@ -218,9 +220,12 @@ def scan_zip(ctx: ScanContext, config: dict) -> None:
 	scan_file_doc(ctx, file_doc, force_zip=True)
 
 
-def scan_file_doc(ctx: ScanContext, file_doc, force_zip: bool = False) -> None:
+def scan_file_doc(
+	ctx: ScanContext, file_doc, force_zip: bool = False, *, client_filename: str | None = None
+) -> None:
 	name = file_doc.file_name or file_doc.name
-	upload_key = upload_identity.upload_key(file_doc.file_name, file_doc.name)
+	logical_name = (client_filename or name).strip() or file_doc.name
+	upload_key = make_external_key(upload_identity.NAME_KEY_PREFIX + logical_name)
 	if name.lower().endswith(".zip") or force_zip:
 		tmp = tempfile.mkdtemp(prefix="huf_zip_")
 		try:
@@ -250,11 +255,14 @@ def scan_file_doc(ctx: ScanContext, file_doc, force_zip: bool = False) -> None:
 				"file_url": file_doc.file_url,
 				"external_key": make_external_key(upload_key),
 				"checksum": hashlib.sha256(content).hexdigest(),
+				**({"client_filename": client_filename} if client_filename is not None else {}),
 			}
 		)
 		return
 	content = file_doc.get_content()
-	ctx.add_content(upload_key, name, content.encode() if isinstance(content, str) else content)
+	ctx.add_content(
+		upload_key, name, content.encode() if isinstance(content, str) else content, client_filename=client_filename
+	)
 
 
 def scan_directory(ctx: ScanContext, config: dict) -> None:
