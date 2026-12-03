@@ -17,6 +17,7 @@ from huf.ai.outbound.ssrf import (  # noqa: F401
 	resolve_public_ips,
 	validate_url,
 )
+from huf.huf.doctype.http_auth_profile.auth_resolver import redact, resolve_profile_auth
 from huf.permissions import has_capability
 
 ALLOWED_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"}
@@ -86,9 +87,11 @@ def _run_http_request(method, url, headers=None, params=None, data=None, json_da
 		}
 
 	sessions = []
+	profile_auth = None
 	try:
 		tool_info = {}
 		tool_allowed_for_guest = False
+		auth_profile_name = None
 
 		if tool_name:
 			try:
@@ -106,6 +109,7 @@ def _run_http_request(method, url, headers=None, params=None, data=None, json_da
 					"headers": tool_headers,
 				}
 				tool_allowed_for_guest = bool(tool_doc.allowed_for_guest)
+				auth_profile_name = getattr(tool_doc, "auth_profile", None)
 			except frappe.DoesNotExistError:
 				return {
 					"success": False,
@@ -119,6 +123,17 @@ def _run_http_request(method, url, headers=None, params=None, data=None, json_da
 				"error": "This tool does not allow guest access. Please log in or enable 'Allowed for Guest' on the tool.",
 				"status_code": 403,
 			}
+
+		# Optional reusable credential. Applied per hop only where the hop's origin matches the profile.
+		if isinstance(auth_profile_name, str) and auth_profile_name:
+			try:
+				profile_auth = resolve_profile_auth(auth_profile_name, frappe.session.user)
+			except (frappe.PermissionError, frappe.DoesNotExistError):
+				return {
+					"success": False,
+					"error": "The HTTP Auth Profile for this tool is not available to you.",
+					"suggestion": "Ask an administrator to grant your role access to the profile.",
+				}
 
 		# Apply base URL if specified in tool
 		final_url = url
@@ -161,7 +176,7 @@ def _run_http_request(method, url, headers=None, params=None, data=None, json_da
 
 		# Prepare request parameters
 		request_kwargs = {
-			"headers": final_headers,
+			"headers": final_headers,  # profile headers are added per hop below, never stored here
 			"params": params or {},
 			"timeout": _clamp_timeout(timeout),
 			"stream": True,  # Stream response body to enforce size cap during read
@@ -184,7 +199,14 @@ def _run_http_request(method, url, headers=None, params=None, data=None, json_da
 			"x-auth-token", "authorization-signature"
 		}
 		for _hop in range(max_redirects + 1):
-			response = _send(method, current_url, pinned_ips, **request_kwargs)
+			hop_kwargs = dict(request_kwargs)
+			if profile_auth and profile_auth.applies_to(current_url):
+				# Profile headers go first so tool and request headers override them.
+				hop_kwargs["headers"] = {**profile_auth.headers, **request_kwargs["headers"]}
+				send_url = profile_auth.append_query(current_url)
+			else:
+				send_url = current_url
+			response = _send(method, send_url, pinned_ips, **hop_kwargs)
 			sessions.append(response)
 			if response.status_code not in (301, 302, 303, 307, 308):
 				break
@@ -201,6 +223,13 @@ def _run_http_request(method, url, headers=None, params=None, data=None, json_da
 					"error": f"Redirect blocked: {error_msg}",
 					"suggestion": "The server attempted to redirect to a private/internal address.",
 				}
+			# Restricted trust boundary (T08-PR11): a redirect must not leave the approved origins.
+			if tool_name:
+				from huf.ai.plugins.boundary import check_runtime_origin
+
+				owner = frappe._dict(source_app=frappe.db.get_value("Agent Tool Function", tool_name, "source_app"))
+				if denial := check_runtime_origin(owner, next_url):
+					return {"success": False, "error": f"Redirect blocked: {denial}"}
 			# Check if redirect changes origin; strip auth headers if so
 			if base_url_origin:
 				next_url_origin = extract_origin(next_url)
@@ -274,10 +303,11 @@ def _run_http_request(method, url, headers=None, params=None, data=None, json_da
 		return result
 
 	except RequestException as e:
-		frappe.log_error(title="HTTP Handler", message=f"HTTP Request Error: {e!s}")
+		secrets = profile_auth.secrets if profile_auth else ()
+		frappe.log_error(title="HTTP Handler", message=f"HTTP Request Error: {redact(e, secrets)}")
 		return {
 			"success": False,
-			"error": str(e),
+			"error": redact(e, secrets),
 			"suggestion": "Check the URL and network connection.",
 			"status_code": getattr(e.response, "status_code", None) if hasattr(e, "response") else None,
 		}
@@ -455,3 +485,6 @@ def http_request(url, method="GET", headers=None, body=None, timeout_seconds=Non
 	if not ok:
 		out["error"] = f"HTTP {status}"
 	return json.dumps(out, default=str)
+
+
+from huf.ai.outbound.spec_fetch import fetch_limited_bytes  # noqa: E402, F401

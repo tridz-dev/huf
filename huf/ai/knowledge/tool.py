@@ -1,10 +1,14 @@
 """Knowledge search tool for agent use."""
 
-import frappe
+import json
 from typing import Optional
+
+import frappe
+from huf.ai.knowledge.citations.prompt import CITE_INSTRUCTION, NO_COVERAGE, passage_label
 
 from huf.ai.gateways.safety import CITATION_RULE, untrusted_preamble, wrap_untrusted
 from .citations import MAX_PERSISTED, reserve_citations
+from .filters import FilterSpec, InvalidFilterError, UnsupportedFilterError, check_supported
 from .scope import apply_scope, current_run_scope
 from .retriever import _knowledge_search, get_search_diagnostics
 
@@ -136,10 +140,89 @@ Always cite the source when using information from search results.""",
 				"fieldname": "filters",
 				"type": "json",
 				"required": False,
-				"description": "Optional dictionary of metadata filters (e.g. {\"author\": \"safwan\"}). Keys can match columns or custom metadata fields.",
+				"description": (
+					"Optional metadata filters. Simple form: {\"author\": \"safwan\"} (all keys must equal). "
+					"Typed form: {\"and\": [{\"field\": \"year\", \"op\": \"gte\", \"value\": 2024}, "
+					"{\"not\": {\"field\": \"status\", \"op\": \"eq\", \"value\": \"draft\"}}]}. "
+					"Operators: eq, ne, in, nin, gt, gte, lt, lte, between ([lo, hi]), exists (bool), contains (substring). "
+					"Combine with and / or / not (max depth 4, 50 conditions). Not every backend supports every operator; "
+					"unsupported filters return an error."
+				),
 			},
 		],
 	}
+
+
+def _unsupported_filter_message(spec, source_names):
+	"""Return an error string when any target source's backend cannot honour ``spec``."""
+	import frappe
+
+	from huf.ai.knowledge.backends import get_backend
+
+	for name in source_names:
+		try:
+			ktype = frappe.db.get_value("Knowledge Source", name, "knowledge_type")
+			if not ktype:
+				continue
+			backend = get_backend(ktype)()
+			check_supported(spec, backend.filter_capabilities(), ktype)
+		except UnsupportedFilterError as e:
+			return f"The filter is not supported for knowledge source '{name}': {e}"
+		except Exception:
+			continue
+	return None
+
+
+def _schema_filter_message(spec, source_names):
+	"""Error string when ``spec`` violates the metadata schema of a target source.
+
+	Only sources with a schema and ``enforce_schema`` set are checked; others keep
+	free-form filters.
+	"""
+	from huf.ai.knowledge.api.metadata import get_schema
+	from huf.ai.knowledge.metadata_schema import MetadataSchemaError, validate_filter
+
+	for name in source_names:
+		schema, enforce = get_schema(name)
+		if not schema or not enforce:
+			continue
+		try:
+			validate_filter(spec, schema)
+		except MetadataSchemaError as e:
+			return f"The filter does not match the metadata schema of '{name}': {e}"
+	return None
+
+
+def format_below_threshold_message(excluded: int, best: Optional[dict]) -> str:
+	"""Explicit no-result response when every hit fell below the score threshold.
+
+	The weak chunks themselves are deliberately not returned to the model.
+	"""
+	msg = (
+		f"No sufficiently relevant results found; {excluded} result(s) were below the "
+		"relevance threshold and were withheld. Do not answer from this search; tell the "
+		"user the knowledge base has no relevant information, or try a different query."
+	)
+	if best:
+		if best.get("mode") == "normalized" and best.get("norm_score") is not None:
+			msg += f"\nBest score: {best['norm_score']:.3f} (normalized"
+			if best.get("score_kind") == "bm25":
+				msg += ", approximate, relative to this query"
+			msg += ")"
+		elif best.get("score") is not None:
+			msg += f"\nBest score: {best['score']:.3f} (raw)"
+	return msg
+
+
+def format_image_lines(images, source) -> list[str]:
+	"""``Image: ...`` lines for a result; captions are untrusted and wrapped."""
+	lines = []
+	for img in images or []:
+		caption = wrap_untrusted(img.get("caption"), source, title=img.get("file"), kind="image-caption")
+		page = f", page {img['page']}" if img.get("page") else ""
+		lines.append(f"Image: {img.get('file') or 'image'}{page} ({img.get('url')})")
+		lines.append(caption)
+	return lines
 
 
 def handle_knowledge_search(
@@ -171,13 +254,21 @@ def handle_knowledge_search(
 	# Knowledge Source; the agent linkage alone is not sufficient to bypass
 	# permission checks.
 	try:
+		try:
+			spec = FilterSpec.parse(filters)
+		except InvalidFilterError as e:
+			return f"Error: invalid filters: {e}"
 		if isinstance(filters, str):
-			import json
-			try:
-				filters = json.loads(filters)
-			except json.JSONDecodeError:
-				filters = None
+			filters = json.loads(filters) if filters.strip() else None
+		if not spec.is_empty:
+			unsupported = _unsupported_filter_message(spec, target_sources)
+			if unsupported:
+				return f"Error: {unsupported}"
+			schema_error = _schema_filter_message(spec, target_sources)
+			if schema_error:
+				return f"Error: {schema_error}"
 
+		frappe.local.knowledge_search_stats = None
 		min_score, mode = _agent_search_settings(agent_name, target_sources)
 		results = _knowledge_search(
 			query=query,
@@ -190,10 +281,14 @@ def handle_knowledge_search(
 		)
 
 		if not results:
+			stats = getattr(frappe.local, "knowledge_search_stats", None) or {}
+			if stats.get("excluded"):
+				return format_below_threshold_message(stats["excluded"], stats.get("best_excluded"))
 			if knowledge_source:
 				msg = f"No relevant results found for your query in '{knowledge_source}'."
 			else:
 				msg = f"No relevant results found for your query across sources: {', '.join(target_sources)}."
+			msg += "\n\n" + NO_COVERAGE
 			diagnostics = get_search_diagnostics(target_sources)
 			if diagnostics:
 				diag = diagnostics[0]
@@ -219,11 +314,11 @@ def handle_knowledge_search(
 		else:
 			output.append(f"Search results across sources: {', '.join(target_sources)}")
 		output.append(untrusted_preamble() + " " + CITATION_RULE)
-		output.append("Cite a result inline with its number in square brackets, for example [1].")
+		output.append(CITE_INSTRUCTION)
 		output.append("")
 
 		for citation, result in zip(citations, results, strict=False):
-			output.append(f"## Result {citation['n']}")
+			output.append(f"## {passage_label(citation['n'], result.get('title'))}")
 			output.append(f"Score: {result['score']:.3f}")
 			output.append(
 				wrap_untrusted(
@@ -233,6 +328,7 @@ def handle_knowledge_search(
 					ref=result.get("ref"),
 				)
 			)
+			output.extend(format_image_lines(result.get("images"), result["source"]))
 			output.append("")
 			output.append("---")
 			output.append("")
@@ -257,9 +353,27 @@ def create_get_knowledge_sources_tool(agent_name: str) -> Optional[dict]:
 		return None
 	return {
 		"tool_name": "get_knowledge_sources",
-		"description": "List all knowledge sources available to this agent.",
+		"description": (
+			"List all knowledge sources available to this agent, with the metadata fields, types, "
+			"operators and values that can be used in knowledge_search filters."
+		),
 		"parameters": [],
 	}
+
+
+def _metadata_sections(source_names: list[str]) -> str:
+	"""Filterable field listing for sources that declare a metadata schema."""
+	from huf.ai.knowledge.api.metadata import describe_for_agent
+
+	parts = []
+	for name in source_names:
+		try:
+			text = describe_for_agent(name)
+		except Exception:
+			continue
+		if text:
+			parts.append(f"\n\n{name}\n{text}")
+	return "".join(parts)
 
 
 def handle_get_knowledge_sources(agent_name: str) -> str:
@@ -288,7 +402,9 @@ def handle_get_knowledge_sources(agent_name: str) -> str:
 		if not sources:
 			return "No knowledge sources assigned to this agent."
 
-		return "Available Knowledge Sources:\n" + "\n".join(sources)
+		output = "Available Knowledge Sources:\n" + "\n".join(sources)
+		output += _metadata_sections(_get_allowed_knowledge_sources(agent_name))
+		return output
 
 	except Exception as e:
 		return f"Error retrieving knowledge sources: {str(e)}"

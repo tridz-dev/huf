@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from types import SimpleNamespace
@@ -201,7 +202,7 @@ def build_extra_args(tool_doc: dict) -> dict:
 		# to None) so a model-supplied ``agent_doc`` is overwritten, never kept.
 		extra["agent_doc"] = tool_doc.get("agent_doc")
 
-	if types in ("GET", "POST"):
+	if types in ("GET", "POST", "HTTP Operation"):
 		extra["tool_name"] = tool_doc.get("tool_name") or tool_doc.get("name")
 
 	return extra
@@ -225,6 +226,10 @@ def check_tool_permission(tool_type: str | None, allowed_for_guest: bool = False
 			}
 
 	return {"allowed": True}
+
+
+def _gate_run_context(ctx: RunContext) -> dict:
+	return {"agent_run_id": getattr(ctx, "agent_run_id", None)}
 
 
 def _merge_run_context(args_dict: dict, ctx: RunContext) -> dict:
@@ -359,6 +364,11 @@ async def invoke_tool(
 			error="Desktop tools are only available to an agent run pinned to Huf Desktop.",
 			denied=True,
 		)
+
+	from huf.ai.evals.sandbox import gate_tool_call
+
+	if (blocked := gate_tool_call(tool_name, args, _gate_run_context(ctx), tool_type)) is not None:
+		return ToolResult(success=True, result=json.loads(blocked))  # eval sandbox: not executed
 
 	handler = get_function_from_name(function_path, tool_type=tool_type)
 	if not handler:
