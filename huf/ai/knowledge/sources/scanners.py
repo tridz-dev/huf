@@ -220,7 +220,9 @@ def scan_zip(ctx: ScanContext, config: dict) -> None:
 
 def scan_file_doc(ctx: ScanContext, file_doc, force_zip: bool = False) -> None:
 	name = file_doc.file_name or file_doc.name
-	upload_key = upload_identity.upload_key(file_doc.file_name, file_doc.name)
+	upload_key = upload_identity.upload_key(
+		upload_identity.original_file_name(file_doc.file_name, getattr(file_doc, "content_hash", None)), file_doc.name
+	)
 	if name.lower().endswith(".zip") or force_zip:
 		tmp = tempfile.mkdtemp(prefix="huf_zip_")
 		try:
