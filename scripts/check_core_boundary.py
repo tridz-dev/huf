@@ -18,6 +18,7 @@ fails; removed edges are reported so the baseline can be shrunk with --update.
 Usage:
     python3 scripts/check_core_boundary.py            # check
     python3 scripts/check_core_boundary.py --list     # current edges grouped by file
+    python3 scripts/check_core_boundary.py --strict   # ignore the baseline: any edge fails
     python3 scripts/check_core_boundary.py --update   # rewrite baseline (decreases only)
     python3 scripts/check_core_boundary.py --update --force   # allow increases
 """
@@ -160,6 +161,8 @@ def load_baseline(path: Path):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--list", action="store_true", help="list current edges")
+    ap.add_argument("--strict", action="store_true",
+                    help="ignore the baseline and fail on every edge (for tightening later)")
     ap.add_argument("--update", action="store_true", help="rewrite baseline (decreases only)")
     ap.add_argument("--force", action="store_true", help="with --update, allow increases")
     ap.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
@@ -172,6 +175,15 @@ def main(argv=None) -> int:
         for e in edges:
             print("  " + e)
         print(f"{len(edges)} core -> feature edges")
+        return 0
+
+    if args.strict:
+        if edges:
+            print("Core boundary guard (strict) failed: core -> WhatsApp/Solutions dependencies:")
+            for e in edges:
+                print("  " + e)
+            return 1
+        print("core-boundary strict OK (0 edges)")
         return 0
 
     old = load_baseline(args.baseline)
@@ -199,7 +211,7 @@ def main(argv=None) -> int:
     added = sorted(set(edges) - set(old))
     removed = sorted(set(old) - set(edges))
     for e in removed:
-        print(f"note: edge gone, run --update to drop it: {e}")
+        print(f"note: stale baseline entry, removable (run --update): {e}")
     if added:
         print("Core boundary guard failed: new core -> WhatsApp/Solutions dependencies:")
         for e in added:
