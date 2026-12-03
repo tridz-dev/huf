@@ -10,52 +10,34 @@ First PR scope:
 
 from __future__ import annotations
 
-import base64
 import hashlib
-import io
 import json
-import select
-import socket
-import time
-from dataclasses import dataclass
+import select  # noqa: F401 (patch target in tests)
+import socket  # noqa: F401
+import time  # noqa: F401
 from typing import Any
 
 import frappe
-import paramiko
+import paramiko  # noqa: F401
 from frappe.utils import add_to_date, now_datetime
 
+from huf.ai.runtime.queues import enqueue_job
+from huf.ai.tools.execution.ssh_transport import (  # noqa: F401 (re-exported)
+	DEFAULT_COMBINED_OUTPUT_MAX_BYTES, DEFAULT_CONNECTION_TIMEOUT_S, DEFAULT_EXECUTION_TIMEOUT_S,
+	DEFAULT_IDLE_TIMEOUT_S, DEFAULT_MAX_CONCURRENT_COMMANDS, DEFAULT_STDERR_MAX_BYTES, DEFAULT_STDOUT_MAX_BYTES,
+	REMOTE_KILL_GRACE_S, SSHExecutionResult, _connect_transport, _extract_pgid, _fingerprint_for_key,
+	_load_private_key, _remote_oneshot, _run_exec_over_transport, _wrap_with_pgid, terminate_remote_group,
+)
 from huf.permissions import has_capability
 
 _TOOL_NAME = "run_ssh_command"
 _APPROVAL_TTL_HOURS = 24
 _PENDING_EXECUTION_PREFIX = "huf_pending_ssh_execution"
 
-DEFAULT_CONNECTION_TIMEOUT_S = 10
-DEFAULT_EXECUTION_TIMEOUT_S = 300
-DEFAULT_IDLE_TIMEOUT_S = 30
-DEFAULT_STDOUT_MAX_BYTES = 65536
-DEFAULT_STDERR_MAX_BYTES = 65536
-DEFAULT_COMBINED_OUTPUT_MAX_BYTES = 131072
-DEFAULT_MAX_CONCURRENT_COMMANDS = 1
 
 
 class PendingExecutionExpired(Exception):
 	"""The Redis hold for a parked SSH execution expired before approval."""
-
-
-@dataclass
-class SSHExecutionResult:
-	stdout: str
-	stderr: str
-	exit_code: int | None
-	exit_status: str
-	wall_s: float
-	output_bytes: int
-	limits_hit: bool
-	host_key_fingerprint: str
-	host_key_type: str
-	timed_out: bool = False
-	idle_timed_out: bool = False
 
 
 def _as_agent_doc(agent_doc: Any) -> Any:
@@ -86,27 +68,6 @@ def _pending_execution_key(approval_name: str) -> str:
 	return f"{_PENDING_EXECUTION_PREFIX}:{approval_name}"
 
 
-def _fingerprint_for_key(server_key) -> str:
-	digest = hashlib.sha256(server_key.asbytes()).digest()
-	return "SHA256:" + base64.b64encode(digest).decode("ascii").rstrip("=")
-
-
-def _load_private_key(private_key: str, passphrase: str | None):
-	password = passphrase or None
-	key_classes = [paramiko.Ed25519Key, paramiko.RSAKey, paramiko.ECDSAKey]
-	# DSSKey was removed from newer Paramiko releases. Keep compatibility with
-	# old installations without making all private-key auth fail at import time.
-	dss_key = getattr(paramiko, "DSSKey", None)
-	if dss_key is not None:
-		key_classes.append(dss_key)
-	for key_cls in key_classes:
-		try:
-			return key_cls.from_private_key(io.StringIO(private_key), password=password)
-		except Exception:
-			continue
-	frappe.throw("Unsupported or invalid private key.", frappe.ValidationError)
-
-
 def _has_allowlisted_connection(agent, connection_name: str) -> bool:
 	for row in getattr(agent, "ssh_connections", None) or []:
 		if row.ssh_connection == connection_name:
@@ -132,6 +93,7 @@ def _build_policy_snapshot(agent, connection_doc, timeout_seconds: int | None) -
 	execution_timeout = int(timeout_seconds or DEFAULT_EXECUTION_TIMEOUT_S)
 	return {
 		"approval_mode": getattr(profile, "approval_mode", None) or "Ask Every Time",
+		"isolation_tier": getattr(profile, "isolation_tier", None) or "Restricted",
 		"network_policy": getattr(profile, "network_policy", None) or None,
 		"limits": {
 			"connection_timeout_seconds": DEFAULT_CONNECTION_TIMEOUT_S,
@@ -236,8 +198,8 @@ def load_pending_execution(approval_doc) -> dict:
 			payload = None
 	if not isinstance(payload, dict):
 		frappe.log_error(
-			f"pending ssh execution hold for approval {approval_doc.name} is missing or corrupt",
-			"Huf SSH Execution Approval",
+			title="Huf SSH Execution Approval",
+			message=f"pending ssh execution hold for approval {approval_doc.name} is missing or corrupt",
 		)
 		raise PendingExecutionExpired(approval_doc.name)
 
@@ -294,6 +256,15 @@ def enqueue_approved_execution(approval_doc, payload: dict) -> None:
 	clear_pending_execution(approval_doc.name)
 
 
+def _trace_fields() -> dict:
+	try:
+		from huf.ai.observability import propagation
+
+		return propagation.tool_call_fields("ssh_exec")
+	except Exception:  # noqa: BLE001
+		return {}
+
+
 def run_ssh_command(
 	connection: str,
 	command: str,
@@ -307,6 +278,9 @@ def run_ssh_command(
 		frappe.throw("A non-empty SSH command is required.", frappe.ValidationError)
 
 	agent, connection_doc, acting_user = _validate_agent_and_connection(agent_doc, connection)
+	from huf.ai.runtime.isolation import KIND_SSH, assert_tier
+
+	assert_tier(_profile_for_ssh(agent), KIND_SSH, context={"tool": "ssh", "connection": connection_doc.name})
 	policy_snapshot = _build_policy_snapshot(agent, connection_doc, timeout_seconds)
 	denial = _authorize_ssh_target(
 		connection_doc.host,
@@ -331,6 +305,7 @@ def run_ssh_command(
 			"ssh_connection": connection_doc.name,
 			"execution_profile_snapshot": policy_snapshot,
 			"code_ref": command_ref,
+			**_trace_fields(),
 		}
 	)
 	call.insert(ignore_permissions=True)
@@ -411,9 +386,9 @@ def enqueue_execution(
 ) -> None:
 	limits = (policy_snapshot or {}).get("limits") or {}
 	timeout = int(limits.get("execution_timeout_seconds") or DEFAULT_EXECUTION_TIMEOUT_S) + 15
-	frappe.enqueue(
+	enqueue_job(
+		"code_execution",
 		"huf.ai.tools.ssh_execution.execute_job",
-		queue="code-execution",
 		timeout=timeout,
 		agent_tool_call_name=agent_tool_call_name,
 		command=command,
@@ -451,140 +426,37 @@ def _release_connection_slot(connection_name: str) -> None:
 	cache.set_value(key, current - 1, expires_in_sec=max(DEFAULT_EXECUTION_TIMEOUT_S * 2, 600))
 
 
-def _connect_transport(connection_doc, limits: dict):
-	timeout = int(limits.get("connection_timeout_seconds") or DEFAULT_CONNECTION_TIMEOUT_S)
-	sock = socket.create_connection((connection_doc.host, int(connection_doc.port or 22)), timeout=timeout)
-	transport = paramiko.Transport(sock)
-	transport.banner_timeout = timeout
-	transport.handshake_timeout = timeout
-	transport.auth_timeout = timeout
-	transport.start_client(timeout=timeout)
-	server_key = transport.get_remote_server_key()
-	fingerprint = _fingerprint_for_key(server_key)
-	expected = (connection_doc.host_key_fingerprint or "").strip()
-	if fingerprint != expected:
-		transport.close()
-		frappe.throw(
-			f"SSH host key mismatch for {connection_doc.name}. Expected {expected}, got {fingerprint}.",
-			frappe.ValidationError,
-		)
-	if (connection_doc.host_key_type or "").strip() and server_key.get_name() != connection_doc.host_key_type:
-		transport.close()
-		frappe.throw(
-			f"SSH host key type mismatch for {connection_doc.name}. Expected {connection_doc.host_key_type}, got {server_key.get_name()}.",
-			frappe.ValidationError,
-		)
-
-	if connection_doc.auth_method == "Password":
-		transport.auth_password(
-			username=connection_doc.username,
-			password=connection_doc.get_password("password"),
-		)
-	else:
-		pkey = _load_private_key(
-			connection_doc.get_password("private_key"),
-			connection_doc.get_password("private_key_passphrase", raise_exception=False),
-		)
-		transport.auth_publickey(username=connection_doc.username, key=pkey)
-
-	if not transport.is_authenticated():
-		transport.close()
-		frappe.throw("SSH authentication failed.", frappe.PermissionError)
-	return transport, fingerprint, server_key.get_name()
-
-
-def _run_exec_over_transport(transport, command: str, limits: dict, fingerprint: str, host_key_type: str) -> SSHExecutionResult:
-	channel = transport.open_session(timeout=int(limits.get("connection_timeout_seconds") or DEFAULT_CONNECTION_TIMEOUT_S))
-	channel.set_combine_stderr(False)
-	channel.exec_command(command)
-
-	execution_timeout = int(limits.get("execution_timeout_seconds") or DEFAULT_EXECUTION_TIMEOUT_S)
-	idle_timeout = int(limits.get("idle_timeout_seconds") or DEFAULT_IDLE_TIMEOUT_S)
-	stdout_limit = int(limits.get("stdout_max_bytes") or DEFAULT_STDOUT_MAX_BYTES)
-	stderr_limit = int(limits.get("stderr_max_bytes") or DEFAULT_STDERR_MAX_BYTES)
-	combined_limit = int(limits.get("combined_output_max_bytes") or DEFAULT_COMBINED_OUTPUT_MAX_BYTES)
-	start = time.monotonic()
-	last_progress = start
-	stdout = bytearray()
-	stderr = bytearray()
-	limits_hit = False
-	timed_out = False
-	idle_timed_out = False
-
-	while True:
-		now = time.monotonic()
-		if now - start > execution_timeout:
-			timed_out = True
-			limits_hit = True
-			channel.close()
-			break
-		if now - last_progress > idle_timeout:
-			idle_timed_out = True
-			limits_hit = True
-			channel.close()
-			break
-
-		wait_s = min(1.0, max(0.1, idle_timeout - (now - last_progress)))
-		ready, _, _ = select.select([channel], [], [], wait_s)
-		progress = False
-
-		if ready and channel.recv_ready():
-			chunk = channel.recv(min(4096, max(1, stdout_limit - len(stdout))))
-			if chunk:
-				stdout.extend(chunk)
-				progress = True
-		if ready and channel.recv_stderr_ready():
-			chunk = channel.recv_stderr(min(4096, max(1, stderr_limit - len(stderr))))
-			if chunk:
-				stderr.extend(chunk)
-				progress = True
-
-		if len(stdout) >= stdout_limit or len(stderr) >= stderr_limit or (len(stdout) + len(stderr)) >= combined_limit:
-			limits_hit = True
-			channel.close()
-			break
-
-		if progress:
-			last_progress = time.monotonic()
-
-		if channel.exit_status_ready():
-			while channel.recv_ready() and len(stdout) < stdout_limit:
-				chunk = channel.recv(min(4096, max(1, stdout_limit - len(stdout))))
-				if not chunk:
-					break
-				stdout.extend(chunk)
-			while channel.recv_stderr_ready() and len(stderr) < stderr_limit:
-				chunk = channel.recv_stderr(min(4096, max(1, stderr_limit - len(stderr))))
-				if not chunk:
-					break
-				stderr.extend(chunk)
-			break
-
-	exit_code = channel.recv_exit_status() if channel.exit_status_ready() else None
-	wall_s = time.monotonic() - start
-	status = "Ok"
-	if timed_out:
-		status = "Timeout"
-	elif idle_timed_out:
-		status = "Killed"
-	elif exit_code not in (None, 0):
-		status = "Error"
-	return SSHExecutionResult(
-		stdout=stdout.decode("utf-8", errors="replace"),
-		stderr=stderr.decode("utf-8", errors="replace"),
-		exit_code=exit_code,
-		exit_status=status,
-		wall_s=wall_s,
-		output_bytes=len(stdout) + len(stderr),
-		limits_hit=limits_hit,
-		host_key_fingerprint=fingerprint,
-		host_key_type=host_key_type,
-		timed_out=timed_out,
-		idle_timed_out=idle_timed_out,
-	)
-
-
 def execute_job(
+	agent_tool_call_name: str,
+	command: str,
+	policy_snapshot: dict,
+	acting_user: str | None = None,
+	connection_name: str | None = None,
+	agent_name: str | None = None,
+) -> None:
+	"""Run the queued command inside an ``ssh_exec`` trace span (no command text is recorded)."""
+	from huf.ai.observability import propagation
+	from huf.ai.observability.spans import recorded_span
+
+	row = frappe.db.get_value("Agent Tool Call", agent_tool_call_name, ["agent_run", "ssh_connection"], as_dict=True) or {}
+	attrs = {"host_alias": connection_name or row.get("ssh_connection"), "tool_call": agent_tool_call_name,
+		"profile": (policy_snapshot or {}).get("profile") or (policy_snapshot or {}).get("name")}
+	with propagation.adopt_row("Agent Tool Call", agent_tool_call_name), recorded_span(
+		"ssh_exec", "ssh_exec", attrs, agent_run=row.get("agent_run")
+	) as span:
+		try:
+			_execute_job(agent_tool_call_name, command, policy_snapshot, acting_user, connection_name, agent_name)
+		finally:
+			result = frappe.db.get_value(
+				"Agent Tool Call", agent_tool_call_name, ["status", "exit_status", "limits_hit"], as_dict=True
+			) or {}
+			span.set_attr("exit_status", result.get("exit_status"))
+			span.set_attr("truncated", bool(result.get("limits_hit")))
+			if result.get("status") == "Failed":
+				span.set_status("error")
+
+
+def _execute_job(
 	agent_tool_call_name: str,
 	command: str,
 	policy_snapshot: dict,
@@ -625,7 +497,7 @@ def execute_job(
 			"connection_name": connection_label,
 		}
 		call.save(ignore_permissions=True)
-		frappe.log_error(f"execute_job failed for {agent_tool_call_name}: {exc}", "Huf SSH Execution")
+		frappe.log_error(title="Huf SSH Execution", message=f"execute_job failed for {agent_tool_call_name}: {exc}")
 	finally:
 		if transport is not None:
 			try:
@@ -660,5 +532,6 @@ def _apply_result(call, result: SSHExecutionResult, limits: dict | None = None) 
 		"host_key_type": result.host_key_type,
 		"idle_timed_out": bool(result.idle_timed_out),
 		"timed_out": bool(result.timed_out),
+		"remote_kill": result.remote_kill,
 	}
 	call.save(ignore_permissions=True)

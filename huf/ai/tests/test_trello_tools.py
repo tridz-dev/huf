@@ -7,10 +7,11 @@ import json
 import unittest
 from unittest.mock import MagicMock, patch
 
-from huf.ai.tools import trello
-from huf.ai.tools._registry import ALL_INTEGRATION_TOOLS, TRELLO_TOOLS
+from huf.ai.tools.project_management import trello
+from huf.ai.tools._registry import ALL_INTEGRATION_TOOLS
+from huf.ai.tools.project_management.registry import TRELLO_TOOLS
 
-MODULE = "huf.ai.tools.trello"
+MODULE = "huf.ai.tools.project_management.trello"
 
 
 def _mock_response(payload):
@@ -100,7 +101,7 @@ class TestRegistry(unittest.TestCase):
 		by_name = {t["tool_name"]: t for t in TRELLO_TOOLS}
 		self.assertEqual(set(by_name), set(expected))
 		for tool_name, handler in expected.items():
-			self.assertEqual(by_name[tool_name]["function_path"], f"huf.ai.tools.trello.{handler}")
+			self.assertEqual(by_name[tool_name]["function_path"], f"huf.ai.tools.project_management.trello.{handler}")
 			self.assertTrue(callable(getattr(trello, handler)))
 
 	def test_registered_in_all_integration_tools(self):

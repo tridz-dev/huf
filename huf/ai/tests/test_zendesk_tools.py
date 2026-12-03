@@ -7,10 +7,11 @@ import json
 import unittest
 from unittest.mock import MagicMock, patch
 
-from huf.ai.tools import zendesk
-from huf.ai.tools._registry import ALL_INTEGRATION_TOOLS, ZENDESK_TOOLS
+from huf.ai.tools.project_management import zendesk
+from huf.ai.tools._registry import ALL_INTEGRATION_TOOLS
+from huf.ai.tools.project_management.registry import ZENDESK_TOOLS
 
-MODULE = "huf.ai.tools.zendesk"
+MODULE = "huf.ai.tools.project_management.zendesk"
 
 
 def _mock_response(payload):
@@ -119,7 +120,7 @@ class TestRegistry(unittest.TestCase):
 		by_name = {t["tool_name"]: t for t in ZENDESK_TOOLS}
 		self.assertEqual(set(by_name), set(expected))
 		for tool_name, handler in expected.items():
-			self.assertEqual(by_name[tool_name]["function_path"], f"huf.ai.tools.zendesk.{handler}")
+			self.assertEqual(by_name[tool_name]["function_path"], f"huf.ai.tools.project_management.zendesk.{handler}")
 			self.assertTrue(callable(getattr(zendesk, handler)))
 
 	def test_registered_in_all_integration_tools(self):

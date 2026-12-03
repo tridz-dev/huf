@@ -15,12 +15,12 @@ interface MemoryCardProps {
 
 const getRecordTypeColor = (type: string) => {
   switch (type.toLowerCase()) {
-    case "fact": return "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200";
-    case "preference": return "bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200";
-    case "instruction": return "bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200";
-    case "context": return "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200";
-    case "reflection": return "bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200";
-    default: return "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200";
+    case "fact": return "bg-signal/10 text-signal-ink";
+    case "preference": return "bg-signal/10 text-signal-ink";
+    case "instruction": return "bg-warning-tint text-warning";
+    case "context": return "bg-good-tint text-good";
+    case "reflection": return "bg-signal/10 text-signal-ink";
+    default: return "bg-paper-deep text-ink";
   }
 };
 
@@ -33,6 +33,14 @@ const getRecordTypeIcon = (type: string) => {
     case "reflection": return <ShieldAlert className="h-3 w-3 mr-1" />;
     default: return <MessageSquare className="h-3 w-3 mr-1" />;
   }
+};
+
+/** Who can see a memory, in words: User scope is private to its owner (and the agent that saved it). */
+const describeMemoryScope = (memory: Pick<MemoryRecord, "scope_type" | "scope_key" | "agent">) => {
+  if (memory.scope_type === "User") {
+    return memory.agent ? `Private to ${memory.scope_key} · ${memory.agent}` : `Private to ${memory.scope_key}`;
+  }
+  return memory.scope_key ? `${memory.scope_type} · ${memory.scope_key}` : memory.scope_type;
 };
 
 export const MemoryCard: React.FC<MemoryCardProps> = ({ memory, onArchive }) => {
@@ -68,6 +76,12 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({ memory, onArchive }) => 
             {getRecordTypeIcon(memory.record_type)}
             {memory.record_type}
           </Badge>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+            <span data-testid="memory-scope">{describeMemoryScope(memory)}</span>
+            <Badge variant="outline" data-testid="memory-status" className="text-micro px-1.5 py-0">
+              {memory.status}
+            </Badge>
+          </div>
           <CardTitle className="text-base line-clamp-1">{memory.title}</CardTitle>
         </div>
         <TooltipProvider>

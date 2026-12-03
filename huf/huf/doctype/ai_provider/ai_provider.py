@@ -4,12 +4,14 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from huf.ai.provider_security import validate_api_base_url
 
 
 class AIProvider(Document):
 	def validate(self):
 		self.validate_provider_name()
 		self.validate_api_key()
+		self.validate_api_base_url()
 
 	def validate_provider_name(self):
 		# The provider name becomes the LiteLLM model routing prefix
@@ -35,6 +37,9 @@ class AIProvider(Document):
 				self.api_key = "not-needed"
 		elif not self.api_key:
 			frappe.throw(_("API Key is required for cloud providers."))
+
+	def validate_api_base_url(self):
+		validate_api_base_url(self.api_base_url)
 
 @frappe.whitelist()
 def get_provider_settings(provider_name):
@@ -73,6 +78,10 @@ def get_configured_providers():
             key = frappe.get_doc("AI Provider", p.name).get_password("api_key")
         except Exception:
             key = None
+            frappe.log_error(
+                message=f"Failed to read API key for AI Provider '{p.name}':\n\n{frappe.get_traceback()}",
+                title="AI Provider Key Read Error",
+            )
         if key:
             result.append({"name": p.name, "provider_brand": p.provider_brand})
     return result
