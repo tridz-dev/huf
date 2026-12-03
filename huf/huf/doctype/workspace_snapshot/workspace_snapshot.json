@@ -1,0 +1,182 @@
+{
+  "actions": [],
+  "allow_rename": 0,
+  "autoname": "hash",
+  "creation": "2026-12-02 00:00:00.000000",
+  "doctype": "DocType",
+  "engine": "InnoDB",
+  "field_order": [
+    "workspace",
+    "version",
+    "status",
+    "cb1",
+    "storage",
+    "archive_ref",
+    "archive_sha256",
+    "size",
+    "file_count",
+    "env_section",
+    "base_image",
+    "dependency_manifest",
+    "manifest",
+    "manifest_sha256",
+    "ret_section",
+    "retention_days",
+    "expires_on",
+    "created_by"
+  ],
+  "fields": [
+    {
+      "fieldname": "workspace",
+      "fieldtype": "Link",
+      "label": "Workspace",
+      "options": "Huf Workspace",
+      "reqd": 1,
+      "in_list_view": 1,
+      "set_only_once": 1
+    },
+    {
+      "fieldname": "version",
+      "fieldtype": "Int",
+      "label": "Version",
+      "reqd": 1,
+      "in_list_view": 1,
+      "read_only": 1
+    },
+    {
+      "fieldname": "status",
+      "fieldtype": "Select",
+      "label": "Status",
+      "options": "Ready\nFailed",
+      "default": "Ready",
+      "in_list_view": 1,
+      "read_only": 1
+    },
+    {
+      "fieldname": "cb1",
+      "fieldtype": "Column Break",
+      "label": ""
+    },
+    {
+      "fieldname": "storage",
+      "fieldtype": "Select",
+      "label": "Storage",
+      "options": "s3\nsite_files",
+      "read_only": 1
+    },
+    {
+      "fieldname": "archive_ref",
+      "fieldtype": "Data",
+      "label": "Archive Ref",
+      "read_only": 1,
+      "description": "s3://bucket/key or site-files relative path"
+    },
+    {
+      "fieldname": "archive_sha256",
+      "fieldtype": "Data",
+      "label": "Archive SHA-256",
+      "read_only": 1
+    },
+    {
+      "fieldname": "size",
+      "fieldtype": "Int",
+      "label": "Archive Size (bytes)",
+      "read_only": 1
+    },
+    {
+      "fieldname": "file_count",
+      "fieldtype": "Int",
+      "label": "Files",
+      "read_only": 1
+    },
+    {
+      "fieldname": "env_section",
+      "fieldtype": "Section Break",
+      "label": "Environment"
+    },
+    {
+      "fieldname": "base_image",
+      "fieldtype": "Data",
+      "label": "Base Image",
+      "read_only": 1
+    },
+    {
+      "fieldname": "dependency_manifest",
+      "fieldtype": "JSON",
+      "label": "Dependency Manifest",
+      "read_only": 1
+    },
+    {
+      "fieldname": "manifest",
+      "fieldtype": "JSON",
+      "label": "Manifest",
+      "read_only": 1,
+      "description": "path -> [size, sha256]"
+    },
+    {
+      "fieldname": "manifest_sha256",
+      "fieldtype": "Data",
+      "label": "Manifest SHA-256",
+      "read_only": 1
+    },
+    {
+      "fieldname": "ret_section",
+      "fieldtype": "Section Break",
+      "label": "Retention"
+    },
+    {
+      "fieldname": "retention_days",
+      "fieldtype": "Int",
+      "label": "Retention (days)",
+      "default": "30",
+      "description": "0 keeps the snapshot until deleted."
+    },
+    {
+      "fieldname": "expires_on",
+      "fieldtype": "Date",
+      "label": "Expires On",
+      "read_only": 1
+    },
+    {
+      "fieldname": "created_by",
+      "fieldtype": "Link",
+      "label": "Created By",
+      "options": "User",
+      "read_only": 1
+    }
+  ],
+  "index_web_pages_for_search": 1,
+  "links": [],
+  "modified": "2026-12-02 00:00:00.000000",
+  "modified_by": "Administrator",
+  "module": "Huf",
+  "name": "Workspace Snapshot",
+  "naming_rule": "Random",
+  "owner": "Administrator",
+  "permissions": [
+    {
+      "role": "System Manager",
+      "read": 1,
+      "select": 1,
+      "create": 1,
+      "write": 1,
+      "delete": 1
+    },
+    {
+      "role": "Huf Manager",
+      "read": 1,
+      "select": 1,
+      "create": 1,
+      "write": 1,
+      "delete": 1
+    },
+    {
+      "role": "Huf User",
+      "read": 1,
+      "select": 1
+    }
+  ],
+  "sort_field": "modified",
+  "sort_order": "DESC",
+  "states": []
+}

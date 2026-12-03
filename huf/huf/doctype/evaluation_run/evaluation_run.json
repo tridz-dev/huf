@@ -1,0 +1,244 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-02 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "autoname": "format:EVR-{#####}",
+ "field_order": [
+  "dataset",
+  "agent",
+  "trigger",
+  "status",
+  "triggered_by",
+  "baseline_run",
+  "cb1",
+  "started",
+  "ended",
+  "cost_budget_usd",
+  "concurrency",
+  "sec_cfg",
+  "config_variant_json",
+  "config_hash",
+  "sec_agg",
+  "case_total",
+  "case_passed",
+  "case_failed",
+  "case_errored",
+  "case_skipped",
+  "cb2",
+  "pass_rate",
+  "total_cost",
+  "latency_p50_ms",
+  "latency_p95_ms",
+  "error_message"
+ ],
+ "fields": [
+  {
+   "fieldname": "dataset",
+   "fieldtype": "Link",
+   "label": "Dataset",
+   "options": "Evaluation Dataset",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "agent",
+   "fieldtype": "Link",
+   "label": "Agent",
+   "options": "Agent",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "trigger",
+   "fieldtype": "Select",
+   "label": "Trigger",
+   "options": "manual\nscheduled\nci\npre_publish",
+   "default": "manual"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Queued\nRunning\nCompleted\nFailed\nCancelled",
+   "default": "Queued",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "triggered_by",
+   "fieldtype": "Link",
+   "label": "Triggered By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "baseline_run",
+   "fieldtype": "Link",
+   "label": "Baseline Run",
+   "options": "Evaluation Run"
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "started",
+   "fieldtype": "Datetime",
+   "label": "Started",
+   "read_only": 1
+  },
+  {
+   "fieldname": "ended",
+   "fieldtype": "Datetime",
+   "label": "Ended",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cost_budget_usd",
+   "fieldtype": "Currency",
+   "label": "Cost Budget (USD)",
+   "description": "Hard cap for the whole run. 0 means no cap is applied by the run itself; the per-agent budget still applies.",
+   "precision": "6"
+  },
+  {
+   "fieldname": "concurrency",
+   "fieldtype": "Int",
+   "label": "Concurrency",
+   "default": "1",
+   "description": "Cases executed at once (1-4)."
+  },
+  {
+   "fieldname": "sec_cfg",
+   "fieldtype": "Section Break",
+   "label": "Configuration"
+  },
+  {
+   "fieldname": "config_variant_json",
+   "fieldtype": "Code",
+   "label": "Config Variant",
+   "options": "JSON",
+   "description": "Draft overrides: model, provider, instructions, tools subset, prompt_version."
+  },
+  {
+   "fieldname": "config_hash",
+   "fieldtype": "Data",
+   "label": "Config Hash",
+   "read_only": 1,
+   "description": "sha256 of the effective configuration (incl. pinned prompt version)."
+  },
+  {
+   "fieldname": "sec_agg",
+   "fieldtype": "Section Break",
+   "label": "Results"
+  },
+  {
+   "fieldname": "case_total",
+   "fieldtype": "Int",
+   "label": "Cases",
+   "read_only": 1
+  },
+  {
+   "fieldname": "case_passed",
+   "fieldtype": "Int",
+   "label": "Passed",
+   "read_only": 1
+  },
+  {
+   "fieldname": "case_failed",
+   "fieldtype": "Int",
+   "label": "Failed",
+   "read_only": 1
+  },
+  {
+   "fieldname": "case_errored",
+   "fieldtype": "Int",
+   "label": "Errored",
+   "read_only": 1
+  },
+  {
+   "fieldname": "case_skipped",
+   "fieldtype": "Int",
+   "label": "Skipped",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "pass_rate",
+   "fieldtype": "Percent",
+   "label": "Pass Rate",
+   "read_only": 1
+  },
+  {
+   "fieldname": "total_cost",
+   "fieldtype": "Currency",
+   "label": "Total Cost",
+   "read_only": 1,
+   "precision": "6"
+  },
+  {
+   "fieldname": "latency_p50_ms",
+   "fieldtype": "Int",
+   "label": "Latency p50 (ms)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "latency_p95_ms",
+   "fieldtype": "Int",
+   "label": "Latency p95 (ms)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "error_message",
+   "fieldtype": "Small Text",
+   "label": "Error",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-12-02 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "Evaluation Run",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "share": 1,
+   "email": 1,
+   "print": 1
+  },
+  {
+   "role": "Huf Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "share": 1,
+   "email": 1,
+   "print": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

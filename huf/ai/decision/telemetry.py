@@ -45,6 +45,9 @@ class DecisionCall:
 	automation: str | None = None
 	owner_user: str | None = None
 	shadow_of: str | None = None
+	trace_id: str | None = None
+	span_id: str | None = None
+	parent_span_id: str | None = None
 
 
 TelemetrySink = Callable[[DecisionCall], None]
@@ -89,6 +92,7 @@ def make_decision_call(
 		policy_fallback_action=response.policy_fallback_action,
 		error_code=response.error_code,
 		deployment_fallback_chain=response.deployment_fallback_chain,
+		**_trace_ids(),
 	)
 
 
@@ -102,3 +106,13 @@ def _safe_telemetry_label(value: str | None) -> str | None:
 	if words & {"token", "secret", "password", "credential", "authorization", "bearer", "apikey", "api"}:
 		return None
 	return value
+
+
+def _trace_ids() -> dict:
+	"""Trace identity for the Decision Call row; empty when untraced or observability is off."""
+	try:
+		from huf.ai.observability import propagation
+
+		return propagation.child_ids()
+	except Exception:  # noqa: BLE001 - telemetry must never fail a decision
+		return {}

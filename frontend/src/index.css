@@ -35,6 +35,7 @@
     --ink-soft:   #2A2F36;
     --steel:      #6E6E73;
     --steel-soft: #98989D;
+    --steel-soft-ink: #6F6F75; /* AA text step of steel-soft (4.5:1+) */
     --line:       #ECECF0;
     --line-marketing: #ECECF0;
     --line-dark:  #343A42;
@@ -103,6 +104,13 @@
     --control-px-sm: 12px;
     --control-px-lg: 32px;
     --control-py: 8px;
+
+    /* Form field anatomy (ui/field.tsx, ui/form.tsx). Label slot, label-to-
+       control gap and the reserved helper/error line, shared by Field and
+       FormItem so RHF and non-RHF forms are identical. */
+    --field-label-h: 16px;
+    --field-gap: 6px;
+    --field-note-h: 16px;
 
     /* Chat shell (spec section 28) — chat runs one density step tighter than
        the rest of the system. These are chat-scoped on purpose: do not use
@@ -219,6 +227,7 @@
     --ink-soft:   #2A2F36;
     --steel:      #5A636F;
     --steel-soft: #8A929C;
+    --steel-soft-ink: #5A636F; /* AA text step of steel-soft (4.5:1+) */
     --line:       #DEE1D9;
     --line-marketing: #C7CCC0;
     --line-dark:  #343A42;
@@ -254,6 +263,7 @@
     --ink-soft:   #D1D1D6;
     --steel:      #98989D;
     --steel-soft: #636366;
+    --steel-soft-ink: #8E8E93; /* AA text step of steel-soft (4.5:1+) */
     --line:       #38383A;
     --line-marketing: #38383A;
     --line-dark:  #545458;
@@ -267,7 +277,7 @@
        (destructive/good buttons), not foreground-on-page-background — in
        dark mode var(--paper) resolves to black, which would be invisible on
        a red/orange fill. */
-    --destructive-foreground: #FFFFFF;
+    --destructive-foreground: #1D1D1F; /* was #FFFFFF: 3.4:1 on #FF453A; dark text is 4.9:1 */
     --warning:      #FFB020;
     --warning-tint: #3A2E0A;
     /* Fixed dark text, not var(--paper): light theme's --warning (#8A5A00)
@@ -289,16 +299,17 @@
     --panel:      #FFFCF3;
     --ink:        #1C1608;
     --ink-soft:   #3D3520;
-    --steel:      #8A7A4A;
+    --steel:      #6B5E32; /* was #8A7A4A (3.4:1); 5.2:1 on --paper-deep */
     --steel-soft: #B3A278;
+    --steel-soft-ink: #5C5C61; /* AA text step of steel-soft (4.5:1+) */
     --line:       #F0DFA8;
     --line-marketing: #E8D9A8;
     --line-dark:  #5A4F32;
     --signal:     #FF5A1F;
-    --signal-ink: #D6440F;
-    --good:       #2E9A4E;
+    --signal-ink: #B83A0A; /* was #D6440F (3.6:1); 4.65:1 on --paper-deep */
+    --good:       #1A6F33; /* was #2E9A4E (3.3:1) */
     --destructive-tint: #FFF0E6;
-    --destructive: #C0392B;
+    --destructive: #A82F22;
     --destructive-foreground: var(--paper);
     /* One step darker than this theme's --paper-deep (#F5E6C0), matching
        the default theme's relationship between --paper-deep and its own
@@ -313,16 +324,17 @@
     --panel:      #FFF8F4;
     --ink:        #241511;
     --ink-soft:   #4A3029;
-    --steel:      #9C6A55;
+    --steel:      #7A4F3C; /* was #9C6A55 (3.3:1); 5.1:1 on --paper-deep */
     --steel-soft: #C79A85;
+    --steel-soft-ink: #5C5C61; /* AA text step of steel-soft (4.5:1+) */
     --line:       #F0C9B4;
     --line-marketing: #ECC9B4;
     --line-dark:  #6B4A3B;
     --signal:     #E8531F;
-    --signal-ink: #BC3E0F;
-    --good:       #4E8F5C;
+    --signal-ink: #A5330A; /* was #BC3E0F (4.0:1) */
+    --good:       #2A6A3A; /* was #4E8F5C (3.2:1) */
     --destructive-tint: #FCECE6;
-    --destructive: #C0392B;
+    --destructive: #A82F22;
     --destructive-foreground: var(--paper);
     /* One step darker than this theme's --paper-deep (#F5D6C5), matching
        the default theme's relationship between --paper-deep and its own
@@ -341,6 +353,7 @@
     --ink-soft:   #2A2F36;
     --steel:      #6E6E73;
     --steel-soft: #98989D;
+    --steel-soft-ink: #6F6F75; /* AA text step of steel-soft (4.5:1+) */
     --line:       #ECECF0;
     --line-marketing: #ECECF0;
     --line-dark:  #343A42;
@@ -369,14 +382,10 @@
     --body:    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Helvetica, Arial, sans-serif;
     --mono:    ui-monospace, 'SF Mono', Menlo, monospace;
 
-    /* Control sizing — kept in sync with the :root block above. */
-    --control-h-sm: 32px;
-    --control-h-md: 38px;
-    --control-h-lg: 44px;
-    --control-px: 16px;
-    --control-px-sm: 12px;
-    --control-px-lg: 32px;
-    --control-py: 8px;
+    /* Control sizing (--control-h-*, --control-px*, --control-py) and the
+       field tokens (--field-*) are intentionally NOT overridden here: they
+       inherit from :root (30/34/38) so every control is the same height in
+       both themes. */
   }
 
   @keyframes blink { 50% { opacity: .2; } }
@@ -432,6 +441,17 @@
 }
 
 @layer components {
+  /* A list that scrolls on purpose (the approvals popover): the bar stays visible and a soft fade shows there is more below. */
+  .approvals-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--steel-soft) transparent;
+    background:
+      linear-gradient(var(--popover), var(--popover)) 0 0 / 100% 12px no-repeat local,
+      linear-gradient(to top, rgb(0 0 0 / 0.12), transparent) 0 100% / 100% 12px no-repeat scroll;
+  }
+  .approvals-scroll::-webkit-scrollbar-thumb {
+    background-color: var(--steel-soft);
+  }
   /* Sonner Toast — HUF design system vars */
 
   [data-sonner-toaster],
@@ -589,4 +609,75 @@
 .starter-btn:hover {
   background: var(--paper-deep);
   border-color: var(--line-dark);
+}
+
+/* Toasts are bottom-centre. They must never cover a panel:
+   - a side sheet (run details, run history, step settings as a sheet) is open on the right and at most 62% of the window wide,
+     so the toasts keep to the 38% on its left;
+   - the step panel docked beside the canvas shifts them to the middle of the canvas (the editor sets --flow-toast-shift). */
+[data-sonner-toaster][data-x-position="center"] {
+  transform: translateX(calc(-50% + var(--flow-toast-shift, 0px)));
+}
+body:has([role="dialog"][data-state="open"].inset-y-0.right-0) [data-sonner-toaster][data-x-position="center"] {
+  right: auto !important;
+  left: 16px !important;
+  transform: none !important;
+  --width: min(356px, calc(38vw - 32px));
+}
+/* On a flow's canvas they sit bottom right (the overview map is bottom left): left of a docked step panel, and above the map
+   at the left when a sheet covers the right side. */
+[data-sonner-toaster][data-x-position="right"] {
+  right: var(--flow-toast-right, 16px) !important;
+}
+body:has([role="dialog"][data-state="open"].inset-y-0.right-0) [data-sonner-toaster][data-x-position="right"] {
+  right: auto !important;
+  left: 16px !important;
+  bottom: 172px !important;
+  --width: min(356px, calc(38vw - 32px));
+}
+/* A toast that is still on screen when a centred dialog opens (an error, or one with an Undo button; "saved" toasts are cleared when a
+   dialog opens) moves to the free strip beside the dialog (at most 720px wide), so it never covers the dialog's buttons. From
+   1280px up the strip is wide enough; on a narrower window it stays where it was. */
+@media (min-width: 1280px) {
+  body:not(:has([role="dialog"][data-state="open"].inset-y-0.right-0)):has([role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]) [data-sonner-toaster] {
+    right: 16px !important;
+    left: auto !important;
+    bottom: 24px !important;
+    transform: none !important;
+    --width: min(356px, calc((100vw - 720px) / 2 - 32px));
+  }
+}
+@media (max-width: 767px) {
+  [data-sonner-toaster][data-x-position="center"] {
+    transform: none !important;
+  }
+  body:has([role="dialog"][data-state="open"].inset-y-0.right-0) [data-sonner-toaster][data-x-position="center"] {
+    left: var(--mobile-offset-left, 16px) !important;
+    right: var(--mobile-offset-right, 16px) !important;
+    --width: 100%;
+  }
+}
+
+/* Flow canvas chrome (zoom buttons, attribution) follows the theme tokens, so it is not a white box in dark themes. */
+.react-flow .react-flow__controls-button {
+  background: var(--card);
+  color: var(--card-foreground);
+  fill: var(--card-foreground);
+  border-bottom-color: var(--border);
+}
+.react-flow .react-flow__controls-button svg {
+  fill: currentColor;
+}
+.react-flow .react-flow__controls-button:hover {
+  background: var(--muted);
+}
+.react-flow .react-flow__controls-button:disabled {
+  opacity: 0.4;
+}
+.react-flow .react-flow__attribution {
+  background: transparent;
+  color: var(--muted-foreground);
+}
+.react-flow .react-flow__attribution a {
+  color: var(--muted-foreground);
 }
