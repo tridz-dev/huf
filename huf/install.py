@@ -1106,9 +1106,9 @@ def register_integration_services():
 			]
 		},
 	]
+	from huf.ai.tools.project_management.services import PROJECT_MANAGEMENT_SERVICES
 	from huf.ai.tools.s3.registry import S3_SERVICE
-
-	services.append(S3_SERVICE)
+	services += [S3_SERVICE, *PROJECT_MANAGEMENT_SERVICES]
 
 	# Create or update each service
 	for service_data in services:
