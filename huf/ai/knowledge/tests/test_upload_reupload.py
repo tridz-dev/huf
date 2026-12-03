@@ -112,3 +112,31 @@ class TestUploadReupload(unittest.TestCase):
 		self.assertEqual(len(rows), 1)
 		self.assertEqual(frappe.db.get_value("Knowledge Input", row.name, "external_key"), "upload-name://notes.txt")
 		self.assertFalse(self._backend().search("old"))
+
+	def test_legacy_row_is_adopted_when_frappe_renamed_the_new_file(self):
+		# A second same-named file with other content is stored by Frappe as
+		# notes<hash>.txt; identity must still be the uploaded name.
+		first = self._entry("v1 body")
+		materialize(self.ing.name, [dict(first, external_key=f"upload://{first['file']}")])
+		(row,) = self._inputs()
+		frappe.db.set_value("Knowledge Input", row.name, {"file_name": "notes.txt", "status": "Indexed"})
+		f2 = frappe.get_doc(
+			{"doctype": "File", "file_name": "notes.txt", "content": "v2 body", "is_private": 1}
+		).insert(ignore_permissions=True)
+		name = upload_identity.original_file_name(f2.file_name, f2.content_hash)
+		self.assertEqual(name, "notes.txt")
+		self.assertEqual(
+			upload_identity.adopt_legacy_row(self.name, upload_identity.upload_key(name, f2.name), f2.name),
+			row.name,
+		)
+
+
+class TestOriginalFileName(unittest.TestCase):
+	def test_strips_collision_suffix_matching_content_hash(self):
+		self.assertEqual(upload_identity.original_file_name("notes1f37ea.txt", "x" * 10 + "1f37ea"), "notes.txt")
+
+	def test_keeps_names_without_matching_suffix(self):
+		self.assertEqual(upload_identity.original_file_name("notes1f37ea.txt", "a" * 16), "notes1f37ea.txt")
+		self.assertEqual(upload_identity.original_file_name("notes.txt", "a" * 16), "notes.txt")
+		self.assertEqual(upload_identity.original_file_name("notes.txt", None), "notes.txt")
+		self.assertIsNone(upload_identity.original_file_name(None, "abc123"))
