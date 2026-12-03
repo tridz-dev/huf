@@ -1,3 +1,5 @@
+import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
+import { decisionDeploymentActions, isDecisionOnly, modalityFilter, parseModalityBadges } from '@/utils/modelModality';
 import { Cpu, Settings, Loader2, DollarSign, Trash2 } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import {
@@ -52,6 +54,7 @@ import { MultiSelectCombobox } from '../components/ui/multi-select-combobox';
 import { linkRoutes } from '../lib/link-routes';
 import { useSaveShortcut } from '@/hooks/useSaveShortcut';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
+import { ModelsHeaderActions } from '@/components/ModelsHeaderActions';
 
 interface ModelsPageProps {
   addModelKey?: number;
@@ -83,17 +86,6 @@ const emptyFormData: ModelFormData = {
   disable_document_artifacts: false,
 };
 
-function parseModalityBadges(modalities?: string): string[] {
-  if (!modalities?.trim()) return ['Text'];
-  return modalities.split(',').map((m) => m.trim()).filter(Boolean);
-}
-
-function isDecisionOnly(modalities?: string): boolean {
-  if (!modalities?.trim()) return false;
-  const mods = modalities.split(',').map((m) => m.trim()).filter(Boolean);
-  return mods.length === 1 && mods[0] === 'Decision';
-}
-
 function formatPricingSummary(model: AIModel): string | null {
   if (model.use_custom_pricing !== 1) return null;
   const input = model.input_cost_per_1m_tokens;
@@ -117,6 +109,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
   const [saving, setSaving] = useState(false);
   const [formData, setFormData] = useState<ModelFormData>(emptyFormData);
   const [deleteTarget, setDeleteTarget] = useState<AIModel | null>(null);
+  const access = useResourceAccess('model');
   const [deleting, setDeleting] = useState(false);
 
   const providerMap = useMemo(() => buildProviderNameMap(providers), [providers]);
@@ -163,7 +156,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
       };
     },
     initialParams: {},
-    pageSize: 10,
+    pageSize: 12,
     debounceMs: 300,
     autoLoad: true,
   });
@@ -368,6 +361,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
   return (
     <PageFrame
       title="Models"
+      actions={<ModelsHeaderActions />}
       filters={
         <FilterBar
           searchPlaceholder="Search models..."
@@ -383,15 +377,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
               ],
               onChange: (value) => setFilter('provider', value),
             },
-            {
-              label: 'Modality',
-              value: filters.modality || 'all',
-              options: [
-                { label: 'All modalities', value: 'all' },
-                ...modalityOptions.map((m) => ({ label: m, value: m })),
-              ],
-              onChange: (value) => setFilter('modality', value),
-            },
+            modalityFilter(filters.modality, modalityOptions, (value) => setFilter('modality', value)),
           ]}
         />
       }
@@ -429,7 +415,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
               icon={Cpu}
               title="No models"
               description="Add a model to use with your AI providers."
-              action={{ label: 'Add model', onClick: handleAddModel }}
+              action={access.canCreate ? { label: 'Add model', onClick: handleAddModel } : undefined}
             />
           )
         }
@@ -459,23 +445,16 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
                   onClick: () => handleConfigure(model),
                   variant: 'ghost',
                 },
-                ...(decisionOnly ? [
-                  {
-                    icon: Settings,
-                    label: 'Configure deployment',
-                    onClick: () => window.location.href = '/decision-models',
-                    variant: 'ghost' as const,
-                  },
-                ] : []),
+                ...decisionDeploymentActions(decisionOnly),
               ]}
-              menuActions={[
+              menuActions={access.canDelete ? [
                 {
                   icon: Trash2,
                   label: 'Delete',
                   onClick: () => setDeleteTarget(model),
                   variant: 'destructive',
                 },
-              ]}
+              ] : []}
               onClick={() => handleConfigure(model)}
             />
           );

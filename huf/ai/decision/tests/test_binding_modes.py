@@ -120,6 +120,10 @@ class TestBindingResolutionWithAdvise(unittest.TestCase):
 class TestAdviceSurfaceValidation(unittest.TestCase):
 	"""Test Agent.validate() with decision binding surfaces."""
 
+	def setUp(self):
+		# Earlier tests may leave a non-admin session user behind; Agent validate gates system-agent edits.
+		frappe.set_user("Administrator")
+
 	def test_advise_on_tool_selection_is_valid(self):
 		"""Advise mode on Tool Selection surface should be valid."""
 		try:

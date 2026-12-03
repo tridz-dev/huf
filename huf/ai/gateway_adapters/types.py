@@ -51,6 +51,12 @@ class GatewayCapabilities:
 	supports_thread_reply: bool = False
 	supports_media_reply: bool = False
 	max_outbound_messages_per_second: float | None = None
+	# Optional richer outbound features; False unless an adapter explicitly implements them.
+	supports_reactions: bool = False
+	supports_typing: bool = False
+	supports_buttons: bool = False
+	supports_edit: bool = False
+	supports_voice_reply: bool = False
 
 	def __post_init__(self) -> None:
 		if not self.ingress_transports:
@@ -96,6 +102,10 @@ class GatewayInboundRequest:
 	headers: Mapping[str, str] = field(default_factory=dict)
 	query: Mapping[str, str] = field(default_factory=dict)
 	method: str = "POST"
+	# Request URL parts as seen by the server (needed by URL-signed providers such as Twilio).
+	url: str = ""
+	path: str = ""
+	query_string: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,6 +129,14 @@ class NormalizedGatewayEvent:
 	# tuple so adapters that don't populate it need no changes; populated on
 	# a best-effort basis per provider payload shape (see GW-30/GW-31).
 	attachments: Sequence[GatewayAttachment] = field(default_factory=tuple)
+	# "message" for ordinary user content. "reaction" events are recorded but must
+	# not start an agent run (see gateway_service.process_gateway_event).
+	kind: str = "message"
+	reaction_emoji: str = ""  # empty on a removed reaction
+	reaction_to: str = ""  # provider id of the message reacted to
+	# The unscrubbed inbound message when it carries a location / contact cards. Never part of raw_payload: ingest
+	# writes it to WhatsApp Inbound Detail before the scrubbed diagnostic copy is stored, then drops it.
+	detail_source: Mapping[str, Any] | None = None
 
 	def __post_init__(self) -> None:
 		for name in ("provider_event_id", "sender_id", "conversation_id"):
@@ -139,6 +157,7 @@ class GatewayReply:
 	# this field entirely; it defaults to empty so no existing caller needs
 	# changes.
 	attachments: Sequence[GatewayAttachment] = field(default_factory=tuple)
+	blocks: tuple | list | None = None
 
 	def __post_init__(self) -> None:
 		if not self.conversation_id.strip():

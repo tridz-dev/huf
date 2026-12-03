@@ -19,7 +19,7 @@ def make_user_unthrottled(*args, **kwargs):
 	previous = frappe.flags.in_import
 	frappe.flags.in_import = True
 	try:
-		from huf.ai.tests.factories import make_user as make_user_impl
+		from huf.testing.factories import make_user as make_user_impl
 		return make_user_impl(*args, **kwargs)
 	finally:
 		frappe.flags.in_import = previous

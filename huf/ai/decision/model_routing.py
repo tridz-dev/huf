@@ -63,7 +63,7 @@ def get_agent_model_candidates(agent_doc: Any) -> tuple[RouteableModel, ...]:
 	AI Model (IP §12.5/agent_integration.py's own guard is defense in depth, not the only
 	filter -- a Decision-only model must never even be offered as a routing candidate).
 
-	This is the single source of truth ``huf.ai.agent_integration._resolve_effective_model``
+	This is the single source of truth ``huf.ai.agent.integration._resolve_effective_model``
 	uses when no caller/automation override was given (IP §12.2); it is deliberately the only
 	caller of :func:`get_routeable_models` for agent runs, via that function's own
 	``availability`` extension point, so the "candidates come only from get_routeable_models"
@@ -129,9 +129,12 @@ def route_agent_model(
 	"""
 	from huf.ai.decision.agent_surfaces import decide_for_surface
 	from huf.ai.decision.binding import resolve_agent_decision_binding
+	from huf.ai.decision.service import is_runtime_enabled
 	from huf.ai.decision.types import CandidateSource, DecisionOrigin, Option
 
 	if resolve_agent_decision_binding(agent_doc, "Model Routing") is None:
+		return None, None
+	if not is_runtime_enabled():  # kill switch (D12): no candidates, no decision call
 		return None, None
 
 	candidates = get_agent_model_candidates(agent_doc)
@@ -185,3 +188,47 @@ def select_routeable_model(runtime, request, backend, models: Iterable[Routeable
 	answer = next((item for item in response.answers.values() if item.kind == QuestionKind.SELECT), None)
 	selected = answer.value if answer and isinstance(answer.value, str) else None
 	return next((item for item in candidates if item.model == selected), None), response
+
+
+def apply_model_routing(
+	agent_doc,
+	model=None,
+	provider=None,
+	*,
+	user=None,
+	conversation=None,
+	agent_run=None,
+	request_text=None,
+	run_context=None,
+	override_source="caller_override",
+	selection_context=None,
+):
+	"""Return ``(model, provider)`` after the Model Routing decision surface (IP §12, D14, D18).
+
+	Routing only runs when the caller passed neither ``model`` nor ``provider``; any error,
+	timeout, Shadow, disabled binding, disabled runtime or budget exhaustion keeps the Agent's
+	default. ``selection_context``, when given, receives ``model_selection_source``
+	(``decision_policy``, ``agent_default``, or ``override_source``) and ``decision_call``.
+	Callers that re-resolve an already-picked model always pass it forward, so routing fires at
+	most once per run.
+	"""
+	source = override_source
+	decision_call = None
+	if model is None and provider is None:
+		source = "agent_default"
+		routed, decision_call = route_agent_model(
+			agent_doc,
+			user=user,
+			conversation=conversation,
+			agent_run=agent_run,
+			request_text=request_text,
+			run_context=run_context,
+		)
+		if routed is not None:
+			model = routed.model
+			provider = routed.provider or provider
+			source = "decision_policy"
+	if selection_context is not None:
+		selection_context["model_selection_source"] = source
+		selection_context["decision_call"] = decision_call
+	return model, provider

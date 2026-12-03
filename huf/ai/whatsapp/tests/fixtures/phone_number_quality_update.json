@@ -1,0 +1,19 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "WABA-100",
+      "time": 1700000000,
+      "changes": [
+        {
+          "field": "phone_number_quality_update",
+          "value": {
+            "display_phone_number": "15550751406",
+            "event": "UPGRADE",
+            "current_limit": "TIER_10K"
+          }
+        }
+      ]
+    }
+  ]
+}

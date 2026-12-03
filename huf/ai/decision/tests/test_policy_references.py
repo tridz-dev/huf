@@ -7,7 +7,7 @@ when policies are referenced by active Flow Definitions.
 import json
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from huf.ai.decision.policy_references import get_policy_references
+from huf.ai.decision.ops.policy_references import get_policy_references
 
 
 class TestPolicyReferences(FrappeTestCase):

@@ -1,4 +1,4 @@
-"""Frappe integration tests for huf.ai.decision.accounting (PLAN.md §4.7 step 8, D15).
+"""Frappe integration tests for huf.ai.decision.ops.accounting (PLAN.md §4.7 step 8, D15).
 
 Covers T2A.17 acceptance: the spend-cap pre-check against an origin's Agent Run RunBudget
 (allowing when there is room, refusing when the cap would be exceeded, and always allowing an
@@ -15,9 +15,9 @@ import uuid
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
-from huf.ai.decision import accounting
+from huf.ai.decision.ops import accounting
 from huf.ai.decision.types import DecisionOrigin, DecisionUsage
-from huf.ai.tests.factories import make_agent_run, make_automation
+from huf.testing.factories import make_agent_run, make_automation
 
 
 class TestPrecheckSpend(FrappeTestCase):
@@ -90,12 +90,12 @@ class TestRecordCall(FrappeTestCase):
 		# field, not a runnable flow, so skip Link-target validation instead of
 		# constructing a full graph-IR document.
 		self.flow_run = frappe.get_doc({
-			"doctype": "Flow Run",
+			"doctype": "Agent Flow Run",
 			"flow_definition": f"test-flow-{uuid.uuid4().hex[:8]}",
 		}).insert(ignore_permissions=True, ignore_links=True)
 
 	def tearDown(self):
-		frappe.delete_doc("Flow Run", self.flow_run.name, ignore_permissions=True, force=True)
+		frappe.delete_doc("Agent Flow Run", self.flow_run.name, ignore_permissions=True, force=True)
 		frappe.delete_doc("Automation", self.automation.name, ignore_permissions=True, force=True)
 		frappe.delete_doc("Agent Run", self.run.name, ignore_permissions=True, force=True)
 
@@ -171,7 +171,7 @@ class TestRecordCall(FrappeTestCase):
 		accounting.record_call(origin=origin, usage=usage, cost=0.015)
 
 		row = frappe.db.get_value(
-			"Flow Run",
+			"Agent Flow Run",
 			self.flow_run.name,
 			["decision_call_count", "decision_input_tokens", "decision_output_tokens", "decision_cost"],
 			as_dict=True,
@@ -231,7 +231,7 @@ class TestRecordCall(FrappeTestCase):
 		accounting.record_call(origin=origin, usage=usage, cost=0.001)
 
 		self.assertEqual(frappe.db.get_value("Agent Run", self.run.name, "decision_call_count"), 1)
-		self.assertEqual(frappe.db.get_value("Flow Run", self.flow_run.name, "decision_call_count"), 1)
+		self.assertEqual(frappe.db.get_value("Agent Flow Run", self.flow_run.name, "decision_call_count"), 1)
 		self.assertEqual(frappe.db.get_value("Automation", self.automation.name, "total_decision_calls"), 1)
 
 	def test_playground_origin_touches_nothing(self):
@@ -247,7 +247,7 @@ class TestRecordCallConcurrency(FrappeTestCase):
 	"""Concurrent Shadow-job-style increments (T2A.17 acceptance): two or more decision calls
 	completing for the same Agent Run at once must not lose an update to each other. Each
 	worker thread opens its own Frappe site connection (the same pattern
-	huf.ai.agent_integration._run_coro_sync uses for background work), matching how real
+	huf.ai.agent.integration._run_coro_sync uses for background work), matching how real
 	Shadow jobs run -- each in its own ``frappe.enqueue`` worker process, not sharing the
 	calling request's DB connection or Python contextvars.
 	"""

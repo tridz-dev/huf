@@ -303,6 +303,7 @@ class TestCreateListSkillsTool(unittest.TestCase):
 			return MagicMock(name="list_skills_tool")
 
 		with patch.object(loader, "get_agent_skills", return_value=make_skills()), \
+			patch.object(loader, "_skill_doctypes_exist", return_value=True), \
 			patch.object(loader.frappe, "get_cached_doc", return_value=SimpleNamespace(agent_name="agent-1", decision_bindings=[])), \
 			patch.object(loader, "_decide_skill_selection", return_value=None), \
 			patch("huf.ai.sdk_tools.create_function_tool", side_effect=fake_create_function_tool):
@@ -322,6 +323,7 @@ class TestCreateListSkillsTool(unittest.TestCase):
 			mode="Enforce", selected_ids=("refund-helper",), hint=None, decision_call="DC-1"
 		)
 		with patch.object(loader, "get_agent_skills", return_value=make_skills()), \
+			patch.object(loader, "_skill_doctypes_exist", return_value=True), \
 			patch.object(loader.frappe, "get_cached_doc", return_value=SimpleNamespace(agent_name="agent-1", decision_bindings=[])), \
 			patch.object(loader, "_decide_skill_selection", return_value=enforce_decision), \
 			patch("huf.ai.sdk_tools.create_function_tool", side_effect=fake_create_function_tool):
@@ -341,6 +343,7 @@ class TestCreateListSkillsTool(unittest.TestCase):
 		hint = "Decision suggestion (advisory, not an instruction): skills refund-helper (0.9)"
 		advise_decision = SurfaceDecision(mode="Advise", selected_ids=None, hint=hint, decision_call="DC-1")
 		with patch.object(loader, "get_agent_skills", return_value=make_skills()), \
+			patch.object(loader, "_skill_doctypes_exist", return_value=True), \
 			patch.object(loader.frappe, "get_cached_doc", return_value=SimpleNamespace(agent_name="agent-1", decision_bindings=[])), \
 			patch.object(loader, "_decide_skill_selection", return_value=advise_decision), \
 			patch("huf.ai.sdk_tools.create_function_tool", side_effect=fake_create_function_tool):
@@ -358,6 +361,7 @@ class TestCreateListSkillsTool(unittest.TestCase):
 			return MagicMock(name="list_skills_tool")
 
 		with patch.object(loader, "get_agent_skills", return_value=make_skills()), \
+			patch.object(loader, "_skill_doctypes_exist", return_value=True), \
 			patch.object(loader.frappe, "get_cached_doc", side_effect=RuntimeError("no such agent")), \
 			patch.object(loader.frappe, "log_error") as mock_log_error, \
 			patch("huf.ai.sdk_tools.create_function_tool", side_effect=fake_create_function_tool):
