@@ -24,14 +24,36 @@ def on_knowledge_source_updated(doc, method):
 	# Check if chunking settings changed
 	old_doc = doc.get_doc_before_save()
 	if old_doc:
-		if old_doc.chunk_size != doc.chunk_size or old_doc.chunk_overlap != doc.chunk_overlap:
+		if (
+			old_doc.chunk_size != doc.chunk_size
+			or old_doc.chunk_overlap != doc.chunk_overlap
+			or (old_doc.get("chunking_strategy") or "Sentence") != (doc.get("chunking_strategy") or "Sentence")
+			or (old_doc.get("parent_chunk_size") or 0) != (doc.get("parent_chunk_size") or 0)
+			or (old_doc.get("child_chunk_size") or 0) != (doc.get("child_chunk_size") or 0)
+		):
 			# Chunking changed - suggest rebuild
 			frappe.msgprint("Chunking settings changed. Consider rebuilding the index.", alert=True)
+		elif (old_doc.get("pipeline_version") or "") != (doc.get("pipeline_version") or ""):
+			frappe.msgprint(
+				"Ingestion pipeline changed. Existing documents are flagged stale; consider rebuilding the index.",
+				alert=True,
+			)
+
+
+def on_knowledge_source_deleted(doc, method=None):
+	"""Remove the source's parent chunks. Index files and dependents are handled by the
+	source's after_delete (sources/teardown.py), so nothing destructive runs before the link check."""
+	from .parent_store import delete_parents_for_source
+
+	delete_parents_for_source(doc.name)
 
 
 def on_knowledge_input_deleted(doc, method):
 	"""Remove chunks when input is deleted."""
 	from .backends.factory import open_backend
+	from .parent_store import delete_parents_for_input
+
+	delete_parents_for_input(doc.name)
 
 	try:
 		source = frappe.get_doc("Knowledge Source", doc.knowledge_source)

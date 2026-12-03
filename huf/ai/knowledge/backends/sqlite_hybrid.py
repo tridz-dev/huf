@@ -16,6 +16,13 @@ from frappe.utils import get_files_path
 
 from . import ChunkResult, KnowledgeBackend
 from huf.ai.knowledge.ranking.fts_query import build_fts_query
+from huf.ai.knowledge.filters import (
+	SQLITE_CAPABILITIES,
+	FilterSpec,
+	check_supported,
+	combine_scope,
+	compile_sqlite,
+)
 from huf.ai.knowledge.ranking.hybrid_fusion import (
 	KEYWORD_RRF_WEIGHT,
 	VECTOR_RRF_WEIGHT,
@@ -252,12 +259,26 @@ class SQLiteHybridBackend(KnowledgeBackend):
 	def _escape_fts_query(self, query: str):
 		return build_fts_query(query)
 
+	def filter_capabilities(self):
+		return SQLITE_CAPABILITIES
+
+	def supports_hybrid_search(self) -> bool:
+		return True
+
+	def search_with_filter(self, query: str, top_k: int = 5, spec: Any = None, scope: Any = None):
+		combined = combine_scope(scope, spec)
+		check_supported(combined, self.filter_capabilities(), type(self).__name__)
+		return self._search_spec(query, top_k, combined)
+
 	def search(
 		self,
 		query: str,
 		top_k: int = 5,
 		filters: dict[str, Any] | None = None,
 	) -> list[ChunkResult]:
+		return self._search_spec(query, top_k, FilterSpec.parse(filters))
+
+	def _search_spec(self, query: str, top_k: int, spec: FilterSpec) -> list[ChunkResult]:
 		if not query or not query.strip():
 			return []
 
@@ -272,7 +293,9 @@ class SQLiteHybridBackend(KnowledgeBackend):
 			dimensions=embed_config.get("dimensions"),
 		)
 
-		join_sql, where_sql, filter_values = self._filter_sql(filters)
+		filter_sql, filter_values = compile_sqlite(spec)
+		join_sql = "JOIN chunks c ON c.rowid = v.rowid" if filter_sql else ""
+		where_sql = f" AND {filter_sql}" if filter_sql else ""
 		# The keyword leg only runs when the question carries an identifier-shaped token (see
 		# ranking.hybrid_fusion); everyday-language questions keep the pure vector order.
 		fts_query = self._escape_fts_query(query) if keyword_gate_open(query) else None
@@ -307,24 +330,6 @@ class SQLiteHybridBackend(KnowledgeBackend):
 			order = fuse_rows(list(distances), kw_ids, use_keyword=fts_query is not None)[:top_k]
 			distances.update(self._distances_for(conn, query_embedding, [r for r in order if r not in distances]))
 			return self._chunk_results(conn, order, distances)
-
-	@staticmethod
-	def _filter_sql(filters: dict[str, Any] | None):
-		"""(join, extra where, values). Filters are applied inside both candidate queries."""
-		if not filters:
-			return "", "", []
-		from . import validate_filter_key
-
-		top_level_cols = ["input_id", "input_type", "source_title", "chunk_index"]
-		clauses, values = [], []
-		for key, value in filters.items():
-			if key in top_level_cols:
-				clauses.append(f"c.{key} = ?")
-			else:
-				validate_filter_key(key)
-				clauses.append(f"json_extract(c.metadata, '$.{key}') = ?")
-			values.append(value)
-		return "JOIN chunks c ON c.rowid = v.rowid", " AND " + " AND ".join(clauses), values
 
 	@staticmethod
 	def _distances_for(conn, query_embedding, rowids: list[int]) -> dict[int, float]:

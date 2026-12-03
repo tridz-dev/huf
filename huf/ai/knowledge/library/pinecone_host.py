@@ -48,3 +48,22 @@ def index_host_for(control_host: str | None, described_host: str | None) -> str 
 	if "://" in described_host:
 		return described_host
 	return f"{control_host.split('://', 1)[0]}://{described_host}"
+
+
+def check_index_name_in_config(knowledge_type, config) -> None:
+	"""For a Pinecone source, throw the plain rule message when ``config`` (dict or JSON text) names an invalid index."""
+	import json
+
+	if knowledge_type != "pinecone":
+		return
+
+	from huf.ai.knowledge.backends.pinecone_backend import INDEX_NAME_RULE_MESSAGE, is_valid_index_name
+
+	config = config or {}
+	if isinstance(config, str):
+		try:
+			config = json.loads(config or "{}")
+		except ValueError:
+			return
+	if not is_valid_index_name((config or {}).get("pinecone_index_name")):
+		frappe.throw(_(INDEX_NAME_RULE_MESSAGE))

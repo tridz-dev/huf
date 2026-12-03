@@ -4,6 +4,7 @@ import type { AIProvider } from '@/types/agent.types';
 import type { KnowledgeInputDoc, KnowledgeSourceDoc } from '@/types/knowledge.types';
 import { getImportOptions, type ImportOptions } from '@/services/knowledgeApi';
 import { Checklist } from '@/components/patterns';
+import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { getAgentsForSource } from '@/services/knowledge/usageApi';
 import { AddContentDialog } from './import/AddContentDialog';
 import { ConnectAgentDialog } from './journey/ConnectAgentDialog';
@@ -47,6 +48,7 @@ interface KnowledgeSourceViewProps {
 /** Existing-source page: one tabless resource page composed from the DS patterns. */
 export function KnowledgeSourceView(props: KnowledgeSourceViewProps) {
   const { form, source, inputs } = props;
+  const access = useResourceAccess('knowledge');
   const overview = useKnowledgeOverview(source.name, source, inputs);
   const { counts } = overview;
   const ask = useSourceAsk(source);
@@ -250,6 +252,7 @@ export function KnowledgeSourceView(props: KnowledgeSourceViewProps) {
         dirty={props.dirty}
         saving={props.saving}
         onSave={props.onSubmit}
+        canWrite={access.canWrite}
         onDelete={() => {
           setSettingsOpen(false);
           setDeleteRequest((r) => r + 1);

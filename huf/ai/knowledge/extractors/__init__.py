@@ -18,6 +18,18 @@ class ExtractedText:
 			self.character_count = len(self.text)
 
 
+class ImageExtractor:
+	"""Images need an OCR/vision extract stage; plain extraction cannot read them."""
+
+	def extract(self, file_path: str) -> "ExtractedText":
+		raise ValueError(
+			"Image files require an enabled 'extract_ocr' or 'extract_vision' pipeline stage on the source"
+		)
+
+
+_IMAGE_TYPES = ("png", "jpg", "jpeg", "webp", "tiff", "image/png", "image/jpeg", "image/webp", "image/tiff")
+
+
 class TextExtractor(ABC):
 	"""Abstract base class for text extractors."""
 	
@@ -85,6 +97,9 @@ class TextExtractor(ABC):
 			"url": "huf.ai.knowledge.extractors.url.URLExtractor",
 		}
 		
+		if file_type in _IMAGE_TYPES or file_type.lstrip(".") in _IMAGE_TYPES:
+			return ImageExtractor()
+
 		import frappe
 		extractor_path = extractors.get(file_type, extractors["text/plain"])
 		try:

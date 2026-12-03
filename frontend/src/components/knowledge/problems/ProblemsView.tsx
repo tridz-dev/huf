@@ -82,7 +82,7 @@ export function ProblemsView({ onChanged }: { onChanged?: () => void }) {
             onClick={() => setKind(f.key)}
             className={cn(
               'rounded-full border px-3 py-1 text-xs',
-              kind === f.key ? 'border-ink bg-ink text-white' : 'border-border text-steel hover:border-ink',
+              kind === f.key ? 'border-ink bg-ink text-paper' : 'border-border text-steel hover:border-ink',
             )}
           >
             {f.label}

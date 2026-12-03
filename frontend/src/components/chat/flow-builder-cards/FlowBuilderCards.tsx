@@ -1,0 +1,140 @@
+import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { ToolConfirmationCard } from '../confirmation/ToolConfirmationCard';
+import { parseConfirmationRequest, type ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
+import { asList, flowCanvasPath, parseFlowRenderEnvelope, str, toolResultText, type FlowRenderEnvelope } from './envelope';
+
+type Data = Record<string, unknown>;
+
+function Shell({ label, title, flowId, children }: { label: string; title: string; flowId?: string; children: ReactNode }) {
+	return (
+		<section aria-label={label} className="w-full max-w-chat-measure rounded-lg border bg-card p-3 text-ui-text">
+			<header className="mb-2 flex items-center justify-between gap-2">
+				<h4 className="font-medium">{title}</h4>
+				{flowId ? (
+					<Link to={flowCanvasPath(flowId)} className="text-xs text-primary underline" aria-label={`Open flow ${flowId} in canvas`}>
+						Open in canvas
+					</Link>
+				) : null}
+			</header>
+			{children}
+		</section>
+	);
+}
+
+function Group({ title, items }: { title: string; items: string[] }) {
+	if (!items.length) return null;
+	return (
+		<div className="mb-1">
+			<div className="text-xs font-medium text-muted-foreground">{title} ({items.length})</div>
+			<ul className="list-disc pl-5">{items.map((t, i) => <li key={i}>{t}</li>)}</ul>
+		</div>
+	);
+}
+
+const node = (n: Data) => str(n.label || n.id) + (n.type ? ` (${str(n.type)})` : '');
+const edge = (e: Data) => `${str(e.source ?? e.from)} → ${str(e.target ?? e.to)}`;
+
+export function FlowDiffCard({ data }: { data: Data }) {
+	const diff = (data.diff && typeof data.diff === 'object' ? data.diff : data) as Data;
+	const flowId = str(data.flow_id);
+	const edges = (diff.edges ?? {}) as Data;
+	const empty = diff.identical === true;
+	return (
+		<Shell label="Flow changes" title="Flow changes" flowId={flowId}>
+			{empty ? <p className="text-muted-foreground">No changes.</p> : null}
+			<Group title="Steps added" items={asList(diff.added).map(node)} />
+			<Group title="Steps removed" items={asList(diff.removed).map(node)} />
+			<Group title="Steps changed" items={asList(diff.changed).map((c) => str(c.id) + (Array.isArray(c.fields) ? `: ${c.fields.join(', ')}` : ''))} />
+			<Group title="Connections added" items={asList(edges.added).map(edge)} />
+			<Group title="Connections removed" items={asList(edges.removed).map(edge)} />
+		</Shell>
+	);
+}
+
+export function FlowValidationCard({ data }: { data: Data }) {
+	const report = (data.validation && typeof data.validation === 'object' ? data.validation : data) as Data;
+	const ok = report.ok === true;
+	const row = (r: Data) => [str(r.node_id), str(r.message || r.code)].filter(Boolean).join(': ');
+	return (
+		<Shell label="Flow validation" title={ok ? 'Validation passed' : 'Validation found problems'} flowId={str(data.flow_id)}>
+			<p role="status" className={ok ? 'text-green-600' : 'text-destructive'}>{ok ? 'Ready.' : 'Fix these before publishing.'}</p>
+			<Group title="Errors" items={asList(report.errors).map(row)} />
+			<Group title="Unfinished" items={asList(report.issues).map(row)} />
+			<Group title="Permissions" items={asList(report.permission_gaps).map(row)} />
+			<Group title="Warnings" items={asList(report.warnings).map(row)} />
+		</Shell>
+	);
+}
+
+export function FlowDryRunCard({ data }: { data: Data }) {
+	const trace = asList(data.trace ?? data.steps);
+	const status = str(data.status || (data.ok === false ? 'failed' : 'ok'));
+	return (
+		<Shell label="Flow test run" title={`Test run: ${status}`} flowId={str(data.flow_id)}>
+			{data.message ? <p>{str(data.message)}</p> : null}
+			<Group title="Steps" items={trace.map((s) => `${str(s.label || s.node_id || s.id)}: ${str(s.status)}`)} />
+			<Group title="Problems" items={asList(data.errors).map((r) => str(r.message || r.code))} />
+		</Shell>
+	);
+}
+
+export interface FlowBuilderCardProps {
+	envelope: FlowRenderEnvelope;
+	/** Optional pending approval for the publish step (decided server-side through the existing endpoint). */
+	confirmation?: ToolConfirmation | null;
+	onUpdated?: (c: ToolConfirmation) => void;
+	onDecided?: (c: ToolConfirmation) => void | Promise<void>;
+}
+
+export function FlowBuilderCard({ envelope, confirmation, onUpdated, onDecided }: FlowBuilderCardProps) {
+	const { kind, data } = envelope;
+	return (
+		<div className="flex w-full flex-col gap-2">
+			{kind === 'flow_diff' ? <FlowDiffCard data={data} /> : null}
+			{kind === 'flow_validation' ? <FlowValidationCard data={data} /> : null}
+			{kind === 'flow_dry_run' ? <FlowDryRunCard data={data} /> : null}
+			{confirmation ? <ToolConfirmationCard confirmation={confirmation} onUpdated={onUpdated} onDecided={onDecided} /> : null}
+		</div>
+	);
+}
+
+export interface ToolCardOptions {
+	/** Latest known state per approval id (a decided request must not render as pending again). */
+	confirmationOverrides?: Record<string, ToolConfirmation>;
+	onUpdated?: (c: ToolConfirmation) => void;
+	onDecided?: (c: ToolConfirmation) => void | Promise<void>;
+}
+
+const confirmationOf = (raw: unknown, overrides?: Record<string, ToolConfirmation>): ToolConfirmation | null => {
+	const text = toolResultText(raw);
+	const parsed = text ? parseConfirmationRequest(text) : null;
+	return parsed ? (overrides?.[parsed.id] ?? parsed) : null;
+};
+
+/** Returns the flow-builder card for a tool-result payload, or null so the caller keeps its generic rendering. */
+export function renderFlowBuilderResult(raw: unknown, options: ToolCardOptions = {}): ReactNode | null {
+	const envelope = parseFlowRenderEnvelope(raw);
+	if (!envelope) return null;
+	return (
+		<FlowBuilderCard
+			envelope={envelope}
+			confirmation={confirmationOf(raw, options.confirmationOverrides)}
+			onUpdated={options.onUpdated}
+			onDecided={options.onDecided}
+		/>
+	);
+}
+
+/** Flow-builder card for a result, or the approval card when the result is a bare approval request. */
+export function renderToolResultCard(raw: unknown, options: ToolCardOptions = {}): ReactNode | null {
+	const flow = renderFlowBuilderResult(raw, options);
+	if (flow) return flow;
+	const confirmation = confirmationOf(raw, options.confirmationOverrides);
+	if (!confirmation) return null;
+	return (
+		<div className="flex w-full flex-col">
+			<ToolConfirmationCard confirmation={confirmation} onUpdated={options.onUpdated} onDecided={options.onDecided} />
+		</div>
+	);
+}

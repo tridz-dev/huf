@@ -18,7 +18,9 @@
   "scopes",
   "column_break_scope",
   "agent_restriction_mode",
-  "restricted_agents"
+  "restricted_agents",
+  "limits_section",
+  "rate_limit_per_minute"
  ],
  "fields": [
   {
@@ -99,6 +101,18 @@
    "fieldname": "restricted_agents",
    "fieldtype": "Small Text",
    "label": "Restricted Agents (JSON list)"
+  },
+  {
+   "fieldname": "limits_section",
+   "fieldtype": "Section Break",
+   "label": "Limits"
+  },
+  {
+   "default": "120",
+   "description": "Maximum API requests per minute for this key. 0 or empty uses the default (120).",
+   "fieldname": "rate_limit_per_minute",
+   "fieldtype": "Int",
+   "label": "Rate Limit (requests/minute)"
   }
  ],
  "index_web_pages_for_search": 1,

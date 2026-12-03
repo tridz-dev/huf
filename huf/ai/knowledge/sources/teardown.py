@@ -95,6 +95,12 @@ def delete_dependents(name: str) -> None:
 	except Exception as exc:  # noqa: BLE001 -- never block the delete
 		files = []
 		_log_failure(name, "files-collect", exc)
+	from huf.ai.knowledge.parent_store import delete_parents_for_source
+
+	try:
+		delete_parents_for_source(name)
+	except Exception as exc:  # noqa: BLE001 -- never block the delete
+		_log_failure(name, "parent-chunks", exc)
 	for doctype in ("Knowledge Input", "Knowledge Ingestion", "Knowledge Retrieval Log"):
 		frappe.db.delete(doctype, {"knowledge_source": name})
 	delete_files(files)
