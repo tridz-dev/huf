@@ -13,6 +13,7 @@ from huf.ai.decision.api.setup_helpers import ensure_decision_ai_model, ensure_d
 from huf.ai.decision.ops.deployment_loader import load_chain, invalidate_deployment_chain_cache
 from huf.ai.decision.policy import validate_policy_data
 from huf.ai.decision.runtime import DecisionRuntime
+from huf.ai.decision.service import is_runtime_enabled
 from huf.ai.decision.types import (
 	DecisionRequest,
 	DecisionStatus,
@@ -89,6 +90,9 @@ def setup_deployment(
 	probe. If the probe passes, the deployment is enabled; if it fails, it is saved
 	disabled with the error.
 
+	Config writes are allowed while the Decision Runtime is Off (no network call is made
+	by the write itself); the probe is skipped while Off and the deployment is saved disabled.
+
 	Requires ``decision.admin``.
 
 	Args:
@@ -143,8 +147,11 @@ def setup_deployment(
 	ai_model_name = ensure_decision_ai_model(entry, provider)
 	deployment_name = ensure_decision_deployment(entry, decision_model_name, ai_model_name, provider)
 
-	# Run a test probe on the deployment
-	probe_result = test_deployment(deployment_name)
+	# Run a test probe on the deployment (only when the runtime is On: the probe is a network call)
+	if is_runtime_enabled():
+		probe_result = test_deployment(deployment_name)
+	else:
+		probe_result = {"status": "skipped", "latency_ms": 0, "error_code": None}
 
 	# Update the deployment's enabled status based on the probe
 	deployment_doc = frappe.get_doc("Decision Deployment", deployment_name)
@@ -185,6 +192,9 @@ def test_deployment(deployment: str) -> dict:
 		frappe.ValidationError: deployment not found.
 	"""
 	require_capability("decision.admin")
+
+	if not is_runtime_enabled():
+		frappe.throw(_("Turn on the Decision Runtime in Agent Settings to run a test call."))
 
 	# Get the deployment to find its model
 	deployment_doc = frappe.get_doc("Decision Deployment", deployment)

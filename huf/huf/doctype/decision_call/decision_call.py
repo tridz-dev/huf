@@ -12,56 +12,56 @@ class DecisionCall(Document):
 
 def has_permission(doc, ptype=None, user=None):
 	"""Frappe hook: check if user can access a Decision Call document.
-	
+
 	Visibility rules (D5):
 	- decision.admin or System Manager: see all
 	- Others: see calls where:
 	  - User owns the origin run (Agent Run / Agent Flow Run / Automation), OR
 	  - User owns the call and it has no origin (Playground, API)
-	
+
 	Args:
 		doc: Decision Call document
 		ptype: Permission type ("read", "write", "delete", etc.)
 		user: User to check (default: frappe.session.user)
-	
+
 	Returns:
 		bool or None: True to allow, False to deny, None to let Frappe decide
 	"""
 	from huf.permissions import has_capability, SYSTEM_MANAGER
-	
+
 	user = user or frappe.session.user
-	
+
 	# Only read and select are restricted; other operations follow default
 	if ptype not in ("read", "select"):
 		return None
-	
+
 	# Admin sees all
 	if SYSTEM_MANAGER in frappe.get_roles(user):
 		return True
 	if has_capability(user, "decision.admin"):
 		return True
-	
+
 	# For calls with origin, check if user owns the origin run
 	if doc.agent_run:
 		owner = frappe.db.get_value("Agent Run", doc.agent_run, "owner")
 		if owner == user:
 			return True
-	
+
 	if doc.flow_run:
 		owner = frappe.db.get_value("Agent Flow Run", doc.flow_run, "owner")
 		if owner == user:
 			return True
-	
+
 	if doc.automation:
 		owner = frappe.db.get_value("Automation", doc.automation, "owner")
 		if owner == user:
 			return True
-	
+
 	# For calls with no origin (Playground, API), check if user owns it
 	if not doc.agent_run and not doc.flow_run and not doc.automation:
 		if doc.owner_user == user:
 			return True
-	
+
 	# Default: deny access
 	return False
 
