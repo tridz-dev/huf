@@ -151,14 +151,10 @@ def run_search(
 			if not ignore_permissions and not frappe.has_permission("Knowledge Source", "read", source_name):
 				info["skipped"] = "permission"
 				continue
-			flagged = search_health.is_search_flagged(source)
-			partial_inputs = None
-			if source.status != "Ready" and (not flagged or source.knowledge_type == "sqlite_fts"):
-				partial_inputs = search_health.partial_sqlite_input_ids(source)
-				if not partial_inputs and (not flagged or search_health.has_unsettled_inputs(source_name)):
-					info["skipped"] = "not_ready"
-					continue
-
+			can_search, partial_inputs, flagged = search_health.source_search_scope(source)
+			if not can_search:
+				info["skipped"] = "not_ready"
+				continue
 			info["knowledge_type"] = source.knowledge_type
 			info["mode_applied"], info["mode_note"] = resolve_mode(source.knowledge_type, _per_source(mode, source_name))
 			config = _build_backend_config(source)
@@ -213,10 +209,7 @@ def run_search(
 						"mode": t_mode,
 					}
 			kept_by_source[source_name] = collapse_question_hits(rows)
-			clear_search_error = flagged and not (
-				partial_inputs is not None and search_health.has_unsettled_inputs(source_name)
-			)
-			search_health.record_success(source_name, clear_search_error)
+			search_health.record_source_success(source, flagged, partial_inputs)
 			if expand_parents_enabled(getattr(source, "chunking_strategy", None), expand_overrides.get(source_name)):
 				expandable.add(source_name)
 		except (frappe.DoesNotExistError, frappe.ValidationError):
