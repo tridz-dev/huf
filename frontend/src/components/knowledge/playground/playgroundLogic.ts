@@ -8,7 +8,7 @@ export interface Variant {
 }
 
 export const DEFAULT_VARIANT: Variant = { mode: null, topK: 5, minScore: null };
-export const MODE_LABEL: Record<SearchMode, string> = { keyword: 'Keyword', vector: 'Vector', hybrid: 'Hybrid' };
+export const MODE_LABEL: Record<SearchMode, string> = { keyword: 'Keyword', vector: 'Smart', hybrid: 'Keyword + Smart' };
 
 /** B starts one notch looser than A: the other mode and a 0.1 lower min score. */
 export function variantBFrom(a: Variant): Variant {
@@ -73,11 +73,4 @@ export function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? '' : 's'}`;
 }
 
-/** Shorten text at a word boundary with an ellipsis, never mid-word. */
-export function clipAtWord(text: string, limit: number): string {
-  const t = text.trim();
-  if (t.length <= limit) return t;
-  const cut = t.slice(0, limit);
-  const space = /\s/.test(t[limit]) ? limit : cut.lastIndexOf(' ');
-  return `${(space > limit / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
-}
+export { clipAtWord } from '@/lib/display/clipTitle';

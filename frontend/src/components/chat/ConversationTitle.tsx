@@ -4,6 +4,7 @@ import React, { useState, useRef, forwardRef, useImperativeHandle, useEffect } f
 import { toast } from 'sonner';
 import { updateConversationTitle } from "@/services/chatApi";
 import { useTypewriterText } from "@/hooks/useTypewriterText";
+import { clipConversationTitle } from "@/lib/display/clipTitle";
 
 const conversationTitleVariants = cva(
     "px-1 w-full truncate text-ink bg-transparent outline-none focus-visible:ring-1 focus-visible:ring-primary rounded-sm cursor-pointer",
@@ -169,10 +170,10 @@ const ConversationTitle = forwardRef<ConversationTitleRef, ConversationTitleProp
                 }}
             >
                 <span className="invisible block truncate" aria-hidden="true">
-                    {value}
+                    {clipConversationTitle(value, variant)}
                 </span>
-                <span className="absolute inset-0 truncate px-1">
-                    {shouldAnimate ? displayText : value}
+                <span className="absolute inset-0 truncate px-1" title={value}>
+                    {shouldAnimate ? displayText : clipConversationTitle(value, variant)}
                 </span>
             </div>
         );

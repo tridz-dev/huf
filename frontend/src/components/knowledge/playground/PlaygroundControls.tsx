@@ -147,6 +147,7 @@ export function PlaygroundControls({ state: s, sourceOptions, supportedModes, sc
           aria-label="Sources"
           placeholder="Choose sources"
           searchPlaceholder="Find a source"
+          wrapLabels
         />
       </div>
       <VariantFields v={s.a} onChange={s.setA} idPrefix="a" supported={supportedModes} appliedMode={appliedModeA} scoreMax={scoreMax} meta={metaA} multiSource={multiSource} />

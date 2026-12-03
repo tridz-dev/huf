@@ -29,11 +29,11 @@ export function RetrievalPanel({ retrieval }: { retrieval: OverviewData['retriev
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat value={n(c.searches)} label="searches" note={dSearch?.text} />
         <Stat value={c.avg_top_score == null ? NO_DATA : c.avg_top_score.toFixed(2)} label="average match score" note={dScore?.text} tone={dScore?.tone === 'bad' ? 'bad' : undefined} />
-        <Stat value={formatPct(c.zero_result_rate)} label="zero-result" note={dZero?.text} tone={dZero?.tone === 'bad' ? 'bad' : undefined} />
-        <Stat value={formatPct(c.low_score_rate)} label="weak matches" note={c.p95_latency_ms != null ? `95% of searches finish within ${n(c.p95_latency_ms)} ms` : null} />
+        <Stat value={formatPct(c.zero_result_rate)} label="no-answer rate" note={dZero?.text} tone={dZero?.tone === 'bad' ? 'bad' : undefined} />
+        <Stat value={formatPct(c.low_score_rate)} label="weak matches" note={c.p95_latency_ms != null ? `Most searches finish within ${n(c.p95_latency_ms)} ms` : null} />
       </div>
       {hasTrend && (<>
-      <svg viewBox="-8 -8 416 106" preserveAspectRatio="none" className="mt-4 h-32 w-full" role="img" aria-label="Average top score and zero-result rate per day">
+      <svg viewBox="-8 -8 416 106" preserveAspectRatio="none" className="mt-4 h-32 w-full" role="img" aria-label="Average top score and no-answer rate per day">
         <polyline fill="none" className="stroke-signal" strokeWidth="2" points={scoreLine} />
         <polyline fill="none" className="stroke-destructive" strokeWidth="1.5" strokeDasharray="3 3" points={zeroLine} />
         {[scoreLine, zeroLine].map((pts, k) =>
@@ -45,7 +45,7 @@ export function RetrievalPanel({ retrieval }: { retrieval: OverviewData['retriev
       </svg>
       <div className="mt-1 flex gap-4 text-micro text-steel">
         <span className="text-signal-ink">average match score</span>
-        <span className="text-destructive">zero-result rate</span>
+        <span className="text-destructive">no-answer rate</span>
         <span className="ml-auto">{series[0]?.day} to {series[series.length - 1]?.day}</span>
       </div>
       </>)}

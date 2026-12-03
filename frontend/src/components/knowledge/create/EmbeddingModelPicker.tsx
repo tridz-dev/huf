@@ -52,9 +52,9 @@ export function EmbeddingModelPicker() {
       <p className="text-xs text-steel">Lists the models from the providers you have set up.</p>
       {model && (
         picked ? (
-          <p className="flex items-center gap-1.5 text-xs text-good" data-testid="dimension-note">
+          <p className="flex items-center gap-1.5 text-xs text-good" data-testid="dimension-note" title={`${dimension} dimensions`}>
             <Check className="size-3.5" aria-hidden />
-            {`${dimension} dimensions detected automatically`}
+            Size set automatically for this model
           </p>
         ) : (
           <p className="text-xs text-warning" data-testid="dimension-note">
