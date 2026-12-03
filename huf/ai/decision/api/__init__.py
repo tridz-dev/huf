@@ -16,11 +16,9 @@ Capabilities (PLAN.md §3.17):
                        publish policy versions, see disabled/all Decision Models and their
                        deployments.
 
-PR 9 hardens external-API auth: per-``Decision Policy`` ``allow_api_access`` opt-in and a
-``@rate_limit`` decorator on ``run_decision`` (pattern at ``agent/integration.py:1153``,
-PLAN.md §3.12). Neither is implemented here -- ``run_decision`` below is left as a plain
-``@frappe.whitelist()`` (HUF's normal session/API-key auth applies, D17) with a NOTE(PR 9
-hook) marking exactly where the opt-in check and the rate-limit decorator belong.
+External API hardening: ``run_decision`` honours the ``decision_runtime_enabled`` kill
+switch for external callers, requires the per-``Decision Policy`` ``allow_api_access``
+opt-in, refuses ad-hoc definitions, and is rate limited (PLAN.md §3.12).
 """
 
 from huf.ai.decision.api.common import _is_admin, _json_arg, require_capability  # noqa: F401

@@ -19,7 +19,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 
 from huf.ai.decision import api
-from huf.ai.tests.factories import make_user
+from huf.testing.factories import make_user
 
 
 def _make_user_unthrottled(*args, **kwargs):
