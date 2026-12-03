@@ -1,6 +1,7 @@
 # Copyright (c) 2025, Tridz Technologies Pvt Ltd
 # For license information, please see license.txt
 
+import frappe
 from frappe.model.document import Document
 
 
