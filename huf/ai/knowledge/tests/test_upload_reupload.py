@@ -15,7 +15,7 @@ from huf.ai.knowledge.bulk_materialize import materialize
 
 from huf.ai.knowledge.ingestion import upload_identity
 from huf.ai.knowledge.indexer import _build_backend_config
-from huf.ai.knowledge.sources.scanners import ScanContext, load_limits, scan_upload
+from huf.ai.knowledge.sources.scanners import ScanContext, load_limits, scan_file_doc, scan_upload
 
 
 def _sha(text):
@@ -177,6 +177,28 @@ class TestUploadReupload(unittest.TestCase):
 		(updated,) = self._inputs()
 		self.assertEqual(updated.name, row.name)
 		self.assertEqual(updated.external_checksum, _sha(replacement))
+		self.assertFalse(self._backend().search("old"))
+
+
+	def test_long_client_name_is_reused_by_file_only_scan(self):
+		# The live site's File.file_name field is limited to 140 characters.
+		# Exercise the scanner with a long stored name while using real file bytes.
+		filename = self.name.ljust(241, "x") + ".txt"
+		original = self._file(f"old content {self.name}", self.filename)
+		ctx = ScanContext(self.ing.name, self.name, load_limits(frappe.conf))
+		scan_file_doc(ctx, original, client_filename=filename)
+		materialize(self.ing.name, ctx.entries)
+		(row,) = self._inputs()
+		self._index(row.name, "old content")
+		content = f"new content {self.name}"
+		replacement = self._file(content, self.filename)
+		replacement.file_name = filename
+		ctx = ScanContext(self.ing.name, self.name, load_limits(frappe.conf))
+		scan_file_doc(ctx, replacement)
+		materialize(self.ing.name, ctx.entries)
+		(updated,) = self._inputs()
+		self.assertEqual(updated.name, row.name)
+		self.assertEqual(updated.external_checksum, _sha(content))
 		self.assertFalse(self._backend().search("old"))
 
 
