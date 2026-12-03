@@ -33,7 +33,7 @@ def resume_after_auth_success(runtime_name: str) -> list[str]:
 	    (see `_drain_run` in agent_integration.py) — resuming re-executes the
 	    CLI call for that existing turn, it does not re-persist the prompt.
 	  - The conversation's normal queue drainer is woken via
-	    `huf.ai.agent_integration._enqueue_drain`, the exact mechanism
+	    `huf.ai.agent.integration._enqueue_drain`, the exact mechanism
 	    `_run_queued_agent`/`_execute_agent_run` already use to pick up
 	    `Queued` runs — reused here rather than reimplemented.
 
@@ -56,7 +56,7 @@ def resume_after_auth_success(runtime_name: str) -> list[str]:
 	# imports huf.ai.subscription.executor (and transitively this module could
 	# be imported from there too) — same pattern already used by
 	# executor.py::_park_for_auth for `_conversation_lock_key`.
-	from huf.ai.agent_integration import _enqueue_drain
+	from huf.ai.agent.integration import _enqueue_drain
 
 	run_names = auth_service.resolve_parked_runs_for_runtime(runtime_name)
 	if not run_names:

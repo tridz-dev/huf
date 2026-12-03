@@ -386,10 +386,10 @@ class TestNoPasswordFieldAccepted(unittest.TestCase):
 		)
 
 	def test_subscription_api_checked_if_landed_else_noted(self):
-		api_path = Path(__file__).resolve().parents[2] / "subscription_api.py"
+		api_path = Path(__file__).resolve().parents[2] / "subscription" / "api.py"
 		if not api_path.exists():
 			self.skipTest(
-				"huf/ai/subscription_api.py has not landed yet (T-10-api still in "
+				"huf/ai/subscription/api.py has not landed yet (T-10-api still in "
 				"progress) -- recommend re-running this test file once it lands."
 			)
 		text = api_path.read_text()

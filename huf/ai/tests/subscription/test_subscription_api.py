@@ -3,7 +3,7 @@
 
 """
 Layer A (no bench / no live Frappe site) unit tests for T-10-api:
-`huf.ai.subscription_api`.
+`huf.ai.subscription.api`.
 
 Covers:
   - permission gating (unauthorized user rejected before any adapter call)
@@ -26,7 +26,7 @@ from unittest import mock
 
 import frappe
 
-from huf.ai import subscription_api
+from huf.ai.subscription import api as subscription_api, api_probe
 from huf.ai.subscription.errors import SubscriptionAuthError, SubscriptionErrorCode
 from huf.ai.subscription.types import AuthChallenge, AuthStatus
 
@@ -89,13 +89,13 @@ class TestPermissionGating(_PermissionTestBase):
 	def test_test_subscription_runtime_connection_rejects_unauthorized_user(self):
 		with mock.patch.object(subscription_api, "_build_adapter") as mock_build_adapter:
 			with self.assertRaises(frappe.ValidationError):
-				subscription_api.test_subscription_runtime_connection("RUNTIME-1")
+				api_probe.test_subscription_runtime_connection("RUNTIME-1")
 		mock_build_adapter.assert_not_called()
 
 	def test_refresh_probe_rejects_unauthorized_user(self):
 		with mock.patch.object(subscription_api, "_build_adapter") as mock_build_adapter:
 			with self.assertRaises(frappe.ValidationError):
-				subscription_api.refresh_subscription_runtime_probe("RUNTIME-1")
+				api_probe.refresh_subscription_runtime_probe("RUNTIME-1")
 		mock_build_adapter.assert_not_called()
 
 	def test_begin_subscription_auth_rejects_unauthorized_user(self):
@@ -154,7 +154,7 @@ class TestPermissionGating(_PermissionTestBase):
 			mock.patch.object(frappe, "get_doc", return_value=runtime), \
 			mock.patch.object(subscription_api, "_build_adapter") as mock_build_adapter:
 			with self.assertRaises(frappe.ValidationError):
-				subscription_api.test_subscription_runtime_connection("RUNTIME-1")
+				api_probe.test_subscription_runtime_connection("RUNTIME-1")
 		mock_build_adapter.assert_not_called()
 
 
@@ -373,7 +373,7 @@ class TestNoPasswordFields(unittest.TestCase):
 			"reauthenticate_subscription_runtime",
 			"logout_subscription_runtime",
 		):
-			func = getattr(subscription_api, name)
+			func = getattr(api_probe if name.endswith(("_connection", "_probe")) else subscription_api, name)
 			params = inspect.signature(func).parameters
 			for pname in params:
 				self.assertNotIn("password", pname.lower())

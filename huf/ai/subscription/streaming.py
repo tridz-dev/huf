@@ -78,7 +78,7 @@ def map_turn_result_to_realtime_events(
 	Map a completed SubscriptionTurnResult into a sequence of realtime lifecycle events.
 
 	This function produces a deterministic sequence of events in the same shape as HUF's
-	existing `_emit_run_lifecycle_event` function (huf/ai/agent_integration.py:535-560).
+	existing `_emit_run_lifecycle_event` function (huf/ai/agent/integration.py:535-560).
 
 	Events are buffered (not streamed incrementally): the full turn result arrives at once,
 	and we emit:

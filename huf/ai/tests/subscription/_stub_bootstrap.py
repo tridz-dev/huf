@@ -1,4 +1,4 @@
-"""Shared stub bootstrap for tests that need to import `huf.ai.agent_integration`
+"""Shared stub bootstrap for tests that need to import `huf.ai.agent.integration`
 or `huf.ai.run` without a live Frappe bench / litellm / openai-agents install.
 
 This sandbox has none of those packages available, and the existing

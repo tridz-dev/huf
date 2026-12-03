@@ -21,7 +21,7 @@ vi.mock('@/services/providerApi', async () => {
   };
 });
 
-vi.mock('@/services/subscriptionRuntimeApi', () => ({
+vi.mock('@/services/subscription/runtimeApi', () => ({
   testSubscriptionRuntimeConnection: vi.fn(),
 }));
 
@@ -40,6 +40,7 @@ vi.mock('@/lib/frappe-sdk', () => ({
 }));
 
 import { AiProvidersPage } from './AiProvidersPage';
+import { AiProvidersProvider } from '@/contexts/AiProvidersContext';
 
 // jsdom doesn't implement pointer capture / scrollIntoView, which Radix's
 // Select popper relies on — polyfill just enough for user-event clicks to
@@ -61,7 +62,9 @@ describe('AiProvidersPage — Subscription CLI provider mode', () => {
 
     render(
       <BrowserRouter>
-        <AiProvidersPage addProviderKey={1} />
+        <AiProvidersProvider onAddProvider={() => {}}>
+          <AiProvidersPage addProviderKey={1} />
+        </AiProvidersProvider>
       </BrowserRouter>,
     );
 

@@ -19,6 +19,8 @@ export type MessageType = {
    * `'Waiting Authentication'` — the auth-challenge API is keyed by runtime
    * name, so `SubscriptionAuthCard` needs this to resume/poll/cancel. */
   runtimeName?: string;
+  /** Stop was pressed and the server has not yet reported the run as ended. */
+  stopping?: boolean;
   error?: string;
   sttModel?: string;
   status?: string;

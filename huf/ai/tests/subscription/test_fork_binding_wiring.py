@@ -99,7 +99,7 @@ class TestForkBindingWiring(unittest.TestCase):
 			mock.patch.object(frappe, "has_permission", return_value=True), \
 			mock.patch.object(frappe, "get_all", return_value=[]), \
 			mock.patch.object(conversation_fork, "_can_fork", return_value=True), \
-			mock.patch("huf.ai.agent_access.assert_agent_access", create=True), \
+			mock.patch("huf.ai.agent.access.assert_agent_access"), \
 			mock.patch.object(conversation_fork, "_update_total_messages"):
 
 			result = conversation_fork.fork_conversation_impl(

@@ -22,7 +22,7 @@ from huf.ai.subscription.transports.base import (
 	StagedFile,
 	TransportProbe,
 )
-from huf.ai.tools.ssh_connection_primitive import (
+from huf.ai.tools.execution.ssh_primitive import (
 	DEFAULT_CONNECTION_TIMEOUT_S,
 	DEFAULT_EXECUTION_TIMEOUT_S,
 	DEFAULT_IDLE_TIMEOUT_S,

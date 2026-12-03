@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Component tests for ChatMessage (see docs/testing/CURRENT_STATE.md §6 for
+// Component tests for ChatMessage (see the CURRENT_STATE audit (archived in the workspace) §6 for
 // the behavioral contracts these pin down) plus a render-list duplicate-id
 // test against ChatMessageList's rendering path. Follows the jsdom +
 // Testing Library pattern established in components/ui/badge.test.tsx.
@@ -47,7 +47,7 @@ vi.mock('sonner', () => ({
 // (the duplicate-id test below).
 vi.mock('@/lib/frappe-sdk', () => ({
 	call: { post: vi.fn(), get: vi.fn() },
-	db: { getDoc: vi.fn(), getDocList: vi.fn().mockResolvedValue([]) },
+	db: { getDoc: vi.fn().mockResolvedValue({}), getDocList: vi.fn().mockResolvedValue([]) },
 	auth: { getLoggedInUser: vi.fn() },
 	frappe: {},
 }));
@@ -55,7 +55,7 @@ vi.mock('@/lib/frappe-sdk', () => ({
 // `SubscriptionAuthCard` (rendered for `runStatus === 'Waiting Authentication'`)
 // calls `beginSubscriptionAuth` on mount to fetch the challenge — mock it so
 // the C3-wiring test below doesn't hit the real Frappe backend.
-vi.mock('@/services/subscriptionRuntimeApi', () => ({
+vi.mock('@/services/subscription/runtimeApi', () => ({
 	beginSubscriptionAuth: vi.fn().mockResolvedValue({
 		name: 'CHALLENGE-1',
 		mode: 'device_code',
@@ -157,6 +157,45 @@ describe('ChatMessage — tool-call rendering', () => {
 		await user.click(screen.getByText('search_knowledge_base'));
 
 		expect(screen.getByText(/query: "refund policy"/)).toBeInTheDocument();
+	});
+});
+
+describe('ChatMessage — live answer after tool calls', () => {
+	const tool = {
+		tool_call_id: 'call-1',
+		name: 'knowledge_search_tool',
+		description: 'knowledge_search_tool',
+		status: 'output-available' as const,
+		parameters: { query: 'refunds' },
+		result: '{}',
+		error: undefined,
+	};
+
+	it('shows the final answer under the tool row when a live run merged both into one message', () => {
+		renderMessage(
+			baseMessage({
+				key: 'AR-0010',
+				from: 'assistant',
+				runStatus: 'Success',
+				versions: [{ id: 'v-10', content: 'Refunds take 5 to 10 business days.' }],
+				tools: [tool],
+			})
+		);
+		expect(screen.getByText('knowledge_search_tool')).toBeInTheDocument();
+		expect(screen.getByText(/Refunds take 5 to 10 business days/)).toBeInTheDocument();
+	});
+
+	it('does not print the narrative of a persisted Tool Result row', () => {
+		renderMessage(
+			baseMessage({
+				key: 'AR-0011',
+				from: 'assistant',
+				kind: 'Tool Result',
+				versions: [{ id: 'v-11', content: 'Requesting Tool: knowledge_search_tool' }],
+				tools: [tool],
+			})
+		);
+		expect(screen.queryByText(/Requesting Tool/)).toBeNull();
 	});
 });
 
@@ -335,7 +374,7 @@ describe('ChatMessage — lifecycle run-status states render distinguishably', (
 });
 
 describe('ChatMessage list rendering — duplicate message ids are NOT deduplicated', () => {
-	// This documents actual current behavior (per docs/testing/CURRENT_STATE.md
+	// This documents actual current behavior (per the CURRENT_STATE audit (archived in the workspace)
 	// §6): nothing in the render path keys/dedupes by id before mapping to
 	// JSX. If a hypothetical persistence bug produced two Agent Messages with
 	// the same id in the messages array, React would render two separate DOM

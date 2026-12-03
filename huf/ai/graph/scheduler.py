@@ -18,7 +18,7 @@ draws a hard line:
   walking a branch's own :class:`~huf.ai.graph.executor.GraphExecutor` over a *private copy*
   of the run's :class:`~huf.ai.graph.executor.GraphContext`, and calling the injected
   ``tool_invoker`` (which, in the frappe-facing caller, still ends up inside
-  ``huf.ai.tool_invocation.invoke_tool_sync`` -- see the caveat in
+  ``huf.ai.tools.invocation.invoke_tool_sync`` -- see the caveat in
   ``huf/ai/graph/procedure_runtime.py``'s module docstring: this scheduler does not change
   T-23's existing rule that ``execute_procedure`` itself never imports ``frappe``. A caller
   that wires a real, frappe-backed ``tool_invoker`` into concurrent branches is taking on
@@ -84,7 +84,7 @@ BOUNDS ENFORCED HERE (all fail closed -- I7)
   ``tool_id`` (created lazily under a lock), acquired around every ``tool.call`` invocation
   regardless of whether it runs on the main thread or a worker thread, capped at
   ``contract.limits.max_tool_concurrency``.
-* Per-connector limits: this codebase's tool metadata (``huf/ai/tool_invocation.py``,
+* Per-connector limits: this codebase's tool metadata (``huf/ai/tools/invocation.py``,
   ``huf/ai/graph/permissions.py``) has no connector/API identifier distinct from
   ``tool_id`` as of T-30 -- there is no ``connector_id`` or similar field on a Tool
   Function/registered tool. Per-tool concurrency above is therefore also this
@@ -118,6 +118,13 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from typing import Any
 
+from huf.ai.graph.parallel.helpers import (
+	ON_ERROR_FAIL,
+	ParallelPolicy,
+	effective_workers,
+	should_stop,
+)
+
 DEFAULT_BRANCH_TIMEOUT_S = 30.0
 DEFAULT_MAX_GRAPH_CONCURRENCY = 8
 DEFAULT_MAX_TOOL_CONCURRENCY = 4
@@ -147,6 +154,8 @@ class BranchResult:
 	data_diff: dict = field(default_factory=dict)
 	error: str | None = None
 	timed_out: bool = False
+	skipped: bool = False
+	"""True when the branch was not needed (join already satisfied); never a failure."""
 
 
 def _semaphore_bound_call(sem: threading.Semaphore | None, fn: Callable[[], Any]) -> Any:
@@ -165,6 +174,7 @@ def run_parallel_branches(
 	max_parallel_calls: int,
 	graph_semaphore: threading.Semaphore | None = None,
 	timeout_s: float = DEFAULT_BRANCH_TIMEOUT_S,
+	policy: ParallelPolicy | None = None,
 ) -> list[BranchResult]:
 	"""Run ``branches`` (each a zero-arg callable that returns a :class:`BranchResult`)
 	concurrently, bounded by ``max_parallel_calls`` and, if given, a shared graph-wide
@@ -173,7 +183,13 @@ def run_parallel_branches(
 
 	Raises :class:`ParallelLimitExceeded` immediately, before starting any branch, if
 	``len(branches) > max_parallel_calls`` -- a deliberate breach is rejected, not queued.
+
+	``policy`` (default: ``join=all``, ``on_branch_error=fail``, ``max_concurrency=None``) selects the join
+	policy; see :mod:`huf.ai.graph.parallel.helpers`. The default reproduces the original behaviour exactly.
+	Like everything in this module it runs only frappe-free code on worker threads; the orchestrating
+	thread is the only one allowed to touch ``frappe.db``.
 	"""
+	policy = policy or ParallelPolicy()
 	count = len(branches)
 	if count == 0:
 		return []
@@ -189,14 +205,16 @@ def run_parallel_branches(
 		return _semaphore_bound_call(graph_semaphore, _call)
 
 	results: list[BranchResult | None] = [None] * count
-	with ThreadPoolExecutor(max_workers=count) as pool:
+	with ThreadPoolExecutor(max_workers=effective_workers(count, policy.max_concurrency)) as pool:
 		futures: dict[Future, int] = {}
 		for index, branch_fn in enumerate(branches):
 			future = pool.submit(_run_one, index, branch_fn)
 			futures[future] = index
 
 		pending = set(futures)
-		failed = False
+		ok_count = 0
+		failed_count = 0
+		stopped = False
 		while pending:
 			done, pending = wait(pending, timeout=timeout_s, return_when=FIRST_COMPLETED)
 			if not done:
@@ -206,7 +224,9 @@ def run_parallel_branches(
 				for future in list(pending):
 					index = futures[future]
 					future.cancel()
-					results[index] = BranchResult(index=index, ok=False, timed_out=True, error="branch timed out")
+					results[index] = BranchResult(
+						index=index, ok=False, timed_out=True, error="branch timed out"
+					)
 				pending = set()
 				break
 			for future in done:
@@ -216,10 +236,13 @@ def run_parallel_branches(
 				except Exception as exc:  # noqa: BLE001 -- a worker crash fails its branch, not the process
 					result = BranchResult(index=index, ok=False, error=str(exc))
 				results[index] = result
-				if not result.ok:
-					failed = True
-			if failed:
-				# join="all" + fail-closed: cancel every branch that has not started yet.
+				if result.ok:
+					ok_count += 1
+				else:
+					failed_count += 1
+			if should_stop(policy, count, ok_count, failed_count):
+				stopped = True
+				# Outcome decided (fail-closed failure or join satisfied): cancel every branch not started yet.
 				# Branches already running cannot be interrupted (see module docstring);
 				# their eventual results are simply never read below.
 				for future in list(pending):
@@ -231,6 +254,13 @@ def run_parallel_branches(
 	# leaving a hole.
 	for index in range(count):
 		if results[index] is None:
-			results[index] = BranchResult(index=index, ok=False, error="branch cancelled (sibling branch failed)")
+			if stopped and not (failed_count and policy.on_branch_error == ON_ERROR_FAIL):
+				results[index] = BranchResult(
+					index=index, ok=False, skipped=True, error="branch skipped (join already satisfied)"
+				)
+			else:
+				results[index] = BranchResult(
+					index=index, ok=False, error="branch cancelled (sibling branch failed)"
+				)
 
 	return results  # type: ignore[return-value]
