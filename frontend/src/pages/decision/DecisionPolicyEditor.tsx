@@ -5,11 +5,10 @@ import { AlertTriangle, ExternalLink, Loader2 } from 'lucide-react';
 import { PageFrame } from '@/layouts/PageFrame';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
-import { HelperText } from '@/components/ui/helper-text';
+import { HelperText } from '@/components/decision/HelperText';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
@@ -22,12 +21,10 @@ import {
 import { db } from '@/lib/frappe-sdk';
 import { doctype } from '@/data/doctypes';
 import { handleFrappeError } from '@/lib/frappe-error';
-import { formatTimeAgo } from '@/utils/time';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import {
   QuestionBuilder,
   newPolicyDefinition,
-  FALLBACK_ACTIONS,
   type PolicyDefinition,
 } from '@/components/decision/QuestionBuilder';
 import { RuntimeDisabledBanner } from '@/components/decision/RuntimeDisabledBanner';
@@ -36,46 +33,15 @@ import {
   validatePolicyDefinition,
   publishPolicyVersion,
   type DecisionModel,
-} from '@/services/decisionApi';
+} from '@/services/decision/decisionApi';
 
 export { DecisionPolicyEditor };
 export default DecisionPolicyEditor;
 
-const PURPOSE_OPTIONS = [
-  'Generic',
-  'Flow Routing',
-  'Model Routing',
-  'Agent Routing',
-  'Tool Selection',
-  'Skill Selection',
-  'Procedure Selection',
-  'RAG Filtering',
-  'Context Relevance',
-  'Input Guardrail',
-  'Output Guardrail',
-  'Output Verification',
-];
+import { PURPOSE_OPTIONS, type DecisionPolicyDoc, type PolicyVersionRow } from '@/components/decision/policy/policyEditorTypes';
+import { PolicySidePanels } from '@/components/decision/policy/PolicySidePanels';
+import { NewPolicyForm } from '@/components/decision/policy/NewPolicyForm';
 
-interface DecisionPolicyDoc {
-  name: string;
-  policy_name?: string;
-  purpose?: string;
-  default_model?: string;
-  description?: string;
-  enabled?: 0 | 1;
-  current_version?: string;
-  definition_json?: string;
-  fingerprint?: string;
-  allow_api_access?: 0 | 1;
-  max_candidates?: number;
-}
-
-interface PolicyVersionRow {
-  name: string;
-  version_number: number;
-  status: 'Draft' | 'Published' | 'Retired';
-  published_at?: string;
-}
 
 function emptyDefinition(policyId: string): PolicyDefinition {
   return { policy_id: policyId, questions: [], state_bindings: [] };
@@ -295,124 +261,25 @@ function DecisionPolicyEditor() {
     return (
       <PageFrame title="New policy">
         <RuntimeDisabledBanner />
-        <div className="max-w-xl space-y-5">
-          {(templatesLoading || templates.length > 0) && (
-            <div className="rounded-lg border border-line bg-panel p-4 space-y-2">
-              <Label size="eyebrow">Start from a template</Label>
-              <HelperText>
-                Copy the purpose, model, description and questions from a seeded example policy,
-                then adjust it. Optional — leave unselected to start blank.
-              </HelperText>
-              {templatesLoading ? (
-                <div className="flex items-center gap-2 text-xs text-steel">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading templates...
-                </div>
-              ) : (
-                <div className="flex flex-wrap gap-2 pt-1">
-                  {templates.map((t) => (
-                    <Button
-                      key={t.name}
-                      type="button"
-                      variant={selectedTemplate === t.name ? 'default' : 'outline'}
-                      size="sm"
-                      onClick={() => applyTemplate(t)}
-                      disabled={!canAuthor}
-                    >
-                      {t.policy_name || t.name}
-                    </Button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          <div>
-            <Label htmlFor="policy-name">Policy name</Label>
-            <Input
-              id="policy-name"
-              value={newPolicyName}
-              onChange={(e) => setNewPolicyName(e.target.value)}
-              placeholder="e.g. Support Urgency"
-              className="mt-1.5"
-              disabled={!canAuthor}
-            />
-            <HelperText className="mt-1.5">
-              Shown wherever this policy can be picked — flows, agent bindings, automations.
-            </HelperText>
-          </div>
-
-          <div>
-            <Label htmlFor="policy-purpose">Purpose</Label>
-            <Select value={newPurpose} onValueChange={setNewPurpose} disabled={!canAuthor}>
-              <SelectTrigger id="policy-purpose" className="mt-1.5">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {PURPOSE_OPTIONS.map((p) => (
-                  <SelectItem key={p} value={p}>
-                    {p}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <HelperText className="mt-1.5">
-              What kind of decision this policy is used for — helps surfaces suggest the right
-              policy when binding one.
-            </HelperText>
-          </div>
-
-          <div>
-            <Label htmlFor="policy-model">Default model</Label>
-            <Select value={newModel} onValueChange={setNewModel} disabled={!canAuthor}>
-              <SelectTrigger id="policy-model" className="mt-1.5">
-                <SelectValue placeholder="e.g. Jev 1.13" />
-              </SelectTrigger>
-              <SelectContent>
-                {models.map((m) => (
-                  <SelectItem key={m.name} value={m.name}>
-                    {m.display_name || m.model_name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <HelperText className="mt-1.5">
-              The decision model this policy asks by default. Can be changed later; bindings can
-              also pin a different one.
-            </HelperText>
-          </div>
-
-          <div>
-            <Label htmlFor="policy-description">Description</Label>
-            <Textarea
-              id="policy-description"
-              value={newDescription}
-              onChange={(e) => setNewDescription(e.target.value)}
-              rows={3}
-              placeholder="e.g. Flags support tickets that need urgent attention."
-              className="mt-1.5"
-              disabled={!canAuthor}
-            />
-          </div>
-
-          <div className="flex gap-2 pt-2">
-            <Button variant="outline" onClick={() => navigate('/decisions')} disabled={saving}>
-              Cancel
-            </Button>
-            <Button onClick={handleCreate} disabled={!canAuthor || saving}>
-              {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Create policy
-            </Button>
-          </div>
-          {!canAuthor && (
-            <Alert variant="warning">
-              <AlertTriangle className="h-4 w-4" />
-              <AlertDescription>
-                You need the "Author decision policies" capability to create a policy. Ask a
-                Decision Runtime admin to grant it.
-              </AlertDescription>
-            </Alert>
-          )}
-        </div>
+        <NewPolicyForm
+          canAuthor={canAuthor}
+          saving={saving}
+          models={models}
+          templates={templates}
+          templatesLoading={templatesLoading}
+          selectedTemplate={selectedTemplate}
+          onApplyTemplate={applyTemplate}
+          name={newPolicyName}
+          onNameChange={setNewPolicyName}
+          purpose={newPurpose}
+          onPurposeChange={setNewPurpose}
+          model={newModel}
+          onModelChange={setNewModel}
+          description={newDescription}
+          onDescriptionChange={setNewDescription}
+          onCreate={handleCreate}
+          onCancel={() => navigate('/decisions')}
+        />
       </PageFrame>
     );
   }
@@ -598,60 +465,7 @@ function DecisionPolicyEditor() {
         </div>
 
         {/* Consequence column */}
-        <aside className="min-w-0 self-start xl:sticky xl:top-16 space-y-4">
-          <div className="rounded-lg border border-line bg-panel p-4 space-y-2">
-            <h3 className="font-mono text-eyebrow uppercase text-steel">Preview</h3>
-            <p className="text-sm text-ink">
-              {definition.questions.length} question{definition.questions.length === 1 ? '' : 's'}
-            </p>
-            {definition.questions.length > 0 && (
-              <ul className="text-xs text-steel space-y-1">
-                {definition.questions.map((q, i) => (
-                  <li key={i} className="truncate">
-                    <span className="font-mono">{q.kind}</span> — {q.id || `question ${i + 1}`}
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="pt-2 border-t border-line text-xs text-steel space-y-1">
-              <div>
-                If the model fails:{' '}
-                <span className="text-ink">
-                  {FALLBACK_ACTIONS.find((a) => a.value === definition.fallback_action)?.label ||
-                    definition.fallback_action ||
-                    'Not set'}
-                </span>
-              </div>
-              <div>
-                Minimum confidence:{' '}
-                <span className="text-ink">{definition.minimum_confidence ?? 'Off'}</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-line bg-panel p-4 space-y-2">
-            <h3 className="font-mono text-eyebrow uppercase text-steel">Versions</h3>
-            {versions.length === 0 ? (
-              <p className="text-xs text-steel">
-                Not published yet. Save a draft, then Publish to create v1.
-              </p>
-            ) : (
-              <ul className="text-xs space-y-1.5">
-                {versions.map((v) => (
-                  <li key={v.name} className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-ink">v{v.version_number}</span>
-                    <Badge variant={v.status === 'Published' ? 'success' : v.status === 'Retired' ? 'secondary' : 'outline'} size="sm">
-                      {v.status}
-                    </Badge>
-                    <span className="text-steel-soft truncate">
-                      {v.published_at ? formatTimeAgo(v.published_at) : '—'}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </aside>
+        <PolicySidePanels definition={definition} versions={versions} />
       </div>
     </PageFrame>
   );

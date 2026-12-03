@@ -9,14 +9,13 @@ import json
 
 import frappe
 
-from huf.ai.tool_registry import PermissionAwareToolRegistry
+from huf.ai.tools.registry import PermissionAwareToolRegistry
 from huf.ai.conversation_data_tools import _load_state
 from huf.ai.graph.procedure_binding import (
     get_bound_procedures_for_agent,
     _tool_name_for as _procedure_tool_name,
 )
-from huf.ai.decision.agent_surfaces import build_surface_state, decide_for_surface
-from huf.ai.decision.types import DecisionOrigin, Option, CandidateSource
+from huf.ai.decision.agent_surfaces.tool_selection import _apply_tool_search_decision, _apply_tool_selection_decision
 
 logger = frappe.logger("huf")
 
@@ -24,6 +23,8 @@ logger = frappe.logger("huf")
 # are not mixed into a "service"/provider_app group, they get their own named group so
 # the model can tell "run one of these procedures" apart from "call this atomic tool."
 PROCEDURE_GROUP_NAME = "Procedures"
+# Flows bound as tools (T05-PR6) get their own group for the same reason.
+FLOW_GROUP_NAME = "Flows"
 
 
 def _resolve_agent_doc(kwargs):
@@ -64,6 +65,21 @@ def _bound_procedures(agent):
     return get_bound_procedures_for_agent(agent_name)
 
 
+def _bound_flows(agent):
+    """Re-resolve the agent's bound, still-exposed, still-eligible flows at read time."""
+    try:
+        from huf.ai.flow.tool_exposure.flow_binding import get_bound_flows_for_agent
+
+        return get_bound_flows_for_agent(getattr(agent, "name", None))
+    except Exception as e:  # noqa: BLE001 - flow discovery never breaks tool discovery
+        logger.debug(f"lazy discovery: flow tools unavailable: {e!s}")
+        return []
+
+
+def _flow_description(bound) -> str:
+    return f"{bound.description} (Flow tool, binding {bound.binding_name})."
+
+
 def _procedure_description(bound) -> str:
     return (
         f"Run the '{bound.procedure_name}' procedure (deterministic, read-only). "
@@ -86,135 +102,6 @@ def _procedure_group_entry(agent):
         "tool_count": len(bound_procedures),
         "summary": summary,
     }
-
-
-def _build_origin(kwargs: dict) -> DecisionOrigin:
-    """Build a DecisionOrigin for Tool Selection from the run context in kwargs.
-
-    Expects agent_run_id and conversation_id from the huf run context (PLAN.md §3.6).
-    """
-    return DecisionOrigin(
-        origin_type="Agent Run",
-        agent_run=kwargs.get("agent_run_id"),
-        conversation=kwargs.get("conversation_id"),
-        owner_user=frappe.session.user,
-    )
-
-
-def _apply_tool_selection_decision(agent, result: list, kwargs: dict) -> list | None:
-    """Apply Tool Selection decision binding if present: reorder/narrow groups or append hint.
-
-    Returns a modified result list (Enforce mode), a result list with hint appended (Advise),
-    or None (Off/Shadow/error) to keep the original result unchanged.
-    """
-    if not result:
-        return None
-
-    # Build Option objects for each group (the group id is the "service" field)
-    candidates = tuple(Option(entry["service"], entry.get("summary", "")) for entry in result)
-    if not candidates:
-        return None
-
-    origin = _build_origin(kwargs)
-    # T4.13: conversation_id/agent_run_id/request_text (the current user turn) from the run
-    # context, plus this handler's own "query" key -- list_tool_groups has none.
-    state = build_surface_state(kwargs, extra={"query": None})
-
-    decision = decide_for_surface(
-        agent,
-        "Tool Selection",
-        candidates,
-        state,
-        origin,
-        candidate_source=CandidateSource.PERMISSION_FILTERED_TOOLS,
-        candidate_resolver_id="tools.eligibility",
-        top_n=None,  # No limit unless the binding specifies one
-        hint_kind="tools",
-    )
-
-    if decision is None:
-        return None
-
-    if decision.hint:
-        # Advise mode: append hint to the result
-        result_copy = result.copy()
-        result_copy.append({
-            "service": "_decision_hint",
-            "tool_count": 0,
-            "summary": decision.hint,
-        })
-        return result_copy
-
-    if decision.selected_ids:
-        # Enforce mode: filter and reorder by selected_ids
-        selected_set = set(decision.selected_ids)
-        # Keep only entries whose service is in selected_ids, in the order of selected_ids
-        result_by_service = {entry["service"]: entry for entry in result}
-        reordered = []
-        for service_id in decision.selected_ids:
-            if service_id in result_by_service:
-                reordered.append(result_by_service[service_id])
-        return reordered if reordered else None
-
-    return None
-
-
-def _apply_tool_search_decision(agent, matches: list, kwargs: dict) -> list | None:
-    """Apply Tool Selection decision binding if present: reorder/narrow tools or append hint.
-
-    Returns a modified matches list (Enforce mode), a matches list with hint appended (Advise),
-    or None (Off/Shadow/error) to keep the original matches unchanged.
-    """
-    if not matches:
-        return None
-
-    # Build Option objects for each tool match (the tool id is the "tool_name" field)
-    candidates = tuple(Option(match["tool_name"], match.get("description", "")) for match in matches)
-    if not candidates:
-        return None
-
-    origin = _build_origin(kwargs)
-    # T4.13: conversation_id/agent_run_id/request_text (the current user turn) from the run
-    # context, plus this handler's own "query" key.
-    state = build_surface_state(kwargs, extra={"query": kwargs.get("query", "")})
-
-    decision = decide_for_surface(
-        agent,
-        "Tool Selection",
-        candidates,
-        state,
-        origin,
-        candidate_source=CandidateSource.PERMISSION_FILTERED_TOOLS,
-        candidate_resolver_id="tools.eligibility",
-        top_n=None,  # No limit unless the binding specifies one
-        hint_kind="tools",
-    )
-
-    if decision is None:
-        return None
-
-    if decision.hint:
-        # Advise mode: append hint to the matches
-        matches_copy = matches.copy()
-        matches_copy.append({
-            "tool_name": "_decision_hint",
-            "service": "_decision",
-            "description": decision.hint,
-        })
-        return matches_copy
-
-    if decision.selected_ids:
-        # Enforce mode: filter and reorder by selected_ids
-        selected_set = set(decision.selected_ids)
-        # Keep only matches whose tool_name is in selected_ids, in the order of selected_ids
-        matches_by_name = {match["tool_name"]: match for match in matches}
-        reordered = []
-        for tool_name in decision.selected_ids:
-            if tool_name in matches_by_name:
-                reordered.append(matches_by_name[tool_name])
-        return reordered if reordered else None
-
-    return None
 
 
 def handle_list_tool_groups(**kwargs):
@@ -261,6 +148,14 @@ def handle_list_tool_groups(**kwargs):
     procedure_entry = _procedure_group_entry(agent)
     if procedure_entry:
         result.append(procedure_entry)
+
+    bound_flows = _bound_flows(agent)
+    if bound_flows:
+        result.append({
+            "service": FLOW_GROUP_NAME,
+            "tool_count": len(bound_flows),
+            "summary": _flow_description(bound_flows[0]),
+        })
 
     # Tool Selection decision binding (T4.02, PLAN.md §3.6)
     decision = _apply_tool_selection_decision(agent, result, kwargs)
@@ -337,6 +232,19 @@ def handle_search_tools(query, limit=10, **kwargs):
                 "description": _procedure_description(bound),
             })
 
+    if len(matches) < limit:
+        query_lower = (query or "").lower()
+        for bound in _bound_flows(agent):
+            if len(matches) >= limit:
+                break
+            if query_lower and query_lower not in f"{bound.tool_name} {bound.flow} {bound.description}".lower():
+                continue
+            matches.append({
+                "tool_name": bound.tool_name,
+                "service": FLOW_GROUP_NAME,
+                "description": _flow_description(bound),
+            })
+
     matches = matches[:limit]
 
     # Tool Selection decision binding (T4.02, PLAN.md §3.6)
@@ -363,6 +271,12 @@ def handle_describe_tool_group(service, **kwargs):
         return json.dumps([
             {"tool_name": _procedure_tool_name(bound), "description": _procedure_description(bound)}
             for bound in _bound_procedures(agent)
+        ])
+
+    if service == FLOW_GROUP_NAME:
+        return json.dumps([
+            {"tool_name": bound.tool_name, "description": _flow_description(bound)}
+            for bound in _bound_flows(agent)
         ])
 
     allowed_tools = PermissionAwareToolRegistry.get_allowed_tools(agent, frappe.session.user)
@@ -433,10 +347,12 @@ def handle_load_tools(tool_names, **kwargs):
     # agent, not because it appeared in some earlier discovery response.
     procedure_by_name = {_procedure_tool_name(bound): bound for bound in _bound_procedures(agent)}
 
+    flow_by_name = {bound.tool_name: bound for bound in _bound_flows(agent)}
+
     accepted_names = []
     rejected_names = []
     for name in tool_names:
-        is_known = name in allowed_by_name or name in procedure_by_name
+        is_known = name in allowed_by_name or name in procedure_by_name or name in flow_by_name
         if is_known and name not in accepted_names:
             accepted_names.append(name)
         elif not is_known:
@@ -465,11 +381,18 @@ def handle_load_tools(tool_names, **kwargs):
                 "description": tool_doc.description or "",
                 "parameters": parameters,
             })
-        else:
+        elif name in procedure_by_name:
             bound = procedure_by_name[name]
             accepted.append({
                 "tool_name": name,
                 "description": _procedure_description(bound),
+                "parameters": bound.input_schema,
+            })
+        else:
+            bound = flow_by_name[name]
+            accepted.append({
+                "tool_name": name,
+                "description": _flow_description(bound),
                 "parameters": bound.input_schema,
             })
 

@@ -24,7 +24,7 @@ export function ProviderModelTabs() {
           end
           className={({ isActive }) =>
             cn(
-              'border-b-2 border-transparent px-4 pb-2 font-mono text-[11.5px] uppercase tracking-wide text-steel transition-colors hover:text-ink',
+              'border-b-2 border-transparent px-4 pb-2 font-mono text-meta uppercase tracking-wide text-steel transition-colors hover:text-ink',
               isActive && '-mb-px border-signal text-ink',
             )
           }

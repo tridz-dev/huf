@@ -11,7 +11,7 @@ from huf.ai.decision.runtime import DecisionRuntime
 from huf.ai.decision.types import CandidateSource, DecisionIdentity, DecisionPolicy, DecisionRequest, Option, Question, QuestionKind, StateBinding
 
 
-FIXTURES = Path(__file__).parents[4] / "docs" / "fixtures" / "decision-runtime" / "jev-systemone"
+FIXTURES = Path(__file__).parent / "fixtures" / "jev-systemone"
 
 # Backend no longer hardcodes provider/deployment identity in its constructor (that came from
 # a deployment spec via from_deployment in real use); tests supply an explicit fixture identity

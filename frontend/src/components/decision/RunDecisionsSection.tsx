@@ -3,8 +3,8 @@ import { Loader2, Info } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { listDecisionCalls } from '@/services/decisionApi';
-import type { DecisionCallListResponse } from '@/services/decisionApi';
+import { listDecisionCalls } from '@/services/decision/decisionApi';
+import type { DecisionCallListResponse } from '@/services/decision/decisionApi';
 import {
   Table,
   TableBody,
@@ -119,22 +119,22 @@ export function RunDecisionsSection({
             {/* Totals row */}
             <div className="grid grid-cols-4 gap-4 p-4 rounded-lg bg-paper-deep border border-line">
               <div>
-                <div className="text-[11px] text-steel uppercase tracking-widest font-mono">Calls</div>
-                <div className="text-[13px] font-[590] text-ink">{totals.callCount}</div>
+                <div className="text-meta text-steel uppercase tracking-widest font-mono">Calls</div>
+                <div className="text-ui-text font-[590] text-ink">{totals.callCount}</div>
               </div>
               <div>
-                <div className="text-[11px] text-steel uppercase tracking-widest font-mono">Input tokens</div>
-                <div className="text-[13px] font-mono tabular-nums text-ink">{totals.inputTokens.toLocaleString()}</div>
+                <div className="text-meta text-steel uppercase tracking-widest font-mono">Input tokens</div>
+                <div className="text-ui-text font-mono tabular-nums text-ink">{totals.inputTokens.toLocaleString()}</div>
               </div>
               <div>
-                <div className="text-[11px] text-steel uppercase tracking-widest font-mono">Output tokens</div>
-                <div className="text-[13px] font-mono tabular-nums text-ink">
+                <div className="text-meta text-steel uppercase tracking-widest font-mono">Output tokens</div>
+                <div className="text-ui-text font-mono tabular-nums text-ink">
                   {totals.outputTokens.toLocaleString()}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-steel uppercase tracking-widest font-mono">Cost</div>
-                <div className="text-[13px] font-mono tabular-nums text-ink">
+                <div className="text-meta text-steel uppercase tracking-widest font-mono">Cost</div>
+                <div className="text-ui-text font-mono tabular-nums text-ink">
                   ${totals.cost.toFixed(6)}
                 </div>
               </div>
@@ -145,16 +145,16 @@ export function RunDecisionsSection({
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="font-mono text-[10px] uppercase tracking-widest">Call ID</TableHead>
-                    <TableHead className="font-mono text-[10px] uppercase tracking-widest">Policy</TableHead>
-                    <TableHead className="font-mono text-[10px] uppercase tracking-widest">Model</TableHead>
-                    <TableHead className="text-right font-mono text-[10px] uppercase tracking-widest">
+                    <TableHead className="font-mono text-eyebrow uppercase tracking-widest">Call ID</TableHead>
+                    <TableHead className="font-mono text-eyebrow uppercase tracking-widest">Policy</TableHead>
+                    <TableHead className="font-mono text-eyebrow uppercase tracking-widest">Model</TableHead>
+                    <TableHead className="text-right font-mono text-eyebrow uppercase tracking-widest">
                       Input tokens
                     </TableHead>
-                    <TableHead className="text-right font-mono text-[10px] uppercase tracking-widest">
+                    <TableHead className="text-right font-mono text-eyebrow uppercase tracking-widest">
                       Output tokens
                     </TableHead>
-                    <TableHead className="text-right font-mono text-[10px] uppercase tracking-widest">Cost</TableHead>
+                    <TableHead className="text-right font-mono text-eyebrow uppercase tracking-widest">Cost</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -173,16 +173,16 @@ export function RunDecisionsSection({
                         className="h-10 cursor-pointer hover:bg-paper-deep"
                         onClick={() => navigate(`/executions/decisions/${callName}`)}
                       >
-                        <TableCell className="font-mono text-[12px] text-steel">{callName}</TableCell>
-                        <TableCell className="text-[13px] text-ink">{policy || 'N/A'}</TableCell>
-                        <TableCell className="font-mono text-[12px] text-steel">{decisionModel || 'N/A'}</TableCell>
-                        <TableCell className="text-right font-mono text-[12px] tabular-nums text-steel">
+                        <TableCell className="font-mono text-micro text-steel">{callName}</TableCell>
+                        <TableCell className="text-ui-text text-ink">{policy || 'N/A'}</TableCell>
+                        <TableCell className="font-mono text-micro text-steel">{decisionModel || 'N/A'}</TableCell>
+                        <TableCell className="text-right font-mono text-micro tabular-nums text-steel">
                           {inputTokens.toLocaleString()}
                         </TableCell>
-                        <TableCell className="text-right font-mono text-[12px] tabular-nums text-steel">
+                        <TableCell className="text-right font-mono text-micro tabular-nums text-steel">
                           {outputTokens.toLocaleString()}
                         </TableCell>
-                        <TableCell className="text-right font-mono text-[12px] tabular-nums text-steel">
+                        <TableCell className="text-right font-mono text-micro tabular-nums text-steel">
                           ${cost.toFixed(6)}
                         </TableCell>
                       </TableRow>
@@ -193,14 +193,14 @@ export function RunDecisionsSection({
             </div>
 
             {data.total > data.rows.length && (
-              <p className="text-[12px] text-steel-soft text-center py-2">
+              <p className="text-micro text-steel-soft text-center py-2">
                 Showing {data.rows.length} of {data.total} decision calls
               </p>
             )}
           </div>
         ) : (
           <div className="text-center py-8 text-steel-soft">
-            <p className="text-[13px]">No decisions recorded for this run.</p>
+            <p className="text-ui-text">No decisions recorded for this run.</p>
           </div>
         )}
       </CardContent>

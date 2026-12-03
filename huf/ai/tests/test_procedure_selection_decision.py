@@ -181,7 +181,7 @@ class TestProcedureRuntimeInvariants(unittest.TestCase):
 
 	def test_procedure_conversion_still_blocks_router_decision(self):
 		"""procedure_conversion.py must still block router.decision (PLAN.md §3.9)."""
-		from huf.ai.procedure_conversion import BLOCKING_NODE_TYPES
+		from huf.ai.procedure.conversion import BLOCKING_NODE_TYPES
 
 		self.assertIn("router.decision", BLOCKING_NODE_TYPES,
 					  "router.decision is not in BLOCKING_NODE_TYPES")
