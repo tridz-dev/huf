@@ -14,7 +14,7 @@ Covers PLAN.md §3.6 ("Model Routing" row) / HUF_Decision_Runtime_Implementation
   enabled Model Routing binding; Enforce only ever returns a model from the candidate set it
   was given; any non-success degrades to ``(None, None)`` (Off, Shadow, error, timeout, budget
   exhaustion, or a hallucinated/stale id -- IP §12.5).
-- ``huf.ai.agent_integration._resolve_effective_model`` -- routes only when the caller passed
+- ``huf.ai.agent.integration._resolve_effective_model`` -- routes only when the caller passed
   no override; records ``model_selection_source`` provenance (T1.21); a routed model still has
   to pass the pre-existing Decision-only guard (T1.15); RunBudget context is untouched.
 - ``huf.ai.decision.binding.ADVISE_SURFACES`` -- Advise is not offered for Model Routing (D18):
@@ -35,7 +35,7 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from huf.ai.agent_integration import _resolve_effective_model
+from huf.ai.agent.integration import _resolve_effective_model
 from huf.ai.decision.agent_surfaces import SurfaceDecision
 from huf.ai.decision.binding import ADVISE_SURFACES, resolve_agent_decision_binding
 from huf.ai.decision.model_routing import (
@@ -43,7 +43,7 @@ from huf.ai.decision.model_routing import (
 	get_agent_model_candidates,
 	route_agent_model,
 )
-from huf.ai.tests.factories import make_ai_model, make_ai_provider
+from huf.testing.factories import make_ai_model, make_ai_provider
 
 
 PREFIX = "_Test ModelRoutingDecision"
@@ -54,6 +54,9 @@ class TestModelRoutingDecision(IntegrationTestCase):
 
 	def setUp(self):
 		self._names = {"AI Provider": [], "AI Model": []}
+		runtime_patch = patch("huf.ai.decision.service.is_runtime_enabled", return_value=True)
+		runtime_patch.start()
+		self.addCleanup(runtime_patch.stop)
 
 		self.provider = make_ai_provider(provider_name="TestModelRouting", provider_brand="openai")
 		self.provider.flags.ignore_mandatory = True
@@ -185,6 +188,28 @@ class TestModelRoutingDecision(IntegrationTestCase):
 			routed, decision_call = route_agent_model(agent)
 		self.assertIsNone(routed)
 		self.assertIsNone(decision_call)
+
+	def test_kill_switch_off_returns_default_without_building_candidates(self):
+		agent = self._agent(decision_bindings=[self._binding(mode="Enforce")])
+		with patch("huf.ai.decision.service.is_runtime_enabled", return_value=False), patch(
+			"huf.ai.decision.model_routing.get_agent_model_candidates",
+			side_effect=AssertionError("kill switch must short-circuit before candidates"),
+		), patch("huf.ai.decision.agent_surfaces.decide_for_surface", side_effect=AssertionError("no decision")):
+			routed, decision_call = route_agent_model(agent)
+			self.assertEqual(route_agent_model(agent), (None, None))
+		self.assertIsNone(routed)
+		self.assertIsNone(decision_call)
+
+	def test_apply_model_routing_records_source(self):
+		from huf.ai.decision.model_routing import apply_model_routing
+
+		agent = self._agent()
+		ctx = {}
+		self.assertEqual(apply_model_routing(agent, "m", None, selection_context=ctx), ("m", None))
+		self.assertEqual(ctx["model_selection_source"], "caller_override")
+		ctx = {}
+		apply_model_routing(agent, selection_context=ctx)
+		self.assertEqual(ctx["model_selection_source"], "agent_default")
 
 	def test_disabled_binding_returns_default(self):
 		agent = self._agent(decision_bindings=[self._binding(enabled=0)])
