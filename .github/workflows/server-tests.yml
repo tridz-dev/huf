@@ -2,18 +2,29 @@ name: Backend Tests
 
 on:
   pull_request:
-    branches: [develop]
+    branches: [develop, pre-develop]
   push:
-    branches: [develop]
+    branches: [develop, pre-develop]
 
 permissions:
   contents: read
 
 jobs:
+  # The previous single job ran every module serially and was killed by its
+  # 30 min timeout (35 min wall with setup) on every run, so the suite never
+  # produced a baseline. The suite is now split into SHARD_COUNT shards, each
+  # on its own runner with its own MariaDB/Redis services and site.
   backend:
-    name: Backend · bench run-tests
+    name: Backend · shard ${{ matrix.shard }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    env:
+      SHARD_COUNT: 10
+      MODULE_TIMEOUT: 900
 
     services:
       mariadb:
@@ -68,9 +79,14 @@ jobs:
       # 11-test setUpClass failure cluster (ConnectionRefusedError on
       # 127.0.0.1:13000) that looked like a fixture bug but was a missing
       # service.
+      # Pin to the version-16 branch. Unpinned, `bench init` clones Frappe's
+      # default branch (develop, v17), which is not what Huf targets and whose
+      # website renderer fails on a --skip-assets bench (bundled_assets is
+      # None in frappe.utils.jinja_globals), breaking every test that renders
+      # a website page (embed headers, telegram web-access guard, ...).
       - name: Init bench
         run: |
-          bench init --skip-redis-config-generation --skip-assets --python "$(which python)" frappe-bench
+          bench init --skip-redis-config-generation --skip-assets --frappe-branch version-16 --python "$(which python)" frappe-bench
           cd frappe-bench
           bench set-mariadb-host 127.0.0.1
           bench set-config -g db_password root
@@ -85,31 +101,102 @@ jobs:
         working-directory: frappe-bench
         run: bench get-app --skip-assets huf "${{ github.workspace }}"
 
+      # Huf's WhatsApp gateway runs in "bridge mode" in production (frappe_whatsapp installed). Gateway and
+      # ~25 other test modules build WhatsApp Account / Templates / Message records, so without the app they all
+      # fail at record generation with "DocType WhatsApp Account not found". Pinned to a commit so an upstream
+      # change cannot turn CI red by itself; bump it deliberately.
+      - name: Get frappe_whatsapp
+        working-directory: frappe-bench
+        env:
+          FRAPPE_WHATSAPP_REF: 08bc1f6af2e36022d7a5f77641c8ba2ef8c16aaa
+        run: |
+          git clone https://github.com/shridarpatil/frappe_whatsapp.git "$RUNNER_TEMP/frappe_whatsapp"
+          git -C "$RUNNER_TEMP/frappe_whatsapp" checkout "$FRAPPE_WHATSAPP_REF"
+          bench get-app --skip-assets frappe_whatsapp "$RUNNER_TEMP/frappe_whatsapp"
+
+      # Some knowledge tests import pytest, which bench does not install.
+      - name: Install pytest
+        working-directory: frappe-bench
+        run: ./env/bin/pip install pytest
+
       - name: New site
         working-directory: frappe-bench
         run: |
           bench new-site test_site --mariadb-root-password root --admin-password admin --no-mariadb-socket
           bench --site test_site install-app huf
+          bench --site test_site install-app frappe_whatsapp
+          # CI=true lets `bench run-tests` through, but the perf-gate smoke tests (flow W1/W2) read the site's own
+          # allow_tests flag and refuse to seed data without it. This is a throwaway test site.
+          bench --site test_site set-config allow_tests true
 
-      # Full failure detail, captured to a file rather than relying on the
-      # Actions log: the console reporter dumps whole embedding vectors on
-      # some knowledge tests, which overruns the log's line-length limit and
-      # truncates every traceback after the first. --junit-xml-output needs
-      # the optional xmlrunner dependency, which frappe-bench does not pull
-      # in by default, so a plain tee is more reliable here.
-      - name: Run tests
+      # One bench invocation per module so a hanging or crashing module is
+      # bounded by MODULE_TIMEOUT, recorded, and does not take the shard down.
+      # Full output goes to files (the console reporter can dump huge embedding
+      # vectors that overrun Actions' line limit). A failing module is
+      # recorded in failing-modules.txt as "<module> <exit code>" (124 =
+      # timed out). The step itself succeeds; the summary job gates the run.
+      - name: Run tests (shard ${{ matrix.shard }})
         working-directory: frappe-bench
-        # pipefail: `| tee` would otherwise report tee's exit code (always 0),
-        # masking a failing test suite as a passing step.
         run: |
-          set -o pipefail
-          bench --site test_site run-tests --app huf 2>&1 | tee test-output.log
+          python "${{ github.workspace }}/.github/scripts/shard_backend_tests.py" \
+            "${{ matrix.shard }}" "$SHARD_COUNT" "${{ github.workspace }}" > shard-modules.txt
+          echo "shard ${{ matrix.shard }}: $(wc -l < shard-modules.txt) modules"
+          : > test-output.log
+          : > failing-modules.txt
+          while read -r mod; do
+            echo "=== $mod ===" >> test-output.log
+            rc=0
+            timeout "$MODULE_TIMEOUT" bench --site test_site run-tests --app huf --module "$mod" >> test-output.log 2>&1 </dev/null || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              echo "$mod $rc" >> failing-modules.txt
+              echo "FAIL ($rc) $mod"
+            fi
+          done < shard-modules.txt
+          echo "shard ${{ matrix.shard }}: $(wc -l < failing-modules.txt) failing modules"
 
       - name: Upload test results
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: backend-test-results
-          path: frappe-bench/test-output.log
+          name: backend-test-results-shard-${{ matrix.shard }}
+          path: |
+            frappe-bench/test-output.log
+            frappe-bench/failing-modules.txt
+            frappe-bench/shard-modules.txt
+          retention-days: 14
+          if-no-files-found: warn
+
+  summary:
+    name: Backend · summary
+    needs: backend
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: backend-test-results-shard-*
+          path: results
+      - name: Aggregate failing modules
+        run: |
+          shopt -s nullglob
+          : > all-failing-modules.txt
+          for f in results/*/failing-modules.txt; do
+            sed "s|^|$(basename "$(dirname "$f")"): |" "$f" >> all-failing-modules.txt
+          done
+          echo "### Backend failing modules" >> "$GITHUB_STEP_SUMMARY"
+          cat all-failing-modules.txt >> "$GITHUB_STEP_SUMMARY"
+          cat all-failing-modules.txt
+          shards=$(ls -d results/*/ 2>/dev/null | wc -l)
+          echo "shards reporting: $shards"
+          if [ "$shards" -lt 10 ] || [ -s all-failing-modules.txt ] || [ "${{ needs.backend.result }}" != "success" ]; then
+            exit 1
+          fi
+      - name: Upload failing-test list
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-failing-modules
+          path: all-failing-modules.txt
           retention-days: 14
           if-no-files-found: warn

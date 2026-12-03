@@ -1,0 +1,146 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-02 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "autoname": "format:EVRES-{######}",
+ "field_order": [
+  "evaluation_run",
+  "case",
+  "status",
+  "agent_run",
+  "cb1",
+  "latency_ms",
+  "cost",
+  "sec_out",
+  "actual_output",
+  "actual_tool_calls_json",
+  "intercepted_calls_json",
+  "metrics_json",
+  "failure_reasons_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "evaluation_run",
+   "fieldtype": "Link",
+   "label": "Evaluation Run",
+   "options": "Evaluation Run",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "case",
+   "fieldtype": "Link",
+   "label": "Case",
+   "options": "Evaluation Case",
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Pass\nFail\nError\nSkipped",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "agent_run",
+   "fieldtype": "Link",
+   "label": "Agent Run",
+   "options": "Agent Run",
+   "description": "Eval runs are kept (run_kind=eval) so a result can be traced."
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "latency_ms",
+   "fieldtype": "Int",
+   "label": "Latency (ms)"
+  },
+  {
+   "fieldname": "cost",
+   "fieldtype": "Currency",
+   "label": "Cost",
+   "precision": "6"
+  },
+  {
+   "fieldname": "sec_out",
+   "fieldtype": "Section Break",
+   "label": "Observed"
+  },
+  {
+   "fieldname": "actual_output",
+   "fieldtype": "Long Text",
+   "label": "Actual Output"
+  },
+  {
+   "fieldname": "actual_tool_calls_json",
+   "fieldtype": "Code",
+   "label": "Actual Tool Calls",
+   "options": "JSON"
+  },
+  {
+   "fieldname": "intercepted_calls_json",
+   "fieldtype": "Code",
+   "label": "Intercepted Calls",
+   "options": "JSON",
+   "description": "Side-effecting calls the eval sandbox did not execute."
+  },
+  {
+   "fieldname": "metrics_json",
+   "fieldtype": "Code",
+   "label": "Metrics",
+   "options": "JSON"
+  },
+  {
+   "fieldname": "failure_reasons_json",
+   "fieldtype": "Code",
+   "label": "Failure Reasons",
+   "options": "JSON"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-12-02 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "Evaluation Result",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "share": 1,
+   "email": 1,
+   "print": 1
+  },
+  {
+   "role": "Huf Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "share": 1,
+   "email": 1,
+   "print": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

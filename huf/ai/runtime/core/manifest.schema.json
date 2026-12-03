@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://huf.dev/schemas/execution-manifest/1.json",
+  "title": "Huf execution manifest v1",
+  "description": "Frappe-free input of one Agent Run attempt (ADR 0002, T01-PR6). Readers accept any 1.x; unknown fields are ignored; secrets are never present (credential_ref only).",
+  "type": "object",
+  "required": ["manifest_version", "run_id", "agent", "model"],
+  "properties": {
+    "manifest_version": {"type": "string", "pattern": "^1\\.[0-9]+$"},
+    "run_id": {"type": "string", "minLength": 1},
+    "attempt": {"type": "integer", "minimum": 1},
+    "agent": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "instructions_hash": {"type": "string"},
+        "instructions_ref": {"type": "string"},
+        "config": {"type": "object"}
+      }
+    },
+    "model": {
+      "type": "object",
+      "required": ["provider", "model"],
+      "properties": {
+        "provider": {"type": "string", "minLength": 1},
+        "model": {"type": "string", "minLength": 1},
+        "params": {"type": "object"}
+      }
+    },
+    "credential_ref": {
+      "type": "object",
+      "properties": {
+        "kind": {"enum": ["huf_secret", "none"]},
+        "id": {"type": "string"}
+      }
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {"type": "string", "pattern": "^[a-zA-Z0-9_-]{1,128}$"},
+          "description": {"type": "string"},
+          "json_schema": {"type": "object"},
+          "effect_class": {"enum": ["read", "write", "external", "unknown"]},
+          "requires_approval": {"type": "boolean"},
+          "tier": {"type": "string"}
+        }
+      }
+    },
+    "policies": {
+      "type": "object",
+      "properties": {
+        "approval_mode": {"enum": ["none", "ask", "always"]},
+        "network_policy_id": {"type": "string"},
+        "allowed_domains": {"type": "array", "items": {"type": "string"}},
+        "data_scope": {"type": "object"}
+      }
+    },
+    "context": {
+      "type": "object",
+      "properties": {
+        "limits": {"type": "object"},
+        "history_ref": {"type": "string"},
+        "inline_messages": {"type": "array"},
+        "memory_refs": {"type": "array"},
+        "knowledge_refs": {"type": "array"}
+      }
+    },
+    "budget": {
+      "type": "object",
+      "properties": {
+        "max_tokens": {"type": ["integer", "null"]},
+        "max_cost": {"type": ["number", "null"]},
+        "deadline_at": {"type": ["string", "null"]}
+      }
+    },
+    "workspace_ref": {
+      "type": ["object", "null"],
+      "properties": {
+        "workspace_id": {"type": "string"},
+        "binding": {"type": "string"},
+        "mode": {"type": "string"}
+      }
+    },
+    "callback": {
+      "type": "object",
+      "properties": {"api_base": {"type": "string"}, "run_token_ref": {"type": "string"}}
+    },
+    "trace": {
+      "type": "object",
+      "properties": {"trace_id": {"type": "string"}, "parent_span": {"type": "string"}}
+    },
+    "local_only": {"type": "object"}
+  }
+}

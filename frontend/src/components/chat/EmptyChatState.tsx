@@ -1,104 +1,78 @@
-import { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Button } from '../ui/button';
-import { Skeleton } from '../ui/skeleton';
+import { MessageSquare } from 'lucide-react';
 import ChatAvatar from './ChatAvatar';
 import { getInitials } from '@/utils/getInitials';
-import { getAgentsWithConversationCounts, type AgentWithCount } from '@/services/chatApi';
-import { AgentModelSelector } from './AgentModelSelector';
 import { DEFAULT_AGENT_COLOR } from '@/data/color';
+import type { AgentStarterPromptRow } from '@/types/agent.types';
+import { KnowsChips } from '@/components/knowledge/mention/KnowsChips';
+import { useAgentKnows } from '@/components/knowledge/mention/useAgentKnows';
 
-export function EmptyChatState() {
-    const navigate = useNavigate();
-    const [recentAgents, setRecentAgents] = useState<AgentWithCount[]>([]);
-    const [loadingAgents, setLoadingAgents] = useState(true);
-    const [selectedAgent, setSelectedAgent] = useState<string>('');
+interface ColdStartHeroProps {
+    agentName: string;
+    agentDisplayName: string;
+    agentDescription: string;
+    agentColor: string | null;
+}
 
-    // Fetch recently used agents
-    useEffect(() => {
-        let cancelled = false;
-
-        async function fetchRecentAgents() {
-            setLoadingAgents(true);
-            try {
-                const agents = await getAgentsWithConversationCounts();
-                if (!cancelled) {
-                    // Get top 5 recently used agents
-                    setRecentAgents(agents.slice(0, 5));
-                }
-            } catch (error) {
-                console.error('Error fetching recent agents:', error);
-            } finally {
-                if (!cancelled) {
-                    setLoadingAgents(false);
-                }
-            }
-        }
-
-        fetchRecentAgents();
-
-        return () => {
-            cancelled = true;
-        };
-    }, []);
-
-    const handleAgentSelect = useCallback((agentId: string) => {
-        setSelectedAgent(agentId);
-        navigate(`/chat/new?agent=${agentId}`);
-    }, [navigate]);
-
-    const handleRecentAgentClick = useCallback((agentName: string) => {
-        navigate(`/chat/new?agent=${agentName}`);
-    }, [navigate]);
+export function ColdStartHero({
+    agentName,
+    agentDisplayName,
+    agentDescription,
+    agentColor,
+}: ColdStartHeroProps) {
+    const displayName = agentDisplayName || agentName;
+    const knows = useAgentKnows(agentName);
 
     return (
-        <div className="flex-1 flex items-center justify-center">
-            <div className="text-center space-y-6 max-w-md w-full px-6">
-                <div className="space-y-2">
-                    <p className="text-sm text-muted-foreground">Select an agent to start chatting</p>
-                    <div className="flex justify-center">
-                        <AgentModelSelector
-                            value={selectedAgent}
-                            onValueChange={handleAgentSelect}
-                            showLabel={true}
-                        />
-                    </div>
-                </div>
-                
-                {recentAgents.length > 0 && (
-                    <div className="space-y-3">
-                        <p className="text-xs font-medium text-zinc-500 uppercase tracking-wider">
-                            Recently used agents
-                        </p>
-                        <div className="flex flex-wrap gap-2 justify-center">
-                            {loadingAgents ? (
-                                Array.from({ length: 6 }).map((_, i) => (
-                                    <Skeleton key={i} className="h-10 w-24 rounded-lg" />
-                                ))
-                            ) : (
-                                recentAgents.map((agent) => (
-                                    <Button
-                                        key={agent.name}
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={() => handleRecentAgentClick(agent.name)}
-                                        className="gap-2 hover:bg-zinc-100"
-                                    >
-                                        <ChatAvatar 
-                                            variant="listing_ai" 
-                                            color={agent.agent_color || DEFAULT_AGENT_COLOR}
-                                        >
-                                            {getInitials(agent.agent_name)}
-                                        </ChatAvatar>
-                                        <span className="text-xs font-medium text-zinc-700">
-                                            {agent.agent_name}
-                                        </span>
-                                    </Button>
-                                ))
-                            )}
-                        </div>
-                    </div>
+        <div className="flex flex-col gap-[10px]">
+        <div className="flex items-center gap-[11px]">
+            <ChatAvatar
+                variant="listing_ai"
+                color={agentColor || DEFAULT_AGENT_COLOR}
+                className="h-[34px] w-[34px] rounded-full text-[12px] font-medium"
+            >
+                {getInitials(displayName)}
+            </ChatAvatar>
+            {/* min-w-0 is load-bearing: a flex child defaults to min-width:auto, so
+                without it this column grows to the description's intrinsic width and
+                overflows the 620px measure instead of letting `truncate` clip. */}
+            <div className="flex min-w-0 flex-col gap-px">
+                <div className="text-[17px] font-semibold tracking-[-0.015em]">{displayName}</div>
+                {agentDescription && (
+                    <div className="truncate text-[12px] text-steel">{agentDescription}</div>
                 )}
+            </div>
+        </div>
+        <KnowsChips sources={knows} />
+        </div>
+    );
+}
+
+interface StarterPromptGridProps {
+    starterPrompts: AgentStarterPromptRow[];
+    onSendStarter: (text: string) => void;
+}
+
+export function StarterPromptGrid({
+    starterPrompts,
+    onSendStarter,
+}: StarterPromptGridProps) {
+    if (starterPrompts.length === 0) return null;
+
+    return (
+        <div className="flex flex-col gap-1.5">
+            <div className="text-[11px] text-steel-soft">Try</div>
+            <div className="flex flex-col gap-[5px]">
+                {starterPrompts.slice(0, 3).map((prompt) => (
+                    <button
+                        key={prompt.name || prompt.prompt_text}
+                        type="button"
+                        className="flex h-8 items-center gap-[9px] rounded-[9px] border border-line px-[11px] text-[13px] text-left hover:bg-paper"
+                        onClick={() => onSendStarter(prompt.prompt_text)}
+                    >
+                        <MessageSquare className="h-[15px] w-[15px] shrink-0 text-steel-soft" />
+                        <span className="truncate">{prompt.prompt_text}</span>
+                    </button>
+                ))}
             </div>
         </div>
     );

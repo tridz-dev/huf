@@ -10,6 +10,17 @@ from huf.ai.tools.docker_execution import handle_action
 
 class TestDockerExecution(unittest.TestCase):
 
+    def setUp(self):
+        # Strict mode (default, T01-PR11) enforces the Trusted tier; these tests cover
+        # the wrapper's own behaviour, so stand in a Trusted profile. Tier/argv
+        # enforcement is covered in ai/tests/isolation/.
+        patcher = patch(
+            "huf.ai.runtime.isolation.assert_tier",
+            return_value={"allowed": True, "enforced": True},
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_destructive_actions_require_confirmation(self):
         res = handle_action(action="remove_container", container="web")
         self.assertFalse(res["success"])
@@ -27,6 +38,36 @@ class TestDockerExecution(unittest.TestCase):
         result = handle_action(action="list_containers")
         self.assertFalse(result["success"])
         self.assertIn("Docker CLI is not installed", result["error"])
+
+    @patch("huf.ai.tools.docker_execution._run_subprocess")
+    def test_compose_up_builds_bounded_command(self, mock_run):
+        # compose_up first renders the effective config and checks it against the isolation policy.
+        rendered = '{"services": {"web": {"image": "nginx"}, "worker": {"image": "busybox"}}}'
+        mock_run.side_effect = lambda argv, **_kw: {
+            "success": True, "output": rendered if "config" in argv else "ok\n", "stderr": "",
+        }
+        result = handle_action(
+            action="compose_up",
+            compose_file="/srv/app/compose.yml",
+            project_dir="/srv/app",
+            project_name="demo",
+            services="web,worker",
+            build=True,
+            wait=True,
+        )
+        self.assertTrue(result["success"])
+        self.assertEqual(
+            mock_run.call_args[0][0],
+            [
+                "docker", "compose", "--project-directory", "/srv/app", "-f", "/srv/app/compose.yml",
+                "-p", "demo", "up", "-d", "--build", "--wait", "web", "worker",
+            ],
+        )
+
+    def test_compose_down_requires_confirmation(self):
+        result = handle_action(action="compose_down", compose_file="/srv/app/compose.yml")
+        self.assertFalse(result["success"])
+        self.assertIn("confirm_destructive", result["error"])
     
     @patch("huf.ai.tools.docker_execution._run_subprocess")
     def test_list_containers_local(self, mock_run):

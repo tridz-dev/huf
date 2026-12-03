@@ -1,22 +1,33 @@
-import { useState, useRef, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { SourceMention } from '@/components/knowledge/mention/SourceMention';
+import { useAgentKnows } from '@/components/knowledge/mention/useAgentKnows';
+import { useState, useRef, useEffect, useCallback, useImperativeHandle, forwardRef } from "react";
 import { toast } from "sonner";
-import { CornerDownLeft, Plus, Paperclip } from "lucide-react";
+import { ArrowUp, Mic, MicOff, Phone, PhoneOff, Plus, Square } from "lucide-react";
 import { Button } from "../ui/button";
-import { Textarea } from "../ui/textarea";
-import { ShortcutKey } from "../ui/shortcut-key";
 import {
   sendMessage,
   streamingAvailable,
   setStreamingAvailable,
 } from "@/services/streamChatApi";
+import { patchMessage, streamToolHandlers, toolsUpdater, type ToolsUpdater } from "./stream/streamTools";
 import { transcribeAudio, prepareMessageWithFile, uploadFileAttachment } from "@/services/chatApi";
-import type { PrepareMessageWithFileFile, TranscribeAudioResponse } from "@/services/chatApi";
+import type { PrepareMessageWithFileFile, TranscribeAudioResponse, ClientToolCallPayload } from "@/services/chatApi";
+import { executeClientToolCallsFromResponse } from "@/lib/clientToolDispatcher";
 import { SpeechInput } from "@/components/ai-elements/speech-input";
 import { ChatAttachmentCard } from "@/components/chat/ChatAttachmentCard";
 import { getFileTypeInfo } from "@/utils/fileTypeUtils";
 import { getFrappeErrorMessage } from "@/lib/frappe-error";
+import { cn } from "@/lib/utils";
 import type { MessageType } from './types';
+import { cacheReasoning } from './chatMessageList.mappers';
+import { cacheAgentNameForChat } from './useChatAgentIdentity';
+import { useVoiceCall } from '@/hooks/useVoiceCall';
+import { VoiceCallOverlay } from './VoiceCallOverlay';
+import { useRunStop } from './composer/useRunStop';
+import { useComposerMode } from './composer/composerMode';
+import { DesktopRunBanner } from './desktop/DesktopRunBanner';
+import { DesktopRunError, parseDesktopRunFailure, rebindDesktopConversation } from '@/services/desktopHostApi';
+import { refreshDesktopHosts } from '@/hooks/useDesktopHosts';
 
 export type LoadingType = 'default' | 'transcribing';
 
@@ -27,17 +38,26 @@ export type LoadingType = 'default' | 'transcribing';
  */
 const RUN_RESPONSE_TIMEOUT_MS = 180_000;
 
+export interface ChatInputHandle {
+    send(text: string): Promise<void>;
+    insertText(text: string): void;
+}
+
 interface ChatInputProps {
     chatId: string | null;
     agentName: string;
+    /** Current agent/conversation model, shown as an inline chip next to the keyboard hint. */
+    agentModel?: string | null;
+    /** HUF Project a brand-new conversation (no `chatId` yet) should be
+     * created into. Ignored once a conversation already exists - its own
+     * `project` is authoritative from then on. */
+    project?: string;
     onConversationCreated?: (conversationId: string, agentName?: string) => void;
-    getNewConversationPath?: (agentName: string) => string;
     onStatusChange: (status: 'submitted' | 'streaming' | 'ready' | 'error') => void;
     onLoadingTypeChange?: (type: LoadingType) => void;
     isCreatingConversationRef: React.MutableRefObject<boolean>;
     newlyCreatedConversationIdRef: React.MutableRefObject<string | null>;
     setMessages: React.Dispatch<React.SetStateAction<MessageType[]>>;
-    isModelMismatch?: boolean;
     scrollToBottomAfterPaint?: (instant?: boolean) => void;
     allowFileUpload?: boolean;
     maxUploadSizeMb?: number | null;
@@ -47,28 +67,55 @@ interface ChatInputProps {
      * queue-first.
      */
     runImmediately?: boolean;
+    /** Spec 28.2 — ARTIFACT OPEN: when the artifact pane is open, the
+     * composer collapses to a single-line box (no control row, no
+     * disclaimer). Sending still works via Return; the attach/mic/send
+     * controls are simply out of view until the pane is closed again. */
+    artifactPaneOpen?: boolean;
+    /** Device id when the open conversation is hosted on a desktop. Such turns always use the
+     * request/response path (never SSE), because the server pins them to that computer and may
+     * answer with a structured "offline / rebind / remote off" result instead of a run. */
+    hostedDeviceId?: string | null;
+    /** Newest Queued/Started run of the open conversation (drives Stop for queued runs). */
+    pendingRunId?: string | null;
 }
 
-export function ChatInput({ 
-    chatId, 
+export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput({
+    chatId,
     agentName,
+    agentModel,
+    project,
     onConversationCreated,
-    getNewConversationPath,
     onStatusChange,
     onLoadingTypeChange,
     isCreatingConversationRef,
     newlyCreatedConversationIdRef,
     setMessages,
-    isModelMismatch = false,
     scrollToBottomAfterPaint,
     allowFileUpload = false,
     maxUploadSizeMb,
     runImmediately = false,
-}: ChatInputProps) {
-    const navigate = useNavigate();
+    artifactPaneOpen = false,
+    hostedDeviceId = null,
+    pendingRunId = null,
+}: ChatInputProps, ref) {
     const [message, setMessage] = useState('');
+    // A hosted-conversation turn the server declined (desktop offline, workspace changed, remote
+    // control off). `text` is the message to send again on Retry.
+    const [desktopFailure, setDesktopFailure] = useState<{ error: DesktopRunError; text: string } | null>(null);
+    const [desktopBannerBusy, setDesktopBannerBusy] = useState(false);
+    const [desktopBannerNote, setDesktopBannerNote] = useState<string | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
+    // True only while the current turn is actually going over SSE — the only
+    // path with a real in-flight request a "Stop" button can cancel. The
+    // queue-first REST path resolves as a quick ack, not a long stream.
+    const [isStreamingResponse, setIsStreamingResponse] = useState(false);
+    // User-triggered cancellation for the in-flight streaming request. Not
+    // the internal 3s connectivity guard in streamChatApi.ts — that guard
+    // has its own job and is untouched by this.
+    const abortControllerRef = useRef<AbortController | null>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const knownSources = useAgentKnows(agentName);
     const isAudioRecordingFlowRef = useRef(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     // Hang guard refs (see RUN_RESPONSE_TIMEOUT_MS): the pending bubble
@@ -84,6 +131,45 @@ export function ChatInput({
         status: 'uploading' | 'ready' | 'error';
         error?: string;
     } | null>(null);
+
+    // "Talk to this agent" voice call; call/dictation follow the agent's modality.
+    const composerMode = useComposerMode(agentName);
+    const voiceOnly = composerMode === 'voice';
+    const showVoice = composerMode !== 'text';
+    const voiceCall = useVoiceCall(agentName, chatId ?? undefined);
+    const voiceCallErrorRef = useRef<string | null>(null);
+    useEffect(() => {
+        if (voiceCall.status === 'error' && voiceCall.error && voiceCall.error !== voiceCallErrorRef.current) {
+            voiceCallErrorRef.current = voiceCall.error;
+            toast.error(voiceCall.error);
+        }
+        if (voiceCall.status !== 'error') {
+            voiceCallErrorRef.current = null;
+        }
+    }, [voiceCall.status, voiceCall.error]);
+
+    const handleStartVoiceCall = useCallback(() => {
+        void voiceCall.start();
+    }, [voiceCall]);
+
+    const handleEndVoiceCall = useCallback(() => {
+        void voiceCall.stop();
+    }, [voiceCall]);
+
+    // Which view represents a live/connecting call: the full-viewport
+    // overlay (default) or the collapsed compact bar. Purely a UI
+    // preference — unrelated to useVoiceCall's own state machine — so it
+    // lives here rather than inside the hook. Each new call defaults back
+    // to the prominent overlay, so a "minimized" choice from a previous
+    // call never carries over.
+    const [isVoiceOverlayMinimized, setIsVoiceOverlayMinimized] = useState(false);
+    const prevVoiceStatusRef = useRef(voiceCall.status);
+    useEffect(() => {
+        if (prevVoiceStatusRef.current === 'idle' && voiceCall.status === 'connecting') {
+            setIsVoiceOverlayMinimized(false);
+        }
+        prevVoiceStatusRef.current = voiceCall.status;
+    }, [voiceCall.status]);
 
     const clearRunTimeout = useCallback(() => {
         if (runTimeoutRef.current) {
@@ -155,15 +241,17 @@ export function ChatInput({
             assistantMessageId: string;
             updateAssistantContent: (content: string) => void;
             updateAssistantReasoning?: (reasoning: string) => void;
+            updateAssistantTools?: ToolsUpdater;
             skipUserMessage?: boolean;
             files?: PrepareMessageWithFileFile[];
+            signal?: AbortSignal;
         }) => {
             // Queue-first by default: turns go through the REST path and
             // reconcile from run lifecycle socket events. SSE streaming is the
             // explicit direct-execution mode, used only for agents with the
             // advanced `run_immediately` policy when the stream endpoint is
             // reachable.
-            const useStreaming = streamingAvailable && runImmediately;
+            const useStreaming = streamingAvailable && runImmediately && !hostedDeviceId;
             armRunTimeout(params.assistantMessageId);
             const trackActivity = (content: string) => {
                 lastRunActivityRef.current = Date.now();
@@ -181,13 +269,19 @@ export function ChatInput({
                         conversationId: params.conversationId,
                         skipUserMessage: params.skipUserMessage,
                         files: params.files,
+                        // Only relevant the first time a conversation is created -
+                        // once `conversationId` exists the project is already set
+                        // on the document (moving it happens via ConversationMenu).
+                        project: params.conversationId ? undefined : project,
                     },
                     {
                         useStreaming,
                         onDelta: useStreaming ? trackActivity : undefined,
                         onReasoningDelta: useStreaming ? trackReasoningActivity : undefined,
+                        ...(useStreaming ? streamToolHandlers(params.updateAssistantTools) : {}),
                         skipUserMessage: params.skipUserMessage,
                         files: params.files,
+                        signal: params.signal,
                     }
                 );
                 const msg = response.message as Record<string, unknown>;
@@ -195,7 +289,21 @@ export function ChatInput({
                 // bubble or an endless loading state. `new_conversation` nests the
                 // run ack under `msg.run`; `send_message_to_conversation` flattens it.
                 const runAck = msg?.run as Record<string, unknown> | undefined;
+                // Second delivery path for client-side tool calls, alongside the
+                // `frontend_tool_call_initiated` socket event: the queue-first
+                // design treats realtime events as best-effort, so a dropped
+                // socket event must not be the only way a tool call gets run.
+                // `send_message_to_conversation` flattens `client_side_tool_calls`
+                // at the top level; `new_conversation` nests it under `msg.run`.
+                const clientSideToolCalls =
+                    (msg?.client_side_tool_calls as ClientToolCallPayload[] | undefined) ??
+                    (runAck?.client_side_tool_calls as ClientToolCallPayload[] | undefined);
+                executeClientToolCallsFromResponse(clientSideToolCalls);
                 const runSuccess = (msg?.success as boolean | undefined) ?? (runAck?.success as boolean | undefined);
+                // A hosted conversation the server could not pin to its desktop answers with a
+                // structured failure and creates nothing: surface it as a banner, not a failed run.
+                const desktopFailureResult = parseDesktopRunFailure(msg) ?? parseDesktopRunFailure(runAck);
+                if (desktopFailureResult) throw desktopFailureResult;
                 if (runSuccess === false) {
                     const errorText =
                         (msg?.error as string) ||
@@ -214,7 +322,8 @@ export function ChatInput({
                 // so the pending bubble never gets `runStatus` and the polling fallback never engages.
                 const queued =
                     msg?.queued === true || runAck?.queued === true;
-                if (!useStreaming && responseText && !queued) {
+                // Streaming too: a reply recovered after a gateway timeout sent no deltas.
+                if (responseText && !queued) {
                     trackActivity(responseText);
                 }
                 const agentMessageId =
@@ -233,7 +342,7 @@ export function ChatInput({
                 clearRunTimeout();
             }
         },
-        [agentName, runImmediately, armRunTimeout, clearRunTimeout]
+        [agentName, project, runImmediately, hostedDeviceId, armRunTimeout, clearRunTimeout]
     );
 
     const syncAssistantMessageId = useCallback(
@@ -242,6 +351,9 @@ export function ChatInput({
                 prev.map((msg) => {
                     if (msg.key !== tempId) return msg;
                     const existingContent = content ?? msg.versions[0]?.content ?? '';
+                    // Cache reasoning so it survives a ChatMessageList remount
+                    // (e.g. new-conversation navigation that resets prev=[]).
+                    if (msg.reasoning) cacheReasoning(realId, msg.reasoning);
                     return {
                         ...msg,
                         key: realId,
@@ -276,6 +388,187 @@ export function ChatInput({
         });
     }, []);
 
+    const sendTextMessage = useCallback(async (text: string) => {
+        if (!text || !agentName) return;
+
+        setIsSubmitting(true);
+        onStatusChange('submitted');
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
+        const willStream = streamingAvailable && runImmediately && !hostedDeviceId;
+        setIsStreamingResponse(willStream);
+        setDesktopFailure(null);
+        setDesktopBannerNote(null);
+
+        const userMessageKey = `user-${Date.now()}`;
+        const userMessage: MessageType = {
+            key: userMessageKey,
+            from: 'user',
+            versions: [{ id: userMessageKey, content: text }],
+        };
+        setMessages((prev) => [...prev, userMessage]);
+        setMessage('');
+        if (textareaRef.current) textareaRef.current.focus();
+
+        const assistantMessageId = `assistant-${Date.now()}`;
+        setMessages((prev) => [
+            ...prev,
+            { key: assistantMessageId, from: 'assistant' as const, versions: [{ id: assistantMessageId, content: '' }] },
+        ]);
+
+        const updateAssistantContent = (content: string) => {
+            setMessages((prev) =>
+                prev.map((msg) =>
+                    msg.key === assistantMessageId
+                        ? { ...msg, versions: [{ id: assistantMessageId, content }] }
+                        : msg
+                )
+            );
+            scrollToBottomAfterPaint?.(false);
+        };
+        const updateAssistantReasoning = (reasoning: string) => {
+            patchMessage(setMessages, assistantMessageId, { reasoning, reasoningStreaming: true });
+            scrollToBottomAfterPaint?.(false);
+        };
+
+        const updateAssistantTools = toolsUpdater(setMessages, assistantMessageId);
+        let assistantKey = assistantMessageId;
+        try {
+            if (!chatId) isCreatingConversationRef.current = true;
+            const { conversationId, agentMessageId, agentRunId, queued } = await runAgentAndUpdateAssistant({
+                message: text,
+                conversationId: chatId ?? undefined,
+                assistantMessageId,
+                updateAssistantContent,
+                updateAssistantReasoning,
+                updateAssistantTools,
+                signal: controller.signal,
+            });
+            if (runTimedOutRef.current) {
+                // Hang guard already converted the bubble to an error card.
+                isCreatingConversationRef.current = false;
+                return;
+            }
+            assistantKey = (queued && agentRunId) ? agentRunId : assistantMessageId;
+            setMessages((prev) =>
+                prev.map((msg) =>
+                    (msg.key === assistantKey || msg.key === assistantMessageId)
+                        ? { ...msg, reasoningStreaming: false }
+                        : msg
+                )
+            );
+            if (queued && agentRunId) {
+                linkUserMessageToRun(userMessageKey, agentRunId);
+                setMessages((prev) =>
+                    prev.map((msg) =>
+                        msg.key === assistantMessageId
+                            ? { ...msg, key: agentRunId, runStatus: 'Queued' as const, versions: [{ id: agentRunId, content: '' }] }
+                            : msg
+                    )
+                );
+            }
+            if (agentMessageId && !queued) {
+                syncAssistantMessageId(assistantKey, agentMessageId);
+            }
+            onStatusChange('ready');
+            if (conversationId && onConversationCreated) {
+                newlyCreatedConversationIdRef.current = conversationId;
+                cacheAgentNameForChat(conversationId, agentName);
+                onConversationCreated(conversationId, agentName);
+                setTimeout(() => { isCreatingConversationRef.current = false; }, 500);
+            } else {
+                isCreatingConversationRef.current = false;
+            }
+            setTimeout(() => textareaRef.current?.focus(), chatId ? 100 : 200);
+        } catch (error) {
+            if (error instanceof DesktopRunError) {
+                // Nothing was created: take the optimistic bubbles back, put the text back in the
+                // composer, and explain what to do. Streaming stays available.
+                isCreatingConversationRef.current = false;
+                onStatusChange('ready');
+                setMessages((prev) =>
+                    prev.filter((msg) => msg.key !== userMessageKey && msg.key !== assistantKey && msg.key !== assistantMessageId)
+                );
+                setMessage((current) => current || text);
+                setDesktopFailure({ error, text });
+                return;
+            }
+            if (streamingAvailable) setStreamingAvailable(false);
+            isCreatingConversationRef.current = false;
+            onStatusChange('error');
+            const errorText = error instanceof Error ? error.message : 'An error occurred';
+            if (!runTimedOutRef.current) {
+                // Replace the pending bubble with an error card (never a fake
+                // assistant bubble or an endless loading state).
+                markAssistantError(assistantKey, errorText);
+            }
+            toast.error('Failed to send message', {
+                description: errorText,
+            });
+        } finally {
+            setIsSubmitting(false);
+            setIsStreamingResponse(false);
+            abortControllerRef.current = null;
+        }
+    }, [agentName, chatId, onConversationCreated, onStatusChange, isCreatingConversationRef, newlyCreatedConversationIdRef, setMessages, scrollToBottomAfterPaint, runAgentAndUpdateAssistant, syncAssistantMessageId, linkUserMessageToRun, markAssistantError, runImmediately, hostedDeviceId]);
+
+    useImperativeHandle(ref, () => ({
+        send: sendTextMessage,
+        insertText: (t) => { setMessage((m) => (m ? `${m.trimEnd()} ` : '') + t); textareaRef.current?.focus(); },
+    }));
+
+    const { canStop, handleStop } = useRunStop({
+        isStreaming: isStreamingResponse, pendingRunId, hasDraft: !!message.trim() || !!pendingFile, abortControllerRef, setMessages,
+    });
+
+    const handleDesktopRetry = useCallback(async () => {
+        if (!desktopFailure || isSubmitting) return;
+        setDesktopBannerBusy(true);
+        try {
+            await sendTextMessage(desktopFailure.text);
+        } finally {
+            setDesktopBannerBusy(false);
+        }
+    }, [desktopFailure, isSubmitting, sendTextMessage]);
+
+    const handleDesktopRebind = useCallback(async () => {
+        if (!chatId || !desktopFailure || isSubmitting) return;
+        const failed = desktopFailure;
+        setDesktopBannerBusy(true);
+        setDesktopBannerNote(null);
+        try {
+            const result = await rebindDesktopConversation(chatId);
+            if (result.ok) {
+                window.dispatchEvent(
+                    new CustomEvent('huf:conversation-host-changed', { detail: { conversationId: chatId } })
+                );
+                void refreshDesktopHosts();
+                toast.success('Conversation moved to the open workspace');
+                setDesktopFailure(null);
+                await sendTextMessage(failed.text);
+                return;
+            }
+            const err = result.error;
+            if (err?.code === 'desktop_offline') {
+                setDesktopFailure({
+                    error: new DesktopRunError('desktop_offline', err.message, {
+                        lastSeen: err.lastSeen ?? null,
+                        hostLabel: failed.error.hostLabel,
+                    }),
+                    text: failed.text,
+                });
+            } else if (err?.code === 'run_in_progress') {
+                setDesktopBannerNote('A turn is still running. Wait for it to finish, then rebind.');
+            } else {
+                setDesktopBannerNote(err?.message ?? 'The conversation could not be rebound.');
+            }
+        } catch (error) {
+            setDesktopBannerNote(error instanceof Error ? error.message : 'The conversation could not be rebound.');
+        } finally {
+            setDesktopBannerBusy(false);
+        }
+    }, [chatId, desktopFailure, isSubmitting, sendTextMessage]);
+
     const handleSubmit = useCallback(async (e: React.FormEvent) => {
         e.preventDefault();
 
@@ -293,6 +586,9 @@ export function ChatInput({
 
             setIsSubmitting(true);
             onStatusChange('submitted');
+            const controller = new AbortController();
+            abortControllerRef.current = controller;
+            setIsStreamingResponse(streamingAvailable && runImmediately);
 
             const userMessageKey = `user-${Date.now()}`;
             const userMessage: MessageType = {
@@ -386,6 +682,7 @@ export function ChatInput({
                     updateAssistantReasoning,
                     skipUserMessage: true,
                     files: prepareRes.files,
+                    signal: controller.signal,
                 });
                 if (runTimedOutRef.current) {
                     // Hang guard already converted the bubble to an error card.
@@ -418,6 +715,7 @@ export function ChatInput({
                 onStatusChange('ready');
                 if (conversationId && onConversationCreated) {
                     newlyCreatedConversationIdRef.current = conversationId;
+                    cacheAgentNameForChat(conversationId, agentName);
                     onConversationCreated(conversationId, agentName);
                     setTimeout(() => { isCreatingConversationRef.current = false; }, 500);
                 } else {
@@ -429,7 +727,7 @@ export function ChatInput({
                     isCreatingConversationRef.current = false;
                     return;
                 }
-                if (streamingAvailable) setStreamingAvailable(false);
+                if (streamingAvailable && !(error instanceof DesktopRunError)) setStreamingAvailable(false);
                 isCreatingConversationRef.current = false;
                 onStatusChange('error');
                 const errorText = error instanceof Error ? error.message : 'Failed to send file';
@@ -454,113 +752,14 @@ export function ChatInput({
                 });
             } finally {
                 setIsSubmitting(false);
+                setIsStreamingResponse(false);
+                abortControllerRef.current = null;
             }
             return;
         }
 
-        const messageText = message.trim();
-        setIsSubmitting(true);
-        onStatusChange('submitted');
-
-        const userMessageKey = `user-${Date.now()}`;
-        const userMessage: MessageType = {
-            key: userMessageKey,
-            from: 'user',
-            versions: [{ id: userMessageKey, content: messageText }],
-        };
-        setMessages((prev) => [...prev, userMessage]);
-        setMessage('');
-        if (textareaRef.current) textareaRef.current.focus();
-
-        const assistantMessageId = `assistant-${Date.now()}`;
-        setMessages((prev) => [
-            ...prev,
-            { key: assistantMessageId, from: 'assistant' as const, versions: [{ id: assistantMessageId, content: '' }] },
-        ]);
-
-        const updateAssistantContent = (content: string) => {
-            setMessages((prev) =>
-                prev.map((msg) =>
-                    msg.key === assistantMessageId
-                        ? { ...msg, versions: [{ id: assistantMessageId, content }] }
-                        : msg
-                )
-            );
-            scrollToBottomAfterPaint?.(false);
-        };
-        const updateAssistantReasoning = (reasoning: string) => {
-            setMessages((prev) =>
-                prev.map((msg) =>
-                    msg.key === assistantMessageId
-                        ? { ...msg, reasoning, reasoningStreaming: true }
-                        : msg
-                )
-            );
-            scrollToBottomAfterPaint?.(false);
-        };
-
-        let assistantKey = assistantMessageId;
-        try {
-            if (!chatId) isCreatingConversationRef.current = true;
-            const { conversationId, agentMessageId, agentRunId, queued } = await runAgentAndUpdateAssistant({
-                message: messageText,
-                conversationId: chatId ?? undefined,
-                assistantMessageId,
-                updateAssistantContent,
-                updateAssistantReasoning,
-            });
-            if (runTimedOutRef.current) {
-                // Hang guard already converted the bubble to an error card.
-                isCreatingConversationRef.current = false;
-                return;
-            }
-            assistantKey = (queued && agentRunId) ? agentRunId : assistantMessageId;
-            setMessages((prev) =>
-                prev.map((msg) =>
-                    (msg.key === assistantKey || msg.key === assistantMessageId)
-                        ? { ...msg, reasoningStreaming: false }
-                        : msg
-                )
-            );
-            if (queued && agentRunId) {
-                linkUserMessageToRun(userMessageKey, agentRunId);
-                setMessages((prev) =>
-                    prev.map((msg) =>
-                        msg.key === assistantMessageId
-                            ? { ...msg, key: agentRunId, runStatus: 'Queued' as const, versions: [{ id: agentRunId, content: '' }] }
-                            : msg
-                    )
-                );
-            }
-            if (agentMessageId && !queued) {
-                syncAssistantMessageId(assistantKey, agentMessageId);
-            }
-            onStatusChange('ready');
-            if (conversationId && onConversationCreated) {
-                newlyCreatedConversationIdRef.current = conversationId;
-                onConversationCreated(conversationId, agentName);
-                setTimeout(() => { isCreatingConversationRef.current = false; }, 500);
-            } else {
-                isCreatingConversationRef.current = false;
-            }
-            setTimeout(() => textareaRef.current?.focus(), chatId ? 100 : 200);
-        } catch (error) {
-            if (streamingAvailable) setStreamingAvailable(false);
-            isCreatingConversationRef.current = false;
-            onStatusChange('error');
-            const errorText = error instanceof Error ? error.message : 'An error occurred';
-            if (!runTimedOutRef.current) {
-                // Replace the pending bubble with an error card (never a fake
-                // assistant bubble or an endless loading state).
-                markAssistantError(assistantKey, errorText);
-            }
-            toast.error('Failed to send message', {
-                description: errorText,
-            });
-        } finally {
-            setIsSubmitting(false);
-        }
-    }, [message, agentName, chatId, pendingFile, onConversationCreated, isSubmitting, onStatusChange, isCreatingConversationRef, newlyCreatedConversationIdRef, setMessages, scrollToBottomAfterPaint, runAgentAndUpdateAssistant, syncAssistantMessageId, linkUserMessageToRun, markAssistantError]);
+        await sendTextMessage(message.trim());
+    }, [message, agentName, pendingFile, isSubmitting, sendTextMessage, onStatusChange, chatId, onConversationCreated, isCreatingConversationRef, newlyCreatedConversationIdRef, setMessages, scrollToBottomAfterPaint, runAgentAndUpdateAssistant, syncAssistantMessageId, linkUserMessageToRun, markAssistantError, runImmediately]);
 
     const handleAudioRecorded = useCallback(async (blob: Blob): Promise<string> => {
         const filename = `recording-${Date.now()}.webm`;
@@ -696,6 +895,7 @@ export function ChatInput({
             onStatusChange('ready');
             if (res?.conversation_id && onConversationCreated) {
                 newlyCreatedConversationIdRef.current = res.conversation_id;
+                cacheAgentNameForChat(res.conversation_id, agentName);
                 onConversationCreated(res.conversation_id, agentName);
             }
             return transcript;
@@ -839,42 +1039,123 @@ export function ChatInput({
         adjustTextareaHeight();
     }, [message, adjustTextareaHeight]);
 
-    const handleNewConversation = useCallback(() => {
-        if (agentName) {
-            navigate(getNewConversationPath?.(agentName) ?? `/chat/new?agent=${agentName}`);
-        }
-    }, [navigate, agentName, getNewConversationPath]);
-
     if (!agentName) {
         return null;
     }
 
-    if (isModelMismatch && chatId) {
+    // 'connecting'/'live' default to the prominent full-viewport overlay —
+    // this is the "just started a call" moment where a takeover view matters
+    // most. 'error'/'ended' are terminal/transient and stay on the compact
+    // bar below (a full-screen takeover for an error is overkill). Minimizing
+    // the overlay also falls back to the compact bar without ending the call.
+    if ((voiceCall.status === 'connecting' || voiceCall.status === 'live') && !isVoiceOverlayMinimized) {
         return (
-            <div className="px-6 pb-6 pt-2">
-                <div className="w-full border border-zinc-200 rounded-xl bg-zinc-50 p-6">
-                    <div className="flex flex-col items-center justify-center gap-4 text-center">
-                        <p className="text-sm text-zinc-600">
-                            Model changed, please start a new conversation
-                        </p>
-                        <Button
-                            onClick={handleNewConversation}
-                            className="gap-2"
+            <VoiceCallOverlay
+                voiceCall={voiceCall}
+                agentName={agentName}
+                onEndCall={handleEndVoiceCall}
+                onStartCall={handleStartVoiceCall}
+                onMinimize={() => setIsVoiceOverlayMinimized(true)}
+            />
+        );
+    }
+
+    if (voiceCall.status !== 'idle') {
+        const statusLabel =
+            voiceCall.status === 'connecting'
+                ? 'Connecting…'
+                : voiceCall.status === 'live'
+                    ? (voiceCall.isMuted ? 'Muted' : 'Live')
+                    : voiceCall.status === 'error'
+                        ? (voiceCall.error || 'Call error')
+                        : 'Call ended';
+
+        return (
+            <div className="flex-none px-[26px] pb-4 animate-drop motion-reduce:animate-none">
+                <div
+                    key={voiceCall.status}
+                    className="flex items-center gap-2.5 rounded-chat-bubble border border-input bg-panel px-[13px] py-[11px] transition-colors duration-300 animate-drop motion-reduce:animate-none"
+                >
+                    {/* Orb: glows/pulses while the agent's audio is live and unmuted,
+                        a subtler idle pulse while connecting, and a static muted/idle
+                        look otherwise — mirrors the loading-state visual language in
+                        MessageLoadingState.tsx (icon + shimmer) at a glance-able size. */}
+                    <span className="relative flex size-7 shrink-0 items-center justify-center">
+                        {voiceCall.status === 'live' && !voiceCall.isMuted && (
+                            <span className="absolute inset-0 rounded-full bg-destructive/40 animate-ping motion-reduce:animate-none" />
+                        )}
+                        <span
+                            className={cn(
+                                "relative rounded-full transition-all duration-300 ease-out",
+                                voiceCall.status === 'live' && !voiceCall.isMuted && "size-3.5 bg-destructive shadow-md",
+                                voiceCall.status === 'live' && voiceCall.isMuted && "size-2.5 bg-steel-soft opacity-70",
+                                voiceCall.status === 'connecting' && "size-2.5 bg-steel-soft animate-pulse motion-reduce:animate-none",
+                                (voiceCall.status === 'error' || voiceCall.status === 'ended') && "size-2 bg-steel-soft"
+                            )}
+                        />
+                    </span>
+                    <span className="flex-1 text-[13px] text-ui-text truncate">{statusLabel}</span>
+                    {voiceCall.status === 'live' && (
+                        <button
+                            type="button"
+                            onClick={voiceCall.isMuted ? voiceCall.unmute : voiceCall.mute}
+                            className="shrink-0 text-steel hover:text-ink"
+                            aria-label={voiceCall.isMuted ? "Unmute microphone" : "Mute microphone"}
+                            title={voiceCall.isMuted ? "Unmute microphone" : "Mute microphone"}
                         >
-                            <Plus className="w-4 h-4" />
-                            New Conversation
+                            {voiceCall.isMuted ? <MicOff className="size-[17px]" /> : <Mic className="size-[17px]" />}
+                        </button>
+                    )}
+                    {(voiceCall.status === 'live' || voiceCall.status === 'connecting') && (
+                        <Button
+                            type="button"
+                            onClick={handleEndVoiceCall}
+                            className="shrink-0 !h-[26px] !w-[26px] !p-0 rounded-chat-send bg-destructive hover:bg-destructive/90 text-destructive-foreground"
+                            aria-label="End call"
+                            title="End call"
+                        >
+                            <PhoneOff className="size-3.5" />
                         </Button>
-                    </div>
+                    )}
+                    {showVoice && (voiceCall.status === 'error' || voiceCall.status === 'ended') && (
+                        <Button
+                            type="button"
+                            onClick={handleStartVoiceCall}
+                            className="shrink-0 !h-[26px] !w-[26px] !p-0 rounded-chat-send bg-ink hover:bg-ink/90 text-paper"
+                            aria-label="Talk to this agent"
+                            title="Talk to this agent"
+                        >
+                            <Phone className="size-3.5" />
+                        </Button>
+                    )}
                 </div>
             </div>
         );
     }
 
     return (
-        <div className="px-6 pb-6 pt-2">
-            <form onSubmit={handleSubmit} className="flex gap-2 items-end">
-                <div className="w-full border border-zinc-200 rounded-xl shadow-2xl focus-within:ring-1 focus-within:ring-ring transition-all">
-                    <Textarea
+        <div className="flex-none px-[26px] pb-4 animate-drop motion-reduce:animate-none">
+            {desktopFailure && (
+                <DesktopRunBanner
+                    error={desktopFailure.error}
+                    agentName={agentName}
+                    busy={desktopBannerBusy || isSubmitting}
+                    note={desktopBannerNote}
+                    onRetry={() => void handleDesktopRetry()}
+                    onRebind={() => void handleDesktopRebind()}
+                    onDismiss={() => {
+                        setDesktopFailure(null);
+                        setDesktopBannerNote(null);
+                    }}
+                />
+            )}
+            <form onSubmit={handleSubmit}>
+                <div className={cn(
+                    "rounded-chat-bubble border border-input bg-panel",
+                    artifactPaneOpen && "px-[12px] py-[10px]"
+                )}>
+                    {!voiceOnly && <SourceMention textareaRef={textareaRef} value={message} onChange={setMessage} sources={knownSources} />}
+                    {!voiceOnly && <textarea
                         ref={textareaRef}
                         value={message}
                         onChange={(e) => {
@@ -883,13 +1164,16 @@ export function ChatInput({
                         }}
                         rows={2}
                         onKeyDown={handleKeyDown}
-                        placeholder="Type your message..."
-                        className="p-4 w-full min-h-[60px] max-h-[200px] resize-none focus-visible:ring-0 border-none shadow-none"
-                        style={{ 
+                        placeholder="Write a message…"
+                        className={cn(
+                            "flex w-full min-h-[60px] max-h-[200px] resize-none rounded bg-transparent text-[13px] text-ui-text placeholder:text-steel-soft border-none shadow-none outline-none focus-visible:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-50",
+                            artifactPaneOpen ? "p-0" : "px-[13px] pb-1 pt-[11px]"
+                        )}
+                        style={{
                             height: `${MIN_HEIGHT}px`
                         }}
-                        disabled={isSubmitting || isModelMismatch}
-                    />
+                        disabled={isSubmitting}
+                    />}
                     {pendingFile && (
                         <div className="px-3 pt-2 w-full">
                             <ChatAttachmentCard
@@ -905,64 +1189,92 @@ export function ChatInput({
                             />
                         </div>
                     )}
-                    <div className="px-3 pb-3 w-full flex items-center justify-end gap-x-2 mt-2">
-                        <span className="flex items-center gap-x-1 text-[10px] text-zinc-400">
-                            Use
-                            <ShortcutKey>
-                                Shift + Enter
-                            </ShortcutKey>
-                            for new line
-                        </span>
-                        {allowFileUpload && (
-                            <>
-                                <input
-                                    ref={fileInputRef}
-                                    type="file"
-                                    accept="image/*,.pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.json,.xml,.html,.htm,audio/*,.webm,.mp3,.wav,.m4a,.ogg,.flac"
-                                    className="hidden"
-                                    onChange={handleFileSelected}
-                                    disabled={isSubmitting || isModelMismatch || pendingFile?.status === 'uploading'}
+                    {(!artifactPaneOpen || voiceOnly) && (
+                    <div className="flex items-center gap-2.5 px-2.5 pb-2 pt-1.5">
+                            {allowFileUpload && (
+                                <>
+                                    <input
+                                        ref={fileInputRef}
+                                        type="file"
+                                        accept="image/*,.pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.json,.xml,.html,.htm,audio/*,.webm,.mp3,.wav,.m4a,.ogg,.flac"
+                                        className="hidden"
+                                        onChange={handleFileSelected}
+                                        disabled={isSubmitting || pendingFile?.status === 'uploading'}
+                                    />
+                                    <button
+                                        type="button"
+                                        className="shrink-0 text-steel disabled:pointer-events-none disabled:opacity-50"
+                                        disabled={isSubmitting || pendingFile?.status === 'uploading'}
+                                        onClick={() => fileInputRef.current?.click()}
+                                        aria-label="Attach file"
+                                    >
+                                        <Plus className="size-[17px]" />
+                                    </button>
+                                </>
+                            )}
+                            <span className="flex-1" />
+                            {agentModel && (
+                                <span className="text-[12px] text-steel">{agentModel}</span>
+                            )}
+                            {showVoice && (voiceOnly || !message.trim()) && !pendingFile && (
+                                <SpeechInput
+                                    onTranscriptionChange={handleTranscriptionChange}
+                                    onAudioRecorded={handleAudioRecorded}
+                                    preferServerStt={true}
+                                    disabled={isSubmitting}
+                                    size="icon"
+                                    // The box stays (a 17px hit target is too small
+                                    // to tap); it is transparent when idle so the
+                                    // control reads as the bare glyph spec 28.1 draws.
+                                    className="shrink-0"
                                 />
+                            )}
+                            {showVoice && (voiceOnly || !message.trim()) && !pendingFile && voiceCall.status === 'idle' && (
                                 <Button
                                     type="button"
-                                    variant="secondary"
+                                    variant="ghost"
                                     size="icon"
-                                    className="shrink-0 rounded-full"
-                                    disabled={isSubmitting || isModelMismatch || pendingFile?.status === 'uploading'}
-                                    onClick={() => fileInputRef.current?.click()}
-                                    aria-label="Attach file"
+                                    onClick={handleStartVoiceCall}
+                                    disabled={isSubmitting}
+                                    className="shrink-0 bg-transparent text-steel hover:bg-transparent hover:text-ink"
+                                    aria-label="Talk to this agent"
+                                    title="Talk to this agent"
                                 >
-                                    <Paperclip className="size-4" />
+                                    <Phone className="size-[17px]" />
                                 </Button>
-                            </>
-                        )}
-                        {!message.trim() && !pendingFile && (
-                            <SpeechInput
-                                onTranscriptionChange={handleTranscriptionChange}
-                                onAudioRecorded={handleAudioRecorded}
-                                preferServerStt={true}
-                                disabled={isSubmitting || isModelMismatch}
-                                size="icon"
-                                className="shrink-0 rounded-full"
-                            />
-                        )}
-                        <Button
-                            type="submit"
-                            disabled={
-                                pendingFile?.status === 'uploading' ||
-                                ((!message.trim() && !(pendingFile?.status === 'ready' && pendingFile.fileId)) ||
-                                    isSubmitting ||
-                                    isModelMismatch)
-                            }
-                            size="icon"
-                            className="shrink-0"
-                        >
-                            <CornerDownLeft/>
-                        </Button>
-                    </div>
+                            )}
+                            {canStop ? (
+                                <Button
+                                    type="button"
+                                    onClick={handleStop}
+                                    className="shrink-0 !h-[26px] !w-[26px] !p-0 rounded-chat-send bg-ink hover:bg-ink/90 text-paper"
+                                    aria-label="Stop generating response"
+                                >
+                                    <Square className="size-3.5" fill="currentColor" />
+                                </Button>
+                            ) : (voiceOnly && !pendingFile) ? null : (
+                                <Button
+                                    type="submit"
+                                    disabled={
+                                        pendingFile?.status === 'uploading' ||
+                                        ((!message.trim() && !(pendingFile?.status === 'ready' && pendingFile.fileId)) ||
+                                            isSubmitting)
+                                    }
+                                    className="shrink-0 !h-[26px] !w-[26px] !p-0 rounded-chat-send bg-ink hover:bg-ink/90 text-paper"
+                                    aria-label="Send message"
+                                >
+                                    <ArrowUp className="size-[15px]" />
+                                </Button>
+                            )}
+                        </div>
+                    )}
                 </div>
             </form>
-            <p className="mt-3 text-[10px] text-zinc-400 text-center">AI output can be inaccurate. Double check important info.</p>
+            {!artifactPaneOpen && (
+                <div className="mt-[7px] text-center text-[11px] text-steel-soft">
+                    AI output can be inaccurate. Double check important info.
+                </div>
+            )}
         </div>
     );
-}
+});

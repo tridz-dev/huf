@@ -16,6 +16,7 @@ import {
 	createTableRecord,
 } from '@/services/dataTableApi';
 import type { DataTableSchema, DataTableFieldDef } from '@/types/dataTable.types';
+import { LAYOUT_FIELD_TYPES } from '@/data/fieldTypes';
 import { buildFormLayout, FieldInput, initFormData } from '@/components/data-table/DataRecordFormLayout';
 import { useSaveShortcut } from '@/hooks/useSaveShortcut';
 
@@ -159,7 +160,7 @@ export function DataRecordViewPage({ schema, onHeaderActionsChange }: DataRecord
 						size="sm"
 						onClick={handleDelete}
 						disabled={deleting}
-						className="text-destructive border-destructive/40 rounded-none"
+						className="text-destructive border-destructive/40 rounded"
 					>
 						{deleting && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />}
 						<Trash2 className="w-3.5 h-3.5 mr-1.5" />
@@ -170,7 +171,7 @@ export function DataRecordViewPage({ schema, onHeaderActionsChange }: DataRecord
                     <Button
                         size="sm"
                         onClick={() => setIsEditing(true)}
-                        className="rounded-none"
+                        className="rounded"
                     >
                         Edit
                     </Button>
@@ -180,7 +181,7 @@ export function DataRecordViewPage({ schema, onHeaderActionsChange }: DataRecord
                         size="sm"
                         onClick={handleSave}
                         disabled={( !isDirty && !isNew ) || saving || !hasSchema}
-                        className="rounded-none"
+                        className="rounded"
                     >
                         {saving && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />}
                         Save
@@ -201,7 +202,7 @@ export function DataRecordViewPage({ schema, onHeaderActionsChange }: DataRecord
 	}
 
 	const dataFields: DataTableFieldDef[] = schema.fields.filter(
-		(field) => field.fieldtype !== 'Section Break' && field.fieldtype !== 'Column Break'
+		(field) => !LAYOUT_FIELD_TYPES.includes(field.fieldtype)
 	);
 	const sections = buildFormLayout(schema.fields);
 	const tabGroups = sections.reduce<{ label?: string; sections: typeof sections }[]>((groups, section) => {
@@ -263,8 +264,8 @@ export function DataRecordViewPage({ schema, onHeaderActionsChange }: DataRecord
 					<div className="space-y-6">
 						{hasTabs ? (
 							<Tabs defaultValue="tab-0" className="w-full">
-								<TabsList className="w-full justify-start rounded-none border-b border-line bg-transparent p-0">
-									{tabGroups.map((tab, index) => <TabsTrigger key={index} value={`tab-${index}`} className="rounded-none border-b-2 border-transparent px-4 py-2 data-[state=active]:border-ink">{tab.label || `Tab ${index + 1}`}</TabsTrigger>)}
+								<TabsList className="w-full justify-start rounded border-b border-line bg-transparent p-0">
+									{tabGroups.map((tab, index) => <TabsTrigger key={index} value={`tab-${index}`} className="rounded border-b-2 border-transparent px-4 py-2 data-[state=active]:border-ink">{tab.label || `Tab ${index + 1}`}</TabsTrigger>)}
 								</TabsList>
 								{tabGroups.map((tab, index) => <TabsContent key={index} value={`tab-${index}`} className="mt-4 space-y-6">{tab.sections.map(renderSection)}</TabsContent>)}
 							</Tabs>

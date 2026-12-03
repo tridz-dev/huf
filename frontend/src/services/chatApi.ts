@@ -15,6 +15,17 @@ export interface AgentConversationDoc {
   model?: string;
   last_activity?: string;
   modified?: string;
+  /** HUF Project this conversation belongs to, if any. */
+  project?: string;
+  /** `desktop` when Huf Desktop created the conversation and runs it on that computer. */
+  execution_host?: 'server' | 'desktop' | string | null;
+  /** Public id of the desktop device that hosts the conversation. */
+  host_device_id?: string | null;
+  /** Workspace fingerprint the conversation is bound to on that device. */
+  host_workspace_fingerprint?: string | null;
+  /** Display label, "<device> - <workspace>" (or just one of the two). */
+  host_label?: string | null;
+  channel?: string | null;
 }
 
 /**
@@ -33,6 +44,26 @@ export interface ChatListItem {
    * UI-friendly label (e.g. "2m ago"). Populated by UI hooks.
    */
   timestampLabel?: string;
+  /** HUF Project this conversation belongs to, if any. */
+  project?: string;
+  /** Set only for conversations hosted on a desktop; `undefined` for server conversations. */
+  host?: DesktopHostRef;
+  /** True for a saved voice call. */
+  isVoice?: boolean;
+}
+
+/** Where a desktop-hosted conversation runs. */
+export interface DesktopHostRef {
+  deviceId: string;
+  label: string;
+}
+
+/** The host of a conversation row, or `undefined` for an ordinary server conversation. */
+export function hostFromConversation(
+  doc: Pick<AgentConversationDoc, 'execution_host' | 'host_device_id' | 'host_label'>,
+): DesktopHostRef | undefined {
+  if (doc.execution_host !== 'desktop' || !doc.host_device_id) return undefined;
+  return { deviceId: doc.host_device_id, label: doc.host_label || '' };
 }
 
 type ConversationFilter = [keyof AgentConversationDoc | string, string, unknown];
@@ -87,6 +118,21 @@ export interface PendingConversationRun {
   conversation?: string | null;
 }
 
+/** Text chats plus saved voice calls. */
+export const HISTORY_CHANNELS = ['Chat', 'elevenlabs_voice', 'realtime_voice'];
+const CONVERSATION_LIST_FIELDS = [
+  'name',
+  'title',
+  'agent',
+  'last_activity',
+  'modified',
+  'project',
+  'execution_host',
+  'host_device_id',
+  'host_label',
+  'channel',
+];
+
 /**
  * Map Agent Conversation document to chat list item
  */
@@ -96,6 +142,9 @@ function mapChatListItem(doc: AgentConversationDoc): ChatListItem {
     title: doc.title || 'Untitled Chat',
     agent: doc.agent || '',
     timestamp: doc.last_activity || doc.modified || undefined,
+    project: doc.project || undefined,
+    host: hostFromConversation(doc),
+    isVoice: doc.channel === 'elevenlabs_voice' || doc.channel === 'realtime_voice',
   };
 }
 
@@ -148,7 +197,7 @@ export async function getConversations(
       (search ? [['title', 'like', `%${search}%`]] : undefined);
 
     const conversations = await db.getDocList(doctype['Agent Conversation'], {
-      fields: ['name', 'title', 'agent', 'last_activity', 'modified'],
+      fields: CONVERSATION_LIST_FIELDS,
       orderBy: { field: 'modified', order: 'desc' },
       limit,
       limit_start: start,
@@ -208,7 +257,7 @@ export async function getAgentsWithConversationCounts(): Promise<AgentWithCount[
         try {
           count = (await fetchDocCount(doctype['Agent Conversation'], [
             ['agent', '=', agent.name],
-            ['channel', '=', 'Chat'],
+            ['channel', 'in', HISTORY_CHANNELS],
           ])) || 0;
         } catch (error) {
           // One agent's conversation count being denied/unavailable must not
@@ -254,10 +303,10 @@ export async function getConversationsByAgent(
 
   try {
     const conversations = await db.getDocList(doctype['Agent Conversation'], {
-      fields: ['name', 'title', 'agent', 'last_activity', 'modified'],
+      fields: CONVERSATION_LIST_FIELDS,
       filters: [
         ['agent', '=', agentName],
-        ['channel', '=', 'Chat'],
+        ['channel', 'in', HISTORY_CHANNELS],
       ],
       orderBy: { field: 'modified', order: 'desc' },
       limit,
@@ -287,8 +336,8 @@ export async function getAllConversationsForRecents(
 ): Promise<ChatListItem[]> {
   try {
     const conversations = await db.getDocList(doctype['Agent Conversation'], {
-      fields: ['name', 'title', 'agent', 'last_activity', 'modified'],
-      filters: [['channel', '=', 'Chat']],
+      fields: CONVERSATION_LIST_FIELDS,
+      filters: [['channel', 'in', HISTORY_CHANNELS]],
       orderBy: { field: 'modified', order: 'desc' },
       limit,
     });
@@ -357,6 +406,7 @@ export interface TranscribeAudioParams {
   b64data: string;
   agent: string;
   conversation?: string;
+  modelOverride?: string;
 }
 
 export interface TranscribeAudioResponse {
@@ -372,12 +422,13 @@ export async function transcribeAudio(
   params: TranscribeAudioParams
 ): Promise<TranscribeAudioResponse> {
   try {
-    const result = await call.post('huf.ai.agent_chat.upload_audio_and_transcribe_web', {
+    const result = await call.post('huf.ai.agent.chat.upload_audio_and_transcribe_web', {
       filename: params.filename,
       b64data: params.b64data,
       agent: params.agent,
       conversation: params.conversation ?? undefined,
       transcribe_only: true,
+      model_override: params.modelOverride ?? undefined,
     });
     return (result?.message ?? result) as TranscribeAudioResponse;
   } catch (error) {
@@ -390,6 +441,7 @@ export interface UploadFileParams {
   b64data: string;
   agent: string;
   conversation?: string;
+  modelOverride?: string;
 }
 
 export interface UploadFileResponse {
@@ -405,11 +457,12 @@ export async function uploadFileAndProcess(
   params: UploadFileParams
 ): Promise<UploadFileResponse> {
   try {
-    const result = await call.post('huf.ai.agent_chat.upload_file_and_process_web', {
+    const result = await call.post('huf.ai.agent.chat.upload_file_and_process_web', {
       filename: params.filename,
       b64data: params.b64data,
       agent: params.agent,
       conversation: params.conversation ?? undefined,
+      model_override: params.modelOverride ?? undefined,
     });
     return (result?.message ?? result) as UploadFileResponse;
   } catch (error) {
@@ -422,6 +475,7 @@ export interface UploadFileAttachmentParams {
   filename: string;
   b64data: string;
   agent: string;
+  modelOverride?: string;
 }
 
 export interface UploadFileAttachmentResponse {
@@ -436,10 +490,11 @@ export async function uploadFileAttachment(
   params: UploadFileAttachmentParams
 ): Promise<UploadFileAttachmentResponse> {
   try {
-    const result = await call.post('huf.ai.agent_chat.upload_file_attachment_web', {
+    const result = await call.post('huf.ai.agent.chat.upload_file_attachment_web', {
       filename: params.filename,
       b64data: params.b64data,
       agent: params.agent,
+      model_override: params.modelOverride ?? undefined,
     });
     return (result?.message ?? result) as UploadFileAttachmentResponse;
   } catch (error) {
@@ -454,6 +509,7 @@ export interface PrepareMessageWithFileParams {
   agent: string;
   conversation?: string;
   message?: string;
+  modelOverride?: string;
 }
 
 export interface PrepareMessageWithFileFile {
@@ -480,18 +536,39 @@ export async function prepareMessageWithFile(
   params: PrepareMessageWithFileParams
 ): Promise<PrepareMessageWithFileResponse> {
   try {
-    const result = await call.post('huf.ai.agent_chat.prepare_message_with_file_web', {
+    const result = await call.post('huf.ai.agent.chat.prepare_message_with_file_web', {
       file_id: params.file_id,
       filename: params.filename,
       agent: params.agent,
       conversation: params.conversation ?? undefined,
       message: params.message ?? '',
+      model_override: params.modelOverride ?? undefined,
     });
     return (result?.message ?? result) as PrepareMessageWithFileResponse;
   } catch (error) {
     handleFrappeError(error, 'Error preparing file attachment');
     return { success: false, error: 'Error preparing file attachment' };
   }
+}
+
+/**
+ * A backend-initiated client-side ("frontend") tool call as it appears in
+ * the `client_side_tool_calls` array on the send-message / new-conversation
+ * HTTP response. Mirrors the same call the backend may also announce via the
+ * `frontend_tool_call_initiated` socket event -- see
+ * doc/domain/queue-first-execution-model.md design rule 4 (pending-state UI
+ * must reconcile via polling/response data, not rely on the socket alone).
+ */
+export interface ClientToolCallPayload {
+  id: string;
+  type: 'function';
+  function: {
+    name: string;
+    /** JSON-encoded arguments; must be parsed by the caller. */
+    arguments: string;
+  };
+  /** Agent Tool Call docname -- present alongside `id` for some call sites. */
+  tool_call_ref?: string;
 }
 
 /**
@@ -503,6 +580,9 @@ export interface NewConversationParams {
   /** The user message was already persisted (e.g. file/audio prepare step). */
   skip_user_message?: boolean;
   files?: PrepareMessageWithFileFile[];
+  modelOverride?: string;
+  /** HUF Project to associate the newly created conversation with, if any. */
+  project?: string;
 }
 
 export interface NewConversationResponse {
@@ -522,6 +602,7 @@ export interface NewConversationResponse {
       agent_run_id: string;
       conversation_id: string;
       session_id: string;
+      client_side_tool_calls?: ClientToolCallPayload[];
     };
   };
 }
@@ -535,6 +616,7 @@ export interface SendMessageParams {
   /** The user message was already persisted (e.g. file/audio prepare step). */
   skip_user_message?: boolean;
   files?: PrepareMessageWithFileFile[];
+  modelOverride?: string;
 }
 
 export interface SendMessageResponse {
@@ -550,6 +632,7 @@ export interface SendMessageResponse {
     status?: string;
     agent_message_id?: string;
     sequence?: number;
+    client_side_tool_calls?: ClientToolCallPayload[];
   };
 }
 
@@ -560,11 +643,13 @@ export async function newConversation(
   params: NewConversationParams
 ): Promise<NewConversationResponse> {
   try {
-    const result = await call.post('huf.ai.agent_chat.new_conversation', {
+    const result = await call.post('huf.ai.agent.chat.new_conversation', {
       agent: params.agent,
       message: params.message,
       skip_user_message: params.skip_user_message ? 1 : 0,
       files: params.files,
+      model_override: params.modelOverride ?? undefined,
+      project: params.project ?? undefined,
     });
     return result as NewConversationResponse;
   } catch (error) {
@@ -579,15 +664,42 @@ export async function sendMessageToConversation(
   params: SendMessageParams
 ): Promise<SendMessageResponse> {
   try {
-    const result = await call.post('huf.ai.agent_chat.send_message_to_conversation', {
+    const result = await call.post('huf.ai.agent.chat.send_message_to_conversation', {
       conversation: params.conversation,
       message: params.message,
       skip_user_message: params.skip_user_message ? 1 : 0,
       files: params.files,
+      model_override: params.modelOverride ?? undefined,
     });
     return result as SendMessageResponse;
   } catch (error) {
     handleFrappeError(error, 'Error sending message to conversation');
+  }
+}
+
+export interface SetConversationModelOverrideParams {
+  conversation: string;
+  modelOverride?: string | null;
+}
+
+export interface SetConversationModelOverrideResponse {
+  success: boolean;
+  conversation_id?: string;
+  model?: string;
+}
+
+export async function setConversationModelOverride(
+  params: SetConversationModelOverrideParams
+): Promise<SetConversationModelOverrideResponse> {
+  try {
+    const result = await call.post('huf.ai.agent.chat.set_conversation_model_override', {
+      conversation: params.conversation,
+      model_override: params.modelOverride ?? undefined,
+    });
+    return (result?.message ?? result) as SetConversationModelOverrideResponse;
+  } catch (error) {
+    handleFrappeError(error, 'Error setting conversation model');
+    return { success: false };
   }
 }
 
@@ -626,6 +738,63 @@ export async function updateConversationTitle(conversationId:string,title:string
   }
 }
 
+export interface SubmitClientToolResultParams {
+  callId: string;
+  result?: unknown;
+  error?: string;
+}
+
+export interface SubmitClientToolResultResponse {
+  success: boolean;
+}
+
+/**
+ * Submit the result of a browser-executed ("frontend") tool call back to the backend.
+ */
+export async function submitClientToolResult(
+  params: SubmitClientToolResultParams
+): Promise<SubmitClientToolResultResponse> {
+  try {
+    const result = await call.post('huf.ai.client_side_tool.submit_client_tool_result', {
+      call_id: params.callId,
+      result: params.result,
+      error: params.error,
+    });
+    return (result?.message ?? result) as SubmitClientToolResultResponse;
+  } catch (error) {
+    handleFrappeError(error, 'Error submitting client tool result');
+  }
+}
+
+export type ForkMode = 'full_history' | 'summary' | 'last_output';
+
+export interface ForkConversationParams {
+  conversationId: string;
+  mode: ForkMode;
+  title?: string;
+}
+
+export interface ForkConversationResponse {
+  success: boolean;
+  conversation_id: string;
+  title: string;
+}
+
+export async function forkConversation(
+  params: ForkConversationParams
+): Promise<ForkConversationResponse> {
+  try {
+    const result = await call.post('huf.ai.agent.chat.fork_conversation', {
+      conversation_id: params.conversationId,
+      mode: params.mode,
+      title: params.title,
+    });
+    return (result?.message ?? result) as ForkConversationResponse;
+  } catch (error) {
+    handleFrappeError(error, 'Error forking conversation');
+  }
+}
+
 export interface AgentRunFeedbackDoc {
   name: string;
   agent: string;
@@ -655,7 +824,7 @@ export async function getAgentMessageIdForRun(agentRunId: string): Promise<strin
 }
 
 /**
- * Response of huf.ai.agent_integration.get_agent_run_status.
+ * Response of huf.ai.agent.integration.get_agent_run_status.
  * Statuses match the Agent Run doctype Select options.
  */
 export interface AgentRunStatusResponse {
@@ -711,7 +880,7 @@ export async function getPendingConversationRuns(
 
 export async function getAgentRunStatus(agentRunId: string): Promise<AgentRunStatusResponse> {
   try {
-    const result = await call.get('huf.ai.agent_integration.get_agent_run_status', {
+    const result = await call.get('huf.ai.agent.integration.get_agent_run_status', {
       agent_run_id: agentRunId,
     });
     return (result?.message ?? result) as AgentRunStatusResponse;

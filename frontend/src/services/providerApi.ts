@@ -127,7 +127,7 @@ export async function getProviders(
       filters: filters.length > 0 ? filters : undefined,
       limit: limit + 1, // Fetch one extra to check if there's more
       ...(start > 0 && { limit_start: start }), // Only include if start > 0
-      orderBy: { field: 'modified', order: 'desc' },
+      orderBy: { field: 'provider_name', order: 'asc' },
     });
 
     const mappedProviders = providers.map((p: Record<string, unknown>) => ({
@@ -213,6 +213,17 @@ export async function updateProvider(name: string, data: Partial<AIProviderDoc>)
 }
 
 /**
+ * Delete an AI Provider document
+ */
+export async function deleteProvider(name: string): Promise<void> {
+  try {
+    await db.deleteDoc(doctype['AI Provider'], name);
+  } catch (error) {
+    handleFrappeError(error, `Error deleting provider ${name}`);
+  }
+}
+
+/**
  * Result of probing a single linked AI Model on a provider
  */
 export interface ProviderConnectionModelResult {
@@ -231,12 +242,28 @@ export interface ProviderConnectionTestResult {
 }
 
 /**
+ * Unsaved provider settings to probe instead of the stored ones. The provider
+ * form can never read back the saved API key, so a key the user just typed has
+ * to be sent explicitly or it would not be the thing under test.
+ */
+export interface ProviderConnectionTestOverrides {
+  api_key?: string;
+  api_base_url?: string;
+  provider_brand?: string;
+  is_local_llm?: 0 | 1;
+}
+
+/**
  * Probe a provider endpoint and its linked AI Models (Test Connection)
  */
-export async function testProviderConnection(providerName: string): Promise<ProviderConnectionTestResult> {
+export async function testProviderConnection(
+  providerName: string,
+  overrides?: ProviderConnectionTestOverrides,
+): Promise<ProviderConnectionTestResult> {
   try {
     const response = (await call.post('huf.ai.local_runtime.test_provider_connection', {
       provider_name: providerName,
+      ...overrides,
     })) as { message?: ProviderConnectionTestResult };
     return response?.message as ProviderConnectionTestResult;
   } catch (error) {
@@ -291,7 +318,7 @@ export async function getModels(
       filters: filters.length > 0 ? filters : undefined,
       limit: limit + 1,
       ...(start > 0 && { limit_start: start }),
-      orderBy: { field: 'modified', order: 'desc' },
+      orderBy: { field: 'model_name', order: 'asc' },
     });
 
     const mappedModels = models.map((m: Record<string, unknown>) => mapModelListItem(m));
@@ -333,6 +360,9 @@ export interface AIModelDoc {
   input_cost_per_1m_tokens?: number | null;
   output_cost_per_1m_tokens?: number | null;
   cached_input_cost_per_1m_tokens?: number | null;
+  disable_ask_user?: number;
+  disable_rich_elements?: number;
+  disable_document_artifacts?: number;
 }
 
 /**
@@ -373,6 +403,17 @@ export async function updateModel(name: string, data: Partial<AIModelDoc>): Prom
 }
 
 /**
+ * Delete an AI Model document
+ */
+export async function deleteModel(name: string): Promise<void> {
+  try {
+    await db.deleteDoc(doctype['AI Model'], name);
+  } catch (error) {
+    handleFrappeError(error, `Error deleting model ${name}`);
+  }
+}
+
+/**
  * Fetch modality options from AI Model DocType definition
  */
 export async function getModalityOptions(): Promise<string[]> {
@@ -390,4 +431,3 @@ export async function getModalityOptions(): Promise<string[]> {
     return ['Text', 'Image', 'Text-to-Speech', 'Transcription', 'Embeddings']; // Fallback
   }
 }
-

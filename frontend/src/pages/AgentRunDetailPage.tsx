@@ -1,14 +1,17 @@
 import { useEffect, useState, useMemo } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { ArrowLeft, ArrowUpDown, Loader2, AlertTriangle } from 'lucide-react';
+import { ArrowUpDown, Loader2, AlertTriangle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
+import { PageFrame } from '@/layouts/PageFrame';
 import type { AgentRunDoc } from '@/services/agentRunApi';
 import { getAgentRuns } from '@/services/agentRunApi';
 import { checkCacheableModels } from '@/services/agentApi';
 import { db } from '@/lib/frappe-sdk';
+import { RunKnowledgeCard } from '@/components/knowledge/run/RunKnowledgeCard';
+import { hasKnowledge, useRunKnowledge } from '@/lib/knowledge/useRunKnowledge';
 import { doctype } from '@/data/doctypes';
 import { handleFrappeError } from '@/lib/frappe-error';
 import { calculateDuration, formatTimeAgo } from '@/utils/time';
@@ -16,24 +19,14 @@ import { getAgentRunStatusVariant } from '@/utils/status';
 import { getRunContextMetrics } from '@/services/runContextMetricsApi';
 import type { RunContextMetricsResponse } from '@/types/runContextMetrics.types';
 import { ContextBar } from '@/components/ui/context-bar';
-import {
-  ColumnDef,
-  flexRender,
-  getCoreRowModel,
-  getSortedRowModel,
-  SortingState,
-  useReactTable,
-} from '@tanstack/react-table';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-
+import { ColumnDef, flexRender, getCoreRowModel, getSortedRowModel, SortingState, useReactTable } from '@tanstack/react-table';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { getFlowStepLabels } from '@/services/flowApi';
+import { ContextStat, CopyableTextPanel, DefinitionColumn, DefinitionRow } from '@/components/executions/RunDetailParts';
+import { RunTraceSection } from '@/components/trace/RunTraceSection';
+import { humanizeToolPrompt } from '@/lib/flow/flowIntegrations';
 interface AgentRunDetail extends AgentRunDoc {
+  flow_id?: string | null;
   prompt?: string;
   response?: string;
   provider?: string;
@@ -41,8 +34,12 @@ interface AgentRunDetail extends AgentRunDoc {
   input_tokens?: number | null;
   output_tokens?: number | null;
   cached_tokens?: number | null;
+  cache_creation_tokens?: number | null;
   cost?: number | null;
   cost_source?: string | null;
+  round_count?: number | null;
+  execution_mode?: 'sync' | 'stream' | null;
+  provider_path?: 'litellm' | 'legacy_fallback' | null;
 }
 
 async function fetchAgentRunDetail(name: string): Promise<AgentRunDetail | null> {
@@ -68,6 +65,8 @@ function AgentRunDetailPage() {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [isSilentDegradation, setIsSilentDegradation] = useState(false);
   const [contextMetrics, setContextMetrics] = useState<RunContextMetricsResponse | null>(null);
+  const [flowLabel, setFlowLabel] = useState<string | null>(null);
+  const { data: runKnowledge } = useRunKnowledge(runId);
 
   useEffect(() => {
     if (!runId) {
@@ -80,6 +79,11 @@ function AgentRunDetailPage() {
       const data = await fetchAgentRunDetail(runId);
       setRun(data);
       setLoading(false);
+      setFlowLabel(null);
+      if (data?.flow_run) {
+        const [label] = await getFlowStepLabels([{ flow_run: data.flow_run, flow_node_id: data.flow_node_id }]);
+        setFlowLabel(label);
+      }
     })();
 
     (async () => {
@@ -212,7 +216,7 @@ function AgentRunDetailPage() {
               onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
               className="h-8 px-2"
             >
-              Cached Tokens
+              Cached tokens
               <ArrowUpDown className="ml-2 h-4 w-4" />
             </Button>
           );
@@ -286,49 +290,28 @@ function AgentRunDetailPage() {
 
   if (!run) {
     return (
-      <div className="h-full overflow-auto">
-        <div className="p-6 max-w-4xl mx-auto space-y-4">
-          <Button
-            variant="ghost"
-            className="px-0"
-            onClick={() => navigate('/executions')}
-          >
-            <ArrowLeft className="w-4 h-4 mr-2" />
-            Back
-          </Button>
-          <Card>
-            <CardHeader>
-              <CardTitle>Run not found</CardTitle>
-              <CardDescription>This agent run could not be loaded.</CardDescription>
-            </CardHeader>
-          </Card>
-        </div>
-      </div>
+      <PageFrame className="mx-auto w-full max-w-4xl">
+        <Card>
+          <CardHeader>
+            <CardTitle>Run not found</CardTitle>
+            <CardDescription>This agent run could not be loaded.</CardDescription>
+          </CardHeader>
+        </Card>
+      </PageFrame>
     );
   }
 
   const status = run.status || 'Unknown';
+  const isFlowStep = Boolean(run.flow_run);
   const duration = calculateDuration(run.start_time ?? null, run.end_time ?? null);
   const startedAt = run.start_time ? formatTimeAgo(run.start_time) : 'Not available';
 
   return (
-    <div className="h-full overflow-auto">
-      <div className="p-6 space-y-6 max-w-5xl mx-auto">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <Button
-              variant="ghost"
-              onClick={() => navigate('/executions')}
-            >
-              <ArrowLeft className="w-4 h-4 mr-2" />
-              Back
-            </Button>
-          </div>
-        </div>
-
+    <PageFrame className="mx-auto w-full max-w-5xl">
+      <div className="space-y-6">
         {isSilentDegradation && (
-          <Alert className="border-amber-500/50 bg-amber-500/10 text-amber-900 dark:text-amber-200">
-            <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+          <Alert className="border-warning/50 bg-warning/10 text-warning">
+            <AlertTriangle className="h-4 w-4 text-warning" />
             <AlertTitle className="font-semibold text-sm">Silent Degradation Warning: Prompt Caching Skipped</AlertTitle>
             <AlertDescription className="text-xs mt-1">
               Prompt caching was enabled for agent <strong>{run.agent}</strong>, but model <strong>{run.model || 'unknown'}</strong> from provider <strong>{run.provider || 'unknown'}</strong> does not support prompt caching. Caching was silently skipped during execution.
@@ -336,94 +319,98 @@ function AgentRunDetailPage() {
           </Alert>
         )}
 
-        <Card>
-          <CardHeader className="flex flex-row items-start justify-between gap-4">
-            <div>
-              <CardTitle className="flex items-center gap-3">
-                Agent Run
-                <Badge variant={getAgentRunStatusVariant(run.status)}>{status}</Badge>
-              </CardTitle>
-              <CardDescription className="mt-1">
-                {run.agent || 'Unknown Agent'} • Run ID: {run.name}
-              </CardDescription>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="grid gap-8 md:grid-cols-2">
-              <div className="space-y-2">
-                <h3 className="text-sm font-semibold text-steel">Overview</h3>
-                <div className="space-y-1 text-sm">
-                  <Link to={`/agents/${run.agent}`} className="flex justify-between gap-4">
-                    <span className="text-steel">Agent</span>
-                    <span className="font-medium truncate">{run.agent || 'Unknown'}</span>
-                  </Link>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-steel">Provider</span>
-                    <span className="font-medium truncate">{run.provider || 'Unknown'}</span>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-steel">Model</span>
-                    <span className="font-medium truncate">{run.model || 'Unknown'}</span>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-steel">Status</span>
-                    <span className="font-medium">{status}</span>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-steel">Started</span>
-                    <span className="font-medium">{startedAt}</span>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-steel">Duration</span>
-                    <span className="font-medium">{duration}</span>
-                  </div>
-                </div>
-              </div>
+        <div className="rounded-lg border border-line bg-panel p-5">
+          <div className="flex flex-wrap items-center gap-3 pb-4">
+            <h2 className="text-[17px] font-[600] text-ink">{isFlowStep ? 'Flow step run' : 'Agent run'}</h2>
+            <Badge variant={getAgentRunStatusVariant(run.status)}>{status}</Badge>
+            <span className="text-[13px] text-steel" data-testid="agent-run-source">
+              {isFlowStep ? flowLabel || 'Flow step' : run.agent || 'Unknown agent'}
+            </span>
+          </div>
 
-              <div className="space-y-2">
-                <h3 className="text-sm font-semibold text-steel">Tokens & Cost</h3>
-                <div className="space-y-1 text-sm">
-                  <div className="flex justify-between gap-4">
-                    <span className="text-steel">Input Tokens</span>
-                    <span className="font-medium">
-                      {typeof run.input_tokens === 'number' ? run.input_tokens : 'Not available'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-steel">Output Tokens</span>
-                    <span className="font-medium">
-                      {typeof run.output_tokens === 'number' ? run.output_tokens : 'Not available'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-steel">Total Tokens</span>
-                    <span className="font-medium">
-                      {typeof run.input_tokens === 'number' || typeof run.output_tokens === 'number'
-                        ? (run.input_tokens || 0) + (run.output_tokens || 0)
-                        : 'Not available'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-steel">Cached Tokens</span>
-                    <span className="font-medium">
-                      {typeof run.cached_tokens === 'number' ? run.cached_tokens : 'Not available'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-steel">Cost</span>
-                    <span className="font-medium">
-                      {typeof run.cost === 'number' ? `$${run.cost.toFixed(6)}` : 'Not available'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-steel">Cost Source</span>
-                    <span className="font-medium">{run.cost_source || 'Not available'}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+          <div className="grid gap-x-10 gap-y-4 md:grid-cols-2">
+            <DefinitionColumn heading="Overview">
+              {isFlowStep && (
+                <DefinitionRow
+                  label="Flow run"
+                  value={
+                    <Link
+                      to={`/flows/${run.flow_id}?run=${encodeURIComponent(run.flow_run as string)}`}
+                      className="text-signal underline-offset-2 hover:underline"
+                      data-testid="agent-run-flow-run-link"
+                    >
+                      {flowLabel || run.flow_run}
+                    </Link>
+                  }
+                />
+              )}
+              {!(isFlowStep && !run.agent) && (
+                <>
+                  <DefinitionRow
+                    label="Agent"
+                    value={
+                      <Link to={`/agents/${run.agent}`} className="hover:text-signal">
+                        {run.agent || 'Unknown'}
+                      </Link>
+                    }
+                  />
+                  <DefinitionRow label="Provider" value={run.provider || 'Unknown'} />
+                  <DefinitionRow label="Model" value={run.model || 'Unknown'} mono />
+                </>
+              )}
+              <DefinitionRow label="Started" value={startedAt} />
+              <DefinitionRow label="Duration" value={duration} />
+              <DefinitionRow
+                label="Rounds"
+                value={typeof run.round_count === 'number' ? run.round_count.toLocaleString() : 'Not measured'}
+              />
+              <DefinitionRow
+                label="Execution mode"
+                value={
+                  run.execution_mode === 'sync'
+                    ? 'Sync'
+                    : run.execution_mode === 'stream'
+                      ? 'Streaming'
+                      : 'Not available'
+                }
+              />
+              <DefinitionRow
+                label="Provider path"
+                value={
+                  run.provider_path === 'legacy_fallback' ? (
+                    <span className="text-warning">Fallback provider (cache and cost not recorded)</span>
+                  ) : run.provider_path === 'litellm' ? (
+                    'Standard'
+                  ) : (
+                    'Not available'
+                  )
+                }
+              />
+            </DefinitionColumn>
+
+            <DefinitionColumn heading="Tokens & Cost">
+              <DefinitionRow
+                label="Input"
+                value={typeof run.input_tokens === 'number' ? run.input_tokens.toLocaleString() : 'Not available'}
+              />
+              <DefinitionRow
+                label="Output"
+                value={typeof run.output_tokens === 'number' ? run.output_tokens.toLocaleString() : 'Not available'}
+              />
+              <DefinitionRow
+                label="Cached"
+                value={typeof run.cached_tokens === 'number' ? run.cached_tokens.toLocaleString() : 'Not available'}
+              />
+              <DefinitionRow
+                label="Cost"
+                value={typeof run.cost === 'number' ? `$${run.cost.toFixed(6)}` : 'Not available'}
+              />
+              <DefinitionRow label="Cost source" value={run.cost_source || 'Not available'} />
+            </DefinitionColumn>
+          </div>
+        </div>
+
+        {runKnowledge && hasKnowledge(runKnowledge) && <RunKnowledgeCard knowledge={runKnowledge} />}
 
         {contextMetrics?.segment_tokens && (
           <Card>
@@ -437,96 +424,58 @@ function AgentRunDetailPage() {
               <ContextBar
                 segments={contextMetrics.segment_tokens}
                 total={contextMetrics.context_window}
+                showLegend
                 cacheState={
                   typeof contextMetrics.metrics.cache_read_share === 'number'
-                    ? {
-                        cacheRead: run.cached_tokens || 0,
-                        cacheWrite: 0,
-                        uncached: Math.max(
-                          (contextMetrics.total_tokens || run.input_tokens || 0) - (run.cached_tokens || 0),
-                          0
-                        ),
-                      }
+                    ? (() => {
+                        const cacheRead = run.cached_tokens || 0;
+                        const cacheWrite = run.cache_creation_tokens || 0;
+                        const inputTokens = contextMetrics.total_tokens || run.input_tokens || 0;
+                        return {
+                          cacheRead,
+                          cacheWrite,
+                          // Matches cache_metrics.py's convention: max(input - read - write, 0).
+                          uncached: Math.max(inputTokens - cacheRead - cacheWrite, 0),
+                        };
+                      })()
                     : undefined
                 }
               />
-              <div className="grid grid-cols-2 gap-y-1 gap-x-4 text-sm sm:grid-cols-3">
-                <div className="flex justify-between gap-2">
-                  <span className="text-steel">Cache read share</span>
-                  <span className="font-medium">
-                    {typeof contextMetrics.metrics.cache_read_share === 'number'
-                      ? `${(contextMetrics.metrics.cache_read_share * 100).toFixed(0)}%`
-                      : 'Unavailable'}
-                  </span>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-steel">Effective multiplier</span>
-                  <span className="font-medium">
-                    {typeof contextMetrics.metrics.effective_input_multiplier === 'number'
+              <div className="grid grid-cols-3 gap-x-4 gap-y-2 border-t border-line pt-3">
+                <ContextStat label="Prefix stability" value={contextMetrics.metrics.prefix_stability} capitalize />
+                <ContextStat
+                  label="Effective multiplier"
+                  value={
+                    typeof contextMetrics.metrics.effective_input_multiplier === 'number'
                       ? `${contextMetrics.metrics.effective_input_multiplier.toFixed(2)}x`
-                      : 'Unavailable'}
-                  </span>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-steel">Wasted writes</span>
-                  <span className="font-medium">
-                    {typeof contextMetrics.metrics.wasted_writes_tokens === 'number'
-                      ? contextMetrics.metrics.wasted_writes_tokens
-                      : 'Not yet tracked'}
-                  </span>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-steel">Prefix stability</span>
-                  <span className="font-medium capitalize">{contextMetrics.metrics.prefix_stability}</span>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-steel">Counterfactual savings</span>
-                  <span className="font-medium">
-                    {typeof contextMetrics.metrics.counterfactual_savings === 'number'
+                      : 'Unavailable'
+                  }
+                />
+                <ContextStat
+                  label="Counterfactual saving"
+                  value={
+                    typeof contextMetrics.metrics.counterfactual_savings === 'number'
                       ? `$${contextMetrics.metrics.counterfactual_savings.toFixed(6)}`
-                      : 'Unavailable'}
-                  </span>
-                </div>
+                      : 'Unavailable'
+                  }
+                />
               </div>
             </CardContent>
           </Card>
         )}
 
         <div className="grid gap-4 md:grid-cols-2">
-          <Card>
-            <CardHeader>
-              <CardTitle>Prompt</CardTitle>
-              <CardDescription>
-                Full prompt sent to the model for this run.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="rounded-none bg-paper-deep p-3 text-sm whitespace-pre-wrap break-words max-h-[320px] overflow-auto">
-                {run.prompt || 'No prompt recorded.'}
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Response</CardTitle>
-              <CardDescription>
-                Final response returned by the model.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="rounded-none bg-paper-deep p-3 text-sm whitespace-pre-wrap break-words max-h-[320px] overflow-auto">
-                {run.response || 'No response recorded.'}
-              </div>
-            </CardContent>
-          </Card>
+          <CopyableTextPanel title="Prompt" content={humanizeToolPrompt(run.prompt)} emptyText="No prompt recorded." />
+          <CopyableTextPanel title="Response" content={run.response} emptyText="No response recorded." />
         </div>
 
-        {/* Agent Orchestration Table */}
+        {runId && <RunTraceSection runName={runId} runDoctype="Agent Run" />}
+
+        {/* Agent Orchestration Table (fallback view kept until the trace tree replaces it) */}
         {childRuns.length > 0 && (
           <Card>
             <CardHeader>
-              <CardTitle>Agent Orchestration</CardTitle>
+              <CardTitle>Agent orchestration</CardTitle>
               <CardDescription>
                 Child agent runs executed as part of this orchestration.
               </CardDescription>
@@ -537,7 +486,7 @@ function AgentRunDetailPage() {
                   <Loader2 className="h-6 w-6 animate-spin text-steel-soft" />
                 </div>
               ) : (
-                <div className="overflow-hidden rounded-none border">
+                <div className="overflow-hidden rounded-lg border">
                   <Table>
                     <TableHeader>
                       {table.getHeaderGroups().map((headerGroup) => (
@@ -584,6 +533,6 @@ function AgentRunDetailPage() {
           </Card>
         )}
       </div>
-    </div>
+    </PageFrame>
   );
 }

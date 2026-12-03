@@ -1,3 +1,4 @@
+import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { useMemo, useState } from 'react';
 import { ArrowUpDown, Loader2, ShieldCheck, HardDrive, Cpu } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -8,11 +9,11 @@ import {
   getSortedRowModel,
   SortingState,
   useReactTable,
+  HeaderContext,
 } from '@tanstack/react-table';
-import { FilterBar, LoadMoreButton, PageLayout } from '@/components/dashboard';
+import { PageFrame } from '@/layouts/PageFrame';
+import { FilterBar, LoadMoreButton, StatusDot, EmptyState } from '@/components/dashboard';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Combobox } from '@/components/ui/combobox';
 import {
   Table,
   TableBody,
@@ -29,25 +30,22 @@ import {
 } from '@/services/executionProfileApi';
 import { formatTimeAgo } from '@/utils/time';
 
-function getStatusVariant(disabled?: 0 | 1): 'success' | 'secondary' {
-  return disabled === 1 ? 'secondary' : 'success';
-}
-
-function getApprovalBadgeVariant(approvalMode?: string): 'default' | 'outline' | 'destructive' {
-  switch (approvalMode) {
-    case 'Auto Approve':
-      return 'outline';
-    case 'Ask Every Time':
-      return 'default';
-    case 'Never Allow':
-      return 'destructive';
-    default:
-      return 'outline';
-  }
+function SortHeader<TData>({ column, label }: { column: HeaderContext<TData, unknown>['column']; label: string }) {
+  return (
+    <Button
+      variant="ghost"
+      onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
+      className="h-8 px-2 font-body text-[13px] font-medium text-steel hover:text-ink hover:bg-paper-deep"
+    >
+      {label}
+      <ArrowUpDown className="ml-2 h-3.5 w-3.5" />
+    </Button>
+  );
 }
 
 export function ExecutionProfilesPage() {
   const navigate = useNavigate();
+  const access = useResourceAccess('executionProfile');
   const [sorting, setSorting] = useState<SortingState>([]);
 
   const {
@@ -95,25 +93,18 @@ export function ExecutionProfilesPage() {
     () => [
       {
         accessorKey: 'profile_name',
-        header: ({ column }) => (
-          <Button
-            variant="ghost"
-            onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
-            className="h-8 px-2"
-          >
-            Profile Name
-            <ArrowUpDown className="ml-2 h-4 w-4" />
-          </Button>
-        ),
+        header: ({ column }) => <SortHeader column={column} label="Profile name" />,
         cell: ({ row }) => (
-          <div className="flex items-center gap-2 font-medium">
-            <ShieldCheck className="h-4 w-4 text-primary shrink-0" />
-            <span>{row.original.profile_name || row.original.name}</span>
-            {row.original.is_builtin === 1 && (
-              <Badge variant="outline" className="text-xs">
-                Built-in
-              </Badge>
-            )}
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 text-steel-soft shrink-0" strokeWidth={1.6} />
+            <div>
+              <div className="font-body text-[13px] font-semibold text-ink">
+                {row.original.profile_name || row.original.name}
+              </div>
+              {row.original.is_builtin === 1 && (
+                <span className="font-mono text-[11px] text-steel-soft">Built-in</span>
+              )}
+            </div>
           </div>
         ),
       },
@@ -121,17 +112,17 @@ export function ExecutionProfilesPage() {
         accessorKey: 'approval_mode',
         header: 'Approval Mode',
         cell: ({ row }) => (
-          <Badge variant={getApprovalBadgeVariant(row.original.approval_mode)}>
+          <span className="font-mono text-[12px] text-steel">
             {row.original.approval_mode || 'Ask Every Time'}
-          </Badge>
+          </span>
         ),
       },
       {
         accessorKey: 'filesystem_policy',
         header: 'Filesystem Policy',
         cell: ({ row }) => (
-          <div className="flex items-center gap-1.5 text-sm text-steel">
-            <HardDrive className="h-3.5 w-3.5" />
+          <div className="flex items-center gap-1.5 font-mono text-[12px] text-steel">
+            <HardDrive className="h-3.5 w-3.5" strokeWidth={1.6} />
             <span>{row.original.filesystem_policy || 'None'}</span>
           </div>
         ),
@@ -140,8 +131,8 @@ export function ExecutionProfilesPage() {
         id: 'limits',
         header: 'Resource Limits',
         cell: ({ row }) => (
-          <div className="flex items-center gap-2 text-xs text-steel">
-            <Cpu className="h-3.5 w-3.5" />
+          <div className="flex items-center gap-1.5 font-mono text-[12px] text-steel">
+            <Cpu className="h-3.5 w-3.5" strokeWidth={1.6} />
             <span>
               {row.original.max_wall_time_s ?? 30}s / {row.original.max_memory_mb ?? 256}MB
             </span>
@@ -152,25 +143,19 @@ export function ExecutionProfilesPage() {
         accessorKey: 'disabled',
         header: 'Status',
         cell: ({ row }) => (
-          <Badge variant={getStatusVariant(row.original.disabled)}>
-            {row.original.disabled === 1 ? 'Disabled' : 'Active'}
-          </Badge>
+          <div className="flex items-center gap-2">
+            <StatusDot variant={row.original.disabled === 1 ? 'idle' : 'ok'} />
+            <span className="font-body text-[13px] text-steel">
+              {row.original.disabled === 1 ? 'Disabled' : 'Active'}
+            </span>
+          </div>
         ),
       },
       {
         id: 'modified',
-        header: ({ column }) => (
-          <Button
-            variant="ghost"
-            onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
-            className="h-8 px-2"
-          >
-            Modified
-            <ArrowUpDown className="ml-2 h-4 w-4" />
-          </Button>
-        ),
+        header: ({ column }) => <SortHeader column={column} label="Modified" />,
         cell: ({ row }) => (
-          <div className="text-sm text-steel">{formatTimeAgo(row.original.modified ?? null)}</div>
+          <div className="font-mono text-[12px] text-steel">{formatTimeAgo(row.original.modified ?? null)}</div>
         ),
         sortingFn: (rowA, rowB) => {
           const timeA = rowA.original.modified ? new Date(rowA.original.modified).getTime() : 0;
@@ -192,29 +177,28 @@ export function ExecutionProfilesPage() {
   });
 
   const statusOptions = [
-    { label: 'All Status', value: 'all' },
+    { label: 'All status', value: 'all' },
     { label: 'Active', value: 'enabled' },
     { label: 'Disabled', value: 'disabled' },
   ];
 
   return (
-    <PageLayout
-      subtitle="Manage sandboxed code execution environments, resource limits, and approval policies."
+    <PageFrame
+      title="Execution profiles"
       filters={
         <FilterBar
           searchPlaceholder="Search execution profiles..."
           searchValue={search}
           onSearchChange={setSearch}
-          actions={
-            <div className="w-full sm:w-48">
-              <Combobox
-                options={statusOptions}
-                value={filters.status || 'all'}
-                onValueChange={(value) => setFilter('status', value || 'all')}
-                placeholder="Status"
-              />
-            </div>
-          }
+          filters={[
+            {
+              label: 'Status',
+              value: filters.status || 'all',
+              options: statusOptions,
+              onChange: (value) => setFilter('status', value || 'all'),
+              placeholder: 'All',
+            },
+          ]}
         />
       }
     >
@@ -223,8 +207,32 @@ export function ExecutionProfilesPage() {
           <div className="flex items-center justify-center py-12">
             <Loader2 className="h-6 w-6 animate-spin text-steel-soft" />
           </div>
+        ) : profiles.length === 0 ? (
+          !!search || (filters.status && filters.status !== 'all') ? (
+            <EmptyState
+              variant="no-results"
+              icon={ShieldCheck}
+              title="No execution profiles found"
+              filterTerm={search}
+              secondaryAction={{
+                label: 'Clear filters',
+                onClick: () => {
+                  setSearch('');
+                  setFilter('status', 'all');
+                },
+              }}
+            />
+          ) : (
+            <EmptyState
+              variant="create"
+              icon={ShieldCheck}
+              title="No execution profiles"
+              description="Configure a profile to control where agent code runs."
+              action={access.canCreate ? { label: 'New execution profile', onClick: () => navigate('/execution-profiles/new') } : undefined}
+            />
+          )
         ) : (
-          <div className="overflow-hidden rounded-none border">
+          <div className="border border-line bg-panel">
             <Table>
               <TableHeader>
                 {table.getHeaderGroups().map((headerGroup) => (
@@ -240,27 +248,19 @@ export function ExecutionProfilesPage() {
                 ))}
               </TableHeader>
               <TableBody>
-                {table.getRowModel().rows.length ? (
-                  table.getRowModel().rows.map((row) => (
-                    <TableRow
-                      key={row.id}
-                      className="cursor-pointer hover:bg-paper-deep"
-                      onClick={() => navigate(`/execution-profiles/${row.original.name}`)}
-                    >
-                      {row.getVisibleCells().map((cell) => (
-                        <TableCell key={cell.id}>
-                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))
-                ) : (
-                  <TableRow>
-                    <TableCell colSpan={columns.length} className="h-24 text-center">
-                      <div className="font-body text-steel">No Execution Profiles found.</div>
-                    </TableCell>
+                {table.getRowModel().rows.map((row) => (
+                  <TableRow
+                    key={row.id}
+                    className="cursor-pointer hover:bg-paper-deep"
+                    onClick={() => navigate(`/execution-profiles/${row.original.name}`)}
+                  >
+                    {row.getVisibleCells().map((cell) => (
+                      <TableCell key={cell.id}>
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </TableCell>
+                    ))}
                   </TableRow>
-                )}
+                ))}
               </TableBody>
             </Table>
           </div>
@@ -279,7 +279,7 @@ export function ExecutionProfilesPage() {
           {total !== undefined ? `Showing all ${total} execution profiles` : 'No more profiles to load'}
         </div>
       )}
-    </PageLayout>
+    </PageFrame>
   );
 }
 
