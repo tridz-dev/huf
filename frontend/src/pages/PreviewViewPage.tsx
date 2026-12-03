@@ -19,7 +19,6 @@ import {
 	parseMessagePreviewContent,
 	hasJsxOrChartContent,
 } from '@/utils/messageContentParser';
-import { readPreviewCache } from '@/utils/previewCache';
 import { JSXPreviewRenderer } from '@/components/chat/JSXPreviewRenderer';
 
 /** Lazy load MessageResponse (Streamdown) - ~1.2MB, only needed for full message view */
@@ -105,16 +104,6 @@ export function PreviewViewPage() {
 		}
 
 		async function loadPreview() {
-			const cached = readPreviewCache(messageId!);
-			if (cached) {
-				setTextContent(cached.textContent);
-				setJsxPreviews(cached.jsxPreviews);
-				setWebPreviews(cached.webPreviews);
-				setArtifacts(cached.artifacts);
-				setLoading(false);
-				return;
-			}
-
 			try {
 				let agentMessage = await fetchMessageContentById(messageId!);
 
@@ -284,7 +273,7 @@ export function PreviewViewPage() {
 					) : (
 						<>
 							{textContent && textContent.trim() && (
-								<div className="prose prose-sm dark:prose-invert max-w-none">
+								<div className="prose prose-sm max-w-none">
 									<Suspense
 										fallback={
 											<div className="animate-pulse rounded bg-paper-deep/50 p-4 text-sm text-steel">
@@ -331,7 +320,7 @@ function JSXPreviewExportStandalone({
 		try {
 			const { toPng } = await import('html-to-image');
 			const dataUrl = await toPng(containerRef.current, {
-				backgroundColor: '#ffffff',
+				backgroundColor: 'var(--panel)',
 				pixelRatio: 2,
 			});
 			const link = document.createElement('a');

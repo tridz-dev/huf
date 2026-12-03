@@ -17,7 +17,7 @@ export const integrationServiceFormSchema = z
       .string()
       .min(1, 'Service name is required')
       .regex(/^[a-z0-9_-]+$/, 'Service name must use lowercase letters, numbers, hyphens, and underscores'),
-    category: z.enum(integrationCategories, { required_error: 'Category is required' }),
+    category: z.enum(integrationCategories, { error: 'Category is required' }),
     description: z.string().optional(),
     documentation_url: z
       .string()
@@ -46,7 +46,7 @@ export const defaultIntegrationServiceFormValues: IntegrationServiceFormValues =
   required_credentials: [
     {
       key: 'api_key',
-      label: 'API Key',
+      label: 'API key',
       required: true,
       description: '',
     },

@@ -8,35 +8,167 @@ adapter package or required credentials are unavailable.
 
 from __future__ import annotations
 
-from importlib import import_module
+import json
+import re
 from typing import Any
 
 import frappe
 from frappe import _
+from frappe.rate_limiter import rate_limit
+
+from huf.ai.gateway_adapters import provider_hooks
+from huf.ai.gateway_adapters.provider_ids import provider_to_service_id
+from huf.ai.gateway_adapters.registered import get_adapter_class
+from huf.ai.gateway_core.webhook_helpers import adapter_unavailable_response, reply_status_values, untracked_status_hook
+from huf.ai.whatsapp.broadcast import status as broadcast_status
+from huf.ai.whatsapp.gateway_hooks import fire_hook
+from huf.ai.gateway_delivery.failed_status import _FAILED_STATUS_TTL, _record_failed_status  # noqa: F401
+
+EXEMPT_AUTH_ROUTES: frozenset[str] = frozenset(
+	{
+		# Bot Framework (and every other native-adapter) webhook: Teams posts
+		# ``Authorization: Bearer <token>``; verification happens inside
+		# ``TeamsGatewayAdapter.verify_inbound`` after this route is reached.
+		"/api/method/huf.ai.gateway_webhook.handle_gateway_webhook",
+		# Teams *Outgoing Webhook*: posts ``Authorization: HMAC <base64>``,
+		# verified inside ``handle_teams_outgoing_webhook`` itself.
+		"/api/method/huf.ai.tools.teams_webhook.handle_teams_outgoing_webhook",
+	}
+)
 
 
-_ADAPTER_CLASSES = {
-	"WhatsApp": ("huf.ai.gateway_adapters.whatsapp", "WhatsAppGatewayAdapter"),
-	"Telegram": ("huf.ai.gateway_adapters.telegram", "TelegramGatewayAdapter"),
-	"Messenger": ("huf.ai.gateway_adapters.messenger", "MessengerGatewayAdapter"),
-	"Instagram": ("huf.ai.gateway_adapters.instagram", "InstagramGatewayAdapter"),
-	"Discord": ("huf.ai.gateway_adapters.discord", "DiscordGatewayAdapter"),
-	"Email": ("huf.ai.gateway_adapters.email", "EmailGatewayAdapter"),
-	"SMS": ("huf.ai.gateway_adapters.sms", "SMSGatewayAdapter"),
-	"Google Chat": ("huf.ai.gateway_adapters.google_chat", "GoogleChatGatewayAdapter"),
-	"Microsoft Teams": ("huf.ai.gateway_adapters.teams", "TeamsGatewayAdapter"),
-	"VK": ("huf.ai.gateway_adapters.vk", "VKGatewayAdapter"),
-	"WeCom": ("huf.ai.gateway_adapters.wecom", "WeComGatewayAdapter"),
-}
+def exempt_gateway_webhook_auth() -> None:
+	"""``auth_hooks`` entry: let allowlisted webhook routes reach their own auth.
+
+	Frappe's core ``validate_auth`` (``frappe/auth.py``) splits the
+	``Authorization`` header and, whenever it has exactly two parts (a scheme
+	and a token — e.g. ``Bearer <token>`` or ``HMAC <token>``), first tries
+	OAuth/API-key auth and then, if neither matched, raises
+	``AuthenticationError`` unless ``frappe.session.user`` is already a real
+	user. That check runs *before* Frappe ever looks at ``allow_guest=True``
+	on the target whitelisted method, so any Gateway webhook that authenticates
+	itself with a custom two-part ``Authorization`` scheme (rather than
+	Frappe's own token/basic/oauth schemes) is rejected at 401 by core before
+	its own signature/HMAC verification ever runs.
+
+	This hook runs inside ``validate_auth`` (via ``validate_auth_via_hooks``),
+	strictly before that terminal guest check. For routes on the
+	``EXEMPT_AUTH_ROUTES`` allowlist only, it authenticates the request as a
+	deliberately unprivileged, disabled technical user so the terminal check
+	passes and control reaches the whitelisted method's own verification
+	(HMAC/Bearer/signature). The route's handler still fails closed on a bad
+	or missing signature; this hook only gets it past the framework-level
+	guest check, it grants no document permissions of its own.
+	"""
+	request = frappe.request
+	if request is None or request.method != "POST":
+		return
+	if request.path not in EXEMPT_AUTH_ROUTES:
+		return
+
+	authorization = frappe.get_request_header("Authorization") or ""
+	if len(authorization.split(" ")) != 2:
+		return
+
+	if frappe.session.user not in ("", "Guest"):
+		return
+
+	frappe.set_user(_gateway_webhook_auth_user())
+
+
+def _gateway_webhook_auth_user() -> str:
+	"""Return (creating once) the disabled technical user used only to satisfy
+	Frappe's terminal guest check for allowlisted webhook routes.
+
+	It is created ``enabled=0`` and with no roles: it cannot log in, and
+	nothing about it grants any Gateway/Integration document permission —
+	those doctypes are exempt from generic /api/resource access entirely
+	(see the ``has_permission``/``permission_query_conditions`` hooks in
+	``huf/hooks.py``). Its only job is to be a non-"Guest", non-empty
+	``frappe.session.user`` value.
+	"""
+	technical_user = "gateway-webhook@huf.system"
+	if not frappe.db.exists("User", technical_user):
+		frappe.get_doc(
+			{
+				"doctype": "User",
+				"email": technical_user,
+				"first_name": "Gateway Webhook (system)",
+				"user_type": "System User",
+				"enabled": 0,
+				"send_welcome_email": 0,
+				"roles": [],
+			}
+		).insert(ignore_permissions=True, ignore_if_duplicate=True)
+	return technical_user
+
+
+# Doctypes in the Gateway/Integration family. None of them have a per-row
+# owner or "shared with" concept the way Agent/Agent Run do: a Gateway Access
+# Entry, Integration Credential, etc. are account-wide configuration, and the
+# app only ever reads/writes them through its own bespoke whitelisted methods
+# (gateway pairing, adapter routing, the Integrations UI's own controllers),
+# never through a generic list/get. Rather than invent row-level semantics
+# these doctypes were never designed for, generic ``/api/resource/<DocType>``
+# access is blocked outright for everyone except System Manager, matching how
+# the app itself never talks to them that way.
+GATEWAY_INTEGRATION_DOCTYPES: frozenset[str] = frozenset(
+	{
+		"Gateway",
+		"Gateway Access Entry",
+		"Gateway Event",
+		"Gateway Binding",
+		"Integration Settings",
+		"Integration Service",
+		"Integration Credential",
+	}
+)
+
+
+def has_permission_gateway_family(doc, ptype: str = "read", user: str | None = None) -> bool:
+	"""``has_permission`` hook: only System Manager may touch these doctypes.
+
+	Registered for every doctype in ``GATEWAY_INTEGRATION_DOCTYPES``. These
+	records carry credentials and routing/permission data for every configured
+	Gateway and Integration; the app itself never reads or writes them through
+	generic ``/api/resource`` access, only through its own whitelisted
+	pairing/adapter/API surface (which runs with ``ignore_permissions=True``
+	where appropriate and does its own checks). A user with a generic DocType
+	read/write role permission on these doctypes, but who is not a System
+	Manager, must not gain list/get/save access to them just because the
+	doctype exists — hence this hook rather than leaving them to the
+	role-permission default.
+	"""
+	user = user or frappe.session.user
+	return bool(frappe.db.get_value("Has Role", {"parent": user, "role": "System Manager"}, "name"))
+
+
+def get_permission_query_conditions_gateway_family(user: str | None = None) -> str:
+	"""``permission_query_conditions`` hook mirroring ``has_permission_gateway_family``.
+
+	Without this, a non-System-Manager user with a generic read role on one of
+	these doctypes could still see rows show up in a ``/api/resource`` list
+	call (list views apply ``permission_query_conditions``, not
+	``has_permission``, to filter rows) even though ``has_permission`` would
+	refuse a ``get`` on any individual one.
+	"""
+	user = user or frappe.session.user
+	if frappe.db.get_value("Has Role", {"parent": user, "role": "System Manager"}, "name"):
+		return ""
+	return "1=0"
 
 
 def _adapter_class_for_provider(provider: str):
+	"""Resolve a ``Gateway.provider`` display value to its adapter class.
+
+	Routes through the shared ``provider_to_service_id`` transform and the
+	``GatewayAdapterRegistry`` (via ``get_adapter_class``, which imports the
+	adapter's module lazily on first use) rather than a hardcoded map.
+	"""
 	try:
-		module_name, class_name = _ADAPTER_CLASSES[provider]
+		return get_adapter_class(provider_to_service_id(provider))
 	except KeyError as exc:
 		raise frappe.ValidationError(_("No installed Gateway Adapter supports this channel.")) from exc
-	try:
-		return getattr(import_module(module_name), class_name)
 	except (ImportError, AttributeError) as exc:
 		raise frappe.ValidationError(
 			_("The Gateway Adapter package for this channel is not installed.")
@@ -51,12 +183,39 @@ def _gateway_credentials(gateway) -> dict[str, str]:
 	for row in settings.credentials or []:
 		if row.key:
 			credentials[row.key] = row.get_password("value") or ""
+	if getattr(gateway, "provider", None) == "Telegram" and getattr(gateway, "telegram_test_environment", 0):
+		credentials["test_environment"] = "1"  # read by the Telegram adapter/clients; not a secret
 	return credentials
 
 
-def get_gateway_adapter(gateway):
+def _fallback_params(gateway, contact_name: str):
+	"""The Gateway's ``fallback_template_params`` (a JSON list or map; ``{{contact_name}}`` is substituted)."""
+	raw = str(gateway.get("fallback_template_params") or "").strip()
+	if not raw:
+		return None
+	try:
+		value = json.loads(raw)
+	except ValueError:
+		return None
+
+	def fill(item):
+		return str(item).replace("{{contact_name}}", contact_name or "there")
+
+	if isinstance(value, dict):
+		return {str(k): fill(v) for k, v in value.items()}
+	if isinstance(value, list):
+		return [fill(v) for v in value]
+	return None
+
+
+from huf.ai.gateways.teams.webhook import SEND_MAX_ATTEMPTS, SEND_MAX_DELAY, adapter_kwargs, finish_response, send_with_retry  # noqa: E402,F401
+
+
+def get_gateway_adapter(gateway, contact_name: str = ""):
 	"""Instantiate the configured adapter without exposing stored credentials."""
-	return _adapter_class_for_provider(gateway.provider)(_gateway_credentials(gateway))
+	adapter_class = _adapter_class_for_provider(gateway.provider)
+	credentials = _gateway_credentials(gateway)
+	return adapter_class(credentials, **adapter_kwargs(adapter_class, gateway, contact_name, provider_hooks))
 
 
 def _inbound_request():
@@ -69,18 +228,34 @@ def _inbound_request():
 		body=request.get_data(),
 		headers=dict(request.headers),
 		query=dict(request.args),
-		method=request.method,
+		method=request.method, url=request.url or "", path=request.path or "",
+		query_string=(request.query_string or b"").decode("utf-8", "replace"),
 	)
 
 
 def _event_context(event) -> dict[str, Any]:
+	raw = getattr(event, "raw_payload", None)
+	raw = raw if isinstance(raw, dict) else {}
+	message = raw.get("message") if isinstance(raw.get("message"), dict) else {}
+	codes = [
+		e.get("code")
+		for e in (message.get("errors") if isinstance(message.get("errors"), list) else [])
+		if isinstance(e, dict) and e.get("code") is not None
+	]
+	kind = getattr(event, "kind", "message")
+	unsupported = message.get("unsupported") if isinstance(message.get("unsupported"), dict) else {}
 	return {
+		"unsupported_type": str(unsupported.get("type") or ""),
+		"kind": kind if isinstance(kind, str) and kind else "message",
+		"original_message_id": str(raw.get("original_message_id") or ""),
+		"provider_error_codes": codes,
 		"sender_id": event.sender_id,
 		"conversation_id": event.conversation_id,
 		"thread_id": event.thread_id,
 		"message_text": event.message_text,
 		"is_room": event.is_room,
 		"mentioned": event.mentioned,
+		"display_name": getattr(event, "display_name", "") or "",
 	}
 
 
@@ -89,6 +264,553 @@ def _text_response(value: str) -> None:
 	frappe.local.response.update(
 		{"type": "txt", "doctype": "gateway-callback", "result": value}
 	)
+
+
+def _ingest_rate_gate() -> None:
+	"""Count one request against the per-gateway ingest rate limit (100/60s).
+
+	This used to be a decorator on ``handle_gateway_webhook``, which counted
+	every POST. Providers that batch and interleave delivery receipts
+	(WhatsApp) must not have status-only traffic consume the ingest budget, so
+	the same ``rate_limit`` is now applied explicitly: up front for
+	single-event providers (unchanged), and only for forged requests or
+	payloads that actually carry messages for ``parse_payload`` providers.
+	"""
+
+
+_ingest_rate_limited = rate_limit(key="gateway_name", limit=100, seconds=60)(_ingest_rate_gate)
+_RATE_LIMIT_WINDOW_SECONDS = 60
+MAX_BODY_BYTES = 3 * 1024 * 1024  # Meta's webhook payload cap
+MAX_MESSAGES_PER_PAYLOAD = 100  # calls handled per delivery
+# Policy for large deliveries (no silent drops): every message is ingested inline, up to this cap on
+# total work per request. Past it the first MAX_INGEST_PER_REQUEST are ingested and the webhook answers
+# HTTP 503 + Retry-After so Meta redelivers the whole payload; ingest is idempotent per message id, so
+# the redelivery skips what is stored and continues with the rest. Meta caps a delivery at ~3 MB.
+MAX_INGEST_PER_REQUEST = 500
+_DEFERRED_RETRY_AFTER_SECONDS = 30
+# A payload that still has unprocessed messages after this many 503 passes is acked; the rest are dead-lettered.
+MAX_DEFERRALS_PER_PAYLOAD = 5
+_DEFERRAL_TTL_SECONDS = 3600
+
+
+def _ingest_rate_gate() -> None:
+	"""Apply the ingest rate limit; a rejection also tells the sender when to retry."""
+	try:
+		_ingest_rate_limited()
+	except frappe.RateLimitExceededError:
+		try:
+			frappe.local.response_headers["Retry-After"] = str(_RATE_LIMIT_WINDOW_SECONDS)
+		except Exception:
+			pass
+		raise
+
+
+def _transient_error_types() -> tuple[type, ...]:
+	types: list[type] = [frappe.QueryDeadlockError, frappe.QueryTimeoutError, ConnectionError, TimeoutError]
+	try:
+		import pymysql
+
+		types.append(pymysql.OperationalError)
+	except Exception:
+		pass
+	return tuple(types)
+
+
+# Errors worth a provider retry (Meta redelivers on non-2xx; ingest is deduped).
+# Everything else is deterministic: retrying the same payload cannot succeed.
+_TRANSIENT_ERRORS = _transient_error_types()
+from huf.ai.gateway_parts.gateway_webhook_templates import _TEMPLATE_BAD_STATES, _TEMPLATE_KIND_FIELDS, _template_update_text  # noqa: F401
+_GATEWAY_ERROR_MAX = 500
+
+
+def _set_gateway_error(gateway_name: str, text: str, *, touch_event: bool = False) -> None:
+	"""Best-effort, redacted operator-visible note on the Gateway. Never raises."""
+	try:
+		from huf.ai.gateway_service import _redact_error_text
+
+		values: dict[str, Any] = {"last_error": _redact_error_text(str(text))[:_GATEWAY_ERROR_MAX]}
+		if touch_event:
+			values["last_event_at"] = frappe.utils.now_datetime()
+		frappe.db.set_value("Gateway", gateway_name, values, update_modified=False)
+	except Exception:
+		# Never raise from a diagnostics write, but never swallow it silently either.
+		try:
+			frappe.logger("huf").warning(f"Could not record Gateway last_error for {gateway_name}")
+		except Exception:
+			pass
+
+
+_WEBHOOK_SIGNAL_THROTTLE_SECONDS = 60
+
+
+def _record_webhook_signal(gateway, field: str) -> None:
+	"""Stamp ``last_signature_failure_at`` / ``last_verify_ok_at`` on the Gateway, at most once a minute.
+
+	Stores only a timestamp (no headers, body, token or secret). The throttle reads the value of
+	the already-loaded document, so unauthenticated traffic costs at most one write per gateway
+	per minute per field. Best effort: never raises and never changes the response.
+	"""
+	try:
+		now = frappe.utils.now_datetime()
+		last = gateway.get(field)
+		if last:
+			last = frappe.utils.get_datetime(last)
+			if 0 <= (now - last).total_seconds() < _WEBHOOK_SIGNAL_THROTTLE_SECONDS:
+				return
+		frappe.db.set_value("Gateway", gateway.name, field, now, update_modified=False)
+		gateway.set(field, now)
+		frappe.db.commit()  # GET requests are not committed by the framework
+	except Exception:
+		pass
+
+
+def _has_webhook_signals(gateway) -> bool:
+	"""Whether the provider records verify/signature health timestamps (registered hook)."""
+	hook = provider_hooks.get(getattr(gateway, "provider", ""), "webhook_signals")
+	return bool(hook()) if hook is not None else False
+
+
+def _record_failed_status_whatsapp(gateway_name: str, status: dict) -> None:
+	"""A failed outbound delivery must be visible even when nothing is forwarded (direct mode)."""
+	try:
+		errors = status.get("errors") if isinstance(status.get("errors"), list) else []
+		first = errors[0] if errors and isinstance(errors[0], dict) else {}
+		if str(first.get("code")) in ("131060", "2593109"):
+			return  # informational (WP-11): no alert, no Failed marking
+		code = first.get("code") or "unknown"
+		title = first.get("title") or first.get("message") or "no detail"
+		recipient = str(status.get("recipient_id") or "")
+		masked = f"...{recipient[-4:]}" if len(recipient) > 4 else "recipient"
+		text = f"WhatsApp delivery failed to {masked}: error {code} ({title})"
+		_set_gateway_error(gateway_name, text, touch_event=True)
+		frappe.log_error(title="WhatsApp delivery failed", message=text)
+	except Exception:
+		pass
+
+
+_REPLY_STATUSES = frozenset({"sent", "delivered", "read", "played", "failed"})
+_REPLY_STATUS_RANK = {"sent": 1, "delivered": 2, "read": 3, "played": 4}
+_REPLY_DELIVERED = frozenset({"delivered", "read", "played"})
+
+
+def _reply_status_wins(current: str, state: str) -> bool:
+	"""Whether a Meta status may replace the stored ``reply_status``.
+
+	Order is sent < delivered < read < played. A ``failed`` never downgrades a message already
+	delivered/read/played, and a late ``sent`` never resurrects a ``failed`` one. Anything
+	delivered/read/played does overwrite ``failed`` (the message reached the phone after all).
+	"""
+	if state == "failed":
+		return current not in _REPLY_DELIVERED
+	if current == "failed":
+		return state in _REPLY_DELIVERED
+	return _REPLY_STATUS_RANK.get(state, 0) >= _REPLY_STATUS_RANK.get(current, 0)
+
+
+def _update_reply_status(gateway_name: str, status: dict) -> bool:
+	"""Mirror a Meta delivery status onto the Gateway Event that sent the reply; fires ``huf_gateway_delivery_status`` on a change. Never raises. True if a Gateway Event matched."""
+	payload = None
+	try:
+		state = str(status.get("status") or "").lower()
+		message_id = str(status.get("id") or "")
+		if state not in _REPLY_STATUSES or not message_id:
+			return
+		row = frappe.db.get_value("Gateway Event", {"gateway": gateway_name, "reply_message_id": message_id}, ["name", "reply_status", "delivery_error"], as_dict=True)
+		if not isinstance(row, dict):
+			return
+		current = row.get("reply_status") or ""
+		if not _reply_status_wins(current, state):
+			return True  # out-of-order webhook: never regress delivered/read, never resurrect failed with sent
+		values, error_code, error_title = reply_status_values(status, state, current, row.get("delivery_error"), _GATEWAY_ERROR_MAX)
+		if values is None:
+			return True  # replay, or an identical failed replay
+		frappe.db.set_value("Gateway Event", row["name"], values, update_modified=False)
+		payload = {"gateway": gateway_name, "provider_message_id": message_id, "status": state,
+			"error_code": error_code, "error_title": error_title, "event_name": row["name"]}
+	except Exception:
+		pass
+	if payload is not None:
+		fire_hook("huf_gateway_delivery_status", **payload)
+	return payload is not None
+
+
+_LAST_EVENT_THROTTLE_SECONDS = 60
+
+
+def _is_lock_error(exc: BaseException) -> bool:
+	return isinstance(exc, (frappe.QueryDeadlockError, frappe.QueryTimeoutError)) or "deadlock" in str(exc).lower()
+
+
+def touch_last_event(gateway) -> None:
+	"""Stamp ``Gateway.last_event_at`` on a successful inbound ingest or reply, at most once a minute.
+
+	``gateway`` is a Gateway doc (its loaded value drives the throttle) or a name. Cheap ``set_value`` without
+	touching ``modified``; never raises and never commits. Callers that just wrote terminal event state commit
+	it first, so a deadlock here (two workers stamping the same Gateway row) cannot roll that state back.
+	Lock errors are retried briefly, then logged at WARNING by type name only.
+	"""
+	import time
+
+	try:
+		now = frappe.utils.now_datetime()
+		name = gateway if isinstance(gateway, str) else gateway.name
+		last = frappe.db.get_value("Gateway", name, "last_event_at") if isinstance(gateway, str) else gateway.get("last_event_at")
+		if last:
+			last = frappe.utils.get_datetime(last)
+			if 0 <= (now - last).total_seconds() < _LAST_EVENT_THROTTLE_SECONDS:
+				return
+		for attempt in range(3):
+			try:
+				frappe.db.set_value("Gateway", name, "last_event_at", now, update_modified=False)
+				break
+			except Exception as exc:
+				if not _is_lock_error(exc) or attempt == 2:
+					raise
+				time.sleep(0.05 * (attempt + 1))
+		if not isinstance(gateway, str):
+			gateway.set("last_event_at", now)
+	except Exception as exc:
+		try:
+			frappe.logger("huf.gateway").warning("touch_last_event failed: %s", type(exc).__name__)
+		except Exception:
+			pass
+
+
+def _record_unknown_phone_ids(gateway_name: str, phone_ids) -> None:
+	for phone_id in phone_ids:
+		text = (
+			f"payload for phone number id {phone_id} ignored; "
+			"one Gateway per Meta app/number (create a separate Gateway for each number)"
+		)
+		try:
+			frappe.logger("huf").warning(f"WhatsApp gateway {gateway_name}: {text}")
+		except Exception:
+			pass
+		_set_gateway_error(gateway_name, text, touch_event=True)
+
+
+_LONG_DIGITS = re.compile(r"\d{7,}")
+
+
+def _masked_error_text(exc: BaseException) -> str:
+	"""Exception text safe for a log line: credentials redacted, long digit runs (phone numbers) cut to the last four."""
+	from huf.ai.gateway_core.redaction import _redact_error_text
+
+	text = re.sub(r"(?i)(access_token|token|secret)=\S+", r"\1=[redacted]", _redact_error_text(str(exc)))
+	return _LONG_DIGITS.sub(lambda m: f"***{m.group(0)[-4:]}", text)[:300]
+
+
+def _warn(text: str) -> None:
+	try:
+		frappe.logger("huf").warning(text)
+	except Exception:
+		pass
+
+
+def _route_template_update(gateway_name: str, update: dict) -> tuple[list[str], bool]:
+	"""Accounts a template update belongs to, by WABA id (``entry[].id`` == ``WhatsApp Account.business_id``).
+
+	Template webhooks always arrive on the Meta app's default callback, i.e. at whichever Gateway
+	owns that URL, so the receiving Gateway says nothing about which account the template is on.
+	Returns ``(accounts, handled)``: with the bridge present an unmatched WABA is ignored (logged,
+	``handled`` False) instead of being guessed onto the receiving gateway's account. Without the
+	bridge there are no accounts; the update is recorded unscoped (``[""]``).
+	"""
+	from huf.ai.gateway_adapters import whatsapp_bridge as bridge
+
+	if not bridge.is_available():
+		return [""], True
+	waba_id = str(update.get("waba_id") or "").strip()
+	accounts = bridge.accounts_for_waba(waba_id)
+	if not accounts:
+		_warn(
+			f"WhatsApp gateway {gateway_name}: template update for WABA '{waba_id or '(none)'}' ignored; "
+			"no WhatsApp Account has that business_id"
+		)
+		return [], False
+	return accounts, True
+
+
+def _record_template_update(update: dict, gateway_name: str = "") -> bool:
+	"""Store the template's review/quality state per account, then flag fallback templates needing attention.
+
+	The update is routed to the account(s) of its WABA, never to "whichever Gateway received it".
+	Only gateways linked to those accounts (or, in direct mode with no account, the receiving
+	gateway itself) whose fallback template is this one get the operator note.
+	"""
+	accounts: list[str] = []
+	try:
+		from huf.ai.gateway_adapters import whatsapp_bridge as bridge
+
+		accounts, handled = _route_template_update(gateway_name, update)
+		if not handled:
+			return False
+		for account in accounts:
+			bridge.record_template_webhook(update, account or None)  # best effort, never raises
+	except Exception:
+		pass
+	try:
+		name = str(update.get("message_template_name") or update.get("name") or "").strip()
+		if not name:
+			return True
+		text = _template_update_text(update, name)
+		if not text:
+			return True
+		linked = {a for a in accounts if a}
+		for row in frappe.get_all(
+			"Gateway",
+			filters={"provider": "WhatsApp", "fallback_template": name},
+			fields=["name", "whatsapp_account"],
+		):
+			row_name = row["name"] if isinstance(row, dict) else row.name
+			row_account = (row.get("whatsapp_account") if isinstance(row, dict) else getattr(row, "whatsapp_account", "")) or ""
+			if (row_account and row_account in linked) or (not row_account and row_name == gateway_name):
+				_set_gateway_error(row_name, text)
+	except Exception:
+		pass
+	return True
+
+
+def _handle_calls(gateway, calls) -> list[dict]:
+	"""Record/route `calls` webhook items (metadata only; never an agent run). Errors never fail the ack."""
+	from huf.ai.gateway_adapters import whatsapp_calls
+
+	results: list[dict] = []
+	for call in list(calls)[:MAX_MESSAGES_PER_PAYLOAD]:
+		try:
+			results.append(whatsapp_calls.handle_call(gateway, call))
+		except Exception:
+			frappe.log_error(frappe.get_traceback(), "WhatsApp call handling failed")
+	return results
+
+
+def _savepoint(name: str) -> None:
+	try:
+		frappe.db.savepoint(name)
+	except Exception:
+		pass
+
+
+def _rollback_to_savepoint(name: str) -> None:
+	try:
+		frappe.db.rollback(save_point=name)
+	except Exception:
+		pass
+
+
+def _dead_letter(gateway_name: str, event, exc: BaseException) -> int:
+	"""Keep a deterministically failing message as a replayable Failed Gateway Event. Never raises."""
+	from huf.ai.gateway_service import store_ingest_dead_letter
+
+	_rollback_to_savepoint("gw_ingest")  # drop whatever the failed ingest left half-written
+	try:
+		store_ingest_dead_letter(
+			gateway_name, event.provider_event_id, _event_context(event), dict(event.raw_payload or {}), exc
+		)
+		return 1
+	except Exception:
+		frappe.log_error(frappe.get_traceback(), "WhatsApp gateway dead letter failed")
+		return 0
+
+def _apply_account_events(events, gateway_name: str) -> int:
+	"""account_update / user_preferences: applied to the receiving gateway only, no Gateway Event row (WP-11)."""
+	if not events:
+		return 0
+	from huf.ai.whatsapp import account_events
+
+	return account_events.apply_account_events(events, gateway_name)
+
+
+def _deferral_key(gateway_name: str, request) -> str:
+	import hashlib
+
+	return f"huf:wa_deferrals:{gateway_name}:{hashlib.sha256(getattr(request, 'body', b'') or b'').hexdigest()[:32]}"
+
+
+def _deferral_count(key: str) -> int:
+	try:
+		return int(frappe.cache.get_value(key) or 0)
+	except Exception:
+		return 0
+
+
+def _bump_deferral(key: str, count: int) -> None:
+	try:
+		frappe.cache.set_value(key, count + 1, expires_in_sec=_DEFERRAL_TTL_SECONDS)
+	except Exception:
+		pass
+
+
+def _supports_batch_parse(adapter) -> bool:
+	# Class-level lookup so duck-typed/mock adapters do not accidentally qualify.
+	return callable(getattr(type(adapter), "parse_payload", None))
+
+
+def _handle_batched_payload(gateway, adapter, request) -> dict:
+	"""Fan out one verified, possibly batched, provider delivery (WhatsApp)."""
+	from huf.ai.gateway_adapters import whatsapp_bridge as bridge
+	from huf.ai.gateway_service import ingest_gateway_event
+
+	try:
+		parsed = adapter.parse_payload(request)
+	except ValueError:
+		frappe.local.response.http_status_code = 400
+		return {"success": False, "error": "Invalid payload"}
+
+	messages = list(parsed.messages)
+	if messages or getattr(parsed, "calls", ()):
+		_ingest_rate_gate()
+
+	ingested = duplicates = 0
+	results: list[dict] = []
+	first_transient = None
+	failed = dead_lettered = 0
+	account_name = None
+	cap_hit_at = None
+	for index, event in enumerate(messages):
+		# Only NEW ingests count toward the cap, so a redelivery walks past already-stored
+		# duplicates and makes progress instead of re-deferring the same tail forever.
+		if ingested >= MAX_INGEST_PER_REQUEST:
+			cap_hit_at = index
+			break
+		from huf.ai.whatsapp import inbound_detail
+
+		# the full values go to the system of record BEFORE any scrubbed copy is stored; outside the ingest savepoint
+		stored_raw, full_message, detail_name = inbound_detail.persist_before_scrub(gateway.name, event)
+		_savepoint("gw_ingest")
+		try:
+			result = ingest_gateway_event(
+				gateway.name,
+				event.provider_event_id,
+				_event_context(event),
+				verified_sender=True,
+				raw_payload=stored_raw,
+			)
+		except Exception as exc:
+			frappe.log_error(frappe.get_traceback(), "WhatsApp gateway ingest failed")
+			_set_gateway_error(gateway.name, f"Inbound message {event.provider_event_id} not stored: {exc}")
+			if isinstance(exc, _TRANSIENT_ERRORS):
+				first_transient = first_transient or exc  # re-raised below so Meta retries (deduped)
+			else:
+				failed += 1  # deterministic: a retry cannot succeed, so still ack 200 ...
+				dead_lettered += _dead_letter(gateway.name, event, exc)  # ... but never lose the message
+			continue
+		results.append(result)
+		inbound_detail.link_event(detail_name, result.get("event_name"))
+		if result.get("duplicate"):
+			duplicates += 1
+			continue
+		ingested += 1
+		touch_last_event(gateway)
+		change = (event.raw_payload or {}).get("identity_change")
+		if change:
+			from huf.ai.whatsapp.support import sender_identity
+
+			sender_identity.emit_change(gateway.name, change)  # masked ids only (G4)
+		if result.get("status") in ("Rejected", "Recorded"):
+			continue  # rejected or record-only (reaction/edit/revoke/system/unknown/unsupported): not mirrored
+		try:  # best-effort mirror into frappe_whatsapp (A4)
+			if account_name is None:
+				# the Gateway's own account only: never a default or first-Active guess
+				account_name = (getattr(gateway, "whatsapp_account", "") or "").strip()
+				if not account_name and bridge.is_available():
+					_warn(
+						f"WhatsApp gateway {gateway.name}: no WhatsApp Account linked; "
+						"inbound messages are not mirrored into frappe_whatsapp"
+					)
+			message = full_message or (stored_raw or {}).get("message")  # the mirror shows the real content
+			payload_phone_id = str(((event.raw_payload or {}).get("metadata") or {}).get("phone_number_id") or "")
+			if (
+				account_name
+				and isinstance(message, dict)
+				and bridge.account_matches_phone_id(account_name, payload_phone_id)
+			):
+				mirrored = bridge.record_incoming(account_name, message, getattr(event, "display_name", "") or None)
+				inbound_detail.link_event(detail_name, whatsapp_message=mirrored)
+		except Exception:
+			frappe.log_error(frappe.get_traceback(), "WhatsApp record_incoming failed")
+
+	remaining = messages[cap_hit_at:] if cap_hit_at is not None else []
+	deferred = len(remaining)
+	deferral_key = _deferral_key(gateway.name, request)
+	if deferred:
+		seen = _deferral_count(deferral_key)
+		if seen >= MAX_DEFERRALS_PER_PAYLOAD:
+			# bounded: stop asking Meta to redeliver; keep the tail as replayable dead letters and ack
+			_warn(f"WhatsApp gateway {gateway.name}: {deferred} messages still deferred after {seen} passes; dead-lettering")
+			for event in remaining:
+				dead_lettered += _dead_letter(gateway.name, event, RuntimeError("deferral limit exceeded"))
+			failed += deferred
+			deferred = 0
+		else:
+			_bump_deferral(deferral_key, seen)
+			_warn(
+				f"WhatsApp gateway {gateway.name}: ingested {MAX_INGEST_PER_REQUEST} new messages, answering 503 "
+				f"so the provider redelivers the other {deferred}"
+			)
+
+	_record_unknown_phone_ids(gateway.name, getattr(parsed, "unknown_phone_ids", ()) or ())
+	# A deferred pass only ingests messages: statuses/templates/calls/account events run once, on the
+	# final pass, so Meta's redeliveries of a big payload never re-apply them.
+	routed_updates: list = []
+	call_results: list = []
+	account_applied = forwarded = 0
+	if not deferred:
+		for status in parsed.statuses:
+			handled = _update_reply_status(gateway.name, status)
+			if not (broadcast_status.apply_from_webhook(status, gateway.name) or handled):
+				untracked_status_hook(gateway.name, status, _reply_status_wins, fire_hook)
+			if str(status.get("status") or "").lower() == "failed":
+				_record_failed_status(gateway.name, status, getattr(gateway, "provider", None))
+		routed_updates = [update for update in parsed.template_updates if _record_template_update(update, gateway.name)]
+		call_results = _handle_calls(gateway, getattr(parsed, "calls", ()) or ())
+		account_applied = _apply_account_events(getattr(parsed, "account_events", ()) or (), gateway.name)
+
+		changes = [{"field": "messages", "value": {"statuses": [status]}} for status in parsed.statuses]
+		changes += [
+			{
+				"field": _TEMPLATE_KIND_FIELDS.get(update.get("kind"), "message_template_status_update"),
+				"value": {k: v for k, v in update.items() if k not in ("kind", "waba_id")},
+			}
+			for update in routed_updates
+		]
+		for change in changes:
+			try:
+				if bridge.forward_status(change):
+					forwarded += 1
+			except Exception as exc:  # best effort, never fail the ack, but never hide it either
+				_warn(
+					f"WhatsApp gateway {gateway.name}: forwarding a {change.get('field')} change to frappe_whatsapp "
+					f"failed: {type(exc).__name__}: {_masked_error_text(exc)}"
+				)
+
+	if first_transient is not None:
+		raise first_transient
+	if deferred:
+		frappe.local.response.http_status_code = 503
+		try:
+			frappe.local.response_headers["Retry-After"] = str(_DEFERRED_RETRY_AFTER_SECONDS)
+		except Exception:
+			pass
+	return {
+		"success": not deferred,
+		"messages": len(messages) - deferred,
+		"ingested": ingested,
+		"duplicates": duplicates,
+		"statuses": len(parsed.statuses),
+		"template_updates": len(parsed.template_updates),
+		"calls": len(call_results),
+		"account_events": account_applied,
+		"forwarded": forwarded,
+		"ignored": parsed.ignored,
+		"deferred": deferred,
+		"note": (
+			f"{deferred} messages not processed yet; retry the delivery (503)" if deferred else ""
+		),
+		"failed": failed,
+		"dead_lettered": dead_lettered,
+		"results": results,
+	}
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET", "POST"])
@@ -109,44 +831,131 @@ def handle_gateway_webhook() -> dict | None:
 
 	gateway_name = frappe.request.args.get("gateway_name") if frappe.request is not None else None
 	if not gateway_name:
+		frappe.local.response.http_status_code = 400
 		return {"success": False, "error": "Missing gateway_name"}
+	# JSON bodies replace form_dict wholesale, so the rate limiter's
+	# form_dict key would be empty; key the buckets on the query-string name.
+	frappe.form_dict["gateway_name"] = gateway_name
 
 	try:
 		gateway = frappe.get_doc("Gateway", gateway_name)
 	except frappe.DoesNotExistError:
+		frappe.local.response.http_status_code = 404
 		return {"success": False, "error": "Unknown gateway"}
-	if not gateway.is_enabled:
-		return {"success": False, "error": "Gateway is disabled"}
+	declared = getattr(frappe.request, "content_length", None) if frappe.request is not None else None
+	if declared is not None and declared > MAX_BODY_BYTES:
+		frappe.local.response.http_status_code = 413
+		return {"success": False, "error": "Payload too large"}
 
-	adapter = get_gateway_adapter(gateway)
+	try:
+		adapter = get_gateway_adapter(gateway)
+	except (frappe.ValidationError, ValueError):
+		return adapter_unavailable_response(frappe)  # missing credentials: answer 403/200, never 5xx (provider would retry forever)
 	request = _inbound_request()
+	if len(getattr(request, "body", b"") or b"") > MAX_BODY_BYTES:
+		frappe.local.response.http_status_code = 413
+		return {"success": False, "error": "Payload too large"}
 	if request.method == "GET" and hasattr(adapter, "verify_url"):
-		_text_response(adapter.verify_url(request) or "")
+		_ingest_rate_gate()
+		try:
+			challenge = adapter.verify_url(request) or ""
+		except frappe.PermissionError:
+			if _has_webhook_signals(gateway):
+				_record_webhook_signal(gateway, "last_signature_failure_at")
+			frappe.local.response.http_status_code = 403
+			return {"success": False, "error": "Webhook verification failed"}
+		if _has_webhook_signals(gateway):
+			_record_webhook_signal(gateway, "last_verify_ok_at")
+		_text_response(challenge)
 		return None
+	# Only ingest is gated on is_enabled: Meta's callback verification (GET) runs when the
+	# callback is saved, normally before the gateway is enabled.
+	if not gateway.is_enabled:
+		frappe.local.response.http_status_code = 403
+		return {"success": False, "error": "Gateway is disabled"}
+	batched = _supports_batch_parse(adapter)
+	if not batched:
+		_ingest_rate_gate()
 	if not adapter.verify_inbound(request):
+		if batched:
+			_ingest_rate_gate()  # forged/unsigned traffic still consumes the budget
+		if _has_webhook_signals(gateway):
+			_record_webhook_signal(gateway, "last_signature_failure_at")
+		frappe.local.response.http_status_code = 401
 		return {"success": False, "error": "Provider verification failed"}
+	if batched:
+		return _handle_batched_payload(gateway, adapter, request)
+
+	ingest_hook = provider_hooks.get(gateway.provider, "ingest_update")
+	if ingest_hook is not None:
+		handled = ingest_hook(gateway, adapter, request)
+		if handled is not None:
+			return handled
 
 	event = adapter.normalize_inbound(request)
+	frappe.local.gateway_response_override = None  # never inherit a stale override
+	from huf.ai.whatsapp import inbound_detail
+
+	stored_raw, _full, detail_name = inbound_detail.persist_before_scrub(gateway.name, event)
 	result = ingest_gateway_event(
 		gateway.name,
 		event.provider_event_id,
 		_event_context(event),
 		verified_sender=True,
-		raw_payload=dict(event.raw_payload),
+		raw_payload=stored_raw,
 	)
+	inbound_detail.link_event(detail_name, result.get("event_name"))
+	response = finish_response(frappe, gateway, event, result)
+	if response is not None:
+		return response
+	if not result.get("duplicate"):
+		touch_last_event(gateway)
 	return {"success": True, **result}
 
 
-def send_gateway_reply(gateway, event, text: str):
-	"""Deliver one completed Agent response through the same verified gateway."""
+def event_contact_name(event) -> str:
+	"""The sender's profile name recorded on the inbound event (empty when unknown)."""
+	raw = getattr(event, "raw_payload", None)
+	if isinstance(raw, str):
+		try:
+			raw = json.loads(raw)
+		except ValueError:
+			raw = None
+	return str(raw.get("contact_name") or "").strip() if isinstance(raw, dict) else ""
+
+
+def send_gateway_reply(gateway, event, text: str, *, sleep=None, max_attempts: int = SEND_MAX_ATTEMPTS):
+	"""Deliver one completed Agent response through the same verified gateway (transient errors retried)."""
 	from huf.ai.gateway_adapters.types import GatewayReply
 
-	adapter = get_gateway_adapter(gateway)
-	return adapter.send_reply(
-		GatewayReply(
-			conversation_id=event.conversation_id,
-			text=text,
-			thread_id=event.thread_id or None,
-			reply_to_provider_message_id=event.thread_id or None,
-		)
-	)
+	adapter = get_gateway_adapter(gateway, event_contact_name(event))
+	target_hook = provider_hooks.get(gateway.provider, "reply_target")
+	if target_hook is not None:
+		thread_id, reply_to = target_hook(event)
+	else:
+		thread_id = event.thread_id or None
+		reply_to = event.thread_id or None
+	reply = GatewayReply(event.conversation_id, text, thread_id, reply_to)
+	return send_with_retry(adapter, reply, sleep, max_attempts)
+
+
+def send_gateway_parts(gateway, event, parts: list[str], *, quote: bool = True):
+	"""Send already formatted WhatsApp text parts in order (reply send/retry path).
+
+	``quote`` puts the reply-to context on the first part only; pass False when an earlier part was
+	already delivered. Raises ``WhatsAppPartsError`` carrying what was sent and what remains.
+	"""
+	return provider_hooks.call(gateway.provider, "send_parts", gateway, event, parts, quote)
+
+
+def mark_gateway_read_typing(gateway, event) -> bool:
+	"""Best-effort read receipt + typing indicator for the inbound message. Never raises."""
+	try:
+		if not event.provider_event_id:
+			return False
+		hook = provider_hooks.get(gateway.provider, "mark_read_typing")
+		if hook is None:
+			return False
+		return bool(hook(get_gateway_adapter(gateway), event.provider_event_id))
+	except Exception:
+		return False

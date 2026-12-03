@@ -57,9 +57,10 @@ class TestTelegramGatewayAdapter(unittest.TestCase):
 		self.assertFalse(self.adapter.verify_inbound(self.request(self.message_payload(), secret="wrong")))
 		self.assertFalse(self.adapter.verify_inbound(self.request(self.message_payload(), secret=None)))
 
-	def test_verification_accepts_when_no_secret_configured(self):
-		open_adapter = TelegramGatewayAdapter({"token": "123:ABC"}, http_post=self._post)
-		self.assertTrue(open_adapter.verify_inbound(self.request(self.message_payload(), secret=None)))
+	def test_missing_webhook_secret_raises(self):
+		# webhook_secret is mandatory (fail closed): no "open" adapter can be built.
+		with self.assertRaisesRegex(ValueError, "webhook_secret"):
+			TelegramGatewayAdapter({"token": "123:ABC"}, http_post=self._post)
 
 	def test_missing_required_token_raises(self):
 		with self.assertRaisesRegex(ValueError, "token"):
@@ -89,6 +90,34 @@ class TestTelegramGatewayAdapter(unittest.TestCase):
 		self.assertTrue(event.is_room)
 		self.assertTrue(event.mentioned)
 
+	def test_normalize_captures_username_as_display_name(self):
+		payload = self.message_payload(
+			message={
+				"message_id": 12,
+				"chat": {"id": 999, "type": "private"},
+				"from": {"id": 111, "username": "janedoe", "first_name": "Jane"},
+				"text": "hi",
+			}
+		)
+		event = self.adapter.normalize_inbound(self.request(payload))
+		self.assertEqual(event.display_name, "@janedoe")
+
+	def test_normalize_falls_back_to_first_name_without_username(self):
+		payload = self.message_payload(
+			message={
+				"message_id": 13,
+				"chat": {"id": 999, "type": "private"},
+				"from": {"id": 111, "first_name": "Jane"},
+				"text": "hi",
+			}
+		)
+		event = self.adapter.normalize_inbound(self.request(payload))
+		self.assertEqual(event.display_name, "Jane")
+
+	def test_normalize_display_name_defaults_to_empty_string(self):
+		event = self.adapter.normalize_inbound(self.request(self.message_payload()))
+		self.assertEqual(event.display_name, "")
+
 	def test_normalize_rejects_unverified_request(self):
 		with self.assertRaises(ValueError):
 			self.adapter.normalize_inbound(self.request(self.message_payload(), secret="wrong"))
@@ -103,7 +132,11 @@ class TestTelegramGatewayAdapter(unittest.TestCase):
 		self.assertEqual(delivery.provider_message_id, "42")
 		self.assertEqual(self.calls, [{
 			"url": "https://api.telegram.org/bot123:ABC/sendMessage",
-			"json_data": {"chat_id": "999", "text": "hi there", "reply_to_message_id": 10},
+			"json_data": {
+				"chat_id": "999",
+				"text": "hi there",
+				"reply_parameters": {"message_id": 10, "allow_sending_without_reply": True},
+			},
 			"timeout": 10,
 		}])
 

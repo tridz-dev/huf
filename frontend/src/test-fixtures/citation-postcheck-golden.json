@@ -1,0 +1,547 @@
+{
+ "_doc": "Shared golden cases for normalize_answer (Python) and normalizeAnswer (TypeScript). Edit both implementations together.",
+ "cases": [
+  {
+   "id": "real-r5chhspgtk-renumbered",
+   "titles": [
+    "01-refund-policy.txt",
+    "02-shipping-policy.txt",
+    "03-store-hours.txt",
+    "01-refund-policy.txt",
+    "04-warranty.txt",
+    "03-store-hours.txt",
+    "02-shipping-policy.txt",
+    "06-privacy.txt"
+   ],
+   "answer": "Refunds within 30 days [1].\n\nApproved claims are repaired or replaced within 10 business days [2].\n\nSources:\n[1] Refund Policy, 01-refund-policy.txt (Store Keyword and Store Smart)\n[2] Warranty, 04-warranty.txt (Store Smart)",
+   "expect": {
+    "text": "Refunds within 30 days [1].\n\nApproved claims are repaired or replaced within 10 business days [5].",
+    "cited": [
+     1,
+     5
+    ],
+    "cited_via": "marker",
+    "stripped": [],
+    "mapped": {
+     "2": 5
+    },
+    "dropped_sources": true
+   }
+  },
+  {
+   "id": "real-rnl5taf6sb-renumbered",
+   "titles": [
+    "03-store-hours.txt",
+    "01-refund-policy.txt",
+    "05-loyalty-points.txt",
+    "02-shipping-policy.txt",
+    "06-privacy.txt",
+    "05-loyalty-points.txt"
+   ],
+   "answer": "Open 10 am to 6 pm on Saturdays. [1] (03-store-hours.txt)\n\nA $10 discount requires 200 points. [2] (05-loyalty-points.txt)\n\nPoints expire after 12 months. [2]\n\n**Sources**\n1. Store Smart, 03-store-hours.txt\n2. Store Smart, 05-loyalty-points.txt",
+   "expect": {
+    "text": "Open 10 am to 6 pm on Saturdays. [1] (03-store-hours.txt)\n\nA $10 discount requires 200 points. [3] (05-loyalty-points.txt)\n\nPoints expire after 12 months. [3]",
+    "cited": [
+     1,
+     3
+    ],
+    "cited_via": "marker",
+    "stripped": [],
+    "mapped": {
+     "2": 3
+    },
+    "dropped_sources": true
+   }
+  },
+  {
+   "id": "real-filename-only-gemini",
+   "titles": [
+    "04-warranty.txt",
+    "01-refund-policy.txt",
+    "02-shipping-policy.txt",
+    "03-store-hours.txt"
+   ],
+   "answer": "We do not offer price match.\n\nCall Monday to Friday 8:00 AM to 6:00 PM [Store Hours, `03-store-hours.txt`].",
+   "expect": {
+    "text": "We do not offer price match.\n\nCall Monday to Friday 8:00 AM to 6:00 PM [4].",
+    "cited": [
+     4
+    ],
+    "cited_via": "filename",
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "out-of-range-marker-stripped",
+   "titles": [
+    "03-store-hours.txt",
+    "01-refund-policy.txt",
+    "05-loyalty-points.txt",
+    "02-shipping-policy.txt",
+    "06-privacy.txt",
+    "05-loyalty-points.txt"
+   ],
+   "answer": "Free shipping over 50 dollars [9] and 4.99 otherwise [2].",
+   "expect": {
+    "text": "Free shipping over 50 dollars  and 4.99 otherwise [2].",
+    "cited": [
+     2
+    ],
+    "cited_via": "marker",
+    "stripped": [
+     9
+    ],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "bare-source-filename",
+   "titles": [
+    "04-warranty.txt",
+    "01-refund-policy.txt",
+    "02-shipping-policy.txt",
+    "03-store-hours.txt"
+   ],
+   "answer": "Returns take 5 days. Source: 01-refund-policy.txt",
+   "expect": {
+    "text": "Returns take 5 days. [2]",
+    "cited": [
+     2
+    ],
+    "cited_via": "filename",
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "sources-tail-with-prose-kept",
+   "titles": [
+    "03-store-hours.txt",
+    "01-refund-policy.txt",
+    "05-loyalty-points.txt",
+    "02-shipping-policy.txt",
+    "06-privacy.txt",
+    "05-loyalty-points.txt"
+   ],
+   "answer": "Answer [1].\n\nSources:\nNone of these documents cover that, please ask support.",
+   "expect": {
+    "text": "Answer [1].\n\nSources:\nNone of these documents cover that, please ask support.",
+    "cited": [
+     1
+    ],
+    "cited_via": "marker",
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "empty-citations-no-change",
+   "titles": [],
+   "answer": "Hello there.",
+   "expect": {
+    "text": "Hello there.",
+    "cited": [],
+    "cited_via": null,
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "review-inline-code-marker-kept",
+   "titles": [
+    "a.txt",
+    "b.txt"
+   ],
+   "answer": "Use `x = arr[7]` per policy [1].",
+   "expect": {
+    "text": "Use `x = arr[7]` per policy [1].",
+    "cited": [
+     1
+    ],
+    "cited_via": "marker",
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "review-fenced-code-markers-skipped",
+   "titles": [
+    "a.txt",
+    "b.txt"
+   ],
+   "answer": "Policy [2].\n\n```js\nlet v = arr[7]; // [1]\n```\n\nDone [1].",
+   "expect": {
+    "text": "Policy [2].\n\n```js\nlet v = arr[7]; // [1]\n```\n\nDone [1].",
+    "cited": [
+     2,
+     1
+    ],
+    "cited_via": "marker",
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "review-code-marker-not-a-citation",
+   "titles": [
+    "a.txt",
+    "b.txt"
+   ],
+   "answer": "Open the file `arr[2]` first.",
+   "expect": {
+    "text": "Open the file `arr[2]` first.",
+    "cited": [],
+    "cited_via": null,
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "review-sources-bullets-not-citations-kept",
+   "titles": [
+    "a.txt",
+    "b.txt"
+   ],
+   "answer": "Call us.\n\nSources:\n- Call support at 555\n- Visit the store",
+   "expect": {
+    "text": "Call us.\n\nSources:\n- Call support at 555\n- Visit the store",
+    "cited": [],
+    "cited_via": null,
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "sources-bullets-one-title-dropped",
+   "titles": [
+    "a.txt",
+    "b.txt"
+   ],
+   "answer": "Answer [1].\n\nSources:\n- a.txt\n- Visit the store",
+   "expect": {
+    "text": "Answer [1].",
+    "cited": [
+     1
+    ],
+    "cited_via": "marker",
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": true
+   }
+  },
+  {
+   "id": "references-numbered-known-dropped",
+   "titles": [
+    "a.txt",
+    "b.txt"
+   ],
+   "answer": "Answer [1].\n\nReferences:\n- [2]\n- [1]",
+   "expect": {
+    "text": "Answer [1].",
+    "cited": [
+     1
+    ],
+    "cited_via": "marker",
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": true
+   }
+  },
+  {
+   "id": "review-short-title-plain-word-untouched",
+   "titles": [
+    "faq",
+    "guide.md"
+   ],
+   "answer": "See the faq page",
+   "expect": {
+    "text": "See the faq page",
+    "cited": [],
+    "cited_via": null,
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "short-title-after-source-label",
+   "titles": [
+    "faq",
+    "guide.md"
+   ],
+   "answer": "See the faq page (Source: faq)",
+   "expect": {
+    "text": "See the faq page ([1])",
+    "cited": [
+     1
+    ],
+    "cited_via": "filename",
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "short-title-quoted",
+   "titles": [
+    "faq",
+    "guide.md"
+   ],
+   "answer": "The \"faq\" says so.",
+   "expect": {
+    "text": "The [1] says so.",
+    "cited": [
+     1
+    ],
+    "cited_via": "filename",
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "source-mention-grouped-paren",
+   "titles": [
+    "faq",
+    "guide.md"
+   ],
+   "answer": "Returns take 5 days (Source: guide.md).",
+   "expect": {
+    "text": "Returns take 5 days [2].",
+    "cited": [
+     2
+    ],
+    "cited_via": "filename",
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "source-mention-bare-extension",
+   "titles": [
+    "faq",
+    "guide.md"
+   ],
+   "answer": "See guide.md for details.",
+   "expect": {
+    "text": "See [2] for details.",
+    "cited": [
+     2
+    ],
+    "cited_via": "filename",
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "source-mention-square-brackets",
+   "titles": [
+    "faq",
+    "guide.md"
+   ],
+   "answer": "Returns take 5 days [guide.md].",
+   "expect": {
+    "text": "Returns take 5 days [2].",
+    "cited": [
+     2
+    ],
+    "cited_via": "filename",
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "long-title-plain-prose-untouched",
+   "titles": [
+    "Refund Policy"
+   ],
+   "answer": "Read the Refund Policy carefully.",
+   "expect": {
+    "text": "Read the Refund Policy carefully.",
+    "cited": [],
+    "cited_via": null,
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "title-inside-other-words-untouched",
+   "titles": [
+    "guide.md"
+   ],
+   "answer": "Read the manual: see myguide.md and https://x.org/guide.md and old-guide.md.",
+   "expect": {
+    "text": "Read the manual: see myguide.md and https://x.org/guide.md and old-guide.md.",
+    "cited": [],
+    "cited_via": null,
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "markdown-links-untouched",
+   "titles": [
+    "guide.md"
+   ],
+   "answer": "Details are in [the guide](guide.md) and [1](https://x.org/a).",
+   "expect": {
+    "text": "Details are in [the guide](guide.md) and [1](https://x.org/a).",
+    "cited": [],
+    "cited_via": null,
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "footnote-untouched",
+   "titles": [
+    "a.txt"
+   ],
+   "answer": "Claim made.[^1]\n\n[^1]: footnote text",
+   "expect": {
+    "text": "Claim made.[^1]\n\n[^1]: footnote text",
+    "cited": [],
+    "cited_via": null,
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "nested-brackets-marker-kept",
+   "titles": [
+    "a.txt"
+   ],
+   "answer": "Fact [[1]] here.",
+   "expect": {
+    "text": "Fact [[1]] here.",
+    "cited": [
+     1
+    ],
+    "cited_via": "marker",
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "comma-and-range-markers-unsupported-untouched",
+   "titles": [
+    "a.txt",
+    "b.txt",
+    "c.txt"
+   ],
+   "answer": "Both sources [1,2] and a range [1-3] agree.",
+   "expect": {
+    "text": "Both sources [1,2] and a range [1-3] agree.",
+    "cited": [],
+    "cited_via": null,
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "unicode-marker-answer",
+   "titles": [
+    "résumé-politique.pdf"
+   ],
+   "answer": "Voir résumé-politique.pdf ✓ café [1].",
+   "expect": {
+    "text": "Voir résumé-politique.pdf ✓ café [1].",
+    "cited": [
+     1
+    ],
+    "cited_via": "marker",
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "unicode-title-bare",
+   "titles": [
+    "résumé-politique.pdf"
+   ],
+   "answer": "Voir résumé-politique.pdf.",
+   "expect": {
+    "text": "Voir [1].",
+    "cited": [
+     1
+    ],
+    "cited_via": "filename",
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "duplicate-title-first-wins",
+   "titles": [
+    "a.pdf",
+    "a.pdf"
+   ],
+   "answer": "See a.pdf.",
+   "expect": {
+    "text": "See [1].",
+    "cited": [
+     1
+    ],
+    "cited_via": "filename",
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "sources-short-title-in-sentence-kept",
+   "titles": [
+    "faq",
+    "guide.md"
+   ],
+   "answer": "Help.\n\nSources:\n- Visit the faq page\n- Ask staff",
+   "expect": {
+    "text": "Help.\n\nSources:\n- Visit the faq page\n- Ask staff",
+    "cited": [],
+    "cited_via": null,
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": false
+   }
+  },
+  {
+   "id": "sources-short-title-whole-entry-dropped",
+   "titles": [
+    "faq",
+    "guide.md"
+   ],
+   "answer": "Help [1].\n\nSources:\n- faq",
+   "expect": {
+    "text": "Help [1].",
+    "cited": [
+     1
+    ],
+    "cited_via": "marker",
+    "stripped": [],
+    "mapped": {},
+    "dropped_sources": true
+   }
+  }
+ ]
+}

@@ -1,8 +1,10 @@
 import type { AgentDoc, AIProvider } from '@/types/agent.types';
 import { ConfigStrip } from './ConfigStrip';
+import { DecisionRuntimePreview } from './DecisionRuntimePreview';
 import { PromptPanel } from './PromptPanel';
 import { ResponsePanel } from './ResponsePanel';
 import { RunLedger, type RunLedgerProps } from './RunLedger';
+import { TraceRail } from './TraceRail';
 import type { PlaygroundConfig, SlotState } from './types';
 
 interface PlaygroundViewProps {
@@ -27,10 +29,11 @@ export function PlaygroundView({
   return (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto">
       <div className="px-5 pt-[18px]">
+        <DecisionRuntimePreview />
         <ConfigStrip agents={agents} providers={providers} config={config} onChange={onConfigChange} />
       </div>
 
-      <div className="grid min-h-[340px] flex-1 grid-cols-1 gap-4 p-5 lg:grid-cols-2">
+      <div className="grid min-h-[340px] flex-1 grid-cols-1 gap-4 p-5 lg:grid-cols-[1fr_1fr_280px]">
         <PromptPanel
           config={config}
           onConfigChange={onConfigChange}
@@ -39,6 +42,7 @@ export function PlaygroundView({
           className="h-full"
         />
         <ResponsePanel title="Response" state={slot} className="h-full" />
+        <TraceRail agentRunId={slot.result?.agentRunId} className="h-full" />
       </div>
 
       <div className="px-5 pb-[18px]">

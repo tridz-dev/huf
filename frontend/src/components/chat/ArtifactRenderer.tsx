@@ -17,6 +17,7 @@ import {
 	ArtifactClose,
 } from '@/components/ai-elements/artifact';
 import { CodeBlock } from '@/components/ai-elements/code-block';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
 	CopyIcon,
 	DownloadIcon,
@@ -32,13 +33,17 @@ import {
 	VideoIcon,
 } from 'lucide-react';
 import type { ParsedArtifact, ArtifactType } from '@/types/artifact.types';
-import type { ParsedMessageContent } from '@/utils/messageContentParser';
-import { writePreviewCache } from '@/utils/previewCache';
 import { cn } from '@/lib/utils';
 import { Mermaid } from '@/components/ui/mermaid';
 import { JSXPreview, JSXPreviewContent, JSXPreviewExport } from '@/components/ui/jsx-preview';
 import { Video } from '@/components/ai-elements/video';
 import { DocumentPreview } from '@/components/chat/DocumentPreview';
+import { FrappeListView } from '@/components/chat/frappe-views/FrappeListView';
+import { FrappeFormView } from '@/components/chat/frappe-views/FrappeFormView';
+import { FrappeReportView } from '@/components/chat/frappe-views/FrappeReportView';
+import type { FrappeViewPayload } from '@/types/artifact.types';
+import { TableIcon } from 'lucide-react';
+import { copyText } from '@/lib/clipboard';
 
 /** Ids minted by the client-side parser for transient, unsaved artifacts. */
 const TRANSIENT_ARTIFACT_ID = /^artifact-\d+-\d+$/;
@@ -58,8 +63,6 @@ interface ArtifactRendererProps {
 	className?: string;
 	/** Agent Message document name — enables "Open" for jsx/chart artifacts */
 	messageId?: string;
-	/** Parsed message content for same-session full-screen preview */
-	previewContent?: ParsedMessageContent;
 }
 
 // Map artifact types to icons
@@ -74,6 +77,9 @@ const ARTIFACT_ICONS: Record<ArtifactType, typeof CodeIcon> = {
 	jsx: LayoutIcon,
 	chart: BarChartIcon,
 	video: VideoIcon,
+	'frappe-list': TableIcon,
+	'frappe-form': FileTextIcon,
+	'frappe-report': TableIcon,
 };
 
 // Map common language aliases to Shiki language names
@@ -98,19 +104,68 @@ function normalizeLanguage(language?: string): string {
 	return LANGUAGE_MAP[lower] || lower;
 }
 
+/**
+ * Parses a frappe-list/frappe-form/frappe-report artifact body (JSON per
+ * FrappeViewPayload, emitted by
+ * huf/ai/tools/frappe_generic.py::handle_render_frappe_view) and renders the
+ * matching view component. Malformed JSON (or a payload missing the fields
+ * these views need) falls back to a plain error message rather than
+ * throwing, since this runs inside a streaming chat message.
+ */
+function renderFrappeView(type: 'frappe-list' | 'frappe-form' | 'frappe-report', content: string) {
+	let payload: FrappeViewPayload;
+	try {
+		payload = JSON.parse(content) as FrappeViewPayload;
+	} catch (error) {
+		console.error('Failed to parse frappe view artifact payload:', error);
+		return (
+			<div className="text-sm text-destructive p-4">
+				Could not parse this Frappe view - invalid JSON.
+			</div>
+		);
+	}
+
+	// Defensive normalization: a model asked to relay the tool's artifact tag
+	// "verbatim" can still occasionally paraphrase a key name (observed:
+	// gemini-3.6-flash emitting `doc` instead of `data` for mode="form"
+	// while otherwise reproducing the payload faithfully). Recover the
+	// common single-key-rename case rather than showing a hard error for
+	// data that's actually all there.
+	if (payload && payload.data === undefined && (payload as unknown as Record<string, unknown>).doc !== undefined) {
+		payload = { ...payload, data: (payload as unknown as Record<string, unknown>).doc } as FrappeViewPayload;
+	}
+
+	if (!payload || !payload.meta || payload.data === undefined) {
+		return (
+			<div className="text-sm text-destructive p-4">
+				This Frappe view is missing required data (meta/data).
+			</div>
+		);
+	}
+
+	switch (type) {
+		case 'frappe-list':
+			return <FrappeListView payload={payload} />;
+		case 'frappe-form':
+			return <FrappeFormView payload={payload} />;
+		case 'frappe-report':
+			return <FrappeReportView payload={payload} />;
+	}
+}
+
 export function ArtifactRenderer({
 	artifact,
 	onClose,
 	className,
 	messageId,
-	previewContent,
 }: ArtifactRendererProps) {
 	const [isFullscreen, setIsFullscreen] = useState(false);
 	const [isCopied, setIsCopied] = useState(false);
+	const [view, setView] = useState<'preview' | 'source'>('preview');
 
 	const handleCopy = useCallback(async () => {
 		try {
-			await navigator.clipboard.writeText(artifact.content);
+			if (!(await copyText(artifact.content))) throw new Error('Copy failed');
 			setIsCopied(true);
 			setTimeout(() => setIsCopied(false), 2000);
 		} catch (error) {
@@ -159,6 +214,12 @@ export function ArtifactRenderer({
 			extension = 'md';
 		} else if (artifact.type === 'jsx' || artifact.type === 'chart') {
 			extension = 'jsx';
+		} else if (
+			artifact.type === 'frappe-list' ||
+			artifact.type === 'frappe-form' ||
+			artifact.type === 'frappe-report'
+		) {
+			extension = 'json';
 		}
 
 		a.download = artifact.title
@@ -174,20 +235,21 @@ export function ArtifactRenderer({
 
 	const handleOpenPreview = useCallback(() => {
 		if (!messageId) return;
-		if (previewContent) {
-			writePreviewCache(messageId, previewContent);
-		} else if (artifact.type === 'jsx' || artifact.type === 'chart') {
-			writePreviewCache(messageId, {
-				textContent: '',
-				jsxPreviews: [],
-				webPreviews: [],
-				artifacts: [artifact],
-			});
-		}
 		window.open(`/huf/view/${messageId}`, '_blank', 'noopener');
-	}, [messageId, previewContent, artifact]);
+	}, [messageId]);
+
+	const renderSource = () => (
+		<CodeBlock
+			code={artifact.content}
+			language={normalizeLanguage(artifact.language)}
+			showLineNumbers
+		/>
+	);
 
 	const renderContent = () => {
+		if (view === 'source') {
+			return renderSource();
+		}
 		switch (artifact.type) {
 			case 'code':
 			case 'react-component':
@@ -205,12 +267,12 @@ export function ArtifactRenderer({
 						<iframe
 							srcDoc={artifact.content}
 							sandbox=""
-							className="w-full h-96 border rounded bg-white"
+							className="w-full h-96 border rounded bg-panel"
 							title={artifact.title || 'HTML Preview'}
 						/>
 						<details className="text-xs">
 							<summary className="cursor-pointer text-muted-foreground hover:text-foreground">
-								View Source
+								View source
 							</summary>
 							<CodeBlock code={artifact.content} language="html" />
 						</details>
@@ -223,12 +285,12 @@ export function ArtifactRenderer({
 						<iframe
 							srcDoc={artifact.content}
 							sandbox=""
-							className="flex items-center justify-center p-4 bg-white rounded border"
+							className="flex items-center justify-center p-4 bg-panel rounded border"
 							title={artifact.title || 'SVG Preview'}
 						/>
 						<details className="text-xs">
 							<summary className="cursor-pointer text-muted-foreground hover:text-foreground">
-								View Source
+								View source
 							</summary>
 							<CodeBlock code={artifact.content} language="xml" />
 						</details>
@@ -241,7 +303,7 @@ export function ArtifactRenderer({
 						<Mermaid chart={artifact.content} />
 						<details className="text-xs">
 							<summary className="cursor-pointer text-muted-foreground hover:text-foreground">
-								View Source
+								View source
 							</summary>
 							<CodeBlock code={artifact.content} language="mermaid" />
 						</details>
@@ -287,12 +349,17 @@ export function ArtifactRenderer({
 						</JSXPreview>
 						<details className="text-xs">
 							<summary className="cursor-pointer text-muted-foreground hover:text-foreground">
-								View Source
+								View source
 							</summary>
 							<CodeBlock code={artifact.content} language="jsx" />
 						</details>
 					</div>
 				);
+
+			case 'frappe-list':
+			case 'frappe-form':
+			case 'frappe-report':
+				return renderFrappeView(artifact.type, artifact.content);
 
 			default:
 				return (
@@ -328,6 +395,15 @@ export function ArtifactRenderer({
 					</div>
 				</div>
 				<ArtifactActions>
+					<Tabs
+						value={view}
+						onValueChange={(value) => setView(value as 'preview' | 'source')}
+					>
+						<TabsList variant="pill" size="compact">
+							<TabsTrigger value="preview">Preview</TabsTrigger>
+							<TabsTrigger value="source">Source</TabsTrigger>
+						</TabsList>
+					</Tabs>
 					{messageId && (artifact.type === 'jsx' || artifact.type === 'chart') && (
 						<ArtifactAction
 							icon={ExternalLinkIcon}

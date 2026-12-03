@@ -6,7 +6,7 @@ import frappe
 from frappe import client
 from frappe import _
 
-from huf.ai.tool_functions import (
+from huf.ai.tools.functions import (
     get_documents,
     create_documents,
     update_documents,
@@ -17,10 +17,20 @@ from huf.ai.tool_functions import (
     set_value,
     get_report_result,
     attach_file_to_document,
+    send_email,
 )
 from huf.ai.transaction import commit_if_background
+from huf.ai.tools.doctype_guard import _check_doctype_allowed
 
 logger = frappe.logger("huf")
+
+# Get List tool limit resolution: an agent (or a compromised/careless
+# upstream) requesting an unbounded or huge limit must not be able to make
+# a single tool call pull the whole table. default_limit applies when no
+# limit (or a non-positive one) is given; hard_cap bounds any requested
+# limit regardless of how large the caller asks for.
+default_limit = 20
+hard_cap = 500
 
 
 def wrap_frappe_function(func: Callable) -> Callable:
@@ -85,6 +95,33 @@ def _sanitize_for_doctype(doctype: str, data: dict) -> dict:
         return data or {}
 
 
+def _type_read_allowed(doctype: str, meta=None) -> bool:
+    """Doctype-level read check, to run before any record is looked up.
+
+    A child table has no permission of its own without a parent, so it is
+    left to the record-level check.
+    """
+    if meta is not None and meta.istable:
+        return True
+    return bool(frappe.has_permission(doctype, "read"))
+
+
+def _readable_name(doctype: str, name_or_filters):
+    """The record's name if it exists and may be read, else None (the caller cannot tell which)."""
+    name = frappe.db.exists(doctype, name_or_filters) if name_or_filters else None
+    if name and frappe.has_permission(doctype, "read", doc=name):
+        return name
+    return None
+
+
+def _read_denied(doctype: str) -> dict:
+    """One answer for a missing record and a forbidden one."""
+    return {
+        "success": False,
+        "error": f"You do not have read permission on {doctype}, or no matching record exists",
+    }
+
+
 # Standard CRUD function generators
 def create_get_function(doctype: str) -> Callable:
     """
@@ -137,7 +174,8 @@ def create_create_function(doctype: str) -> Callable:
         Returns:
             dict: Created document
         """
-        doc = frappe.get_doc({"doctype": doctype, **kwargs})
+        # the pinned doctype goes last: the arguments are model-controlled
+        doc = frappe.get_doc({**kwargs, "doctype": doctype})
         doc.insert()
         return doc
 
@@ -172,7 +210,7 @@ def create_update_function(doctype: str) -> Callable:
         doc = frappe.get_doc(doctype, name)
 
         for key, value in kwargs.items():
-            if hasattr(doc, key):
+            if key != "doctype" and hasattr(doc, key):
                 setattr(doc, key, value)
 
         doc.save()
@@ -243,8 +281,10 @@ def create_list_function(doctype: str) -> Callable:
         if not fields:
             fields = ["name", "modified"]
 
+        limit_page_length = min(limit or default_limit, hard_cap)
+
         result = frappe.get_list(
-            doctype, filters=filters, fields=fields, limit_page_length=limit, order_by=order_by
+            doctype, filters=filters, fields=fields, limit_page_length=limit_page_length, order_by=order_by
         )
 
         return result
@@ -273,6 +313,10 @@ def handle_create_document(reference_doctype=None, ignore_permissions=False, **k
         if not reference_doctype:
             return {"success": False, "error": "No reference doctype provided."}
 
+        _meta, _guard_err = _check_doctype_allowed(reference_doctype)
+        if _guard_err:
+            return json.loads(_guard_err)
+
         if not frappe.db.exists("DocType", reference_doctype):
             return {"success": False, "error": f"DocType '{reference_doctype}' does not exist."}
 
@@ -288,7 +332,8 @@ def handle_create_document(reference_doctype=None, ignore_permissions=False, **k
             doc_fields = kwargs.pop("doc")
             kwargs.update(doc_fields)
 
-        doc = frappe.get_doc({"doctype": reference_doctype, **kwargs})
+        # the checked doctype goes last: a "doctype" argument must not replace it
+        doc = frappe.get_doc({**kwargs, "doctype": reference_doctype})
         doc.insert(ignore_permissions=ignore_permissions)
 
         # Return a concise dictionary to prevent polluting the LLM context with a huge document payload
@@ -321,6 +366,10 @@ def handle_delete_document(document_id=None, reference_doctype=None, ignore_perm
 
         if not reference_doctype:
             return {"success": False, "error": "No reference doctype provided."}
+
+        _meta, _guard_err = _check_doctype_allowed(reference_doctype)
+        if _guard_err:
+            return json.loads(_guard_err)
 
         if not frappe.db.exists(reference_doctype, document_id):
             return {"success": False, "error": f"Document {document_id} not found in {reference_doctype}"}
@@ -371,6 +420,10 @@ def handle_get_list(
                 "error": "No reference doctype provided. Please specify a valid DocType.",
             }
 
+        _meta, _guard_err = _check_doctype_allowed(reference_doctype, read_only=True)
+        if _guard_err:
+            return json.loads(_guard_err)
+
         if not frappe.db.exists("DocType", reference_doctype):
             return {"success": False, "error": f"DocType '{reference_doctype}' does not exist."}
 
@@ -416,14 +469,14 @@ def handle_get_list(
                 filter_warning = f"Filter fields {', '.join(invalid_filter_fields)} do not exist in DocType '{reference_doctype}' and were ignored."
                 warning = f"{warning}\n{filter_warning}" if warning else filter_warning
 
-        page_length = limit if limit and int(limit) > 0 else None
+        limit_page_length = min(int(limit) if limit and int(limit) > 0 else default_limit, hard_cap)
         ignore_permissions = kwargs.get("ignore_permissions", False)
 
         result = frappe.get_list(
             reference_doctype,
             filters=filters,
             fields=filtered_fields,
-            limit_page_length=page_length,
+            limit_page_length=limit_page_length,
             order_by=order_by,
             ignore_permissions=ignore_permissions,
         )
@@ -465,6 +518,12 @@ def handle_update_document(document_id=None, data=None, reference_doctype=None, 
 
     if not reference_doctype:
         return {"success": False, "error": "No reference doctype provided."}
+
+    _meta, _guard_err = _check_doctype_allowed(reference_doctype)
+    if _guard_err:
+        return json.loads(_guard_err)
+
+    data = {key: value for key, value in data.items() if key != "doctype"}
 
     if not frappe.db.exists(reference_doctype, document_id):
         return {"success": False, "error": f"{reference_doctype} {document_id} not found"}
@@ -517,12 +576,17 @@ def handle_get_document(document_id=None, reference_doctype=None, **filters):
         if not reference_doctype:
             return {"success": False, "error": "No reference doctype provided."}
 
+        _meta, _guard_err = _check_doctype_allowed(reference_doctype, read_only=True)
+        if _guard_err:
+            return json.loads(_guard_err)
+
         if not frappe.db.exists("DocType", reference_doctype):
             return {"success": False, "error": f"DocType '{reference_doctype}' does not exist."}
 
+        if not _type_read_allowed(reference_doctype, _meta):
+            return _read_denied(reference_doctype)
+
         if document_id:
-            if not frappe.db.exists(reference_doctype, document_id):
-                return {"success": False, "error": f"Document '{document_id}' not found in '{reference_doctype}'"}
             doc_name = document_id
         else:
             valid_fields = [f.fieldname for f in frappe.get_meta(reference_doctype).fields]
@@ -532,11 +596,10 @@ def handle_get_document(document_id=None, reference_doctype=None, **filters):
                 return {"success": False, "error": "No valid filter fields provided to find the document."}
 
             doc_name = frappe.db.get_value(reference_doctype, applied_filters, "name")
-            if not doc_name:
-                return {
-                    "success": False,
-                    "error": f"No {reference_doctype} found matching filters {applied_filters}",
-                }
+
+        doc_name = _readable_name(reference_doctype, doc_name)
+        if not doc_name:
+            return _read_denied(reference_doctype)
 
         doc = frappe.get_doc(reference_doctype, doc_name)
         doc.check_permission()
@@ -567,12 +630,21 @@ def handle_get_documents(reference_doctype: str = None, document_ids: list = Non
         if not reference_doctype:
             return {"success": False, "error": "No reference doctype provided."}
 
+        _meta, _guard_err = _check_doctype_allowed(reference_doctype, read_only=True)
+        if _guard_err:
+            return json.loads(_guard_err)
+
         ids = document_ids or kwargs.get("ids") or kwargs.get("documents") or []
         if not isinstance(ids, list):
             ids = [ids]
 
         if not ids:
             return {"success": False, "error": "No document_ids provided."}
+
+        if not _type_read_allowed(reference_doctype, _meta) or not all(
+            _readable_name(reference_doctype, doc_id) for doc_id in ids
+        ):
+            return _read_denied(reference_doctype)
 
         docs = get_documents(reference_doctype, ids)
         res_docs = [doc.as_dict() if callable(getattr(doc, "as_dict", None)) else doc for doc in docs]
@@ -594,6 +666,10 @@ def handle_create_documents(reference_doctype: str, documents: list = None, data
     Create multiple documents.
     Accepts either 'documents' or 'data' depending on schema auto-generation.
     """
+    _meta, _guard_err = _check_doctype_allowed(reference_doctype)
+    if _guard_err:
+        return json.loads(_guard_err)
+
     docs = documents or data or []
     sanitized = [
         _sanitize_for_doctype(reference_doctype, d)
@@ -603,6 +679,10 @@ def handle_create_documents(reference_doctype: str, documents: list = None, data
 
 
 def handle_update_documents(reference_doctype: str, documents: list = None, data: list = None, **kwargs):
+    _meta, _guard_err = _check_doctype_allowed(reference_doctype)
+    if _guard_err:
+        return json.loads(_guard_err)
+
     docs = documents or data or []
     sanitized = []
     for d in docs:
@@ -619,6 +699,10 @@ def handle_update_documents(reference_doctype: str, documents: list = None, data
 
 
 def handle_delete_documents(reference_doctype: str, document_ids: list, **kwargs):
+    _meta, _guard_err = _check_doctype_allowed(reference_doctype)
+    if _guard_err:
+        return json.loads(_guard_err)
+
     return delete_documents(reference_doctype, document_ids or [])
 
 
@@ -629,6 +713,10 @@ def handle_submit_document(reference_doctype: str = None, document_id: str = Non
 
         if not reference_doctype:
             return {"success": False, "error": "No reference doctype provided."}
+
+        _meta, _guard_err = _check_doctype_allowed(reference_doctype)
+        if _guard_err:
+            return json.loads(_guard_err)
 
         if not document_id:
             document_id = kwargs.get("name")
@@ -657,6 +745,10 @@ def handle_cancel_document(reference_doctype: str = None, document_id: str = Non
 
         if not reference_doctype:
             return {"success": False, "error": "No reference doctype provided."}
+
+        _meta, _guard_err = _check_doctype_allowed(reference_doctype)
+        if _guard_err:
+            return json.loads(_guard_err)
 
         if not document_id:
             document_id = kwargs.get("name")
@@ -689,22 +781,27 @@ def handle_get_value(doctype: str = None, filters: dict = None, fieldname=None, 
             "error": "Missing required parameters: doctype, filters, fieldname"
         }
 
+    _meta, _guard_err = _check_doctype_allowed(doctype, read_only=True)
+    if _guard_err:
+        return json.loads(_guard_err)
+
     try:
+        if not ignore_permissions and not _type_read_allowed(doctype, _meta):
+            return _read_denied(doctype)
+
         if isinstance(filters, dict):
             doc_name = frappe.db.get_value(doctype, filters, "name")
         else:
             doc_name = filters
 
-        if not doc_name:
+        if not ignore_permissions:
+            doc_name = _readable_name(doctype, doc_name)
+            if not doc_name:
+                return _read_denied(doctype)
+        elif not doc_name:
             return {
                 "success": False,
                 "error": f"No {doctype} found matching filters {filters}"
-            }
-
-        if not ignore_permissions and not frappe.has_permission(doctype, "read", doc=doc_name):
-            return {
-                "success": False,
-                "error": f"You do not have read permission on {doctype} {doc_name}"
             }
 
         value = frappe.db.get_value(doctype, doc_name, fieldname)
@@ -726,6 +823,13 @@ def handle_set_value(doctype: str = None, filters: dict = None, fieldname: str =
     """
     if not doctype or not filters or not fieldname:
         return {"success": False, "error": "Missing required parameters"}
+
+    if fieldname == "doctype":
+        return {"success": False, "error": "The doctype of a document cannot be changed"}
+
+    _meta, _guard_err = _check_doctype_allowed(doctype)
+    if _guard_err:
+        return json.loads(_guard_err)
 
     try:
         if isinstance(filters, dict):
@@ -766,41 +870,10 @@ def handle_set_value(doctype: str = None, filters: dict = None, fieldname: str =
         return {"success": False, "error": str(e)}
 
 
-def handle_get_report_result(report_name: str, filters: dict | None = None, limit: int | None = None, ignore_permissions=False, **kwargs):
-    if not ignore_permissions and not frappe.has_permission("Report", "read", doc=report_name):
-        return {"success": False, "error": f"You do not have permission to read Report {report_name}"}
-    return get_report_result(report_name, filters=filters, limit=limit, user=frappe.session.user)
-
-
-def handle_attach_file_to_document(reference_doctype, document_id, **kwargs):
-    """
-    SDK handler that wraps attach_file_to_document.
-    """
-    if not reference_doctype or not document_id:
-        return {
-            "success": False,
-            "error": "reference_doctype and document_id are required"
-        }
-
-    normalized_kwargs = {}
-    for k, v in (kwargs or {}).items():
-        if k in ["file_path", "file_url"]:
-            normalized_kwargs[k] = v
-            continue
-
-        if isinstance(v, str):
-            normalized_kwargs[k] = v
-
-    try:
-        result = attach_file_to_document(
-            reference_doctype,
-            document_id,
-            **normalized_kwargs,
-        )
-        return {"success": True, "result": result}
-    except (frappe.DoesNotExistError, frappe.PermissionError, frappe.ValidationError, ValueError, KeyError) as e:
-        return {"success": False, "error": str(e)}
-    except Exception as e:
-        # Boundary exception handler: tool contract requires returning JSON error to LLM
-        logger.warning(f"handle_attach_file_to_document failed: {e!s}\n{frappe.get_traceback()}")
-        return {"success": False, "error": str(e)}
+# Re-exported from crud_extras at the bottom: crud_extras imports helpers from this module,
+# so this import must follow their definitions.
+from huf.ai.handlers.crud_extras import (  # noqa: E402, F401
+    handle_attach_file_to_document,
+    handle_get_report_result,
+    handle_send_email,
+)
