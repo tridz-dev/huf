@@ -43,7 +43,7 @@ export function NodeMarkers({ id }: { id: string }) {
           title="Open the comments on this step"
           data-testid={`flow-node-comments-${id}`}
           className="nodrag nopan flex h-5 items-center gap-0.5 rounded-full border border-line bg-panel px-1.5 text-eyebrow font-medium text-steel focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          onClick={(e) => { e.stopPropagation(); ann.openComments(id); }}
+          onClick={(e) => { e.stopPropagation(); ann.revealComments(id); }}
         >
           <MessageSquare className="h-3 w-3" aria-hidden />
           {comments}

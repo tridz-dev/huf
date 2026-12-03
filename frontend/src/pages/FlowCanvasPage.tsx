@@ -91,7 +91,7 @@ export function FlowCanvasPage() {
 
   const showSteps = isPhone && phoneView === 'steps';
   return (
-    <NodeAnnotationsProvider flowId={activeFlow.id}>
+    <NodeAnnotationsProvider flowId={activeFlow.id} onSelectNode={setSelectedNode} onShowPanel={() => { if (!sheetMode) setShowRightSidebar(true); }}>
     <div ref={rootRef} className="flex h-full w-full flex-col overflow-hidden" data-testid="flow-page" data-layout={isPhone ? 'phone' : layout.mode}>
       {isPhone && <PhoneBanner />}
       <div className="flex min-h-0 flex-1 overflow-hidden">

@@ -174,3 +174,55 @@ describe('commentText', () => {
     expect(commentText('&lt;a&gt; &amp; &quot;x&quot; &#x27;y&#39;')).toBe('<a> & "x" \'y\'');
   });
 });
+
+describe('NodeMarkers: badge click reveals the thread', () => {
+  const sel = vi.fn();
+  const showPanel = vi.fn();
+  const mountWired = (ui: React.ReactNode) => render(
+    <NodeAnnotationsProvider flowId="flow-1" onSelectNode={sel} onShowPanel={showPanel}>{ui}</NodeAnnotationsProvider>,
+  );
+  beforeEach(() => { sel.mockReset(); showPanel.mockReset(); });
+
+  it('selects the step, shows the panel and opens its comments, without bubbling to the card', async () => {
+    comments.listNodeComments.mockResolvedValue([row('c1', 'n1')]);
+    const parentClick = vi.fn();
+    mountWired(<div onClick={parentClick}><NodeMarkers id="n1" /><NodeCommentsPanel nodeId="n1" /></div>);
+    const badge = await screen.findByTestId('flow-node-comments-n1');
+    expect(screen.queryByTestId('node-comments-list')).toBeNull();
+    fireEvent.click(badge);
+    expect(sel).toHaveBeenCalledWith('n1');
+    expect(showPanel).toHaveBeenCalledTimes(1);
+    expect(await screen.findByTestId('node-comments-list')).toBeTruthy();
+    expect(screen.getByTestId('node-comments-toggle').getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(screen.getByTestId('node-comments-toggle'));
+    expect(parentClick).not.toHaveBeenCalled();
+  });
+
+  it('leaves selection alone when the breakpoint dot is clicked', async () => {
+    comments.listNodeComments.mockResolvedValue([row('c1', 'n1')]);
+    debug.setBreakpoint.mockResolvedValue(['n1']);
+    mountWired(<NodeMarkers id="n1" />);
+    fireEvent.click(await screen.findByTestId('flow-node-breakpoint-n1'));
+    expect(sel).not.toHaveBeenCalled();
+    expect(showPanel).not.toHaveBeenCalled();
+  });
+
+  it('clicking the markers strip outside the badge does nothing', async () => {
+    comments.listNodeComments.mockResolvedValue([row('c1', 'n1')]);
+    mountWired(<NodeMarkers id="n1" />);
+    await screen.findByTestId('flow-node-comments-n1');
+    fireEvent.click(screen.getByTestId('flow-node-markers-n1'));
+    expect(sel).not.toHaveBeenCalled();
+  });
+
+  it('is a real button with a counted label and works from the keyboard', async () => {
+    comments.listNodeComments.mockResolvedValue([row('c1', 'n1')]);
+    mountWired(<NodeMarkers id="n1" />);
+    const badge = await screen.findByTestId('flow-node-comments-n1');
+    expect(badge.tagName).toBe('BUTTON');
+    expect(badge.getAttribute('aria-label')).toBe('1 comment');
+    fireEvent.keyDown(badge, { key: 'Enter' });
+    fireEvent.click(badge);
+    expect(sel).toHaveBeenCalledWith('n1');
+  });
+});

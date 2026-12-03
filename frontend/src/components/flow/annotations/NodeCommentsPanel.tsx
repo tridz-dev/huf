@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, MessageSquare, Unlink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -15,6 +15,16 @@ export function NodeCommentsPanel({ nodeId }: { nodeId: string }) {
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const sectionRef = useRef<HTMLElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const revealTick = ann?.revealTick ?? 0;
+  const isOpen = ann?.openNodeId === nodeId;
+  // A click on the card's comment badge: bring the thread into view and put focus on it.
+  useEffect(() => {
+    if (revealTick === 0 || !isOpen) return;
+    sectionRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    toggleRef.current?.focus({ preventScroll: true });
+  }, [revealTick, isOpen]);
   if (!ann) return null;
 
   const thread = ann.comments.filter((c) => c.node_id === nodeId);
@@ -37,8 +47,9 @@ export function NodeCommentsPanel({ nodeId }: { nodeId: string }) {
   };
 
   return (
-    <section className="shrink-0 border-t border-border bg-card" data-testid="node-comments-panel">
+    <section ref={sectionRef} className="shrink-0 border-t border-border bg-card" data-testid="node-comments-panel">
       <button
+        ref={toggleRef}
         type="button"
         aria-expanded={open}
         className="flex w-full items-center gap-1.5 px-3.5 py-2 text-left text-sm font-medium text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
