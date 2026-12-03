@@ -16,8 +16,9 @@ from huf.ai.run_budget import RunBudgetExceeded
 from huf.ai.runtime import dispatcher as dp
 from huf.ai.runtime import runners as rn
 from huf.ai.runtime.dispatcher import model_call
+from huf.ai.runtime.tests import test_runner_protocol as _rp
 from huf.ai.runtime.tests.test_runner_protocol import FakeRunner
-from huf.ai.runtime.tests.test_runner_protocol import TestRunnerProtocolIntegration as _Base
+
 
 SECRET = "zz-proxy-test-secret-0123456789"
 REQ = {"messages": [{"role": "user", "content": "hi"}], "params": {"max_tokens": 50}}
@@ -42,11 +43,11 @@ class _LogCapture(logging.Handler):
 
 
 class TestModelProxyBench(unittest.TestCase):
-	_pool = _Base._pool
-	_runner = _Base._runner
-	_run = _Base._run
-	_claim_one = _Base._claim_one
-	tearDown = _Base.tearDown
+	_pool = _rp.TestRunnerProtocolIntegration._pool
+	_runner = _rp.TestRunnerProtocolIntegration._runner
+	_run = _rp.TestRunnerProtocolIntegration._run
+	_claim_one = _rp.TestRunnerProtocolIntegration._claim_one
+	tearDown = _rp.TestRunnerProtocolIntegration.tearDown
 
 	def setUp(self):
 		frappe.set_user("Administrator")
