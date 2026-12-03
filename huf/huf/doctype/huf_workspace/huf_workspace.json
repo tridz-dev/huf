@@ -1,0 +1,147 @@
+{
+  "actions": [],
+  "allow_rename": 0,
+  "autoname": "hash",
+  "creation": "2026-12-02 00:00:00.000000",
+  "doctype": "DocType",
+  "engine": "InnoDB",
+  "field_order": [
+    "workspace_name",
+    "backing",
+    "disabled",
+    "cb1",
+    "owner_user",
+    "size_cap_mb",
+    "description",
+    "image_section",
+    "base_image",
+    "dependency_manifest",
+    "volume_section",
+    "volume_name"
+  ],
+  "fields": [
+    {
+      "fieldname": "workspace_name",
+      "fieldtype": "Data",
+      "label": "Workspace Name",
+      "reqd": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "backing",
+      "fieldtype": "Select",
+      "label": "Backing",
+      "options": "site_files\ndocker_volume\ndesktop",
+      "default": "site_files",
+      "reqd": 1,
+      "in_list_view": 1,
+      "set_only_once": 1
+    },
+    {
+      "fieldname": "disabled",
+      "fieldtype": "Check",
+      "label": "Disabled"
+    },
+    {
+      "fieldname": "cb1",
+      "fieldtype": "Column Break"
+    },
+    {
+      "fieldname": "owner_user",
+      "fieldtype": "Link",
+      "label": "Owner",
+      "options": "User",
+      "reqd": 1,
+      "in_list_view": 1,
+      "set_only_once": 1
+    },
+    {
+      "fieldname": "size_cap_mb",
+      "fieldtype": "Int",
+      "label": "Size Cap (MB)",
+      "default": "50",
+      "description": "0 uses the agent/profile default."
+    },
+    {
+      "fieldname": "description",
+      "fieldtype": "Small Text",
+      "label": "Description"
+    },
+    {
+      "fieldname": "image_section",
+      "fieldtype": "Section Break",
+      "label": "Environment"
+    },
+    {
+      "fieldname": "base_image",
+      "fieldtype": "Data",
+      "label": "Base Image",
+      "description": "Recorded at creation; must be allowlisted by the Docker provider to be used."
+    },
+    {
+      "fieldname": "dependency_manifest",
+      "fieldtype": "JSON",
+      "label": "Dependency Manifest"
+    },
+    {
+      "fieldname": "volume_section",
+      "fieldtype": "Section Break",
+      "label": "Storage"
+    },
+    {
+      "fieldname": "volume_name",
+      "fieldtype": "Data",
+      "label": "Docker Volume",
+      "read_only": 1
+    }
+  ],
+  "index_web_pages_for_search": 1,
+  "links": [],
+  "modified": "2026-12-02 00:00:00.000000",
+  "modified_by": "Administrator",
+  "module": "Huf",
+  "name": "Huf Workspace",
+  "naming_rule": "Random",
+  "owner": "Administrator",
+  "permissions": [
+    {
+      "email": 1,
+      "export": 1,
+      "print": 1,
+      "report": 1,
+      "select": 1,
+      "share": 1,
+      "create": 1,
+      "delete": 1,
+      "read": 1,
+      "write": 1,
+      "role": "System Manager"
+    },
+    {
+      "email": 1,
+      "export": 1,
+      "print": 1,
+      "report": 1,
+      "select": 1,
+      "share": 1,
+      "create": 1,
+      "delete": 1,
+      "read": 1,
+      "write": 1,
+      "role": "Huf Manager"
+    },
+    {
+      "email": 1,
+      "export": 1,
+      "print": 1,
+      "report": 1,
+      "select": 1,
+      "share": 1,
+      "read": 1,
+      "role": "Huf User"
+    }
+  ],
+  "sort_field": "modified",
+  "sort_order": "DESC",
+  "states": []
+}

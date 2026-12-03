@@ -8,7 +8,6 @@ the only way the model should read result payloads.  They enforce the same
 hard limits as the UI API.
 """
 
-import json
 
 import frappe
 

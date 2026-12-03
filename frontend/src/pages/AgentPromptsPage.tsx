@@ -1,3 +1,4 @@
+import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { useMemo, useState } from 'react';
 import { ArrowUpDown, FileText, Loader2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -36,6 +37,7 @@ function getStatusVariant(enabled: 0 | 1): 'success' | 'secondary' {
 
 export function AgentPromptsPage() {
   const navigate = useNavigate();
+  const access = useResourceAccess('prompt');
   const [sorting, setSorting] = useState<SortingState>([]);
 
   const {
@@ -154,14 +156,15 @@ export function AgentPromptsPage() {
   });
 
   const statusOptions = [
-    { label: 'All Status', value: 'all' },
+    { label: 'All status', value: 'all' },
     { label: 'Active', value: 'active' },
     { label: 'Inactive', value: 'inactive' },
   ];
 
   return (
     <PageFrame
-      subtitle="Manage shared prompt templates for agents"
+      title="Prompts"
+      actions={access.canCreate ? <Button onClick={() => navigate('/prompts/new')}>New prompt</Button> : undefined}
       filters={
         <FilterBar
           searchPlaceholder="Search prompts..."
@@ -186,12 +189,29 @@ export function AgentPromptsPage() {
             <Loader2 className="h-6 w-6 animate-spin text-steel-soft" />
           </div>
         ) : prompts.length === 0 ? (
-          <EmptyState
-            icon={FileText}
-            title="No prompts"
-            description="Create a prompt template to share across agents."
-            action={{ label: 'New prompt', onClick: () => navigate('/prompts/new') }}
-          />
+          !!search || (filters.status && filters.status !== 'all') ? (
+            <EmptyState
+              variant="no-results"
+              icon={FileText}
+              title="No prompts found"
+              filterTerm={search}
+              secondaryAction={{
+                label: 'Clear filters',
+                onClick: () => {
+                  setSearch('');
+                  setFilter('status', 'all');
+                },
+              }}
+            />
+          ) : (
+            <EmptyState
+              variant="create"
+              icon={FileText}
+              title="No prompts"
+              description="Create a prompt template to share across agents."
+              action={access.canCreate ? { label: 'New prompt', onClick: () => navigate('/prompts/new') } : undefined}
+            />
+          )
         ) : (
           <div className="border border-line bg-panel">
             <Table>
