@@ -101,7 +101,7 @@ huf/
 - **Database**: MariaDB (via Frappe)
 - **Key Dependencies**:
   - `openai-agents` - AI agent SDK
-  - `litellm>=1.0.0` - Multi-provider LLM interface (100+ providers)
+  - `litellm>=1.74.7,!=1.82.7,!=1.82.8,<1.113` - Multi-provider LLM interface (100+ providers)
   - `llama-index-core>=0.10.0` - RAG/knowledge indexing
 
 ### Frontend
