@@ -16,9 +16,9 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, add_to_date, cint, get_datetime, getdate
 
-from huf.ai.knowledge.insights.retrieval_log import group_key
-from huf.ai.knowledge.library.reasons import friendly_reason, item_reason, unreadable_summary
 from huf.ai.knowledge.api.safe_input import parse_list_arg
+from huf.ai.knowledge.insights.retrieval_log import group_key
+from huf.ai.knowledge.library.reasons import friendly_reason, is_page_item, item_reason, unreadable_summary
 from huf.ai.knowledge.ranking.score_scale import miss_below
 
 LOW_SCORE = 0.5
@@ -95,7 +95,7 @@ def compute_health(sources: list[dict[str, Any]], failed_inputs: dict[str, dict[
 						"source": name,
 						"label": label,
 						"pill": "Needs attention",
-						"reason": unreadable_summary(bad["count"], friendly_reason(bad["error"])),
+						"reason": unreadable_summary(bad["count"], friendly_reason(bad["error"]), bad.get("pages", False)),
 					}
 				)
 	return {**counts, "problems": problems}
@@ -111,12 +111,13 @@ def _health() -> dict[str, Any]:
 	for r in frappe.get_list(
 		"Knowledge Input",
 		filters={"status": "Error"},
-		fields=["knowledge_source", "error_message"],
+		fields=["knowledge_source", "error_message", "url", "file_name"],
 		order_by="modified desc",
 		limit_page_length=2000,
 	):
-		slot = failed.setdefault(r["knowledge_source"], {"count": 0, "error": r["error_message"]})
+		slot = failed.setdefault(r["knowledge_source"], {"count": 0, "error": r["error_message"], "pages": True})
 		slot["count"] += 1
+		slot["pages"] = slot["pages"] and is_page_item(r.get("url"), r.get("file_name"))
 	return compute_health(sources, failed)
 
 

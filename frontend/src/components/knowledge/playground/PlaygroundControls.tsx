@@ -60,8 +60,8 @@ export function VariantFields({ v, onChange, idPrefix, supported, scoreMax, appl
             const off = !multiSource && !!modes?.length && !modes.includes(m);
             const tip = off ? `This source only supports ${modes!.map((x) => MODE_LABEL[x]).join(', ')}` : undefined;
             return (
-              <span key={m} className="flex flex-1" title={tip}>
-                <ToggleGroupItem value={m} disabled={off} className="flex-1 border border-line data-[state=on]:border-ink data-[state=on]:bg-ink data-[state=on]:text-paper" data-testid={`${idPrefix}-mode-${m}`}>
+              <span key={m} className={m === 'hybrid' ? 'flex flex-[2]' : 'flex flex-1'} title={tip}>
+                <ToggleGroupItem value={m} disabled={off} className="flex-1 whitespace-nowrap border border-line px-2 data-[state=on]:border-ink data-[state=on]:bg-ink data-[state=on]:text-paper" data-testid={`${idPrefix}-mode-${m}`}>
                   {MODE_LABEL[m]}
                 </ToggleGroupItem>
               </span>
@@ -89,8 +89,8 @@ export function VariantFields({ v, onChange, idPrefix, supported, scoreMax, appl
             valueText={(x) => (x === 0 ? 'Off' : x.toFixed(scoreMax > 1 ? 1 : 2))}
           />
           {suggested != null && v.minScore !== suggested && (
-            <p className="mt-1.5 flex items-center gap-1.5 text-micro text-steel" data-testid={`${idPrefix}-suggested-min`}>
-              <span>Suggested minimum: <span className="font-mono text-ink">{fmtThreshold(suggested)}</span></span>
+            <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-micro text-steel" data-testid={`${idPrefix}-suggested-min`}>
+              <span className="whitespace-nowrap">Suggested minimum: <span className="font-mono text-ink">{fmtThreshold(suggested)}</span></span>
               <Button type="button" size="sm" variant="outline" className="px-2 text-micro" onClick={() => onChange({ ...v, minScore: suggested })}>
                 Apply
               </Button>

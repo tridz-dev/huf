@@ -23,3 +23,14 @@ describe('linkCitations cleanup', () => {
     expect(linkCitations('See policy [1] now', [1])).toBe('See policy\u2060[1](#huf-cite-1) now');
   });
 });
+
+describe('linkCitations marker on its own line', () => {
+  it('moves a marker after a paragraph break back onto the sentence', () => {
+    expect(linkCitations('Refund in 30 days.\n\n[1]', [1])).toBe('Refund in 30 days.⁠[1](#huf-cite-1)');
+    expect(linkCitations('Refund in 30 days.\n[1]\n\nNext paragraph.', [1])).toBe('Refund in 30 days.⁠[1](#huf-cite-1)\n\nNext paragraph.');
+  });
+  it('does not pull a marker out of a code fence', () => {
+    const t = '```\ncode\n```\n[1]';
+    expect(linkCitations(t, [1])).toContain('```\n');
+  });
+});

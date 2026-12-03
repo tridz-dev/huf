@@ -6,8 +6,8 @@ from huf.ai.knowledge.library.health import evaluate_health, fold_counts, sort_r
 from huf.ai.knowledge.library.reasons import as_page, friendly_reason, item_reason
 
 
-def counts(total=0, indexed=0, pending=0, failed=0):
-	return {"total": total, "indexed": indexed, "pending": pending, "failed": failed}
+def counts(total=0, indexed=0, pending=0, failed=0, skipped=0):
+	return {"total": total, "indexed": indexed, "pending": pending, "failed": failed, "skipped": skipped}
 
 
 class TestHealth(unittest.TestCase):
@@ -22,14 +22,14 @@ class TestHealth(unittest.TestCase):
 		self.assertEqual(evaluate_health(0, "Ready", counts(3, 2, 0, 1)), "attention")
 		self.assertEqual(evaluate_health(0, "Ready", counts(3, 3)), "ready")
 
-	def test_fold_counts_ignores_skipped(self):
+	def test_fold_counts_keeps_skipped_apart(self):
 		rows = [
 			{"status": "Indexed", "count": 2},
 			{"status": "Error", "count": 1},
 			{"status": "Skipped", "count": 5},
 			{"status": "Processing", "count": 1},
 		]
-		self.assertEqual(fold_counts(rows), counts(4, 2, 1, 1))
+		self.assertEqual(fold_counts(rows), counts(4, 2, 1, 1, 5))
 
 	def test_summary_and_sort(self):
 		rows = [
