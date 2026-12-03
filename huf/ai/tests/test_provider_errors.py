@@ -67,6 +67,25 @@ class TestClassification(unittest.TestCase):
 		self.assertNotIn(SECRET, out)
 		self.assertNotIn("abcdefghijkl1234", out)
 
+	def test_redacts_the_full_authorization_value_and_keeps_adjacent_diagnostics(self):
+		cases = (
+			("Authorization: Bearer synthetic-placeholder\nStatus: 401", "Authorization: [redacted]\nStatus: 401"),
+			('{"Authorization": "Basic synthetic-placeholder", "status": 401}',
+			 '{"Authorization": "[redacted]", "status": 401}'),
+			("{'authorization': 'Bearer synthetic-placeholder', 'status': 401}",
+			 "{'authorization': '[redacted]', 'status': 401}"),
+		)
+		for original, expected in cases:
+			with self.subTest(expected=expected):
+				self.assertEqual(redact_text(original), expected)
+				self.assertEqual(redact_text(expected), expected)
+
+	def test_provider_error_keeps_only_sanitized_header_detail(self):
+		error = ProviderError.from_http(401, "Authorization: Bearer synthetic-placeholder\nStatus: 401", "Demo")
+		self.assertEqual(error.kind, "auth")
+		self.assertEqual(error.log_message, "Demo HTTP 401: Authorization: [redacted]\nStatus: 401")
+		self.assertEqual(str(error), "This provider is not configured correctly yet. Add or update its API key and try again.")
+
 
 class TestGoogleLegacyRaises(unittest.IsolatedAsyncioTestCase):
 	async def _run(self, post):

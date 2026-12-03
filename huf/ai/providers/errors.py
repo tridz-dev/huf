@@ -34,6 +34,12 @@ PUBLIC_MESSAGES = {
 	"unknown": "The AI provider could not complete this request. Please try again or choose a different model.",
 }
 
+_AUTHORIZATION_MAPPING = re.compile(
+	r"""(?i)(?P<label>(?P<key_quote>["'])authorization(?P=key_quote)\s*:\s*)"""
+	r"""(?P<quote>["'])(?:\\[^\r\n]|(?!(?P=quote))[^\\\r\n])*(?P=quote)"""
+)
+_AUTHORIZATION_LINE = re.compile(r"(?i)((?<![\w-])authorization[ \t]*[:=][ \t]*)[^\r\n]*")
+
 _REDACTIONS = (
 	re.compile(r"(?i)([?&](?:token|api[_-]?key|secret|access_token|key|password)=)[^&\s\"'<>]+"),
 	re.compile(r"(?i)\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{8,}"),
@@ -45,6 +51,8 @@ _REDACTIONS = (
 def redact_text(text) -> str:
 	"""Strip API keys / auth headers from provider text."""
 	out = str(text or "")
+	out = _AUTHORIZATION_MAPPING.sub(r"\g<label>\g<quote>[redacted]\g<quote>", out)
+	out = _AUTHORIZATION_LINE.sub(r"\1[redacted]", out)
 	out = _REDACTIONS[0].sub(r"\1[redacted]", out)
 	out = _REDACTIONS[1].sub(r"\1 [redacted]", out)
 	out = _REDACTIONS[2].sub(r"\1[redacted]", out)
