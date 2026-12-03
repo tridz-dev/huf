@@ -44,7 +44,11 @@
   "gateway_event",
   "replied_via_tool",
   "requester_external_id",
-  "requester_user"
+  "requester_user",
+  "trace_section",
+  "trace_id",
+  "span_id",
+  "parent_span_id"
  ],
  "fields": [
   {
@@ -311,11 +315,46 @@
    "set_only_once": 1,
    "no_copy": 1,
    "description": "Copied from the flow when the run is created."
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "trace_section",
+   "fieldtype": "Section Break",
+   "hidden": 1,
+   "label": "Trace"
+  },
+  {
+   "fieldname": "trace_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Trace ID",
+   "length": 32,
+   "no_copy": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "span_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Span ID",
+   "length": 16,
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "parent_span_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Parent Span ID",
+   "length": 16,
+   "no_copy": 1,
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-27 18:00:00.000000",
+ "modified": "2026-12-01 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Agent Flow Run",

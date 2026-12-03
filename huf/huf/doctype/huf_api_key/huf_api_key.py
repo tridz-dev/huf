@@ -42,22 +42,9 @@ from huf.permissions import has_capability
 
 KEY_PREFIX = "huf_sk_"
 
-# V1 scope catalogue. Deliberately a small, hand-curated subset of the
-# internal Huf capability catalogue (see huf/permissions.py) -- API keys
-# must never expose the full internal capability surface.
-ALLOWED_SCOPES = frozenset(
-	[
-		"agents:read",
-		"agents:run",
-		"conversations:read",
-		"conversations:write",
-		"files:read",
-		"files:write",
-		"voice:use",
-		"ocr:use",
-		"channels:reply",
-	]
-)
+# V1 scope catalogue: single source of truth lives in huf.api.v1.scopes.
+# Re-exported here so existing imports keep working.
+from huf.api.v1.scopes import ALLOWED_SCOPES  # noqa: E402
 
 AGENT_RESTRICTION_MODES = frozenset(["all", "selected"])
 

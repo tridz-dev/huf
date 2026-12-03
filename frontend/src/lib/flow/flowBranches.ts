@@ -34,6 +34,11 @@ const FOREACH: BranchHandle[] = [
   { route: 'next', handleId: 'next', label: 'When done', optional: true },
 ];
 
+const PARALLEL: BranchHandle[] = [
+  { route: 'body', handleId: 'body', label: 'Path' },
+  { route: 'next', handleId: 'next', label: 'When done', optional: true },
+];
+
 const WAIT_WITH_TIMEOUT: BranchHandle[] = [
   { route: 'next', handleId: 'next', label: 'Continued', optional: true },
   HUMAN_TIMEOUT,
@@ -53,6 +58,8 @@ export function branchHandlesFor(actionType: string | undefined, config?: Record
       return config && config.timeout_ms ? [...HUMAN, HUMAN_TIMEOUT] : HUMAN;
     case 'foreach':
       return FOREACH;
+    case 'parallel':
+      return PARALLEL;
     case 'wait': {
       // A Timed out path exists only while "until continued" has a time limit.
       const resume = (config?.resume ?? {}) as { timeout_ms?: unknown };

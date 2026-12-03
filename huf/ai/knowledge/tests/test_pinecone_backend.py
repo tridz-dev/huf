@@ -121,6 +121,11 @@ class TestPineconeBackend(unittest.TestCase):
 
 		# Fake the llama_index filter types so filter assertions stay hermetic.
 		fake_types = ModuleType("llama_index.core.vector_stores.types")
+		# Keep the real enums/leaf types the filter compiler also imports; only the two classes below are faked.
+		import llama_index.core.vector_stores.types as real_types
+
+		for _name in ("FilterCondition", "FilterOperator", "MetadataFilter"):
+			setattr(fake_types, _name, getattr(real_types, _name))
 		fake_types.ExactMatchFilter = _FakeExactMatchFilter
 		fake_types.MetadataFilters = _FakeMetadataFilters
 

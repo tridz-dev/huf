@@ -1,0 +1,26 @@
+{
+ "actions": [],
+ "creation": "2026-12-02 00:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": ["stage", "phase", "enabled", "on_error", "config"],
+ "fields": [
+  {"fieldname": "stage", "fieldtype": "Data", "in_list_view": 1, "label": "Stage", "reqd": 1},
+  {"fieldname": "phase", "fieldtype": "Select", "in_list_view": 1, "label": "Phase", "options": "extract\npreprocess\nchunk\nenrich", "reqd": 1},
+  {"default": "1", "fieldname": "enabled", "fieldtype": "Check", "in_list_view": 1, "label": "Enabled"},
+  {"default": "fail", "fieldname": "on_error", "fieldtype": "Select", "in_list_view": 1, "label": "On Error", "options": "fail\nskip\nwarn"},
+  {"fieldname": "config", "fieldtype": "Code", "label": "Config", "options": "JSON", "description": "JSON object validated against the stage's config schema."}
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-02 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "Knowledge Pipeline Stage",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": []
+}

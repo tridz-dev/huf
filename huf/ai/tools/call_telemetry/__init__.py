@@ -43,9 +43,26 @@ def start_tool_call_telemetry(tool_name: str, args: dict, ctx: RunContext):
 		"tool_args": json.dumps(args, default=str) if args else None,
 		"status": "Started",
 		"call_id": call_id,
+		**_trace_fields(is_mcp_tool, ctx),
 	})
 	doc.insert(ignore_permissions=True)
 	return doc
+
+
+def _trace_fields(is_mcp_tool, ctx) -> dict:
+	"""Trace ids, span kind, timing start and flow link for the new row; empty when untraced. Never raises."""
+	try:
+		from huf.ai.observability import propagation
+
+		extra = getattr(ctx, "extra", None) or {}
+		flow_run = extra.get("flow_run")
+		return propagation.tool_call_fields(
+			"mcp_call" if is_mcp_tool else "tool_call",
+			flow_run=flow_run if isinstance(flow_run, str) else None,
+			flow_node_id=extra.get("flow_node_id"),
+		)
+	except Exception:  # noqa: BLE001
+		return {}
 
 
 def finalize_tool_call_telemetry(doc, tool_result: ToolResult) -> None:
@@ -60,6 +77,9 @@ def finalize_tool_call_telemetry(doc, tool_result: ToolResult) -> None:
 		formatted_result = {"output": str(result_val)} if result_val is not None else None
 
 	try:
+		from huf.ai.observability import propagation
+
+		propagation.finish_tool_call(doc)
 		doc.update({
 			"status": "Completed" if tool_result.success else "Failed",
 			"tool_result": formatted_result,
