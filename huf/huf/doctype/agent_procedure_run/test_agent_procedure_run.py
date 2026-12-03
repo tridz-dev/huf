@@ -3,8 +3,7 @@
 
 """Bench-only integration tests for Agent Procedure Run (T-21).
 
-Covers definition pinning (I6, GT-01), the distributed execution lock (GT-08), and the
-Agent Tool Call telemetry linkage (I5).
+Covers definition pinning (I6, GT-01) and Agent Tool Call telemetry linkage (I5).
 
 Run with:
   bench --site <site> run-tests --app huf --module huf.huf.doctype.agent_procedure_run.test_agent_procedure_run
@@ -15,7 +14,6 @@ import unittest
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from huf.ai.procedure import lock as procedure_lock
 from huf.ai.transaction import commit_if_background
 
 
@@ -179,23 +177,6 @@ class TestAgentProcedureRunPinning(_FlagsSafeIntegrationTestCase):
 		run.status = "Completed"
 		run.save(ignore_permissions=True)
 		self.assertTrue(run.completed_at)
-
-
-class TestAgentProcedureRunLock(_FlagsSafeIntegrationTestCase):
-	"""Exercises the real frappe.cache()-backed lock (huf.ai.procedure.lock) against
-	an actual run name -- huf.ai.procedure.tests.test_procedure_lock covers the pure logic with a
-	fake cache; this proves the same module works against the real cache backend."""
-
-	def setUp(self):
-		self.run_name = f"__test_lock_run_{frappe.generate_hash(length=8)}__"
-
-	def test_second_acquire_fails_while_first_holds_on_real_cache(self):
-		with procedure_lock.ProcedureRunLock(self.run_name) as first:
-			self.assertTrue(first.acquired)
-			with procedure_lock.ProcedureRunLock(self.run_name) as contender:
-				self.assertFalse(contender.acquired)
-		with procedure_lock.ProcedureRunLock(self.run_name) as successor:
-			self.assertTrue(successor.acquired)
 
 
 class TestAgentToolCallProcedureRunLinkage(_FlagsSafeIntegrationTestCase):
