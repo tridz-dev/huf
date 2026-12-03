@@ -220,8 +220,10 @@ class TestSecrets(CouchbaseTestCase):
 	def test_settings_repr_stats_and_errors_hide_password(self):
 		backend, _store = make_backend()
 		self.assertNotIn("s3cret-pw", repr(backend.settings))
-		self.assertNotIn("s3cret-pw", json.dumps(backend.get_stats(), default=str))
-		self.assertNotIn("knowledge.example", json.dumps(backend.get_stats(), default=str))
+		with patch.object(cb_backend.ops, "count", return_value=1):
+			stats = json.dumps(backend.get_stats(), default=str)
+		self.assertNotIn("s3cret-pw", stats)
+		self.assertNotIn("db.example.com", stats)
 		backend.cluster.bucket.return_value.ping.side_effect = RuntimeError("auth failed for s3cret-pw")
 		ok, message = backend.test_connection()
 		self.assertFalse(ok)
