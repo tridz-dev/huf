@@ -125,7 +125,7 @@ export function CreateTestStep({ source, onResult }: Props) {
                 <li key={r.chunk_id} className="rounded-xl border border-border bg-card p-3 text-sm">
                   <div className="mb-1 flex items-center justify-between gap-2 text-xs text-steel">
                     <span className="truncate font-medium text-ink">{r.input_title || r.title || r.source}</span>
-                    {r.score > 0.005 && <span className="tabular-nums">{r.score.toFixed(2)}</span>}
+                    {r.score > 0.005 && <span className="tabular-nums">{r.score > 1 ? `keyword relevance ${r.score.toFixed(2)}` : r.score.toFixed(2)}</span>}
                   </div>
                   <p className="line-clamp-3 text-steel">{r.text}</p>
                 </li>

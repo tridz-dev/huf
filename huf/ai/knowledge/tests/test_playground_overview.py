@@ -155,7 +155,8 @@ def test_summarize_and_p95_and_missed():
 			"knowledge_source": "KS",
 		},
 	]
-	s = overview.summarize(rows)
+	types = {"KS": "faiss"}
+	s = overview.summarize(rows, types)
 	assert (
 		s["searches"] == 4
 		and s["zero_result_rate"] == 0.5
@@ -163,8 +164,10 @@ def test_summarize_and_p95_and_missed():
 		and s["avg_top_score"] == 0.6
 	)
 	assert overview.summarize([])["searches"] == 0 and overview.summarize([])["avg_top_score"] is None
-	missed = overview.top_missed(rows)
+	missed = overview.top_missed(rows, types)
 	assert missed[0]["query"] == "b" and missed[0]["count"] == 2 and missed[0]["top_score"] is None
+	# Every listed miss is counted by the rates: 3 missed searches = 0.5 no-answer + 0.25 weak.
+	assert sum(m["count"] for m in missed) == round((s["zero_result_rate"] + s["low_score_rate"]) * s["searches"])
 
 
 @patch.object(overview, "_", new=lambda text, *a: text)

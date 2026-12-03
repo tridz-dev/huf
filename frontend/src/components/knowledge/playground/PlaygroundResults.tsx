@@ -24,7 +24,7 @@ function ChunkRow({
       <div className="flex items-center gap-2.5">
         <span className="flex h-5 w-5 flex-none items-center justify-center rounded-full bg-paper-deep font-mono text-meta text-steel">{rank}</span>
         <span className="min-w-0 flex-1 truncate text-ui-text font-semibold text-ink">{chunk.input_title || chunk.title || 'Untitled'}</span>
-        <Badge variant={scorePill(chunk.score, all)} className="font-mono" title={openEnded ? `Keyword score ${chunk.score} (open-ended scale, not 0 to 1)` : `Raw score ${chunk.score}`}>
+        <Badge variant={scorePill(chunk.score, all, !excluded)} className="font-mono" title={openEnded ? `Keyword score ${chunk.score} (open-ended scale, not 0 to 1)` : `Raw score ${chunk.score}`}>
           {showSource && <span className="mr-1 font-sans text-steel">{chunk.source}</span>}
           {fmtScore(chunk.score)}
         </Badge>
@@ -84,7 +84,7 @@ export function PlaygroundResults({ run, running, error, minScore, mode, marks, 
     <div>
       <div className="mb-2.5 flex items-center gap-2 text-micro text-steel">
         <b className="font-semibold text-ink">{label ?? 'Results'}</b>
-        <span>{mixed ? '' : applied ? `${MODE_LABEL[applied]} ` : mode ? 'Backend default ' : ''}{mixed ? 'ranked across sources · scores differ by source' : '· ranked by score'}</span>
+        <span>{mixed ? '' : applied ? `${MODE_LABEL[applied]} ` : mode ? 'Backend default ' : ''}{mixed ? 'ranked across sources · scores differ by source' : rows.some((r) => r.score > 1) ? '· ranked by keyword relevance (open-ended scale)' : '· ranked by score'}</span>
       </div>
       {run.errors?.map((e) => (
         <p key={e.source} role="alert" className="mb-2 text-ui-text text-destructive" data-testid="search-error">

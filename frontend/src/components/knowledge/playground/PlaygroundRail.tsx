@@ -76,7 +76,7 @@ export function TokenPreview({ run }: { run: PlaygroundResponse | null }) {
           />
         ))}
       </svg>
-      <pre className="max-h-24 overflow-hidden whitespace-pre-wrap rounded-lg bg-paper-deep p-2 font-mono text-meta text-steel">
+      <pre className="max-h-24 overflow-hidden whitespace-pre-wrap break-words rounded-lg bg-paper-deep p-2 font-mono text-meta text-steel [mask-image:linear-gradient(to_bottom,black_70%,transparent)]">
         {tp.segments.filter((s) => s.included).slice(0, 3).map((s) => `[${s.rank}] ${clipAtWord(s.text, 120)}`).join('\n') || 'Nothing would be sent.'}
       </pre>
       <p className="mt-1 text-micro text-steel">Estimated at 4 characters per token.</p>
