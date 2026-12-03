@@ -68,6 +68,33 @@ describe('OrderDrawer selection', () => {
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the current request busy when a prior opening of the same order rejects', async () => {
+    let rejectPrevious!: (reason: Error) => void;
+    vi.mocked(createPaymentLink).mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      rejectPrevious = reject;
+    }));
+    const finishCurrent = deferLink();
+    const onChanged = vi.fn();
+    const onClose = vi.fn();
+    const { rerender } = render(<OrderDrawer name="A" onClose={onClose} onChanged={onChanged} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Create payment link' }));
+    rerender(<OrderDrawer name={null} onClose={onClose} onChanged={onChanged} />);
+    rerender(<OrderDrawer name="A" onClose={onClose} onChanged={onChanged} />);
+    const button = await screen.findByRole('button', { name: 'Create payment link' });
+    fireEvent.click(button);
+
+    await act(async () => rejectPrevious(new Error('Obsolete payment link failure')));
+
+    expect(button).toBeDisabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(onChanged).not.toHaveBeenCalled();
+
+    await act(async () => finishCurrent('https://example.test/current'));
+
+    expect(screen.getByRole('link', { name: 'https://example.test/current' })).toBeInTheDocument();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
   it('shows an error and restores the action on a current rejection', async () => {
     vi.mocked(createPaymentLink).mockRejectedValueOnce(new Error('Link request failed'));
     render(<OrderDrawer name="A" onClose={vi.fn()} />);
