@@ -81,3 +81,11 @@ runner can serve real agents end to end; the bench test injects them. Tracked fo
 
 - `python -m pytest scripts/huf_runner/tests -q` (fake API, no bench).
 - Bench: `bench --site <site> run-tests --module huf.ai.runtime.tests.test_runner_reference_e2e`.
+
+## Isolation of sandboxed code
+
+Untrusted execution profiles can run under gVisor (`huf_docker_untrusted_runtime`)
+or the opt-in `microvm` provider (Kata). Both fail closed when the runtime is
+missing. See "Untrusted hardening: gVisor and microVM" in
+`docs/adr/0002-distributed-runtime.md` for configuration, what is verified and
+what is not.
