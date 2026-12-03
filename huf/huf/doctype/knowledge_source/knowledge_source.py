@@ -170,35 +170,14 @@ class KnowledgeSource(Document):
 			)
 
 	def validate_external_http_settings(self):
-		if self.knowledge_type != "external_http":
-			return
-		import json
+		from huf.huf.doctype.knowledge_source import external_validation
 
-		from huf.ai.knowledge.backends.external_http_backend import ExternalHTTPBackend
-
-		try:
-			config = json.loads(self.advanced_config or "{}")
-			ExternalHTTPBackend.validate_config(config)
-		except (ValueError, TypeError) as exc:
-			frappe.throw(_("Invalid External HTTP configuration: {0}").format(exc))
-		# Nothing is indexed locally, so a read-only source is queryable straight away.
-		if self.status in (None, "", "Pending"):
-			self.status = "Ready"
+		external_validation.http(self)
 
 	def validate_external_mcp_settings(self):
-		if self.knowledge_type != "external_mcp":
-			return
-		import json
+		from huf.huf.doctype.knowledge_source import external_validation
 
-		from huf.ai.knowledge.backends.external_mcp_backend import ExternalMCPBackend
-
-		try:
-			config = json.loads(self.advanced_config or "{}")
-			ExternalMCPBackend.validate_config(config)
-		except (ValueError, TypeError) as exc:
-			frappe.throw(_("Invalid External MCP configuration: {0}").format(exc))
-		if self.status in (None, "", "Pending"):
-			self.status = "Ready"
+		external_validation.mcp(self)
 
 	def validate_pgvector_settings(self):
 		if self.knowledge_type != "pgvector":
