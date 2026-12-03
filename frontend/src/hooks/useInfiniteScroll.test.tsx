@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { StrictMode } from 'react';
+import { describe, expect, it, vi } from 'vitest';
 import { useInfiniteScroll } from './useInfiniteScroll';
 
 type Params = { search?: string; status?: string };
@@ -16,6 +17,20 @@ function deferred<T>() {
 }
 
 describe('useInfiniteScroll first-page races', () => {
+  it('keeps one pending first-page request during Strict Mode replay', async () => {
+    const page = deferred<{ data: string[]; hasMore: boolean }>();
+    const fetchFn = vi.fn(() => page.promise);
+    const { result } = renderHook(
+      () => useInfiniteScroll<Params, string>({ fetchFn, initialParams: {} }),
+      { wrapper: StrictMode },
+    );
+
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    await act(async () => page.resolve({ data: ['first'], hasMore: false }));
+    expect(result.current.items).toEqual(['first']);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
   it('applies a filter set while the first load is still running (reload with ?status=Failed)', async () => {
     const calls: Array<{ status?: string; d: ReturnType<typeof deferred<{ data: string[]; hasMore: boolean; total: number }>> }> = [];
     const fetchFn = (params: Params) => {

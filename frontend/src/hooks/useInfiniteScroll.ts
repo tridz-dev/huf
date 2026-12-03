@@ -219,12 +219,13 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
 
   const error = requestError?.paramsKey === initialParamsKey ? requestError.error : null;
 
+  const committedParamsKey = useRef(initialParamsKey);
   useLayoutEffect(() => {
-    return () => {
-      requestSeqRef.current += 1;
-      isFetchingRef.current = false;
-      inflightFirstPageRef.current = null;
-    };
+    if (committedParamsKey.current === initialParamsKey) return;
+    committedParamsKey.current = initialParamsKey;
+    requestSeqRef.current += 1;
+    isFetchingRef.current = false;
+    inflightFirstPageRef.current = null;
   }, [initialParamsKey]);
 
   const isReverse = direction === 'reverse';
