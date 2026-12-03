@@ -41,7 +41,7 @@ validator, and this module simply has no handler registered for any Flow-only ty
 ``Unknown node type`` failure, not a silent skip, if one ever reached here).
 
 Synchronous fast path (GOAL.md section 10): this module never routes a run through RQ or
-Flow Run persistence. ``execute_procedure`` runs to completion (or a fail-closed error) in
+Agent Flow Run persistence. ``execute_procedure`` runs to completion (or a fail-closed error) in
 one call, in memory, using ``InMemoryStateStore`` -- the default T-22 gives any caller that
 doesn't opt into a persisting store.
 """
