@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 const api = vi.hoisted(() => ({ getSetupStatus: vi.fn() }));
@@ -72,7 +72,9 @@ describe('ChannelsRail', () => {
     setWidth(600);
     open('/channels/whatsapp/n/GW-1/home');
     await screen.findByRole('navigation', { name: 'Breadcrumb' });
-    expect(screen.queryByRole('navigation', { name: 'Channels' })).toBeNull();
+    // useIsMobile starts false and flips in an effect, so the desktop rail can
+    // still be mounted when the breadcrumb first appears; wait for it to go.
+    await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Channels' })).toBeNull());
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Toggle sidebar' }));
     });
@@ -80,7 +82,7 @@ describe('ChannelsRail', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Close menu' }));
     });
-    expect(screen.queryByRole('navigation', { name: 'Channels' })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Channels' })).toBeNull());
   });
 
   it('enables a channel only when it has a gateway', async () => {
