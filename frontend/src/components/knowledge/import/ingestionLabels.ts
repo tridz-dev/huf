@@ -51,7 +51,12 @@ const ERROR_REASONS: Array<[RegExp, string]> = [
 ];
 
 /** Plain-language reason for a raw error message (file row, readiness panel). Never raw text. */
-export function errorReason(message?: string | null): string {
+export function errorReason(message?: string | null, noun: 'file' | 'page' = 'file'): string {
+  const text = errorReasonText(message);
+  return noun === 'file' ? text : text.replace(/\bfile\b/g, noun);
+}
+
+function errorReasonText(message?: string | null): string {
   const raw = (message || '').toLowerCase();
   const sizes = SIZE_MISMATCH.exec(raw);
   if (sizes) {
@@ -75,12 +80,13 @@ export function errorReason(message?: string | null): string {
 }
 
 /** Plain-language reason for a skipped or failed item. Never shows raw internals. */
-export function itemReason(item: Pick<IngestionItem, 'status' | 'skip_reason' | 'error_message'>): string {
+export function itemReason(item: Pick<IngestionItem, 'status' | 'skip_reason' | 'error_message'> & { external_key?: string | null }): string {
+  const noun = /^https?:\/\//i.test(item.external_key ?? '') ? 'page' : 'file';
   if (item.status === 'Skipped') {
-    return (item.skip_reason && SKIP_REASON_TEXT[item.skip_reason]) || 'This file was skipped.';
+    return (item.skip_reason && SKIP_REASON_TEXT[item.skip_reason]) || `This ${noun} was skipped.`;
   }
   if (item.status === 'Error') {
-    return errorReason(item.error_message);
+    return errorReason(item.error_message, noun);
   }
   return '';
 }

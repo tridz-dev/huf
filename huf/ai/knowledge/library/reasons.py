@@ -98,3 +98,11 @@ def friendly_reason(raw: str | None, *, source: bool = False) -> str:
 		if re.search(pattern, text):
 			return reason
 	return _GENERIC_SOURCE if source else _GENERIC
+
+
+def unreadable_summary(count: int, first_reason: str = "") -> str:
+	"""'1 document could not be read.' plus the cause, unless the cause only repeats the generic sentence."""
+	head = f"{count} {'document' if count == 1 else 'documents'} could not be read."
+	if not first_reason or first_reason in (_GENERIC, _GENERIC_SOURCE):
+		return head
+	return f"{head} {first_reason}"

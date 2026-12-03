@@ -62,7 +62,7 @@ export function KnowledgePlayground({ knowledgeSource, sourceLabel, initialQuery
         <div className="flex items-center gap-2.5 border-b border-line bg-panel px-5 py-3.5">
           <div className="flex h-8 min-w-0 flex-1 items-center rounded-full border border-line bg-paper px-4 text-ui-text text-steel" aria-live="polite">
             {s.runA && summary
-              ? `${ranAgo} · ${summary.count} ${summary.count === 1 ? 'chunk' : 'chunks'} returned · ${s.runA.excluded.length} below threshold`
+              ? `${ranAgo} · ${summary.count} ${summary.count === 1 ? 'passage' : 'passages'} returned · ${s.runA.excluded.length} below the minimum score`
               : 'No test run yet'}
           </div>
           {s.compare && s.runB && <Badge variant="pill-info">Comparing A and B</Badge>}

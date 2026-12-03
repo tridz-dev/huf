@@ -17,7 +17,7 @@ from frappe import _
 from frappe.utils import add_days, add_to_date, cint, get_datetime, getdate
 
 from huf.ai.knowledge.insights.retrieval_log import group_key
-from huf.ai.knowledge.library.reasons import friendly_reason
+from huf.ai.knowledge.library.reasons import friendly_reason, unreadable_summary
 from huf.ai.knowledge.api.safe_input import parse_list_arg
 from huf.ai.knowledge.ranking.score_scale import miss_below
 
@@ -85,17 +85,17 @@ def compute_health(sources: list[dict[str, Any]], failed_inputs: dict[str, dict[
 		elif s["status"] in ("Pending", "Indexing", "Rebuilding"):
 			counts["indexing"] += 1
 		else:
-			counts["working"] += 1
 			bad = failed_inputs.get(name)
-			if bad:
+			if not bad:
+				counts["working"] += 1
+			else:
+				counts["not_working"] += 1
 				problems.append(
 					{
 						"source": name,
 						"label": label,
 						"pill": "Needs attention",
-						"reason": _("{0} document(s) could not be read. {1}")
-						.format(bad["count"], friendly_reason(bad["error"]))
-						.strip(),
+						"reason": unreadable_summary(bad["count"], friendly_reason(bad["error"])),
 					}
 				)
 	return {**counts, "problems": problems}
