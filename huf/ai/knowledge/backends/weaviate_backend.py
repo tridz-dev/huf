@@ -316,7 +316,7 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 		``weaviate_hybrid_alpha``.
 		"""
 		fetch_k = top_k if self._is_exact_scope() else top_k * LEGACY_OVERFETCH
-		results = self._search_raw(query, fetch_k, filters)
+		results = self._search_raw(query, fetch_k, llama_filters)
 		return [r for r in results if not r.metadata.pop(FOREIGN_MARK, False)][:top_k]
 
 	def _node_to_chunk_result(self, node, result: Any, index: int) -> ChunkResult:
@@ -325,7 +325,7 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 			chunk.metadata[FOREIGN_MARK] = True
 		return chunk
 
-	def _search_raw(self, query: str, top_k: int, filters: dict[str, Any] | None) -> list[ChunkResult]:
+	def _search_raw(self, query: str, top_k: int, llama_filters: Any) -> list[ChunkResult]:
 		if not self.config.get("hybrid_search"):
 			return super()._execute_search(query, top_k, llama_filters)
 
