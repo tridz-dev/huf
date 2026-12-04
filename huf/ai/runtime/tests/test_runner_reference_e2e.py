@@ -70,6 +70,8 @@ def _stream_transport(method, path, headers, body):
 		resp = dp.model_stream(_transport.ctx, p["run_id"], p["lease_token"], p["request"])
 	except dp.LeaseFenced as e:
 		return 409, iter([json.dumps({"exception": str(e)})])
+	except frappe.PermissionError as e:
+		return 403, iter([json.dumps({"exception": str(e)})])
 	except frappe.ValidationError as e:
 		return 422, iter([json.dumps({"exception": str(e)})])
 	text = b"".join(resp.response).decode()
@@ -87,6 +89,8 @@ def _transport(method, path, headers, body):
 		out = _ROUTES[name](ctx, json.loads(body or b"{}"))
 	except dp.LeaseFenced as e:
 		return 409, json.dumps({"exception": str(e)})
+	except frappe.PermissionError as e:
+		return 403, json.dumps({"exception": str(e)})
 	except frappe.ValidationError as e:
 		return 422, json.dumps({"exception": str(e)})
 	return 200, json.dumps({"message": out}, default=str)
@@ -201,6 +205,13 @@ class TestReferenceRunnerE2E(unittest.TestCase):
 		self._patch_provider(provider)
 		return ctx, RunLoop(self.client, ctx, **kw)
 
+	def _status(self, loop, run):
+		"""Run the loop; on a failed run include HUF's recorded error in the assertion message."""
+		status = loop.run()["status"]
+		if status != "Success":
+			status += f" ({frappe.db.get_value('Agent Run', run, 'error_message')})"
+		return status
+
 	def _patch_provider(self, provider):
 		for name, fn in (
 			("_provider_completion", provider.completion),
@@ -217,7 +228,7 @@ class TestReferenceRunnerE2E(unittest.TestCase):
 		job = self._claim(run)
 		llm = _Provider(_reply("", [_call("c1", x=7)], i=100, o=20), _reply("all done", i=150, o=30, c=10))
 		_ctx, loop = self._loop(job, llm)
-		self.assertEqual(loop.run()["status"], "Success")
+		self.assertEqual(self._status(loop, run), "Success")
 		row = frappe.db.get_value(
 			"Agent Run",
 			run,
@@ -239,7 +250,7 @@ class TestReferenceRunnerE2E(unittest.TestCase):
 		job = self._claim(run)
 		llm = _Provider(_reply("", [_call("s1", x=2)], i=40, o=5), _reply("streamed answer", i=60, o=9))
 		_ctx, loop = self._loop(job, llm, stream=True)
-		self.assertEqual(loop.run()["status"], "Success")
+		self.assertEqual(self._status(loop, run), "Success")
 		row = frappe.db.get_value(
 			"Agent Run", run, ["status", "response", "input_tokens", "output_tokens"], as_dict=True
 		)
@@ -275,7 +286,7 @@ class TestReferenceRunnerE2E(unittest.TestCase):
 				decided.append(1)
 
 		_, loop = self._loop(job, llm, sleep=sleep)
-		self.assertEqual(loop.run()["status"], "Success")
+		self.assertEqual(self._status(loop, run), "Success")
 		self.assertEqual(len(base.CALLS), 1)
 
 	def test_rejected_approval_is_fed_back_and_run_still_completes(self):
@@ -283,7 +294,7 @@ class TestReferenceRunnerE2E(unittest.TestCase):
 		job = self._claim(run)
 		llm = _Provider(_reply("", [_call("a1", "t01pr8_confirm")]), _reply("understood"))
 		_, loop = self._loop(job, llm, sleep=lambda s: dp.decide_tool_call(run, "a1", False))
-		self.assertEqual(loop.run()["status"], "Success")
+		self.assertEqual(self._status(loop, run), "Success")
 		self.assertEqual(base.CALLS, [])
 
 	def test_tool_not_attached_to_agent_is_denied_by_huf(self):
@@ -326,7 +337,7 @@ class TestReferenceRunnerE2E(unittest.TestCase):
 		# a fresh runner replays the same deterministic call id: HUF returns the stored result
 		llm = _Provider(_reply("", [_call("w1", x=3)]), _reply("recovered"))
 		_, loop2 = self._loop(job2, llm)
-		self.assertEqual(loop2.run()["status"], "Success")
+		self.assertEqual(self._status(loop2, run), "Success")
 		self.assertEqual(len(base.CALLS), 1, "duplicated tool side effect after restart")
 		with self.assertRaises(rc.LeaseFenced):  # the dead attempt's token no longer acts
 			self.client.post_events(run, job["lease_token"], [{"seq": 1, "type": "x"}], "z")
