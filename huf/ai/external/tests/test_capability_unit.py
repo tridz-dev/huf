@@ -4,8 +4,14 @@
 Run: python -m pytest huf/ai/external/tests/test_capability_unit.py
 """
 
+import logging
 import unittest
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
+import frappe
+
+from huf.ai.external import audit
 from huf.ai.external import capabilities as caps
 from huf.ai.external import dispatch
 
@@ -43,3 +49,63 @@ class TestCapabilityUnit(unittest.TestCase):
 		self.assertEqual(unknown["error"]["code"], dispatch.INVALID_PARAMS)
 		init = _rpc("initialize", 4)
 		self.assertEqual(init["result"]["capabilities"], {"tools": {"listChanged": False}})
+
+	# ---- findings from the live run against the real endpoint
+	def _call(self, name, arguments=None):
+		return _rpc("tools/call", params={"name": name, "arguments": arguments})
+
+	def test_unhashable_tool_name_is_invalid_params_not_a_crash(self):
+		for bad in (["huf_invoke"], {"a": 1}, 5, None):
+			self.assertEqual(self._call(bad)["error"]["code"], dispatch.INVALID_PARAMS)
+
+	def test_tool_arguments_are_checked_against_the_declared_schema(self):
+		cases = [
+			("huf_discover", {"limit": "abc"}),
+			("huf_discover", {"query": {"a": 1}}),
+			("huf_discover", {"limit": 0}),
+			("huf_discover", {"nope": 1}),
+			("huf_invoke", {}),
+			("huf_invoke", {"capability": "a" * 5000}),
+			("huf_invoke", {"capability": {"a": 1}}),
+			("huf_invoke", {"capability": "x", "arguments": "no"}),
+			("huf_invoke", {"capability": "x", "idempotency_key": 5}),
+		]
+		for name, args in cases:
+			result = self._call(name, args)["result"]
+			self.assertTrue(result["isError"], (name, args))
+			self.assertEqual(result["structuredContent"]["error"]["code"], "invalid_arguments", (name, args))
+
+	def test_not_found_message_does_not_echo_a_long_key(self):
+		self.assertLess(len(caps._not_found("a" * 5000).message), 120)
+
+	def test_audit_lines_are_written_at_info_even_when_frappe_logs_at_error(self):
+		"""Frappe's default level is WARNING/ERROR; every audit line is INFO and was being dropped."""
+		seen = []
+
+		class Capture(logging.Handler):
+			def emit(self, record):
+				seen.append(record.getMessage())
+
+		logger = logging.getLogger("t07-audit-level-test")
+		logger.handlers, logger.propagate = [Capture()], False
+		logger.setLevel(logging.ERROR)
+		with patch.object(frappe, "logger", return_value=logger):
+			record = audit.emit("discover", None, count=1)
+		self.assertEqual(record["event"], "discover")
+		self.assertEqual(len(seen), 1)
+		self.assertIn('"event": "discover"', seen[0])
+
+	def test_agent_the_caller_may_not_run_is_not_readable_and_so_not_listed(self):
+		doc = SimpleNamespace(target_type="Agent", target_name="A1")
+		db = MagicMock()
+		db.exists.return_value = True
+		with (
+			patch.object(frappe, "db", db),
+			patch.object(frappe, "has_permission", return_value=True),
+			patch.object(frappe, "get_doc", return_value=SimpleNamespace(name="A1")),
+			patch.object(frappe.local, "session", SimpleNamespace(user="u@example.com"), create=True),
+			patch("huf.ai.agent.access.check_agent_access", return_value=False) as check,
+		):
+			self.assertFalse(caps._target_readable(doc))
+			check.return_value = True
+			self.assertTrue(caps._target_readable(doc))
