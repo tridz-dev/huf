@@ -52,17 +52,40 @@ def is_name_key(external_key: str | None) -> bool:
 	return bool(external_key) and external_key.startswith(NAME_KEY_PREFIX)
 
 
-def adopt_legacy_row(source_name: str, external_key: str, file_ref: str | None) -> str | None:
+def upload_file_ref(entry: str | dict) -> str:
+	return entry["file"] if isinstance(entry, dict) else entry
+
+
+def adopt_legacy_row(
+	source_name: str, external_key: str, file_ref: str | None, client_filename: str | None = None
+) -> str | None:
 	"""Find a pre-rule Upload row for this file name and move it to the name key.
 
 	Returns the row name, or None. Picks the newest row when several legacy
 	rows share the name."""
 	if not is_name_key(external_key) or not file_ref:
 		return None
-	file_name, content_hash = frappe.db.get_value("File", file_ref, ["file_name", "content_hash"]) or (None, None)
-	file_name = original_file_name(file_name, content_hash)
+	file_name = client_filename
+	if file_name is None:
+		stored_name, content_hash = frappe.db.get_value(
+			"File", file_ref, ["file_name", "content_hash"]
+		) or (None, None)
+		file_name = original_file_name(stored_name, content_hash)
 	if not file_name:
 		return None
+	# Older scanners truncated long keys. Only adopt one when the stored
+	# filename identifies the same file, since several names can share a prefix.
+	prior_key = upload_key(file_name, file_ref)
+	if prior_key != external_key:
+		prior = frappe.db.get_value(
+			"Knowledge Input",
+			{"knowledge_source": source_name, "external_key": prior_key},
+			["name", "file_name"],
+			as_dict=True,
+		)
+		if prior and prior.file_name == file_name:
+			frappe.db.set_value("Knowledge Input", prior.name, "external_key", external_key, update_modified=False)
+			return prior.name
 	rows = frappe.get_all(
 		"Knowledge Input",
 		filters={
