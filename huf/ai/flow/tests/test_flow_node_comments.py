@@ -127,6 +127,32 @@ class TestListNodeComments(_Base):
 		self.assertTrue(out[0]["orphaned"])
 
 
+class TestNodeCommentColumn(_Base):
+	def test_missing_column_that_cannot_be_added_lists_nothing(self):
+		with (
+			patch("huf.ai.flow.comments.api.ensure_node_comment_field", return_value=False),
+			patch("frappe.get_all") as get_all,
+		):
+			self.assertEqual(flow_api.list_node_comments("FLOW-1"), [])
+		get_all.assert_not_called()
+
+	def test_ensure_adds_field_only_when_column_is_missing(self):
+		from huf.ai.flow.comments import api as comments_api
+
+		with (
+			patch("frappe.db.has_column", side_effect=[False, True]),
+			patch("frappe.custom.doctype.custom_field.custom_field.create_custom_fields") as create,
+		):
+			self.assertTrue(comments_api.ensure_node_comment_field())
+		create.assert_called_once()
+		with (
+			patch("frappe.db.has_column", return_value=True),
+			patch("frappe.custom.doctype.custom_field.custom_field.create_custom_fields") as create,
+		):
+			self.assertTrue(comments_api.ensure_node_comment_field())
+		create.assert_not_called()
+
+
 class TestAddNodeComment(_Base):
 	def _insert(self):
 		doc = MagicMock(name="comment", content="", owner="a@x", creation="2026-01-01 10:00:00")
