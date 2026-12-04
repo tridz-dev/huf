@@ -58,7 +58,10 @@ FLOW_BUILDER_READ_TOOLS = [
 			"(any flow can be run by hand once it has a trigger). Filter by exact category, and/or search with free "
 			"text 'query' (matches type, label, description, category; e.g. 'schedule', 'cron', 'notification'). "
 			"This is the ONLY source of valid step types: never invent one (there is no 'log' or 'data.log' step; "
-			"use state.set, transform or output instead). Fields with fixed choices list them in config_options "
+			"use state.set, transform or output instead). If the user asks for something with no step, say so, query this "
+			"catalogue for log/record/store/debug/notify, and name the closest real steps. Never leave a required field "
+			"empty (required_config lists them; example_config shows a valid one). Data references are {\"$from\": \"input\"} "
+			"or {\"$from\": \"input.<field>\"}, never {{trigger.body}} or {{$json}}. Fields with fixed choices list them in config_options "
 			"(for example send.message category: marketing or service). Read-only."
 		),
 		"function_path": "huf.ai.tools.hub.flow_builder.list_flow_node_types",
@@ -150,7 +153,10 @@ FLOW_BUILDER_WRITE_TOOLS = [
 			"config {cron: '0 9 * * *', time_zone?}, webhook {method}, doc-event {doctype, event}, app, gateway, "
 			"whatsapp, telegram). The trigger is wired to the first step that 'ops' add unless ops connect it. "
 			"'ops' are the same operations as update_flow_draft. A webhook secret is set by an administrator in the "
-			"canvas, not here. " + CONFIRM_RULE + " The saved result returns flow_id (the id update_flow_draft needs, "
+			"canvas (open the flow, select the webhook trigger step, set Secret, save), not here. The result lists "
+			"validation_problems, each with a one-line fix: apply them before offering to publish, filling required "
+			"settings from the user's intent (for 'log the payload' set the End step value to {\"$from\": \"input\"}) "
+			"or asking the user. If the catalogue has no step for the request, say so and name the closest steps. " + CONFIRM_RULE + " The saved result returns flow_id (the id update_flow_draft needs, "
 			"never the flow name) and flow_url (/huf/flows/<flow_id>; link only that, never an agent page). Never activates. " + AFTER_SAVE_RULE
 		),
 		"function_path": "huf.ai.tools.hub.flow_builder.create_flow_draft",
@@ -173,7 +179,8 @@ FLOW_BUILDER_WRITE_TOOLS = [
 			"disconnect {from, port?, to?}; set_trigger {node_id} (choose an existing trigger) or {kind, config?} (add a "
 			"trigger such as schedule {cron}, replacing the unset one); rename {node_id, new_id}; move {node_id, x, y}. "
 			"Secrets, code steps and pre-approved tool calls cannot be set here. Active flows are refused: fork first. "
-			"Step types come only from list_flow_node_types (there is no 'log' step). flow_id is the id returned by "
+			"Step types come only from list_flow_node_types (there is no 'log' step: say so and use the closest, such as "
+			"state.set or output). Never leave a required field empty; the result's validation_problems carry a fix each. flow_id is the id returned by "
 			"create_flow_draft (confirm=true) or listed by list_flows, never the flow name. In connect ops 'trigger' means the flow's trigger step. " + CONFIRM_RULE + " " + AFTER_SAVE_RULE
 		),
 		"function_path": "huf.ai.tools.hub.flow_builder.update_flow_draft",
@@ -189,7 +196,7 @@ FLOW_BUILDER_WRITE_TOOLS = [
 		"description": (
 			"Copy a flow (any status) into a new unpublished Draft with a unique name, so it can be changed safely. "
 			"The original is NOT changed: an Active original stays Active and keeps running as before, and publishing "
-			"the copy later does not replace or stop it. Tell the user this (the result's user_message). Then change "
+			"the copy later does not replace or stop it. Quote the result's user_message verbatim as the first line of your reply. Then change "
 			"the copy with update_flow_draft."
 		),
 		"function_path": "huf.ai.tools.hub.flow_builder.fork_flow_to_draft",
