@@ -41,6 +41,18 @@ function CopyNote({ message }: { message: unknown }) {
 	return text ? <p role="note" className="mb-2 text-xs text-muted-foreground">{text}</p> : null;
 }
 
+function changedStep(c: Data): string {
+	const id = str(c.id);
+	if (c.layout_only === true) return `${id}: moved on the canvas (layout only)`;
+	const details = asList(c.details);
+	if (!details.length) return id + (Array.isArray(c.fields) ? `: ${c.fields.join(', ')}` : '');
+	const line = (d: Data) => {
+		const key = str(d.path).replace(/^config\./, '');
+		return d.hidden === true ? `${key} changed` : `${key}: ${str(d.before)} -> ${str(d.after)}`;
+	};
+	return `${id}: ${details.map(line).join('; ')}`;
+}
+
 export function FlowDiffCard({ data }: { data: Data }) {
 	const diff = (data.diff && typeof data.diff === 'object' ? data.diff : data) as Data;
 	const flowId = str(data.flow_id);
@@ -52,7 +64,7 @@ export function FlowDiffCard({ data }: { data: Data }) {
 			{empty ? <p className="text-muted-foreground">No changes.</p> : null}
 			<Group title="Steps added" items={asList(diff.added).map(node)} />
 			<Group title="Steps removed" items={asList(diff.removed).map(node)} />
-			<Group title="Steps changed" items={asList(diff.changed).map((c) => str(c.id) + (Array.isArray(c.fields) ? `: ${c.fields.join(', ')}` : ''))} />
+			<Group title="Steps changed" items={asList(diff.changed).map(changedStep)} />
 			<Group title="Connections added" items={asList(edges.added).map(edge)} />
 			<Group title="Connections removed" items={asList(edges.removed).map(edge)} />
 		</Shell>

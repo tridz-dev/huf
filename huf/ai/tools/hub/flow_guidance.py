@@ -19,7 +19,7 @@ WEBHOOK_SECRET_MESSAGE = (
 	"canvas, 2) select the webhook trigger step, 3) set Secret (32 to 256 characters), 4) save. The caller then "
 	"sends that value in the X-Huf-Secret header. Until then the flow cannot be published."
 )
-_COPY_SUFFIX = re.compile(r" \(copy( \d+)?\)$")
+COPY_SUFFIX = re.compile(r" \(copy( \d+)?\)$")
 
 
 def webhook_secret_missing(graph: dict) -> bool:
@@ -45,15 +45,24 @@ def original_message(original_id: str, original_name: str, trigger: str | None =
 def copy_info(doc) -> dict:
 	"""Fields describing a draft copy of an Active flow; empty when ``doc`` does not look like one.
 
-	A copy is recognised by its ``(copy)`` name suffix and an Active flow with the original name.
+	A copy is recognised by the link recorded when it was forked (it survives renames), else by its ``(copy)``
+	name suffix and an Active flow with the original name.
 	"""
-	name = doc.get("flow_name") or ""
-	if doc.get("status") != "Draft" or not _COPY_SUFFIX.search(name):
+	from huf.ai.flow.builder.helpers import diff_baseline
+
+	fields = ["name", "flow_name", "definition_json"]
+	if doc.get("status") != "Draft":
 		return {}
-	stem = _COPY_SUFFIX.sub("", name)
-	rows = frappe.get_all(
-		"Flow Definition", filters={"flow_name": stem, "status": "Active"}, fields=["name", "flow_name", "definition_json"], limit_page_length=1
-	)
+	linked = diff_baseline.linked_original(doc.name)
+	if linked:
+		rows = frappe.get_all("Flow Definition", filters={"name": linked, "status": "Active"}, fields=fields, limit_page_length=1)
+	else:
+		name = doc.get("flow_name") or ""
+		if not COPY_SUFFIX.search(name):
+			return {}
+		rows = frappe.get_all(
+			"Flow Definition", filters={"flow_name": COPY_SUFFIX.sub("", name), "status": "Active"}, fields=fields, limit_page_length=1
+		)
 	if not rows:
 		return {}
 	from huf.ai.flow.builder.helpers.trigger_summary import trigger_summary
