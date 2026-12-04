@@ -39,7 +39,7 @@ _READS = (
 	# tables, agents and apps (lookups only)
 	"list_table_rows list_provider_options list_agents find_existing_agents discover_site_capabilities "
 	"get_agent list_apps get_app list_document_artifacts list_app_components render_app_component "
-	"list_flows get_flow list_flow_node_types describe_flow_node_type list_flow_step_tools "
+	"list_flows list_gateways get_flow list_flow_node_types describe_flow_node_type list_flow_step_tools "
 	"describe_doctype_for_flow get_flow_data_catalog validate_flow_draft generate_flow_test_payload "
 	"render_mermaid render_chart show_artifact list_tool_groups search_tools describe_tool_group load_tools "
 	"ask_user "

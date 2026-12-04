@@ -2,6 +2,16 @@
 
 from huf.ai.tools.registry_defs.params import p as _p
 
+# One wording for the confirm argument of every flow-draft write tool.
+CONFIRM_RULE = (
+	"Nothing is saved unless confirm=true. Without it (the default) the call only previews: it returns no saved "
+	"flow and, for create_flow_draft, no flow_id."
+)
+CONFIRM_PARAM = (
+	"true = save; false or omitted (default) = preview only, nothing is saved and no flow_id is returned. "
+	"Pass confirm=true to actually save."
+)
+
 # ---------------------------------------------------------------------------
 # Flow Builder read tools (T06-PR1): discovery only, no writes. Builder roles
 # only, gated by the huf_hub_flow_builder_enabled kill-switch.
@@ -41,7 +51,9 @@ FLOW_BUILDER_READ_TOOLS = [
 			"each shows its config schema, an example config and output ports. There is no separate manual trigger "
 			"(any flow can be run by hand once it has a trigger). Filter by exact category, and/or search with free "
 			"text 'query' (matches type, label, description, category; e.g. 'schedule', 'cron', 'notification'). "
-			"Read-only."
+			"This is the ONLY source of valid step types: never invent one (there is no 'log' or 'data.log' step; "
+			"use state.set, transform or output instead). Fields with fixed choices list them in config_options "
+			"(for example send.message category: marketing or service). Read-only."
 		),
 		"function_path": "huf.ai.tools.hub.flow_builder.list_flow_node_types",
 		"category": "Flow Builder",
@@ -52,10 +64,27 @@ FLOW_BUILDER_READ_TOOLS = [
 	},
 	{
 		"tool_name": "describe_flow_node_type",
-		"description": "Describe one flow step type in full: each config field with type, requirement and description. Read-only.",
+		"description": (
+			"Describe one flow step type in full: each config field with type, requirement, description and, for "
+			"fields with fixed choices, the allowed 'options'. The type must come from list_flow_node_types. Read-only."
+		),
 		"function_path": "huf.ai.tools.hub.flow_builder.describe_flow_node_type",
 		"category": "Flow Builder",
 		"parameters": [_p("type", required=True, description="Step type id, from list_flow_node_types")],
+	},
+	{
+		"tool_name": "list_gateways",
+		"description": (
+			"List the gateways (chat and messaging channels) the caller may read: gateway name, type (provider) and "
+			"status. Use a gateway name in a send.message step's 'gateway' and in gateway triggers; do not ask the "
+			"user for it. Gateways the caller cannot read are not listed. Read-only."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.list_gateways",
+		"category": "Flow Builder",
+		"parameters": [
+			_p("query", description="Text to match against gateway name or type"),
+			_p("limit", type="integer", description="Max rows, 1-50 (default 50)"),
+		],
 	},
 	{
 		"tool_name": "list_flow_step_tools",
@@ -115,7 +144,8 @@ FLOW_BUILDER_WRITE_TOOLS = [
 			"config {cron: '0 9 * * *', time_zone?}, webhook {method}, doc-event {doctype, event}, app, gateway, "
 			"whatsapp, telegram). The trigger is wired to the first step that 'ops' add unless ops connect it. "
 			"'ops' are the same operations as update_flow_draft. A webhook secret is set by an administrator in the "
-			"canvas, not here. confirm=false previews without saving. Never activates."
+			"canvas, not here. " + CONFIRM_RULE + " The saved result returns flow_id (the id update_flow_draft needs, "
+			"never the flow name) and flow_url (/huf/flows/<flow_id>; link only that, never an agent page). Never activates."
 		),
 		"function_path": "huf.ai.tools.hub.flow_builder.create_flow_draft",
 		"category": "Flow Builder",
@@ -125,7 +155,7 @@ FLOW_BUILDER_WRITE_TOOLS = [
 			_p("category", description="Flow category"),
 			_p("trigger", type="object", description="What starts the flow: {kind: schedule|webhook|doc-event|app|gateway|whatsapp|telegram, config?: {...}}"),
 			_p("ops", type="array", description="Optional patch operations, see update_flow_draft"),
-			_p("confirm", type="boolean", description="true (default) = create; false = preview only"),
+			_p("confirm", type="boolean", description=CONFIRM_PARAM),
 		],
 	},
 	{
@@ -137,14 +167,15 @@ FLOW_BUILDER_WRITE_TOOLS = [
 			"disconnect {from, port?, to?}; set_trigger {node_id} (choose an existing trigger) or {kind, config?} (add a "
 			"trigger such as schedule {cron}, replacing the unset one); rename {node_id, new_id}; move {node_id, x, y}. "
 			"Secrets, code steps and pre-approved tool calls cannot be set here. Active flows are refused: fork first. "
-			"confirm=false (default) previews the result and warnings without saving."
+			"Step types come only from list_flow_node_types (there is no 'log' step). flow_id is the id returned by "
+			"create_flow_draft (confirm=true) or listed by list_flows, never the flow name. " + CONFIRM_RULE
 		),
 		"function_path": "huf.ai.tools.hub.flow_builder.update_flow_draft",
 		"category": "Flow Builder",
 		"parameters": [
-			_p("flow_id", required=True, description="Draft flow id"),
+			_p("flow_id", required=True, description="Draft flow id from create_flow_draft (confirm=true) or list_flows; NOT the flow name"),
 			_p("ops", type="array", required=True, description="List of operations"),
-			_p("confirm", type="boolean", description="true = save; false (default) = preview"),
+			_p("confirm", type="boolean", description=CONFIRM_PARAM),
 		],
 	},
 	{

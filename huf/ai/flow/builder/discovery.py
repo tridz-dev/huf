@@ -12,7 +12,7 @@ import json
 import frappe
 from frappe import _
 
-from huf.ai.flow.builder import trigger_catalog
+from huf.ai.flow.builder import flow_lookup, node_hints, trigger_catalog
 
 from huf.ai.flow.support.redact import drop_webhook_secrets
 from huf.ai.flow.support.trigger_sample import drop_samples
@@ -86,6 +86,7 @@ def list_flows(status: str | None = None, query: str | None = None, limit=MAX_RO
 				"version": row.version,
 				"category": row.category,
 				"description": truncate_text(row.description),
+				"flow_url": flow_lookup.flow_url(row.name),
 				"app_owned": bool(row.owner_app),
 			}
 		)
@@ -124,7 +125,7 @@ def get_flow(flow_id: str) -> dict:
 	from huf.ai.graph.validation.flow_validation import unfinished_count
 
 	if not flow_id or not frappe.db.exists("Flow Definition", flow_id):
-		frappe.throw(_("Flow not found"), frappe.DoesNotExistError)
+		flow_lookup.throw_not_found(flow_id)
 	if not _flow_readable(flow_id):
 		frappe.throw(_("Not permitted"), frappe.PermissionError)
 	doc = frappe.get_doc("Flow Definition", flow_id)
@@ -138,6 +139,7 @@ def get_flow(flow_id: str) -> dict:
 			"status": doc.status,
 			"version": doc.version,
 			"description": truncate_text(doc.description),
+			"flow_url": flow_lookup.flow_url(doc.name),
 		},
 		"entry": graph.get("entry"),
 		"nodes": [
@@ -180,16 +182,23 @@ def _summary(type_id: str, descriptor: dict) -> dict:
 		"type": type_id,
 		"label": descriptor.get("label") or type_id,
 		"category": descriptor.get("category") or "other",
-		"description": truncate_text(descriptor.get("description"), 200),
+		"description": truncate_text(descriptor.get("description", "") + node_hints.TYPE_HINTS.get(type_id, ""), 400),
 		"routing": _routing_of(descriptor),
 		"required_config": sorted(f["name"] for f in fields if f.get("required")),
 		"config_fields": sorted(f["name"] for f in fields)[:MAX_ROWS],
 	}
+	options = node_hints.option_map(fields)
+	if options:
+		item["config_options"] = options
+	if type_id in node_hints.EXAMPLES:
+		item["example_config"] = dict(node_hints.EXAMPLES[type_id])
 	extras = trigger_catalog.trigger_extras(type_id)
 	if extras["is_trigger"]:
 		extras["config_schema"] = _field_rows(fields or extras.get("fields") or [])
 		item["required_config"] = sorted(r["name"] for r in extras["config_schema"] if r["required"])
 		item["config_fields"] = sorted(r["name"] for r in extras["config_schema"])
+		if node_hints.option_map(extras["config_schema"]):
+			item["config_options"] = node_hints.option_map(extras["config_schema"])
 	extras.pop("fields", None)
 	return {**item, **extras}
 
@@ -269,7 +278,7 @@ def list_node_types(category: str | None = None, query: str | None = None) -> di
 		scored = [(score, item) for score, item in scored if score]
 		scored.sort(key=lambda pair: (-pair[0], pair[1]["type"]))
 		items = [item for _score, item in scored]
-	extra = {"categories": categories, "trigger_help": trigger_catalog.USAGE_NOTE, "manual_help": trigger_catalog.MANUAL_NOTE}
+	extra = {"step_types_note": node_hints.STEP_TYPES_NOTE, "categories": categories, "trigger_help": trigger_catalog.USAGE_NOTE, "manual_help": trigger_catalog.MANUAL_NOTE}
 	if query and not items:
 		extra["hint"] = _("No step type matches '{0}'. Try one word, or filter by category: {1}.").format(query, ", ".join(categories))
 	truncated = len(items) > MAX_ROWS
@@ -299,12 +308,46 @@ def describe_node_type(node_type: str) -> dict:
 		"ok": True,
 		"type": node_type,
 		"label": descriptor.get("label") or node_type,
-		"description": truncate_text(descriptor.get("description")),
+		"description": truncate_text((descriptor.get("description") or "") + node_hints.TYPE_HINTS.get(node_type, "")),
 		"fields": _field_rows(config_fields),
+		**({"example_config": dict(node_hints.EXAMPLES[node_type])} if node_type in node_hints.EXAMPLES else {}),
 		"routing": _routing_of(descriptor),
 		"truncated": len(config_fields) > MAX_ROWS,
 		**trigger_catalog.trigger_extras(node_type),
 	}
+
+
+def list_gateways(query: str | None = None, limit=MAX_ROWS) -> dict:
+	"""Gateways (chat and messaging channels) the caller may read: name, type and status. Read-only.
+
+	A send.message step names one of these in its ``gateway`` setting. Gateways the caller cannot read are
+	never listed, and an empty list says so without revealing whether any exist.
+	"""
+	cap = clamp_limit(limit)
+	rows = frappe.get_list(
+		"Gateway",
+		fields=["name", "provider", "is_enabled", "connection_state"],
+		order_by="name asc",
+		limit_page_length=MAX_ROWS * 4,
+	)
+	items = []
+	for row in rows:
+		if not _matches(query, row.name, row.provider):
+			continue
+		if not frappe.has_permission("Gateway", "read", doc=row.name):
+			continue
+		items.append(
+			{
+				"gateway": row.name,
+				"type": row.provider,
+				"status": "Enabled" if row.is_enabled else "Disabled",
+				"connection_state": row.connection_state or None,
+			}
+		)
+	extra = {}
+	if not items:
+		extra["hint"] = _("No gateway you can read matches. A gateway is set up in Huf under Gateways; ask an administrator if none is visible to you.")
+	return _result(items[:cap], truncated=len(items) > cap, **extra)
 
 
 def list_step_tools(query: str | None = None, limit=MAX_ROWS) -> dict:

@@ -24,6 +24,7 @@ import frappe
 from frappe import _
 
 from huf.ai.flow.builder import patch as patch_engine
+from huf.ai.flow.builder import flow_lookup
 from huf.ai.flow.builder.patch import PatchError
 
 DEFAULT_LIMITS = {
@@ -40,6 +41,11 @@ DEFAULT_LIMITS = {
 BYPASS_FIELDS = ["definition_json"]
 MAX_NAME = 140
 MAX_DESCRIPTION = 1000
+PREVIEW_CREATE = (
+	"Preview only: nothing was saved and there is no flow_id yet. Call create_flow_draft again with the same "
+	"arguments and confirm=true to create the flow; its result carries the flow_id that update_flow_draft needs."
+)
+PREVIEW_UPDATE = "Preview only: nothing was saved. Call update_flow_draft again with the same ops and confirm=true to save."
 
 
 # ---------------------------------------------------------------------------
@@ -147,7 +153,7 @@ def _get_writable_doc(flow_id: str):
 	from huf.ai.flow.app_scope.api_guards import guard_flow
 
 	if not flow_id or not frappe.db.exists("Flow Definition", flow_id):
-		frappe.throw(_("Flow not found"), frappe.DoesNotExistError)
+		flow_lookup.throw_not_found(flow_id)
 	guard_flow(flow_id, "edit")
 	doc = frappe.get_doc("Flow Definition", flow_id)
 	if not frappe.has_permission("Flow Definition", "write", doc=doc):
@@ -178,12 +184,13 @@ def _patch_error_result(exc: PatchError) -> dict:
 
 
 def create_flow_draft(
-	name: str, description: str = "", category: str = "", ops: list | None = None, confirm=True, trigger=None
+	name: str, description: str = "", category: str = "", ops: list | None = None, confirm=False, trigger=None
 ) -> dict:
 	"""A new Draft flow, optionally shaped by ``ops`` in the same call.
 
 	With ``trigger`` ({kind, config}) the unset trigger is replaced by that trigger and, when ``ops`` add steps,
 	the trigger is wired to the first of them unless ``ops`` connect it. Without it the draft keeps one unset trigger.
+	Nothing is saved unless ``confirm`` is true; a preview has no ``flow_id``.
 	"""
 	from huf.ai.flow.builder import trigger_ops
 	from huf.ai.flow.listing import clone
@@ -207,7 +214,7 @@ def create_flow_draft(
 		return _patch_error_result(exc)
 	preview = {"name": name, "applied_ops": applied, "summary": patch_engine.summarize(graph), "warnings": warnings}
 	if not confirm:
-		return {"ok": True, "applied": False, "preview": preview}
+		return {"ok": True, "applied": False, "saved": False, "flow_id": None, "message": PREVIEW_CREATE, "preview": preview}
 	doc = frappe.get_doc(
 		{
 			"doctype": "Flow Definition",
@@ -225,15 +232,17 @@ def create_flow_draft(
 	return {
 		"ok": True,
 		"applied": True,
+		"saved": True,
 		"flow_id": doc.name,
 		"flow_name": doc.flow_name,
+		"flow_url": flow_lookup.flow_url(doc.name),
 		"version": doc.version,
 		**preview,
 	}
 
 
 def update_flow_draft(flow_id: str, ops: list, confirm=False) -> dict:
-	"""Apply ``ops`` to a Draft flow. ``confirm`` false returns the preview and writes nothing."""
+	"""Apply ``ops`` to a Draft flow. Nothing is saved unless ``confirm`` is true; otherwise the preview is returned."""
 	doc = _get_writable_doc(flow_id)
 	try:
 		_refuse_unless_editable(doc)
@@ -247,14 +256,15 @@ def update_flow_draft(flow_id: str, ops: list, confirm=False) -> dict:
 	result = {
 		"ok": True,
 		"flow_id": doc.name,
+		"flow_url": flow_lookup.flow_url(doc.name),
 		"applied_ops": applied,
 		"summary": patch_engine.summarize(graph),
 		"warnings": warnings,
 	}
 	if not confirm:
-		return {**result, "applied": False, "version": doc.version}
+		return {**result, "applied": False, "saved": False, "message": PREVIEW_UPDATE, "version": doc.version}
 	_save_graph(doc, graph)
-	return {**result, "applied": True, "version": doc.version}
+	return {**result, "applied": True, "saved": True, "version": doc.version}
 
 
 def fork_flow_to_draft(flow_id: str) -> dict:
@@ -263,7 +273,7 @@ def fork_flow_to_draft(flow_id: str) -> dict:
 	from huf.ai.flow.listing import clone
 
 	if not flow_id or not frappe.db.exists("Flow Definition", flow_id):
-		frappe.throw(_("Flow not found"), frappe.DoesNotExistError)
+		flow_lookup.throw_not_found(flow_id)
 	guard_flow(flow_id, "view")
 	if not frappe.has_permission("Flow Definition", "create"):
 		frappe.throw(_("You are not allowed to create flows"), frappe.PermissionError)
@@ -294,6 +304,7 @@ def fork_flow_to_draft(flow_id: str) -> dict:
 		"ok": True,
 		"flow_id": doc.name,
 		"flow_name": doc.flow_name,
+		"flow_url": flow_lookup.flow_url(doc.name),
 		"forked_from": source.name,
 		"needs_setup": needs_setup,
 	}
