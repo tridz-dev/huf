@@ -9,6 +9,7 @@ user that may create collections and search indexes in the bucket.
 """
 
 import os
+import time
 import unittest
 import uuid
 from unittest.mock import patch
@@ -80,6 +81,16 @@ class TestCouchbaseLive(unittest.TestCase):
 		self.assertEqual(self.backend.delete_chunks("in1"), 3)
 		self.assertEqual(self.backend.get_stats()["chunk_count"], 0)
 
+	@staticmethod
+	def _search_until_visible(backend, query, timeout=30):
+		"""Search indexing is asynchronous: wait for a fresh write to show up before asserting on it."""
+		deadline = time.monotonic() + timeout
+		while True:
+			hits = backend.search_with_filter(query, top_k=10, spec=None)
+			if hits or time.monotonic() >= deadline:
+				return hits
+			time.sleep(1)
+
 	def test_sources_sharing_a_collection_stay_isolated(self):
 		shared = f"shared{uuid.uuid4().hex[:8]}"
 		first = CouchbaseBackend()
@@ -93,7 +104,7 @@ class TestCouchbaseLive(unittest.TestCase):
 		first.add_chunks([{**row, "chunk_id": "a1", "text": "alpha first"}])
 		second.add_chunks([{**row, "chunk_id": "b1", "text": "alpha second"}])
 		for backend, expected in ((first, "alpha first"), (second, "alpha second")):
-			hits = backend.search_with_filter("alpha", top_k=10, spec=None)
+			hits = self._search_until_visible(backend, "alpha")
 			self.assertEqual([h.text for h in hits], [expected])
 		self.assertEqual(first.delete_chunks("in1"), 1)
 		self.assertEqual(second.get_stats()["chunk_count"], 1)
