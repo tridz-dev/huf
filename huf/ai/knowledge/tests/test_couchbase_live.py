@@ -73,8 +73,8 @@ class TestCouchbaseLive(unittest.TestCase):
 		self.assertEqual(self.backend.add_chunks(chunks), 3)
 		self.assertTrue(self.backend.test_connection()[0])
 		self.assertEqual(self.backend.get_stats()["chunk_count"], 3)
-		hits = self.backend.search_with_filter(
-			"alpha", top_k=5, spec={"field": "year", "op": "gte", "value": 2021}
+		hits = self._search_until_visible(
+			self.backend, "alpha", spec={"field": "year", "op": "gte", "value": 2021}
 		)
 		self.assertTrue(hits)
 		self.assertTrue(all(h.metadata["year"] >= 2021 for h in hits))
@@ -82,11 +82,11 @@ class TestCouchbaseLive(unittest.TestCase):
 		self.assertEqual(self.backend.get_stats()["chunk_count"], 0)
 
 	@staticmethod
-	def _search_until_visible(backend, query, timeout=30):
+	def _search_until_visible(backend, query, spec=None, timeout=30):
 		"""Search indexing is asynchronous: wait for a fresh write to show up before asserting on it."""
 		deadline = time.monotonic() + timeout
 		while True:
-			hits = backend.search_with_filter(query, top_k=10, spec=None)
+			hits = backend.search_with_filter(query, top_k=10, spec=spec)
 			if hits or time.monotonic() >= deadline:
 				return hits
 			time.sleep(1)
