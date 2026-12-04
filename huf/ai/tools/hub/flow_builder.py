@@ -43,9 +43,9 @@ def get_flow(flow_id=None, **_kwargs):
 	return discovery.get_flow(flow_id)
 
 
-def list_flow_node_types(category=None, **_kwargs):
+def list_flow_node_types(category=None, query=None, **_kwargs):
 	_require_flow_builder()
-	return discovery.list_node_types(category=category)
+	return discovery.list_node_types(category=category, query=query)
 
 
 def describe_flow_node_type(type=None, **_kwargs):
@@ -68,12 +68,13 @@ def get_flow_data_catalog(flow_id=None, node_id=None, **_kwargs):
 	return discovery.get_flow_data_catalog(flow_id, node_id)
 
 
-def create_flow_draft(name=None, description=None, category=None, ops=None, confirm=None, **_kwargs):
-	"""New Draft flow with one unset trigger; optional ``ops`` shape it in the same call (confirm=false previews)."""
+def create_flow_draft(name=None, description=None, category=None, ops=None, trigger=None, confirm=None, **_kwargs):
+	"""New Draft flow; ``trigger`` ({kind, config}) replaces the unset trigger, ``ops`` shape the rest (confirm=false previews)."""
 	_require_flow_builder()
 	parsed = _parse_list(ops, "ops") if ops else None
 	return service.create_flow_draft(
-		name or "", description or "", category or "", parsed, confirm=_as_bool(True if confirm is None else confirm)
+		name or "", description or "", category or "", parsed,
+		confirm=_as_bool(True if confirm is None else confirm), trigger=trigger,
 	)
 
 

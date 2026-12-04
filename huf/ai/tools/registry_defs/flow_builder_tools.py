@@ -36,11 +36,19 @@ FLOW_BUILDER_READ_TOOLS = [
 		"tool_name": "list_flow_node_types",
 		"description": (
 			"List the step types a flow can contain (built-in and app-supplied), with category, "
-			"required config fields and routing. Optionally filter by category. Read-only."
+			"required config fields and routing. TRIGGERS (what starts a flow: schedule/cron, webhook, document event, "
+			"app, chat gateway) are step types named 'trigger.<kind>' with category 'trigger' and is_trigger=true; "
+			"each shows its config schema, an example config and output ports. There is no separate manual trigger "
+			"(any flow can be run by hand once it has a trigger). Filter by exact category, and/or search with free "
+			"text 'query' (matches type, label, description, category; e.g. 'schedule', 'cron', 'notification'). "
+			"Read-only."
 		),
 		"function_path": "huf.ai.tools.hub.flow_builder.list_flow_node_types",
 		"category": "Flow Builder",
-		"parameters": [_p("category", description="Only step types in this category")],
+		"parameters": [
+			_p("category", description="Only step types in this category (e.g. trigger, ai, control, data); unknown values list the valid ones"),
+			_p("query", description="Free text, case-insensitive: matches type, label, description and category"),
+		],
 	},
 	{
 		"tool_name": "describe_flow_node_type",
@@ -102,8 +110,12 @@ FLOW_BUILDER_WRITE_TOOLS = [
 	{
 		"tool_name": "create_flow_draft",
 		"description": (
-			"Create a new Draft flow (starts with one unset trigger). Optionally pass 'ops' (same operations as "
-			"update_flow_draft) to shape it in the same call. confirm=false previews without saving. Never activates."
+			"Create a new Draft flow. It starts with one unset trigger that cannot run; pass 'trigger' to choose what "
+			"starts the flow in the same call: {kind, config}, kind from list_flow_node_types (schedule with "
+			"config {cron: '0 9 * * *', time_zone?}, webhook {method}, doc-event {doctype, event}, app, gateway, "
+			"whatsapp, telegram). The trigger is wired to the first step that 'ops' add unless ops connect it. "
+			"'ops' are the same operations as update_flow_draft. A webhook secret is set by an administrator in the "
+			"canvas, not here. confirm=false previews without saving. Never activates."
 		),
 		"function_path": "huf.ai.tools.hub.flow_builder.create_flow_draft",
 		"category": "Flow Builder",
@@ -111,6 +123,7 @@ FLOW_BUILDER_WRITE_TOOLS = [
 			_p("name", required=True, description="Flow name"),
 			_p("description", description="What the flow does"),
 			_p("category", description="Flow category"),
+			_p("trigger", type="object", description="What starts the flow: {kind: schedule|webhook|doc-event|app|gateway|whatsapp|telegram, config?: {...}}"),
 			_p("ops", type="array", description="Optional patch operations, see update_flow_draft"),
 			_p("confirm", type="boolean", description="true (default) = create; false = preview only"),
 		],
@@ -119,9 +132,10 @@ FLOW_BUILDER_WRITE_TOOLS = [
 		"tool_name": "update_flow_draft",
 		"description": (
 			"Change a Draft flow with up to 50 small operations, applied all-or-nothing. Each op is an object with 'op': "
-			"add_node {type, id?, config?, label?, next?}; update_node_config {node_id, config} (null removes a key); "
+			"add_node {type, id?, config?, label?, next?} (type is the full id, e.g. 'trigger.schedule'); update_node_config {node_id, config} (null removes a key); "
 			"remove_node {node_id}; connect {from, to, port?} (port: next, error, or a step field such as on_true); "
-			"disconnect {from, port?, to?}; set_trigger {node_id}; rename {node_id, new_id}; move {node_id, x, y}. "
+			"disconnect {from, port?, to?}; set_trigger {node_id} (choose an existing trigger) or {kind, config?} (add a "
+			"trigger such as schedule {cron}, replacing the unset one); rename {node_id, new_id}; move {node_id, x, y}. "
 			"Secrets, code steps and pre-approved tool calls cannot be set here. Active flows are refused: fork first. "
 			"confirm=false (default) previews the result and warnings without saving."
 		),

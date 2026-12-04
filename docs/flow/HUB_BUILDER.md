@@ -70,3 +70,24 @@ The playbook sits in the seed file `huf/huf/agents/hub-orchestrator.json` betwee
 - does nothing when the site already has this version or newer.
 
 To change the playbook, edit the block in the seed and bump `vN` in both markers.
+
+## Triggers: what starts a flow
+
+A trigger is a step whose type starts with `trigger.`; there is no trigger field on Flow Definition. A new draft starts with
+`trigger.unset`, a placeholder that cannot run. `list_flow_node_types` lists the real kinds (category `trigger`,
+`is_trigger: true`) with their config schema, an example config and output ports (`next`, `error`):
+
+| kind | type | config |
+| --- | --- | --- |
+| schedule | `trigger.schedule` | `cron` (5 parts), optional `time_zone` |
+| webhook | `trigger.webhook` | `method` GET or POST; the secret is set by an administrator in the canvas |
+| doc-event | `trigger.doc-event` | `doctype`, `event` |
+| app | `trigger.app` | `app` |
+| gateway, whatsapp, telegram | `trigger.gateway` and the like | `gateway` |
+
+There is no separate manual trigger: any flow with a trigger can be run by hand (Run / Test, `dry_run_flow`).
+
+`list_flow_node_types` takes `category` (exact; an unknown one is an error listing the valid ones) and `query` (free text,
+case-insensitive, matched against type, label, description and category). `create_flow_draft(trigger={kind, config})`
+replaces the unset trigger and wires it to the first step added by `ops` unless `ops` connect it. `update_flow_draft` accepts
+the same through the op `set_trigger {kind, config?}`. A bad cron or time zone is refused with a plain sentence.
