@@ -14,7 +14,12 @@ import json
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
-TARGET_DOCTYPES = {"Procedure": "Agent Procedure", "Flow": "Flow Definition", "Agent": "Agent"}
+TARGET_DOCTYPES = {
+	"Procedure": "Agent Procedure",
+	"Flow": "Flow Definition",
+	"Agent": "Agent",
+	"Knowledge": "Knowledge Source",
+}
 MAX_SCHEMA_BYTES = 64 * 1024
 
 _OPEN_OBJECT = {"type": "object", "properties": {}, "additionalProperties": True}
@@ -155,12 +160,27 @@ def derive_agent_input() -> dict:
 	}
 
 
+def derive_knowledge_input() -> dict:
+	"""Knowledge retrieval: a query and an optional result count."""
+	return {
+		"type": "object",
+		"properties": {
+			"query": {"type": "string", "minLength": 1, "maxLength": 2000},
+			"top_k": {"type": "integer", "minimum": 1, "maximum": 20},
+		},
+		"required": ["query"],
+		"additionalProperties": False,
+	}
+
+
 def derive_input_schema(target_type: str, target_name: str) -> dict:
 	"""Default input schema for a target (DB lookup for Procedure/Flow)."""
 	import frappe
 
 	if target_type == "Agent":
 		return derive_agent_input()
+	if target_type == "Knowledge":
+		return derive_knowledge_input()
 	doctype = TARGET_DOCTYPES.get(target_type)
 	if not doctype:
 		raise SchemaValidationError(f"unknown target type {target_type!r}")

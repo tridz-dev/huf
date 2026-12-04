@@ -13,11 +13,12 @@
   {
    "fieldname": "client_type",
    "fieldtype": "Select",
-   "options": "External Agent Connection\nOAuth Client",
-   "default": "External Agent Connection",
+   "options": "Huf API Key\nOAuth Client\nExternal Agent Connection",
+   "default": "Huf API Key",
    "in_list_view": 1,
    "reqd": 1,
-   "label": "Client Type"
+   "label": "Client Type",
+   "description": "Huf API Key: the key name (client_ref). OAuth Client: the OAuth Client name. External Agent Connection is reserved and never matches yet."
   },
   {
    "fieldname": "client_ref",
@@ -35,7 +36,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-01 10:00:00.000000",
+ "modified": "2026-12-04 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "MCP Capability Client",

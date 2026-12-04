@@ -23,6 +23,7 @@ from huf.ai.tool_confirmation.hashing import (  # noqa: F401 (re-exported)
 	verify_args_hash,
 )
 from frappe.utils import add_to_date, cint, get_datetime, now_datetime
+from huf.ai.tool_confirmation import mcp_capability
 
 DOCTYPE = "Agent Tool Confirmation"
 EXPIRY_MINUTES = 15
@@ -353,6 +354,7 @@ def decide(id, approve):
 		frappe.db.commit()
 		raise Expired(id)
 
+	mcp_row = mcp_capability.guard_decision(doc)  # published-capability rows: interactive only
 	doc.decision = "Approved" if approve else "Denied"
 	doc.decided_by, doc.decided_at = user, now_datetime()
 	if not approve:
@@ -369,14 +371,15 @@ def decide(id, approve):
 			_close(doc, clear_args=True)
 			frappe.db.commit()
 			raise ArgsChanged(id)
-		assert_agent_scope(doc, user)
-		assert_user_may_run(doc.tool, user)
+		mcp_capability.assert_decision_allowed(doc, user, mcp_row)
 	except RoleDenied:
 		doc.state, doc.error = "failed", "permission re-check failed"
 		_close(doc, clear_args=True)
 		frappe.db.commit()
 		raise
 
+	if mcp_row:  # executed later by the MCP invoke that carries this id and the same arguments
+		return mcp_capability.mark_approved(doc)
 	# Single use: mark before executing so a crash/retry can never run it twice. The tool itself runs in a
 	# background job (a long bulk tool must not hit the HTTP worker timeout); clients refresh on
 	# ``approval-resolved``. Contract states: approved -> executed | failed.

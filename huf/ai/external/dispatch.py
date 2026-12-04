@@ -1,0 +1,195 @@
+# Copyright (c) 2026, Tridz Technologies Pvt Ltd and contributors
+# For license information, please see license.txt
+
+"""MCP (JSON-RPC 2.0 over HTTP) dispatch for published capabilities (T07-PR11).
+
+Served at ``POST /huf/api/v1/mcp`` through the v1 route registry, so it shares the v1
+principal resolution (``X-Huf-Api-Key`` or ``X-Huf-Authorization: Bearer <oauth token>``),
+the per-key rate limit and the user switch. Browser-session requests are refused: an MCP
+client is always a credential, which is also what the capability client list matches.
+
+Methods: ``initialize``, ``ping``, ``tools/list``, ``tools/call`` and notifications (no reply).
+The tool registry is ``TOOLS`` below. It deliberately has no tool that decides an approval.
+"""
+
+from __future__ import annotations
+
+import json
+
+import frappe
+
+from huf.ai.external import audit
+from huf.ai.external.capabilities import CapabilityError, discover
+from huf.ai.external.invoke import invoke
+
+PROTOCOL_VERSION = "2025-06-18"
+SERVER_INFO = {"name": "huf", "version": "1"}
+MAX_REQUEST_BYTES = 256 * 1024
+
+PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS = -32700, -32600, -32601, -32602
+UNAUTHORIZED = -32001
+
+
+def _tool_discover(context, params: dict) -> dict:
+	items = discover(context, query=params.get("query"), limit=params.get("limit") or 100)
+	audit.emit("discover", context, count=len(items))
+	return {"capabilities": items}
+
+
+def _tool_invoke(context, params: dict) -> dict:
+	return invoke(
+		context,
+		params.get("capability"),
+		params.get("arguments"),
+		approval_id=params.get("approval_id"),
+		idempotency_key=params.get("idempotency_key"),
+	)
+
+
+TOOLS = {
+	"huf_discover": {
+		"handler": _tool_discover,
+		"description": "List the Huf capabilities (procedures, flows, agents, knowledge search) "
+		"published to you, with their input and output schemas.",
+		"inputSchema": {
+			"type": "object",
+			"properties": {
+				"query": {"type": "string", "maxLength": 200},
+				"limit": {"type": "integer", "minimum": 1, "maximum": 100},
+			},
+			"additionalProperties": False,
+		},
+	},
+	"huf_invoke": {
+		"handler": _tool_invoke,
+		"description": "Run one published Huf capability. If it needs approval you get an approval_id; "
+		"a person approves it in Huf, then call again with the same arguments and that approval_id.",
+		"inputSchema": {
+			"type": "object",
+			"properties": {
+				"capability": {"type": "string", "maxLength": 64},
+				"arguments": {"type": "object"},
+				"approval_id": {"type": "string", "maxLength": 140},
+				"idempotency_key": {"type": "string", "maxLength": 128},
+			},
+			"required": ["capability"],
+			"additionalProperties": False,
+		},
+	},
+}
+
+
+def list_tools() -> list[dict]:
+	return [
+		{"name": n, "description": t["description"], "inputSchema": t["inputSchema"]}
+		for n, t in TOOLS.items()
+	]
+
+
+def _result(rpc_id, result) -> dict:
+	return {"jsonrpc": "2.0", "id": rpc_id, "result": result}
+
+
+def _error(rpc_id, code: int, message: str) -> dict:
+	return {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": code, "message": message}}
+
+
+def _tool_result(data: dict, is_error: bool = False) -> dict:
+	return {
+		"content": [{"type": "text", "text": json.dumps(data, default=str)}],
+		"structuredContent": data,
+		"isError": is_error,
+	}
+
+
+def call_tool(context, params: dict) -> dict:
+	name = params.get("name")
+	tool = TOOLS.get(name)
+	if tool is None:
+		raise LookupError(name)
+	arguments = params.get("arguments") or {}
+	if not isinstance(arguments, dict):
+		return _tool_result(
+			{"error": {"code": "invalid_arguments", "message": "arguments must be an object"}}, True
+		)
+	try:
+		return _tool_result(tool["handler"](context, arguments))
+	except CapabilityError as err:
+		return _tool_result({"error": {"code": err.code, "message": err.message}}, True)
+
+
+def handle_message(context, message) -> dict | None:
+	"""One JSON-RPC message -> response dict (None for a notification)."""
+	if (
+		not isinstance(message, dict)
+		or message.get("jsonrpc") != "2.0"
+		or not isinstance(message.get("method"), str)
+	):
+		return _error(None, INVALID_REQUEST, "Invalid JSON-RPC request.")
+	rpc_id, method = message.get("id"), message["method"]
+	params = message.get("params") or {}
+	if "id" not in message:
+		return None
+	if not isinstance(params, dict):
+		return _error(rpc_id, INVALID_PARAMS, "params must be an object.")
+	if method == "initialize":
+		return _result(
+			rpc_id,
+			{
+				"protocolVersion": PROTOCOL_VERSION,
+				"capabilities": {"tools": {"listChanged": False}},
+				"serverInfo": SERVER_INFO,
+			},
+		)
+	if method == "ping":
+		return _result(rpc_id, {})
+	if method == "tools/list":
+		return _result(rpc_id, {"tools": list_tools()})
+	if method == "tools/call":
+		try:
+			return _result(rpc_id, call_tool(context, params))
+		except LookupError:
+			return _error(rpc_id, INVALID_PARAMS, "Unknown tool.")
+	return _error(rpc_id, METHOD_NOT_FOUND, "Method not found.")
+
+
+def _read_body():
+	request = getattr(frappe, "request", None)
+	raw = request.get_data(cache=True) if request else b""  # an unbound request proxy is falsy
+	if raw and len(raw) > MAX_REQUEST_BYTES:
+		return None, _error(None, INVALID_REQUEST, f"Request body exceeds {MAX_REQUEST_BYTES} bytes.")
+	if raw:
+		try:
+			return json.loads(raw), None
+		except ValueError:
+			return None, _error(None, PARSE_ERROR, "Body is not valid JSON.")
+	form = dict(frappe.local.form_dict or {})
+	form.pop("cmd", None)
+	return form, None
+
+
+def handle_mcp_request(context) -> dict:
+	"""v1 route handler for ``POST /mcp`` (raw JSON-RPC response, no v1 envelope)."""
+	from werkzeug.wrappers import Response
+
+	mode = getattr(context.auth_mode, "value", context.auth_mode)
+	message, error = _read_body()
+	if error is None and mode not in ("api_key", "oauth"):
+		error = _error(
+			None,
+			UNAUTHORIZED,
+			"Use an API key (X-Huf-Api-Key) or OAuth token; browser sessions are not accepted.",
+		)
+	scopes = context.credential_scopes
+	if error is None and scopes is not None and "mcp:read" not in scopes:
+		error = _error(None, UNAUTHORIZED, "This credential lacks the 'mcp:read' scope.")
+	if error is None and not frappe.conf.get("huf_mcp_published_capabilities"):
+		error = _error(None, METHOD_NOT_FOUND, "Published capabilities are not enabled on this site.")
+	if error is not None:
+		return error
+	if isinstance(message, list):
+		return _error(None, INVALID_REQUEST, "Batch requests are not supported.")
+	reply = handle_message(context, message)
+	if reply is None:
+		return Response(status=202)
+	return reply

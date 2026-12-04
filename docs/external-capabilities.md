@@ -1,0 +1,167 @@
+# External capabilities over MCP
+
+Huf can expose selected procedures, flows, agents and knowledge sources to external MCP
+clients, such as a terminal or desktop coding assistant. The client discovers what has been
+published to it and invokes it. Every call runs as the authenticated Huf user, under that
+user's normal permissions.
+
+This is the provider side described in ADR 0003. There is one MCP endpoint,
+`POST /huf/api/v1/mcp`, served through the v1 API router. It shares the v1 sign-in methods,
+per-key rate limit and user switching. It is the first Huf-as-provider MCP endpoint: before
+this change Huf had no MCP server, so the endpoint is registered as a v1 route rather than
+added to an existing server.
+
+## Setup
+
+1. Turn the feature on for the site. It is off by default:
+
+   ```
+   bench --site <site> set-config huf_mcp_published_capabilities 1
+   ```
+
+2. Publish a capability. In the desk, open **MCP Published Capability** and create a record.
+   Only a System Manager (Huf Admin) can publish.
+   - **Capability Key**: the lowercase name clients use, for example `orders.lookup`.
+   - **Target Type** and **Target**: a Procedure (`Agent Procedure`, must be Active), a Flow
+     (`Flow Definition`), an Agent, or a Knowledge source (`Knowledge Source`, retrieval only).
+   - **Input Schema**: derived from the target when left empty. You can override it with any
+     JSON Schema (draft 2020-12) whose top level is an object. **Output Schema** is optional.
+     When it lists `properties`, the result is cut down to those properties and checked
+     against the schema.
+   - **Visibility**: `Private` (only the publisher), `Role` (users with one of the Allowed
+     Roles) or `Site` (any signed-in user). Visibility never grants access by itself. The
+     caller must also be able to read the target.
+   - **Clients**: the credentials allowed to call it. Use `Huf API Key` with the key's name,
+     or `OAuth Client` with the OAuth client's name. A capability with no client rows is not
+     callable by anyone. `External Agent Connection` is reserved and never matches yet.
+   - **Requires Approval**: `Never`, `Always` or `Per Policy`. `Per Policy` is treated as
+     `Always` until approval policies exist.
+   - **Max Calls Per Hour**: a per-user limit for this capability. `0` means the default of 600.
+   - **Enabled**: nothing is visible until this is ticked.
+
+3. Give the client a credential.
+   - API key: create a **Huf API Key** for the user, with the scopes `mcp:read` plus the run
+     scope for each target type: `procedures:run`, `flows:run`, `agents:run` or
+     `knowledge:read`. Send it as `X-Huf-Api-Key: <key>`.
+   - OAuth: a Frappe OAuth bearer token, sent as `X-Huf-Authorization: Bearer <token>`. A token
+     with the `all` scope acts with the user's own authority. Any other token is limited to
+     the Huf scopes it lists.
+
+   Browser sessions are refused on this endpoint.
+
+## Client configuration
+
+Any MCP client that speaks JSON-RPC over HTTP (streamable HTTP, JSON responses) can connect.
+For example:
+
+```json
+{
+  "mcpServers": {
+    "huf": {
+      "type": "http",
+      "url": "https://<site>/huf/api/v1/mcp",
+      "headers": { "X-Huf-Api-Key": "<key>" }
+    }
+  }
+}
+```
+
+Supported methods: `initialize`, `ping`, `tools/list`, `tools/call`. Notifications get an
+empty `202` response. Batches are refused.
+
+## Tools
+
+The server offers two tools.
+
+`huf_discover` takes optional `query` and `limit` arguments. It returns the capabilities this
+user and this client may invoke right now, each with `name`, `title`, `description`, `kind`,
+`inputSchema`, `outputSchema` (when set), `requires_approval` and `schema_version`.
+
+`huf_invoke` takes `capability` (required), `arguments` (an object), and optionally
+`approval_id` and `idempotency_key`. It returns:
+
+- `status: "completed"` with `result`, the target's result shaped by the output schema. Agents
+  are queued, so for an agent you get the `run_id` and `status: "queued"`. Flows and procedures
+  run to completion and return their run id and status.
+- `status: "approval_required"` with `approval_id` and `expires_at`, when the capability needs
+  approval.
+- a tool error, `isError: true` with `{"error": {"code", "message"}}`, when the call is refused.
+
+## Approvals
+
+When a capability requires approval, the first `huf_invoke` runs nothing. It parks the
+request as an **Agent Tool Confirmation** bound to an HMAC of the exact capability, schema
+version and arguments, and returns the `approval_id`.
+
+- The requesting user approves or denies it in Huf. It appears with the other pending
+  approvals, through `huf.ai.tool_confirmation.decide` or `POST /huf/api/v1/approvals/{id}/decision`
+  from a signed-in browser session. A request that carries an API key or token is refused, so
+  the credential the MCP client holds can never approve its own request. The MCP server has no
+  approval tool.
+- Only the requesting user can decide it. At approval time Huf checks again that the
+  capability is still enabled, its schema has not changed, and the user can still read the
+  target.
+- After approval, the client calls `huf_invoke` again with the same arguments and the
+  `approval_id`. Different arguments are rejected with `approval_args_mismatch`.
+- An approval is single use (`approval_not_usable` on reuse). A pending request expires after
+  15 minutes. An approved request must be used within 30 minutes of the decision
+  (`approval_expired`). The scheduled sweeper closes stale rows.
+- An idempotency key reused while a request is pending returns the same `approval_id`, so
+  retries do not create duplicate approval cards.
+
+## Security model
+
+Every call repeats these checks, in this order, and fails closed:
+
+1. The feature flag is on, and the credential is an API key or OAuth token with `mcp:read`.
+2. The capability exists and is enabled, and its stored schema version still matches its
+   schemas (schema drift fails closed).
+3. The calling client (API key name, or the OAuth client behind the token) is listed on the
+   capability.
+4. The caller passes the visibility rule (Private, Role or Site).
+5. The caller can read the target document under normal Frappe permissions.
+6. The credential has the run scope for the target type. For agents, the key's agent
+   restriction also applies.
+7. Server-owned arguments are removed before validation, hashing or execution: `user`,
+   `as_user`, `run_as`, `impersonate`, `session_user`, `owner`, `modified_by`,
+   `ignore_permissions`, `agent_run_id`, `run_id`, `flow_run_id`, `procedure_run_id`,
+   `agent_name`, `agent_id`, and any key starting with `_`. The response lists what was
+   removed in `stripped_arguments`.
+8. The arguments are validated against the published input schema.
+9. Rate limits and the approval gate apply, then the target runs through its existing runner
+   as the calling user. Documents are inserted with normal permission checks, and permission
+   is never bypassed.
+
+Unknown, disabled, hidden and unauthorized capabilities all return the same `not_found`
+error, so a client cannot probe for capabilities it may not use. Error messages never echo
+arguments. Unexpected failures return `execution_failed` and are logged without arguments.
+
+## Audit
+
+Each discover, invoke, denial, approval request, approval rejection, execution, failure and
+idempotent replay writes one JSON line to the `huf.mcp_capabilities` logger
+(`logs/huf.mcp_capabilities.log`). A line holds the user, auth mode, client, capability,
+outcome code and an HMAC of the arguments. It never holds the arguments, outputs, keys or
+tokens. The approval itself is also kept on its Agent Tool Confirmation row: requester,
+decider, times, arguments hash and outcome. The stored arguments are cleared once the
+request is executed, denied or expired.
+
+## Limits
+
+| Limit | Value |
+|---|---|
+| Request body | 256 KB |
+| Arguments | 64 KB |
+| Result | 64 KB (larger results return `{"truncated": true, "preview": ...}`) |
+| Calls per user | 60 per minute across all capabilities |
+| Calls per user per capability | `Max Calls Per Hour`, default 600 |
+| API-key requests | the key's `rate_limit_per_minute` (v1 router) |
+| Idempotency keys | 128 characters, kept 24 hours, scoped to user, credential and capability |
+| Discover results | 100 |
+
+## Not covered yet
+
+- Per-capability MCP tools (`tools/list` lists only `huf_discover` and `huf_invoke`).
+- A queryable audit table and a UI for authorized clients and audit (planned separately).
+- Approval policies (`Per Policy` behaves like `Always`).
+- Streaming results and polling a long run (use the v1 runs API with the returned `run_id`).
