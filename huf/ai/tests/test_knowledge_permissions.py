@@ -96,7 +96,7 @@ def _search_env(self, allowed):
 	fr = MagicMock()
 	fr.has_permission.side_effect = lambda dt, ptype, name: name in allowed
 	fr.get_doc.side_effect = lambda dt, name: SimpleNamespace(
-		status="Ready", disabled=0, knowledge_type="sqlite_fts"
+		name=name, status="Ready", disabled=0, knowledge_type="sqlite_fts"
 	)
 	fr.get_traceback.return_value = ""
 	monkeypatch.setattr(rt, "frappe", fr)

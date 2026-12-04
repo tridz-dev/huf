@@ -91,7 +91,7 @@ off). `Agent Run.status` gains no new values in any stage.
   attempts covers the brief's durability needs. Reopen only if Stage 3 can not
   meet recovery requirements.
 - **Autoscaling**: pools carry an informational `autoscaling_hint` only.
-- **MicroVM provider**: deferred (P2, after T01-PR15).
+- **MicroVM provider**: built as an opt-in, Untrusted-only provider (see "Untrusted hardening: gVisor and microVM"); live execution on hardware is not yet verified.
 - **New `Agent Run` statuses**: never. The frontend and sweepers key on them.
 
 ## Decision: isolation tiers
@@ -100,7 +100,7 @@ off). `Agent Run.status` gains no new values in any stage.
 |---|---|---|
 | Trusted | Admin-governed access to real hosts. Can damage the host by design. | `ssh`, existing Docker CLI tool, desktop executor |
 | Restricted | Limits user mistakes, not adversaries. | same-host restricted Python (`local_python`), dedicated restricted container |
-| Untrusted | Assumes hostile code. | hardened container provider (T01-PR10+), later microVM |
+| Untrusted | Assumes hostile code. | hardened container provider (T01-PR10+), optionally under gVisor, or the `microvm` provider |
 
 Two orderings apply. For running hostile code, isolation strength is
 Untrusted-capable > Restricted > Trusted. Separately, host-control tools (SSH,
@@ -179,9 +179,9 @@ are an explicit per-pool opt-in, recorded as a deviation and audited.
 - The brief defined Restricted as a "dedicated restricted container". Huf
   relaxes this: same-host RestrictedPython (`execution_sandbox.py`) counts as
   Restricted. It does not count as Untrusted.
-- Untrusted on plain runc Docker (T01-PR10) is a documented limitation until
-  the optional `runsc` (gVisor) runtime option lands.
-- The microVM provider is deferred. Owner: P2 follow-up after T01-PR15.
+- Untrusted on plain runc Docker (T01-PR10) is a documented limitation unless
+  the site sets `huf_docker_untrusted_runtime` to `runsc` (gVisor), see below.
+- The microVM provider is available but opt-in and unverified on real hardware, see below.
 
 ### (e) Backfill of the built-in Trusted profile
 
@@ -199,3 +199,45 @@ and profile before `huf_enforce_isolation_tier` may be turned on.
   `huf/ai/runtime/` package (Frappe-free `core/`, adapters beside it).
 - Review: owners of #869 and of the desktop executor sign off on the
   vocabulary and runner model before T01-PR7.
+
+## Untrusted hardening: gVisor and microVM
+
+Both options are off by default and add a second isolation boundary under the
+same hardened `docker run` argv (no network, read-only root, all capabilities
+dropped, non-root, no mounts, no docker socket). Every argv is also passed
+through the shared host-privilege policy (`reject_docker_args`) before it runs.
+
+**gVisor (`runsc`) for `docker_local` and `docker_remote`.** Set the site config
+`huf_docker_untrusted_runtime` to `runsc`. Every Untrusted run then uses
+`--runtime runsc`. A profile may also set `provider_config` `{"runtime": "runsc"}`;
+an Untrusted profile asking for any other runtime while the site requires `runsc`
+is refused. If the daemon (local, or the remote host over SSH) does not list
+`runsc`, the run fails closed with a clear error and a `Huf sandbox runtime`
+entry in the Error Log. It never falls back to `runc`. Other tiers are unaffected.
+
+**MicroVM provider (`microvm`).** The same container argv run with a Kata runtime
+(`kata`, `kata-qemu`, `kata-clh`, `kata-fc`), so each run gets its own guest
+kernel. It drives the local Docker CLI and needs no new daemon. Site config:
+`huf_microvm_provider_enabled`, `huf_microvm_image_allowlist`,
+`huf_microvm_default_image`, `huf_microvm_runtime` (default `kata`). On the
+Execution Profile, choose provider `microvm`, tier Untrusted (any other tier is
+rejected at save and refused at run), and optional `provider_config`:
+`template` (image from the allowlist), `runtime`, `cpu` (1 to 8), `memory_mb`,
+`idle_timeout_s` (caps how long one VM runs; VMs are not reused) and `network`
+(only `none`). A Network Access Policy, broker capabilities and persistent
+workspaces are refused, never ignored.
+
+Capability probe: `MicroVMProvider().probe()` reports installed runtimes, whether
+gVisor and Kata are registered, and whether `/dev/kvm` exists. The provider
+refuses to run (and writes an audit event) when the Kata runtime is not
+registered in Docker or `/dev/kvm` is missing.
+
+What is verified: argv construction, the runtime allowlist, fail-closed paths
+(provider disabled, runtime missing, no KVM, daemon down, tier mismatch, image
+not allowlisted), the policy check, tier classification and profile validation,
+all with a faked Docker CLI and, for profile validation, on a bench.
+
+What is not verified: starting a real VM or a real `runsc` container. That needs
+a host with Kata or gVisor installed and, for Kata, hardware virtualisation.
+Performance, guest image compatibility and escape resistance are untested.
+Treat the isolation claim as unproven until a hardware run is recorded.

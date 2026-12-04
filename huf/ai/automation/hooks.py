@@ -6,6 +6,7 @@ from frappe.utils import now_datetime
 from frappe.utils.background_jobs import enqueue
 from frappe.utils.safe_exec import get_safe_globals, safe_eval
 
+from huf.ai.automation.attachments import readable_event_files
 from huf.ai.automation.runtime_flag import automation_runtime_is_new
 
 CACHE_KEY = "huf:doc_event_automation_triggers"
@@ -223,38 +224,16 @@ def run_automation_for_doc(trigger, doc, event_name, initiating_user=None, origi
 
 			from huf.ai.audio_service import is_audio_file
 
-			file_urls = []
-			for attachment in file_attachments:
-				fetch_from = attachment.get("source_type")
-				field_name = attachment.get("field_name")
-				table_name = attachment.get("child_table")
-				if fetch_from == "DocField":
-					if field_name and doc_dict.get(field_name):
-						file_urls.append(doc_dict.get(field_name))
-				elif fetch_from == "Child Table Field":
-					if table_name and field_name and doc_dict.get(table_name):
-						for row in doc_dict.get(table_name):
-							f_url = row.get(field_name) if isinstance(row, dict) else None
-							if f_url:
-								file_urls.append(f_url)
-
-			for f_url in file_urls:
-				if any(f["file_url"] == f_url for f in files):
-					continue
-				filename = f_url.split("/")[-1]
+			for file_id, file_url in readable_event_files(file_attachments, doc_dict, initiating_user):
+				filename = file_url.rsplit("/", 1)[-1]
 				mime_type, _mt = mimetypes.guess_type(filename)
 				is_image = bool(mime_type and mime_type.startswith("image/"))
-				is_audio = 0 if is_image else (1 if is_audio_file(filename, mime_type) else 0)
-				file_id = frappe.db.get_value("File", {"file_url": f_url}, "name")
-				files.append(
-					{
-						"file_id": file_id,
-						"filename": filename,
-						"file_url": f_url,
-						"is_image": is_image,
-						"is_audio": is_audio,
-					}
-				)
+				files.append({
+					"file_id": file_id,
+					"filename": filename,
+					"is_image": is_image,
+					"is_audio": not is_image and is_audio_file(filename, mime_type),
+				})
 
 		extracted_content = []
 		if any(not f.get("is_image") and not f.get("is_audio") for f in files):
@@ -268,8 +247,7 @@ def run_automation_for_doc(trigger, doc, event_name, initiating_user=None, origi
 					if not file.get("is_image") and not file.get("is_audio"):
 						ocr_result = loop.run_until_complete(
 							handle_ocr_document(
-								file_id=file.get("file_id"),
-								file_url=file["file_url"],
+								file_id=file["file_id"],
 								agent_name=agent_name,
 							)
 						)
@@ -299,8 +277,7 @@ def run_automation_for_doc(trigger, doc, event_name, initiating_user=None, origi
 					continue
 				try:
 					stt_result = audio_service.transcribe_audio_file(
-						file_id=file.get("file_id"),
-						file_url=file["file_url"],
+						file_id=file["file_id"],
 						agent_name=agent_name,
 					)
 					if stt_result and stt_result.get("success"):

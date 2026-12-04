@@ -1,0 +1,160 @@
+# Copyright (c) 2025, Huf and contributors
+# For license information, please see license.txt
+
+"""Collection and vector search index management for the Couchbase backend.
+
+All helpers take a connected ``Cluster`` and the validated ``CouchbaseSettings``. Names are
+validated against a strict pattern before they reach a statement, so the quoted identifiers
+below cannot be broken out of.
+"""
+
+from typing import Any
+
+from .config import CouchbaseSettings
+
+TEXT_FIELD = "text"
+VECTOR_FIELD = "embedding"
+METADATA_FIELD = "metadata"
+
+
+def index_definition(settings: CouchbaseSettings) -> dict[str, Any]:
+	"""Search index definition: vector + text fields, keyword-analysed metadata for exact filters."""
+	type_name = f"{settings.scope}.{settings.collection}"
+	return {
+		"type": "fulltext-index",
+		"name": f"{settings.bucket}.{settings.scope}.{settings.index_name}",
+		"sourceType": "gocbcore",
+		"sourceName": settings.bucket,
+		"planParams": {"maxPartitionsPerPIndex": 1024, "indexPartitions": 1},
+		"params": {
+			"doc_config": {
+				"docid_prefix_delim": "",
+				"docid_regexp": "",
+				"mode": "scope.collection.type_field",
+				"type_field": "type",
+			},
+			"mapping": {
+				"analysis": {},
+				"default_analyzer": "standard",
+				"default_datetime_parser": "dateTimeOptional",
+				"default_field": "_all",
+				"default_mapping": {"dynamic": True, "enabled": False},
+				"default_type": "_default",
+				"docvalues_dynamic": False,
+				"index_dynamic": True,
+				"store_dynamic": True,
+				"type_field": "_type",
+				"types": {
+					type_name: {
+						"dynamic": False,
+						"enabled": True,
+						"properties": {
+							VECTOR_FIELD: {
+								"enabled": True,
+								"dynamic": False,
+								"fields": [
+									{
+										"name": VECTOR_FIELD,
+										"type": "vector",
+										"dims": settings.dimension,
+										"similarity": settings.similarity,
+										"vector_index_optimized_for": "recall",
+										"index": True,
+									}
+								],
+							},
+							TEXT_FIELD: {
+								"enabled": True,
+								"dynamic": False,
+								"fields": [
+									{"name": TEXT_FIELD, "type": "text", "store": True, "index": True}
+								],
+							},
+							METADATA_FIELD: {
+								"enabled": True,
+								"dynamic": True,
+								"default_analyzer": "keyword",
+							},
+						},
+					}
+				},
+			},
+			"store": {"indexType": "scorch", "segmentVersion": 16},
+		},
+		"sourceParams": {},
+	}
+
+
+def _scope(cluster: Any, settings: CouchbaseSettings) -> Any:
+	return cluster.bucket(settings.bucket).scope(settings.scope)
+
+
+def collection_exists(cluster: Any, settings: CouchbaseSettings) -> bool:
+	manager = cluster.bucket(settings.bucket).collections()
+	for scope in manager.get_all_scopes():
+		if scope.name == settings.scope:
+			return any(c.name == settings.collection for c in scope.collections)
+	return False
+
+
+def ensure_collection(cluster: Any, settings: CouchbaseSettings) -> bool:
+	"""Create the scope/collection when missing. Returns True when something was created."""
+	from couchbase.management.collections import CollectionSpec
+
+	manager = cluster.bucket(settings.bucket).collections()
+	created = False
+	scopes = {s.name: s for s in manager.get_all_scopes()}
+	if settings.scope not in scopes:
+		manager.create_scope(settings.scope)
+		created = True
+	existing = {c.name for c in scopes[settings.scope].collections} if settings.scope in scopes else set()
+	if settings.collection not in existing:
+		manager.create_collection(CollectionSpec(settings.collection, scope_name=settings.scope))
+		created = True
+	return created
+
+
+def ensure_primary_index(cluster: Any, settings: CouchbaseSettings) -> None:
+	"""A primary query index lets the backend delete, count and list its own chunks."""
+	cluster.query(
+		f"CREATE PRIMARY INDEX IF NOT EXISTS ON `{settings.bucket}`.`{settings.scope}`.`{settings.collection}`"
+	).execute()
+
+
+def index_exists(cluster: Any, settings: CouchbaseSettings) -> bool:
+	indexes = _scope(cluster, settings).search_indexes().get_all_indexes()
+	return any(i.name == settings.index_name for i in indexes)
+
+
+def create_index(cluster: Any, settings: CouchbaseSettings) -> bool:
+	"""Create the vector search index. Returns False when it already exists."""
+	from couchbase.management.search import SearchIndex
+
+	if index_exists(cluster, settings):
+		return False
+	definition = index_definition(settings)
+	index = SearchIndex(
+		name=settings.index_name,
+		source_name=settings.bucket,
+		idx_type="fulltext-index",
+		source_type="gocbcore",
+		params=definition["params"],
+		plan_params=definition["planParams"],
+	)
+	_scope(cluster, settings).search_indexes().upsert_index(index)
+	return True
+
+
+def delete_index(cluster: Any, settings: CouchbaseSettings) -> bool:
+	"""Drop the search index. Returns False when it does not exist."""
+	if not index_exists(cluster, settings):
+		return False
+	_scope(cluster, settings).search_indexes().drop_index(settings.index_name)
+	return True
+
+
+def drop_collection(cluster: Any, settings: CouchbaseSettings) -> None:
+	from couchbase.management.collections import CollectionSpec
+
+	manager = cluster.bucket(settings.bucket).collections()
+	manager.drop_collection(CollectionSpec(settings.collection, scope_name=settings.scope))

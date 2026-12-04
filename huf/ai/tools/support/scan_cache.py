@@ -41,7 +41,8 @@ def _get_cached_scans():
         if frappe.db.exists("DocType", CACHE_DOCTYPE):
             settings = frappe.get_single(CACHE_DOCTYPE)
             if hasattr(settings, "last_app_scans") and settings.last_app_scans:
-                return json.loads(settings.last_app_scans)
+                scans = json.loads(settings.last_app_scans)
+                return scans if isinstance(scans, dict) else {}
     except (json.JSONDecodeError, frappe.DoesNotExistError, frappe.ValidationError, AttributeError, TypeError):
         # Cache may not exist yet; fail silently
         pass
