@@ -23,21 +23,99 @@
   "last_summary"
  ],
  "fields": [
-  {"fieldname": "enabled", "fieldtype": "Check", "label": "Enabled", "default": "1"},
-  {"fieldname": "dataset", "fieldtype": "Link", "label": "Dataset", "options": "Evaluation Dataset", "reqd": 1},
-  {"fieldname": "agent", "fieldtype": "Link", "label": "Agent", "options": "Agent", "reqd": 1},
-  {"fieldname": "config_variant_json", "fieldtype": "Code", "label": "Config Variant (JSON)", "options": "JSON"},
-  {"fieldname": "cron_expression", "fieldtype": "Data", "label": "Cron Expression", "reqd": 1, "description": "Five-field cron, e.g. 0 6 * * 1-5"},
-  {"fieldname": "cost_budget_usd", "fieldtype": "Currency", "label": "Cost Budget (USD) per Run", "reqd": 1},
-  {"fieldname": "run_as", "fieldtype": "Link", "label": "Run As", "options": "User", "reqd": 1, "description": "Scheduled runs execute with this user's permissions."},
-  {"fieldname": "notify_on_regression", "fieldtype": "Check", "label": "Notify on Regression (email)"},
-  {"fieldname": "baseline_run", "fieldtype": "Link", "label": "Baseline Run", "options": "Evaluation Run"},
-  {"fieldname": "cb1", "fieldtype": "Column Break"},
-  {"fieldname": "next_run", "fieldtype": "Datetime", "label": "Next Run", "read_only": 1},
-  {"fieldname": "last_run", "fieldtype": "Datetime", "label": "Last Run", "read_only": 1},
-  {"fieldname": "active_run", "fieldtype": "Link", "label": "Active Run", "options": "Evaluation Run", "read_only": 1},
-  {"fieldname": "last_regressed", "fieldtype": "Check", "label": "Last Run Regressed", "read_only": 1},
-  {"fieldname": "last_summary", "fieldtype": "Small Text", "label": "Last Summary", "read_only": 1}
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled",
+   "default": "1"
+  },
+  {
+   "fieldname": "dataset",
+   "fieldtype": "Link",
+   "label": "Dataset",
+   "options": "Evaluation Dataset",
+   "reqd": 1
+  },
+  {
+   "fieldname": "agent",
+   "fieldtype": "Link",
+   "label": "Agent",
+   "options": "Agent",
+   "reqd": 1
+  },
+  {
+   "fieldname": "config_variant_json",
+   "fieldtype": "Code",
+   "label": "Config Variant (JSON)",
+   "options": "JSON"
+  },
+  {
+   "fieldname": "cron_expression",
+   "fieldtype": "Data",
+   "label": "Cron Expression",
+   "reqd": 1,
+   "description": "Five-field cron, e.g. 0 6 * * 1-5"
+  },
+  {
+   "fieldname": "cost_budget_usd",
+   "fieldtype": "Currency",
+   "label": "Cost Budget (USD) per Run",
+   "reqd": 1
+  },
+  {
+   "fieldname": "run_as",
+   "fieldtype": "Link",
+   "label": "Run As",
+   "options": "User",
+   "reqd": 1,
+   "description": "Scheduled runs execute with this user's permissions."
+  },
+  {
+   "fieldname": "notify_on_regression",
+   "fieldtype": "Check",
+   "label": "Notify on Regression (email)"
+  },
+  {
+   "fieldname": "baseline_run",
+   "fieldtype": "Link",
+   "label": "Baseline Run",
+   "options": "Evaluation Run"
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "next_run",
+   "fieldtype": "Datetime",
+   "label": "Next Run",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_run",
+   "fieldtype": "Datetime",
+   "label": "Last Run",
+   "read_only": 1
+  },
+  {
+   "fieldname": "active_run",
+   "fieldtype": "Link",
+   "label": "Active Run",
+   "options": "Evaluation Run",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_regressed",
+   "fieldtype": "Check",
+   "label": "Last Run Regressed",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_summary",
+   "fieldtype": "Small Text",
+   "label": "Last Summary",
+   "read_only": 1
+  }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
@@ -47,8 +125,39 @@
  "name": "Evaluation Schedule",
  "owner": "Administrator",
  "permissions": [
-  {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1, "report": 1, "share": 1, "email": 1, "print": 1},
-  {"role": "Huf Manager", "read": 1, "write": 1, "create": 1, "delete": 1, "report": 1, "share": 1, "email": 1, "print": 1}
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "share": 1,
+   "email": 1,
+   "print": 1
+  },
+  {
+   "role": "Huf Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "share": 1,
+   "email": 1,
+   "print": 1
+  },
+  {
+   "role": "Huf Admin",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "share": 1,
+   "email": 1,
+   "print": 1
+  }
  ],
  "sort_field": "modified",
  "sort_order": "DESC",
