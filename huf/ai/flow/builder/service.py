@@ -264,18 +264,29 @@ def create_flow_draft(
 			"flow_url": flow_lookup.flow_url(doc.name),
 			"version": doc.version,
 			**preview,
-			**guidance.saved_extras(doc, graph),
+			**guidance.saved_extras(doc, graph, applied),
 		}
 	)
 
 
-def update_flow_draft(flow_id: str, ops: list, confirm=False) -> dict:
-	"""Apply ``ops`` to a Draft flow. Nothing is saved unless ``confirm`` is true; otherwise the preview is returned."""
+def update_flow_draft(flow_id: str, ops: list, confirm=False, trigger=None) -> dict:
+	"""Apply ``ops`` to a Draft flow. Nothing is saved unless ``confirm`` is true; otherwise the preview is returned.
+
+	``trigger`` ({kind, config}) is the same as a leading ``set_trigger`` op: it changes the flow's trigger in place.
+	"""
+	from huf.ai.flow.builder import trigger_ops
+	from huf.ai.flow.builder.ops_input import coerce_ops
+
 	doc = _get_writable_doc(flow_id)
 	try:
 		_refuse_unless_editable(doc)
 		before = _load_graph(doc)
+		if trigger:
+			ops = [trigger_ops.trigger_op(trigger), *(coerce_ops(ops) if ops else [])]
 		graph, applied = patch_engine.apply_ops(before, ops, _schemas())
+		for record in applied:
+			if record.get("op") in ("set_trigger", "add_trigger") and record.get("action") in ("created", "replaced"):
+				trigger_ops.wire_first_step(graph, record["node_ids"][0])
 		_check_tools(before, graph)
 		graph = _with_envelope(graph)
 		warnings = _check_valid(graph)
@@ -291,10 +302,13 @@ def update_flow_draft(flow_id: str, ops: list, confirm=False) -> dict:
 		**_problem_extras(graph),
 	}
 	if not confirm:
-		return {**result, "applied": False, "saved": False, "message": PREVIEW_UPDATE, "version": doc.version}
+		extras = guidance.saved_extras(doc, graph, applied, saved=False)
+		return guidance.message_first(
+			{**result, "applied": False, "saved": False, "message": PREVIEW_UPDATE, "version": doc.version, **{k: v for k, v in extras.items() if k == "user_message"}}
+		)
 	_save_graph(doc, graph)
 	return guidance.message_first(
-		{**result, "applied": True, "saved": True, "version": doc.version, **guidance.saved_extras(doc, graph)}
+		{**result, "applied": True, "saved": True, "version": doc.version, **guidance.saved_extras(doc, graph, applied)}
 	)
 
 

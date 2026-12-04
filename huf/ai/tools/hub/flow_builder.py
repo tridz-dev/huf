@@ -84,10 +84,11 @@ def create_flow_draft(name=None, description=None, category=None, ops=None, trig
 	return _draft_card(result)
 
 
-def update_flow_draft(flow_id=None, ops=None, confirm=None, **_kwargs):
+def update_flow_draft(flow_id=None, ops=None, confirm=None, trigger=None, **_kwargs):
 	"""Apply patch operations to a Draft flow. Saved only with confirm=true; otherwise a preview and nothing is written."""
 	_require_flow_builder()
-	return _draft_card(service.update_flow_draft(flow_id, _parse_list(ops, "ops"), confirm=_as_bool(confirm)))
+	parsed = _parse_list(ops, "ops") if ops else None
+	return _draft_card(service.update_flow_draft(flow_id, parsed, confirm=_as_bool(confirm), trigger=trigger))
 
 
 def fork_flow_to_draft(flow_id=None, **_kwargs):

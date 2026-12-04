@@ -18,6 +18,10 @@ _BY_STEP = {("output", "value"): OUTPUT_FIX, ("trigger.webhook", "secret"): SECR
 _BY_CODE = {
 	"UNSET_TRIGGER": "Replace the trigger with set_trigger {kind, config}, e.g. kind 'webhook' or 'schedule'.",
 	"NO_TRIGGER": "Add a trigger with set_trigger {kind, config}.",
+	"TRIGGER_NOT_CONNECTED": (
+		"Connect the trigger to the first step with connect {from: <trigger id>, to: <first step id>}. If it is a leftover "
+		"duplicate (for example after changing the schedule), remove it or change the real trigger with set_trigger instead."
+	),
 	"UNREACHABLE_NODE": "Connect it from an earlier step with a connect op, or remove_node it.",
 }
 

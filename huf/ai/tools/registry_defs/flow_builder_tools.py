@@ -176,18 +176,25 @@ FLOW_BUILDER_WRITE_TOOLS = [
 			"Change a Draft flow with up to 50 small operations, applied all-or-nothing. Each op is an object with 'op': "
 			"add_node {type, id?, config?, label?, next?} (type is the full id, e.g. 'trigger.schedule'); update_node_config {node_id, config} (null removes a key); "
 			"remove_node {node_id}; connect {from, to, port?} (port: next, error, or a step field such as on_true); "
-			"disconnect {from, port?, to?}; set_trigger {node_id} (choose an existing trigger) or {kind, config?} (add a "
-			"trigger such as schedule {cron}, replacing the unset one); rename {node_id, new_id}; move {node_id, x, y}. "
+			"disconnect {from, port?, to?}; set_trigger {kind, config?} to CHANGE what starts the flow (for example schedule {cron: '0 8 * * *'} "
+			"to move a daily run to 8am): it updates the existing trigger of that kind in place, or replaces a trigger of another kind, "
+			"and never creates a second trigger, so use it for every 'change/switch/move the trigger' request; set_trigger {node_id} "
+			"chooses among existing triggers; add_trigger {kind, config?} ADDS one more trigger beside the existing ones (only when the "
+			"user wants the flow to start in two ways, e.g. also on a webhook); rename {node_id, new_id}; move {node_id, x, y}. "
 			"Secrets, code steps and pre-approved tool calls cannot be set here. Active flows are refused: fork first. "
 			"Step types come only from list_flow_node_types (there is no 'log' step: say so and use the closest, such as "
 			"state.set or output). Never leave a required field empty; the result's validation_problems carry a fix each. flow_id is the id returned by "
-			"create_flow_draft (confirm=true) or listed by list_flows, never the flow name. In connect ops 'trigger' means the flow's trigger step. " + CONFIRM_RULE + " " + AFTER_SAVE_RULE
+			"create_flow_draft (confirm=true) or listed by list_flows, never the flow name. In connect ops 'trigger' means the flow's trigger step. After a trigger change, tell the user the result's "
+			"user_message 'Trigger now: ...' line as it is, and never claim a schedule it does not state. A trigger with no step after it is "
+			"reported in validation_problems (TRIGGER_NOT_CONNECTED): fix it before offering to publish. The 'trigger' argument ({kind, config?}) "
+			"is the same as a leading set_trigger op. " + CONFIRM_RULE + " " + AFTER_SAVE_RULE
 		),
 		"function_path": "huf.ai.tools.hub.flow_builder.update_flow_draft",
 		"category": "Flow Builder",
 		"parameters": [
 			_p("flow_id", required=True, description="Draft flow id from create_flow_draft (confirm=true) or list_flows; NOT the flow name"),
-			_p("ops", type="array", required=True, description="List of operations"),
+			_p("ops", type="array", description="List of operations (omit when only 'trigger' is given)"),
+			_p("trigger", type="object", description="Change what starts the flow in place: {kind: schedule|webhook|doc-event|app|gateway|whatsapp|telegram, config?: {...}}; same as a leading set_trigger op"),
 			_p("confirm", type="boolean", description=CONFIRM_PARAM),
 		],
 	},
