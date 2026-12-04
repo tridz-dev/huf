@@ -290,9 +290,9 @@ doc_events = {
         "on_update": "huf.ai.automation.hooks.clear_doc_event_automation_cache",
         "on_trash": "huf.ai.automation.hooks.clear_doc_event_automation_cache",
     },
-    "AI Provider": {"on_update": ["huf.ai.app_seeding.hub_orchestrator.on_ai_provider_update", DECISION_CHAIN_CACHE_INVALIDATOR], "on_trash": DECISION_CHAIN_CACHE_INVALIDATOR},
-    "AI Model": {"on_update": DECISION_CHAIN_CACHE_INVALIDATOR, "on_trash": DECISION_CHAIN_CACHE_INVALIDATOR},
-    "Decision Deployment": {"on_update": DECISION_CHAIN_CACHE_INVALIDATOR, "on_trash": DECISION_CHAIN_CACHE_INVALIDATOR},
+    "AI Provider": {"on_update": ["huf.ai.app_seeding.hub_orchestrator.on_ai_provider_update", "huf.ai.decision.ops.deployment_loader.invalidate_deployment_chain_cache"], "on_trash": "huf.ai.decision.ops.deployment_loader.invalidate_deployment_chain_cache"},
+    "AI Model": {"on_update": "huf.ai.decision.ops.deployment_loader.invalidate_deployment_chain_cache", "on_trash": "huf.ai.decision.ops.deployment_loader.invalidate_deployment_chain_cache"},
+    "Decision Deployment": {"on_update": "huf.ai.decision.ops.deployment_loader.invalidate_deployment_chain_cache", "on_trash": "huf.ai.decision.ops.deployment_loader.invalidate_deployment_chain_cache"},
     "Knowledge Source": {
         "after_insert": "huf.ai.knowledge.hooks.on_knowledge_source_created",
         "on_update": "huf.ai.knowledge.hooks.on_knowledge_source_updated",
