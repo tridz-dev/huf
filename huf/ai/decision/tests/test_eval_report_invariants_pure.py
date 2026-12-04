@@ -110,13 +110,14 @@ class InvariantTests(unittest.TestCase):
 
 class RecomputeTests(unittest.TestCase):
 	def test_recompute_rebuilds_old_aggregates_from_stored_results(self):
-		from huf.ai.decision.evaluation import runner
+		from huf.ai.decision.evaluation import recompute, runner
 
 		stored = []
 		for item in _urgent_undecided_run():
 			stored.append(SimpleNamespace(
 				case_idx=item["case_idx"], deployment="d", outcome="answered", correct=item["correct"],
 				per_question_json=json.dumps(item["per_question"]), latency_ms=5, cost=0,
+				decision_call=None, error_code=None, score=0,
 			))
 		old = {"by_deployment": {"d": {"n_cases": 12, "n_answered": 12, "n_abstained": 0, "n_errored": 0}}}
 		doc = SimpleNamespace(
@@ -127,18 +128,23 @@ class RecomputeTests(unittest.TestCase):
 			mock.patch.object(runner.frappe, "get_doc", return_value=doc),
 			mock.patch.object(runner.frappe, "db", mock.Mock(exists=mock.Mock(return_value=False))),
 			mock.patch.object(runner.datasets, "questions_for_policy", return_value=QUESTIONS),
+			mock.patch.object(recompute, "_stored_answers", side_effect=lambda call: {
+				"queue": {"value": "a", "confidence": 0.9}, "urgent": {"value": 0.5, "confidence": None},
+			}),
 			mock.patch("huf.ai.decision.api.common.require_capability") as capability,
 		):
+			for row in stored:
+				row.decision_call = "DC-1"
 			out = runner.recompute_eval_run_metrics("EVR-1")
 		capability.assert_called_once_with("decision.author")
 		saved = json.loads(doc.metrics_json)
 		self.assertEqual(saved["metrics_version"], m.METRICS_VERSION)
-		self.assertEqual(saved["by_deployment"]["d"]["n_abstained"], 11)
+		self.assertEqual(saved["by_deployment"]["d"]["n_abstained"], 12)
 		self.assertEqual(out["metrics"], saved)
 		doc.save.assert_called_once()
 
 	def test_recompute_refuses_a_run_still_going(self):
-		from huf.ai.decision.evaluation import runner
+		from huf.ai.decision.evaluation import recompute, runner
 
 		doc = SimpleNamespace(name="EVR-2", status="Running")
 		with (
