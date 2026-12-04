@@ -50,6 +50,7 @@ def _try_start(runs: _Runs, user: str, sites_path: str, site: str, hold: float =
 	bound = bool(getattr(frappe.local, "site", None))
 	if not bound:
 		frappe.init(site=site, sites_path=sites_path)
+		frappe.connect()  # a first call after a cache miss recounts from Agent Run rows
 	try:
 		try:
 			token = limits.reserve_agent_run(user)
