@@ -184,6 +184,18 @@ def _leaf(field: str | None) -> str:
 	return parts[-1].split("[")[0] if parts else ""
 
 
+_ALLOWED_RE = re.compile(r"is not one of \[(.*)\]\s*$", re.S)
+
+
+def _allowed_values(message: str) -> str:
+	"""`` Allowed values: a, b.`` from a jsonschema enum message, or "" when the list cannot be read."""
+	m = _ALLOWED_RE.search(message or "")
+	if not m:
+		return ""
+	values = [v.strip().strip("'\"") for v in m.group(1).split(",") if v.strip()]
+	return f" Allowed values: {', '.join(values)}." if values else ""
+
+
 def _schema_sentence(graph: dict | None, err) -> str:
 	if not err.node_id:
 		return "The flow definition is incomplete or out of date. Reload the page and try again."
@@ -201,7 +213,7 @@ def _schema_sentence(graph: dict | None, err) -> str:
 	field = _label(_leaf(err.field)) if err.field else ""
 	about = f" ({field})" if field else ""
 	if _ENUM_RE.search(msg):
-		return f"{who}: choose a valid option{about}."
+		return f"{who}: choose a valid option{about}.{_allowed_values(msg)}"
 	if _SHORT_RE.search(msg):
 		return f"{who}: {field or 'a field'} cannot be empty."
 	if _TYPE_RE.search(msg):
