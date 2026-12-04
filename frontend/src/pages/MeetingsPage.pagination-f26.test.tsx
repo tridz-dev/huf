@@ -26,6 +26,7 @@ vi.mock('@/hooks/useMeetingsOverviewSocket', () => ({
   useMeetingsOverviewSocket: () => ({ overview: new Map(), version: 0 }),
 }));
 
+import { MeetingStartProvider } from '@/components/meetings/MeetingStartProvider';
 import MeetingsPage from './MeetingsPage';
 
 const firstMeeting = {
@@ -45,7 +46,7 @@ function renderMeetingsRoute() {
   return render(
     <MemoryRouter initialEntries={['/meetings']}>
       <Routes>
-        <Route path="/meetings" element={<MeetingsPage />} />
+        <Route path="/meetings" element={<MeetingStartProvider><MeetingsPage /></MeetingStartProvider>} />
       </Routes>
     </MemoryRouter>,
   );
