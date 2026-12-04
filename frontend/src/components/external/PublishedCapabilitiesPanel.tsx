@@ -13,7 +13,7 @@ import { ResourceBoundary } from '@/components/ui/resource-state';
 import { useResource } from '@/hooks/useResource';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import {
-  deleteCapability, getCapability, listCapabilities, setCapabilityEnabled,
+  deleteCapability, getCapability, invalidateCapabilityData, listCapabilities, setCapabilityEnabled,
   type PublishedCapability, type PublishingStatus,
 } from '@/services/external/capabilityApi';
 import { summarizeSchema } from './schemaUtils';
@@ -25,7 +25,11 @@ interface Props {
 }
 
 export function PublishedCapabilitiesPanel({ status }: Props) {
-  const resource = useResource(['mcp-capabilities', 'list'], listCapabilities, { staleWhileRevalidate: false });
+  const resource = useResource(['mcp-capabilities', 'list'], listCapabilities, { staleWhileRevalidate: false, ttlMs: 0 });
+  const refresh = () => {
+    invalidateCapabilityData();
+    return resource.refetch().catch(() => undefined);
+  };
   const [publishOpen, setPublishOpen] = useState(false);
   const [clientsFor, setClientsFor] = useState<PublishedCapability | null>(null);
   const [toDelete, setToDelete] = useState<PublishedCapability | null>(null);
@@ -36,7 +40,7 @@ export function PublishedCapabilitiesPanel({ status }: Props) {
     try {
       await work();
       if (ok) toast.success(ok);
-      await resource.refetch().catch(() => undefined);
+      await refresh();
     } catch (e) {
       toast.error(getFrappeErrorMessage(e));
     } finally {
@@ -128,12 +132,12 @@ export function PublishedCapabilitiesPanel({ status }: Props) {
       <PublishCapabilityDialog
         open={publishOpen}
         onOpenChange={setPublishOpen}
-        onPublished={() => void resource.refetch().catch(() => undefined)}
+        onPublished={() => void refresh()}
       />
       <CapabilityClientsDialog
         capability={clientsFor}
         onOpenChange={(open) => !open && setClientsFor(null)}
-        onSaved={() => void resource.refetch().catch(() => undefined)}
+        onSaved={() => void refresh()}
       />
       <AlertDialog open={!!toDelete} onOpenChange={(open) => !open && setToDelete(null)}>
         <AlertDialogContent>

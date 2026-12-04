@@ -3,6 +3,7 @@ import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ResourceBoundary } from '@/components/ui/resource-state';
 import { useResource } from '@/hooks/useResource';
+import { useVisiblePolling } from './useVisiblePolling';
 import { listCapabilityRequests, type RequestState } from '@/services/external/capabilityApi';
 import { formatTimeAgo } from '@/utils/time';
 import type { BadgeVariant } from '@/utils/status';
@@ -13,7 +14,8 @@ const STATE_VARIANT: Record<RequestState, BadgeVariant> = {
 
 /** Recent approval requests. Calls that needed no approval are not recorded in a table. */
 export function CapabilityAuditPanel({ scope }: { scope?: 'all' | 'own' }) {
-  const resource = useResource(['mcp-capabilities', 'recent'], () => listCapabilityRequests({ limit: 100 }), { staleWhileRevalidate: false });
+  const resource = useResource(['mcp-capabilities', 'recent'], () => listCapabilityRequests({ limit: 100 }), { staleWhileRevalidate: false, ttlMs: 0 });
+  useVisiblePolling(() => resource.refetch());
   return (
     <div className="space-y-4">
       <Alert data-testid="audit-limits-note">

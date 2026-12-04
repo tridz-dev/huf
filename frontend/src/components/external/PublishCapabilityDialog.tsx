@@ -88,14 +88,14 @@ export function PublishCapabilityDialog({ open, onOpenChange, onPublished }: Pro
 
   return (
     <Dialog open={open} onOpenChange={(next) => !saving && onOpenChange(next)}>
-      <DialogContent className="sm:max-w-[640px] max-h-[85vh] overflow-y-auto">
+      <DialogContent className="flex flex-col gap-4 overflow-hidden sm:max-w-[640px]" data-testid="publish-dialog">
         <DialogHeader>
           <DialogTitle>Publish a capability</DialogTitle>
           <DialogDescription>
             Expose an existing procedure, flow, agent or knowledge source to external MCP clients. It stays off until you enable it.
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-4">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1" data-testid="publish-dialog-body">
           <Field label="What to publish" id="cap-kind">
             {() => (
               <RadioGroup
@@ -164,7 +164,7 @@ export function PublishCapabilityDialog({ open, onOpenChange, onPublished }: Pro
           </Field>
           {serverError && <p role="alert" className="text-sm text-destructive">{serverError}</p>}
         </div>
-        <DialogFooter>
+        <DialogFooter className="shrink-0 border-t pt-4" data-testid="publish-dialog-footer">
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>Cancel</Button>
           <Button onClick={submit} disabled={saving}>{saving ? 'Publishing...' : 'Publish'}</Button>
         </DialogFooter>
