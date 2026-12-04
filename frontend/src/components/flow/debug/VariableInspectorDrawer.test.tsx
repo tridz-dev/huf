@@ -12,6 +12,8 @@ const api = vi.hoisted(() => ({
   rewindRun: vi.fn(),
 }));
 vi.mock('@/services/trace/flowDebugApi', () => api);
+const labels = vi.hoisted(() => ({ getFlowStepLabels: vi.fn() }));
+vi.mock('@/services/flowApi', () => labels);
 
 const STEP = { seq: 1, node_id: 'n1', bytes: 10, truncated: false };
 
@@ -24,6 +26,8 @@ beforeEach(() => {
   api.getDebugSteps.mockResolvedValue([STEP]);
   api.getBreakpoints.mockResolvedValue([]);
   api.getDebugSnapshot.mockResolvedValue({ ...STEP, variables: { input: { a: 1 } } });
+  labels.getFlowStepLabels.mockReset();
+  labels.getFlowStepLabels.mockImplementation(async (items: unknown[]) => items.map(() => null));
 });
 afterEach(cleanup);
 
@@ -39,6 +43,29 @@ describe('VariableInspectorDrawer', () => {
     fireEvent.click(await screen.findByTestId('inspector-step-1'));
     await waitFor(() => expect(screen.getByTestId('inspector-variables').textContent).toContain('"a": 1'));
     expect(api.getDebugSnapshot).toHaveBeenCalledWith('run-1', 'n1', 1);
+  });
+
+  it('lists the steps of a router run by title, with the node id as a hint', async () => {
+    // Real payload shape: get_debug_steps returns one row per executed node, ids as stored in the flow.
+    const steps = [
+      { seq: 1, node_id: 't', bytes: 90, truncated: false },
+      { seq: 2, node_id: 'r', bytes: 120, truncated: false },
+      { seq: 3, node_id: 'billing', bytes: 150, truncated: false },
+    ];
+    api.getDebugSteps.mockResolvedValue(steps);
+    labels.getFlowStepLabels.mockResolvedValue(['Flow: QA router > Webhook trigger', 'Flow: QA router > Let AI choose', null]);
+    show();
+    const first = await screen.findByTestId('inspector-step-1');
+    await waitFor(() => expect(first.textContent).toContain('Webhook trigger'));
+    expect(first.textContent).toContain('t');
+    expect(screen.getByTestId('inspector-step-2').textContent).toContain('Let AI choose');
+    expect(screen.getByTestId('inspector-step-3').textContent).toBe('billing');
+  });
+
+  it('treats a non-list steps reply as no steps', async () => {
+    api.getDebugSteps.mockResolvedValue('t r billing');
+    show();
+    expect(await screen.findByTestId('inspector-no-steps')).toBeTruthy();
   });
 
   it('shows the permission error instead of crashing', async () => {

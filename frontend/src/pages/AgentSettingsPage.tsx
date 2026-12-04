@@ -11,6 +11,8 @@ import { loadCodeFlowStatus, refreshCodeFlowStatus, useCodeFlowStatus } from '@/
 import { getAgentSettings, updateAgentSettings } from '@/services/agentSettingsApi';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import { jsonFromRows, problemWithRows, rowsFromStored, type SkillSourceRow } from '@/lib/skills/skillSources';
+import { usePermissions } from '@/contexts/PermissionsContext';
+import { DecisionRuntimeSettingsCard } from '@/components/decision/DecisionRuntimeSettingsCard';
 import { PageFrame } from '@/layouts/PageFrame';
 
 /** Code and skills: whether flows may run code, and where skills can be imported from. Only a system administrator can change either. */
@@ -20,6 +22,7 @@ export function AgentSettingsPage() {
   const [rows, setRows] = useState<SkillSourceRow[]>(() => rowsFromStored(null));
   const [savedJson, setSavedJson] = useState(() => jsonFromRows(rowsFromStored(null)));
   const { status: codeStatus } = useCodeFlowStatus();
+  const { hasCapability } = usePermissions();
   const [togglingCode, setTogglingCode] = useState(false);
 
   useEffect(() => {
@@ -146,6 +149,8 @@ export function AgentSettingsPage() {
       ) : (
         <SkillSourcesReadOnly />
       )}
+
+      {hasCapability('decision.admin') && <DecisionRuntimeSettingsCard />}
     </PageFrame>
   );
 }

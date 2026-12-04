@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight, MessageSquare, Mic } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { ChatListItem } from '@/services/chatApi';
+import { getConversation, hostFromConversation, type ChatListItem } from '@/services/chatApi';
 import { useLocalStorageBoolean } from '@/hooks/useLocalStorageBoolean';
 import { Skeleton } from '../../ui/skeleton';
 import { useChatList } from '../useChatList';
@@ -195,6 +195,48 @@ export function ChatRailHistory({
     }
   }, [addItem, onAddItemReady]);
 
+
+  // The list only asks for chat/voice channels, so a conversation opened by link or created by an
+  // API/agent run (no channel) would be open yet missing from Recents. Add the open conversation
+  // once the list has loaded, if it belongs in this rail's scope.
+  const checkedSelectedRef = useRef<string | null>(null);
+  const selectedIdRef = useRef(selectedChatId);
+  selectedIdRef.current = selectedChatId;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!selectedChatId || initialLoading || error) return;
+    if (chats.some((chat) => chat.id === selectedChatId) || pinnedChats.some((chat) => chat.id === selectedChatId)) {
+      checkedSelectedRef.current = null; // listed: look again if a refresh later drops it
+      return;
+    }
+    if (checkedSelectedRef.current === selectedChatId) return;
+    checkedSelectedRef.current = selectedChatId;
+    void getConversation(selectedChatId)
+      .then((doc) => {
+        // Not cancelled on dependency changes: the list re-renders while this is in flight and a
+        // cancelled lookup is never retried (the ref guard above). Only a changed selection or an
+        // unmount discards the result.
+        if (!mountedRef.current || selectedIdRef.current !== selectedChatId || !doc) return;
+        if (project && doc.project !== project) return;
+        if (agent && doc.agent !== agent) return;
+        addItem({
+          id: selectedChatId,
+          title: doc.title || UNTITLED_CONVERSATION_TITLE,
+          agent: doc.agent || '',
+          timestamp: doc.last_activity || doc.modified || undefined,
+          project: doc.project || undefined,
+          host: hostFromConversation(doc),
+          isVoice: doc.channel === 'elevenlabs_voice' || doc.channel === 'realtime_voice',
+        });
+      })
+      .catch(() => undefined);
+  }, [selectedChatId, initialLoading, error, chats, pinnedChats, project, agent, addItem]);
 
   // §19 collapse-state-persistence: Pinned/Recents each persist their
   // expand/collapse choice separately for the global vs. project-scoped

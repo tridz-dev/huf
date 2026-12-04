@@ -106,14 +106,14 @@ export function SwitchForm({ nodeId, cfg, patch, Err, title }: ActionFormProps) 
         </div>
         {decision ? (
           <>
-            <div>
+            {typeof decision.policy === 'string' && decision.policy !== '' ? null : <div>
               <Label htmlFor="flow-switch-instructions" size="sm">How to choose</Label>
               <Textarea id="flow-switch-instructions" data-testid="flow-switch-instructions" disabled={!canManage} rows={3}
                 placeholder="For example: pick the team that should answer this message."
                 value={typeof decision.instructions === 'string' ? decision.instructions : ''}
                 onChange={(e) => setDecision({ instructions: e.target.value === '' ? undefined : e.target.value })} />
               <Err field="decision" />
-            </div>
+            </div>}
             <div>
               <Label htmlFor="flow-switch-confidence" size="sm">Lowest confidence to accept (0 to 1)</Label>
               <Input id="flow-switch-confidence" data-testid="flow-switch-confidence" type="number" min={0} max={1} step={0.05} disabled={!canManage}
