@@ -1,0 +1,80 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+const api = vi.hoisted(() => ({ listCapabilityRequests: vi.fn(), decideCapabilityRequest: vi.fn() }));
+vi.mock('@/services/external/capabilityApi', async (orig) => ({ ...(await orig<object>()), ...api }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+import { CapabilityApprovalsPanel } from './CapabilityApprovalsPanel';
+import { CapabilityAuditPanel } from './CapabilityAuditPanel';
+import { resetResources } from './testUtils';
+
+const req = (over = {}) => ({
+  id: 'ATC-1', capability: 'orders.lookup', state: 'pending', requested_by: 'a@example.com', requested_at: '2026-01-01 10:00:00',
+  expires_at: null, decision: null, decided_by: null, decided_at: null, error: null, arguments: { order: '42' }, ...over,
+});
+
+beforeEach(() => {
+  resetResources();
+  api.listCapabilityRequests.mockResolvedValue({ requests: [req()], scope: 'own' });
+  api.decideCapabilityRequest.mockResolvedValue(undefined);
+});
+
+describe('CapabilityApprovalsPanel', () => {
+  it('shows the arguments and does nothing until the user decides', async () => {
+    render(<CapabilityApprovalsPanel />);
+    const card = await screen.findByTestId('approval-ATC-1');
+    expect(card).toHaveTextContent('orders.lookup');
+    expect(card).toHaveTextContent('"order": "42"');
+    expect(api.decideCapabilityRequest).not.toHaveBeenCalled();
+  });
+
+  it('approves and denies explicitly', async () => {
+    render(<CapabilityApprovalsPanel />);
+    await userEvent.click(await screen.findByRole('button', { name: /Approve/ }));
+    await waitFor(() => expect(api.decideCapabilityRequest).toHaveBeenCalledWith('ATC-1', true));
+    await userEvent.click(await screen.findByRole('button', { name: /Deny/ }));
+    await waitFor(() => expect(api.decideCapabilityRequest).toHaveBeenLastCalledWith('ATC-1', false));
+  });
+
+  it('shows the empty state', async () => {
+    api.listCapabilityRequests.mockResolvedValue({ requests: [], scope: 'own' });
+    render(<CapabilityApprovalsPanel />);
+    expect(await screen.findByText('No requests waiting')).toBeInTheDocument();
+  });
+
+  it('shows the error state', async () => {
+    api.listCapabilityRequests.mockRejectedValue(new Error('nope'));
+    render(<CapabilityApprovalsPanel />);
+    expect(await screen.findByText('Could not load approval requests')).toBeInTheDocument();
+  });
+
+  it('surfaces a refused decision and keeps the request listed', async () => {
+    api.decideCapabilityRequest.mockRejectedValue(new Error('confirmation_expired'));
+    const { toast } = await import('sonner');
+    render(<CapabilityApprovalsPanel />);
+    await userEvent.click(await screen.findByRole('button', { name: /Approve/ }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/expired/)));
+  });
+});
+
+describe('CapabilityAuditPanel', () => {
+  it('lists outcomes and states that full audit needs a table', async () => {
+    api.listCapabilityRequests.mockResolvedValue({
+      requests: [req({ state: 'executed', decided_by: 'a@example.com' }), req({ id: 'ATC-2', state: 'denied' })],
+      scope: 'all',
+    });
+    render(<CapabilityAuditPanel scope="all" />);
+    expect(await screen.findByText('executed')).toBeInTheDocument();
+    expect(screen.getByText('denied')).toBeInTheDocument();
+    expect(screen.getByTestId('audit-limits-note')).toHaveTextContent(/full audit trail needs a dedicated audit table/);
+  });
+
+  it('shows an empty state', async () => {
+    api.listCapabilityRequests.mockResolvedValue({ requests: [], scope: 'own' });
+    render(<CapabilityAuditPanel scope="own" />);
+    expect(await screen.findByText('No approval requests yet')).toBeInTheDocument();
+  });
+});

@@ -39,6 +39,7 @@ export const doctype = {
   "Agent Procedure Binding": "Agent Procedure Binding",
   "Agent Tool Call": "Agent Tool Call",
   "Knowledge Source": "Knowledge Source",
+  "MCP Published Capability": "MCP Published Capability",
   "Knowledge Input": "Knowledge Input",
   "Memory Policy": "Memory Policy",
   "Network Access Policy": "Network Access Policy",
