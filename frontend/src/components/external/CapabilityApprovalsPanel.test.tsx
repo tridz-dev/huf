@@ -103,3 +103,20 @@ describe('CapabilityAuditPanel', () => {
     }
   });
 });
+
+describe('CapabilityApprovalsPanel realtime', () => {
+  it('refetches when the approval event arrives', async () => {
+    const handlers = new Map<string, () => void>();
+    const socket = { on: (n: string, h: () => void) => handlers.set(n, h), off: (n: string) => handlers.delete(n) };
+    const ctx = await import('@/contexts/SocketContext');
+    const spy = vi.spyOn(ctx, 'useSocket').mockReturnValue(socket as never);
+    render(<CapabilityApprovalsPanel />);
+    await screen.findByTestId('approval-ATC-1');
+    const calls = api.listCapabilityRequests.mock.calls.length;
+    api.listCapabilityRequests.mockResolvedValue({ requests: [req(), req({ id: 'ATC-2' })], scope: 'own' });
+    await act(async () => { handlers.get('huf:approval-requested')?.(); });
+    expect(await screen.findByTestId('approval-ATC-2')).toBeInTheDocument();
+    expect(api.listCapabilityRequests.mock.calls.length).toBeGreaterThan(calls);
+    spy.mockRestore();
+  });
+});

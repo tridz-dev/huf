@@ -4,6 +4,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { ResourceBoundary } from '@/components/ui/resource-state';
 import { useResource } from '@/hooks/useResource';
 import { useVisiblePolling } from './useVisiblePolling';
+import { useApprovalRealtime } from './useApprovalRealtime';
 import { listCapabilityRequests, type RequestState } from '@/services/external/capabilityApi';
 import { formatTimeAgo } from '@/utils/time';
 import type { BadgeVariant } from '@/utils/status';
@@ -16,6 +17,7 @@ const STATE_VARIANT: Record<RequestState, BadgeVariant> = {
 export function CapabilityAuditPanel({ scope }: { scope?: 'all' | 'own' }) {
   const resource = useResource(['mcp-capabilities', 'recent'], () => listCapabilityRequests({ limit: 100 }), { staleWhileRevalidate: false, ttlMs: 0 });
   useVisiblePolling(() => resource.refetch());
+  useApprovalRealtime(() => resource.refetch());
   return (
     <div className="space-y-4">
       <Alert data-testid="audit-limits-note">
