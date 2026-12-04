@@ -10,6 +10,7 @@ from unittest import mock
 import frappe
 
 from huf.api.v1.errors import RateLimitError
+from huf.api.v1.responses import take_response_headers
 from huf.api.v1.context import AuthMode, RequestContext
 from huf.api.v1.endpoints import decisions as rest
 from huf.api.v1.endpoints import decisions_compat as compat
@@ -113,6 +114,7 @@ class TestRunRequest(unittest.TestCase):
 
 class TestIdempotency(unittest.TestCase):
 	def setUp(self):
+		take_response_headers()
 		self.cache = FakeCache()
 		self.lock = mock.MagicMock()
 		patches = [
@@ -130,8 +132,9 @@ class TestIdempotency(unittest.TestCase):
 		first = rest._with_idempotency(ctx([]), "k1", {"policy": "p"}, fn)
 		replay = rest._with_idempotency(ctx([]), "k1", {"policy": "p"}, fn)
 		self.assertEqual(len(calls), 1)
-		self.assertTrue(replay["idempotent_replay"])
-		self.assertEqual(replay["decision_call"], first["decision_call"])
+		self.assertNotIn("idempotent_replay", replay)
+		self.assertEqual(replay, first)
+		self.assertEqual(take_response_headers(), {"Idempotent-Replayed": "true"})
 		with self.assertRaises(rest.IdempotencyConflictError) as err:
 			rest._with_idempotency(ctx([]), "k1", {"policy": "other"}, fn)
 		self.assertEqual((err.exception.status_code, err.exception.code), (409, "idempotency_conflict"))
@@ -145,13 +148,17 @@ class TestIdempotency(unittest.TestCase):
 
 	def test_evicted_cache_with_other_body_is_409_not_stub(self):
 		prior = {"name": "DC-1", "status": "success", "request_hash": rest._body_hash({"policy": "p"})}
-		with mock.patch.object(rest.run_api, "find_call_for_key", return_value=prior):
+		rebuilt = {"status": "success", "decision_call": "DC-1", "fallback_action": None, "response": {"answers": {}}}
+		with mock.patch.object(rest.run_api, "find_call_for_key", return_value=prior), \
+			mock.patch.object(rest.run_api, "rebuild_response", return_value=rebuilt):
 			with self.assertRaises(rest.IdempotencyConflictError) as err:
 				rest._with_idempotency(ctx([]), "k", {"policy": "other"}, lambda: {})
 			self.assertEqual((err.exception.status_code, err.exception.code), (409, "idempotency_conflict"))
+			take_response_headers()
 			same = rest._with_idempotency(ctx([]), "k", {"policy": "p"}, lambda: self.fail("must not rerun"))
-		self.assertEqual(same["decision_call"], "DC-1")
-		self.assertTrue(same["idempotent_replay"])
+		self.assertEqual(same, rebuilt)
+		self.assertNotIn("idempotent_replay", same)
+		self.assertEqual(take_response_headers(), {"Idempotent-Replayed": "true"})
 
 	def test_evicted_cache_legacy_row_without_hash_is_409(self):
 		prior = {"name": "DC-1", "status": "success", "request_hash": None}
@@ -168,6 +175,13 @@ class TestIdempotency(unittest.TestCase):
 		replay = rest._with_idempotency(plain_key, "k", {}, fn)
 		self.assertEqual(len(calls), 2)
 		self.assertNotIn("idempotent_replay", replay)
+		# Another credential of the same user is an independent namespace: no replay header, no 409,
+		# even with a different body.
+		self.assertEqual(take_response_headers(), {})
+		third = RequestContext(user="u@x", auth_mode=AuthMode.API_KEY, credential_scopes=[], credential_id="K-THIRD")
+		rest._with_idempotency(third, "k", {"other": 1}, fn)
+		self.assertEqual(len(calls), 3)
+		self.assertEqual(take_response_headers(), {})
 
 	def test_lookup_uses_credential_and_stamps_hash(self):
 		with mock.patch.object(rest.run_api, "find_call_for_key", return_value=None) as find, \

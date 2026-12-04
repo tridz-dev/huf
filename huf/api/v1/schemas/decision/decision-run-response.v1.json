@@ -149,9 +149,6 @@
       },
       "additionalProperties": true
     },
-    "idempotent_replay": {
-      "type": "boolean"
-    },
     "metadata": {
       "type": "object",
       "additionalProperties": true
