@@ -83,7 +83,7 @@ class TestPermissionsAPISelfTargetingAndCapabilities(IntegrationTestCase):
 		(`_make_huf_role`) — the built-in roles don't give us a caller who
 		holds users.manage/users.invite while still lacking some of Huf
 		Admin's capabilities (Huf Manager, in the real seed data, has
-		neither users.manage nor users.invite at all: `_require()` would
+		neither users.manage nor users.invite at all: `require_capability()` would
 		throw before the capability-mismatch/self-targeting checks under
 		test ever run), so tests that need "has users.manage but not every
 		capability" build a bespoke role instead of assuming one exists.
