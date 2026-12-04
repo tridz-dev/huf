@@ -39,7 +39,7 @@ class TestPlaybookAndWiring(IntegrationTestCase):
 	def test_seed_has_playbook_and_keeps_publish_carve_out(self):
 		text = _seed_instructions()
 		block, version = hub._playbook_block(text)
-		self.assertEqual(version, 3)
+		self.assertEqual(version, 4)
 		for step in ("DISCOVER", "FORK or DRAFT", "PATCH", "VALIDATE", "DRY-RUN", "DIFF AND APPROVAL"):
 			self.assertIn(step, block)
 		for tool in TOOLS:
@@ -54,7 +54,7 @@ class TestPlaybookAndWiring(IntegrationTestCase):
 		current = "Custom admin rules. HUB DELEGATE v1\nKeep me."
 		merged = hub._merge_playbook(current, _seed_instructions())
 		self.assertTrue(merged.startswith(current))
-		self.assertEqual(hub._playbook_block(merged)[1], 3)
+		self.assertEqual(hub._playbook_block(merged)[1], 4)
 
 	def test_merge_idempotent_and_upgrades_old_block_only(self):
 		seeded = _seed_instructions()
@@ -65,13 +65,13 @@ class TestPlaybookAndWiring(IntegrationTestCase):
 		self.assertTrue(merged.startswith("Admin HUB DELEGATE v1\n"))
 		self.assertTrue(merged.endswith("\nTail text"))
 		self.assertNotIn("v0]", merged)
-		self.assertEqual(hub._playbook_block(merged)[1], 3)
+		self.assertEqual(hub._playbook_block(merged)[1], 4)
 
 	def test_merge_upgrades_a_v1_playbook(self):
 		seeded = _seed_instructions()
 		old = "Admin HUB DELEGATE v1\n[FLOW BUILDER PLAYBOOK v1]\nold\n[/FLOW BUILDER PLAYBOOK v1]\nTail"
 		merged = hub._merge_playbook(old, seeded)
-		self.assertEqual(hub._playbook_block(merged)[1], 3)
+		self.assertEqual(hub._playbook_block(merged)[1], 4)
 		self.assertTrue(merged.endswith("\nTail"))
 
 	def test_merge_noop_when_seed_has_no_block(self):
@@ -87,7 +87,7 @@ class TestPlaybookAndWiring(IntegrationTestCase):
 			self.assertTrue(hub.ensure_hub_orchestrator_instructions())
 		stored = set_value.call_args[0][3]
 		self.assertTrue(stored.startswith(current))
-		self.assertIn("FLOW BUILDER PLAYBOOK v3", stored)
+		self.assertIn("FLOW BUILDER PLAYBOOK v4", stored)
 
 	def test_ensure_leaves_up_to_date_instructions(self):
 		with (

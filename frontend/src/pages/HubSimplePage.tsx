@@ -18,6 +18,8 @@ import { getHubReadiness, HubReadiness } from '@/services/hubApi';
 import type { ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
 import { getRunToolResults, getStreamingToolResults } from '@/components/hub/runToolResults';
 import { describeSendFailure, finishHubTurn, hubMessagesFromRows, type HubMessage } from '@/components/hub/hubTurn';
+import { mergeToolResults } from '@/components/hub/hubLive';
+import { useHubLiveToolResults } from '@/components/hub/useHubLiveToolResults';
 import { getConversationMessages } from '@/services/chatApi';
 import { sendMessage, streamingAvailable } from '@/services/streamChatApi';
 import {
@@ -99,6 +101,7 @@ export default function HubSimplePage() {
   const [confirmations, setConfirmations] = useState<Record<string, ToolConfirmation>>({});
   const [conversationId, setConversationId] = useState<string | undefined>(undefined);
   const [isStreaming, setIsStreaming] = useState(false);
+  const live = useHubLiveToolResults(conversationId, streamingKey, setMessages);
   const [scenery, setScenery] = useState(false);
   const [sceneryOpacity, setSceneryOpacity] = useState(100);
 
@@ -147,9 +150,7 @@ export default function HubSimplePage() {
       const key = streamingKey.current;
       const toolResults = key ? await getStreamingToolResults(seenRun.current).catch(() => []) : [];
       if (stopped || !toolResults.length) return;
-      setMessages(prev => prev.map((m) => (
-        m._key === key && (m.toolResults?.length ?? 0) !== toolResults.length ? { ...m, toolResults } : m
-      )));
+      setMessages(prev => prev.map((m) => (m._key === key ? { ...m, toolResults: mergeToolResults(m.toolResults, toolResults) } : m)));
     };
     const timer = setInterval(poll, 2000);
     return () => { stopped = true; clearInterval(timer); };
@@ -169,6 +170,7 @@ export default function HubSimplePage() {
     setMessages(prev => [...prev, { role: 'assistant', content: '', _key: assistantKey }]);
     streamingKey.current = assistantKey;
     seenRun.current = { runId: null };
+    live.startTurn();
     setIsStreaming(true);
 
     const updateAssistantContent = (content: string) => {
@@ -181,7 +183,7 @@ export default function HubSimplePage() {
       const useStream = streamingAvailable;
       const result = await sendMessage(
         { agent: 'Hub Orchestrator', message: msg, conversationId },
-        { useStreaming: useStream, onDelta: useStream ? updateAssistantContent : undefined }
+        { useStreaming: useStream, onDelta: useStream ? updateAssistantContent : undefined, onRunStarted: (info) => { seenRun.current.runId = info.runId ?? seenRun.current.runId; live.onRunStarted(info); } }
       );
       const message = result.message as {
         response?: string;
@@ -194,14 +196,16 @@ export default function HubSimplePage() {
         message.run?.conversation_id ?? message.conversation_id ?? '';
       if (!useStream) updateAssistantContent(responseText);
       setConversationId(newConvId || undefined);
+      // The run id the stream announced is the fallback when the final frame does not repeat it.
       const runId = (message as { agent_run_id?: string; run?: { agent_run_id?: string } }).run?.agent_run_id
-        ?? (message as { agent_run_id?: string }).agent_run_id;
+        ?? (message as { agent_run_id?: string }).agent_run_id
+        ?? (seenRun.current.runId || undefined);
       // Flow-builder results (diff, validation, approval) arrive as saved tool results, not in the reply text.
       // The typing indicator ends first so the extra fetch cannot keep it on screen.
       await finishHubTurn(runId, {
         endStreaming: () => setIsStreaming(false),
         loadToolResults: getRunToolResults,
-        showToolResults: (toolResults) => setMessages(prev => prev.map((m) => (m._key === assistantKey ? { ...m, toolResults } : m))),
+        showToolResults: (toolResults) => setMessages(prev => prev.map((m) => (m._key === assistantKey ? { ...m, toolResults: mergeToolResults(m.toolResults, toolResults) } : m))),
       });
     } catch (error) {
       updateAssistantContent(describeSendFailure(error, readiness));
