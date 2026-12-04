@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import re
 
+from huf.ai.graph.validation.format_hints import format_hint
+
 NODE_TYPE_LABELS: dict[str, str] = {
 	"trigger.webhook": "Webhook Trigger",
 	"trigger.schedule": "Schedule Trigger",
@@ -217,7 +219,7 @@ def _schema_sentence(graph: dict | None, err) -> str:
 	if _SHORT_RE.search(msg):
 		return f"{who}: {field or 'a field'} cannot be empty."
 	if _TYPE_RE.search(msg):
-		return f"{who}: the value{about} has the wrong format."
+		return f"{who}: the value{about} has the wrong format.{format_hint(_leaf(err.field), msg)}"
 	if "not valid under any of the given schemas" in msg or "is not valid under" in msg:
 		return f"{who}: its settings are incomplete or not valid{about}. Open the step and check its fields."
 	return f"{who}: a setting{about} is not valid. Open the step and check its fields."

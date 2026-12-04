@@ -15,6 +15,7 @@ import frappe
 from frappe import _
 
 from huf.ai.flow.builder import diff_fallback
+from huf.ai.tools.hub import flow_guidance as guidance
 
 TOOL_NAME = "publish_flow_draft"
 
@@ -69,7 +70,16 @@ def prepare_publish(flow_id: str) -> dict:
 	doc = _load(flow_id)
 	graph = _parse(doc.definition_json)
 	validation = build_validation_report(doc, graph, "publish")
+	copy = guidance.copy_info(doc)
+	notes = [copy.get("user_message")]
+	if guidance.webhook_secret_missing(graph):
+		notes.append(guidance.WEBHOOK_SECRET_MESSAGE)
+	if copy:
+		notes.append("Publishing this copy leaves the original running next to it; it does not replace it.")
 	return {
+		**{k: v for k, v in copy.items() if k != "user_message"},
+		"user_message": guidance.join_messages(*notes),
+		"next_step": "Show the user this validation and the changes. Only if they agree, call publish_flow_draft with the fingerprint; it asks them for approval.",
 		"flow_id": doc.name,
 		"status": doc.status,
 		"already_active": doc.status == "Active",
@@ -124,4 +134,12 @@ def publish_approved(flow_id: str, fp: str) -> dict:
 		)
 	status = api._set_flow_status(doc.name, "Active")
 	version = record_publication(doc.name, "Published from the Hub after approval")
-	return {**status, "published": True, "version_number": version["version_number"]}
+	result = {**status, "published": True, "version_number": version["version_number"]}
+	copy = guidance.copy_info(doc)
+	if copy:
+		result.update({k: v for k, v in copy.items() if k != "user_message"})
+		result["user_message"] = (
+			f"Published. This copy is now Active as its own flow. The original ({copy['original_flow_id']}) was not "
+			"changed or stopped and is still Active, so both run until you unpublish or archive the original."
+		)
+	return result

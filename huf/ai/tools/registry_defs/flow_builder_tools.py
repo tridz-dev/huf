@@ -12,6 +12,12 @@ CONFIRM_PARAM = (
 	"Pass confirm=true to actually save."
 )
 
+# Said once for every tool that saves a draft.
+AFTER_SAVE_RULE = (
+	"After a saved draft (confirm=true) ALWAYS call preview_flow_publish for that flow next and show the user "
+	"its validation and changes; the result's next_step says so. Relay user_message to the user when present."
+)
+
 # ---------------------------------------------------------------------------
 # Flow Builder read tools (T06-PR1): discovery only, no writes. Builder roles
 # only, gated by the huf_hub_flow_builder_enabled kill-switch.
@@ -145,7 +151,7 @@ FLOW_BUILDER_WRITE_TOOLS = [
 			"whatsapp, telegram). The trigger is wired to the first step that 'ops' add unless ops connect it. "
 			"'ops' are the same operations as update_flow_draft. A webhook secret is set by an administrator in the "
 			"canvas, not here. " + CONFIRM_RULE + " The saved result returns flow_id (the id update_flow_draft needs, "
-			"never the flow name) and flow_url (/huf/flows/<flow_id>; link only that, never an agent page). Never activates."
+			"never the flow name) and flow_url (/huf/flows/<flow_id>; link only that, never an agent page). Never activates. " + AFTER_SAVE_RULE
 		),
 		"function_path": "huf.ai.tools.hub.flow_builder.create_flow_draft",
 		"category": "Flow Builder",
@@ -168,7 +174,7 @@ FLOW_BUILDER_WRITE_TOOLS = [
 			"trigger such as schedule {cron}, replacing the unset one); rename {node_id, new_id}; move {node_id, x, y}. "
 			"Secrets, code steps and pre-approved tool calls cannot be set here. Active flows are refused: fork first. "
 			"Step types come only from list_flow_node_types (there is no 'log' step). flow_id is the id returned by "
-			"create_flow_draft (confirm=true) or listed by list_flows, never the flow name. " + CONFIRM_RULE
+			"create_flow_draft (confirm=true) or listed by list_flows, never the flow name. In connect ops 'trigger' means the flow's trigger step. " + CONFIRM_RULE + " " + AFTER_SAVE_RULE
 		),
 		"function_path": "huf.ai.tools.hub.flow_builder.update_flow_draft",
 		"category": "Flow Builder",
@@ -180,7 +186,12 @@ FLOW_BUILDER_WRITE_TOOLS = [
 	},
 	{
 		"tool_name": "fork_flow_to_draft",
-		"description": "Copy a flow (any status) into a new Draft with a unique name, so it can be changed safely.",
+		"description": (
+			"Copy a flow (any status) into a new unpublished Draft with a unique name, so it can be changed safely. "
+			"The original is NOT changed: an Active original stays Active and keeps running as before, and publishing "
+			"the copy later does not replace or stop it. Tell the user this (the result's user_message). Then change "
+			"the copy with update_flow_draft."
+		),
 		"function_path": "huf.ai.tools.hub.flow_builder.fork_flow_to_draft",
 		"category": "Flow Builder",
 		"parameters": [_p("flow_id", required=True, description="Flow id to copy")],
@@ -193,7 +204,8 @@ FLOW_BUILDER_PUBLISH_TOOLS = [
 		"description": (
 			"Show what publishing a flow would change: added, removed and changed steps and connections against the "
 			"live version, the publish validation report, sensitive steps and a fingerprint. Read-only. Call it "
-			"before publish_flow_draft."
+			"after every saved draft change, without being asked, and show the result to the user; "
+			"publish_flow_draft needs its fingerprint."
 		),
 		"function_path": "huf.ai.tools.hub.flow_builder.preview_flow_publish",
 		"category": "Flow Builder",
@@ -203,7 +215,9 @@ FLOW_BUILDER_PUBLISH_TOOLS = [
 		"tool_name": "publish_flow_draft",
 		"description": (
 			"Publish a Draft flow (make it Active). Needs the fingerprint from preview_flow_publish. The call is "
-			"parked until the user approves it in the chat; any change to the flow after the preview voids the approval."
+			"parked until the user approves it in the chat; any change to the flow after the preview voids the approval. "
+			"Offer it only after the user agrees to publish. Publishing a draft copy of an Active flow does not "
+			"replace or stop the original."
 		),
 		"function_path": "huf.ai.tools.hub.flow_builder.publish_flow_draft",
 		"category": "Flow Builder",

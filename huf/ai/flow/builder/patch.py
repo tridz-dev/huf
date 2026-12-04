@@ -9,7 +9,7 @@ Operations (each a dict with an ``op`` key):
 * ``add_node``           ``{type, id?, config?, label?, next?}`` (``id`` defaults to ``<type>_<n>``)
 * ``update_node_config`` ``{node_id, config}`` (shallow merge; a value of ``null`` removes the key)
 * ``remove_node``        ``{node_id}`` (every pointer to it is cleared; the entry node cannot be removed)
-* ``connect``            ``{from, to, port?}`` (``port``: ``next`` by default, ``error``, or a config field that
+* ``connect``            ``{from, to, port?}`` (``trigger`` stands for the flow's trigger step; ``port``: ``next`` by default, ``error``, or a config field that
   holds a step id, e.g. ``on_true``; a field that holds a list of step ids gets the target appended)
 * ``disconnect``         ``{from, port?, to?}``
 * ``set_trigger``        ``{node_id}`` or ``{node_ids: [...]}``: the steps that start the flow, or
@@ -115,7 +115,10 @@ def _find(graph: dict, node_id: Any, *, field: str = "node_id") -> dict:
 	for node in _nodes(graph):
 		if isinstance(node, dict) and node.get("id") == node_id:
 			return node
-	raise PatchError("NODE_NOT_FOUND", f"Step '{node_id}' does not exist.", node_id)
+	alias = trigger_ops.alias_target(_nodes(graph), _entry_list(graph), node_id)
+	if alias:
+		return alias
+	raise PatchError("NODE_NOT_FOUND", trigger_ops.not_found_message(_nodes(graph), node_id), node_id)
 
 
 def _ids(graph: dict) -> set[str]:
