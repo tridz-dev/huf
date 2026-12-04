@@ -214,7 +214,7 @@ FLOW_BUILDER_PUBLISH_TOOLS = [
 	{
 		"tool_name": "publish_flow_draft",
 		"description": (
-			"Publish a Draft flow (make it Active). Needs the fingerprint from preview_flow_publish. The call is "
+			"Publish a Draft flow (make it Active). Run preview_flow_publish first. The call is "
 			"parked until the user approves it in the chat; any change to the flow after the preview voids the approval. "
 			"Offer it only after the user agrees to publish. Publishing a draft copy of an Active flow does not "
 			"replace or stop the original."
@@ -225,7 +225,7 @@ FLOW_BUILDER_PUBLISH_TOOLS = [
 		"confirmation_summary_path": "huf.ai.tool_confirmation.flow_publish_summary",
 		"parameters": [
 			_p("flow_id", required=True, description="Draft flow id"),
-			_p("fingerprint", required=True, description="fingerprint from preview_flow_publish"),
+			_p("fingerprint", description="Optional. If given, copy it exactly from preview_flow_publish; never invent one. A wrong value is refused before any approval card is shown. When omitted, the approval is bound to the draft as it is now."),
 		],
 	},
 ]

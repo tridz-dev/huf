@@ -149,8 +149,8 @@ def preview_flow_publish(flow_id=None, **_kwargs):
 
 
 def publish_flow_draft(flow_id=None, fingerprint=None, **_kwargs):
-	"""Publish a flow (status Active). Always parked for the requesting user's approval; refused when the flow
-	changed after the preview the fingerprint came from. There is no confirm argument."""
+	"""Publish a flow (status Active). Always parked for the requesting user's approval; bound to the draft as it is when asked; a wrong
+	fingerprint is refused before any approval is requested. There is no confirm argument."""
 	from huf.ai.flow.builder import publish
 
 	_require_flow_builder()

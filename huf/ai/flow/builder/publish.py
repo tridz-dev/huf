@@ -79,7 +79,7 @@ def prepare_publish(flow_id: str) -> dict:
 	return {
 		**{k: v for k, v in copy.items() if k != "user_message"},
 		"user_message": guidance.join_messages(*notes),
-		"next_step": "Show the user this validation and the changes. Only if they agree, call publish_flow_draft with the fingerprint; it asks them for approval.",
+		"next_step": "Show the user this validation and the changes. Only if they agree, call publish_flow_draft with the flow_id (and this fingerprint, copied exactly); it asks them for approval.",
 		"flow_id": doc.name,
 		"status": doc.status,
 		"already_active": doc.status == "Active",
@@ -120,8 +120,12 @@ def publish_approved(flow_id: str, fp: str) -> dict:
 		return {"flow_id": doc.name, "status": "Active", "published": False, "noop": True}
 	graph = _parse(doc.definition_json)
 	if fingerprint(graph) != fp:
+		from huf.ai.tool_confirmation.flow_publish import changed_words
+
 		frappe.throw(
-			_("The flow changed after it was approved. Preview it again and ask for a new approval."),
+			_("The flow changed after the approval was requested, so it was NOT published. {0} Preview it again and ask for a new approval.").format(
+				changed_words(doc.name, fp, graph)
+			),
 			frappe.ValidationError,
 		)
 	publish_guard.check_can_publish(graph, None, frappe.session.user)
