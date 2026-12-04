@@ -33,6 +33,7 @@ class _Runs:
 		self.live: set[str] = set()
 		self.seq = 0
 		self.mutex = threading.Lock()
+		self.real_get_all = frappe.get_all
 
 	def new_id(self) -> str:
 		with self.mutex:
@@ -40,6 +41,8 @@ class _Runs:
 			return f"RUN-{self.seq}"
 
 	def get_all(self, doctype, filters=None, pluck=None, **kw):
+		if doctype != "Agent Run":  # frappe itself calls get_all (metadata); only Agent Run is stubbed
+			return self.real_get_all(doctype, filters=filters, pluck=pluck, **kw)
 		names = filters["name"][1]
 		return [n for n in names if n in self.live]
 
