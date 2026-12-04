@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { getSetupStatus, type GatewayHealthStatus } from '@/services/whatsappHealthApi';
 
 export const SETUP_POLL_MS = 3000;
@@ -18,30 +18,34 @@ export function useSetupStatus(gateway: string | undefined, poll: boolean): Setu
     error: null,
     gateway: null,
   });
-  const alive = useRef(true);
+  const session = useMemo(() => ({ gateway, active: false, epoch: 0, issued: 0, applied: 0 }), [gateway]);
 
   const refresh = useCallback(async () => {
-    if (!gateway) return;
-    const res = await getSetupStatus(gateway);
-    if (!alive.current) return;
+    if (!session.active || !session.gateway) return;
+    const epoch = session.epoch;
+    const request = ++session.issued;
+    const res = await getSetupStatus(session.gateway).catch(() => ({
+      ok: false as const,
+      error: 'Could not load setup status.',
+    }));
+    if (!session.active || epoch !== session.epoch || request < session.applied) return;
+    session.applied = request;
     if (res.ok) setState({ loaded: true, error: null, gateway: res.data.gateway ?? null });
     else setState((s) => ({ ...s, loaded: true, error: res.error }));
-  }, [gateway]);
+  }, [session]);
+
+  useLayoutEffect(() => {
+    session.active = true;
+    setState({ loaded: !session.gateway, error: null, gateway: null });
+    return () => {
+      session.active = false;
+      session.epoch += 1;
+    };
+  }, [session]);
 
   useEffect(() => {
-    alive.current = true;
-    if (!gateway) {
-      setState({ loaded: true, error: null, gateway: null });
-      return () => {
-        alive.current = false;
-      };
-    }
-    setState({ loaded: false, error: null, gateway: null });
     void refresh();
-    return () => {
-      alive.current = false;
-    };
-  }, [gateway, refresh]);
+  }, [refresh]);
 
   useEffect(() => {
     if (!gateway || !poll) return;

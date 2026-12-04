@@ -9,10 +9,13 @@ Operations (each a dict with an ``op`` key):
 * ``add_node``           ``{type, id?, config?, label?, next?}`` (``id`` defaults to ``<type>_<n>``)
 * ``update_node_config`` ``{node_id, config}`` (shallow merge; a value of ``null`` removes the key)
 * ``remove_node``        ``{node_id}`` (every pointer to it is cleared; the entry node cannot be removed)
-* ``connect``            ``{from, to, port?}`` (``port``: ``next`` by default, ``error``, or a config field that
+* ``connect``            ``{from, to, port?}`` (``trigger`` stands for the flow's trigger step; ``port``: ``next`` by default, ``error``, or a config field that
   holds a step id, e.g. ``on_true``; a field that holds a list of step ids gets the target appended)
 * ``disconnect``         ``{from, port?, to?}``
-* ``set_trigger``        ``{node_id}`` or ``{node_ids: [...]}``: the steps that start the flow
+* ``set_trigger``        ``{node_id}`` or ``{node_ids: [...]}``: the steps that start the flow, or
+                         ``{kind, config?}`` to set what starts the flow: it creates, updates in place or replaces the
+                         trigger and never duplicates one (``trigger_ops``)
+* ``add_trigger``        ``{kind, config?}``: one more trigger next to the existing ones
 * ``rename``             ``{node_id, new_id}`` (every pointer follows)
 * ``move``               ``{node_id, x, y}``
 
@@ -26,6 +29,10 @@ from __future__ import annotations
 import copy
 import re
 from typing import Any
+
+from huf.ai.flow.builder import trigger_catalog, trigger_ops
+from huf.ai.flow.builder.helpers import forward_refs
+from huf.ai.flow.builder.helpers.graph_summary import summarize  # noqa: F401 (re-exported)
 
 MAX_OPS = 50
 NODE_ID_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
@@ -112,7 +119,10 @@ def _find(graph: dict, node_id: Any, *, field: str = "node_id") -> dict:
 	for node in _nodes(graph):
 		if isinstance(node, dict) and node.get("id") == node_id:
 			return node
-	raise PatchError("NODE_NOT_FOUND", f"Step '{node_id}' does not exist.", node_id)
+	alias = trigger_ops.alias_target(_nodes(graph), _entry_list(graph), node_id)
+	if alias:
+		return alias
+	raise PatchError("NODE_NOT_FOUND", trigger_ops.not_found_message(_nodes(graph), node_id), node_id)
 
 
 def _ids(graph: dict) -> set[str]:
@@ -173,6 +183,9 @@ def _check_config(schemas: dict, node_type: str, config: Any, node_id: str | Non
 				f"'{key}' is not a setting of a {node_type} step. Known settings: {', '.join(sorted(props)) or 'none'}.",
 				node_id,
 			)
+	problem = trigger_ops.schedule_problem(node_type, config)
+	if problem:
+		raise PatchError("INVALID_SCHEDULE", problem, node_id)
 	return config
 
 
@@ -182,8 +195,12 @@ def _check_type(schemas: dict, node_type: Any) -> str:
 			"FORBIDDEN_TYPE",
 			f"'{node_type}' steps cannot be created or edited by the builder. An administrator adds them in the canvas.",
 		)
+	if isinstance(node_type, str) and node_type not in schemas:
+		resolved = trigger_catalog.resolve_trigger_type(node_type)
+		node_type = resolved if resolved in schemas else node_type
 	if not isinstance(node_type, str) or node_type not in schemas:
-		raise PatchError("UNKNOWN_TYPE", f"Unknown step type: {node_type!r}.")
+		near = trigger_catalog.suggest_step_type(node_type, schemas)
+		raise PatchError("UNKNOWN_TYPE", trigger_catalog.unknown_step_message(node_type, near))
 	return node_type
 
 
@@ -226,9 +243,7 @@ def _all_id_keys(schemas: dict) -> set[str]:
 	return keys
 
 
-# ---------------------------------------------------------------------------
 # Operations
-# ---------------------------------------------------------------------------
 
 
 def _op_add_node(graph, op, schemas):
@@ -350,6 +365,8 @@ def _op_disconnect(graph, op, schemas):
 
 
 def _op_set_trigger(graph, op, schemas):
+	if trigger_ops.creates_trigger(op):
+		return trigger_ops.apply_new_trigger(graph, op, schemas)
 	raw = op.get("node_ids") if op.get("node_ids") is not None else [op.get("node_id")]
 	if not isinstance(raw, list) or not raw:
 		raise PatchError("MISSING_FIELD", "'node_id' (or 'node_ids') is required.")
@@ -362,6 +379,12 @@ def _op_set_trigger(graph, op, schemas):
 			chosen.append(node["id"])
 	_set_entry(graph, chosen)
 	return {"op": "set_trigger", "node_ids": chosen}
+
+
+def _op_add_trigger(graph, op, schemas):
+	if not trigger_ops.creates_trigger(op):
+		raise PatchError("MISSING_FIELD", "'kind' is required (for example schedule or webhook).")
+	return trigger_ops.apply_new_trigger(graph, op, schemas, add=True)
 
 
 def _op_rename(graph, op, schemas):
@@ -398,6 +421,7 @@ _OPS = {
 	"connect": _op_connect,
 	"disconnect": _op_disconnect,
 	"set_trigger": _op_set_trigger,
+	"add_trigger": _op_add_trigger,
 	"rename": _op_rename,
 	"move": _op_move,
 }
@@ -421,8 +445,14 @@ def apply_ops(graph: dict, ops: list, schemas: dict) -> tuple[dict, list[dict]]:
 		raise PatchError("INVALID_GRAPH", "The flow definition is not an object.")
 	work = copy.deepcopy(graph)
 	applied = []
+	later = forward_refs.batch_new_ids(ops)
+	deferred = []
 	for index, op in enumerate(ops):
 		try:
+			if isinstance(op, dict):
+				op, target = forward_refs.split_forward_next(op, _ids(work), later)
+				if target:
+					deferred.append((index, op.get("id"), target))
 			if not isinstance(op, dict):
 				raise PatchError("INVALID_OP", "Each operation must be an object with an 'op' key.")
 			handler = _OPS.get(op.get("op"))
@@ -432,29 +462,13 @@ def apply_ops(graph: dict, ops: list, schemas: dict) -> tuple[dict, list[dict]]:
 		except PatchError as exc:
 			exc.op_index = index
 			raise
+	for index, node_id, target in deferred:
+		try:
+			_connect(work, node_id, target, _PORT_NEXT, schemas)
+		except PatchError as exc:
+			exc.op_index = index
+			raise
 	return work, applied
-
-
-def summarize(graph: dict) -> dict:
-	"""Compact view of a graph for a preview: step list, edges and the entry."""
-	nodes = [n for n in graph.get("nodes") or [] if isinstance(n, dict)]
-	id_keys = {"on_true", "on_false", "fallback_next", "default", "approve_next", "reject_next", "timeout_next"}
-	edges = []
-	for node in nodes:
-		if node.get("next"):
-			edges.append({"from": node["id"], "to": node["next"], "port": "next"})
-		if node.get("on_error"):
-			edges.append({"from": node["id"], "to": node["on_error"], "port": "error"})
-		for key, value in (node.get("config") or {}).items():
-			if key in id_keys and isinstance(value, str) and value:
-				edges.append({"from": node["id"], "to": value, "port": key})
-			elif key == "body" and isinstance(value, list):
-				edges.extend({"from": node["id"], "to": v, "port": key} for v in value if isinstance(v, str))
-	return {
-		"entry": graph.get("entry"),
-		"nodes": [{"id": n.get("id"), "type": n.get("type"), "label": n.get("_label", "")} for n in nodes],
-		"edges": edges,
-	}
 
 
 def new_graph(limits: dict, label: str = "Choose what starts this flow") -> dict:

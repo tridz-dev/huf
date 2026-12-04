@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Workflow } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { PageFrame } from '@/layouts/PageFrame';
@@ -56,6 +56,7 @@ function FlowListPage() {
   const [usedCategories, setUsedCategories] = useState<string[]>([]);
 
   const [items, setItems] = useState<FlowCardData[]>([]);
+  const [itemsRevision, setItemsRevision] = useState<{ epoch: number; requestId: number } | null>(null);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -69,48 +70,85 @@ function FlowListPage() {
 
   // Newest answer wins: typing quickly must never let a slow older answer overwrite a newer one.
   const requestId = useRef(0);
+  const queryEpoch = useRef(0);
+  const pendingMorePages = useRef(new Set<string>());
+
+  const invalidateListQuery = useCallback(() => {
+    queryEpoch.current += 1;
+    requestId.current += 1;
+    setItemsRevision(null);
+    setLoadingMore(false);
+  }, []);
+
   const load = useCallback(
-    async (debounced: boolean) => {
+    async (expectedEpoch: number) => {
+      if (expectedEpoch !== queryEpoch.current) return;
+      const epoch = expectedEpoch;
       const mine = ++requestId.current;
+      setItemsRevision(null);
+      setLoadingMore(false);
       try {
         const result = await listFlowCards({
-          search: debounced ? search.trim() || undefined : undefined,
+          search: search.trim() || undefined,
           status: status === 'all' ? undefined : status,
           category: category === 'all' ? undefined : category,
           sort,
           limit: PAGE_SIZE,
         });
-        if (mine !== requestId.current) return;
+        if (epoch !== queryEpoch.current || mine !== requestId.current) return;
         setItems(result.items ?? []);
+        setItemsRevision({ epoch, requestId: mine });
         setTotal(result.total ?? 0);
         setFailed(false);
       } catch {
-        if (mine === requestId.current) setFailed(true);
+        if (epoch === queryEpoch.current && mine === requestId.current) setFailed(true);
       } finally {
-        if (mine === requestId.current) setLoading(false);
+        if (epoch === queryEpoch.current && mine === requestId.current) setLoading(false);
       }
     },
     [search, status, category, sort],
   );
 
+  const renderedQueryEpoch = queryEpoch.current;
   const firstLoad = useRef(true);
   useEffect(() => {
     const wait = firstLoad.current ? 0 : 250;
     firstLoad.current = false;
-    const timer = setTimeout(() => void load(true), wait);
+    const timer = setTimeout(() => void load(renderedQueryEpoch), wait);
     return () => clearTimeout(timer);
-  }, [load]);
+  }, [load, renderedQueryEpoch]);
 
   useEffect(() => {
     void listFlowCategories().then(setUsedCategories);
   }, []);
 
-  const refresh = () => {
-    void load(true);
-    void listFlowCategories().then(setUsedCategories);
-  };
+  const refreshCurrentQuery = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    refreshCurrentQuery.current = () => {
+      void load(renderedQueryEpoch);
+      void listFlowCategories().then(setUsedCategories);
+    };
+    return () => {
+      refreshCurrentQuery.current = null;
+    };
+  }, [load, renderedQueryEpoch]);
+
+  // A mutation can finish after the user switches to a different query.
+  const refresh = () => refreshCurrentQuery.current?.();
 
   const loadMore = async () => {
+    const revision = itemsRevision;
+    if (
+      !revision ||
+      revision.epoch !== queryEpoch.current ||
+      revision.requestId !== requestId.current
+    ) return;
+
+    const { epoch, requestId: firstPageRequestId } = revision;
+    const start = items.length;
+    const requestKey = `${epoch}:${firstPageRequestId}:${start}`;
+    if (pendingMorePages.current.has(requestKey)) return;
+    pendingMorePages.current.add(requestKey);
     setLoadingMore(true);
     try {
       const more = await listFlowCards({
@@ -119,14 +157,20 @@ function FlowListPage() {
         category: category === 'all' ? undefined : category,
         sort,
         limit: PAGE_SIZE,
-        start: items.length,
+        start,
       });
+      if (epoch !== queryEpoch.current || firstPageRequestId !== requestId.current) return;
       setItems((prev) => [...prev, ...(more.items ?? []).filter((m) => !prev.some((p) => p.flow_id === m.flow_id))]);
       setTotal(more.total ?? 0);
     } catch (err) {
-      toast.error('Could not load more flows', { description: humanizeFlowError(err) });
+      if (epoch === queryEpoch.current && firstPageRequestId === requestId.current) {
+        toast.error('Could not load more flows', { description: humanizeFlowError(err) });
+      }
     } finally {
-      setLoadingMore(false);
+      pendingMorePages.current.delete(requestKey);
+      if (epoch === queryEpoch.current && firstPageRequestId === requestId.current) {
+        setLoadingMore(false);
+      }
     }
   };
 
@@ -140,7 +184,11 @@ function FlowListPage() {
   ];
 
   const isFiltered = !!search.trim() || status !== 'all' || category !== 'all';
+  const currentItemsMatchQuery =
+    itemsRevision?.epoch === queryEpoch.current && itemsRevision.requestId === requestId.current;
   const clearFilters = () => {
+    if (search === '' && status === 'all' && category === 'all') return;
+    invalidateListQuery();
     setSearch('');
     setStatus('all');
     setCategory('all');
@@ -197,15 +245,32 @@ function FlowListPage() {
       filters={
         <FlowListFilters
           search={search}
-          onSearchChange={setSearch}
+          onSearchChange={(value) => {
+            if (value === search) return;
+            invalidateListQuery();
+            setSearch(value);
+          }}
           status={status}
-          onStatusChange={setStatus}
+          onStatusChange={(value) => {
+            if (value === status) return;
+            invalidateListQuery();
+            setStatus(value);
+          }}
           statusOptions={STATUS_OPTIONS}
           category={category}
-          onCategoryChange={setCategory}
+          onCategoryChange={(value) => {
+            if (value === category) return;
+            invalidateListQuery();
+            setCategory(value);
+          }}
           categoryOptions={categoryOptions}
           sort={sort}
-          onSortChange={(v) => setSort(v as FlowListSort)}
+          onSortChange={(value) => {
+            const next = value as FlowListSort;
+            if (next === sort) return;
+            invalidateListQuery();
+            setSort(next);
+          }}
           sortOptions={SORT_OPTIONS}
         />
       }
@@ -266,7 +331,7 @@ function FlowListPage() {
         />
       )}
 
-      {!failed && !loading && items.length > 0 && total > items.length && (
+      {!failed && !loading && currentItemsMatchQuery && items.length > 0 && total > items.length && (
         <div className="flex flex-col items-center gap-1 pb-4" data-testid="flow-list-limit-note">
           <p className="text-xs text-steel">
             Showing {items.length} of {total} flows.

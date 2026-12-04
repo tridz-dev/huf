@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunFlowDialog } from './RunFlowDialog';
+
+type OnRun = ComponentProps<typeof RunFlowDialog>['onRun'];
 
 const getFlowDefinition = vi.fn();
 const getLastWebhookRequest = vi.fn();
@@ -12,6 +15,16 @@ vi.mock('@/services/flow/triggerApi', () => ({ getLastWebhookRequest: (...a: unk
 const SAMPLE = { name: 'Ada Lovelace', amount: 120 };
 const definition = (nodes: unknown[]) => ({ definition_json: { nodes, contract: { input_schema: { type: 'object' } } } });
 const webhook = { id: 't', type: 'trigger.webhook', config: {}, _sample: SAMPLE };
+
+function deferLastRequest() {
+  let resolve!: (value: { found: true; sample: typeof SAMPLE }) => void;
+  let reject!: (error: Error) => void;
+  getLastWebhookRequest.mockReturnValueOnce(new Promise((done, failed) => {
+    resolve = done;
+    reject = failed;
+  }));
+  return { resolve, reject };
+}
 
 function open(onRun = vi.fn().mockResolvedValue(undefined)) {
   render(<RunFlowDialog open flowId="flow-1" flowName="Orders" onOpenChange={() => {}} onRun={onRun} />);
@@ -85,6 +98,65 @@ describe('RunFlowDialog', () => {
     await waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue('Ada Lovelace'));
   });
 
+  it('keeps a newer form edit when the last request arrives late', async () => {
+    getFlowDefinition.mockResolvedValue(definition([webhook]));
+    const request = deferLastRequest();
+    open();
+    const amount = await screen.findByLabelText('Amount');
+    fireEvent.click(screen.getByTestId('flow-run-use-last'));
+    fireEvent.change(amount, { target: { value: '300' } });
+
+    await act(async () => request.resolve({ found: true, sample: SAMPLE }));
+
+    expect(amount).toHaveValue('300');
+    expect(screen.queryByTestId('flow-run-note')).toBeNull();
+  });
+
+  it('ignores a last request from a previous dialog session for the same flow', async () => {
+    getFlowDefinition.mockResolvedValue(definition([webhook]));
+    const request = deferLastRequest();
+    const props = { flowId: 'flow-1', flowName: 'Orders', onOpenChange: vi.fn(), onRun: vi.fn() };
+    const { rerender } = render(<RunFlowDialog {...props} open />);
+    await screen.findByLabelText('Amount');
+    fireEvent.click(screen.getByTestId('flow-run-use-last'));
+    rerender(<RunFlowDialog {...props} open={false} />);
+    rerender(<RunFlowDialog {...props} open />);
+    await screen.findByLabelText('Amount');
+
+    await act(async () => request.resolve({ found: true, sample: { ...SAMPLE, amount: 99 } }));
+
+    expect(screen.getByLabelText('Amount')).toHaveValue('120');
+    expect(screen.queryByTestId('flow-run-note')).toBeNull();
+  });
+
+  it('keeps the newer request result and note when an earlier request fails', async () => {
+    getFlowDefinition.mockResolvedValue(definition([webhook]));
+    const previous = deferLastRequest();
+    const current = deferLastRequest();
+    open();
+    await screen.findByLabelText('Amount');
+    const useLast = screen.getByTestId('flow-run-use-last');
+    fireEvent.click(useLast);
+    fireEvent.click(useLast);
+    await act(async () => current.resolve({ found: true, sample: { ...SAMPLE, amount: 99 } }));
+    await act(async () => previous.reject(new Error('Earlier request failed')));
+
+    expect(screen.getByLabelText('Amount')).toHaveValue('99');
+    expect(screen.getByTestId('flow-run-note')).toHaveTextContent('Filled in with the last request');
+  });
+
+  it('reports a failure for the current last request', async () => {
+    getFlowDefinition.mockResolvedValue(definition([webhook]));
+    const request = deferLastRequest();
+    open();
+    await screen.findByLabelText('Amount');
+    fireEvent.click(screen.getByTestId('flow-run-use-last'));
+
+    await act(async () => request.reject(new Error('Request failed')));
+
+    expect(screen.getByTestId('flow-run-note')).toHaveTextContent('Could not load the last request');
+  });
+
   it('offers plain JSON when the flow does not declare its fields, and blocks Run on invalid JSON', async () => {
     getFlowDefinition.mockResolvedValue(definition([{ id: 't', type: 'trigger.schedule', config: {} }]));
     open();
@@ -142,5 +214,34 @@ describe('RunFlowDialog', () => {
     fireEvent.click(start);
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(screen.queryByTestId('variable-inspector')).toBeNull();
+  });
+});
+
+describe('RunFlowDialog after submit', () => {
+  const renderOpen = (onRun: OnRun) => {
+    getFlowDefinition.mockResolvedValue(definition([webhook]));
+    const onOpenChange = vi.fn();
+    render(<RunFlowDialog open flowId="flow-1" flowName="Orders" onOpenChange={onOpenChange} onRun={onRun} />);
+    return onOpenChange;
+  };
+
+  it('closes the run dialog when the run id is reported and opens the inspector', async () => {
+    renderOpen(vi.fn<OnRun>().mockResolvedValue({ flowRunId: 'run-9' }));
+    const start = await screen.findByTestId('flow-run-start');
+    await waitFor(() => expect(start).not.toBeDisabled());
+    fireEvent.click(start);
+    await waitFor(() => expect(screen.queryByTestId('flow-run-dialog')).toBeNull());
+    expect(await screen.findByTestId('variable-inspector')).toBeTruthy();
+  });
+
+  it('stays open and shows the problem when the run could not start', async () => {
+    const onOpenChange = renderOpen(vi.fn<OnRun>().mockRejectedValue(new Error('Flow is disabled.')));
+    const start = await screen.findByTestId('flow-run-start');
+    await waitFor(() => expect(start).not.toBeDisabled());
+    fireEvent.click(start);
+    expect(await screen.findByTestId('flow-run-note')).toHaveTextContent('Flow is disabled.');
+    expect(screen.getByTestId('flow-run-dialog')).toBeTruthy();
+    expect(screen.queryByTestId('variable-inspector')).toBeNull();
+    expect(onOpenChange).not.toHaveBeenCalled();
   });
 });

@@ -35,7 +35,9 @@ export function MemberTable({ audience, readOnly = false, refreshKey = 0, onChan
   }, [audience, q, tag, suppressedOnly, page]);
 
   useEffect(() => {
-    void getAudience(audience).then((r) => { if (r.success) setTagOptions(r.audience.tags.map((t) => t.tag)); });
+    let cancelled = false;
+    void getAudience(audience).then((r) => { if (!cancelled && r.success) setTagOptions(r.audience.tags.map((t) => t.tag)); });
+    return () => { cancelled = true; };
   }, [audience, refreshKey]);
 
   useEffect(() => {
