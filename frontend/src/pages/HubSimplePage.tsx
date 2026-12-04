@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { Plus, Send } from 'lucide-react';
@@ -20,6 +20,7 @@ import { getRunToolResults, getStreamingToolResults } from '@/components/hub/run
 import { describeSendFailure, finishHubTurn, hubMessagesFromRows, type HubMessage } from '@/components/hub/hubTurn';
 import { mergeToolResults } from '@/components/hub/hubLive';
 import { useHubLiveToolResults } from '@/components/hub/useHubLiveToolResults';
+import { useHubApprovals } from '@/components/hub/useHubApprovals';
 import { getConversationMessages } from '@/services/chatApi';
 import { sendMessage, streamingAvailable } from '@/services/streamChatApi';
 import {
@@ -101,7 +102,16 @@ export default function HubSimplePage() {
   const [confirmations, setConfirmations] = useState<Record<string, ToolConfirmation>>({});
   const [conversationId, setConversationId] = useState<string | undefined>(undefined);
   const [isStreaming, setIsStreaming] = useState(false);
-  const live = useHubLiveToolResults(conversationId, streamingKey, setMessages);
+  const reloadSaved = useCallback(async (id: string) => {
+    const res = await getConversationMessages({ conversation: id, limit: 100 });
+    setMessages(hubMessagesFromRows(res?.data ?? []));
+  }, []);
+  const fetchSavedContents = useCallback(async (id: string) => {
+    const res = await getConversationMessages({ conversation: id, limit: 100 });
+    return (res?.data ?? []).map((r) => r.content);
+  }, []);
+  const approvals = useHubApprovals({ conversationId, setConfirmations, fetchContents: fetchSavedContents, reload: reloadSaved });
+  const live = useHubLiveToolResults(conversationId, streamingKey, setMessages, approvals.onApproval);
   const [scenery, setScenery] = useState(false);
   const [sceneryOpacity, setSceneryOpacity] = useState(100);
 
@@ -413,7 +423,7 @@ export default function HubSimplePage() {
                 remediation={readiness?.remediation}
                 confirmations={confirmations}
                 onConfirmationUpdated={(c) => setConfirmations((prev) => ({ ...prev, [c.id]: c }))}
-                onConfirmationDecided={() => { if (conversationId) void handleLoadConversation(conversationId); }}
+                onConfirmationDecided={(c) => { void approvals.onDecided(c); }}
               />
             </motion.div>
           )}
