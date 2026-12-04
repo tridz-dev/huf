@@ -23,20 +23,5 @@
     "reason": "Child table with a dedicated React editor (Channels > Automations > Rules, components/channels/automations/RulesTab.tsx) that reads and writes it only through huf.ai.channels.automation.rules_api.get_rules/save_rules (ordered, validated as a whole), so the fieldname never appears in the UI.",
     "kind": "system",
     "owner": "channels"
-  },
-  "gateway.pre_filter_mode": {
-    "reason": "Temporary: the gateway pre-filter settings editor (PreFilterSection) ships in the UI stage of this stack; until then the field is configured on the desk form only.",
-    "kind": "planned",
-    "owner": "decision-runtime"
-  },
-  "gateway.pre_filter_no_agent_reply": {
-    "reason": "Temporary: the gateway pre-filter settings editor (PreFilterSection) ships in the UI stage of this stack; until then the field is configured on the desk form only.",
-    "kind": "planned",
-    "owner": "decision-runtime"
-  },
-  "gateway.pre_filter_policy": {
-    "reason": "Temporary: the gateway pre-filter settings editor (PreFilterSection) ships in the UI stage of this stack; until then the field is configured on the desk form only.",
-    "kind": "planned",
-    "owner": "decision-runtime"
   }
 }
