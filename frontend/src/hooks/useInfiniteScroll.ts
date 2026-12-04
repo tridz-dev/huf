@@ -237,7 +237,7 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
   const debouncedSearch = useDebounce(search, debounceMs);
   const debouncedFilters = useDebounce(filters, debounceMs);
 
-  // Fetch data function
+  const queryPending = search !== debouncedSearch || filters !== debouncedFilters;
   const fetchData = useCallback(
     async (append = false) => {
       // A page append never overlaps another request; a first-page load always goes ahead,
@@ -260,7 +260,7 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
           setInitialLoading(true);
         }
 
-        setError(null);
+        if (!append) setError(null);
 
         // Build params with current page ref for accurate pagination
         const start = currentPageRef.current * pageSize;
@@ -287,6 +287,7 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
 
         const response = await fetchFnRef.current(params);
         if (superseded()) return;
+        setError(null);
 
         if (append) {
           setItems((prev) =>
@@ -335,9 +336,11 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
         if (superseded()) return;
         const error = err instanceof Error ? err : new Error('Failed to fetch data');
         setError(error);
-        setItems([]);
-        setHasMore(false);
-        setTotal(undefined); // Reset total on error
+        if (!append) {
+          setItems([]);
+          setHasMore(false);
+          setTotal(undefined); // Reset total on first-page error
+        }
       } finally {
         if (!superseded()) {
           setLoading(false);
@@ -368,9 +371,9 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
 
   // Load more data
   const loadMore = useCallback(async () => {
-    if (!isEnabled || !hasMore || loading || loadingMore || isFetchingRef.current) return;
+    if (!isEnabled || !hasMore || loading || loadingMore || isFetchingRef.current || queryPending) return;
     await fetchData(true);
-  }, [isEnabled, hasMore, loading, loadingMore, fetchData]);
+  }, [isEnabled, hasMore, loading, loadingMore, queryPending, fetchData]);
 
   // Add an item to the beginning of the list
   const addItem = useCallback((item: TItem) => {
@@ -515,6 +518,7 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
   const setSearch = useCallback((value: string) => {
     setSearchRaw(value);
     currentPageRef.current = 0;
+    setError(null);
     setHasMore(true);
   }, []);
 
@@ -530,6 +534,7 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
       return newFilters;
     });
     currentPageRef.current = 0;
+    setError(null);
     setHasMore(true);
   }, []);
 
@@ -537,17 +542,17 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
   const setFilters = useCallback((newFilters: Record<string, string>) => {
     setFiltersRaw(newFilters);
     currentPageRef.current = 0;
+    setError(null);
     setHasMore(true);
   }, []);
 
-  // Reset and reload when search or filters change (debounced)
-  // Don't auto-load if there's an error (prevents infinite retries)
+  // Reset and reload when search or filters change (debounced).
   useEffect(() => {
-    if (autoLoad && isEnabled && !error) {
+    if (autoLoad && isEnabled) {
       reset();
     }
-     
-  }, [debouncedSearch, debouncedFilters, autoLoad, isEnabled, reset, error]);
+
+  }, [debouncedSearch, debouncedFilters, autoLoad, isEnabled, reset]);
 
   // Reload when initial params change or component mounts
   // Note: Don't include isEnabled here - we handle it separately to preserve items
@@ -577,6 +582,7 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
       autoLoad &&
       isEnabled &&
       !error &&
+      !queryPending &&
       !didFetchAtLeastOnceRef.current &&
       items.length === 0 &&
       !initialLoading &&
@@ -590,7 +596,7 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
       setLoading(false);
       setLoadingMore(false);
     }
-  }, [isEnabled, autoLoad, items.length, initialLoading, loading, fetchData, error]);
+  }, [isEnabled, autoLoad, items.length, initialLoading, loading, fetchData, error, queryPending]);
 
   return {
     items,
