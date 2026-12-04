@@ -80,11 +80,34 @@ def join_messages(*parts) -> str | None:
 	return text or None
 
 
-def saved_extras(doc, graph: dict) -> dict:
-	"""``next_step`` plus a ``user_message`` for a draft that was just saved."""
+def trigger_changed(graph: dict, applied: list | None) -> bool:
+	"""True when ``applied`` (the applied-op records) set, added or edited a trigger step."""
+	types = {n.get("id"): n.get("type") for n in (graph or {}).get("nodes") or [] if isinstance(n, dict)}
+	for record in applied or []:
+		if record.get("op") in ("set_trigger", "add_trigger"):
+			return True
+		if record.get("op") == "update_node_config" and str(types.get(record.get("node_id")) or "").startswith("trigger."):
+			return True
+	return False
+
+
+def trigger_line(graph: dict, saved: bool = True) -> str:
+	"""``Trigger now: daily at 08:00 Asia/Kolkata.`` (or ``If saved, the trigger will be: ...`` for a preview): the flow's real triggers in plain words."""
+	from huf.ai.flow.builder.helpers.trigger_summary import trigger_summary
+
+	return ("Trigger now: " if saved else "If saved, the trigger will be: ") + trigger_summary(graph) + "."
+
+
+def saved_extras(doc, graph: dict, applied: list | None = None, saved: bool = True) -> dict:
+	"""``next_step`` plus a ``user_message`` for a draft that was just saved (or previewed, ``saved=False``).
+
+	Order of the message: the draft-copy line ("Original still runs: ...") first, then the trigger line when a
+	trigger changed, then the webhook secret note.
+	"""
 	info = copy_info(doc)
 	extras = {**info, "status": "Draft", "next_step": NEXT_STEP_PREVIEW}
-	message = join_messages(info.get("user_message"), WEBHOOK_SECRET_MESSAGE if webhook_secret_missing(graph) else None)
+	line = trigger_line(graph, saved) if trigger_changed(graph, applied) else None
+	message = join_messages(info.get("user_message"), line, WEBHOOK_SECRET_MESSAGE if webhook_secret_missing(graph) else None)
 	if message:
 		extras["user_message"] = message
 	return extras
