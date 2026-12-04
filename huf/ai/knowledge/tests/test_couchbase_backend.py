@@ -280,6 +280,41 @@ class TestIndexDefinition(CouchbaseTestCase):
 		ensure.assert_not_called()
 
 
+class KeyspaceNotFoundException(Exception):
+	"""Same class name as the SDK's, which is what ensure_primary_index matches on."""
+
+
+class TestPrimaryIndexRetry(CouchbaseTestCase):
+	def _settings(self):
+		return config.parse_settings(
+			{"couchbase_username": "u", "couchbase_password": "p", "couchbase_bucket": "b"}, "src", "site"
+		)
+
+	def test_retries_until_the_keyspace_is_visible(self):
+		cluster = MagicMock()
+		cluster.query.return_value.execute.side_effect = [KeyspaceNotFoundException(), KeyspaceNotFoundException(), None]
+		with patch.object(index.time, "sleep") as sleep:
+			index.ensure_primary_index(cluster, self._settings())
+		self.assertEqual(cluster.query.call_count, 3)
+		self.assertEqual(sleep.call_count, 2)
+
+	def test_other_errors_are_not_retried(self):
+		cluster = MagicMock()
+		cluster.query.return_value.execute.side_effect = RuntimeError("boom")
+		with patch.object(index.time, "sleep") as sleep, self.assertRaises(RuntimeError):
+			index.ensure_primary_index(cluster, self._settings())
+		self.assertEqual(cluster.query.call_count, 1)
+		sleep.assert_not_called()
+
+	def test_gives_up_after_the_wait_budget(self):
+		cluster = MagicMock()
+		cluster.query.return_value.execute.side_effect = KeyspaceNotFoundException()
+		clock = iter([0, 1, index.KEYSPACE_WAIT_S + 1, index.KEYSPACE_WAIT_S + 2])
+		with patch.object(index.time, "sleep"), patch.object(index.time, "monotonic", side_effect=lambda: next(clock)):
+			with self.assertRaises(KeyspaceNotFoundException):
+				index.ensure_primary_index(cluster, self._settings())
+
+
 class TestWrites(CouchbaseTestCase):
 	def chunk(self, cid="c1", input_id="in1"):
 		return {

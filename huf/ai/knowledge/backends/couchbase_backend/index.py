@@ -8,9 +8,14 @@ validated against a strict pattern before they reach a statement, so the quoted 
 below cannot be broken out of.
 """
 
+import time
 from typing import Any
 
 from .config import CouchbaseSettings
+
+# A collection that was just created is not visible to the query service right away.
+KEYSPACE_WAIT_S = 30
+KEYSPACE_POLL_S = 0.5
 
 TEXT_FIELD = "text"
 VECTOR_FIELD = "embedding"
@@ -115,10 +120,23 @@ def ensure_collection(cluster: Any, settings: CouchbaseSettings) -> bool:
 
 
 def ensure_primary_index(cluster: Any, settings: CouchbaseSettings) -> None:
-	"""A primary query index lets the backend delete, count and list its own chunks."""
-	cluster.query(
+	"""A primary query index lets the backend delete, count and list its own chunks.
+
+	The query service learns about a new collection a moment after the data service, so a
+	"keyspace not found" answer is retried for a short while before it is raised.
+	"""
+	statement = (
 		f"CREATE PRIMARY INDEX IF NOT EXISTS ON `{settings.bucket}`.`{settings.scope}`.`{settings.collection}`"
-	).execute()
+	)
+	deadline = time.monotonic() + KEYSPACE_WAIT_S
+	while True:
+		try:
+			cluster.query(statement).execute()
+			return
+		except Exception as exc:
+			if type(exc).__name__ != "KeyspaceNotFoundException" or time.monotonic() >= deadline:
+				raise
+			time.sleep(KEYSPACE_POLL_S)
 
 
 def index_exists(cluster: Any, settings: CouchbaseSettings) -> bool:
