@@ -13,7 +13,9 @@ import unittest
 import uuid
 from unittest.mock import patch
 
-from huf.ai.knowledge.backends.couchbase_backend import CouchbaseBackend, client
+from urllib.parse import urlparse
+
+from huf.ai.knowledge.backends.couchbase_backend import CouchbaseBackend, client, config as cb_config
 from huf.ai.knowledge.testing.conformance import fake_embedding
 
 URL = os.environ.get("HUF_TEST_COUCHBASE_URL")
@@ -27,7 +29,23 @@ DIM = 16
 
 @unittest.skipIf(SKIP, SKIP or "")
 class TestCouchbaseLive(unittest.TestCase):
+	def _config(self, **extra):
+		return {
+			"couchbase_connection_string": URL,
+			"couchbase_username": os.environ["HUF_TEST_COUCHBASE_USER"],
+			"couchbase_password": os.environ["HUF_TEST_COUCHBASE_PASSWORD"],
+			"couchbase_bucket": os.environ["HUF_TEST_COUCHBASE_BUCKET"],
+			"vector_dimension": DIM,
+			**extra,
+		}
+
 	def setUp(self):
+		# A plaintext couchbase:// URL is refused for non-loopback hosts. A throwaway test cluster in a
+		# container is reachable on a private address, so allow exactly the hosts named by the test URL.
+		hosts = {h.rsplit(":", 1)[0].strip("[]") for h in urlparse(URL).netloc.split(",")}
+		local = patch.object(cb_config, "LOCAL_HOSTS", set(cb_config.LOCAL_HOSTS) | hosts)
+		local.start()
+		self.addCleanup(local.stop)
 		for p in (
 			patch("huf.ai.knowledge.embedding.resolve_embedding_config", return_value={"model": "fake"}),
 			patch(
@@ -42,16 +60,7 @@ class TestCouchbaseLive(unittest.TestCase):
 			self.addCleanup(p.stop)
 		self.source = f"live{uuid.uuid4().hex[:8]}"
 		self.backend = CouchbaseBackend()
-		self.backend.initialize(
-			self.source,
-			{
-				"couchbase_connection_string": URL,
-				"couchbase_username": os.environ["HUF_TEST_COUCHBASE_USER"],
-				"couchbase_password": os.environ["HUF_TEST_COUCHBASE_PASSWORD"],
-				"couchbase_bucket": os.environ["HUF_TEST_COUCHBASE_BUCKET"],
-				"vector_dimension": DIM,
-			},
-		)
+		self.backend.initialize(self.source, self._config())
 		self.addCleanup(self.backend.destroy)
 
 	def test_round_trip_filter_delete(self):
@@ -70,3 +79,21 @@ class TestCouchbaseLive(unittest.TestCase):
 		self.assertTrue(all(h.metadata["year"] >= 2021 for h in hits))
 		self.assertEqual(self.backend.delete_chunks("in1"), 3)
 		self.assertEqual(self.backend.get_stats()["chunk_count"], 0)
+
+	def test_sources_sharing_a_collection_stay_isolated(self):
+		shared = f"shared{uuid.uuid4().hex[:8]}"
+		first = CouchbaseBackend()
+		first.initialize(self.source, self._config(couchbase_collection=shared))
+		self.addCleanup(first.destroy)
+		other_source = f"live{uuid.uuid4().hex[:8]}"
+		second = CouchbaseBackend()
+		second.initialize(other_source, self._config(couchbase_collection=shared))
+		self.addCleanup(second.destroy)
+		row = {"input_id": "in1", "input_type": "Text", "source_title": "T", "chunk_index": 0, "metadata": {}}
+		first.add_chunks([{**row, "chunk_id": "a1", "text": "alpha first"}])
+		second.add_chunks([{**row, "chunk_id": "b1", "text": "alpha second"}])
+		for backend, expected in ((first, "alpha first"), (second, "alpha second")):
+			hits = backend.search_with_filter("alpha", top_k=10, spec=None)
+			self.assertEqual([h.text for h in hits], [expected])
+		self.assertEqual(first.delete_chunks("in1"), 1)
+		self.assertEqual(second.get_stats()["chunk_count"], 1)
