@@ -155,7 +155,7 @@ def handle_message(context, message) -> dict | None:
 
 def _read_body():
 	request = getattr(frappe, "request", None)
-	raw = request.get_data(cache=True) if request is not None else b""
+	raw = request.get_data(cache=True) if request else b""  # an unbound request proxy is falsy
 	if raw and len(raw) > MAX_REQUEST_BYTES:
 		return None, _error(None, INVALID_REQUEST, f"Request body exceeds {MAX_REQUEST_BYTES} bytes.")
 	if raw:
