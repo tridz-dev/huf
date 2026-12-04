@@ -120,6 +120,13 @@ def call_tool(context, params: dict) -> dict:
 	if tool is None:
 		raise LookupError(str(name)[:64])
 	arguments = params.get("arguments") or {}
+	try:
+		# Every call counts, before anything else is checked or loaded (refused ones included).
+		count_call(context)
+	except CapabilityError as err:
+		capability = arguments.get("capability") if isinstance(arguments, dict) else None
+		audit.emit("deny", context, capability=str(capability or "")[:140] or None, code=err.code)
+		return _tool_result({"error": {"code": err.code, "message": err.message}}, True)
 	if not isinstance(arguments, dict):
 		return _tool_result(
 			{"error": {"code": "invalid_arguments", "message": "arguments must be an object"}}, True
@@ -128,12 +135,8 @@ def call_tool(context, params: dict) -> dict:
 	if problem:
 		return _tool_result({"error": {"code": "invalid_arguments", "message": problem}}, True)
 	try:
-		# Every call counts, before any capability data is loaded (refused ones included).
-		count_call(context)
 		return _tool_result(tool["handler"](context, arguments))
 	except CapabilityError as err:
-		if err.code == "rate_limited":
-			audit.emit("deny", context, capability=str(arguments.get("capability") or "")[:140] or None, code=err.code)
 		return _tool_result({"error": {"code": err.code, "message": err.message}}, True)
 
 

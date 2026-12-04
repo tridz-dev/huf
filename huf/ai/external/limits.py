@@ -40,7 +40,8 @@ def _count(key: str, window: int) -> int:
 
 def count_call(context) -> None:
 	"""Count one gateway tool call; raises ``rate_limited`` over either minute limit."""
-	over_user = _count(f"huf:mcp-cap:rpm:{context.user}", 60) > CALLS_PER_MINUTE
+	user = getattr(context, "user", None)  # the transport only dispatches authenticated calls
+	over_user = bool(user) and _count(f"huf:mcp-cap:rpm:{user}", 60) > CALLS_PER_MINUTE
 	credential = getattr(context, "credential_id", None)
 	over_cred = (
 		bool(credential) and _count(f"huf:mcp-cap:rpm-cred:{credential}", 60) > CREDENTIAL_CALLS_PER_MINUTE
