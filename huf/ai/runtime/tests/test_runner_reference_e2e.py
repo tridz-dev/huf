@@ -185,9 +185,9 @@ class TestReferenceRunnerE2E(unittest.TestCase):
 		self.assertFalse(frappe.db.get_value("Runtime Pool", self.fx.pool, "allow_raw_provider_key_lease"))
 
 	def _restore_key(self, provider):
-		if frappe.db.exists("AI Provider", provider):
+		if self._orig_key and frappe.db.exists("AI Provider", provider):
 			doc = frappe.get_doc("AI Provider", provider)
-			doc.api_key = self._orig_key or ""
+			doc.api_key = self._orig_key
 			doc.save(ignore_permissions=True)
 
 	def _watch_credential_leases(self):
