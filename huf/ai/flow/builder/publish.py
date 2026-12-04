@@ -76,7 +76,7 @@ def prepare_publish(flow_id: str) -> dict:
 		notes.append(guidance.WEBHOOK_SECRET_MESSAGE)
 	if copy:
 		notes.append("Publishing this copy leaves the original running next to it; it does not replace it.")
-	return {
+	return guidance.message_first({
 		**{k: v for k, v in copy.items() if k != "user_message"},
 		"user_message": guidance.join_messages(*notes),
 		"next_step": "Show the user this validation and the changes. Only if they agree, call publish_flow_draft with the flow_id (and this fingerprint, copied exactly); it asks them for approval.",
@@ -89,7 +89,7 @@ def prepare_publish(flow_id: str) -> dict:
 		"sensitive": sensitive_nodes(graph),
 		"dry_run_summary": None,
 		"fingerprint": fingerprint(graph),
-	}
+	})
 
 
 # --- execution -----------------------------------------------------------------------------------------------

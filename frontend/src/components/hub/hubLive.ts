@@ -1,7 +1,7 @@
 import type { ToolCallEvent } from '@/hooks/useChatSocket';
 
-/** Results worth showing as a card: a flow-builder envelope or an approval request. */
-const CARD_MARKER = /"render"|confirmation_request/;
+/** Results worth showing as a card: a flow-builder envelope (or a draft copy result) or an approval request. */
+const CARD_MARKER = /"render"|confirmation_request|"is_draft_copy"|"forked_from"|"validation_problems"/;
 
 /**
  * The tool result carried by a live `tool_call_completed` socket event, as text for the card parser.

@@ -15,8 +15,9 @@ NEXT_STEP_PREVIEW = (
 	"Offer publish_flow_draft (which asks for approval) only after the user agrees."
 )
 WEBHOOK_SECRET_MESSAGE = (
-	"The webhook trigger has no secret yet. The secret must be set on the trigger step in the canvas "
-	"before the flow can be published; the builder cannot set it."
+	"The webhook trigger has no secret yet, and the builder cannot set one. To set it: 1) open the flow in the "
+	"canvas, 2) select the webhook trigger step, 3) set Secret (32 to 256 characters), 4) save. The caller then "
+	"sends that value in the X-Huf-Secret header. Until then the flow cannot be published."
 )
 _COPY_SUFFIX = re.compile(r" \(copy( \d+)?\)$")
 
@@ -65,6 +66,13 @@ def copy_info(doc) -> dict:
 		"original_still_active": True,
 		"user_message": original_message(rows[0]["name"], rows[0]["flow_name"], trigger),
 	}
+
+
+def message_first(result: dict) -> dict:
+	"""``result`` with ``user_message`` as its first key, so the line the model must quote comes first."""
+	if not isinstance(result, dict) or "user_message" not in result:
+		return result
+	return {"user_message": result["user_message"], **{k: v for k, v in result.items() if k != "user_message"}}
 
 
 def join_messages(*parts) -> str | None:

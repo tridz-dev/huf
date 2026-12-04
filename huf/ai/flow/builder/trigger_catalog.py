@@ -43,8 +43,11 @@ TRIGGER_KINDS = {
 		"use_when": "Another service should start the flow with an HTTP GET or POST.",
 		"example": {"method": "POST"},
 		"notes": (
-			"The shared secret cannot be set by the builder. Add the trigger, then an administrator sets the "
-			"secret in the flow canvas; until then the flow is reported as unfinished and cannot be published."
+			"The shared secret cannot be set by the builder: open the flow in the canvas, select the webhook trigger "
+			"step, set Secret, and save; until then the flow cannot be published. DATA: the request body (JSON or form "
+			"fields) is the run's input, so later steps read it as {\"$from\": \"input\"} (the whole payload) or "
+			"{\"$from\": \"input.<field>\"} (one field). There is no trigger root: {{trigger.body}}, {\"$from\": "
+			"\"trigger.x\"} and {{$json}} resolve to nothing or stay literal text."
 		),
 		"keywords": "http api url callback incoming external post get",
 	},

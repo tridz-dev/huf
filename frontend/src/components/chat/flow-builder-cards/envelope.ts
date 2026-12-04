@@ -1,5 +1,5 @@
 /** Parsing for the Hub flow-builder `render` envelope: `{render: {kind, data}}`. Unknown kinds fall back to JSON. */
-export const FLOW_RENDER_KINDS = ['flow_diff', 'flow_validation', 'flow_dry_run'] as const;
+export const FLOW_RENDER_KINDS = ['flow_diff', 'flow_validation', 'flow_dry_run', 'flow_draft'] as const;
 export type FlowRenderKind = (typeof FLOW_RENDER_KINDS)[number];
 
 export interface FlowRenderEnvelope {
@@ -43,10 +43,24 @@ export function toolResultText(raw: unknown): string | null {
 	return isObj(value) ? JSON.stringify(value) : null;
 }
 
+/** Markers of a saved or forked draft result that carries no `render` envelope (older servers, or a copy). */
+export const DRAFT_RESULT_MARKER = /"is_draft_copy"|"forked_from"|"validation_problems"/;
+
+/** A bare draft result (fork, saved update or create) turned into the `flow_draft` card data, or null. */
+function draftEnvelope(value: Record<string, unknown>): FlowRenderEnvelope | null {
+	const flowId = typeof value.flow_id === 'string' ? value.flow_id : '';
+	const isDraft = value.is_draft_copy === true || typeof value.forked_from === 'string' || Array.isArray(value.validation_problems);
+	if (!flowId || !isDraft || value.ok === false || value.saved === false) return null;
+	const { render: _render, ...data } = value;
+	void _render;
+	return { kind: 'flow_draft', data };
+}
+
 export function parseFlowRenderEnvelope(raw: unknown): FlowRenderEnvelope | null {
-	if (typeof raw === 'string' && !raw.includes('render')) return null;
+	if (typeof raw === 'string' && !raw.includes('render') && !DRAFT_RESULT_MARKER.test(raw)) return null;
 	const value = peelToolResult(raw);
-	if (!isObj(value) || !isObj(value.render)) return null;
+	if (!isObj(value)) return null;
+	if (!isObj(value.render)) return draftEnvelope(value);
 	const { kind, data } = value.render;
 	if (!(FLOW_RENDER_KINDS as readonly unknown[]).includes(kind) || !isObj(data)) return null;
 	return { kind: kind as FlowRenderKind, data };

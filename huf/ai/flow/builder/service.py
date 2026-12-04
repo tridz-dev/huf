@@ -137,6 +137,24 @@ def _check_valid(graph: dict) -> list[str]:
 	return validate_flow(graph, MODE_PUBLISH, check_people=False).messages(graph)
 
 
+def _problem_extras(graph: dict) -> dict:
+	"""``validation_problems`` (each with a one-line fix) and ``publishable`` for ``graph``, from the publish checks."""
+	from huf.ai.flow.builder.helpers import problems
+	from huf.ai.graph.error_copy import describe_error
+	from huf.ai.graph.validation.flow_validation import validate_flow
+	from huf.ai.graph.validator import MODE_PUBLISH
+
+	result = validate_flow(graph, MODE_PUBLISH, check_people=False)
+	rows = problems.problems_for(graph, result, describe_error)
+	extras = {"validation_problems": rows, "publishable": not rows}
+	if rows:
+		extras["problems_note"] = (
+			"This draft cannot be published yet. Apply each fix (or ask the user) with update_flow_draft before "
+			"offering to publish; never leave a required setting empty."
+		)
+	return extras
+
+
 def _refuse_unless_editable(doc) -> None:
 	if doc.get("owner_app"):
 		raise PatchError("APP_OWNED", "This flow belongs to an app and is changed through that app.", doc.name)
@@ -213,9 +231,15 @@ def create_flow_draft(
 		warnings = _check_valid(graph)
 	except PatchError as exc:
 		return _patch_error_result(exc)
-	preview = {"name": name, "applied_ops": applied, "summary": patch_engine.summarize(graph), "warnings": warnings}
+	preview = {
+		"name": name, "applied_ops": applied, "summary": patch_engine.summarize(graph), "warnings": warnings,
+		**_problem_extras(graph),
+	}
 	if not confirm:
-		return {"ok": True, "applied": False, "saved": False, "flow_id": None, "message": PREVIEW_CREATE, "preview": preview}
+		return {
+			"ok": True, "applied": False, "saved": False, "flow_id": None, "message": PREVIEW_CREATE, "preview": preview,
+			"validation_problems": preview["validation_problems"], "publishable": preview["publishable"],
+		}
 	doc = frappe.get_doc(
 		{
 			"doctype": "Flow Definition",
@@ -230,17 +254,19 @@ def create_flow_draft(
 	doc.flags.ignore_permlevel_for_fields = list(BYPASS_FIELDS)
 	doc.insert()
 	doc.flags.ignore_permlevel_for_fields = None
-	return {
-		"ok": True,
-		"applied": True,
-		"saved": True,
-		"flow_id": doc.name,
-		"flow_name": doc.flow_name,
-		"flow_url": flow_lookup.flow_url(doc.name),
-		"version": doc.version,
-		**preview,
-		**guidance.saved_extras(doc, graph),
-	}
+	return guidance.message_first(
+		{
+			"ok": True,
+			"applied": True,
+			"saved": True,
+			"flow_id": doc.name,
+			"flow_name": doc.flow_name,
+			"flow_url": flow_lookup.flow_url(doc.name),
+			"version": doc.version,
+			**preview,
+			**guidance.saved_extras(doc, graph),
+		}
+	)
 
 
 def update_flow_draft(flow_id: str, ops: list, confirm=False) -> dict:
@@ -262,11 +288,14 @@ def update_flow_draft(flow_id: str, ops: list, confirm=False) -> dict:
 		"applied_ops": applied,
 		"summary": patch_engine.summarize(graph),
 		"warnings": warnings,
+		**_problem_extras(graph),
 	}
 	if not confirm:
 		return {**result, "applied": False, "saved": False, "message": PREVIEW_UPDATE, "version": doc.version}
 	_save_graph(doc, graph)
-	return {**result, "applied": True, "saved": True, "version": doc.version, **guidance.saved_extras(doc, graph)}
+	return guidance.message_first(
+		{**result, "applied": True, "saved": True, "version": doc.version, **guidance.saved_extras(doc, graph)}
+	)
 
 
 def fork_flow_to_draft(flow_id: str) -> dict:
@@ -302,7 +331,7 @@ def fork_flow_to_draft(flow_id: str) -> dict:
 	doc.flags.ignore_permlevel_for_fields = list(BYPASS_FIELDS)
 	doc.insert()
 	doc.flags.ignore_permlevel_for_fields = None
-	return {
+	return guidance.message_first({
 		"ok": True,
 		"flow_id": doc.name,
 		"flow_name": doc.flow_name,
@@ -316,7 +345,7 @@ def fork_flow_to_draft(flow_id: str) -> dict:
 		"original_trigger": _original_trigger(source),
 		"user_message": _fork_message(source),
 		"next_step": "Apply the requested changes to this copy with update_flow_draft, then " + guidance.NEXT_STEP_PREVIEW[0].lower() + guidance.NEXT_STEP_PREVIEW[1:],
-	}
+	})
 
 
 def _original_trigger(source) -> str | None:
