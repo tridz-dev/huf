@@ -400,6 +400,18 @@ ROUTES = ROUTES + (
 	),
 )
 
+# --- MCP: discover and invoke published capabilities (T07-PR11) ---------------------
+
+ROUTES = ROUTES + (
+	Route(
+		"POST", "/mcp", "mcpJsonRpc",
+		"MCP JSON-RPC endpoint: discover and invoke published capabilities (API key or OAuth only)",
+		"huf.ai.external.dispatch:handle_mcp_request",
+		scope="mcp:read", tags=("mcp",), raw_response=True,
+		request_schema="McpRequest", response_schema="McpResponse",
+	),
+)
+
 # Extra action -> scope pairs that are not backed by a route in this PR.
 EXTRA_ACTION_SCOPES = {"responses:stream": "agents:run", "channels:reply": "channels:reply"}
 

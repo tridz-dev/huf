@@ -296,6 +296,25 @@ SCHEMAS: dict[str, dict] = {
 		},
 		"additionalProperties": True,
 	},
+	"McpRequest": {
+		"type": "object",
+		"required": ["jsonrpc", "method"],
+		"properties": {
+			"jsonrpc": {"const": "2.0"},
+			"id": {"type": ["string", "integer"]},
+			"method": {"type": "string", "enum": ["initialize", "ping", "tools/list", "tools/call"]},
+			"params": {"type": "object", "additionalProperties": True},
+		},
+	},
+	"McpResponse": {
+		"type": "object",
+		"properties": {
+			"jsonrpc": {"const": "2.0"},
+			"id": {"type": ["string", "integer", "null"]},
+			"result": {"type": "object", "additionalProperties": True},
+			"error": {"type": "object", "additionalProperties": True},
+		},
+	},
 	"ToolList": _list_of("Tool"),
 	"SkillList": _list_of("Skill"),
 	"McpServerList": _list_of("McpServer"),

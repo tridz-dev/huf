@@ -1,0 +1,106 @@
+# Copyright (c) 2026, Tridz Technologies Pvt Ltd and contributors
+# For license information, please see license.txt
+
+"""Run a published capability's target as the calling user (T07-PR11).
+
+Each executor reuses the existing runner for its target and never skips a permission check:
+documents are inserted with normal permissions, and the whitelisted entry points used here
+enforce their own checks for ``frappe.session.user`` (the authenticated MCP caller).
+"""
+
+from __future__ import annotations
+
+import json
+
+import frappe
+
+from huf.ai.external.capabilities import CapabilityError
+
+# Credential scope a key (or reduced OAuth token) needs to invoke each target type.
+RUN_SCOPES = {
+	"Procedure": "procedures:run",
+	"Flow": "flows:run",
+	"Agent": "agents:run",
+	"Knowledge": "knowledge:read",
+}
+
+
+def _run_procedure(doc, args: dict, context) -> dict:
+	from huf.ai.graph.procedure_runtime import run_agent_procedure_run
+
+	status = frappe.db.get_value("Agent Procedure", doc.target_name, "status")
+	if status != "Active":
+		raise CapabilityError("target_unavailable", "The published procedure is not active.")
+	if getattr(frappe.flags, "currently_saving", None) is None:
+		frappe.flags.currently_saving = []
+	run = frappe.get_doc(
+		{"doctype": "Agent Procedure Run", "procedure": doc.target_name, "input_payload": json.dumps(args)}
+	).insert()
+	outcome = run_agent_procedure_run(run.name)
+	return {
+		"run_id": run.name,
+		"status": getattr(outcome, "status", None),
+		"output": getattr(outcome, "output", None),
+		"error": getattr(outcome, "error", None),
+	}
+
+
+def _run_flow(doc, args: dict, context) -> dict:
+	from huf.ai.flow.api import run_flow
+
+	result = run_flow(doc.target_name, payload=args, mode="real")
+	return {"run_id": result.get("flow_run_id"), "status": result.get("status")}
+
+
+def _run_agent(doc, args: dict, context) -> dict:
+	from huf.ai.agent.access import assert_agent_access
+	from huf.ai.chat_api import run_agent_sync_chat
+	from huf.api.v1.endpoints.conversations import _get_owned_conversation
+	from huf.api.v1.errors import NotFoundError
+	from huf.api.v1.scopes import require_agent_allowed
+
+	require_agent_allowed(context, doc.target_name)
+	assert_agent_access(frappe.get_doc("Agent", doc.target_name), user=context.user)
+	conversation_id = args.get("conversation_id") or None
+	if conversation_id:
+		try:
+			_get_owned_conversation(conversation_id, context.user)
+		except NotFoundError:
+			raise CapabilityError("invalid_arguments", "conversation_id was not found.") from None
+	result = run_agent_sync_chat(
+		agent_name=doc.target_name,
+		prompt=args["input"],
+		conversation_id=conversation_id,
+		create_new=not conversation_id,
+	)
+	status = "queued" if result.get("queued") else ("completed" if result.get("success") else "failed")
+	return {
+		"run_id": result.get("agent_run_id"),
+		"conversation_id": result.get("conversation_id") or conversation_id,
+		"status": status,
+		"output": result.get("response"),
+	}
+
+
+def _run_knowledge(doc, args: dict, context) -> dict:
+	from huf.ai.knowledge.retriever import knowledge_search
+
+	results = knowledge_search(
+		query=args["query"], knowledge_source=doc.target_name, top_k=int(args.get("top_k") or 5)
+	)
+	return {"results": results}
+
+
+EXECUTORS = {
+	"Procedure": _run_procedure,
+	"Flow": _run_flow,
+	"Agent": _run_agent,
+	"Knowledge": _run_knowledge,
+}
+
+
+def execute(doc, args: dict, context) -> dict:
+	fn = EXECUTORS.get(doc.target_type)
+	if fn is None:
+		raise CapabilityError("target_unavailable", "This capability type cannot be invoked.")
+	return fn(doc, args, context)
