@@ -31,8 +31,18 @@ class TestUploadReupload(unittest.TestCase):
 			{"doctype": "Knowledge Ingestion", "knowledge_source": self.name, "source_kind": "Upload"}
 		).insert(ignore_permissions=True)
 		frappe.db.commit()
+		self._files = []
 
 	def tearDown(self):
+		# Rollback restores rows but not files already written to disk; remove
+		# those first so a later run never hits Frappe's rename-on-collision
+		# path unless a test forces it.
+		for n in self._files:
+			try:
+				if frappe.db.exists("File", n):
+					frappe.delete_doc("File", n, force=1, ignore_permissions=True)
+			except Exception:
+				pass
 		frappe.db.rollback()
 		for dt in ("Knowledge Input", "Knowledge Ingestion"):
 			frappe.db.delete(dt, {"knowledge_source": self.name})
@@ -40,9 +50,11 @@ class TestUploadReupload(unittest.TestCase):
 		frappe.db.commit()
 
 	def _file(self, content):
-		return frappe.get_doc(
+		f = frappe.get_doc(
 			{"doctype": "File", "file_name": "notes.txt", "content": content, "is_private": 1}
 		).insert(ignore_permissions=True)
+		self._files.append(f.name)
+		return f
 
 	def _entry(self, content):
 		f = self._file(content)
@@ -123,6 +135,7 @@ class TestUploadReupload(unittest.TestCase):
 		f2 = frappe.get_doc(
 			{"doctype": "File", "file_name": "notes.txt", "content": "v2 body", "is_private": 1}
 		).insert(ignore_permissions=True)
+		self._files.append(f2.name)
 		name = upload_identity.original_file_name(f2.file_name, f2.content_hash)
 		self.assertEqual(name, "notes.txt")
 		self.assertEqual(
