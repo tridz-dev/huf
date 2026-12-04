@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { MeetingStartProvider } from '@/components/meetings/MeetingStartProvider';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
@@ -72,7 +73,7 @@ describe('MeetingsPage status filter', () => {
     const user = userEvent.setup();
     render(
       <MemoryRouter>
-        <MeetingsPage />
+        <MeetingStartProvider><MeetingsPage /></MeetingStartProvider>
       </MemoryRouter>,
     );
 
