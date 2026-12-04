@@ -22,7 +22,7 @@ from huf.api.v1 import registry
 from huf.api.v1.auth import resolve_principal
 from huf.api.v1.context import AuthMode, RequestContext
 from huf.api.v1.errors import ApiError, AuthorizationError, NotFoundError, RateLimitError, ValidationError, error_response
-from huf.api.v1.responses import success_response, version_headers
+from huf.api.v1.responses import success_response, take_response_headers, version_headers
 
 ROUTE_PREFIX = "huf/api/v1/"
 
@@ -140,6 +140,7 @@ class ApiV1Router(BaseRenderer):
 		if not endpoint and self.path.startswith(ROUTE_PREFIX):
 			endpoint = self.path[len(ROUTE_PREFIX):]
 		endpoint = (endpoint or "").strip("/")
+		take_response_headers()  # drop anything a previous request in this process left behind
 
 		route = _match_route(endpoint)
 		fallback_request_id = RequestContext(
@@ -202,7 +203,7 @@ class ApiV1Router(BaseRenderer):
 
 	def _render_success(self, data: dict, request_id: str):
 		body = success_response(data, request_id)
-		headers = {"Content-Type": "application/json; charset=utf-8", **version_headers()}
+		headers = {"Content-Type": "application/json; charset=utf-8", **version_headers(), **take_response_headers()}
 		return self.build_response(json.dumps(body), headers=headers)
 
 	def _render_raw(self, document: dict):
