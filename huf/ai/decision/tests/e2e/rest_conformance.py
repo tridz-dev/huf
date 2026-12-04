@@ -26,6 +26,8 @@ Environment
                           (needed to reproduce gap 2). Example for a bench:
                           cd ~/frappe/benches/drint1 && bench --site drint1.localhost execute \
                               frappe.cache.delete_value --args "[\"$IDEM_CACHE_KEY\"]"
+  HUF_KEY_ALL_ID         name (id) of the HUF_KEY_ALL key; needed with HUF_EVICT_CMD, since the idempotency
+                          namespace is user + credential id + key
   HUF_TAG                 metadata.origin_ref prefix stamped on every call this script creates (default m6)
 
 Every run request carries metadata.origin_ref starting with HUF_TAG, so test calls are identifiable.
@@ -112,6 +114,58 @@ def call(method, path, key=None, body=None, raw_body=None, headers=None, query=N
         return Resp(e.code, dict(e.headers), e.read())
     except Exception as e:  # connection reset on huge bodies etc.
         return Resp(0, {}, repr(e).encode())
+
+
+def call_large(path, key, raw, ctype="application/json"):
+    """POST a large body over a raw socket, reading the response while sending.
+
+    A server that answers 413 before it has read the whole body closes the connection with data
+    still unread; the TCP reset can discard the response if the client only reads after sending.
+    """
+    import select
+    import socket
+    from urllib.parse import urlsplit
+    parts = urlsplit(BASE)
+    head = [f"POST {path} HTTP/1.1", f"Host: {HOST or parts.netloc}", "Accept: application/json",
+            f"Content-Type: {ctype}", f"Content-Length: {len(raw)}", "Connection: close"]
+    if key:
+        head.append(f"X-Huf-Api-Key: {key}")
+    payload = ("\r\n".join(head) + "\r\n\r\n").encode()
+    received = b""
+    try:
+        sock = socket.create_connection((parts.hostname, parts.port or 80), timeout=90)
+        sock.sendall(payload)
+        view, sent = memoryview(raw), 0
+        while sent < len(raw):
+            readable, _, _ = select.select([sock], [], [], 0)
+            if readable:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                received += chunk
+                break
+            try:
+                sent += sock.send(view[sent:sent + 65536])
+            except OSError:
+                break
+        sock.settimeout(10)
+        try:
+            while True:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                received += chunk
+        except OSError:
+            pass
+        sock.close()
+    except OSError as e:
+        return Resp(0, {}, repr(e).encode())
+    if not received.startswith(b"HTTP/"):
+        return Resp(0, {}, b"no response (connection reset before the server answered)")
+    head_raw, _, body = received.partition(b"\r\n\r\n")
+    lines = head_raw.decode(errors="replace").split("\r\n")
+    headers = dict(line.split(": ", 1) for line in lines[1:] if ": " in line)
+    return Resp(int(lines[0].split()[1]), headers, body)
 
 
 def record(cid, status, expect, observed, note=""):
@@ -468,7 +522,8 @@ def section_fuzz():
         "raw_huge_60mb": b'{"policy":"%s","state":{"t":"%s"}}' % (POLICY.encode(), b"A" * (60 * 1024 * 1024)),
     }
     for name, raw in raws.items():
-        fuzz_verdict(f"fuzz.{name}", call("POST", url, k, raw_body=raw))
+        resp = call_large(url, k, raw) if len(raw) > 20 * 1024 * 1024 else call("POST", url, k, raw_body=raw)
+        fuzz_verdict(f"fuzz.{name}", resp)
     fuzz_verdict("fuzz.content_type_text", call("POST", url, k, raw_body=json.dumps(RUN_BODY).encode(), ctype="text/plain"))
     fuzz_verdict("fuzz.content_type_form", call("POST", url, k, raw_body=b"policy=" + POLICY.encode() + b"&state=x",
                                                 ctype="application/x-www-form-urlencoded"))
@@ -483,7 +538,13 @@ def section_fuzz():
     fuzz_verdict("fuzz.filter_array", call("GET", f"{API}/decisions/calls", k, query="status[]=a&status[]=b"))
     fuzz_verdict("fuzz.path_unicode", call("GET", f"{API}/decisions/policies/%E2%80%AE%00%F0%9F%92%A5", k))
     fuzz_verdict("fuzz.path_traversal", call("GET", f"{API}/decisions/calls/..%2f..%2fetc%2fpasswd", k))
-    fuzz_verdict("fuzz.path_long", call("GET", f"{API}/decisions/calls/" + "a" * 5000, k))
+    long_path = call("GET", f"{API}/decisions/calls/" + "a" * 5000, k)
+    if long_path.err is None and long_path.status in (400, 414):
+        # The HTTP server (gunicorn limit_request_line, 4094 bytes; nginx large_client_header_buffers)
+        # refuses the request line before the app runs, so no v1 envelope can be produced there.
+        record("fuzz.path_long", "INFO", "4xx", f"{long_path.status}", "rejected by the HTTP server before the app runs; no envelope possible")
+    else:
+        fuzz_verdict("fuzz.path_long", long_path)
     fuzz_verdict("fuzz.stats_policy_obj", call("GET", f"{API}/decisions/stats", k, query="policy[a]=1"))
     fuzz_verdict("fuzz.stats_dates_bad", call("GET", f"{API}/decisions/stats", k, query=f"policy={POLICY}&from_date=zzz&to_date=1"))
     fuzz_verdict("fuzz.eval_body_junk", call("POST", f"{API}/decisions/evals/x/runs", k, raw_body=b"[1,2,3]"))
@@ -506,8 +567,13 @@ def fuzz_verdict(cid, r, want=None):
            "" if ok else ("no error envelope (framework page?) " + r.raw[:100].decode(errors="replace") if not envelope else ""))
 
 
-def _idem_cache_key(user, key):
-    return "huf_dr_idem:" + hashlib.sha256(f"{user}:{key}".encode()).hexdigest()[:40]
+def _idem_cache_key(user, key, credential=""):
+    """Cache key of the idempotency record: the namespace is user, credential id and key."""
+    return "huf_dr_idem:" + hashlib.sha256(f"{user}:{credential}:{key}".encode()).hexdigest()[:40]
+
+
+def _replayed(resp):
+    return {k.lower(): v for k, v in resp.headers.items()}.get("idempotent-replayed", "").lower() == "true"
 
 
 def section_idempotency():
@@ -521,9 +587,13 @@ def section_idempotency():
     a = call("POST", url, k, mk("a"), headers={"Idempotency-Key": key})
     b = call("POST", url, k, mk("a"), headers={"Idempotency-Key": key})
     same = a.status == 200 and b.status == 200 and a.data.get("decision_call") == b.data.get("decision_call")
-    record("idem.baseline.replay_same_body", "PASS" if same and b.data.get("idempotent_replay") else "FAIL",
-           "same decision_call, idempotent_replay=true",
-           f"{a.status}/{b.status} same_call={same} replay_flag={(b.data or {}).get('idempotent_replay')}")
+    header = _replayed(b)
+    clean = "idempotent_replay" not in (b.data or {})
+    record("idem.baseline.replay_same_body", "PASS" if same and header and clean else "FAIL",
+           "same decision_call, Idempotent-Replayed: true header, no idempotent_replay key in the body",
+           f"{a.status}/{b.status} same_call={same} replay_header={header} body_key_absent={clean}")
+    record("idem.baseline.live_has_no_replay_header", "PASS" if not _replayed(a) else "FAIL",
+           "no Idempotent-Replayed header on the first response", f"{_replayed(a)}")
     c = call("POST", url, k, mk("different"), headers={"Idempotency-Key": key})
     check("idem.baseline.conflict_in_cache_window", c, 409, "idempotency_conflict")
 
@@ -534,25 +604,30 @@ def section_idempotency():
         skip("idem.gap2.evicted_same_body_replay_shape", "HUF_EVICT_CMD not set")
     else:
         user = os.environ.get("HUF_KEY_ALL_OWNER", "Administrator")
+        credential = os.environ.get("HUF_KEY_ALL_ID", "")
         key2 = f"{TAG}-gap2-{uuid.uuid4().hex[:10]}"
         first = call("POST", url, k, mk("g2a"), headers={"Idempotency-Key": key2})
-        env = dict(os.environ, IDEM_CACHE_KEY=_idem_cache_key(user, key2))
+        env = dict(os.environ, IDEM_CACHE_KEY=_idem_cache_key(user, key2, credential))
         subprocess.run(evict, shell=True, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
         second = call("POST", url, k, mk("g2b-different"), headers={"Idempotency-Key": key2})
         ok = second.status == 409 and second.code == "idempotency_conflict"
-        record("idem.gap2.evicted_different_body_must_409", "PASS" if ok else "GAP", "409 idempotency_conflict",
+        record("idem.gap2.evicted_different_body_must_409", "PASS" if ok else "FAIL", "409 idempotency_conflict",
                f"{second.status} {second.code or ''} response_is_null={(second.data or {}).get('response') is None} "
                f"keys={sorted((second.data or {}).keys())}",
-               "FINAL-REVIEW gap 2: find_replay ignores the body hash")
+               "needs HUF_KEY_ALL_ID so the evicted cache entry is the one the server uses")
         subprocess.run(evict, shell=True, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
         third = call("POST", url, k, mk("g2a"), headers={"Idempotency-Key": key2})
         live_keys = sorted((first.data or {}).keys())
         stub_keys = sorted((third.data or {}).keys())
-        same_shape = third.status == 200 and (third.data or {}).get("response") is not None and live_keys == stub_keys
-        record("idem.gap2.evicted_same_body_replay_shape", "PASS" if same_shape else "GAP",
-               "replay has the same shape as the live response (full response, not null)",
-               f"{third.status} response_is_null={(third.data or {}).get('response') is None} live_keys={live_keys} replay_keys={stub_keys}",
-               "FINAL-REVIEW gap 2: replay stub (response: None)")
+        live_resp_keys = sorted(((first.data or {}).get("response") or {}).keys())
+        replay_resp_keys = sorted(((third.data or {}).get("response") or {}).keys())
+        same_shape = (third.status == 200 and (third.data or {}).get("response") is not None
+                      and live_keys == stub_keys and live_resp_keys == replay_resp_keys
+                      and _replayed(third) and "idempotent_replay" not in (third.data or {}))
+        record("idem.gap2.evicted_same_body_replay_shape", "PASS" if same_shape else "FAIL",
+               "replay has the same keys as the live response (full response, not null), header Idempotent-Replayed: true, no body flag",
+               f"{third.status} response_is_null={(third.data or {}).get('response') is None} live_keys={live_keys} replay_keys={stub_keys} "
+               f"response_keys_equal={live_resp_keys == replay_resp_keys} header={_replayed(third)}")
 
     # gap 3: keys of the same user with different scopes share replays
     if not KEYS["ONLY_RUN"]:
@@ -561,20 +636,18 @@ def section_idempotency():
         key3 = f"{TAG}-gap3-{uuid.uuid4().hex[:10]}"
         admin_resp = call("POST", url, k, mk("g3"), headers={"Idempotency-Key": key3})
         low_resp = call("POST", url, KEYS["ONLY_RUN"], mk("g3"), headers={"Idempotency-Key": key3})
-        replayed = low_resp.status == 200 and (low_resp.data or {}).get("idempotent_replay") is True
+        replayed = low_resp.status == 200 and _replayed(low_resp)
         shares_call = low_resp.status == 200 and (low_resp.data or {}).get("decision_call") == (admin_resp.data or {}).get("decision_call")
-        has_raw = None
-        if low_resp.status == 200:
-            has_raw = bool(set((low_resp.data.get("response") or {}).keys()) & {"raw", "raw_response", "raw_output", "prompt"})
-        record("idem.gap3.cross_credential_replay", "GAP" if (replayed or shares_call) else "PASS",
-               "a different credential never receives another credential's cached response",
-               f"{low_resp.status} replay_flag={replayed} same_decision_call={shares_call} raw_fields_in_replay={has_raw}",
-               "FINAL-REVIEW gap 3: digest is user:key, not credential:key")
-        # low key must not even see conflicts caused by the other credential's body
-        conflict = call("POST", url, KEYS["ONLY_RUN"], mk("g3-other-body"), headers={"Idempotency-Key": key3})
-        record("idem.gap3.cross_credential_conflict", "GAP" if conflict.status == 409 else "PASS",
-               "no 409 from another credential's key use", f"{conflict.status} {conflict.code or ''}",
-               "FINAL-REVIEW gap 3")
+        record("idem.gap3.cross_credential_independent", "PASS" if low_resp.status == 200 and not (replayed or shares_call) else "FAIL",
+               "the same key on another credential is an independent request: executed fresh, own decision_call, no replay header",
+               f"{low_resp.status} replay_header={replayed} same_decision_call={shares_call}")
+        # ... and it does not see conflicts caused by the other credential's body either
+        key3b = f"{TAG}-gap3b-{uuid.uuid4().hex[:10]}"
+        call("POST", url, k, mk("g3b"), headers={"Idempotency-Key": key3b})
+        other = call("POST", url, KEYS["ONLY_RUN"], mk("g3b-other-body"), headers={"Idempotency-Key": key3b})
+        record("idem.gap3.cross_credential_no_conflict", "PASS" if other.status == 200 and not _replayed(other) else "FAIL",
+               "another credential's use of the key with a different body runs fresh: no 409, no replay",
+               f"{other.status} {other.code or ''} replay_header={_replayed(other)}")
 
     # gap 4: host-local filelock; on one host serialization works, so this documents what one host proves
     key4 = f"{TAG}-gap4-{uuid.uuid4().hex[:10]}"

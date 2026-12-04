@@ -43,7 +43,38 @@ of the recorded call. Secrets are never included.
 ## Idempotency
 
 `Idempotency-Key` makes a retry within 24 hours return the stored response.
-The same key with a different body returns 409.
+The same key with a different body returns 409 `idempotency_conflict`.
+
+- The key's namespace is the user plus the credential. A different API key of
+  the same user using the same key is an independent request: it runs fresh,
+  is never a replay and never a 409, whatever its body.
+- A replay has the same body as the live response. It carries the response
+  header `Idempotent-Replayed: true`; there is no `idempotent_replay` field in
+  the body. A live response has no such header.
+- After the 24 hour cache entry is gone, the stored Decision Call still answers
+  the same key: a different body is a 409, the same body replays the call with
+  every response key present. Values the call row does not keep (model class
+  and family, requested identity, raw backend metadata, run metadata other
+  than `origin_ref`) are null in that replay.
+
+## Errors
+
+Every error from `/huf/api/v1/...` uses the envelope
+`{"error": {"code", "message", "request_id"}}`, including errors Frappe raises
+before the router runs:
+
+| Case | Status | `code` |
+| --- | --- | --- |
+| Body is not valid JSON, or is not a JSON object | 400 | `validation_error` |
+| Body over 1 MiB (declared or buffered length; the Frappe limit of 25 MiB applies first) | 413 | `payload_too_large` |
+| Non-empty body that is neither JSON nor a form | 415 | `unsupported_media_type` |
+| Missing, invalid or `Authorization: Bearer` credential | 401 | `authentication_required` |
+
+Limits: a request line over the HTTP server limit (4094 bytes on gunicorn) is
+refused by the server before the app runs and has no envelope. A client that
+sends a very large body (tens of MB) may see the connection closed by the
+server while it is still sending; read the response while sending, as the
+conformance script does.
 
 ## Schemas and OpenAPI
 
