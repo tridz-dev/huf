@@ -165,3 +165,16 @@ request is executed, denied or expired.
 - A queryable audit table and a UI for authorized clients and audit (planned separately).
 - Approval policies (`Per Policy` behaves like `Always`).
 - Streaming results and polling a long run (use the v1 runs API with the returned `run_id`).
+
+## Managing capabilities in the Huf app
+
+Open **MCP servers** and switch to the **Published to clients** tab. A System Manager (Huf Admin)
+can publish a capability from an existing procedure, flow, agent or knowledge source, switch it on
+or off, delete it, and choose which API keys or OAuth clients may call it. A banner appears while
+the site setting `huf_mcp_published_capabilities` is off.
+
+The **Approvals** tab lists the requests an MCP client made for capabilities that need approval,
+with the arguments the client sent. They are only ever decided by the person who made the request,
+never automatically. The **Recent requests** tab shows the same requests with their outcome.
+Calls that needed no approval are written to the `huf.mcp_capabilities` log only, so a complete
+audit trail still needs a dedicated audit table.
