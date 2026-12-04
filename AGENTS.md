@@ -74,7 +74,7 @@ someone confirms the deletion was accidental.
 
 ## Workspace & Worktree Rule
 
-If you are starting work from the shared agent workspace at `/Users/safwan/Code/Huf/workspace/`, **do not edit this `huf/` checkout directly**. The `workspace/AGENTS.md` treats the symlinked `huf/` as a read-only reference.
+If you are starting work from the shared agent workspace (the workspace checkout that sits next to this repo), **do not edit this `huf/` checkout directly**. The `workspace/AGENTS.md` treats the symlinked `huf/` as a read-only reference.
 
 - Create a track under `workspace/Tracks/<name>/` (or use an existing track).
 - Add a git worktree of the `huf` repo inside that track.
