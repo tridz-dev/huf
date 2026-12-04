@@ -317,7 +317,7 @@ export interface SetupDeploymentResult {
   deployment: string;
   ai_model: string;
   probe: {
-    status: 'success' | 'failed';
+    status: 'success' | 'failed' | 'skipped';
     latency_ms: number;
     error_code: string | null;
   };
