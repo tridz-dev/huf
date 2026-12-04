@@ -9,6 +9,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from huf.ai.flow.builder import service
+from huf.ai.flow.versions.diff import diff_graphs
 from huf.ai.graph.validation.flow_validation import validate_flow
 from huf.ai.graph.validator import MODE_PUBLISH
 from huf.ai.tools.hub import flow_builder, flow_guidance
@@ -46,6 +47,7 @@ class TestTriggerUpdate(IntegrationTestCase):
 	def test_schedule_change_on_a_copy_is_in_place_and_stated(self):
 		original, copy = self._active_copy("Trigger update daily")
 		trigger_id = _triggers(_stored(copy))[0]["id"]
+		graph_before = _stored(copy)
 		res = flow_builder.update_flow_draft(flow_id=copy, ops=[{"op": "set_trigger", "kind": "schedule", "config": {"cron": "0 8 * * *"}}], confirm=True)
 		self.assertTrue(res["saved"], res)
 		self.assertEqual(next(iter(res)), "user_message")
@@ -59,8 +61,8 @@ class TestTriggerUpdate(IntegrationTestCase):
 		self.assertEqual(_triggers(stored)[0]["next"], "send_morning")
 		self.assertEqual(_triggers(_stored(original))[0]["config"]["cron"], "0 9 * * *")
 		self.assertTrue(res["publishable"], res["validation_problems"])
-		diff = flow_builder.preview_flow_publish(flow_id=copy)["diff"]
-		self.assertEqual(diff["summary"]["removed"], 0)
+		diff = diff_graphs(graph_before, _stored(copy))
+		self.assertEqual((diff["summary"]["added"], diff["summary"]["removed"]), (0, 0))
 		self.assertEqual([c["id"] for c in diff["changed"]], [trigger_id])
 
 	def test_trigger_argument_and_preview_message(self):
