@@ -15,7 +15,7 @@ import json
 import frappe
 
 from huf.ai.external.capabilities import CapabilityError
-from huf.ai.external.limits import reserve_agent_run, track_agent_run
+from huf.ai.external.limits import release_agent_run, reserve_agent_run, track_agent_run
 from huf.ai.external.shaping import safe_error
 
 # Credential scope a key (or reduced OAuth token) needs to invoke each target type.
@@ -70,15 +70,19 @@ def _run_agent(doc, args: dict, context) -> dict:
 			_get_owned_conversation(conversation_id, context.user)
 		except NotFoundError:
 			raise CapabilityError("invalid_arguments", "conversation_id was not found.") from None
-	reserve_agent_run(context.user)
-	result = run_agent_sync_chat(
-		agent_name=doc.target_name,
-		prompt=args["input"],
-		conversation_id=conversation_id,
-		create_new=not conversation_id,
-	)
+	token = reserve_agent_run(context.user)
+	try:
+		result = run_agent_sync_chat(
+			agent_name=doc.target_name,
+			prompt=args["input"],
+			conversation_id=conversation_id,
+			create_new=not conversation_id,
+		)
+	except BaseException:
+		release_agent_run(context.user, token)
+		raise
 	run_id = result.get("agent_run_id")
-	track_agent_run(context.user, run_id)
+	track_agent_run(context.user, run_id, token)
 	status = "queued" if result.get("queued") else ("completed" if result.get("success") else "failed")
 	item = {
 		"run_id": run_id,
