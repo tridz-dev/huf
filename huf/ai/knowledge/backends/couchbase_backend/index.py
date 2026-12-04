@@ -16,6 +16,8 @@ from .config import CouchbaseSettings
 # A collection that was just created is not visible to the query service right away.
 KEYSPACE_WAIT_S = 30
 KEYSPACE_POLL_S = 0.5
+# A new search index is queryable only once the search service has planned its partitions.
+INDEX_READY_WAIT_S = 30
 
 TEXT_FIELD = "text"
 VECTOR_FIELD = "embedding"
@@ -160,7 +162,26 @@ def create_index(cluster: Any, settings: CouchbaseSettings) -> bool:
 		plan_params=definition["planParams"],
 	)
 	_scope(cluster, settings).search_indexes().upsert_index(index)
+	wait_until_searchable(cluster, settings)
 	return True
+
+
+def wait_until_searchable(cluster: Any, settings: CouchbaseSettings) -> bool:
+	"""Wait until the search service answers for the index. Returns False when the wait ran out.
+
+	Until the partitions are planned, searches fail with "no planPIndexes for indexName". Callers
+	that search right after creating the index (a first question, a connection test) would hit that.
+	"""
+	manager = _scope(cluster, settings).search_indexes()
+	deadline = time.monotonic() + INDEX_READY_WAIT_S
+	while True:
+		try:
+			manager.get_indexed_documents_count(settings.index_name)
+			return True
+		except Exception:  # noqa: BLE001 - any answer other than success means not ready yet
+			if time.monotonic() >= deadline:
+				return False
+			time.sleep(KEYSPACE_POLL_S)
 
 
 def delete_index(cluster: Any, settings: CouchbaseSettings) -> bool:
