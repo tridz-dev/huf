@@ -64,6 +64,24 @@ class ConflictError(ApiError):
 	default_message = "The request could not be completed due to a conflict with the current state."
 
 
+class MethodNotAllowedError(ApiError):
+	status_code = 405
+	code = "method_not_allowed"
+	default_message = "This method is not allowed for the requested resource."
+
+
+class PayloadTooLargeError(ApiError):
+	status_code = 413
+	code = "payload_too_large"
+	default_message = "The request body is too large."
+
+
+class UnsupportedMediaTypeError(ApiError):
+	status_code = 415
+	code = "unsupported_media_type"
+	default_message = "The request body must be sent as application/json."
+
+
 def error_response(exc: ApiError, request_id: Optional[str] = None) -> dict:
 	"""Build the stable JSON error envelope for an `ApiError`.
 
