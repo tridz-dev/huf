@@ -229,28 +229,32 @@ def get_user_huf_role(user: str | None = None) -> str | None:
 	if user == ADMINISTRATOR or _is_system_manager(user):
 		return "Huf Admin"
 
-	huf_role = frappe.db.get_value(
+	# Stored row and native Frappe roles UNION: the highest-ranked role wins, so a
+	# stored low-privilege row (e.g. the default Huf Gateway User) never hides a
+	# higher native role such as Huf Admin or Huf Manager.
+	candidates = []
+	stored = frappe.db.get_value(
 		"Huf User Role",
 		{"user": user, "enabled": 1},
 		"huf_role",
 	)
-	if huf_role:
-		return huf_role
-
-	# Fallback: check standard Frappe Roles if no Huf User Role record exists
+	if stored:
+		candidates.append(stored)
 	user_roles = frappe.get_roles(user)
-	if "Huf Manager" in user_roles:
-		return "Huf Manager"
+	# The Frappe role "Huf Admin" alone (without System Manager) maps to the Huf Manager
+	# capability set: a role name must never grant more than DocType permissions back.
+	if "Huf Manager" in user_roles or "Huf Admin" in user_roles:
+		candidates.append("Huf Manager")
 	if "Huf User" in user_roles:
-		return "Huf User"
+		candidates.append("Huf User")
 	if "Huf Viewer" in user_roles:
-		return "Huf Viewer"
-	# Resolved last: a user with any higher Huf role keeps that role; the
-	# gateway role never adds anything on top of it.
+		candidates.append("Huf Viewer")
 	if "Huf Gateway User" in user_roles:
-		return "Huf Gateway User"
-
-	return None
+		candidates.append("Huf Gateway User")
+	if not candidates:
+		return None
+	rank = ["Huf Admin", "Huf Manager", "Huf User", "Huf Viewer", "Huf Gateway User"]
+	return min(candidates, key=lambda r: rank.index(r) if r in rank else len(rank))
 
 
 def get_user_capabilities(user: str | None = None) -> list[str]:
