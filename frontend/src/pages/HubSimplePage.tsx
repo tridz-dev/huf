@@ -17,7 +17,7 @@ import { SidebarTrigger } from '@/components/ui/sidebar';
 import { getHubReadiness, HubReadiness } from '@/services/hubApi';
 import type { ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
 import { getRunToolResults, getStreamingToolResults } from '@/components/hub/runToolResults';
-import { describeSendFailure, hubMessagesFromRows, type HubMessage } from '@/components/hub/hubTurn';
+import { describeSendFailure, finishHubTurn, hubMessagesFromRows, type HubMessage } from '@/components/hub/hubTurn';
 import { getConversationMessages } from '@/services/chatApi';
 import { sendMessage, streamingAvailable } from '@/services/streamChatApi';
 import {
@@ -197,8 +197,12 @@ export default function HubSimplePage() {
       const runId = (message as { agent_run_id?: string; run?: { agent_run_id?: string } }).run?.agent_run_id
         ?? (message as { agent_run_id?: string }).agent_run_id;
       // Flow-builder results (diff, validation, approval) arrive as saved tool results, not in the reply text.
-      const toolResults = runId ? await getRunToolResults(runId).catch(() => []) : [];
-      if (toolResults.length) setMessages(prev => prev.map((m) => (m._key === assistantKey ? { ...m, toolResults } : m)));
+      // The typing indicator ends first so the extra fetch cannot keep it on screen.
+      await finishHubTurn(runId, {
+        endStreaming: () => setIsStreaming(false),
+        loadToolResults: getRunToolResults,
+        showToolResults: (toolResults) => setMessages(prev => prev.map((m) => (m._key === assistantKey ? { ...m, toolResults } : m))),
+      });
     } catch (error) {
       updateAssistantContent(describeSendFailure(error, readiness));
     } finally {

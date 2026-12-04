@@ -87,7 +87,7 @@ class TestPlaybookAndWiring(IntegrationTestCase):
 			self.assertTrue(hub.ensure_hub_orchestrator_instructions())
 		stored = set_value.call_args[0][3]
 		self.assertTrue(stored.startswith(current))
-		self.assertIn("FLOW BUILDER PLAYBOOK v2", stored)
+		self.assertIn("FLOW BUILDER PLAYBOOK v3", stored)
 
 	def test_ensure_leaves_up_to_date_instructions(self):
 		with (

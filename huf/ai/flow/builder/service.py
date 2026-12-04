@@ -25,6 +25,7 @@ from frappe import _
 
 from huf.ai.flow.builder import patch as patch_engine
 from huf.ai.flow.builder import flow_lookup
+from huf.ai.tools.hub import flow_guidance as guidance
 from huf.ai.flow.builder.patch import PatchError
 
 DEFAULT_LIMITS = {
@@ -238,6 +239,7 @@ def create_flow_draft(
 		"flow_url": flow_lookup.flow_url(doc.name),
 		"version": doc.version,
 		**preview,
+		**guidance.saved_extras(doc, graph),
 	}
 
 
@@ -264,7 +266,7 @@ def update_flow_draft(flow_id: str, ops: list, confirm=False) -> dict:
 	if not confirm:
 		return {**result, "applied": False, "saved": False, "message": PREVIEW_UPDATE, "version": doc.version}
 	_save_graph(doc, graph)
-	return {**result, "applied": True, "saved": True, "version": doc.version}
+	return {**result, "applied": True, "saved": True, "version": doc.version, **guidance.saved_extras(doc, graph)}
 
 
 def fork_flow_to_draft(flow_id: str) -> dict:
@@ -307,4 +309,16 @@ def fork_flow_to_draft(flow_id: str) -> dict:
 		"flow_url": flow_lookup.flow_url(doc.name),
 		"forked_from": source.name,
 		"needs_setup": needs_setup,
+		"status": "Draft",
+		"is_draft_copy": True,
+		"original_flow_id": source.name,
+		"original_still_active": source.status == "Active",
+		"user_message": _fork_message(source),
+		"next_step": "Apply the requested changes to this copy with update_flow_draft, then " + guidance.NEXT_STEP_PREVIEW[0].lower() + guidance.NEXT_STEP_PREVIEW[1:],
 	}
+
+
+def _fork_message(source) -> str:
+	if source.status == "Active":
+		return guidance.original_message(source.name, source.flow_name)
+	return f"This is a new draft copy of '{source.flow_name}'. The original is {source.status} and was not changed."
