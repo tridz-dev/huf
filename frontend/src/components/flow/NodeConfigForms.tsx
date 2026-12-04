@@ -5,6 +5,7 @@ import { AgentRunForm } from './forms/AgentRunForm';
 import { ToolCallForm } from './forms/tool/ToolCallForm';
 import { RouterForm } from './forms/RouterForm';
 import { SwitchForm } from './forms/steps/SwitchForm';
+import { DecisionRouterConfigForm } from './forms/decision/DecisionRouterConfigForm';
 import { SplitForm } from './forms/steps/SplitForm';
 import { ParallelForm } from './forms/steps/ParallelForm';
 import { ConditionForm } from './forms/ConditionForm';
@@ -50,7 +51,12 @@ export function ActionConfigForm({ nodeId }: { nodeId: string }) {
     case 'router':
       return <RouterForm {...common} />;
     case 'router-decision':
-      return <SwitchForm {...common} />;
+      return (
+        <>
+          <SwitchForm {...common} />
+          {cfg.decision !== null && typeof cfg.decision === 'object' ? <DecisionRouterConfigForm {...common} /> : null}
+        </>
+      );
     case 'split':
       return <SplitForm {...common} />;
     case 'parallel':
