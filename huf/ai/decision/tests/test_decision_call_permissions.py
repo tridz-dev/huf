@@ -194,10 +194,9 @@ EXPECTED = {
 	"Huf Viewer": NONE,  # no decision.* capability in DEFAULT_ROLE_CAPABILITIES
 	"Huf Gateway User": NONE,
 }
-EXPECTED_DELETE_EXCEPTIONS = {("Huf Manager", "Decision Eval Set"): RWCD, ("Huf Admin", "Decision Eval Set"): RWCD,
-	# Decision Call is an audit row: Huf Admin reads it but cannot write or create it.
-	("Huf Admin", "Decision Call"): R,
-}
+# Huf Admin holds every right Huf Manager holds, Decision Call included (see
+# huf/ai/tests/test_huf_admin_permission_matrix.py).
+EXPECTED_DELETE_EXCEPTIONS = {("Huf Manager", "Decision Eval Set"): RWCD, ("Huf Admin", "Decision Eval Set"): RWCD}
 
 PTYPES = {"r": "read", "w": "write", "c": "create", "d": "delete"}
 
