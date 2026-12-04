@@ -177,7 +177,7 @@ class TestHubTriageWiring(IntegrationTestCase):
 			patch("frappe.db.exists", return_value=True),
 			patch(
 				"frappe.db.get_value",
-				return_value="x 0. TRIAGE y HUB DELEGATE v1 z [FLOW BUILDER PLAYBOOK v2]a[/FLOW BUILDER PLAYBOOK v2]",
+				return_value="x 0. TRIAGE y HUB DELEGATE v1 z [FLOW BUILDER PLAYBOOK v3]a[/FLOW BUILDER PLAYBOOK v3]",
 			),
 			patch("frappe.db.set_value") as set_value,
 		):

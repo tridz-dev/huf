@@ -55,7 +55,7 @@ class TestIteration3(IntegrationTestCase):
 
 	def test_saved_update_carries_next_step_and_preview_does_not(self):
 		fid = self._create("Iter3 update")["flow_id"]
-		ops = [{"op": "move", "node_id": "schedule_1", "x": 5, "y": 6}]
+		ops = [{"op": "move", "node_id": "trigger_schedule_1", "x": 5, "y": 6}]
 		with _admin():
 			preview = flow_builder.update_flow_draft(flow_id=fid, ops=ops)
 			saved = flow_builder.update_flow_draft(flow_id=fid, ops=ops, confirm=True)
@@ -82,7 +82,7 @@ class TestIteration3(IntegrationTestCase):
 			fork = flow_builder.fork_flow_to_draft(flow_id=fid)
 			self._made.append(fork["flow_id"])
 			res = flow_builder.update_flow_draft(
-				flow_id=fork["flow_id"], ops=[{"op": "update_node_config", "node_id": "schedule_1", "config": {"cron": "0 7 * * *"}}], confirm=True
+				flow_id=fork["flow_id"], ops=[{"op": "update_node_config", "node_id": "trigger_schedule_1", "config": {"cron": "0 7 * * *"}}], confirm=True
 			)
 		self.assertTrue(res["is_draft_copy"], res)
 		self.assertEqual(res["original_flow_id"], fid)
