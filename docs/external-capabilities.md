@@ -25,9 +25,16 @@ added to an existing server.
    - **Target Type** and **Target**: a Procedure (`Agent Procedure`, must be Active), a Flow
      (`Flow Definition`), an Agent, or a Knowledge source (`Knowledge Source`, retrieval only).
    - **Input Schema**: derived from the target when left empty. You can override it with any
-     JSON Schema (draft 2020-12) whose top level is an object. **Output Schema** is optional.
-     When it lists `properties`, the result is cut down to those properties and checked
-     against the schema.
+     JSON Schema (draft 2020-12) whose top level is an object. The schema is a snapshot taken
+     when you save: later edits to the procedure or flow contract are not picked up until you
+     save the capability again. A `pattern` or `patternProperties` regex that repeats a
+     repeated group (for example `(a+)+`) is refused on save, because it can make matching
+     take exponential time. **Output Schema** is optional. When set, the result is cut down to
+     the declared properties at every depth (an object keeps only its `properties` unless
+     `additionalProperties` is `true` or a schema; arrays are filtered through `items`) and
+     then checked against the schema. Without an output schema the target's result is
+     returned as is, except that values nested deeper than 8 levels are replaced by
+     `"[omitted: too deep]"`, strings over 16 KB are cut and lists keep their first 500 items.
    - **Visibility**: `Private` (only the publisher), `Role` (users with one of the Allowed
      Roles) or `Site` (any signed-in user). Visibility never grants access by itself. The
      caller must also be able to read the target.
@@ -82,7 +89,9 @@ user and this client may invoke right now, each with `name`, `title`, `descripti
 
 - `status: "completed"` with `result`, the target's result shaped by the output schema. Agents
   are queued, so for an agent you get the `run_id` and `status: "queued"`. Flows and procedures
-  run to completion and return their run id and status.
+  run to completion and return their run id and status. When a procedure or agent run fails,
+  `result.error` is a stable `{"code": "procedure_failed" | "agent_failed", "message"}`; the
+  exception text stays in the server log (`huf.mcp_capabilities`) and on the run.
 - `status: "approval_required"` with `approval_id` and `expires_at`, when the capability needs
   approval.
 - a tool error, `isError: true` with `{"error": {"code", "message"}}`, when the call is refused.
@@ -91,18 +100,28 @@ user and this client may invoke right now, each with `name`, `title`, `descripti
 
 When a capability requires approval, the first `huf_invoke` runs nothing. It parks the
 request as an **Agent Tool Confirmation** bound to an HMAC of the exact capability, schema
-version and arguments, and returns the `approval_id`.
+version, target (type and name), calling client and credential, and arguments, and returns
+the `approval_id`.
 
+- The approval card shows what will run: the capability title, its target and the arguments
+  as `key: value` lines. Values under secret-looking keys (password, token, API key, OTP and
+  similar) show as `[redacted]`; each value is cut at 200 characters, nesting stops at 4
+  levels and the card at 40 lines or 2,000 characters (`arguments_truncated` is then true).
+  The card is visible only to the requesting user (pending approvals, `GET
+  /huf/api/v1/approvals` under `summary.arguments`) and to System Manager. The requesting
+  user also gets a realtime `huf:approval-requested` event in their own room.
 - The requesting user approves or denies it in Huf. It appears with the other pending
   approvals, through `huf.ai.tool_confirmation.decide` or `POST /huf/api/v1/approvals/{id}/decision`
   from a signed-in browser session. A request that carries an API key or token is refused, so
   the credential the MCP client holds can never approve its own request. The MCP server has no
   approval tool.
 - Only the requesting user can decide it. At approval time Huf checks again that the
-  capability is still enabled, its schema has not changed, and the user can still read the
-  target.
-- After approval, the client calls `huf_invoke` again with the same arguments and the
-  `approval_id`. Different arguments are rejected with `approval_args_mismatch`.
+  capability is still enabled, its stored schemas still match its schema version, it still
+  points at the same target, and the user can still read the target. Repointing a capability
+  invalidates its pending approvals.
+- After approval, the same credential calls `huf_invoke` again with the same arguments and
+  the `approval_id`. Different arguments, or another key or token of the same user, are
+  rejected with `approval_args_mismatch`.
 - An approval is single use (`approval_not_usable` on reuse). A pending request expires after
   15 minutes. An approved request must be used within 30 minutes of the decision
   (`approval_expired`). The scheduled sweeper closes stale rows.
@@ -115,7 +134,8 @@ Every call repeats these checks, in this order, and fails closed:
 
 1. The feature flag is on, and the credential is an API key or OAuth token with `mcp:read`.
 2. The capability exists and is enabled, and its stored schema version still matches its
-   schemas (schema drift fails closed).
+   stored schemas (tampering fails closed). This compares against the schemas stored at
+   publish time only; it does not detect later changes to the target's own contract.
 3. The calling client (API key name, or the OAuth client behind the token) is listed on the
    capability.
 4. The caller passes the visibility rule (Private, Role or Site).
@@ -127,14 +147,18 @@ Every call repeats these checks, in this order, and fails closed:
    `ignore_permissions`, `agent_run_id`, `run_id`, `flow_run_id`, `procedure_run_id`,
    `agent_name`, `agent_id`, and any key starting with `_`. The response lists what was
    removed in `stripped_arguments`.
-8. The arguments are validated against the published input schema.
+8. The arguments are validated against the published input schema, after a nesting check
+   (more than 32 levels is refused).
 9. Rate limits and the approval gate apply, then the target runs through its existing runner
    as the calling user. Documents are inserted with normal permission checks, and permission
    is never bypassed.
 
 Unknown, disabled, hidden and unauthorized capabilities all return the same `not_found`
-error, so a client cannot probe for capabilities it may not use. Error messages never echo
-arguments. Unexpected failures return `execution_failed` and are logged without arguments.
+error, so a client cannot probe for capabilities it may not use. A schema validation error
+may quote the offending value back to the same caller (for example `'abc' does not match
+'^x$'`); it is never shown to anyone else or written to the audit log. Unexpected failures
+return `execution_failed` and are logged without arguments. A request body nested too deeply
+to parse returns a JSON-RPC parse error (`-32700`).
 
 ## Audit
 
@@ -153,9 +177,13 @@ request is executed, denied or expired.
 | Request body | 256 KB |
 | Arguments | 64 KB |
 | Result | 64 KB (larger results return `{"truncated": true, "preview": ...}`) |
-| Calls per user | 60 per minute across all capabilities |
+| Calls per user | 60 `tools/call` per minute (discover and invoke, refused calls included, counted before anything is loaded) |
+| Calls per credential | 60 `tools/call` per minute per API key or OAuth token |
 | Calls per user per capability | `Max Calls Per Hour`, default 600 |
 | API-key requests | the key's `rate_limit_per_minute` (v1 router) |
+| OAuth requests | per token, `huf_api_v1_oauth_rate_limit_per_minute` site config, default 120 (v1 router) |
+| Active agent runs | `huf_mcp_max_active_agent_runs_per_user` site config, default 3 queued or running agent runs started through the gateway per user (`too_many_active_runs`) |
+| Discover work | only capabilities listing the calling client, at most 200 loaded and permission-checked per call |
 | Idempotency keys | 128 characters, kept 24 hours, scoped to user, credential and capability |
 | Discover results | 100 |
 
