@@ -34,8 +34,19 @@ export function AudiencePicker({ gateway, value, onChange, broadcast, onPreview,
   const [adding, setAdding] = useState('');
   const seq = useRef(0);
 
+  const mounted = useRef(true);
   useEffect(() => {
-    void listAudiences(gateway).then((r) => { if (r.success) setAudiences(r.audiences); else setError(errorText(r)); });
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void listAudiences(gateway).then((r) => {
+      if (cancelled) return;
+      if (r.success) setAudiences(r.audiences); else setError(errorText(r));
+    });
+    return () => { cancelled = true; };
   }, [gateway]);
 
   const key = JSON.stringify(value);
@@ -44,7 +55,7 @@ export function AudiencePicker({ gateway, value, onChange, broadcast, onPreview,
     if (!value.length) { setPreview(null); onPreview?.(null); return; }
     if (!broadcast && previewer) {
       void previewer(value).then((r) => {
-        if (id !== seq.current) return;
+        if (id !== seq.current || !mounted.current) return;
         if (r.success) { setPreview(r); setError(''); onPreview?.(r); } else { setError(errorText(r)); onPreview?.(null); }
       });
       return;
@@ -57,7 +68,7 @@ export function AudiencePicker({ gateway, value, onChange, broadcast, onPreview,
       return;
     }
     void previewAudienceSelection(broadcast as string, value).then((r) => {
-      if (id !== seq.current) return;
+      if (id !== seq.current || !mounted.current) return;
       if (r.success) { setPreview(r); setError(''); onPreview?.(r); } else { setError(errorText(r)); onPreview?.(null); }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -67,7 +78,7 @@ export function AudiencePicker({ gateway, value, onChange, broadcast, onPreview,
     for (const v of value) {
       if (tagsByAudience[v.audience]) continue;
       setTags((t) => ({ ...t, [v.audience]: [] }));
-      void getAudience(v.audience).then((r) => { if (r.success) setTags((t) => ({ ...t, [v.audience]: r.audience.tags.map((x) => x.tag) })); });
+      void getAudience(v.audience).then((r) => { if (mounted.current && r.success) setTags((t) => ({ ...t, [v.audience]: r.audience.tags.map((x) => x.tag) })); });
     }
   }, [key, tagsByAudience, value]);
 

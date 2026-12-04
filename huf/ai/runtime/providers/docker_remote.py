@@ -14,9 +14,11 @@ Site config (in addition to the docker_local keys):
 
 from __future__ import annotations
 
+import json
 import shlex
 
 from huf.ai.runtime.providers import docker_local as dl
+from huf.ai.runtime.providers import runtime_policy as rp
 from huf.ai.runtime.providers.base import (
 	Capabilities,
 	ProviderError,
@@ -69,15 +71,18 @@ class DockerRemoteProvider(SandboxProvider):
 
 		if request.needs_broker:
 			raise ProviderError("docker_remote cannot broker Frappe capabilities; profile must have none.")
-		self.prepare(request.runtime)
+		runtime = dl.effective_runtime_for(request, self.name)
+		self.prepare(runtime)
 		allowlist = dl._conf("huf_docker_image_allowlist", []) or []
 		image = dl.validate_image(request.image, allowlist, dl._conf("huf_docker_default_image", dl.DEFAULT_IMAGE))
-		argv = dl.build_argv(request.run_id, image, request.limits, request.runtime, self.command)
+		argv = dl.build_argv(request.run_id, image, request.limits, runtime, self.command)
 		cmd = shlex.join(argv)
 		ssh_limits = self._ssh_limits(request.limits)
 		max_out = dl._pos_int((request.limits or {}).get("max_output_bytes"), dl.DEFAULT_MAX_OUTPUT)
 		transport, fp, hk = self._transport(request.target, ssh_limits)
 		try:
+			if runtime:
+				self._require_remote_runtime(transport, runtime)
 			res = ssh._run_exec_over_transport(
 				transport, cmd, ssh_limits, fp, hk, stdin_data=request.code.encode("utf-8")
 			)
@@ -115,6 +120,24 @@ class DockerRemoteProvider(SandboxProvider):
 			limits_hit=hit or bool(res.limits_hit),
 			output_truncated=truncated,
 		)
+
+	def _require_remote_runtime(self, transport, runtime: str) -> None:
+		"""Fail closed when the remote daemon does not list ``runtime`` (audit event + clear error)."""
+		from huf.ai.tools import ssh_execution as ssh
+
+		rc, out = ssh._remote_oneshot(transport, "docker info --format '{{json .Runtimes}}'", timeout=15)
+		try:
+			installed = sorted(json.loads(out or "{}")) if rc == 0 else []
+		except ValueError:
+			installed = []
+		if runtime not in installed:
+			rp.refuse(
+				"runtime_unavailable",
+				f"Docker runtime {runtime!r} is not available on the remote host.",
+				provider=self.name,
+				runtime=runtime,
+				installed=installed,
+			)
 
 	@staticmethod
 	def _label_cmds(run_id: str, kill: bool) -> str:

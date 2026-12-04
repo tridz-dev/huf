@@ -105,7 +105,7 @@ class TestBackendKinds(unittest.TestCase):
 	def test_every_builtin_backend_declares_a_kind(self):
 		# These backends' kind depends on their config (search mode / declared score_kind) and they
 		# stamp score_kind on every ChunkResult themselves, so they have no static entry.
-		per_result = {"elasticsearch", "opensearch", "external_http", "external_mcp"}
+		per_result = {"elasticsearch", "opensearch", "couchbase", "external_http", "external_mcp"}
 		self.assertEqual(set(BUILTIN_SCORE_KINDS), set(_BUILTIN_BACKENDS) - per_result)
 		for name in BUILTIN_SCORE_KINDS:
 			self.assertIn(score_kind_for(name), scoring.SCORE_KINDS)
