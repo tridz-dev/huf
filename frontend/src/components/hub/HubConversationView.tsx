@@ -13,6 +13,7 @@ import type { ToolConfirmation } from '@/services/toolConfirmation/toolConfirmat
 import { renderToolResultCard } from '@/components/chat/flow-builder-cards';
 import { collectResolutions, isConfirmationResult } from '@/components/chat/confirmation/confirmationResult';
 import type { HubMessage } from './hubTurn';
+import { dedupeCardResults } from './hubCardResults';
 
 type Message = HubMessage;
 
@@ -31,7 +32,7 @@ interface HubConversationViewProps {
   remediation?: HubRemediation[];
   confirmations?: Record<string, ToolConfirmation>;
   onConfirmationUpdated?: (c: ToolConfirmation) => void;
-  onConfirmationDecided?: () => void;
+  onConfirmationDecided?: (c: ToolConfirmation) => void;
 }
 
 export function HubConversationView({
@@ -153,7 +154,7 @@ export function HubConversationView({
                               messageId={msg._key ?? `hub-msg-${i}`}
                             />
                           )}
-                          {(msg.toolResults ?? []).filter((raw) => !isConfirmationResult(raw)).map((raw, ti) => {
+                          {dedupeCardResults(msg.toolResults ?? []).filter((raw) => !isConfirmationResult(raw)).map((raw, ti) => {
                             const card = renderToolResultCard(raw, {
                               confirmationOverrides: confirmations,
                               resolutions,
