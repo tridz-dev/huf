@@ -22,6 +22,40 @@ NODE_COMMENT_MAX_LENGTH = 2000
 NODE_COMMENT_LIST_LIMIT = 500
 
 
+def ensure_node_comment_field() -> bool:
+	"""Make sure the ``node_id`` custom field and its column exist on Comment. Idempotent.
+
+	A site can record the original patch as run without the field or column being present (for example
+	after a restore), and then every read fails with "Unknown column". Returns whether the column exists.
+	"""
+	if frappe.db.has_column("Comment", NODE_COMMENT_FIELD):
+		return True
+	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+	try:
+		create_custom_fields(
+			{
+				"Comment": [
+					{
+						"fieldname": NODE_COMMENT_FIELD,
+						"label": "Flow Node ID",
+						"fieldtype": "Data",
+						"insert_after": "reference_name",
+						"read_only": 1,
+						"no_copy": 1,
+						"hidden": 1,
+					}
+				]
+			},
+			ignore_validate=True,
+		)
+		frappe.clear_cache(doctype="Comment")
+	except Exception:
+		frappe.log_error(title="Flow node comments: could not add the node_id field")
+		return False
+	return frappe.db.has_column("Comment", NODE_COMMENT_FIELD)
+
+
 def _live_node_ids(flow_id: str) -> set[str]:
 	"""Ids of the nodes in the flow's stored definition; empty when the definition is missing or unreadable."""
 	raw = frappe.db.get_value("Flow Definition", flow_id, "definition_json")
@@ -62,6 +96,8 @@ def _shape_node_comment(row: dict, live_nodes: set[str]) -> dict:
 def list_node_comments(flow_id: str, node_id: str | None = None) -> list[dict]:
 	"""Node comments on a flow, oldest first. Optionally only those on ``node_id``. Needs read access to the flow."""
 	_guard_node_comments(flow_id, "view")
+	if not ensure_node_comment_field():
+		return []
 	filters = {
 		"comment_type": "Comment",
 		"reference_doctype": "Flow Definition",
@@ -85,6 +121,8 @@ def add_node_comment(flow_id: str, node_id: str, content: str) -> dict:
 	from frappe.utils import escape_html
 
 	_guard_node_comments(flow_id, "edit")
+	if not ensure_node_comment_field():
+		frappe.throw(_("Node comments are not available on this site yet"))
 	if not (
 		frappe.has_permission("Flow Definition", "write", doc=flow_id)
 		or frappe.has_permission("Comment", "create")
