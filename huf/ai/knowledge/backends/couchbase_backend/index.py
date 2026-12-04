@@ -127,18 +127,17 @@ def ensure_primary_index(cluster: Any, settings: CouchbaseSettings) -> None:
 	The query service learns about a new collection a moment after the data service, so a
 	"keyspace not found" answer is retried for a short while before it is raised.
 	"""
-	statement = (
-		f"CREATE PRIMARY INDEX IF NOT EXISTS ON `{settings.bucket}`.`{settings.scope}`.`{settings.collection}`"
-	)
+	statement = f"CREATE PRIMARY INDEX IF NOT EXISTS ON `{settings.bucket}`.`{settings.scope}`.`{settings.collection}`"
 	deadline = time.monotonic() + KEYSPACE_WAIT_S
 	while True:
 		try:
 			cluster.query(statement).execute()
-			return
 		except Exception as exc:
 			if type(exc).__name__ != "KeyspaceNotFoundException" or time.monotonic() >= deadline:
 				raise
 			time.sleep(KEYSPACE_POLL_S)
+		else:
+			return
 
 
 def index_exists(cluster: Any, settings: CouchbaseSettings) -> bool:
@@ -177,11 +176,12 @@ def wait_until_searchable(cluster: Any, settings: CouchbaseSettings) -> bool:
 	while True:
 		try:
 			manager.get_indexed_documents_count(settings.index_name)
-			return True
 		except Exception:  # noqa: BLE001 - any answer other than success means not ready yet
 			if time.monotonic() >= deadline:
 				return False
 			time.sleep(KEYSPACE_POLL_S)
+		else:
+			return True
 
 
 def delete_index(cluster: Any, settings: CouchbaseSettings) -> bool:

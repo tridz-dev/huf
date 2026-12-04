@@ -13,10 +13,10 @@ import time
 import unittest
 import uuid
 from unittest.mock import patch
-
 from urllib.parse import urlparse
 
-from huf.ai.knowledge.backends.couchbase_backend import CouchbaseBackend, client, config as cb_config
+from huf.ai.knowledge.backends.couchbase_backend import CouchbaseBackend, client
+from huf.ai.knowledge.backends.couchbase_backend import config as cb_config
 from huf.ai.knowledge.testing.conformance import fake_embedding
 
 URL = os.environ.get("HUF_TEST_COUCHBASE_URL")
@@ -54,7 +54,8 @@ class TestCouchbaseLive(unittest.TestCase):
 				side_effect=lambda texts, **k: [fake_embedding(t, DIM) for t in texts],
 			),
 			patch(
-				"huf.ai.knowledge.embedding.get_embedding", side_effect=lambda text, **k: fake_embedding(text, DIM)
+				"huf.ai.knowledge.embedding.get_embedding",
+				side_effect=lambda text, **k: fake_embedding(text, DIM),
 			),
 		):
 			p.start()
@@ -66,8 +67,15 @@ class TestCouchbaseLive(unittest.TestCase):
 
 	def test_round_trip_filter_delete(self):
 		chunks = [
-			{"chunk_id": f"c{i}", "input_id": "in1", "input_type": "Text", "text": f"alpha {i}",
-			 "source_title": "T", "chunk_index": i, "metadata": {"year": 2020 + i}}
+			{
+				"chunk_id": f"c{i}",
+				"input_id": "in1",
+				"input_type": "Text",
+				"text": f"alpha {i}",
+				"source_title": "T",
+				"chunk_index": i,
+				"metadata": {"year": 2020 + i},
+			}
 			for i in range(3)
 		]
 		self.assertEqual(self.backend.add_chunks(chunks), 3)
@@ -82,7 +90,7 @@ class TestCouchbaseLive(unittest.TestCase):
 		self.assertEqual(self.backend.get_stats()["chunk_count"], 0)
 
 	@staticmethod
-	def _search_until_visible(backend, query, spec=None, timeout=30):
+	def _search_until_visible(backend, query, spec=None, timeout=90):
 		"""Search indexing is asynchronous: wait for a fresh write to show up before asserting on it."""
 		deadline = time.monotonic() + timeout
 		while True:
@@ -104,9 +112,7 @@ class TestCouchbaseLive(unittest.TestCase):
 		first.add_chunks([{**row, "chunk_id": "a1", "text": "alpha first"}])
 		second.add_chunks([{**row, "chunk_id": "b1", "text": "alpha second"}])
 		for backend, expected in ((first, "alpha first"), (second, "alpha second")):
-			hits = self._search_until_visible(backend, "alpha", timeout=90)
-			st = backend.settings
-			indexed = backend.cluster.bucket(st.bucket).scope(st.scope).search_indexes().get_indexed_documents_count(st.index_name)
-			self.assertEqual([h.text for h in hits], [expected], f"index {st.index_name} indexed={indexed}")
+			hits = self._search_until_visible(backend, "alpha")
+			self.assertEqual([h.text for h in hits], [expected])
 		self.assertEqual(first.delete_chunks("in1"), 1)
 		self.assertEqual(second.get_stats()["chunk_count"], 1)
