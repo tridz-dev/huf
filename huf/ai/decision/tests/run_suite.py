@@ -61,6 +61,8 @@ def main() -> int:
 	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 	parser.add_argument("--bench", type=Path, help="bench directory (its env/bin/python is used)")
 	parser.add_argument("--site", help="site name, also exported as HUF_TEST_SITE for pytest")
+	parser.add_argument("--keep-debris", action="store_true",
+		help="skip the final removal of fixture rows the run committed (Frappe test records, tagged rows)")
 	parser.add_argument("--list", action="store_true", help="print the runner split and exit")
 	args = parser.parse_args()
 
@@ -82,6 +84,11 @@ def main() -> int:
 	if pytest_style:
 		cmd = [python, "-m", "pytest", "-q", "-rs", *(str(p) for p in pytest_style)]
 		status |= subprocess.run(cmd, cwd=APP_ROOT, env=env).returncode
+	if not args.keep_debris:
+		# Frappe recreates its `_Test*` records on every run and some suites commit; sweep them.
+		cmd = ["bench", "--site", args.site, "execute",
+			"huf.ai.decision.tests.cleanup_leaked_rows.run", "--kwargs", "{'apply': 1}"]
+		subprocess.run(cmd, cwd=args.bench, env=env)
 	return 1 if status else 0
 
 

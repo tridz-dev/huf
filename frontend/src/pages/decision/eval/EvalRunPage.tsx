@@ -12,10 +12,17 @@ import { handleFrappeError } from '@/lib/frappe-error';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import { cancelEvalRun, useEvalRun } from '@/services/decision/decisionEvalApi';
 
+interface RecomputeSummary {
+  repaired?: number;
+  unrecoverable?: number;
+  note?: string;
+}
+
 /** Rebuild a finished run's aggregates from its stored results (needs decision.author). */
-async function recomputeEvalRunMetrics(name: string): Promise<void> {
+async function recomputeEvalRunMetrics(name: string): Promise<RecomputeSummary> {
   try {
-    await call.post('huf.ai.decision.evaluation.runner.recompute_eval_run_metrics', { name });
+    const res = await call.post('huf.ai.decision.evaluation.runner.recompute_eval_run_metrics', { name });
+    return (res.message ?? {}) as RecomputeSummary;
   } catch (error) {
     handleFrappeError(error, 'Error recomputing metrics');
     throw error;
@@ -60,8 +67,12 @@ export default function EvalRunPage() {
     if (!runName) return;
     setRecomputing(true);
     try {
-      await recomputeEvalRunMetrics(runName);
-      toast.success('Metrics recomputed');
+      const out = await recomputeEvalRunMetrics(runName);
+      const repaired = out.repaired ?? 0;
+      const lost = out.unrecoverable ?? 0;
+      const text = `${repaired} result${repaired === 1 ? '' : 's'} repaired, ${lost} unrecoverable`;
+      if (lost > 0) toast.warning(`${text}. ${out.note ?? ''}`.trim());
+      else toast.success(`Metrics recomputed: ${text}`);
       await reload();
     } catch {
       // handleFrappeError already surfaced the message.

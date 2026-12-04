@@ -19,6 +19,7 @@ from frappe.utils import now_datetime
 
 from huf.ai.decision import service
 from huf.ai.decision.evaluation import datasets, metrics
+from huf.ai.decision.evaluation.counts import NOT_RECOMPUTABLE, failure_kind
 from huf.ai.decision.types import CandidateSource, DecisionOrigin, Option
 
 #: ``Decision Call.origin_type`` for eval calls; each call is also linked through ``eval_run``.
@@ -276,7 +277,7 @@ def _fail(run: str, message: str) -> None:
 
 def _metrics_for(doc: Any) -> dict:
 	questions = datasets.questions_for_policy(doc.policy, doc.policy_version_doc)
-	return metrics.run_metrics([_row_to_result(row, doc) for row in doc.results or []], questions)
+	return metrics.run_metrics(_metric_results(doc), questions)
 
 
 def _case_weights(doc: Any) -> dict[int, float]:
@@ -289,23 +290,22 @@ def _case_weights(doc: Any) -> dict[int, float]:
 	return {idx: (case.weight if case.weight is not None else 1.0) for idx, case in enumerate(set_doc.cases or [])}
 
 
+def _metric_results(doc: Any, weights: dict[int, float] | None = None) -> list[dict]:
+	"""Result dicts for the metrics; results that could not be recomputed stay out."""
+	return [
+		_row_to_result(row, doc, weights) for row in doc.results or [] if row.outcome != NOT_RECOMPUTABLE
+	]
+
+
 @frappe.whitelist(methods=["POST"])
 def recompute_eval_run_metrics(name: str) -> dict:
-	"""Rebuild a finished run's aggregates from its stored per-call results with the current
-	metric definitions. Needs ``decision.author``. Results are not touched; only ``metrics_json``."""
+	"""Rebuild a finished run's results and aggregates from its stored Decision Call answers. Needs
+	``decision.author``; see ``recompute.recompute_run``."""
 	from huf.ai.decision.api.common import require_capability
+	from huf.ai.decision.evaluation import recompute
 
 	require_capability("decision.author")
-	doc = frappe.get_doc("Decision Eval Run", name)
-	if doc.status in ("Queued", "Running"):
-		frappe.throw(_("A run that is still going cannot be recomputed."))
-	questions = datasets.questions_for_policy(doc.policy, doc.policy_version_doc)
-	weights = _case_weights(doc)
-	computed = metrics.run_metrics([_row_to_result(row, doc, weights) for row in doc.results or []], questions)
-	doc.metrics_json = json.dumps(computed)
-	doc.save(ignore_permissions=True)
-	frappe.db.commit()
-	return {"eval_run": doc.name, "metrics_version": computed["metrics_version"], "metrics": computed}
+	return recompute.recompute_run(name)
 
 
 def _row_to_result(row: Any, doc: Any, weights: dict[int, float] | None = None) -> dict:
@@ -437,6 +437,10 @@ def get_eval_run(name: str) -> dict:
 				"error_code": row.error_code,
 				"answer": answer,
 				"per_question": per_question,
+				"failure_kind": failure_kind(
+					{"outcome": row.outcome or "answered", "correct": bool(row.correct), "per_question": per_question}
+				),
+				"not_recomputable": row.outcome == NOT_RECOMPUTABLE,
 			}
 		)
 	return {

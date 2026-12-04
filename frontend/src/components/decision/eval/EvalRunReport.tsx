@@ -117,6 +117,12 @@ export function EvalRunReport({ run, canCancel, onCancel, compareHref, onRecompu
           )}
         </div>
       )}
+      {run.results.some((r) => r.not_recomputable) && (
+        <p role="status" data-testid="not-recomputable-note" className="rounded border border-line p-3 text-ui-text text-steel">
+          {run.results.filter((r) => r.not_recomputable).length} result(s) could not be rebuilt because their stored decision call or answers are missing. They are
+          left out of the metrics and the failures list.
+        </p>
+      )}
       {run.set_changed && (
         <p className="rounded border border-line p-3 text-ui-text text-steel">
           The cases in this set have changed since the run started. Failures below show the current labels, so they may not match what the run saw.
