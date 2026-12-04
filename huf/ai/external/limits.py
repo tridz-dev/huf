@@ -24,7 +24,6 @@
 from __future__ import annotations
 
 import contextlib
-import datetime
 import json
 import time
 import uuid
@@ -92,7 +91,7 @@ def _load(user: str) -> list[str]:
 
 def _recount(user: str) -> list[str]:
 	"""Rebuild the slot list from Agent Run rows after the cache entry was lost."""
-	cutoff = datetime.datetime.now() - datetime.timedelta(seconds=_ACTIVE_TTL)
+	cutoff = frappe.utils.add_to_date(None, seconds=-_ACTIVE_TTL)  # in the site time zone, like creation
 	return frappe.db.get_values(
 		"Agent Run",
 		{"owner": user, "status": ("in", ACTIVE_RUN_STATES), "creation": (">", cutoff)},
