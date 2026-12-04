@@ -149,8 +149,12 @@ export interface EvalPerQuestionResult {
 export interface EvalResultRow {
   case_idx: number;
   deployment: string;
-  outcome: 'answered' | 'abstained' | 'error';
+  outcome: 'answered' | 'abstained' | 'error' | 'not_recomputable';
   correct: boolean;
+  /** Why this result is a failure, decided by the backend with the same rules as the metrics. */
+  failure_kind: 'wrong' | 'undecided' | 'error' | null;
+  /** True when recompute could not rebuild this result; it is left out of the metrics. */
+  not_recomputable?: boolean;
   score: number | null;
   latency_ms: number | null;
   cost: number | null;
