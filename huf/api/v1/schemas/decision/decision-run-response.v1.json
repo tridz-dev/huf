@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://huf.dev/schemas/decision/decision-run-response.v1.json",
+  "title": "DecisionRunResponse",
+  "type": "object",
+  "required": [
+    "status",
+    "decision_call",
+    "response"
+  ],
+  "properties": {
+    "status": {
+      "type": "string"
+    },
+    "decision_call": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "fallback_action": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "response": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "status": {
+          "type": "string"
+        },
+        "answers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "question_id",
+              "kind",
+              "value"
+            ],
+            "properties": {
+              "question_id": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "select",
+                  "judge",
+                  "score"
+                ]
+              },
+              "value": {},
+              "probabilities": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": {
+                  "type": "number"
+                }
+              },
+              "confidence": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "backend_metadata": {
+                "type": "object",
+                "description": "Only with decisions:admin."
+              }
+            }
+          }
+        },
+        "identity": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "requested_identity": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "backend_adapter": {
+          "type": "string"
+        },
+        "requested_model": {
+          "type": "string"
+        },
+        "resolved_model": {
+          "type": "string"
+        },
+        "usage": {
+          "type": "object",
+          "properties": {
+            "input_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "output_tokens": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "cost": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "cost_source": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "latency_ms": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "error_code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gate_result": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "deployment_fallback_chain": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "idempotent_replay": {
+      "type": "boolean"
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  }
+}
