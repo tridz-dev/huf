@@ -245,7 +245,14 @@ class SQLiteFTSBackend(KnowledgeBackend):
 		"""Search using FTS5 with BM25 ranking (``filters``: legacy dict or typed spec)."""
 		return self._search_spec(query, top_k, FilterSpec.parse(filters))
 
-	def _search_spec(self, query: str, top_k: int, spec: FilterSpec) -> list[ChunkResult]:
+	def search_indexed_inputs(
+		self, query: str, input_ids: list[str], top_k: int = 5, filters: dict[str, Any] | None = None,
+	) -> list[ChunkResult]:
+		return self._search_spec(query, top_k, FilterSpec.parse(filters), input_ids=input_ids)
+
+	def _search_spec(
+		self, query: str, top_k: int, spec: FilterSpec, input_ids: list[str] | None = None,
+	) -> list[ChunkResult]:
 		if not query or not query.strip():
 			return []
 
@@ -259,6 +266,9 @@ class SQLiteFTSBackend(KnowledgeBackend):
 		# interpolate as numeric literals (never raw config strings).
 		text_weight = float(self._config.get("fts_bm25_text_weight", 1.0))
 		title_weight = float(self._config.get("fts_bm25_title_weight", 0.75))
+		if input_ids is not None:
+			where_sql += " AND c.input_id IN (SELECT value FROM json_each(?))"
+			filter_values.append(json.dumps(input_ids))
 		params: list[Any] = [safe_query] + filter_values + [top_k]
 
 		with self._get_connection(readonly=True) as conn:

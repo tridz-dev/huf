@@ -198,9 +198,10 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 		doc.save(ignore_permissions=True)
 
 		source.reload()
-		source.status = "Error"
-		source.error_message = plain
-		source.save(ignore_permissions=True)
+		if source.status != "Rebuilding":
+			source.status = "Error"
+			source.error_message = plain
+			source.save(ignore_permissions=True)
 
 		frappe.db.commit()
 
@@ -287,21 +288,26 @@ def rebuild_knowledge_index(knowledge_source: str) -> dict:
 			)
 
 			total_chunks = 0
+			failures = []
 			for input_name in inputs:
 				result = process_knowledge_input(input_name, skip_lock=True)
 				if result.get("status") == "success":
 					total_chunks += result.get("chunks_created", 0)
+				elif result.get("status") == "error":
+					failures.append(result["error"])
 
 			# Update source status
 			update_source_stats(source, backend)
 			source.reload()
-			source.status = "Ready"
+			source.status = "Error" if failures else "Ready"
+			source.error_message = failures[-1] if failures else None
 			source.last_indexed_at = now_datetime()
 			source.save(ignore_permissions=True)
 			frappe.db.commit()
 
 			return {
-				"status": "success",
+				"status": "error" if failures else "success",
+				**({"error": failures[-1]} if failures else {}),
 				"total_chunks": total_chunks,
 				"inputs_processed": len(inputs),
 			}
