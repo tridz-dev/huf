@@ -25,7 +25,7 @@ END = [{"op": "add_node", "type": "output", "id": "send_morning", "config": {"va
 def _with_extra_trigger(graph: dict) -> dict:
 	"""``graph`` plus a second, unconnected trigger (the shape that used to be rejected at run time)."""
 	bad = json.loads(json.dumps(graph))
-	bad["nodes"].append({"id": "trigger_extra", "type": "trigger.webhook", "config": {"method": "POST"}, "next": None})
+	bad["nodes"].append({"id": "trigger_extra", "type": "trigger.webhook", "config": {"method": "POST", "secret": "test-webhook-secret-0123456789abcdef"}, "next": None})
 	bad["entry"] = [bad["entry"], "trigger_extra"] if isinstance(bad["entry"], str) else [*bad["entry"], "trigger_extra"]
 	return bad
 
