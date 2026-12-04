@@ -12,7 +12,8 @@ Operations (each a dict with an ``op`` key):
 * ``connect``            ``{from, to, port?}`` (``port``: ``next`` by default, ``error``, or a config field that
   holds a step id, e.g. ``on_true``; a field that holds a list of step ids gets the target appended)
 * ``disconnect``         ``{from, port?, to?}``
-* ``set_trigger``        ``{node_id}`` or ``{node_ids: [...]}``: the steps that start the flow
+* ``set_trigger``        ``{node_id}`` or ``{node_ids: [...]}``: the steps that start the flow, or
+                         ``{kind, config?}`` to add a trigger step in place of the unset one (``trigger_ops``)
 * ``rename``             ``{node_id, new_id}`` (every pointer follows)
 * ``move``               ``{node_id, x, y}``
 
@@ -26,6 +27,8 @@ from __future__ import annotations
 import copy
 import re
 from typing import Any
+
+from huf.ai.flow.builder import trigger_catalog, trigger_ops
 
 MAX_OPS = 50
 NODE_ID_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
@@ -173,6 +176,9 @@ def _check_config(schemas: dict, node_type: str, config: Any, node_id: str | Non
 				f"'{key}' is not a setting of a {node_type} step. Known settings: {', '.join(sorted(props)) or 'none'}.",
 				node_id,
 			)
+	problem = trigger_ops.schedule_problem(node_type, config)
+	if problem:
+		raise PatchError("INVALID_SCHEDULE", problem, node_id)
 	return config
 
 
@@ -182,8 +188,12 @@ def _check_type(schemas: dict, node_type: Any) -> str:
 			"FORBIDDEN_TYPE",
 			f"'{node_type}' steps cannot be created or edited by the builder. An administrator adds them in the canvas.",
 		)
+	if isinstance(node_type, str) and node_type not in schemas:
+		resolved = trigger_catalog.resolve_trigger_type(node_type)
+		node_type = resolved if resolved in schemas else node_type
 	if not isinstance(node_type, str) or node_type not in schemas:
-		raise PatchError("UNKNOWN_TYPE", f"Unknown step type: {node_type!r}.")
+		near = trigger_catalog.suggest_step_type(node_type, schemas)
+		raise PatchError("UNKNOWN_TYPE", trigger_catalog.unknown_step_message(node_type, near))
 	return node_type
 
 
@@ -350,6 +360,8 @@ def _op_disconnect(graph, op, schemas):
 
 
 def _op_set_trigger(graph, op, schemas):
+	if trigger_ops.creates_trigger(op):
+		return trigger_ops.apply_new_trigger(graph, op, schemas)
 	raw = op.get("node_ids") if op.get("node_ids") is not None else [op.get("node_id")]
 	if not isinstance(raw, list) or not raw:
 		raise PatchError("MISSING_FIELD", "'node_id' (or 'node_ids') is required.")

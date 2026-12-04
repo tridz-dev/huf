@@ -177,8 +177,15 @@ def _patch_error_result(exc: PatchError) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def create_flow_draft(name: str, description: str = "", category: str = "", ops: list | None = None, confirm=True) -> dict:
-	"""A new Draft flow with one unset trigger, optionally shaped by ``ops`` in the same call."""
+def create_flow_draft(
+	name: str, description: str = "", category: str = "", ops: list | None = None, confirm=True, trigger=None
+) -> dict:
+	"""A new Draft flow, optionally shaped by ``ops`` in the same call.
+
+	With ``trigger`` ({kind, config}) the unset trigger is replaced by that trigger and, when ``ops`` add steps,
+	the trigger is wired to the first of them unless ``ops`` connect it. Without it the draft keeps one unset trigger.
+	"""
+	from huf.ai.flow.builder import trigger_ops
 	from huf.ai.flow.listing import clone
 
 	if not frappe.has_permission("Flow Definition", "create"):
@@ -187,9 +194,13 @@ def create_flow_draft(name: str, description: str = "", category: str = "", ops:
 	graph = patch_engine.new_graph(DEFAULT_LIMITS)
 	try:
 		applied = []
+		if trigger:
+			ops = [trigger_ops.trigger_op(trigger), *(ops or [])]
 		if ops:
 			graph, applied = patch_engine.apply_ops(graph, ops, _schemas())
 			_check_tools(patch_engine.new_graph(DEFAULT_LIMITS), graph)
+		if trigger:
+			trigger_ops.wire_first_step(graph, applied[0].get("node_ids", [None])[0])
 		graph = _with_envelope(graph)
 		warnings = _check_valid(graph)
 	except PatchError as exc:
