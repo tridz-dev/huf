@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover';
 import { useFlowContext } from '@/contexts/FlowContext';
@@ -26,7 +26,6 @@ export function DataPickPopover({ model, loading, refresh, onPick, children, dis
   const { isPhone } = useViewport();
   const [open, setOpen] = useState(false);
   const [count, setCount] = useState(0);
-  const trigger = useRef<HTMLElement | null>(null);
 
   const fetchLast = async (step: PickerStep): Promise<string | void> => {
     if (!activeFlow) return;
@@ -58,10 +57,6 @@ export function DataPickPopover({ model, loading, refresh, onPick, children, dis
         sideOffset={12}
         collisionPadding={12}
         className="w-[340px] max-w-[calc(100vw-24px)] p-0 data-[state=closed]:!animate-none"
-        onCloseAutoFocus={(e) => {
-          e.preventDefault();
-          trigger.current?.focus();
-        }}
       >
         <DataPicker
           key={count}

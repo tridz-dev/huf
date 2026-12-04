@@ -169,7 +169,9 @@ def park(
 	user = frappe.session.user
 	if not user or user == "Guest":
 		raise Forbidden("guests cannot approve tool calls")
-	args = canonical_args(args)
+	from huf.ai.tool_confirmation import flow_publish
+
+	args = flow_publish.bind_request(tool_name, canonical_args(args))  # may raise PublishRequestRejected
 	summary = build_summary(tool_name, args, user)  # may raise SummaryUnresolved: nothing is stored
 	doc = frappe.get_doc(
 		{
@@ -232,14 +234,9 @@ def has_executing_approval(tool_name: str, args: dict, user: str) -> bool:
 
 def flow_publish_summary(args: dict, user: str | None = None) -> dict:
 	"""Confirmation card text for ``publish_flow_draft`` (``confirmation_summary_path``)."""
-	flow = str((args := args or {}).get("flow_id") or "")
-	return {
-		"action": f"Publish flow {flow}".strip(),
-		"recipient_count": None,
-		"template": None,
-		"channel": None,
-		"sample": f"Makes flow {flow} Active so its triggers start firing. Version {str(args.get('fingerprint') or '')[:12]}",
-	}
+	from huf.ai.tool_confirmation import flow_publish
+
+	return flow_publish.summary(args, user)
 
 
 def assert_agent_scope(doc, user: str) -> None:

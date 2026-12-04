@@ -43,6 +43,19 @@ describe('flow builder cards', () => {
 		expect(screen.getByText('n1 → n2')).toBeTruthy();
 		expect(screen.getByRole('link', { name: /Open flow F1 in canvas/ }).getAttribute('href')).toBe('/flows/F1');
 	});
+	it('lists changed config keys, hides secrets and labels layout-only moves', () => {
+		const changed = [
+			{ id: 'trigger_schedule_1', fields: ['config.cron'], layout_only: false, details: [{ path: 'config.cron', before: '0 9 * * *', after: '0 8 * * *' }] },
+			{ id: 'hook', fields: ['config.secret'], layout_only: false, details: [{ path: 'config.secret', hidden: true }] },
+			{ id: 'end', fields: ['_position.x'], layout_only: true, details: [] },
+		];
+		wrap(<FlowBuilderCard envelope={{ kind: 'flow_diff', data: { flow_id: 'F2', user_message: "Compared with the original flow 'Daily' by name.", diff: { added: [], removed: [], changed, edges: { added: [], removed: [] } } } }} />);
+		expect(screen.getByText('trigger_schedule_1: cron: 0 9 * * * -> 0 8 * * *')).toBeTruthy();
+		expect(screen.getByText('hook: secret changed')).toBeTruthy();
+		expect(screen.getByText('end: moved on the canvas (layout only)')).toBeTruthy();
+		expect(screen.getByRole('note').textContent).toContain('original flow');
+		expect(screen.queryByText(/Steps added/)).toBeNull();
+	});
 	it('shows identical diff as no changes', () => {
 		wrap(<FlowBuilderCard envelope={{ kind: 'flow_diff', data: { diff: { identical: true } } }} />);
 		expect(screen.getByText('No changes.')).toBeTruthy();

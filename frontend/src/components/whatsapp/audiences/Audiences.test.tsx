@@ -218,4 +218,16 @@ describe('AudiencePicker', () => {
     expect(screen.getByText(/Estimate from audience sizes/)).toBeTruthy();
     expect(m.previewAudienceSelection).not.toHaveBeenCalled();
   });
+
+  it('does not set state or log errors when audiences resolve after unmount', async () => {
+    let resolve!: (v: never) => void;
+    m.listAudiences.mockReturnValueOnce(new Promise((r) => { resolve = r as never; }) as never);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { unmount } = render(<AudiencePicker gateway="G" value={[]} onChange={() => {}} />);
+    unmount();
+    resolve(ok({ audiences: [aud()] }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(errSpy).not.toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
 });

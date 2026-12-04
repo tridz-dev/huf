@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 import { Button } from '@/components/ui/button';
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart';
@@ -32,17 +32,33 @@ export default function AnalyticsSection() {
   const [data, setData] = useState<Analytics | null>(null);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
+  const selection = useMemo(() => ({ gateway, days, active: false, request: 0 }), [gateway, days]);
 
   const load = useCallback(async () => {
-    if (!gateway) return;
+    if (!selection.active || !selection.gateway) return;
+    const request = ++selection.request;
     const to = new Date();
-    const from = new Date(to.getTime() - (days - 1) * 86400000);
-    const res = await getAnalytics(gateway, iso(from), iso(to));
+    const from = new Date(to.getTime() - (selection.days - 1) * 86400000);
+    const res = await getAnalytics(selection.gateway, iso(from), iso(to)).catch(() => ({
+      ok: false as const,
+      error: 'Could not load analytics.',
+    }));
+    if (!selection.active || request !== selection.request) return;
     if (res.ok) {
       setData(res.data);
       setError('');
     } else setError(res.error);
-  }, [gateway, days]);
+  }, [selection]);
+
+  useLayoutEffect(() => {
+    selection.active = true;
+    setData(null);
+    setError('');
+    return () => {
+      selection.active = false;
+      selection.request += 1;
+    };
+  }, [selection]);
 
   useEffect(() => {
     void load();

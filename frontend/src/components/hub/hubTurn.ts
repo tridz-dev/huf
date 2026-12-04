@@ -44,3 +44,21 @@ export function describeSendFailure(error: unknown, readiness: HubReadiness | nu
     ? `Hub Orchestrator could not answer: ${reason}`
     : 'Hub Orchestrator could not answer. Check the run in Executions for details.';
 }
+
+export interface HubTurnEnd {
+  /** Called first: the reply is complete, so the typing indicator goes away. */
+  endStreaming: () => void;
+  loadToolResults: (runId: string) => Promise<string[]>;
+  showToolResults: (results: string[]) => void;
+}
+
+/**
+ * Ends a Hub turn. The typing indicator is dropped before the saved tool results are fetched, so a slow or
+ * failing fetch cannot keep it on screen after the reply is done.
+ */
+export async function finishHubTurn(runId: string | undefined, hooks: HubTurnEnd): Promise<void> {
+  hooks.endStreaming();
+  if (!runId) return;
+  const results = await hooks.loadToolResults(runId).catch(() => [] as string[]);
+  if (results.length) hooks.showToolResults(results);
+}

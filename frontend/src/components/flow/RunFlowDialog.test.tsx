@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunFlowDialog } from './RunFlowDialog';
+
+type OnRun = ComponentProps<typeof RunFlowDialog>['onRun'];
 
 const getFlowDefinition = vi.fn();
 const getLastWebhookRequest = vi.fn();
@@ -211,5 +214,34 @@ describe('RunFlowDialog', () => {
     fireEvent.click(start);
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(screen.queryByTestId('variable-inspector')).toBeNull();
+  });
+});
+
+describe('RunFlowDialog after submit', () => {
+  const renderOpen = (onRun: OnRun) => {
+    getFlowDefinition.mockResolvedValue(definition([webhook]));
+    const onOpenChange = vi.fn();
+    render(<RunFlowDialog open flowId="flow-1" flowName="Orders" onOpenChange={onOpenChange} onRun={onRun} />);
+    return onOpenChange;
+  };
+
+  it('closes the run dialog when the run id is reported and opens the inspector', async () => {
+    renderOpen(vi.fn<OnRun>().mockResolvedValue({ flowRunId: 'run-9' }));
+    const start = await screen.findByTestId('flow-run-start');
+    await waitFor(() => expect(start).not.toBeDisabled());
+    fireEvent.click(start);
+    await waitFor(() => expect(screen.queryByTestId('flow-run-dialog')).toBeNull());
+    expect(await screen.findByTestId('variable-inspector')).toBeTruthy();
+  });
+
+  it('stays open and shows the problem when the run could not start', async () => {
+    const onOpenChange = renderOpen(vi.fn<OnRun>().mockRejectedValue(new Error('Flow is disabled.')));
+    const start = await screen.findByTestId('flow-run-start');
+    await waitFor(() => expect(start).not.toBeDisabled());
+    fireEvent.click(start);
+    expect(await screen.findByTestId('flow-run-note')).toHaveTextContent('Flow is disabled.');
+    expect(screen.getByTestId('flow-run-dialog')).toBeTruthy();
+    expect(screen.queryByTestId('variable-inspector')).toBeNull();
+    expect(onOpenChange).not.toHaveBeenCalled();
   });
 });
