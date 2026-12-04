@@ -151,7 +151,7 @@ class TestParsingAndCaps(unittest.TestCase):
 class TestWhitelistMethods(unittest.TestCase):
 	def test_state_changing_endpoints_are_post_only(self):
 		for fn in (ks_module.rebuild_index, ks_module.test_connection):
-			self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[fn], ["POST"], fn.__name__)
+			self.assertEqual(tuple(frappe.allowed_http_methods_for_whitelisted_func[fn]), ("POST",), fn.__name__)
 
 
 @unittest.skipUnless(ON_BENCH, "needs a bench")
