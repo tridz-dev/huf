@@ -96,4 +96,38 @@ describe('PublishedCapabilitiesPanel', () => {
     expect(await screen.findByText('That client is already authorized.')).toBeInTheDocument();
     expect(api.saveCapabilityClients).not.toHaveBeenCalled();
   });
+
+  it('hints, without blocking, when the API key name is not in the known list', async () => {
+    api.getCapability.mockResolvedValue(cap({ clients: [] }));
+    api.saveCapabilityClients.mockResolvedValue(undefined);
+    render(<PublishedCapabilitiesPanel status={status()} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Clients for orders.lookup' }));
+    const input = await screen.findByLabelText('API key name');
+    await waitFor(() => expect(api.listClientOptions).toHaveBeenCalled());
+    await userEvent.type(input, 'key-1');
+    expect(screen.queryByTestId('unknown-key-hint')).toBeNull();
+    await userEvent.clear(input);
+    await userEvent.type(input, 'mystery');
+    expect(await screen.findByTestId('unknown-key-hint')).toHaveTextContent(
+      'No API key with this name was found; it will be saved anyway.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Add client' }));
+    expect(screen.queryByTestId('unknown-key-hint')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Save clients' }));
+    await waitFor(() =>
+      expect(api.saveCapabilityClients).toHaveBeenCalledWith('CAP-1', [{ client_type: 'Huf API Key', client_ref: 'mystery' }]),
+    );
+  });
+
+  it('reloads the list after enabling and after deleting', async () => {
+    render(<PublishedCapabilitiesPanel status={status()} />);
+    await screen.findByTestId('capability-row-orders.lookup');
+    const base = api.listCapabilities.mock.calls.length;
+    await userEvent.click(screen.getByRole('switch', { name: 'Disable orders.lookup' }));
+    await waitFor(() => expect(api.listCapabilities.mock.calls.length).toBeGreaterThan(base));
+    const mid = api.listCapabilities.mock.calls.length;
+    await userEvent.click(screen.getByRole('button', { name: 'Delete orders.lookup' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(api.listCapabilities.mock.calls.length).toBeGreaterThan(mid));
+  });
 });

@@ -7,8 +7,14 @@
  */
 import { call, db } from '@/lib/frappe-sdk';
 import { handleFrappeError } from '@/lib/frappe-error';
+import { resourceCache } from '@/lib/resource-cache';
 import { doctype } from '@/data/doctypes';
 import { listApiKeys } from '../developerApi';
+
+/** Mark every capability list, approval and recent-request read stale so mounted panels refetch and others reload on next view. */
+export function invalidateCapabilityData(): void {
+  resourceCache.invalidate(['mcp-capabilities']);
+}
 
 export type CapabilityKind = 'Procedure' | 'Flow' | 'Agent' | 'Knowledge';
 export type ApprovalMode = 'Never' | 'Always' | 'Per Policy';

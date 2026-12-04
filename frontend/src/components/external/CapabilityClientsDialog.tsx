@@ -44,6 +44,8 @@ export function CapabilityClientsDialog({ capability, onOpenChange, onSaved }: P
 
   const suggestions = options.filter((o) => o.type === type);
 
+  const unknownKey = type === 'Huf API Key' && suggestions.length > 0 && ref.trim() !== '' && !suggestions.some((o) => o.value === ref.trim());
+
   const add = () => {
     const value = ref.trim();
     if (!value) return setError('Choose or type the name of the key or client.');
@@ -115,6 +117,11 @@ export function CapabilityClientsDialog({ capability, onOpenChange, onSaved }: P
         <datalist id="capability-client-options">
           {suggestions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </datalist>
+        {unknownKey && (
+          <p data-testid="unknown-key-hint" className="text-sm text-steel">
+            No API key with this name was found; it will be saved anyway.
+          </p>
+        )}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>Cancel</Button>
