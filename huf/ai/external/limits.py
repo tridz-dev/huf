@@ -13,6 +13,12 @@
   under a short per-user redis lock, so concurrent calls cannot both take the last slot. A call
   holds a ``pending:`` placeholder from ``reserve_agent_run`` until ``track_agent_run`` swaps in the
   run id, or ``release_agent_run`` drops it (placeholders also expire on their own).
+
+  The slot list lives in the cache. If the cache is flushed or restarted mid-run the key disappears;
+  ``reserve_agent_run`` then rebuilds it from the user's Queued/Started Agent Run rows (owner = user,
+  created within the slot TTL) instead of treating the user as idle. That recount is conservative: it
+  also counts the user's active runs that did not start through the gateway. Reservations that were
+  held only in the lost cache entry cannot be recovered and are dropped.
 """
 
 from __future__ import annotations
@@ -83,6 +89,19 @@ def _load(user: str) -> list[str]:
 		return []
 
 
+def _recount(user: str) -> list[str]:
+	"""Rebuild the slot list from Agent Run rows after the cache entry was lost."""
+	cutoff = frappe.utils.add_to_date(None, seconds=-_ACTIVE_TTL)
+	return frappe.db.get_values(
+		"Agent Run",
+		{"owner": user, "status": ("in", ACTIVE_RUN_STATES), "creation": (">", cutoff)},
+		"name",
+		pluck="name",
+		order_by="creation desc",
+		limit=50,
+	)
+
+
 def _save(user: str, ids: list[str]) -> None:
 	frappe.cache.set(_slot(user), json.dumps(ids), ex=_ACTIVE_TTL)
 
@@ -132,7 +151,8 @@ def reserve_agent_run(user: str) -> str:
 	"""Atomically take one slot or refuse; returns the placeholder token to pass to ``track_agent_run``
 	(or ``release_agent_run`` when the run fails to start)."""
 	with _UserLock(user):
-		active = _prune(_load(user))
+		raw = frappe.cache.get(_slot(user))
+		active = _prune(_load(user) if raw else _recount(user))
 		if len(active) >= max_active_agent_runs():
 			_save(user, active)
 			raise CapabilityError(
