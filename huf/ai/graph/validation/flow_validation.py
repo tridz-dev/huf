@@ -138,6 +138,9 @@ def _unset_and_blank_issues(defn: dict, check_people: bool = True, flow_id: str 
 	if not any(str(n.get("type", "")).startswith("trigger.") for n in nodes):
 		issues.append(FlowIssue(None, "trigger", "NO_TRIGGER", _("Add a trigger so the flow knows when to start.")))
 	issues.extend(_loop_body_issues(nodes))
+	from huf.ai.graph.validation.trigger_checks import unconnected_trigger_issues
+
+	issues.extend(unconnected_trigger_issues(nodes, FlowIssue))
 	for n in nodes:
 		if n.get("type") == UNSET_TRIGGER_TYPE:
 			issues.append(FlowIssue(n.get("id"), "type", "UNSET_TRIGGER", _("Choose what starts this flow.")))

@@ -13,7 +13,9 @@ Operations (each a dict with an ``op`` key):
   holds a step id, e.g. ``on_true``; a field that holds a list of step ids gets the target appended)
 * ``disconnect``         ``{from, port?, to?}``
 * ``set_trigger``        ``{node_id}`` or ``{node_ids: [...]}``: the steps that start the flow, or
-                         ``{kind, config?}`` to add a trigger step in place of the unset one (``trigger_ops``)
+                         ``{kind, config?}`` to set what starts the flow: it creates, updates in place or replaces the
+                         trigger and never duplicates one (``trigger_ops``)
+* ``add_trigger``        ``{kind, config?}``: one more trigger next to the existing ones
 * ``rename``             ``{node_id, new_id}`` (every pointer follows)
 * ``move``               ``{node_id, x, y}``
 
@@ -241,9 +243,7 @@ def _all_id_keys(schemas: dict) -> set[str]:
 	return keys
 
 
-# ---------------------------------------------------------------------------
 # Operations
-# ---------------------------------------------------------------------------
 
 
 def _op_add_node(graph, op, schemas):
@@ -381,6 +381,12 @@ def _op_set_trigger(graph, op, schemas):
 	return {"op": "set_trigger", "node_ids": chosen}
 
 
+def _op_add_trigger(graph, op, schemas):
+	if not trigger_ops.creates_trigger(op):
+		raise PatchError("MISSING_FIELD", "'kind' is required (for example schedule or webhook).")
+	return trigger_ops.apply_new_trigger(graph, op, schemas, add=True)
+
+
 def _op_rename(graph, op, schemas):
 	node = _find(graph, op.get("node_id"))
 	old = node["id"]
@@ -415,6 +421,7 @@ _OPS = {
 	"connect": _op_connect,
 	"disconnect": _op_disconnect,
 	"set_trigger": _op_set_trigger,
+	"add_trigger": _op_add_trigger,
 	"rename": _op_rename,
 	"move": _op_move,
 }

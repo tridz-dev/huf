@@ -1,0 +1,33 @@
+"""Flow-level trigger checks that the schema cannot see: a trigger that starts nothing.
+
+A flow may have several triggers (the engine starts a run from the trigger that fired), but each one must lead
+to a step once the flow has steps. A trigger with no outgoing connection starts a run that does nothing, so the
+flow would look finished while that trigger never runs anything. A flow of only a trigger is left alone.
+"""
+
+from __future__ import annotations
+
+from frappe import _
+
+UNSET_TRIGGER_TYPE = "trigger.unset"
+
+
+def unconnected_trigger_issues(nodes: list[dict], make_issue) -> list:
+	"""One issue per real trigger step whose ``next`` is empty. ``make_issue(node_id, field, code, message)`` builds each."""
+	from huf.ai.graph.error_copy import step_title
+
+	triggers = [
+		n for n in nodes
+		if isinstance(n, dict) and str(n.get("type", "")).startswith("trigger.") and n.get("type") != UNSET_TRIGGER_TYPE
+	]
+	others = [n for n in nodes if isinstance(n, dict) and n not in triggers]
+	if not others:
+		return []  # a flow of only a trigger has nothing to connect to yet
+	return [
+		make_issue(
+			node.get("id"), "next", "TRIGGER_NOT_CONNECTED",
+			_("{0} is not connected to any step, so it would start nothing. Connect it to the first step or remove it.").format(step_title(node)),
+		)
+		for node in triggers
+		if not node.get("next")
+	]
