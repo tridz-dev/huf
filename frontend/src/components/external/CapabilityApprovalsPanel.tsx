@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { ResourceBoundary } from '@/components/ui/resource-state';
 import { useResource } from '@/hooks/useResource';
 import { useVisiblePolling } from './useVisiblePolling';
+import { useApprovalRealtime } from './useApprovalRealtime';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import { confirmationErrorMessage, getConfirmationErrorCode } from '@/services/toolConfirmation/toolConfirmationApi';
 import { decideCapabilityRequest, invalidateCapabilityData, listCapabilityRequests, type CapabilityRequest } from '@/services/external/capabilityApi';
@@ -19,6 +20,7 @@ export function CapabilityApprovalsPanel() {
     { staleWhileRevalidate: false, ttlMs: 0 },
   );
   useVisiblePolling(() => resource.refetch());
+  useApprovalRealtime(() => resource.refetch());
   const [busy, setBusy] = useState<string | null>(null);
 
   const decide = async (req: CapabilityRequest, approve: boolean) => {
