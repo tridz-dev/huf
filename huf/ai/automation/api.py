@@ -19,6 +19,7 @@ from __future__ import annotations
 import frappe
 from frappe import _
 
+from huf.ai.automation import attachments
 from huf.ai.automation import runtime_flag as automation_runtime_flag
 from huf.ai.automation import service as automation_service
 
@@ -384,7 +385,7 @@ def list_triggers(automation: str) -> list[dict]:
     if not automation_doc.has_permission("read"):
         frappe.throw(_("You do not have permission to view this automation."), frappe.PermissionError)
 
-    return frappe.get_list(
+    triggers = frappe.get_list(
         "Automation Trigger",
         filters={"automation": automation},
         fields=[
@@ -410,6 +411,8 @@ def list_triggers(automation: str) -> list[dict]:
         ],
         order_by="modified desc",
     )
+
+    return attachments.serialize_selectors(triggers)
 
 
 @frappe.whitelist()
@@ -460,6 +463,7 @@ def create_trigger(automation: str, trigger_type: str, **kwargs) -> dict:
             doc_fields[fieldname] = kwargs[fieldname]
 
     doc = frappe.get_doc(doc_fields)
+    attachments.apply_selectors(doc, kwargs)
     doc.insert()
 
     return doc.as_dict()
@@ -495,7 +499,7 @@ def update_trigger(trigger: str, **kwargs) -> dict:
         doc.set(fieldname, value)
         changed = True
 
-    if changed:
+    if attachments.apply_selectors(doc, kwargs) or changed:
         doc.save()
 
     return doc.as_dict()
