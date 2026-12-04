@@ -160,7 +160,7 @@ class TestM3PostOnly(unittest.TestCase):
 			ms.update_telegram_settings,
 		):
 			methods = frappe.allowed_http_methods_for_whitelisted_func.get(fn)
-			self.assertEqual(methods, ["POST"], fn.__name__)
+			self.assertEqual(list(methods), ["POST"], fn.__name__)
 
 
 class TestM4SpentQuery(unittest.TestCase):
