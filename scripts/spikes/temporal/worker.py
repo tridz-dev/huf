@@ -20,7 +20,13 @@ async def main() -> None:
 			client,
 			task_queue=QUEUE,
 			workflows=[HufAgentRun],
-			activities=[activities.start_run, activities.poll_run, activities.resume_run, activities.cancel_run],
+			activities=[
+				activities.start_run,
+				activities.poll_run,
+				activities.pending_approvals,
+				activities.resume_run,
+				activities.cancel_run,
+			],
 			activity_executor=pool,
 		)
 		await worker.run()
