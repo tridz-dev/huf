@@ -13,6 +13,7 @@ arguments themselves, outputs, keys or tokens. The approval itself is also recor
 from __future__ import annotations
 
 import json
+import logging
 
 import frappe
 
@@ -20,6 +21,15 @@ LOGGER = "huf.mcp_capabilities"
 EVENTS = frozenset(
 	{"discover", "invoke", "deny", "approval_requested", "approval_rejected", "executed", "failed", "replay"}
 )
+
+
+def audit_logger() -> logging.Logger:
+	"""The audit logger, forced to INFO. Frappe's default level is WARNING on a dev server and ERROR
+	in production, which silently dropped every audit line (they are all INFO)."""
+	logger = frappe.logger(LOGGER, allow_site=True)
+	if not logger.isEnabledFor(logging.INFO):
+		logger.setLevel(logging.INFO)
+	return logger
 
 
 def emit(event: str, context=None, *, capability: str | None = None, **detail) -> dict:
@@ -38,7 +48,7 @@ def emit(event: str, context=None, *, capability: str | None = None, **detail) -
 				request_id=getattr(context, "request_id", None),
 			)
 		record.update({k: v for k, v in detail.items() if v is not None})
-		frappe.logger(LOGGER, allow_site=True).info(json.dumps(record, default=str, sort_keys=True))
+		audit_logger().info(json.dumps(record, default=str, sort_keys=True))
 	except Exception:  # noqa: BLE001 - an audit failure must never change the call's outcome
 		record["audit_write_failed"] = True
 	return record

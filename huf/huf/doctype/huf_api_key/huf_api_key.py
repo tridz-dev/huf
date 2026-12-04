@@ -164,8 +164,20 @@ def verify_key(raw_key: str) -> "HufAPIKey | None":
 	if doc.expires_at and frappe.utils.now_datetime() > frappe.utils.get_datetime(doc.expires_at):
 		return None
 
-	doc.db_set("last_used_at", now_datetime(), update_modified=False)
+	_touch_last_used(doc)
 	return doc
+
+
+def _touch_last_used(doc) -> None:
+	"""Record the use time. Best effort: concurrent requests with one key all write this row, and
+	``doc.db_set`` re-reads it ``FOR UPDATE`` after the request's snapshot began, so under MariaDB
+	snapshot isolation all but one request failed with error 1020 (an HTTP 500 for the client)."""
+	now = now_datetime()
+	try:
+		frappe.db.set_value("Huf API Key", doc.name, "last_used_at", now, update_modified=False)
+	except frappe.QueryDeadlockError:
+		return  # another request just recorded a use of this key
+	doc.last_used_at = now
 
 
 def _require_manage_capability() -> None:

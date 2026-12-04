@@ -102,16 +102,30 @@ def _tool_result(data: dict, is_error: bool = False) -> dict:
 	}
 
 
+def _check_tool_arguments(tool: dict, arguments: dict) -> str | None:
+	"""First schema violation of the tool's declared ``inputSchema``, or None."""
+	from jsonschema import Draft202012Validator
+
+	first = next(Draft202012Validator(tool["inputSchema"]).iter_errors(arguments), None)
+	if first is None:
+		return None
+	where = "/".join(str(p) for p in first.path) or "(root)"
+	return f"tool arguments failed schema validation at {where}: {first.message}"[:300]
+
+
 def call_tool(context, params: dict) -> dict:
 	name = params.get("name")
-	tool = TOOLS.get(name)
+	tool = TOOLS.get(name) if isinstance(name, str) else None  # a list or dict name is unhashable
 	if tool is None:
-		raise LookupError(name)
+		raise LookupError(str(name)[:64])
 	arguments = params.get("arguments") or {}
 	if not isinstance(arguments, dict):
 		return _tool_result(
 			{"error": {"code": "invalid_arguments", "message": "arguments must be an object"}}, True
 		)
+	problem = _check_tool_arguments(tool, arguments)
+	if problem:
+		return _tool_result({"error": {"code": "invalid_arguments", "message": problem}}, True)
 	try:
 		return _tool_result(tool["handler"](context, arguments))
 	except CapabilityError as err:
