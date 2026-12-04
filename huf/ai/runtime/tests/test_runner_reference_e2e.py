@@ -29,6 +29,8 @@ if str(_SCRIPTS) not in sys.path:
 from huf_runner import client as rc
 from huf_runner.loop import JobContext, RunLoop
 
+PROVIDER_KEY = "zz-e2e-provider-key-0123456789"
+
 _ROUTES = {
 	"claim_job": lambda ctx, p: dp.claim_job(ctx, p.get("max_jobs", 1), 0),
 	"renew_lease": lambda ctx, p: dp.renew_lease(ctx, p["run_id"], p["lease_token"]),
@@ -172,8 +174,21 @@ class TestReferenceRunnerE2E(unittest.TestCase):
 		self.client = rc.HufClient(
 			"https://huf.test", self.token, transport=_transport, stream_transport=_stream_transport
 		)
+		# the proxy calls the provider with HUF's own key (the fixture provider has none)
+		provider = frappe.db.get_value("Agent", self.fx.agent, "provider")
+		doc = frappe.get_doc("AI Provider", provider)
+		self._orig_key = doc.get_password("api_key", raise_exception=False)
+		doc.api_key = PROVIDER_KEY
+		doc.save(ignore_permissions=True)
+		self.addCleanup(self._restore_key, provider)
 		# The pool does not allow the raw key lease (the default): the proxy is the only model path.
 		self.assertFalse(frappe.db.get_value("Runtime Pool", self.fx.pool, "allow_raw_provider_key_lease"))
+
+	def _restore_key(self, provider):
+		if frappe.db.exists("AI Provider", provider):
+			doc = frappe.get_doc("AI Provider", provider)
+			doc.api_key = self._orig_key or ""
+			doc.save(ignore_permissions=True)
 
 	def _watch_credential_leases(self):
 		self._lease_credential_calls = []
@@ -242,7 +257,7 @@ class TestReferenceRunnerE2E(unittest.TestCase):
 		self.assertEqual(len(base.CALLS), 1)  # the python tool ran once, as the run owner
 		self.assertEqual(base.CALLS[0]["user"], frappe.db.get_value("Agent Run", run, "owner"))
 		self.assertEqual(len(llm.keys), 2)  # two model turns, each through the proxy
-		self.assertTrue(all(llm.keys), "HUF must call the provider with its own key")
+		self.assertEqual(set(llm.keys), {PROVIDER_KEY}, "HUF calls the provider with its own key")
 		self.assertEqual(self._lease_credential_calls, [], "default runner must not lease the raw key")
 
 	def test_streaming_run_completes_through_model_stream(self):
