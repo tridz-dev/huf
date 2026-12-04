@@ -69,6 +69,12 @@
   "reference_name",
   "automation",
   "automation_trigger",
+  "decisions_section",
+  "decision_call_count",
+  "decision_input_tokens",
+  "decision_output_tokens",
+  "decision_cost",
+  "model_selection_source",
   "gateway",
   "gateway_event",
   "requester_external_id",
@@ -640,6 +646,47 @@
    "fieldname": "deadline_at",
    "fieldtype": "Datetime",
    "label": "Deadline At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "decisions_section",
+   "fieldtype": "Section Break",
+   "label": "Decisions"
+  },
+  {
+   "description": "Total number of decision calls made during this run.",
+   "fieldname": "decision_call_count",
+   "fieldtype": "Int",
+   "label": "Decision Call Count",
+   "read_only": 1
+  },
+  {
+   "description": "Total input tokens used across all decision calls in this run.",
+   "fieldname": "decision_input_tokens",
+   "fieldtype": "Int",
+   "label": "Decision Input Tokens",
+   "read_only": 1
+  },
+  {
+   "description": "Total output tokens generated across all decision calls in this run.",
+   "fieldname": "decision_output_tokens",
+   "fieldtype": "Int",
+   "label": "Decision Output Tokens",
+   "read_only": 1
+  },
+  {
+   "description": "Total cost in USD of all decision calls made during this run.",
+   "fieldname": "decision_cost",
+   "fieldtype": "Float",
+   "label": "Decision Cost",
+   "read_only": 1
+  },
+  {
+   "description": "The source that determined which model was selected for decisions: agent_default, caller_override, decision_policy, or orchestration_override.",
+   "fieldname": "model_selection_source",
+   "fieldtype": "Select",
+   "label": "Model Selection Source",
+   "options": "agent_default\ncaller_override\ndecision_policy\norchestration_override",
    "read_only": 1
   }
  ],

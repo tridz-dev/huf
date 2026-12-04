@@ -20,6 +20,9 @@
   "skills_section",
   "skill_destinations",
   "last_skill_scans",
+  "decision_runtime_section",
+  "decision_runtime_enabled",
+  "decision_shadow_rate_per_minute",
   "evals_section",
   "huf_evals_enabled",
   "observability_section",
@@ -204,6 +207,25 @@
    "fieldname": "otel_capture_content",
    "fieldtype": "Check",
    "label": "Capture Content in Export"
+  },
+  {
+   "fieldname": "decision_runtime_section",
+   "fieldtype": "Section Break",
+   "label": "Decision Runtime"
+  },
+  {
+   "default": "0",
+   "description": "Enable or disable the Decision Runtime globally. When off, all Decision policies are bypassed and no Decision calls will be made.",
+   "fieldname": "decision_runtime_enabled",
+   "fieldtype": "Check",
+   "label": "Decision Runtime Enabled"
+  },
+  {
+   "default": "120",
+   "description": "Maximum number of shadow Decision calls per minute site-wide. Shadow calls measure policy impact without affecting production behavior.",
+   "fieldname": "decision_shadow_rate_per_minute",
+   "fieldtype": "Int",
+   "label": "Shadow Rate Per Minute"
   }
  ],
  "grid_page_length": 50,

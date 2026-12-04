@@ -282,7 +282,10 @@ class TestGetConsoleModelConfig(unittest.TestCase):
 		mock_get_doc.return_value = provider_doc
 		mock_get_value.return_value = "gpt-4o"
 
-		provider, model = console_api._get_console_model_config()
+		# The provider's model now comes from the helper that skips Decision-only models.
+		with patch("huf.ai.console_api.get_first_non_decision_model", return_value="gpt-4o") as picker:
+			provider, model = console_api._get_console_model_config()
 
 		self.assertEqual(provider, "OpenAI")
 		self.assertEqual(model, "gpt-4o")
+		picker.assert_called_once()
