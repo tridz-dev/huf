@@ -69,4 +69,4 @@ class TestReleaseConversation(IntegrationTestCase):
 	def test_is_whitelisted_post_only(self):
 		fn = handoff_hooks.release_conversation
 		self.assertIn(fn, frappe.whitelisted)
-		self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func.get(fn), ["POST"])
+		self.assertEqual(list(frappe.allowed_http_methods_for_whitelisted_func.get(fn)), ["POST"])
