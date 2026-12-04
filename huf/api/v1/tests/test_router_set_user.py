@@ -17,13 +17,17 @@ from huf.api.v1.router import ApiV1Router, _resolve_switch_user
 def _make_router(context, handler_return=None, endpoint="agents"):
 	router = ApiV1Router.__new__(ApiV1Router)
 	router.path = f"huf/api/v1/{endpoint}"
-	frappe.form_dict = frappe._dict({"endpoint": endpoint})
+	frappe.local.form_dict = frappe._dict({"endpoint": endpoint})
 	router._build_context = MagicMock(return_value=context)
 	router.build_response = MagicMock(side_effect=lambda body, headers=None, http_status_code=200: body)
 	return router
 
 
 class TestRouterSetUser(IntegrationTestCase):
+	def setUp(self):
+		super().setUp()
+		self.addCleanup(setattr, frappe.local, "form_dict", getattr(frappe.local, "form_dict", None))
+
 	def test_resolve_switch_user_for_api_key(self):
 		"""API_KEY context whose user differs from the current user switches."""
 		context = RequestContext(user="alice@example.com", auth_mode=AuthMode.API_KEY)
@@ -51,18 +55,23 @@ class TestRouterSetUser(IntegrationTestCase):
 		frappe.session.user = "Guest"
 		try:
 			context = RequestContext(user="alice@example.com", auth_mode=AuthMode.API_KEY)
-			router = _make_router(context)
+			router = _make_router(context, endpoint="responses")
+			frappe.form_dict.update(agent_id="synthetic-agent", input="synthetic prompt")
 
-			seen_user_during_handler = {}
+			seen = {}
 
 			def fake_handler(ctx):
-				seen_user_during_handler["user"] = frappe.session.user
+				seen["user"] = frappe.session.user
+				seen["args"] = dict(frappe.form_dict)
 				return {"ok": True}
 
 			with patch("huf.api.v1.router._match_route", return_value=(fake_handler, True)):
 				router.render()
 
-			assert seen_user_during_handler["user"] == "alice@example.com"
+			assert seen["user"] == "alice@example.com"
+			assert seen["args"] == {
+				"endpoint": "responses", "agent_id": "synthetic-agent", "input": "synthetic prompt",
+			}
 			assert frappe.session.user == "Guest"
 		finally:
 			frappe.session.user = original_user
