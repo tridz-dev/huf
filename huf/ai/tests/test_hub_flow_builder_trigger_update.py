@@ -87,7 +87,7 @@ class TestTriggerUpdate(IntegrationTestCase):
 		bad = json.loads(json.dumps(graph))
 		bad["nodes"].append({"id": "trigger_schedule_2", "type": "trigger.schedule", "config": {"cron": "0 8 * * *"}, "next": None})
 		bad["entry"] = [bad["entry"], "trigger_schedule_2"]
-		result = validate_flow(bad, MODE_PUBLISH, check_people=False)
+		result = validate_flow(bad, MODE_PUBLISH, check_people=False, check_triggers=True)
 		issues = [i for i in result.issues if i.code == "TRIGGER_NOT_CONNECTED"]
 		self.assertEqual([i.node_id for i in issues], ["trigger_schedule_2"])
 		self.assertFalse(result.finished)
@@ -96,7 +96,7 @@ class TestTriggerUpdate(IntegrationTestCase):
 		self.assertIn("connect", problems.fix_for("TRIGGER_NOT_CONNECTED", "trigger.schedule", "next"))
 		good = json.loads(json.dumps(bad))
 		good["nodes"][-1]["next"] = "send_morning"
-		self.assertFalse([i for i in validate_flow(good, MODE_PUBLISH, check_people=False).issues if i.code == "TRIGGER_NOT_CONNECTED"])
+		self.assertFalse([i for i in validate_flow(good, MODE_PUBLISH, check_people=False, check_triggers=True).issues if i.code == "TRIGGER_NOT_CONNECTED"])
 
 	def _made_graph(self):
 		made = service.create_flow_draft("Trigger unconnected src", ops=END, trigger=SCHEDULE, confirm=True)

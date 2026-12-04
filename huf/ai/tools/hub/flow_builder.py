@@ -215,7 +215,7 @@ def build_validation_report(doc, graph: dict, mode: str) -> dict:
 	from huf.ai.graph.error_copy import describe_error
 	from huf.ai.graph.validation.flow_validation import validate_flow
 
-	validation = validate_flow(graph, mode, check_people=False, flow_id=doc.name)
+	validation = validate_flow(graph, mode, check_people=False, flow_id=doc.name, check_triggers=True)
 	errors = [
 		report.item(e.node_id, e.field, e.code, describe_error(graph, e)) for e in validation.errors
 	]
