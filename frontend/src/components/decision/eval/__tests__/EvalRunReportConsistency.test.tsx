@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EvalRunReport } from '../EvalRunReport';
+import { failingQuestions } from '../EvalFailuresTable';
 import { CURRENT_METRICS_VERSION, describeCounts, metricsVersionOf, questionCounts } from '../evalFormat';
 import { metricsFixture, runFixture } from './fixtures';
 
@@ -55,7 +56,7 @@ function renderRun(version: number | undefined, extra: Parameters<typeof EvalRun
     cases: [{ state: {}, expected: { queue: 'a', urgent: 'yes' }, candidates: null, tags: '', weight: 1 }],
     results: [
       {
-        case_idx: 0, deployment: 'd', outcome: 'answered', correct: false, score: 0.5, latency_ms: 1, cost: 0,
+        case_idx: 0, deployment: 'd', outcome: 'answered', correct: false, failure_kind: 'undecided', score: 0.5, latency_ms: 1, cost: 0,
         decision_call: null, error_code: null,
         answer: { urgent: { value: 0.5, confidence: 1 } },
         per_question: {
@@ -144,5 +145,23 @@ describe('failures table answered cell', () => {
     expect(cell.className).not.toContain('truncate');
     expect(cell.textContent).toContain('50% likely yes, 100% confident');
     expect(longAnswer.length).toBeGreaterThan(60);
+  });
+
+  it('names only the failing question by default, not every question of the case', () => {
+    renderRun(2);
+    const cell = screen.getByTestId('answered-0:d');
+    expect(cell.textContent).toContain('urgent');
+    expect(cell.textContent).not.toContain('queue');
+    expect(screen.getByTestId('failure-0:d').textContent).not.toContain('queue');
+  });
+
+  it('picks the filtered question, else the missed ones, else all', () => {
+    const pq: Parameters<typeof failingQuestions>[0] = {
+      a: { kind: 'select', expected: 'x', actual: 'x', confidence: 1, correct: true, abs_err: null },
+      b: { kind: 'select', expected: 'x', actual: 'y', confidence: 1, correct: false, abs_err: null },
+    };
+    expect(failingQuestions(pq, 'all')).toEqual(['b']);
+    expect(failingQuestions(pq, 'a')).toEqual(['a']);
+    expect(failingQuestions({ a: pq.a }, 'all')).toEqual(['a']);
   });
 });

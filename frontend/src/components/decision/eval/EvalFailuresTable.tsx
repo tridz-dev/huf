@@ -34,13 +34,9 @@ interface EvalFailuresTableProps {
   run: EvalRun;
 }
 
+/** The label comes from the backend (one classifier shared with the metrics); the UI only renders it. */
 function kindOf(row: EvalResultRow): Kind | null {
-  if (row.outcome === 'error') return 'error';
-  if (row.outcome === 'abstained') return 'undecided';
-  if (row.correct) return null;
-  // Wrong only because the call left a question undecided: say so instead of "wrong answer".
-  const missed = Object.values(row.per_question).filter((q) => !q.correct);
-  return missed.length > 0 && missed.every((q) => q.abstained) ? 'undecided' : 'wrong';
+  return row.failure_kind ?? null;
 }
 
 const KIND_PILL: Record<Kind, 'pill-warning' | 'pill-neutral' | 'pill-danger'> = {
@@ -49,6 +45,17 @@ const KIND_PILL: Record<Kind, 'pill-warning' | 'pill-neutral' | 'pill-danger'> =
   error: 'pill-danger',
 };
 const KIND_LABEL: Record<Kind, string> = { wrong: 'Wrong answer', undecided: 'Undecided', error: 'Error' };
+
+/**
+ * The questions a row's Expected and Answered cells talk about: the one picked in the Question
+ * filter, otherwise only the questions this case got wrong, otherwise all of them (the row is a
+ * failure for a reason that is not one question, such as an error). The row detail lists every question.
+ */
+export function failingQuestions(perQuestion: EvalResultRow['per_question'], picked: string): string[] {
+  if (picked !== 'all' && perQuestion[picked]) return [picked];
+  const missed = Object.entries(perQuestion).filter(([, v]) => !v.correct).map(([q]) => q);
+  return missed.length > 0 ? missed : Object.keys(perQuestion);
+}
 
 /** Every case a deployment got wrong, with expected against answered, filterable. */
 export function EvalFailuresTable({ run }: EvalFailuresTableProps) {
@@ -156,9 +163,11 @@ export function EvalFailuresTable({ run }: EvalFailuresTableProps) {
                 const key = `${row.case_idx}:${row.deployment}`;
                 const k = kindOf(row) as Kind;
                 const summary = run.cases[row.case_idx];
-                const expected = Object.fromEntries(Object.entries(row.per_question).map(([q, v]) => [q, v.expected]));
+                const shownQuestions = new Set(failingQuestions(row.per_question, question));
+                const cellQuestions = Object.entries(row.per_question).filter(([q]) => shownQuestions.has(q));
+                const expected = Object.fromEntries(cellQuestions.map(([q, v]) => [q, v.expected]));
                 const actual = Object.fromEntries(
-                  Object.entries(row.per_question).map(([q, v]) => {
+                  cellQuestions.map(([q, v]) => {
                     const shown = shownAnswer(row, q, v);
                     return [q, shown ? describeAnswer(shown) : '–'];
                   })

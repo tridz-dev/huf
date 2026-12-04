@@ -16,6 +16,25 @@ function isUntitledConversationTitle(title: string): boolean {
   return !title || title === UNTITLED_CONVERSATION_TITLE;
 }
 
+/** Short "Dec 4, 18:54" form of a Frappe timestamp; falls back to the conversation id when there is none. */
+export function disambiguator(chat: Pick<ChatListItem, 'id' | 'timestamp'>): string {
+  const when = chat.timestamp ? new Date(chat.timestamp.replace(' ', 'T')) : null;
+  if (!when || Number.isNaN(when.getTime())) return `#${chat.id.slice(0, 6)}`;
+  return when.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+/** Titles shown by more than one listed conversation (untitled ones are already one label). */
+export function duplicateTitles(chats: Array<Pick<ChatListItem, 'title'>>): Set<string> {
+  const seen = new Set<string>();
+  const dup = new Set<string>();
+  for (const { title } of chats) {
+    if (isUntitledConversationTitle(title)) continue;
+    if (seen.has(title)) dup.add(title);
+    seen.add(title);
+  }
+  return dup;
+}
+
 export interface ChatRailHistoryProps {
   selectedChatId: string | null;
   pinnedChats?: ChatListItem[];
@@ -41,6 +60,8 @@ interface ConversationRowProps {
   chat: ChatListItem;
   isSelected: boolean;
   isPinned: boolean;
+  /** Shown beside the title when another listed conversation has the same one. */
+  hint?: string;
   onRename: (conversationId: string) => void;
   onFork: (conversationId: string, title: string, agentName: string) => void;
   titleRefs: React.MutableRefObject<Map<string, ConversationTitleRef>>;
@@ -53,6 +74,7 @@ function ConversationRow({
   chat,
   isSelected,
   isPinned,
+  hint,
   onRename,
   onFork,
   titleRefs,
@@ -107,6 +129,9 @@ function ConversationRow({
           animate={animatingConversationId === chat.id}
           className={cn('min-w-0 flex-1 truncate', isUntitledConversationTitle(chat.title) && 'italic text-steel-soft')}
         />
+        {hint ? (
+          <span className="flex-none text-meta text-steel-soft" data-testid={`chat-row-hint-${chat.id}`}>{hint}</span>
+        ) : null}
         {chat.host && <DesktopHostBadge host={chat.host} compact className="flex-none" />}
       </Link>
     </ConversationMenu>
@@ -264,6 +289,9 @@ export function ChatRailHistory({
     [agent, chats, pinnedIds]
   );
 
+  const duplicates = useMemo(() => duplicateTitles([...visiblePinned, ...recentChats]), [visiblePinned, recentChats]);
+  const hintFor = (chat: ChatListItem) => (duplicates.has(chat.title) ? disambiguator(chat) : undefined);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-2">
       {hasPinned && (
@@ -280,6 +308,7 @@ export function ChatRailHistory({
                 chat={chat}
                 isSelected={selectedChatId === chat.id}
                 isPinned
+                hint={hintFor(chat)}
                 onRename={onRename}
                 onFork={onFork}
                 titleRefs={titleRefs}
@@ -318,6 +347,7 @@ export function ChatRailHistory({
                   chat={chat}
                   isSelected={selectedChatId === chat.id}
                   isPinned={false}
+                  hint={hintFor(chat)}
                   onRename={onRename}
                   onFork={onFork}
                   titleRefs={titleRefs}

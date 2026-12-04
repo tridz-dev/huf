@@ -51,7 +51,13 @@ export function SwitchForm({ nodeId, cfg, patch, Err, title }: ActionFormProps) 
   };
   const confidence = typeof decision?.minimum_confidence === 'number' ? decision.minimum_confidence : undefined;
 
-  const rules = edges.filter((e) => e.source === nodeId && edgeRoute(e) === 'option');
+  const allRules = edges.filter((e) => e.source === nodeId && edgeRoute(e) === 'option');
+  // With a policy chosen, the policy mapping below owns where each answer goes; a rule row with
+  // nothing to check is that same path and would only repeat it as an empty "Choose data to check".
+  const policyChosen = typeof decision?.policy === 'string' && decision.policy !== '';
+  const rules = policyChosen
+    ? allRules.filter((e) => typeof e.data?.expression === 'string' && e.data.expression !== '')
+    : allRules;
   const otherwise = edges.find((e) => e.source === nodeId && edgeRoute(e) === 'default')?.target ?? '';
 
   const candidates = nodes.filter((n) => n.id !== nodeId);
@@ -127,7 +133,7 @@ export function SwitchForm({ nodeId, cfg, patch, Err, title }: ActionFormProps) 
           </>
         ) : null}
       </div>
-      <div className="space-y-2" data-testid="flow-switch-rules">
+      {policyChosen && rules.length === 0 ? null : <div className="space-y-2" data-testid="flow-switch-rules">
         <Label size="sm">Rules</Label>
         {rules.length === 0 ? (
           <p className="text-xs text-muted-foreground" data-testid="flow-switch-empty">Add a rule to choose between paths.</p>
@@ -204,7 +210,7 @@ export function SwitchForm({ nodeId, cfg, patch, Err, title }: ActionFormProps) 
         {!firstTarget ? <FieldHint testId="flow-switch-no-steps">Add another step first, then the rule can go there.</FieldHint> : null}
         <FieldHint testId="flow-switch-hint">Rules are checked from the top. The first one that matches is used.</FieldHint>
         <Err field="options" />
-      </div>
+      </div>}
       <div className="space-y-1">
         <Label htmlFor="flow-switch-otherwise" size="sm">{decision ? 'When unsure, go to' : 'Otherwise go to'}</Label>
         <Select value={otherwise || undefined} onValueChange={setOtherwise} disabled={!canManage}>
