@@ -15,3 +15,13 @@ class TestFlowDecisionRouter(unittest.TestCase):
 	def test_low_confidence_routes_to_uncertain_next(self):
 		result = resolve_decision_route(self.response("billing", 0.2), candidate_node_ids={"billing"}, minimum_confidence=0.8, uncertain_next="review")
 		self.assertEqual(result, {"status": "uncertain", "next_node_id": "review", "reason": "decision_low_confidence"})
+
+	def test_saved_label_mapping_wins_over_matching_step_id(self):
+		labels = {"billing": "sales", "sales": "billing"}
+		for answer, expected in (("billing", "sales"), ("sales", "billing")):
+			result = resolve_decision_route(self.response(answer), candidate_node_ids={"billing", "sales"}, branch_labels=labels)
+			self.assertEqual(result["next_node_id"], expected)
+
+	def test_step_id_still_used_when_no_label_matches(self):
+		result = resolve_decision_route(self.response("billing"), candidate_node_ids={"billing", "sales"}, branch_labels={"other": "sales"})
+		self.assertEqual(result["next_node_id"], "billing")

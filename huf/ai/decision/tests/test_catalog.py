@@ -4,15 +4,15 @@ from __future__ import annotations
 
 import unittest
 
-from huf.ai.decision.catalog import CatalogEntry, brand_default_base_url, get_entries, get_entry
+from huf.ai.decision.catalog import LegacyCatalogEntry, brand_default_base_url, get_entries, get_entry
 
 
 class TestCatalogEntry(unittest.TestCase):
-	"""CatalogEntry immutability and field structure."""
+	"""LegacyCatalogEntry immutability and field structure."""
 
 	def test_catalog_entry_is_frozen(self):
-		"""CatalogEntry instances are immutable."""
-		entry = CatalogEntry(
+		"""LegacyCatalogEntry instances are immutable."""
+		entry = LegacyCatalogEntry(
 			provider_brand="test-brand",
 			model_name="test-model",
 			canonical_model="Test 1.0",
@@ -26,8 +26,8 @@ class TestCatalogEntry(unittest.TestCase):
 			entry.canonical_model = "Modified"
 
 	def test_catalog_entry_fields(self):
-		"""CatalogEntry has all required fields."""
-		entry = CatalogEntry(
+		"""LegacyCatalogEntry has all required fields."""
+		entry = LegacyCatalogEntry(
 			provider_brand="opencode-zen",
 			model_name="jev-1.13-free",
 			canonical_model="Jev 1.13",
@@ -159,7 +159,7 @@ class TestCatalogDataStructure(unittest.TestCase):
 
 	def test_all_entries_are_immutable(self):
 		"""Every entry in the catalog is immutable."""
-		for (brand, model_name), entry in [(k, v) for k, v in locals().items() if isinstance(v, CatalogEntry)]:
+		for (brand, model_name), entry in [(k, v) for k, v in locals().items() if isinstance(v, LegacyCatalogEntry)]:
 			with self.subTest(entry=f"{brand}/{model_name}"):
 				with self.assertRaises(AttributeError):
 					entry.canonical_model = "Modified"

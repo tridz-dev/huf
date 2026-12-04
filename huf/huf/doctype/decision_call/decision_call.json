@@ -30,6 +30,11 @@
   "shadow_of",
   "mode",
   "origin_type",
+  "idempotency_key",
+  "request_hash",
+  "api_key",
+  "eval_run",
+  "origin_ref",
   "started_at",
   "ended_at",
   "latency_ms",
@@ -388,14 +393,49 @@
    "fieldname": "origin_type",
    "fieldtype": "Select",
    "label": "Origin Type",
-   "options": "Playground\nAPI\nAgent\nFlow\nAutomation\nHub\nGateway\nKnowledge",
+   "options": "Playground\nAPI\nAgent\nFlow\nAutomation\nHub\nGateway\nKnowledge\nEval",
    "description": "The surface or component that originated this decision call."
+  },
+  {
+   "fieldname": "idempotency_key",
+   "fieldtype": "Data",
+   "label": "Idempotency Key",
+   "search_index": 1,
+   "description": "Client-supplied key; unique together with owner."
+  },
+  {
+   "fieldname": "request_hash",
+   "fieldtype": "Data",
+   "label": "Request Hash",
+   "read_only": 1,
+   "hidden": 1,
+   "description": "SHA-256 of the request body that carried the idempotency key."
+  },
+  {
+   "fieldname": "api_key",
+   "fieldtype": "Link",
+   "label": "API Key",
+   "options": "Huf API Key",
+   "description": "The v1 API key that made this call, if any."
+  },
+  {
+   "fieldname": "eval_run",
+   "fieldtype": "Link",
+   "label": "Eval Run",
+   "options": "Decision Eval Run",
+   "description": "Decision Eval Run this call belongs to."
+  },
+  {
+   "fieldname": "origin_ref",
+   "fieldtype": "Data",
+   "label": "Origin Reference",
+   "description": "Identifier of the originating record, interpreted with Origin Type."
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-09-23 13:26:16.818",
+ "modified": "2026-12-04 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Decision Call",
@@ -422,6 +462,12 @@
    "email": 1,
    "export": 1,
    "share": 1
+  },
+  {
+   "role": "Huf Admin",
+   "read": 1,
+   "print": 1,
+   "export": 1
   },
   {
    "role": "Huf User",

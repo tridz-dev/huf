@@ -116,3 +116,12 @@ def seed_decision_defaults():
 			title="seed_decision_system_one failed during after_install",
 			message=frappe.get_traceback(),
 		)
+	try:
+		from huf.ai.decision.seeds.loader import seed_demo_content
+
+		seed_demo_content()
+	except Exception:
+		frappe.log_error(
+			title="seed_demo_content failed during after_install",
+			message=frappe.get_traceback(),
+		)
