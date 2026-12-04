@@ -1,14 +1,29 @@
 # Copyright (c) 2026, Tridz Technologies Pvt Ltd and contributors
 import frappe
+from frappe import _
 from frappe.model.document import Document
 from huf.ai.decision.registry import discover_backends
 
 
+def _require_decision_admin() -> None:
+	"""Saving a model/deployment needs ``decision.admin`` (installs, patches and migrations are exempt)."""
+	if frappe.flags.in_install or frappe.flags.in_patch or frappe.flags.in_migrate:
+		return
+	from huf.permissions import has_capability
+
+	if not has_capability(frappe.session.user, "decision.admin"):
+		frappe.throw(_("Only a Decision Runtime admin can change decision models and deployments."), frappe.PermissionError)
+
+
 class DecisionDeployment(Document):
     def validate(self):
+        _require_decision_admin()
         self.validate_ai_model_modality()
         self.validate_endpoint_path()
         self.validate_adapter_override()
+        self.validate_wire_protocol()
+        self.validate_transport_options()
+        self.validate_base_url_override()
         self.validate_default_per_model()
         if self.provider_model_id and any(char.isspace() for char in self.provider_model_id):
             frappe.throw("Provider Model ID cannot contain whitespace.")
@@ -53,6 +68,42 @@ class DecisionDeployment(Document):
                 f"Valid adapter IDs are: {valid_ids}",
                 title="Invalid Adapter ID"
             )
+
+    def validate_wire_protocol(self):
+        """Wire protocol must be a registered transport id (reserved ids are tolerated on existing docs)."""
+        from huf.ai.decision.transports.registry import RESERVED_TRANSPORTS, discover_transports
+
+        if not self.wire_protocol:
+            self.wire_protocol = "systemone"
+        registered = discover_transports()
+        if self.wire_protocol in registered:
+            return
+        if self.wire_protocol in RESERVED_TRANSPORTS and not self.is_new():
+            return
+        frappe.throw(
+            f"Wire protocol '{self.wire_protocol}' is not a registered transport. "
+            f"Valid transports are: {', '.join(sorted(registered))}",
+            title="Invalid Wire Protocol",
+        )
+
+    def validate_transport_options(self):
+        """Transport options must be a JSON object of known, non-secret keys."""
+        from huf.ai.decision.transports.base import TransportConfigError
+        from huf.ai.decision.transports.http_base import parse_transport_config
+
+        try:
+            parse_transport_config(self.transport_config_json)
+        except TransportConfigError as exc:
+            frappe.throw(str(exc), title="Invalid Transport Options")
+
+    def validate_base_url_override(self):
+        """Apply the same URL safety checks as AI Provider (private hosts only for local LLM providers)."""
+        if not self.base_url_override:
+            return
+        from huf.ai.provider_security import validate_api_base_url
+
+        allow_private = bool(self.provider and frappe.db.get_value("AI Provider", self.provider, "is_local_llm"))
+        validate_api_base_url(self.base_url_override.strip(), allow_private=allow_private)
 
     def validate_default_per_model(self):
         """Ensure at most one deployment is marked as default per decision model."""

@@ -10,11 +10,8 @@ source_link = "https://github.com/tridz-dev/huf.git"
 app_logo_url="/assets/huf/Images/huf.png"
 app_url="/huf"
 
-# Decision Runtime backend adapters are declared by installed apps. Runtime
-# configuration stores only these stable adapter IDs, never import paths.
-huf_decision_backends = {
-    "fake": "huf.ai.decision.backends.fake.FakeDecisionBackend",
-}
+from huf.hooks_decision import *  # noqa: F401,F403
+from huf.hooks_decision import huf_decision_backends
 
 # A STOP keyword (existing ``huf_gateway_opt_out`` notify hook) also exits the sender from every flow.
 huf_gateway_opt_out = ["huf.ai.flow.runs.member.exit_on_opt_out"]
@@ -293,9 +290,9 @@ doc_events = {
         "on_update": "huf.ai.automation.hooks.clear_doc_event_automation_cache",
         "on_trash": "huf.ai.automation.hooks.clear_doc_event_automation_cache",
     },
-    "AI Provider": {
-        "on_update": "huf.ai.app_seeding.hub_orchestrator.on_ai_provider_update",
-    },
+    "AI Provider": {"on_update": ["huf.ai.app_seeding.hub_orchestrator.on_ai_provider_update", DECISION_CHAIN_CACHE_INVALIDATOR], "on_trash": DECISION_CHAIN_CACHE_INVALIDATOR},
+    "AI Model": {"on_update": DECISION_CHAIN_CACHE_INVALIDATOR, "on_trash": DECISION_CHAIN_CACHE_INVALIDATOR},
+    "Decision Deployment": {"on_update": DECISION_CHAIN_CACHE_INVALIDATOR, "on_trash": DECISION_CHAIN_CACHE_INVALIDATOR},
     "Knowledge Source": {
         "after_insert": "huf.ai.knowledge.hooks.on_knowledge_source_created",
         "on_update": "huf.ai.knowledge.hooks.on_knowledge_source_updated",
@@ -483,8 +480,11 @@ huf_knowledge_chunkers = {}
 huf_voice_engines = {}
 
 # PR3 Jev semantic adapter; provider transport is injected by deployment resolution.
+# "jev_system_one" is the canonical adapter_id seeded on the Jev family (T1.12); "system_one"
+# is a provider-neutral alias to the same class for future non-Jev deployments.
 huf_decision_backends.update({
-    "jev_system_one": "huf.ai.decision.backends.jev.JevSystemOneBackend",
+    "jev_system_one": "huf.ai.decision.backends.jev.SystemOneBackend",
+    "system_one": "huf.ai.decision.backends.jev.SystemOneBackend",
     "structured_llm": "huf.ai.decision.backends.structured.StructuredLLMBackend",
     "local_rules": "huf.ai.decision.backends.local.LocalRulesBackend",
     "classifier": "huf.ai.decision.backends.classifier.ClassifierBackend",
