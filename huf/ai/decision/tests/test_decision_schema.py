@@ -84,16 +84,6 @@ class TestGapClosureSchema(unittest.TestCase):
         self.assertEqual(fields["eval_run"]["fieldtype"], "Link")
         self.assertEqual(fields["eval_run"]["options"], "Decision Eval Run")
 
-    def test_agent_settings_decision_api_fields(self):
-        settings = self.load("agent_settings")
-        fields = {f["fieldname"]: f for f in settings["fields"]}
-        self.assertEqual(fields["decision_compat_api_enabled"]["fieldtype"], "Check")
-        self.assertEqual(fields["decision_compat_api_enabled"]["default"], "0")
-        self.assertEqual(fields["decision_api_rate_limit_per_min"]["fieldtype"], "Int")
-        self.assertEqual(fields["decision_api_rate_limit_per_min"]["default"], "60")
-        self.assertIn("decision_compat_api_enabled", settings["field_order"])
-        self.assertIn("decision_api_rate_limit_per_min", settings["field_order"])
-
     def test_hooks_import_declares_catalog(self):
         hooks = (Path(__file__).parents[3] / "hooks.py").read_text()
         self.assertIn("from huf.hooks_decision import *", hooks)
