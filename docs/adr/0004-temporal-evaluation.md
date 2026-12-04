@@ -12,7 +12,8 @@ says what evidence would reopen the question.
 Source note. Statements about HUF are checked against the code on
 `github/pre-develop` at commit 08918fd50 and cite files. Statements about
 Temporal come from its public documentation, cited by page name, and were not
-re-verified against a running cluster in this evaluation. Where a number or
+re-verified against a running cluster in this evaluation, except where the
+spike update below says otherwise. Where a number or
 limit matters, the spike below must confirm it before anyone relies on it.
 
 ## Context
@@ -153,7 +154,8 @@ contradicts the self-hosted simplicity need and ADR 0002's staged, additive appr
   code. Streaming tokens are not a good fit for activity results; large payloads
   need references, not inline history entries.
 - Event history size: long agent conversations with many tool calls need
-  Continue-As-New and payload discipline.
+  Continue-As-New and payload discipline. Observed: polling a run every 2 s from the workflow
+  costs about 8 history events per second.
 - Versioning: changing workflow code while runs are open needs patching or
   worker versioning discipline on every release, which a bench `migrate` flow
   does not currently model.
@@ -191,22 +193,34 @@ Decision criteria to move to Option B (all should hold):
 ## One-day spike plan
 
 A runnable skeleton exists in `scripts/spikes/temporal/` (pinned
-`temporalio==1.8.0` in its own `requirements.txt`; not imported by the app; not
-executed during this evaluation). It wraps one agent run through the public v1
-API with an approval signal and cancel. Spike day, in order:
+`temporalio==1.8.0` in its own `requirements.txt`; not imported by the app). It
+wraps one agent run through the public v1 API with an approval signal and cancel.
+Update 2026-12-04: it was run against a Temporal dev server (CLI 1.10.1, Python
+3.14.10) and a stub of the v1 API, not a real HUF site; results are in the
+spike README under "Verified run". Steps 1 to 4 below were exercised with the
+stub; steps 3 (recovery compared with leases) and 5 are only partly done. Spike day, in order:
 
 1. (1 h) Start the Temporal dev server, run the worker, run an agent that needs
-   no approval; confirm start, poll, completion and that activity retries do not
-   start a second run (the Idempotency-Key on `POST /responses`).
-2. (1 h) Approval path: the spike currently assumes a `requires_action` run
-   status, which `runs.py` does not map. Replace polling with the
-   `approval.required` event from `GET /runs/{id}/events`, then deliver the
-   decision as a signal and relay it to `POST /runs/{id}/resume`.
+   no approval; confirm start, poll and completion. Corrected: `POST /responses`
+   does not honour `Idempotency-Key` (only `POST /runs/{id}/resume` does), so an
+   activity retry after a lost reply can start a second run. The spike gives
+   `start_run` a single attempt; real protection needs server-side idempotency on
+   `/responses`.
+2. (1 h) Approval path: the spike originally assumed a `requires_action` run
+   status, which `runs.py` does not map. Done: it now reads the
+   `approval.required` event from `GET /runs/{id}/events` (listed only while
+   pending), delivers the decision as a signal and relays it to
+   `POST /runs/{id}/resume`. Verified with the stub, including a signal sent
+   before the approval existed and one sent while no worker was running.
 3. (1 h) Kill the worker mid-run and mid-activity; record recovery time versus
    lease recovery (`leases.recover_expired`), and confirm no duplicate write via
-   the ledger.
-4. (1 h) Cancel: cancel the workflow and confirm the HUF run ends as cancelled.
-5. (2 h) Measure: history size for a 30-tool-call run; behaviour when a signal
+   the ledger. Partly done: after `kill -9` of the worker the workflow completed
+   5 s after the restart with one run and one resume. Recovery was not compared
+   with `leases.recover_expired`, and the ledger was not involved (stub).
+4. (1 h) Cancel: cancel the workflow and confirm the HUF run ends as cancelled. Done with the stub: the cancel reached `/cancel` once and the run ended cancelled.
+5. (2 h) Measure: history size for a 30-tool-call run (not measured; a 40 s run
+   polled every 2 s produced 323 events, so in-workflow polling needs
+   Continue-As-New or a heartbeating activity); behaviour when a signal
    arrives while no worker is up; operational footprint of the dev server
    versus a minimal production deployment (processes, database, memory).
 6. (2 h) Write up numbers and answer the four criteria above.
