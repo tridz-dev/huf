@@ -123,7 +123,7 @@ def publish_approved(flow_id: str, fp: str) -> dict:
 		)
 	publish_guard.check_can_publish(graph, None, frappe.session.user)
 	publish_guard.check_preflight(graph, doc.name)
-	result = validate_flow(graph, MODE_PUBLISH, check_people=False, flow_id=doc.name)
+	result = validate_flow(graph, MODE_PUBLISH, check_people=False, flow_id=doc.name, check_triggers=True)
 	if result.errors:
 		frappe.throw(
 			_("The flow has problems that block publishing: {0}").format(", ".join(e.code for e in result.errors)),

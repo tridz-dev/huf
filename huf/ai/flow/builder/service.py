@@ -135,7 +135,7 @@ def _check_valid(graph: dict) -> list[str]:
 	draft = validate_flow(graph, MODE_DRAFT)
 	if not draft.ok:
 		raise PatchError("INVALID_GRAPH", describe_errors(graph, draft.errors))
-	return validate_flow(graph, MODE_PUBLISH, check_people=False).messages(graph)
+	return validate_flow(graph, MODE_PUBLISH, check_people=False, check_triggers=True).messages(graph)
 
 
 def _problem_extras(graph: dict) -> dict:
@@ -145,7 +145,7 @@ def _problem_extras(graph: dict) -> dict:
 	from huf.ai.graph.validation.flow_validation import validate_flow
 	from huf.ai.graph.validator import MODE_PUBLISH
 
-	result = validate_flow(graph, MODE_PUBLISH, check_people=False)
+	result = validate_flow(graph, MODE_PUBLISH, check_people=False, check_triggers=True)
 	rows = problems.problems_for(graph, result, describe_error)
 	extras = {"validation_problems": rows, "publishable": not rows}
 	if rows:
