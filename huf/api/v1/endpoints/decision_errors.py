@@ -1,6 +1,7 @@
 """Decision-specific v1 API error envelopes (contract 2.8)."""
 
 from huf.api.v1.errors import ApiError
+from huf.api.v1.errors import PayloadTooLargeError as _PayloadTooLargeError
 
 
 class NotImplementedApiError(ApiError):
@@ -57,7 +58,5 @@ class DecisionFailedError(ApiError):
 	default_message = "The decision could not be completed."
 
 
-class PayloadTooLargeError(ApiError):
-	status_code = 413
-	code = "payload_too_large"
-	default_message = "The request body is too large."
+class PayloadTooLargeError(_PayloadTooLargeError):
+	"""413 payload_too_large (shared with the framework-error mapping)."""

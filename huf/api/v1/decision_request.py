@@ -8,26 +8,51 @@ from typing import Any
 import frappe
 
 from huf.api.v1.endpoints.decision_errors import InvalidRequestError, PayloadTooLargeError
+from huf.api.v1.errors import UnsupportedMediaTypeError
 
 MAX_BODY_BYTES = 1024 * 1024
 RUN_FIELDS = frozenset({"policy", "policy_version", "state", "candidates", "questions", "deployment", "metadata"})
 
 
+def _too_large() -> PayloadTooLargeError:
+	return PayloadTooLargeError(f"The request body must be at most {MAX_BODY_BYTES // 1024} KiB.")
+
+
 def request_body() -> dict:
 	"""The JSON body as sent (not Frappe's merged form_dict), falling back to form_dict.
 
-	Bodies over ``MAX_BODY_BYTES`` (1 MiB) are refused with 413 before they are parsed or stored.
+	Bodies over ``MAX_BODY_BYTES`` (1 MiB) are refused with 413 before they are parsed or stored:
+	first by the declared ``Content-Length``, then, for chunked bodies with no declared length,
+	by the length of the bytes already buffered. A non-empty body that is neither JSON nor a
+	form is refused with 415.
 	"""
-	declared = getattr(frappe.request, "content_length", None) if frappe.request else None
+	request = frappe.request
+	declared = getattr(request, "content_length", None) if request else None
 	if declared and declared > MAX_BODY_BYTES:
-		raise PayloadTooLargeError(f"The request body must be at most {MAX_BODY_BYTES // 1024} KiB.")
+		raise _too_large()
+	if request is not None and not declared:
+		try:
+			buffered = request.get_data(cache=True)
+		except Exception:
+			buffered = b""
+		if len(buffered) > MAX_BODY_BYTES:
+			raise _too_large()
+	if request is not None and (declared or getattr(request, "data", None)) and not _is_accepted_content_type(request):
+		raise UnsupportedMediaTypeError()
 	try:
-		body = frappe.request.get_json(silent=True) if frappe.request else None
+		body = request.get_json(silent=True) if request else None
 	except Exception:
 		body = None
 	if isinstance(body, dict):
 		return body
 	return {k: v for k, v in dict(frappe.local.form_dict).items() if k != "cmd"}
+
+
+def _is_accepted_content_type(request) -> bool:
+	if getattr(request, "is_json", False):
+		return True
+	mimetype = (getattr(request, "mimetype", "") or "").lower()
+	return mimetype in ("application/x-www-form-urlencoded", "multipart/form-data")
 
 
 def _parse_options(items: Any, field: str) -> list[dict]:
