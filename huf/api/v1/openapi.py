@@ -8,6 +8,8 @@ by name from routes live in `SCHEMAS` below.
 from __future__ import annotations
 
 import copy
+import json
+from pathlib import Path
 
 from huf.api.v1.registry import API_PREFIX, ROUTES, Route
 from huf.api.v1.scopes import ALLOWED_SCOPES
@@ -27,6 +29,17 @@ def _list_of(item_ref: str) -> dict:
 		},
 		"additionalProperties": True,
 	}
+
+
+def _decision_schemas() -> dict[str, dict]:
+	"""Versioned JSON Schemas under `schemas/decision/`, keyed by their `title`."""
+	out = {}
+	for path in sorted((Path(__file__).parent / "schemas" / "decision").glob("*.json")):
+		doc = json.loads(path.read_text())
+		doc.pop("$schema", None)
+		doc.pop("$id", None)
+		out[doc.pop("title")] = doc
+	return out
 
 
 def _catalogue_item() -> dict:
@@ -349,12 +362,38 @@ SCHEMAS: dict[str, dict] = {
 	},
 }
 
+SCHEMAS.update(_decision_schemas())
+SCHEMAS.update(
+	{
+		"DecisionCallList": _list_of("DecisionCall"),
+		"DecisionPolicyList": _list_of("DecisionPolicy"),
+		"DecisionPolicyVersionList": {
+			"type": "object",
+			"properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/DecisionPolicyVersion"}}},
+		},
+		"DecisionModelList": {
+			"type": "object",
+			"properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/DecisionModel"}}},
+		},
+		"DecisionStats": _OBJECT,
+	}
+)
+
 _ERROR_RESPONSES = {
 	"400": "The request was invalid.",
 	"401": "Authentication required.",
 	"403": "The credential lacks the required scope or agent access.",
 	"404": "The resource was not found.",
 	"429": "Rate limit exceeded; see the Retry-After header.",
+}
+
+
+_DECISION_ERROR_RESPONSES = {
+	"409": "idempotency_conflict: the Idempotency-Key was used with a different request.",
+	"413": "payload_too_large: the body is over 1 MiB.",
+	"422": "invalid_request: the body failed validation; decision_failed: the decision ran but could not be completed.",
+	"502": "deployment_unavailable: the decision deployment failed.",
+	"503": "decision_runtime_disabled: the kill switch is off.",
 }
 
 
@@ -394,6 +433,13 @@ def _operation(route: Route) -> dict:
 			"description": description,
 			"content": {"application/json": {"schema": _ref("ErrorEnvelope")}},
 		}
+
+	if "decisions" in route.tags:
+		for status, description in _DECISION_ERROR_RESPONSES.items():
+			responses[status] = {
+				"description": description,
+				"content": {"application/json": {"schema": _ref("ErrorEnvelope")}},
+			}
 
 	op = {
 		"operationId": route.operation_id,

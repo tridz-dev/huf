@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://huf.dev/schemas/decision/decision-model.v1.json",
+  "title": "DecisionModel",
+  "type": "object",
+  "required": [
+    "name",
+    "model_key"
+  ],
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "model_key": {
+      "type": "string"
+    },
+    "model_name": {
+      "type": "string"
+    },
+    "family": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "display_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "enabled": {
+      "type": [
+        "integer",
+        "boolean"
+      ]
+    },
+    "deployments": {
+      "type": "array",
+      "description": "Only with decisions:admin. Never carries credentials.",
+      "items": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    }
+  },
+  "additionalProperties": true
+}
