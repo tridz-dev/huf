@@ -15,6 +15,7 @@ import frappe
 from frappe import _
 
 from huf.ai.flow.builder import diff_fallback
+from huf.ai.flow.builder.helpers import diff_baseline
 from huf.ai.tools.hub import flow_guidance as guidance
 
 TOOL_NAME = "publish_flow_draft"
@@ -40,15 +41,6 @@ def _parse(raw) -> dict:
 # --- reads ---------------------------------------------------------------------------------------------------
 
 
-def _live_graph(flow_id: str) -> dict:
-	"""The newest published version, or an empty graph when the flow was never published."""
-	rows = frappe.get_all(
-		"Flow Version", filters={"flow": flow_id}, fields=["definition_json"],
-		order_by="version_number desc", limit_page_length=1,
-	)
-	return _parse(rows[0]["definition_json"]) if rows else {}
-
-
 def _load(flow_id: str):
 	from huf.ai.tools.hub.flow_builder import _readable_flow
 
@@ -71,7 +63,8 @@ def prepare_publish(flow_id: str) -> dict:
 	graph = _parse(doc.definition_json)
 	validation = build_validation_report(doc, graph, "publish")
 	copy = guidance.copy_info(doc)
-	notes = [copy.get("user_message")]
+	before, compared = diff_baseline.baseline(doc)
+	notes = [copy.get("user_message"), compared.get("note")]
 	if guidance.webhook_secret_missing(graph):
 		notes.append(guidance.WEBHOOK_SECRET_MESSAGE)
 	if copy:
@@ -84,7 +77,7 @@ def prepare_publish(flow_id: str) -> dict:
 		"status": doc.status,
 		"already_active": doc.status == "Active",
 		"publishable": doc.status == "Draft" and not doc.get("owner_app") and bool(validation.get("ok")),
-		"diff": diff_fallback.diff_flow(_live_graph(doc.name), graph),
+		"diff": {**diff_fallback.diff_flow(before, graph), **({"compared_against": {k: compared[k] for k in ("flow_id", "flow_name")}} if compared.get("flow_id") else {})},
 		"validation": validation,
 		"sensitive": sensitive_nodes(graph),
 		"dry_run_summary": None,

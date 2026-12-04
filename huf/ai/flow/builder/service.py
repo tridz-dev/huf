@@ -25,6 +25,7 @@ from frappe import _
 
 from huf.ai.flow.builder import patch as patch_engine
 from huf.ai.flow.builder import flow_lookup
+from huf.ai.flow.builder.helpers import diff_baseline
 from huf.ai.tools.hub import flow_guidance as guidance
 from huf.ai.flow.builder.patch import PatchError
 
@@ -345,6 +346,7 @@ def fork_flow_to_draft(flow_id: str) -> dict:
 	doc.flags.ignore_permlevel_for_fields = list(BYPASS_FIELDS)
 	doc.insert()
 	doc.flags.ignore_permlevel_for_fields = None
+	diff_baseline.record_link(doc.name, source.name)
 	return guidance.message_first({
 		"ok": True,
 		"flow_id": doc.name,
