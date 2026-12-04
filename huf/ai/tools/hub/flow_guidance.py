@@ -31,8 +31,9 @@ def webhook_secret_missing(graph: dict) -> bool:
 	return False
 
 
-def original_message(original_id: str, original_name: str) -> str:
-	return (
+def original_message(original_id: str, original_name: str, trigger: str | None = None) -> str:
+	still = f"Original still runs: {trigger}. " if trigger else ""
+	return still + (
 		f"This is an unpublished draft copy of '{original_name}'. The original flow ({original_id}) is still Active "
 		"and keeps running exactly as before until the copy is published. Publishing the copy does not replace "
 		"or stop the original: both would then be Active, so unpublish or archive the original yourself if the "
@@ -50,15 +51,19 @@ def copy_info(doc) -> dict:
 		return {}
 	stem = _COPY_SUFFIX.sub("", name)
 	rows = frappe.get_all(
-		"Flow Definition", filters={"flow_name": stem, "status": "Active"}, fields=["name", "flow_name"], limit_page_length=1
+		"Flow Definition", filters={"flow_name": stem, "status": "Active"}, fields=["name", "flow_name", "definition_json"], limit_page_length=1
 	)
 	if not rows:
 		return {}
+	from huf.ai.flow.builder.helpers.trigger_summary import trigger_summary
+
+	trigger = trigger_summary(rows[0]["definition_json"])
 	return {
+		"original_trigger": trigger,
 		"is_draft_copy": True,
 		"original_flow_id": rows[0]["name"],
 		"original_still_active": True,
-		"user_message": original_message(rows[0]["name"], rows[0]["flow_name"]),
+		"user_message": original_message(rows[0]["name"], rows[0]["flow_name"], trigger),
 	}
 
 

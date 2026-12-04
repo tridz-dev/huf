@@ -156,8 +156,9 @@ class TestPublishFlow(IntegrationTestCase):
 
 	def test_stale_fingerprint_refused_even_with_matching_approval(self):
 		fid = self._flow()
-		cid = self._approve(fid, "0" * 64)
-		self.assertEqual(frappe.db.get_value(tc.DOCTYPE, cid, "state"), "failed")
+		out = json.loads(tool_policy.check_tool_call("publish_flow_draft", {"flow_id": fid, "fingerprint": "0" * 64}, None, True))
+		self.assertNotEqual(out.get("type"), "confirmation_request")  # refused at request time: no approval card
+		self.assertIn("preview_flow_publish", out["error"])
 		self.assertEqual(frappe.db.get_value("Flow Definition", fid, "status"), "Draft")
 
 	def test_approval_is_single_use(self):

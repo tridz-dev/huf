@@ -313,12 +313,21 @@ def fork_flow_to_draft(flow_id: str) -> dict:
 		"is_draft_copy": True,
 		"original_flow_id": source.name,
 		"original_still_active": source.status == "Active",
+		"original_trigger": _original_trigger(source),
 		"user_message": _fork_message(source),
 		"next_step": "Apply the requested changes to this copy with update_flow_draft, then " + guidance.NEXT_STEP_PREVIEW[0].lower() + guidance.NEXT_STEP_PREVIEW[1:],
 	}
 
 
+def _original_trigger(source) -> str | None:
+	from huf.ai.flow.builder.helpers.trigger_summary import trigger_summary
+
+	return trigger_summary(source.definition_json) if source.status == "Active" else None
+
+
 def _fork_message(source) -> str:
 	if source.status == "Active":
-		return guidance.original_message(source.name, source.flow_name)
+		from huf.ai.flow.builder.helpers.trigger_summary import trigger_summary
+
+		return guidance.original_message(source.name, source.flow_name, trigger_summary(source.definition_json))
 	return f"This is a new draft copy of '{source.flow_name}'. The original is {source.status} and was not changed."

@@ -168,6 +168,7 @@ def _channel_arg(args: dict) -> str:
 def _park(ctx, tool_name, args, agent_run_id, conversation_id, agent_name=None, tool_call_id=None) -> str:
 	"""Park a requires_confirmation call (every run type). Fails closed."""
 	from huf.ai import tool_confirmation
+	from huf.ai.tool_confirmation import flow_publish  # noqa: F401 (the except clause below needs the module loaded)
 
 	try:
 		if _CONFIRMER is not None and ctx:
@@ -180,6 +181,8 @@ def _park(ctx, tool_name, args, agent_run_id, conversation_id, agent_name=None, 
 			tool_confirmation.park(tool_name, dict(args or {}), agent_run_id, conversation_id, agent_name, tool_call_id),
 			default=str,
 		)
+	except tool_confirmation.flow_publish.PublishRequestRejected as exc:
+		return _denied(str(exc), code="publish_request_rejected", requires_confirmation=True)
 	except tool_confirmation.SummaryUnresolved:
 		return _denied(
 			f"Tool '{tool_name}' sends messages but its recipient count could not be resolved, so it was not "

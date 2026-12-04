@@ -29,6 +29,8 @@ import re
 from typing import Any
 
 from huf.ai.flow.builder import trigger_catalog, trigger_ops
+from huf.ai.flow.builder.helpers import forward_refs
+from huf.ai.flow.builder.helpers.graph_summary import summarize  # noqa: F401 (re-exported)
 
 MAX_OPS = 50
 NODE_ID_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
@@ -436,8 +438,14 @@ def apply_ops(graph: dict, ops: list, schemas: dict) -> tuple[dict, list[dict]]:
 		raise PatchError("INVALID_GRAPH", "The flow definition is not an object.")
 	work = copy.deepcopy(graph)
 	applied = []
+	later = forward_refs.batch_new_ids(ops)
+	deferred = []
 	for index, op in enumerate(ops):
 		try:
+			if isinstance(op, dict):
+				op, target = forward_refs.split_forward_next(op, _ids(work), later)
+				if target:
+					deferred.append((index, op.get("id"), target))
 			if not isinstance(op, dict):
 				raise PatchError("INVALID_OP", "Each operation must be an object with an 'op' key.")
 			handler = _OPS.get(op.get("op"))
@@ -447,29 +455,13 @@ def apply_ops(graph: dict, ops: list, schemas: dict) -> tuple[dict, list[dict]]:
 		except PatchError as exc:
 			exc.op_index = index
 			raise
+	for index, node_id, target in deferred:
+		try:
+			_connect(work, node_id, target, _PORT_NEXT, schemas)
+		except PatchError as exc:
+			exc.op_index = index
+			raise
 	return work, applied
-
-
-def summarize(graph: dict) -> dict:
-	"""Compact view of a graph for a preview: step list, edges and the entry."""
-	nodes = [n for n in graph.get("nodes") or [] if isinstance(n, dict)]
-	id_keys = {"on_true", "on_false", "fallback_next", "default", "approve_next", "reject_next", "timeout_next"}
-	edges = []
-	for node in nodes:
-		if node.get("next"):
-			edges.append({"from": node["id"], "to": node["next"], "port": "next"})
-		if node.get("on_error"):
-			edges.append({"from": node["id"], "to": node["on_error"], "port": "error"})
-		for key, value in (node.get("config") or {}).items():
-			if key in id_keys and isinstance(value, str) and value:
-				edges.append({"from": node["id"], "to": value, "port": key})
-			elif key == "body" and isinstance(value, list):
-				edges.extend({"from": node["id"], "to": v, "port": key} for v in value if isinstance(v, str))
-	return {
-		"entry": graph.get("entry"),
-		"nodes": [{"id": n.get("id"), "type": n.get("type"), "label": n.get("_label", "")} for n in nodes],
-		"edges": edges,
-	}
 
 
 def new_graph(limits: dict, label: str = "Choose what starts this flow") -> dict:
