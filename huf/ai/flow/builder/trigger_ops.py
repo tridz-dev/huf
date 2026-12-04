@@ -95,3 +95,20 @@ def wire_first_step(graph: dict, trigger_id: str | None) -> None:
 	first = next((n for n in nodes if not str(n.get("type", "")).startswith("trigger.")), None)
 	if first:
 		trigger["next"] = first["id"]
+
+
+ALIAS = "trigger"
+
+
+def alias_target(nodes: list, entries: list, node_id) -> dict | None:
+	"""The flow's trigger step when ``node_id`` is the alias ``trigger`` (and no step has that id); else None."""
+	if node_id != ALIAS:
+		return None
+	triggers = [n for n in nodes if isinstance(n, dict) and str(n.get("type", "")).startswith("trigger.")]
+	return next((n for n in triggers if n.get("id") in entries), triggers[0] if triggers else None)
+
+
+def not_found_message(nodes: list, node_id) -> str:
+	"""``Step 'x' does not exist`` plus the real step ids, so the model can correct itself."""
+	real = [n["id"] for n in nodes if isinstance(n, dict) and n.get("id")]
+	return f"Step '{node_id}' does not exist. Did you mean one of: {', '.join(real) or 'none (the flow has no steps)'}?"

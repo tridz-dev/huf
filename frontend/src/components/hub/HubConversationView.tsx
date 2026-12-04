@@ -182,7 +182,7 @@ export function HubConversationView({
 
           {/* Typing indicator */}
           {(messages.length > 0 && messages[messages.length - 1].role === 'user') || isStreaming ? (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex gap-3">
+            <motion.div data-testid="hub-typing-indicator" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex gap-3">
               <div className="w-7 h-7 rounded-full bg-panel border border-line flex items-center justify-center">
                 <Sparkles className="w-3.5 h-3.5 text-signal" />
               </div>
