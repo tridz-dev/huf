@@ -136,7 +136,7 @@ class TestCreateDraftWithTrigger(IntegrationTestCase):
 
 	def _create(self, **kwargs):
 		with _admin():
-			res = flow_builder.create_flow_draft(name="Trigger test flow", **kwargs)
+			res = flow_builder.create_flow_draft(name="Trigger test flow", **{"confirm": True, **kwargs})
 		if res.get("flow_id"):
 			self._made.append(res["flow_id"])
 		return res

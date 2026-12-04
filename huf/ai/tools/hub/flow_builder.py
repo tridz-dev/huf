@@ -9,7 +9,7 @@ per-DocType permission checks happen again inside ``huf.ai.flow.builder.discover
 import frappe
 from frappe import _
 
-from huf.ai.flow.builder import discovery, service
+from huf.ai.flow.builder import discovery, flow_lookup, service
 from huf.ai.tools.builder import BUILDER_ROLES, _as_bool, _parse_list
 
 KILL_SWITCH_KEY = "huf_hub_flow_builder_enabled"
@@ -53,6 +53,11 @@ def describe_flow_node_type(type=None, **_kwargs):
 	return discovery.describe_node_type(type)
 
 
+def list_gateways(query=None, limit=None, **_kwargs):
+	_require_flow_builder()
+	return discovery.list_gateways(query=query, limit=limit or discovery.MAX_ROWS)
+
+
 def list_flow_step_tools(query=None, limit=None, **_kwargs):
 	_require_flow_builder()
 	return discovery.list_step_tools(query=query, limit=limit or discovery.MAX_ROWS)
@@ -69,17 +74,17 @@ def get_flow_data_catalog(flow_id=None, node_id=None, **_kwargs):
 
 
 def create_flow_draft(name=None, description=None, category=None, ops=None, trigger=None, confirm=None, **_kwargs):
-	"""New Draft flow; ``trigger`` ({kind, config}) replaces the unset trigger, ``ops`` shape the rest (confirm=false previews)."""
+	"""New Draft flow; ``trigger`` ({kind, config}) replaces the unset trigger, ``ops`` shape the rest. Saved only with confirm=true."""
 	_require_flow_builder()
 	parsed = _parse_list(ops, "ops") if ops else None
 	return service.create_flow_draft(
 		name or "", description or "", category or "", parsed,
-		confirm=_as_bool(True if confirm is None else confirm), trigger=trigger,
+		confirm=_as_bool(confirm), trigger=trigger,
 	)
 
 
 def update_flow_draft(flow_id=None, ops=None, confirm=None, **_kwargs):
-	"""Apply patch operations to a Draft flow. confirm=false (default) previews and writes nothing."""
+	"""Apply patch operations to a Draft flow. Saved only with confirm=true; otherwise a preview and nothing is written."""
 	_require_flow_builder()
 	return service.update_flow_draft(flow_id, _parse_list(ops, "ops"), confirm=_as_bool(confirm))
 
@@ -157,9 +162,9 @@ def _with_render(result, kind: str, flow_id):
 	if not isinstance(result, dict):
 		return result
 	if kind == "flow_diff":
-		data = {"flow_id": flow_id, "diff": result.get("diff"), "validation": result.get("validation")}
+		data = {"flow_id": flow_id, "flow_url": flow_lookup.flow_url(flow_id), "diff": result.get("diff"), "validation": result.get("validation")}
 	else:
-		data = {**{k: v for k, v in result.items() if k != "render"}, "flow_id": flow_id}
+		data = {**{k: v for k, v in result.items() if k != "render"}, "flow_id": flow_id, "flow_url": flow_lookup.flow_url(flow_id)}
 	return {**result, "render": {"kind": kind, "data": data}}
 
 
@@ -174,7 +179,7 @@ def _readable_flow(flow_id):
 	from huf.ai.flow.app_scope.api_guards import guard_flow
 
 	if not flow_id or not frappe.db.exists("Flow Definition", flow_id):
-		frappe.throw(_("Flow not found"), frappe.DoesNotExistError)
+		flow_lookup.throw_not_found(flow_id)
 	guard_flow(flow_id, "view")
 	doc = frappe.get_doc("Flow Definition", flow_id)
 	if not frappe.has_permission("Flow Definition", "read", doc=doc):
