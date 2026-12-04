@@ -329,6 +329,90 @@ def find_replay(owner: str, idempotency_key: str | None, api_key: str | None = N
 	}
 
 
+_REPLAY_CALL_FIELDS = (
+	"name", "status", "fallback_action", "answer_json", "backend_adapter", "resolved_model",
+	"resolved_model_version", "requested_model", "resolved_provider", "resolved_deployment",
+	"resolved_provider_model_id", "input_tokens", "output_tokens", "cost", "cost_source",
+	"latency_ms", "error_code", "gate_result", "deployment_selection_source",
+	"deployment_fallback_chain", "deployment_fallback_count", "origin_ref", "decision_model",
+)
+
+
+def rebuild_response(call_name: str) -> dict:
+	"""The run response for a stored ``Decision Call``, in the same shape as a live response.
+
+	Used when an idempotent replay finds the call but not the cached response. Every key a live
+	response carries is present; values the row does not keep (model class and family, the
+	requested identity, raw backend metadata, run metadata other than ``origin_ref``) are null.
+	"""
+	import json
+
+	row = frappe.db.get_value("Decision Call", call_name, list(_REPLAY_CALL_FIELDS), as_dict=True)
+	if not row:
+		raise frappe.DoesNotExistError(call_name)
+	try:
+		stored = json.loads(row.answer_json) if row.answer_json else {}
+	except ValueError:
+		stored = {}
+	answers = {}
+	for qid, item in (stored.items() if isinstance(stored, dict) else []):
+		item = item if isinstance(item, dict) else {"value": item}
+		answers[qid] = {
+			"question_id": item.get("question_id") or qid,
+			"kind": item.get("kind"),
+			"value": item.get("value"),
+			"probabilities": item.get("probabilities"),
+			"confidence": item.get("confidence"),
+		}
+	try:
+		chain = json.loads(row.deployment_fallback_chain) if row.deployment_fallback_chain else []
+	except ValueError:
+		chain = []
+	identity = {
+		"model_class": None,
+		"model_family": None,
+		"canonical_model": row.resolved_model,
+		"canonical_version": row.resolved_model_version,
+		"provider": row.resolved_provider,
+		"deployment": row.resolved_deployment,
+		"provider_model_id": row.resolved_provider_model_id,
+	}
+	status = row.status
+	response = {
+		"status": status,
+		"answers": answers,
+		"identity": identity,
+		"requested_identity": {k: None for k in identity},
+		"backend_adapter": row.backend_adapter,
+		"requested_model": row.requested_model,
+		"requested_model_version": None,
+		"resolved_model": row.resolved_model,
+		"resolved_model_version": row.resolved_model_version,
+		"usage": {
+			"input_tokens": row.input_tokens,
+			"output_tokens": row.output_tokens,
+			"cost": row.cost,
+			"cost_source": row.cost_source,
+		},
+		"latency_ms": round_latency(row.latency_ms),
+		"error_code": row.error_code,
+		"policy_fallback_action": row.fallback_action,
+		"gate_result": row.gate_result,
+		"deployment_selection_source": row.deployment_selection_source,
+		"deployment_fallback_count": row.deployment_fallback_count or 0,
+		"deployment_fallback_chain": [str(x) for x in chain] if isinstance(chain, list) else [],
+	}
+	result = {
+		"status": status,
+		"decision_call": row.name,
+		"fallback_action": row.fallback_action,
+		"response": response,
+	}
+	if row.origin_ref:
+		result["metadata"] = {"origin_ref": row.origin_ref}
+	return result
+
+
 def _serialize_service_result(result: "service.ServiceResult", *, include_raw: bool) -> dict:
 	status = result.status
 	return {

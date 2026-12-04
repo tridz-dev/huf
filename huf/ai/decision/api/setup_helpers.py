@@ -483,9 +483,10 @@ def _catalog_rows() -> list[dict]:
 		keys = frappe.get_all(
 			"AI Provider",
 			filters={"provider_brand": row["provider_brand"]},
-			fields=["name", "api_key"],
+			fields=["name", "api_key", "is_local_llm"],
 			limit_page_length=50,
 		)
-		row["provider_ready"] = any(k.get("api_key") for k in keys)
+		# A keyless local provider keeps a stand-in key; it is not a saved key.
+		row["provider_ready"] = any(k.get("api_key") and not k.get("is_local_llm") for k in keys)
 		row["providers"] = [k["name"] for k in keys]
 	return rows

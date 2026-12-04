@@ -157,6 +157,17 @@ class TestKillSwitchAndFailureModes(unittest.TestCase):
 			decide_for_surface(agent, SURFACE, make_candidates(), {}, make_origin())
 		self.assertEqual(log_error.call_count, 1)
 
+	def test_first_error_is_logged_when_the_monotonic_clock_is_young(self):
+		"""A freshly booted host has a small monotonic clock; the first failure must still log."""
+		agent = make_agent()
+		agent_surfaces._last_logged_at.clear()
+		with patch("huf.ai.decision.agent_surfaces.time.monotonic", return_value=120.0), patch(
+			"huf.ai.decision.agent_surfaces.service.run_policy",
+			side_effect=ValueError("boom"),
+		), patch.object(agent_surfaces.frappe, "log_error", create=True) as log_error:
+			decide_for_surface(agent, SURFACE, make_candidates(), {}, make_origin())
+		self.assertEqual(log_error.call_count, 1)
+
 	def test_resolve_agent_decision_binding_exception_returns_none(self):
 		with patch(
 			"huf.ai.decision.agent_surfaces.resolve_agent_decision_binding",
