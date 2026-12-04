@@ -27,6 +27,7 @@ function handleFor(edge: Edge, source: Node<FlowNodeData> | undefined): string |
 interface Params {
   canManage: boolean;
   nodes: Node<FlowNodeData>[];
+  liveNodes?: Node<FlowNodeData>[];
   edges: Edge[];
   openEnds: OpenEnd[];
   selectedNodeId: string | null;
@@ -43,7 +44,17 @@ interface Params {
  * What the canvas draws: the real steps and connections plus the on-screen-only extras (an "Add step" card per open
  * branch, a "Next item" line back to the loop from the end of its body, End subtitles naming the path they close).
  */
-export function useRenderedGraph({ canManage, nodes, edges, openEnds, selectedNodeId, selectedEdgeId, onSelectEdge, onAddNode, onRemoveEdge, overlay, onDeleteNode }: Params) {
+export function useRenderedGraph({ canManage, nodes: localNodes, liveNodes, edges, openEnds, selectedNodeId, selectedEdgeId, onSelectEdge, onAddNode, onRemoveEdge, overlay, onDeleteNode }: Params) {
+  // Live status belongs to the display. Keep the editable positions and configuration local.
+  const nodes = useMemo(() => {
+    if (!liveNodes || overlay) return localNodes;
+    const statusById = new Map(liveNodes.map(({ id, data }) => [id, data.status]));
+    return localNodes.map((node) => {
+      const status = statusById.get(node.id);
+      if (!statusById.has(node.id) || status === node.data.status) return node;
+      return { ...node, data: { ...node.data, status } };
+    });
+  }, [localNodes, liveNodes, overlay]);
   const spots = useMemo(() => (canManage ? ghostSpots(nodes, openEnds, edges, selectedNodeId) : []), [canManage, nodes, openEnds, edges, selectedNodeId]);
 
   const ghostNodes = useMemo<Node<AddStepGhostNodeData>[]>(

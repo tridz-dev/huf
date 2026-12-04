@@ -458,6 +458,8 @@ huf_tools = [
 huf_skills = [{"skill_name": "huf_knowledge_skill", "function_path": "huf.ai.skills.builtin_knowledge.get_knowledge_skill_manifest"}]
 
 # Extra knowledge backends for the registry in huf.ai.knowledge.backends (built-in keys cannot be overridden).
+# Built-in registry keys (including couchbase, which needs the optional "couchbase" extra) live in
+# _BUILTIN_BACKENDS; only backends registered through this hook belong here.
 huf_knowledge_backends = {
     "redis": "huf.ai.knowledge.backends.redis_backend.RedisBackend",
 }

@@ -152,7 +152,10 @@ class ApiV1Router(BaseRenderer):
 			try:
 				switch_user = _resolve_switch_user(context, previous_user)
 				if switch_user:
+					# Frappe clears the parsed arguments when it switches users.
+					request_args = frappe._dict(frappe.local.form_dict)
 					frappe.set_user(switch_user)
+					frappe.local.form_dict = request_args
 
 				# After the user switch so the per-key counter is attributed to the key.
 				_enforce_rate_limit(context, requires_auth)

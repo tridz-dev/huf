@@ -21,6 +21,7 @@ from frappe import _
 from frappe.utils import cint, flt
 
 from huf.ai.agent.integration import _run_async_safely
+from huf.huf.doctype.ai_model.ai_model import get_first_non_decision_model
 from huf.ai.providers.litellm import get_simple_completion, get_simple_completion_with_usage
 from huf.permissions import has_capability
 
@@ -65,12 +66,7 @@ def _get_console_model_config() -> tuple[str | None, str | None]:
 		try:
 			doc = frappe.get_doc("AI Provider", provider_name)
 			if doc.get_password("api_key"):
-				model = frappe.db.get_value(
-					"AI Model",
-					{"provider": provider_name},
-					"name",
-					order_by="modified desc",
-				)
+				model = get_first_non_decision_model(provider_name, order_by="modified desc")
 				if model:
 					return provider_name, model
 		except Exception:

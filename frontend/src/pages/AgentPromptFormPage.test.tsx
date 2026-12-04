@@ -120,4 +120,28 @@ describe('AgentPromptFormPage', () => {
     expect(await screen.findByTestId('prompt-readonly-note')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled();
   });
+
+  it('hides Create new version for an older record while preserving Fork', async () => {
+    api.getAgentPrompt.mockResolvedValue(doc({ is_latest: 0 }));
+    const { container } = renderAt('/prompts/P1');
+    expect(await screen.findByTestId('prompt-readonly-note')).toBeInTheDocument();
+
+    const menuTrigger = container.querySelector('button[aria-haspopup="menu"]:has(svg.lucide-ellipsis-vertical)');
+    expect(menuTrigger).toBeInTheDocument();
+    fireEvent.keyDown(menuTrigger!, { key: 'Enter' });
+
+    expect(screen.queryByText('Create new version')).not.toBeInTheDocument();
+    expect(screen.getByText('Fork prompt')).toBeInTheDocument();
+  });
+
+  it('keeps Create new version available for the latest record', async () => {
+    const { container } = renderAt('/prompts/P1');
+    expect(await screen.findByText('Latest')).toBeInTheDocument();
+
+    const menuTrigger = container.querySelector('button[aria-haspopup="menu"]:has(svg.lucide-ellipsis-vertical)');
+    expect(menuTrigger).toBeInTheDocument();
+    fireEvent.keyDown(menuTrigger!, { key: 'Enter' });
+
+    expect(screen.getByText('Create new version')).toBeInTheDocument();
+  });
 });

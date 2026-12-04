@@ -8,6 +8,7 @@ import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
 import { useChatSocket, type ToolCallEvent, type NewAgentMessageEvent, type AgentRunStatusEvent, type ConversationTitleUpdatedEvent } from '@/hooks/useChatSocket';
 import { resetClientToolCallTracking } from '@/lib/clientToolDispatcher';
 import { ChatMessage as ChatMessageComponent } from './ChatMessage';
+import { OlderMessagesRetry } from '../chat-recovery/OlderMessagesRetry';
 import { PendingConfirmationCards } from './confirmation/PendingConfirmationCards';
 import { useFrontendToolCall } from './realtime/useFrontendToolCall';
 import { useToolConfirmations } from './confirmation/useToolConfirmations';
@@ -167,6 +168,7 @@ export function ChatMessageList({
         sentinelRef,
         error: messagesError,
         appendItems: appendConversationItems,
+        loadMore,
     } = useInfiniteScroll<
         { limit?: number; start?: number },
         ChatMessage
@@ -257,16 +259,6 @@ export function ChatMessageList({
     // Polling fallback: a missed socket event would otherwise leave pending
     // bubbles stuck on Queued/Started forever.
     useRunStatusPolling(messages, setMessages, chatId);
-
-    // Show error toast when there's an error loading messages
-    useEffect(() => {
-        if (messagesError && chatId) {
-            toast.error('Failed to load messages', {
-                description: messagesError.message || 'An error occurred while fetching messages. Please try again.',
-                duration: 5000,
-            });
-        }
-    }, [messagesError, chatId]);
 
     const previousChatIdRef = useRef<string | null>(chatId);
 
@@ -394,9 +386,15 @@ export function ChatMessageList({
     // Don't show loading state if we already have messages (e.g., during transition)
     const shouldShowLoading = initialLoading && shownMessages.length === 0;
     const isColdStart = isNewChat && shownMessages.length === 0;
-
     return (
         <div className="flex-1 flex flex-col overflow-hidden min-h-0">
+            <OlderMessagesRetry
+                error={messagesError}
+                chatId={chatId}
+                canRetry={!!messagesError && hasMore && !initialLoading && shownMessages.length > 0}
+                loading={loadingMore}
+                onRetry={() => { void loadMore(); }}
+            />
             <div className="flex-1 overflow-y-auto min-h-0" ref={scrollContainerRef}>
                 <div className={cn(
                     "flex justify-center",
@@ -411,7 +409,7 @@ export function ChatMessageList({
                         <div className="flex items-center justify-center py-20">
                             <p className="text-sm text-muted-foreground">Loading messages...</p>
                         </div>
-                    ) : messagesError && !initialLoading ? (
+                    ) : messagesError && !initialLoading && shownMessages.length === 0 ? (
                         <div className="flex items-center justify-center py-20">
                             <div className="text-center">
                                 <p className="text-sm text-destructive mb-2">Failed to load messages</p>

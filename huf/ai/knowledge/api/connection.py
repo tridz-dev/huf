@@ -30,7 +30,7 @@ LOCAL_TYPES = {"sqlite_fts", "sqlite_vec", "sqlite_hybrid", "faiss", "zvec"}
 PATH_KEYS = {"persist_directory", "db_path", "path", "persist_dir"}
 # Advanced keys that name a server (see ``secret_mask.is_server_key``) get the same host check as the typed host fields.
 # Backends whose server comes from an advanced key; a blank one means localhost, so it is always checked.
-HOST_KEY_BY_TYPE = {"weaviate": "weaviate_host", "redis": "redis_host"}
+HOST_KEY_BY_TYPE = {"weaviate": "weaviate_host", "redis": "redis_host", "couchbase": "couchbase_connection_string"}
 TIMED_OUT = "The server did not answer in time. Check the address and that it is reachable."
 BLOCKED = "That host is not allowed. Use a public database address, or ask an administrator to allow it."
 ALLOWLIST_KEY = "huf_knowledge_allowed_hosts"

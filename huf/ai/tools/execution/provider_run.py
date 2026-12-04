@@ -41,7 +41,7 @@ def _run_in_provider(
 	workspace: dict | None = None,
 ) -> ExecutionResult:
 	"""Run via a non-default SandboxProvider (T01-PR10); fails closed, never falls back."""
-	from huf.ai.runtime.providers import SandboxRequest, get_provider
+	from huf.ai.runtime.providers import SandboxRequest, get_provider, runtime_policy
 
 	request = SandboxRequest(
 		run_id=run_id.replace(" ", "-"),
@@ -52,5 +52,9 @@ def _run_in_provider(
 		needs_broker=bool(snapshot.get("permissions")),
 		provider_config=snapshot.get("provider_config"),
 		workspace=workspace,
+		isolation_tier=snapshot.get("isolation_tier"),
 	)
+	if provider_name in ("docker_local", "docker_remote"):
+		cfg = runtime_policy.parse_docker_config(request.provider_config)
+		request.runtime, request.image = cfg.get("runtime"), cfg.get("image")
 	return get_provider(provider_name).run(request)

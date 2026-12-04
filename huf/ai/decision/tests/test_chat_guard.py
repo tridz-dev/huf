@@ -5,7 +5,7 @@
 Chat guard test suite for Decision-only AI Models.
 
 Tests the rejection of Decision-modality-only AI Models in chat/generation paths:
-- _resolve_effective_model (agent/integration.py) guard
+- _resolve_effective_model (agent_integration.py) guard
 - Agent._validate_advanced_models (agent.py) guard
 - is_decision_only_model classification (ai_model.py)
 - get_models_by_modality legacy-model inclusion (ai_model.py)

@@ -24,8 +24,9 @@ function callText(src: string, open: number): string {
 }
 
 export function frontendCalls(): { calls: Call[]; unresolved: string[] } {
+  const services = join(root, 'frontend/src/services');
   const files = [
-    ...walk(join(root, 'frontend/src/services'), (p) => /Api\.ts$/.test(p) && /knowledge/i.test(p)),
+    ...walk(services, (p) => /Api\.ts$/.test(p) && /knowledge/i.test(relative(services, p))),
     ...walk(join(root, 'frontend/src/components/knowledge'), (p) => /Api\.ts$/.test(p)),
   ];
   const calls: Call[] = [];

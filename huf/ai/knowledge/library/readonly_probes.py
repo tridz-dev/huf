@@ -46,4 +46,16 @@ def probe_pgvector(config: dict) -> tuple[bool, str]:
 	return (True, "Healthy") if found else (False, DB_EXTENSION)
 
 
-PROBES = {"redis": probe_redis, "pgvector": probe_pgvector}
+def probe_couchbase(config: dict) -> tuple[bool, str]:
+	"""Connect and ping the bucket. No collection or index is created."""
+	from huf.ai.knowledge.backends.couchbase_backend import CouchbaseBackend
+	from huf.ai.knowledge.backends.couchbase_backend.client import require_dependencies
+
+	require_dependencies()
+	backend = CouchbaseBackend()
+	backend.config = config
+	backend.knowledge_source = "connectiontest"
+	return backend.test_connection()
+
+
+PROBES = {"redis": probe_redis, "pgvector": probe_pgvector, "couchbase": probe_couchbase}

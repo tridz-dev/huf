@@ -22,6 +22,7 @@ import { GuardedPage } from './components/routing/GuardedPage';
 import { KnowledgeOverviewRoute, KnowledgePlaygroundRoute, KnowledgeProblemsRoute } from './components/knowledge/KnowledgeInsightsRoutes';
 import { LinkAccountRoute } from './components/gateway/gatewayRoutes';
 import { DataHeaderActions } from './components/DataHeaderActions';
+import { MeetingStartProvider } from '@/components/meetings/MeetingStartProvider';
 import { MeetingsHeaderActions } from './components/meetings/MeetingsHeaderActions';
 import { DataTableBuilderWrapper } from './pages/DataTableBuilderWrapper';
 import { DataTableViewWrapper } from './pages/DataTableViewWrapper';
@@ -778,11 +779,13 @@ function AppShell() {
             path="/meetings"
             element={
               <ProtectedRoute>
-                <UnifiedLayout headerActions={<MeetingsHeaderActions />}>
-                  <Suspense fallback={<PageLoader />}>
-                    <MeetingsPage />
-                  </Suspense>
-                </UnifiedLayout>
+                <MeetingStartProvider>
+                  <UnifiedLayout headerActions={<MeetingsHeaderActions />}>
+                    <Suspense fallback={<PageLoader />}>
+                      <MeetingsPage />
+                    </Suspense>
+                  </UnifiedLayout>
+                </MeetingStartProvider>
               </ProtectedRoute>
             }
           />

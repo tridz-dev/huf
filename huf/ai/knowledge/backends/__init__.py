@@ -3,7 +3,7 @@ Knowledge Backend Abstraction
 
 This module provides a unified interface for knowledge storage backends.
 Built-in backends (keys of ``_BUILTIN_BACKENDS``): sqlite_fts (keyword), sqlite_vec and sqlite_hybrid (RRF),
-chroma, pgvector, zvec, weaviate, faiss, pinecone, qdrant, elasticsearch and opensearch (vector). The redis backend is registered in
+chroma, pgvector, zvec, weaviate, faiss, pinecone, qdrant, couchbase, elasticsearch and opensearch (vector). The redis backend is registered in
 ``huf/hooks.py`` (``huf_knowledge_backends``), not in ``_BUILTIN_BACKENDS``.
 
 """
@@ -38,6 +38,7 @@ _BUILTIN_BACKENDS = {
 	"faiss": "huf.ai.knowledge.backends.faiss_backend.FaissBackend",
 	"pinecone": "huf.ai.knowledge.backends.pinecone_backend.PineconeBackend",
 	"qdrant": "huf.ai.knowledge.backends.qdrant_backend.QdrantBackend",
+	"couchbase": "huf.ai.knowledge.backends.couchbase_backend.CouchbaseBackend",
 	"elasticsearch": "huf.ai.knowledge.backends.elasticsearch_backend.ElasticsearchBackend",
 	"opensearch": "huf.ai.knowledge.backends.opensearch_backend.OpenSearchBackend",
 	"external_http": "huf.ai.knowledge.backends.external_http_backend.ExternalHTTPBackend",
