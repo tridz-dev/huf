@@ -28,3 +28,25 @@ def case_state(item: dict) -> str:
 	if outcome == "abstained" or "undecided" in states:
 		return "undecided"
 	return "answered"
+
+
+#: Outcome a result is given when recompute cannot rebuild it from its Decision Call.
+NOT_RECOMPUTABLE = "not_recomputable"
+
+
+def failure_kind(item: dict) -> str | None:
+	"""Why a case counts as a failure: ``error``, ``undecided``, ``wrong`` or ``None`` (not a failure).
+
+	Precedence is fixed and shared with the metrics: an errored call is ``error``; a call that
+	abstained or left any question undecided is ALWAYS ``undecided`` (never ``wrong``, whatever
+	the expected value); a fully decided case that is not correct is ``wrong``. Results that
+	could not be recomputed are excluded (``None``). So the number of ``undecided`` failures equals
+	``n_abstained`` in the metrics."""
+	if item.get("outcome") == NOT_RECOMPUTABLE:
+		return None
+	state = case_state(item)
+	if state == "errored":
+		return "error"
+	if state == "undecided":
+		return "undecided"
+	return None if item.get("correct") else "wrong"

@@ -73,6 +73,13 @@ PATTERNS: list[tuple[str, str, str]] = [
 	("Agent", "agent_name", "test-agent%"),
 	("Agent", "agent_name", "Test %"),
 	("Agent", "agent_name", "_Test%"),
+	# Frappe's own test records (test_records.json), recreated by every `bench run-tests`.
+	("AI Provider", "provider_name", "\\_Test%"),
+	("AI Model", "model_name", "\\_Test%"),
+	("Decision Model", "model_name", "\\_Test%"),
+	("Decision Model", "model_key", "\\_test%"),
+	("Decision Deployment", "deployment_name", "\\_Test%"),
+	("Decision Policy", "policy_name", "\\_Test%"),
 ]
 
 # Rows made by QA sessions and demos; removed only with include_seeds=1.
