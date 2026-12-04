@@ -61,7 +61,13 @@ def installed_demo_app():
 			return value if value is not None else (default if default is not None else [])
 
 		with ExitStack() as stack:
-			stack.enter_context(patch.object(frappe, "get_installed_apps", lambda *a, **k: ["frappe", "huf", "acme_decision"], create=True))
+			real_installed_apps = frappe.get_installed_apps
+
+			def get_installed_apps(*args, **kwargs):
+				# Keep the site's real apps (a doc-event hook may live in any of them) and add the demo.
+				return [*real_installed_apps(*args, **kwargs), "acme_decision"]
+
+			stack.enter_context(patch.object(frappe, "get_installed_apps", get_installed_apps, create=True))
 			stack.enter_context(patch.object(frappe, "get_hooks", get_hooks, create=True))
 			yield demo_hooks
 	finally:
