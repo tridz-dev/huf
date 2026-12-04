@@ -94,7 +94,7 @@ def caller_client(context) -> tuple[str, str] | None:
 # ------------------------------------------------------------------ checks
 def _not_found(key: str) -> CapabilityError:
 	# Unknown, disabled, hidden and unauthorized all look the same to the caller.
-	return CapabilityError("not_found", f"Capability '{key}' was not found.")
+	return CapabilityError("not_found", f"Capability '{str(key)[:64]}' was not found.")
 
 
 def _client_allowed(doc, client: tuple[str, str] | None) -> bool:
@@ -117,7 +117,15 @@ def _target_readable(doc) -> bool:
 	doctype = TARGET_DOCTYPES.get(doc.target_type)
 	if not doctype or not doc.target_name or not frappe.db.exists(doctype, doc.target_name):
 		return False
-	return bool(frappe.has_permission(doctype, "read", doc=doc.target_name))
+	if not frappe.has_permission(doctype, "read", doc=doc.target_name):
+		return False
+	if doc.target_type == "Agent":
+		# Reading an Agent is wider than running it: an agent closed to this user would be listed and then
+		# always fail with permission_denied. Apply the same rule the runner enforces.
+		from huf.ai.agent.access import check_agent_access
+
+		return check_agent_access(frappe.get_doc(doctype, doc.target_name), frappe.session.user)
+	return True
 
 
 def _schemas(doc) -> tuple[dict, dict | None]:
