@@ -173,12 +173,15 @@ class TestHubTriageWiring(IntegrationTestCase):
 		self.assertIn("0. TRIAGE", args[3])
 
 	def test_current_instructions_left_alone(self):
+		seeded = hub_orchestrator_module._load_seed_data()["instructions"]
+		version = hub_orchestrator_module._playbook_block(seeded)[1]
+		current = (
+			f"x 0. TRIAGE y HUB DELEGATE v1 z "
+			f"[FLOW BUILDER PLAYBOOK v{version}]a[/FLOW BUILDER PLAYBOOK v{version}]"
+		)
 		with (
 			patch("frappe.db.exists", return_value=True),
-			patch(
-				"frappe.db.get_value",
-				return_value="x 0. TRIAGE y HUB DELEGATE v1 z [FLOW BUILDER PLAYBOOK v3]a[/FLOW BUILDER PLAYBOOK v3]",
-			),
+			patch("frappe.db.get_value", return_value=current),
 			patch("frappe.db.set_value") as set_value,
 		):
 			self.assertFalse(hub_orchestrator_module.ensure_hub_orchestrator_instructions())
