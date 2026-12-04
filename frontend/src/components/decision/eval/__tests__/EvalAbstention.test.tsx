@@ -55,6 +55,7 @@ function renderRun() {
         deployment: 'd',
         outcome: 'answered',
         correct: false,
+        failure_kind: 'undecided',
         score: 0,
         latency_ms: 5,
         cost: 0,
