@@ -378,7 +378,8 @@ def _log_unexpected(surface: str, exc: Exception) -> None:
 	list once per agent turn.
 	"""
 	now = time.monotonic()
-	if now - _last_logged_at.get(surface, 0.0) < _LOG_THROTTLE_SECONDS:
+	last = _last_logged_at.get(surface)
+	if last is not None and now - last < _LOG_THROTTLE_SECONDS:
 		return
 	_last_logged_at[surface] = now
 	try:
