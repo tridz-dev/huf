@@ -102,7 +102,8 @@ class TestIteration3(IntegrationTestCase):
 
 	def test_webhook_without_secret_gets_the_canvas_sentence(self):
 		res = self._create("Iter3 hook", trigger={"kind": "webhook", "config": {}})
-		self.assertIn("secret must be set on the trigger step in the canvas before the flow can be published", res["user_message"])
+		self.assertIn("select the webhook trigger step", res["user_message"])
+		self.assertIn("set Secret", res["user_message"])
 
 	def test_connect_from_trigger_alias_reaches_the_real_trigger(self):
 		fid = self._create("Iter3 alias")["flow_id"]

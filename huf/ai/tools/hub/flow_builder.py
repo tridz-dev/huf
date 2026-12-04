@@ -77,22 +77,23 @@ def create_flow_draft(name=None, description=None, category=None, ops=None, trig
 	"""New Draft flow; ``trigger`` ({kind, config}) replaces the unset trigger, ``ops`` shape the rest. Saved only with confirm=true."""
 	_require_flow_builder()
 	parsed = _parse_list(ops, "ops") if ops else None
-	return service.create_flow_draft(
+	result = service.create_flow_draft(
 		name or "", description or "", category or "", parsed,
 		confirm=_as_bool(confirm), trigger=trigger,
 	)
+	return _draft_card(result)
 
 
 def update_flow_draft(flow_id=None, ops=None, confirm=None, **_kwargs):
 	"""Apply patch operations to a Draft flow. Saved only with confirm=true; otherwise a preview and nothing is written."""
 	_require_flow_builder()
-	return service.update_flow_draft(flow_id, _parse_list(ops, "ops"), confirm=_as_bool(confirm))
+	return _draft_card(service.update_flow_draft(flow_id, _parse_list(ops, "ops"), confirm=_as_bool(confirm)))
 
 
 def fork_flow_to_draft(flow_id=None, **_kwargs):
 	"""Copy a flow (Active and Archived included) into a new Draft."""
 	_require_flow_builder()
-	return service.fork_flow_to_draft(flow_id)
+	return _draft_card(service.fork_flow_to_draft(flow_id))
 
 
 VALIDATION_MODES = ("draft", "publish")
@@ -157,12 +158,30 @@ def publish_flow_draft(flow_id=None, fingerprint=None, **_kwargs):
 	return publish.publish_approved(flow_id, fingerprint)
 
 
+DRAFT_CARD_KEYS = (
+	"flow_id", "flow_name", "status", "user_message", "is_draft_copy", "original_flow_id", "original_trigger",
+	"original_still_active", "needs_setup", "validation_problems", "publishable", "warnings",
+)
+
+
+def _draft_card(result):
+	"""Card envelope for a saved or forked draft (a failed or preview-only result stays plain)."""
+	if not isinstance(result, dict) or not result.get("ok") or not result.get("flow_id"):
+		return result
+	if "saved" in result and not result.get("saved"):
+		return result
+	return _with_render(result, "flow_draft", result["flow_id"])
+
+
 def _with_render(result, kind: str, flow_id):
 	"""Add the chat-card envelope (``render: {kind, data}``) as a non-breaking extra key."""
 	if not isinstance(result, dict):
 		return result
 	if kind == "flow_diff":
-		data = {"flow_id": flow_id, "flow_url": flow_lookup.flow_url(flow_id), "diff": result.get("diff"), "validation": result.get("validation")}
+		data = {"flow_id": flow_id, "flow_url": flow_lookup.flow_url(flow_id), "diff": result.get("diff"), "validation": result.get("validation"), "user_message": result.get("user_message")}
+	elif kind == "flow_draft":
+		data = {k: result.get(k) for k in DRAFT_CARD_KEYS if k in result}
+		data["flow_url"] = flow_lookup.flow_url(flow_id)
 	else:
 		data = {**{k: v for k, v in result.items() if k != "render"}, "flow_id": flow_id, "flow_url": flow_lookup.flow_url(flow_id)}
 	return {**result, "render": {"kind": kind, "data": data}}
