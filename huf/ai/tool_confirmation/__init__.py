@@ -56,10 +56,7 @@ ExecutionFailed = _err("confirmation_execution_failed", 500)
 
 # ------------------------------------------------------------------ helpers
 def _first(args: dict, *keys):
-	for k in keys:
-		if args.get(k) not in (None, "", [], {}):
-			return args[k]
-	return None
+	return next((args[k] for k in keys if args.get(k) not in (None, "", [], {})), None)
 
 
 def _tool_meta(tool: str) -> dict:
@@ -77,6 +74,8 @@ def _tool_meta(tool: str) -> dict:
 def build_summary(tool: str, args: dict, user: str | None = None, meta: dict | None = None) -> dict:
 	"""Summary for the confirmation card. A tool's ``confirmation_summary_path`` summarizer wins over the
 	arg-key heuristic. An outbound tool whose recipient_count stays unresolved raises SummaryUnresolved."""
+	if mcp_capability.is_mcp_tool(tool):  # published capability: card built from the bound arguments
+		return mcp_capability.build_card(args)
 	meta = _tool_meta(tool) if meta is None else meta
 	path = (meta or {}).get("confirmation_summary_path")
 	summary = None

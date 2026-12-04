@@ -51,8 +51,9 @@ RESERVED_ARG_KEYS = frozenset(
 )
 
 MAX_ARGS_BYTES = 64 * 1024
-MAX_OUTPUT_BYTES = 64 * 1024
 MAX_DISCOVER_RESULTS = 100
+# Most capability rows one discover call loads and permission-checks.
+MAX_DISCOVER_SCAN = 200
 
 
 class CapabilityError(Exception):
@@ -197,21 +198,43 @@ def describe(doc) -> dict:
 
 
 def discover(context, query: str | None = None, limit: int = MAX_DISCOVER_RESULTS) -> list[dict]:
-	"""Capabilities this caller (user + client) may invoke right now."""
+	"""Capabilities this caller (user + client) may invoke right now.
+
+	Work per call is bounded: only rows that list the caller's client are loaded, at most
+	``MAX_DISCOVER_SCAN`` of them, and the text filter runs before any permission check."""
 	require_feature()
+	client = caller_client(context)
+	if not client:
+		return []
+	parents = frappe.get_all(
+		"MCP Capability Client",
+		filters={"parenttype": DOCTYPE, "client_type": client[0], "client_ref": client[1]},
+		pluck="parent",
+		limit_page_length=MAX_DISCOVER_SCAN,
+	)
+	if not parents:
+		return []
 	names = frappe.get_all(
-		DOCTYPE, filters={"enabled": 1}, pluck="name", order_by="capability_key asc", limit_page_length=500
+		DOCTYPE,
+		filters={"enabled": 1, "name": ("in", list(set(parents)))},
+		pluck="name",
+		order_by="capability_key asc",
+		limit_page_length=MAX_DISCOVER_SCAN,
 	)
 	needle = (query or "").strip().lower()
+	try:
+		wanted = max(1, min(int(limit or MAX_DISCOVER_RESULTS), MAX_DISCOVER_RESULTS))
+	except (TypeError, ValueError):
+		wanted = MAX_DISCOVER_RESULTS
 	items = []
 	for name in names:
 		doc = frappe.get_doc(DOCTYPE, name)
-		if denial_reason(doc, context):
-			continue
 		if needle and needle not in f"{doc.capability_key} {doc.title} {doc.description or ''}".lower():
 			continue
+		if denial_reason(doc, context):
+			continue
 		items.append(describe(doc))
-		if len(items) >= max(1, min(int(limit or MAX_DISCOVER_RESULTS), MAX_DISCOVER_RESULTS)):
+		if len(items) >= wanted:
 			break
 	return items
 
@@ -236,6 +259,11 @@ def validate_args(doc, args: dict) -> None:
 	"""JSON-Schema validation of ``args`` against the published input schema."""
 	from jsonschema import Draft202012Validator
 
+	from huf.ai.external.shaping import MAX_ARGS_DEPTH, depth_exceeds
+
+	# Checked before serializing or validating, so deep nesting can never recurse.
+	if depth_exceeds(args, MAX_ARGS_DEPTH):
+		raise CapabilityError("invalid_arguments", f"arguments nest deeper than {MAX_ARGS_DEPTH} levels.")
 	if len(json.dumps(args, default=str)) > MAX_ARGS_BYTES:
 		raise CapabilityError("arguments_too_large", f"arguments exceed {MAX_ARGS_BYTES} bytes.")
 	input_schema, _ = _schemas(doc)
@@ -249,23 +277,7 @@ def validate_args(doc, args: dict) -> None:
 
 
 def shape_output(doc, output):
-	"""Project an object output onto the declared output schema, validate it and cap its size."""
-	from jsonschema import Draft202012Validator
+	"""Kept for callers of the old location; see ``huf.ai.external.shaping``."""
+	from huf.ai.external.shaping import shape_output as _shape
 
-	_, output_schema = _schemas(doc)
-	if output_schema:
-		props = output_schema.get("properties")
-		if (
-			isinstance(output, dict)
-			and isinstance(props, dict)
-			and output_schema.get("additionalProperties") is not True
-		):
-			output = {k: v for k, v in output.items() if k in props}
-		if next(iter(Draft202012Validator(output_schema).iter_errors(output)), None) is not None:
-			raise CapabilityError(
-				"output_schema_mismatch", "The result did not match the published output schema."
-			)
-	blob = json.dumps(output, default=str)
-	if len(blob) > MAX_OUTPUT_BYTES:
-		return {"truncated": True, "preview": blob[:MAX_OUTPUT_BYTES]}
-	return output
+	return _shape(doc, output)

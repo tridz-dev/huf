@@ -24,6 +24,19 @@ def is_mcp_row(doc) -> bool:
 	return is_capability_approval(getattr(doc, "tool", None))
 
 
+def is_mcp_tool(tool) -> bool:
+	from huf.ai.external.invoke import is_capability_approval
+
+	return is_capability_approval(tool)
+
+
+def build_card(bound: dict) -> dict:
+	"""Approval-card summary from the bound arguments (redacted, truncated, readable lines)."""
+	from huf.ai.external.approval_card import build_summary
+
+	return build_summary(bound)
+
+
 def guard_decision(doc) -> bool:
 	"""True for a published-capability row; raises ``Forbidden`` when a credential decides it."""
 	if not is_mcp_row(doc):

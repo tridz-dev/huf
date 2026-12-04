@@ -73,12 +73,18 @@ def _hit_rate_limit(counter: str, limit: int, ip_based: bool) -> None:
 
 
 def _enforce_rate_limit(context: RequestContext, requires_auth: bool) -> None:
-	"""Apply the per-key (API key) or per-IP (unauthenticated) limit."""
+	"""Apply the per-key (API key), per-token (OAuth) or per-IP (unauthenticated) limit."""
 	if context.auth_mode == AuthMode.API_KEY and context.credential_id:
 		limit = context.credential_rate_limit
 		if not isinstance(limit, int) or limit <= 0:
 			limit = DEFAULT_KEY_RATE_LIMIT_PER_MINUTE
 		_hit_rate_limit(f"huf-api-v1-key:{context.credential_id}", limit, ip_based=False)
+	elif context.auth_mode == AuthMode.OAUTH and context.credential_id:
+		# Per OAuth token; site config ``huf_api_v1_oauth_rate_limit_per_minute`` overrides.
+		limit = frappe.conf.get("huf_api_v1_oauth_rate_limit_per_minute")
+		if not isinstance(limit, int) or limit <= 0:
+			limit = DEFAULT_KEY_RATE_LIMIT_PER_MINUTE
+		_hit_rate_limit(f"huf-api-v1-oauth:{context.credential_id}", limit, ip_based=False)
 	elif not requires_auth:
 		_hit_rate_limit("huf-api-v1-ip", UNAUTHENTICATED_IP_RATE_LIMIT_PER_MINUTE, ip_based=True)
 
