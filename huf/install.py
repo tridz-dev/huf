@@ -9,7 +9,7 @@ import json
 
 import frappe
 
-from huf.install_presets import create_default_execution_profiles, create_default_memory_policies  # noqa: F401
+from huf.install_presets import create_default_execution_profiles, create_default_memory_policies, seed_decision_defaults  # noqa: F401,E501
 from huf.install_ocr_tool import create_ocr_document_tool  # noqa: F401
 from huf.utils import is_frappe_16
 
@@ -106,6 +106,7 @@ def after_install():
     create_huf_roles()
     create_demo_ai_providers()
     create_demo_ai_models()
+    seed_decision_defaults()
     create_hub_orchestrator_agent()
     create_design_system_skill()
     create_meeting_summary_agent()
@@ -821,8 +822,6 @@ def _migrate_existing_system_managers():
 				}).insert(ignore_permissions=True)
 			except Exception:
 				pass  # Non-fatal; user can be assigned manually
-
-
 
 
 def create_flow_tools():
