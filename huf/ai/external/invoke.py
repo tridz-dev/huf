@@ -27,19 +27,19 @@ from frappe.utils import add_to_date, get_datetime, now_datetime
 from huf.ai.external import audit
 from huf.ai.external.capabilities import (
 	CapabilityError,
+	caller_client,
 	load_for_caller,
-	shape_output,
 	strip_reserved,
 	validate_args,
 )
+from huf.ai.external.limits import enforce_capability_quota
+from huf.ai.external.shaping import shape_output
 from huf.ai.external.targets import RUN_SCOPES, execute
 
 APPROVAL_TOOL_PREFIX = "mcp_capability:"
 APPROVED_USE_WINDOW_MINUTES = 30
 IDEMPOTENCY_TTL_SECONDS = 24 * 3600
 MAX_IDEMPOTENCY_KEY_LEN = 128
-DEFAULT_CALLS_PER_HOUR = 600
-CALLS_PER_MINUTE = 60
 _EXECUTING = "__executing__"
 _IN_PROGRESS = "__in_progress__"
 
@@ -52,28 +52,22 @@ def is_capability_approval(tool: str | None) -> bool:
 	return str(tool or "").startswith(APPROVAL_TOOL_PREFIX)
 
 
-def _bound_args(doc, args: dict) -> dict:
-	"""What an approval is bound to: capability, schema version and the exact arguments."""
-	return {"capability": doc.capability_key, "schema_version": doc.schema_version, "arguments": args}
+def _bound_args(doc, args: dict, context) -> dict:
+	"""What an approval is bound to: capability, schema version, the target it points at, the
+	client credential that asked, and the exact arguments. Repointing the capability, or using
+	another key/token of the same user, therefore never matches an earlier approval."""
+	client = caller_client(context)
+	return {
+		"capability": doc.capability_key,
+		"schema_version": doc.schema_version,
+		"target": [doc.target_type, doc.target_name],
+		"client": list(client) if client else None,
+		"credential": getattr(context, "credential_id", None),
+		"arguments": args,
+	}
 
 
-# ------------------------------------------------------------------ limits
-def _count(key: str, window: int) -> int:
-	full = frappe.cache.make_key(key)
-	value = frappe.cache.incr(full)
-	if value == 1:
-		frappe.cache.expire(full, window)
-	return int(value)
-
-
-def enforce_rate_limit(doc, user: str) -> None:
-	if _count(f"huf:mcp-cap:rpm:{user}", 60) > CALLS_PER_MINUTE:
-		raise CapabilityError("rate_limited", "Too many capability calls. Try again in a minute.")
-	per_hour = int(doc.max_calls_per_hour or 0) or DEFAULT_CALLS_PER_HOUR
-	if _count(f"huf:mcp-cap:rph:{user}:{doc.capability_key}", 3600) > per_hour:
-		raise CapabilityError("rate_limited", "This capability's hourly limit was reached.")
-
-
+# ------------------------------------------------------------------ scope
 def require_run_scope(doc, context) -> None:
 	scope = RUN_SCOPES.get(doc.target_type)
 	scopes = context.credential_scopes
@@ -113,9 +107,12 @@ def _idem_put(slot: str, value: dict, *, only_new: bool = False) -> bool:
 
 # ------------------------------------------------------------------ approvals
 def _park(doc, bound: dict) -> dict:
+	from huf.ai.external.approval_card import notify_owner
 	from huf.ai.tool_confirmation import park
 
-	return park(approval_tool_name(doc.capability_key), bound)
+	request = park(approval_tool_name(doc.capability_key), bound)
+	notify_owner(request, frappe.session.user)
+	return request
 
 
 def _consume_approval(doc, bound: dict, approval_id: str, context) -> None:
@@ -149,7 +146,10 @@ def _consume_approval(doc, bound: dict, approval_id: str, context) -> None:
 			"approval_expired", "The approval was not used in time. Invoke again to request a new one."
 		)
 	if not hmac.compare_digest(args_hash(bound), str(row.args_hash or "")):
-		raise CapabilityError("approval_args_mismatch", "The arguments differ from the approved request.")
+		raise CapabilityError(
+			"approval_args_mismatch",
+			"The arguments, target or credential differ from the approved request.",
+		)
 	# Lock the row so two concurrent invokes cannot both claim it; the loser sees result set.
 	locked = frappe.db.get_value(DOCTYPE, row.name, ["state", "result"], as_dict=True, for_update=True)
 	if not locked or locked.state != "approved" or locked.result:
@@ -187,6 +187,12 @@ def recheck_for_decision(confirmation, user: str) -> None:
 
 	if not cap.enabled or not _schema_current(cap) or not _target_readable(cap):
 		raise frappe.PermissionError("capability no longer available to this user")
+	try:
+		bound = json.loads(confirmation.raw_args or "{}")
+	except ValueError:
+		bound = {}
+	if bound.get("target") != [cap.target_type, cap.target_name]:
+		raise frappe.PermissionError("capability target changed since the request")
 
 
 # ------------------------------------------------------------------ invoke
@@ -201,7 +207,7 @@ def invoke(context, capability: str, arguments=None, *, approval_id=None, idempo
 		require_run_scope(doc, context)
 		args, stripped = strip_reserved(arguments)
 		validate_args(doc, args)
-		enforce_rate_limit(doc, context.user)
+		enforce_capability_quota(doc, context.user)
 	except CapabilityError as err:
 		audit.emit(
 			"deny",
@@ -212,7 +218,7 @@ def invoke(context, capability: str, arguments=None, *, approval_id=None, idempo
 		)
 		raise
 
-	bound = _bound_args(doc, args)
+	bound = _bound_args(doc, args, context)
 	digest = _args_digest(bound)
 	meta = {"stripped_arguments": stripped} if stripped else {}
 	slot = None

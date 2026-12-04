@@ -15,6 +15,8 @@ import json
 import frappe
 
 from huf.ai.external.capabilities import CapabilityError
+from huf.ai.external.limits import reserve_agent_run, track_agent_run
+from huf.ai.external.shaping import safe_error
 
 # Credential scope a key (or reduced OAuth token) needs to invoke each target type.
 RUN_SCOPES = {
@@ -41,7 +43,8 @@ def _run_procedure(doc, args: dict, context) -> dict:
 		"run_id": run.name,
 		"status": getattr(outcome, "status", None),
 		"output": getattr(outcome, "output", None),
-		"error": getattr(outcome, "error", None),
+		# Raw exception text stays in the server log and on the run; the client gets a code.
+		"error": safe_error("procedure", getattr(outcome, "error", None), run.name),
 	}
 
 
@@ -67,19 +70,25 @@ def _run_agent(doc, args: dict, context) -> dict:
 			_get_owned_conversation(conversation_id, context.user)
 		except NotFoundError:
 			raise CapabilityError("invalid_arguments", "conversation_id was not found.") from None
+	reserve_agent_run(context.user)
 	result = run_agent_sync_chat(
 		agent_name=doc.target_name,
 		prompt=args["input"],
 		conversation_id=conversation_id,
 		create_new=not conversation_id,
 	)
+	run_id = result.get("agent_run_id")
+	track_agent_run(context.user, run_id)
 	status = "queued" if result.get("queued") else ("completed" if result.get("success") else "failed")
-	return {
-		"run_id": result.get("agent_run_id"),
+	item = {
+		"run_id": run_id,
 		"conversation_id": result.get("conversation_id") or conversation_id,
 		"status": status,
-		"output": result.get("response"),
+		"output": result.get("response") if status != "failed" else None,
 	}
+	if status == "failed":
+		item["error"] = safe_error("agent", result.get("error") or result.get("response") or "failed", run_id)
+	return item
 
 
 def _run_knowledge(doc, args: dict, context) -> dict:

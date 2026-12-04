@@ -69,6 +69,13 @@ def validate_schema(value, *, label: str = "schema", require_object: bool = True
 		raise SchemaValidationError(f"{label}: larger than {MAX_SCHEMA_BYTES} bytes")
 	if _has_remote_ref(schema):
 		raise SchemaValidationError(f"{label}: remote $ref is not allowed")
+	from huf.ai.external.published.pattern_guard import unsafe_patterns
+
+	risky = unsafe_patterns(schema)
+	if risky:
+		raise SchemaValidationError(
+			f"{label}: pattern {risky[0][:80]!r} repeats a repeated group (catastrophic backtracking risk)"
+		)
 	if require_object and schema.get("type") != "object":
 		raise SchemaValidationError(f"{label}: top-level type must be 'object'")
 	try:

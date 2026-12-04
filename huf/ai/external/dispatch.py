@@ -21,6 +21,7 @@ import frappe
 from huf.ai.external import audit
 from huf.ai.external.capabilities import CapabilityError, discover
 from huf.ai.external.invoke import invoke
+from huf.ai.external.limits import count_call
 
 PROTOCOL_VERSION = "2025-06-18"
 SERVER_INFO = {"name": "huf", "version": "1"}
@@ -119,6 +120,13 @@ def call_tool(context, params: dict) -> dict:
 	if tool is None:
 		raise LookupError(str(name)[:64])
 	arguments = params.get("arguments") or {}
+	try:
+		# Every call counts, before anything else is checked or loaded (refused ones included).
+		count_call(context)
+	except CapabilityError as err:
+		capability = arguments.get("capability") if isinstance(arguments, dict) else None
+		audit.emit("deny", context, capability=str(capability or "")[:140] or None, code=err.code)
+		return _tool_result({"error": {"code": err.code, "message": err.message}}, True)
 	if not isinstance(arguments, dict):
 		return _tool_result(
 			{"error": {"code": "invalid_arguments", "message": "arguments must be an object"}}, True
@@ -175,7 +183,8 @@ def _read_body():
 	if raw:
 		try:
 			return json.loads(raw), None
-		except ValueError:
+		except (ValueError, RecursionError):
+			# RecursionError: absurdly deep nesting. A parse error, not a server error.
 			return None, _error(None, PARSE_ERROR, "Body is not valid JSON.")
 	form = dict(frappe.local.form_dict or {})
 	form.pop("cmd", None)
