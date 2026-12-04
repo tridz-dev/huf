@@ -8,9 +8,16 @@ validated against a strict pattern before they reach a statement, so the quoted 
 below cannot be broken out of.
 """
 
+import time
 from typing import Any
 
 from .config import CouchbaseSettings
+
+# A collection that was just created is not visible to the query service right away.
+KEYSPACE_WAIT_S = 30
+KEYSPACE_POLL_S = 0.5
+# A new search index is queryable only once the search service has planned its partitions.
+INDEX_READY_WAIT_S = 30
 
 TEXT_FIELD = "text"
 VECTOR_FIELD = "embedding"
@@ -115,10 +122,22 @@ def ensure_collection(cluster: Any, settings: CouchbaseSettings) -> bool:
 
 
 def ensure_primary_index(cluster: Any, settings: CouchbaseSettings) -> None:
-	"""A primary query index lets the backend delete, count and list its own chunks."""
-	cluster.query(
-		f"CREATE PRIMARY INDEX IF NOT EXISTS ON `{settings.bucket}`.`{settings.scope}`.`{settings.collection}`"
-	).execute()
+	"""A primary query index lets the backend delete, count and list its own chunks.
+
+	The query service learns about a new collection a moment after the data service, so a
+	"keyspace not found" answer is retried for a short while before it is raised.
+	"""
+	statement = f"CREATE PRIMARY INDEX IF NOT EXISTS ON `{settings.bucket}`.`{settings.scope}`.`{settings.collection}`"
+	deadline = time.monotonic() + KEYSPACE_WAIT_S
+	while True:
+		try:
+			cluster.query(statement).execute()
+		except Exception as exc:
+			if type(exc).__name__ != "KeyspaceNotFoundException" or time.monotonic() >= deadline:
+				raise
+			time.sleep(KEYSPACE_POLL_S)
+		else:
+			return
 
 
 def index_exists(cluster: Any, settings: CouchbaseSettings) -> bool:
@@ -142,7 +161,27 @@ def create_index(cluster: Any, settings: CouchbaseSettings) -> bool:
 		plan_params=definition["planParams"],
 	)
 	_scope(cluster, settings).search_indexes().upsert_index(index)
+	wait_until_searchable(cluster, settings)
 	return True
+
+
+def wait_until_searchable(cluster: Any, settings: CouchbaseSettings) -> bool:
+	"""Wait until the search service answers for the index. Returns False when the wait ran out.
+
+	Until the partitions are planned, searches fail with "no planPIndexes for indexName". Callers
+	that search right after creating the index (a first question, a connection test) would hit that.
+	"""
+	manager = _scope(cluster, settings).search_indexes()
+	deadline = time.monotonic() + INDEX_READY_WAIT_S
+	while True:
+		try:
+			manager.get_indexed_documents_count(settings.index_name)
+		except Exception:  # noqa: BLE001 - any answer other than success means not ready yet
+			if time.monotonic() >= deadline:
+				return False
+			time.sleep(KEYSPACE_POLL_S)
+		else:
+			return True
 
 
 def delete_index(cluster: Any, settings: CouchbaseSettings) -> bool:
