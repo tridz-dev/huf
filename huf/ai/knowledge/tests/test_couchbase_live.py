@@ -104,7 +104,9 @@ class TestCouchbaseLive(unittest.TestCase):
 		first.add_chunks([{**row, "chunk_id": "a1", "text": "alpha first"}])
 		second.add_chunks([{**row, "chunk_id": "b1", "text": "alpha second"}])
 		for backend, expected in ((first, "alpha first"), (second, "alpha second")):
-			hits = self._search_until_visible(backend, "alpha")
-			self.assertEqual([h.text for h in hits], [expected])
+			hits = self._search_until_visible(backend, "alpha", timeout=90)
+			st = backend.settings
+			indexed = backend.cluster.bucket(st.bucket).scope(st.scope).search_indexes().get_indexed_documents_count(st.index_name)
+			self.assertEqual([h.text for h in hits], [expected], f"index {st.index_name} indexed={indexed}")
 		self.assertEqual(first.delete_chunks("in1"), 1)
 		self.assertEqual(second.get_stats()["chunk_count"], 1)
