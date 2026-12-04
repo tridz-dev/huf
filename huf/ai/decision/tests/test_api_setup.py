@@ -116,6 +116,10 @@ class TestGetSetupCatalog(FrappeTestCase):
 	def tearDownClass(cls):
 		super().tearDownClass()
 		purge_class_users(cls)
+		# Sibling classes commit, so these two providers would otherwise outlive the run.
+		frappe.set_user("Administrator")
+		for provider in (cls.provider_with_key, cls.provider_without_key):
+			_purge_provider(provider.name)
 
 	def test_get_setup_catalog_requires_admin(self):
 		"""get_setup_catalog requires decision.admin."""
