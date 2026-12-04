@@ -111,6 +111,18 @@ def lease_credential(run_id, lease_token):
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
+def model_completion(run_id, lease_token, request):
+	"""Model proxy: HUF calls the provider for the leased run; the key never reaches the runner."""
+	return dispatcher.model_completion(_verified_job_request(), run_id, lease_token, request)
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def model_stream(run_id, lease_token, request):
+	"""Model proxy, streamed as text/event-stream (``delta`` events, then ``done`` or ``error``)."""
+	return dispatcher.model_stream(_verified_job_request(), run_id, lease_token, request)
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
 def complete(run_id, lease_token, result, usage=None):
 	return dispatcher.complete(_verified_job_request(), run_id, lease_token, result, usage)
 

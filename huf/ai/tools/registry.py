@@ -1,6 +1,7 @@
 import importlib
 import frappe
 from frappe import _
+from huf.ai.tools.support.registry_cleanup import remove_orphaned_tools
 from huf.ai.tools.support.scan_cache import _get_apps_to_scan, _update_cached_scans
 from huf.ai.transaction import commit_if_background
 from huf.ai.tools.http_operation import http_operation_allowed
@@ -371,6 +372,7 @@ def sync_discovered_tools(apps_to_scan=None, use_cache=True):
     commit_if_background()
     # BATCH 2: Validate all functions first (before any DB operations)
     validated_tools = []
+    failed_tool_declarations = set()
     validation_cache = {}  # function_path -> bool
     
     for app, d in tools_to_process:
@@ -406,6 +408,7 @@ def sync_discovered_tools(apps_to_scan=None, use_cache=True):
             if validation_cache[func_path]:
                 validated_tools.append((app, d))
             else:
+                failed_tool_declarations.add((app, tool_name, func_path))
                 errors.append(f"App '{app}': Tool '{tool_name}': Function '{func_path}' is not callable")
         except (frappe.DoesNotExistError, frappe.ValidationError, ValueError, KeyError, AttributeError, TypeError) as e:
             errors.append(f"App '{app}': Error processing tool: {str(e)}")
@@ -507,23 +510,8 @@ def sync_discovered_tools(apps_to_scan=None, use_cache=True):
 
     # Only cleanup orphaned tools if scanning all apps (not incremental)
     if apps_to_scan is None:
-        try:
-            existing_tools = frappe.get_all(
-                "Agent Tool Function",
-                filters={"types": "App Provided"},
-                fields=["name", "tool_name"]
-            )
-            for t in existing_tools:
-                if t.tool_name not in valid_tool_names:
-                    try:
-                        frappe.delete_doc("Agent Tool Function", t.name, ignore_permissions=True, force=True)
-                    except Exception as e:
-                        errors.append(f"Failed to delete orphaned tool '{t.tool_name}': {str(e)}")
-                        logger.warning(f"Failed to delete orphaned tool '{t.tool_name}': {e!s}")
-        except Exception as e:
-            errors.append(f"Failed to cleanup orphaned tools: {str(e)}")
-            logger.warning(f"Failed to cleanup orphaned tools: {e!s}")
-    
+        errors.extend(remove_orphaned_tools(valid_tool_names, failed_tool_declarations, logger))
+
     # Log summary of errors if any
     if errors:
         logger.warning(

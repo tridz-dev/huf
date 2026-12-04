@@ -248,6 +248,33 @@ def set_current_budget(budget: RunBudget):
     get_current_budget._context_var.set(budget)
 
 
+def _estimate_from_litellm_price_map(model: str, provider: str | None = None) -> float:
+    """Estimate a default run (1000 input, 500 output tokens) from litellm.model_cost.
+
+    Returns 0.0 when litellm is unavailable or does not know the model.
+    """
+    try:
+        import litellm
+
+        price_map = litellm.model_cost
+        entry = None
+        # Imported lazily: providers.litellm imports run_budget at module top.
+        from huf.ai.providers.litellm import _normalize_model_name
+
+        normalized = _normalize_model_name(model, provider) if provider else None
+        for key in (model, normalized, model.split("/", 1)[-1]):
+            if key and isinstance(price_map.get(key), dict):
+                entry = price_map[key]
+                break
+        if not entry:
+            return 0.0
+        input_price = entry.get("input_cost_per_token") or 0.0
+        output_price = entry.get("output_cost_per_token") or 0.0
+        return max(0.0, 1000 * input_price + 500 * output_price)
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
 def estimate_run_cost(agent_doc, model: str = None, provider: str = None) -> float:
     """Estimate the cost of running an agent.
 
@@ -278,20 +305,8 @@ def estimate_run_cost(agent_doc, model: str = None, provider: str = None) -> flo
         if not pricing:
             # No pricing available, fall back to conservative default estimate
             # Assume ~1000 input tokens and ~500 output tokens for a typical run
-            # Use LiteLLM's auto-lookup if available, otherwise return 0
-            try:
-                from litellm import get_pricing
-                litellm_pricing = get_pricing(model)
-                if litellm_pricing and "input" in litellm_pricing and "output" in litellm_pricing:
-                    input_price = litellm_pricing["input"]
-                    output_price = litellm_pricing["output"]
-                    # Default estimate: 1000 input, 500 output tokens
-                    estimated_cost = (1000 / 1_000_000) * input_price + (500 / 1_000_000) * output_price
-                    return max(0.0, estimated_cost)
-            except Exception:
-                pass
-            # No pricing found, return 0
-            return 0.0
+            # and use LiteLLM's built-in price map if it knows the model.
+            return _estimate_from_litellm_price_map(model, provider)
 
         # Calculate using known pricing
         # Default estimate: 1000 input tokens, 500 output tokens

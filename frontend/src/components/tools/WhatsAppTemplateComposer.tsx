@@ -50,12 +50,12 @@ export function buildButtonParams(rows: UrlButtonSuffix[]): ButtonParam[] {
 }
 
 /** Tool arguments for the composer value (header_params / button_params only when set). */
-export function buildTemplateArgs(value: WhatsAppTemplateValue): Record<string, unknown> {
+export function buildTemplateArgs(value: WhatsAppTemplateValue, includeBodyParameters = true): Record<string, unknown> {
   const args: Record<string, unknown> = {
     template_name: value.template_name.trim(),
     language_code: value.language_code.trim() || 'en_US',
-    parameters: value.parameters,
   };
+  if (includeBodyParameters) args.parameters = value.parameters;
   const header = buildHeaderParams(value.header_kind, value.header_value);
   if (header.length) args.header_params = header;
   const buttons = buildButtonParams(value.url_buttons);
@@ -71,8 +71,11 @@ const HEADER_LABELS: Record<HeaderKind, string> = {
   video: 'Video link',
 };
 
+const URL_BUTTON_LIMIT = 10;
+
 interface WhatsAppTemplateComposerProps {
   value: WhatsAppTemplateValue;
+  includeBodyParameters?: boolean;
   onChange: (value: WhatsAppTemplateValue) => void;
 }
 
@@ -81,7 +84,12 @@ interface WhatsAppTemplateComposerProps {
  * WhatsApp template's body parameters, so sending a template message never
  * requires hand-constructing the underlying Graph API `components` JSON.
  */
-export function WhatsAppTemplateComposer({ value, onChange }: WhatsAppTemplateComposerProps) {
+export function WhatsAppTemplateComposer({ value, onChange, includeBodyParameters = true }: WhatsAppTemplateComposerProps) {
+  const urlButtonIndexes = new Set(value.url_buttons.map(({ index }) => index));
+  const nextUrlButtonIndex = value.url_buttons.length < URL_BUTTON_LIMIT
+    ? Array.from({ length: URL_BUTTON_LIMIT }, (_, index) => index).find((index) => !urlButtonIndexes.has(index))
+    : undefined;
+
   const setField = <K extends keyof WhatsAppTemplateValue>(key: K, next: WhatsAppTemplateValue[K]) => {
     onChange({ ...value, [key]: next });
   };
@@ -111,9 +119,8 @@ export function WhatsAppTemplateComposer({ value, onChange }: WhatsAppTemplateCo
   };
 
   const addUrlButton = () => {
-    const next = value.url_buttons.length ? Math.max(...value.url_buttons.map((b) => b.index)) + 1 : 0;
-    if (next > 9) return;
-    setField('url_buttons', [...value.url_buttons, { index: next, text: '' }]);
+    if (nextUrlButtonIndex === undefined) return;
+    setField('url_buttons', [...value.url_buttons, { index: nextUrlButtonIndex, text: '' }]);
   };
 
   const removeUrlButton = (position: number) => {
@@ -150,42 +157,44 @@ export function WhatsAppTemplateComposer({ value, onChange }: WhatsAppTemplateCo
         />
       </div>
 
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <Label>Template parameters</Label>
-          <Button type="button" variant="outline" size="sm" onClick={addParameter}>
-            <Plus className="w-3.5 h-3.5 mr-1" />
-            Add parameter
-          </Button>
-        </div>
-        {value.parameters.length === 0 ? (
-          <p className="text-xs text-steel border border-dashed rounded p-3 text-center">
-            No parameters. Add one for each placeholder ({'{{'}1{'}}'}, {'{{'}2{'}}'}, ...) the template body uses.
-          </p>
-        ) : (
-          <div className="space-y-2">
-            {value.parameters.map((param, index) => (
-              <div key={index} className="flex items-center gap-2">
-                <span className="text-xs font-mono text-steel-soft w-8 shrink-0">{`{{${index + 1}}}`}</span>
-                <Input
-                  value={param}
-                  placeholder={`Value for placeholder ${index + 1}`}
-                  onChange={(e) => setParameter(index, e.target.value)}
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => removeParameter(index)}
-                  aria-label={`Remove parameter ${index + 1}`}
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </Button>
-              </div>
-            ))}
+      {includeBodyParameters && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Label>Template parameters</Label>
+            <Button type="button" variant="outline" size="sm" onClick={addParameter}>
+              <Plus className="w-3.5 h-3.5 mr-1" />
+              Add parameter
+            </Button>
           </div>
-        )}
-      </div>
+          {value.parameters.length === 0 ? (
+            <p className="text-xs text-steel border border-dashed rounded p-3 text-center">
+              No parameters. Add one for each placeholder ({'{{'}1{'}}'}, {'{{'}2{'}}'}, ...) the template body uses.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {value.parameters.map((param, index) => (
+                <div key={index} className="flex items-center gap-2">
+                  <span className="text-xs font-mono text-steel-soft w-8 shrink-0">{`{{${index + 1}}}`}</span>
+                  <Input
+                    value={param}
+                    placeholder={`Value for placeholder ${index + 1}`}
+                    onChange={(e) => setParameter(index, e.target.value)}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => removeParameter(index)}
+                    aria-label={`Remove parameter ${index + 1}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="space-y-1.5">
         <Label>Header (optional)</Label>
@@ -220,7 +229,7 @@ export function WhatsAppTemplateComposer({ value, onChange }: WhatsAppTemplateCo
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <Label>Link button endings</Label>
-          <Button type="button" variant="outline" size="sm" onClick={addUrlButton} disabled={value.url_buttons.length >= 10}>
+          <Button type="button" variant="outline" size="sm" onClick={addUrlButton} disabled={nextUrlButtonIndex === undefined}>
             <Plus className="w-3.5 h-3.5 mr-1" />
             Add link ending
           </Button>

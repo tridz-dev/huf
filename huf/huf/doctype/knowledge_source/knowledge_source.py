@@ -7,8 +7,8 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
-VECTOR_KNOWLEDGE_TYPES = {"sqlite_vec", "chroma", "pgvector", "redis", "zvec", "weaviate", "faiss", "pinecone", "qdrant", "elasticsearch", "opensearch"}
-EXTERNAL_NAME_TYPES = {"chroma", "pgvector", "redis", "weaviate", "pinecone", "qdrant", "elasticsearch", "opensearch"}
+VECTOR_KNOWLEDGE_TYPES = {"sqlite_vec", "chroma", "pgvector", "redis", "zvec", "weaviate", "faiss", "pinecone", "qdrant", "couchbase", "elasticsearch", "opensearch"}
+EXTERNAL_NAME_TYPES = {"chroma", "pgvector", "redis", "weaviate", "pinecone", "qdrant", "couchbase", "elasticsearch", "opensearch"}
 
 PGVECTOR_DISTANCE_METRICS = {"cosine", "l2", "inner_product"}
 PGVECTOR_INDEX_TYPES = {"none", "hnsw", "ivfflat"}

@@ -198,7 +198,6 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
   const [loading, setLoading] = useState(false);
   const [initialLoading, setInitialLoading] = useState(autoLoad);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [requestError, setError] = useState<{ paramsKey: string; error: Error } | null>(null);
   const [search, setSearchRaw] = useState('');
   const [filters, setFiltersRaw] = useState<Record<string, string>>({});
   const [total, setTotal] = useState<number | undefined>(undefined);
@@ -213,9 +212,7 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
   const initialParamsRef = useRef(initialParams);
   const initialParamsKey = useMemo(() => JSON.stringify(initialParams), [initialParams]);
 
-  const error = requestError?.paramsKey === initialParamsKey ? requestError.error : null;
-
-  const { isFetchingRef, requestSeqRef, inflightFirstPageRef } = usePaginationRequestState(initialParamsKey);
+  const { isFetchingRef, requestSeqRef, inflightFirstPageRef, error, setError } = usePaginationRequestState(initialParamsKey);
 
   const isReverse = direction === 'reverse';
   const effectiveMergeStrategy = mergeStrategy ?? (isReverse ? 'prepend' : 'append');
@@ -237,7 +234,7 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
   const debouncedSearch = useDebounce(search, debounceMs);
   const debouncedFilters = useDebounce(filters, debounceMs);
 
-  // Fetch data function
+  const queryPending = search !== debouncedSearch || filters !== debouncedFilters;
   const fetchData = useCallback(
     async (append = false) => {
       // A page append never overlaps another request; a first-page load always goes ahead,
@@ -359,9 +356,7 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
       isEnabled,
       effectiveMergeStrategy,
       shouldPreserveScroll,
-      inflightFirstPageRef,
-      isFetchingRef,
-      requestSeqRef,
+      inflightFirstPageRef, isFetchingRef, requestSeqRef, setError,
     ]
   );
 
@@ -375,9 +370,9 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
 
   // Load more data
   const loadMore = useCallback(async () => {
-    if (!isEnabled || !hasMore || loading || loadingMore || isFetchingRef.current) return;
+    if (!isEnabled || !hasMore || loading || loadingMore || isFetchingRef.current || queryPending) return;
     await fetchData(true);
-  }, [isEnabled, hasMore, loading, loadingMore, isFetchingRef, fetchData]);
+  }, [isEnabled, hasMore, loading, loadingMore, isFetchingRef, queryPending, fetchData]);
 
   // Add an item to the beginning of the list
   const addItem = useCallback((item: TItem) => {
@@ -522,8 +517,9 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
   const setSearch = useCallback((value: string) => {
     setSearchRaw(value);
     currentPageRef.current = 0;
+    setError(null);
     setHasMore(true);
-  }, []);
+  }, [setError]);
 
   // Set a single filter
   const setFilter = useCallback((key: string, value: string) => {
@@ -537,17 +533,19 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
       return newFilters;
     });
     currentPageRef.current = 0;
+    setError(null);
     setHasMore(true);
-  }, []);
+  }, [setError]);
 
   // Set multiple filters
   const setFilters = useCallback((newFilters: Record<string, string>) => {
     setFiltersRaw(newFilters);
     currentPageRef.current = 0;
+    setError(null);
     setHasMore(true);
-  }, []);
+  }, [setError]);
 
-  // Reset and reload when search or filters change (debounced)
+  // Reset and reload when search or filters change (debounced).
   useEffect(() => {
     if (autoLoad && isEnabled) {
       reset();
@@ -582,6 +580,7 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
       autoLoad &&
       isEnabled &&
       !error &&
+      !queryPending &&
       !didFetchAtLeastOnceRef.current &&
       items.length === 0 &&
       !initialLoading &&
@@ -595,7 +594,7 @@ export function useInfiniteScroll<TParams extends PaginationParams, TItem>({
       setLoading(false);
       setLoadingMore(false);
     }
-  }, [isEnabled, autoLoad, items.length, initialLoading, loading, fetchData, error]);
+  }, [isEnabled, autoLoad, items.length, initialLoading, loading, fetchData, error, queryPending]);
 
   return {
     items,
