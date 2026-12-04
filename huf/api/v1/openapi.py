@@ -380,7 +380,7 @@ SCHEMAS.update(
 )
 
 _ERROR_RESPONSES = {
-	"400": "The request was invalid.",
+	"400": "The request was invalid (validation_error), including a body that is not valid JSON.",
 	"401": "Authentication required.",
 	"403": "The credential lacks the required scope or agent access.",
 	"404": "The resource was not found.",
@@ -391,6 +391,7 @@ _ERROR_RESPONSES = {
 _DECISION_ERROR_RESPONSES = {
 	"409": "idempotency_conflict: the Idempotency-Key was used with a different request.",
 	"413": "payload_too_large: the body is over 1 MiB.",
+	"415": "unsupported_media_type: the body must be sent as application/json.",
 	"422": "invalid_request: the body failed validation; decision_failed: the decision ran but could not be completed.",
 	"502": "deployment_unavailable: the decision deployment failed.",
 	"503": "decision_runtime_disabled: the kill switch is off.",
@@ -424,6 +425,13 @@ def _operation(route: Route) -> dict:
 	if route.streaming_variant:
 		ok_content["text/event-stream"] = {"schema": {"type": "string"}}
 	responses = {"200": {"description": "Success.", "content": ok_content}}
+	if route.path == "/decisions/run":
+		responses["200"]["headers"] = {
+			"Idempotent-Replayed": {
+				"description": "`true` when the response replays an earlier request with the same Idempotency-Key.",
+				"schema": {"type": "string", "enum": ["true"]},
+			}
+		}
 	for status, description in _ERROR_RESPONSES.items():
 		if status in ("401", "403") and not route.requires_auth:
 			continue
