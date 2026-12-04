@@ -25,18 +25,27 @@ interface ConfigStripProps {
   compact?: boolean;
 }
 
-function Cell({
+/** One labelled cell of the playground config strip; also reused by the Decision tab. */
+export function ConfigStripCell({
   label,
+  hint,
   className,
   children,
 }: {
   label: string;
+  /** Optional one-line explanation, shown as the label's native tooltip. */
+  hint?: string;
   className?: string;
   children: ReactNode;
 }) {
   return (
-    <div className={cn('px-4 py-3', className)}>
-      <div className="mb-1.5 font-mono text-eyebrow uppercase text-steel-soft">
+    <div className={cn('min-w-0 px-4 py-3', className)}>
+      {/* Plain concatenation, not cn(): tailwind-merge reads the custom text-eyebrow size
+          as a colour and drops it in favour of text-steel-soft. */}
+      <div
+        className={`mb-1.5 font-mono text-eyebrow uppercase text-steel-soft${hint ? ' cursor-help underline decoration-dotted decoration-line underline-offset-2' : ''}`}
+        title={hint}
+      >
         {label}
       </div>
       {children}
@@ -45,8 +54,8 @@ function Cell({
 }
 
 /** Select trigger restyled to sit flush inside a strip cell (no box of its own). */
-const flushTriggerClass =
-  'h-auto w-auto justify-start gap-2 rounded-none border-0 bg-transparent px-0 py-0 text-[13.5px] text-ink shadow-none focus:ring-0 focus:ring-offset-0 disabled:opacity-40 [&>span]:truncate';
+export const flushTriggerClass =
+  'h-auto w-auto justify-start gap-2 rounded-none border-0 bg-transparent px-0 py-0 text-ui-text text-ink shadow-none focus:ring-0 focus:ring-offset-0 disabled:opacity-40 [&>span]:truncate';
 
 export function ConfigStrip({ agents, providers, config, onChange, compact }: ConfigStripProps) {
   const [models, setModels] = useState<AIModel[]>([]);
@@ -136,7 +145,7 @@ export function ConfigStrip({ agents, providers, config, onChange, compact }: Co
       disabled={!config.provider}
     >
       <SelectTrigger
-        className={cn(flushTriggerClass, 'font-mono text-[12.5px]')}
+        className={cn(flushTriggerClass, 'font-mono text-micro')}
         icon={<ChevronDown className="h-3.5 w-3.5 text-steel" strokeWidth={1.8} />}
       >
         <SelectValue placeholder={config.provider ? 'Select model' : 'Pick a provider first'} />
@@ -152,7 +161,7 @@ export function ConfigStrip({ agents, providers, config, onChange, compact }: Co
   );
 
   const generationControl = (
-    <div className="flex items-center gap-1.5 font-mono text-[12.5px] text-ink">
+    <div className="flex items-center gap-1.5 font-mono text-micro text-ink">
       <input
         value={config.temperature}
         onChange={(e) => update({ temperature: e.target.value })}
@@ -176,32 +185,32 @@ export function ConfigStrip({ agents, providers, config, onChange, compact }: Co
   if (compact) {
     return (
       <div className="grid grid-cols-2 rounded border border-line bg-panel [&>div]:px-3.5 [&>div]:py-2.5">
-        <Cell label="Provider" className="border-b border-r border-line">
+        <ConfigStripCell label="Provider" className="border-b border-r border-line">
           {providerControl}
-        </Cell>
-        <Cell label="Model" className="border-b border-line">
+        </ConfigStripCell>
+        <ConfigStripCell label="Model" className="border-b border-line">
           {modelControl}
-        </Cell>
-        <Cell label="Agent" className="border-r border-line">
+        </ConfigStripCell>
+        <ConfigStripCell label="Agent" className="border-r border-line">
           {agentControl}
-        </Cell>
-        <Cell label="Temp · max tok">{generationControl}</Cell>
+        </ConfigStripCell>
+        <ConfigStripCell label="Temp · max tok">{generationControl}</ConfigStripCell>
       </div>
     );
   }
 
   return (
     <div className="grid grid-cols-4 rounded border border-line bg-panel max-lg:grid-cols-2">
-      <Cell label="Agent" className="border-r border-line max-lg:border-b">
+      <ConfigStripCell label="Agent" className="border-r border-line max-lg:border-b">
         {agentControl}
-      </Cell>
-      <Cell label="Provider" className="border-r border-line max-lg:border-b max-lg:border-r-0">
+      </ConfigStripCell>
+      <ConfigStripCell label="Provider" className="border-r border-line max-lg:border-b max-lg:border-r-0">
         {providerControl}
-      </Cell>
-      <Cell label="Model" className="border-r border-line">
+      </ConfigStripCell>
+      <ConfigStripCell label="Model" className="border-r border-line">
         {modelControl}
-      </Cell>
-      <Cell label="Temp · max tok">{generationControl}</Cell>
+      </ConfigStripCell>
+      <ConfigStripCell label="Temp · max tok">{generationControl}</ConfigStripCell>
     </div>
   );
 }

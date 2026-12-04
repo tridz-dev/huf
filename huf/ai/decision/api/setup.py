@@ -9,14 +9,14 @@ import frappe
 from frappe import _
 
 from huf.ai.decision.api.common import require_capability
+from huf.ai.decision.api.setup_helpers import ensure_decision_ai_model, ensure_decision_deployment
 from huf.ai.decision.ops.deployment_loader import load_chain, invalidate_deployment_chain_cache
-from huf.ai.decision.policy import DecisionPolicy
+from huf.ai.decision.policy import validate_policy_data
 from huf.ai.decision.runtime import DecisionRuntime
 from huf.ai.decision.service import is_runtime_enabled
 from huf.ai.decision.types import (
 	DecisionRequest,
 	DecisionStatus,
-	QuestionKind,
 )
 
 
@@ -116,8 +116,6 @@ def setup_deployment(
 		_seed_classes,
 		_seed_families,
 		_seed_model,
-		_seed_ai_model,
-		_seed_deployment,
 	)
 
 	require_capability("decision.admin")
@@ -144,11 +142,10 @@ def setup_deployment(
 	family_names = _seed_families(class_names)
 	decision_model_name = _seed_model(family_names)
 
-	# Idempotently create/reuse the AI Model row
-	ai_model_name = _seed_ai_model(provider)
-
-	# Idempotently create the Deployment row
-	deployment_name = _seed_deployment(decision_model_name, ai_model_name, provider)
+	# Idempotently create/reuse the AI Model row and Deployment for the catalog entry the
+	# caller actually picked (the seed patch's helpers are hardwired to the default stack).
+	ai_model_name = ensure_decision_ai_model(entry, provider)
+	deployment_name = ensure_decision_deployment(entry, decision_model_name, ai_model_name, provider)
 
 	# Run a test probe on the deployment (only when the runtime is On: the probe is a network call)
 	if is_runtime_enabled():
@@ -214,6 +211,7 @@ def test_deployment(deployment: str) -> dict:
 			decision_model=decision_model,
 			pinned_deployment=deployment,
 			deadline=time.monotonic() + 5.0,  # 5s timeout for the probe
+			bypass_health_filter=True,  # this call IS the health check; a past failure must not block re-testing
 		)
 
 		if not chain.candidates:
@@ -223,30 +221,34 @@ def test_deployment(deployment: str) -> dict:
 			latency_ms = (time.monotonic() - started) * 1000
 		else:
 			# Build a minimal judge question for probing
-			probe_policy = DecisionPolicy(
-				policy_id="__probe__",
-				questions=[
-					{
-						"id": "probe",
-						"kind": QuestionKind.JUDGE,
-						"instructions": "This is a probe question. Return true.",
-						"positive_criteria": "Always true.",
-						"negative_criteria": "Never applies.",
-					}
-				],
-				default_model=None,
-				store_state=False,
+			probe_policy = validate_policy_data(
+				{
+					"policy_id": "__probe__",
+					"questions": [
+						{
+							"id": "probe",
+							"kind": "judge",
+							"instructions": "This is a probe question. Return true.",
+							"positive_criteria": "Always true.",
+							"negative_criteria": "Never applies.",
+						}
+					],
+					"store_state": False,
+					# A policy must bind at least one piece of provider-visible state; the
+					# probe question doesn't need any, so bind a fixed placeholder.
+					"state_bindings": [{"name": "probe_context", "path": "probe"}],
+				}
 			)
 
 			request = DecisionRequest(
 				policy=probe_policy,
 				identity=chain.requested_identity,
 				surface="admin_test",
-				state=None,
+				state={"probe": "connection test"},
 				candidates=(),
 				candidate_source=None,
 				candidate_resolver_id=None,
-				modalities=None,
+				# modalities left at its dataclass default; None crashes prepare_state.
 			)
 
 			# Run through the runtime
