@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
-import { useChatSocket, type ToolCallEvent } from '@/hooks/useChatSocket';
+import { useChatSocket, type ApprovalEvent, type ToolCallEvent } from '@/hooks/useChatSocket';
 import { liveToolResult, mergeToolResults } from './hubLive';
 import type { HubMessage } from './hubTurn';
 
@@ -11,6 +11,7 @@ export function useHubLiveToolResults(
   conversationId: string | undefined,
   streamingKey: MutableRefObject<string | null>,
   setMessages: Dispatch<SetStateAction<HubMessage[]>>,
+  onApproval?: (event: ApprovalEvent) => void,
 ) {
   const [liveConversationId, setLiveConversationId] = useState<string | null>(null);
   const byCall = useRef(new Map<string, string>());
@@ -24,7 +25,7 @@ export function useHubLiveToolResults(
     setMessages((prev) => prev.map((m) => (m._key === key ? { ...m, toolResults: mergeToolResults(m.toolResults, results) } : m)));
   }, [streamingKey, setMessages]);
 
-  useChatSocket({ conversationId: liveConversationId ?? conversationId ?? null, onToolUpdate });
+  useChatSocket({ conversationId: conversationId ?? liveConversationId ?? null, onToolUpdate, onApproval });
 
   return {
     /** Call when a turn starts: forget the previous turn's results. */

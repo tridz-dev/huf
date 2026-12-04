@@ -13,8 +13,13 @@ import type { ToolConfirmation } from '@/services/toolConfirmation/toolConfirmat
 import { renderToolResultCard } from '@/components/chat/flow-builder-cards';
 import { collectResolutions, isConfirmationResult } from '@/components/chat/confirmation/confirmationResult';
 import type { HubMessage } from './hubTurn';
+import { dedupeCardResults } from './hubCardResults';
 
 type Message = HubMessage;
+
+/** A saved row holding only a recorded approval outcome: it feeds the card's state and has nothing to show. */
+const isOutcomeOnly = (m: Message): boolean =>
+  m.role === 'assistant' && !m.content && !!m.toolResults?.length && m.toolResults.every((r) => isConfirmationResult(r));
 
 interface HubConversationViewProps {
   messages: Message[];
@@ -31,7 +36,7 @@ interface HubConversationViewProps {
   remediation?: HubRemediation[];
   confirmations?: Record<string, ToolConfirmation>;
   onConfirmationUpdated?: (c: ToolConfirmation) => void;
-  onConfirmationDecided?: () => void;
+  onConfirmationDecided?: (c: ToolConfirmation) => void;
 }
 
 export function HubConversationView({
@@ -94,7 +99,7 @@ export function HubConversationView({
       {/* Messages */}
       <div ref={scrollRef} onClick={handleMessageAreaClick} className="flex-1 min-h-0 overflow-y-auto px-4 py-6">
         <div className="max-w-3xl w-full mx-auto space-y-4">
-          {messages.map((msg, i) => (
+          {messages.map((msg, i) => isOutcomeOnly(msg) ? null : (
             <motion.div
               key={msg._key ?? i}
               initial={{ opacity: 0, y: 8 }}
@@ -153,7 +158,7 @@ export function HubConversationView({
                               messageId={msg._key ?? `hub-msg-${i}`}
                             />
                           )}
-                          {(msg.toolResults ?? []).filter((raw) => !isConfirmationResult(raw)).map((raw, ti) => {
+                          {dedupeCardResults(msg.toolResults ?? []).filter((raw) => !isConfirmationResult(raw)).map((raw, ti) => {
                             const card = renderToolResultCard(raw, {
                               confirmationOverrides: confirmations,
                               resolutions,
