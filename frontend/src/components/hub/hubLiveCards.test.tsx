@@ -135,3 +135,15 @@ describe('watchApprovalOutcome (fallback when the socket event is missed)', () =
 		expect(await watchApprovalOutcome({ id: 'ATC-1', tries: 2, sleep: async () => {}, isSettled: () => false, fetchContents: async () => [] })).toBeNull();
 	});
 });
+
+describe('saved outcome rows', () => {
+	it('an assistant row holding only a recorded approval outcome shows no empty bubble', () => {
+		const outcome = JSON.stringify({ type: 'confirmation_result', id: 'ATC-1', state: 'executed', result: {} });
+		render(
+			<MemoryRouter>
+				<HubConversationView messages={[{ role: 'assistant', content: '', _key: 'a', toolResults: [outcome] }]} inputValue="" setInputValue={() => {}} onSend={() => {}} showSlashMenu={false} slashQuery="" onSlashSelect={() => {}} onNewChat={() => {}} />
+			</MemoryRouter>,
+		);
+		expect(screen.queryByText('Hub Orchestrator')).toBeNull();
+	});
+});

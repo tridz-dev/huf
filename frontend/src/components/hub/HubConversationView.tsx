@@ -17,6 +17,10 @@ import { dedupeCardResults } from './hubCardResults';
 
 type Message = HubMessage;
 
+/** A saved row holding only a recorded approval outcome: it feeds the card's state and has nothing to show. */
+const isOutcomeOnly = (m: Message): boolean =>
+  m.role === 'assistant' && !m.content && !!m.toolResults?.length && m.toolResults.every((r) => isConfirmationResult(r));
+
 interface HubConversationViewProps {
   messages: Message[];
   inputValue: string;
@@ -95,7 +99,7 @@ export function HubConversationView({
       {/* Messages */}
       <div ref={scrollRef} onClick={handleMessageAreaClick} className="flex-1 min-h-0 overflow-y-auto px-4 py-6">
         <div className="max-w-3xl w-full mx-auto space-y-4">
-          {messages.map((msg, i) => (
+          {messages.map((msg, i) => isOutcomeOnly(msg) ? null : (
             <motion.div
               key={msg._key ?? i}
               initial={{ opacity: 0, y: 8 }}
