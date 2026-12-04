@@ -23,8 +23,8 @@ export function RuntimeDisabledBanner() {
         setIsDisabled(!doc?.decision_runtime_enabled);
       })
       // Only system managers can read Agent Settings; for everyone else the state is unknown,
-      // so show the notice quietly instead of an error.
-      .catch(() => setIsDisabled(true));
+      // so show nothing rather than claim the runtime is off. A run still reports a disabled runtime.
+      .catch(() => setIsDisabled(false));
   }, []);
 
   // Don't render if runtime is enabled or loading

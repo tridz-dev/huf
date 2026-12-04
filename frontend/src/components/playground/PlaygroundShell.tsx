@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
 import { WorkSurfaceFrame, type WorkSurfaceTab } from '@/layouts/WorkSurfaceFrame';
+import { usePermissions } from '@/contexts/PermissionsContext';
 import type { PlaygroundMode } from './types';
 
 interface PlaygroundShellProps {
@@ -39,6 +40,8 @@ export function PlaygroundShell({
   onSaveTemplate,
   children,
 }: PlaygroundShellProps) {
+  const { hasCapability } = usePermissions();
+  const visibleTabs = hasCapability('decision.run') ? tabs : tabs.filter((t) => t.value !== 'decision');
   const actions = (
     <>
       <DropdownMenu>
@@ -61,7 +64,7 @@ export function PlaygroundShell({
       </DropdownMenu>
 
       <Button type="button" onClick={onRun} disabled={running} className="gap-2">
-        {running ? 'Running' : mode === 'compare' ? 'Run both' : mode === 'decision' ? 'Run' : 'Run'}
+        {running ? 'Running' : mode === 'compare' ? 'Run both' : 'Run'}
         {running ? (
           <Loader2 className="h-3 w-3 animate-spin" />
         ) : (
@@ -78,7 +81,7 @@ export function PlaygroundShell({
       tabs={{
         value: mode,
         onValueChange: (value) => onModeChange(value as PlaygroundMode),
-        items: tabs,
+        items: visibleTabs,
       }}
     >
       {children}
