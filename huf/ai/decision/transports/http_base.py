@@ -42,6 +42,7 @@ ALLOWED_CONFIG_KEYS = frozenset(
 	{"auth_header", "auth_scheme", "headers", "model_field", "require_key", "max_retries", "litellm_model"}
 )
 _HEADER_NAME = re.compile(r"^[A-Za-z0-9-]+$")
+_LOCAL_PLACEHOLDER_KEY = "not-needed"
 _SECRET_NAME = re.compile(r"(?i)key|secret|token|password|authorization")
 
 
@@ -144,6 +145,9 @@ def resolve_settings(
 
 	api_key = provider_doc.get_password("api_key", raise_exception=False)
 	needs_key = config.get("require_key", require_key)
+	if is_local and api_key == _LOCAL_PLACEHOLDER_KEY:
+		# AI Provider stores a stand-in for keyless local endpoints; it is not a credential, so send none.
+		api_key, needs_key = None, False
 	if not needs_key and not is_local:
 		raise TransportConfigError("require_key=false is only allowed for local LLM providers")
 	if needs_key and not api_key:

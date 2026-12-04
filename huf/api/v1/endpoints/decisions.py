@@ -42,7 +42,12 @@ from huf.api.v1.decision_request import (  # noqa: F401  (re-exported)
 	request_body,
 )
 from huf.api.v1.errors import AuthorizationError, NotFoundError
-from huf.api.v1.responses import normalize_limit, paginated_response
+from huf.api.v1.responses import (
+	IDEMPOTENT_REPLAYED_HEADER,
+	add_response_header,
+	normalize_limit,
+	paginated_response,
+)
 
 IDEMPOTENCY_TTL_SECONDS = 24 * 60 * 60
 DEFAULT_RATE_LIMIT_PER_MIN = 60
@@ -218,6 +223,10 @@ def _credential_scope(context: RequestContext) -> str:
 def _with_idempotency(context: RequestContext, key: str, body: dict, fn) -> dict:
 	"""Serialize per (user, credential, key) across hosts; replay for 24h, 409 on a different body.
 
+	The key's namespace is (user, credential): another credential of the same user reusing the
+	key is a fresh, independent request (never a replay, never a 409). A replay returns the same
+	body as the live response plus the ``Idempotent-Replayed: true`` header.
+
 	The Redis-backed lock serializes concurrent requests on every host. The cache entry holds
 	the full response; once it is gone the Decision Call row (stamped with the key, the API key
 	and the body hash) is the source of truth, and it is checked against the body hash too.
@@ -236,18 +245,14 @@ def _with_idempotency(context: RequestContext, key: str, body: dict, fn) -> dict
 		if stored:
 			if stored["hash"] != body_hash:
 				raise IdempotencyConflictError()
-			return {**stored["response"], "idempotent_replay": True}
+			add_response_header(IDEMPOTENT_REPLAYED_HEADER, "true")
+			return stored["response"]
 		prior = run_api.find_call_for_key(context.user, key, scope or None)
 		if prior:
 			if prior.get("request_hash") != body_hash:
 				raise IdempotencyConflictError()
-			return {
-				"status": prior["status"],
-				"decision_call": prior["name"],
-				"fallback_action": None,
-				"response": None,
-				"idempotent_replay": True,
-			}
+			add_response_header(IDEMPOTENT_REPLAYED_HEADER, "true")
+			return run_api.rebuild_response(prior["name"])
 		result = fn()
 		call = result.get("decision_call")
 		if call:
