@@ -214,6 +214,16 @@ class TestFailureModesDefaultFailClosed(unittest.TestCase):
 		self.assertEqual(result.status, "error")
 		log_error.assert_called_once()
 
+	def test_first_error_is_logged_when_the_monotonic_clock_is_young(self):
+		"""A freshly booted host has a small monotonic clock; the first failure must still log."""
+		guardrails._last_logged_at.clear()
+		with patch("huf.ai.decision.guardrails.time.monotonic", return_value=120.0), patch(
+			"huf.ai.decision.guardrails.resolve_agent_decision_binding",
+			side_effect=RuntimeError("bad agent doc"),
+		), patch.object(guardrails.frappe, "log_error", create=True) as log_error:
+			check_input_guardrail(object(), "hello", make_origin())
+		log_error.assert_called_once()
+
 
 class TestSurfacesAndMessages(unittest.TestCase):
 	def test_output_guardrail_uses_its_own_surface_and_message(self):
