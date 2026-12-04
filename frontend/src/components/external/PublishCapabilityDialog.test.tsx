@@ -82,4 +82,18 @@ describe('PublishCapabilityDialog', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/Only a Huf Admin/);
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
   });
+
+  it('keeps the footer outside the scrolling body so it stays visible', () => {
+    render(<PublishCapabilityDialog open onOpenChange={() => {}} onPublished={() => {}} />);
+    const dialog = screen.getByTestId('publish-dialog');
+    const body = screen.getByTestId('publish-dialog-body');
+    const footer = screen.getByTestId('publish-dialog-footer');
+    expect(dialog.className).toContain('flex-col');
+    expect(dialog.className).toContain('overflow-hidden');
+    expect(body.className).toContain('overflow-y-auto');
+    expect(body.className).toContain('min-h-0');
+    expect(footer.className).toContain('shrink-0');
+    expect(body.contains(footer)).toBe(false);
+    expect(dialog.contains(footer)).toBe(true);
+  });
 });

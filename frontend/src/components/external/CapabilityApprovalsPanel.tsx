@@ -5,9 +5,10 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ResourceBoundary } from '@/components/ui/resource-state';
 import { useResource } from '@/hooks/useResource';
+import { useVisiblePolling } from './useVisiblePolling';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import { confirmationErrorMessage, getConfirmationErrorCode } from '@/services/toolConfirmation/toolConfirmationApi';
-import { decideCapabilityRequest, listCapabilityRequests, type CapabilityRequest } from '@/services/external/capabilityApi';
+import { decideCapabilityRequest, invalidateCapabilityData, listCapabilityRequests, type CapabilityRequest } from '@/services/external/capabilityApi';
 import { formatTimeAgo } from '@/utils/time';
 
 /** Requests from MCP clients that wait for the requesting user. Nothing is ever approved automatically. */
@@ -15,8 +16,9 @@ export function CapabilityApprovalsPanel() {
   const resource = useResource(
     ['mcp-capabilities', 'pending'],
     async () => (await listCapabilityRequests({ state: 'pending', limit: 50 })).requests,
-    { staleWhileRevalidate: false },
+    { staleWhileRevalidate: false, ttlMs: 0 },
   );
+  useVisiblePolling(() => resource.refetch());
   const [busy, setBusy] = useState<string | null>(null);
 
   const decide = async (req: CapabilityRequest, approve: boolean) => {
@@ -28,6 +30,7 @@ export function CapabilityApprovalsPanel() {
       toast.error(getConfirmationErrorCode(e) ? confirmationErrorMessage(e) : getFrappeErrorMessage(e));
     } finally {
       setBusy(null);
+      invalidateCapabilityData();
       await resource.refetch().catch(() => undefined);
     }
   };

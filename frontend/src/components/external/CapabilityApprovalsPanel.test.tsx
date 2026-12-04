@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const api = vi.hoisted(() => ({ listCapabilityRequests: vi.fn(), decideCapabilityRequest: vi.fn() }));
@@ -76,5 +76,30 @@ describe('CapabilityAuditPanel', () => {
     api.listCapabilityRequests.mockResolvedValue({ requests: [], scope: 'own' });
     render(<CapabilityAuditPanel scope="own" />);
     expect(await screen.findByText('No approval requests yet')).toBeInTheDocument();
+  });
+
+  it('refetches the list after a decision', async () => {
+    render(<CapabilityApprovalsPanel />);
+    await screen.findByTestId('approval-ATC-1');
+    api.listCapabilityRequests.mockResolvedValue({ requests: [], scope: 'own' });
+    await userEvent.click(screen.getByRole('button', { name: /Approve/ }));
+    expect(await screen.findByText('No requests waiting')).toBeInTheDocument();
+  });
+
+  it('polls every 10s and stops after unmount', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { unmount } = render(<CapabilityApprovalsPanel />);
+      await screen.findByTestId('approval-ATC-1');
+      const base = api.listCapabilityRequests.mock.calls.length;
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_100); });
+      expect(api.listCapabilityRequests.mock.calls.length).toBeGreaterThan(base);
+      unmount();
+      const after = api.listCapabilityRequests.mock.calls.length;
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      expect(api.listCapabilityRequests.mock.calls.length).toBe(after);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
