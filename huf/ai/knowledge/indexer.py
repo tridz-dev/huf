@@ -29,7 +29,7 @@ def _build_backend_config(source) -> dict:
 		"chunk_overlap": source.chunk_overlap,
 	}
 
-	if source.knowledge_type in ("sqlite_vec", "sqlite_hybrid", "chroma", "pgvector", "redis", "zvec", "weaviate", "faiss", "pinecone", "qdrant", "elasticsearch", "opensearch"):
+	if source.knowledge_type in ("sqlite_vec", "sqlite_hybrid", "chroma", "pgvector", "redis", "zvec", "weaviate", "faiss", "pinecone", "qdrant", "couchbase", "elasticsearch", "opensearch"):
 
 		config["embedding_model"] = source.embedding_model
 		config["vector_dimension"] = source.vector_dimension

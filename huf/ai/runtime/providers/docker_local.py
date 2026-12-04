@@ -11,8 +11,12 @@ Site config:
   ``huf_docker_default_image``      default image (must be allowlisted).
   ``huf_docker_runtimes``           permitted runtimes, default ["runc", "runsc"].
 
+  ``huf_docker_untrusted_runtime``  e.g. "runsc": every Untrusted run must use it and
+                                    fails closed (with an audit event) when the host
+                                    does not have it. See ``runtime_policy``.
+
 Limitation: on plain runc the kernel is shared with the host; Untrusted tier is
-only as strong as runc until the optional ``runsc`` (gVisor) runtime is used.
+only as strong as runc unless ``huf_docker_untrusted_runtime`` (gVisor) is set.
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ import re
 import subprocess
 import time
 
+from huf.ai.runtime.providers import runtime_policy as rp
 from huf.ai.runtime.providers.base import (
 	Capabilities,
 	ProviderError,
@@ -54,6 +59,12 @@ def _conf(key: str, default=None):
 	except Exception:  # noqa: BLE001 - no site context (pure unit use)
 		return default
 	return default if value is None else value
+
+
+def reject_docker_args(args: list[str]) -> str | None:
+	from huf.ai.runtime.isolation import reject_docker_args as _reject
+
+	return _reject(args)
 
 
 def provider_enabled() -> bool:
@@ -95,12 +106,14 @@ def build_argv(
 	command: tuple = DEFAULT_COMMAND,
 	docker_bin: str = "docker",
 	workspace: dict | None = None,
+	allowed_runtimes: tuple = ALLOWED_RUNTIMES,
+	cpus: int = 1,
 ) -> list[str]:
 	"""Pure, deterministic argv builder. ``image``/``run_id`` must be pre-validated."""
 	validate_run_id(run_id)
 	if not _IMAGE_RE.fullmatch(image or ""):
 		raise ProviderError("Invalid image reference.")
-	if runtime not in (None, *ALLOWED_RUNTIMES):
+	if runtime not in (None, *allowed_runtimes):
 		raise ProviderError(f"Runtime not allowed: {runtime!r}")
 	limits = limits or {}
 	mem = _pos_int(limits.get("max_memory_mb"), DEFAULT_MEMORY_MB)
@@ -127,7 +140,7 @@ def build_argv(
 		"--memory-swap",
 		f"{mem}m",
 		"--cpus",
-		"1",
+		str(_pos_int(cpus, 1, 8)),
 		"--user",
 		"65534:65534",
 		"--tmpfs",
@@ -149,6 +162,9 @@ def build_argv(
 	if runtime:
 		argv += ["--runtime", runtime]
 	argv += [image, *command]
+	reason = reject_docker_args(argv[2:])
+	if reason:  # defence in depth: the fixed flags must never trip the shared host-privilege policy
+		raise ProviderError(f"Sandbox argv rejected: {reason}.")
 	return argv
 
 
@@ -161,6 +177,15 @@ def _docker(args: list[str], timeout: int = 15, docker_bin: str = "docker"):
 		raise ProviderUnavailable("docker binary not found") from exc
 	except subprocess.TimeoutExpired as exc:
 		raise ProviderUnavailable("docker daemon timed out") from exc
+
+
+def effective_runtime_for(request: SandboxRequest, provider: str) -> str | None:
+	"""Apply the Untrusted-runtime policy; audit and raise when a run asks for less."""
+	try:
+		required = rp.required_untrusted_runtime(_conf("huf_docker_untrusted_runtime"))
+		return rp.effective_runtime(request.isolation_tier, request.runtime, required)
+	except ProviderError as exc:
+		rp.refuse("runtime_policy_violation", str(exc), provider=provider, run_id=request.run_id)
 
 
 class DockerLocalProvider(SandboxProvider):
@@ -184,7 +209,13 @@ class DockerLocalProvider(SandboxProvider):
 			raise ProviderError("docker_local provider is disabled (huf_docker_provider_enabled=0).")
 		installed = self._installed_runtimes()
 		if runtime and runtime not in installed:
-			raise ProviderError(f"Docker runtime {runtime!r} is not available on this host.")
+			rp.refuse(
+				"runtime_unavailable",
+				f"Docker runtime {runtime!r} is not available on this host.",
+				provider=self.name,
+				runtime=runtime,
+				installed=installed,
+			)
 
 	def _prepare_volume(self, workspace: dict, image: str) -> None:
 		"""Create the named volume and hand it to the sandbox uid (volumes start root-owned)."""
@@ -208,11 +239,10 @@ class DockerLocalProvider(SandboxProvider):
 			raise ProviderError("Could not prepare workspace volume.")
 
 	def run(self, request: SandboxRequest):
-		from huf.ai.tools.execution_sandbox import ExecutionResult
-
 		if request.needs_broker:
 			raise ProviderError("docker_local cannot broker Frappe capabilities; profile must have none.")
-		self.prepare(request.runtime)
+		runtime = effective_runtime_for(request, self.name)
+		self.prepare(runtime)
 		allowlist = _conf("huf_docker_image_allowlist", []) or []
 		image = validate_image(request.image, allowlist, _conf("huf_docker_default_image", DEFAULT_IMAGE))
 		if request.workspace:
@@ -221,12 +251,16 @@ class DockerLocalProvider(SandboxProvider):
 			request.run_id,
 			image,
 			request.limits,
-			request.runtime,
+			runtime,
 			self.command,
 			self.docker_bin,
 			workspace=request.workspace,
 		)
-		limits = request.limits or {}
+		return self._execute(argv, request, request.limits or {})
+
+	def _execute(self, argv: list[str], request: SandboxRequest, limits: dict):
+		from huf.ai.tools.execution_sandbox import ExecutionResult
+
 		wall = _pos_int(limits.get("max_wall_time_s"), DEFAULT_WALL_S)
 		max_out = _pos_int(limits.get("max_output_bytes"), DEFAULT_MAX_OUTPUT)
 		start = time.monotonic()

@@ -13,6 +13,7 @@ from unittest.mock import patch
 import frappe
 
 from huf.ai.runtime import dispatcher as dp
+from huf.testing.factories import ensure_non_decision_ai_model
 from huf.ai.runtime import runners as rn
 
 CALLS: list = []
@@ -233,11 +234,7 @@ class TestRunnerProtocolIntegration(unittest.TestCase):
 			.insert(ignore_permissions=True)
 			.name
 		)
-		model = frappe.db.get_value("AI Model", {}) or (
-			frappe.get_doc({"doctype": "AI Model", "model_name": "t8-model", "provider": provider})
-			.insert(ignore_permissions=True)
-			.name
-		)
+		model = ensure_non_decision_ai_model(provider)
 		doc = frappe.get_doc(
 			{
 				"doctype": "Agent",

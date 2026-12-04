@@ -10,14 +10,16 @@ dynamic = ["version"]
 dependencies = [
     # "frappe~=15.0.0" # Installed and managed by bench.
     "openai-agents",
-    # Upper-bounded below 1.83.8: from ~1.83.8 onward litellm's own PyPI
-    # metadata restricts installs to Python <3.14, and 1.90+ builds a Rust
-    # extension (litellm-rust) whose PyO3 build caps at Python 3.13 — both
-    # break under frappe v16's Python 3.14 requirement. Revisit this ceiling
-    # once litellm ships a Python 3.14-compatible release.
+    # Ceiling <1.113: the range must include Frappe v16's exact pin
+    # (litellm==1.103.2, in frappe's pyproject and frappe-flow). The older
+    # Python 3.14 rationale is stale: 1.103.2 requires Python >=3.10,<3.15,
+    # 1.112.0 requires <3.16, and it ships prebuilt cp310-abi3 wheels
+    # (verified on Linux x86_64). Raise the ceiling
+    # when Frappe raises its pin. 1.82.7 and 1.82.8 are excluded as
+    # compromised PyPI releases.
     # Lower-bound 1.74.7 ensures Moonshot AI and other newer providers are
     # available in the bundled LiteLLM provider registry.
-    "litellm>=1.74.7,!=1.82.7,!=1.82.8,<1.83.8",
+    "litellm>=1.74.7,!=1.82.7,!=1.82.8,<1.113",
     "llama-index-core>=0.10.0",
     "sqlite-vec",
     "boto3",
@@ -75,6 +77,12 @@ dependencies = [
 search-engines = [
     "elasticsearch>=8.13,<9",
     "opensearch-py>=2.4,<4",
+]
+# Couchbase vector backend (huf/ai/knowledge/backends/couchbase_backend). Imported lazily; the backend
+# raises an install hint when the packages are missing.
+couchbase = [
+    "couchbase>=4.2,<5",
+    "llama-index-vector-stores-couchbase>=0.5",
 ]
 # Realtime voice sidecar (huf/ai/voice/sidecar/app.py). Deliberately optional:
 # the sidecar is a standalone ASGI process an operator opts into running, not

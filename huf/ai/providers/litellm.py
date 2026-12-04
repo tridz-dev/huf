@@ -41,6 +41,7 @@ from huf.ai.providers.unavailable import (  # noqa: F401
     _sanitize_provider_error_message,
 )
 from huf.ai.run_budget import RunBudgetExceeded, get_current_budget
+from huf.huf.doctype.ai_model.ai_model import reject_decision_only_model
 from huf.ai.providers.round_span import record_round_span as _record_round_span
 from huf.ai.providers.tool_context_cap import cap_for_tool
 from huf.ai.tools.serializer import serialize_tools
@@ -1675,6 +1676,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                 except Exception:
                     pass
 
+            reject_decision_only_model(ai_model_doc, model, "litellm.run")
             r_policy = ReasoningPolicy.from_dict(reasoning_policy_data)
             r_caps = detect_model_capabilities(normalized_model, provider, ai_model_doc=ai_model_doc)
             r_res = resolve_reasoning(r_policy, r_caps, provider=provider, model_name=normalized_model)
@@ -2518,6 +2520,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
             except Exception:
                 pass
 
+        reject_decision_only_model(ai_model_doc, model, "litellm.run_stream")
         r_policy = ReasoningPolicy.from_dict(reasoning_policy_data)
         r_caps = detect_model_capabilities(normalized_model, provider, ai_model_doc=ai_model_doc)
         r_res = resolve_reasoning(r_policy, r_caps, provider=provider, model_name=normalized_model)

@@ -131,7 +131,8 @@ export function HubAskUser({ payload, onSubmit }: HubAskUserProps) {
         prev.includes(label) ? prev.filter(l => l !== label) : [...prev, label]
       );
     } else {
-      setSelected(prev => (prev.includes(label) ? [] : [label]));
+      // Radio behavior: choosing the same option again keeps it chosen, so a double click never leaves Submit disabled.
+      setSelected([label]);
     }
   };
 

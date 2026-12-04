@@ -215,6 +215,8 @@ export interface SendMessageOptions {
   /** A tool was announced (it runs next); `onToolsSettled` fires when the model moves on or completes. */
   onToolCall?: (call: NonNullable<StreamChunk['tool_call']>) => void;
   onToolsSettled?: () => void;
+  /** The run exists on the server (first stream frame): its id and conversation id are known. */
+  onRunStarted?: (info: { runId?: string; conversationId?: string }) => void;
   skipUserMessage?: boolean;
   files?: StreamAgentFile[];
   /** User-triggered cancellation signal for the streaming path (SSE only). */
@@ -237,7 +239,7 @@ export async function sendMessage(
   },
   options: SendMessageOptions
 ): Promise<ChatResult> {
-  const { useStreaming, onDelta, onReasoningDelta, onToolCall, onToolsSettled, skipUserMessage, files, signal } = options;
+  const { useStreaming, onDelta, onReasoningDelta, onToolCall, onToolsSettled, onRunStarted, skipUserMessage, files, signal } = options;
   const streamSkip = params.skipUserMessage ?? skipUserMessage;
   const streamFiles = params.files ?? files;
 
@@ -267,6 +269,7 @@ export async function sendMessage(
         if (chunk.type === 'run_started') {
           runId = chunk.agent_run_id ?? null;
           setStreamRunId(runId);
+          onRunStarted?.({ runId: runId ?? undefined, conversationId: chunk.conversation_id });
           continue;
         }
         if (chunk.type === 'tool_call' && chunk.tool_call) onToolCall?.(chunk.tool_call);

@@ -63,7 +63,7 @@ class RunProvider:
                     "LiteLLM package is required but not installed.\n\n"
                     "To install:\n"
                     "1. Run: bench setup requirements\n"
-                    "2. Or manually: pip install litellm>=1.0.0\n"
+                    "2. Or manually: pip install 'litellm>=1.74.7,!=1.82.7,!=1.82.8,<1.113'\n"
                     "3. Then restart your site: bench restart\n\n"
                     "The litellm package is listed in pyproject.toml dependencies, "
                     "so running 'bench setup requirements' should install it automatically."
@@ -145,7 +145,7 @@ class RunProvider:
                 "LiteLLM package is required for streaming but not installed.\n\n"
                 "To install:\n"
                 "1. Run: bench setup requirements\n"
-                "2. Or manually: pip install litellm>=1.0.0\n"
+                "2. Or manually: pip install 'litellm>=1.74.7,!=1.82.7,!=1.82.8,<1.113'\n"
                 "3. Then restart your site: bench restart"
             )
             frappe.log_error(

@@ -9,6 +9,7 @@ import { useInfiniteScroll } from '@/hooks/useInfiniteScroll';
 import { useMeetingsOverviewSocket } from '@/hooks/useMeetingsOverviewSocket';
 import { MeetingCard } from '@/components/meetings/MeetingCard';
 import { MeetingStatusSummary } from '@/components/meetings/MeetingStatusSummary';
+import { Button } from '@/components/ui/button';
 import { listMeetings } from '@/services/meetingApi';
 import { useMeetingStart } from '@/components/meetings/MeetingStartProvider';
 import type { MeetingListItem, MeetingStatus } from '@/types/meeting.types';
@@ -17,7 +18,7 @@ const STATUS_FILTER_OPTIONS: Array<{ label: string; value: string }> = [
   { label: 'All statuses', value: 'all' },
   { label: 'Recording', value: 'Recording' },
   { label: 'Paused', value: 'Paused' },
-  { label: 'Processing', value: 'Stopped' },
+  { label: 'Processing', value: 'Processing' },
   { label: 'Completed', value: 'Completed' },
   { label: 'Failed', value: 'Failed' },
 ];
@@ -64,6 +65,8 @@ export default function MeetingsPage() {
     autoLoad: true,
   });
 
+  const canRetryAppend = !!error && hasMore && !initialLoading;
+
   useEffect(() => {
     if (error) {
       toast.error('Failed to load meetings', {
@@ -96,6 +99,11 @@ export default function MeetingsPage() {
         <div className="text-center py-12">
           <p className="text-destructive mb-4">Failed to load meetings</p>
           <p className="text-sm text-steel mb-4">{error.message || 'An error occurred while fetching meetings.'}</p>
+          {canRetryAppend && (
+            <Button variant="outline" onClick={() => void loadMore()} disabled={loadingMore}>
+              {loadingMore ? 'Loading...' : 'Retry'}
+            </Button>
+          )}
         </div>
       )}
       <MeetingStatusSummary
@@ -151,12 +159,14 @@ export default function MeetingsPage() {
         }}
         keyExtractor={(meeting) => meeting.name}
       />
-      <LoadMoreButton
-        hasMore={hasMore}
-        loading={loadingMore}
-        onLoadMore={loadMore}
-        disabled={!!search || initialLoading}
-      />
+      {!canRetryAppend && (
+        <LoadMoreButton
+          hasMore={hasMore}
+          loading={loadingMore}
+          onLoadMore={loadMore}
+          disabled={!!search || initialLoading}
+        />
+      )}
       {!hasMore && meetings.length > 0 && (
         <div className="text-center py-4 text-sm font-body text-steel">
           {total !== undefined ? `Showing all ${total} meetings` : 'No more meetings to load'}

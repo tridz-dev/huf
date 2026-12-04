@@ -1,4 +1,5 @@
 import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
+import { decisionDeploymentActions, isDecisionOnly, modalityFilter, parseModalityBadges } from '@/utils/modelModality';
 import { Cpu, Settings, Loader2, DollarSign, Trash2 } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import {
@@ -85,11 +86,6 @@ const emptyFormData: ModelFormData = {
   disable_document_artifacts: false,
 };
 
-function parseModalityBadges(modalities?: string): string[] {
-  if (!modalities?.trim()) return ['Text'];
-  return modalities.split(',').map((m) => m.trim()).filter(Boolean);
-}
-
 function formatPricingSummary(model: AIModel): string | null {
   if (model.use_custom_pricing !== 1) return null;
   const input = model.input_cost_per_1m_tokens;
@@ -132,7 +128,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
     reset,
     error,
   } = useInfiniteScroll<
-    { provider?: string; page?: number; limit?: number; start?: number; search?: string },
+    { provider?: string; modality?: string; page?: number; limit?: number; start?: number; search?: string },
     AIModel
   >({
     fetchFn: async (params) => {
@@ -142,6 +138,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
         start: params.start,
         search: params.search,
         provider: params.provider && params.provider !== 'all' ? params.provider : undefined,
+        modality: params.modality && params.modality !== 'all' ? params.modality : undefined,
       });
 
       if (Array.isArray(response)) {
@@ -359,7 +356,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
     }
   };
 
-  const isFiltered = !!search || (filters.provider && filters.provider !== 'all');
+  const isFiltered = !!search || (filters.provider && filters.provider !== 'all') || (filters.modality && filters.modality !== 'all');
 
   return (
     <PageFrame
@@ -380,6 +377,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
               ],
               onChange: (value) => setFilter('provider', value),
             },
+            modalityFilter(filters.modality, modalityOptions, (value) => setFilter('modality', value)),
           ]}
         />
       }
@@ -407,6 +405,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
                 onClick: () => {
                   setSearch('');
                   setFilter('provider', 'all');
+                  setFilter('modality', 'all');
                 },
               }}
             />
@@ -423,6 +422,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
         renderItem={(model) => {
           const pricingSummary = formatPricingSummary(model);
           const modalities = parseModalityBadges(model.modalities);
+          const decisionOnly = isDecisionOnly(model.modalities);
 
           return (
             <ItemCard
@@ -436,7 +436,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
               ]}
               badges={modalities.map((modality) => ({
                 label: modality,
-                variant: 'secondary' as const,
+                variant: decisionOnly && modality === 'Decision' ? ('success' as const) : ('secondary' as const),
               }))}
               actions={[
                 {
@@ -445,6 +445,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
                   onClick: () => handleConfigure(model),
                   variant: 'ghost',
                 },
+                ...decisionDeploymentActions(decisionOnly),
               ]}
               menuActions={access.canDelete ? [
                 {

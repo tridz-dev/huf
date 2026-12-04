@@ -777,3 +777,6 @@ def make_knowledge_source(source_name=None, knowledge_type="sqlite_fts", **overr
     doc = frappe.get_doc(fields)
     doc.insert(ignore_permissions=True)
     return doc
+
+
+from huf.testing.model_fixtures import ensure_non_decision_ai_model  # noqa: E402,F401
