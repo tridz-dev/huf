@@ -37,6 +37,7 @@ permission_query_conditions = {
     "Huf Workspace": "huf.huf.doctype.huf_workspace.huf_workspace.get_permission_query_conditions",
     "Workspace Binding": "huf.huf.doctype.workspace_binding.workspace_binding.get_permission_query_conditions",
     "Workspace Snapshot": "huf.huf.doctype.workspace_snapshot.workspace_snapshot.get_permission_query_conditions",
+    "Subscription Auth Challenge": "huf.huf.doctype.subscription_auth_challenge.subscription_auth_challenge.get_permission_query_conditions",
 }
 
 has_permission = {

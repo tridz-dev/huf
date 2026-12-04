@@ -711,7 +711,7 @@ def _is_user_allowed(agent_doc, user: str) -> bool:
     return _check_agent_access(agent_doc, user)
 
 # Canonical lifecycle status values. These must match the Agent Run doctype
-# Select options (Queued/Started/Success/Failed), the HTTP acknowledgement
+# Select options (Queued/Started/Success/Failed/Waiting Authentication), the HTTP acknowledgement
 # returned by run_agent_sync, and the frontend AgentRunStatusEvent union in
 # frontend/src/hooks/useChatSocket.tsx. Callers may pass lowercase; the wire
 # contract is always canonical.
@@ -720,6 +720,7 @@ _RUN_STATUS_CANONICAL = {
     "started": "Started",
     "success": "Success",
     "failed": "Failed",
+    "waiting_authentication": "Waiting Authentication",
 }
 
 
@@ -1106,6 +1107,9 @@ def run_background_summarization(conversation_name, agent_name):
     """
     Background job to summarize conversation history.
     """
+    from huf.ai.subscription.agent_hooks import skip_summarization
+    if skip_summarization(conversation_name):
+        return
     try:
         from huf.ai.prompt_resolver import resolve_summary_prompt
 
@@ -1175,6 +1179,7 @@ def generate_conversation_title(conversation_name, agent_name):
     """
     Background job to auto-name conversation based on context.
     """
+    from huf.ai.subscription.agent_hooks import is_passthrough_title, title_from_first_message
     try:
         # Check if title is still default to avoid overwriting user changes
         current_title = frappe.db.get_value("Agent Conversation", conversation_name, "title")
@@ -1186,6 +1191,9 @@ def generate_conversation_title(conversation_name, agent_name):
         if not history:
             return
 
+        if is_passthrough_title(conversation_name):
+            title_from_first_message(conversation_name, history)
+            return
         prompt = f"""
         Analyze the following conversation start and generate a short, concise title (max 6 words).
         The title should summarize the user's intent or the main topic.
@@ -1836,6 +1844,7 @@ def get_agent_run_status(agent_run_id: str):
             order_by="creation desc",
         )
 
+    from huf.ai.subscription.agent_hooks import parked_runtime_name
     return {
         "success": True,
         "queued": run.status in ("Queued", "Started"),
@@ -1844,6 +1853,7 @@ def get_agent_run_status(agent_run_id: str):
         "error": run.error_message if run.status == "Failed" else None,
         "agent_run_id": run.name,
         "conversation_id": run.conversation,
+        "runtime_name": parked_runtime_name(run),
         "agent": run.agent,
         "agent_message_id": agent_message_id,
         "tool_setup_warnings": run.tool_setup_warnings,
@@ -1944,6 +1954,15 @@ def _execute_agent_run(
         model=model,
         provider=provider,
     )
+
+    from huf.ai.subscription.agent_hooks import run_passthrough_if_subscription
+    passthrough = run_passthrough_if_subscription(
+        agent_doc=agent_doc, agent_name=agent_name, run_id=run_id, conversation_id=conversation_id,
+        resolved_provider=resolved_provider, resolved_model=resolved_model, resolved_model_name=resolved_model_name,
+        prompt=prompt, files=files, skip_user_message=skip_user_message, channel_id=channel_id, external_id=external_id,
+    )
+    if passthrough is not None:
+        return passthrough
 
     conv_manager = ConversationManager(
         agent_name=agent_name,
@@ -2989,10 +3008,11 @@ def _next_run_sequence(conversation_id: str) -> int:
 
 
 def _next_queued_run(conversation_id: str):
-    """Return the oldest Queued Agent Run name for a conversation, or None."""
+    """Return the oldest Queued Agent Run name for a conversation, or None (see queued_run_filters)."""
+    from huf.ai.subscription.agent_hooks import queued_run_filters
     return frappe.db.get_value(
         "Agent Run",
-        filters={"conversation": conversation_id, "status": "Queued"},
+        filters=queued_run_filters(conversation_id),
         fieldname="name",
         order_by="sequence asc, creation asc",
     )
@@ -3734,6 +3754,24 @@ async def _run_agent_stream_impl(
             model=model,
             provider=provider,
         )
+
+        # Subscription CLI passthrough: queue + drain under the sync path's lock (see stream_interim docs).
+        from huf.ai.subscription.executor import is_subscription_cli_provider
+
+        if is_subscription_cli_provider(resolved_provider):
+            from huf.ai.subscription.agent_hooks import run_subscription_stream_interim
+
+            async for chunk in run_subscription_stream_interim(
+                agent_name=agent_name, agent_doc=agent_doc, conversation=conversation, conv_manager=conv_manager,
+                prompt=prompt, resolved_provider=resolved_provider, resolved_model=resolved_model,
+                resolved_prompt_template=resolved_prompt_template, prompt_template=prompt_template,
+                prompt_version=prompt_version, parent_conversation_id=parent_conversation_id,
+                invoked_by_agent=invoked_by_agent, prompt_cache_options=prompt_cache_options, files=files,
+                skip_user_message=skip_user_message, channel_id=channel_id, external_id=external_id,
+                client_idempotency_key=client_idempotency_key,
+            ):
+                yield chunk
+            return
 
         # Persist the effective model override on the conversation so subsequent
         # turns in the same chat continue using it unless explicitly changed again.

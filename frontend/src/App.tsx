@@ -45,6 +45,8 @@ const ExecutionProfilesPage = lazy(() => import('./pages/ExecutionProfilesPage')
 const ExecutionProfileFormPageWrapper = lazy(() => import('./pages/ExecutionProfileFormPageWrapper'));
 const SSHConnectionsPage = lazy(() => import('./pages/SSHConnectionsPage'));
 const SSHConnectionFormPageWrapper = lazy(() => import('./pages/SSHConnectionFormPageWrapper'));
+const SubscriptionRuntimesPage = lazy(() => import('./pages/subscription/SubscriptionRuntimesPage'));
+const SubscriptionRuntimeFormPageWrapper = lazy(() => import('./pages/subscription/SubscriptionRuntimeFormPageWrapper'));
 const NetworkAccessPoliciesPage = lazy(() => import('./pages/NetworkAccessPoliciesPage'));
 const NetworkAccessPolicyFormPage = lazy(() => import('./pages/NetworkAccessPolicyFormPage'));
 const FlowListPage = lazy(() => import('./pages/FlowListPage'));
@@ -319,6 +321,17 @@ function AppShell() {
               <ProtectedRoute createResource="sshConnection">
                 <Suspense fallback={<PageLoader />}>
                   <SSHConnectionFormPageWrapper />
+                </Suspense>
+              </ProtectedRoute>
+            }
+          />
+          <Route path="/subscription-runtimes" element={<GuardedPage><SubscriptionRuntimesPage /></GuardedPage>} />
+          <Route
+            path="/subscription-runtimes/:id"
+            element={
+              <ProtectedRoute>
+                <Suspense fallback={<PageLoader />}>
+                  <SubscriptionRuntimeFormPageWrapper />
                 </Suspense>
               </ProtectedRoute>
             }
