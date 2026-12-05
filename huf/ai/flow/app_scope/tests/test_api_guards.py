@@ -277,6 +277,12 @@ class TestApiGuards(IntegrationTestCase):
 			boot.assert_not_called()
 			self.assertEqual(raised.exception.http_status_code, 403)
 
+	def test_huf_viewer_gets_the_shell_not_a_403(self):
+		_user(USER_VIEWER, "Huf Viewer")
+		frappe.set_user(USER_VIEWER)
+		for path in ("/huf", "/huf/decision-policies", "/huf/decision-models"):
+			self._open(path).assert_called_once()
+
 	def test_guest_and_huf_user_keep_the_app(self):
 		for user in ("Guest", USER_HUF):
 			frappe.set_user(user)
