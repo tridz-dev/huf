@@ -218,10 +218,10 @@ class TestFailureModes(ContractCase):
 
 	def test_decisions_answers_that_do_not_match_the_question_set(self):
 		bad = {
-			"unknown name": [{"name": "zzz", "type": "predicate", "value": 1}],
+			"unknown name": [{"name": "zzz", "type": "predicate", "probability": 1}],
 			"wrong type": [{"name": "urgent", "type": "score", "score": 1}],
-			"missing answers": [{"name": "urgent", "type": "predicate", "value": 1}],
-			"non numeric": [{"name": "urgent", "type": "predicate", "value": "yes"}],
+			"missing answers": [{"name": "urgent", "type": "predicate", "probability": 1}],
+			"non numeric": [{"name": "urgent", "type": "predicate", "probability": "yes"}],
 		}
 		for label, answers in bad.items():
 			with self.subTest(case=label):

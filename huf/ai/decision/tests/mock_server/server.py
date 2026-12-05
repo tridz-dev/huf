@@ -88,15 +88,15 @@ def answer_decisions(body: dict) -> dict:
 	for question in body.get("questions") or []:
 		kind, name = question.get("type"), question.get("name")
 		if kind == "predicate":
-			answers.append({"name": name, "type": "predicate", "value": 1.0})
+			answers.append({"name": name, "type": "predicate", "probability": 1.0})
 		elif kind == "choice":
-			choices = question.get("choices") or [{"name": "x"}]
-			answers.append({"name": name, "type": "choice", "choice": choices[0]["name"]})
+			choices = question.get("choices") or [{"value": "x"}]
+			answers.append({"name": name, "type": "choice", "choice": choices[0]["value"], "probabilities": [{"value": choices[0]["value"], "probability": 1.0}], "confidence": 0.9})
 		elif kind == "score":
 			answers.append({"name": name, "type": "score", "score": 0})
 		else:
 			answers.append({"name": name, "type": "box", "box": []})
-	return {"answers": answers, "usage": {"prompt_tokens": 11, "completion_tokens": 3}}
+	return {"answers": answers, "usage": {"input_tokens": 11, "output_tokens": 3}}
 
 
 class MockDecisionServer:
