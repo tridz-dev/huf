@@ -52,6 +52,21 @@ class _DefaultRolesCase(unittest.TestCase):
 
 
 class TestDefaultHufRoles(_DefaultRolesCase):
+	def test_custom_huf_role_is_not_outranked_by_a_native_role(self):
+		custom = f"Huf Test Custom {frappe.generate_hash(length=6)}"
+		frappe.get_doc(
+			{"doctype": "Huf Role", "role_name": custom, "permissions": [{"capability": "flows.execute_code"}]}
+		).insert(ignore_permissions=True)
+		self.addCleanup(frappe.delete_doc, "Huf Role", custom, ignore_permissions=True, force=True)
+		user = self._user(DESK_ROLE, "Huf Manager")
+		frappe.db.delete("Huf User Role", {"user": user.name})
+		frappe.get_doc({"doctype": "Huf User Role", "user": user.name, "huf_role": custom, "enabled": 1}).insert(
+			ignore_permissions=True
+		)
+		frappe.cache().delete_value(f"huf_user_capabilities::{user.name}")
+		self.assertEqual(get_user_huf_role(user.name), custom)
+		self.assertTrue(has_capability(user.name, "flows.execute_code"))
+
 	def test_new_system_user_gets_manager_and_gateway_roles(self):
 		user = self._user(DESK_ROLE)
 		self.assertEqual(user.user_type, "System User")
