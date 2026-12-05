@@ -121,6 +121,7 @@ class TestIdempotency(unittest.TestCase):
 			mock.patch.object(rest.frappe, "cache", self.cache),
 			mock.patch.object(rest.run_api, "find_call_for_key", return_value=None),
 			mock.patch.object(rest.run_api, "stamp_call"),
+			mock.patch.object(rest, "has_admin", return_value=True),
 		]
 		for patch in patches:
 			patch.start()
