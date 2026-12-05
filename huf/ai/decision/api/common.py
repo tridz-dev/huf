@@ -60,3 +60,28 @@ def rest_has_access(credential_scopes: list[str] | None, user: str, scope: str) 
 	if capability is None or not has_capability(user, capability):
 		return False
 	return credential_scopes is None or scope in credential_scopes
+
+
+_ADMIN_ANSWER_FIELDS = ("backend_metadata", "raw", "raw_response")
+
+
+def strip_admin_fields(result: dict) -> dict:
+	"""A copy of a run result without the fields only ``decision.admin`` callers may see.
+
+	Applied to stored responses on idempotent replay, so the caller's current scope decides
+	what is returned, not the scope of the run that produced the response.
+	"""
+	import copy
+
+	out = copy.deepcopy(result)
+	response = out.get("response")
+	if isinstance(response, dict):
+		for key in _ADMIN_ANSWER_FIELDS:
+			response.pop(key, None)
+		answers = response.get("answers")
+		if isinstance(answers, dict):
+			for answer in answers.values():
+				if isinstance(answer, dict):
+					for key in _ADMIN_ANSWER_FIELDS:
+						answer.pop(key, None)
+	return out
