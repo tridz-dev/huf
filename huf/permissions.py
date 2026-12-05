@@ -240,10 +240,11 @@ def get_user_huf_role(user: str | None = None) -> str | None:
 	def _rank(role: str) -> int:
 		if role in rank:
 			return rank.index(role)
-		# A custom Huf Role ranks as the Frappe role it maps to, so the native role that
-		# assignment always grants alongside it does not hide it.
+		# A custom Huf Role ranks as the built-in Frappe role it maps to, so the native role that
+		# assignment always grants alongside it does not hide it. One that maps to no built-in role is
+		# an explicit admin assignment and is not outranked by any native role.
 		mapped = frappe.db.get_value("Huf Role", role, "frappe_role")
-		return rank.index(mapped) if mapped in rank else len(rank)
+		return rank.index(mapped) if mapped in rank else -1
 
 	# On a tie the stored assignment (first candidate) wins: min() keeps the first minimum.
 	return min(candidates, key=_rank)
