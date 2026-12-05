@@ -1,0 +1,42 @@
+{
+  "_comment": "Demo Decision Policy (Draft, disabled). Valid for huf.ai.decision.policy.validate_policy_data. Seeded by seeds/loader.py only when the policy_name is absent.",
+  "policy_name": "demo-route-ticket",
+  "purpose": "Generic",
+  "description": "Demo policy for trying the Decision Runtime. It picks one support queue from the candidates and marks urgency. It is a Draft and changes nothing until you publish it and bind it.",
+  "definition": {
+    "policy_id": "demo-route-ticket",
+    "version": 1,
+    "minimum_confidence": null,
+    "fallback_action": null,
+    "store_state": false,
+    "max_state_bytes": 4096,
+    "required_modalities": ["text"],
+    "state_bindings": [
+      {"name": "subject", "path": "ticket.subject"},
+      {"name": "body", "path": "ticket.body"}
+    ],
+    "questions": [
+      {
+        "id": "queue",
+        "kind": "select",
+        "instructions": "Choose the support queue that should own this ticket.",
+        "options": [
+          {"id": "billing", "description": "Invoices, payments, refunds"},
+          {"id": "technical", "description": "Errors, outages, bugs"},
+          {"id": "sales", "description": "Pricing, demos, upgrades"},
+          {"id": "other", "description": "Anything else"}
+        ],
+        "allow_none": false
+      },
+      {
+        "id": "urgent",
+        "kind": "judge",
+        "instructions": "Is this ticket urgent?",
+        "options": [],
+        "allow_none": false,
+        "positive_criteria": "The customer reports a total outage, data loss, or a payment that is blocked today.",
+        "negative_criteria": "The customer asks a general question or requests a feature."
+      }
+    ]
+  }
+}
