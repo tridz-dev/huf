@@ -82,9 +82,9 @@ SYSTEMONE_PAYLOAD = {
 
 OPENAI_RESPONSE = {
 	"answers": [
-		{"name": "urgent", "type": "predicate", "value": 0.9},
-		{"name": "dept", "type": "choice", "choice": "shipping", "probabilities": {"shipping": 0.8, "returns": 0.2}},
+		{"name": "urgent", "type": "predicate", "probability": 0.9},
+		{"name": "dept", "type": "choice", "choice": "shipping", "probabilities": [{"value": "shipping", "probability": 0.8}, {"value": "returns", "probability": 0.2}]},
 		{"name": "anger", "type": "score", "score": 1, "confidence": 0.7},
 	],
-	"usage": {"prompt_tokens": 12, "completion_tokens": 3},
+	"usage": {"input_tokens": 12, "output_tokens": 3},
 }
