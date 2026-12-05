@@ -232,6 +232,25 @@ def get_user_huf_role(user: str | None = None) -> str | None:
 	# Stored row and native Frappe roles UNION: the highest-ranked role wins, so a
 	# stored low-privilege row (e.g. the default Huf Gateway User) never hides a
 	# higher native role such as Huf Admin or Huf Manager.
+	candidates = _huf_role_candidates(user)
+	if not candidates:
+		return None
+	rank = ["Huf Admin", "Huf Manager", "Huf User", "Huf Viewer", "Huf Gateway User"]
+
+	def _rank(role: str) -> int:
+		if role in rank:
+			return rank.index(role)
+		# A custom Huf Role ranks as the Frappe role it maps to, so the native role that
+		# assignment always grants alongside it does not hide it.
+		mapped = frappe.db.get_value("Huf Role", role, "frappe_role")
+		return rank.index(mapped) if mapped in rank else len(rank)
+
+	# On a tie the stored assignment (first candidate) wins: min() keeps the first minimum.
+	return min(candidates, key=_rank)
+
+
+def _huf_role_candidates(user: str) -> list[str]:
+	"""Every Huf role the user holds: the stored Huf User Role row plus the native Frappe Huf roles."""
 	candidates = []
 	stored = frappe.db.get_value(
 		"Huf User Role",
@@ -251,10 +270,7 @@ def get_user_huf_role(user: str | None = None) -> str | None:
 		candidates.append("Huf Viewer")
 	if "Huf Gateway User" in user_roles:
 		candidates.append("Huf Gateway User")
-	if not candidates:
-		return None
-	rank = ["Huf Admin", "Huf Manager", "Huf User", "Huf Viewer", "Huf Gateway User"]
-	return min(candidates, key=lambda r: rank.index(r) if r in rank else len(rank))
+	return candidates
 
 
 def get_user_capabilities(user: str | None = None) -> list[str]:
@@ -275,20 +291,22 @@ def get_user_capabilities(user: str | None = None) -> list[str]:
 	if cached is not None:
 		return cached
 
-	huf_role = get_user_huf_role(user)
-	if not huf_role:
+	# Capabilities are the union over every Huf role held, so a custom stored role that adds a capability
+	# (for example flows.execute_code) is never hidden by a higher-ranked native role.
+	huf_roles = _huf_role_candidates(user)
+	if not huf_roles:
 		result: list[str] = []
 		frappe.cache().set_value(_cache_key(user), result, expires_in_sec=300)
 		return result
 
 	rows = frappe.get_all(
 		"Huf Role Permission",
-		filters={"parent": huf_role},
+		filters={"parent": ["in", huf_roles]},
 		fields=["capability"],
 		# Capability lookup must read its own permission table without requiring the caller to hold role-permission read rights.
 		ignore_permissions=True,
 	)
-	result = [r.capability for r in rows if r.capability in CAPABILITIES]
+	result = list(dict.fromkeys(r.capability for r in rows if r.capability in CAPABILITIES))
 	frappe.cache().set_value(_cache_key(user), result, expires_in_sec=300)
 	return result
 
