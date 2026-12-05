@@ -42,7 +42,7 @@ Backends never see a foreign format.
 | Id | Module | Notes |
 |---|---|---|
 | `systemone` | `systemone_http.py` | Canonical format on the wire. |
-| `openai_decisions` | `openai_decisions_http.py` | Translates System One to and from `/v1/decisions` (question types `predicate`, `choice`, `score`, `box`). |
+| `openai_decisions` | `openai_decisions_http.py` | Translates System One to and from `/v1/decisions` (question types `predicate`, `choice`, `score`; `box` is passed through but is not in OpenAI's documentation). |
 | `openai_chat_json` | reserved | Not implemented. |
 | `litellm_proxy` | `litellm_proxy.py` | A subclass of the HTTP transports that sets LiteLLM's `api_base` and auth headers. |
 | `litellm_sdk` | `litellm_sdk.py` | Optional. `available=False` when `litellm` is older than 1.104.3 or missing. |
@@ -111,6 +111,23 @@ class AcmeTransport:
 `_read_key` is app code. It reads the secret from the linked AI Provider. Keys
 never go into `transport_config_json`, responses, logs or traces.
 
+## Checked wire facts
+
+Checked against vendor documentation on 2026-12-05:
+
+- OpenAI `/v1/decisions`: request `model`, `input`, `questions[]` with `type`, `name`,
+  `instructions`; `choices` are `{value, description}`; `levels` are `{label, description}`.
+  Answers echo `type` and `name` and carry `probability` (predicate), `choice`,
+  `score`, `probabilities` (a list) and `confidence`; `usage.input_tokens` is documented.
+- System One (TypeSafe, Laya, Cloudflare Clef, Perplexity): `model`, `state`, a `questions`
+  map keyed by name; answers keyed by name with `noul`, `choice`, `score`, `probabilities`
+  (a map), `confidence`; `usage.input_tokens` and `output_tokens`.
+- Paths: TypeSafe, Laya and LiteLLM use `/v1/systemone`; Perplexity's own API takes the
+  System One body at `/v1/decisions`; Cloudflare's direct path is
+  `/client/v4/accounts/{account_id}/ai/run/@cf/cloudflare/clef`.
+- `box` is documented for TypeSafe only (images header required); Clef, Perplexity (which has
+  `locate` instead) and Laya do not document it.
+
 ## Optional dependencies
 
 Put an optional library import inside `from_deployment` or inside a
@@ -133,3 +150,4 @@ reference: the core package never imports `litellm` outside that module.
 - The exact `deployment_doc` field names (`base_url_override`,
   `transport_config_json`) are contract fields. Confirm they exist in the
   merged doctype before relying on them.
+- `box` over `/v1/decisions` and `usage.output_tokens` on the OpenAI wire were not found in OpenAI's page.
