@@ -18,7 +18,7 @@ from huf.ai.decision import service
 from huf.ai.decision import evaluation as eval_mod
 from huf.ai.decision.api import read as read_api
 from huf.ai.decision.api import run as run_api
-from huf.ai.decision.api.common import rest_has_access
+from huf.ai.decision.api.common import rest_has_access, strip_admin_fields
 from huf.ai.decision.types import CandidateSource, Option
 from huf.api.v1.context import AuthMode, RequestContext
 from huf.api.v1.endpoints.decision_errors import (  # noqa: F401  (re-exported)
@@ -220,6 +220,13 @@ def _credential_scope(context: RequestContext) -> str:
 	return context.credential_id if context.auth_mode == AuthMode.API_KEY and context.credential_id else ""
 
 
+def _replay_for_caller(context: RequestContext, result: dict) -> dict:
+	"""Strip admin-only fields the caller no longer holds (the handler already authorized this request)."""
+	if not has_admin(context):
+		return strip_admin_fields(result)
+	return result
+
+
 def _with_idempotency(context: RequestContext, key: str, body: dict, fn) -> dict:
 	"""Serialize per (user, credential, key) across hosts; replay for 24h, 409 on a different body.
 
@@ -246,13 +253,13 @@ def _with_idempotency(context: RequestContext, key: str, body: dict, fn) -> dict
 			if stored["hash"] != body_hash:
 				raise IdempotencyConflictError()
 			add_response_header(IDEMPOTENT_REPLAYED_HEADER, "true")
-			return stored["response"]
+			return _replay_for_caller(context, stored["response"])
 		prior = run_api.find_call_for_key(context.user, key, scope or None)
 		if prior:
 			if prior.get("request_hash") != body_hash:
 				raise IdempotencyConflictError()
 			add_response_header(IDEMPOTENT_REPLAYED_HEADER, "true")
-			return run_api.rebuild_response(prior["name"])
+			return _replay_for_caller(context, run_api.rebuild_response(prior["name"]))
 		result = fn()
 		call = result.get("decision_call")
 		if call:
