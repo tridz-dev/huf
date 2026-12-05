@@ -111,3 +111,40 @@ class TestRestIdempotencyDb(IntegrationTestCase):
 		self.assertNotIn("idempotent_replay", fresh)
 		self.assertEqual(len(calls), 2)
 
+
+class TestReplayStripsAdminFields(IntegrationTestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.key = f"idem-{uuid.uuid4().hex}"
+
+	def tearDown(self):
+		frappe.db.delete("Decision Call", {"idempotency_key": self.key})
+
+	def _fn(self):
+		def fn():
+			call = frappe.get_doc({
+				"doctype": "Decision Call", "call_id": f"idem-{uuid.uuid4().hex}",
+				"status": "success", "surface": "API",
+			}).insert(ignore_permissions=True)
+			rest.run_api.stamp_call(call.name, idempotency_key=self.key, api_key="key-1")
+			response = dict.fromkeys(LIVE_RESPONSE_KEYS)
+			response["answers"] = {"q": {"question_id": "q", "value": 1, "backend_metadata": {"raw": "x"}}}
+			return {"status": "success", "decision_call": call.name, "fallback_action": None, "response": response}
+
+		return fn
+
+	def test_replay_uses_current_scope(self):
+		admin = RequestContext(
+			user="Administrator", auth_mode=AuthMode.API_KEY,
+			credential_scopes=["decisions:run", "decisions:admin"], credential_id="key-1",
+		)
+		low = RequestContext(
+			user="Administrator", auth_mode=AuthMode.API_KEY,
+			credential_scopes=["decisions:run"], credential_id="key-1",
+		)
+		first = rest._with_idempotency(admin, self.key, {"p": 1}, self._fn())
+		self.assertIn("backend_metadata", first["response"]["answers"]["q"])
+		replay = rest._with_idempotency(low, self.key, {"p": 1}, self._fn())
+		self.assertNotIn("backend_metadata", replay["response"]["answers"]["q"])
+		again = rest._with_idempotency(admin, self.key, {"p": 1}, self._fn())
+		self.assertIn("backend_metadata", again["response"]["answers"]["q"])
