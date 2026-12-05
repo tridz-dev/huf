@@ -1,10 +1,16 @@
 """Pure translation between canonical System One JSON and the OpenAI ``/v1/decisions`` wire.
 
-VERIFY: the question/answer field names below (``name``, ``choices``, ``levels``, answer
-``value``/``choice``/``score``/``box``) follow the documented shape "input + questions in,
-answers list out, types predicate/choice/score/box" but were not verified field by field
-against a live endpoint. They are isolated as constants so a correction is a one-line change.
+Field names follow https://developers.openai.com/api/docs/guides/decisions (checked 2026-12-05;
+see workspace/Research/decision-swarm/WIRE-VERIFICATION.md). Confirmed there: request
+``model``/``input``/``questions``; per question ``type`` (``predicate | choice | score``),
+``name``, ``instructions``; ``choices`` as ``{value, description}``; ``levels`` as
+``{label, description}``; response ``answers`` with ``type`` and ``name`` echoed, ``probability``
+(predicate), ``choice`` + ``probabilities`` (``[{value, probability}]``) + ``confidence``
+(choice), ``score`` + ``probabilities`` (``[{value, label, probability}]``) + ``confidence``
+(score), and ``usage.input_tokens``.
 
+VERIFY (constants marked below are not in OpenAI's page): the ``box`` question type (OpenAI
+lists three types; only the LiteLLM page lists ``box``) and ``usage.output_tokens``.
 ``box`` has no counterpart in Huf's own question kinds; it is translated both ways so a
 passthrough caller keeps working, but backends never send it.
 """
@@ -24,11 +30,14 @@ F_Q_TYPE = "type"
 F_Q_INSTRUCTIONS = "instructions"
 F_Q_CHOICES = "choices"
 F_Q_LEVELS = "levels"
+F_C_VALUE = "value"  # choice option: {value, description}
+F_L_LABEL = "label"  # score level: {label, description}
 F_ANSWERS = "answers"
-F_A_VALUE = "value"
+F_A_PROBABILITY = "probability"  # predicate answer
 F_A_CHOICE = "choice"
 F_A_SCORE = "score"
-F_A_BOX = "box"
+F_A_PROBABILITIES = "probabilities"  # choice/score: [{value, probability}]
+F_A_BOX = "box"  # VERIFY: not in the OpenAI page
 
 #: System One question type -> OpenAI decision question type.
 _TO_OPENAI = {"noul": "predicate", "choice": "choice", "score": "score", "box": "box"}
@@ -51,9 +60,9 @@ def systemone_to_openai(payload: Mapping[str, Any]) -> dict[str, Any]:
 			out[F_Q_INSTRUCTIONS] = question["instructions"]
 		criteria = question.get("criteria")
 		if qtype == "choice":
-			out[F_Q_CHOICES] = [{"name": key, "description": desc} for key, desc in (criteria or {}).items()]
+			out[F_Q_CHOICES] = [{F_C_VALUE: key, "description": desc} for key, desc in (criteria or {}).items()]
 		elif qtype == "score":
-			out[F_Q_LEVELS] = [{"name": str(i), "description": desc} for i, desc in enumerate(criteria or [])]
+			out[F_Q_LEVELS] = [{F_L_LABEL: str(i), "description": desc} for i, desc in enumerate(criteria or [])]
 		questions.append(out)
 	return {"model": payload.get("model"), F_INPUT: payload.get("state", ""), F_QUESTIONS: questions}
 
@@ -89,30 +98,24 @@ def openai_to_systemone(body: Mapping[str, Any], payload: Mapping[str, Any]) -> 
 	return {
 		"answers": answers,
 		"usage": {
-			"input_tokens": _first(usage, "input_tokens", "prompt_tokens"),
-			"output_tokens": _first(usage, "output_tokens", "completion_tokens"),
+			"input_tokens": usage.get("input_tokens"),
+			"output_tokens": usage.get("output_tokens")  # VERIFY: output_tokens not documented,
 		},
 	}
 
 
-def _first(mapping: Mapping[str, Any], *keys: str) -> Any:
-	for key in keys:
-		if mapping.get(key) is not None:
-			return mapping[key]
-	return None
-
-
 def _answer(stype: str, item: Mapping[str, Any]) -> dict[str, Any]:
 	if stype == "noul":
-		out: dict[str, Any] = {"noul": float(item[F_A_VALUE])}
+		out: dict[str, Any] = {"noul": float(item[F_A_PROBABILITY])}
 	elif stype == "choice":
-		out = {"choice": str(_first(item, F_A_CHOICE, F_A_VALUE))}
+		out = {"choice": str(item[F_A_CHOICE])}
 	elif stype == "score":
-		out = {"score": float(_first(item, F_A_SCORE, F_A_VALUE))}
+		out = {"score": float(item[F_A_SCORE])}
 	else:
-		out = {"box": item[F_A_BOX] if F_A_BOX in item else item[F_A_VALUE]}
+		out = {"box": item[F_A_BOX]}
 	if item.get("confidence") is not None:
 		out["confidence"] = item["confidence"]
-	if isinstance(item.get("probabilities"), Mapping):
-		out["probabilities"] = dict(item["probabilities"])
+	probs = item.get(F_A_PROBABILITIES)
+	if isinstance(probs, list):
+		out["probabilities"] = {str(p["value"]): float(p["probability"]) for p in probs}
 	return out
