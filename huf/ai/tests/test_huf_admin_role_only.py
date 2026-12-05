@@ -62,3 +62,17 @@ class TestHufAdminRoleOnly(IntegrationTestCase):
 	def test_stored_higher_row_still_wins_over_native_role(self):
 		self._store_row("Huf Admin")
 		self.assertEqual(permissions.get_user_huf_role(USER), "Huf Admin")
+
+	def test_stored_custom_role_adds_its_capabilities_to_a_native_role(self):
+		"""Capabilities union over every Huf role held: a native Huf Manager keeps what a custom stored role adds."""
+		role = f"_y4 extra {frappe.generate_hash(length=5)}"
+		doc = frappe.get_doc(
+			{"doctype": "Huf Role", "role_name": role, "permissions": [{"capability": "flows.execute_code"}]}
+		).insert(ignore_permissions=True)
+		self.addCleanup(lambda: frappe.delete_doc("Huf Role", doc.name, force=True, ignore_permissions=True))
+		self.assertNotIn("flows.execute_code", permissions.get_user_capabilities(USER))
+		self._store_row(role)
+		caps = set(permissions.get_user_capabilities(USER))
+		self.assertIn("flows.execute_code", caps)
+		self.assertIn("agent.use", caps)
+		self.assertNotIn("users.manage", caps)
