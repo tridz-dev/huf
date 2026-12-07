@@ -25,6 +25,10 @@ const payloads: Record<string, unknown> = {
     truncated: false,
   },
   preview: { ...base, kind: 'studio_preview', title: 'Claim queue', url: '/dev/claims/queue' },
+  stale: {
+    ...base, kind: 'draft_diff', state: 'stale', title: 'Claim queue draft',
+    changes: [{ label: 'Page heading', before: 'Warranty claims', after: 'Claim queue' }],
+  },
   empty: {
     ...base, kind: 'report_result', title: 'Open claims',
     target: { doctype: 'Report', docname: 'Open claims', revision: '2026-12-06 17:20:03' },

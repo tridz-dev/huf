@@ -18,6 +18,15 @@ export const DESKAI_KINDS = [
 ] as const;
 export type DeskAiKind = (typeof DESKAI_KINDS)[number];
 
+/** Plain label for the canvas header badge; never the storage type ("text"). */
+export const DESKAI_KIND_LABEL: Record<DeskAiKind, string> = {
+  draft_diff: 'Draft diff',
+  record: 'Record',
+  report_result: 'Report result',
+  studio_preview: 'Studio preview',
+  error: 'Error',
+};
+
 export interface DeskAiTarget {
   doctype: string;
   docname: string;
