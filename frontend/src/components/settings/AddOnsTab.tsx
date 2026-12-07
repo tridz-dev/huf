@@ -1,6 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Bot, ExternalLink, RefreshCw } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { call } from '@/lib/frappe-sdk';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import {
@@ -18,6 +27,7 @@ const ACTION_OPTIONS = [
   { value: 'list_read', label: 'Read lists' },
   { value: 'report_read', label: 'Read reports' },
 ];
+const NO_ASSISTANT = '__deskai_no_agent__';
 const POSITIONS = ['Bottom Right', 'Bottom Left', 'Right Middle', 'Top Right'];
 const STYLES = ['Icon Only', 'Icon + Label'];
 
@@ -175,23 +185,20 @@ function DeskAiSettingsPanel() {
               ? `Legacy launcher status: ${response.cutover_status}.`
               : `DeskAI stays disabled until legacy launcher suppression is verified (${response.cutover_status}).`}
           </div>
-          <label className="block space-y-1 text-sm font-medium">
-            Default assistant
-            <select
-              className="mt-1 min-h-11 w-full rounded border bg-background px-3"
-              value={draft.default_agent ?? ''}
-              onChange={(event) =>
-                update('default_agent', event.target.value || null)
-              }
-            >
-              <option value="">No default assistant</option>
-              {agents.map((agent) => (
-                <option key={agent.name} value={agent.name}>
-                  {agent.agent_name || agent.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <DeskAiSelect
+            label="Default assistant"
+            options={[
+              { value: NO_ASSISTANT, label: 'No default assistant' },
+              ...agents.map((agent) => ({
+                value: agent.name,
+                label: agent.agent_name || agent.name,
+              })),
+            ]}
+            value={draft.default_agent ?? NO_ASSISTANT}
+            onChange={(value) =>
+              update('default_agent', value === NO_ASSISTANT ? null : value)
+            }
+          />
           <fieldset>
             <legend className="text-sm font-medium">Allowed actions</legend>
             <p className="mb-2 text-xs text-steel">
@@ -219,34 +226,18 @@ function DeskAiSettingsPanel() {
             </div>
           </fieldset>
           <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block space-y-1 text-sm font-medium">
-              Launcher location
-              <select
-                className="mt-1 min-h-11 w-full rounded border bg-background px-3"
-                value={draft.launcher_position}
-                onChange={(event) =>
-                  update('launcher_position', event.target.value)
-                }
-              >
-                {POSITIONS.map((value) => (
-                  <option key={value}>{value}</option>
-                ))}
-              </select>
-            </label>
-            <label className="block space-y-1 text-sm font-medium">
-              Launcher style
-              <select
-                className="mt-1 min-h-11 w-full rounded border bg-background px-3"
-                value={draft.launcher_style}
-                onChange={(event) =>
-                  update('launcher_style', event.target.value)
-                }
-              >
-                {STYLES.map((value) => (
-                  <option key={value}>{value}</option>
-                ))}
-              </select>
-            </label>
+            <DeskAiSelect
+              label="Launcher location"
+              options={POSITIONS.map((value) => ({ value, label: value }))}
+              value={draft.launcher_position}
+              onChange={(value) => update('launcher_position', value)}
+            />
+            <DeskAiSelect
+              label="Launcher style"
+              options={STYLES.map((value) => ({ value, label: value }))}
+              value={draft.launcher_style}
+              onChange={(value) => update('launcher_style', value)}
+            />
           </div>
           <DeskAiSwitch
             label="Live voice"
@@ -325,19 +316,43 @@ function DeskAiSwitch({
         <span className="text-sm font-medium">{label}</span>
         {description && <p className="text-xs text-steel">{description}</p>}
       </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
+      <Switch
         aria-label={label}
+        checked={checked}
         disabled={disabled}
-        onClick={() => onChange(!checked)}
-        className="relative h-6 w-11 shrink-0 rounded-full border bg-muted transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        <span
-          className={`absolute top-0.5 h-4 w-4 rounded-full bg-background transition-transform ${checked ? 'translate-x-5' : 'translate-x-0.5'}`}
-        />
-      </button>
+        onCheckedChange={onChange}
+      />
+    </div>
+  );
+}
+
+function DeskAiSelect({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: Array<{ value: string; label: string }>;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="space-y-1">
+      <Label htmlFor={id}>{label}</Label>
+      <Select value={value} onValueChange={onChange}>
+        <SelectTrigger className="min-h-11 w-full" id={id}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {options.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </div>
   );
 }
