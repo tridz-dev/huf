@@ -14,7 +14,7 @@ frappe.ui.form.on("Huf DeskAI Settings", {
 		set_labels(frm);
 		frm.page.set_primary_action(__("Save"), () => save_settings(frm));
 		frm.add_custom_button(__("Open settings in Huf"), () => {
-			window.location.href = "/huf/settings";
+			window.location.href = "/huf/settings#addons";
 		}, __("DeskAI"));
 		load_settings(frm);
 	},
