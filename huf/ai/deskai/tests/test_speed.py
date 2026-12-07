@@ -117,25 +117,65 @@ def test_flag_off_disables_the_fast_turn():
 		assert speed.enabled()
 
 
-def test_applies_only_to_the_configured_assistant_with_a_stamped_context():
-	settings = SimpleNamespace(default_agent="assistant")
-	db = SimpleNamespace(exists=lambda *a, **k: True)
-	with (
+def _applies_env(default_agent="assistant", channel="deskai", await_result=True):
+	db = SimpleNamespace(
+		get_single_value=lambda *a, **k: default_agent,
+		get_value=lambda *a, **k: channel,
+	)
+	return (
 		patch.object(speed.frappe, "conf", {}),
 		patch.object(speed.frappe, "db", db),
-		patch.object(speed.frappe, "get_single", return_value=settings),
-		patch.object(speed, "_await_stamp", return_value=True),
-	):
+		patch.object(speed, "_await_stamp", return_value=await_result),
+	)
+
+
+def test_applies_only_to_the_configured_assistant_with_a_stamped_context():
+	env = _applies_env()
+	with env[0], env[1], env[2]:
 		assert speed.applies(SimpleNamespace(name="assistant"), "C-1")
 		assert not speed.applies(SimpleNamespace(name="other"), "C-1")
 		assert not speed.applies(SimpleNamespace(name="assistant"), None)
-	with (
-		patch.object(speed.frappe, "conf", {}),
-		patch.object(speed.frappe, "db", db),
-		patch.object(speed.frappe, "get_single", return_value=settings),
-		patch.object(speed, "_await_stamp", return_value=False),
-	):
+	env = _applies_env(await_result=False)
+	with env[0], env[1], env[2]:
 		assert not speed.applies(SimpleNamespace(name="assistant"), "C-1")
+
+
+def test_non_deskai_runs_never_wait_for_a_stamp():
+	env = _applies_env(channel="chat")
+	with env[0], env[1], patch.object(speed, "_await_stamp") as wait:
+		assert not speed.applies(SimpleNamespace(name="assistant"), "C-1")
+		wait.assert_not_called()
+
+
+def test_other_agents_skip_even_the_conversation_lookup():
+	lookups = []
+	db = SimpleNamespace(
+		get_single_value=lambda *a, **k: "assistant",
+		get_value=lambda *a, **k: lookups.append(a),
+	)
+	with patch.object(speed.frappe, "conf", {}), patch.object(speed.frappe, "db", db):
+		assert not speed.applies(SimpleNamespace(name="other"), "C-1")
+	assert lookups == []
+
+
+def test_fast_agent_keeps_project_and_reply_language_instructions():
+	values = {("Agent Conversation", "project"): "P1", ("HUF Project", "instructions"): "Use metric units."}
+	db = SimpleNamespace(get_value=lambda dt, name, field: values.get((dt, field)))
+	manager = SimpleNamespace(agent_doc=SimpleNamespace(voice_enabled=0))
+	with patch.object(speed.frappe, "db", db):
+		assert speed._extra_instructions(manager, "C-1") == "\n\nUse metric units."
+	broken = SimpleNamespace(get_value=lambda *a: (_ for _ in ()).throw(RuntimeError("db")))
+	with patch.object(speed.frappe, "db", broken):
+		assert speed._extra_instructions(manager, "C-1") == ""
+
+
+def test_tool_exchange_tokens_are_counted_before_the_tool_final_return():
+	from pathlib import Path
+
+	source = (Path(__file__).resolve().parents[2] / "providers" / "litellm.py").read_text()
+	assert source.index("_accumulate_tool_exchange_tokens(\n                total_usage") < source.index(
+		'getattr(agent, "huf_tool_final"'
+	)
 
 
 def test_plan_turn_falls_back_to_every_deskai_tool_and_drops_generic_ones():
