@@ -947,6 +947,11 @@
 				if (result?.version !== 1 || !result.approval_id || !spec.check(result, context, args)) {
 					throw new Error('Unexpected proposal');
 				}
+				// A spoken proposal's approval belongs to the call: a drop, stop or policy change revokes it.
+				if (origin) {
+					const adopted = await call(`${VOICE_API}.adopt_approval`, { session_id: voice.sessionId, approval_id: result.approval_id });
+					if (!adopted?.adopted) { error.textContent = VOICE_STALE; status.textContent = 'This voice proposal is no longer valid.'; return; }
+				}
 				voiceOrigin = origin;
 				kept = stale = false;
 				proposal = { ...payload, approval_id: result.approval_id };
@@ -1191,10 +1196,10 @@
 			voice.server = event.state;
 			voice.view?.render(true);
 		} else if (event.type === 'huf.deskai.proposal') voiceProposal(event);
-		else if (event.type === 'response.audio_transcript.delta' && event.delta) {
+		else if ((event.type === 'response.audio_transcript.delta' || event.type === 'response.output_audio_transcript.delta') && event.delta) {
 			voice.streamId = voice.streamId || `agent-${Date.now()}`;
 			voiceTurn(voice.streamId, 'agent', event.delta, true);
-		} else if (event.type === 'response.audio_transcript.done') {
+		} else if (event.type === 'response.audio_transcript.done' || event.type === 'response.output_audio_transcript.done') {
 			voiceTurn(voice.streamId || event.item_id || `agent-${Date.now()}`, 'agent', event.transcript || '', false);
 			voice.streamId = null;
 		} else if (event.type === 'conversation.item.input_audio_transcription.completed' && event.transcript) {
@@ -1232,13 +1237,14 @@
 	}
 
 	async function voiceSetContext() {
-		for (let attempt = 0; attempt < 8; attempt += 1) {
+		// The relay registers the session after its first frappe connect, which is slow on a cold sidecar.
+		for (let attempt = 0; attempt < 40; attempt += 1) {
 			if (!voice.live) return false;
 			try {
 				await call(`${VOICE_API}.set_context`, { session_id: voice.sessionId, context: voice.context });
 				return true;
 			} catch {
-				await new Promise((resolve) => setTimeout(resolve, 400));
+				await new Promise((resolve) => setTimeout(resolve, 500));
 			}
 		}
 		return false;
@@ -1287,7 +1293,6 @@
 			};
 			if (!(await voiceSetContext())) throw new Error('context');
 			await voice.audio.start((pcm) => { if (ws.readyState === 1 && !voice.muted) ws.send(pcm); });
-			ws.send(JSON.stringify({ type: 'session.update', session: { input_audio_transcription: { model: 'whisper-1' } } }));
 			if (voice.live && voice.mode === 'connecting') voice.mode = 'live';
 			voice.view?.render(true);
 		} catch (failure) {
