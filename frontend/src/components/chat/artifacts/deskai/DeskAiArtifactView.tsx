@@ -18,7 +18,8 @@ import {
   type Scalar,
 } from './deskAiArtifact';
 
-const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-paper';
+const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-paper'
+export const FOCUS_INSET = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring';;
 const TOUCH = 'min-h-11 min-w-11';
 
 export type DeskAiNoticeVariant = 'loading' | 'empty' | 'error' | 'denied';
@@ -47,17 +48,21 @@ export function DeskAiNotice({
         aria-hidden="true"
         className={cn('size-6 text-steel-soft', variant === 'loading' && 'animate-spin motion-reduce:animate-none')}
       />
-      <h3 className="text-body-text font-medium text-ink">{title}</h3>
-      {message && <p className="max-w-[44ch] text-pretty text-ui-text text-steel">{message}</p>}
-      {onRetry && (
-        <button
-          type="button"
-          onClick={onRetry}
-          className={cn(TOUCH, 'mt-1 rounded border border-line px-4 text-ui-text font-medium text-ink hover:bg-muted', FOCUS)}
-        >
-          Try again
-        </button>
-      )}
+      <div className={cn('flex flex-col items-center gap-3', onRetry && 'sm:flex-row sm:justify-center')}>
+        <div className="flex flex-col items-center gap-1">
+          <h3 className="text-body-text font-medium text-ink">{title}</h3>
+          {message && <p className="max-w-[44ch] text-pretty text-ui-text text-steel">{message}</p>}
+        </div>
+        {onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className={cn(TOUCH, 'shrink-0 rounded border border-line px-4 text-ui-text font-medium text-ink hover:bg-muted', FOCUS)}
+          >
+            Try again
+          </button>
+        )}
+      </div>
     </div>
   );
 }
