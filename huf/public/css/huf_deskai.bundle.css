@@ -145,3 +145,14 @@
 	/* keep the last lines of a card clear of the sticky voice bar */
 	.huf-deskai-action { padding-bottom: 84px; scroll-margin-bottom: 84px; }
 }
+
+.huf-deskai-chat-log { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.huf-deskai-chat-log > * { margin: 0; }
+.huf-deskai-inline-card { border: 1px solid var(--deskai-line); padding: 12px; }
+.huf-deskai-inline-card h3 { font-size: 15px; margin: 0 0 8px; }
+.huf-deskai-apply { background: var(--deskai-signal); border: 1px solid var(--deskai-signal); color: #fff !important; cursor: pointer; font-weight: 600; min-height: 44px; padding: 0 16px; }
+.huf-deskai-apply:disabled { cursor: not-allowed; opacity: .6; }
+.huf-deskai-chip { align-items: center; background: var(--deskai-deep); border: 1px solid var(--deskai-line); display: flex; gap: 10px; justify-content: space-between; padding: 8px 12px; }
+.huf-deskai-undo { background: transparent; border: 1px solid var(--deskai-line); cursor: pointer; min-height: 44px; padding: 0 12px; }
+.huf-deskai-read { color: var(--deskai-muted); font-size: 12px; }
+.huf-deskai-read-body { margin: 6px 0 0; max-height: 160px; overflow: auto; white-space: pre-wrap; }
