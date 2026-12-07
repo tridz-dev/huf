@@ -36,6 +36,7 @@ from huf.ai.deskai.settings_api import SETTINGS_DOCTYPE, _settings_payload
 
 SESSION_KEY = "huf:deskai:voice:session:"
 SESSION_TTL = 6 * 3600
+REALTIME_RATE = 24000  # OpenAI Realtime GA: PCM16 mono at 24 kHz in both directions
 MAX_ARGUMENTS = 16 * 1024
 APPROVAL_DOCTYPE = action_claims.DOCTYPE
 FUNCTION_CALL_DONE = "response.function_call_arguments.done"
@@ -223,6 +224,7 @@ def _propose(record: dict, session_id: str, event: Mapping) -> dict[str, Any]:
 		raise ContractError("function call is missing call_id")
 	if call_id in record["calls"]:
 		return {**record["calls"][call_id], "replayed": True}
+	_register_action_kinds()
 	policy = _refresh_policy(record, session_id)
 	kind = event.get("name")
 	spec = action_registry.get(kind)
@@ -333,6 +335,101 @@ def _end_engine_session(record: dict, session_id: str) -> None:
 		end_session(record["agent"], session_id)
 	except Exception:  # noqa: BLE001 - approvals are already revoked; engine stop is best effort
 		frappe.log_error(title="DeskAI voice engine stop")
+
+
+# --- realtime session configuration -----------------------------------------
+
+ARG_HINTS = {
+	"web_page_create": (
+		"Create a Web Page from the Web Template on screen. args: title (string), route (lowercase, "
+		"e.g. hello), published (boolean, default false), values (object mapping each template field "
+		"name to the text to show, e.g. the heading)."
+	),
+	"desk_page_register": (
+		"Register a Desk page for the module on screen. args: module, page_name, title, island, roles."
+	),
+	"report_builder_save": (
+		"Save a Report Builder report. args: report_name, ref_doctype, fields, optional filters, "
+		"order_by, page_length."
+	),
+	"studio_draft_text": (
+		"Draft a text change in Studio. args: app_name, section_id, text_block_id, text."
+	),
+}
+INSTRUCTIONS = (
+	"You are the voice assistant inside Frappe Desk. Keep replies short. You can only propose changes: "
+	"call the matching function with target set to the record on screen and the arguments the user "
+	"asked for. Nothing is applied until the user confirms on screen, so say that a proposal is ready "
+	"for review rather than claiming the change is done."
+)
+
+
+def _register_action_kinds() -> None:
+	"""Import the handler modules so their kinds are registered in this process.
+
+	Kinds register when their module is imported. The Frappe web workers import them through the
+	whitelisted routes; the standalone voice sidecar never does, so without this its registry holds
+	only the two Studio kinds and every spoken action is rejected as unknown.
+	"""
+	from huf.ai.deskai import page_action_api, report_action_api, webpage_action_api  # noqa: F401
+
+
+def realtime_session_config(session_id: str) -> dict[str, Any]:
+	"""GA ``session.update`` payload for the provider: audio formats, transcription, VAD and tools.
+
+	Tools are the registered action kinds that site policy currently allows. Declaring them lets the
+	model call them; every call still becomes a proposal through ``relay_frame``.
+	"""
+	_register_action_kinds()
+	record = _read(session_id)
+	context = (record or {}).get("context") or {}
+	tools: list[dict[str, Any]] = []
+	try:
+		allowed = _read_policy()["allowed_actions"]
+	except Exception:  # noqa: BLE001 - voice must still connect without tools
+		allowed = []
+	for kind in sorted(action_registry.kinds()):
+		spec = action_registry.get(kind)
+		if kind not in allowed or spec.policy_capability not in allowed:
+			continue
+		tools.append(
+			{
+				"type": "function",
+				"name": kind,
+				"description": ARG_HINTS.get(kind, kind),
+				"parameters": {
+					"type": "object",
+					"properties": {
+						"target": {
+							"type": "object",
+							"properties": {"doctype": {"type": "string"}, "docname": {"type": "string"}},
+							"required": ["doctype", "docname"],
+						},
+						"args": {"type": "object"},
+					},
+					"required": ["target", "args"],
+				},
+			}
+		)
+	screen = f" The record on screen is {context['doctype']} {context['docname']}." if context.get("docname") else ""
+	return {
+		"type": "session.update",
+		"session": {
+			"type": "realtime",
+			"output_modalities": ["audio"],
+			"instructions": INSTRUCTIONS + screen,
+			"audio": {
+				"input": {
+					"format": {"type": "audio/pcm", "rate": REALTIME_RATE},
+					"transcription": {"model": "whisper-1"},
+					"turn_detection": {"type": "server_vad"},
+				},
+				"output": {"format": {"type": "audio/pcm", "rate": REALTIME_RATE}, "voice": "alloy"},
+			},
+			"tools": tools,
+			"tool_choice": "auto",
+		},
+	}
 
 
 # --- state and storage -------------------------------------------------------
