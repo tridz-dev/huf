@@ -34,13 +34,24 @@ def _authorize_context(payload: Any, user: str) -> dict[str, Any]:
 	return context
 
 
+def add_boot_info(bootinfo):
+	"""Let Desk skip bootstrap requests on an unavailable site."""
+	bootinfo.huf_deskai_available = False
+	if not frappe.db.exists("DocType", SETTINGS_DOCTYPE):
+		return
+	settings = frappe.get_single(SETTINGS_DOCTYPE)
+	bootinfo.huf_deskai_available = bool(settings.enabled) and _cutover_ready(settings)
+
+
+def _cutover_ready(settings):
+	return settings.cutover_status == "Suppression Verified" or (
+		settings.cutover_status == "Not Required" and not frappe.db.exists("DocType", "DeskAI Settings")
+	)
+
+
 def _runtime_settings():
 	settings = frappe.get_single(SETTINGS_DOCTYPE)
-	if settings.cutover_status == "Suppression Verified":
-		pass
-	elif settings.cutover_status == "Not Required" and not frappe.db.exists("DocType", "DeskAI Settings"):
-		pass
-	else:
+	if not _cutover_ready(settings):
 		frappe.throw("DeskAI legacy launcher cutover is not verified", frappe.ValidationError)
 	if not settings.enabled:
 		frappe.throw("DeskAI is disabled", frappe.PermissionError)
