@@ -167,6 +167,29 @@ def mark_unverified(approval_id: str, failure_code: str) -> None:
 	)
 
 
+def save_restore_snapshot(approval_id: str, snapshot: str) -> None:
+	"""Keep the previously published blocks on the publish approval, in the caller's transaction."""
+	frappe.db.sql(
+		f"update `tab{DOCTYPE}` set restore_snapshot=%s where name=%s and status='Claimed'",  # noqa: S608
+		(snapshot, approval_id),
+	)
+
+
+def load_restore_source(approval_id: str) -> dict[str, Any]:
+	"""Read a publish approval and its restore snapshot, locked for the confirming request."""
+	if not isinstance(approval_id, str) or len(approval_id) < 32:
+		raise ContractError("invalid source approval id")
+	rows = frappe.db.sql(
+		"select name, site, action_kind, target_doctype, target_name, status, restore_snapshot "  # noqa: S608
+		f"from `tab{DOCTYPE}` where name=%s for update",
+		approval_id,
+		as_dict=True,
+	)
+	if not rows:
+		raise ContractError("source publish approval not found")
+	return rows[0]
+
+
 def expire_pending(now: int | None = None) -> None:
 	"""Scheduler sweep: move unclaimed approvals past their expiry out of Pending."""
 	timestamp = int(time.time()) if now is None else now

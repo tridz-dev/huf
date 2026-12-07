@@ -356,6 +356,99 @@ describe('DeskAI typed review cards', () => {
     });
   });
 
+  describe('Studio restore card', () => {
+    const PUBLISHED = '2026-01-01 10:09:00';
+    const RESTORE = 'huf.ai.deskai.restore.studio_restore_api';
+    const restoreSetup = (allowed: string[], available = true) => {
+      const modified = setup({
+        doctype: 'Studio Page', docname: 'claims-home',
+        doc: { studio_app: 'Claims', page_title: 'Claims home', route: '/home', allow_guest: 0,
+          draft_blocks: JSON.stringify([{ blockId: 'root', children: [] }]) },
+        allowed,
+      });
+      const form = (window as any).cur_frm;
+      form.reload_doc = async () => { form.doc.modified = PUBLISHED; };
+      handlers['frappe.client.get_doc_permissions'] = () => ({ permissions: { read: 1, write: 1 } });
+      handlers['frappe.client.get_value'] = () => ({ route: 'claims', is_standard: 0 });
+      handlers['huf.ai.deskai.studio_publish_api.propose_studio_publish'] = () => ({
+        version: 1, approval_id: 'p1', page_name: 'claims-home', reviewed_revision: modified,
+        app_route: 'claims', page_route: '/home', allow_guest: false,
+      });
+      handlers['huf.ai.deskai.studio_publish_api.confirm_studio_publish'] = () => ({
+        version: 1, status: 'published_unverified', page_name: 'claims-home', verification_error: 'route 502',
+        remediation: 'Check it.', live_visibility: 'signed_in_users', stored_revision: PUBLISHED,
+        restore: available ? { available: true, source_approval_id: 'p1', published_revision: PUBLISHED }
+          : { available: false, reason: 'the page had no published revision before this publish' },
+      });
+      handlers[`${RESTORE}.propose_studio_restore`] = () => ({
+        version: 1, approval_id: 'r1', page_name: 'claims-home', reviewed_revision: PUBLISHED,
+        app_route: 'claims', page_route: '/home', allow_guest: false, restore_sha256: 'a'.repeat(64),
+      });
+    };
+    const toUnverified = async () => {
+      await ready();
+      await vi.waitFor(() => expect(root().querySelector('.huf-deskai-publish')).toBeTruthy());
+      await click(/Review publish of/);
+      await click(/^Publish Claims home$/);
+    };
+
+    it('offers Restore previous revision on the unverified state and confirms only after its own review', async () => {
+      restoreSetup(['studio_publish_page', 'studio_restore_page']);
+      await toUnverified();
+      expect(root().textContent).toContain('NOT verified');
+      await click(/^Restore previous revision$/);
+      expect(calls.filter((c) => c.method === `${RESTORE}.confirm_studio_restore`)).toHaveLength(0);
+      expect(root().textContent).toContain('Previous revision aaaaaaaaaaaa');
+      const proposed = calls.find((c) => c.method === `${RESTORE}.propose_studio_restore`)!.body.payload;
+      expect(proposed.action).toMatchObject({ kind: 'studio_restore_page', expected_revision: PUBLISHED,
+        args: { app_name: 'Claims', source_approval_id: 'p1' } });
+      handlers[`${RESTORE}.confirm_studio_restore`] = () => ({
+        version: 1, status: 'restored_verified', served: { served_sha256: 'x', route: '/claims/home' },
+      });
+      await click(/^Confirm restore$/);
+      expect(calls.find((c) => c.method === `${RESTORE}.confirm_studio_restore`)!.body.payload.approval_id).toBe('r1');
+      expect(root().textContent).toContain('restored and verified live at /claims/home');
+      expect(root().textContent).not.toMatch(/Previous revision restored but NOT/);
+    });
+
+    it('shows the server refusal when the page changed after the publish, without reloading the form', async () => {
+      restoreSetup(['studio_publish_page', 'studio_restore_page']);
+      await toUnverified();
+      const reload = vi.fn(async () => {});
+      (window as any).cur_frm.reload_doc = reload;
+      handlers[`${RESTORE}.propose_studio_restore`] = () => failure('ValidationError',
+        'The page changed after it was published, so the previous revision will not be restored over newer work');
+      await click(/^Restore previous revision$/);
+      expect(reload).not.toHaveBeenCalled();
+      expect(root().textContent).toContain('changed after it was published');
+      expect(calls.some((c) => c.method === `${RESTORE}.confirm_studio_restore`)).toBe(false);
+    });
+
+    it('shows a server refusal without claiming the restore happened', async () => {
+      restoreSetup(['studio_publish_page', 'studio_restore_page']);
+      await toUnverified();
+      await click(/^Restore previous revision$/);
+      handlers[`${RESTORE}.confirm_studio_restore`] = () => failure('ValidationError', 'Restore is disabled');
+      await click(/^Confirm restore$/);
+      expect(root().textContent).toContain('Restore is disabled');
+      expect(root().textContent).not.toContain('restored and verified');
+    });
+
+    it('does not offer the button without the restore permission or without a previous revision', async () => {
+      restoreSetup(['studio_publish_page']);
+      await toUnverified();
+      expect(root().textContent).toContain('needs the Studio restore permission');
+      expect(button(/^Restore previous revision$/).hidden).toBe(true);
+    });
+
+    it('explains there is nothing to restore when the page was not live before', async () => {
+      restoreSetup(['studio_publish_page', 'studio_restore_page'], false);
+      await toUnverified();
+      expect(root().textContent).toContain('Nothing to restore');
+      expect(button(/^Restore previous revision$/).hidden).toBe(true);
+    });
+  });
+
   it('does not offer a card unless its action is allowed', async () => {
     setup({ doctype: 'Module Def', docname: 'Claims', doc: {}, allowed: ['studio_publish_page'] });
     await ready();

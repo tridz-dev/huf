@@ -47,6 +47,13 @@ const ACTION_OPTIONS: Array<{
       'Make a draft page live after a separate confirmation. Allow this separately from draft editing.',
   },
   {
+    value: 'studio_restore_page',
+    label: 'Restore previous Studio revision',
+    group: 'publish',
+    description:
+      'Republish the revision that was live before a publish that could not be verified. Allow this separately from publishing.',
+  },
+  {
     value: 'desk_page_register',
     label: 'Register Desk page',
     group: 'publish',
