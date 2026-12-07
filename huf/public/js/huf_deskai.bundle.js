@@ -33,7 +33,7 @@
 			context_id: contextId(),
 			site: String(site),
 			user: String(user),
-			route: route.map((part) => String(part)).join('/'),
+			route: route.map((part) => String(part)).join('/') || window.location.pathname,
 			doctype,
 			docname,
 			modified,
