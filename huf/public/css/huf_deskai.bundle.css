@@ -5,6 +5,7 @@
 	--deskai-muted: var(--text-muted, #65707b);
 	--deskai-line: var(--border-color, #cdd2d6);
 	--deskai-signal: #c6511f;
+	--deskai-danger: #9b1c1c;
 	color: var(--deskai-ink);
 	font: 14px/1.5 var(--font-stack, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
 	z-index: 1050;
@@ -80,8 +81,29 @@
 
 .huf-deskai-publish { border-top: 1px solid var(--deskai-line); margin-top: 20px; padding-top: 18px; }
 .huf-deskai-publish-actions { align-items: center; }
-.huf-deskai-publish-error { color: #9b1c1c; flex: 1 1 14rem; font-size: 13px; margin: 0; overflow-wrap: anywhere; }
+.huf-deskai-publish-error { color: var(--deskai-danger); flex: 1 1 14rem; font-size: 13px; margin: 0; overflow-wrap: anywhere; }
 .huf-deskai-publish-error[hidden] { display: none; }
 #huf-deskai-root .huf-deskai-publish-actions button:nth-child(2) {
 	background: var(--deskai-ink); border-color: var(--deskai-ink); color: var(--deskai-paper);
 }
+
+:root[data-theme="dark"] #huf-deskai-root { --deskai-danger: #ff9b9b; --deskai-signal: #ff8a57; }
+.huf-deskai-fields { display: grid; gap: 12px; margin: 0 0 12px; }
+.huf-deskai-field { display: grid; gap: 4px; }
+.huf-deskai-field-check { align-items: center; column-gap: 10px; grid-template-columns: 24px 1fr; min-height: 44px; }
+.huf-deskai-field-check .huf-deskai-help { grid-column: 2; }
+.huf-deskai-field label { font-size: 13px; }
+.huf-deskai-input {
+	background: var(--deskai-paper); border: 1px solid var(--deskai-line); color: var(--deskai-ink);
+	min-height: 44px; padding: 8px 10px; width: 100%;
+}
+.huf-deskai-field-check .huf-deskai-input { height: 24px; min-height: 24px; width: 24px; }
+.huf-deskai-help { color: var(--deskai-muted); font-size: 12px; }
+#huf-deskai-root .huf-deskai-input:focus-visible { outline: 3px solid var(--deskai-signal); outline-offset: 2px; }
+.huf-deskai-denied { border: 1px solid var(--deskai-danger); color: var(--deskai-danger); margin: 0 0 12px; padding: 10px 12px; }
+.huf-deskai-denied[hidden] { display: none; }
+.huf-deskai-denied p { margin: 4px 0 0; }
+.huf-deskai-preview { border: 1px solid var(--deskai-line); margin: 0 0 14px; overflow-x: auto; }
+.huf-deskai-preview-table { border-collapse: collapse; font-size: 12px; min-width: 100%; }
+.huf-deskai-preview-table th, .huf-deskai-preview-table td { border-bottom: 1px solid var(--deskai-line); padding: 6px 10px; text-align: left; white-space: nowrap; }
+.huf-deskai-action [hidden] { display: none; }
