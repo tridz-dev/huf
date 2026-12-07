@@ -506,7 +506,9 @@ def _cache_get(key: str) -> Any:
 	(the reported screen context, adopted approvals).
 	"""
 	cache = frappe.cache()
-	frappe.local.cache.pop(cache.make_key(key), None)
+	local = getattr(getattr(frappe, "local", None), "cache", None)
+	if isinstance(local, dict) and hasattr(cache, "make_key"):
+		local.pop(cache.make_key(key), None)
 	return cache.get_value(key)
 
 
