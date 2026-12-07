@@ -161,8 +161,12 @@ for _kind, _handler in (
 
 
 # --------------------------------------------------------------------------- installation
-def attach_to_agent(agent_name: str | None) -> list[str]:
-	"""Add any missing DeskAI tools to ``agent_name`` (idempotent); returns the names added."""
+def attach_to_agent(agent_name: str | None, *, authorized: bool = False) -> list[str]:
+	"""Add any missing DeskAI tools to ``agent_name`` (idempotent); returns the names added.
+
+	``authorized`` is for a caller that has already enforced its own admin check (the settings save
+	does, via ``_require_admin``); direct callers are checked here.
+	"""
 	if not agent_name or not frappe.db.exists("Agent", agent_name):
 		return []
 	agent = frappe.get_doc("Agent", agent_name)
@@ -181,14 +185,15 @@ def attach_to_agent(agent_name: str | None) -> list[str]:
 	if added or not roomy:
 		# Server-side install: permission checks are skipped for the write, so the caller must be
 		# a System Manager (or Administrator during migrate) right here, not only upstream.
-		_require_system_manager()
+		if not authorized:
+			_require_system_manager()
 		agent.save(ignore_permissions=True)
 	return added
 
 
 def _require_system_manager() -> None:
 	user = getattr(getattr(frappe, "session", None), "user", None)
-	if not user or user == "Guest" or "System Manager" not in frappe.get_roles(user):
+	if not user or user == "Guest" or (user != "Administrator" and "System Manager" not in frappe.get_roles(user)):
 		frappe.throw("System Manager access is required to attach DeskAI tools", frappe.PermissionError)
 
 

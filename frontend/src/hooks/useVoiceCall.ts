@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { call } from '@/lib/frappe-sdk';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
+import { openSidecarSocket } from '@/voice/voiceSidecarSocket';
 
 export type VoiceCallStatus = 'idle' | 'connecting' | 'live' | 'error' | 'ended';
 
@@ -39,6 +40,8 @@ interface LitellmRealtimeStartSessionResult {
   engine: 'litellm_realtime';
   session_id: string;
   sidecar_ws_path: string;
+  sidecar_ws_base_path?: string;
+  sidecar_token?: string;
   conversation_id?: string;
 }
 
@@ -438,8 +441,7 @@ export function useVoiceCall(
         // at the same origin as the frontend. Adjust per-deployment if the
         // sidecar is hosted separately.
         const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const sidecarUrl = `${wsProtocol}//${window.location.host}${result.sidecar_ws_path}`;
-        const ws = new WebSocket(sidecarUrl);
+        const ws = openSidecarSocket(wsProtocol, window.location.host, result);
         wsRef.current = ws;
 
         ws.addEventListener('open', () => {
