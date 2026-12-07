@@ -12,7 +12,7 @@ def clean_registry(monkeypatch):
 
 
 def test_existing_studio_kinds_are_registered():
-	for kind in ("studio_draft_text", "studio_publish_page"):
+	for kind in ("studio_draft_text", "studio_publish_page", "studio_restore_page"):
 		spec = action_registry.get(kind)
 		assert spec.kind == kind
 		assert spec.policy_capability == kind
