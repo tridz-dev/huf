@@ -11,6 +11,7 @@ and effective and is the only writer of ``Suppression Verified``.
 # ruff: noqa: TRY003
 from __future__ import annotations
 
+import json
 import os
 from typing import Any
 
@@ -77,13 +78,25 @@ def _check_override_effective() -> str | None:
 	return None
 
 
+def _built_bundle_path() -> str | None:
+	"""The built Desk bundle (what browsers load), if assets have been built."""
+	assets = os.path.join(frappe.local.sites_path, "assets")
+	try:
+		with open(os.path.join(assets, "assets.json"), encoding="utf-8") as manifest:
+			built = json.load(manifest).get("huf_deskai.bundle.js")
+	except (OSError, ValueError):
+		return None
+	path = os.path.join(assets, built.removeprefix("/assets/")) if built else ""
+	return path if built and os.path.exists(path) else None
+
+
 def _check_client_guard() -> str | None:
-	path = frappe.get_app_path("huf", *BUNDLE_PATH)
+	path = _built_bundle_path() or frappe.get_app_path("huf", *BUNDLE_PATH)
 	if not os.path.exists(path):
 		return "Desk bundle is missing"
 	with open(path, encoding="utf-8") as bundle:
 		if CLIENT_GUARD_MARKER not in bundle.read():
-			return "Desk bundle has no client-side suppression guard"
+			return f"Desk bundle {os.path.basename(path)} has no client-side suppression guard"
 	return None
 
 

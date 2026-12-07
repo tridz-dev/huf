@@ -3,6 +3,7 @@
    guard covers a stale cache and removes any legacy node that still appears. */
 (() => {
 	'use strict';
+	const GUARD = 'huf-deskai-suppress-guard';
 	if (!window.frappe?.boot?.huf_deskai_takeover) return;
 	const db = window.frappe.db;
 	if (db && !db.__hufDeskaiGuard) {
@@ -11,7 +12,7 @@
 			if (doctype === 'DeskAI Settings' && field === 'enabled') return Promise.resolve(0);
 			return original.apply(this, arguments);
 		};
-		db.__hufDeskaiGuard = true;
+		db.__hufDeskaiGuard = GUARD;
 	}
 	const LEGACY = '.deskai-toggle, .deskai-widget, .deskai-refs-preview';
 	const sweep = () => document.querySelectorAll(LEGACY).forEach((node) => node.remove());

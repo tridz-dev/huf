@@ -139,3 +139,16 @@ def test_boot_info_exposes_takeover_flag():
 		runtime_api.add_boot_info(boot)
 	assert boot.huf_deskai_takeover is True
 	assert boot.huf_deskai_available is True
+
+
+def test_client_guard_check_reads_built_bundle_and_fails_without_marker(tmp_path):
+	built = tmp_path / "assets" / "huf" / "dist" / "js" / "huf_deskai.bundle.X.js"
+	built.parent.mkdir(parents=True)
+	built.write_text("(()=>{})()")
+	(tmp_path / "assets" / "assets.json").write_text(
+		'{"huf_deskai.bundle.js": "/assets/huf/dist/js/huf_deskai.bundle.X.js"}'
+	)
+	with patch.object(sup.frappe, "local", SimpleNamespace(sites_path=str(tmp_path))):
+		assert "no client-side suppression guard" in sup._check_client_guard()
+		built.write_text(f"'{sup.CLIENT_GUARD_MARKER}'")
+		assert sup._check_client_guard() is None
