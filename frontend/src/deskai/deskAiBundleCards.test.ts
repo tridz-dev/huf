@@ -397,16 +397,16 @@ describe('DeskAI typed review cards', () => {
       await toUnverified();
       expect(root().textContent).toContain('NOT verified');
       await click(/^Restore previous revision$/);
-      expect(calls.filter((c) => c.method === 'confirm_studio_restore')).toHaveLength(0);
+      expect(calls.filter((c) => c.method === `${RESTORE}.confirm_studio_restore`)).toHaveLength(0);
       expect(root().textContent).toContain('Previous revision aaaaaaaaaaaa');
-      const proposed = calls.find((c) => c.method === 'propose_studio_restore')!.body.payload;
+      const proposed = calls.find((c) => c.method === `${RESTORE}.propose_studio_restore`)!.body.payload;
       expect(proposed.action).toMatchObject({ kind: 'studio_restore_page', expected_revision: PUBLISHED,
         args: { app_name: 'Claims', source_approval_id: 'p1' } });
       handlers[`${RESTORE}.confirm_studio_restore`] = () => ({
         version: 1, status: 'restored_verified', served: { served_sha256: 'x', route: '/claims/home' },
       });
       await click(/^Confirm restore$/);
-      expect(calls.find((c) => c.method === 'confirm_studio_restore')!.body.payload.approval_id).toBe('r1');
+      expect(calls.find((c) => c.method === `${RESTORE}.confirm_studio_restore`)!.body.payload.approval_id).toBe('r1');
       expect(root().textContent).toContain('restored and verified live at /claims/home');
       expect(root().textContent).not.toMatch(/Previous revision restored but NOT/);
     });
@@ -416,7 +416,7 @@ describe('DeskAI typed review cards', () => {
       await toUnverified();
       (window as any).cur_frm.reload_doc = async () => { (window as any).cur_frm.doc.modified = '2026-01-01 11:00:00'; };
       await click(/^Restore previous revision$/);
-      expect(calls.some((c) => c.method === 'propose_studio_restore')).toBe(false);
+      expect(calls.some((c) => c.method === `${RESTORE}.propose_studio_restore`)).toBe(false);
       expect(root().textContent).toContain('changed after it was published');
     });
 
