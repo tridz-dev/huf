@@ -112,7 +112,7 @@
    "fieldname": "status",
    "label": "Status",
    "fieldtype": "Select",
-   "options": "Pending\nClaimed\nApplied\nFailed\nExpired\nInvalidated",
+   "options": "Pending\nClaimed\nApplied\nApplied (unverified)\nFailed\nExpired\nInvalidated",
    "default": "Pending",
    "reqd": 1,
    "read_only": 1,

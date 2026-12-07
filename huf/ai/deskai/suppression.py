@@ -61,6 +61,16 @@ def _check_override_registered() -> str | None:
 	return None
 
 
+def conflicting_overrides() -> list[str]:
+	"""Other apps overriding ``frappe.client.get_single_value`` alongside Huf's override.
+
+	Frappe resolves the last registered override, so a second app can silently replace ours
+	(or be replaced by it). Reported in the settings status so an admin can resolve the clash.
+	"""
+	registered = frappe.get_hooks("override_whitelisted_methods", {}).get(ORIGINAL_METHOD, [])
+	return [method for method in registered if method != OVERRIDE_METHOD]
+
+
 def _check_override_effective() -> str | None:
 	"""Resolve the endpoint as the request handler does and call it with takeover forced."""
 	resolved = frappe.override_whitelisted_method(ORIGINAL_METHOD)

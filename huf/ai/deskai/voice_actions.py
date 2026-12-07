@@ -87,7 +87,8 @@ def end_call(session_id: str) -> None:
 	if record is None or record["ended"]:
 		return
 	_end(record, session_id)
-	frappe.db.commit()
+	# Intended: called from the standalone sidecar, which has no request, so Frappe never auto-commits.
+	frappe.db.commit()  # nosemgrep: huf-no-explicit-frappe-commit
 
 
 @frappe.whitelist(methods=["POST"])
@@ -171,7 +172,7 @@ def adopt_approval(session_id: str, approval_id: str) -> dict[str, Any]:
 	return {"version": VERSION, "session_id": session_id, "approval_id": approval_id, "adopted": not ended}
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def get_state(session_id: str) -> dict[str, Any]:
 	record = _owned(session_id)
 	return {
@@ -220,7 +221,9 @@ def _relay_call(record: dict, session_id: str, event: dict, out: dict[str, list[
 		out["to_browser"].append(json.dumps({"type": PROPOSAL_FRAME, **proposal}))
 	except (ContractError, frappe.PermissionError) as exc:
 		message = {"status": "rejected", "changed": False, "reason": str(exc)}
-	frappe.db.commit()
+	# Intended: sidecar context without a request; the proposal row must be durable before the
+	# provider is told it is pending, or an on-screen confirm could reference a rolled-back approval.
+	frappe.db.commit()  # nosemgrep: huf-no-explicit-frappe-commit
 	out["to_provider"].extend(_tool_result_frames(call_id, message))
 
 
@@ -518,7 +521,8 @@ def _emit(record: dict, session_id: str, state: str, *, commit: bool = False) ->
 	)
 	_save(session_id, record)
 	if commit:
-		frappe.db.commit()
+		# Intended: relay frames run in the sidecar without a request, so state must be flushed here.
+		frappe.db.commit()  # nosemgrep: huf-no-explicit-frappe-commit
 	return {"type": STATE_FRAME, **event}
 
 

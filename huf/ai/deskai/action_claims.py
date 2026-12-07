@@ -155,6 +155,18 @@ def recorded_outcome(approval_id: str) -> Iterator[None]:
 	_set_outcome(approval_id, "Applied", "applied_on")
 
 
+def mark_unverified(approval_id: str, failure_code: str) -> None:
+	"""Downgrade a durable Applied approval whose post-commit verification failed.
+
+	The write is committed and live, so the approval never becomes Failed; it is kept
+	distinct so operators can find pages that were published but not verified.
+	"""
+	frappe.db.sql(
+		f"update `tab{DOCTYPE}` set status='Applied (unverified)', failure_code=%s where name=%s and status='Applied'",  # noqa: S608
+		(failure_code[:140], approval_id),
+	)
+
+
 def expire_pending(now: int | None = None) -> None:
 	"""Scheduler sweep: move unclaimed approvals past their expiry out of Pending."""
 	timestamp = int(time.time()) if now is None else now

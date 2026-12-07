@@ -152,3 +152,11 @@ def test_client_guard_check_reads_built_bundle_and_fails_without_marker(tmp_path
 		assert "no client-side suppression guard" in sup._check_client_guard()
 		built.write_text(f"'{sup.CLIENT_GUARD_MARKER}'")
 		assert sup._check_client_guard() is None
+
+
+def test_conflicting_overrides_lists_other_apps_overriding_the_same_method():
+	hooks = {sup.ORIGINAL_METHOD: ["other.app.fn", sup.OVERRIDE_METHOD]}
+	with patch.object(sup.frappe, "get_hooks", return_value=hooks):
+		assert sup.conflicting_overrides() == ["other.app.fn"]
+	with patch.object(sup.frappe, "get_hooks", return_value={sup.ORIGINAL_METHOD: [sup.OVERRIDE_METHOD]}):
+		assert sup.conflicting_overrides() == []
