@@ -144,7 +144,8 @@ def _require_policy() -> int:
 def _review(action: dict[str, Any], *, for_update: bool) -> tuple[Any, dict[str, Any]]:
 	frappe.has_permission(PAGE_DOCTYPE, "create", throw=True)
 	template = frappe.get_doc(TARGET_DOCTYPE, action["target"]["docname"], for_update=for_update)
-	template.check_permission("read")
+	# Web Template grants no Website Manager access, yet Web Page rendering reads it without a
+	# permission check, so Web Page create is the gate. Only declared fields are used.
 	revision = str(template.modified)
 	if action["expected_revision"] != revision:
 		frappe.throw("The Web Template changed. Review the current template.", frappe.TimestampMismatchError)
