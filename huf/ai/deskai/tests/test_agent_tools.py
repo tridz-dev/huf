@@ -11,7 +11,6 @@ import frappe
 import pytest
 
 from huf.ai.deskai import action_registry
-from huf.ai.deskai import agent_tools as tools
 from huf.ai.deskai import studio_action_api as studio_api
 from huf.ai.deskai import studio_publish_api as publish_api
 from huf.ai.deskai.action_policy import assert_binding_matches, build_binding
@@ -284,7 +283,15 @@ def test_declarations_resolve_and_mutation_tools_are_marked_write():
 def test_navigate_builds_typed_route_without_writes(world, monkeypatch):
 	import frappe.model as model
 
-	meta = SimpleNamespace(issingle=0, istable=0)
+	meta = SimpleNamespace(
+		issingle=0,
+		istable=0,
+		fields=[
+			SimpleNamespace(fieldname="status", label="Status"),
+			SimpleNamespace(fieldname="amount", label="Amount"),
+			SimpleNamespace(fieldname="item_title", label="Title"),
+		],
+	)
 	world.server.has_permission = lambda *a, **k: True
 	world.server.get_meta = lambda _doctype: meta
 	world.server.db = SimpleNamespace(exists=lambda *a, **k: True, commit=Mock())
@@ -315,3 +322,16 @@ def test_navigate_builds_typed_route_without_writes(world, monkeypatch):
 def test_navigate_requires_policy_capability(world):
 	world.settings.allowed_actions = "[]"
 	assert read_tools.deskai_navigate(conversation_id=CONV, doctype="Bench Item")["status"] == "error"
+
+
+def test_field_labels_resolve_to_fieldnames_and_unknown_fields_list_choices(world):
+	world.server.get_meta = lambda _d: SimpleNamespace(
+		fields=[
+			SimpleNamespace(fieldname="item_title", label="Title"),
+			SimpleNamespace(fieldname="status", label="Status"),
+		]
+	)
+	assert session.resolve_field("Bench Item", "Title") == "item_title"
+	assert session.resolve_field("Bench Item", "status") == "status"
+	with pytest.raises(session.ToolError, match="item_title"):
+		session.resolve_field("Bench Item", "nonsense")

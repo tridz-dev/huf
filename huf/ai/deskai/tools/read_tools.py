@@ -28,6 +28,7 @@ from huf.ai.deskai.tools.session import (
 	ToolError,
 	_require_capability,
 	_tool,
+	resolve_field,
 )
 
 
@@ -171,7 +172,8 @@ def _nav_filters(doctype: str, raw: Any, permitted: set[str]) -> dict[str, Any]:
 	if not isinstance(raw, Mapping) or len(raw) > 10:
 		raise ToolError("filters must be an object of at most 10 fields")
 	out: dict[str, Any] = {}
-	for field, spec in raw.items():
+	for raw_field, spec in raw.items():
+		field = resolve_field(doctype, raw_field) if isinstance(raw_field, str) else raw_field
 		if (
 			not isinstance(field, str)
 			or not FIELDNAME.match(field)
@@ -229,6 +231,7 @@ def deskai_navigate(
 	clean = _nav_filters(doctype, filters, permitted)
 	sort = None
 	if sort_by:
+		sort_by = resolve_field(doctype, sort_by) if isinstance(sort_by, str) else sort_by
 		if not isinstance(sort_by, str) or (sort_by not in permitted and sort_by not in STANDARD_SORT):
 			raise ToolError("sort_by must be a visible field")
 		order = (sort_order or "desc").lower()

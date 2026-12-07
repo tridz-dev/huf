@@ -288,3 +288,21 @@ def _proposal(
 			"payload": {**payload, "approval_id": approval_id},
 		},
 	}
+
+
+def resolve_field(doctype: str, name: Any) -> str:
+	"""Map a field label or fieldname the model used to the real fieldname, or explain the choices."""
+	meta = frappe.get_meta(doctype)
+	names = {f.fieldname: f for f in meta.fields if f.fieldname}
+	if name in names or name in {"name", "creation", "modified", "owner", "idx"}:
+		return name
+	key = str(name).strip().lower()
+	for field in names.values():
+		if key in {
+			(field.label or "").strip().lower(),
+			field.fieldname.lower(),
+			field.fieldname.replace("_", " "),
+		}:
+			return field.fieldname
+	choices = ", ".join(f"{f.fieldname} ({f.label})" for f in list(names.values())[:40])
+	raise ToolError(f"unknown field {name!r} on {doctype}; use one of: {choices}")
