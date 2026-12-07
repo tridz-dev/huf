@@ -28,6 +28,7 @@ import { useComposerMode } from './composer/composerMode';
 import { DesktopRunBanner } from './desktop/DesktopRunBanner';
 import { DesktopRunError, parseDesktopRunFailure, rebindDesktopConversation } from '@/services/desktopHostApi';
 import { refreshDesktopHosts } from '@/hooks/useDesktopHosts';
+import { composerMaxHeight, isPhoneWidth, measureTextarea } from './composerHeight';
 
 export type LoadingType = 'default' | 'transcribing';
 
@@ -220,7 +221,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     }, [setMessages]);
     
     const MIN_HEIGHT = 60;
-    const MAX_HEIGHT = 200;
+    const [draftOverflows, setDraftOverflows] = useState(false);
 
     // Auto-focus input field when chat window opens or chatId changes
     useEffect(() => {
@@ -1008,17 +1009,19 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 textarea.style.minHeight = currentMinHeight || '';
                 
                 // Calculate new height, ensuring it's within bounds
-                const newHeight = Math.min(Math.max(scrollHeight, MIN_HEIGHT), MAX_HEIGHT);
+                const phone = isPhoneWidth();
+                const { lineHeight, verticalPadding } = measureTextarea(textarea);
+                const maxHeight = composerMaxHeight(phone, lineHeight, verticalPadding);
+                const newHeight = Math.min(Math.max(scrollHeight, MIN_HEIGHT), maxHeight);
+                textarea.style.maxHeight = `${maxHeight}px`;
                 
                 // Always apply the calculated height to ensure accuracy
                 textarea.style.height = `${newHeight}px`;
                 
                 // Enable scrolling if content exceeds max height
-                if (scrollHeight > MAX_HEIGHT) {
-                    textarea.style.overflowY = 'auto';
-                } else {
-                    textarea.style.overflowY = 'hidden';
-                }
+                const overflowing = scrollHeight > maxHeight;
+                textarea.style.overflowY = overflowing ? 'auto' : 'hidden';
+                setDraftOverflows(phone && overflowing);
             });
         });
     }, []);
@@ -1032,6 +1035,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             const textarea = textareaRef.current;
             textarea.style.height = `${MIN_HEIGHT}px`;
             textarea.style.overflowY = 'hidden';
+            setDraftOverflows(false);
             return;
         }
         
@@ -1172,8 +1176,14 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                         style={{
                             height: `${MIN_HEIGHT}px`
                         }}
+                        aria-describedby={draftOverflows ? 'chat-composer-scroll-cue' : undefined}
                         disabled={isSubmitting}
                     />}
+                    {!voiceOnly && draftOverflows && (
+                        <p id="chat-composer-scroll-cue" data-testid="composer-scroll-cue" className="px-[13px] pb-1 text-[12px] text-steel sm:hidden">
+                            Long message: scroll the box to read it all
+                        </p>
+                    )}
                     {pendingFile && (
                         <div className="px-3 pt-2 w-full">
                             <ChatAttachmentCard

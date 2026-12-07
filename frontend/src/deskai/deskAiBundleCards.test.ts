@@ -282,6 +282,59 @@ describe('DeskAI typed review cards', () => {
     expect(status.filter((s) => visible(s) && s.textContent)).toHaveLength(0);
   });
 
+  describe('Studio publish card', () => {
+    const publishSetup = () => {
+      const modified = setup({
+        doctype: 'Studio Page', docname: 'claims-home',
+        doc: { studio_app: 'Claims', page_title: 'Claims home', route: '/home', allow_guest: 0,
+          draft_blocks: JSON.stringify([{ blockId: 'root', children: [] }]) },
+        allowed: ['studio_publish_page'],
+      });
+      handlers['frappe.client.get_doc_permissions'] = () => ({ permissions: { read: 1, write: 1 } });
+      handlers['frappe.client.get_value'] = () => ({ route: 'claims', is_standard: 0 });
+      handlers['huf.ai.deskai.studio_publish_api.propose_studio_publish'] = () => ({
+        version: 1, approval_id: 'p1', page_name: 'claims-home', reviewed_revision: modified,
+        app_route: 'claims', page_route: '/home', allow_guest: false,
+      });
+      return modified;
+    };
+    const card = () => root().querySelector('.huf-deskai-publish') as HTMLElement;
+    const readyCard = () => vi.waitFor(() => expect(card()).toBeTruthy());
+
+    it('keeps its review, target and a single error after a failed confirm, and brings the card into view', async () => {
+      const modified = publishSetup();
+      handlers['huf.ai.deskai.studio_publish_api.confirm_studio_publish'] = () => failure('ValidationError', 'Route already taken');
+      const scroll = vi.fn();
+      (HTMLElement.prototype as any).scrollIntoView = scroll;
+      await ready();
+      await readyCard();
+      await click(/Review publish of/);
+      expect(root().querySelector('.huf-deskai-diff')?.textContent).toContain('/claims/home');
+      await click(/^Publish Claims home$/);
+      expect((root().querySelector('.huf-deskai-diff') as HTMLElement).hidden).toBe(false);
+      expect(root().querySelector('.huf-deskai-diff')?.textContent).toContain('/claims/home');
+      expect(root().querySelector('.huf-deskai-draft-target')?.textContent).toBe(`Claims · Revision ${modified}`);
+      expect(root().querySelector('.huf-deskai-review-note')?.textContent).toBe(`Not published. Reviewed at revision ${modified}.`);
+      expect((root().querySelector('.huf-deskai-publish-error') as HTMLElement).textContent).toBe('Route already taken');
+      expect(button(/^Publish Claims home$/).hidden).toBe(true);
+      expect(button('Review again').hidden).toBe(false);
+      expect(scroll).toHaveBeenCalledWith({ block: 'start' });
+      delete (HTMLElement.prototype as any).scrollIntoView;
+    });
+
+    it('keeps the review on a stale confirm and says the revision is no longer current', async () => {
+      const modified = publishSetup();
+      handlers['huf.ai.deskai.studio_publish_api.confirm_studio_publish'] = () => failure('TimestampMismatchError', 'x');
+      await ready();
+      await readyCard();
+      await click(/Review publish of/);
+      await click(/^Publish Claims home$/);
+      expect(root().querySelector('.huf-deskai-review-note')?.textContent).toContain(`Reviewed at revision ${modified}, which is no longer current`);
+      expect((root().querySelector('.huf-deskai-diff') as HTMLElement).hidden).toBe(false);
+      expect(button('Review again').hidden).toBe(false);
+    });
+  });
+
   it('does not offer a card unless its action is allowed', async () => {
     setup({ doctype: 'Module Def', docname: 'Claims', doc: {}, allowed: ['studio_publish_page'] });
     await ready();
