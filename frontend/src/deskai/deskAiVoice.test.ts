@@ -347,8 +347,45 @@ describe('DeskAI live voice panel', () => {
     await ready();
     button('Start voice').click();
     await vi.waitFor(() => expect(root().querySelector('.huf-deskai-voice-note')!.textContent).toContain('realtime voice engine'));
-    expect(stateText()).toBe('Disconnected');
+    expect(stateText()).toBe('Error');
+    expect(root().querySelector('.huf-deskai-voice-state svg.huf-deskai-icon-alert-circle')).toBeTruthy();
     expect(sockets.length).toBe(0);
+  });
+
+  it('shows Microphone blocked with a mic-off glyph and Try again, never Disconnected', async () => {
+    setup();
+    await ready();
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: async () => { throw Object.assign(new Error('denied'), { name: 'NotAllowedError' }); } },
+    });
+    button('Start voice').click();
+    await vi.waitFor(() => expect(stateText()).toBe('Microphone blocked'));
+    const state = root().querySelector('.huf-deskai-voice-state') as HTMLElement;
+    expect(state.dataset.state).toBe('mic_blocked');
+    expect(state.querySelector('svg.huf-deskai-icon-mic-off')).toBeTruthy();
+    expect(button('Try again')).toBeTruthy();
+    expect(announced()).toBe('Microphone blocked.');
+  });
+
+  it('uses distinct glyphs per state: spinner, wifi-off, alert', async () => {
+    setup();
+    const socket = await goLive();
+    socket.drop();
+    expect(root().querySelector('.huf-deskai-voice-state svg.huf-deskai-icon-wifi-off')).toBeTruthy();
+    expect(stateText()).toBe('Disconnected');
+  });
+
+  it('shows the microphone help line only while voice is idle, and Interrupt idles with aria-disabled', async () => {
+    setup();
+    await ready();
+    expect(root().querySelector('.huf-deskai-voice-help')!.textContent)
+      .toBe('Talk instead of typing. Your browser will ask for microphone access.');
+    expect((root().querySelector('.huf-deskai-voice-help') as HTMLElement).hidden).toBe(false);
+    await goLive();
+    expect((root().querySelector('.huf-deskai-voice-help') as HTMLElement).hidden).toBe(true);
+    const interrupt = root().querySelector('[aria-label="Interrupt the assistant"]') as HTMLButtonElement;
+    expect(interrupt.getAttribute('aria-disabled')).toBe('true');
   });
 
   it('exposes voice controls as named buttons with 44px-class targets in the DOM order stop-last', async () => {
