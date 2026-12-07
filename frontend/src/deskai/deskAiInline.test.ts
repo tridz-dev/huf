@@ -52,10 +52,10 @@ function setup(toolRows: () => any[], route: string[] = ['Form', 'Note', 'n1']) 
       : [{ name: 'r1', status: 'Success', response: 'Done' }]),
   };
   vi.stubGlobal('fetch', async (url: string, init: { body: string }) => {
-    const method = new URL(String(url), 'http://x').pathname.split('/').pop() as string;
+    const full = new URL(String(url), 'http://x').pathname.split('/').pop() as string;
     const body = JSON.parse(init.body);
-    calls.push({ method, body });
-    const out = handlers[method]?.(body) as any;
+    calls.push({ method: full.split('.').pop() as string, body });
+    const out = handlers[full]?.(body) as any;
     if (out && out.ok === false) return { ok: false, json: async () => out.data };
     return { ok: true, json: async () => ({ message: out }) };
   });
