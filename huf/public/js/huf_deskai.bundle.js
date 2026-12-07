@@ -1720,7 +1720,7 @@
 			waiting.remove();
 			if (!run) addEntry(element('p', 'huf-deskai-publish-error', 'The assistant is taking too long. Try again.'));
 			else if (run.status === 'Failed') addEntry(element('p', 'huf-deskai-publish-error', 'The assistant could not finish this request.'));
-			else if (run.response) addEntry(element('p', 'huf-deskai-voice-turn assistant', String(run.response))).prepend(element('strong', '', 'Assistant: '));
+			else if (run.response) addEntry(element('p', 'huf-deskai-voice-turn assistant', String(run.response).replace(/\*\*/g, ''))).prepend(element('strong', '', 'Assistant: '));
 		} catch (failure) {
 			waiting.remove();
 			addEntry(element('p', 'huf-deskai-publish-error', failure.serverMessage || 'The message could not be sent.'));
