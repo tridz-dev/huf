@@ -1,6 +1,6 @@
 {
  "charts": [],
- "content": "[{\"id\":\"OsSj2RjLVu\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\">Huf</span>\",\"col\":12}},{\"id\":\"dfd39928ec\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>AI assistant</b></span>\",\"col\":12}},{\"id\":\"3541699c2a\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"DeskAI Pending Approvals\",\"col\":4}},{\"id\":\"e1a4387397\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Settings\",\"col\":4}},{\"id\":\"2f4224e956\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Approvals\",\"col\":4}},{\"id\":\"740e63a072\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Conversations\",\"col\":4}},{\"id\":\"WBFIAvEfIX\",\"type\":\"card\",\"data\":{\"card_name\":\"Get Started\",\"col\":3}},{\"id\":\"bQg_Z1kSdV\",\"type\":\"custom_block\",\"data\":{\"custom_block_name\":\"Huf\",\"col\":2}},{\"id\":\"hxcJFCOMcV\",\"type\":\"card\",\"data\":{\"card_name\":\"Interaction\",\"col\":3}},{\"id\":\"RqxcQixz9w\",\"type\":\"card\",\"data\":{\"card_name\":\"Observability & Logs\",\"col\":3}},{\"id\":\"O8D0p7DZyY\",\"type\":\"card\",\"data\":{\"card_name\":\"Agent Insights\",\"col\":4}},{\"id\":\"99nEOtsfc8\",\"type\":\"card\",\"data\":{\"card_name\":\"Decision Runtime\",\"col\":3}},{\"id\":\"ZAUsZPDRrx\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"zh-OV2O1d5\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Total Agent Runs\",\"col\":4}},{\"id\":\"CYiCJMdU9j\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Success Rate\",\"col\":4}},{\"id\":\"mKxGF_NPDz\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Total Cost\",\"col\":4}},{\"id\":\"9T5qPu72tF\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Average Runtime(Minutes)\",\"col\":4}}]",
+ "content": "[{\"id\":\"OsSj2RjLVu\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\">Huf</span>\",\"col\":12}},{\"id\":\"dfd39928ec\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>AI assistant</b></span>\",\"col\":12}},{\"id\":\"3541699c2a\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Pending approvals\",\"col\":4}},{\"id\":\"8ca44110b4\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Applied today\",\"col\":4}},{\"id\":\"ae09f23ee7\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Failures, 7 days\",\"col\":4}},{\"id\":\"e1a4387397\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Settings\",\"col\":4}},{\"id\":\"2f4224e956\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Approvals\",\"col\":4}},{\"id\":\"740e63a072\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Conversations\",\"col\":4}},{\"id\":\"WBFIAvEfIX\",\"type\":\"card\",\"data\":{\"card_name\":\"Get Started\",\"col\":3}},{\"id\":\"bQg_Z1kSdV\",\"type\":\"custom_block\",\"data\":{\"custom_block_name\":\"Huf\",\"col\":2}},{\"id\":\"hxcJFCOMcV\",\"type\":\"card\",\"data\":{\"card_name\":\"Interaction\",\"col\":3}},{\"id\":\"RqxcQixz9w\",\"type\":\"card\",\"data\":{\"card_name\":\"Observability & Logs\",\"col\":3}},{\"id\":\"O8D0p7DZyY\",\"type\":\"card\",\"data\":{\"card_name\":\"Agent Insights\",\"col\":4}},{\"id\":\"99nEOtsfc8\",\"type\":\"card\",\"data\":{\"card_name\":\"Decision Runtime\",\"col\":3}},{\"id\":\"ZAUsZPDRrx\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"zh-OV2O1d5\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Total Agent Runs\",\"col\":4}},{\"id\":\"CYiCJMdU9j\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Success Rate\",\"col\":4}},{\"id\":\"mKxGF_NPDz\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Total Cost\",\"col\":4}},{\"id\":\"9T5qPu72tF\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Average Runtime(Minutes)\",\"col\":4}}]",
  "creation": "2025-11-04 17:24:07.034098",
  "custom_blocks": [
   {
@@ -244,7 +244,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-07 12:41:00.000000",
+ "modified": "2026-12-07 14:40:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Huf",
@@ -264,6 +264,14 @@
   {
    "label": "Pending approvals",
    "number_card_name": "DeskAI Pending Approvals"
+  },
+  {
+   "label": "Applied today",
+   "number_card_name": "DeskAI Applied Today"
+  },
+  {
+   "label": "Failures, 7 days",
+   "number_card_name": "DeskAI Failures 7d"
   }
  ],
  "owner": "Administrator",
@@ -283,7 +291,8 @@
    "doc_view": "List",
    "label": "Approvals",
    "link_to": "Huf DeskAI Action Approval",
-   "type": "DocType"
+   "type": "DocType",
+   "stats_filter": "{\"status\":\"Pending\"}"
   },
   {
    "doc_view": "List",
