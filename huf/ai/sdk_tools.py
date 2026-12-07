@@ -899,6 +899,9 @@ def create_function_tool(
                     # whatever the model sent for it is discarded.
                     _pin_code_execution_identity(args_dict, ctx)
 
+                if tool_name.startswith("huf.ai.deskai.tools."):
+                    pin_memory_run_context(args_dict, ctx)  # DeskAI tools: conversation is server-pinned
+
                 if tool_type in MEMORY_TOOL_TYPES:
                     pin_memory_run_context(args_dict, ctx)  # the model cannot pick conversation/run/agent
 

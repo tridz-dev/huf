@@ -84,6 +84,10 @@ def _save_settings(payload: Any = None) -> dict[str, Any]:
 	if before != _settings_payload(settings):
 		settings.policy_generation = int(settings.policy_generation or 0) + 1
 	settings.save(ignore_permissions=True)
+	if settings_data["default_agent"]:
+		from huf.ai.deskai.tools.declarations import attach_to_agent
+
+		attach_to_agent(settings_data["default_agent"])
 	return _response(settings)
 
 

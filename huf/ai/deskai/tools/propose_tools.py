@@ -1,0 +1,203 @@
+"""Propose-only tools: each runs the existing propose handler and never applies."""
+
+# ruff: noqa: TRY003, TRY301
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from typing import Any
+
+import frappe
+
+from huf.ai.deskai.tools.read_tools import _outline, _studio_blocks
+from huf.ai.deskai.tools.session import (
+	ToolError,
+	_proposal,
+	_tool,
+)
+
+
+# --------------------------------------------------------------------------- propose tools
+def _studio_target(context: dict[str, Any]) -> tuple[Any, str]:
+	if context["doctype"] != "Studio Page" or not context["docname"]:
+		raise ToolError("open the Studio page first: the active record is not a Studio Page")
+	page = frappe.get_doc("Studio Page", context["docname"])
+	page.check_permission("read")
+	return page, str(page.modified)
+
+
+def _resolve_block(blocks: list, section_id, text_block_id, current_text) -> tuple[str, str]:
+	rows = _outline(blocks)
+	if section_id and text_block_id:
+		return str(section_id), str(text_block_id)
+	if not isinstance(current_text, str) or not current_text.strip():
+		raise ToolError("give section_id and text_block_id, or the exact current_text of the block to change")
+	matches = [r for r in rows if r["text"].strip() == current_text.strip() and len(r["text"]) < 300]
+	if len(matches) != 1:
+		raise ToolError(
+			f"current_text matched {len(matches)} text blocks; call deskai_get_context and use section_id and text_block_id"
+		)
+	return matches[0]["section_id"], matches[0]["text_block_id"]
+
+
+@_tool(("text", "section_id", "text_block_id", "current_text"))
+def deskai_propose_studio_text(
+	context, conversation_id, text=None, section_id=None, text_block_id=None, current_text=None
+):
+	"""Propose changing one literal text block in the open Studio page draft. Never applies."""
+	from huf.ai.deskai import studio_action_api as api
+
+	page, revision = _studio_target(context)
+	section, block = _resolve_block(_studio_blocks(page), section_id, text_block_id, current_text)
+	args = {"app_name": page.studio_app, "section_id": section, "text_block_id": block, "text": text}
+	return _proposal(
+		kind=api.ACTION_KIND,
+		confirm_method=f"{api.__name__}.confirm_studio_draft",
+		propose=api.propose_studio_draft,
+		context=context,
+		conversation_id=conversation_id,
+		target=("Studio Page", page.name, revision),
+		args=args,
+		artifact_kind="draft_diff",
+		artifact_fields=lambda r: {
+			"target": {"doctype": "Studio Page", "docname": page.name},
+			"section_id": section,
+			"text_block_id": block,
+			"before_text": r["before_text"],
+			"after_text": r["after_text"],
+			"draft_only": True,
+		},
+	)
+
+
+@_tool(())
+def deskai_propose_studio_publish(context, conversation_id):
+	"""Propose publishing the open Studio page draft. Never publishes."""
+	from huf.ai.deskai import studio_publish_api as api
+
+	page, revision = _studio_target(context)
+	return _proposal(
+		kind=api.ACTION_KIND,
+		confirm_method=f"{api.__name__}.confirm_studio_publish",
+		propose=api.propose_studio_publish,
+		context=context,
+		conversation_id=conversation_id,
+		target=("Studio Page", page.name, revision),
+		args={"app_name": page.studio_app},
+		artifact_kind="studio_preview",
+		artifact_fields=dict,
+	)
+
+
+def _route_from_title(title: str) -> str:
+	slug = re.sub(r"[^a-z0-9]+", "-", str(title).lower()).strip("-")[:100]
+	if not slug:
+		raise ToolError("a title is needed to derive the route")
+	return slug
+
+
+@_tool(("template", "title", "values", "route", "published"))
+def deskai_propose_web_page(
+	context, conversation_id, template=None, title=None, values=None, route=None, published=False
+):
+	"""Propose a Web Page built from a Web Template's declared fields. Never creates it."""
+	from huf.ai.deskai import webpage_action_api as api
+
+	if not isinstance(template, str) or not frappe.db.exists("Web Template", template):
+		raise ToolError("template must be an existing Web Template; call deskai_list_web_templates")
+	if not isinstance(values, Mapping):
+		raise ToolError("values must be an object keyed by the template's field names")
+	revision = str(frappe.db.get_value("Web Template", template, "modified"))
+	args = {
+		"title": title,
+		"route": route or _route_from_title(title),
+		"published": published is True,
+		"values": dict(values),
+	}
+	return _proposal(
+		kind=api.ACTION_KIND,
+		confirm_method=f"{api.__name__}.confirm_web_page_create",
+		propose=api.propose_web_page_create,
+		context=context,
+		conversation_id=conversation_id,
+		target=("Web Template", template, revision),
+		args=args,
+		artifact_kind="record",
+		artifact_fields=lambda r: {"doctype": "Web Page", "operation": "create", **r},
+	)
+
+
+@_tool(("report_name", "ref_doctype", "fields", "filters", "order_by", "page_length"))
+def deskai_propose_report(
+	context,
+	conversation_id,
+	report_name=None,
+	ref_doctype=None,
+	fields=None,
+	filters=None,
+	order_by=None,
+	page_length=20,
+):
+	"""Propose creating or updating a Report Builder report. Never saves it."""
+	from huf.ai.deskai import report_action_api as api
+
+	if not isinstance(report_name, str) or not report_name.strip():
+		raise ToolError("report_name is required")
+	existing = frappe.db.get_value("Report", report_name, "modified")
+	revision = str(existing) if existing else api.NEW_REVISION
+	rules = []
+	if filters not in (None, {}):
+		if not isinstance(filters, Mapping):
+			raise ToolError("filters must be an object: {field: value} or {field: [operator, value]}")
+		for field, spec in filters.items():
+			op, value = (
+				("=", spec)
+				if not isinstance(spec, list)
+				else (spec[0] if spec else None, spec[1] if len(spec) == 2 else None)
+			)
+			rules.append([field, op, value])
+	args = {
+		"report_name": report_name,
+		"ref_doctype": ref_doctype,
+		"fields": fields,
+		"filters": rules,
+		"page_length": page_length,
+	}
+	if order_by:
+		args["order_by"] = order_by
+	return _proposal(
+		kind=api.ACTION_KIND,
+		confirm_method=f"{api.__name__}.confirm_report_save",
+		propose=api.propose_report_save,
+		context=context,
+		conversation_id=conversation_id,
+		target=("Report", report_name, revision),
+		args=args,
+		artifact_kind="report_result",
+		artifact_fields=lambda r: dict(r),
+	)
+
+
+@_tool(("module", "page_name", "title", "island", "roles"))
+def deskai_propose_desk_page(
+	context, conversation_id, module=None, page_name=None, title=None, island=None, roles=None
+):
+	"""Propose registering an installed Frappe UI island as a Desk Page. Never registers it."""
+	from huf.ai.deskai import page_action_api as api
+
+	if not isinstance(module, str) or not frappe.db.exists("Module Def", module):
+		raise ToolError("module must be an existing Module Def")
+	revision = str(frappe.db.get_value("Module Def", module, "modified"))
+	args = {"module": module, "page_name": page_name, "title": title, "island": island, "roles": roles}
+	return _proposal(
+		kind=api.ACTION_KIND,
+		confirm_method=f"{api.__name__}.confirm_desk_page",
+		propose=api.propose_desk_page,
+		context=context,
+		conversation_id=conversation_id,
+		target=("Module Def", module, revision),
+		args=args,
+		artifact_kind="record",
+		artifact_fields=lambda r: {"doctype": "Page", "operation": "create", **r},
+	)
