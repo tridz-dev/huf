@@ -28,9 +28,11 @@ function Chat() {
           id="harness-composer"
           defaultValue={LONG_DRAFT}
           rows={3}
-          className="w-full resize-none rounded border border-line bg-card p-3 text-[14px] text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-describedby="harness-composer-cue"
+          className="h-[calc(5*1.25rem+1.5rem)] w-full resize-none rounded border border-line bg-card p-3 text-[14px] leading-5 text-ink sm:h-[calc(3*1.25rem+1.5rem)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
-        <div className="mt-2 flex justify-end">
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <span id="harness-composer-cue" className="text-[12px] text-steel">Long draft: scroll the box to read it all</span>
           <button type="submit" className="min-h-11 rounded bg-primary px-4 text-[14px] font-medium text-primary-foreground">Send</button>
         </div>
       </form>

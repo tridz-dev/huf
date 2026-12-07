@@ -47,6 +47,18 @@ describe('ArtifactPreviewPane header', () => {
     expect((await screen.findByText('Error', { selector: '[data-testid="canvas-kind-badge"]' })).textContent).toBe('Error');
   });
 
+  it('badges a denied load as No access, not Error', async () => {
+    impl = () => Promise.reject(new Error('Insufficient Permission for Artifact'));
+    show();
+    expect((await screen.findByText('No access', { selector: '[data-testid="canvas-kind-badge"]' })).textContent).toBe('No access');
+  });
+
+  it('badges a denied error item as No access', async () => {
+    impl = () => Promise.resolve({ name: 'a1', artifact_type: 'text', content: body('error', { code: 'permission_denied', message: 'm' }), conversation: 'c' });
+    show();
+    expect((await screen.findByText('No access', { selector: '[data-testid="canvas-kind-badge"]' })).textContent).toBe('No access');
+  });
+
   it('gives Close and Back 44px targets at every width and inset focus rings', () => {
     impl = () => new Promise(() => {});
     show('sheet');

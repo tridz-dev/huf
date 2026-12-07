@@ -210,8 +210,76 @@ describe('DeskAI typed review cards', () => {
     await click('Save report');
     expect((root().querySelector('.huf-deskai-publish-error') as HTMLElement).textContent)
       .toBe('Insufficient Permissions for editing Report');
-    expect(button('Review report').hidden).toBe(false);
+    expect(button('Review again').hidden).toBe(false);
     expect(button('Save report').hidden).toBe(true);
+  });
+
+  const reportSetup = () => {
+    const modified = setup({
+      doctype: 'Report', docname: 'Open claims',
+      doc: { report_type: 'Report Builder', is_standard: 'No', ref_doctype: 'Claim',
+        json: JSON.stringify({ fields: [['name', 'Claim']], filters: [], page_length: 20 }) },
+      allowed: ['report_builder_save'],
+    });
+    handlers['huf.ai.deskai.report_action_api.propose_report_save'] = () => ({
+      version: 1, approval_id: 'r1', report_name: 'Open claims', ref_doctype: 'Claim', exists: true,
+      reviewed_revision: modified, fields: ['name'], removed_fields: [], filters: [],
+      order_by: null, page_length: 20, settings_sha256: 'h', preview: { columns: ['name'], rows: [['CL-1']] },
+    });
+    return modified;
+  };
+  const visible = (el: Element | null) => {
+    for (let node = el; node && !node.classList.contains('huf-deskai-action'); node = node.parentElement) {
+      if ((node as HTMLElement).hidden) return false;
+    }
+    return !!el;
+  };
+
+  it('keeps the reviewed details visible after a failed confirm', async () => {
+    const modified = reportSetup();
+    handlers['huf.ai.deskai.report_action_api.confirm_report_save'] = () => failure('ValidationError', 'Disk full');
+    await ready();
+    await click('Review report');
+    await click('Save report');
+    expect(visible(root().querySelector('.huf-deskai-diff'))).toBe(true);
+    expect(root().querySelector('.huf-deskai-diff')?.textContent).toContain('Open claims');
+    expect(visible(root().querySelector('.huf-deskai-preview-table'))).toBe(true);
+    expect(visible(root().querySelector('.huf-deskai-fields'))).toBe(false);
+    expect(root().querySelector('.huf-deskai-review-note')?.textContent).toContain(modified);
+    expect(root().textContent).toContain(`Report Open claims · Revision ${modified}`);
+    expect(button('Save report').hidden).toBe(true);
+    expect(button('Review again').hidden).toBe(false);
+  });
+
+  it('keeps the review on a stale revision and re-proposes against the current one', async () => {
+    const modified = reportSetup();
+    handlers['huf.ai.deskai.report_action_api.confirm_report_save'] = () =>
+      failure('TimestampMismatchError', 'Document has been modified');
+    await ready();
+    await click('Review report');
+    await click('Save report');
+    const note = root().querySelector('.huf-deskai-review-note') as HTMLElement;
+    expect(note.textContent).toContain(`Reviewed at revision ${modified}`);
+    expect(note.textContent).toContain('no longer current');
+    expect(visible(root().querySelector('.huf-deskai-diff'))).toBe(true);
+    const newer = '2026-01-02 09:00:00';
+    (window as any).cur_frm.reload_doc = async () => { (window as any).cur_frm.doc.modified = newer; };
+    await click('Review again');
+    const proposes = calls.filter((c) => c.method.endsWith('propose_report_save'));
+    expect(proposes.at(-1)!.body.payload.action.expected_revision).toBe(newer);
+  });
+
+  it('shows exactly one message after a failed confirm', async () => {
+    reportSetup();
+    handlers['huf.ai.deskai.report_action_api.confirm_report_save'] = () =>
+      failure('TimestampMismatchError', 'x');
+    await ready();
+    await click('Review report');
+    await click('Save report');
+    const err = root().querySelector('.huf-deskai-publish-error') as HTMLElement;
+    const status = [...root().querySelectorAll('.huf-deskai-action .huf-deskai-status')] as HTMLElement[];
+    expect(visible(err)).toBe(true);
+    expect(status.filter((s) => visible(s) && s.textContent)).toHaveLength(0);
   });
 
   it('does not offer a card unless its action is allowed', async () => {
