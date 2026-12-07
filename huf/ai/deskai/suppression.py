@@ -91,12 +91,17 @@ def _built_bundle_path() -> str | None:
 
 
 def _check_client_guard() -> str | None:
-	path = _built_bundle_path() or frappe.get_app_path("huf", *BUNDLE_PATH)
-	if not os.path.exists(path):
-		return "Desk bundle is missing"
-	with open(path, encoding="utf-8") as bundle:
-		if CLIENT_GUARD_MARKER not in bundle.read():
-			return f"Desk bundle {os.path.basename(path)} has no client-side suppression guard"
+	"""Both the served source (hooks include it by path) and any built bundle must carry the guard."""
+	paths = [frappe.get_app_path("huf", *BUNDLE_PATH)]
+	built = _built_bundle_path()
+	if built:
+		paths.append(built)
+	for path in paths:
+		if not os.path.exists(path):
+			return f"Desk bundle {os.path.basename(path)} is missing"
+		with open(path, encoding="utf-8") as bundle:
+			if CLIENT_GUARD_MARKER not in bundle.read():
+				return f"Desk bundle {os.path.basename(path)} has no client-side suppression guard"
 	return None
 
 
