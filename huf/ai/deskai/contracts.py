@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from typing import Any
 
 VERSION = 1
-ARTIFACT_KINDS = frozenset({"draft_diff", "record", "report_result", "studio_preview", "error"})
+ARTIFACT_KINDS = frozenset({"draft_diff", "record", "report_result", "studio_preview", "error", "navigate"})
 VOICE_STATES = frozenset({"connecting", "listening", "speaking", "muted", "interrupted", "disconnected"})
 
 

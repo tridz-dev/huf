@@ -92,13 +92,19 @@ def start_conversation(payload: Any = None) -> dict[str, Any]:
 	if data["agent_name"] != settings["default_agent"]:
 		frappe.throw("DeskAI can only use the configured assistant", frappe.PermissionError)
 	_authorize_agent(data["agent_name"], user)
-	return run_agent_sync_chat(
+	result = run_agent_sync_chat(
 		agent_name=data["agent_name"],
 		prompt=data["prompt"],
 		channel_id="deskai",
 		create_new=True,
 		now=False,
 	)
+	# Server-stamp the validated Desk context for the model's tools (never taken from tool args).
+	if isinstance(result, Mapping) and result.get("conversation_id"):
+		from huf.ai.deskai.tools.session import stamp_context
+
+		stamp_context(result["conversation_id"], data["context"])
+	return result
 
 
 def _authorize_agent(agent_name: str, user: str) -> None:
