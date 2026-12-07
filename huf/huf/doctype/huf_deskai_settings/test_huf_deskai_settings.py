@@ -77,7 +77,7 @@ class TestHufDeskAISettingsMigration(IntegrationTestCase):
 		):
 			migrate_deskai_settings.execute()
 
-		exists.assert_not_called()
+		exists.assert_called_once_with("DocType", "Huf DeskAI Settings")
 		self.assertEqual(settings.enabled, 1)
 		settings.save.assert_not_called()
 
