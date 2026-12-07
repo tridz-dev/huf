@@ -208,8 +208,9 @@ describe('DeskAI typed review cards', () => {
     expect(root().textContent).toContain('Hidden from you, dropped');
     expect(root().querySelector('.huf-deskai-preview-table')?.textContent).toContain('CL-1');
     await click('Save report');
-    expect((root().querySelector('.huf-deskai-publish-error') as HTMLElement).textContent)
-      .toBe('Insufficient Permissions for editing Report');
+    expect(root().querySelector('.huf-deskai-review-note')?.textContent)
+      .toContain('Not applied. Insufficient Permissions for editing Report');
+    expect(visible(root().querySelector('.huf-deskai-publish-error'))).toBe(false);
     expect(button('Review again').hidden).toBe(false);
     expect(button('Save report').hidden).toBe(true);
   });
@@ -278,8 +279,28 @@ describe('DeskAI typed review cards', () => {
     await click('Save report');
     const err = root().querySelector('.huf-deskai-publish-error') as HTMLElement;
     const status = [...root().querySelectorAll('.huf-deskai-action .huf-deskai-status')] as HTMLElement[];
-    expect(visible(err)).toBe(true);
+    const note = root().querySelector('.huf-deskai-review-note') as HTMLElement;
+    expect(visible(note)).toBe(true);
+    expect(note.textContent).toMatch(/^Not applied\. This document changed after your review/);
+    expect(visible(err)).toBe(false);
     expect(status.filter((s) => visible(s) && s.textContent)).toHaveLength(0);
+  });
+
+  it('puts the failure reason in the top banner and scrolls it and Review again into view', async () => {
+    reportSetup();
+    handlers['huf.ai.deskai.report_action_api.confirm_report_save'] = () => failure('ValidationError', 'Disk full');
+    const scrolled: Element[] = [];
+    (HTMLElement.prototype as any).scrollIntoView = function () { scrolled.push(this); };
+    await ready();
+    await click('Review report');
+    await click('Save report');
+    const note = root().querySelector('.huf-deskai-review-note') as HTMLElement;
+    expect(note.textContent).toContain('Not applied. Disk full');
+    expect(visible(root().querySelector('.huf-deskai-publish-error'))).toBe(false);
+    expect(scrolled).toContain(note);
+    expect(scrolled).toContain(button('Review again'));
+    expect(visible(root().querySelector('.huf-deskai-diff'))).toBe(true);
+    delete (HTMLElement.prototype as any).scrollIntoView;
   });
 
   describe('Studio publish card', () => {
