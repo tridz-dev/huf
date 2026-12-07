@@ -45,6 +45,7 @@ function setup(toolRows: () => any[], route: string[] = ['Form', 'Note', 'n1']) 
       settings: { version: 1, enabled: true, default_agent: 'Desk', allowed_actions: [], launcher_position: 'Bottom Right', launcher_style: 'Icon Only', voice_enabled: false },
       context: b.context,
     }),
+    'frappe.client.insert': () => ({ name: 'c1' }),
     'huf.ai.chat_api.run_agent_sync_chat': () => ({ conversation_id: 'c1', agent_run_id: 'r1' }),
     'huf.ai.deskai.tools.session.set_conversation_context': () => ({}),
     'frappe.client.get_list': (b) => (b.doctype === 'Agent Tool Call'
@@ -105,15 +106,16 @@ describe('DeskAI inline conversation cards', () => {
     expect(root().textContent).toContain('changed after the review');
   });
 
-  it('stamps the live context before each later turn, not the first', async () => {
+  it('creates and stamps the conversation before the first run, and re-stamps every later turn', async () => {
     setup(() => []);
     await say('hello');
     await vi.waitFor(() => expect(root().textContent).toContain('Done'));
     await vi.waitFor(() => expect((root().querySelector('.huf-deskai-send') as HTMLButtonElement).disabled).toBe(false));
     await say('again');
     await vi.waitFor(() => expect(calls.filter((c) => c.method === 'run_agent_sync_chat')).toHaveLength(2));
-    const order = calls.map((c) => c.method).filter((m) => ['set_conversation_context', 'run_agent_sync_chat'].includes(m));
-    expect(order).toEqual(['run_agent_sync_chat', 'set_conversation_context', 'set_conversation_context', 'run_agent_sync_chat']);
+    const order = calls.map((c) => c.method).filter((m) => ['insert', 'set_conversation_context', 'run_agent_sync_chat'].includes(m));
+    expect(order).toEqual(['insert', 'set_conversation_context', 'run_agent_sync_chat', 'set_conversation_context', 'run_agent_sync_chat']);
+    expect(calls.find((c) => c.method === 'insert')!.body.doc).toMatchObject({ channel: 'deskai', session_id: 'deskai:u@example.com' });
     const second = calls.filter((c) => c.method === 'run_agent_sync_chat')[1].body;
     expect(second).toMatchObject({ conversation_id: 'c1' });
     expect(second.create_new).toBeUndefined();
