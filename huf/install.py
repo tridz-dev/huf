@@ -16,18 +16,16 @@ from huf.utils import is_frappe_16
 logger = frappe.logger("huf")
 
 def _resolve_workspace_link_type():
-	"""Pick a link_type whose target actually resolves for link_to="Huf".
+	"""Return the Desktop Icon link_type that routes to a workspace sidebar.
 
-	Frappe validates Desktop Icon.link_to against the doctype named by
-	link_type. "Workspace Sidebar" does not always carry a "Huf" record at
-	after_app_install time (on a fresh site it does not exist yet), which made
-	frappe raise LinkValidationError and abort the whole install. Fall back to
-	"Workspace", which the fixture sync has already created by this point.
+	Frappe 16.62+ keeps "Workspace Sidebar" as an inert select option: its link_to is a
+	Dynamic Link to an archived doctype that holds no "Huf" record, so the icon must be
+	written with ignore_links. Older v16 builds only accept "Workspace". Pick from the
+	options the Desktop Icon doctype actually offers instead of probing for a "Huf" row.
 	"""
+	options = (frappe.get_meta("Desktop Icon").get_field("link_type").options or "").split("\n")
 	for link_type in ("Workspace Sidebar", "Workspace"):
-		if not frappe.db.table_exists(f"tab{link_type}"):
-			continue
-		if frappe.db.exists(link_type, "Huf"):
+		if link_type in options:
 			return link_type
 	return None
 
@@ -56,6 +54,12 @@ def setup_desktop_icon_as_workspace(app_name):
 
 
 def _setup_desktop_icon_as_workspace():
+	from frappe.desk.doctype.desktop_settings.desktop_settings import is_desktop_icons_page
+
+	# Apps-mode sites draw the home grid from add_to_apps_screen and hold no icon rows.
+	if not is_desktop_icons_page():
+		return
+
 	link_type = _resolve_workspace_link_type()
 	if not link_type:
 		logger.warning("huf: no resolvable workspace link target; skipping desktop icon")
@@ -84,7 +88,8 @@ def _setup_desktop_icon_as_workspace():
 		doc.parent_icon = None
 		doc.standard = 1
 		doc.logo_url = "/assets/huf/Images/huf.png"
-		doc.save()
+		doc.flags.in_import = True  # keep Desktop Icon.on_update from exporting a file into the app
+		doc.save(ignore_links=True)
 	else:
 		# Create if workspace icon doesn't exist (e.g. workspace created later)
 		workspace = frappe.db.get_value("Workspace", "Huf", ["name", "icon"], as_dict=True)
@@ -94,10 +99,11 @@ def _setup_desktop_icon_as_workspace():
 			icon.icon_type = "Link"
 			icon.link_type = link_type
 			icon.link_to = "Huf"
-			icon.icon = workspace.get("icon") or "header"
+			icon.icon = workspace.get("icon") or "bot"
 			icon.standard = 1
 			icon.logo_url = "/assets/huf/Images/huf.png"
-			icon.insert()
+			icon.flags.in_import = True
+			icon.insert(ignore_links=True)
 
 	frappe.db.commit()
 

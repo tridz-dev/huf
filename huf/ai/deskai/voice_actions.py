@@ -311,7 +311,7 @@ def _revoke(record: dict) -> None:
 	"""Consume every still-pending approval so no confirmation route can claim it."""
 	for approval_id in record["approvals"]:
 		frappe.db.sql(
-			f"update `tab{APPROVAL_DOCTYPE}` set status='Claimed' where name=%s and status='Pending'",  # noqa: S608
+			f"update `tab{APPROVAL_DOCTYPE}` set status='Invalidated' where name=%s and status='Pending'",  # noqa: S608
 			approval_id,
 		)
 	record["approvals"] = []

@@ -14,6 +14,8 @@ import hashlib
 import json
 import secrets
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import frappe
@@ -93,6 +95,8 @@ def claim_approval(
 	if not row:
 		raise ContractError("approval not found")
 	record = row[0]
+	if record.status == "Expired":
+		raise ContractError("approval has expired")
 	if record.status != "Pending":
 		raise ContractError("approval has already been claimed")
 	approved = ActionBinding(
@@ -124,6 +128,47 @@ def claim_approval(
 	if changed is not None and changed == 0:
 		raise ContractError("approval has already been claimed")
 	return approved
+
+
+@contextmanager
+def recorded_outcome(approval_id: str) -> Iterator[None]:
+	"""Record Applied with the target write, or Failed in a short follow-up transaction.
+
+	Wrap the target write that follows ``claim_approval``. Success is written in the
+	caller's transaction. On error the apply work is rolled back to a savepoint (the
+	claim and its row lock survive), the approval is consumed as ``Failed`` with a
+	short code (the exception class, never its message), committed, and re-raised.
+	"""
+	savepoint = "deskai_apply"
+	frappe.db.savepoint(savepoint)
+	try:
+		yield
+	except Exception as exc:
+		try:
+			frappe.db.rollback(save_point=savepoint)
+		except Exception:  # noqa: BLE001
+			# The caller committed mid-flight (Studio build); the claim is already durable.
+			frappe.db.rollback()
+		_set_outcome(approval_id, "Failed", "failed_on", type(exc).__name__[:140])
+		frappe.db.commit()  # nosemgrep: huf-no-explicit-frappe-commit
+		raise
+	_set_outcome(approval_id, "Applied", "applied_on")
+
+
+def expire_pending(now: int | None = None) -> None:
+	"""Scheduler sweep: move unclaimed approvals past their expiry out of Pending."""
+	timestamp = int(time.time()) if now is None else now
+	frappe.db.sql(
+		f"update `tab{DOCTYPE}` set status='Expired', modified=%s where status='Pending' and expires_at < %s",  # noqa: S608
+		(frappe.utils.now(), timestamp),
+	)
+
+
+def _set_outcome(approval_id: str, status: str, column: str, failure_code: str | None = None) -> None:
+	frappe.db.sql(
+		f"update `tab{DOCTYPE}` set status=%s, {column}=%s, failure_code=%s where name=%s and status='Claimed'",  # noqa: S608
+		(status, frappe.utils.now(), failure_code, approval_id),
+	)
 
 
 def _identity() -> str:

@@ -64,7 +64,8 @@ def confirm_report_save(payload: Any = None) -> dict[str, Any]:
 		action_claims.claim_approval(
 			data["approval_id"], _bind_review(action, review), policy_generation=generation
 		)
-		name = _save_report(review["report_name"], review["ref_doctype"], review["settings"])
+		with action_claims.recorded_outcome(data["approval_id"]):
+			name = _save_report(review["report_name"], review["ref_doctype"], review["settings"])
 	except ContractError as exc:
 		frappe.throw(str(exc), frappe.ValidationError)
 	return {
