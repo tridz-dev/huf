@@ -146,4 +146,36 @@ describe('DeskAI inline conversation cards', () => {
     await vi.waitFor(() => expect(root().querySelector('details.huf-deskai-read')).toBeTruthy());
     expect(root().querySelector('summary')!.textContent).toContain('Read the open record: n1');
   });
+
+  it('shows an announced Working status with a spinner while the answer is pending', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    setup(() => []);
+    handlers['huf.ai.chat_api.run_agent_sync_chat'] = () => { void gate; return { conversation_id: 'c1', agent_run_id: 'r1' }; };
+    handlers['frappe.client.get_list'] = (b) => (b.doctype === 'Agent Tool Call' ? [] : [{ name: 'r1', status: 'Running' }]);
+    await say('hello');
+    await vi.waitFor(() => expect(root().querySelector('.huf-deskai-working')).toBeTruthy());
+    const working = root().querySelector('.huf-deskai-working') as HTMLElement;
+    expect(working.getAttribute('role')).toBe('status');
+    expect(working.textContent).toContain('Working…');
+    expect(working.querySelector('.huf-deskai-spinner')!.getAttribute('aria-hidden')).toBe('true');
+    expect(working.querySelector('.huf-deskai-elapsed')!.textContent).toBe('0s');
+    release();
+  });
+
+  it('renders review field keys in title case', async () => {
+    const page = {
+      version: 1, status: 'proposed', applied: false, kind: 'web_page_create', approval_id: 'ap2',
+      review: { title: 'Hello', route: 'hello', published: false, values: { heading: 'Hi', hero_title: 'Big' } },
+      confirm: { method: 'huf.ai.deskai.web_page_api.confirm_web_page_create', payload: { approval_id: 'ap2' } },
+    };
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(page) }]);
+    await say('make a page');
+    await vi.waitFor(() => expect(root().querySelector('.huf-deskai-inline-card')).toBeTruthy());
+    const labels = [...root().querySelectorAll('.huf-deskai-inline-card dt')].map((n) => n.textContent);
+    expect(labels).toContain('Heading');
+    expect(labels).toContain('Hero Title');
+    expect(labels).not.toContain('heading');
+    expect(btn(/Create unpublished/).classList.contains('huf-deskai-apply')).toBe(true);
+  });
 });
