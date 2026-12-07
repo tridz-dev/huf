@@ -104,6 +104,20 @@ def test_tool_final_only_looks_at_this_rounds_calls():
 	assert speed.tool_final(items, 2) is None
 
 
+def _with_id(items, call_id):
+	items[-1].raw_item["id"] = call_id
+	return items
+
+
+def test_tool_final_filters_by_this_rounds_call_ids_not_pair_counts():
+	# An unpaired earlier output (no matching call item) must not shift this round's window.
+	earlier = _with_id(_round("deskai_get_context", json.dumps({"status": "ok"}))[1:], "c0")
+	now = _with_id(_round("deskai_propose_studio_text", PROPOSAL)[1:], "c1")
+	assert speed.tool_final(earlier + now, 1, ["c1"]) is not None
+	assert speed.tool_final(earlier + now, 2, ["c0", "c1"]) is None
+	assert speed.tool_final(earlier + now, 1, ["missing"]) is None
+
+
 def test_one_failed_proposal_in_a_round_goes_back_to_the_model():
 	bad = _round("deskai_propose_report", json.dumps({"status": "error"}))
 	assert speed.tool_final(_round("deskai_propose_studio_text", PROPOSAL) + bad, 2) is None
@@ -178,11 +192,11 @@ def test_tool_exchange_tokens_are_counted_before_the_tool_final_return():
 	)
 
 
-def test_plan_turn_falls_back_to_every_deskai_tool_and_drops_generic_ones():
+def test_plan_turn_falls_back_to_every_tool_the_assistant_has():
 	tools = [SimpleNamespace(name=n) for n in ("deskai_navigate", "deskai_get_context", "get_result_context")]
 	with patch("huf.ai.deskai.tools.session._active_context", side_effect=RuntimeError("no stamp")):
 		turn = speed.plan_turn(tools, "anything", "C-1")
-	assert [t.name for t in turn.tools] == ["deskai_navigate", "deskai_get_context"]
+	assert [t.name for t in turn.tools] == ["deskai_navigate", "deskai_get_context", "get_result_context"]
 	assert turn.prompt_context == ""
 
 

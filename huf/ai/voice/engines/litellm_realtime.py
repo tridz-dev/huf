@@ -148,7 +148,11 @@ class LitellmRealtimeEngine(VoiceEngine):
 		result = {
 			"engine": "litellm_realtime",
 			"session_id": session_id,
+			# Legacy form (token in the query string; proxies may log it) for older clients; new
+			# clients connect to ``sidecar_ws_base_path`` with protocols ["huf-voice", sidecar_token].
 			"sidecar_ws_path": f"/voice/realtime/{session_id}?token={ws_token}",
+			"sidecar_ws_base_path": f"/voice/realtime/{session_id}",
+			"sidecar_token": ws_token,
 		}
 		if conversation_id:
 			result["conversation_id"] = conversation_id

@@ -27,11 +27,19 @@ class Cache:
 	def delete_value(self, key):
 		self.data.pop(key, None)
 
+	def make_key(self, key):
+		return key
+
+	def delete(self, key):
+		return 1 if self.data.pop(key, None) is not None else 0
+
 
 @pytest.fixture
 def cache(monkeypatch):
 	store = Cache()
-	fake = SimpleNamespace(cache=lambda: store, conf={"host_name": "https://desk.example.test"})
+	fake = SimpleNamespace(
+		cache=lambda: store, local=SimpleNamespace(cache={}), conf={"host_name": "https://desk.example.test"}
+	)
 	monkeypatch.setattr(sidecar, "frappe", fake)
 	monkeypatch.setattr(engine_module, "frappe", fake)
 	monkeypatch.setenv("FRAPPE_SITE", SITE)
@@ -113,3 +121,27 @@ def test_start_session_mints_unguessable_ids_and_a_token_bound_to_the_user(cache
 		"session_id": result["session_id"],
 		"user": "a@example.test",
 	}
+
+
+def test_concurrent_connections_cannot_both_spend_the_same_token(cache, monkeypatch):
+	token = mint(cache)
+	session = {"user": "a@example.test"}
+	real_get = cache.get_value
+	# Both connections read the record before either deletes it: only the DEL winner may pass.
+	monkeypatch.setattr(
+		cache, "get_value", lambda key: real_get(key) or {"session_id": "sid", "user": session["user"]}
+	)
+	results = [sidecar._consume_token(token, "sid", session) for _ in range(2)]
+	assert results == [True, False]
+
+
+class FakeWebSocket:
+	def __init__(self, protocol="", query=None):
+		self.headers = {"sec-websocket-protocol": protocol} if protocol else {}
+		self.query_params = query or {}
+
+
+def test_token_prefers_the_subprotocol_and_falls_back_to_the_query():
+	assert sidecar._connection_token(FakeWebSocket("huf-voice, tok")) == "tok"
+	assert sidecar._connection_token(FakeWebSocket("huf-voice")) is None
+	assert sidecar._connection_token(FakeWebSocket(query={"token": "q"})) == "q"
