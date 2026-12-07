@@ -154,6 +154,7 @@ def boundary(monkeypatch):
 	monkeypatch.setattr(api.action_claims, "issue_approval", order.issue)
 	monkeypatch.setattr(api.action_claims, "claim_approval", order.claim)
 	monkeypatch.setattr(api.action_claims, "recorded_outcome", lambda _id: nullcontext())
+	monkeypatch.setattr(api.action_claims, "mark_unverified", order.mark_unverified)
 	monkeypatch.setattr(api, "_can_build_bundle", lambda: True)
 	order.get = Mock(side_effect=lambda url, **kwargs: served_page(DRAFT))
 	monkeypatch.setattr(api.requests, "get", order.get)
@@ -246,10 +247,16 @@ def test_confirm_never_reports_success_when_build_or_served_check_fails(boundary
 			status_code=200, json=lambda: (_ for _ in ()).throw(ValueError("html"))
 		)
 
-	with pytest.raises(
-		frappe.ValidationError, match="not verified live|could not be verified|published in the database"
-	):
-		api.confirm_studio_publish(payload)
+	result = api.confirm_studio_publish(payload)
+
+	# The write is already committed, so this is never an error and never a Failed outcome.
+	assert result["status"] == "published_unverified"
+	assert "published in the database" in result["verification_error"]
+	assert result["remediation"]
+	assert result["live_visibility"] == "guests"
+	assert "served" not in result
+	boundary.order.mark_unverified.assert_called_once_with(payload["approval_id"], "build_or_verify_failed")
+	assert boundary.order.db.commit.call_count == 2
 
 
 def test_build_is_skipped_but_route_still_verified_when_the_server_cannot_build(boundary, monkeypatch):

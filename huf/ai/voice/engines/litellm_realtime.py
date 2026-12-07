@@ -11,6 +11,7 @@ them up when the browser connects to it directly.
 from __future__ import annotations
 
 import json
+import secrets
 from typing import Any
 
 import frappe
@@ -21,6 +22,8 @@ from huf.ai.voice.engines.base import VoiceEngine
 
 SESSION_CACHE_KEY_PREFIX = "huf:voice:realtime:session:"
 SESSION_CACHE_EXPIRY_SEC = 300
+TOKEN_CACHE_KEY_PREFIX = "huf:voice:realtime:token:"  # noqa: S105
+TOKEN_EXPIRY_SEC = 60  # the browser connects right after start_session; a token is single use
 REQUIRED_MODALITY = "Speech-to-Speech"
 
 
@@ -121,11 +124,10 @@ class LitellmRealtimeEngine(VoiceEngine):
 
 		provider_name = frappe.db.get_value("AI Model", model_name, "provider")
 		if not provider_name:
-			frappe.throw(
-				f"AI Model '{model_name}' has no linked AI Provider.", frappe.ValidationError
-			)
+			frappe.throw(f"AI Model '{model_name}' has no linked AI Provider.", frappe.ValidationError)
 
-		session_id = frappe.generate_hash(length=32)
+		session_id = secrets.token_urlsafe(32)
+		ws_token = secrets.token_urlsafe(32)
 		cache_key = f"{SESSION_CACHE_KEY_PREFIX}{session_id}"
 		payload = {
 			"agent": agent_doc.name,
@@ -135,11 +137,18 @@ class LitellmRealtimeEngine(VoiceEngine):
 			"user": session_user,
 		}
 		frappe.cache().set_value(cache_key, payload, expires_in_sec=SESSION_CACHE_EXPIRY_SEC)
+		# The sidecar only accepts a connection that presents this one-time token, bound to the
+		# session and to the user who started it; knowing the session id alone is not enough.
+		frappe.cache().set_value(
+			f"{TOKEN_CACHE_KEY_PREFIX}{ws_token}",
+			{"session_id": session_id, "user": session_user},
+			expires_in_sec=TOKEN_EXPIRY_SEC,
+		)
 
 		result = {
 			"engine": "litellm_realtime",
 			"session_id": session_id,
-			"sidecar_ws_path": f"/voice/realtime/{session_id}",
+			"sidecar_ws_path": f"/voice/realtime/{session_id}?token={ws_token}",
 		}
 		if conversation_id:
 			result["conversation_id"] = conversation_id

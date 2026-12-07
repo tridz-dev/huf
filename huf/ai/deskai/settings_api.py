@@ -83,6 +83,8 @@ def _save_settings(payload: Any = None) -> dict[str, Any]:
 
 	if before != _settings_payload(settings):
 		settings.policy_generation = int(settings.policy_generation or 0) + 1
+	# Singleton writes bypass doctype permissions; re-assert the admin gate immediately before it.
+	_require_admin("write")
 	settings.save(ignore_permissions=True)
 	if settings_data["default_agent"]:
 		from huf.ai.deskai.tools.declarations import attach_to_agent
@@ -107,7 +109,17 @@ def _response(settings: Any) -> dict[str, Any]:
 		"settings": _settings_payload(settings),
 		"revision": _revision(settings),
 		"cutover_status": settings.cutover_status,
+		"override_conflicts": _override_conflicts(),
 	}
+
+
+def _override_conflicts() -> list[str]:
+	from huf.ai.deskai import suppression
+
+	try:
+		return suppression.conflicting_overrides()
+	except Exception:  # noqa: BLE001 - a status probe must never break the settings page
+		return []
 
 
 def _settings_payload(settings: Any) -> dict[str, Any]:

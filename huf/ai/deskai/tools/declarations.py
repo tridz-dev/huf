@@ -179,8 +179,17 @@ def attach_to_agent(agent_name: str | None) -> list[str]:
 	if not roomy:
 		agent.max_context_chars = CONTEXT_CHARS
 	if added or not roomy:
+		# Server-side install: permission checks are skipped for the write, so the caller must be
+		# a System Manager (or Administrator during migrate) right here, not only upstream.
+		_require_system_manager()
 		agent.save(ignore_permissions=True)
 	return added
+
+
+def _require_system_manager() -> None:
+	user = getattr(getattr(frappe, "session", None), "user", None)
+	if not user or user == "Guest" or "System Manager" not in frappe.get_roles(user):
+		frappe.throw("System Manager access is required to attach DeskAI tools", frappe.PermissionError)
 
 
 def after_migrate() -> None:

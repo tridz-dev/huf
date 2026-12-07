@@ -87,6 +87,7 @@ def world(monkeypatch):
 		cache=lambda: cache,
 		db=db,
 		get_doc=get_doc,
+		get_roles=lambda user=None: ["System Manager"],
 		get_single=lambda _doctype: settings,
 		throw=throw,
 		scrub=lambda s: s.lower().replace(" ", "_"),
@@ -348,3 +349,16 @@ def test_attach_adds_missing_tools_once_and_widens_result_context(world):
 	assert added == list(declarations.TOOL_NAMES)
 	assert agent.max_context_chars == declarations.CONTEXT_CHARS
 	agent.save.assert_called_once_with(ignore_permissions=True)
+
+
+def test_attach_refuses_a_caller_without_the_system_manager_role(world):
+	agent = Mock()
+	agent.get.side_effect = lambda key, default=None: [] if key == "agent_tool" else 2000
+	world.server.db = SimpleNamespace(
+		exists=lambda *a, **k: True, get_value=lambda dt, filters, field: f"ATF-{filters['tool_name']}"
+	)
+	world.server.get_doc = lambda *a, **k: agent
+	world.server.get_roles = lambda user=None: ["Desk User"]
+	with pytest.raises(frappe.PermissionError):
+		declarations.attach_to_agent("DeskAI Assistant")
+	agent.save.assert_not_called()
