@@ -9,7 +9,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from huf.ai.deskai import action_claims, action_registry
+from huf.ai.deskai import (
+	action_claims,
+	action_registry,
+	page_action_api,
+	report_action_api,
+	webpage_action_api,
+)
 from huf.ai.deskai import voice_actions as va
 from huf.ai.deskai.contracts import ContractError, validate_voice_event
 
@@ -39,7 +45,7 @@ class FakeFrappe:
 		self.settings = {"enabled": 1, "voice_enabled": 1, "allowed_actions": [KIND], "gen": 1}
 		self.session = SimpleNamespace(user=OWNER)
 		self.local = SimpleNamespace(site=SITE)
-		self.db = SimpleNamespace(sql=self.sql, commit=lambda: None)
+		self.db = SimpleNamespace(sql=self.sql, commit=lambda: None, get_value=self.get_value)
 		self.commits = 0
 
 	def whitelist(self, **_):
@@ -65,6 +71,12 @@ class FakeFrappe:
 			doc.insert = lambda **kw: self.rows.__setitem__(d["name"], SimpleNamespace(**d))
 			return doc
 		return SimpleNamespace(policy_generation=self.settings["gen"])
+
+	def get_value(self, doctype, name, fields, as_dict=False):
+		row = self.rows.get(name)
+		if row is None:
+			return None
+		return SimpleNamespace(**{k: getattr(row, k) for k in fields})
 
 	def sql(self, query, params=None, as_dict=False):
 		if query.startswith("select"):
@@ -286,3 +298,240 @@ def test_relay_never_raises_on_garbage(env):
 	for raw in ("not json", "[]", json.dumps({"type": va.FUNCTION_CALL_DONE})):
 		va.relay_frame(SID, raw)
 	assert va.relay_frame("missing", call_frame()) == {"to_browser": [], "to_provider": []}
+
+
+# --- adopt_approval ------------------------------------------------------------
+
+
+def card_approval(f, key="card-1", user=OWNER):
+	"""An approval the on-screen card issued through the text route (not by the relay)."""
+	f.rows[key] = SimpleNamespace(actor=user, site=SITE, status="Pending")
+	return key
+
+
+def test_adopt_approval_ties_card_approval_to_the_call(env):
+	opened(env)
+	aid = card_approval(env)
+	out = va.adopt_approval(SID, aid)
+	assert out["adopted"] is True and out["approval_id"] == aid
+	assert env.store[va.ADOPTED_KEY + SID] == [aid]
+	assert env.rows[aid].status == "Pending"
+
+
+@pytest.mark.parametrize("how", ["end_call", "stop", "reconnect", "generation"])
+def test_adopted_approval_is_revoked(env, how):
+	opened(env)
+	aid = card_approval(env)
+	va.adopt_approval(SID, aid)
+	if how == "end_call":
+		va.end_call(SID)
+	elif how == "stop":
+		va.stop_session(SID)
+	elif how == "reconnect":
+		va.reconnect_session(SID)
+	else:
+		env.settings["gen"] = 2  # policy changed; the next spoken proposal notices it
+		va.relay_frame(SID, call_frame())
+	assert env.rows[aid].status == "Invalidated"
+
+
+def test_adopt_after_end_of_call_revokes_and_reports_not_adopted(env):
+	opened(env)
+	va.end_call(SID)
+	aid = card_approval(env)
+	out = va.adopt_approval(SID, aid)
+	assert out["adopted"] is False
+	assert env.rows[aid].status == "Invalidated"
+	assert va.ADOPTED_KEY + SID not in env.store
+
+
+def test_adopt_rejects_cross_user_and_cross_session(env):
+	opened(env)
+	foreign = card_approval(env, "foreign", user=OTHER)
+	with pytest.raises(PermissionDenied):
+		va.adopt_approval(SID, foreign)
+	env.rows["offsite"] = SimpleNamespace(actor=OWNER, site="other.site", status="Pending")
+	with pytest.raises(PermissionDenied):
+		va.adopt_approval(SID, "offsite")
+	with pytest.raises(PermissionDenied):
+		va.adopt_approval(SID, "missing")
+	# Another user cannot adopt into the owner's session, even with their own approval.
+	env.set_user(OTHER)
+	mine = card_approval(env, "theirs", user=OTHER)
+	with pytest.raises(PermissionDenied):
+		va.adopt_approval(SID, mine)
+	# Nor into a session that does not exist.
+	env.set_user(OWNER)
+	with pytest.raises(PermissionDenied):
+		va.adopt_approval("no-such-session", card_approval(env, "late"))
+	assert va.ADOPTED_KEY + SID not in env.store
+
+
+def test_adopt_requires_a_pending_approval_and_double_adopt_is_harmless(env):
+	opened(env)
+	aid = card_approval(env)
+	va.adopt_approval(SID, aid)
+	va.adopt_approval(SID, aid)  # idempotent for the owner: still adopted, revoked once at the end
+	va.stop_session(SID)
+	assert env.rows[aid].status == "Invalidated"
+	with pytest.raises(PermissionDenied):  # no longer Pending
+		va.adopt_approval(SID, aid)
+	claimed = card_approval(env, "claimed")
+	env.rows[claimed].status = "Claimed"
+	with pytest.raises(PermissionDenied):
+		va.adopt_approval(SID, claimed)
+
+
+# --- sidecar cache-read bypass ------------------------------------------------
+
+
+class MemoCache:
+	"""Mimics frappe's RedisWrapper: get_value memoises every read, even a miss, in frappe.local.cache."""
+
+	def __init__(self, local):
+		self.local, self.redis = local, {}
+
+	def make_key(self, key):
+		return f"site|{key}"
+
+	def get_value(self, key):
+		k = self.make_key(key)
+		if k not in self.local:
+			self.local[k] = self.redis.get(k)
+		return self.local[k]
+
+	def set_value(self, key, value, expires_in_sec=None):
+		self.redis[self.make_key(key)] = value
+
+
+def test_cache_get_sees_writes_made_by_another_process(monkeypatch):
+	local = {}
+	cache = MemoCache(local)
+	f = SimpleNamespace(cache=lambda: cache, local=SimpleNamespace(cache=local))
+	monkeypatch.setattr(va, "frappe", f)
+	assert cache.get_value("k") is None  # a naive read memoises the miss...
+	cache.redis[cache.make_key("k")] = {"v": 1}  # ...web worker writes behind the sidecar's back
+	assert cache.get_value("k") is None  # the plain read is stale: this is the bug
+	assert va._cache_get("k") == {"v": 1}  # the bypass evicts the memo and re-reads
+	cache.redis[cache.make_key("k")] = {"v": 2}
+	assert va._cache_get("k") == {"v": 2}
+
+
+def test_cache_get_tolerates_missing_local_cache(monkeypatch):
+	store = {"k": 5}
+	cache = SimpleNamespace(get_value=store.get)  # no make_key
+	monkeypatch.setattr(va, "frappe", SimpleNamespace(cache=lambda: cache, local=SimpleNamespace()))
+	assert va._cache_get("k") == 5
+	assert va._cache_get("absent") is None
+
+
+def test_read_picks_up_context_and_adopted_written_elsewhere(monkeypatch):
+	local = {}
+	cache = MemoCache(local)
+	f = SimpleNamespace(cache=lambda: cache, local=SimpleNamespace(cache=local, site=SITE))
+	monkeypatch.setattr(va, "frappe", f)
+	cache.set_value(va.SESSION_KEY + SID, {"user": OWNER, "ended": False})
+	first = va._read(SID)  # memoises the empty context and adopted keys
+	assert first["context"] is None and first["adopted"] == []
+	cache.set_value(va.CONTEXT_KEY + SID, {"docname": "T1"})
+	cache.set_value(va.ADOPTED_KEY + SID, ["a1"])
+	again = va._read(SID)
+	assert again["context"] == {"docname": "T1"} and again["adopted"] == ["a1"]
+
+
+# --- realtime_session_config ----------------------------------------------------
+
+
+def _config(env, allowed, with_context=True):
+	env.settings["allowed_actions"] = allowed
+	if with_context:
+		opened(env)
+	return va.realtime_session_config(SID)
+
+
+def test_realtime_config_audio_formats_transcription_and_vad(env):
+	config = _config(env, [KIND])
+	session = config["session"]
+	assert config["type"] == "session.update"
+	assert session["type"] == "realtime" and session["output_modalities"] == ["audio"]
+	audio = session["audio"]
+	assert audio["input"]["format"] == {"type": "audio/pcm", "rate": 24000}
+	assert audio["output"]["format"] == {"type": "audio/pcm", "rate": 24000}
+	assert audio["input"]["transcription"] == {"model": "whisper-1"}
+	assert audio["input"]["turn_detection"] == {"type": "server_vad"}
+	assert session["tool_choice"] == "auto"
+	assert "Task T1" in session["instructions"]
+
+
+def test_realtime_config_tools_follow_policy_and_have_function_schema(env):
+	tools = _config(env, [KIND])["session"]["tools"]
+	assert [t["name"] for t in tools] == [KIND]
+	tool = tools[0]
+	assert tool["type"] == "function" and tool["description"]
+	assert tool["parameters"] == {
+		"type": "object",
+		"properties": {"args": {"type": "object"}},
+		"required": ["args"],
+	}
+	assert _config(env, [])["session"]["tools"] == []
+	# A kind the policy does not allow is never declared.
+	assert _config(env, ["something_else"])["session"]["tools"] == []
+
+
+def test_realtime_config_declares_typed_schema_for_known_kinds(env):
+	allowed = sorted(
+		{"web_page_create", "desk_page_register", "report_builder_save"} | set(action_registry.kinds())
+	)
+	tools = {t["name"]: t for t in _config(env, allowed)["session"]["tools"]}
+	web = tools["web_page_create"]["parameters"]["properties"]["args"]
+	assert set(web["required"]) == {"title", "route", "published", "values"}
+	assert web["properties"]["published"] == {"type": "boolean"}
+	assert web["properties"]["values"]["type"] == "object"
+	# The model is never asked for a target: the record on screen is the only one.
+	assert all("target" not in t["parameters"]["properties"] for t in tools.values())
+
+
+def test_realtime_config_survives_missing_session_and_policy_failure(env, monkeypatch):
+	session = va.realtime_session_config("never-opened")["session"]
+	assert "The record on screen" not in session["instructions"]
+	monkeypatch.setattr(va, "_read_policy", lambda: (_ for _ in ()).throw(RuntimeError("db down")))
+	assert va.realtime_session_config("never-opened")["session"]["tools"] == []
+
+
+@pytest.mark.parametrize(
+	"arguments",
+	[
+		{"status": "Closed"},  # flattened: args at top level, no wrapper
+		{"args": {"status": "Closed"}, "target": {"doctype": "Task", "docname": "T1"}, "extra": 1},
+		{"args": "Closed"},
+	],
+)
+def test_flattened_or_malformed_arguments_are_rejected_not_executed(env, arguments):
+	opened(env)
+	frame = json.dumps(
+		{
+			"type": "response.function_call_arguments.done",
+			"call_id": "c9",
+			"name": KIND,
+			"arguments": json.dumps(arguments),
+		}
+	)
+	out = va.relay_frame(SID, frame)
+	assert out["to_browser"] == []
+	result = json.loads(json.loads(out["to_provider"][0])["item"]["output"])
+	assert result["status"] == "rejected" and result["changed"] is False
+	assert not env.rows
+
+
+def test_args_without_target_bind_to_the_record_on_screen(env):
+	opened(env)
+	frame = json.dumps(
+		{
+			"type": "response.function_call_arguments.done",
+			"call_id": "c8",
+			"name": KIND,
+			"arguments": json.dumps({"args": {"status": "Closed"}}),
+		}
+	)
+	proposal = approval_of(va.relay_frame(SID, frame))
+	assert proposal["action"]["target"] == {"doctype": "Task", "docname": "T1"}
