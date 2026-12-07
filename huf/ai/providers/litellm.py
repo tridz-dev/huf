@@ -2040,16 +2040,16 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                 )
 
             messages.extend(tool_results)
-            _final = getattr(agent, "huf_tool_final", None)
-            if _final and (_text := _final(all_new_items, len(tool_results))):
-                return SimpleResult(_text, _finalize_usage_totals(total_usage), all_new_items, cost=total_cost)
-
             # Accumulate just this round's growth (the assistant tool-call
             # request plus its results) — never re-tokenise the whole
             # `messages` list, which would make this O(rounds^2).
             _accumulate_tool_exchange_tokens(
                 total_usage, pricing_model, [assistant_message] + tool_results
             )
+
+            _final = getattr(agent, "huf_tool_final", None)
+            if _final and (_text := _final(all_new_items, len(tool_results))):
+                return SimpleResult(_text, _finalize_usage_totals(total_usage), all_new_items, cost=total_cost)
 
         return SimpleResult(
             "Agent stopped after max rounds of tool calls.",
