@@ -169,7 +169,10 @@
 			if (studio?.publish) mountStudioPublish(body, bootstrap.context, studio);
 			cards.forEach((card) => mountActionCard(body, bootstrap.context, card));
 		} else if (!bootstrap.settings.default_agent) panel.append(composer);
-		if (bootstrap.settings.default_agent) panel.append(chatAttach(body, bootstrap));
+		if (bootstrap.settings.default_agent) {
+			if (!studio && !cards.length) body.replaceChildren();
+			panel.append(chatAttach(body, bootstrap));
+		}
 		voiceAttach(body, bootstrap);
 		root.append(launcher, panel);
 		document.body.append(root);
@@ -1480,7 +1483,7 @@
 	};
 	const INLINE = {
 		studio_draft_text: {
-			rows: (review) => [['Page', review.target?.docname || ''], ['Before', review.before_text], ['After', review.after_text]],
+			rows: (review, result) => [['Page', result.artifact?.fields?.target?.docname || ''], ['Before', review.before_text], ['After', review.after_text]],
 			confirmed: (r) => r.draft_only === true,
 			success: () => 'Draft saved. Nothing is published yet.',
 		},
@@ -1529,7 +1532,7 @@
 		card.dataset.kind = result.kind;
 		const heading = element('h3', '', KIND_HEADING[result.kind] || 'Proposed change');
 		const details = element('dl', 'huf-deskai-diff');
-		for (const [label, value] of spec.rows(result.review || {})) {
+		for (const [label, value] of spec.rows(result.review || {}, result)) {
 			details.append(element('dt', '', label), element('dd', '', String(value ?? '')));
 		}
 		const note = element('p', 'huf-deskai-review-note');
