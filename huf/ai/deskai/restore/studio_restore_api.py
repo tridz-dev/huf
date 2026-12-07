@@ -43,7 +43,9 @@ def confirm_studio_restore(payload: Any = None) -> dict[str, Any]:
 	"""Republish the stored previous blocks, then report success only once the served page matches."""
 	request = getattr(frappe.local, "request", None)
 	if request is None or request.method != "POST" or request.path not in CONFIRM_PATHS:
-		frappe.throw("Studio restore confirmation requires its dedicated POST endpoint", frappe.PermissionError)
+		frappe.throw(
+			"Studio restore confirmation requires its dedicated POST endpoint", frappe.PermissionError
+		)
 
 	try:
 		data, action = _request(payload, confirming=True)
@@ -54,7 +56,9 @@ def confirm_studio_restore(payload: Any = None) -> dict[str, Any]:
 		)
 		with action_claims.recorded_outcome(data["approval_id"]):
 			# Native Studio calls only: save the previous blocks as the draft, then promote it.
-			page.save_draft(json.dumps(snapshot["previous_blocks"], ensure_ascii=False), review["reviewed_revision"])
+			page.save_draft(
+				json.dumps(snapshot["previous_blocks"], ensure_ascii=False), review["reviewed_revision"]
+			)
 			result = page.publish(known_modified=str(page.modified))
 			_require_restored(page, review)
 			stored_revision = str(page.modified)
@@ -110,7 +114,11 @@ def _unverified(
 
 
 def _require_restored(page: Any, review: dict[str, Any]) -> None:
-	if not page.published or page.draft_blocks or publish._blocks_digest(page.blocks) != review["restore_sha256"]:
+	if (
+		not page.published
+		or page.draft_blocks
+		or publish._blocks_digest(page.blocks) != review["restore_sha256"]
+	):
 		raise ContractError("Studio did not restore the reviewed revision")
 
 

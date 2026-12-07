@@ -12,9 +12,9 @@ import pytest
 import requests
 
 from huf.ai.deskai import studio_publish_api as publish
-from huf.ai.deskai.restore import studio_restore_api as api
 from huf.ai.deskai.action_policy import assert_binding_matches, build_binding
 from huf.ai.deskai.contracts import ContractError
+from huf.ai.deskai.restore import studio_restore_api as api
 
 ACTOR = "editor@example.test"
 SITE = "huf.example.test"

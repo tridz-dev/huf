@@ -180,8 +180,8 @@ def load_restore_source(approval_id: str) -> dict[str, Any]:
 	if not isinstance(approval_id, str) or len(approval_id) < 32:
 		raise ContractError("invalid source approval id")
 	rows = frappe.db.sql(
-		"select name, site, action_kind, target_doctype, target_name, status, restore_snapshot "
-		f"from `tab{DOCTYPE}` where name=%s for update",  # noqa: S608
+		"select name, site, action_kind, target_doctype, target_name, status, restore_snapshot "  # noqa: S608
+		f"from `tab{DOCTYPE}` where name=%s for update",
 		approval_id,
 		as_dict=True,
 	)
