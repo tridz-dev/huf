@@ -14,7 +14,13 @@ import frappe
 import requests
 
 from huf.ai.deskai import action_claims, studio_draft
-from huf.ai.deskai.contracts import VERSION, ContractError, validate_action, validate_context
+from huf.ai.deskai.contracts import (
+	VERSION,
+	ContractError,
+	user_message,
+	validate_action,
+	validate_context,
+)
 from huf.ai.deskai.settings_api import SETTINGS_DOCTYPE, _settings_payload
 
 ACTION_KIND = "studio_publish_page"
@@ -35,7 +41,7 @@ def propose_studio_publish(payload: Any = None) -> dict[str, Any]:
 		_, review = _review(action, for_update=False)
 		approval_id = action_claims.issue_approval(_bind_review(action, review), policy_generation=generation)
 	except ContractError as exc:
-		frappe.throw(str(exc), frappe.ValidationError)
+		frappe.throw(user_message(exc), frappe.ValidationError)
 	return {"version": VERSION, "approval_id": approval_id, **review}
 
 
@@ -68,14 +74,14 @@ def confirm_studio_publish(payload: Any = None) -> dict[str, Any]:
 			build = _build_app(app)
 			served = _verify_served(app, page, review, built=build == "built")
 		except ContractError as exc:
-			return _unverified(data["approval_id"], review, stored_revision, result, str(exc), page)
+			return _unverified(data["approval_id"], review, stored_revision, result, user_message(exc), page)
 		except Exception as exc:  # noqa: BLE001 - the page is already live; never surface a 500
 			frappe.log_error(title="DeskAI Studio publish verification crashed")
 			return _unverified(
 				data["approval_id"], review, stored_revision, result, f"verification failed: {exc}", page
 			)
 	except ContractError as exc:
-		frappe.throw(str(exc), frappe.ValidationError)
+		frappe.throw(user_message(exc), frappe.ValidationError)
 
 	return {
 		"version": VERSION,

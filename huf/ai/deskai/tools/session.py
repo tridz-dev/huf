@@ -38,6 +38,7 @@ from huf.ai.api_support import require_permission
 from huf.ai.deskai.contracts import (
 	VERSION,
 	ContractError,
+	user_message,
 	validate_artifact,
 	validate_context,
 )
@@ -145,7 +146,7 @@ def set_conversation_context(conversation_id: str | None = None, context: Any = 
 		_authorize_context(context, user)
 		return {"version": VERSION, "context": stamp_context(conversation_id, context)}
 	except (ContractError, ToolError) as exc:
-		frappe.throw(str(exc), frappe.ValidationError)
+		frappe.throw(user_message(exc), frappe.ValidationError)
 
 
 def _active_context(conversation_id: Any) -> dict[str, Any]:
@@ -193,7 +194,7 @@ def _tool(params: tuple[str, ...]):
 				frappe.DoesNotExistError,
 				frappe.AuthenticationError,
 			) as exc:
-				return _error(_plain(str(exc)))
+				return _error(_plain(user_message(exc) if isinstance(exc, ContractError) else str(exc)))
 
 		return wrapper
 

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -15,6 +16,23 @@ VOICE_STATES = frozenset({"connecting", "listening", "speaking", "muted", "inter
 
 class ContractError(ValueError):
 	"""Raised when a payload does not match a DeskAI wire contract."""
+
+
+_FIELD_LIST = re.compile(r"(unrecognized (?:fields|arguments?))\s*:.*$|(is missing fields)\s*:.*$", re.S)
+_DOTTED = re.compile(r"\b[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_]*)+\b")
+_SNAKE = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
+_LABELS = {"ref_doctype": "source DocType", "report_name": "report name", "page_name": "page name"}
+
+
+def user_message(exc: BaseException | str) -> str:
+	"""Plain wording for a contract error: no field names, dotted paths or module names."""
+	text = str(exc)
+	if text == "unsupported contract version":
+		return "The assistant version is unsupported. Reload the page and try again."
+	text = _FIELD_LIST.sub(lambda m: m.group(1) or "is missing fields", text)
+	text = _DOTTED.sub(lambda m: m.group(0).rsplit(".", 1)[-1], text)
+	text = _SNAKE.sub(lambda m: _LABELS.get(m.group(0), m.group(0).replace("_", " ")), text)
+	return text
 
 
 def _object(value: Any, name: str, required: set[str], optional: set[str] | None = None) -> dict[str, Any]:
