@@ -188,7 +188,7 @@ const scenarios = {
       const cardText = await h.tab.locator('.huf-deskai-action').first().innerText().catch(() => '');
       check(`${T} proposal opened the review card with the spoken values`, /hello/i.test(cardText), cardText.slice(0, 160).replace(/\n/g, ' | '));
       const textApprovals = approvals.filter((a) => !String(a.idempotency_key).startsWith('voice:'));
-      check(`${T} (finding) card re-proposes through the text path; voice approval is not consumed`, textApprovals.length >= 1, `text=${textApprovals.length} voice=${voiceApprovals.length}`);
+      check(`${T} card re-proposes through the text path (a second approval, the one the user confirms)`, textApprovals.length >= 1, `text=${textApprovals.length} voice=${voiceApprovals.length}`);
       // mid-proposal disconnect
       ws.browser.terminate();
       await h.stateIs('Disconnected', 15000).catch(() => {});
@@ -196,8 +196,8 @@ const scenarios = {
       await h.shot('disconnected');
       check(`${T} disconnected is announced`, (await h.stateText()) === 'Disconnected');
       const after = await h.list('Huf DeskAI Action Approval', [['action_kind', '=', 'web_page_create']], ['name', 'status', 'idempotency_key']);
-      check(`${T} mid-proposal disconnect invalidated the voice approval server-side`,
-        after.filter((a) => String(a.idempotency_key).startsWith('voice:')).every((a) => a.status === 'Invalidated'), JSON.stringify(after.map((a) => [String(a.idempotency_key).slice(0, 6), a.status])));
+      check(`${T} mid-proposal disconnect invalidated every approval (voice-issued and card-issued) server-side`,
+        after.length >= 2 && after.every((a) => a.status === 'Invalidated'), JSON.stringify(after.map((a) => [String(a.idempotency_key).slice(0, 6), a.status])));
       const cardAfter = await h.tab.locator('.huf-deskai-action').first().innerText().catch(() => '');
       check(`${T} card shows the proposal is no longer valid`, /no longer valid/i.test(cardAfter), cardAfter.slice(0, 160).replace(/\n/g, ' | '));
       check(`${T} confirm unavailable after disconnect`, await h.tab.getByRole('button', { name: /Create (unpublished )?Web Page|Create and publish Web Page/ }).isHidden());
