@@ -1012,16 +1012,19 @@
 				stale = failure.exceptionType === 'TimestampMismatchError';
 				kept = true;
 				proposal = proposedResult = undefined;
-				reviewNote.textContent = stale
-					? `Not applied. Reviewed at revision ${context.modified}, which is no longer current.`
-					: `Not applied. Reviewed at revision ${context.modified}.`;
+				// One message only: the reason lives in the top banner, not beside Review again.
+				reviewNote.textContent = `Not applied. ${failureText(failure, spec)} Reviewed at revision ${context.modified}${stale ? ', which is no longer current' : ''}.`;
 				status.textContent = '';
-				error.textContent = failureText(failure, spec);
+				error.textContent = '';
 			} finally {
 				pending = false;
 				sync();
 				focusVisible(done ? linkSlot.querySelector('a') || section : review);
-				if (kept) revealCard(section);
+				if (kept) {
+					revealCard(section);
+					reviewNote.scrollIntoView?.({ block: 'nearest' });
+					review.scrollIntoView?.({ block: 'nearest' });
+				}
 			}
 		});
 		function invalidate(message) {
