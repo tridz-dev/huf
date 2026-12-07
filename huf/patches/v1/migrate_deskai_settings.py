@@ -4,7 +4,6 @@ import json
 
 import frappe
 
-
 LEGACY_DOCTYPE = "DeskAI Settings"
 SETTINGS_DOCTYPE = "Huf DeskAI Settings"
 LEGACY_FIELDS = ("enabled", "toggle_position", "toggle_style", "default_agent")
@@ -46,21 +45,14 @@ def execute():
 	settings.legacy_snapshot = json.dumps(snapshot, sort_keys=True)
 	settings.legacy_snapshot_taken = 1
 
-	if legacy_exists:
-		_import_preferences(settings, snapshot)
-		settings.cutover_status = "Cutover Required"
+	_import_preferences(settings, snapshot)
+	settings.cutover_status = "Cutover Required"
 
 	settings.save(ignore_permissions=True)
 
 
 def _legacy_singleton_exists():
-	if not frappe.db.exists("DocType", LEGACY_DOCTYPE):
-		return False
-	return bool(
-		frappe.db.sql(
-			"select 1 from `tabSingles` where doctype = %s limit 1", LEGACY_DOCTYPE
-		)
-	)
+	return bool(frappe.db.sql("select 1 from `tabSingles` where doctype = %s limit 1", LEGACY_DOCTYPE))
 
 
 def _snapshot_legacy_settings():
