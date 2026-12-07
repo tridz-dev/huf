@@ -135,9 +135,70 @@ describe('DeskAI inline conversation cards', () => {
     expect(routes[0]).toEqual(['List', 'Note', 'List']);
     expect((window as any).frappe.route_options).toEqual({ status: 'Open' });
     btn(/Undo/).click();
-    expect(saved[1]).toEqual(['Note', 'List', { sort_by: 'modified', sort_order: 'desc' }]);
+    expect(saved[1]).toEqual(['Note', 'List', { filters: [], sort_by: 'modified', sort_order: 'desc' }]);
     expect(routes[1]).toEqual(['Form', 'Note', 'n1']);
     expect(root().textContent).toContain('Reverted');
+  });
+
+  it('restores the prior saved filters and sort on Undo, and clears filters that were unset', async () => {
+    const nav = {
+      version: 1, status: 'navigate', applied: false,
+      summary: 'Note list filtered by status = Open, sorted by amount desc',
+      artifact: { kind: 'navigate', fields: { view: 'list', doctype: 'Note', route: '/app/note?status=Open',
+        route_options: { status: 'Open' }, sort: { field: 'amount', order: 'desc' } } },
+    };
+    setup(() => [{ name: 't1', tool: 'deskai_navigate', tool_result: JSON.stringify(nav) }]);
+    const prior = [['status', '=', 'Draft']];
+    (window as any).frappe.model.user_settings.Note.List.filters = prior;
+    await say('open notes');
+    await vi.waitFor(() => expect(root().textContent).toContain('Opened Note list filtered by status = Open, sorted by amount desc'));
+    btn(/Undo/).click();
+    expect(saved.at(-1)).toEqual(['Note', 'List', { filters: prior, sort_by: 'modified', sort_order: 'desc' }]);
+  });
+
+  it('snapshots and restores filters even when no sort is requested', async () => {
+    const nav = {
+      version: 1, status: 'navigate', applied: false,
+      artifact: { kind: 'navigate', fields: { view: 'list', doctype: 'Note', route: '/app/note?status=Open',
+        route_options: { status: 'Open' }, sort: null } },
+    };
+    setup(() => [{ name: 't1', tool: 'deskai_navigate', tool_result: JSON.stringify(nav) }]);
+    await say('open notes');
+    await vi.waitFor(() => expect(root().textContent).toContain('Opened Note list filtered by status = Open'));
+    expect(saved).toEqual([]);
+    btn(/Undo/).click();
+    expect(saved).toEqual([['Note', 'List', { filters: [], sort_by: 'modified', sort_order: 'desc' }]]);
+    expect(btn(/Undo/).getAttribute('aria-label')).toBe('Undo this navigation');
+  });
+
+  it('never shows a Python module path from a framework error', async () => {
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(proposal) }]);
+    handlers[proposal.confirm.method] = () => ({
+      ok: false,
+      data: {
+        exc_type: 'ValidationError',
+        _server_messages: JSON.stringify([JSON.stringify({
+          message: "Failed to get method for command huf.ai.deskai.webpage_action_api.confirm_web_page_create with No module named 'huf.ai.deskai.web_page_api'",
+        })]),
+      },
+    });
+    await say('change heading');
+    await vi.waitFor(() => expect(btn(/Apply text change/)).toBeTruthy());
+    btn(/Apply text change/).click();
+    await vi.waitFor(() => expect(btn(/Review again/).hidden).toBe(false));
+    expect(root().textContent).not.toMatch(/huf\.ai|No module named|Failed to get method/);
+    expect(root().textContent).toContain('could not be applied');
+    expect(root().querySelector('.huf-deskai-draft-actions')!.hasAttribute('hidden')).toBe(false);
+  });
+
+  it('collapses the empty action row after Apply succeeds', async () => {
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(proposal) }]);
+    handlers[proposal.confirm.method] = () => ({ version: 1, draft_only: true });
+    await say('change heading');
+    await vi.waitFor(() => expect(btn(/Apply text change/)).toBeTruthy());
+    btn(/Apply text change/).click();
+    await vi.waitFor(() => expect(root().textContent).toContain('Draft saved'));
+    expect((root().querySelector('.huf-deskai-draft-actions') as HTMLElement).hidden).toBe(true);
   });
 
   it('shows read tools as a collapsed chip', async () => {
@@ -167,7 +228,7 @@ describe('DeskAI inline conversation cards', () => {
     const page = {
       version: 1, status: 'proposed', applied: false, kind: 'web_page_create', approval_id: 'ap2',
       review: { title: 'Hello', route: 'hello', published: false, values: { heading: 'Hi', hero_title: 'Big' } },
-      confirm: { method: 'huf.ai.deskai.web_page_api.confirm_web_page_create', payload: { approval_id: 'ap2' } },
+      confirm: { method: 'huf.ai.deskai.webpage_action_api.confirm_web_page_create', payload: { approval_id: 'ap2' } },
     };
     setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(page) }]);
     await say('make a page');

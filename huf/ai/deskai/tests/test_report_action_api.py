@@ -225,7 +225,7 @@ def test_standard_report_and_ref_doctype_swap_are_rejected(boundary):
 	with pytest.raises(frappe.ValidationError, match="Standard"):
 		api.propose_report_save(request(revision=REVISION))
 	boundary.state.report = existing_report(ref_doctype="User")
-	with pytest.raises(frappe.ValidationError, match="ref_doctype"):
+	with pytest.raises(frappe.ValidationError, match="source DocType"):
 		api.propose_report_save(request(revision=REVISION))
 
 

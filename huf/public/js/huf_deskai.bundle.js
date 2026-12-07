@@ -97,11 +97,14 @@
 		return data.message;
 	}
 
+	// Framework errors that name a Python module or method path are never shown; callers fall back to plain copy.
+	const INTERNAL_TEXT = /Failed to get method|No module named|Traceback|\b(?:huf|frappe)(?:\.[a-z_]+){2,}/i;
+
 	function serverMessage(data) {
 		try {
 			const [first] = JSON.parse(data._server_messages || '[]');
 			const text = String(JSON.parse(first).message || '').replace(/<[^>]*>/g, '').trim();
-			return text.slice(0, 300);
+			return INTERNAL_TEXT.test(text) ? '' : text.slice(0, 300);
 		} catch {
 			return '';
 		}
@@ -139,7 +142,9 @@
 		launcher.setAttribute('aria-expanded', 'false');
 		launcher.setAttribute('aria-controls', 'huf-deskai-panel');
 		launcher.setAttribute('aria-label', 'Open Huf assistant');
-		launcher.append(element('span', 'huf-deskai-mark', 'H'));
+		const mark = element('span', 'huf-deskai-mark', 'H');
+		mark.setAttribute('aria-hidden', 'true');
+		launcher.append(mark);
 
 		const panel = element('section', 'huf-deskai-panel');
 		panel.id = 'huf-deskai-panel';
@@ -758,10 +763,10 @@
 			reviewLabel: 'Review Desk page',
 			confirmLabel: () => 'Register Desk page',
 			fields: [
-				{ name: 'page_name', label: 'Page name', help: '3 to 20 lowercase letters, digits or hyphens.' },
-				{ name: 'title', label: 'Title' },
-				{ name: 'island', label: 'Island' },
-				{ name: 'roles', label: 'Roles', help: 'Separate roles with commas. Guest and All are not allowed.' },
+				{ name: 'page_name', label: 'Page name', required: true, placeholder: 'claim-queue', help: '3 to 20 lowercase letters, digits or hyphens.' },
+				{ name: 'title', label: 'Title', required: true, placeholder: 'Claim queue' },
+				{ name: 'island', label: 'Island', required: true, placeholder: 'claims.queue' },
+				{ name: 'roles', label: 'Roles', required: true, placeholder: 'System Manager', help: 'Separate roles with commas. Guest and All are not allowed.' },
 			],
 			prefill: (args) => ({
 				page_name: args.page_name, title: args.title, island: args.island, roles: (args.roles || []).join(', '),
@@ -798,8 +803,8 @@
 			reviewLabel: 'Review Web Page',
 			confirmLabel: (result) => (result.published ? 'Create and publish Web Page' : 'Create unpublished Web Page'),
 			fields: [
-				{ name: 'title', label: 'Page title' },
-				{ name: 'route', label: 'Route', help: 'Lowercase letters, digits, hyphen, underscore, single slashes.' },
+				{ name: 'title', label: 'Page title', required: true, placeholder: 'Fire safety' },
+				{ name: 'route', label: 'Route', required: true, placeholder: 'fire-safety', help: 'Lowercase letters, digits, hyphen, underscore, single slashes.' },
 				{ name: 'published', label: 'Publish immediately', type: 'checkbox', help: 'Unchecked saves the page unpublished.' },
 				...declared.map((field) => ({
 					name: `value:${field.fieldname}`, label: titleCase(field.label || field.fieldname), required: !!field.reqd,
@@ -949,6 +954,8 @@
 			input.id = `${id}-${field.name.replace(/[^a-z0-9]/gi, '-')}`;
 			input.type = field.type || 'text';
 			input.maxLength = 5000;
+			if (field.placeholder) input.placeholder = field.placeholder;
+			if (field.required) { input.required = true; input.setAttribute('aria-required', 'true'); }
 			label.htmlFor = input.id;
 			if (field.value !== undefined) input.value = field.value;
 			if (field.help) {
@@ -1481,7 +1488,7 @@
 		voice.context = context;
 		const section = element('section', 'huf-deskai-publish huf-deskai-voice');
 		section.setAttribute('aria-labelledby', 'huf-deskai-voice-heading');
-		const heading = element('h3', '', `Voice · ${context.doctype ? `${context.doctype} ${context.docname}` : 'Current Desk page'}`);
+		const heading = element('h3', '', `Voice · ${context.doctype ? `${context.doctype} · ${context.docname}` : 'Current Desk page'}`);
 		heading.id = 'huf-deskai-voice-heading';
 		const state = element('p', 'huf-deskai-voice-state');
 		const announcer = element('p', 'huf-deskai-sr');
@@ -1695,7 +1702,7 @@
 		const linkSlot = element('div');
 		const actions = element('div', 'huf-deskai-draft-actions huf-deskai-publish-actions');
 		actions.append(apply, again);
-		card.append(heading, details, note, actions, error, status, linkSlot);
+		card.append(heading, details, note, error, actions, status, linkSlot);
 		let pending = false;
 		let used = false;
 		apply.addEventListener('click', async () => {
@@ -1707,7 +1714,7 @@
 				const outcome = await call(confirmation.method, { payload: confirmation.payload });
 				if (outcome?.version !== 1 || !spec.confirmed(outcome)) throw new Error('Unexpected confirmation');
 				used = true;
-				apply.hidden = again.hidden = true;
+				apply.hidden = again.hidden = actions.hidden = true;
 				status.textContent = spec.success(outcome);
 				const link = spec.link?.(outcome);
 				if (link?.href) {
@@ -1723,7 +1730,7 @@
 				const stale = failure.exceptionType === 'TimestampMismatchError';
 				used = true;
 				apply.hidden = true;
-				again.hidden = false;
+				again.hidden = actions.hidden = false;
 				note.hidden = false;
 				note.textContent = 'Not applied. The review above is kept.';
 				error.textContent = stale
@@ -1759,12 +1766,13 @@
 	// ---- navigate: route, filters and sort, with a visible chip and undo ------------------
 	function applyNavigation(fields) {
 		const form = fields.view === 'form';
-		const previous = { route: [...(frappe.get_route?.() || [])], sort: null };
+		const previous = { route: [...(frappe.get_route?.() || [])], list: null };
 		const settings = frappe.model?.user_settings;
-		if (!form && fields.sort && settings) {
-			// Desk keeps list sort in user settings, so write it first, then route.
-			previous.sort = { doctype: fields.doctype, value: { ...(settings[fields.doctype]?.List || {}) } };
-			settings.save?.(fields.doctype, 'List', { sort_by: fields.sort.field, sort_order: fields.sort.order });
+		if (!form && settings) {
+			// Desk keeps a list's filters and sort in user settings: snapshot both so Undo restores both.
+			previous.list = { doctype: fields.doctype, value: { ...(settings[fields.doctype]?.List || {}) } };
+			// Sort is written first, then the route; the list saves the route's filters itself.
+			if (fields.sort) settings.save?.(fields.doctype, 'List', { sort_by: fields.sort.field, sort_order: fields.sort.order });
 		}
 		if (form) frappe.set_route('Form', fields.doctype, fields.docname);
 		else {
@@ -1775,18 +1783,18 @@
 	}
 
 	function undoNavigation(previous) {
-		if (previous.sort) {
-			const { doctype, value } = previous.sort;
+		if (previous.list) {
+			const { doctype, value } = previous.list;
 			frappe.model?.user_settings?.save?.(doctype, 'List', {
-				sort_by: value.sort_by ?? null, sort_order: value.sort_order ?? null,
+				filters: value.filters ?? [], sort_by: value.sort_by ?? null, sort_order: value.sort_order ?? null,
 			});
 		}
 		frappe.route_options = null;
 		if (previous.route.length) frappe.set_route(...previous.route);
 	}
 
-	function navigationChip(fields) {
-		const label = fields.view === 'form' ? `${fields.doctype} ${fields.docname}`
+	function navigationChip(fields, summary) {
+		const label = typeof summary === 'string' && summary ? summary : fields.view === 'form' ? `${fields.doctype} ${fields.docname}`
 			: `${fields.doctype} list${Object.keys(fields.route_options || {}).length
 				? ` filtered by ${Object.entries(fields.route_options).map(([k, v]) => `${k} ${Array.isArray(v) ? v.join(' ') : '= ' + v}`).join(', ')}` : ''}${fields.sort
 				? `, sorted by ${fields.sort.field} ${fields.sort.order}` : ''}`;
@@ -1795,6 +1803,7 @@
 		const text = element('span', '', `Opened ${label}`);
 		const undo = actionButton('Undo');
 		undo.classList.add('huf-deskai-undo');
+		undo.setAttribute('aria-label', 'Undo this navigation');
 		chip.append(text, undo);
 		const previous = applyNavigation(fields);
 		undo.addEventListener('click', () => {
@@ -1810,7 +1819,7 @@
 		if (!result) return null;
 		if (result.status === 'error') return element('p', 'huf-deskai-publish-error', result.error || 'The assistant could not do that.');
 		if (result.status === 'proposed') return inlineCard(result, chat.history[chat.history.length - 1]);
-		if (result.status === 'navigate' && result.artifact?.kind === 'navigate') return navigationChip(result.artifact.fields);
+		if (result.status === 'navigate' && result.artifact?.kind === 'navigate') return navigationChip(result.artifact.fields, result.summary);
 		if (row.tool === 'deskai_get_context' || row.tool === 'deskai_list_web_templates') return readChip(row.tool, result);
 		return null;
 	}

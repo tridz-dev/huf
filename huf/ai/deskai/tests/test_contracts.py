@@ -108,3 +108,17 @@ def test_voice_sequence_state_and_stale_revision():
 		validate_voice_event({"version": 1, "session_id": "v1", "sequence": 4, "state": "running"})
 	with pytest.raises(ContractError, match="stale revision"):
 		require_current_revision("r1", "r2")
+
+
+def test_user_message_strips_field_names_and_module_paths():
+	from huf.ai.deskai.contracts import user_message
+
+	assert user_message(ContractError("settings.enabled must be a boolean")) == "enabled must be a boolean"
+	assert user_message(ContractError("ref_doctype does not match the existing report")) == (
+		"source DocType does not match the existing report"
+	)
+	assert user_message(ContractError("Web page request has unrecognized fields: api_key, extra")) == (
+		"Web page request has unrecognized fields"
+	)
+	assert "contract" not in user_message(ContractError("unsupported contract version"))
+	assert user_message(ContractError("Standard Reports cannot be edited")) == "Standard Reports cannot be edited"
