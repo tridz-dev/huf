@@ -239,4 +239,59 @@ describe('DeskAI inline conversation cards', () => {
     expect(labels).not.toContain('heading');
     expect(btn(/Create unpublished/).classList.contains('huf-deskai-apply')).toBe(true);
   });
+
+  it('shows Applied as a success note, keeps the rows, and never the orange caution bar', async () => {
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(proposal) }]);
+    handlers[proposal.confirm.method] = () => ({ version: 1, draft_only: true });
+    await say('change heading');
+    await vi.waitFor(() => expect(btn(/Apply text change/)).toBeTruthy());
+    btn(/Apply text change/).click();
+    await vi.waitFor(() => expect(root().querySelector('.huf-deskai-note--success')).toBeTruthy());
+    const note = root().querySelector('.huf-deskai-note--success') as HTMLElement;
+    expect(note.getAttribute('role')).toBe('status');
+    expect(note.querySelector('strong')!.textContent).toBe('Applied');
+    expect(note.textContent).toContain('Draft saved. Nothing is published yet.');
+    expect(note.querySelector('svg.huf-deskai-icon-check-circle')!.getAttribute('width')).toBe('16');
+    expect(note.classList.contains('huf-deskai-status')).toBe(false);
+    const card = root().querySelector('.huf-deskai-inline-card') as HTMLElement;
+    expect(card.classList.contains('is-applied')).toBe(true);
+    expect(card.textContent).toContain('Old');
+  });
+
+  it('cuts the reply to one line when a proposal card is present', async () => {
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(proposal) }]);
+    await say('change heading');
+    await vi.waitFor(() => expect(root().textContent).toContain('Proposal ready: review and apply below.'));
+    expect(root().textContent).not.toContain('Done');
+  });
+
+  it('marks earlier cards stale while a new turn runs and restores them after', async () => {
+    let rows: any[] = [{ name: 't1', tool: 'x', tool_result: JSON.stringify(proposal) }];
+    setup(() => rows);
+    await say('change heading');
+    await vi.waitFor(() => expect(root().querySelector('.huf-deskai-inline-card')).toBeTruthy());
+    await vi.waitFor(() => expect((root().querySelector('.huf-deskai-send') as HTMLButtonElement).disabled).toBe(false));
+    rows = [];
+    handlers['frappe.client.get_list'] = (b) => (b.doctype === 'Agent Tool Call' ? [] : [{ name: 'r1', status: 'Running' }]);
+    await say('again');
+    const card = () => root().querySelector('.huf-deskai-inline-card') as HTMLElement;
+    await vi.waitFor(() => expect(card().classList.contains('is-stale')).toBe(true));
+    expect(card().getAttribute('aria-hidden')).toBe('true');
+    const log = root().querySelector('.huf-deskai-chat-log')!;
+    expect(log.lastElementChild!.classList.contains('huf-deskai-working')).toBe(true);
+    expect(log.lastElementChild!.previousElementSibling!.textContent).toContain('again');
+  });
+
+  it('offers an intro line and prompt chips that fill the composer without sending', async () => {
+    setup(() => []);
+    await vi.waitFor(() => expect(root()).toBeTruthy());
+    expect(root().querySelector('.huf-deskai-empty')!.textContent)
+      .toContain('Ask about this Note, or have me draft a change. Nothing is saved until you press Apply.');
+    const chips = [...root().querySelectorAll('.huf-deskai-prompt')] as HTMLButtonElement[];
+    expect(chips.length).toBeGreaterThanOrEqual(2);
+    expect(chips.length).toBeLessThanOrEqual(3);
+    chips[0].click();
+    expect((root().querySelector('textarea') as HTMLTextAreaElement).value).toBe(chips[0].textContent);
+    expect(calls.some((c) => c.method === 'run_agent_sync_chat')).toBe(false);
+  });
 });

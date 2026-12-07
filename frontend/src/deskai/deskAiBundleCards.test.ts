@@ -260,7 +260,7 @@ describe('DeskAI typed review cards', () => {
     expect(visible(root().querySelector('.huf-deskai-preview-table'))).toBe(true);
     expect(visible(root().querySelector('.huf-deskai-fields'))).toBe(false);
     expect(root().querySelector('.huf-deskai-review-note')?.textContent).toContain(modified);
-    expect(root().textContent).toContain(`Report Open claims · Revision ${modified}`);
+    expect(root().textContent).toContain('Report Open claims · Revision 10:00');
     expect(button('Save report').hidden).toBe(true);
     expect(button('Review again').hidden).toBe(false);
   });
@@ -347,7 +347,7 @@ describe('DeskAI typed review cards', () => {
       await click(/^Publish Claims home$/);
       expect((root().querySelector('.huf-deskai-diff') as HTMLElement).hidden).toBe(false);
       expect(root().querySelector('.huf-deskai-diff')?.textContent).toContain('/claims/home');
-      expect(root().querySelector('.huf-deskai-draft-target')?.textContent).toBe(`Claims · Revision ${modified}`);
+      expect(root().querySelector('.huf-deskai-draft-target')?.textContent).toBe('Claims · Revision 10:00');
       expect(root().querySelector('.huf-deskai-review-note')?.textContent).toBe(`Not published. Reviewed at revision ${modified}.`);
       expect((root().querySelector('.huf-deskai-publish-error') as HTMLElement).textContent).toBe('Route already taken');
       expect(button(/^Publish Claims home$/).hidden).toBe(true);
