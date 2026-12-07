@@ -467,13 +467,13 @@ if __name__ == "__main__":
 	host = os.environ.get("REALTIME_SIDECAR_HOST", "127.0.0.1")
 	port = int(os.environ.get("REALTIME_SIDECAR_PORT", 8091))
 	if host in ("127.0.0.1", "localhost", "::1"):
-		print(  # noqa: T201 - startup notice for operators
+		print(
 			f"huf voice sidecar: binding loopback {host}:{port}; expose it only through the site's "
 			"reverse proxy (WebSocket upgrade for /voice/realtime/). Set REALTIME_SIDECAR_HOST to change.",
 			flush=True,
 		)
 	else:
-		print(  # noqa: T201
+		print(
 			f"huf voice sidecar: WARNING binding non-loopback {host}:{port}; put it behind the proxy "
 			"and a firewall, never directly on the internet.",
 			flush=True,
