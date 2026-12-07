@@ -1,0 +1,122 @@
+{
+ "doctype": "DocType",
+ "name": "Huf DeskAI Action Approval",
+ "module": "Huf",
+ "autoname": "Prompt",
+ "engine": "InnoDB",
+ "field_order": [
+  "request_key",
+  "actor",
+  "site",
+  "action_kind",
+  "target_doctype",
+  "target_name",
+  "context_id",
+  "expected_revision",
+  "arguments_hash",
+  "idempotency_key",
+  "policy_generation",
+  "expires_at",
+  "status"
+ ],
+ "fields": [
+  {
+   "fieldname": "request_key",
+   "label": "Request Key",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "Actor",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "site",
+   "label": "Site",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "action_kind",
+   "label": "Action Kind",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "target_doctype",
+   "label": "Target DocType",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "target_name",
+   "label": "Target Name",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "context_id",
+   "label": "Context ID",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "expected_revision",
+   "label": "Expected Revision",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "arguments_hash",
+   "label": "Arguments Hash",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "idempotency_key",
+   "label": "Idempotency Key",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "policy_generation",
+   "label": "Policy Generation",
+   "fieldtype": "Int",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "expires_at",
+   "label": "Expires At",
+   "fieldtype": "Int",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "Status",
+   "fieldtype": "Select",
+   "options": "Pending\nClaimed",
+   "default": "Pending",
+   "reqd": 1,
+   "read_only": 1
+  }
+ ],
+ "permissions": [],
+ "allow_rename": 0,
+ "allow_import": 0,
+ "track_changes": 1
+}
