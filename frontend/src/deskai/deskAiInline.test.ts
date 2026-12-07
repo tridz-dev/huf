@@ -1,0 +1,149 @@
+// @vitest-environment jsdom
+/* eslint-disable @typescript-eslint/no-explicit-any -- loose fetch/payload doubles for an untyped Desk script */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const sources = import.meta.glob('../../../huf/public/js/huf_deskai.bundle.js', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
+const bundle = Object.values(sources)[0];
+
+type Call = { method: string; body: any };
+let calls: Call[];
+let handlers: Record<string, (body: any) => unknown>;
+let routes: any[][];
+let saved: any[];
+
+const MOD = '2026-01-01 10:00:00';
+const confirmPayload = { version: 1, approval_id: 'ap1', action: { kind: 'studio_draft_text' } };
+const proposal = {
+  version: 1, status: 'proposed', applied: false, kind: 'studio_draft_text', approval_id: 'ap1',
+  artifact: { kind: 'draft_diff' }, review: { before_text: 'Old', after_text: 'New', target: { docname: 'pg' } },
+  confirm: { method: 'huf.ai.deskai.studio_action_api.confirm_studio_draft', payload: confirmPayload },
+};
+
+function setup(toolRows: () => any[], route: string[] = ['Form', 'Note', 'n1']) {
+  let current = route;
+  routes = [];
+  saved = [];
+  Object.assign(window, {
+    cur_frm: { doctype: 'Note', doc: { name: 'n1', modified: MOD }, is_dirty: () => false, reload_doc: vi.fn() },
+    frappe: {
+      boot: { site_name: 'site.test' },
+      session: { user: 'u@example.com' },
+      csrf_token: 'tok',
+      get_route: () => current,
+      set_route: (...parts: string[]) => { routes.push(parts); current = parts; },
+      router: { on: () => {} },
+      model: { user_settings: { Note: { List: { sort_by: 'modified', sort_order: 'desc' } }, save: (...a: any[]) => saved.push(a) } },
+    },
+  });
+  calls = [];
+  handlers = {
+    'huf.ai.deskai.runtime_api.bootstrap': (b) => ({
+      settings: { version: 1, enabled: true, default_agent: 'Desk', allowed_actions: [], launcher_position: 'Bottom Right', launcher_style: 'Icon Only', voice_enabled: false },
+      context: b.context,
+    }),
+    'frappe.client.insert': () => ({ name: 'c1' }),
+    'huf.ai.chat_api.run_agent_sync_chat': () => ({ conversation_id: 'c1', agent_run_id: 'r1' }),
+    'huf.ai.deskai.tools.session.set_conversation_context': () => ({}),
+    'frappe.client.get_list': (b) => (b.doctype === 'Agent Tool Call'
+      ? toolRows()
+      : [{ name: 'r1', status: 'Success', response: 'Done' }]),
+  };
+  vi.stubGlobal('fetch', async (url: string, init: { body: string }) => {
+    const full = new URL(String(url), 'http://x').pathname.split('/').pop() as string;
+    const body = JSON.parse(init.body);
+    calls.push({ method: full.split('.').pop() as string, body });
+    const out = handlers[full]?.(body) as any;
+    if (out && out.ok === false) return { ok: false, json: async () => out.data };
+    return { ok: true, json: async () => ({ message: out }) };
+  });
+  document.body.replaceChildren();
+  new Function(bundle)();
+}
+
+const root = () => document.getElementById('huf-deskai-root') as HTMLElement;
+const btn = (re: RegExp) => [...root().querySelectorAll('button')].find((b) => re.test(b.textContent ?? '')) as HTMLButtonElement;
+async function say(text: string) {
+  await vi.waitFor(() => expect(root()).toBeTruthy());
+  const area = root().querySelector('textarea') as HTMLTextAreaElement;
+  area.value = text;
+  root().querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+}
+
+beforeEach(() => { vi.spyOn(console, 'debug').mockImplementation(() => {}); });
+afterEach(() => { vi.unstubAllGlobals(); document.body.replaceChildren(); });
+
+describe('DeskAI inline conversation cards', () => {
+  it('renders the proposal inline and Apply posts the exact confirm payload once', async () => {
+    setup(() => [{ name: 't1', tool: 'deskai_propose_studio_text', tool_result: JSON.stringify(proposal) }]);
+    handlers[proposal.confirm.method] = () => ({ version: 1, draft_only: true });
+    await say('change heading');
+    await vi.waitFor(() => expect(root().querySelector('.huf-deskai-inline-card')).toBeTruthy());
+    expect(root().textContent).toContain('New');
+    expect(calls.some((c) => c.method === 'confirm_studio_draft')).toBe(false);
+    btn(/Apply text change/).click();
+    await vi.waitFor(() => expect(root().textContent).toContain('Draft saved'));
+    const confirms = calls.filter((c) => c.method === 'confirm_studio_draft');
+    expect(confirms).toHaveLength(1);
+    expect(confirms[0].body).toEqual({ payload: confirmPayload });
+    expect(calls.some((c) => c.method.startsWith('propose_'))).toBe(false);
+  });
+
+  it('keeps the review and offers Review again when the confirm is stale', async () => {
+    setup(() => [{ name: 't1', tool: 'x', tool_result: proposal }]);
+    handlers[proposal.confirm.method] = () => ({
+      ok: false, data: { exc_type: 'TimestampMismatchError', exc: 'x' },
+    });
+    await say('change heading');
+    await vi.waitFor(() => expect(btn(/Apply text change/)).toBeTruthy());
+    btn(/Apply text change/).click();
+    await vi.waitFor(() => expect(btn(/Review again/).hidden).toBe(false));
+    expect(root().textContent).toContain('Old');
+    expect(root().textContent).toContain('New');
+    expect(root().textContent).toContain('changed after the review');
+  });
+
+  it('creates and stamps the conversation before the first run, and re-stamps every later turn', async () => {
+    setup(() => []);
+    await say('hello');
+    await vi.waitFor(() => expect(root().textContent).toContain('Done'));
+    await vi.waitFor(() => expect((root().querySelector('.huf-deskai-send') as HTMLButtonElement).disabled).toBe(false));
+    await say('again');
+    await vi.waitFor(() => expect(calls.filter((c) => c.method === 'run_agent_sync_chat')).toHaveLength(2));
+    const order = calls.map((c) => c.method).filter((m) => ['insert', 'set_conversation_context', 'run_agent_sync_chat'].includes(m));
+    expect(order).toEqual(['insert', 'set_conversation_context', 'run_agent_sync_chat', 'set_conversation_context', 'run_agent_sync_chat']);
+    expect(calls.find((c) => c.method === 'insert')!.body.doc).toMatchObject({ channel: 'deskai', session_id: 'deskai:u@example.com' });
+    const second = calls.filter((c) => c.method === 'run_agent_sync_chat')[1].body;
+    expect(second).toMatchObject({ conversation_id: 'c1' });
+    expect(second.create_new).toBeUndefined();
+    expect(calls.filter((c) => c.method === 'set_conversation_context')[1].body.context).toMatchObject({ doctype: 'Note', docname: 'n1', modified: MOD });
+  });
+
+  it('applies navigate: sort setting first, then route, with chip and undo', async () => {
+    const nav = {
+      version: 1, status: 'navigate', applied: false,
+      artifact: { kind: 'navigate', fields: { view: 'list', doctype: 'Note', route: '/app/note?status=Open',
+        route_options: { status: 'Open' }, sort: { field: 'amount', order: 'desc' } } },
+    };
+    setup(() => [{ name: 't1', tool: 'deskai_navigate', tool_result: JSON.stringify(nav) }]);
+    await say('open notes');
+    await vi.waitFor(() => expect(root().textContent).toContain('Opened Note list filtered by status = Open, sorted by amount desc'));
+    expect(saved[0]).toEqual(['Note', 'List', { sort_by: 'amount', sort_order: 'desc' }]);
+    expect(routes[0]).toEqual(['List', 'Note', 'List']);
+    expect((window as any).frappe.route_options).toEqual({ status: 'Open' });
+    btn(/Undo/).click();
+    expect(saved[1]).toEqual(['Note', 'List', { sort_by: 'modified', sort_order: 'desc' }]);
+    expect(routes[1]).toEqual(['Form', 'Note', 'n1']);
+    expect(root().textContent).toContain('Reverted');
+  });
+
+  it('shows read tools as a collapsed chip', async () => {
+    setup(() => [{ name: 't1', tool: 'deskai_get_context', tool_result: JSON.stringify({ status: 'ok', record: { docname: 'n1', title: 'T' } }) }]);
+    await say('what is this');
+    await vi.waitFor(() => expect(root().querySelector('details.huf-deskai-read')).toBeTruthy());
+    expect(root().querySelector('summary')!.textContent).toContain('Read the open record: n1');
+  });
+});
