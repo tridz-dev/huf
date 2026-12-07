@@ -64,6 +64,7 @@ the resolved AI Provider, not by branching inside the proxy pump.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 
 import aiohttp
@@ -71,6 +72,7 @@ import frappe
 from fastapi import FastAPI, WebSocket
 from fastapi.websockets import WebSocketDisconnect
 
+from huf.ai.deskai import voice_actions
 from huf.ai.voice.history import resolve_writer
 from huf.ai.voice.persistence import get_or_create_voice_conversation, record_voice_turn
 
@@ -83,6 +85,7 @@ OPENAI_REALTIME_URL = "wss://api.openai.com/v1/realtime"
 # Close codes used towards the browser leg.
 CLOSE_MISCONFIGURED = 4500  # sidecar itself is not configured (no FRAPPE_SITE)
 CLOSE_SESSION_NOT_FOUND = 4404  # unknown/expired session_id
+CLOSE_FORBIDDEN = 4403  # voice session belongs to another user
 CLOSE_UPSTREAM_FAILED = 4502  # could not reach or authenticate with the provider
 
 
@@ -153,6 +156,7 @@ async def _pump_provider_to_browser(
 	agent_name: str | None = None,
 	cm=None,
 	conversation=None,
+	session_id: str | None = None,
 ) -> None:
 	"""Forward every provider frame back to the browser.
 
@@ -168,6 +172,13 @@ async def _pump_provider_to_browser(
 			await browser.send_text(frame.data)
 			if cm and conversation and agent_name:
 				_try_persist_agent_turn(frame.data, cm, conversation, agent_name)
+			if session_id:
+				# Function calls become DeskAI proposals only; never executed here.
+				extra = voice_actions.relay_frame(session_id, frame.data)
+				for text in extra["to_browser"]:
+					await browser.send_text(text)
+				for text in extra["to_provider"]:
+					await provider.send_str(text)
 		elif frame.type == aiohttp.WSMsgType.BINARY:
 			await browser.send_bytes(frame.data)
 		elif frame.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSING, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
@@ -201,6 +212,7 @@ async def realtime_bridge(websocket: WebSocket, session_id: str) -> None:
 	# raises (DB unreachable, bad site), frappe.init() has already set up
 	# thread-local state that must still be torn down via frappe.destroy(),
 	# or every failed connection attempt leaks a thread-local context.
+	opened = False
 	try:
 		frappe.init(site=site)
 		frappe.connect()
@@ -225,6 +237,17 @@ async def realtime_bridge(websocket: WebSocket, session_id: str) -> None:
 				# must never block the call itself from connecting.
 				cm, conversation = None, None
 
+		try:
+			voice_actions.open_session(session_id, user=session.get("user"), agent=agent_name)
+			frappe.db.commit()
+			opened = True
+		except frappe.PermissionError:
+			await websocket.close(code=CLOSE_FORBIDDEN, reason="Voice session belongs to another user")
+			return
+		except voice_actions.ContractError:
+			await websocket.close(code=CLOSE_SESSION_NOT_FOUND, reason="Voice session is not available")
+			return
+
 		api_key, model_id = _resolve_provider_credentials(session)
 		if not api_key or not model_id:
 			await websocket.close(code=CLOSE_UPSTREAM_FAILED, reason="Voice session is missing provider credentials")
@@ -237,8 +260,12 @@ async def realtime_bridge(websocket: WebSocket, session_id: str) -> None:
 			agent_name=agent_name,
 			cm=cm,
 			conversation=conversation,
+			session_id=session_id,
 		)
 	finally:
+		if opened:
+			with contextlib.suppress(Exception):
+				voice_actions.end_call(session_id)
 		frappe.destroy()
 
 
@@ -250,6 +277,7 @@ async def _proxy_openai_realtime(
 	agent_name: str | None = None,
 	cm=None,
 	conversation=None,
+	session_id: str | None = None,
 ) -> None:
 	"""Dial OpenAI's Realtime API and pump frames both ways until either closes.
 
@@ -277,6 +305,7 @@ async def _proxy_openai_realtime(
 							agent_name=agent_name,
 							cm=cm,
 							conversation=conversation,
+							session_id=session_id,
 						)
 					),
 				]
