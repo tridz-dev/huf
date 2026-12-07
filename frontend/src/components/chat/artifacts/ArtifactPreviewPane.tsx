@@ -15,7 +15,7 @@
  * component is Flow Canvas-specific and unrelated to chat.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { ArrowLeft, X } from 'lucide-react';
 import { ArtifactPaneBody } from './ArtifactPaneBody';
 import {
   Select,
@@ -42,7 +42,11 @@ export interface ArtifactPreviewPaneProps {
    */
   artifacts: ArtifactListItem[];
   onSelectArtifact: (artifact: ArtifactPaneTarget) => void;
+  /** `sheet` fills a phone-sized full-height sheet: no resize handle, large touch targets, a Back control. */
+  mode?: 'pane' | 'sheet';
 }
+
+const KEY_STEP = 24;
 
 export function ArtifactPreviewPane({
   artifact,
@@ -51,7 +55,9 @@ export function ArtifactPreviewPane({
   onWidthChange,
   artifacts,
   onSelectArtifact,
+  mode = 'pane',
 }: ArtifactPreviewPaneProps) {
+  const isSheet = mode === 'sheet';
   const [isResizing, setIsResizing] = useState(false);
 
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
@@ -80,6 +86,17 @@ export function ArtifactPreviewPane({
     };
   }, [isResizing, onWidthChange]);
 
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      // The pane is docked right: ArrowLeft widens it, ArrowRight narrows it.
+      if (e.key === 'ArrowLeft') onWidthChange(width + KEY_STEP);
+      else if (e.key === 'ArrowRight') onWidthChange(width - KEY_STEP);
+      else return;
+      e.preventDefault();
+    },
+    [onWidthChange, width]
+  );
+
   if (!artifact) {
     return null;
   }
@@ -88,15 +105,37 @@ export function ArtifactPreviewPane({
 
   return (
     <div
-      className="relative flex h-full shrink-0 flex-col border-l border-line bg-paper"
-      style={{ width }}
+      className={
+        isSheet
+          ? 'relative flex h-full w-full flex-col bg-paper'
+          : 'relative flex h-full shrink-0 flex-col border-l border-line bg-paper'
+      }
+      style={isSheet ? undefined : { width }}
     >
-      <div
-        className="absolute left-0 top-0 bottom-0 w-1 cursor-col-resize hover:bg-primary/50 transition-colors"
-        onMouseDown={handleMouseDown}
-      />
+      {!isSheet && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize canvas"
+          aria-valuenow={Math.round(width)}
+          tabIndex={0}
+          className="absolute left-0 top-0 bottom-0 z-10 w-1.5 cursor-col-resize transition-colors hover:bg-primary/50 focus-visible:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          onMouseDown={handleMouseDown}
+          onKeyDown={handleKeyDown}
+        />
+      )}
 
       <div className="flex h-chat-header flex-none items-center gap-2.5 border-b border-line px-3.5">
+        {isSheet && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Back to chat"
+            className="-ml-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded text-steel hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ArrowLeft className="size-4" />
+          </button>
+        )}
         {documentArtifacts.length > 1 ? (
           <Select
             value={artifact.name}
@@ -137,7 +176,7 @@ export function ArtifactPreviewPane({
           type="button"
           onClick={onClose}
           aria-label="Close preview"
-          className="text-steel hover:text-ink"
+          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded text-steel hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-0 md:min-w-0"
         >
           <X className="size-4" />
         </button>
