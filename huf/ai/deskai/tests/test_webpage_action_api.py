@@ -3,6 +3,7 @@
 # ruff: noqa: S101, TRY003
 
 import json
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -140,6 +141,7 @@ def boundary(monkeypatch):
 
 	monkeypatch.setattr(api.action_claims, "issue_approval", issue)
 	monkeypatch.setattr(api.action_claims, "claim_approval", claim)
+	monkeypatch.setattr(api.action_claims, "recorded_outcome", lambda _id: nullcontext())
 	return SimpleNamespace(
 		server=server, settings=settings, template=template, created=created, exists=exists, order=order
 	)

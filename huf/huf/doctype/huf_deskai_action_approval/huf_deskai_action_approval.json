@@ -17,7 +17,10 @@
   "idempotency_key",
   "policy_generation",
   "expires_at",
-  "status"
+  "status",
+  "applied_on",
+  "failed_on",
+  "failure_code"
  ],
  "fields": [
   {
@@ -109,9 +112,30 @@
    "fieldname": "status",
    "label": "Status",
    "fieldtype": "Select",
-   "options": "Pending\nClaimed",
+   "options": "Pending\nClaimed\nApplied\nFailed\nExpired\nInvalidated",
    "default": "Pending",
    "reqd": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "applied_on",
+   "label": "Applied On",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "failed_on",
+   "label": "Failed On",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "failure_code",
+   "label": "Failure Code",
+   "fieldtype": "Data",
    "read_only": 1
   }
  ],
@@ -126,5 +150,5 @@
  "allow_rename": 0,
  "allow_import": 0,
  "track_changes": 1,
- "modified": "2026-12-07 12:00:00.000000"
+ "modified": "2026-12-07 14:00:00.000000"
 }

@@ -55,15 +55,16 @@ def confirm_studio_publish(payload: Any = None) -> dict[str, Any]:
 		action_claims.claim_approval(
 			data["approval_id"], _bind_review(action, review), policy_generation=generation
 		)
-		result = page.publish(known_modified=review["reviewed_revision"])
-		_require_promoted(page, review)
-		stored_revision = str(page.modified)
-		app = frappe.get_doc("Studio App", review["app_name"])
-		# The build and the live-route check run in other processes, so the promotion and the
-		# claim must be durable first. Nothing below may report success without verification.
-		frappe.db.commit()  # nosemgrep: huf-no-explicit-frappe-commit
-		build = _build_app(app)
-		served = _verify_served(app, page, review, built=build == "built")
+		with action_claims.recorded_outcome(data["approval_id"]):
+			result = page.publish(known_modified=review["reviewed_revision"])
+			_require_promoted(page, review)
+			stored_revision = str(page.modified)
+			app = frappe.get_doc("Studio App", review["app_name"])
+			# The build and the live-route check run in other processes, so the promotion and the
+			# claim must be durable first. Nothing below may report success without verification.
+			frappe.db.commit()  # nosemgrep: huf-no-explicit-frappe-commit
+			build = _build_app(app)
+			served = _verify_served(app, page, review, built=build == "built")
 	except ContractError as exc:
 		frappe.throw(str(exc), frappe.ValidationError)
 
