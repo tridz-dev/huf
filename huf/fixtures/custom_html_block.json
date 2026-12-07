@@ -2,12 +2,12 @@
  {
   "docstatus": 0,
   "doctype": "Custom HTML Block",
-  "html": "<a href=\"/huf\" style=\"display:inline-block\">\n    <img class=\"huflogo\" src=\"/assets/huf/Images/huf.png\">\n    <h5>Huf UI</h5>\n</a>\n",
+  "html": "<a class=\"huf-open-app\" href=\"/huf\">\n    <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 8V4H8\"/><rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\"/><path d=\"M2 14h2\"/><path d=\"M20 14h2\"/><path d=\"M15 13v2\"/><path d=\"M9 13v2\"/></svg>\n    <span>Open Huf app</span>\n    <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M7 7h10v10\"/><path d=\"M7 17 17 7\"/></svg>\n</a>\n",
   "modified": "2026-01-23 18:03:06.846683",
   "name": "Huf",
   "private": 0,
   "roles": [],
   "script": null,
-  "style": ".huflogo {\n    height: 37px;\n}"
+  "style": ".huf-open-app {\n    align-items: center;\n    background: var(--card-bg);\n    border: 1px solid var(--border-color);\n    border-radius: var(--border-radius-md, 8px);\n    color: var(--text-color);\n    display: flex;\n    font-weight: 500;\n    gap: 10px;\n    min-height: 44px;\n    padding: 0 14px;\n    text-decoration: none;\n}\n.huf-open-app:hover { background: var(--control-bg); color: var(--text-color); text-decoration: none; }\n.huf-open-app:focus-visible { outline: 2px solid var(--text-color); outline-offset: 2px; }\n.huf-open-app span { flex: 1; }\n"
  }
 ]
