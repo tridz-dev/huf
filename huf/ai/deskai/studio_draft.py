@@ -47,18 +47,41 @@ def read_page_preview(*, app_name: str, page_name: str) -> dict[str, Any]:
 	}
 
 
+def preview_section_text(payload: Any) -> str:
+	"""Return the current literal text after validating the entire proposed draft edit."""
+	_, _, _, _, props = _prepare_edit(payload, for_update=False)
+	return props["text"]
+
+
 def update_section_text(payload: Any) -> dict[str, Any]:
 	"""Update allowlisted text props on one existing section and save as an unpublished draft."""
+	data, page, app, blocks, props = _prepare_edit(payload, for_update=True)
+	props["text"] = data["text"]
+	serialized = json.dumps(blocks, ensure_ascii=False, separators=(",", ":"))
+	new_modified = page.save_draft(serialized, known_modified=data["known_modified"])
+	return {
+		"version": VERSION,
+		"app_name": app.name,
+		"page_name": page.name,
+		"section_id": data["section_id"],
+		"known_modified": str(new_modified),
+		"draft_only": True,
+		"published": bool(page.published),
+	}
+
+
+def _prepare_edit(payload: Any, *, for_update: bool):
 	data = _validate_edit(payload)
-	page, app = _load_target(data["app_name"], data["page_name"])
+	if not studio_draft_supported():
+		raise ContractError("installed Studio does not support the native draft API")
+	page, app = _load_target(data["app_name"], data["page_name"], for_update=for_update)
 	app.check_permission("read")
 	app.check_permission("write")
 	page.check_permission("read")
 	page.check_permission("write")
-	if not studio_draft_supported():
-		raise ContractError("installed Studio does not support the native draft API")
-	if not data["known_modified"]:
-		raise ContractError("known_modified is required")
+	# Native saves can export standard pages to disk outside the database transaction.
+	if app.is_standard or page.is_standard:
+		raise ContractError("Studio draft editing requires a database-backed app and page")
 	page.reject_if_stale(data["known_modified"])
 	blocks = _decode_blocks(page.draft_blocks or page.blocks)
 	matches = [block for block in _walk(blocks) if block.get("componentId") == data["section_id"]]
@@ -80,21 +103,10 @@ def update_section_text(payload: Any) -> dict[str, Any]:
 		raise ContractError("target TextBlock must have a literal text value")
 	if FORBIDDEN_CONTENT.search(props["text"]):
 		raise ContractError("dynamic or active content cannot be edited")
-	props["text"] = data["text"]
-	serialized = json.dumps(blocks, ensure_ascii=False, separators=(",", ":"))
-	new_modified = page.save_draft(serialized, known_modified=data["known_modified"])
-	return {
-		"version": VERSION,
-		"app_name": app.name,
-		"page_name": page.name,
-		"section_id": data["section_id"],
-		"known_modified": str(new_modified),
-		"draft_only": True,
-		"published": bool(page.published),
-	}
+	return data, page, app, blocks, props
 
 
-def _load_target(app_name: str, page_name: str):
+def _load_target(app_name: str, page_name: str, *, for_update: bool = False):
 	for name, value in (("app_name", app_name), ("page_name", page_name)):
 		if not isinstance(value, str) or not value.strip():
 			raise ContractError(f"{name} must be a non-empty string")
@@ -102,7 +114,10 @@ def _load_target(app_name: str, page_name: str):
 		frappe.throw(_("Authentication is required."), frappe.PermissionError)
 	from frappe.studio.doctype.studio_page.studio_page import get_app_page
 
-	page = get_app_page(app_name, page_name, cached=False)
+	if for_update:
+		page = frappe.get_doc("Studio Page", page_name, for_update=True)
+	else:
+		page = get_app_page(app_name, page_name, cached=False)
 	if page.studio_app != app_name:
 		frappe.throw(_("Page does not belong to the requested app."), frappe.PermissionError)
 	app = frappe.get_doc("Studio App", app_name)
