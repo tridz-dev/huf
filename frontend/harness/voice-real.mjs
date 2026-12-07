@@ -113,6 +113,7 @@ async function open(wav, name) {
   const api = async (method, params = {}) => (await (await context.request.get(`${base}/api/method/${method}`, { params })).json()).message;
   const list = async (doctype, filters, fields = ['name']) => (await (await context.request.get(`${base}/api/resource/${encodeURIComponent(doctype)}`,
     { params: { filters: JSON.stringify(filters), fields: JSON.stringify(fields), limit_page_length: 50 } })).json()).data || [];
+  tab.on('response', async (r) => { if (/voice_actions|propose_|confirm_/.test(r.url())) { let b = ''; try { b = (await r.text()).slice(0, 160); } catch { /* closed */ } rec.log.push({ url: r.url().split('/method/')[1], status: r.status(), body: b }); } });
   const t0 = new Date(Date.now() - 2000).toISOString().replace('T', ' ').slice(0, 19);
   const approvals = (kind = 'web_page_create') => list('Huf DeskAI Action Approval', [['action_kind', '=', kind], ['creation', '>', t0]], ['name', 'status', 'idempotency_key']);
   const shot = (label) => tab.screenshot({ path: path.join(out, `voice-real-${name}-${label}.png`) });
@@ -308,7 +309,7 @@ for (const [name, run] of Object.entries(scenarios)) {
   await h?.browser.close().catch(() => {});
 }
 const dump = rec.ws.map((w) => ({ id: w.id, closed: w.closed, inBytes: w.inBytes, outBytes: w.outBytes, in: w.in.slice(0, 40), out: w.out.filter((f) => !/audio\.delta|output_audio\.delta|audio_transcript\.delta/.test(f.text.slice(0, 80))).slice(0, 120).map((f) => ({ t: f.t, text: f.text.slice(0, 1500) })) }));
-fs.writeFileSync(path.join(out, 'voice-real-results.json'), JSON.stringify({ results, frames: dump }, null, 2));
+fs.writeFileSync(path.join(out, 'voice-real-results.json'), JSON.stringify({ results, api: rec.log, frames: dump }, null, 2));
 const failed = results.filter((r) => !r.ok);
 console.log(`${results.length - failed.length}/${results.length} checks passed`);
 proxy.close();
