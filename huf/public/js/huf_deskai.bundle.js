@@ -596,6 +596,7 @@
 				pending = false;
 				sync();
 				focusVisible(review);
+				if (kept) revealCard(section);
 			}
 		});
 		sync();
@@ -1011,6 +1012,7 @@
 				pending = false;
 				sync();
 				focusVisible(done ? linkSlot.querySelector('a') || section : review);
+				if (kept) revealCard(section);
 			}
 		});
 		function invalidate(message) {
@@ -1437,6 +1439,12 @@
 
 	function focusVisible(control) {
 		if (control.isConnected && !control.closest('[hidden]')) control.focus();
+	}
+
+	// After a failed confirm, bring the card's top (target line and "Not applied" note) back into
+	// view; focusing the Review again button alone can scroll them off a phone-height panel.
+	function revealCard(section) {
+		if (section.isConnected) section.scrollIntoView?.({ block: 'start' });
 	}
 
 	function init() {
