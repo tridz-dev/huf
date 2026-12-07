@@ -34,7 +34,7 @@ def get_settings() -> dict[str, Any]:
 def _get_settings() -> dict[str, Any]:
 	_require_admin("read")
 	settings = frappe.get_single(SETTINGS_DOCTYPE)
-	return {"settings": _settings_payload(settings), "revision": _revision(settings)}
+	return _response(settings)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -84,7 +84,7 @@ def _save_settings(payload: Any = None) -> dict[str, Any]:
 	if before != _settings_payload(settings):
 		settings.policy_generation = int(settings.policy_generation or 0) + 1
 	settings.save(ignore_permissions=True)
-	return {"settings": _settings_payload(settings), "revision": _revision(settings)}
+	return _response(settings)
 
 
 def _require_admin(permission: str) -> str:
@@ -96,6 +96,14 @@ def _require_admin(permission: str) -> str:
 	if not frappe.has_permission(SETTINGS_DOCTYPE, ptype=permission, user=user):
 		frappe.throw("You do not have permission to access DeskAI settings", frappe.PermissionError)
 	return user
+
+
+def _response(settings: Any) -> dict[str, Any]:
+	return {
+		"settings": _settings_payload(settings),
+		"revision": _revision(settings),
+		"cutover_status": settings.cutover_status,
+	}
 
 
 def _settings_payload(settings: Any) -> dict[str, Any]:
