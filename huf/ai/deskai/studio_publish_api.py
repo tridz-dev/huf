@@ -76,7 +76,9 @@ def confirm_studio_publish(payload: Any = None) -> dict[str, Any]:
 			build = _build_app(app)
 			served = _verify_served(app, page, review, built=build == "built")
 		except ContractError as exc:
-			return _unverified(data["approval_id"], review, stored_revision, result, user_message(exc), page, restore)
+			return _unverified(
+				data["approval_id"], review, stored_revision, result, user_message(exc), page, restore
+			)
 		except Exception as exc:  # noqa: BLE001 - the page is already live; never surface a 500
 			frappe.log_error(title="DeskAI Studio publish verification crashed")
 			return _unverified(
