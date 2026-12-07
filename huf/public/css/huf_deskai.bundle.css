@@ -107,3 +107,36 @@
 .huf-deskai-preview-table { border-collapse: collapse; font-size: 12px; min-width: 100%; }
 .huf-deskai-preview-table th, .huf-deskai-preview-table td { border-bottom: 1px solid var(--deskai-line); padding: 6px 10px; text-align: left; white-space: nowrap; }
 .huf-deskai-action [hidden] { display: none; }
+
+.huf-deskai-sr { border: 0; clip: rect(0 0 0 0); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; width: 1px; }
+.huf-deskai-voice { border-top: 0; margin-top: 0; padding-top: 0; }
+.huf-deskai-voice-state { align-items: center; display: flex; font-size: 16px; font-weight: 600; gap: 10px; margin: 0 0 10px; }
+.huf-deskai-voice-state::before { background: var(--deskai-muted); border-radius: 50%; content: ""; flex: none; height: 12px; width: 12px; }
+.huf-deskai-voice-state[data-state="listening"]::before { background: #2b7a3d; }
+.huf-deskai-voice-state[data-state="speaking"]::before { background: var(--deskai-signal); border-radius: 2px; }
+.huf-deskai-voice-state[data-state="connecting"]::before { background: transparent; border: 2px dashed var(--deskai-muted); }
+.huf-deskai-voice-state[data-state="muted"]::before { background: transparent; border: 2px solid var(--deskai-ink); }
+.huf-deskai-voice-state[data-state="interrupted"]::before { background: var(--deskai-ink); border-radius: 0; transform: rotate(45deg); }
+.huf-deskai-voice-state[data-state="disconnected"]::before { background: var(--deskai-danger); border-radius: 0; }
+.huf-deskai-voice-controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.huf-deskai-voice-controls button, .huf-deskai-voice-back, .huf-deskai-voice-proposal button {
+	background: var(--deskai-paper); border: 1px solid var(--deskai-line); cursor: pointer; flex: 1 1 5.5rem;
+	min-height: 44px; padding: 10px 12px;
+}
+.huf-deskai-voice-controls button[hidden], .huf-deskai-voice-back[hidden] { display: none; }
+.huf-deskai-voice-controls button:disabled { cursor: not-allowed; opacity: .58; }
+.huf-deskai-voice-controls button[aria-pressed="true"] { background: var(--deskai-ink); color: var(--deskai-paper); }
+.huf-deskai-voice-note { border-left: 3px solid var(--deskai-signal); color: var(--deskai-muted); margin: 0 0 12px; padding: 8px 12px; }
+.huf-deskai-voice-note[hidden], .huf-deskai-voice-log[hidden], .huf-deskai-voice-proposal[hidden] { display: none; }
+.huf-deskai-voice-log { background: var(--deskai-deep); border: 1px solid var(--deskai-line); margin: 0 0 12px; max-height: 180px; overflow: auto; padding: 8px 12px; }
+.huf-deskai-voice-turn { margin: 4px 0; overflow-wrap: anywhere; }
+.huf-deskai-voice-proposal { align-items: center; border: 1px solid var(--deskai-signal); display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; padding: 8px 12px; }
+.huf-deskai-voice-proposal > span { flex: 1 1 10rem; overflow-wrap: anywhere; }
+.huf-deskai-voice-proposal.stale { border-color: var(--deskai-danger); border-style: dashed; color: var(--deskai-danger); }
+.huf-deskai-voice-back { display: block; margin-bottom: 14px; width: 100%; }
+#huf-deskai-root .huf-deskai-voice-controls button:focus-visible, #huf-deskai-root .huf-deskai-voice-back:focus-visible,
+#huf-deskai-root .huf-deskai-voice-log:focus-visible { outline: 3px solid var(--deskai-signal); outline-offset: 2px; }
+@media (max-width: 600px) {
+	.huf-deskai-voice-controls { background: var(--deskai-paper); border-top: 1px solid var(--deskai-line); bottom: -18px; margin: 0 -18px 12px; padding: 10px 18px; position: sticky; z-index: 2; }
+	.huf-deskai-voice-controls button { min-height: 52px; }
+}
