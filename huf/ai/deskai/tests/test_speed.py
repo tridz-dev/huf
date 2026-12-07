@@ -172,9 +172,7 @@ def test_fast_agent_keeps_project_and_reply_language_instructions():
 def test_tool_exchange_tokens_are_counted_before_the_tool_final_return():
 	from pathlib import Path
 
-	import huf.ai.providers.litellm as litellm_provider
-
-	source = Path(litellm_provider.__file__).read_text()
+	source = (Path(__file__).resolve().parents[2] / "providers" / "litellm.py").read_text()
 	assert source.index("_accumulate_tool_exchange_tokens(\n                total_usage") < source.index(
 		'getattr(agent, "huf_tool_final"'
 	)
