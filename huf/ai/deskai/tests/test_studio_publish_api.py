@@ -259,6 +259,26 @@ def test_confirm_never_reports_success_when_build_or_served_check_fails(boundary
 	assert boundary.order.db.commit.call_count == 2
 
 
+def test_unexpected_verification_crash_is_still_reported_as_published_unverified(boundary):
+	payload = propose_and_confirm(boundary)
+	boundary.order.get.side_effect = AttributeError("surprise")
+
+	result = api.confirm_studio_publish(payload)
+
+	assert result["status"] == "published_unverified"
+	assert "surprise" in result["verification_error"]
+	boundary.order.mark_unverified.assert_called_once()
+
+
+def test_unverified_report_survives_a_missing_variants_field_and_a_failing_marker(boundary):
+	review = {"reviewed_revision": "r"}
+	boundary.order.mark_unverified.side_effect = RuntimeError("db gone")
+	report = api._unverified("A", review, "rev", {}, "boom", SimpleNamespace(allow_guest=0))
+	assert report["status"] == "published_unverified"
+	assert report["unresolved_variants"] == []
+	assert report["live_visibility"] == "signed_in_users"
+
+
 def test_build_is_skipped_but_route_still_verified_when_the_server_cannot_build(boundary, monkeypatch):
 	monkeypatch.setattr(api, "_can_build_bundle", lambda: False)
 	result = api.confirm_studio_publish(propose_and_confirm(boundary))
