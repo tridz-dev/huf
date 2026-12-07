@@ -170,6 +170,13 @@ describe('DeskAI live voice panel', () => {
     expect(root().querySelector('.huf-deskai-voice')).toBeNull();
   });
 
+  it('words the heading like the context bar and keeps the pressed Mute label', async () => {
+    setup();
+    await ready();
+    expect(root().querySelector('#huf-deskai-voice-heading')!.textContent).toBe('Voice · Module Def · Claims');
+    expect(root().querySelector('.huf-deskai-context')!.textContent).toContain('Module Def · Claims');
+  });
+
   it('connects through start_session and the relay, binds context, then listens', async () => {
     setup();
     await ready();
