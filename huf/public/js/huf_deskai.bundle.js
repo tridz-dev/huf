@@ -660,11 +660,12 @@
 			if (busy) return;
 			busy = true; error.textContent = ''; status.textContent = 'Preparing restore review…'; show(false);
 			try {
-				await window.cur_frm?.reload_doc?.();
-				const context = currentContext();
-				if (!context || context.modified !== published.stored_revision) {
-					throw Object.assign(new Error('changed'), { serverMessage: 'The page changed after it was published, so the previous revision will not be restored over newer work.' });
+				// The open form still shows the pre-publish revision; the server checks the stored one.
+				const open = currentContext();
+				if (!open || open.docname !== published.page_name) {
+					throw Object.assign(new Error('changed'), { serverMessage: 'Open the Studio Page this publish belongs to to restore it.' });
 				}
+				const context = { ...open, modified: published.stored_revision };
 				const payload = { version: 1, context, action: { version: 1, kind: RESTORE_ACTION,
 					target: { doctype: context.doctype, docname: context.docname }, context_id: context.context_id,
 					expected_revision: context.modified, idempotency_key: contextId(),
@@ -699,6 +700,8 @@
 					? `Previous revision restored but NOT verified. ${result.verification_error || ''} ${result.remediation || ''}`
 					: `Previous revision restored and verified live at ${result.served.route}.`;
 				proposal = undefined; done = true; show(false);
+				// Keep this card: the form's own refresh must not rebuild the panel over the result.
+				requestedContext = { ...requestedContext, modified: result.stored_revision };
 				try { await window.cur_frm?.reload_doc?.(); } catch { /* the form reports its own state */ }
 			} catch (failure) {
 				proposal = undefined;
