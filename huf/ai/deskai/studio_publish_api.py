@@ -55,10 +55,12 @@ def confirm_studio_publish(payload: Any = None) -> dict[str, Any]:
 		action_claims.claim_approval(
 			data["approval_id"], _bind_review(action, review), policy_generation=generation
 		)
+		previous = _previous_published(page)  # captured before promotion replaces the blocks
 		with action_claims.recorded_outcome(data["approval_id"]):
 			result = page.publish(known_modified=review["reviewed_revision"])
 			_require_promoted(page, review)
 			stored_revision = str(page.modified)
+			restore = _keep_restore_point(data["approval_id"], review, previous, stored_revision)
 			app = frappe.get_doc("Studio App", review["app_name"])
 		# The build and the live-route check run in other processes, so the promotion and the
 		# Applied outcome must be durable first. From here the page IS published: a failure below
@@ -68,11 +70,13 @@ def confirm_studio_publish(payload: Any = None) -> dict[str, Any]:
 			build = _build_app(app)
 			served = _verify_served(app, page, review, built=build == "built")
 		except ContractError as exc:
-			return _unverified(data["approval_id"], review, stored_revision, result, str(exc), page)
+			return _unverified(
+				data["approval_id"], review, stored_revision, result, str(exc), page, restore
+			)
 		except Exception as exc:  # noqa: BLE001 - the page is already live; never surface a 500
 			frappe.log_error(title="DeskAI Studio publish verification crashed")
 			return _unverified(
-				data["approval_id"], review, stored_revision, result, f"verification failed: {exc}", page
+				data["approval_id"], review, stored_revision, result, f"verification failed: {exc}", page, restore
 			)
 	except ContractError as exc:
 		frappe.throw(str(exc), frappe.ValidationError)
@@ -96,7 +100,13 @@ def _variants(result: Any) -> Any:
 
 
 def _unverified(
-	approval_id: str, review: dict[str, Any], stored_revision: str, result: Any, reason: str, page: Any
+	approval_id: str,
+	review: dict[str, Any],
+	stored_revision: str,
+	result: Any,
+	reason: str,
+	page: Any,
+	restore: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
 	"""Report a committed publish whose build or live check failed; the page may already be served."""
 	try:
@@ -113,10 +123,44 @@ def _unverified(
 		"verification_error": reason,
 		"remediation": (
 			"The page is published in the database and may already be live. Open the route to check it, "
-			"then rebuild the app from Studio or unpublish the page if it is wrong."
+			"then rebuild the app from Studio, restore the previous revision, or unpublish the page "
+			"if it is wrong."
 		),
+		"restore": dict(restore or {"available": False, "reason": "no restore point was kept"}),
 		"unresolved_variants": _variants(result),
 	}
+
+
+def _previous_published(page: Any) -> dict[str, Any]:
+	"""The blocks the page serves right now, read before the draft replaces them."""
+	try:
+		blocks = studio_draft._decode_blocks(page.blocks) if page.published and page.blocks else []
+	except ContractError:
+		blocks = []
+	return {"published": bool(page.published), "blocks": blocks}
+
+
+def _keep_restore_point(
+	approval_id: str, review: dict[str, Any], previous: dict[str, Any], stored_revision: str
+) -> dict[str, Any]:
+	"""Store the previously published blocks on the approval, in the promoting transaction."""
+	blocks = previous["blocks"]
+	if not previous["published"] or not blocks:
+		return {
+			"available": False,
+			"reason": "the page had no published revision before this publish, so there is nothing to restore",
+		}
+	snapshot = {
+		"version": 1,
+		"app_name": review["app_name"],
+		"page_name": review["page_name"],
+		"previous_blocks": blocks,
+		"previous_sha256": _blocks_digest(blocks),
+		"published_sha256": review["draft_sha256"],
+		"published_revision": stored_revision,
+	}
+	action_claims.save_restore_snapshot(approval_id, json.dumps(snapshot, ensure_ascii=False))
+	return {"available": True, "source_approval_id": approval_id, "published_revision": stored_revision}
 
 
 def _can_build_bundle() -> bool:
@@ -143,8 +187,11 @@ def _build_app(app: Any) -> str:
 	return "built"
 
 
-def _verify_served(app: Any, page: Any, review: dict[str, Any], *, built: bool) -> dict[str, Any]:
+def _verify_served(
+	app: Any, page: Any, review: dict[str, Any], *, built: bool, expected_sha256: str | None = None
+) -> dict[str, Any]:
 	"""Fetch the live site over HTTP and require the reviewed blocks and route to be served."""
+	expected = expected_sha256 or review["draft_sha256"]
 	base = (frappe.conf.get("deskai_verify_base_url") or frappe.local.request.host_url).rstrip("/")
 	cookies = {}
 	if not page.allow_guest:
@@ -170,13 +217,13 @@ def _verify_served(app: Any, page: Any, review: dict[str, Any], *, built: bool) 
 		raise ContractError(failure) from exc
 	if route.status_code != 200 or served_blocks is None:
 		raise ContractError(f"{failure} (route {route.status_code}, page data {api.status_code})")
-	if _blocks_digest(served_blocks) != review["draft_sha256"]:
+	if _blocks_digest(served_blocks) != expected:
 		raise ContractError(f"{failure}: the served page does not contain the reviewed revision")
 	assets = _verify_bundle(base, route.text, cookies, failure) if built else []
 	return {
 		"route": f"/{app.route}{page.route}",
 		"route_status": 200,
-		"served_sha256": review["draft_sha256"],
+		"served_sha256": expected,
 		"bundle_assets": assets,
 	}
 

@@ -20,7 +20,8 @@
   "status",
   "applied_on",
   "failed_on",
-  "failure_code"
+  "failure_code",
+  "restore_snapshot"
  ],
  "fields": [
   {
@@ -137,6 +138,13 @@
    "label": "Failure Code",
    "fieldtype": "Data",
    "read_only": 1
+  },
+  {
+   "fieldname": "restore_snapshot",
+   "label": "Restore Snapshot",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "hidden": 1
   }
  ],
  "permissions": [
@@ -150,5 +158,5 @@
  "allow_rename": 0,
  "allow_import": 0,
  "track_changes": 1,
- "modified": "2026-12-07 14:00:00.000000"
+ "modified": "2026-12-07 15:00:00.000000"
 }

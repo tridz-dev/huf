@@ -209,6 +209,8 @@
 	const STUDIO_API_PUBLISH = 'huf.ai.deskai.studio_publish_api';
 	const STUDIO_ACTION = 'studio_draft_text';
 	const PUBLISH_ACTION = 'studio_publish_page';
+	const RESTORE_ACTION = 'studio_restore_page';
+	const STUDIO_API_RESTORE = 'huf.ai.deskai.restore.studio_restore_api';
 	let requestedContext;
 	const cardControllers = new Map();
 
@@ -255,7 +257,8 @@
 				}),
 			]);
 			if (!access?.permissions?.read || !access.permissions.write || app?.is_standard !== 0) return null;
-			return { ...heading, publish, appName: doc.studio_app, link: studioLink(doc, app) };
+			const canRestore = !!publish && settings.allowed_actions?.includes(RESTORE_ACTION);
+			return { ...heading, publish, canRestore, appName: doc.studio_app, link: studioLink(doc, app) };
 		} catch {
 			return null;
 		}
@@ -599,6 +602,7 @@
 				proposal = undefined;
 				kept = false;
 				confirm.hidden = true;
+				if (unverified) mountStudioRestore(body, studio, result, section);
 			} catch (failure) {
 				stale = failure.exceptionType === 'TimestampMismatchError';
 				kept = true;
@@ -619,6 +623,92 @@
 			}
 		});
 		sync();
+	}
+
+	// Restoring the revision served before an unverified publish is its own review and approval.
+	function mountStudioRestore(body, studio, published, after) {
+		const available = published.restore?.available === true;
+		const section = element('section', 'huf-deskai-publish');
+		const note = element('p', 'huf-deskai-status', !available
+			? `Nothing to restore: ${published.restore?.reason || 'no previous revision was kept'}.`
+			: studio.canRestore
+				? 'Restoring republishes the revision that was live before this publish, after its own review.'
+				: 'Restoring the previous revision needs the Studio restore permission in DeskAI settings.');
+		const details = element('dl', 'huf-deskai-diff');
+		const review = actionButton('Restore previous revision');
+		const confirm = actionButton('Confirm restore');
+		const cancel = actionButton('Cancel');
+		const error = element('p', 'huf-deskai-publish-error');
+		error.setAttribute('role', 'alert');
+		const status = element('p', 'huf-deskai-status');
+		status.setAttribute('role', 'status');
+		const actions = element('div', 'huf-deskai-draft-actions huf-deskai-publish-actions');
+		actions.append(review, confirm, cancel);
+		section.append(element('h3', '', 'Restore previous revision'), note, details, actions, error, status);
+		review.hidden = !(available && studio.canRestore);
+		confirm.hidden = cancel.hidden = details.hidden = error.hidden = status.hidden = true;
+		after.after(section);
+		let proposal;
+		let busy = false;
+		let done = false;
+		const show = (reviewing) => {
+			review.hidden = reviewing || done || !(available && studio.canRestore); confirm.hidden = cancel.hidden = details.hidden = !reviewing;
+			review.disabled = confirm.disabled = cancel.disabled = busy;
+			error.hidden = !error.textContent; status.hidden = !status.textContent;
+		};
+		review.addEventListener('click', async () => {
+			if (busy) return;
+			busy = true; error.textContent = ''; status.textContent = 'Preparing restore review…'; show(false);
+			try {
+				await window.cur_frm?.reload_doc?.();
+				const context = currentContext();
+				if (!context || context.modified !== published.stored_revision) {
+					throw Object.assign(new Error('changed'), { serverMessage: 'The page changed after it was published, so the previous revision will not be restored over newer work.' });
+				}
+				const payload = { version: 1, context, action: { version: 1, kind: RESTORE_ACTION,
+					target: { doctype: context.doctype, docname: context.docname }, context_id: context.context_id,
+					expected_revision: context.modified, idempotency_key: contextId(),
+					args: { app_name: studio.appName, source_approval_id: published.restore.source_approval_id } } };
+				const result = await call(STUDIO_API_RESTORE + '.propose_studio_restore', { payload });
+				if (result?.version !== 1 || !result.approval_id || result.reviewed_revision !== context.modified) throw new Error('Unexpected restore proposal');
+				proposal = { ...payload, approval_id: result.approval_id };
+				details.replaceChildren(
+					element('dt', '', 'Destination'), element('dd', '', `/${result.app_route}${result.page_route}`),
+					element('dt', '', 'Visible to'), element('dd', '', result.allow_guest ? 'Anyone, including guests' : 'Signed-in users with access'),
+					element('dt', '', 'Restores'), element('dd', '', `Previous revision ${result.restore_sha256.slice(0, 12)}`),
+					element('dt', '', 'Replaces'), element('dd', '', `Current revision ${result.reviewed_revision}`));
+				status.textContent = 'Check the destination, then restore.';
+			} catch (failure) {
+				proposal = undefined;
+				error.textContent = failure.serverMessage || 'The restore could not be reviewed. Check your access and try again.';
+				status.textContent = '';
+			} finally { busy = false; show(!!proposal); focusVisible(proposal ? confirm : review); revealCard(section); }
+		});
+		cancel.addEventListener('click', () => {
+			if (busy) return;
+			proposal = undefined; error.textContent = ''; status.textContent = ''; show(false); review.focus();
+		});
+		confirm.addEventListener('click', async () => {
+			if (busy || !proposal) return;
+			busy = true; error.textContent = ''; status.textContent = 'Restoring and checking the live page…'; show(true);
+			try {
+				const result = await call(STUDIO_API_RESTORE + '.confirm_studio_restore', { payload: proposal });
+				const unverified = result?.status === 'restored_unverified';
+				if (result?.version !== 1 || (!unverified && (result.status !== 'restored_verified' || !result.served?.served_sha256))) throw new Error('Unexpected restore confirmation');
+				status.textContent = unverified
+					? `Previous revision restored but NOT verified. ${result.verification_error || ''} ${result.remediation || ''}`
+					: `Previous revision restored and verified live at ${result.served.route}.`;
+				proposal = undefined; done = true; show(false);
+				try { await window.cur_frm?.reload_doc?.(); } catch { /* the form reports its own state */ }
+			} catch (failure) {
+				proposal = undefined;
+				error.textContent = failure.exceptionType === 'TimestampMismatchError'
+					? 'This page changed after your review. The previous revision was not restored.'
+					: failure.serverMessage || 'The restore could not be confirmed. Reload the Studio Page to check its current state.';
+				status.textContent = '';
+				show(false);
+			} finally { busy = false; show(false); if (!done) focusVisible(review); revealCard(section); }
+		});
 	}
 
 	// ---- Typed review cards for the site-changing handlers -------------------------------
