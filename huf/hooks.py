@@ -48,6 +48,9 @@ app_include_css = "/assets/huf/css/huf_deskai.bundle.css"
 app_include_js = "/assets/huf/js/huf_deskai.bundle.js"
 boot_session = "huf.ai.deskai.runtime_api.add_boot_info"
 
+# Legacy DeskAI launcher suppression (the legacy widget gates itself on this endpoint).
+override_whitelisted_methods = {"frappe.client.get_single_value": "huf.ai.deskai.suppression.get_single_value"}
+
 # include js, css files in header of web template
 # web_include_css = "/assets/huf/css/huf.css"
 # web_include_js = "/assets/huf/js/huf.js"
@@ -58,15 +61,6 @@ boot_session = "huf.ai.deskai.runtime_api.add_boot_info"
 # include js, css files in header of web form
 # webform_include_js = {"doctype": "public/js/doctype.js"}
 # webform_include_css = {"doctype": "public/css/doctype.css"}
-
-# include js in page
-# page_js = {"page" : "public/js/file.js"}
-
-# include js in doctype views
-# doctype_js = {"doctype" : "public/js/doctype.js"}
-# doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
-# doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
-# doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
 
 # Svg Icons
 # ------------------
@@ -160,6 +154,7 @@ after_migrate = [
     "huf.ai.flow.app_scope.docperms.sync_app_flow_docperms",
     "huf.ai.plugins.lifecycle.sync_app_plugins",
     "huf.patches.v1.migrate_deskai_settings.execute",
+    "huf.ai.deskai.suppression.after_migrate",
 ]
 
 # Uninstallation

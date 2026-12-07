@@ -1,3 +1,34 @@
+/* Legacy DeskAI launcher guard. While Huf has taken over, the legacy launcher must never render,
+   even if its settings lookup returns null or fails. The server override answers the lookup; this
+   guard covers a stale cache and removes any legacy node that still appears. Frappe sets
+   frappe.boot and frappe.db after app includes may have run, so both are read lazily. */
+(() => {
+	'use strict';
+	const GUARD = 'huf-deskai-suppress-guard';
+	const LEGACY = '.deskai-toggle, .deskai-widget, .deskai-refs-preview';
+	const takeover = () => Boolean(window.frappe?.boot?.huf_deskai_takeover);
+	function patchLookup() {
+		const db = window.frappe?.db;
+		if (!db || db.__hufDeskaiGuard || typeof db.get_single_value !== 'function') return;
+		const original = db.get_single_value;
+		db.get_single_value = function (doctype, field) {
+			if (takeover() && doctype === 'DeskAI Settings' && field === 'enabled') return Promise.resolve(0);
+			return original.apply(this, arguments);
+		};
+		db.__hufDeskaiGuard = GUARD;
+	}
+	function sweep() {
+		patchLookup();
+		if (takeover()) document.querySelectorAll(LEGACY).forEach((node) => node.remove());
+	}
+	function observe() {
+		sweep();
+		new MutationObserver(sweep).observe(document.documentElement, { childList: true, subtree: true });
+	}
+	patchLookup();
+	observe();
+})();
+
 /* Native Desk launcher. The server bootstrap is the authority for whether it mounts. */
 (() => {
 	'use strict';
