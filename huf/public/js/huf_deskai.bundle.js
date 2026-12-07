@@ -169,6 +169,7 @@
 			if (studio?.publish) mountStudioPublish(body, bootstrap.context, studio);
 			cards.forEach((card) => mountActionCard(body, bootstrap.context, card));
 		} else panel.append(composer);
+		voiceAttach(body, bootstrap);
 		root.append(launcher, panel);
 		document.body.append(root);
 
@@ -193,6 +194,7 @@
 	const STUDIO_ACTION = 'studio_draft_text';
 	const PUBLISH_ACTION = 'studio_publish_page';
 	let requestedContext;
+	const cardControllers = new Map();
 
 	async function start(force = false) {
 		const context = currentContext();
@@ -610,6 +612,9 @@
 				{ name: 'island', label: 'Island' },
 				{ name: 'roles', label: 'Roles', help: 'Separate roles with commas. Guest and All are not allowed.' },
 			],
+			prefill: (args) => ({
+				page_name: args.page_name, title: args.title, island: args.island, roles: (args.roles || []).join(', '),
+			}),
 			args: (values, context) => ({
 				module: context.docname, page_name: values.page_name.trim(), title: values.title.trim(),
 				island: values.island.trim(), roles: splitList(values.roles),
@@ -651,6 +656,10 @@
 					fieldtype: field.fieldtype,
 				})),
 			],
+			prefill: (args) => ({
+				title: args.title, route: args.route, published: !!args.published,
+				...Object.fromEntries(Object.entries(args.values || {}).map(([key, value]) => [`value:${key}`, value])),
+			}),
 			args(values, context, fields) {
 				const out = {};
 				for (const field of fields.filter((item) => item.name.startsWith('value:'))) {
@@ -703,6 +712,7 @@
 				{ name: 'fields', label: 'Columns', value: columns.join(', '), help: 'Field names of the source DocType, comma-separated.' },
 				{ name: 'page_length', label: 'Rows per page', type: 'number', value: String(saved.page_length || 20) },
 			],
+			prefill: (args) => ({ fields: (args.fields || []).join(', '), page_length: String(args.page_length ?? 20) }),
 			args: (values, context) => ({
 				report_name: context.docname, ref_doctype: doc.ref_doctype, fields: splitList(values.fields),
 				filters, page_length: Number(values.page_length),
@@ -816,6 +826,8 @@
 
 		let proposal;
 		let proposedResult;
+		let voiceOrigin = false;
+		let pendingVoice = false;
 		let pending = false;
 		let blocked = false;
 		let done = false;
@@ -870,6 +882,8 @@
 
 		review.addEventListener('click', async () => {
 			if (pending || blocked || !current()) return;
+			const origin = pendingVoice;
+			pendingVoice = false;
 			const { args, payload } = build();
 			pending = true;
 			error.textContent = '';
@@ -878,9 +892,15 @@
 			try {
 				const result = await call(`${spec.api}.${spec.propose}`, { payload });
 				if (!current()) return;
+				if (origin && !voice.live) {
+					error.textContent = VOICE_STALE;
+					status.textContent = 'This voice proposal is no longer valid.';
+					return;
+				}
 				if (result?.version !== 1 || !result.approval_id || !spec.check(result, context, args)) {
 					throw new Error('Unexpected proposal');
 				}
+				voiceOrigin = origin;
 				proposal = { ...payload, approval_id: result.approval_id };
 				proposedResult = result;
 				details.replaceChildren(...spec.describe(result).flatMap(([label, value]) => [
@@ -901,6 +921,7 @@
 		cancel.addEventListener('click', () => {
 			if (pending) return;
 			proposal = proposedResult = undefined;
+			voiceOrigin = false;
 			error.textContent = '';
 			status.textContent = 'Nothing is changed until you confirm the review.';
 			sync();
@@ -908,6 +929,7 @@
 		});
 		confirm.addEventListener('click', async () => {
 			if (pending || !proposal || !current()) return;
+			if (voiceOrigin && !voice.live) return invalidate(VOICE_STALE);
 			pending = true;
 			error.textContent = '';
 			status.textContent = 'Confirming…';
@@ -917,6 +939,7 @@
 				if (result?.version !== 1 || !spec.confirmed(result)) throw new Error('Unexpected confirmation');
 				status.textContent = spec.success(result);
 				done = true;
+				voiceOrigin = false;
 				proposal = proposedResult = undefined;
 				const link = spec.link(result);
 				if (link?.href) {
@@ -936,7 +959,419 @@
 				focusVisible(done ? linkSlot.querySelector('a') || section : review);
 			}
 		});
+		function invalidate(message) {
+			if (!(voiceOrigin || pendingVoice) || done) return false;
+			proposal = proposedResult = undefined;
+			voiceOrigin = pendingVoice = false;
+			error.textContent = message;
+			status.textContent = 'This voice proposal is no longer valid. Nothing was changed.';
+			sync();
+			return true;
+		}
+		function prefill(args) {
+			const values = spec.prefill?.(args);
+			if (!values || pending || blocked || done) return false;
+			proposal = proposedResult = undefined;
+			for (const [name, input] of inputs) {
+				if (!(name in values)) continue;
+				if (input.type === 'checkbox') input.checked = !!values[name];
+				else input.value = String(values[name]);
+			}
+			error.textContent = '';
+			pendingVoice = true;
+			sync();
+			review.click();
+			return true;
+		}
+		cardControllers.set(spec.kind, { section, prefill, invalidate, heading: spec.heading,
+			focus: () => focusVisible(proposal ? confirm : review) });
 		sync();
+	}
+
+	/* Live voice. One call at a time; the call survives route changes by re-attaching its view. The relay
+	   only ever turns a spoken request into a proposal. A proposal opens the same review card as text and
+	   nothing changes until the person presses that card's own confirm control. */
+	const VOICE_START = 'huf.ai.voice.api.start_session';
+	const VOICE_API = 'huf.ai.deskai.voice_actions';
+	const VOICE_RATE = 24000;
+	const VOICE_STALE = 'The voice call ended, so this proposal is no longer valid. Ask again or review it from text.';
+	const VOICE_LABEL = {
+		connecting: 'Connecting',
+		listening: 'Listening',
+		speaking: 'Speaking',
+		muted: 'Muted',
+		interrupted: 'Interrupted',
+		disconnected: 'Disconnected',
+	};
+	const VOICE_SPOKEN = {
+		connecting: 'Connecting to voice.',
+		listening: 'Listening.',
+		speaking: 'Speaking.',
+		muted: 'Muted. The microphone is not sending audio.',
+		interrupted: 'Interrupted.',
+		disconnected: 'Disconnected.',
+	};
+	const voice = {
+		live: false, mode: 'idle', server: null, muted: false, sessionId: null, conversationId: undefined,
+		seq: 0, transcript: [], proposal: null, note: '', ws: null, audio: null, view: null, context: null,
+		agent: null, streamId: null, starting: false,
+	};
+
+	function voiceDisplay() {
+		if (voice.mode === 'idle') return null;
+		if (voice.mode === 'disconnected' || voice.mode === 'connecting') return voice.mode;
+		if (voice.muted) return 'muted';
+		return voice.server || 'listening';
+	}
+
+	function createAudio() {
+		let capture;
+		let playback;
+		let stream;
+		let node;
+		let source;
+		let nextAt = 0;
+		const playing = new Set();
+		let muted = false;
+		const Ctor = () => window.AudioContext || window.webkitAudioContext;
+		return {
+			async start(onFrame) {
+				stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+				capture = new (Ctor())();
+				playback = new (Ctor())();
+				source = capture.createMediaStreamSource(stream);
+				node = capture.createScriptProcessor(4096, 1, 1);
+				node.onaudioprocess = (event) => {
+					if (muted) return;
+					const input = event.inputBuffer.getChannelData(0);
+					const ratio = capture.sampleRate / VOICE_RATE;
+					const out = new Int16Array(Math.floor(input.length / ratio));
+					for (let i = 0; i < out.length; i += 1) {
+						const sample = Math.max(-1, Math.min(1, input[Math.floor(i * ratio)]));
+						out[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+					}
+					onFrame(out.buffer);
+				};
+				source.connect(node);
+				const silent = capture.createGain();
+				silent.gain.value = 0;
+				node.connect(silent);
+				silent.connect(capture.destination);
+			},
+			play(buffer) {
+				if (!playback) return;
+				const pcm = new Int16Array(buffer);
+				const floats = new Float32Array(pcm.length);
+				for (let i = 0; i < pcm.length; i += 1) floats[i] = pcm[i] / 0x8000;
+				const audio = playback.createBuffer(1, floats.length, VOICE_RATE);
+				audio.copyToChannel(floats, 0);
+				const sink = playback.createBufferSource();
+				sink.buffer = audio;
+				sink.connect(playback.destination);
+				const at = Math.max(playback.currentTime, nextAt);
+				sink.start(at);
+				nextAt = at + audio.duration;
+				playing.add(sink);
+				sink.onended = () => playing.delete(sink);
+			},
+			flush() {
+				for (const sink of playing) { try { sink.stop(); } catch { /* already stopped */ } }
+				playing.clear();
+				nextAt = 0;
+			},
+			setMuted(value) { muted = value; },
+			stop() {
+				this.flush();
+				if (node) { node.onaudioprocess = null; node.disconnect(); node = null; }
+				source?.disconnect();
+				source = null;
+				stream?.getTracks().forEach((track) => track.stop());
+				stream = null;
+				for (const context of [capture, playback]) context?.close?.().catch?.(() => {});
+				capture = playback = null;
+			},
+		};
+	}
+
+	function voiceNote(text) {
+		voice.note = text || '';
+		voice.view?.render();
+	}
+
+	function voiceInvalidate(reason) {
+		const had = voice.proposal;
+		voice.proposal = null;
+		for (const controller of cardControllers.values()) controller.invalidate(reason);
+		if (had) voice.proposal = { ...had, stale: true, reason };
+		voice.view?.render();
+	}
+
+	function voiceEnd(mode, note) {
+		const audio = voice.audio;
+		const ws = voice.ws;
+		voice.audio = null;
+		voice.ws = null;
+		voice.live = false;
+		voice.mode = mode;
+		voice.server = null;
+		voice.muted = false;
+		voice.note = note || '';
+		if (ws) { ws.onclose = ws.onerror = ws.onmessage = null; try { ws.close(); } catch { /* closed */ } }
+		audio?.stop();
+		voiceInvalidate(VOICE_STALE);
+		voice.view?.render(true);
+	}
+
+	function voiceFrame(raw) {
+		let event;
+		try { event = JSON.parse(raw); } catch { return; }
+		if (!event || typeof event !== 'object') return;
+		if (event.type === 'huf.deskai.voice_state') {
+			if (event.version !== 1 || event.session_id !== voice.sessionId || !(event.sequence > voice.seq)
+				|| !VOICE_LABEL[event.state]) return;
+			voice.seq = event.sequence;
+			if (event.state === 'interrupted') voice.audio?.flush();
+			if (event.state === 'disconnected') return voiceEnd('disconnected', 'The call ended on the server.');
+			if (event.state === 'connecting') return;
+			voice.server = event.state;
+			voice.view?.render(true);
+		} else if (event.type === 'huf.deskai.proposal') voiceProposal(event);
+		else if (event.type === 'response.audio_transcript.delta' && event.delta) {
+			voice.streamId = voice.streamId || `agent-${Date.now()}`;
+			voiceTurn(voice.streamId, 'agent', event.delta, true);
+		} else if (event.type === 'response.audio_transcript.done') {
+			voiceTurn(voice.streamId || event.item_id || `agent-${Date.now()}`, 'agent', event.transcript || '', false);
+			voice.streamId = null;
+		} else if (event.type === 'conversation.item.input_audio_transcription.completed' && event.transcript) {
+			voiceTurn(event.item_id || `you-${Date.now()}`, 'you', String(event.transcript).trim(), false);
+		}
+	}
+
+	function voiceTurn(id, who, text, append) {
+		const turn = voice.transcript.find((item) => item.id === id);
+		if (turn) turn.text = append ? turn.text + text : text;
+		else voice.transcript.push({ id, who, text });
+		if (voice.transcript.length > 200) voice.transcript.shift();
+		voice.view?.render();
+	}
+
+	function voiceProposal(event) {
+		const action = event.action;
+		const live = voice.live && event.session_id === voice.sessionId && event.version === 1;
+		const controller = action && cardControllers.get(action.kind);
+		const context = voice.context;
+		const fits = live && controller?.section.isConnected && typeof event.approval_id === 'string'
+			&& context && action.target?.doctype === context.doctype && action.target?.docname === context.docname
+			&& action.expected_revision === context.modified && sameContext(context, currentContext());
+		if (!fits) {
+			voice.proposal = {
+				kind: action?.kind, heading: controller?.heading || 'an action', stale: true,
+				reason: live ? 'This proposal does not match the page on screen, so it was not opened.' : VOICE_STALE,
+			};
+			return voice.view?.render(true);
+		}
+		voice.proposal = { kind: action.kind, heading: controller.heading, callId: event.call_id, stale: false };
+		voice.view?.render(true);
+		controller.prefill(action.args || {});
+		controller.focus();
+	}
+
+	async function voiceSetContext() {
+		for (let attempt = 0; attempt < 8; attempt += 1) {
+			if (!voice.live) return false;
+			try {
+				await call(`${VOICE_API}.set_context`, { session_id: voice.sessionId, context: voice.context });
+				return true;
+			} catch {
+				await new Promise((resolve) => setTimeout(resolve, 400));
+			}
+		}
+		return false;
+	}
+
+	async function voiceStart() {
+		if (voice.starting || voice.live) return;
+		const { agent } = voice;
+		voice.starting = true;
+		voice.mode = 'connecting';
+		voice.live = true;
+		voice.note = '';
+		voice.server = null;
+		voice.muted = false;
+		voice.seq = 0;
+		voice.view?.render(true);
+		try {
+			const response = await call(VOICE_START, { agent, conversation_id: voice.conversationId });
+			if (!voice.live) return;
+			if (response?.engine !== 'litellm_realtime' || !response.session_id || !response.sidecar_ws_path) {
+				throw new Error('engine');
+			}
+			voice.sessionId = response.session_id;
+			if (response.conversation_id) voice.conversationId = response.conversation_id;
+			voice.audio = createAudio();
+			const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+			const ws = new WebSocket(`${scheme}//${window.location.host}${response.sidecar_ws_path}`);
+			ws.binaryType = 'arraybuffer';
+			voice.ws = ws;
+			ws.onmessage = (event) => {
+				if (typeof event.data === 'string') voiceFrame(event.data);
+				else voice.audio?.play(event.data);
+			};
+			ws.onclose = ws.onerror = () => {
+				if (voice.live) voiceEnd('disconnected', 'The connection was lost. Start voice again to continue; nothing was changed.');
+			};
+			await new Promise((resolve, reject) => {
+				ws.onopen = resolve;
+				const fail = () => reject(new Error('socket'));
+				ws.addEventListener('error', fail, { once: true });
+				ws.addEventListener('close', fail, { once: true });
+			});
+			if (!voice.live || voice.ws !== ws) return;
+			ws.onclose = ws.onerror = () => {
+				if (voice.live) voiceEnd('disconnected', 'The connection was lost. Start voice again to continue; nothing was changed.');
+			};
+			if (!(await voiceSetContext())) throw new Error('context');
+			await voice.audio.start((pcm) => { if (ws.readyState === 1 && !voice.muted) ws.send(pcm); });
+			ws.send(JSON.stringify({ type: 'session.update', session: { input_audio_transcription: { model: 'whisper-1' } } }));
+			if (voice.live && voice.mode === 'connecting') voice.mode = 'live';
+			voice.view?.render(true);
+		} catch (failure) {
+			const mic = failure && (failure.name === 'NotAllowedError' || failure.name === 'NotFoundError');
+			if (voice.live || voice.starting) {
+				let note = 'Voice could not start. Check that live voice is set up for this assistant, then try again.';
+				if (mic) note = 'The microphone is blocked or missing. Allow it in the browser, then start voice again.';
+				if (failure?.message === 'engine') note = 'Live control needs the realtime voice engine, which this assistant does not use.';
+				voiceEnd('disconnected', note);
+			}
+		} finally {
+			voice.starting = false;
+			voice.view?.render();
+		}
+	}
+
+	async function voiceStop() {
+		const sessionId = voice.sessionId;
+		const was = voice.live;
+		voiceEnd('disconnected', 'Voice stopped. Nothing was changed.');
+		if (was && sessionId) {
+			try { await call(`${VOICE_API}.stop_session`, { session_id: sessionId }); } catch { /* the call is closed locally either way */ }
+		}
+	}
+
+	function voiceMute() {
+		if (!voice.live || voice.mode !== 'live') return;
+		voice.muted = !voice.muted;
+		voice.audio?.setMuted(voice.muted);
+		voice.view?.render(true);
+		call(`${VOICE_API}.report_state`, { session_id: voice.sessionId, state: voice.muted ? 'muted' : 'listening' }).catch(() => {});
+	}
+
+	function voiceInterrupt() {
+		if (!voice.live || voice.mode !== 'live' || voice.server !== 'speaking') return;
+		voice.audio?.flush();
+		try { voice.ws?.send(JSON.stringify({ type: 'response.cancel' })); } catch { /* socket closing */ }
+		voice.server = 'interrupted';
+		voice.view?.render(true);
+		call(`${VOICE_API}.report_state`, { session_id: voice.sessionId, state: 'interrupted' }).catch(() => {});
+	}
+
+	function voiceAttach(body, bootstrap) {
+		const { settings, context } = bootstrap;
+		if (!settings.voice_enabled || !settings.default_agent) { voice.view = null; return; }
+		voice.agent = settings.default_agent;
+		const moved = voice.context && !sameContext(voice.context, context);
+		voice.context = context;
+		const section = element('section', 'huf-deskai-publish huf-deskai-voice');
+		section.setAttribute('aria-labelledby', 'huf-deskai-voice-heading');
+		const heading = element('h3', '', `Voice · ${context.doctype ? `${context.doctype} ${context.docname}` : 'Current Desk page'}`);
+		heading.id = 'huf-deskai-voice-heading';
+		const state = element('p', 'huf-deskai-voice-state');
+		const announcer = element('p', 'huf-deskai-sr');
+		announcer.setAttribute('role', 'status');
+		announcer.setAttribute('aria-live', 'polite');
+		const note = element('p', 'huf-deskai-voice-note');
+		note.setAttribute('role', 'status');
+		const controls = element('div', 'huf-deskai-voice-controls');
+		const start = actionButton('Start voice');
+		const mute = actionButton('Mute');
+		const interrupt = actionButton('Interrupt');
+		const stop = actionButton('Stop');
+		interrupt.setAttribute('aria-label', 'Interrupt the assistant');
+		stop.setAttribute('aria-label', 'Stop voice');
+		controls.append(start, mute, interrupt, stop);
+		const log = element('div', 'huf-deskai-voice-log');
+		log.setAttribute('role', 'log');
+		log.setAttribute('aria-label', 'Live transcript');
+		log.tabIndex = 0;
+		const proposal = element('div', 'huf-deskai-voice-proposal');
+		proposal.setAttribute('role', 'status');
+		const proposalText = element('span');
+		const review = actionButton('Review');
+		proposal.append(proposalText, review);
+		const back = actionButton('Return to text');
+		back.className = 'huf-deskai-voice-back';
+		section.append(heading, state, announcer, controls, note, log, proposal, back);
+		body.prepend(section);
+
+		let spoken = '';
+		const view = {
+			render(announce) {
+				const shown = voiceDisplay();
+				const label = shown ? VOICE_LABEL[shown] : 'Voice is off';
+				state.textContent = label;
+				state.dataset.state = shown || 'off';
+				if (announce && shown && VOICE_SPOKEN[shown] !== spoken) {
+					spoken = VOICE_SPOKEN[shown];
+					announcer.textContent = spoken;
+				}
+				const active = voice.live && voice.mode === 'live';
+				start.hidden = voice.live;
+				start.textContent = voice.mode === 'disconnected' ? 'Start voice again' : 'Start voice';
+				start.disabled = voice.starting;
+				mute.hidden = interrupt.hidden = !voice.live;
+				stop.hidden = !voice.live;
+				mute.disabled = !active;
+				mute.textContent = voice.muted ? 'Unmute' : 'Mute';
+				mute.setAttribute('aria-pressed', String(voice.muted));
+				interrupt.disabled = !(active && voice.server === 'speaking');
+				note.textContent = voice.note;
+				note.hidden = !voice.note;
+				log.hidden = !voice.transcript.length;
+				log.replaceChildren(...voice.transcript.map((turn) => {
+					const row = element('p', `huf-deskai-voice-turn ${turn.who}`);
+					row.append(element('strong', '', turn.who === 'you' ? 'You: ' : 'Assistant: '), document.createTextNode(turn.text));
+					return row;
+				}));
+				log.scrollTop = log.scrollHeight;
+				proposal.hidden = !voice.proposal;
+				proposal.classList.toggle('stale', !!voice.proposal?.stale);
+				if (voice.proposal) {
+					proposalText.textContent = voice.proposal.stale
+						? `Proposed action: ${voice.proposal.heading}. ${voice.proposal.reason}`
+						: `Proposed action: ${voice.proposal.heading}`;
+					review.hidden = !!voice.proposal.stale;
+				}
+				back.hidden = !voice.transcript.length && voice.mode === 'idle';
+			},
+		};
+		start.addEventListener('click', () => { voiceStart(); });
+		mute.addEventListener('click', voiceMute);
+		interrupt.addEventListener('click', voiceInterrupt);
+		stop.addEventListener('click', () => { voiceStop().then(() => focusVisible(start)); });
+		review.addEventListener('click', () => cardControllers.get(voice.proposal?.kind)?.focus());
+		back.addEventListener('click', async () => {
+			if (voice.live) await voiceStop();
+			voice.mode = 'idle';
+			voice.note = 'Back to text. This conversation keeps its transcript and continues if you start voice again.';
+			view.render();
+			focusVisible(start);
+		});
+		voice.view = view;
+		if (moved && voice.live) {
+			voiceInvalidate('The page changed, so this proposal is no longer valid.');
+			call(`${VOICE_API}.set_context`, { session_id: voice.sessionId, context }).catch(() => {});
+		}
+		view.render();
 	}
 
 	function actionButton(text) {
