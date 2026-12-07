@@ -112,6 +112,11 @@
 			.every((key) => first[key] === second[key]);
 	}
 
+	// Field keys from a template ("heading", "hero_title") read as labels: "Heading", "Hero Title".
+	function titleCase(key) {
+		return String(key).replace(/[_-]+/g, ' ').trim().replace(/\b\p{L}/gu, (letter) => letter.toUpperCase());
+	}
+
 	function element(tag, className, text) {
 		const node = document.createElement(tag);
 		if (className) node.className = className;
@@ -182,6 +187,7 @@
 		voiceAttach(body, bootstrap);
 		root.append(launcher, panel);
 		document.body.append(root);
+		document.body.classList.add('huf-deskai-active');
 
 		function setOpen(open, focus = true) {
 			panel.hidden = !open;
@@ -694,7 +700,7 @@
 				{ name: 'route', label: 'Route', help: 'Lowercase letters, digits, hyphen, underscore, single slashes.' },
 				{ name: 'published', label: 'Publish immediately', type: 'checkbox', help: 'Unchecked saves the page unpublished.' },
 				...declared.map((field) => ({
-					name: `value:${field.fieldname}`, label: field.label || field.fieldname, required: !!field.reqd,
+					name: `value:${field.fieldname}`, label: titleCase(field.label || field.fieldname), required: !!field.reqd,
 					type: field.fieldtype === 'Check' ? 'checkbox' : field.fieldtype === 'Int' ? 'number' : 'text',
 					fieldtype: field.fieldtype,
 				})),
@@ -721,7 +727,7 @@
 			describe: (result) => [
 				['Title', result.title], ['Route', `/${result.route}`],
 				['Visible to', result.published ? 'Anyone who can open the website' : 'Nobody until it is published'],
-				...Object.entries(result.values || {}).map(([key, value]) => [key, String(value)]),
+				...Object.entries(result.values || {}).map(([key, value]) => [titleCase(key), String(value)]),
 				['Reviewed template revision', result.template_revision],
 			],
 			confirmed: (result) => ['created_published', 'created_unpublished'].includes(result.status)
@@ -1092,8 +1098,9 @@
 	const voice = {
 		live: false, mode: 'idle', server: null, muted: false, sessionId: null, conversationId: undefined,
 		seq: 0, transcript: [], proposal: null, note: '', ws: null, audio: null, view: null, context: null,
-		agent: null, streamId: null, starting: false,
+		agent: null, streamId: null, starting: false, heldUntil: 0, holdTimer: null, dock: null,
 	};
+	const VOICE_HOLD_MS = 1200;
 
 	function voiceDisplay() {
 		if (voice.mode === 'idle') return null;
@@ -1208,7 +1215,15 @@
 			if (event.version !== 1 || event.session_id !== voice.sessionId || !(event.sequence > voice.seq)
 				|| !VOICE_LABEL[event.state]) return;
 			voice.seq = event.sequence;
-			if (event.state === 'interrupted') voice.audio?.flush();
+			clearTimeout(voice.holdTimer);
+			if (event.state === 'interrupted') { voice.audio?.flush(); voice.heldUntil = Date.now() + VOICE_HOLD_MS; }
+			else if (event.state === 'listening' && voice.server === 'interrupted' && Date.now() < voice.heldUntil) {
+				// The relay returns to listening at once; keep "Interrupted" on screen long enough to be read.
+				voice.holdTimer = setTimeout(() => {
+					if (voice.live && voice.server === 'interrupted') { voice.server = 'listening'; voice.view?.render(true); }
+				}, voice.heldUntil - Date.now());
+				return;
+			}
 			if (event.state === 'disconnected') return voiceEnd('disconnected', 'The call ended on the server.');
 			if (event.state === 'connecting') return;
 			voice.server = event.state;
@@ -1289,7 +1304,9 @@
 			if (response.conversation_id) voice.conversationId = response.conversation_id;
 			voice.audio = createAudio();
 			const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-			const ws = new WebSocket(`${scheme}//${window.location.host}${response.sidecar_ws_path}`);
+			const ws = response.sidecar_token && response.sidecar_ws_base_path
+				? new WebSocket(`${scheme}//${window.location.host}${response.sidecar_ws_base_path}`, ['huf-voice', response.sidecar_token])
+				: new WebSocket(`${scheme}//${window.location.host}${response.sidecar_ws_path}`);
 			ws.binaryType = 'arraybuffer';
 			voice.ws = ws;
 			ws.onmessage = (event) => {
@@ -1349,6 +1366,7 @@
 		voice.audio?.flush();
 		try { voice.ws?.send(JSON.stringify({ type: 'response.cancel' })); } catch { /* socket closing */ }
 		voice.server = 'interrupted';
+		voice.heldUntil = Date.now() + VOICE_HOLD_MS;
 		voice.view?.render(true);
 		call(`${VOICE_API}.report_state`, { session_id: voice.sessionId, state: 'interrupted' }).catch(() => {});
 	}
@@ -1388,8 +1406,18 @@
 		proposal.append(proposalText, review);
 		const back = actionButton('Return to text');
 		back.className = 'huf-deskai-voice-back';
-		section.append(heading, state, announcer, controls, note, log, proposal, back);
+		section.append(heading, note, log, proposal, back);
 		body.prepend(section);
+		// The status and the call controls live in a dock pinned to the bottom of the panel, between the
+		// scrolling body and the composer, so Mute, Interrupt and Stop stay reachable while a card is open.
+		const dock = element('div', 'huf-deskai-voice-dock');
+		dock.setAttribute('role', 'group');
+		dock.setAttribute('aria-label', 'Voice call');
+		dock.append(state, announcer, controls);
+		body.after(dock);
+		const previousDock = voice.dock;
+		if (previousDock && previousDock !== dock) previousDock.remove();
+		voice.dock = dock;
 
 		let spoken = '';
 		const view = {
@@ -1513,7 +1541,7 @@
 		web_page_create: {
 			rows: (review) => [['Title', review.title], ['Route', `/${review.route}`],
 				['Visible to', review.published ? 'Anyone who can open the website' : 'Nobody until it is published'],
-				...Object.entries(review.values || {}).map(([key, value]) => [key, String(value)])],
+				...Object.entries(review.values || {}).map(([key, value]) => [titleCase(key), String(value)])],
 			confirmed: (r) => ['created_published', 'created_unpublished'].includes(r.status),
 			success: (r) => (r.published ? `Web Page ${r.page_name} created and published.` : `Web Page ${r.page_name} created and left unpublished.`),
 			link: (r) => (r.published ? { href: safeRoute(`/${r.route}`), label: 'Open the Web Page' } : null),
@@ -1710,6 +1738,31 @@
 		return null;
 	}
 
+	// Visible, announced in-progress state for the wait between sending and the answer. The label is
+	// announced once; the elapsed seconds are visual only so a screen reader is not read a ticking clock.
+	function workingStatus() {
+		const node = element('p', 'huf-deskai-status huf-deskai-working');
+		node.setAttribute('role', 'status');
+		node.setAttribute('aria-live', 'polite');
+		const spinner = element('span', 'huf-deskai-spinner');
+		spinner.setAttribute('aria-hidden', 'true');
+		const elapsed = element('span', 'huf-deskai-elapsed', '0s');
+		elapsed.setAttribute('aria-hidden', 'true');
+		node.append(spinner, element('span', '', 'Working…'), elapsed);
+		const started = Date.now();
+		const timer = setInterval(() => {
+			if (!node.isConnected) { clearInterval(timer); return; }
+			elapsed.textContent = `${Math.floor((Date.now() - started) / 1000)}s`;
+		}, 1000);
+		node.addEventListener('huf-deskai-done', () => clearInterval(timer));
+		return node;
+	}
+
+	function stopWorking(node) {
+		node.dispatchEvent(new Event('huf-deskai-done'));
+		node.remove();
+	}
+
 	async function chatSend(prompt) {
 		const settings = chat.settings;
 		if (chat.busy || !prompt.trim() || !settings?.default_agent) return;
@@ -1718,7 +1771,7 @@
 		chat.history.push(prompt);
 		addEntry(element('p', 'huf-deskai-voice-turn you', prompt)).prepend(element('strong', '', 'You: '));
 		const token = (chat.token += 1);
-		const waiting = addEntry(element('p', 'huf-deskai-status', 'Working…'));
+		const waiting = addEntry(workingStatus());
 		try {
 			const context = chatContext();
 			// The conversation exists and carries the live Desk route, record and selection before the
@@ -1736,12 +1789,12 @@
 				conversation_id: chat.conversationId, now: false,
 			});
 			const run = await chatPoll(queued.agent_run_id, token);
-			waiting.remove();
+			stopWorking(waiting);
 			if (!run) addEntry(element('p', 'huf-deskai-publish-error', 'The assistant is taking too long. Try again.'));
 			else if (run.status === 'Failed') addEntry(element('p', 'huf-deskai-publish-error', 'The assistant could not finish this request.'));
 			else if (run.response) addEntry(element('p', 'huf-deskai-voice-turn assistant', String(run.response).replace(/\*\*/g, ''))).prepend(element('strong', '', 'Assistant: '));
 		} catch (failure) {
-			waiting.remove();
+			stopWorking(waiting);
 			addEntry(element('p', 'huf-deskai-publish-error', failure.serverMessage || 'The message could not be sent.'));
 		} finally {
 			chat.busy = false;

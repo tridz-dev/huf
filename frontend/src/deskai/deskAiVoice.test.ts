@@ -25,7 +25,7 @@ class FakeSocket {
   onerror: any = null;
   onmessage: any = null;
   listeners: Record<string, any[]> = {};
-  constructor(public url: string) {
+  constructor(public url: string, public protocols?: string[]) {
     sockets.push(this);
     setTimeout(() => {
       this.readyState = 1;
@@ -206,8 +206,31 @@ describe('DeskAI live voice panel', () => {
     expect(stateText()).toBe('Interrupted');
     expect(announced()).toBe('Interrupted.');
     expect(calls.filter((c) => c.method.endsWith('.report_state')).pop()!.body).toEqual({ session_id: 's1', state: 'interrupted' });
+    // The relay reports listening right away; the Interrupted label stays readable first.
     socket.receive(frame(3, 'listening'));
-    expect(stateText()).toBe('Listening');
+    expect(stateText()).toBe('Interrupted');
+    await vi.waitFor(() => expect(stateText()).toBe('Listening'), { timeout: 3000 });
+    expect(announced()).toBe('Listening.');
+  });
+
+  it('a new speaking frame replaces a held Interrupted label at once', async () => {
+    setup();
+    const socket = await goLive();
+    socket.receive(frame(2, 'speaking'));
+    button('Interrupt').click();
+    socket.receive(frame(3, 'speaking'));
+    expect(stateText()).toBe('Speaking');
+  });
+
+  it('pins the status and controls in a dock outside the scrolling body', async () => {
+    setup();
+    await goLive();
+    const dock = root().querySelector('.huf-deskai-voice-dock') as HTMLElement;
+    expect(dock).toBeTruthy();
+    expect(dock.closest('.huf-deskai-body')).toBeNull();
+    expect(dock.previousElementSibling!.classList.contains('huf-deskai-body')).toBe(true);
+    expect(dock.querySelector('.huf-deskai-voice-state')).toBeTruthy();
+    expect(dock.querySelectorAll('.huf-deskai-voice-controls button').length).toBe(4);
   });
 
   it('mutes and unmutes, reporting the state', async () => {
@@ -327,5 +350,27 @@ describe('DeskAI live voice panel', () => {
     const names = [...root().querySelectorAll('.huf-deskai-voice-controls button')]
       .filter((b) => !(b as HTMLElement).hidden).map((b) => b.getAttribute('aria-label') || b.textContent);
     expect(names).toEqual(['Mute', 'Interrupt the assistant', 'Stop voice']);
+  });
+
+  it('opens the socket with the huf-voice subprotocol and token when the session returns one', async () => {
+    setup();
+    handlers['huf.ai.voice.api.start_session'] = () => ({
+      engine: 'litellm_realtime', session_id: 's1', sidecar_ws_path: '/voice/realtime/s1',
+      sidecar_ws_base_path: '/voice/realtime', sidecar_token: 'tok-1', conversation_id: 'CONV-1',
+    });
+    await ready();
+    button('Start voice').click();
+    await vi.waitFor(() => expect(sockets[0]).toBeTruthy());
+    expect(sockets[0].url).toMatch(/\/voice\/realtime$/);
+    expect(sockets[0].protocols).toEqual(['huf-voice', 'tok-1']);
+  });
+
+  it('keeps the path-only socket when no token is returned', async () => {
+    setup();
+    await ready();
+    button('Start voice').click();
+    await vi.waitFor(() => expect(sockets[0]).toBeTruthy());
+    expect(sockets[0].url).toMatch(/\/voice\/realtime\/s1$/);
+    expect(sockets[0].protocols).toBeUndefined();
   });
 });
