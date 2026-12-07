@@ -17,6 +17,11 @@ Run with::
     FRAPPE_SITE=<site> REALTIME_SIDECAR_PORT=8091 \\
         python -m huf.ai.voice.sidecar.app
 
+It binds 127.0.0.1 (override with ``REALTIME_SIDECAR_HOST``) and must be reached
+through the site's reverse proxy. Each connection must send an Origin whose host is
+the site, its ``host_name`` or one listed in ``REALTIME_SIDECAR_ALLOWED_ORIGINS``
+(comma separated), plus the single-use ``?token=`` issued by ``start_session``.
+
 ``FRAPPE_SITE`` is required - it names the Frappe site whose database, Redis
 cache and encryption key this sidecar uses. It must be the same site the
 browser minted its voice session against, because the session lookup below
@@ -68,6 +73,7 @@ import base64
 import contextlib
 import json
 import os
+from urllib.parse import urlsplit
 
 import aiohttp
 import frappe
@@ -81,6 +87,7 @@ from huf.ai.voice.persistence import get_or_create_voice_conversation, record_vo
 app = FastAPI(title="HUF Realtime Voice Sidecar")
 
 SESSION_CACHE_KEY_PREFIX = "huf:voice:realtime:session:"
+TOKEN_CACHE_KEY_PREFIX = "huf:voice:realtime:token:"  # noqa: S105
 
 OPENAI_REALTIME_URL = "wss://api.openai.com/v1/realtime"
 
@@ -88,6 +95,7 @@ OPENAI_REALTIME_URL = "wss://api.openai.com/v1/realtime"
 CLOSE_MISCONFIGURED = 4500  # sidecar itself is not configured (no FRAPPE_SITE)
 CLOSE_SESSION_NOT_FOUND = 4404  # unknown/expired session_id
 CLOSE_FORBIDDEN = 4403  # voice session belongs to another user
+CLOSE_UNAUTHORIZED = 4401  # missing/invalid/used connection token or disallowed Origin
 CLOSE_UPSTREAM_FAILED = 4502  # could not reach or authenticate with the provider
 
 
@@ -98,6 +106,39 @@ def _site() -> str:
 	into an explicit close code rather than letting the connection hang.
 	"""
 	return os.environ["FRAPPE_SITE"]
+
+
+def _allowed_hosts() -> set[str]:
+	"""Hostnames a browser may open the voice socket from: the site, its host_name, and env extras."""
+	hosts = {_site().lower()}
+	host_name = frappe.conf.get("host_name") or ""
+	if host_name:
+		hosts.add(urlsplit(host_name if "//" in host_name else f"//{host_name}").hostname or "")
+	for extra in os.environ.get("REALTIME_SIDECAR_ALLOWED_ORIGINS", "").split(","):
+		extra = extra.strip()
+		if extra:
+			hosts.add(urlsplit(extra if "//" in extra else f"//{extra}").hostname or "")
+	hosts.discard("")
+	return {h.lower() for h in hosts}
+
+
+def _origin_allowed(origin: str | None) -> bool:
+	"""A browser always sends Origin on a WebSocket; a missing or foreign one is refused."""
+	if not origin:
+		return False
+	return (urlsplit(origin).hostname or "").lower() in _allowed_hosts()
+
+
+def _consume_token(token: str | None, session_id: str, session: dict) -> bool:
+	"""Spend the one-time connection token and require it to match this session and its user."""
+	if not token or len(token) < 32:
+		return False
+	key = f"{TOKEN_CACHE_KEY_PREFIX}{token}"
+	record = frappe.cache().get_value(key)
+	frappe.cache().delete_value(key)  # single use, whether or not it matches
+	if not isinstance(record, dict):
+		return False
+	return record.get("session_id") == session_id and record.get("user") == session.get("user")
 
 
 def _load_session(session_id: str) -> dict | None:
@@ -247,9 +288,15 @@ async def realtime_bridge(websocket: WebSocket, session_id: str) -> None:
 	try:
 		frappe.init(site=site)
 		frappe.connect()
+		if not _origin_allowed(websocket.headers.get("origin")):
+			await websocket.close(code=CLOSE_UNAUTHORIZED, reason="Origin not allowed")
+			return
 		session = _load_session(session_id)
 		if not session:
 			await websocket.close(code=CLOSE_SESSION_NOT_FOUND, reason="Unknown or expired voice session")
+			return
+		if not _consume_token(websocket.query_params.get("token"), session_id, session):
+			await websocket.close(code=CLOSE_UNAUTHORIZED, reason="Invalid or used voice connection token")
 			return
 
 		agent_name = session.get("agent")
@@ -270,7 +317,7 @@ async def realtime_bridge(websocket: WebSocket, session_id: str) -> None:
 
 		try:
 			voice_actions.open_session(session_id, user=session.get("user"), agent=agent_name)
-			frappe.db.commit()
+			frappe.db.commit()  # nosemgrep: huf-no-explicit-frappe-commit  (sidecar has no request to auto-commit)
 			opened = True
 		except frappe.PermissionError:
 			await websocket.close(code=CLOSE_FORBIDDEN, reason="Voice session belongs to another user")
@@ -394,4 +441,9 @@ def _try_persist_agent_turn(raw_frame: str, cm, conversation, agent_name: str) -
 if __name__ == "__main__":
 	import uvicorn
 
-	uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("REALTIME_SIDECAR_PORT", 8091)))
+	# Loopback by default: expose it only through the site's reverse proxy.
+	uvicorn.run(
+		app,
+		host=os.environ.get("REALTIME_SIDECAR_HOST", "127.0.0.1"),
+		port=int(os.environ.get("REALTIME_SIDECAR_PORT", 8091)),
+	)

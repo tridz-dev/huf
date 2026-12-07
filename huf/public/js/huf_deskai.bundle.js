@@ -23,7 +23,13 @@
 	}
 	function observe() {
 		sweep();
-		new MutationObserver(sweep).observe(document.documentElement, { childList: true, subtree: true });
+		// Coalesce bursts of DOM mutations into one sweep per frame, and ignore removals-only batches.
+		let queued = false;
+		new MutationObserver((records) => {
+			if (queued || !records.some((record) => record.addedNodes.length)) return;
+			queued = true;
+			requestAnimationFrame(() => { queued = false; sweep(); });
+		}).observe(document.documentElement, { childList: true, subtree: true });
 	}
 	patchLookup();
 	observe();
@@ -576,11 +582,14 @@
 			sync();
 			try {
 				const result = await call(STUDIO_API_PUBLISH + '.confirm_studio_publish', { payload: proposal });
-				if (result?.version !== 1 || result.status !== 'published_verified'
-					|| result.page_name !== context.docname || !result.served?.served_sha256) {
+				const unverified = result?.status === 'published_unverified';
+				if (result?.version !== 1 || result.page_name !== context.docname
+					|| (!unverified && (result.status !== 'published_verified' || !result.served?.served_sha256))) {
 					throw new Error('Unexpected publish confirmation');
 				}
-				status.textContent = `${title} is published and verified live at ${result.served.route}.`;
+				status.textContent = unverified
+					? `${title} is published but NOT verified. ${result.verification_error || ''} ${result.remediation || ''}`
+					: `${title} is published and verified live at ${result.served.route}.`;
 				proposal = undefined;
 				kept = false;
 				confirm.hidden = true;
@@ -1495,9 +1504,11 @@
 		studio_publish_page: {
 			rows: (review) => [['Publishes', review.page_name || review.title || 'the saved draft'],
 				['Reviewed revision', review.reviewed_revision]],
-			confirmed: (r) => r.status === 'published_verified',
-			success: (r) => `Published and verified live at ${r.served?.route || 'its route'}.`,
-			link: (r) => (r.served?.route ? { href: safeRoute(r.served.route), label: 'Open the live page' } : null),
+			confirmed: (r) => ['published_verified', 'published_unverified'].includes(r.status),
+			success: (r) => (r.status === 'published_unverified'
+				? `Published, but NOT verified. The page is saved as live (${r.live_visibility === 'guests' ? 'visible to guests' : 'signed-in users'}). ${r.verification_error || ''} ${r.remediation || ''}`
+				: `Published and verified live at ${r.served?.route || 'its route'}.`),
+			link: (r) => (r.status === 'published_unverified' ? { href: safeRoute(`/${r.app_route}${r.page_route}`), label: 'Check the page' } : r.served?.route ? { href: safeRoute(r.served.route), label: 'Open the live page' } : null),
 		},
 		web_page_create: {
 			rows: (review) => [['Title', review.title], ['Route', `/${review.route}`],

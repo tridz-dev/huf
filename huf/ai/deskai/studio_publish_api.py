@@ -60,11 +60,15 @@ def confirm_studio_publish(payload: Any = None) -> dict[str, Any]:
 			_require_promoted(page, review)
 			stored_revision = str(page.modified)
 			app = frappe.get_doc("Studio App", review["app_name"])
-			# The build and the live-route check run in other processes, so the promotion and the
-			# claim must be durable first. Nothing below may report success without verification.
-			frappe.db.commit()  # nosemgrep: huf-no-explicit-frappe-commit
+		# The build and the live-route check run in other processes, so the promotion and the
+		# Applied outcome must be durable first. From here the page IS published: a failure below
+		# is reported as published-but-unverified and must never roll the outcome back or mark it Failed.
+		frappe.db.commit()  # nosemgrep: huf-no-explicit-frappe-commit
+		try:
 			build = _build_app(app)
 			served = _verify_served(app, page, review, built=build == "built")
+		except ContractError as exc:
+			return _unverified(data["approval_id"], review, stored_revision, result, str(exc), page)
 	except ContractError as exc:
 		frappe.throw(str(exc), frappe.ValidationError)
 
@@ -75,6 +79,27 @@ def confirm_studio_publish(payload: Any = None) -> dict[str, Any]:
 		"status": "published_verified",
 		"build": build,
 		"served": served,
+		"unresolved_variants": result["unresolved_variants"],
+	}
+
+
+def _unverified(
+	approval_id: str, review: dict[str, Any], stored_revision: str, result: Any, reason: str, page: Any
+) -> dict[str, Any]:
+	"""Report a committed publish whose build or live check failed; the page may already be served."""
+	action_claims.mark_unverified(approval_id, "build_or_verify_failed")
+	frappe.db.commit()  # nosemgrep: huf-no-explicit-frappe-commit
+	return {
+		"version": VERSION,
+		**review,
+		"stored_revision": stored_revision,
+		"status": "published_unverified",
+		"live_visibility": "guests" if page.allow_guest else "signed_in_users",
+		"verification_error": reason,
+		"remediation": (
+			"The page is published in the database and may already be live. Open the route to check it, "
+			"then rebuild the app from Studio or unpublish the page if it is wrong."
+		),
 		"unresolved_variants": result["unresolved_variants"],
 	}
 

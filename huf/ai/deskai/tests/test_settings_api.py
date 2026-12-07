@@ -165,3 +165,35 @@ def _settings():
 		save=Mock(),
 	)
 	return SimpleNamespace(**values)
+
+
+def test_settings_save_is_refused_when_the_admin_role_is_lost_before_the_write():
+	settings = SimpleNamespace(save=Mock())
+	roles = iter([["System Manager"], ["Desk User"]])
+	with (
+		patch.multiple(
+			settings_api.frappe,
+			session=SimpleNamespace(user="admin@example.test"),
+			get_roles=Mock(side_effect=lambda user=None: next(roles)),
+			has_permission=Mock(return_value=True),
+		),
+		pytest.raises(settings_api.frappe.PermissionError),
+	):
+		settings_api._require_admin("write")
+		settings_api._require_admin("write")
+	settings.save.assert_not_called()
+
+
+def test_response_reports_conflicting_get_single_value_overrides():
+	settings = SimpleNamespace(
+		enabled=0,
+		default_agent=None,
+		allowed_actions="[]",
+		launcher_position="bottom-right",
+		launcher_style="icon",
+		voice_enabled=0,
+		cutover_status="Suppression Verified",
+		policy_generation=0,
+	)
+	with patch("huf.ai.deskai.suppression.conflicting_overrides", return_value=["other.app.fn"]):
+		assert settings_api._response(settings)["override_conflicts"] == ["other.app.fn"]

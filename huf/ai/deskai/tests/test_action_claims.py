@@ -159,3 +159,13 @@ def test_expire_pending_sweeps_only_pending_past_expiry(setup_frappe):
 	query, params = frappe.db.sql.call_args.args
 	assert "status='Expired'" in query and "where status='Pending' and expires_at < %s" in query
 	assert params[1] == 5000
+
+
+def test_mark_unverified_only_downgrades_a_durable_applied_row_and_never_fails_it(setup_frappe):
+	frappe, _ = setup_frappe
+	claims.mark_unverified("id1", "build_or_verify_failed")
+	sql, params = frappe.db.sql.call_args.args
+	assert "set status='Applied (unverified)'" in sql
+	assert "status='Applied'" in sql.split("where")[1]
+	assert "Failed" not in sql
+	assert params == ("build_or_verify_failed", "id1")
