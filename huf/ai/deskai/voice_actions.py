@@ -161,7 +161,14 @@ def adopt_approval(session_id: str, approval_id: str) -> dict[str, Any]:
 		return {"version": VERSION, "session_id": session_id, "approval_id": approval_id, "adopted": False}
 	adopted = frappe.cache().get_value(ADOPTED_KEY + session_id) or []
 	frappe.cache().set_value(ADOPTED_KEY + session_id, [*adopted, approval_id], expires_in_sec=SESSION_TTL)
-	return {"version": VERSION, "session_id": session_id, "approval_id": approval_id, "adopted": True}
+	# The relay may have ended the call between the check above and the write; re-check so it is not missed.
+	ended = (_read(session_id) or {"ended": True})["ended"]
+	if ended:
+		frappe.db.sql(
+			f"update `tab{APPROVAL_DOCTYPE}` set status='Invalidated' where name=%s and status='Pending'",  # noqa: S608
+			approval_id,
+		)
+	return {"version": VERSION, "session_id": session_id, "approval_id": approval_id, "adopted": not ended}
 
 
 @frappe.whitelist()
