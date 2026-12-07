@@ -149,14 +149,19 @@ def adopt_approval(session_id: str, approval_id: str) -> dict[str, Any]:
 	the relay issued. Adopting it means a disconnect, stop or policy change revokes it too.
 	"""
 	record = _owned(session_id)
-	if record["ended"]:
-		raise ContractError("voice session has ended")
 	row = frappe.db.get_value(APPROVAL_DOCTYPE, approval_id, ["actor", "status", "site"], as_dict=True)
 	if not row or row.actor != record["user"] or row.site != frappe.local.site or row.status != "Pending":
 		raise frappe.PermissionError("approval is not available to this voice session")
+	if record["ended"]:
+		# The call dropped while the card was preparing its review: revoke it (no raise, which would roll back).
+		frappe.db.sql(
+			f"update `tab{APPROVAL_DOCTYPE}` set status='Invalidated' where name=%s and status='Pending'",  # noqa: S608
+			approval_id,
+		)
+		return {"version": VERSION, "session_id": session_id, "approval_id": approval_id, "adopted": False}
 	adopted = frappe.cache().get_value(ADOPTED_KEY + session_id) or []
 	frappe.cache().set_value(ADOPTED_KEY + session_id, [*adopted, approval_id], expires_in_sec=SESSION_TTL)
-	return {"version": VERSION, "session_id": session_id, "approval_id": approval_id}
+	return {"version": VERSION, "session_id": session_id, "approval_id": approval_id, "adopted": True}
 
 
 @frappe.whitelist()

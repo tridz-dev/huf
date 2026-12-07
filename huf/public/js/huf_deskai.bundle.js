@@ -901,7 +901,10 @@
 					throw new Error('Unexpected proposal');
 				}
 				// A spoken proposal's approval belongs to the call: a drop, stop or policy change revokes it.
-				if (origin) await call(`${VOICE_API}.adopt_approval`, { session_id: voice.sessionId, approval_id: result.approval_id });
+				if (origin) {
+					const adopted = await call(`${VOICE_API}.adopt_approval`, { session_id: voice.sessionId, approval_id: result.approval_id });
+					if (!adopted?.adopted) { error.textContent = VOICE_STALE; status.textContent = 'This voice proposal is no longer valid.'; return; }
+				}
 				voiceOrigin = origin;
 				proposal = { ...payload, approval_id: result.approval_id };
 				proposedResult = result;
