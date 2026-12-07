@@ -28,7 +28,7 @@ import { useComposerMode } from './composer/composerMode';
 import { DesktopRunBanner } from './desktop/DesktopRunBanner';
 import { DesktopRunError, parseDesktopRunFailure, rebindDesktopConversation } from '@/services/desktopHostApi';
 import { refreshDesktopHosts } from '@/hooks/useDesktopHosts';
-import { composerMaxHeight, isPhoneWidth, measureTextarea } from './composerHeight';
+import { applyComposerHeight, ComposerScrollCue } from './composer/composerHeight';
 
 export type LoadingType = 'default' | 'transcribing';
 
@@ -1008,20 +1008,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 // Restore min-height
                 textarea.style.minHeight = currentMinHeight || '';
                 
-                // Calculate new height, ensuring it's within bounds
-                const phone = isPhoneWidth();
-                const { lineHeight, verticalPadding } = measureTextarea(textarea);
-                const maxHeight = composerMaxHeight(phone, lineHeight, verticalPadding);
-                const newHeight = Math.min(Math.max(scrollHeight, MIN_HEIGHT), maxHeight);
-                textarea.style.maxHeight = `${maxHeight}px`;
-                
-                // Always apply the calculated height to ensure accuracy
-                textarea.style.height = `${newHeight}px`;
-                
-                // Enable scrolling if content exceeds max height
-                const overflowing = scrollHeight > maxHeight;
-                textarea.style.overflowY = overflowing ? 'auto' : 'hidden';
-                setDraftOverflows(phone && overflowing);
+                setDraftOverflows(applyComposerHeight(textarea, scrollHeight, MIN_HEIGHT));
             });
         });
     }, []);
@@ -1179,11 +1166,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                         aria-describedby={draftOverflows ? 'chat-composer-scroll-cue' : undefined}
                         disabled={isSubmitting}
                     />}
-                    {!voiceOnly && draftOverflows && (
-                        <p id="chat-composer-scroll-cue" data-testid="composer-scroll-cue" className="px-[13px] pb-1 text-[12px] text-steel sm:hidden">
-                            Long message: scroll the box to read it all
-                        </p>
-                    )}
+                    {!voiceOnly && draftOverflows && <ComposerScrollCue />}
                     {pendingFile && (
                         <div className="px-3 pt-2 w-full">
                             <ChatAttachmentCard
