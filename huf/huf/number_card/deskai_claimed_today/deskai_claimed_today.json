@@ -1,0 +1,17 @@
+{
+ "creation": "2026-12-07 06:26:02.684105",
+ "docstatus": 0,
+ "doctype": "Number Card",
+ "document_type": "Huf DeskAI Action Approval",
+ "filters_json": "[[\"Huf DeskAI Action Approval\",\"status\",\"=\",\"Claimed\",false],[\"Huf DeskAI Action Approval\",\"modified\",\"Timespan\",\"today\",false]]",
+ "function": "Count",
+ "is_public": 1,
+ "is_standard": 1,
+ "label": "DeskAI Claimed Today",
+ "modified": "2026-12-07 06:26:02.684176",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "DeskAI Claimed Today",
+ "owner": "Administrator",
+ "type": "Document Type"
+}
