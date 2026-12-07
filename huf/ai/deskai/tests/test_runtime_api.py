@@ -1,0 +1,98 @@
+# ruff: noqa: S101
+
+from contextlib import ExitStack
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+import pytest
+
+from huf.ai.deskai import runtime_api
+from huf.ai.deskai.contracts import ContractError
+
+
+def _context(user="u@example.test"):
+	return {
+		"version": 1,
+		"context_id": "ctx-1",
+		"site": "deskai.test",
+		"user": user,
+		"route": "/app/home",
+		"doctype": None,
+		"docname": None,
+		"modified": None,
+	}
+
+
+def _settings():
+	return SimpleNamespace(
+		enabled=1,
+		default_agent="agent-1",
+		allowed_actions='["open_record"]',
+		launcher_position="Bottom Right",
+		launcher_style="Icon Only",
+		voice_enabled=0,
+		cutover_status="Suppression Verified",
+		api_key="must-not-leak",
+		legacy_snapshot="private",
+	)
+
+
+def _authorized_runtime():
+	stack = ExitStack()
+	stack.enter_context(patch.object(runtime_api.frappe, "session", SimpleNamespace(user="u@example.test")))
+	stack.enter_context(patch.object(runtime_api.frappe, "local", SimpleNamespace(site="deskai.test")))
+	stack.enter_context(patch.object(runtime_api.frappe, "get_single", return_value=_settings()))
+	stack.enter_context(patch.object(runtime_api.frappe.db, "exists", return_value=False))
+	return stack, stack.enter_context(patch.object(runtime_api, "_authorize_agent"))
+
+
+def test_bootstrap_returns_allowlisted_settings_and_checks_default_agent():
+	stack, authorize_agent = _authorized_runtime()
+	with stack:
+		result = runtime_api.bootstrap(_context())
+
+	assert result["settings"]["enabled"] is True
+	assert "api_key" not in result["settings"]
+	assert "legacy_snapshot" not in result["settings"]
+	authorize_agent.assert_called_once_with("agent-1", "u@example.test")
+
+
+def test_context_must_match_session_identity_and_site():
+	with (
+		_authorized_runtime()[0],
+		patch.object(runtime_api.frappe, "throw", side_effect=RuntimeError("context does not match")),
+	):
+		with pytest.raises(RuntimeError, match="context does not match"):
+			runtime_api.bootstrap(_context(user="other@example.test"))
+
+
+def test_ambiguous_legacy_cutover_fails_closed():
+	settings = _settings()
+	settings.cutover_status = "Cutover Required"
+	with (
+		patch.object(runtime_api.frappe, "get_single", return_value=settings),
+		patch.object(runtime_api.frappe.db, "exists", return_value=False),
+		patch.object(runtime_api.frappe, "throw", side_effect=RuntimeError("blocked")),
+	):
+		with pytest.raises(RuntimeError, match="blocked"):
+			runtime_api._runtime_settings()
+
+
+def test_start_conversation_strictly_validates_and_uses_queued_entry():
+	payload = {"version": 1, "agent_name": "agent-1", "prompt": "Help", "context": _context()}
+	with (
+		_authorized_runtime()[0],
+		patch.object(runtime_api, "run_agent_sync_chat", return_value={"conversation_id": "C-1"}) as run,
+	):
+		assert runtime_api.start_conversation(payload) == {"conversation_id": "C-1"}
+	run.assert_called_once_with(
+		agent_name="agent-1", prompt="Help", channel_id="deskai", create_new=True, now=False
+	)
+
+
+def test_start_conversation_rejects_generic_execution_fields():
+	with _authorized_runtime()[0]:
+		with pytest.raises(ContractError, match="must contain"):
+			runtime_api.start_conversation(
+				{"version": 1, "agent_name": "agent", "prompt": "go", "context": _context(), "now": True}
+			)
