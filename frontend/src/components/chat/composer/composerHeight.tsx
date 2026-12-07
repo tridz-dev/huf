@@ -28,3 +28,23 @@ export function measureTextarea(textarea: HTMLTextAreaElement): { lineHeight: nu
     verticalPadding: (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0),
   };
 }
+
+/** Sizes the textarea for its measured scrollHeight; returns true when a phone draft overflows the cap. */
+export function applyComposerHeight(textarea: HTMLTextAreaElement, scrollHeight: number, minHeight: number): boolean {
+  const phone = isPhoneWidth();
+  const { lineHeight, verticalPadding } = measureTextarea(textarea);
+  const maxHeight = composerMaxHeight(phone, lineHeight, verticalPadding);
+  textarea.style.maxHeight = `${maxHeight}px`;
+  textarea.style.height = `${Math.min(Math.max(scrollHeight, minHeight), maxHeight)}px`;
+  const overflowing = scrollHeight > maxHeight;
+  textarea.style.overflowY = overflowing ? 'auto' : 'hidden';
+  return phone && overflowing;
+}
+
+export function ComposerScrollCue() {
+  return (
+    <p id="chat-composer-scroll-cue" data-testid="composer-scroll-cue" className="px-[13px] pb-1 text-micro text-steel sm:hidden">
+      Long message: scroll the box to read it all
+    </p>
+  );
+}
