@@ -58,6 +58,7 @@ def target():
 	page = Mock()
 	page.name = "dashboard"
 	page.studio_app = "internal_tools"
+	page.is_standard = 0
 	page.modified = "2026-12-01 12:00:00"
 	page.draft_blocks = None
 	page.blocks = __import__("json").dumps(native_blocks())
@@ -65,6 +66,7 @@ def target():
 	page.save_draft.return_value = "2026-12-01 12:05:00"
 	app = Mock()
 	app.name = "internal_tools"
+	app.is_standard = 0
 	return page, app
 
 
