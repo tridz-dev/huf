@@ -88,6 +88,19 @@ afterEach(() => {
 });
 
 describe('DeskAI typed review cards', () => {
+  it('marks required fields and gives each an example placeholder', async () => {
+    setup({ doctype: 'Module Def', docname: 'Claims', doc: {}, allowed: ['desk_page_register'] });
+    handlers['huf.ai.deskai.page_action_api.check_desk_page_eligibility'] = () => ({ version: 1, eligible: true, denied: [] });
+    await ready();
+    const inputs = [...root().querySelectorAll('.huf-deskai-action input.huf-deskai-input')] as HTMLInputElement[];
+    expect(inputs.length).toBe(4);
+    for (const input of inputs) {
+      expect(input.required).toBe(true);
+      expect(input.getAttribute('aria-required')).toBe('true');
+      expect(input.placeholder).not.toBe('');
+    }
+  });
+
   it('registers a Desk page through propose then explicit confirm', async () => {
     const modified = setup({ doctype: 'Module Def', docname: 'Claims', doc: {}, allowed: ['desk_page_register'] });
     handlers['huf.ai.deskai.page_action_api.check_desk_page_eligibility'] = () => ({ version: 1, eligible: true, denied: [] });

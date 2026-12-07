@@ -9,6 +9,7 @@
 	--deskai-primary: #20252b;
 	--deskai-on-primary: #fff;
 	--deskai-launcher-edge: #20252b;
+	--deskai-field-line: #767f88;
 	color: var(--deskai-ink);
 	font: 14px/1.5 var(--font-stack, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
 	z-index: 1050;
@@ -47,21 +48,33 @@
 .huf-deskai-header { align-items: center; border-bottom: 1px solid var(--deskai-line); display: flex; justify-content: space-between; min-height: 76px; padding: 14px 18px; }
 .huf-deskai-header h2 { font-size: 19px; line-height: 1.15; margin: 4px 0 0; }
 .huf-deskai-eyebrow, .huf-deskai-context-label { color: var(--deskai-muted); font-size: 10px; letter-spacing: .1em; }
-.huf-deskai-close { background: transparent; border: 1px solid var(--deskai-line); cursor: pointer; min-height: 44px; padding: 0 12px; }
+.huf-deskai-close { background: transparent; border: 1px solid var(--deskai-line); cursor: pointer; min-height: 44px; min-width: 44px; padding: 0 12px; }
 .huf-deskai-context { align-items: baseline; background: var(--deskai-deep); display: flex; flex-wrap: wrap; gap: 8px; padding: 11px 18px; }
-.huf-deskai-body { flex: 1; min-height: 0; overflow: auto; padding: 18px 18px 28px; scroll-padding-bottom: 28px; }
+.huf-deskai-body {
+	--deskai-cue: color-mix(in srgb, var(--deskai-ink) 24%, transparent);
+	background:
+		linear-gradient(var(--deskai-paper) 30%, #0000) 0 0 / 100% 22px no-repeat local,
+		linear-gradient(#0000, var(--deskai-paper) 70%) 0 100% / 100% 22px no-repeat local,
+		linear-gradient(var(--deskai-cue), #0000) 0 0 / 100% 8px no-repeat scroll,
+		linear-gradient(#0000, var(--deskai-cue)) 0 100% / 100% 8px no-repeat scroll,
+		var(--deskai-paper);
+	flex: 1; min-height: 0; overflow: auto; padding: 18px 18px 28px; scroll-padding: 12px 0 28px;
+}
 .huf-deskai-composer, .huf-deskai-voice-dock, .huf-deskai-header, .huf-deskai-context { flex: none; }
 .huf-deskai-intro { margin: 0 0 14px; }
 .huf-deskai-status { border-left: 3px solid var(--deskai-signal); background: var(--deskai-deep); color: var(--deskai-muted); font-size: 13px; padding: 12px; }
 .huf-deskai-composer { border-top: 1px solid var(--deskai-line); display: flex; gap: 8px; padding: 12px; }
-.huf-deskai-composer textarea { background: var(--deskai-paper); border: 1px solid var(--deskai-line); min-height: 48px; padding: 12px; resize: vertical; width: 100%; }
+.huf-deskai-composer textarea { background: var(--deskai-paper); border: 1px solid var(--deskai-field-line); min-height: 48px; padding: 12px; resize: vertical; width: 100%; }
 .huf-deskai-composer button { background: var(--deskai-deep); border: 1px solid var(--deskai-line); min-height: 48px; padding: 0 14px; }
-.huf-deskai-composer button:disabled, .huf-deskai-composer textarea:disabled { cursor: not-allowed; opacity: .58; }
+.huf-deskai-composer button:disabled, .huf-deskai-composer textarea:disabled { cursor: not-allowed; opacity: .72; }
+.huf-deskai-composer button:disabled { border-color: var(--deskai-field-line); }
+#huf-deskai-root .huf-deskai-composer .huf-deskai-send:not(:disabled) { background: var(--deskai-primary); border-color: var(--deskai-primary); color: var(--deskai-on-primary); cursor: pointer; font-weight: 600; }
 @media (max-width: 600px) {
 	#huf-deskai-root { bottom: 12px; right: 12px; }
 	#huf-deskai-root.left { left: 12px; }
 	.huf-deskai-panel { bottom: 0; height: 100dvh; left: 0; margin: 0; max-height: none; position: fixed; right: 0; width: 100vw; }
 	.huf-deskai-header { min-height: 64px; }
+	.huf-deskai-composer textarea { resize: none; }
 }
 @media (prefers-reduced-motion: reduce) { .huf-deskai-launcher { transition: none; } }
 
@@ -71,7 +84,7 @@
 .huf-deskai-diff dt:not(:first-child) { border-top: 1px solid var(--deskai-line); }
 .huf-deskai-diff dd { margin: 0; overflow-wrap: anywhere; padding: 4px 12px 10px; white-space: pre-wrap; }
 .huf-deskai-draft-input {
-	background: var(--deskai-paper); border: 1px solid var(--deskai-line); display: block;
+	background: var(--deskai-paper); border: 1px solid var(--deskai-field-line); display: block;
 	min-height: 64px; padding: 8px 10px; resize: vertical; width: 100%;
 }
 .huf-deskai-draft-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
@@ -82,7 +95,8 @@
 #huf-deskai-root .huf-deskai-draft-actions button:nth-child(2) {
 	background: var(--deskai-primary); border-color: var(--deskai-primary); color: var(--deskai-on-primary); font-weight: 600;
 }
-.huf-deskai-draft-actions button:disabled { cursor: not-allowed; opacity: .58; }
+.huf-deskai-draft-actions button:disabled { border-color: var(--deskai-field-line); cursor: not-allowed; opacity: .72; }
+.huf-deskai-draft-actions[hidden] { display: none; }
 .huf-deskai-studio-link { color: var(--deskai-ink); display: inline-flex; align-items: center; }
 #huf-deskai-root .huf-deskai-studio-link:focus-visible {
 	outline: 3px solid var(--deskai-signal); outline-offset: 2px;
@@ -101,7 +115,7 @@
 
 :root[data-theme="dark"] #huf-deskai-root {
 	--deskai-danger: #ff9b9b; --deskai-signal: #ff8a57; --deskai-muted: #b6bec7;
-	--deskai-primary: #ff8a57; --deskai-on-primary: #1a1006; --deskai-launcher-edge: #8b95a0;
+	--deskai-primary: #ff8a57; --deskai-on-primary: #1a1006; --deskai-launcher-edge: #8b95a0; --deskai-field-line: #8a939c;
 }
 .huf-deskai-fields { display: grid; gap: 12px; margin: 0 0 12px; }
 .huf-deskai-field { display: grid; gap: 4px; }
@@ -109,7 +123,7 @@
 .huf-deskai-field-check .huf-deskai-help { grid-column: 2; }
 .huf-deskai-field label { font-size: 13px; }
 .huf-deskai-input {
-	background: var(--deskai-paper); border: 1px solid var(--deskai-line); color: var(--deskai-ink);
+	background: var(--deskai-paper); border: 1px solid var(--deskai-field-line); color: var(--deskai-ink);
 	min-height: 44px; padding: 8px 10px; width: 100%;
 }
 .huf-deskai-field-check .huf-deskai-input { height: 24px; min-height: 24px; width: 24px; }
@@ -142,7 +156,8 @@
 	min-height: 44px; padding: 10px 12px;
 }
 .huf-deskai-voice-controls button[hidden], .huf-deskai-voice-back[hidden] { display: none; }
-.huf-deskai-voice-controls button[aria-pressed="true"] { background: var(--deskai-ink); color: var(--deskai-paper); }
+/* The id selector beats the root's `button { color: inherit }`, so the pressed label keeps its own colour. */
+#huf-deskai-root .huf-deskai-voice-controls button[aria-pressed="true"] { background: var(--deskai-ink); border-color: var(--deskai-ink); color: var(--deskai-paper); }
 .huf-deskai-voice-note { border-left: 3px solid var(--deskai-signal); color: var(--deskai-muted); margin: 0 0 12px; padding: 8px 12px; }
 .huf-deskai-voice-note[hidden], .huf-deskai-voice-log[hidden], .huf-deskai-voice-proposal[hidden] { display: none; }
 .huf-deskai-voice-log { background: var(--deskai-deep); border: 1px solid var(--deskai-line); margin: 0 0 12px; max-height: 180px; overflow: auto; padding: 8px 12px; }
@@ -160,16 +175,21 @@
 .huf-deskai-voice-dock .huf-deskai-voice-state { font-size: 15px; margin: 0 0 8px; }
 .huf-deskai-voice-dock .huf-deskai-voice-controls { margin: 0; }
 .huf-deskai-voice-controls button:disabled { background: transparent; border-style: dashed; color: var(--deskai-muted); opacity: 1; }
-.huf-deskai-voice-controls button[aria-pressed="true"]:disabled { background: transparent; color: var(--deskai-muted); }
+#huf-deskai-root .huf-deskai-voice-controls button[aria-pressed="true"]:disabled { background: transparent; border-color: var(--deskai-line); color: var(--deskai-muted); }
 
 .huf-deskai-chat-log { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
-.huf-deskai-chat-log > * { margin: 0; scroll-margin-bottom: 28px; }
+.huf-deskai-chat-log > * { margin: 0; scroll-margin: 12px 0 28px; }
+.huf-deskai-chat-log:empty { display: none; }
+.huf-deskai-action { scroll-margin-top: 12px; }
+.huf-deskai-status:empty { display: none; }
 .huf-deskai-chat-log:not(:empty) { margin-bottom: 22px; }
 .huf-deskai-chat-log:not(:empty) + * { margin-top: 0; }
 .huf-deskai-inline-card { border: 1px solid var(--deskai-line); padding: 12px; }
 .huf-deskai-inline-card h3 { font-size: 15px; margin: 0 0 8px; }
 #huf-deskai-root button.huf-deskai-apply { background: var(--deskai-primary); border: 1px solid var(--deskai-primary); color: var(--deskai-on-primary); cursor: pointer; font-weight: 600; min-height: 44px; padding: 0 16px; }
 #huf-deskai-root button.huf-deskai-apply:disabled { cursor: progress; opacity: .7; }
+/* An accent ring on the accent fill disappears, so the ring on Apply uses the text colour. */
+#huf-deskai-root button.huf-deskai-apply:focus-visible { outline-color: var(--deskai-ink); outline-offset: 3px; }
 .huf-deskai-chip { align-items: center; background: var(--deskai-deep); border: 1px solid var(--deskai-line); display: flex; gap: 10px; justify-content: space-between; padding: 8px 12px; }
 .huf-deskai-undo { background: transparent; border: 1px solid var(--deskai-line); cursor: pointer; min-height: 44px; padding: 0 12px; }
 .huf-deskai-read { color: var(--deskai-muted); font-size: 12px; }
@@ -177,7 +197,7 @@
 
 .huf-deskai-working { align-items: center; display: flex; gap: 10px; }
 .huf-deskai-elapsed { font-variant-numeric: tabular-nums; margin-left: auto; }
-.huf-deskai-spinner { animation: huf-deskai-spin 900ms linear infinite; border: 2px solid var(--deskai-line); border-top-color: var(--deskai-signal); border-radius: 50%; flex: none; height: 16px; width: 16px; }
+.huf-deskai-spinner { animation: huf-deskai-spin 900ms linear infinite; border: 3px solid color-mix(in srgb, var(--deskai-ink) 28%, transparent); border-top-color: var(--deskai-signal); border-radius: 50%; flex: none; height: 16px; width: 16px; }
 @keyframes huf-deskai-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .huf-deskai-spinner { animation: none; border-color: var(--deskai-signal); } }
 
@@ -185,3 +205,8 @@
 body.huf-deskai-active .page-body { padding-bottom: 88px; }
 /* Desk lists scroll inside .result-container, so give its end the same clearance. */
 body.huf-deskai-active .result-container { padding-bottom: 76px; }
+
+/* Huf workspace: shortcut cards meet the 44px target on a phone. */
+@media (max-width: 480px) {
+	body[data-route^="Workspaces/Huf"] .shortcut-widget-box { min-height: 44px; }
+}
