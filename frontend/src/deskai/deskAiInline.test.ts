@@ -115,7 +115,8 @@ describe('DeskAI inline conversation cards', () => {
     const order = calls.map((c) => c.method).filter((m) => ['set_conversation_context', 'run_agent_sync_chat'].includes(m));
     expect(order).toEqual(['run_agent_sync_chat', 'set_conversation_context', 'set_conversation_context', 'run_agent_sync_chat']);
     const second = calls.filter((c) => c.method === 'run_agent_sync_chat')[1].body;
-    expect(second).toMatchObject({ conversation_id: 'c1', create_new: undefined });
+    expect(second).toMatchObject({ conversation_id: 'c1' });
+    expect(second.create_new).toBeUndefined();
     expect(calls.filter((c) => c.method === 'set_conversation_context')[1].body.context).toMatchObject({ doctype: 'Note', docname: 'n1', modified: MOD });
   });
 
