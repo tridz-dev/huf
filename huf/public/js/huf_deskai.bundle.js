@@ -1182,13 +1182,14 @@
 	}
 
 	async function voiceSetContext() {
-		for (let attempt = 0; attempt < 8; attempt += 1) {
+		// The relay registers the session after its first frappe connect, which is slow on a cold sidecar.
+		for (let attempt = 0; attempt < 40; attempt += 1) {
 			if (!voice.live) return false;
 			try {
 				await call(`${VOICE_API}.set_context`, { session_id: voice.sessionId, context: voice.context });
 				return true;
 			} catch {
-				await new Promise((resolve) => setTimeout(resolve, 400));
+				await new Promise((resolve) => setTimeout(resolve, 500));
 			}
 		}
 		return false;

@@ -264,10 +264,11 @@ const scenarios = {
       check(`${T} response.cancel reached the engine`, ws.in.some((f) => /"response.cancel"/.test(f.text)));
       await h.stateIs('Interrupted', 5000).catch(() => {});
       await h.shot('interrupted');
+      await sleep(1500);
+      const settled = ws.outBytes;
       await sleep(3000);
-      const growth = ws.outBytes - before;
-      // after cancel the engine may flush a little in-flight audio, but the stream must stop (a full answer is >300 KB)
-      check(`${T} engine audio stops after interrupt`, growth < 150000, `bytes after cancel=${growth}`);
+      // the engine streams faster than real time, so audio already in flight lands right after the cancel; it must then stop
+      check(`${T} engine audio stops after interrupt (no growth in the 3 s after it settled)`, ws.outBytes === settled, `inflight=${settled - before} later=${ws.outBytes - settled}`);
       check(`${T} (info) response.done status`, true, JSON.stringify(events(ws).filter((e) => e.type === 'response.done').map((e) => e.response?.status)));
       // save received audio for the format check
       if (ws.audio) wavFile(Buffer.concat(ws.audio), 24000, path.join(out, 'voice-real-agent-24k.wav'));
