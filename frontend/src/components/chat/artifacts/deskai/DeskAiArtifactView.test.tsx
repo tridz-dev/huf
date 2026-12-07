@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { DeskAiArtifactView, DeskAiNotice } from './DeskAiArtifactView';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { DeskAiArtifactView, DeskAiNotice, FOCUS_INSET } from './DeskAiArtifactView';
 
 afterEach(cleanup);
 
@@ -86,5 +88,30 @@ describe('DeskAiArtifactView', () => {
     unmount();
     render(<DeskAiNotice variant="error" title="Oops" onRetry={() => {}} />);
     expect(screen.getByRole('button', { name: 'Try again' }).className).toContain('min-h-11');
+  });
+
+  it('puts Try again beside the message in one row on desktop widths', () => {
+    view({ version: 1, id: 'e', conversation: 'c1', kind: 'error', code: 'timeout', message: 'Timed out', retryable: true }, 'c1', () => {});
+    const button = screen.getByRole('button', { name: 'Try again' });
+    const row = button.parentElement as HTMLElement;
+    expect(row.className).toContain('sm:flex-row');
+    expect(row.textContent).toContain('Timed out');
+  });
+
+  it('keeps focus rings inside the control so the header cannot clip them', () => {
+    expect(FOCUS_INSET).toContain('ring-inset');
+  });
+
+  it('never writes model content as HTML: a sandboxed iframe, text nodes, and no innerHTML in the canvas source', () => {
+    const { container } = view({ ...base, kind: 'studio_preview', url: '/dev/claims/queue', title: '<b>x</b>' });
+    const frame = container.querySelector('iframe') as HTMLIFrameElement;
+    expect(frame.hasAttribute('sandbox')).toBe(true);
+    expect(frame.getAttribute('sandbox')).not.toContain('allow-same-origin');
+    expect(frame.hasAttribute('srcdoc')).toBe(false);
+    expect(container.querySelector('b')).toBeNull();
+    const dir = __dirname;
+    for (const file of readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && !f.includes('.test.'))) {
+      expect(readFileSync(join(dir, file), 'utf8'), file).not.toMatch(/innerHTML|dangerouslySetInnerHTML|srcDoc|outerHTML|insertAdjacentHTML/);
+    }
   });
 });
