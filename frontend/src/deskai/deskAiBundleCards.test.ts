@@ -411,13 +411,17 @@ describe('DeskAI typed review cards', () => {
       expect(root().textContent).not.toMatch(/Previous revision restored but NOT/);
     });
 
-    it('refuses to review when the page changed after the publish', async () => {
+    it('shows the server refusal when the page changed after the publish, without reloading the form', async () => {
       restoreSetup(['studio_publish_page', 'studio_restore_page']);
       await toUnverified();
-      (window as any).cur_frm.reload_doc = async () => { (window as any).cur_frm.doc.modified = '2026-01-01 11:00:00'; };
+      const reload = vi.fn(async () => {});
+      (window as any).cur_frm.reload_doc = reload;
+      handlers[`${RESTORE}.propose_studio_restore`] = () => failure('ValidationError',
+        'The page changed after it was published, so the previous revision will not be restored over newer work');
       await click(/^Restore previous revision$/);
-      expect(calls.some((c) => c.method === `${RESTORE}.propose_studio_restore`)).toBe(false);
+      expect(reload).not.toHaveBeenCalled();
       expect(root().textContent).toContain('changed after it was published');
+      expect(calls.some((c) => c.method === `${RESTORE}.confirm_studio_restore`)).toBe(false);
     });
 
     it('shows a server refusal without claiming the restore happened', async () => {
