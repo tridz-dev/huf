@@ -12,7 +12,7 @@ frappe.ui.form.on("Huf DeskAI Settings", {
 	refresh(frm) {
 		frm.disable_save();
 		set_labels(frm);
-		frm.add_custom_button(__("Save"), () => save_settings(frm), __("DeskAI"));
+		frm.page.set_primary_action(__("Save"), () => save_settings(frm));
 		frm.add_custom_button(__("Open settings in Huf"), () => {
 			window.location.href = "/huf/settings";
 		}, __("DeskAI"));
@@ -141,6 +141,7 @@ function show_readiness(frm, enabled, cutoverStatus) {
 }
 
 function set_status(frm, text, color) {
+	frm.dashboard.clear_headline();
 	frm.dashboard.set_headline(`<span class="indicator ${color}">${frappe.utils.escape_html(text)}</span>`);
 }
 

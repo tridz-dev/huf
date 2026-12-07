@@ -296,7 +296,7 @@ function DeskAiSettingsPanel() {
           </div>
           <a
             className="inline-flex min-h-11 items-center gap-2 rounded border px-3 text-sm"
-            href="/app/huf-deskai-settings/huf-deskai-settings"
+            href="/desk/Form/Huf%20DeskAI%20Settings/Huf%20DeskAI%20Settings"
           >
             Open native settings <ExternalLink size={14} />
           </a>
