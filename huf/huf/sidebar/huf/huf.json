@@ -34,7 +34,7 @@
   },
   {
    "child": 1,
-   "filters": "[[\"Huf DeskAI Action Approval\", \"status\", \"in\", [\"Applied\", \"Failed\", \"Expired\", \"Invalidated\"]]]",
+   "filters": "[[\"Huf DeskAI Action Approval\", \"status\", \"in\", [\"Applied\", \"Applied (unverified)\", \"Failed\", \"Expired\", \"Invalidated\"]]]",
    "icon": "history",
    "indent": 0,
    "label": "History",
