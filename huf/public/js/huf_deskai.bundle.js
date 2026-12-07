@@ -1516,7 +1516,7 @@
 
 	function addEntry(node) {
 		chat.log.append(node);
-		chat.log.scrollTop = chat.log.scrollHeight;
+		node.scrollIntoView?.({ block: 'nearest' });
 		return node;
 	}
 
@@ -1731,7 +1731,7 @@
 			chat.log.setAttribute('role', 'log');
 			chat.log.setAttribute('aria-live', 'polite');
 		}
-		body.append(chat.log);
+		body.prepend(chat.log);
 		const form = element('form', 'huf-deskai-composer');
 		const input = element('textarea', '', '');
 		input.setAttribute('aria-label', 'Message the Huf assistant');
