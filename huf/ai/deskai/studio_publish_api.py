@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -19,6 +20,7 @@ from huf.ai.deskai.settings_api import SETTINGS_DOCTYPE, _settings_payload
 ACTION_KIND = "studio_publish_page"
 TARGET_DOCTYPE = "Studio Page"
 VERIFY_TIMEOUT = 20
+BUNDLE_SRC = re.compile(r'<script[^>]+src="(/(?:files|assets)/[^"]+\.js)"')
 CONFIRM_PATHS = frozenset(
 	f"{prefix}/method/{__name__}.confirm_studio_publish" for prefix in ("/api", "/api/v1", "/api/v2")
 )
@@ -61,7 +63,7 @@ def confirm_studio_publish(payload: Any = None) -> dict[str, Any]:
 		# claim must be durable first. Nothing below may report success without verification.
 		frappe.db.commit()  # nosemgrep: huf-no-explicit-frappe-commit
 		build = _build_app(app)
-		served = _verify_served(app, page, review)
+		served = _verify_served(app, page, review, built=build == "built")
 	except ContractError as exc:
 		frappe.throw(str(exc), frappe.ValidationError)
 
@@ -100,7 +102,7 @@ def _build_app(app: Any) -> str:
 	return "built"
 
 
-def _verify_served(app: Any, page: Any, review: dict[str, Any]) -> dict[str, Any]:
+def _verify_served(app: Any, page: Any, review: dict[str, Any], *, built: bool) -> dict[str, Any]:
 	"""Fetch the live site over HTTP and require the reviewed blocks and route to be served."""
 	base = (frappe.conf.get("deskai_verify_base_url") or frappe.local.request.host_url).rstrip("/")
 	cookies = {}
@@ -129,11 +131,30 @@ def _verify_served(app: Any, page: Any, review: dict[str, Any]) -> dict[str, Any
 		raise ContractError(f"{failure} (route {route.status_code}, page data {api.status_code})")
 	if _blocks_digest(served_blocks) != review["draft_sha256"]:
 		raise ContractError(f"{failure}: the served page does not contain the reviewed revision")
+	assets = _verify_bundle(base, route.text, cookies, failure) if built else []
 	return {
 		"route": f"/{app.route}{page.route}",
 		"route_status": 200,
 		"served_sha256": review["draft_sha256"],
+		"bundle_assets": assets,
 	}
+
+
+def _verify_bundle(base: str, html: str, cookies: dict[str, str], failure: str) -> list[str]:
+	"""A built app must serve the bundle its route page loads, not only the page markup."""
+	paths = BUNDLE_SRC.findall(html or "")
+	if not paths:
+		raise ContractError(f"{failure}: the route page does not load a built bundle")
+	for path in paths:
+		try:
+			response = requests.get(
+				f"{base}{path}", cookies=cookies, allow_redirects=False, timeout=VERIFY_TIMEOUT
+			)
+		except requests.RequestException as exc:
+			raise ContractError(failure) from exc
+		if response.status_code != 200:
+			raise ContractError(f"{failure}: bundle {path} returned {response.status_code}")
+	return paths
 
 
 def _request(payload: Any, *, confirming: bool) -> tuple[Mapping, dict[str, Any]]:
