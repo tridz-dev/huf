@@ -17,6 +17,10 @@ server-stamped Desk context) on the configured DeskAI assistant:
    reply is worded from those results instead of asking the model again. Read-only answers and
    errors still go back to the model.
 
+Not carried over on this path (by design, for speed): memory injection, skill prompts, the generic
+chat blocks and tool list. Kept: the assistant's own instructions, the reply-language instruction and
+the conversation's project instructions.
+
 Nothing here applies, claims or approves anything. Proposals still go through the existing
 ``propose_*`` handlers (policy, permission, one-time bound approval) and are applied only by the
 dedicated ``confirm_*`` endpoints. Disable with site config ``huf_deskai_fast_turn = 0``.
@@ -48,6 +52,12 @@ def enabled() -> bool:
 
 
 STAMP_WAIT = 2.0
+DESKAI_CHANNEL = "deskai"  # set by runtime_api.start_conversation (channel_id="deskai")
+
+
+def _is_deskai_conversation(conversation_id: str) -> bool:
+	"""Explicit marker: only conversations created by the DeskAI start path use the "deskai" channel."""
+	return frappe.db.get_value("Agent Conversation", conversation_id, "channel") == DESKAI_CHANNEL
 
 
 def _await_stamp(conversation_id: str) -> bool:
@@ -67,18 +77,21 @@ def _await_stamp(conversation_id: str) -> bool:
 
 
 def applies(agent_doc, conversation_id) -> bool:
-	"""True only for the configured assistant on a turn carrying a server-stamped Desk context."""
+	"""True only for the configured assistant on a DeskAI-started turn with a server-stamped context.
+
+	Runs outside DeskAI (Huf chat, triggers, sub-agents) never wait: the agent name is checked first,
+	then the conversation must carry the DeskAI channel marker before the stamp is awaited.
+	"""
 	if not enabled() or not conversation_id:
 		return False
 	try:
-		if not frappe.db.exists("DocType", SETTINGS_DOCTYPE):
+		if agent_doc.name != frappe.db.get_single_value(SETTINGS_DOCTYPE, "default_agent"):
 			return False
-		if agent_doc.name != frappe.get_single(SETTINGS_DOCTYPE).default_agent:
+		if not _is_deskai_conversation(conversation_id):
 			return False
 		return _await_stamp(conversation_id)
 	except Exception:  # noqa: BLE001 - any doubt keeps the unchanged shipped path
 		return False
-	return True
 
 
 # --------------------------------------------------------------------------- intent
@@ -247,6 +260,26 @@ def plan_turn(tools: list, prompt: str, conversation_id: str) -> Turn:
 	return Turn([t for t in deskai if t.name in keep], extra, plan.name)
 
 
+def _extra_instructions(manager, conversation_id: str) -> str:
+	"""Cheap, behaviour-relevant additions: reply language and project instructions (never raises)."""
+	extra = ""
+	try:
+		if getattr(manager.agent_doc, "voice_enabled", 0):
+			from huf.ai.voice.language import reply_language_instruction
+
+			extra += "\n\n" + reply_language_instruction(getattr(manager.agent_doc, "voice_language", None))
+	except Exception:  # noqa: BLE001
+		frappe.logger().debug("deskai fast turn extra instructions skipped", exc_info=True)
+	try:
+		project = frappe.db.get_value("Agent Conversation", conversation_id, "project")
+		text = project and frappe.db.get_value("HUF Project", project, "instructions")
+		if text:
+			extra += "\n\n" + text
+	except Exception:  # noqa: BLE001
+		frappe.logger().debug("deskai fast turn extra instructions skipped", exc_info=True)
+	return extra
+
+
 def build_agent(manager, instructions: str, prompt: str, conversation_id: str):
 	"""Compact single-round agent for a DeskAI turn, or None to keep the standard agent."""
 	if not applies(manager.agent_doc, conversation_id):
@@ -257,7 +290,7 @@ def build_agent(manager, instructions: str, prompt: str, conversation_id: str):
 	model = manager.provider.get_model(manager.effective_model)
 	agent = Agent(
 		name=manager.agent_doc.agent_name,
-		instructions=instructions,
+		instructions=instructions + _extra_instructions(manager, conversation_id),
 		model=model,
 		tools=turn.tools,
 		model_settings=ModelSettings(
