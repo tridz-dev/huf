@@ -29,7 +29,7 @@ function set_labels(frm) {
 	const fields = {
 		enabled: ["DeskAI", "Allow the assistant launcher in Desk."],
 		default_agent: ["Default assistant", "Used for new Desk conversations."],
-		allowed_actions: ["Allowed actions", "Capabilities the assistant may propose."],
+		allowed_actions: ["Allowed actions", "Capabilities the assistant may propose, as a JSON list. Studio draft editing (studio_draft_text) and publishing (studio_publish_page) are separate."],
 		launcher_position: ["Launcher location", "Choose which side holds the launcher."],
 		launcher_style: ["Launcher style", "Choose how the launcher appears."],
 		voice_enabled: ["Live voice", "Voice can only propose actions."],

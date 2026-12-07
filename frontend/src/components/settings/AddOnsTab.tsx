@@ -21,12 +21,26 @@ import type {
   DeskAiSettingsResponse,
 } from '@/services/deskAiSettingsApi';
 
-const ACTION_OPTIONS = [
+const ACTION_OPTIONS: Array<{
+  value: string;
+  label: string;
+  description?: string;
+}> = [
   { value: 'navigate', label: 'Open Desk routes' },
   { value: 'record_read', label: 'Read records' },
   { value: 'list_read', label: 'Read lists' },
   { value: 'report_read', label: 'Read reports' },
-  { value: 'studio_draft_text', label: 'Edit Studio draft text' },
+  {
+    value: 'studio_draft_text',
+    label: 'Edit Studio draft text',
+    description: 'Propose changes to draft pages only. Nothing goes live.',
+  },
+  {
+    value: 'studio_publish_page',
+    label: 'Publish Studio page',
+    description:
+      'Make a draft page live after a separate confirmation. Allow this separately from draft editing.',
+  },
 ];
 const NO_ASSISTANT = '__deskai_no_agent__';
 const POSITIONS = ['Bottom Right', 'Bottom Left', 'Right Middle', 'Top Right'];
@@ -211,6 +225,7 @@ function DeskAiSettingsPanel() {
                 <DeskAiSwitch
                   key={action.value}
                   label={action.label}
+                  description={action.description}
                   checked={draft.allowed_actions.includes(action.value)}
                   onChange={(checked) =>
                     update(
