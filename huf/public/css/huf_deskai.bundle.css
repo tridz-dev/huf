@@ -102,7 +102,7 @@
 #huf-deskai-root .huf-deskai-input:focus-visible { outline: 3px solid var(--deskai-signal); outline-offset: 2px; }
 .huf-deskai-denied { border: 1px solid var(--deskai-danger); color: var(--deskai-danger); margin: 0 0 12px; padding: 10px 12px; }
 .huf-deskai-denied[hidden] { display: none; }
-.huf-deskai-review-note { border-left: 3px solid var(--deskai-danger); color: var(--deskai-ink); font-size: 13px; margin: 0 0 10px; overflow-wrap: anywhere; padding: 6px 10px; }
+.huf-deskai-review-note { background: var(--deskai-paper); border-bottom: 1px solid var(--deskai-line); border-left: 3px solid var(--deskai-danger); position: sticky; top: 0; z-index: 2; color: var(--deskai-ink); font-size: 13px; margin: 0 0 10px; overflow-wrap: anywhere; padding: 6px 10px; }
 .huf-deskai-review-note[hidden], .huf-deskai-status[hidden] { display: none; }
 .huf-deskai-denied { overflow-wrap: anywhere; }
 .huf-deskai-denied p { margin: 4px 0 0; }
