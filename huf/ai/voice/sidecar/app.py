@@ -207,7 +207,12 @@ async def _pump_provider_to_browser(
 					await provider.send_str(text)
 		elif frame.type == aiohttp.WSMsgType.BINARY:
 			await browser.send_bytes(frame.data)
-		elif frame.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSING, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
+		elif frame.type in (
+			aiohttp.WSMsgType.CLOSE,
+			aiohttp.WSMsgType.CLOSING,
+			aiohttp.WSMsgType.CLOSED,
+			aiohttp.WSMsgType.ERROR,
+		):
 			return
 
 
@@ -276,7 +281,9 @@ async def realtime_bridge(websocket: WebSocket, session_id: str) -> None:
 
 		api_key, model_id = _resolve_provider_credentials(session)
 		if not api_key or not model_id:
-			await websocket.close(code=CLOSE_UPSTREAM_FAILED, reason="Voice session is missing provider credentials")
+			await websocket.close(
+				code=CLOSE_UPSTREAM_FAILED, reason="Voice session is missing provider credentials"
+			)
 			return
 
 		await _proxy_openai_realtime(
@@ -351,7 +358,9 @@ async def _proxy_openai_realtime(
 	except aiohttp.ClientError as e:
 		# Upstream refused/dropped us (bad key, bad model, network). Report it
 		# on the browser leg instead of dying silently.
-		await _safe_close(websocket, CLOSE_UPSTREAM_FAILED, f"Realtime provider unavailable: {type(e).__name__}")
+		await _safe_close(
+			websocket, CLOSE_UPSTREAM_FAILED, f"Realtime provider unavailable: {type(e).__name__}"
+		)
 		return
 
 	await _safe_close(websocket, 1000, "Session ended")

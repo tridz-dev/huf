@@ -102,6 +102,7 @@ function setup(opts: { allowed?: string[]; voice?: boolean } = {}) {
     'huf.ai.deskai.voice_actions.set_context': () => ({ version: 1 }),
     'huf.ai.deskai.voice_actions.report_state': () => ({}),
     'huf.ai.deskai.voice_actions.stop_session': () => ({ version: 1 }),
+    'huf.ai.deskai.voice_actions.adopt_approval': () => ({ version: 1 }),
   };
   vi.stubGlobal('WebSocket', FakeSocket);
   vi.stubGlobal('AudioContext', FakeAudioContext);

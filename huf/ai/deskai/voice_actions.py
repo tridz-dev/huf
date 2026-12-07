@@ -35,6 +35,8 @@ from huf.ai.deskai.contracts import (
 from huf.ai.deskai.settings_api import SETTINGS_DOCTYPE, _settings_payload
 
 SESSION_KEY = "huf:deskai:voice:session:"
+ADOPTED_KEY = "huf:deskai:voice:adopted:"  # approvals the on-screen card issued for a spoken proposal
+CONTEXT_KEY = "huf:deskai:voice:context:"  # separate key: the relay rewrites the session record per frame
 SESSION_TTL = 6 * 3600
 REALTIME_RATE = 24000  # OpenAI Realtime GA: PCM16 mono at 24 kHz in both directions
 MAX_ARGUMENTS = 16 * 1024
@@ -135,8 +137,26 @@ def set_context(session_id: str, context: Any) -> dict[str, Any]:
 	if data["user"] != record["user"] or data["site"] != frappe.local.site:
 		raise frappe.PermissionError("context does not match the voice session")
 	record["context"] = data
-	_save(session_id, record)
+	frappe.cache().set_value(CONTEXT_KEY + session_id, data, expires_in_sec=SESSION_TTL)
 	return {"version": VERSION, "context_id": data["context_id"]}
+
+
+@frappe.whitelist(methods=["POST"])
+def adopt_approval(session_id: str, approval_id: str) -> dict[str, Any]:
+	"""Tie the approval the review card issued for a spoken proposal to this call.
+
+	The card re-proposes through the text route, so the approval the user will confirm is not the one
+	the relay issued. Adopting it means a disconnect, stop or policy change revokes it too.
+	"""
+	record = _owned(session_id)
+	if record["ended"]:
+		raise ContractError("voice session has ended")
+	row = frappe.db.get_value(APPROVAL_DOCTYPE, approval_id, ["actor", "status", "site"], as_dict=True)
+	if not row or row.actor != record["user"] or row.site != frappe.local.site or row.status != "Pending":
+		raise frappe.PermissionError("approval is not available to this voice session")
+	adopted = frappe.cache().get_value(ADOPTED_KEY + session_id) or []
+	frappe.cache().set_value(ADOPTED_KEY + session_id, [*adopted, approval_id], expires_in_sec=SESSION_TTL)
+	return {"version": VERSION, "session_id": session_id, "approval_id": approval_id}
 
 
 @frappe.whitelist()
@@ -235,7 +255,9 @@ def _propose(record: dict, session_id: str, event: Mapping) -> dict[str, Any]:
 	if context is None or context["docname"] is None:
 		raise ContractError("no reviewed record context for this voice session")
 	args = _call_arguments(event)
-	target = args["target"]
+	# The record on screen is the only target. A model-supplied target is optional and, when present,
+	# must agree with it; the tool schema does not ask for one.
+	target = args.get("target", {"doctype": context["doctype"], "docname": context["docname"]})
 	if (
 		not isinstance(target, Mapping)
 		or target.get("doctype") != context["doctype"]
@@ -276,8 +298,12 @@ def _call_arguments(event: Mapping) -> dict[str, Any]:
 		args = json.loads(raw)
 	except json.JSONDecodeError as exc:
 		raise ContractError("function call arguments must be valid JSON") from exc
-	if not isinstance(args, dict) or set(args) != {"target", "args"} or not isinstance(args["args"], dict):
-		raise ContractError("function call arguments need exactly target and args")
+	if (
+		not isinstance(args, dict)
+		or set(args) not in ({"args"}, {"target", "args"})
+		or not isinstance(args["args"], dict)
+	):
+		raise ContractError("function call arguments need args (and optionally the target on screen)")
 	return args
 
 
@@ -311,7 +337,7 @@ def _refresh_policy(record: dict, session_id: str) -> dict[str, Any]:
 
 def _revoke(record: dict) -> None:
 	"""Consume every still-pending approval so no confirmation route can claim it."""
-	for approval_id in record["approvals"]:
+	for approval_id in [*record["approvals"], *record.get("adopted", [])]:
 		frappe.db.sql(
 			f"update `tab{APPROVAL_DOCTYPE}` set status='Invalidated' where name=%s and status='Pending'",  # noqa: S608
 			approval_id,
@@ -352,14 +378,12 @@ ARG_HINTS = {
 		"Save a Report Builder report. args: report_name, ref_doctype, fields, optional filters, "
 		"order_by, page_length."
 	),
-	"studio_draft_text": (
-		"Draft a text change in Studio. args: app_name, section_id, text_block_id, text."
-	),
+	"studio_draft_text": ("Draft a text change in Studio. args: app_name, section_id, text_block_id, text."),
 }
 INSTRUCTIONS = (
 	"You are the voice assistant inside Frappe Desk. Keep replies short. You can only propose changes: "
-	"call the matching function with target set to the record on screen and the arguments the user "
-	"asked for. Nothing is applied until the user confirms on screen, so say that a proposal is ready "
+	"call the matching function with the arguments the user asked for; the target is always the record "
+	"on screen. Nothing is applied until the user confirms on screen, so say that a proposal is ready "
 	"for review rather than claiming the change is done."
 )
 
@@ -399,19 +423,16 @@ def realtime_session_config(session_id: str) -> dict[str, Any]:
 				"description": ARG_HINTS.get(kind, kind),
 				"parameters": {
 					"type": "object",
-					"properties": {
-						"target": {
-							"type": "object",
-							"properties": {"doctype": {"type": "string"}, "docname": {"type": "string"}},
-							"required": ["doctype", "docname"],
-						},
-						"args": {"type": "object"},
-					},
-					"required": ["target", "args"],
+					"properties": {"args": {"type": "object"}},
+					"required": ["args"],
 				},
 			}
 		)
-	screen = f" The record on screen is {context['doctype']} {context['docname']}." if context.get("docname") else ""
+	screen = (
+		f" The record on screen is {context['doctype']} {context['docname']}."
+		if context.get("docname")
+		else ""
+	)
 	return {
 		"type": "session.update",
 		"session": {
@@ -466,8 +487,14 @@ def _require_id(session_id: Any) -> None:
 
 
 def _read(session_id: str) -> dict[str, Any] | None:
-	return frappe.cache().get_value(SESSION_KEY + session_id)
+	record = frappe.cache().get_value(SESSION_KEY + session_id)
+	if record is not None:
+		record["context"] = frappe.cache().get_value(CONTEXT_KEY + session_id)
+		record["adopted"] = frappe.cache().get_value(ADOPTED_KEY + session_id) or []
+	return record
 
 
 def _save(session_id: str, record: dict) -> None:
-	frappe.cache().set_value(SESSION_KEY + session_id, record, expires_in_sec=SESSION_TTL)
+	frappe.cache().set_value(
+		SESSION_KEY + session_id, {**record, "context": None, "adopted": []}, expires_in_sec=SESSION_TTL
+	)

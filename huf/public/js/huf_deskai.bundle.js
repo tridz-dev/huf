@@ -900,6 +900,8 @@
 				if (result?.version !== 1 || !result.approval_id || !spec.check(result, context, args)) {
 					throw new Error('Unexpected proposal');
 				}
+				// A spoken proposal's approval belongs to the call: a drop, stop or policy change revokes it.
+				if (origin) await call(`${VOICE_API}.adopt_approval`, { session_id: voice.sessionId, approval_id: result.approval_id });
 				voiceOrigin = origin;
 				proposal = { ...payload, approval_id: result.approval_id };
 				proposedResult = result;
