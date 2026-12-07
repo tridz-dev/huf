@@ -192,11 +192,20 @@
 		function setOpen(open, focus = true) {
 			panel.hidden = !open;
 			launcher.setAttribute('aria-expanded', String(open));
+			root.classList.toggle('open', open);
 			if (!focus) return;
 			if (open) close.focus();
 			else launcher.focus();
 		}
 		launcher.addEventListener('click', () => setOpen(panel.hidden));
+		// Shrink to an icon while any Desk list/report scrolls so rows are never covered; restore when idle.
+		let idle;
+		document.addEventListener('scroll', (event) => {
+			if (root.contains(event.target)) return;
+			root.classList.add('scrolling');
+			clearTimeout(idle);
+			idle = setTimeout(() => root.classList.remove('scrolling'), 900);
+		}, { capture: true, passive: true });
 		close.addEventListener('click', () => setOpen(false));
 		composer.addEventListener('submit', (event) => event.preventDefault());
 		panel.addEventListener('keydown', (event) => {
