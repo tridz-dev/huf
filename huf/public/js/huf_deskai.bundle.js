@@ -1,3 +1,28 @@
+/* huf-deskai-suppress-guard: while Huf has taken over, the legacy DeskAI launcher must never render,
+   even if its settings lookup returns null or fails. The server override answers the lookup; this
+   guard covers a stale cache and removes any legacy node that still appears. */
+(() => {
+	'use strict';
+	if (!window.frappe?.boot?.huf_deskai_takeover) return;
+	const db = window.frappe.db;
+	if (db && !db.__hufDeskaiGuard) {
+		const original = db.get_single_value;
+		db.get_single_value = function (doctype, field) {
+			if (doctype === 'DeskAI Settings' && field === 'enabled') return Promise.resolve(0);
+			return original.apply(this, arguments);
+		};
+		db.__hufDeskaiGuard = true;
+	}
+	const LEGACY = '.deskai-toggle, .deskai-widget, .deskai-refs-preview';
+	const sweep = () => document.querySelectorAll(LEGACY).forEach((node) => node.remove());
+	const observe = () => {
+		sweep();
+		new MutationObserver(sweep).observe(document.body, { childList: true, subtree: true });
+	};
+	if (document.body) observe();
+	else document.addEventListener('DOMContentLoaded', observe, { once: true });
+})();
+
 /* Native Desk launcher. The server bootstrap is the authority for whether it mounts. */
 (() => {
 	'use strict';

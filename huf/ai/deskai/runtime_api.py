@@ -37,10 +37,14 @@ def _authorize_context(payload: Any, user: str) -> dict[str, Any]:
 def add_boot_info(bootinfo):
 	"""Let Desk skip bootstrap requests on an unavailable site."""
 	bootinfo.huf_deskai_available = False
+	bootinfo.huf_deskai_takeover = False
 	if not frappe.db.exists("DocType", SETTINGS_DOCTYPE):
 		return
 	settings = frappe.get_single(SETTINGS_DOCTYPE)
 	bootinfo.huf_deskai_available = bool(settings.enabled) and _cutover_ready(settings)
+	bootinfo.huf_deskai_takeover = (
+		bool(settings.enabled) and settings.cutover_status == "Suppression Verified"
+	)
 
 
 def _cutover_ready(settings):
