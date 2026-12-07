@@ -91,4 +91,24 @@ describe('DeskAI launcher placement', () => {
     (root().querySelector('.huf-deskai-body') as HTMLElement).dispatchEvent(new Event('scroll'));
     expect(root().classList.contains('scrolling')).toBe(false);
   });
+
+  it('uses the compact icon-only form on list routes', async () => {
+    setup(() => [], ['List', 'Note', 'List']);
+    await vi.waitFor(() => expect(root()).toBeTruthy());
+    expect(root().classList.contains('compact')).toBe(true);
+  });
+
+  it('keeps the full form on a record and hides itself on a Not permitted page', async () => {
+    setup(() => []);
+    await vi.waitFor(() => expect(root()).toBeTruthy());
+    expect(root().classList.contains('compact')).toBe(false);
+    const page = document.createElement('div');
+    page.className = 'page message-page';
+    document.body.append(page);
+    vi.advanceTimersByTime(700);
+    expect(root().hidden).toBe(true);
+    page.remove();
+    vi.advanceTimersByTime(700);
+    expect(root().hidden).toBe(false);
+  });
 });
