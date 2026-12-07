@@ -27,17 +27,17 @@
    "filters": "[[\"Huf DeskAI Action Approval\", \"status\", \"=\", \"Pending\"]]",
    "icon": "shield-check",
    "indent": 0,
-   "label": "Approvals",
+   "label": "Action approvals",
    "link_to": "Huf DeskAI Action Approval",
    "link_type": "DocType",
    "type": "Link"
   },
   {
    "child": 1,
-   "filters": "[[\"Huf DeskAI Action Approval\", \"status\", \"in\", [\"Applied\", \"Applied (unverified)\", \"Failed\", \"Expired\", \"Invalidated\"]]]",
+   "filters": "[[\"Huf DeskAI Action Approval\", \"status\", \"!=\", \"Pending\"]]",
    "icon": "history",
    "indent": 0,
-   "label": "History",
+   "label": "Action history",
    "link_to": "Huf DeskAI Action Approval",
    "link_type": "DocType",
    "type": "Link"
@@ -228,7 +228,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-07 14:40:00.000000",
+ "modified": "2026-12-07 15:10:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Huf",
