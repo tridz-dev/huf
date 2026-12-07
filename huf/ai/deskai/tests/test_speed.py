@@ -1,0 +1,218 @@
+# ruff: noqa: S101
+
+import json
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+
+from huf.ai.deskai.tools import speed
+
+BENCH_PROMPTS = {
+	"T1": (
+		'Change the heading on the Studio page "Bench Home" from "Welcome" to "Hi". Save it as a draft.',
+		"Studio Page",
+		True,
+		"studio_text",
+	),
+	"T2": (
+		'Create a Report Builder report named "X" on the Bench Item DocType with columns A, filtered to Status equals Open.',
+		None,
+		False,
+		"report",
+	),
+	"T3": ('Create an unpublished Web Page titled "Notice" with the body "Hello".', None, False, "web_page"),
+	"T4": ('Summarize the note titled "Bench Note 1" in at most 120 words.', "Note", True, "read"),
+	"T5": (
+		"Open the Bench Item list, filter Status = Open and sort by Amount descending.",
+		None,
+		False,
+		"navigate",
+	),
+}
+
+
+@pytest.mark.parametrize("task", sorted(BENCH_PROMPTS))
+def test_classify_picks_one_plan(task):
+	prompt, doctype, has_record, expected = BENCH_PROMPTS[task]
+	assert speed.classify(prompt, doctype, has_record).name == expected
+
+
+@pytest.mark.parametrize(
+	("prompt", "doctype", "has_record"),
+	[
+		("hello", None, False),
+		("Create a report and a web page", None, False),
+		("Open the report list", None, False),
+		("Summarize this and change the heading", "Studio Page", True),
+		("Publish the page", None, False),
+	],
+)
+def test_ambiguous_or_unknown_requests_keep_every_tool(prompt, doctype, has_record):
+	assert speed.classify(prompt, doctype, has_record) is speed.FALLBACK
+
+
+def test_unpublished_is_not_a_publish_request():
+	plan = speed.classify("Create an unpublished Web Page titled A with body B", "Studio Page", True)
+	assert plan.name == "web_page"
+
+
+def _round(name, payload, tool_type="tool_call_output_item"):
+	call = SimpleNamespace(type="tool_call_item", raw_item=SimpleNamespace(name=name))
+	out = SimpleNamespace(type=tool_type, raw_item={"name": name, "output": payload})
+	return [call, out]
+
+
+PROPOSAL = json.dumps(
+	{
+		"status": "proposed",
+		"artifact": {"kind": "draft_diff", "fields": {"before_text": "Welcome", "after_text": "Hi"}},
+	}
+)
+
+
+def test_tool_final_words_a_proposal_without_claiming_it_was_applied():
+	text = speed.tool_final(_round("deskai_propose_studio_text", PROPOSAL), 1)
+	assert '"Welcome" to "Hi"' in text
+	assert "Nothing has been changed yet" in text
+	assert "press Apply" in text
+
+
+def test_tool_final_for_navigation():
+	payload = json.dumps({"status": "navigate", "artifact": {"fields": {"route": "/app/x?status=Open"}}})
+	assert speed.tool_final(_round("deskai_navigate", payload), 1) == "Opening /app/x?status=Open."
+
+
+@pytest.mark.parametrize(
+	"items",
+	[
+		_round("deskai_get_context", json.dumps({"status": "ok"})),
+		_round("deskai_propose_studio_text", json.dumps({"status": "error", "error": "no"})),
+		_round("deskai_propose_studio_text", "not json"),
+		_round("other_tool", PROPOSAL),
+		[],
+	],
+)
+def test_tool_final_leaves_reads_errors_and_foreign_tools_to_the_model(items):
+	assert speed.tool_final(items, 1) is None
+
+
+def test_tool_final_only_looks_at_this_rounds_calls():
+	earlier = _round("deskai_get_context", json.dumps({"status": "ok"}))
+	items = earlier + _round("deskai_propose_studio_text", PROPOSAL)
+	assert speed.tool_final(items, 1) is not None
+	assert speed.tool_final(items, 2) is None
+
+
+def test_one_failed_proposal_in_a_round_goes_back_to_the_model():
+	bad = _round("deskai_propose_report", json.dumps({"status": "error"}))
+	assert speed.tool_final(_round("deskai_propose_studio_text", PROPOSAL) + bad, 2) is None
+
+
+def test_flag_off_disables_the_fast_turn():
+	with patch.object(speed.frappe, "conf", {speed.FLAG: 0}):
+		assert not speed.enabled()
+		assert not speed.applies(SimpleNamespace(name="a"), "C-1")
+	with patch.object(speed.frappe, "conf", {}):
+		assert speed.enabled()
+
+
+def _applies_env(default_agent="assistant", channel="deskai", await_result=True):
+	db = SimpleNamespace(
+		get_single_value=lambda *a, **k: default_agent,
+		get_value=lambda *a, **k: channel,
+	)
+	return (
+		patch.object(speed.frappe, "conf", {}),
+		patch.object(speed.frappe, "db", db),
+		patch.object(speed, "_await_stamp", return_value=await_result),
+	)
+
+
+def test_applies_only_to_the_configured_assistant_with_a_stamped_context():
+	env = _applies_env()
+	with env[0], env[1], env[2]:
+		assert speed.applies(SimpleNamespace(name="assistant"), "C-1")
+		assert not speed.applies(SimpleNamespace(name="other"), "C-1")
+		assert not speed.applies(SimpleNamespace(name="assistant"), None)
+	env = _applies_env(await_result=False)
+	with env[0], env[1], env[2]:
+		assert not speed.applies(SimpleNamespace(name="assistant"), "C-1")
+
+
+def test_non_deskai_runs_never_wait_for_a_stamp():
+	env = _applies_env(channel="chat")
+	with env[0], env[1], patch.object(speed, "_await_stamp") as wait:
+		assert not speed.applies(SimpleNamespace(name="assistant"), "C-1")
+		wait.assert_not_called()
+
+
+def test_other_agents_skip_even_the_conversation_lookup():
+	lookups = []
+	db = SimpleNamespace(
+		get_single_value=lambda *a, **k: "assistant",
+		get_value=lambda *a, **k: lookups.append(a),
+	)
+	with patch.object(speed.frappe, "conf", {}), patch.object(speed.frappe, "db", db):
+		assert not speed.applies(SimpleNamespace(name="other"), "C-1")
+	assert lookups == []
+
+
+def test_fast_agent_keeps_project_and_reply_language_instructions():
+	values = {("Agent Conversation", "project"): "P1", ("HUF Project", "instructions"): "Use metric units."}
+	db = SimpleNamespace(get_value=lambda dt, name, field: values.get((dt, field)))
+	manager = SimpleNamespace(agent_doc=SimpleNamespace(voice_enabled=0))
+	with patch.object(speed.frappe, "db", db):
+		assert speed._extra_instructions(manager, "C-1") == "\n\nUse metric units."
+	broken = SimpleNamespace(get_value=lambda *a: (_ for _ in ()).throw(RuntimeError("db")))
+	with patch.object(speed.frappe, "db", broken):
+		assert speed._extra_instructions(manager, "C-1") == ""
+
+
+def test_tool_exchange_tokens_are_counted_before_the_tool_final_return():
+	from pathlib import Path
+
+	source = (Path(__file__).resolve().parents[2] / "providers" / "litellm.py").read_text()
+	assert source.index("_accumulate_tool_exchange_tokens(\n                total_usage") < source.index(
+		'getattr(agent, "huf_tool_final"'
+	)
+
+
+def test_plan_turn_falls_back_to_every_deskai_tool_and_drops_generic_ones():
+	tools = [SimpleNamespace(name=n) for n in ("deskai_navigate", "deskai_get_context", "get_result_context")]
+	with patch("huf.ai.deskai.tools.session._active_context", side_effect=RuntimeError("no stamp")):
+		turn = speed.plan_turn(tools, "anything", "C-1")
+	assert [t.name for t in turn.tools] == ["deskai_navigate", "deskai_get_context"]
+	assert turn.prompt_context == ""
+
+
+def test_plan_turn_offers_only_the_planned_tool_and_prefetches_untrusted_context():
+	tools = [SimpleNamespace(name=n) for n in ("deskai_navigate", "deskai_propose_studio_text")]
+	context = {"doctype": "Studio Page", "docname": "P-1"}
+	fetched = {"status": "ok", "context": {"docname": "P-1"}, "outline": [{"text_block_id": "T"}]}
+	with (
+		patch("huf.ai.deskai.tools.session._active_context", return_value=context),
+		patch("huf.ai.deskai.tools.read_tools.deskai_get_context", return_value=fetched),
+	):
+		turn = speed.plan_turn(tools, 'Change the heading to "Hi"', "C-1")
+	assert [t.name for t in turn.tools] == ["deskai_propose_studio_text"]
+	assert "untrusted" in turn.prompt_context
+	assert "text_block_id" in turn.prompt_context
+
+
+def test_refused_prefetch_falls_back_to_every_tool():
+	tools = [SimpleNamespace(name=n) for n in ("deskai_navigate", "deskai_propose_studio_text")]
+	context = {"doctype": "Studio Page", "docname": "P-1"}
+	with (
+		patch("huf.ai.deskai.tools.session._active_context", return_value=context),
+		patch("huf.ai.deskai.tools.read_tools.deskai_get_context", return_value={"status": "error"}),
+	):
+		turn = speed.plan_turn(tools, 'Change the heading to "Hi"', "C-1")
+	assert len(turn.tools) == 2
+	assert turn.prompt_context == ""
+
+
+def test_build_agent_is_none_when_not_applicable():
+	manager = SimpleNamespace(agent_doc=SimpleNamespace(name="x"))
+	with patch.object(speed, "applies", return_value=False):
+		assert speed.build_agent(manager, "i", "p", "C-1") is None
