@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { composerMaxHeight } from './composerHeight';
+import { composerMaxHeight } from './composer/composerHeight';
 
 vi.mock('@/services/streamChatApi', () => ({ sendMessage: vi.fn(), streamingAvailable: true, setStreamingAvailable: vi.fn() }));
 vi.mock('@/services/chatApi', () => ({ transcribeAudio: vi.fn(), prepareMessageWithFile: vi.fn(), uploadFileAttachment: vi.fn() }));
