@@ -26,6 +26,7 @@ def _p(name: str, type_: str = "string", required: bool = False, description: st
 
 
 # --------------------------------------------------------------------------- declarations
+CONTEXT_CHARS = 30_000
 READ = "huf.ai.deskai.tools.read_tools"
 PROPOSE = "huf.ai.deskai.tools.propose_tools"
 
@@ -172,7 +173,12 @@ def attach_to_agent(agent_name: str | None) -> list[str]:
 		if function and function not in present:
 			agent.append("agent_tool", {"tool": function})
 			added.append(tool_name)
-	if added:
+	# Tool results are cut to the agent's max_context_chars (default 2000) before the model sees
+	# them, which would hide most of an open record; the assistant needs room to read it.
+	roomy = int(agent.get("max_context_chars") or 0) >= CONTEXT_CHARS
+	if not roomy:
+		agent.max_context_chars = CONTEXT_CHARS
+	if added or not roomy:
 		agent.save(ignore_permissions=True)
 	return added
 

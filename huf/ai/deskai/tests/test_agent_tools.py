@@ -335,3 +335,16 @@ def test_field_labels_resolve_to_fieldnames_and_unknown_fields_list_choices(worl
 	assert session.resolve_field("Bench Item", "status") == "status"
 	with pytest.raises(session.ToolError, match="item_title"):
 		session.resolve_field("Bench Item", "nonsense")
+
+
+def test_attach_adds_missing_tools_once_and_widens_result_context(world):
+	agent = Mock()
+	agent.get.side_effect = lambda key, default=None: [] if key == "agent_tool" else 2000
+	world.server.db = SimpleNamespace(
+		exists=lambda *a, **k: True, get_value=lambda dt, filters, field: f"ATF-{filters['tool_name']}"
+	)
+	world.server.get_doc = lambda *a, **k: agent
+	added = declarations.attach_to_agent("DeskAI Assistant")
+	assert added == list(declarations.TOOL_NAMES)
+	assert agent.max_context_chars == declarations.CONTEXT_CHARS
+	agent.save.assert_called_once_with(ignore_permissions=True)
