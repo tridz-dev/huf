@@ -48,8 +48,14 @@ def request():
 	}
 
 
+BUNDLE = "/files/app_builds/internal_tools/assets/studioRenderer-abc.js"
+ROUTE_HTML = f'<html><script type="module" src="{BUNDLE}" crossorigin></script></html>'
+
+
 def served_page(blocks):
-	return SimpleNamespace(status_code=200, json=lambda: {"message": {"blocks": json.dumps(blocks)}})
+	return SimpleNamespace(
+		status_code=200, text=ROUTE_HTML, json=lambda: {"message": {"blocks": json.dumps(blocks)}}
+	)
 
 
 @pytest.fixture
@@ -180,13 +186,15 @@ def test_confirm_reports_success_only_after_build_and_independent_served_check(b
 
 	result = api.confirm_studio_publish(payload)
 
-	assert calls == ["commit", "build", "get", "get"]
+	assert calls == ["commit", "build", "get", "get", "get"]
 	assert result["status"] == "published_verified"
 	assert result["build"] == "built"
 	assert result["stored_revision"] == PUBLISHED_REVISION
 	assert result["served"]["served_sha256"] == api._blocks_digest(DRAFT)
 	assert "build_required" not in json.dumps(result)
 	urls = [call.args[0] for call in boundary.order.get.call_args_list]
+	assert urls[2] == "http://huf.example.test:8000" + BUNDLE
+	assert result["served"]["bundle_assets"] == [BUNDLE]
 	assert urls[0].startswith("http://huf.example.test:8000/api/method/frappe.studio")
 	assert urls[1] == "http://huf.example.test:8000/internal_tools/dashboard"
 	assert all(call.kwargs["allow_redirects"] is False for call in boundary.order.get.call_args_list)
@@ -206,7 +214,8 @@ def test_private_pages_are_checked_with_the_session_cookie_and_guest_pages_witho
 
 
 @pytest.mark.parametrize(
-	"failure", ["build", "stale_content", "route", "no_page_data", "network", "bad_json"]
+	"failure",
+	["build", "stale_content", "route", "no_page_data", "network", "bad_json", "bundle_404", "no_bundle"],
 )
 def test_confirm_never_reports_success_when_build_or_served_check_fails(boundary, failure):
 	payload = propose_and_confirm(boundary)
@@ -217,6 +226,14 @@ def test_confirm_never_reports_success_when_build_or_served_check_fails(boundary
 	elif failure == "route":
 		boundary.order.get.side_effect = lambda url, **kw: (
 			SimpleNamespace(status_code=404) if "internal_tools/dash" in url else served_page(DRAFT)
+		)
+	elif failure == "bundle_404":
+		boundary.order.get.side_effect = lambda url, **kw: (
+			SimpleNamespace(status_code=404) if url.endswith(".js") else served_page(DRAFT)
+		)
+	elif failure == "no_bundle":
+		boundary.order.get.side_effect = lambda url, **kw: SimpleNamespace(
+			status_code=200, text="<html></html>", json=served_page(DRAFT).json
 		)
 	elif failure == "no_page_data":
 		boundary.order.get.side_effect = lambda url, **kw: SimpleNamespace(status_code=404)
@@ -241,6 +258,7 @@ def test_build_is_skipped_but_route_still_verified_when_the_server_cannot_build(
 	assert result["status"] == "published_verified"
 	boundary.app.build_app_bundle.assert_not_called()
 	assert boundary.order.get.call_count == 2
+	assert result["served"]["bundle_assets"] == []
 
 
 def test_replay_of_a_claimed_approval_is_denied_and_does_not_publish_again(boundary):
