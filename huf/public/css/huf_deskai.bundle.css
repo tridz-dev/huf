@@ -6,6 +6,8 @@
 	--deskai-line: var(--border-color, #cdd2d6);
 	--deskai-signal: #c6511f;
 	--deskai-danger: #9b1c1c;
+	--deskai-success: #2e7d32;
+	--deskai-amber: #8a5a00;
 	--deskai-primary: #20252b;
 	--deskai-on-primary: #fff;
 	--deskai-launcher-edge: #20252b;
@@ -115,7 +117,7 @@
 }
 
 :root[data-theme="dark"] #huf-deskai-root {
-	--deskai-danger: #ff9b9b; --deskai-signal: #ff8a57; --deskai-muted: #b6bec7;
+	--deskai-danger: #ff9b9b; --deskai-success: #5cb85c; --deskai-amber: #f0b34a; --deskai-signal: #ff8a57; --deskai-muted: #b6bec7;
 	--deskai-primary: #ff8a57; --deskai-on-primary: #1a1006; --deskai-launcher-edge: #8b95a0; --deskai-field-line: #8a939c;
 }
 .huf-deskai-fields { display: grid; gap: 12px; margin: 0 0 12px; }
@@ -177,8 +179,8 @@
 .huf-deskai-voice-dock { background: var(--deskai-paper); border-top: 1px solid var(--deskai-line); padding: 10px 18px 12px; }
 .huf-deskai-voice-dock .huf-deskai-voice-state { font-size: 15px; margin: 0 0 8px; }
 .huf-deskai-voice-dock .huf-deskai-voice-controls { margin: 0; }
-.huf-deskai-voice-controls button:disabled { background: transparent; border-style: dashed; color: var(--deskai-muted); opacity: 1; }
-#huf-deskai-root .huf-deskai-voice-controls button[aria-pressed="true"]:disabled { background: transparent; border-color: var(--deskai-line); color: var(--deskai-muted); }
+.huf-deskai-voice-controls button:disabled { background: transparent; border-style: solid; color: var(--deskai-ink); cursor: not-allowed; opacity: .5; }
+#huf-deskai-root .huf-deskai-voice-controls button[aria-pressed="true"]:disabled { background: transparent; border-color: var(--deskai-line); color: var(--deskai-ink); }
 
 .huf-deskai-chat-log { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
 .huf-deskai-chat-log > * { margin: 0; scroll-margin: 12px 0 28px; }
@@ -216,4 +218,52 @@ body[data-route^="Workspaces/Huf"] .ce-block:has(.ce-block__content > div:only-c
 /* Shortcut cards meet the 44px target on a phone. */
 @media (max-width: 480px) {
 	body[data-route^="Workspaces/Huf"] .shortcut-widget-box { min-height: 44px; }
+}
+
+/* Applied: a success note, not a caution. The reviewed rows stay visible but muted. */
+.huf-deskai-note { align-items: flex-start; background: var(--deskai-deep); border-left: 3px solid var(--deskai-signal); display: flex; font-size: 13px; gap: 8px; padding: 12px; }
+.huf-deskai-note > div { display: grid; gap: 2px; }
+.huf-deskai-note--success { border-left-color: var(--deskai-success); color: var(--deskai-ink); }
+.huf-deskai-note--success .huf-deskai-icon { color: var(--deskai-success); flex: none; margin-top: 1px; }
+.huf-deskai-inline-card.is-applied .huf-deskai-diff { opacity: .8; }
+
+/* Earlier cards cannot be acted on while a new turn runs. */
+.huf-deskai-inline-card.is-stale, .huf-deskai-chip.is-stale { opacity: .45; pointer-events: none; }
+.huf-deskai-context-cards[hidden] { display: none; }
+.huf-deskai-suggested { border: 1px solid var(--deskai-line); margin: 0 0 14px; padding: 0 12px; }
+.huf-deskai-suggested > summary { cursor: pointer; min-height: 44px; padding: 10px 0; }
+.huf-deskai-suggested[open] > summary { border-bottom: 1px solid var(--deskai-line); margin-bottom: 8px; }
+
+/* Empty conversation. */
+.huf-deskai-empty[hidden] { display: none; }
+.huf-deskai-prompts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+#huf-deskai-root .huf-deskai-prompt { background: var(--deskai-deep); border: 1px solid var(--deskai-line); border-radius: 22px; cursor: pointer; min-height: 44px; padding: 8px 14px; text-align: left; }
+.huf-deskai-voice-help { color: var(--deskai-muted); font-size: 13px; margin: 0 0 12px; }
+.huf-deskai-voice-help[hidden] { display: none; }
+
+/* Voice: the proposal Review button is secondary-filled. */
+#huf-deskai-root .huf-deskai-voice-proposal button { background: var(--deskai-deep); border-color: var(--deskai-field-line); font-weight: 600; }
+/* One glyph per state; the glyph replaces the legacy dot. */
+.huf-deskai-voice-state[data-glyph]::before { display: none; }
+.huf-deskai-voice-state .huf-deskai-icon { flex: none; height: 18px; width: 18px; }
+.huf-deskai-voice-state[data-state="disconnected"] .huf-deskai-icon { color: var(--deskai-muted); }
+.huf-deskai-voice-state[data-state="mic_blocked"] .huf-deskai-icon { color: var(--deskai-amber); }
+.huf-deskai-voice-state[data-state="error"] .huf-deskai-icon { color: var(--deskai-danger); }
+
+/* Launcher: hidden on Frappe's error pages; a plain 44px circle on lists, inset 16px like everywhere else. */
+#huf-deskai-root[hidden] { display: none; }
+@media (min-width: 601px) {
+	#huf-deskai-root.compact.right { right: 16px; }
+	#huf-deskai-root.compact.left { left: 16px; }
+	#huf-deskai-root.compact { bottom: 16px; }
+	#huf-deskai-root.compact:not(.open) .huf-deskai-launcher { border-radius: 50%; font-size: 0; gap: 0; height: 44px; min-height: 44px; padding: 0; width: 44px; justify-content: center; }
+	#huf-deskai-root.compact:not(.open) .huf-deskai-mark { height: 36px; width: 36px; }
+}
+
+/* Phone: shortcut labels centre vertically in their 44px+ box; the arrow stays pinned to the right edge. */
+@media (max-width: 480px) {
+	body[data-route='Workspaces/Huf'] .shortcut-widget-box, [data-page-route='Workspaces/Huf'] .shortcut-widget-box { align-items: center; display: flex; flex-direction: row; position: relative; }
+	body[data-route='Workspaces/Huf'] .shortcut-widget-box .widget-head { align-items: center; margin: 0; padding: 0; width: 100%; }
+	body[data-route='Workspaces/Huf'] .shortcut-widget-box .widget-subtitle:empty { display: none; }
+	body[data-route='Workspaces/Huf'] .shortcut-widget-box .widget-control { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); }
 }

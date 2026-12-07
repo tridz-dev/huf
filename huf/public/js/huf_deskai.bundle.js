@@ -127,6 +127,40 @@
 		return node;
 	}
 
+	// Lucide glyphs (24px grid, 2px round stroke), drawn inline so they follow the text colour.
+	const ICONS = {
+		'check-circle': '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+		'mic-off': '<line x1="2" x2="22" y1="2" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><line x1="12" x2="12" y1="19" y2="22"/>',
+		'wifi-off': '<path d="M12 20h.01"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><path d="m2 2 20 20"/>',
+		'alert-circle': '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
+	};
+	function icon(name, size = 16) {
+		const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+		svg.setAttribute('viewBox', '0 0 24 24');
+		svg.setAttribute('width', String(size));
+		svg.setAttribute('height', String(size));
+		svg.setAttribute('fill', 'none');
+		svg.setAttribute('stroke', 'currentColor');
+		svg.setAttribute('stroke-width', '2');
+		svg.setAttribute('stroke-linecap', 'round');
+		svg.setAttribute('stroke-linejoin', 'round');
+		svg.setAttribute('aria-hidden', 'true');
+		svg.setAttribute('class', `huf-deskai-icon huf-deskai-icon-${name}`);
+		svg.innerHTML = ICONS[name];
+		return svg;
+	}
+
+	// "5 minutes ago" for the reviewed revision; falls back to "Revision HH:mm" when Desk's helper is absent.
+	function revisionLabel(modified) {
+		const raw = String(modified ?? '');
+		const pretty = window.frappe?.datetime?.prettyDate;
+		if (typeof pretty === 'function' && raw) {
+			try { const text = pretty(raw); if (text) return `Revision ${text}`; } catch { /* use the clock form */ }
+		}
+		const match = raw.match(/(\d{2}:\d{2})/);
+		return match ? `Revision ${match[1]}` : 'Revision';
+	}
+
 	function mount(bootstrap, studio, cards = []) {
 		if (!bootstrap.settings.enabled || document.getElementById(ROOT_ID)) return;
 		const { launcher_position: launcherPosition, launcher_style: launcherStyle } = bootstrap.settings;
@@ -135,7 +169,8 @@
 			'Right Middle': 'right middle',
 			'Top Right': 'right top',
 		}[launcherPosition] ?? 'right';
-		const root = element('div', `huf-deskai ${position}`);
+		const onList = String(bootstrap.context.route || '').startsWith('List/');
+		const root = element('div', `huf-deskai ${position}${onList ? ' compact' : ''}`);
 		root.id = ROOT_ID;
 		const launcher = element('button', 'huf-deskai-launcher', launcherStyle === 'Icon + Label' ? 'Huf assistant' : '');
 		launcher.type = 'button';
@@ -181,9 +216,19 @@
 		panel.append(header, context, body);
 		if (studio || cards.length) {
 			body.replaceChildren();
-			if (studio?.text !== undefined) mountStudioReview(body, bootstrap.context, studio);
-			if (studio?.publish) mountStudioPublish(body, bootstrap.context, studio);
-			cards.forEach((card) => mountActionCard(body, bootstrap.context, card));
+			// One context area at the top of the panel; a proposal in the conversation hides it so the
+			// same page is never summarised twice.
+			const contextCards = element('div', 'huf-deskai-context-cards');
+			contextCards.dataset.deskaiContext = '';
+			body.append(contextCards);
+			if (studio?.text !== undefined) mountStudioReview(contextCards, bootstrap.context, studio);
+			if (studio?.publish) mountStudioPublish(contextCards, bootstrap.context, studio);
+			if (cards.length) {
+				const suggested = element('details', 'huf-deskai-suggested');
+				suggested.append(element('summary', '', 'Suggested actions'));
+				cards.forEach((card) => mountActionCard(suggested, bootstrap.context, card));
+				contextCards.append(suggested);
+			}
 		} else if (!bootstrap.settings.default_agent) panel.append(composer);
 		if (bootstrap.settings.default_agent) {
 			if (!studio && !cards.length) body.replaceChildren();
@@ -203,6 +248,16 @@
 			else launcher.focus();
 		}
 		launcher.addEventListener('click', () => setOpen(panel.hidden));
+		// Frappe's own "not permitted" / error page replaces the view; the assistant has nothing to act on there.
+		const watchErrors = setInterval(() => {
+			if (!root.isConnected) { clearInterval(watchErrors); return; }
+			const blocked = [...document.querySelectorAll('.message-page, .page-error')]
+				.some((node) => !node.closest('[style*="display: none"], [hidden]'))
+				|| [...document.querySelectorAll('.modal.show .modal-title, .msgprint')]
+					.some((node) => /not permitted/i.test(node.textContent || ''));
+			root.hidden = blocked;
+			if (blocked && !panel.hidden) setOpen(false, false);
+		}, 600);
 		// Shrink to an icon while any Desk list/report scrolls so rows are never covered; restore when idle.
 		let idle;
 		document.addEventListener('scroll', (event) => {
@@ -351,7 +406,7 @@
 		const afterLabel = element('dt', '', 'After');
 		diff.append(element('dt', '', 'Before'), element('dd', '', studio.text), afterLabel, after);
 		actions.append(review, accept, edit, refresh);
-		const target = element('p', 'huf-deskai-draft-target', `${studio.appName} · Revision ${context.modified}`);
+		const target = element('p', 'huf-deskai-draft-target', `${studio.appName} · ${revisionLabel(context.modified)}`);
 		body.append(element('h3', '', 'Studio draft'), target, diff, label, input, actions, status);
 		if (studio.link) {
 			const link = element('a', 'huf-deskai-studio-link', studio.link.label);
@@ -491,7 +546,7 @@
 		const { title } = studio.publish;
 		const section = element('section', 'huf-deskai-publish');
 		const heading = element('h3', '', 'Publish page');
-		const target = element('p', 'huf-deskai-draft-target', `${studio.appName} · Revision ${context.modified}`);
+		const target = element('p', 'huf-deskai-draft-target', `${studio.appName} · ${revisionLabel(context.modified)}`);
 		const reviewNote = element('p', 'huf-deskai-review-note');
 		reviewNote.hidden = true;
 		const details = element('dl', 'huf-deskai-diff');
@@ -559,7 +614,7 @@
 				const fresh = currentContext();
 				if (fresh) {
 					context = fresh;
-					target.textContent = `${studio.appName} · Revision ${context.modified}`;
+					target.textContent = `${studio.appName} · ${revisionLabel(context.modified)}`;
 				}
 			}
 			if (!current()) return;
@@ -941,7 +996,7 @@
 		const heading = element('h3', '', spec.heading);
 		heading.id = `${id}-heading`;
 		const hint = element('p', 'huf-deskai-draft-target', spec.hint);
-		const target = element('p', 'huf-deskai-draft-target', `${context.doctype} ${context.docname} · Revision ${context.modified}`);
+		const target = element('p', 'huf-deskai-draft-target', `${context.doctype} ${context.docname} · ${revisionLabel(context.modified)}`);
 		const denied = element('div', 'huf-deskai-denied');
 		denied.setAttribute('role', 'alert');
 		denied.hidden = true;
@@ -1054,7 +1109,7 @@
 				const fresh = currentContext();
 				if (fresh) {
 					context = fresh;
-					target.textContent = `${context.doctype} ${context.docname} · Revision ${context.modified}`;
+					target.textContent = `${context.doctype} ${context.docname} · ${revisionLabel(context.modified)}`;
 				}
 			}
 			if (!current()) return;
@@ -1195,7 +1250,11 @@
 		muted: 'Muted',
 		interrupted: 'Interrupted',
 		disconnected: 'Disconnected',
+		mic_blocked: 'Microphone blocked',
+		error: 'Error',
 	};
+	// Glyphs for the states a person must tell apart at a glance; the others keep their CSS shapes.
+	const VOICE_GLYPH = { disconnected: 'wifi-off', mic_blocked: 'mic-off', error: 'alert-circle' };
 	const VOICE_SPOKEN = {
 		connecting: 'Connecting to voice.',
 		listening: 'Listening.',
@@ -1203,6 +1262,8 @@
 		muted: 'Muted. The microphone is not sending audio.',
 		interrupted: 'Interrupted.',
 		disconnected: 'Disconnected.',
+		mic_blocked: 'Microphone blocked.',
+		error: 'Voice could not start.',
 	};
 	const voice = {
 		live: false, mode: 'idle', server: null, muted: false, sessionId: null, conversationId: undefined,
@@ -1213,7 +1274,7 @@
 
 	function voiceDisplay() {
 		if (voice.mode === 'idle') return null;
-		if (voice.mode === 'disconnected' || voice.mode === 'connecting') return voice.mode;
+		if (['disconnected', 'connecting', 'mic_blocked', 'error'].includes(voice.mode)) return voice.mode;
 		if (voice.muted) return 'muted';
 		return voice.server || 'listening';
 	}
@@ -1443,9 +1504,9 @@
 			const mic = failure && (failure.name === 'NotAllowedError' || failure.name === 'NotFoundError');
 			if (voice.live || voice.starting) {
 				let note = 'Voice could not start. Check that live voice is set up for this assistant, then try again.';
-				if (mic) note = 'The microphone is blocked or missing. Allow it in the browser, then start voice again.';
+				if (mic) note = 'The microphone is blocked or missing. Allow it in the browser, then try again.';
 				if (failure?.message === 'engine') note = 'Live control needs the realtime voice engine, which this assistant does not use.';
-				voiceEnd('disconnected', note);
+				voiceEnd(mic ? 'mic_blocked' : 'error', note);
 			}
 		} finally {
 			voice.starting = false;
@@ -1488,6 +1549,7 @@
 		voice.context = context;
 		const section = element('section', 'huf-deskai-publish huf-deskai-voice');
 		section.setAttribute('aria-labelledby', 'huf-deskai-voice-heading');
+		const help = element('p', 'huf-deskai-voice-help', 'Talk instead of typing. Your browser will ask for microphone access.');
 		const heading = element('h3', '', `Voice · ${context.doctype ? `${context.doctype} · ${context.docname}` : 'Current Desk page'}`);
 		heading.id = 'huf-deskai-voice-heading';
 		const state = element('p', 'huf-deskai-voice-state');
@@ -1515,7 +1577,7 @@
 		proposal.append(proposalText, review);
 		const back = actionButton('Return to text');
 		back.className = 'huf-deskai-voice-back';
-		section.append(heading, note, log, proposal, back);
+		section.append(heading, help, note, log, proposal, back);
 		body.prepend(section);
 		// The status and the call controls live in a dock pinned to the bottom of the panel, between the
 		// scrolling body and the composer, so Mute, Interrupt and Stop stay reachable while a card is open.
@@ -1533,15 +1595,21 @@
 			render(announce) {
 				const shown = voiceDisplay();
 				const label = shown ? VOICE_LABEL[shown] : 'Voice is off';
-				state.textContent = label;
+				const glyph = shown && (VOICE_GLYPH[shown] || (shown === 'connecting' ? 'spinner' : null));
+				const mark = glyph === 'spinner' ? element('span', 'huf-deskai-spinner') : glyph ? icon(glyph) : null;
+				mark?.setAttribute('aria-hidden', 'true');
+				state.replaceChildren(...(mark ? [mark] : []), document.createTextNode(label));
 				state.dataset.state = shown || 'off';
+				if (glyph) state.dataset.glyph = glyph; else delete state.dataset.glyph;
+				help.hidden = voice.mode !== 'idle' || !!voice.transcript.length;
 				if (announce && shown && VOICE_SPOKEN[shown] !== spoken) {
 					spoken = VOICE_SPOKEN[shown];
 					announcer.textContent = spoken;
 				}
 				const active = voice.live && voice.mode === 'live';
 				start.hidden = voice.live;
-				start.textContent = voice.mode === 'disconnected' ? 'Start voice again' : 'Start voice';
+				start.textContent = voice.mode === 'mic_blocked' ? 'Try again'
+					: ['disconnected', 'error'].includes(voice.mode) ? 'Start voice again' : 'Start voice';
 				start.disabled = voice.starting;
 				mute.hidden = interrupt.hidden = !voice.live;
 				stop.hidden = !voice.live;
@@ -1549,6 +1617,7 @@
 				mute.textContent = voice.muted ? 'Unmute' : 'Mute';
 				mute.setAttribute('aria-pressed', String(voice.muted));
 				interrupt.disabled = !(active && voice.server === 'speaking');
+				interrupt.setAttribute('aria-disabled', String(interrupt.disabled));
 				note.textContent = voice.note;
 				note.hidden = !voice.note;
 				log.hidden = !voice.transcript.length;
@@ -1672,6 +1741,7 @@
 
 	function addEntry(node) {
 		chat.log.append(node);
+		if (chat.empty) chat.empty.hidden = true;
 		node.scrollIntoView?.({ block: 'nearest' });
 		return node;
 	}
@@ -1715,7 +1785,10 @@
 				if (outcome?.version !== 1 || !spec.confirmed(outcome)) throw new Error('Unexpected confirmation');
 				used = true;
 				apply.hidden = again.hidden = actions.hidden = true;
-				status.textContent = spec.success(outcome);
+				status.className = 'huf-deskai-note huf-deskai-note--success';
+				status.replaceChildren(icon('check-circle'), element('div', '', ''));
+				status.lastChild.append(element('strong', '', 'Applied'), element('span', '', spec.success(outcome)));
+				card.classList.add('is-applied');
 				const link = spec.link?.(outcome);
 				if (link?.href) {
 					const anchor = element('a', 'huf-deskai-studio-link', link.label);
@@ -1840,7 +1913,13 @@
 				if (chat.seen.has(row.name) || !row.tool_result) continue;
 				chat.seen.add(row.name);
 				const node = renderToolCall(row);
-				if (node) addEntry(node);
+				if (node) {
+					addEntry(node);
+					if (node.classList.contains('huf-deskai-inline-card')) {
+						chat.cardThisTurn = true;
+						document.querySelectorAll(`#${ROOT_ID} [data-deskai-context]`).forEach((area) => { area.hidden = true; });
+					}
+				}
 			}
 			const run = runs?.[0];
 			if (run && ['Success', 'Failed'].includes(run.status)) return run;
@@ -1882,7 +1961,11 @@
 		chat.history.push(prompt);
 		addEntry(element('p', 'huf-deskai-voice-turn you', prompt)).prepend(element('strong', '', 'You: '));
 		const token = (chat.token += 1);
+		// Cards from earlier turns cannot be acted on while a new turn runs.
+		const earlier = [...chat.log.querySelectorAll('.huf-deskai-inline-card, .huf-deskai-chip')];
+		earlier.forEach((card) => { card.classList.add('is-stale'); card.setAttribute('aria-hidden', 'true'); });
 		const waiting = addEntry(workingStatus());
+		chat.cardThisTurn = false;
 		try {
 			const context = chatContext();
 			// The conversation exists and carries the live Desk route, record and selection before the
@@ -1903,14 +1986,40 @@
 			stopWorking(waiting);
 			if (!run) addEntry(element('p', 'huf-deskai-publish-error', 'The assistant is taking too long. Try again.'));
 			else if (run.status === 'Failed') addEntry(element('p', 'huf-deskai-publish-error', 'The assistant could not finish this request.'));
+			else if (chat.cardThisTurn) addEntry(element('p', 'huf-deskai-voice-turn assistant', 'Proposal ready: review and apply below.')).prepend(element('strong', '', 'Assistant: '));
 			else if (run.response) addEntry(element('p', 'huf-deskai-voice-turn assistant', String(run.response).replace(/\*\*/g, ''))).prepend(element('strong', '', 'Assistant: '));
 		} catch (failure) {
 			stopWorking(waiting);
 			addEntry(element('p', 'huf-deskai-publish-error', failure.serverMessage || 'The message could not be sent.'));
 		} finally {
+			earlier.forEach((card) => { card.classList.remove('is-stale'); card.removeAttribute('aria-hidden'); });
 			chat.busy = false;
 			chat.view?.sync();
 		}
+	}
+
+	// First-run guidance: one line, then prompt chips that fill the composer without sending.
+	function emptyState(context, input) {
+		const kind = context.doctype === 'Studio Page' ? 'studio' : String(context.route || '').startsWith('List/') ? 'list' : 'form';
+		const noun = context.doctype || 'page';
+		const prompts = {
+			form: [`Summarize this ${noun}`, `Draft a change to this ${noun}`, 'What can I do here?'],
+			list: [`Show my recent ${noun} records`, `Filter ${noun} to open items`, 'Sort by newest'],
+			studio: ['Rewrite the page heading', 'Suggest a clearer intro', 'What would you improve on this page?'],
+		}[kind];
+		const wrap = element('div', 'huf-deskai-empty');
+		wrap.append(element('p', 'huf-deskai-intro', `Ask about this ${kind === 'studio' ? 'Studio page' : noun}, or have me draft a change. Nothing is saved until you press Apply.`));
+		const chips = element('div', 'huf-deskai-prompts');
+		chips.setAttribute('role', 'group');
+		chips.setAttribute('aria-label', 'Suggested prompts');
+		for (const text of prompts) {
+			const chip = actionButton(text);
+			chip.className = 'huf-deskai-prompt';
+			chip.addEventListener('click', () => { input.value = text; input.focus(); });
+			chips.append(chip);
+		}
+		wrap.append(chips);
+		return wrap;
 	}
 
 	function chatAttach(body, bootstrap) {
@@ -1928,6 +2037,9 @@
 		const send = element('button', 'huf-deskai-send', 'Send');
 		send.type = 'submit';
 		form.append(input, send);
+		chat.empty = emptyState(bootstrap.context, input);
+		chat.empty.hidden = !!chat.log.children.length;
+		body.prepend(chat.empty);
 		const submit = () => {
 			const text = input.value;
 			if (!text.trim() || chat.busy) return;
