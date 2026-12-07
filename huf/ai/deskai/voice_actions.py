@@ -155,7 +155,7 @@ def adopt_approval(session_id: str, approval_id: str) -> dict[str, Any]:
 	if record["ended"]:
 		# The call dropped while the card was preparing its review: revoke it (no raise, which would roll back).
 		frappe.db.sql(
-			f"update `tab{APPROVAL_DOCTYPE}` set status='Invalidated' where name=%s and status='Pending'",
+			f"update `tab{APPROVAL_DOCTYPE}` set status='Invalidated' where name=%s and status='Pending'",  # noqa: S608
 			approval_id,
 		)
 		return {"version": VERSION, "session_id": session_id, "approval_id": approval_id, "adopted": False}
@@ -165,7 +165,7 @@ def adopt_approval(session_id: str, approval_id: str) -> dict[str, Any]:
 	ended = (_read(session_id) or {"ended": True})["ended"]
 	if ended:
 		frappe.db.sql(
-			f"update `tab{APPROVAL_DOCTYPE}` set status='Invalidated' where name=%s and status='Pending'",
+			f"update `tab{APPROVAL_DOCTYPE}` set status='Invalidated' where name=%s and status='Pending'",  # noqa: S608
 			approval_id,
 		)
 	return {"version": VERSION, "session_id": session_id, "approval_id": approval_id, "adopted": not ended}
@@ -206,7 +206,7 @@ def relay_frame(session_id: str, raw: str) -> dict[str, list[str]]:
 			state = _state_for(event, record["state"])
 			if state:
 				out["to_browser"].append(json.dumps(_emit(record, session_id, state, commit=True)))
-	except Exception:
+	except Exception:  # noqa: BLE001 - the audio relay must survive any DeskAI failure
 		frappe.log_error(title="DeskAI voice relay frame")
 	return out
 
@@ -351,7 +351,7 @@ def _revoke(record: dict) -> None:
 	"""Consume every still-pending approval so no confirmation route can claim it."""
 	for approval_id in [*record["approvals"], *record.get("adopted", [])]:
 		frappe.db.sql(
-			f"update `tab{APPROVAL_DOCTYPE}` set status='Invalidated' where name=%s and status='Pending'",
+			f"update `tab{APPROVAL_DOCTYPE}` set status='Invalidated' where name=%s and status='Pending'",  # noqa: S608
 			approval_id,
 		)
 	record["approvals"] = []
@@ -371,7 +371,7 @@ def _end_engine_session(record: dict, session_id: str) -> None:
 		from huf.ai.voice.api import end_session
 
 		end_session(record["agent"], session_id)
-	except Exception:
+	except Exception:  # noqa: BLE001 - approvals are already revoked; engine stop is best effort
 		frappe.log_error(title="DeskAI voice engine stop")
 
 
@@ -447,7 +447,7 @@ def _register_action_kinds() -> None:
 	whitelisted routes; the standalone voice sidecar never does, so without this its registry holds
 	only the two Studio kinds and every spoken action is rejected as unknown.
 	"""
-	from huf.ai.deskai import page_action_api, report_action_api, webpage_action_api
+	from huf.ai.deskai import page_action_api, report_action_api, webpage_action_api  # noqa: F401
 
 
 def realtime_session_config(session_id: str) -> dict[str, Any]:
@@ -462,7 +462,7 @@ def realtime_session_config(session_id: str) -> dict[str, Any]:
 	tools: list[dict[str, Any]] = []
 	try:
 		allowed = _read_policy()["allowed_actions"]
-	except Exception:
+	except Exception:  # noqa: BLE001 - voice must still connect without tools
 		allowed = []
 	for kind in sorted(action_registry.kinds()):
 		spec = action_registry.get(kind)
