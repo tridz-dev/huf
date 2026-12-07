@@ -506,6 +506,12 @@ class AgentManager:
         from huf.ai.prompt_resolver import resolve_prompt
         instructions = resolve_prompt(self.agent_doc) or ""
 
+        from huf.ai.deskai.tools.speed import build_agent as _deskai_fast_agent
+
+        fast_agent = _deskai_fast_agent(self, instructions, memory_query, conversation_id)
+        if fast_agent is not None:
+            return fast_agent
+
         # Append skill instructions, optional skill preamble, and skill prompts
         # (System usage) to the system prompt.
         try:
@@ -2166,6 +2172,7 @@ def _execute_agent_run(
             Current user message:
             {prompt}
         """
+        base_prompt += getattr(agent, "huf_prompt_context", "") or ""
 
         # Inject knowledge context if available
         if knowledge_context and knowledge_context.get("skipped_sources"):
