@@ -69,6 +69,11 @@ def confirm_studio_publish(payload: Any = None) -> dict[str, Any]:
 			served = _verify_served(app, page, review, built=build == "built")
 		except ContractError as exc:
 			return _unverified(data["approval_id"], review, stored_revision, result, str(exc), page)
+		except Exception as exc:  # noqa: BLE001 - the page is already live; never surface a 500
+			frappe.log_error(title="DeskAI Studio publish verification crashed")
+			return _unverified(
+				data["approval_id"], review, stored_revision, result, f"verification failed: {exc}", page
+			)
 	except ContractError as exc:
 		frappe.throw(str(exc), frappe.ValidationError)
 
@@ -83,24 +88,34 @@ def confirm_studio_publish(payload: Any = None) -> dict[str, Any]:
 	}
 
 
+def _variants(result: Any) -> Any:
+	try:
+		return result["unresolved_variants"]
+	except Exception:  # noqa: BLE001 - reporting a live page must not depend on this field
+		return []
+
+
 def _unverified(
 	approval_id: str, review: dict[str, Any], stored_revision: str, result: Any, reason: str, page: Any
 ) -> dict[str, Any]:
 	"""Report a committed publish whose build or live check failed; the page may already be served."""
-	action_claims.mark_unverified(approval_id, "build_or_verify_failed")
-	frappe.db.commit()  # nosemgrep: huf-no-explicit-frappe-commit
+	try:
+		action_claims.mark_unverified(approval_id, "build_or_verify_failed")
+		frappe.db.commit()  # nosemgrep: huf-no-explicit-frappe-commit
+	except Exception:  # noqa: BLE001 - the page is live; the report below must still be returned
+		frappe.log_error(title="DeskAI Studio publish unverified marker failed")
 	return {
 		"version": VERSION,
 		**review,
 		"stored_revision": stored_revision,
 		"status": "published_unverified",
-		"live_visibility": "guests" if page.allow_guest else "signed_in_users",
+		"live_visibility": "guests" if getattr(page, "allow_guest", 0) else "signed_in_users",
 		"verification_error": reason,
 		"remediation": (
 			"The page is published in the database and may already be live. Open the route to check it, "
 			"then rebuild the app from Studio or unpublish the page if it is wrong."
 		),
-		"unresolved_variants": result["unresolved_variants"],
+		"unresolved_variants": _variants(result),
 	}
 
 
