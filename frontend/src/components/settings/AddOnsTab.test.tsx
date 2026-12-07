@@ -67,6 +67,7 @@ describe('AddOnsTab DeskAI allowed actions', () => {
     expect(group.textContent).toContain('only after its own on-screen confirmation');
     for (const label of [
       'Publish Studio page',
+      'Restore previous Studio revision',
       'Register Desk page',
       'Create Web Page from a template',
       'Save Report Builder report',

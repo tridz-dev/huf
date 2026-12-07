@@ -155,6 +155,7 @@ def boundary(monkeypatch):
 	monkeypatch.setattr(api.action_claims, "claim_approval", order.claim)
 	monkeypatch.setattr(api.action_claims, "recorded_outcome", lambda _id: nullcontext())
 	monkeypatch.setattr(api.action_claims, "mark_unverified", order.mark_unverified)
+	monkeypatch.setattr(api.action_claims, "save_restore_snapshot", order.save_snapshot)
 	monkeypatch.setattr(api, "_can_build_bundle", lambda: True)
 	order.get = Mock(side_effect=lambda url, **kwargs: served_page(DRAFT))
 	monkeypatch.setattr(api.requests, "get", order.get)
@@ -426,3 +427,48 @@ def test_proposal_rejects_standard_targets_and_empty_drafts(boundary):
 	boundary.page.is_standard = 1
 	with pytest.raises(frappe.ValidationError, match="database-backed"):
 		api.propose_studio_publish(request())
+
+
+def test_previous_published_blocks_are_kept_on_the_approval_before_promotion(boundary):
+	payload = propose_and_confirm(boundary)
+	boundary.page.published = 1
+	boundary.page.blocks = json.dumps(OLD)
+	boundary.order.save_snapshot.side_effect = lambda *_: calls.append("snapshot")
+	calls = []
+	boundary.order.db.commit.side_effect = lambda: calls.append("commit")
+
+	result = api.confirm_studio_publish(payload)
+
+	approval_id, stored = boundary.order.save_snapshot.call_args.args
+	snapshot = json.loads(stored)
+	assert approval_id == payload["approval_id"]
+	assert snapshot["previous_blocks"] == OLD
+	assert snapshot["previous_sha256"] == api._blocks_digest(OLD)
+	assert snapshot["published_sha256"] == api._blocks_digest(DRAFT)
+	assert snapshot["published_revision"] == PUBLISHED_REVISION
+	assert calls[:2] == ["snapshot", "commit"]
+	assert result["status"] == "published_verified"
+
+
+def test_unverified_publish_offers_restore_only_when_a_previous_revision_was_live(boundary):
+	boundary.app.build_app_bundle.side_effect = RuntimeError("vite failed")
+	payload = propose_and_confirm(boundary)
+	boundary.page.published = 1
+	boundary.page.blocks = json.dumps(OLD)
+
+	result = api.confirm_studio_publish(payload)
+
+	assert result["status"] == "published_unverified"
+	assert result["restore"] == {
+		"available": True,
+		"source_approval_id": payload["approval_id"],
+		"published_revision": PUBLISHED_REVISION,
+	}
+
+	boundary.page.published = 0
+	boundary.page.draft_blocks = json.dumps(DRAFT)
+	boundary.page.modified = REVISION
+	boundary.order.save_snapshot.reset_mock()
+	result = api.confirm_studio_publish(propose_and_confirm(boundary))
+	assert result["restore"]["available"] is False
+	boundary.order.save_snapshot.assert_not_called()

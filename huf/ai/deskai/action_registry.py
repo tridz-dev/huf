@@ -73,3 +73,4 @@ def _require_name(value: Any, name: str) -> None:
 # studio_*_api modules and are not imported here.
 register("studio_draft_text", None, "studio_draft_text", True)
 register("studio_publish_page", None, "studio_publish_page", True)
+register("studio_restore_page", None, "studio_restore_page", True)
