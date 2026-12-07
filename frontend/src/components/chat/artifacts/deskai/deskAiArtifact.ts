@@ -177,6 +177,28 @@ function target(value: unknown): DeskAiTarget {
   };
 }
 
+/**
+ * Decode a path repeatedly (up to a fixed depth) and return it with backslashes
+ * normalised to slashes. Null on any traversal, malformed escape, or if it never settles.
+ */
+function decodedPath(pathname: string): string | null {
+  let current = pathname;
+  for (let i = 0; i < 6; i += 1) {
+    const flat = current.replace(/\\/g, '/');
+    if (flat.split('/').some((seg) => seg === '..' || seg === '.')) return null;
+    if (flat.includes('..')) return null;
+    let next: string;
+    try {
+      next = decodeURIComponent(flat);
+    } catch {
+      return null;
+    }
+    if (next === flat) return flat;
+    current = next;
+  }
+  return null;
+}
+
 /** Accept only a same-origin Studio preview path; never an absolute foreign URL. */
 export function safePreviewUrl(raw: unknown, origin: string): string | null {
   if (typeof raw !== 'string' || raw.length > 500) return null;
@@ -187,7 +209,8 @@ export function safePreviewUrl(raw: unknown, origin: string): string | null {
     return null;
   }
   if (parsed.origin !== origin || parsed.username || parsed.password) return null;
-  if (parsed.pathname.includes('..') || !PREVIEW_PATH.test(parsed.pathname)) return null;
+  const path = decodedPath(parsed.pathname);
+  if (path === null || !PREVIEW_PATH.test(path)) return null;
   return `${parsed.pathname}${parsed.search}`;
 }
 
