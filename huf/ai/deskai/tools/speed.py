@@ -203,14 +203,18 @@ def _summarize(result: dict[str, Any]) -> str | None:
 	return "Proposal ready."
 
 
-def tool_final(items, count: int | None = None) -> str | None:
+def tool_final(items, count: int | None = None, call_ids=None) -> str | None:
 	"""Reply text when every tool call this round produced a proposal or navigation; else None.
 
-	``items`` is the run's tool items so far (call, output pairs); ``count`` is this round's calls.
+	``items`` is the run's tool items so far; ``call_ids`` are this round's tool call ids (calls and
+	outputs need not pair strictly). ``count`` is the legacy fallback: the last ``count`` outputs.
 	"""
-	if count:
-		items = items[-2 * count :]
 	outputs = [i.raw_item for i in items if getattr(i, "type", None) == "tool_call_output_item"]
+	if call_ids is not None:
+		wanted = {str(c) for c in call_ids}
+		outputs = [o for o in outputs if str(o.get("id")) in wanted]
+	elif count:
+		outputs = outputs[-count:]
 	if not outputs:
 		return None
 	lines = []
@@ -255,7 +259,8 @@ def plan_turn(tools: list, prompt: str, conversation_id: str) -> Turn:
 	except Exception:  # noqa: BLE001 - fast turn is an optimisation, never a failure source
 		plan, extra = FALLBACK, ""
 	if plan is FALLBACK:
-		return Turn(deskai, "", plan.name)
+		# Never fewer powers: the configured assistant keeps every tool it has, not only DeskAI's.
+		return Turn(list(tools), "", plan.name)
 	keep = set(plan.tools)
 	return Turn([t for t in deskai if t.name in keep], extra, plan.name)
 

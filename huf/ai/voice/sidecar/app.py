@@ -20,7 +20,8 @@ Run with::
 It binds 127.0.0.1 (override with ``REALTIME_SIDECAR_HOST``) and must be reached
 through the site's reverse proxy. Each connection must send an Origin whose host is
 the site, its ``host_name`` or one listed in ``REALTIME_SIDECAR_ALLOWED_ORIGINS``
-(comma separated), plus the single-use ``?token=`` issued by ``start_session``.
+(comma separated), plus the single-use token issued by ``start_session``, carried in
+``Sec-WebSocket-Protocol: huf-voice, <token>`` (or, for older clients, ``?token=``).
 
 ``FRAPPE_SITE`` is required - it names the Frappe site whose database, Redis
 cache and encryption key this sidecar uses. It must be the same site the
@@ -88,6 +89,7 @@ app = FastAPI(title="HUF Realtime Voice Sidecar")
 
 SESSION_CACHE_KEY_PREFIX = "huf:voice:realtime:session:"
 TOKEN_CACHE_KEY_PREFIX = "huf:voice:realtime:token:"  # noqa: S105
+SUBPROTOCOL = "huf-voice"
 
 OPENAI_REALTIME_URL = "wss://api.openai.com/v1/realtime"
 
@@ -130,15 +132,32 @@ def _origin_allowed(origin: str | None) -> bool:
 
 
 def _consume_token(token: str | None, session_id: str, session: dict) -> bool:
-	"""Spend the one-time connection token and require it to match this session and its user."""
+	"""Spend the one-time connection token and require it to match this session and its user.
+
+	Spending is atomic: the redis ``DEL`` return value decides the single winner, so two
+	connections racing with the same token cannot both pass.
+	"""
 	if not token or len(token) < 32:
 		return False
+	cache = frappe.cache()
 	key = f"{TOKEN_CACHE_KEY_PREFIX}{token}"
-	record = frappe.cache().get_value(key)
-	frappe.cache().delete_value(key)  # single use, whether or not it matches
+	record = cache.get_value(key)
 	if not isinstance(record, dict):
 		return False
+	if cache.delete(cache.make_key(key)) != 1:  # single use: only the connection that deleted it wins
+		return False
+	frappe.local.cache.pop(cache.make_key(key), None)
 	return record.get("session_id") == session_id and record.get("user") == session.get("user")
+
+
+def _connection_token(websocket) -> str | None:
+	"""Token from ``Sec-WebSocket-Protocol: huf-voice, <token>`` (kept out of URLs and access logs),
+	falling back to the legacy ``?token=`` query for clients that cannot send a subprotocol yet."""
+	offered = [p.strip() for p in websocket.headers.get("sec-websocket-protocol", "").split(",") if p.strip()]
+	if SUBPROTOCOL in offered:
+		rest = [p for p in offered if p != SUBPROTOCOL]
+		return rest[0] if rest else None
+	return websocket.query_params.get("token")
 
 
 def _load_session(session_id: str) -> dict | None:
@@ -266,7 +285,10 @@ async def realtime_bridge(websocket: WebSocket, session_id: str) -> None:
 	provider -> pump both directions until either side closes -> tear the
 	frappe context down.
 	"""
-	await websocket.accept()
+	offered = websocket.headers.get("sec-websocket-protocol", "")
+	await websocket.accept(
+		subprotocol=SUBPROTOCOL if SUBPROTOCOL in [p.strip() for p in offered.split(",")] else None
+	)
 
 	try:
 		site = _site()
@@ -295,7 +317,7 @@ async def realtime_bridge(websocket: WebSocket, session_id: str) -> None:
 		if not session:
 			await websocket.close(code=CLOSE_SESSION_NOT_FOUND, reason="Unknown or expired voice session")
 			return
-		if not _consume_token(websocket.query_params.get("token"), session_id, session):
+		if not _consume_token(_connection_token(websocket), session_id, session):
 			await websocket.close(code=CLOSE_UNAUTHORIZED, reason="Invalid or used voice connection token")
 			return
 
@@ -442,8 +464,18 @@ if __name__ == "__main__":
 	import uvicorn
 
 	# Loopback by default: expose it only through the site's reverse proxy.
-	uvicorn.run(
-		app,
-		host=os.environ.get("REALTIME_SIDECAR_HOST", "127.0.0.1"),
-		port=int(os.environ.get("REALTIME_SIDECAR_PORT", 8091)),
-	)
+	host = os.environ.get("REALTIME_SIDECAR_HOST", "127.0.0.1")
+	port = int(os.environ.get("REALTIME_SIDECAR_PORT", 8091))
+	if host in ("127.0.0.1", "localhost", "::1"):
+		print(
+			f"huf voice sidecar: binding loopback {host}:{port}; expose it only through the site's "
+			"reverse proxy (WebSocket upgrade for /voice/realtime/). Set REALTIME_SIDECAR_HOST to change.",
+			flush=True,
+		)
+	else:
+		print(
+			f"huf voice sidecar: WARNING binding non-loopback {host}:{port}; put it behind the proxy "
+			"and a firewall, never directly on the internet.",
+			flush=True,
+		)
+	uvicorn.run(app, host=host, port=port)

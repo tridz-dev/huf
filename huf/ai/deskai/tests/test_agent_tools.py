@@ -362,3 +362,63 @@ def test_attach_refuses_a_caller_without_the_system_manager_role(world):
 	with pytest.raises(frappe.PermissionError):
 		declarations.attach_to_agent("DeskAI Assistant")
 	agent.save.assert_not_called()
+
+
+def test_attach_trusts_a_caller_that_already_passed_the_settings_admin_check(world):
+	agent = Mock()
+	agent.get.side_effect = lambda key, default=None: [] if key == "agent_tool" else 2000
+	world.server.db = SimpleNamespace(
+		exists=lambda *a, **k: True, get_value=lambda dt, filters, field: f"ATF-{filters['tool_name']}"
+	)
+	world.server.get_doc = lambda *a, **k: agent
+	world.server.get_roles = lambda user=None: ["Desk User"]
+	assert declarations.attach_to_agent("DeskAI Assistant", authorized=True) == list(declarations.TOOL_NAMES)
+	agent.save.assert_called_once_with(ignore_permissions=True)
+
+
+def test_attach_allows_administrator_during_migrate(world):
+	agent = Mock()
+	agent.get.side_effect = lambda key, default=None: [] if key == "agent_tool" else 2000
+	world.server.db = SimpleNamespace(
+		exists=lambda *a, **k: True, get_value=lambda dt, filters, field: f"ATF-{filters['tool_name']}"
+	)
+	world.server.get_doc = lambda *a, **k: agent
+	world.server.session = SimpleNamespace(user="Administrator")
+	world.server.get_roles = lambda user=None: []
+	declarations.attach_to_agent("DeskAI Assistant")
+	agent.save.assert_called_once()
+
+
+def test_navigate_rejects_oversized_filter_values_and_foreign_operators(world, monkeypatch):
+	import frappe.model as model
+
+	meta = SimpleNamespace(issingle=0, istable=0, fields=[SimpleNamespace(fieldname="status", label="Status")])
+	world.server.has_permission = lambda *a, **k: True
+	world.server.get_meta = lambda _doctype: meta
+	world.server.db = SimpleNamespace(exists=lambda *a, **k: True, commit=Mock())
+	monkeypatch.setattr(model, "get_permitted_fields", lambda _d: ["status"], raising=False)
+	for filters in (
+		{"status": "x" * (session.MAX_FILTER_VALUE + 1)},
+		{"status": ["; drop table", "a"]},
+		{"status": {"$ne": "a"}},
+	):
+		assert read_tools.deskai_navigate(conversation_id=CONV, doctype="Bench Item", filters=filters)[
+			"status"
+		] == "error"
+
+
+def test_navigate_route_is_built_only_from_the_slug_and_encoded_values(world, monkeypatch):
+	import frappe.model as model
+
+	meta = SimpleNamespace(issingle=0, istable=0, fields=[SimpleNamespace(fieldname="status", label="Status")])
+	world.server.has_permission = lambda *a, **k: True
+	world.server.get_meta = lambda _doctype: meta
+	world.server.db = SimpleNamespace(exists=lambda *a, **k: True, commit=Mock())
+	monkeypatch.setattr(model, "get_permitted_fields", lambda _d: ["status"], raising=False)
+	result = read_tools.deskai_navigate(
+		conversation_id=CONV, doctype="Bench Item", filters={"status": "javascript:alert(1)&x=//evil"}
+	)
+	route = result["artifact"]["fields"]["route"]
+	assert route.startswith("/app/bench-item?status=") and "&x=" not in route and "//" not in route
+	form = read_tools.deskai_navigate(conversation_id=CONV, doctype="Bench Item", docname="../../x?y")
+	assert form["artifact"]["fields"]["route"] == "/app/bench-item/..%2F..%2Fx%3Fy"
