@@ -168,7 +168,11 @@
 			if (studio?.text !== undefined) mountStudioReview(body, bootstrap.context, studio);
 			if (studio?.publish) mountStudioPublish(body, bootstrap.context, studio);
 			cards.forEach((card) => mountActionCard(body, bootstrap.context, card));
-		} else panel.append(composer);
+		} else if (!bootstrap.settings.default_agent) panel.append(composer);
+		if (bootstrap.settings.default_agent) {
+			if (!studio && !cards.length) body.replaceChildren();
+			panel.append(chatAttach(body, bootstrap));
+		}
 		voiceAttach(body, bootstrap);
 		root.append(launcher, panel);
 		document.body.append(root);
@@ -201,7 +205,7 @@
 		if (force !== true && sameContext(context, requestedContext)) return;
 		const previous = document.getElementById(ROOT_ID);
 		const stayOpen = previous?.querySelector('[aria-expanded="true"]')
-			&& requestedContext?.route === context?.route;
+			&& (requestedContext?.route === context?.route || chat.conversationId);
 		const restoreFocus = previous?.contains(document.activeElement);
 		previous?.remove();
 		requestedContext = context;
@@ -1435,6 +1439,332 @@
 		}
 		view.render();
 	}
+
+	// ---- Text conversation: model tool results render inline in the transcript ------------
+	// The assistant's proposal tools return the review plus the exact confirm payload, so the
+	// inline card needs no propose round trip: one Apply posts that payload to its confirm endpoint.
+
+	const CHAT_RUN = 'huf.ai.chat_api.run_agent_sync_chat';
+	const CHAT_STAMP = 'huf.ai.deskai.tools.session.set_conversation_context';
+	const chat = {
+		conversationId: null, busy: false, log: null, seen: new Set(), history: [],
+		lastNavigation: null, token: 0,
+	};
+
+	function chatContext() {
+		let context = currentContext();
+		if (!context) {
+			// A form without a saved revision still has a route the assistant can read.
+			const boot = window.frappe?.boot;
+			const user = window.frappe?.session?.user;
+			const site = boot && (boot.site_name || boot.sitename || boot.site);
+			if (!user || !site) return null;
+			const route = (frappe.get_route?.() || []).map(String).join('/') || window.location.pathname;
+			context = { version: 1, context_id: contextId(), site: String(site), user: String(user), route,
+				doctype: null, docname: null, modified: null };
+		}
+		const text = String(window.getSelection?.()?.toString?.() || '').trim().slice(0, 2000);
+		if (text) context.selection = { kind: 'text', text };
+		return context;
+	}
+
+	function parseResult(raw) {
+		if (raw && typeof raw === 'object') return raw;
+		try { return JSON.parse(raw); } catch { return null; }
+	}
+
+	const KIND_HEADING = {
+		studio_draft_text: 'Change Studio text', studio_publish_page: 'Publish Studio page',
+		web_page_create: 'Create Web Page', report_builder_save: 'Save report',
+		desk_page_register: 'Register Desk page',
+	};
+	const KIND_CONFIRM = {
+		studio_draft_text: 'Apply text change', studio_publish_page: 'Publish page',
+		web_page_create: (review) => (review.published ? 'Create and publish Web Page' : 'Create unpublished Web Page'),
+		report_builder_save: 'Save report', desk_page_register: 'Register Desk page',
+	};
+	const INLINE = {
+		studio_draft_text: {
+			rows: (review, result) => [['Page', result.artifact?.fields?.target?.docname || ''], ['Before', review.before_text], ['After', review.after_text]],
+			confirmed: (r) => r.draft_only === true,
+			success: () => 'Draft saved. Nothing is published yet.',
+		},
+		studio_publish_page: {
+			rows: (review) => [['Publishes', review.page_name || review.title || 'the saved draft'],
+				['Reviewed revision', review.reviewed_revision]],
+			confirmed: (r) => r.status === 'published_verified',
+			success: (r) => `Published and verified live at ${r.served?.route || 'its route'}.`,
+			link: (r) => (r.served?.route ? { href: safeRoute(r.served.route), label: 'Open the live page' } : null),
+		},
+		web_page_create: {
+			rows: (review) => [['Title', review.title], ['Route', `/${review.route}`],
+				['Visible to', review.published ? 'Anyone who can open the website' : 'Nobody until it is published'],
+				...Object.entries(review.values || {}).map(([key, value]) => [key, String(value)])],
+			confirmed: (r) => ['created_published', 'created_unpublished'].includes(r.status),
+			success: (r) => (r.published ? `Web Page ${r.page_name} created and published.` : `Web Page ${r.page_name} created and left unpublished.`),
+			link: (r) => (r.published ? { href: safeRoute(`/${r.route}`), label: 'Open the Web Page' } : null),
+		},
+		report_builder_save: {
+			rows: (review) => [['Report', review.report_name], ['Source', review.ref_doctype],
+				['Columns', (review.fields || []).join(', ')], ['Rows per page', String(review.page_length)]],
+			confirmed: (r) => r.status === 'saved',
+			success: (r) => `Report ${r.report_name} saved.`,
+		},
+		desk_page_register: {
+			rows: (review) => [['Route', review.route], ['Module', review.module], ['Island', review.island],
+				['Visible to roles', (review.roles || []).join(', ')]],
+			confirmed: (r) => r.status === 'registered_verified',
+			success: (r) => `Desk page registered at ${r.route}.`,
+			link: (r) => ({ href: safeRoute(r.route), label: 'Open the Desk page' }),
+		},
+	};
+
+	function addEntry(node) {
+		chat.log.append(node);
+		node.scrollIntoView?.({ block: 'nearest' });
+		return node;
+	}
+
+	// One review card in the conversation. Apply posts the confirm payload the tool returned.
+	function inlineCard(result, prompt) {
+		const spec = INLINE[result.kind];
+		const confirmation = result.confirm;
+		if (!spec || !result.approval_id || !confirmation?.method || !confirmation.payload) return null;
+		const card = element('section', 'huf-deskai-publish huf-deskai-action huf-deskai-inline-card');
+		card.dataset.kind = result.kind;
+		const heading = element('h3', '', KIND_HEADING[result.kind] || 'Proposed change');
+		const details = element('dl', 'huf-deskai-diff');
+		for (const [label, value] of spec.rows(result.review || {}, result)) {
+			details.append(element('dt', '', label), element('dd', '', String(value ?? '')));
+		}
+		const note = element('p', 'huf-deskai-review-note');
+		note.hidden = true;
+		const apply = actionButton(typeof KIND_CONFIRM[result.kind] === 'function'
+			? KIND_CONFIRM[result.kind](result.review || {}) : KIND_CONFIRM[result.kind]);
+		apply.classList.add('huf-deskai-apply');
+		const again = actionButton('Review again');
+		again.hidden = true;
+		const error = element('p', 'huf-deskai-publish-error');
+		error.setAttribute('role', 'alert');
+		const status = element('p', 'huf-deskai-status', 'Nothing is changed until you press Apply.');
+		status.setAttribute('role', 'status');
+		const linkSlot = element('div');
+		const actions = element('div', 'huf-deskai-draft-actions huf-deskai-publish-actions');
+		actions.append(apply, again);
+		card.append(heading, details, note, actions, error, status, linkSlot);
+		let pending = false;
+		let used = false;
+		apply.addEventListener('click', async () => {
+			if (pending || used) return;
+			pending = apply.disabled = true;
+			error.textContent = '';
+			status.textContent = 'Applying…';
+			try {
+				const outcome = await call(confirmation.method, { payload: confirmation.payload });
+				if (outcome?.version !== 1 || !spec.confirmed(outcome)) throw new Error('Unexpected confirmation');
+				used = true;
+				apply.hidden = again.hidden = true;
+				status.textContent = spec.success(outcome);
+				const link = spec.link?.(outcome);
+				if (link?.href) {
+					const anchor = element('a', 'huf-deskai-studio-link', link.label);
+					anchor.href = link.href;
+					anchor.target = '_blank';
+					anchor.rel = 'noopener';
+					linkSlot.replaceChildren(anchor);
+				}
+				try { await window.cur_frm?.reload_doc?.(); } catch { /* the form reports its own state */ }
+			} catch (failure) {
+				// The reviewed details stay beside the error; the approval is single-use, so review again.
+				const stale = failure.exceptionType === 'TimestampMismatchError';
+				used = true;
+				apply.hidden = true;
+				again.hidden = false;
+				note.hidden = false;
+				note.textContent = 'Not applied. The review above is kept.';
+				error.textContent = stale
+					? 'This document changed after the review. Use Review again to check the latest revision.'
+					: failure.serverMessage || 'The change could not be applied. Use Review again to try once more.';
+				status.textContent = '';
+			} finally {
+				pending = false;
+				apply.disabled = false;
+			}
+		});
+		again.addEventListener('click', async () => {
+			if (chat.busy) return;
+			try { await window.cur_frm?.reload_doc?.(); } catch { /* current context is re-read on send */ }
+			again.disabled = true;
+			chatSend(prompt || 'Review the same change again against the latest version.');
+		});
+		return card;
+	}
+
+	function readChip(tool, result) {
+		const names = { deskai_get_context: 'Read the open record', deskai_list_web_templates: 'Read Web Templates' };
+		const details = element('details', 'huf-deskai-read');
+		const doc = result.record?.docname || result.record?.name || result.context?.docname;
+		details.append(element('summary', '', names[tool] + (doc ? `: ${doc}` : '')));
+		const summary = result.templates
+			? result.templates.map((t) => `${t.name || t.template}: ${(t.fields || []).map((f) => f.fieldname).join(', ')}`).join('\n')
+			: JSON.stringify(result.record || result.outline || {}, null, 1).slice(0, 1200);
+		details.append(element('pre', 'huf-deskai-read-body', summary));
+		return details;
+	}
+
+	// ---- navigate: route, filters and sort, with a visible chip and undo ------------------
+	function applyNavigation(fields) {
+		const form = fields.view === 'form';
+		const previous = { route: [...(frappe.get_route?.() || [])], sort: null };
+		const settings = frappe.model?.user_settings;
+		if (!form && fields.sort && settings) {
+			// Desk keeps list sort in user settings, so write it first, then route.
+			previous.sort = { doctype: fields.doctype, value: { ...(settings[fields.doctype]?.List || {}) } };
+			settings.save?.(fields.doctype, 'List', { sort_by: fields.sort.field, sort_order: fields.sort.order });
+		}
+		if (form) frappe.set_route('Form', fields.doctype, fields.docname);
+		else {
+			frappe.route_options = { ...(fields.route_options || {}) };
+			frappe.set_route('List', fields.doctype, 'List');
+		}
+		return previous;
+	}
+
+	function undoNavigation(previous) {
+		if (previous.sort) {
+			const { doctype, value } = previous.sort;
+			frappe.model?.user_settings?.save?.(doctype, 'List', {
+				sort_by: value.sort_by ?? null, sort_order: value.sort_order ?? null,
+			});
+		}
+		frappe.route_options = null;
+		if (previous.route.length) frappe.set_route(...previous.route);
+	}
+
+	function navigationChip(fields) {
+		const label = fields.view === 'form' ? `${fields.doctype} ${fields.docname}`
+			: `${fields.doctype} list${Object.keys(fields.route_options || {}).length
+				? ` filtered by ${Object.entries(fields.route_options).map(([k, v]) => `${k} ${Array.isArray(v) ? v.join(' ') : '= ' + v}`).join(', ')}` : ''}${fields.sort
+				? `, sorted by ${fields.sort.field} ${fields.sort.order}` : ''}`;
+		const chip = element('div', 'huf-deskai-chip');
+		chip.setAttribute('role', 'status');
+		const text = element('span', '', `Opened ${label}`);
+		const undo = actionButton('Undo');
+		undo.classList.add('huf-deskai-undo');
+		chip.append(text, undo);
+		const previous = applyNavigation(fields);
+		undo.addEventListener('click', () => {
+			undoNavigation(previous);
+			text.textContent = `Reverted: ${label} closed`;
+			undo.hidden = true;
+		});
+		return chip;
+	}
+
+	function renderToolCall(row) {
+		const result = parseResult(row.tool_result);
+		if (!result) return null;
+		if (result.status === 'error') return element('p', 'huf-deskai-publish-error', result.error || 'The assistant could not do that.');
+		if (result.status === 'proposed') return inlineCard(result, chat.history[chat.history.length - 1]);
+		if (result.status === 'navigate' && result.artifact?.kind === 'navigate') return navigationChip(result.artifact.fields);
+		if (row.tool === 'deskai_get_context' || row.tool === 'deskai_list_web_templates') return readChip(row.tool, result);
+		return null;
+	}
+
+	async function chatPoll(runId, token) {
+		for (let tick = 0; tick < 600 && token === chat.token; tick += 1) {
+			const [calls, runs] = await Promise.all([
+				call('frappe.client.get_list', {
+					doctype: 'Agent Tool Call', fields: ['name', 'tool', 'tool_result', 'status', 'creation'],
+					filters: { agent_run: runId }, order_by: 'creation asc', limit_page_length: 50,
+				}),
+				call('frappe.client.get_list', {
+					doctype: 'Agent Run', fields: ['name', 'status', 'response', 'error_message'],
+					filters: { name: runId }, limit_page_length: 1,
+				}),
+			]);
+			for (const row of calls || []) {
+				if (chat.seen.has(row.name) || !row.tool_result) continue;
+				chat.seen.add(row.name);
+				const node = renderToolCall(row);
+				if (node) addEntry(node);
+			}
+			const run = runs?.[0];
+			if (run && ['Success', 'Failed'].includes(run.status)) return run;
+			await new Promise((resolve) => setTimeout(resolve, chat.pollMs ?? 700));
+		}
+		return null;
+	}
+
+	async function chatSend(prompt) {
+		const settings = chat.settings;
+		if (chat.busy || !prompt.trim() || !settings?.default_agent) return;
+		chat.busy = true;
+		chat.view?.sync();
+		chat.history.push(prompt);
+		addEntry(element('p', 'huf-deskai-voice-turn you', prompt)).prepend(element('strong', '', 'You: '));
+		const token = (chat.token += 1);
+		const waiting = addEntry(element('p', 'huf-deskai-status', 'Working…'));
+		try {
+			const context = chatContext();
+			// The conversation exists and carries the live Desk route, record and selection before the
+			// run starts, so the model's first tool call can already read them (no stamp-after-enqueue race).
+			if (!chat.conversationId) {
+				const created = await call('frappe.client.insert', { doc: {
+					doctype: 'Agent Conversation', title: 'Desk assistant', agent: settings.default_agent,
+					session_id: `deskai:${window.frappe?.session?.user}`, channel: 'deskai', is_active: 1,
+				} });
+				chat.conversationId = created.name;
+			}
+			if (context) await call(CHAT_STAMP, { conversation_id: chat.conversationId, context });
+			const queued = await call(CHAT_RUN, {
+				agent_name: settings.default_agent, prompt, channel_id: 'deskai',
+				conversation_id: chat.conversationId, now: false,
+			});
+			const run = await chatPoll(queued.agent_run_id, token);
+			waiting.remove();
+			if (!run) addEntry(element('p', 'huf-deskai-publish-error', 'The assistant is taking too long. Try again.'));
+			else if (run.status === 'Failed') addEntry(element('p', 'huf-deskai-publish-error', 'The assistant could not finish this request.'));
+			else if (run.response) addEntry(element('p', 'huf-deskai-voice-turn assistant', String(run.response).replace(/\*\*/g, ''))).prepend(element('strong', '', 'Assistant: '));
+		} catch (failure) {
+			waiting.remove();
+			addEntry(element('p', 'huf-deskai-publish-error', failure.serverMessage || 'The message could not be sent.'));
+		} finally {
+			chat.busy = false;
+			chat.view?.sync();
+		}
+	}
+
+	function chatAttach(body, bootstrap) {
+		chat.settings = bootstrap.settings;
+		if (!chat.log) {
+			chat.log = element('div', 'huf-deskai-chat-log');
+			chat.log.setAttribute('role', 'log');
+			chat.log.setAttribute('aria-live', 'polite');
+		}
+		body.prepend(chat.log);
+		const form = element('form', 'huf-deskai-composer');
+		const input = element('textarea', '', '');
+		input.setAttribute('aria-label', 'Message the Huf assistant');
+		input.placeholder = 'Ask the assistant';
+		const send = element('button', 'huf-deskai-send', 'Send');
+		send.type = 'submit';
+		form.append(input, send);
+		const submit = () => {
+			const text = input.value;
+			if (!text.trim() || chat.busy) return;
+			input.value = '';
+			chatSend(text);
+		};
+		form.addEventListener('submit', (event) => { event.preventDefault(); submit(); });
+		input.addEventListener('keydown', (event) => {
+			if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submit(); }
+		});
+		chat.view = { sync: () => { send.disabled = chat.busy; } };
+		chat.view.sync();
+		return form;
+	}
+
 
 	function actionButton(text) {
 		const button = element('button', '', text);
