@@ -159,7 +159,7 @@ def adopt_approval(session_id: str, approval_id: str) -> dict[str, Any]:
 			approval_id,
 		)
 		return {"version": VERSION, "session_id": session_id, "approval_id": approval_id, "adopted": False}
-	adopted = frappe.cache().get_value(ADOPTED_KEY + session_id) or []
+	adopted = _cache_get(ADOPTED_KEY + session_id) or []
 	frappe.cache().set_value(ADOPTED_KEY + session_id, [*adopted, approval_id], expires_in_sec=SESSION_TTL)
 	# The relay may have ended the call between the check above and the write; re-check so it is not missed.
 	ended = (_read(session_id) or {"ended": True})["ended"]
@@ -498,11 +498,23 @@ def _require_id(session_id: Any) -> None:
 		raise ContractError("session_id must be a non-empty string")
 
 
+def _cache_get(key: str) -> Any:
+	"""Read a cache key bypassing ``frappe.local.cache``.
+
+	``get_value`` memoises every read (even a miss) in the per-context local cache. The sidecar keeps one
+	frappe context for the whole call, so without this it would never see what the web workers write
+	(the reported screen context, adopted approvals).
+	"""
+	cache = frappe.cache()
+	frappe.local.cache.pop(cache.make_key(key), None)
+	return cache.get_value(key)
+
+
 def _read(session_id: str) -> dict[str, Any] | None:
-	record = frappe.cache().get_value(SESSION_KEY + session_id)
+	record = _cache_get(SESSION_KEY + session_id)
 	if record is not None:
-		record["context"] = frappe.cache().get_value(CONTEXT_KEY + session_id)
-		record["adopted"] = frappe.cache().get_value(ADOPTED_KEY + session_id) or []
+		record["context"] = _cache_get(CONTEXT_KEY + session_id)
+		record["adopted"] = _cache_get(ADOPTED_KEY + session_id) or []
 	return record
 
 

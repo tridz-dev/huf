@@ -59,7 +59,7 @@ proxy.on('upgrade', (req, socket, head) => {
     const pending = [];
     upstream.on('open', () => pending.splice(0).forEach(([d, b]) => upstream.send(d, { binary: b })));
     browser.on('message', (data, isBinary) => {
-      if (isBinary) { entry.inBytes += data.length; entry.inChunks = (entry.inChunks || 0) + 1; } else entry.in.push({ t: Date.now() - entry.t0, text: data.toString() });
+      if (isBinary) { entry.inBytes += data.length; entry.inChunks = (entry.inChunks || 0) + 1; entry.firstChunk ||= Date.now(); entry.lastChunk = Date.now(); } else entry.in.push({ t: Date.now() - entry.t0, text: data.toString() });
       if (upstream.readyState === 1) upstream.send(data, { binary: isBinary }); else pending.push([data, isBinary]);
     });
     upstream.on('message', (data, isBinary) => {
@@ -175,8 +175,7 @@ const scenarios = {
       check(`${T} (info) agent audio frames in this turn (the model may call the tool without speaking)`, true, `bytes=${ws.outBytes}`);
       check(`${T} mic audio reached the engine`, ws.inBytes > 20000, `bytes=${ws.inBytes}`);
       // 24 kHz: browser capture should be ~48000 bytes per second of open mic
-      const secs = (Date.now() - ws.t0) / 1000;
-      const bps = ws.inBytes / Math.max(secs, 1);
+      const bps = ws.inBytes / Math.max((ws.lastChunk - ws.firstChunk) / 1000, 1);
       check(`${T} capture rate is 24 kHz PCM16 (~48000 B/s, not 32000)`, bps > 40000 && bps < 56000, `bytesPerSec=${bps.toFixed(0)} chunks=${ws.inChunks}`);
       const proposals = events(ws).filter((e) => e.type === 'huf.deskai.proposal');
       check(`${T} spoken request produced a huf.deskai.proposal`, proposals.length >= 1, proposals.length ? JSON.stringify(proposals[0].action) : `types=${[...new Set(types(ws))].join(',')} agent=${agentSaid(ws)}`);
