@@ -453,11 +453,14 @@
 	}
 
 	// Publishing is its own review and approval; applying a draft never reaches it.
-	function mountStudioPublish(body, context, studio) {
+	function mountStudioPublish(body, initialContext, studio) {
+		let context = initialContext;
 		const { title } = studio.publish;
 		const section = element('section', 'huf-deskai-publish');
 		const heading = element('h3', '', 'Publish page');
 		const target = element('p', 'huf-deskai-draft-target', `${studio.appName} · Revision ${context.modified}`);
+		const reviewNote = element('p', 'huf-deskai-review-note');
+		reviewNote.hidden = true;
 		const details = element('dl', 'huf-deskai-diff');
 		details.hidden = true;
 		const review = actionButton(`Review publish of ${title}`);
@@ -469,21 +472,27 @@
 		const status = element('p', 'huf-deskai-status', 'Publishing makes the saved draft live for its viewers.');
 		status.setAttribute('role', 'status');
 		actions.append(review, confirm, cancel, error);
-		section.append(heading, target, details, actions, status);
+		section.append(heading, target, reviewNote, details, actions, status);
 		body.append(section);
 
 		let proposal;
 		let pending = false;
+		let kept = false;
+		let stale = false;
 		function sync() {
 			review.hidden = !!proposal;
+			review.textContent = kept ? 'Review again' : `Review publish of ${title}`;
 			confirm.hidden = cancel.hidden = !proposal;
-			details.hidden = !proposal;
+			details.hidden = !proposal && !kept;
+			reviewNote.hidden = !kept;
+			status.hidden = !status.textContent;
 			review.disabled = confirm.disabled = cancel.disabled = pending;
 			error.hidden = !error.textContent;
 		}
 		function current() {
 			if (body.isConnected && sameContext(context, currentContext()) && !window.cur_frm.is_dirty()) return true;
 			error.textContent = 'This page changed. Save form edits and reload the Studio Page, then review again.';
+			status.textContent = '';
 			proposal = undefined;
 			sync();
 			return false;
@@ -511,7 +520,16 @@
 			};
 		}
 		review.addEventListener('click', async () => {
-			if (pending || !current()) return;
+			if (pending) return;
+			if (stale) {
+				try { await window.cur_frm.reload_doc?.(); } catch { /* current() below reports a changed form */ }
+				const fresh = currentContext();
+				if (fresh) {
+					context = fresh;
+					target.textContent = `${studio.appName} · Revision ${context.modified}`;
+				}
+			}
+			if (!current()) return;
 			const payload = payloadFor();
 			pending = true;
 			error.textContent = '';
@@ -522,6 +540,7 @@
 				if (!current()) return;
 				if (result?.version !== 1 || !result.approval_id || result.page_name !== context.docname
 					|| result.reviewed_revision !== context.modified) throw new Error('Unexpected publish proposal');
+				kept = stale = false;
 				proposal = { ...payload, approval_id: result.approval_id };
 				describe(result);
 				status.textContent = 'Check the destination, then publish.';
@@ -529,6 +548,7 @@
 				error.textContent = failure.exceptionType === 'TimestampMismatchError'
 					? 'This review is out of date. Reload the Studio Page to try again.'
 					: failure.serverMessage || 'The publish could not be reviewed. Check your access and try again.';
+				status.textContent = '';
 			} finally {
 				pending = false;
 				sync();
@@ -538,6 +558,7 @@
 		cancel.addEventListener('click', () => {
 			if (pending) return;
 			proposal = undefined;
+			kept = stale = false;
 			error.textContent = '';
 			status.textContent = 'Publishing makes the saved draft live for its viewers.';
 			sync();
@@ -557,12 +578,20 @@
 				}
 				status.textContent = `${title} is published and verified live at ${result.served.route}.`;
 				proposal = undefined;
+				kept = false;
 				confirm.hidden = true;
 			} catch (failure) {
+				stale = failure.exceptionType === 'TimestampMismatchError';
+				kept = true;
 				proposal = undefined;
-				status.textContent = 'Publishing was not confirmed as live.';
-				error.textContent = failure.serverMessage
-					|| 'The publish could not be confirmed. Reload the Studio Page to check its current state.';
+				reviewNote.textContent = stale
+					? `Not published. Reviewed at revision ${context.modified}, which is no longer current.`
+					: `Not published. Reviewed at revision ${context.modified}.`;
+				status.textContent = '';
+				error.textContent = stale
+					? 'This page changed after your review. Use Review again to check the latest revision.'
+					: failure.serverMessage
+						|| 'The publish could not be confirmed. Reload the Studio Page to check its current state.';
 			} finally {
 				pending = false;
 				sync();
@@ -769,7 +798,7 @@
 
 	function failureText(failure, spec) {
 		if (failure.exceptionType === 'TimestampMismatchError') {
-			return 'This review is out of date. Reload the form, then review again.';
+			return 'This document changed after your review. Use Review again to check the latest revision.';
 		}
 		if (failure.exceptionType === 'PermissionError') {
 			return failure.serverMessage || 'You are not permitted to do this.';
@@ -777,7 +806,8 @@
 		return failure.serverMessage || `${spec.heading} could not be completed. Check the values and try again.`;
 	}
 
-	function mountActionCard(body, context, spec) {
+	function mountActionCard(body, initialContext, spec) {
+		let context = initialContext;
 		const id = `huf-deskai-${spec.kind}`;
 		const section = element('section', 'huf-deskai-publish huf-deskai-action');
 		section.setAttribute('aria-labelledby', `${id}-heading`);
@@ -808,6 +838,8 @@
 			inputs.set(field.name, input);
 			form.append(wrap);
 		}
+		const reviewNote = element('p', 'huf-deskai-review-note');
+		reviewNote.hidden = true;
 		const details = element('dl', 'huf-deskai-diff');
 		details.hidden = true;
 		const previewSlot = element('div');
@@ -821,7 +853,7 @@
 		const actions = element('div', 'huf-deskai-draft-actions huf-deskai-publish-actions');
 		actions.append(review, confirm, cancel, error);
 		const linkSlot = element('div');
-		section.append(heading, hint, target, denied, form, details, previewSlot, actions, status, linkSlot);
+		section.append(heading, hint, target, denied, form, reviewNote, details, previewSlot, actions, status, linkSlot);
 		body.append(section);
 
 		let proposal;
@@ -831,14 +863,19 @@
 		let pending = false;
 		let blocked = false;
 		let done = false;
+		let kept = false; // reviewed details stay visible after a failed confirm
+		let stale = false;
 		const read = () => Object.fromEntries([...inputs].map(([name, input]) => [name, input.type === 'checkbox' ? input.checked : input.value]));
 
 		function sync() {
 			review.hidden = !!proposal || done;
+			review.textContent = kept ? 'Review again' : spec.reviewLabel;
 			confirm.hidden = cancel.hidden = !proposal;
-			details.hidden = !proposal;
-			previewSlot.hidden = !proposal;
-			form.hidden = !!proposal || done;
+			details.hidden = !proposal && !kept;
+			previewSlot.hidden = !proposal && !kept;
+			reviewNote.hidden = !kept;
+			form.hidden = !!proposal || done || kept;
+			status.hidden = !status.textContent;
 			review.disabled = pending || blocked;
 			confirm.disabled = cancel.disabled = pending;
 			for (const input of inputs.values()) input.disabled = pending || blocked;
@@ -847,6 +884,7 @@
 		function current() {
 			if (body.isConnected && sameContext(context, currentContext()) && !window.cur_frm.is_dirty()) return true;
 			error.textContent = 'This form changed. Save any edits and reload it, then review again.';
+			status.textContent = '';
 			proposal = undefined;
 			sync();
 			return false;
@@ -881,7 +919,16 @@
 		}).catch(() => {});
 
 		review.addEventListener('click', async () => {
-			if (pending || blocked || !current()) return;
+			if (pending || blocked) return;
+			if (stale) {
+				try { await window.cur_frm.reload_doc?.(); } catch { /* current() below reports a changed form */ }
+				const fresh = currentContext();
+				if (fresh) {
+					context = fresh;
+					target.textContent = `${context.doctype} ${context.docname} · Revision ${context.modified}`;
+				}
+			}
+			if (!current()) return;
 			const origin = pendingVoice;
 			pendingVoice = false;
 			const { args, payload } = build();
@@ -901,6 +948,7 @@
 					throw new Error('Unexpected proposal');
 				}
 				voiceOrigin = origin;
+				kept = stale = false;
 				proposal = { ...payload, approval_id: result.approval_id };
 				proposedResult = result;
 				details.replaceChildren(...spec.describe(result).flatMap(([label, value]) => [
@@ -911,7 +959,7 @@
 				status.textContent = 'Check the details above, then confirm.';
 			} catch (failure) {
 				error.textContent = failureText(failure, spec);
-				status.textContent = 'The review could not be prepared.';
+				status.textContent = '';
 			} finally {
 				pending = false;
 				sync();
@@ -921,7 +969,7 @@
 		cancel.addEventListener('click', () => {
 			if (pending) return;
 			proposal = proposedResult = undefined;
-			voiceOrigin = false;
+			voiceOrigin = kept = stale = false;
 			error.textContent = '';
 			status.textContent = 'Nothing is changed until you confirm the review.';
 			sync();
@@ -950,8 +998,14 @@
 					linkSlot.replaceChildren(anchor);
 				}
 			} catch (failure) {
+				// Keep the reviewed target, revision and details beside the one error message.
+				stale = failure.exceptionType === 'TimestampMismatchError';
+				kept = true;
 				proposal = proposedResult = undefined;
-				status.textContent = 'The change was not confirmed. Review it again before retrying.';
+				reviewNote.textContent = stale
+					? `Not applied. Reviewed at revision ${context.modified}, which is no longer current.`
+					: `Not applied. Reviewed at revision ${context.modified}.`;
+				status.textContent = '';
 				error.textContent = failureText(failure, spec);
 			} finally {
 				pending = false;
@@ -962,7 +1016,7 @@
 		function invalidate(message) {
 			if (!(voiceOrigin || pendingVoice) || done) return false;
 			proposal = proposedResult = undefined;
-			voiceOrigin = pendingVoice = false;
+			voiceOrigin = pendingVoice = kept = stale = false;
 			error.textContent = message;
 			status.textContent = 'This voice proposal is no longer valid. Nothing was changed.';
 			sync();
@@ -972,6 +1026,7 @@
 			const values = spec.prefill?.(args);
 			if (!values || pending || blocked || done) return false;
 			proposal = proposedResult = undefined;
+			kept = stale = false;
 			for (const [name, input] of inputs) {
 				if (!(name in values)) continue;
 				if (input.type === 'checkbox') input.checked = !!values[name];

@@ -27,6 +27,9 @@ export const DESKAI_KIND_LABEL: Record<DeskAiKind, string> = {
   error: 'Error',
 };
 
+/** Badge for a denied state: the person lacks access, which is not a fault. */
+export const DESKAI_DENIED_LABEL = 'No access';
+
 export interface DeskAiTarget {
   doctype: string;
   docname: string;

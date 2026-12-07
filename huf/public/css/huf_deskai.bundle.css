@@ -102,6 +102,9 @@
 #huf-deskai-root .huf-deskai-input:focus-visible { outline: 3px solid var(--deskai-signal); outline-offset: 2px; }
 .huf-deskai-denied { border: 1px solid var(--deskai-danger); color: var(--deskai-danger); margin: 0 0 12px; padding: 10px 12px; }
 .huf-deskai-denied[hidden] { display: none; }
+.huf-deskai-review-note { border-left: 3px solid var(--deskai-danger); color: var(--deskai-ink); font-size: 13px; margin: 0 0 10px; overflow-wrap: anywhere; padding: 6px 10px; }
+.huf-deskai-review-note[hidden], .huf-deskai-status[hidden] { display: none; }
+.huf-deskai-denied { overflow-wrap: anywhere; }
 .huf-deskai-denied p { margin: 4px 0 0; }
 .huf-deskai-preview { border: 1px solid var(--deskai-line); margin: 0 0 14px; overflow-x: auto; }
 .huf-deskai-preview-table { border-collapse: collapse; font-size: 12px; min-width: 100%; }
@@ -139,4 +142,6 @@
 @media (max-width: 600px) {
 	.huf-deskai-voice-controls { background: var(--deskai-paper); border-top: 1px solid var(--deskai-line); bottom: -18px; margin: 0 -18px 12px; padding: 10px 18px; position: sticky; z-index: 2; }
 	.huf-deskai-voice-controls button { min-height: 52px; }
+	/* keep the last lines of a card clear of the sticky voice bar */
+	.huf-deskai-action { padding-bottom: 84px; scroll-margin-bottom: 84px; }
 }

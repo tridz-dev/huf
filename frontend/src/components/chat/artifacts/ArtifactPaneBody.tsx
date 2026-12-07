@@ -14,7 +14,13 @@ import { isDocumentType } from '@/components/chat/ArtifactsPanel';
 import { getArtifact, type ArtifactDoc } from '@/services/artifactApi';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import type { ArtifactType, ParsedArtifact } from '@/types/artifact.types';
-import { DESKAI_KIND_LABEL, looksLikeDeskAiArtifact, parseDeskAiArtifact } from './deskai/deskAiArtifact';
+import {
+  DENIED_CODES,
+  DESKAI_DENIED_LABEL,
+  DESKAI_KIND_LABEL,
+  looksLikeDeskAiArtifact,
+  parseDeskAiArtifact,
+} from './deskai/deskAiArtifact';
 import { DeskAiArtifactView, DeskAiNotice } from './deskai/DeskAiArtifactView';
 
 const DENIED_MESSAGE = /permission|not permitted|forbidden|not allowed/i;
@@ -59,10 +65,14 @@ function RendererBody({ name, onKind }: { name: string; onKind?: (label: string 
   useEffect(() => {
     if (!onKind) return;
     if (error) {
-      onKind(DESKAI_KIND_LABEL.error);
+      onKind(DENIED_MESSAGE.test(error) ? DESKAI_DENIED_LABEL : DESKAI_KIND_LABEL.error);
       return;
     }
     const parsed = doc && doc.artifact_type === 'text' ? parseDeskAiArtifact(doc.content) : null;
+    if (parsed?.ok && parsed.artifact.kind === 'error' && DENIED_CODES.has(parsed.artifact.code)) {
+      onKind(DESKAI_DENIED_LABEL);
+      return;
+    }
     onKind(parsed ? (parsed.ok ? DESKAI_KIND_LABEL[parsed.artifact.kind] : DESKAI_KIND_LABEL.error) : null);
   }, [doc, error, onKind]);
 
