@@ -1702,14 +1702,20 @@
 		const waiting = addEntry(element('p', 'huf-deskai-status', 'Working…'));
 		try {
 			const context = chatContext();
-			// After the first turn the live Desk route, record and selection are stamped before the run starts.
-			if (chat.conversationId && context) await call(CHAT_STAMP, { conversation_id: chat.conversationId, context });
-			const queued = await call(CHAT_RUN, chat.conversationId
-				? { agent_name: settings.default_agent, prompt, channel_id: 'deskai', conversation_id: chat.conversationId, now: false }
-				: { agent_name: settings.default_agent, prompt, channel_id: 'deskai', create_new: true, now: false });
-			const first = !chat.conversationId;
-			chat.conversationId = queued.conversation_id || chat.conversationId;
-			if (first && context) await call(CHAT_STAMP, { conversation_id: chat.conversationId, context });
+			// The conversation exists and carries the live Desk route, record and selection before the
+			// run starts, so the model's first tool call can already read them (no stamp-after-enqueue race).
+			if (!chat.conversationId) {
+				const created = await call('frappe.client.insert', { doc: {
+					doctype: 'Agent Conversation', title: 'Desk assistant', agent: settings.default_agent,
+					session_id: `deskai:${window.frappe?.session?.user}`, channel: 'deskai', is_active: 1,
+				} });
+				chat.conversationId = created.name;
+			}
+			if (context) await call(CHAT_STAMP, { conversation_id: chat.conversationId, context });
+			const queued = await call(CHAT_RUN, {
+				agent_name: settings.default_agent, prompt, channel_id: 'deskai',
+				conversation_id: chat.conversationId, now: false,
+			});
 			const run = await chatPoll(queued.agent_run_id, token);
 			waiting.remove();
 			if (!run) addEntry(element('p', 'huf-deskai-publish-error', 'The assistant is taking too long. Try again.'));
