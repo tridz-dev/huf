@@ -26,6 +26,7 @@ const ACTION_OPTIONS = [
   { value: 'record_read', label: 'Read records' },
   { value: 'list_read', label: 'Read lists' },
   { value: 'report_read', label: 'Read reports' },
+  { value: 'studio_draft_text', label: 'Edit Studio draft text' },
 ];
 const NO_ASSISTANT = '__deskai_no_agent__';
 const POSITIONS = ['Bottom Right', 'Bottom Left', 'Right Middle', 'Top Right'];
