@@ -28,6 +28,7 @@ from huf.ai.deskai.contracts import (
 	VERSION,
 	VOICE_STATES,
 	ContractError,
+	user_message,
 	validate_action,
 	validate_context,
 	validate_voice_event,
@@ -220,7 +221,7 @@ def _relay_call(record: dict, session_id: str, event: dict, out: dict[str, list[
 		message = {"status": "pending_on_screen_confirmation", "changed": False}
 		out["to_browser"].append(json.dumps({"type": PROPOSAL_FRAME, **proposal}))
 	except (ContractError, frappe.PermissionError) as exc:
-		message = {"status": "rejected", "changed": False, "reason": str(exc)}
+		message = {"status": "rejected", "changed": False, "reason": user_message(exc)}
 	# Intended: sidecar context without a request; the proposal row must be durable before the
 	# provider is told it is pending, or an on-screen confirm could reference a rolled-back approval.
 	frappe.db.commit()  # nosemgrep: huf-no-explicit-frappe-commit
