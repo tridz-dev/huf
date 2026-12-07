@@ -15,6 +15,7 @@ from huf.ai.deskai.tools.session import (
 	ToolError,
 	_proposal,
 	_tool,
+	resolve_field,
 )
 
 
@@ -144,19 +145,24 @@ def deskai_propose_report(
 
 	if not isinstance(report_name, str) or not report_name.strip():
 		raise ToolError("report_name is required")
+	if not isinstance(ref_doctype, str) or not frappe.db.exists("DocType", ref_doctype):
+		raise ToolError("ref_doctype must be an existing DocType")
 	existing = frappe.db.get_value("Report", report_name, "modified")
 	revision = str(existing) if existing else api.NEW_REVISION
 	rules = []
 	if filters not in (None, {}):
 		if not isinstance(filters, Mapping):
 			raise ToolError("filters must be an object: {field: value} or {field: [operator, value]}")
-		for field, spec in filters.items():
+		for raw_field, spec in filters.items():
+			field = resolve_field(ref_doctype, raw_field)
 			op, value = (
 				("=", spec)
 				if not isinstance(spec, list)
 				else (spec[0] if spec else None, spec[1] if len(spec) == 2 else None)
 			)
 			rules.append([field, op, value])
+	if isinstance(fields, list) and isinstance(ref_doctype, str) and frappe.db.exists("DocType", ref_doctype):
+		fields = [resolve_field(ref_doctype, f) for f in fields]
 	args = {
 		"report_name": report_name,
 		"ref_doctype": ref_doctype,
@@ -165,6 +171,8 @@ def deskai_propose_report(
 		"page_length": page_length,
 	}
 	if order_by:
+		if isinstance(order_by, Mapping) and isinstance(order_by.get("field"), str):
+			order_by = {**order_by, "field": resolve_field(ref_doctype, order_by["field"])}
 		args["order_by"] = order_by
 	return _proposal(
 		kind=api.ACTION_KIND,
