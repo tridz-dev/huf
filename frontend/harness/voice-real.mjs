@@ -113,10 +113,12 @@ async function open(wav, name) {
   const api = async (method, params = {}) => (await (await context.request.get(`${base}/api/method/${method}`, { params })).json()).message;
   const list = async (doctype, filters, fields = ['name']) => (await (await context.request.get(`${base}/api/resource/${encodeURIComponent(doctype)}`,
     { params: { filters: JSON.stringify(filters), fields: JSON.stringify(fields), limit_page_length: 50 } })).json()).data || [];
+  const t0 = new Date(Date.now() - 2000).toISOString().replace('T', ' ').slice(0, 19);
+  const approvals = (kind = 'web_page_create') => list('Huf DeskAI Action Approval', [['action_kind', '=', kind], ['creation', '>', t0]], ['name', 'status', 'idempotency_key']);
   const shot = (label) => tab.screenshot({ path: path.join(out, `voice-real-${name}-${label}.png`) });
   const stateText = () => tab.locator('.huf-deskai-voice-state').first().innerText().catch(() => '');
   const stateIs = (label, timeout = 30000) => tab.waitForFunction((want) => document.querySelector('.huf-deskai-voice-state')?.textContent === want, label, { timeout });
-  return { browser, context, tab, errors, api, list, shot, stateText, stateIs };
+  return { browser, context, tab, errors, api, list, approvals, shot, stateText, stateIs };
 }
 
 // The full Frappe v16 Desk shell reload-loops in this headless rts setup (asset cache check), so the page chrome is a
@@ -181,7 +183,7 @@ const scenarios = {
       await h.tab.getByRole('button', { name: /Create (unpublished )?Web Page|Create and publish Web Page/ }).waitFor({ timeout: 20000 }).catch(() => {});
       await sleep(1000);
       await h.shot('proposal');
-      const approvals = await h.list('Huf DeskAI Action Approval', [['action_kind', '=', 'web_page_create']], ['name', 'status', 'idempotency_key']);
+      const approvals = await h.approvals();
       const voiceApprovals = approvals.filter((a) => String(a.idempotency_key).startsWith('voice:'));
       check(`${T} voice approval issued and Pending (nothing applied)`, voiceApprovals.length >= 1 && voiceApprovals.every((a) => a.status === 'Pending'), JSON.stringify(voiceApprovals.map((a) => a.status)));
       check(`${T} no Web Page created from speech alone`, (await h.list('Web Page', [['route', '=', 'hello']])).length === pagesBefore);
@@ -195,7 +197,7 @@ const scenarios = {
       await sleep(1500);
       await h.shot('disconnected');
       check(`${T} disconnected is announced`, (await h.stateText()) === 'Disconnected');
-      const after = await h.list('Huf DeskAI Action Approval', [['action_kind', '=', 'web_page_create']], ['name', 'status', 'idempotency_key']);
+      const after = await h.approvals();
       check(`${T} mid-proposal disconnect invalidated every approval (voice-issued and card-issued) server-side`,
         after.length >= 2 && after.every((a) => a.status === 'Invalidated'), JSON.stringify(after.map((a) => [String(a.idempotency_key).slice(0, 6), a.status])));
       const cardAfter = await h.tab.locator('.huf-deskai-action').first().innerText().catch(() => '');
@@ -235,7 +237,7 @@ const scenarios = {
       await h.shot('confirmed');
       const pages = await h.list('Web Page', [['route', '=', 'hello']], ['name', 'title', 'published']);
       check(`${T} explicit click created exactly one Web Page`, pages.length === 1, JSON.stringify(pages));
-      const approvals = await h.list('Huf DeskAI Action Approval', [['action_kind', '=', 'web_page_create']], ['name', 'status', 'idempotency_key']);
+      const approvals = await h.approvals();
       check(`${T} approval statuses after confirm`, true, JSON.stringify(approvals.map((a) => [String(a.idempotency_key).slice(0, 6), a.status])));
       await h.tab.getByRole('button', { name: 'Stop voice' }).click().catch(() => {});
     } catch (error) { check(`${T} scenario completed`, false, String(error).slice(0, 300)); await h.shot('error').catch(() => {}); }
