@@ -11,7 +11,13 @@ from typing import Any
 import frappe
 
 from huf.ai.deskai import action_claims, studio_draft
-from huf.ai.deskai.contracts import VERSION, ContractError, validate_action, validate_context
+from huf.ai.deskai.contracts import (
+	VERSION,
+	ContractError,
+	user_message,
+	validate_action,
+	validate_context,
+)
 from huf.ai.deskai.settings_api import SETTINGS_DOCTYPE, _settings_payload
 
 ACTION_KIND = "studio_draft_text"
@@ -31,7 +37,7 @@ def propose_studio_draft(payload: Any = None) -> dict[str, Any]:
 		before_text = studio_draft.preview_section_text(edit)
 		approval_id = action_claims.issue_approval(action, policy_generation=generation)
 	except ContractError as exc:
-		frappe.throw(str(exc), frappe.ValidationError)
+		frappe.throw(user_message(exc), frappe.ValidationError)
 	return {
 		"version": VERSION,
 		"approval_id": approval_id,
@@ -51,7 +57,7 @@ def confirm_studio_draft(payload: Any = None) -> dict[str, Any]:
 		with action_claims.recorded_outcome(data["approval_id"]):
 			return studio_draft.update_section_text(edit)
 	except ContractError as exc:
-		frappe.throw(str(exc), frappe.ValidationError)
+		frappe.throw(user_message(exc), frappe.ValidationError)
 
 
 def _require_confirmation_request() -> None:

@@ -313,6 +313,7 @@ def test_navigate_builds_typed_route_without_writes(world, monkeypatch):
 		"field": "amount",
 		"order": "asc",
 	}
+	assert result["summary"] == "Bench Item list filtered by status = Open, sorted by amount asc"
 	world.server.db.commit.assert_not_called()
 	hidden = read_tools.deskai_navigate(conversation_id=CONV, doctype="Bench Item", filters={"secret": "x"})
 	assert hidden["status"] == "error"

@@ -274,4 +274,26 @@ def _navigation(conversation_id: str, context: dict[str, Any], fields: dict[str,
 			"fields": fields,
 		}
 	)
-	return {"version": VERSION, "status": "navigate", "applied": False, "artifact": artifact}
+	return {
+		"version": VERSION,
+		"status": "navigate",
+		"applied": False,
+		"summary": navigation_summary(fields),
+		"artifact": artifact,
+	}
+
+
+def navigation_summary(fields: dict[str, Any]) -> str:
+	"""One accurate sentence for a navigation, carrying the filters and sort the route alone omits."""
+	if fields.get("view") == "form":
+		return f"{fields['doctype']} {fields['docname']}"
+	text = f"{fields['doctype']} list"
+	options = fields.get("route_options") or {}
+	if options:
+		text += " filtered by " + ", ".join(
+			f"{key} {' '.join(map(str, value)) if isinstance(value, list) else f'= {value}'}"
+			for key, value in options.items()
+		)
+	if fields.get("sort"):
+		text += f", sorted by {fields['sort']['field']} {fields['sort']['order']}"
+	return text

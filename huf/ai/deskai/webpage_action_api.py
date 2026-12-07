@@ -19,7 +19,13 @@ from typing import Any
 import frappe
 
 from huf.ai.deskai import action_claims, action_registry
-from huf.ai.deskai.contracts import VERSION, ContractError, validate_action, validate_context
+from huf.ai.deskai.contracts import (
+	VERSION,
+	ContractError,
+	user_message,
+	validate_action,
+	validate_context,
+)
 from huf.ai.deskai.settings_api import SETTINGS_DOCTYPE, _settings_payload
 
 ACTION_KIND = "web_page_create"
@@ -53,7 +59,7 @@ def propose_web_page_create(payload: Any = None) -> dict[str, Any]:
 		_, review = _review(action, for_update=False)
 		approval_id = action_claims.issue_approval(_bind_review(action, review), policy_generation=generation)
 	except ContractError as exc:
-		frappe.throw(str(exc), frappe.ValidationError)
+		frappe.throw(user_message(exc), frappe.ValidationError)
 	return {"version": VERSION, "approval_id": approval_id, **review}
 
 
@@ -71,7 +77,7 @@ def confirm_web_page_create(payload: Any = None) -> dict[str, Any]:
 		with action_claims.recorded_outcome(data["approval_id"]):
 			page = _create_page(review)
 	except ContractError as exc:
-		frappe.throw(str(exc), frappe.ValidationError)
+		frappe.throw(user_message(exc), frappe.ValidationError)
 	return {
 		"version": VERSION,
 		**review,
