@@ -187,7 +187,8 @@ describe('DeskAI live voice panel', () => {
     sockets[0].receive(frame(1, 'listening'));
     expect(stateText()).toBe('Listening');
     expect(announced()).toBe('Listening.');
-    expect(sockets[0].sent.some((m) => typeof m === 'string' && m.includes('input_audio_transcription'))).toBe(true);
+    // The sidecar configures the GA session (transcription, formats, tools); the page sends no session.update.
+    expect(sockets[0].sent.some((m) => typeof m === 'string' && m.includes('session.update'))).toBe(false);
   });
 
   it('follows speaking, ignores stale sequence numbers, and interrupts', async () => {

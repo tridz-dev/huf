@@ -1136,10 +1136,10 @@
 			voice.server = event.state;
 			voice.view?.render(true);
 		} else if (event.type === 'huf.deskai.proposal') voiceProposal(event);
-		else if (event.type === 'response.audio_transcript.delta' && event.delta) {
+		else if ((event.type === 'response.audio_transcript.delta' || event.type === 'response.output_audio_transcript.delta') && event.delta) {
 			voice.streamId = voice.streamId || `agent-${Date.now()}`;
 			voiceTurn(voice.streamId, 'agent', event.delta, true);
-		} else if (event.type === 'response.audio_transcript.done') {
+		} else if (event.type === 'response.audio_transcript.done' || event.type === 'response.output_audio_transcript.done') {
 			voiceTurn(voice.streamId || event.item_id || `agent-${Date.now()}`, 'agent', event.transcript || '', false);
 			voice.streamId = null;
 		} else if (event.type === 'conversation.item.input_audio_transcription.completed' && event.transcript) {
@@ -1232,7 +1232,6 @@
 			};
 			if (!(await voiceSetContext())) throw new Error('context');
 			await voice.audio.start((pcm) => { if (ws.readyState === 1 && !voice.muted) ws.send(pcm); });
-			ws.send(JSON.stringify({ type: 'session.update', session: { input_audio_transcription: { model: 'whisper-1' } } }));
 			if (voice.live && voice.mode === 'connecting') voice.mode = 'live';
 			voice.view?.render(true);
 		} catch (failure) {
