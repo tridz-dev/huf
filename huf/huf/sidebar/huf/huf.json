@@ -1,0 +1,228 @@
+{
+ "app": "huf",
+ "creation": "2026-12-07 06:25:43.083252",
+ "docstatus": 0,
+ "doctype": "Sidebar",
+ "header_icon": "bot",
+ "items": [
+  {
+   "child": 0,
+   "icon": "house",
+   "indent": 0,
+   "label": "Home",
+   "link_to": "Huf",
+   "link_type": "Workspace",
+   "type": "Link"
+  },
+  {
+   "collapsible": 1,
+   "icon": "sparkles",
+   "indent": 1,
+   "keep_closed": 0,
+   "label": "AI",
+   "type": "Section Break"
+  },
+  {
+   "child": 1,
+   "filters": "{\"status\": \"Pending\"}",
+   "icon": "shield-check",
+   "indent": 0,
+   "label": "Approvals",
+   "link_to": "Huf DeskAI Action Approval",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "child": 1,
+   "icon": "settings",
+   "indent": 0,
+   "label": "Settings",
+   "link_to": "Huf DeskAI Settings",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "collapsible": 1,
+   "icon": "rocket",
+   "indent": 1,
+   "keep_closed": 0,
+   "label": "Get Started",
+   "type": "Section Break"
+  },
+  {
+   "child": 1,
+   "indent": 0,
+   "label": "AI Provider",
+   "link_to": "AI Provider",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "child": 1,
+   "indent": 0,
+   "label": "AI Model",
+   "link_to": "AI Model",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "child": 1,
+   "indent": 0,
+   "label": "Agent",
+   "link_to": "Agent",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "child": 1,
+   "indent": 0,
+   "label": "Agent Tool Function",
+   "link_to": "Agent Tool Function",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "child": 1,
+   "indent": 0,
+   "label": "Agent Trigger",
+   "link_to": "Agent Trigger",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "collapsible": 1,
+   "icon": "scroll-text",
+   "indent": 1,
+   "keep_closed": 0,
+   "label": "Observability & Logs",
+   "type": "Section Break"
+  },
+  {
+   "child": 1,
+   "indent": 0,
+   "label": "Agent Run",
+   "link_to": "Agent Run",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "child": 1,
+   "indent": 0,
+   "label": "Agent Conversation",
+   "link_to": "Agent Conversation",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "child": 1,
+   "indent": 0,
+   "label": "Agent Message",
+   "link_to": "Agent Message",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "child": 1,
+   "indent": 0,
+   "label": "Agent Tool Call",
+   "link_to": "Agent Tool Call",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "collapsible": 1,
+   "icon": "chart-column",
+   "indent": 1,
+   "keep_closed": 0,
+   "label": "Agent Insights",
+   "type": "Section Break"
+  },
+  {
+   "child": 1,
+   "indent": 0,
+   "label": "Agent Run Feedback",
+   "link_to": "Agent Run Feedback",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "child": 1,
+   "indent": 0,
+   "label": "AI Model Efficiency Analysis",
+   "link_to": "AI Model Efficiency Analysis",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "collapsible": 1,
+   "icon": "git-branch",
+   "indent": 1,
+   "keep_closed": 0,
+   "label": "Decision Runtime",
+   "type": "Section Break"
+  },
+  {
+   "child": 1,
+   "indent": 0,
+   "label": "Decision Policy",
+   "link_to": "Decision Policy",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "child": 1,
+   "indent": 0,
+   "label": "Decision Policy Version",
+   "link_to": "Decision Policy Version",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "child": 1,
+   "indent": 0,
+   "label": "Decision Model",
+   "link_to": "Decision Model",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "child": 1,
+   "indent": 0,
+   "label": "Decision Deployment",
+   "link_to": "Decision Deployment",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "child": 1,
+   "indent": 0,
+   "label": "Decision Model Family",
+   "link_to": "Decision Model Family",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "child": 1,
+   "indent": 0,
+   "label": "Decision Model Class",
+   "link_to": "Decision Model Class",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "child": 1,
+   "indent": 0,
+   "label": "Decision Call",
+   "link_to": "Decision Call",
+   "link_type": "DocType",
+   "type": "Link"
+  }
+ ],
+ "modified": "2026-12-07 06:26:02.445251",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "Huf",
+ "owner": "Administrator",
+ "standard": 1,
+ "title": "Huf"
+}

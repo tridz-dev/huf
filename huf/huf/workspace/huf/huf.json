@@ -1,6 +1,6 @@
 {
  "charts": [],
- "content": "[{\"id\":\"OsSj2RjLVu\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\">Huf</span>\",\"col\":12}},{\"id\":\"WBFIAvEfIX\",\"type\":\"card\",\"data\":{\"card_name\":\"Get Started\",\"col\":3}},{\"id\":\"bQg_Z1kSdV\",\"type\":\"custom_block\",\"data\":{\"custom_block_name\":\"Huf\",\"col\":2}},{\"id\":\"hxcJFCOMcV\",\"type\":\"card\",\"data\":{\"card_name\":\"Interaction\",\"col\":3}},{\"id\":\"RqxcQixz9w\",\"type\":\"card\",\"data\":{\"card_name\":\"Observability & Logs\",\"col\":3}},{\"id\":\"O8D0p7DZyY\",\"type\":\"card\",\"data\":{\"card_name\":\"Agent Insights\",\"col\":4}},{\"id\":\"99nEOtsfc8\",\"type\":\"card\",\"data\":{\"card_name\":\"Decision Runtime\",\"col\":3}},{\"id\":\"ZAUsZPDRrx\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"zh-OV2O1d5\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Total Agent Runs\",\"col\":4}},{\"id\":\"CYiCJMdU9j\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Success Rate\",\"col\":4}},{\"id\":\"mKxGF_NPDz\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Total Cost\",\"col\":4}},{\"id\":\"9T5qPu72tF\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Average Runtime(Minutes)\",\"col\":4}}]",
+ "content": "[{\"id\":\"OsSj2RjLVu\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\">Huf</span>\",\"col\":12}},{\"id\":\"dfd39928ec\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>AI assistant</b></span>\",\"col\":12}},{\"id\":\"3541699c2a\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"DeskAI Pending Approvals\",\"col\":4}},{\"id\":\"e1a4387397\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Settings\",\"col\":4}},{\"id\":\"2f4224e956\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Approvals\",\"col\":4}},{\"id\":\"740e63a072\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Conversations\",\"col\":4}},{\"id\":\"WBFIAvEfIX\",\"type\":\"card\",\"data\":{\"card_name\":\"Get Started\",\"col\":3}},{\"id\":\"bQg_Z1kSdV\",\"type\":\"custom_block\",\"data\":{\"custom_block_name\":\"Huf\",\"col\":2}},{\"id\":\"hxcJFCOMcV\",\"type\":\"card\",\"data\":{\"card_name\":\"Interaction\",\"col\":3}},{\"id\":\"RqxcQixz9w\",\"type\":\"card\",\"data\":{\"card_name\":\"Observability & Logs\",\"col\":3}},{\"id\":\"O8D0p7DZyY\",\"type\":\"card\",\"data\":{\"card_name\":\"Agent Insights\",\"col\":4}},{\"id\":\"99nEOtsfc8\",\"type\":\"card\",\"data\":{\"card_name\":\"Decision Runtime\",\"col\":3}},{\"id\":\"ZAUsZPDRrx\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"zh-OV2O1d5\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Total Agent Runs\",\"col\":4}},{\"id\":\"CYiCJMdU9j\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Success Rate\",\"col\":4}},{\"id\":\"mKxGF_NPDz\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Total Cost\",\"col\":4}},{\"id\":\"9T5qPu72tF\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Average Runtime(Minutes)\",\"col\":4}}]",
  "creation": "2025-11-04 17:24:07.034098",
  "custom_blocks": [
   {
@@ -12,7 +12,7 @@
  "doctype": "Workspace",
  "for_user": "",
  "hide_custom": 0,
- "icon": "header",
+ "icon": "bot",
  "idx": 0,
  "indicator_color": "",
  "is_hidden": 0,
@@ -244,7 +244,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-09-23 13:26:23.711",
+ "modified": "2026-12-07 12:41:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Huf",
@@ -260,6 +260,10 @@
   {
    "label": "Total Cost",
    "number_card_name": "Total Cost"
+  },
+  {
+   "label": "Pending approvals",
+   "number_card_name": "DeskAI Pending Approvals"
   }
  ],
  "owner": "Administrator",
@@ -268,7 +272,26 @@
  "quick_lists": [],
  "roles": [],
  "sequence_id": 33.0,
- "shortcuts": [],
+ "shortcuts": [
+  {
+   "doc_view": "",
+   "label": "Settings",
+   "link_to": "Huf DeskAI Settings",
+   "type": "DocType"
+  },
+  {
+   "doc_view": "List",
+   "label": "Approvals",
+   "link_to": "Huf DeskAI Action Approval",
+   "type": "DocType"
+  },
+  {
+   "doc_view": "List",
+   "label": "Conversations",
+   "link_to": "Agent Conversation",
+   "type": "DocType"
+  }
+ ],
  "title": "Huf",
  "type": "Workspace"
 }

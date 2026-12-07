@@ -1,0 +1,19 @@
+{
+ "app": "huf",
+ "creation": "2026-12-07 06:26:02.527349",
+ "docstatus": 0,
+ "doctype": "Dock",
+ "items": [
+  {
+   "icon": "bot",
+   "link_to": "Huf",
+   "link_type": "Sidebar",
+   "title": "Huf"
+  }
+ ],
+ "modified": "2026-12-07 06:26:02.528966",
+ "modified_by": "Administrator",
+ "name": "huf",
+ "owner": "Administrator",
+ "standard": 1
+}
