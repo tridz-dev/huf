@@ -60,7 +60,7 @@ def test_extra_origins_can_be_configured(cache, monkeypatch):
 
 
 def mint(cache, user="a@example.test"):
-	cache.data["t" * 43] = {"session_id": "sid", "user": user}
+	cache.data[token_key("t" * 43)] = {"session_id": "sid", "user": user}
 	return "t" * 43
 
 
