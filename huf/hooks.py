@@ -44,7 +44,6 @@ add_to_apps_screen = [
 # Includes in <head>
 # ------------------
 
-# include js, css files in header of desk.html
 app_include_css = "/assets/huf/css/huf_deskai.bundle.css"
 app_include_js = "/assets/huf/js/huf_deskai.bundle.js"
 boot_session = "huf.ai.deskai.runtime_api.add_boot_info"
