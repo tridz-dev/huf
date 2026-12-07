@@ -92,7 +92,7 @@ def test_save_serializes_write_updates_generation_and_preserves_migration_metada
 	settings.legacy_snapshot = '{"enabled":"0"}'
 	settings.legacy_snapshot_taken = 1
 	payload = {**_payload(), "enabled": True, "allowed_actions": ["record_read"]}
-	frappe_db = settings_api.frappe.db
+	frappe_db = SimpleNamespace(get_value=Mock())
 	with (
 		patch.multiple(
 			settings_api.frappe,
@@ -100,14 +100,14 @@ def test_save_serializes_write_updates_generation_and_preserves_migration_metada
 			get_roles=Mock(return_value=["System Manager"]),
 			has_permission=Mock(return_value=True),
 			get_doc=Mock(return_value=settings),
+			db=frappe_db,
 		),
-		patch.object(frappe_db, "get_value") as lock,
 	):
 		result = settings_api._save_settings(
 			{"version": 1, "expected_revision": settings_api._revision(settings), "settings": payload}
 		)
 
-	lock.assert_called_once_with("DocType", "Huf DeskAI Settings", "name", for_update=True)
+	frappe_db.get_value.assert_called_once_with("DocType", "Huf DeskAI Settings", "name", for_update=True)
 	assert settings.enabled == 1
 	assert json.loads(settings.allowed_actions) == ["record_read"]
 	assert settings.policy_generation == 1
@@ -130,9 +130,8 @@ def test_save_cannot_enable_before_cutover_suppression_is_verified():
 			has_permission=Mock(return_value=True),
 			get_doc=Mock(return_value=settings),
 			throw=throw,
+			db=SimpleNamespace(get_value=Mock(), exists=Mock(return_value=True)),
 		),
-		patch.object(settings_api.frappe.db, "get_value"),
-		patch.object(settings_api.frappe.db, "exists", return_value=True),
 	):
 		with pytest.raises(RuntimeError, match="gated"):
 			settings_api._save_settings(

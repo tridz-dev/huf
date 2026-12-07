@@ -42,7 +42,9 @@ def _authorized_runtime():
 	stack.enter_context(patch.object(runtime_api.frappe, "session", SimpleNamespace(user="u@example.test")))
 	stack.enter_context(patch.object(runtime_api.frappe, "local", SimpleNamespace(site="deskai.test")))
 	stack.enter_context(patch.object(runtime_api.frappe, "get_single", return_value=_settings()))
-	stack.enter_context(patch.object(runtime_api.frappe.db, "exists", return_value=False))
+	stack.enter_context(
+		patch.object(runtime_api.frappe, "db", SimpleNamespace(exists=Mock(return_value=False)))
+	)
 	return stack, stack.enter_context(patch.object(runtime_api, "_authorize_agent"))
 
 
@@ -71,7 +73,7 @@ def test_ambiguous_legacy_cutover_fails_closed():
 	settings.cutover_status = "Cutover Required"
 	with (
 		patch.object(runtime_api.frappe, "get_single", return_value=settings),
-		patch.object(runtime_api.frappe.db, "exists", return_value=False),
+		patch.object(runtime_api.frappe, "db", SimpleNamespace(exists=Mock(return_value=False))),
 		patch.object(runtime_api.frappe, "throw", side_effect=RuntimeError("blocked")),
 	):
 		with pytest.raises(RuntimeError, match="blocked"):
