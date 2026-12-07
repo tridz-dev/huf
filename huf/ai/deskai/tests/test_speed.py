@@ -83,6 +83,19 @@ def test_tool_final_for_navigation():
 	assert speed.tool_final(_round("deskai_navigate", payload), 1) == "Opening /app/x?status=Open."
 
 
+def test_tool_final_for_navigation_prefers_the_accurate_summary():
+	payload = json.dumps(
+		{
+			"status": "navigate",
+			"summary": "Bench Item list filtered by status = Open, sorted by modified desc",
+			"artifact": {"fields": {"route": "/app/bench-item?status=Open"}},
+		}
+	)
+	assert speed.tool_final(_round("deskai_navigate", payload), 1) == (
+		"Opened Bench Item list filtered by status = Open, sorted by modified desc."
+	)
+
+
 @pytest.mark.parametrize(
 	"items",
 	[
