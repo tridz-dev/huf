@@ -54,9 +54,20 @@
 		if (!response.ok || data.exc || data.exc_type) {
 			const error = new Error('DeskAI request failed');
 			error.exceptionType = data.exc_type;
+			error.serverMessage = serverMessage(data);
 			throw error;
 		}
 		return data.message;
+	}
+
+	function serverMessage(data) {
+		try {
+			const [first] = JSON.parse(data._server_messages || '[]');
+			const text = String(JSON.parse(first).message || '').replace(/<[^>]*>/g, '').trim();
+			return text.slice(0, 300);
+		} catch {
+			return '';
+		}
 	}
 
 	function sameContext(first, second) {
@@ -123,7 +134,8 @@
 		panel.append(header, context, body);
 		if (studio) {
 			body.replaceChildren();
-			mountStudioReview(body, bootstrap.context, studio);
+			if (studio.text !== undefined) mountStudioReview(body, bootstrap.context, studio);
+			if (studio.publish) mountStudioPublish(body, bootstrap.context, studio);
 		} else panel.append(composer);
 		root.append(launcher, panel);
 		document.body.append(root);
@@ -145,7 +157,9 @@
 	}
 
 	const STUDIO_API = 'huf.ai.deskai.studio_action_api';
+	const STUDIO_API_PUBLISH = 'huf.ai.deskai.studio_publish_api';
 	const STUDIO_ACTION = 'studio_draft_text';
+	const PUBLISH_ACTION = 'studio_publish_page';
 	let requestedContext;
 
 	async function start(force = false) {
@@ -171,13 +185,17 @@
 	}
 
 	async function studioTarget({ context, settings }) {
-		if (context.doctype !== 'Studio Page' || !settings.allowed_actions?.includes(STUDIO_ACTION)
+		const canEdit = settings.allowed_actions?.includes(STUDIO_ACTION);
+		const canPublish = settings.allowed_actions?.includes(PUBLISH_ACTION);
+		if (context.doctype !== 'Studio Page' || !(canEdit || canPublish)
 			|| !sameContext(context, currentContext())) return null;
 		const form = window.cur_frm;
 		const doc = form.doc;
 		if (doc.is_standard || !doc.studio_app || !form.has_perm('write')) return null;
-		const heading = findStudioHeading(doc.draft_blocks || doc.blocks);
-		if (!heading) return null;
+		const heading = canEdit ? findStudioHeading(doc.draft_blocks || doc.blocks) : null;
+		const publish = canPublish && hasBlocks(doc.draft_blocks)
+			? { title: doc.page_title || doc.name, pageRoute: doc.route, guests: !!doc.allow_guest } : null;
+		if (!heading && !publish) return null;
 		try {
 			const [access, app] = await Promise.all([
 				call('frappe.client.get_doc_permissions', { doctype: 'Studio App', docname: doc.studio_app }),
@@ -186,7 +204,7 @@
 				}),
 			]);
 			if (!access?.permissions?.read || !access.permissions.write || app?.is_standard !== 0) return null;
-			return { ...heading, appName: doc.studio_app, link: studioLink(doc, app) };
+			return { ...heading, publish, appName: doc.studio_app, link: studioLink(doc, app) };
 		} catch {
 			return null;
 		}
@@ -218,6 +236,15 @@
 		}
 		visit(tree, null);
 		return headings.find(({ sectionId, blockId }) => counts.get(sectionId) === 1 && counts.get(blockId) === 1);
+	}
+
+	function hasBlocks(value) {
+		try {
+			const tree = typeof value === 'string' ? JSON.parse(value) : value;
+			return Array.isArray(tree) && tree.length > 0;
+		} catch {
+			return false;
+		}
 	}
 
 	function plainText(text) {
@@ -385,6 +412,126 @@
 			} finally {
 				pending = false;
 				sync();
+			}
+		});
+		sync();
+	}
+
+	// Publishing is its own review and approval; applying a draft never reaches it.
+	function mountStudioPublish(body, context, studio) {
+		const { title } = studio.publish;
+		const section = element('section', 'huf-deskai-publish');
+		const heading = element('h3', '', 'Publish page');
+		const target = element('p', 'huf-deskai-draft-target', `${studio.appName} · Revision ${context.modified}`);
+		const details = element('dl', 'huf-deskai-diff');
+		details.hidden = true;
+		const review = actionButton(`Review publish of ${title}`);
+		const confirm = actionButton(`Publish ${title}`);
+		const cancel = actionButton('Cancel');
+		const actions = element('div', 'huf-deskai-draft-actions huf-deskai-publish-actions');
+		const error = element('p', 'huf-deskai-publish-error');
+		error.setAttribute('role', 'alert');
+		const status = element('p', 'huf-deskai-status', 'Publishing makes the saved draft live for its viewers.');
+		status.setAttribute('role', 'status');
+		actions.append(review, confirm, cancel, error);
+		section.append(heading, target, details, actions, status);
+		body.append(section);
+
+		let proposal;
+		let pending = false;
+		function sync() {
+			review.hidden = !!proposal;
+			confirm.hidden = cancel.hidden = !proposal;
+			details.hidden = !proposal;
+			review.disabled = confirm.disabled = cancel.disabled = pending;
+			error.hidden = !error.textContent;
+		}
+		function current() {
+			if (body.isConnected && sameContext(context, currentContext()) && !window.cur_frm.is_dirty()) return true;
+			error.textContent = 'This page changed. Save form edits and reload the Studio Page, then review again.';
+			proposal = undefined;
+			sync();
+			return false;
+		}
+		function describe(result) {
+			details.replaceChildren(
+				element('dt', '', 'Destination'), element('dd', '', `/${result.app_route}${result.page_route}`),
+				element('dt', '', 'Visible to'), element('dd', '', result.allow_guest ? 'Anyone, including guests' : 'Signed-in users with access'),
+				element('dt', '', 'Reviewed revision'), element('dd', '', result.reviewed_revision),
+			);
+		}
+		function payloadFor() {
+			return {
+				version: 1,
+				context,
+				action: {
+					version: 1,
+					kind: PUBLISH_ACTION,
+					target: { doctype: context.doctype, docname: context.docname },
+					context_id: context.context_id,
+					expected_revision: context.modified,
+					idempotency_key: contextId(),
+					args: { app_name: studio.appName },
+				},
+			};
+		}
+		review.addEventListener('click', async () => {
+			if (pending || !current()) return;
+			const payload = payloadFor();
+			pending = true;
+			error.textContent = '';
+			status.textContent = 'Preparing publish review…';
+			sync();
+			try {
+				const result = await call(STUDIO_API_PUBLISH + '.propose_studio_publish', { payload });
+				if (!current()) return;
+				if (result?.version !== 1 || !result.approval_id || result.page_name !== context.docname
+					|| result.reviewed_revision !== context.modified) throw new Error('Unexpected publish proposal');
+				proposal = { ...payload, approval_id: result.approval_id };
+				describe(result);
+				status.textContent = 'Check the destination, then publish.';
+			} catch (failure) {
+				error.textContent = failure.exceptionType === 'TimestampMismatchError'
+					? 'This review is out of date. Reload the Studio Page to try again.'
+					: failure.serverMessage || 'The publish could not be reviewed. Check your access and try again.';
+			} finally {
+				pending = false;
+				sync();
+				focusVisible(proposal ? confirm : review);
+			}
+		});
+		cancel.addEventListener('click', () => {
+			if (pending) return;
+			proposal = undefined;
+			error.textContent = '';
+			status.textContent = 'Publishing makes the saved draft live for its viewers.';
+			sync();
+			review.focus();
+		});
+		confirm.addEventListener('click', async () => {
+			if (pending || !proposal || !current()) return;
+			pending = true;
+			error.textContent = '';
+			status.textContent = `Publishing ${title} and checking the live page…`;
+			sync();
+			try {
+				const result = await call(STUDIO_API_PUBLISH + '.confirm_studio_publish', { payload: proposal });
+				if (result?.version !== 1 || result.status !== 'published_verified'
+					|| result.page_name !== context.docname || !result.served?.served_sha256) {
+					throw new Error('Unexpected publish confirmation');
+				}
+				status.textContent = `${title} is published and verified live at ${result.served.route}.`;
+				proposal = undefined;
+				confirm.hidden = true;
+			} catch (failure) {
+				proposal = undefined;
+				status.textContent = 'Publishing was not confirmed as live.';
+				error.textContent = failure.serverMessage
+					|| 'The publish could not be confirmed. Reload the Studio Page to check its current state.';
+			} finally {
+				pending = false;
+				sync();
+				focusVisible(review);
 			}
 		});
 		sync();

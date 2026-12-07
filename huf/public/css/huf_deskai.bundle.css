@@ -77,3 +77,11 @@
 .huf-deskai-draft-input[hidden] { display: none; }
 .huf-deskai-draft-target { color: var(--deskai-muted); font-size: 12px; overflow-wrap: anywhere; }
 .huf-deskai-context { overflow-wrap: anywhere; }
+
+.huf-deskai-publish { border-top: 1px solid var(--deskai-line); margin-top: 20px; padding-top: 18px; }
+.huf-deskai-publish-actions { align-items: center; }
+.huf-deskai-publish-error { color: #9b1c1c; flex: 1 1 14rem; font-size: 13px; margin: 0; overflow-wrap: anywhere; }
+.huf-deskai-publish-error[hidden] { display: none; }
+#huf-deskai-root .huf-deskai-publish-actions button:nth-child(2) {
+	background: var(--deskai-ink); border-color: var(--deskai-ink); color: var(--deskai-paper);
+}
