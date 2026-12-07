@@ -139,6 +139,11 @@ def _revision(settings: Any) -> str:
 
 
 def _object(value: Any) -> dict[str, Any]:
+	if isinstance(value, str):
+		try:
+			value = json.loads(value)
+		except json.JSONDecodeError as exc:
+			raise ContractError("settings update must be valid JSON") from exc
 	if not isinstance(value, Mapping) or any(not isinstance(key, str) for key in value):
 		raise ContractError("settings update must be an object")
 	return dict(value)
