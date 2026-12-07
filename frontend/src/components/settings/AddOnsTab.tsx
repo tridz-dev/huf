@@ -1,162 +1,347 @@
-import { useEffect, useState } from 'react';
-import { toast } from 'sonner';
-import { Bot, PackageX } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Bot, ExternalLink, RefreshCw } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
-import { FeatureCard } from '@/components/settings/FeatureCard';
-import { getDeskAiSettings, updateDeskAiSettings } from '@/services/deskAiSettingsApi';
+import { call } from '@/lib/frappe-sdk';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
-import type { FrappeErrorShape } from '@/lib/frappe-error';
+import {
+  getDeskAiSettings,
+  saveDeskAiSettings,
+} from '@/services/deskAiSettingsApi';
+import type {
+  DeskAiSettings,
+  DeskAiSettingsResponse,
+} from '@/services/deskAiSettingsApi';
 
-/**
- * True only for "the DeskAI Settings doctype doesn't exist" (deskai app not
- * installed) — NOT for permission errors, network failures, or other bugs,
- * which should surface as a real error rather than the misleading
- * "not installed" card.
- */
-function isDocTypeMissingError(error: unknown): boolean {
-  const err = error as FrappeErrorShape | null | undefined;
-  const excType = err?.exc_type ?? '';
-  const message = err?.message ?? '';
-  return (
-    excType.includes('DoesNotExistError') ||
-    /doctype.*(not found|does not exist)/i.test(message)
-  );
-}
+const ACTION_OPTIONS = [
+  { value: 'navigate', label: 'Open Desk routes' },
+  { value: 'record_read', label: 'Read records' },
+  { value: 'list_read', label: 'Read lists' },
+  { value: 'report_read', label: 'Read reports' },
+];
+const POSITIONS = ['Bottom Right', 'Bottom Left', 'Right Middle', 'Top Right'];
+const STYLES = ['Icon Only', 'Icon + Label'];
 
 export { AddOnsTab };
 export default AddOnsTab;
 
-const DESKAI_BULLETS = [
-  'Works on any Desk page — forms, lists, reports',
-  'Understands what you’re pointing at — fields, sections, tabs, buttons',
-  'Backed by the same knowledge and tools as your Huf agents',
-  'No context switching — assistance where the work happens',
-];
+function DeskAiSettingsPanel() {
+  const [response, setResponse] = useState<DeskAiSettingsResponse | null>(null);
+  const [draft, setDraft] = useState<DeskAiSettings | null>(null);
+  const [agents, setAgents] = useState<
+    Array<{ name: string; agent_name?: string }>
+  >([]);
+  const [status, setStatus] = useState<
+    'loading' | 'ready' | 'denied' | 'error'
+  >('loading');
+  const [loadError, setLoadError] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const dirty = useMemo(
+    () =>
+      Boolean(
+        response &&
+        draft &&
+        JSON.stringify(response.settings) !== JSON.stringify(draft),
+      ),
+    [response, draft],
+  );
 
-const DESKAI_PITCH =
-  'DeskAI puts an AI assistant directly inside Frappe Desk — navigate, fill forms, answer questions ' +
-  'about ERPNext data, and act on documents without leaving the page you’re on. It brings the same ' +
-  'intelligence powering your Huf agents right into the tools your team already uses every day.';
-
-type LoadState = 'loading' | 'ready' | 'not-installed' | 'error';
-
-function AddOnsTab() {
-  const [loadState, setLoadState] = useState<LoadState>('loading');
-  const [enabled, setEnabled] = useState(false);
-  const [toggling, setToggling] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    getDeskAiSettings()
-      .then((settings) => {
-        if (cancelled) return;
-        setEnabled(Number(settings.enabled) === 1);
-        setLoadState('ready');
-      })
-      .catch((error) => {
-        if (cancelled) return;
-        if (isDocTypeMissingError(error)) {
-          // The `deskai` app is optional — its `DeskAI Settings` doctype
-          // doesn't exist on this site, so treat this as "not installed"
-          // rather than a failure to surface.
-          console.warn('DeskAI Settings unavailable (deskai app not installed):', error);
-          setLoadState('not-installed');
-        } else {
-          // A real failure (permissions, network, bug) — don't tell the
-          // user to "install the app" when it's actually installed.
-          console.error('Failed to load DeskAI settings:', error);
-          toast.error('Failed to load DeskAI settings', {
-            description: getFrappeErrorMessage(error),
-          });
-          setLoadState('error');
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const handleToggle = async (next: boolean) => {
-    const previous = enabled;
-    setEnabled(next);
-    setToggling(true);
+  const load = async () => {
+    setStatus('loading');
+    setLoadError('');
     try {
-      await updateDeskAiSettings({ enabled: next ? 1 : 0 });
-      toast.success(`DeskAI ${next ? 'enabled' : 'disabled'}`);
+      const [settings, agentResult] = await Promise.all([
+        getDeskAiSettings(),
+        call
+          .get('frappe.client.get_list', {
+            doctype: 'Agent',
+            fields: JSON.stringify(['name', 'agent_name']),
+            limit_page_length: 500,
+          })
+          .catch(() => null),
+      ]);
+      setResponse(settings);
+      setDraft(settings.settings);
+      setAgents(
+        (agentResult?.message ?? []) as Array<{
+          name: string;
+          agent_name?: string;
+        }>,
+      );
+      setStatus('ready');
     } catch (error) {
-      setEnabled(previous);
-      toast.error('Failed to update DeskAI settings', {
-        description: getFrappeErrorMessage(error),
-        duration: 8000,
-      });
-    } finally {
-      setToggling(false);
+      setLoadError(getFrappeErrorMessage(error));
+      const shape = error as { exc_type?: string; status?: number };
+      setStatus(
+        shape?.exc_type?.includes('Permission') || shape?.status === 403
+          ? 'denied'
+          : 'error',
+      );
     }
   };
 
-  if (loadState === 'loading') {
-    return null;
-  }
+  useEffect(() => {
+    void load();
+  }, []);
 
-  if (loadState === 'not-installed') {
+  const update = <K extends keyof DeskAiSettings>(
+    key: K,
+    value: DeskAiSettings[K],
+  ) => {
+    setDraft((current) => (current ? { ...current, [key]: value } : current));
+    setSaveError('');
+  };
+
+  const save = async () => {
+    if (!draft || !response || !dirty) return;
+    setSaving(true);
+    setSaveError('');
+    try {
+      const saved = await saveDeskAiSettings(draft, response.revision);
+      setResponse(saved);
+      setDraft(saved.settings);
+    } catch (error) {
+      const message = getFrappeErrorMessage(error);
+      setSaveError(
+        /revision|changed|stale/i.test(message)
+          ? 'These settings changed elsewhere. Reload the latest values before saving.'
+          : message,
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (status === 'loading')
     return (
-      <Card className="border-dashed">
-        <CardHeader>
-          <div className="flex items-start gap-3">
-            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-muted">
-              <PackageX className="h-4.5 w-4.5 text-steel-soft" />
-            </div>
-            <div>
-              <h3 className="text-[14px] font-semibold text-ink">DeskAI</h3>
-              <p className="font-body text-[13px] text-steel mt-1 max-w-prose">
-                DeskAI brings an AI assistant into Frappe Desk. Install the DeskAI app on this site to
-                enable it here.
-              </p>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="pt-0" />
+      <Card>
+        <CardContent className="p-6" role="status">
+          Loading DeskAI settings…
+        </CardContent>
       </Card>
     );
-  }
-
-  if (loadState === 'error') {
-    // A real failure (permissions, network) -- never fall through to a live
-    // toggle here: it would render as confidently "off" and any click would
-    // just fail again. Most likely cause is that DeskAI Settings write
-    // access is restricted (e.g. System Manager only) for this user.
+  if (status === 'denied' || status === 'error')
     return (
-      <Card className="border-dashed">
+      <Card>
         <CardHeader>
-          <div className="flex items-start gap-3">
-            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-muted">
-              <Bot className="h-4.5 w-4.5 text-steel-soft" />
-            </div>
-            <div>
-              <h3 className="text-[14px] font-semibold text-ink">DeskAI</h3>
-              <p className="font-body text-[13px] text-steel mt-1 max-w-prose">
-                Couldn&rsquo;t load DeskAI settings — you may not have access to change them, or the
-                request failed. Ask a System Manager, or try again.
-              </p>
-            </div>
-          </div>
+          <h3 className="text-[14px] font-semibold text-ink">
+            DeskAI settings unavailable
+          </h3>
         </CardHeader>
-        <CardContent className="pt-0" />
+        <CardContent className="space-y-3 pt-0">
+          <p role="alert" className="text-sm text-steel">
+            {status === 'denied'
+              ? 'You need System Manager access to view and change DeskAI settings.'
+              : loadError || 'Could not load DeskAI settings.'}
+          </p>
+          <button
+            className="inline-flex min-h-11 items-center gap-2 rounded border px-3"
+            onClick={() => void load()}
+          >
+            <RefreshCw size={15} /> Retry
+          </button>
+        </CardContent>
       </Card>
     );
-  }
+  if (!draft || !response) return null;
 
+  const cutoverReady =
+    response.cutover_status === 'Suppression Verified' ||
+    response.cutover_status === 'Not Required';
   return (
-    <FeatureCard
-      icon={Bot}
-      title="DeskAI"
-      pitch={DESKAI_PITCH}
-      bullets={DESKAI_BULLETS}
-      enabled={enabled}
-      onToggle={handleToggle}
-      toggleLoading={toggling}
-    />
+    <div className="space-y-4">
+      <Card>
+        <CardHeader>
+          <div className="flex items-start gap-3">
+            <Bot className="mt-1 h-5 w-5 text-steel-soft" />
+            <div>
+              <h3 className="text-[14px] font-semibold text-ink">DeskAI</h3>
+              <p className="mt-1 text-[13px] text-steel">
+                Configure the assistant launcher and its policy for Frappe Desk.
+              </p>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-5 pt-2">
+          <DeskAiSwitch
+            label="DeskAI"
+            description="Allow the assistant launcher in Desk."
+            checked={draft.enabled}
+            disabled={!cutoverReady && !draft.enabled}
+            onChange={(value) => update('enabled', value)}
+          />
+          <div className="rounded border bg-muted/30 p-3 text-sm" role="status">
+            {cutoverReady
+              ? `Legacy launcher status: ${response.cutover_status}.`
+              : `DeskAI stays disabled until legacy launcher suppression is verified (${response.cutover_status}).`}
+          </div>
+          <label className="block space-y-1 text-sm font-medium">
+            Default assistant
+            <select
+              className="mt-1 min-h-11 w-full rounded border bg-background px-3"
+              value={draft.default_agent ?? ''}
+              onChange={(event) =>
+                update('default_agent', event.target.value || null)
+              }
+            >
+              <option value="">No default assistant</option>
+              {agents.map((agent) => (
+                <option key={agent.name} value={agent.name}>
+                  {agent.agent_name || agent.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <fieldset>
+            <legend className="text-sm font-medium">Allowed actions</legend>
+            <p className="mb-2 text-xs text-steel">
+              Choose what DeskAI may offer. Actual access is still checked for
+              each action.
+            </p>
+            <div className="space-y-2">
+              {ACTION_OPTIONS.map((action) => (
+                <DeskAiSwitch
+                  key={action.value}
+                  label={action.label}
+                  checked={draft.allowed_actions.includes(action.value)}
+                  onChange={(checked) =>
+                    update(
+                      'allowed_actions',
+                      checked
+                        ? [...draft.allowed_actions, action.value]
+                        : draft.allowed_actions.filter(
+                            (item) => item !== action.value,
+                          ),
+                    )
+                  }
+                />
+              ))}
+            </div>
+          </fieldset>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block space-y-1 text-sm font-medium">
+              Launcher location
+              <select
+                className="mt-1 min-h-11 w-full rounded border bg-background px-3"
+                value={draft.launcher_position}
+                onChange={(event) =>
+                  update('launcher_position', event.target.value)
+                }
+              >
+                {POSITIONS.map((value) => (
+                  <option key={value}>{value}</option>
+                ))}
+              </select>
+            </label>
+            <label className="block space-y-1 text-sm font-medium">
+              Launcher style
+              <select
+                className="mt-1 min-h-11 w-full rounded border bg-background px-3"
+                value={draft.launcher_style}
+                onChange={(event) =>
+                  update('launcher_style', event.target.value)
+                }
+              >
+                {STYLES.map((value) => (
+                  <option key={value}>{value}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <DeskAiSwitch
+            label="Live voice"
+            description="Voice can only propose actions."
+            checked={draft.voice_enabled}
+            onChange={(value) => update('voice_enabled', value)}
+          />
+          {saveError && (
+            <div className="rounded border border-destructive/40 p-3">
+              <p role="alert" className="text-sm text-destructive">
+                {saveError}
+              </p>
+              <button
+                type="button"
+                className="min-h-11 underline"
+                onClick={() => void load()}
+              >
+                Discard edits and reload
+              </button>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+            <span className="text-sm text-steel" aria-live="polite">
+              {saving
+                ? 'Saving…'
+                : dirty
+                  ? 'Unsaved changes'
+                  : 'All changes saved'}
+            </span>
+            <button
+              className="min-h-11 rounded bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={!dirty || saving}
+              onClick={() => void save()}
+            >
+              {saving ? 'Saving…' : 'Save'}
+            </button>
+          </div>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+          <div>
+            <h3 className="text-sm font-semibold">Native Desk settings</h3>
+            <p className="text-xs text-steel">
+              Open the DeskAI Settings form for system level configuration.
+            </p>
+          </div>
+          <a
+            className="inline-flex min-h-11 items-center gap-2 rounded border px-3 text-sm"
+            href="/app/huf-deskai-settings/huf-deskai-settings"
+          >
+            Open native settings <ExternalLink size={14} />
+          </a>
+        </CardContent>
+      </Card>
+    </div>
   );
+}
+
+function DeskAiSwitch({
+  label,
+  description,
+  checked,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  description?: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <div className="flex min-h-11 items-center justify-between gap-4">
+      <div>
+        <span className="text-sm font-medium">{label}</span>
+        {description && <p className="text-xs text-steel">{description}</p>}
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        disabled={disabled}
+        onClick={() => onChange(!checked)}
+        className="relative h-6 w-11 shrink-0 rounded-full border bg-muted transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        <span
+          className={`absolute top-0.5 h-4 w-4 rounded-full bg-background transition-transform ${checked ? 'translate-x-5' : 'translate-x-0.5'}`}
+        />
+      </button>
+    </div>
+  );
+}
+
+function AddOnsTab() {
+  return <DeskAiSettingsPanel />;
 }
