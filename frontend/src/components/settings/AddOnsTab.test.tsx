@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -56,6 +56,35 @@ describe('AddOnsTab DeskAI allowed actions', () => {
     expect(api.save.mock.calls[0][0].allowed_actions).toEqual([
       'studio_draft_text',
       'studio_publish_page',
+    ]);
+  });
+
+  it('offers the new actions under a grouped publish hint and saves them', async () => {
+    api.get.mockResolvedValue(settings([]));
+    api.save.mockResolvedValue(settings(['desk_page_register']));
+    render(<AddOnsTab />);
+    const group = await screen.findByRole('group', { name: 'Publish and create' });
+    expect(group.textContent).toContain('only after its own on-screen confirmation');
+    for (const label of [
+      'Publish Studio page',
+      'Register Desk page',
+      'Create Web Page from a template',
+      'Save Report Builder report',
+    ]) {
+      expect(within(group).getByRole('switch', { name: label })).toBeTruthy();
+    }
+    expect(
+      within(screen.getByRole('group', { name: 'Draft changes' })).queryByRole('switch', {
+        name: 'Register Desk page',
+      }),
+    ).toBeNull();
+    await userEvent.click(within(group).getByRole('switch', { name: 'Register Desk page' }));
+    await userEvent.click(within(group).getByRole('switch', { name: 'Save Report Builder report' }));
+    await userEvent.click(screen.getByRole('button', { name: /save/i }));
+    await waitFor(() => expect(api.save).toHaveBeenCalled());
+    expect(api.save.mock.calls[0][0].allowed_actions).toEqual([
+      'desk_page_register',
+      'report_builder_save',
     ]);
   });
 });

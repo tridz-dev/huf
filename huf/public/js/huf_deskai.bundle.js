@@ -82,7 +82,7 @@
 		return node;
 	}
 
-	function mount(bootstrap, studio) {
+	function mount(bootstrap, studio, cards = []) {
 		if (!bootstrap.settings.enabled || document.getElementById(ROOT_ID)) return;
 		const { launcher_position: launcherPosition, launcher_style: launcherStyle } = bootstrap.settings;
 		const position = {
@@ -132,10 +132,11 @@
 		send.disabled = true;
 		composer.append(input, send);
 		panel.append(header, context, body);
-		if (studio) {
+		if (studio || cards.length) {
 			body.replaceChildren();
-			if (studio.text !== undefined) mountStudioReview(body, bootstrap.context, studio);
-			if (studio.publish) mountStudioPublish(body, bootstrap.context, studio);
+			if (studio?.text !== undefined) mountStudioReview(body, bootstrap.context, studio);
+			if (studio?.publish) mountStudioPublish(body, bootstrap.context, studio);
+			cards.forEach((card) => mountActionCard(body, bootstrap.context, card));
 		} else panel.append(composer);
 		root.append(launcher, panel);
 		document.body.append(root);
@@ -176,8 +177,9 @@
 			const response = await call(API, { context });
 			if (response?.settings?.version !== 1 || response.context?.context_id !== context.context_id) return;
 			const studio = response.settings.enabled ? await studioTarget(response) : null;
+			const cards = response.settings.enabled ? actionCardsFor(response) : [];
 			if (requestedContext !== context || !sameContext(context, currentContext())) return;
-			const setOpen = mount(response, studio);
+			const setOpen = mount(response, studio, cards);
 			if (stayOpen) setOpen?.(true, restoreFocus);
 		} catch {
 			console.debug('DeskAI bootstrap unavailable; launcher not mounted.');
@@ -532,6 +534,375 @@
 				pending = false;
 				sync();
 				focusVisible(review);
+			}
+		});
+		sync();
+	}
+
+	// ---- Typed review cards for the site-changing handlers -------------------------------
+	// One generic propose -> review -> confirm card. Each spec supplies its endpoints, inputs,
+	// the typed review fields it renders, and action-specific labels. Nothing is written until
+	// the explicit confirm control is used, and every failure shows beside the action buttons.
+
+	const PAGE_API = 'huf.ai.deskai.page_action_api';
+	const WEBPAGE_API = 'huf.ai.deskai.webpage_action_api';
+	const REPORT_API = 'huf.ai.deskai.report_action_api';
+	const PLAIN_FIELD_TYPES = ['Data', 'Small Text', 'Text', 'Markdown Editor', 'Link', 'Select', 'Int', 'Check', 'Attach Image'];
+
+	// Server reason codes (check_desk_page_eligibility) shown as plain denied states.
+	const DENIED_COPY = {
+		developer_mode_off: 'Desk pages can only be registered while developer mode is on for this site.',
+		administrator_required: 'Only the Administrator account can register Desk pages.',
+		page_create_denied: 'Your role cannot create this kind of page.',
+		module_unknown: 'This module no longer exists. Reload the form.',
+		module_app_missing: 'The app that owns this module is not installed.',
+		module_blocked: 'This module is blocked for your account.',
+	};
+
+	const splitList = (text) => String(text || '').split(',').map((part) => part.trim()).filter(Boolean);
+
+	function safeRoute(path) {
+		return typeof path === 'string' && /^\/[A-Za-z0-9_\-/]*$/.test(path) ? path : null;
+	}
+
+	function deskPageCard(form) {
+		if (form.doctype !== 'Module Def') return null;
+		return {
+			kind: 'desk_page_register', api: PAGE_API, propose: 'propose_desk_page', confirm: 'confirm_desk_page',
+			heading: 'Register Desk page',
+			hint: 'Exposes an installed Frappe UI island as a Desk page for the roles you list. No files are written.',
+			reviewLabel: 'Review Desk page',
+			confirmLabel: () => 'Register Desk page',
+			fields: [
+				{ name: 'page_name', label: 'Page name', help: '3 to 20 lowercase letters, digits or hyphens.' },
+				{ name: 'title', label: 'Title' },
+				{ name: 'island', label: 'Island' },
+				{ name: 'roles', label: 'Roles', help: 'Separate roles with commas. Guest and All are not allowed.' },
+			],
+			args: (values, context) => ({
+				module: context.docname, page_name: values.page_name.trim(), title: values.title.trim(),
+				island: values.island.trim(), roles: splitList(values.roles),
+			}),
+			preflight: async (context) => {
+				const result = await call(PAGE_API + '.check_desk_page_eligibility', { module: context.docname });
+				return (result?.denied || []).map((item) => DENIED_COPY[item.code] || String(item.message || ''));
+			},
+			check: (result, context, args) => result.module === context.docname
+				&& result.module_revision === context.modified && result.page_name === args.page_name
+				&& Array.isArray(result.roles),
+			describe: (result) => [
+				['Route', result.route], ['Module', result.module], ['Island', result.island],
+				['Visible to roles', result.roles.join(', ')], ['Reviewed revision', result.module_revision],
+			],
+			confirmed: (result) => result.status === 'registered_verified' && result.verified?.route === result.route,
+			success: (result) => `Desk page registered and verified at ${result.route}.`,
+			link: (result) => ({ href: safeRoute(result.route), label: 'Open the new Desk page' }),
+		};
+	}
+
+	function webPageCard(form) {
+		if (form.doctype !== 'Web Template') return null;
+		const declared = (form.doc.fields || []).filter((field) => PLAIN_FIELD_TYPES.includes(field.fieldtype)
+			&& /^[A-Za-z_][A-Za-z0-9_]*$/.test(field.fieldname || ''));
+		return {
+			kind: 'web_page_create', api: WEBPAGE_API, propose: 'propose_web_page_create', confirm: 'confirm_web_page_create',
+			heading: 'Create Web Page',
+			hint: 'Fills this template with plain text values. Scripts, styles and HTML are never accepted.',
+			reviewLabel: 'Review Web Page',
+			confirmLabel: (result) => (result.published ? 'Create and publish Web Page' : 'Create unpublished Web Page'),
+			fields: [
+				{ name: 'title', label: 'Page title' },
+				{ name: 'route', label: 'Route', help: 'Lowercase letters, digits, hyphen, underscore, single slashes.' },
+				{ name: 'published', label: 'Publish immediately', type: 'checkbox', help: 'Unchecked saves the page unpublished.' },
+				...declared.map((field) => ({
+					name: `value:${field.fieldname}`, label: field.label || field.fieldname, required: !!field.reqd,
+					type: field.fieldtype === 'Check' ? 'checkbox' : field.fieldtype === 'Int' ? 'number' : 'text',
+					fieldtype: field.fieldtype,
+				})),
+			],
+			args(values, context, fields) {
+				const out = {};
+				for (const field of fields.filter((item) => item.name.startsWith('value:'))) {
+					const raw = values[field.name];
+					if (field.type === 'checkbox') out[field.name.slice(6)] = !!raw;
+					else if (field.type === 'number') { if (raw !== '') out[field.name.slice(6)] = Number(raw); }
+					else if (raw !== '') out[field.name.slice(6)] = raw;
+				}
+				return { title: values.title.trim(), route: values.route.trim(), published: !!values.published, values: out };
+			},
+			preflight: async () => (window.frappe?.model?.can_create?.('Web Page') === false
+				? [DENIED_COPY.page_create_denied] : []),
+			check: (result, context, args) => result.template === context.docname
+				&& result.template_revision === context.modified && result.route === args.route
+				&& result.published === args.published,
+			describe: (result) => [
+				['Title', result.title], ['Route', `/${result.route}`],
+				['Visible to', result.published ? 'Anyone who can open the website' : 'Nobody until it is published'],
+				...Object.entries(result.values || {}).map(([key, value]) => [key, String(value)]),
+				['Reviewed template revision', result.template_revision],
+			],
+			confirmed: (result) => ['created_published', 'created_unpublished'].includes(result.status)
+				&& typeof result.page_name === 'string',
+			success: (result) => (result.published
+				? `Web Page ${result.page_name} created and published at /${result.route}.`
+				: `Web Page ${result.page_name} created and left unpublished.`),
+			link: (result) => (result.published
+				? { href: safeRoute(`/${result.route}`), label: 'Open the Web Page' } : null),
+		};
+	}
+
+	function reportCard(form) {
+		const doc = form.doc;
+		if (form.doctype !== 'Report' || doc.report_type !== 'Report Builder' || doc.is_standard === 'Yes'
+			|| !doc.ref_doctype) return null;
+		let saved = {};
+		try { saved = JSON.parse(doc.json || '{}') || {}; } catch { saved = {}; }
+		const columns = (Array.isArray(saved.fields) ? saved.fields : [])
+			.filter((entry) => Array.isArray(entry) && entry[1] === doc.ref_doctype).map((entry) => entry[0]);
+		const filters = (Array.isArray(saved.filters) ? saved.filters : [])
+			.filter((entry) => Array.isArray(entry) && entry.length === 4 && entry[0] === doc.ref_doctype)
+			.map((entry) => [entry[1], entry[2], entry[3]]);
+		return {
+			kind: 'report_builder_save', api: REPORT_API, propose: 'propose_report_save', confirm: 'confirm_report_save',
+			heading: 'Save Report Builder report',
+			hint: 'Saves columns, filters and page length. Query and script reports are never changed.',
+			reviewLabel: 'Review report',
+			confirmLabel: () => 'Save report',
+			fields: [
+				{ name: 'fields', label: 'Columns', value: columns.join(', '), help: 'Field names of the source DocType, comma-separated.' },
+				{ name: 'page_length', label: 'Rows per page', type: 'number', value: String(saved.page_length || 20) },
+			],
+			args: (values, context) => ({
+				report_name: context.docname, ref_doctype: doc.ref_doctype, fields: splitList(values.fields),
+				filters, page_length: Number(values.page_length),
+			}),
+			preflight: async () => (form.has_perm?.('write') === false ? [DENIED_COPY.page_create_denied] : []),
+			check: (result, context) => result.report_name === context.docname
+				&& result.reviewed_revision === context.modified && Array.isArray(result.fields),
+			describe: (result) => [
+				['Report', result.report_name], ['Source', result.ref_doctype], ['Columns', result.fields.join(', ')],
+				...(result.removed_fields?.length ? [['Hidden from you, dropped', result.removed_fields.join(', ')]] : []),
+				['Filters kept', String((result.filters || []).length)], ['Rows per page', String(result.page_length)],
+				['Reviewed revision', result.reviewed_revision],
+			],
+			preview(result) {
+				const preview = result.preview;
+				if (!preview || !Array.isArray(preview.columns) || !Array.isArray(preview.rows)) return null;
+				const table = element('table', 'huf-deskai-preview-table');
+				const head = element('tr');
+				preview.columns.forEach((name) => head.append(element('th', '', String(name))));
+				table.append(head);
+				preview.rows.forEach((row) => {
+					const tr = element('tr');
+					row.forEach((cell) => tr.append(element('td', '', cell === null || cell === undefined ? '-' : String(cell))));
+					table.append(tr);
+				});
+				const wrap = element('div', 'huf-deskai-preview');
+				wrap.tabIndex = 0;
+				wrap.setAttribute('role', 'region');
+				wrap.setAttribute('aria-label', 'Preview rows');
+				wrap.append(table);
+				return wrap;
+			},
+			confirmed: (result) => result.status === 'saved' && typeof result.settings_sha256 === 'string',
+			success: (result) => `Report ${result.report_name} saved with ${result.fields.length} columns.`,
+			link: () => null,
+		};
+	}
+
+	const CARD_BUILDERS = {
+		desk_page_register: deskPageCard,
+		web_page_create: webPageCard,
+		report_builder_save: reportCard,
+	};
+
+	function actionCardsFor({ context, settings }) {
+		const form = window.cur_frm;
+		if (!form || !context.doctype || form.doctype !== context.doctype || form.doc?.name !== context.docname
+			|| !sameContext(context, currentContext())) return [];
+		return Object.entries(CARD_BUILDERS)
+			.filter(([kind]) => settings.allowed_actions?.includes(kind))
+			.map(([, build]) => build(form))
+			.filter(Boolean);
+	}
+
+	function failureText(failure, spec) {
+		if (failure.exceptionType === 'TimestampMismatchError') {
+			return 'This review is out of date. Reload the form, then review again.';
+		}
+		if (failure.exceptionType === 'PermissionError') {
+			return failure.serverMessage || 'You are not permitted to do this.';
+		}
+		return failure.serverMessage || `${spec.heading} could not be completed. Check the values and try again.`;
+	}
+
+	function mountActionCard(body, context, spec) {
+		const id = `huf-deskai-${spec.kind}`;
+		const section = element('section', 'huf-deskai-publish huf-deskai-action');
+		section.setAttribute('aria-labelledby', `${id}-heading`);
+		const heading = element('h3', '', spec.heading);
+		heading.id = `${id}-heading`;
+		const hint = element('p', 'huf-deskai-draft-target', spec.hint);
+		const target = element('p', 'huf-deskai-draft-target', `${context.doctype} ${context.docname} · Revision ${context.modified}`);
+		const denied = element('div', 'huf-deskai-denied');
+		denied.setAttribute('role', 'alert');
+		denied.hidden = true;
+		const form = element('div', 'huf-deskai-fields');
+		const inputs = new Map();
+		for (const field of spec.fields) {
+			const wrap = element('div', field.type === 'checkbox' ? 'huf-deskai-field huf-deskai-field-check' : 'huf-deskai-field');
+			const label = element('label', '', field.label + (field.required ? ' (required)' : ''));
+			const input = element('input', 'huf-deskai-input');
+			input.id = `${id}-${field.name.replace(/[^a-z0-9]/gi, '-')}`;
+			input.type = field.type || 'text';
+			input.maxLength = 5000;
+			label.htmlFor = input.id;
+			if (field.value !== undefined) input.value = field.value;
+			if (field.help) {
+				const help = element('span', 'huf-deskai-help', field.help);
+				help.id = `${input.id}-help`;
+				input.setAttribute('aria-describedby', help.id);
+				wrap.append(...(field.type === 'checkbox' ? [input, label, help] : [label, input, help]));
+			} else wrap.append(...(field.type === 'checkbox' ? [input, label] : [label, input]));
+			inputs.set(field.name, input);
+			form.append(wrap);
+		}
+		const details = element('dl', 'huf-deskai-diff');
+		details.hidden = true;
+		const previewSlot = element('div');
+		const review = actionButton(spec.reviewLabel);
+		const confirm = actionButton('');
+		const cancel = actionButton('Cancel');
+		const error = element('p', 'huf-deskai-publish-error');
+		error.setAttribute('role', 'alert');
+		const status = element('p', 'huf-deskai-status', 'Nothing is changed until you confirm the review.');
+		status.setAttribute('role', 'status');
+		const actions = element('div', 'huf-deskai-draft-actions huf-deskai-publish-actions');
+		actions.append(review, confirm, cancel, error);
+		const linkSlot = element('div');
+		section.append(heading, hint, target, denied, form, details, previewSlot, actions, status, linkSlot);
+		body.append(section);
+
+		let proposal;
+		let proposedResult;
+		let pending = false;
+		let blocked = false;
+		let done = false;
+		const read = () => Object.fromEntries([...inputs].map(([name, input]) => [name, input.type === 'checkbox' ? input.checked : input.value]));
+
+		function sync() {
+			review.hidden = !!proposal || done;
+			confirm.hidden = cancel.hidden = !proposal;
+			details.hidden = !proposal;
+			previewSlot.hidden = !proposal;
+			form.hidden = !!proposal || done;
+			review.disabled = pending || blocked;
+			confirm.disabled = cancel.disabled = pending;
+			for (const input of inputs.values()) input.disabled = pending || blocked;
+			error.hidden = !error.textContent;
+		}
+		function current() {
+			if (body.isConnected && sameContext(context, currentContext()) && !window.cur_frm.is_dirty()) return true;
+			error.textContent = 'This form changed. Save any edits and reload it, then review again.';
+			proposal = undefined;
+			sync();
+			return false;
+		}
+		function build() {
+			const args = spec.args(read(), context, spec.fields);
+			return {
+				args,
+				payload: {
+					version: 1,
+					context,
+					action: {
+						version: 1,
+						kind: spec.kind,
+						target: { doctype: context.doctype, docname: context.docname },
+						context_id: context.context_id,
+						expected_revision: context.modified,
+						idempotency_key: contextId(),
+						args,
+					},
+				},
+			};
+		}
+
+		spec.preflight?.(context).then((reasons) => {
+			if (!reasons.length || !section.isConnected) return;
+			blocked = true;
+			denied.replaceChildren(element('strong', '', 'Not available to you'), ...reasons.map((text) => element('p', '', text)));
+			denied.hidden = false;
+			status.textContent = 'This action is not available, so no review can be started.';
+			sync();
+		}).catch(() => {});
+
+		review.addEventListener('click', async () => {
+			if (pending || blocked || !current()) return;
+			const { args, payload } = build();
+			pending = true;
+			error.textContent = '';
+			status.textContent = 'Preparing review…';
+			sync();
+			try {
+				const result = await call(`${spec.api}.${spec.propose}`, { payload });
+				if (!current()) return;
+				if (result?.version !== 1 || !result.approval_id || !spec.check(result, context, args)) {
+					throw new Error('Unexpected proposal');
+				}
+				proposal = { ...payload, approval_id: result.approval_id };
+				proposedResult = result;
+				details.replaceChildren(...spec.describe(result).flatMap(([label, value]) => [
+					element('dt', '', label), element('dd', '', String(value)),
+				]));
+				previewSlot.replaceChildren(...(spec.preview?.(result) ? [spec.preview(result)] : []));
+				confirm.textContent = spec.confirmLabel(result);
+				status.textContent = 'Check the details above, then confirm.';
+			} catch (failure) {
+				error.textContent = failureText(failure, spec);
+				status.textContent = 'The review could not be prepared.';
+			} finally {
+				pending = false;
+				sync();
+				focusVisible(proposal ? confirm : review);
+			}
+		});
+		cancel.addEventListener('click', () => {
+			if (pending) return;
+			proposal = proposedResult = undefined;
+			error.textContent = '';
+			status.textContent = 'Nothing is changed until you confirm the review.';
+			sync();
+			focusVisible(review);
+		});
+		confirm.addEventListener('click', async () => {
+			if (pending || !proposal || !current()) return;
+			pending = true;
+			error.textContent = '';
+			status.textContent = 'Confirming…';
+			sync();
+			try {
+				const result = await call(`${spec.api}.${spec.confirm}`, { payload: proposal });
+				if (result?.version !== 1 || !spec.confirmed(result)) throw new Error('Unexpected confirmation');
+				status.textContent = spec.success(result);
+				done = true;
+				proposal = proposedResult = undefined;
+				const link = spec.link(result);
+				if (link?.href) {
+					const anchor = element('a', 'huf-deskai-studio-link', link.label);
+					anchor.href = link.href;
+					anchor.target = '_blank';
+					anchor.rel = 'noopener';
+					linkSlot.replaceChildren(anchor);
+				}
+			} catch (failure) {
+				proposal = proposedResult = undefined;
+				status.textContent = 'The change was not confirmed. Review it again before retrying.';
+				error.textContent = failureText(failure, spec);
+			} finally {
+				pending = false;
+				sync();
+				focusVisible(done ? linkSlot.querySelector('a') || section : review);
 			}
 		});
 		sync();

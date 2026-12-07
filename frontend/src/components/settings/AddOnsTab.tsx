@@ -21,25 +21,60 @@ import type {
   DeskAiSettingsResponse,
 } from '@/services/deskAiSettingsApi';
 
+type ActionGroup = 'read' | 'draft' | 'publish';
+
 const ACTION_OPTIONS: Array<{
   value: string;
   label: string;
+  group: ActionGroup;
   description?: string;
 }> = [
-  { value: 'navigate', label: 'Open Desk routes' },
-  { value: 'record_read', label: 'Read records' },
-  { value: 'list_read', label: 'Read lists' },
-  { value: 'report_read', label: 'Read reports' },
+  { value: 'navigate', label: 'Open Desk routes', group: 'read' },
+  { value: 'record_read', label: 'Read records', group: 'read' },
+  { value: 'list_read', label: 'Read lists', group: 'read' },
+  { value: 'report_read', label: 'Read reports', group: 'read' },
   {
     value: 'studio_draft_text',
     label: 'Edit Studio draft text',
+    group: 'draft',
     description: 'Propose changes to draft pages only. Nothing goes live.',
   },
   {
     value: 'studio_publish_page',
     label: 'Publish Studio page',
+    group: 'publish',
     description:
       'Make a draft page live after a separate confirmation. Allow this separately from draft editing.',
+  },
+  {
+    value: 'desk_page_register',
+    label: 'Register Desk page',
+    group: 'publish',
+    description:
+      'Expose an installed Frappe UI island as a Desk page. Needs developer mode and the Administrator account.',
+  },
+  {
+    value: 'web_page_create',
+    label: 'Create Web Page from a template',
+    group: 'publish',
+    description:
+      'Fill a Web Template with plain text values. You choose published or unpublished in the review.',
+  },
+  {
+    value: 'report_builder_save',
+    label: 'Save Report Builder report',
+    group: 'publish',
+    description:
+      'Save fields, filters and order for a Report Builder report. Query and script reports are never changed.',
+  },
+];
+const ACTION_GROUPS: Array<{ id: ActionGroup; title: string; hint?: string }> = [
+  { id: 'read', title: 'Read' },
+  { id: 'draft', title: 'Draft changes' },
+  {
+    id: 'publish',
+    title: 'Publish and create',
+    hint: 'Each of these changes the site only after its own on-screen confirmation. Allow them one at a time.',
   },
 ];
 const NO_ASSISTANT = '__deskai_no_agent__';
@@ -220,26 +255,41 @@ function DeskAiSettingsPanel() {
               Choose what DeskAI may offer. Actual access is still checked for
               each action.
             </p>
-            <div className="space-y-2">
-              {ACTION_OPTIONS.map((action) => (
-                <DeskAiSwitch
-                  key={action.value}
-                  label={action.label}
-                  description={action.description}
-                  checked={draft.allowed_actions.includes(action.value)}
-                  onChange={(checked) =>
-                    update(
-                      'allowed_actions',
-                      checked
-                        ? [...draft.allowed_actions, action.value]
-                        : draft.allowed_actions.filter(
-                            (item) => item !== action.value,
-                          ),
-                    )
-                  }
-                />
-              ))}
-            </div>
+            {ACTION_GROUPS.map((group) => (
+              <div
+                key={group.id}
+                role="group"
+                aria-label={group.title}
+                className="mb-3 space-y-2"
+              >
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-steel">
+                  {group.title}
+                </h4>
+                {group.hint && (
+                  <p className="text-xs text-steel">{group.hint}</p>
+                )}
+                {ACTION_OPTIONS.filter(
+                  (action) => action.group === group.id,
+                ).map((action) => (
+                  <DeskAiSwitch
+                    key={action.value}
+                    label={action.label}
+                    description={action.description}
+                    checked={draft.allowed_actions.includes(action.value)}
+                    onChange={(checked) =>
+                      update(
+                        'allowed_actions',
+                        checked
+                          ? [...draft.allowed_actions, action.value]
+                          : draft.allowed_actions.filter(
+                              (item) => item !== action.value,
+                            ),
+                      )
+                    }
+                  />
+                ))}
+              </div>
+            ))}
           </fieldset>
           <div className="grid gap-4 sm:grid-cols-2">
             <DeskAiSelect
