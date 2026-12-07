@@ -64,7 +64,9 @@ the resolved AI Provider, not by branching inside the proxy pump.
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
+import json
 import os
 
 import aiohttp
@@ -146,7 +148,26 @@ async def _pump_browser_to_provider(browser: WebSocket, provider: aiohttp.Client
 		if message.get("text") is not None:
 			await provider.send_str(message["text"])
 		elif message.get("bytes") is not None:
-			await provider.send_bytes(message["bytes"])
+			# Browsers send raw PCM16; the OpenAI Realtime API only accepts JSON events with
+			# base64 audio, so a binary frame is wrapped rather than forwarded as binary.
+			audio = base64.b64encode(message["bytes"]).decode("ascii")
+			await provider.send_str(json.dumps({"type": "input_audio_buffer.append", "audio": audio}))
+
+
+AUDIO_DELTA_EVENTS = frozenset({"response.audio.delta", "response.output_audio.delta"})
+
+
+def _audio_delta_pcm(raw: str) -> bytes | None:
+	"""Decode the PCM16 payload of an audio delta event, or ``None`` for any other frame."""
+	if "audio.delta" not in raw:
+		return None
+	try:
+		event = json.loads(raw)
+		if event.get("type") in AUDIO_DELTA_EVENTS and isinstance(event.get("delta"), str):
+			return base64.b64decode(event["delta"])
+	except (ValueError, TypeError):
+		pass
+	return None
 
 
 async def _pump_provider_to_browser(
@@ -169,7 +190,12 @@ async def _pump_provider_to_browser(
 	"""
 	async for frame in provider:
 		if frame.type == aiohttp.WSMsgType.TEXT:
-			await browser.send_text(frame.data)
+			pcm = _audio_delta_pcm(frame.data)
+			if pcm is not None:
+				# Output audio is PCM16 at 24 kHz; the browser plays binary frames.
+				await browser.send_bytes(pcm)
+			else:
+				await browser.send_text(frame.data)
 			if cm and conversation and agent_name:
 				_try_persist_agent_turn(frame.data, cm, conversation, agent_name)
 			if session_id:
@@ -181,7 +207,12 @@ async def _pump_provider_to_browser(
 					await provider.send_str(text)
 		elif frame.type == aiohttp.WSMsgType.BINARY:
 			await browser.send_bytes(frame.data)
-		elif frame.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSING, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
+		elif frame.type in (
+			aiohttp.WSMsgType.CLOSE,
+			aiohttp.WSMsgType.CLOSING,
+			aiohttp.WSMsgType.CLOSED,
+			aiohttp.WSMsgType.ERROR,
+		):
 			return
 
 
@@ -250,7 +281,9 @@ async def realtime_bridge(websocket: WebSocket, session_id: str) -> None:
 
 		api_key, model_id = _resolve_provider_credentials(session)
 		if not api_key or not model_id:
-			await websocket.close(code=CLOSE_UPSTREAM_FAILED, reason="Voice session is missing provider credentials")
+			await websocket.close(
+				code=CLOSE_UPSTREAM_FAILED, reason="Voice session is missing provider credentials"
+			)
 			return
 
 		await _proxy_openai_realtime(
@@ -285,8 +318,8 @@ async def _proxy_openai_realtime(
 	huf dependency; no extra websocket client library is introduced.
 	"""
 	headers = {
+		# GA Realtime API: the "OpenAI-Beta: realtime=v1" header is rejected (beta_api_shape_disabled).
 		"Authorization": f"Bearer {api_key}",
-		"OpenAI-Beta": "realtime=v1",
 	}
 
 	try:
@@ -296,6 +329,9 @@ async def _proxy_openai_realtime(
 				headers=headers,
 				heartbeat=30,
 			) as provider:
+				if session_id:
+					# Declare audio formats, transcription, VAD and the DeskAI proposal tools.
+					await provider.send_str(json.dumps(voice_actions.realtime_session_config(session_id)))
 				pumps = [
 					asyncio.create_task(_pump_browser_to_provider(websocket, provider)),
 					asyncio.create_task(
@@ -322,7 +358,9 @@ async def _proxy_openai_realtime(
 	except aiohttp.ClientError as e:
 		# Upstream refused/dropped us (bad key, bad model, network). Report it
 		# on the browser leg instead of dying silently.
-		await _safe_close(websocket, CLOSE_UPSTREAM_FAILED, f"Realtime provider unavailable: {type(e).__name__}")
+		await _safe_close(
+			websocket, CLOSE_UPSTREAM_FAILED, f"Realtime provider unavailable: {type(e).__name__}"
+		)
 		return
 
 	await _safe_close(websocket, 1000, "Session ended")
@@ -332,7 +370,7 @@ async def _safe_close(websocket: WebSocket, code: int, reason: str) -> None:
 	"""Close the browser leg, tolerating a browser that already went away."""
 	try:
 		await websocket.close(code=code, reason=reason)
-	except RuntimeError:
+	except (RuntimeError, WebSocketDisconnect):
 		pass
 
 
@@ -347,7 +385,7 @@ def _try_persist_agent_turn(raw_frame: str, cm, conversation, agent_name: str) -
 
 	try:
 		event = _json.loads(raw_frame)
-		if event.get("type") == "response.audio_transcript.done":
+		if event.get("type") in ("response.audio_transcript.done", "response.output_audio_transcript.done"):
 			record_voice_turn(cm, conversation, agent_name, role="agent", content=event.get("transcript", ""))
 	except Exception:
 		pass

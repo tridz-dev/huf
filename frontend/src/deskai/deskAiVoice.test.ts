@@ -102,6 +102,7 @@ function setup(opts: { allowed?: string[]; voice?: boolean } = {}) {
     'huf.ai.deskai.voice_actions.set_context': () => ({ version: 1 }),
     'huf.ai.deskai.voice_actions.report_state': () => ({}),
     'huf.ai.deskai.voice_actions.stop_session': () => ({ version: 1 }),
+    'huf.ai.deskai.voice_actions.adopt_approval': () => ({ version: 1, adopted: true }),
   };
   vi.stubGlobal('WebSocket', FakeSocket);
   vi.stubGlobal('AudioContext', FakeAudioContext);
@@ -187,7 +188,8 @@ describe('DeskAI live voice panel', () => {
     sockets[0].receive(frame(1, 'listening'));
     expect(stateText()).toBe('Listening');
     expect(announced()).toBe('Listening.');
-    expect(sockets[0].sent.some((m) => typeof m === 'string' && m.includes('input_audio_transcription'))).toBe(true);
+    // The sidecar configures the GA session (transcription, formats, tools); the page sends no session.update.
+    expect(sockets[0].sent.some((m) => typeof m === 'string' && m.includes('session.update'))).toBe(false);
   });
 
   it('follows speaking, ignores stale sequence numbers, and interrupts', async () => {
