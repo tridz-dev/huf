@@ -155,6 +155,7 @@ after_migrate = [
     "huf.ai.plugins.lifecycle.sync_app_plugins",
     "huf.patches.v1.migrate_deskai_settings.execute",
     "huf.ai.deskai.suppression.after_migrate",
+    "huf.ai.deskai.tools.declarations.after_migrate",
 ]
 
 # Uninstallation
@@ -452,6 +453,7 @@ huf_tools = [
     "huf.ai.tools.gateways.send.GATEWAY_SEND_TOOLS",
     "huf.ai.tools.gateways.handoff.GATEWAY_HANDOFF_TOOLS",
     "huf.ai.tools.messaging.whatsapp_broadcast_tools.WHATSAPP_BROADCAST_TOOLS",
+    "huf.ai.deskai.tools.declarations.DESKAI_TOOLS",
 ]
 
 # App-shipped runtime skills: {skill_name, function_path -> SKILL.md manifest},

@@ -85,11 +85,13 @@ def test_start_conversation_strictly_validates_and_uses_queued_entry():
 	with (
 		_authorized_runtime()[0],
 		patch.object(runtime_api, "run_agent_sync_chat", return_value={"conversation_id": "C-1"}) as run,
+		patch("huf.ai.deskai.tools.session.stamp_context") as stamp,
 	):
 		assert runtime_api.start_conversation(payload) == {"conversation_id": "C-1"}
 	run.assert_called_once_with(
 		agent_name="agent-1", prompt="Help", channel_id="deskai", create_new=True, now=False
 	)
+	stamp.assert_called_once_with("C-1", payload["context"])
 
 
 def test_start_conversation_rejects_generic_execution_fields():
