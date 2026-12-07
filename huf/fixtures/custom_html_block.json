@@ -8,6 +8,6 @@
   "private": 0,
   "roles": [],
   "script": null,
-  "style": ".huf-open-app {\n    align-items: center;\n    background: var(--card-bg);\n    border: 1px solid var(--border-color);\n    border-radius: var(--border-radius-md, 8px);\n    color: var(--text-color);\n    display: flex;\n    font-weight: 500;\n    gap: 10px;\n    min-height: 44px;\n    padding: 0 14px;\n    text-decoration: none;\n}\n.huf-open-app:hover { background: var(--control-bg); color: var(--text-color); text-decoration: none; }\n.huf-open-app:focus-visible { outline: 2px solid var(--text-color); outline-offset: 2px; }\n.huf-open-app span { flex: 1; }\n"
+  "style": ".huf-open-app {\n    align-items: center;\n    background: var(--card-bg);\n    border: 1px solid var(--border-color);\n    border-radius: var(--border-radius-md, 8px);\n    color: var(--text-color);\n    display: flex;\n    font-weight: 500;\n    gap: 10px;\n    margin: 0 -8px;\n    min-height: 44px;\n    padding: 0 14px;\n    text-decoration: none;\n}\n.huf-open-app:hover { background: var(--control-bg); color: var(--text-color); text-decoration: none; }\n.huf-open-app:focus-visible { outline: 2px solid var(--text-color); outline-offset: 2px; }\n.huf-open-app span { flex: 1; }\n"
  }
 ]
