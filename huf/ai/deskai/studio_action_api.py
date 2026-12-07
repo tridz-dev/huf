@@ -48,7 +48,8 @@ def confirm_studio_draft(payload: Any = None) -> dict[str, Any]:
 		data, action, edit = _request(payload, confirming=True)
 		generation = _require_studio_draft_policy()
 		action_claims.claim_approval(data["approval_id"], action, policy_generation=generation)
-		return studio_draft.update_section_text(edit)
+		with action_claims.recorded_outcome(data["approval_id"]):
+			return studio_draft.update_section_text(edit)
 	except ContractError as exc:
 		frappe.throw(str(exc), frappe.ValidationError)
 
