@@ -17,6 +17,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, X } from 'lucide-react';
 import { ArtifactPaneBody } from './ArtifactPaneBody';
+import { FOCUS_INSET } from './deskai/DeskAiArtifactView';
 import {
   Select,
   SelectContent,
@@ -44,6 +45,8 @@ export interface ArtifactPreviewPaneProps {
   onSelectArtifact: (artifact: ArtifactPaneTarget) => void;
   /** `sheet` fills a phone-sized full-height sheet: no resize handle, large touch targets, a Back control. */
   mode?: 'pane' | 'sheet';
+  /** Sheet only: return to chat while keeping the canvas available. Defaults to `onClose`. */
+  onBack?: () => void;
 }
 
 const KEY_STEP = 24;
@@ -56,9 +59,13 @@ export function ArtifactPreviewPane({
   artifacts,
   onSelectArtifact,
   mode = 'pane',
+  onBack,
 }: ArtifactPreviewPaneProps) {
   const isSheet = mode === 'sheet';
   const [isResizing, setIsResizing] = useState(false);
+  const [kindLabel, setKindLabel] = useState<string | null>(null);
+  const artifactName = artifact?.name;
+  useEffect(() => setKindLabel(null), [artifactName]);
 
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -129,9 +136,9 @@ export function ArtifactPreviewPane({
         {isSheet && (
           <button
             type="button"
-            onClick={onClose}
+            onClick={onBack ?? onClose}
             aria-label="Back to chat"
-            className="-ml-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded text-steel hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className={`-ml-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded text-steel hover:text-ink ${FOCUS_INSET}`}
           >
             <ArrowLeft className="size-4" />
           </button>
@@ -168,22 +175,22 @@ export function ArtifactPreviewPane({
             {artifact.title || 'Document preview'}
           </h2>
         )}
-        <span className="font-mono text-[11px] uppercase text-steel-soft">
-          {artifact.artifact_type}
+        <span className="font-mono text-[11px] uppercase text-steel-soft" data-testid="canvas-kind-badge">
+          {kindLabel ?? artifact.artifact_type}
         </span>
         <span className="flex-1" />
         <button
           type="button"
           onClick={onClose}
           aria-label="Close preview"
-          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded text-steel hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-0 md:min-w-0"
+          className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded text-steel hover:text-ink ${FOCUS_INSET}`}
         >
           <X className="size-4" />
         </button>
       </div>
 
       <div className="flex-1 overflow-y-auto">
-        <ArtifactPaneBody key={artifact.name} name={artifact.name} artifactType={artifact.artifact_type} />
+        <ArtifactPaneBody key={artifact.name} name={artifact.name} artifactType={artifact.artifact_type} onKind={setKindLabel} />
       </div>
     </div>
   );

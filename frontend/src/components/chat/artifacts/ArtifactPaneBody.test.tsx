@@ -61,7 +61,9 @@ describe('ArtifactPaneBody', () => {
   it('shows a permission-denied state when the server refuses the artifact', async () => {
     impl = () => Promise.reject(new Error('Insufficient Permission for Artifact'));
     render(<ArtifactPaneBody name="a5" artifactType="text" />);
-    expect((await screen.findByTestId('deskai-canvas-denied')).textContent).toContain('Insufficient Permission');
+    const denied = await screen.findByTestId('deskai-canvas-denied');
+    expect(denied.textContent).toContain('not allowed to open it');
+    expect(denied.textContent).not.toContain('Insufficient Permission');
   });
 
   it('shows an error when loading fails', async () => {
