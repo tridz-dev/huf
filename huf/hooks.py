@@ -159,6 +159,7 @@ after_migrate = [
     "huf.ai.channels.run_as.ensure_all_audit_fields",
     "huf.ai.flow.app_scope.docperms.sync_app_flow_docperms",
     "huf.ai.plugins.lifecycle.sync_app_plugins",
+    "huf.patches.v1.migrate_deskai_settings.execute",
 ]
 
 # Uninstallation
