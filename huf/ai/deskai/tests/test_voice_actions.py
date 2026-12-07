@@ -72,7 +72,7 @@ class FakeFrappe:
 			return [row] if row else []
 		row = self.rows.get(params)
 		if row and row.status == "Pending":
-			row.status = "Claimed"
+			row.status = "Invalidated"
 			return 1
 		return 0
 
@@ -155,14 +155,14 @@ def test_spoken_mutation_is_only_a_pending_proposal(env):
 	assert result == {"status": "pending_on_screen_confirmation", "changed": False}
 	# Only the dedicated confirmation claim consumes it.
 	assert claim(env, proposal).kind == KIND
-	assert env.rows[proposal["approval_id"]].status == "Claimed"
+	assert env.rows[proposal["approval_id"]].status == "Invalidated"
 
 
 def test_mid_proposal_disconnect_invalidates_approval(env):
 	opened(env)
 	proposal = approval_of(va.relay_frame(SID, call_frame()))
 	va.end_call(SID)
-	assert env.rows[proposal["approval_id"]].status == "Claimed"
+	assert env.rows[proposal["approval_id"]].status == "Invalidated"
 	with pytest.raises(ContractError, match="already been claimed"):
 		claim(env, proposal)
 	# Ended sessions emit disconnected and produce no further proposals.
@@ -188,14 +188,14 @@ def test_stop_by_owner_invalidates_and_cross_user_rejected(env):
 		va.open_session(SID, user=OTHER)
 	env.set_user(OWNER)
 	va.stop_session(SID)
-	assert env.rows[proposal["approval_id"]].status == "Claimed"
+	assert env.rows[proposal["approval_id"]].status == "Invalidated"
 
 
 def test_reconnect_by_owner_revokes_pending(env):
 	opened(env)
 	proposal = approval_of(va.relay_frame(SID, call_frame()))
 	assert va.reconnect_session(SID)["sequence"] == 2
-	assert env.rows[proposal["approval_id"]].status == "Claimed"
+	assert env.rows[proposal["approval_id"]].status == "Invalidated"
 
 
 def test_replay_and_stale_revision_denied(env):
@@ -224,7 +224,7 @@ def test_disable_during_confirm_race(env):
 	env.settings["enabled"] = 0
 	rejected = va.relay_frame(SID, call_frame("c2"))
 	assert "disabled" in json.loads(json.loads(rejected["to_provider"][0])["item"]["output"])["reason"]
-	assert env.rows[proposal["approval_id"]].status == "Claimed"
+	assert env.rows[proposal["approval_id"]].status == "Invalidated"
 
 
 @pytest.mark.parametrize(

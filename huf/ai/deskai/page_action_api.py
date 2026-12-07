@@ -69,8 +69,9 @@ def confirm_desk_page(payload: Any = None) -> dict[str, Any]:
 		action_claims.claim_approval(
 			data["approval_id"], _bind_review(action, review), policy_generation=generation
 		)
-		_create_page(review)
-		verified = _verify_page(review)
+		with action_claims.recorded_outcome(data["approval_id"]):
+			_create_page(review)
+			verified = _verify_page(review)
 	except ContractError as exc:
 		frappe.throw(str(exc), frappe.ValidationError)
 	return {"version": VERSION, **review, "status": "registered_verified", "verified": verified}

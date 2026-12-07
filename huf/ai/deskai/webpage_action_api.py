@@ -68,7 +68,8 @@ def confirm_web_page_create(payload: Any = None) -> dict[str, Any]:
 		action_claims.claim_approval(
 			data["approval_id"], _bind_review(action, review), policy_generation=generation
 		)
-		page = _create_page(review)
+		with action_claims.recorded_outcome(data["approval_id"]):
+			page = _create_page(review)
 	except ContractError as exc:
 		frappe.throw(str(exc), frappe.ValidationError)
 	return {

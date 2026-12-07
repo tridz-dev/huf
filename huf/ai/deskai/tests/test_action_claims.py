@@ -100,3 +100,62 @@ def test_claim_rejects_replay(setup_frappe):
 	record.status = "Claimed"
 	with pytest.raises(ContractError, match="already been claimed"):
 		claims.claim_approval("opaque" * 8, action(), policy_generation=3, now=1000)
+
+
+def _outcome_frappe(frappe):
+	frappe.db.savepoint = MagicMock()
+	frappe.db.rollback = MagicMock()
+	frappe.db.commit = MagicMock()
+	frappe.utils = SimpleNamespace(now=lambda: "2026-12-07 10:00:00")
+	return frappe
+
+
+def test_recorded_outcome_marks_applied_in_the_callers_transaction(setup_frappe):
+	frappe = _outcome_frappe(setup_frappe[0])
+	frappe.db.sql.reset_mock()
+	with claims.recorded_outcome("id1"):
+		pass
+	query, params = frappe.db.sql.call_args.args
+	assert "applied_on" in query and "status='Claimed'" in query
+	assert params[0] == "Applied" and params[3] == "id1" and params[2] is None
+	frappe.db.commit.assert_not_called()
+
+
+def test_recorded_outcome_failure_rolls_back_apply_consumes_and_commits_code_only(setup_frappe):
+	frappe = _outcome_frappe(setup_frappe[0])
+	frappe.db.sql.reset_mock()
+	with pytest.raises(ValueError, match="secret detail"), claims.recorded_outcome("id1"):
+		raise ValueError("secret detail")  # noqa: TRY003
+	frappe.db.rollback.assert_called_once_with(save_point="deskai_apply")
+	query, params = frappe.db.sql.call_args.args
+	assert "failed_on" in query
+	assert params[0] == "Failed" and params[2] == "ValueError" and "secret" not in str(params)
+	frappe.db.commit.assert_called_once()
+
+
+def test_recorded_outcome_failure_after_midflight_commit_falls_back_to_full_rollback(setup_frappe):
+	frappe = _outcome_frappe(setup_frappe[0])
+	frappe.db.rollback = MagicMock(side_effect=[RuntimeError("no savepoint"), None])
+	with pytest.raises(ContractError), claims.recorded_outcome("id1"):
+		raise ContractError("x")
+	assert frappe.db.rollback.call_count == 2 and frappe.db.commit.call_count == 1
+
+
+def test_replay_after_applied_or_failed_is_refused(setup_frappe):
+	_, record = setup_frappe
+	for status in ("Applied", "Failed"):
+		record.status = status
+		with pytest.raises(ContractError, match="already been claimed"):
+			claims.claim_approval("opaque" * 8, action(), policy_generation=3, now=1000)
+	record.status = "Expired"
+	with pytest.raises(ContractError, match="expired"):
+		claims.claim_approval("opaque" * 8, action(), policy_generation=3, now=1000)
+
+
+def test_expire_pending_sweeps_only_pending_past_expiry(setup_frappe):
+	frappe = _outcome_frappe(setup_frappe[0])
+	frappe.db.sql.reset_mock()
+	claims.expire_pending(now=5000)
+	query, params = frappe.db.sql.call_args.args
+	assert "status='Expired'" in query and "where status='Pending' and expires_at < %s" in query
+	assert params[1] == 5000
