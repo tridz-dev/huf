@@ -73,6 +73,15 @@ describe('safePreviewUrl', () => {
       'javascript:alert(1)',
       'data:text/html,<b>x</b>',
       '/dev/../app/user',
+      '/dev/%2e%2e/app/user',
+      '/dev/%2E%2E/app/user',
+      '/dev/%252e%252e/app/user',
+      '/dev/%25252e%25252e/app/user',
+      '/dev/..%2fapp/user',
+      '/dev/%2e%2e%2fapp',
+      '/dev/a%5c..%5capp',
+      '/dev/..\\app',
+      '/dev/%',
       'https://user:pw@site.test/dev/a',
     ]) {
       expect(safePreviewUrl(bad, ORIGIN)).toBeNull();
