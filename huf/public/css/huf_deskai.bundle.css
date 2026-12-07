@@ -70,7 +70,8 @@
 .huf-deskai-composer button:disabled { border-color: var(--deskai-field-line); }
 #huf-deskai-root .huf-deskai-composer .huf-deskai-send:not(:disabled) { background: var(--deskai-primary); border-color: var(--deskai-primary); color: var(--deskai-on-primary); cursor: pointer; font-weight: 600; }
 @media (max-width: 600px) {
-	#huf-deskai-root { bottom: 12px; right: 12px; }
+	/* Phone: ride above Desk's bottom tab bar (Home, Search, Notifications, Profile) instead of covering it. */
+	#huf-deskai-root { bottom: calc(68px + env(safe-area-inset-bottom, 0px)); right: 12px; }
 	#huf-deskai-root.left { left: 12px; }
 	.huf-deskai-panel { bottom: 0; height: 100dvh; left: 0; margin: 0; max-height: none; position: fixed; right: 0; width: 100vw; }
 	.huf-deskai-header { min-height: 64px; }
@@ -121,6 +122,8 @@
 .huf-deskai-field { display: grid; gap: 4px; }
 .huf-deskai-field-check { align-items: center; column-gap: 10px; grid-template-columns: 24px 1fr; min-height: 44px; }
 .huf-deskai-field-check .huf-deskai-help { grid-column: 2; }
+.huf-deskai-field-check label { align-items: center; cursor: pointer; display: flex; min-height: 44px; }
+.huf-deskai-field-check .huf-deskai-input { cursor: pointer; }
 .huf-deskai-field label { font-size: 13px; }
 .huf-deskai-input {
 	background: var(--deskai-paper); border: 1px solid var(--deskai-field-line); color: var(--deskai-ink);
@@ -189,7 +192,9 @@
 #huf-deskai-root button.huf-deskai-apply { background: var(--deskai-primary); border: 1px solid var(--deskai-primary); color: var(--deskai-on-primary); cursor: pointer; font-weight: 600; min-height: 44px; padding: 0 16px; }
 #huf-deskai-root button.huf-deskai-apply:disabled { cursor: progress; opacity: .7; }
 /* An accent ring on the accent fill disappears, so the ring on Apply uses the text colour. */
-#huf-deskai-root button.huf-deskai-apply:focus-visible { outline-color: var(--deskai-ink); outline-offset: 3px; }
+#huf-deskai-root button.huf-deskai-apply:focus-visible,
+#huf-deskai-root .huf-deskai-draft-actions button:nth-child(2):focus-visible,
+#huf-deskai-root .huf-deskai-publish-actions button:nth-child(2):focus-visible { outline-color: var(--deskai-ink); outline-offset: 3px; }
 .huf-deskai-chip { align-items: center; background: var(--deskai-deep); border: 1px solid var(--deskai-line); display: flex; gap: 10px; justify-content: space-between; padding: 8px 12px; }
 .huf-deskai-undo { background: transparent; border: 1px solid var(--deskai-line); cursor: pointer; min-height: 44px; padding: 0 12px; }
 .huf-deskai-read { color: var(--deskai-muted); font-size: 12px; }
@@ -206,7 +211,9 @@ body.huf-deskai-active .page-body { padding-bottom: 88px; }
 /* Desk lists scroll inside .result-container, so give its end the same clearance. */
 body.huf-deskai-active .result-container { padding-bottom: 76px; }
 
-/* Huf workspace: shortcut cards meet the 44px target on a phone. */
+/* Huf workspace. Blocks the viewer's role cannot read render as empty rows; collapse them so a non-admin sees no gaps. */
+body[data-route^="Workspaces/Huf"] .ce-block:has(.ce-block__content > div:only-child:empty:not(.spacer)) { display: none; }
+/* Shortcut cards meet the 44px target on a phone. */
 @media (max-width: 480px) {
 	body[data-route^="Workspaces/Huf"] .shortcut-widget-box { min-height: 44px; }
 }
