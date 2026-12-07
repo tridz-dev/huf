@@ -187,6 +187,8 @@ def _summarize(result: dict[str, Any]) -> str | None:
 	artifact = result.get("artifact") or {}
 	fields = artifact.get("fields") or {}
 	if status == "navigate":
+		if isinstance(result.get("summary"), str) and result["summary"]:
+			return f"Opened {result['summary']}."
 		return f"Opening {fields.get('route') or 'the requested view'}."
 	if status != "proposed":
 		return None
