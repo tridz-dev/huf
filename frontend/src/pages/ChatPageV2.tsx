@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { ChatShellFrame } from "@/components/chat/rail/ChatShellFrame";
 import ChatWindow from "@/components/chat/ChatWindowV2";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { ArtifactPreviewPane } from "@/components/chat/artifacts/ArtifactPreviewPane";
 import { useArtifactPane } from "@/components/chat/useArtifactPane";
 import { useConversationArtifacts } from "@/components/chat/useConversationArtifacts";
@@ -39,7 +40,6 @@ function ChatPage() {
     // triggered server-side instead of by the user.
     const handleOpenArtifactPane = useCallback(
         async (event: OpenArtifactPaneEvent) => {
-            if (isMobile) return;
             if (event.conversation_id !== chatId) return;
 
             const known = conversationArtifacts.find((a) => a.name === event.artifact_id);
@@ -206,7 +206,7 @@ function ChatPage() {
                 onExpandRail={toggleSidebar}
                 artifactPaneOpen={artifactAvailable}
                 onToggleArtifactPane={
-                    !isMobile && (artifactAvailable || conversationArtifacts.length > 0)
+                    (artifactAvailable || conversationArtifacts.length > 0)
                         ? handleToggleArtifactPane
                         : undefined
                 }
@@ -216,6 +216,32 @@ function ChatPage() {
                 analyticsPaneOpen={analyticsAvailable}
                 onToggleAnalyticsPane={!isMobile && chatId ? handleToggleAnalyticsPane : undefined}
             />
+            {isMobile && (
+                <Sheet
+                    open={artifactAvailable}
+                    onOpenChange={(open) => {
+                        if (!open) artifactPane.close();
+                    }}
+                >
+                    <SheetContent
+                        side="bottom"
+                        hideClose
+                        aria-describedby={undefined}
+                        className="h-dvh max-h-dvh gap-0 rounded-none border-0 p-0"
+                    >
+                        <SheetTitle className="sr-only">Canvas</SheetTitle>
+                        <ArtifactPreviewPane
+                            mode="sheet"
+                            artifact={artifactPane.currentArtifact}
+                            onClose={artifactPane.close}
+                            width={artifactPane.width}
+                            onWidthChange={artifactPane.setWidth}
+                            artifacts={conversationArtifacts}
+                            onSelectArtifact={artifactPane.open}
+                        />
+                    </SheetContent>
+                </Sheet>
+            )}
         </ChatShellFrame>
     );
 }

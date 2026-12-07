@@ -14,6 +14,10 @@ import { isDocumentType } from '@/components/chat/ArtifactsPanel';
 import { getArtifact, type ArtifactDoc } from '@/services/artifactApi';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import type { ArtifactType, ParsedArtifact } from '@/types/artifact.types';
+import { looksLikeDeskAiArtifact } from './deskai/deskAiArtifact';
+import { DeskAiArtifactView, DeskAiNotice } from './deskai/DeskAiArtifactView';
+
+const DENIED_MESSAGE = /permission|not permitted|forbidden|not allowed/i;
 
 const RENDERER_TYPES = new Set<string>([
   'code', 'document', 'html', 'svg', 'mermaid', 'react-component',
@@ -34,6 +38,7 @@ export function toParsedArtifact(doc: ArtifactDoc): ParsedArtifact {
 function RendererBody({ name }: { name: string }) {
   const [doc, setDoc] = useState<ArtifactDoc | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -49,8 +54,17 @@ function RendererBody({ name }: { name: string }) {
     return () => {
       cancelled = true;
     };
-  }, [name]);
+  }, [name, attempt]);
 
+  if (error && DENIED_MESSAGE.test(error)) {
+    return (
+      <DeskAiNotice
+        variant="denied"
+        title="You do not have access to this item"
+        message={error}
+      />
+    );
+  }
   if (error) {
     return (
       <div className="flex items-center gap-2 p-4 text-sm text-steel" role="alert">
@@ -64,6 +78,15 @@ function RendererBody({ name }: { name: string }) {
       <div className="flex justify-center p-6 text-steel" data-testid="artifact-pane-loading">
         <Loader2 className="size-5 animate-spin" />
       </div>
+    );
+  }
+  if (doc.artifact_type === 'text' && looksLikeDeskAiArtifact(doc.content)) {
+    return (
+      <DeskAiArtifactView
+        content={doc.content}
+        conversation={doc.conversation}
+        onRetry={() => setAttempt((n) => n + 1)}
+      />
     );
   }
   return (

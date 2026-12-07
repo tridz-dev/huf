@@ -1,0 +1,222 @@
+// @vitest-environment jsdom
+/* eslint-disable @typescript-eslint/no-explicit-any -- loose fetch/payload doubles for an untyped Desk script */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const sources = import.meta.glob('../../../huf/public/js/huf_deskai.bundle.js', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
+const bundle = Object.values(sources)[0];
+
+type Call = { method: string; body: any };
+let calls: Call[];
+let handlers: Record<string, (body: any) => unknown>;
+
+const failure = (excType: string, message: string) => ({
+  ok: false,
+  data: { exc_type: excType, exc: 'x', _server_messages: JSON.stringify([JSON.stringify({ message })]) },
+});
+
+function setup(opts: { doctype: string; docname: string; doc: Record<string, unknown>; allowed: string[] }) {
+  const modified = '2026-01-01 10:00:00';
+  const form = {
+    doctype: opts.doctype,
+    doc: { name: opts.docname, modified, ...opts.doc },
+    is_dirty: () => false,
+    has_perm: () => true,
+  };
+  Object.assign(window, {
+    cur_frm: form,
+    frappe: {
+      boot: { site_name: 'site.test' },
+      session: { user: 'admin@example.com' },
+      csrf_token: 'tok',
+      get_route: () => ['Form', opts.doctype, opts.docname],
+      router: { on: () => {} },
+      model: { can_create: () => true },
+    },
+  });
+  calls = [];
+  handlers = {
+    'huf.ai.deskai.runtime_api.bootstrap': (body) => ({
+      settings: {
+        version: 1, enabled: true, default_agent: null, allowed_actions: opts.allowed,
+        launcher_position: 'Bottom Right', launcher_style: 'Icon Only', voice_enabled: false,
+      },
+      context: body.context,
+    }),
+  };
+  vi.stubGlobal('fetch', async (url: string, init: { body: string }) => {
+    const method = new URL(String(url), 'http://x').pathname.split('/').pop() as string;
+    const body = JSON.parse(init.body);
+    calls.push({ method, body });
+    const handler = handlers[method];
+    if (!handler) return { ok: false, json: async () => failure('ValidationError', 'unhandled').data };
+    const out = handler(body) as any;
+    if (out && out.ok === false) return { ok: false, json: async () => out.data };
+    return { ok: true, json: async () => ({ message: out }) };
+  });
+  document.body.replaceChildren();
+  new Function(bundle)();
+  return modified;
+}
+
+const root = () => document.getElementById('huf-deskai-root') as HTMLElement;
+const ready = () => vi.waitFor(() => expect(root()).toBeTruthy());
+const button = (name: string | RegExp) =>
+  [...root().querySelectorAll('button')].find((b) =>
+    typeof name === 'string' ? b.textContent === name : name.test(b.textContent ?? '')
+  ) as HTMLButtonElement;
+function type(label: string, value: string) {
+  const input = [...root().querySelectorAll('label')].find((l) => l.textContent?.startsWith(label))
+    ?.control as HTMLInputElement;
+  input.value = value;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+const click = async (name: string | RegExp) => {
+  button(name).click();
+  await vi.waitFor(() => expect(root().querySelector('button[disabled]:not(.huf-deskai-close)')).toBeNull());
+};
+
+beforeEach(() => {
+  vi.spyOn(console, 'debug').mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  document.body.replaceChildren();
+});
+
+describe('DeskAI typed review cards', () => {
+  it('registers a Desk page through propose then explicit confirm', async () => {
+    const modified = setup({ doctype: 'Module Def', docname: 'Claims', doc: {}, allowed: ['desk_page_register'] });
+    handlers['huf.ai.deskai.page_action_api.check_desk_page_eligibility'] = () => ({ version: 1, eligible: true, denied: [] });
+    const review = {
+      version: 1, approval_id: 'ap1', module: 'Claims', module_revision: modified, page_name: 'claim-queue',
+      title: 'Claim queue', island: 'claims.queue', island_js: '/a.js', roles: ['System Manager'], route: '/app/claim-queue',
+    };
+    handlers['huf.ai.deskai.page_action_api.propose_desk_page'] = () => review;
+    handlers['huf.ai.deskai.page_action_api.confirm_desk_page'] = () => ({
+      ...review, status: 'registered_verified', verified: { route: '/app/claim-queue' },
+    });
+    await ready();
+    expect(button('Register Desk page')).toBeUndefined();
+    type('Page name', 'claim-queue');
+    type('Title', 'Claim queue');
+    type('Island', 'claims.queue');
+    type('Roles', 'System Manager');
+    await click('Review Desk page');
+    const propose = calls.find((c) => c.method.endsWith('propose_desk_page'))!;
+    expect(propose.body.payload.action).toMatchObject({
+      kind: 'desk_page_register', expected_revision: modified,
+      args: { module: 'Claims', page_name: 'claim-queue', roles: ['System Manager'] },
+    });
+    expect(root().textContent).toContain('/app/claim-queue');
+    expect(calls.some((c) => c.method.endsWith('confirm_desk_page'))).toBe(false);
+    await click('Register Desk page');
+    const confirm = calls.find((c) => c.method.endsWith('confirm_desk_page'))!;
+    expect(confirm.body.payload.approval_id).toBe('ap1');
+    expect(root().textContent).toContain('registered and verified at /app/claim-queue');
+  });
+
+  it('shows denied-state reasons and blocks review', async () => {
+    setup({ doctype: 'Module Def', docname: 'Claims', doc: {}, allowed: ['desk_page_register'] });
+    handlers['huf.ai.deskai.page_action_api.check_desk_page_eligibility'] = () => ({
+      version: 1, eligible: false,
+      denied: [{ code: 'developer_mode_off', message: 'x' }, { code: 'administrator_required', message: 'y' }],
+    });
+    await ready();
+    const denied = await vi.waitFor(() => {
+      const el = root().querySelector('.huf-deskai-denied') as HTMLElement;
+      expect(el.hidden).toBe(false);
+      return el;
+    });
+    expect(denied.getAttribute('role')).toBe('alert');
+    expect(denied.textContent).toContain('developer mode is on');
+    expect(denied.textContent).toContain('Only the Administrator');
+    expect(button('Review Desk page').disabled).toBe(true);
+  });
+
+  it('shows a refused proposal beside the buttons and offers no confirm', async () => {
+    setup({ doctype: 'Module Def', docname: 'Claims', doc: {}, allowed: ['desk_page_register'] });
+    handlers['huf.ai.deskai.page_action_api.check_desk_page_eligibility'] = () => ({ version: 1, eligible: true, denied: [] });
+    handlers['huf.ai.deskai.page_action_api.propose_desk_page'] = () =>
+      failure('ValidationError', 'A Desk page with that name already exists');
+    await ready();
+    type('Page name', 'claim-queue');
+    await click('Review Desk page');
+    const error = root().querySelector('.huf-deskai-publish-actions .huf-deskai-publish-error') as HTMLElement;
+    expect(error.textContent).toBe('A Desk page with that name already exists');
+    expect(error.getAttribute('role')).toBe('alert');
+    const confirm = root().querySelector('.huf-deskai-publish-actions button:nth-child(2)') as HTMLButtonElement;
+    expect(confirm.hidden).toBe(true);
+    expect(button('Review Desk page').hidden).toBe(false);
+  });
+
+  it('labels the Web Page confirmation by what will happen to visibility', async () => {
+    const modified = setup({
+      doctype: 'Web Template', docname: 'Hero',
+      doc: { fields: [
+        { fieldname: 'heading', fieldtype: 'Data', label: 'Heading', reqd: 1 },
+        { fieldname: 'sb', fieldtype: 'Section Break' },
+        { fieldname: 'script', fieldtype: 'Code' },
+      ] },
+      allowed: ['web_page_create'],
+    });
+    const review = (published: boolean) => ({
+      version: 1, approval_id: 'w1', template: 'Hero', template_revision: modified, title: 'Home', route: 'home',
+      published, values: { heading: 'Hello' },
+    });
+    handlers['huf.ai.deskai.webpage_action_api.propose_web_page_create'] = (b) => review(b.payload.action.args.published);
+    await ready();
+    expect(root().textContent).toContain('Heading (required)');
+    expect(root().textContent).not.toContain('script');
+    type('Page title', 'Home');
+    type('Route', 'home');
+    type('Heading', 'Hello');
+    await click('Review Web Page');
+    expect(button('Create unpublished Web Page')).toBeTruthy();
+    expect(root().textContent).toContain('Nobody until it is published');
+    expect(calls.find((c) => c.method.endsWith('propose_web_page_create'))!.body.payload.action.args)
+      .toEqual({ title: 'Home', route: 'home', published: false, values: { heading: 'Hello' } });
+    await click('Cancel');
+    (root().querySelector('input[type=checkbox]') as HTMLInputElement).click();
+    await click('Review Web Page');
+    expect(button('Create and publish Web Page')).toBeTruthy();
+    expect(root().textContent).toContain('Anyone who can open the website');
+  });
+
+  it('shows a permission failure on confirm and requires a fresh review', async () => {
+    const modified = setup({
+      doctype: 'Report', docname: 'Open claims',
+      doc: { report_type: 'Report Builder', is_standard: 'No', ref_doctype: 'Claim',
+        json: JSON.stringify({ fields: [['name', 'Claim']], filters: [['Claim', 'status', '=', 'Open']], page_length: 20 }) },
+      allowed: ['report_builder_save'],
+    });
+    handlers['huf.ai.deskai.report_action_api.propose_report_save'] = () => ({
+      version: 1, approval_id: 'r1', report_name: 'Open claims', ref_doctype: 'Claim', exists: true,
+      reviewed_revision: modified, fields: ['name'], removed_fields: ['secret'], filters: [['status', '=', 'Open']],
+      order_by: null, page_length: 20, settings_sha256: 'h',
+      preview: { columns: ['name'], rows: [['CL-1']] },
+    });
+    handlers['huf.ai.deskai.report_action_api.confirm_report_save'] = () =>
+      failure('PermissionError', 'Insufficient Permissions for editing Report');
+    await ready();
+    await click('Review report');
+    const args = calls.find((c) => c.method.endsWith('propose_report_save'))!.body.payload.action.args;
+    expect(args).toMatchObject({ report_name: 'Open claims', fields: ['name'], filters: [['status', '=', 'Open']] });
+    expect(root().textContent).toContain('Hidden from you, dropped');
+    expect(root().querySelector('.huf-deskai-preview-table')?.textContent).toContain('CL-1');
+    await click('Save report');
+    expect((root().querySelector('.huf-deskai-publish-error') as HTMLElement).textContent)
+      .toBe('Insufficient Permissions for editing Report');
+    expect(button('Review report').hidden).toBe(false);
+    expect(button('Save report').hidden).toBe(true);
+  });
+
+  it('does not offer a card unless its action is allowed', async () => {
+    setup({ doctype: 'Module Def', docname: 'Claims', doc: {}, allowed: ['studio_publish_page'] });
+    await ready();
+    expect(root().querySelector('.huf-deskai-action')).toBeNull();
+  });
+});
