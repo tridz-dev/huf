@@ -70,6 +70,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
   const [errors, setErrors] = useState<FormError[]>([]);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const savingRef = useRef(false);
+  const renamedRef = useRef(false);
   const pendingRef = useRef<SaveMode | null>(null);
   const [conflictFields, setConflictFields] = useState<string[]>([]);
   const conflictRef = useRef<string[]>([]);
@@ -180,6 +181,20 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form, isNew, fieldsFor, baselineVersion, valuesSig, abilitiesSig]);
 
+  // A field edit drops the alert rows for fields that now pass validation (no stale banner until the next submit).
+  useEffect(() => {
+    if (errors.length === 0) return;
+    const ids = Array.from(new Set(errors.map((e) => e.fieldId.split('.')[0]))) as (keyof AgentFormValues)[];
+    let cancelled = false;
+    void form.trigger(ids).then(() => {
+      if (cancelled) return;
+      const still = new Set(flattenErrors(form.formState.errors).map((e) => e.fieldId));
+      setErrors((prev) => { const next = prev.filter((e) => still.has(e.fieldId)); return next.length === prev.length ? prev : next; });
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [valuesSig]);
+
   const explicitDirty = dirtySections('explicit');
   const autoDirty = dirtySections('auto');
   const hasUnsaved = explicitDirty.length > 0 || saving;
@@ -224,6 +239,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
     setErrors([]);
     setSaveError(null);
     savingRef.current = true;
+    renamedRef.current = false;
     setSaving(true);
 
     const current = form.getValues();
@@ -251,6 +267,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
         const result = await updateAgentSection(target, section, payload as Partial<AgentDoc>, expected);
         setAllRevisions(result.modified);
         target = result.name || target;
+        if (target !== target0 && !renamedRef.current) { renamedRef.current = true; onRenamed(target); }
 
         const saved: Partial<AgentFormValues> = pickFields(current, fields) as Partial<AgentFormValues>;
         if (section === 'permissions' && desktopAccessStatus === 'ready') {
@@ -271,11 +288,15 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
         outcome.saved.push(section);
       }
       setSavedAt(new Date());
-      if (target !== target0) onRenamed(target);
     } catch (error) {
       console.error('Error saving agent:', error);
       const message = getFrappeErrorMessage(error) || (error as Error)?.message || "Couldn't save";
       setSaveError(message);
+      if (current_section === 'setup' && /exists|already|duplicate/i.test(message) && String(form.getValues('agent_name') ?? '').trim() !== target0) {
+        const plain = message.replace(/<[^>]*>/g, '');
+        form.setError('agent_name', { type: 'server', message: plain });
+        setErrors([{ fieldId: 'agent_name', message: plain }]);
+      }
       outcome.failed = { section: current_section ?? 'form', message };
       toast.error(`Couldn't save: ${message}`);
       // A concurrent edit (TimestampMismatchError): fetch the latest now so the banner offers Keep mine / Use theirs at once.

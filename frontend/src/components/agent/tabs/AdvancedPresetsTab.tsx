@@ -163,10 +163,10 @@ export function AdvancedPresetsTab({
             hint="Summarize compresses old messages with a model; FIFO drops the oldest; None keeps everything." placeholder="Choose a strategy"
             options={[{ value: 'Summarize', label: 'Summarize' }, { value: 'FIFO', label: 'FIFO' }, { value: 'None', label: 'None' }]} />
           <div className="grid gap-4 sm:grid-cols-2">
-            <NumberField label="History limit" placeholder="50" value={get('history_limit')} onChange={(v) => set('history_limit', v)} hint="Messages kept in context." />
-            <NumberField label="Max turns" placeholder="10" value={get('max_turns')} onChange={(v) => set('max_turns', v)} hint="Consecutive actions in one run." />
-            <NumberField label="Max knowledge tokens" placeholder="2000" value={get('max_knowledge_tokens')} onChange={(v) => set('max_knowledge_tokens', v)} hint="Budget for injected knowledge." />
-            <NumberField label="Max context characters" placeholder="2000" value={get('max_context_chars')} onChange={(v) => set('max_context_chars', v)} hint="Tool results are truncated beyond this." />
+            <NumberField label="History limit" placeholder="50" value={get('history_limit')} onChange={(v) => set('history_limit', v)} error={error('history_limit')} hint="Messages kept in context." />
+            <NumberField label="Max turns" placeholder="10" value={get('max_turns')} onChange={(v) => set('max_turns', v)} error={error('max_turns')} hint="Consecutive actions in one run." />
+            <NumberField label="Max knowledge tokens" placeholder="2000" value={get('max_knowledge_tokens')} onChange={(v) => set('max_knowledge_tokens', v)} error={error('max_knowledge_tokens')} hint="Budget for injected knowledge." />
+            <NumberField label="Max context characters" placeholder="2000" value={get('max_context_chars')} onChange={(v) => set('max_context_chars', v)} error={error('max_context_chars')} hint="Tool results are truncated beyond this." />
           </div>
         </FormSection>
       )}

@@ -110,6 +110,7 @@ class TestDefaultPlan(unittest.TestCase):
 		for row in rows:
 			row.db_insert.assert_called_once()
 		self.assertEqual(fr.get_doc.call_args_list[1].args[0]["step_index"], 2)
+		self.assertEqual(fr.get_doc.call_args_list[0].args[0]["output_ref"], "")
 		fr.clear_document_cache.assert_called_once_with("Agent", "AG-1")
 
 	def test_enqueue_only_when_empty(self):

@@ -1,6 +1,22 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { mapAgentDocToFormValues } from './agentFormModel';
+import { agentFormSchema } from '../types';
+
+describe('agentFormSchema limits and plan rows', () => {
+  const base = { agent_name: 'a', instructions: 'x' };
+  it.each([['history_limit', -3], ['history_limit', 0], ['history_limit', 999999], ['max_turns', 0], ['max_turns', 101]])('rejects %s=%s', (field, value) => {
+    expect(agentFormSchema.safeParse({ ...base, [field]: value }).success).toBe(false);
+  });
+  it('accepts sane limits', () => {
+    expect(agentFormSchema.safeParse({ ...base, history_limit: 20, max_turns: 10 }).success).toBe(true);
+  });
+  it('tolerates a null output_ref on a plan row', () => {
+    const r = agentFormSchema.safeParse({ ...base, default_plan: [{ step_index: 1, instruction: 'a', output_ref: null }] });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.default_plan[0].output_ref).toBe('');
+  });
+});
 import type { AgentDoc } from '@/types/agent.types';
 
 describe('mapAgentDocToFormValues template normalisation', () => {
