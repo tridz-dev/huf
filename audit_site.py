@@ -20,10 +20,15 @@ def records(
 ) -> list[dict]:
     if not frappe.db.exists("DocType", doctype):
         return []
+    meta = frappe.get_meta(doctype)
+    available = {field.fieldname for field in meta.fields}
+    available.update({"name", "owner", "creation", "modified", "modified_by"})
+    selected = [field for field in fields if field in available]
+    valid_filters = {key: value for key, value in (filters or {}).items() if key in available}
     return frappe.get_all(
         doctype,
-        filters=filters or {},
-        fields=fields,
+        filters=valid_filters,
+        fields=selected,
         order_by=order_by,
         limit_page_length=limit,
     )
