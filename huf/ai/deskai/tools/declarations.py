@@ -53,7 +53,7 @@ DESKAI_TOOLS = [
 				"heading, record_list, and action_button blocks, plus: app.navigation sidebar|header; "
 				"page_header{title, subtitle?, primary_action{action}|{route,label}}; "
 				"stat_cards{cards[1-4]{label, binding, tone?}}; "
-				"data_table{binding, title?, columns[1-6]{field,label,kind?: text|date|badge|link}, row_action?, "
+				"data_table{binding, title?, columns[1-6]{field,label,kind?: text|date|badge|link}, row_action?, overdue?{date_field} (red Overdue badge + row tint when the date is past and status open), "
 				"empty?{title, caption?, cta?}}. page_header must be first and at most one per page; one primary "
 				"action per page; column fields must come from the binding. Example: "
 				'{"kind":"page_header","title":"Today","primary_action":{"action":"issue_book"}}, '

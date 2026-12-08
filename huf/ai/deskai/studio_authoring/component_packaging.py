@@ -124,8 +124,8 @@ def _issue_return_forms(prefix: str, gate: str, *, boxed: bool) -> list[dict[str
 			"Issue a book",
 			"issue_book",
 			[
-				_select(f"{prefix}issue-book", "Book", "bookOptions", "selectedBook"),
-				_select(f"{prefix}issue-borrower", "Borrower", "borrowerOptions", "selectedBorrower"),
+				_select(f"{prefix}issue-book", "Book", "bookOptions", "selectedBook", "Choose a book"),
+				_select(f"{prefix}issue-borrower", "Borrower", "borrowerOptions", "selectedBorrower", "Choose a borrower"),
 				_date_input(f"{prefix}issue-issued-on", "Issue date", "issuedOn"),
 				_date_input(f"{prefix}issue-due-date", "Due date", "dueDate"),
 			],
@@ -138,7 +138,7 @@ def _issue_return_forms(prefix: str, gate: str, *, boxed: bool) -> list[dict[str
 			"Return a book",
 			"return_book",
 			[
-				_select(f"{prefix}return-loan", "Open loan", "loanOptions", "selectedLoan"),
+				_select(f"{prefix}return-loan", "Open loan", "loanOptions", "selectedLoan", "Choose a loan"),
 				_date_input(f"{prefix}return-date", "Return date", "returnedOn"),
 			],
 			"returnBook(selectedLoan.value, returnedOn.value)",
@@ -291,12 +291,13 @@ def _action_form(
 	}
 
 
-def _select(block_id: str, label: str, options: str, variable: str) -> dict[str, Any]:
+def _select(block_id: str, label: str, options: str, variable: str, placeholder: str) -> dict[str, Any]:
 	return {
 		"componentId": f"lending-{block_id}",
 		"componentName": "Select",
 		"componentProps": {
 			"label": label,
+			"placeholder": placeholder,
 			"options": f"{{{{ {options} }}}}",
 			"modelValue": {"$type": "variable", "name": variable},
 		},
@@ -309,7 +310,8 @@ def _date_input(block_id: str, label: str, variable: str) -> dict[str, Any]:
 		"componentName": "TextInput",
 		"componentProps": {
 			"label": label,
-			"type": "date",
+			"type": "text",
+			"placeholder": "{{ dateHint }}",
 			"modelValue": {"$type": "variable", "name": variable},
 		},
 	}
