@@ -102,3 +102,9 @@ def _date(value, label):
 		return date.fromisoformat(value)
 	except (TypeError, ValueError):
 		frappe.throw(f"{label} must be a valid date", frappe.ValidationError)
+
+
+@frappe.whitelist(methods=["GET", "POST"])
+def display_settings():
+	"""Site display formats for Studio forms; read-only and the same for every user."""
+	return {"date_format": frappe.db.get_single_value("System Settings", "date_format") or "yyyy-mm-dd"}

@@ -27,3 +27,13 @@ and `_render.py` (`_text`, `_trigger`, `_HAIRLINE`).
 `add_list_resource(binding)` (Document List resource, deduped), `add_count_resource(binding) -> name`
 (server-side count), `legacy_navigation()` (link bar or None), `index` (1-based block position, use it for
 unique component IDs), `binding` (set by data_table for nested blocks).
+
+## data_table `overdue`
+
+`overdue: {date_field}` (a Date/Datetime field of the table's source) renders a red "Overdue" badge beside the first column and a light red row tint when the date is before today and, if the source has `status`, the status is not Returned/Closed/Done/Cancelled/Completed.
+
+## Previewing a draft as a non-admin role
+
+Studio's rule (`frappe.studio.utils.validate_app_viewer_access`, used by `get_app_files`/`get_page`): users with read on the Studio Page DocType may open unpublished `/dev/<app>`; everyone else needs a published page, otherwise 403. Supported paths without widening data access (list/record endpoints still check each DocType's own permissions):
+1. Publish the app (needs `bench build` for the published bundle), then role users open `/<app>`.
+2. For preview of drafts, add a read-only Custom DocPerm on Studio Page for the role (no write/create). Verified for a Librarian: `/dev/<app>` renders and pickers load. It exposes page definitions of all Studio apps to that role, not business data. Do not grant Studio User (it has write).

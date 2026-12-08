@@ -333,3 +333,26 @@ def test_stat_count_name_collision_fails_at_validation():
 	plan["bindings"].append({**plan["bindings"][1], "id": "books_count"})
 	with pytest.raises(ContractError, match="collides"):
 		validate_plan(plan)
+
+
+def test_data_table_overdue_flag_adds_red_badge_and_row_tint():
+	plan = _plan()
+	plan["pages"][0]["layout"][2]["overdue"] = {"date_field": "due_date"}
+	nodes = _by_id(_compile(plan))
+	badge = next(n for k, n in nodes.items() if k.endswith("-overdue"))
+	assert badge["componentName"] == "Badge" and badge["componentProps"] == {"label": "Overdue", "theme": "red", "variant": "subtle", "size": "md"}
+	assert "dataItem.due_date.slice(0, 10) < new Date().toISOString().slice(0, 10)" in badge["visibilityCondition"]
+	assert "'Returned'" in badge["visibilityCondition"]
+	tint = next(n for k, n in nodes.items() if k.startswith("row-tint-"))
+	assert tint["visibilityCondition"] == badge["visibilityCondition"]
+	assert tint["baseStyles"]["pointerEvents"] == "none"
+
+
+def test_data_table_overdue_flag_needs_a_date_field_of_the_source():
+	plan = _plan()
+	plan["pages"][0]["layout"][2]["overdue"] = {"date_field": "status"}
+	with pytest.raises(ContractError, match="Date or Datetime"):
+		validate_plan(plan)
+	plan["pages"][0]["layout"][2]["overdue"] = {"date_field": "issued_on"}
+	with pytest.raises(ContractError, match="field of the table"):
+		validate_plan(plan)
