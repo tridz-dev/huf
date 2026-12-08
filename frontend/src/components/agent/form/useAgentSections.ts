@@ -183,13 +183,16 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
 
   // A field edit drops the alert rows for fields that now pass validation (no stale banner until the next submit).
   useEffect(() => {
-    if (errors.length === 0) return;
+    if (errors.length === 0 || savingRef.current) return;
     const ids = Array.from(new Set(errors.map((e) => e.fieldId.split('.')[0]))) as (keyof AgentFormValues)[];
     let cancelled = false;
     void form.trigger(ids).then(() => {
       if (cancelled) return;
-      const still = new Set(flattenErrors(form.formState.errors).map((e) => e.fieldId));
-      setErrors((prev) => { const next = prev.filter((e) => still.has(e.fieldId)); return next.length === prev.length ? prev : next; });
+      const now = new Map(flattenErrors(form.formState.errors).map((e) => [e.fieldId, e.message]));
+      setErrors((prev) => {
+        const next = prev.filter((e) => now.has(e.fieldId)).map((e) => (now.get(e.fieldId) === e.message ? e : { ...e, message: now.get(e.fieldId) as string }));
+        return next.length === prev.length && next.every((e, i) => e === prev[i]) ? prev : next;
+      });
     });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -267,7 +270,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
         const result = await updateAgentSection(target, section, payload as Partial<AgentDoc>, expected);
         setAllRevisions(result.modified);
         target = result.name || target;
-        if (target !== target0 && !renamedRef.current) { renamedRef.current = true; onRenamed(target); }
+        if (target !== target0) renamedRef.current = true;
 
         const saved: Partial<AgentFormValues> = pickFields(current, fields) as Partial<AgentFormValues>;
         if (section === 'permissions' && desktopAccessStatus === 'ready') {
@@ -304,6 +307,8 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
         void reloadRef.current().catch((e) => console.error('Reload after conflict failed:', e));
       }
     } finally {
+      // Navigate to the new name only once every dirty section has been attempted, so a later section failing does not unmount the form mid-save.
+      if (renamedRef.current && target !== target0) onRenamed(target);
       savingRef.current = false;
       setSaving(false);
       if (pendingRef.current) { const next = pendingRef.current; pendingRef.current = null; window.setTimeout(() => void saveRef.current(next), 0); }
