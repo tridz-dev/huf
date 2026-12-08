@@ -18,7 +18,7 @@ from huf.ai.deskai.studio_authoring.plan import compile_typed_plan, validate_pla
 
 
 def _field(name, fieldtype="Data", options=None, **extra):
-	return SimpleNamespace(fieldname=name, fieldtype=fieldtype, options=options, label=name.title(), **{"reqd": 0, "read_only": 0, **extra})
+	return SimpleNamespace(fieldname=name, fieldtype=fieldtype, options=options, **{"label": name.title(), "reqd": 0, "read_only": 0, **extra})
 
 
 FIELDS = {
@@ -114,15 +114,20 @@ class Doc(SimpleNamespace):
 		return getattr(self, k, None)
 
 
+APP_CREATED = "2026-01-01 00:00:00"
+
+
 @pytest.fixture
 def server(monkeypatch):
-	specs = {f"huf_studio_action:tasks:{a['id']}": json.dumps({**a, "label": "x"}) for a in [
+	specs = {generic_actions._spec_name("tasks", a["id"]): {"app_creation": APP_CREATED, "spec": json.dumps({**a, "label": "x"})} for a in [
 		{**ADD, "defaults": {"status": "Open"}},
 		{**CLOSE},
-		{"id": "reopen", "kind": "set_field", "doctype": "ToDo", "field": "status", "value": "Open"},
+		{"id": "reopen", "kind": "set_field", "doctype": "ToDo", "field": "status", "value": "Open", "from": ["Closed"]},
 	]}
+	apps = {"tasks": APP_CREATED}
 	doc = Doc(name="TODO-1", status="Open", allowed={"write"}, save=Mock(), insert=Mock())
 	created = []
+	state = SimpleNamespace(page_read=True, published=True)
 
 	def get_doc(*args, **kwargs):
 		if isinstance(args[0], dict):
@@ -131,16 +136,20 @@ def server(monkeypatch):
 			return d
 		return doc
 
+	def get_value(doctype, name, fields, as_dict=False):
+		return apps.get(name) if doctype == "Studio App" else specs.get(name)
+
 	fake = SimpleNamespace(
-		db=SimpleNamespace(get_default=lambda key: specs.get(key)),
+		db=SimpleNamespace(get_value=get_value, exists=lambda doctype, filters: state.published),
 		get_doc=get_doc,
-		has_permission=Mock(return_value=True),
+		get_meta=lambda doctype: SimpleNamespace(get_field=lambda n: next((f for f in FIELDS[doctype] if f.fieldname == n), None)),
+		has_permission=Mock(side_effect=lambda dt, ptype="read", **kw: state.page_read if dt == "Studio Page" else True),
 		throw=Mock(side_effect=lambda msg, exc=Exception: (_ for _ in ()).throw(exc(msg))),
 		PermissionError=PermissionError,
 		ValidationError=ValueError,
 	)
 	monkeypatch.setattr(generic_actions, "frappe", fake)
-	return SimpleNamespace(doc=doc, created=created, frappe=fake)
+	return SimpleNamespace(doc=doc, created=created, frappe=fake, specs=specs, apps=apps, state=state)
 
 
 def test_run_transition_and_set_field(server):
@@ -179,3 +188,86 @@ def test_permission_refused_per_doc(server):
 	server.frappe.has_permission.side_effect = PermissionError("create")
 	with pytest.raises(PermissionError):
 		generic_actions.run_action("tasks", "add_task", values={"description": "x"})
+
+
+# --- W25 hardening ---------------------------------------------------------
+
+def test_specs_are_stored_in_private_doctype_not_defaults(monkeypatch):
+	inserted, deleted = [], []
+	fake = SimpleNamespace(
+		db=SimpleNamespace(get_value=lambda *a, **k: APP_CREATED, set_default=Mock(side_effect=AssertionError("DefaultValue must not be used"))),
+		get_doc=lambda d: SimpleNamespace(insert=lambda **kw: inserted.append(d)),
+		get_all=lambda *a, **k: ["old"],
+		delete_doc=lambda *a, **k: deleted.append(a),
+	)
+	monkeypatch.setattr(generic_actions, "frappe", fake)
+	generic_actions.store_specs("tasks", [ADD, {"id": "x", "kind": "preset"}])
+	assert deleted and len(inserted) == 1
+	assert inserted[0]["doctype"] == generic_actions.SPEC_DOCTYPE and inserted[0]["app"] == "tasks"
+	generic_actions.on_studio_app_trash(SimpleNamespace(name="tasks"))
+	assert len(deleted) == 2
+
+
+def test_spec_revoked_when_app_deleted_or_replaced(server):
+	del server.apps["tasks"]
+	with pytest.raises(PermissionError, match="approved plan"):
+		generic_actions.run_action("tasks", "close_task", name="TODO-1")
+	server.apps["tasks"] = "2026-02-02 00:00:00"  # same slug, new draft
+	with pytest.raises(PermissionError, match="approved plan"):
+		generic_actions.run_action("tasks", "close_task", name="TODO-1")
+
+
+def test_viewer_access_mirrors_studio(server):
+	server.state.page_read = False
+	assert generic_actions.run_action("tasks", "close_task", name="TODO-1")["status"] == "Closed"  # published
+	server.state.published = False
+	with pytest.raises(PermissionError, match="Not permitted"):
+		generic_actions.run_action("tasks", "close_task", name="TODO-1")
+	server.state.page_read = True  # draft preview permission
+	server.doc.status = "Open"
+	generic_actions.run_action("tasks", "close_task", name="TODO-1")
+
+
+def test_table_and_non_scalar_fields_refused(monkeypatch):
+	FIELDS["ToDo"].extend([_field("items", "Table", "Child"), _field("tags", "Table MultiSelect", "Tag")])
+	try:
+		for name in ("items", "tags"):
+			with pytest.raises(ContractError, match="not writable"):
+				validate_plan(_plan([{**ADD, "fields": ["description", name]}, dict(CLOSE)]))
+	finally:
+		del FIELDS["ToDo"][-2:]
+
+
+def test_runtime_values_type_checked(server):
+	for bad in ({"description": {"doctype": "ToDo", "owner": "x"}}, {"description": ["a"]}, {"priority": "Urgent"}, {"description": "{{ 1 }}"}):
+		with pytest.raises((ValueError, PermissionError)):
+			generic_actions.run_action("tasks", "add_task", values=bad)
+	assert not server.created
+
+
+def test_bad_json_is_validation_error(server):
+	with pytest.raises(ValueError, match="valid JSON"):
+		generic_actions.run_action("tasks", "add_task", values="{nope")
+
+
+def test_defaults_and_values_sanitised():
+	with pytest.raises(ContractError):
+		validate_plan(_plan([{**ADD, "defaults": {"status": "{{ x }}"}}, dict(CLOSE)]))
+
+
+def test_set_field_from_enforced(server):
+	with pytest.raises(ValueError, match="cannot change"):
+		generic_actions.run_action("tasks", "reopen", name="TODO-1")  # status is Open, from is Closed
+
+
+def test_set_field_from_validates():
+	reopen = {"id": "reopen", "kind": "set_field", "doctype": "ToDo", "field": "status", "value": "Open", "from": ["Nope"]}
+	with pytest.raises(ContractError):
+		validate_plan(_plan([dict(ADD), dict(CLOSE), reopen]))
+
+
+def test_field_defs_labels_sanitised(monkeypatch):
+	f = _field("status", "Select", "Open\n{{ x }}\nDone", label="Sta{{tus}}<b>")
+	monkeypatch.setattr(generic_actions, "frappe", SimpleNamespace(get_meta=lambda d: SimpleNamespace(get_field=lambda n: f)))
+	d = generic_actions.field_defs("ToDo", ["status"])[0]
+	assert "{" not in d["label"] and "<" not in d["label"] and d["options"] == "Open\nDone"

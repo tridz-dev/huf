@@ -1,6 +1,7 @@
 """Generic typed Studio actions: plan validation, server-side spec storage and one executor.
 
-The approved spec is stored server side with the draft. The client names an app and an action ID
+The approved spec is stored server side in the private "Huf Studio Action Spec" DocType (System Manager only,
+read through the DB layer, so it never reaches boot data) and is bound to the Studio App it was approved for. The client names an app and an action ID
 plus a record name and (for create_doc) values; it never supplies a DocType, field, target value
 or method.
 """
@@ -9,6 +10,7 @@ or method.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any
 
@@ -21,7 +23,8 @@ from huf.ai.tools.doctype_guard import is_denylisted
 GENERIC_KINDS = {"create_doc", "set_field", "transition"}
 ROW_KINDS = {"set_field", "transition"}
 PRESET_IDS = {"issue_book", "return_book"}
-_KEY = "huf_studio_action:{app}:{action}"
+SPEC_DOCTYPE = "Huf Studio Action Spec"
+SCALAR_FIELDTYPES = {"Data", "Small Text", "Text", "Long Text", "Int", "Float", "Currency", "Percent", "Check", "Select", "Date", "Datetime", "Time", "Link"}
 _OPTIONAL = {"field", "value", "to", "from", "defaults", "label"}
 _SCALARS = (str, int, float)
 
@@ -34,7 +37,7 @@ def normalize(row: dict[str, Any], doctype: str, available: dict[str, Any], perm
 
 	def writable(name: Any) -> Any:
 		field = available.get(name) if isinstance(name, str) else None
-		if field is None or name not in permitted or getattr(field, "read_only", 0) or name in {"docstatus", "name", "owner"}:
+		if field is None or name not in permitted or getattr(field, "read_only", 0) or name in {"docstatus", "name", "owner"} or field.fieldtype not in SCALAR_FIELDTYPES:
 			raise ContractError(f"Field {name!r} is unavailable or not writable on {doctype}")
 		return field
 
@@ -51,7 +54,7 @@ def normalize(row: dict[str, Any], doctype: str, available: dict[str, Any], perm
 		if not isinstance(defaults, dict) or len(defaults) > 20:
 			raise ContractError("defaults must be an object of field values")
 		for name, value in defaults.items():
-			if name in fields or not typed_value(writable(name), "=", value):
+			if name in fields or not typed_value(writable(name), "=", value) or not _clean(value):
 				raise ContractError(f"Default for {name!r} is not a valid value")
 		return {**out, "fields": list(fields), "defaults": dict(defaults)}
 	if set(row) & {"fields", "defaults"}:
@@ -59,15 +62,28 @@ def normalize(row: dict[str, Any], doctype: str, available: dict[str, Any], perm
 	field = writable(row.get("field"))
 	out["field"] = row["field"]
 	if kind == "set_field":
-		if set(row) & {"to", "from"} or "value" not in row or not typed_value(field, "=", row["value"]) or not _in_options(field, row["value"]):
+		if "to" in row or "value" not in row or not typed_value(field, "=", row["value"]) or not _in_options(field, row["value"]) or not _clean(row["value"]):
 			raise ContractError("set_field needs a field and a valid value")
-		return {**out, "value": row["value"]}
+		sources = _list(row.get("from", []), 0, 10, "set_field from")
+		if any(not isinstance(s, str) or not _clean(s) or not _in_options(field, s) for s in sources):
+			raise ContractError("set_field from values must be valid values of the field")
+		return {**out, "value": row["value"], "from": list(sources)}
 	if field.fieldtype != "Select" or set(row) & {"value"} or not isinstance(row.get("to"), str) or not _in_options(field, row["to"]):
 		raise ContractError("transition needs a Select field and a target that is one of its options")
 	sources = _list(row.get("from", []), 0, 10, "transition from")
 	if any(not isinstance(s, str) or not _in_options(field, s) for s in sources):
 		raise ContractError("transition from values must be options of the field")
 	return {**out, "to": row["to"], "from": list(sources)}
+
+
+def _clean(value: Any) -> bool:
+	"""Same character rule as plan text: no markup or template braces in stored values."""
+	return not (isinstance(value, str) and any(c in value for c in "<>{}\x00"))
+
+
+def _label_text(value: Any, fallback: str) -> str:
+	text = "".join(c for c in str(value or "") if c not in "<>{}\x00\r\n").strip()[:60]
+	return text or "".join(c for c in fallback if c.isalnum() or c in "_ ")
 
 
 def _label(kind: str) -> str:
@@ -86,22 +102,66 @@ def field_defs(doctype: str, names: list[str]) -> list[dict[str, Any]]:
 	defs = []
 	for name in names:
 		f = meta.get_field(name)
-		defs.append({"fieldname": name, "label": f.label or name, "fieldtype": f.fieldtype, "options": f.options if f.fieldtype == "Select" else "", "reqd": int(f.reqd or 0)})
+		options = "\n".join(_label_text(o, "") for o in (f.options or "").split("\n") if o.strip() and _clean(o)) if f.fieldtype == "Select" else ""
+		defs.append({"fieldname": name, "label": _label_text(f.label, name), "fieldtype": f.fieldtype, "options": options, "reqd": int(f.reqd or 0)})
 	return defs
 
 
+def _spec_name(app: str, action: str) -> str:
+	return hashlib.sha1(f"{app}\n{action}".encode()).hexdigest()  # noqa: S324 - key, not security
+
+
 def store_specs(app: str, actions: list[dict[str, Any]]) -> None:
-	"""Persist the approved specs alongside the draft (inside the approval transaction)."""
+	"""Persist the approved specs for a Studio App (inside the approval transaction), replacing older ones."""
+	revoke_specs(app)
+	created = str(frappe.db.get_value("Studio App", app, "creation"))
 	for action in actions:
 		if action["kind"] in GENERIC_KINDS:
-			frappe.db.set_default(_KEY.format(app=app, action=action["id"]), json.dumps(action, sort_keys=True))
+			frappe.get_doc({
+				"doctype": SPEC_DOCTYPE, "spec_key": _spec_name(app, action["id"]), "app": app, "action": action["id"],
+				"app_creation": created, "spec": json.dumps(action, sort_keys=True),
+			}).insert(ignore_permissions=True)
+
+
+def revoke_specs(app: str) -> None:
+	"""Delete every stored spec for an app (draft deleted or replaced by a new plan)."""
+	for name in frappe.get_all(SPEC_DOCTYPE, filters={"app": app}, pluck="name", ignore_permissions=True):
+		frappe.delete_doc(SPEC_DOCTYPE, name, ignore_permissions=True, force=True)
+
+
+def on_studio_app_trash(doc: Any, method: str | None = None) -> None:
+	revoke_specs(doc.name)
+
+
+def _check_viewer(app: str) -> None:
+	"""Mirror frappe.studio.utils.validate_app_viewer_access: Studio Page readers, or a published page."""
+	if frappe.has_permission("Studio Page", ptype="read"):
+		return
+	if not frappe.db.exists("Studio Page", {"studio_app": app, "published": 1}):
+		frappe.throw("Not permitted", frappe.PermissionError)
 
 
 def _load(app: Any, action: Any) -> dict[str, Any]:
-	raw = frappe.db.get_default(_KEY.format(app=app, action=action)) if isinstance(app, str) and isinstance(action, str) else None
-	if not raw:
+	if not (isinstance(app, str) and isinstance(action, str)):
 		frappe.throw("This action is not part of an approved plan", frappe.PermissionError)
-	return json.loads(raw)
+	created = frappe.db.get_value("Studio App", app, "creation")
+	row = frappe.db.get_value(SPEC_DOCTYPE, _spec_name(app, action), ["spec", "app_creation"], as_dict=True)
+	if not row or created is None or str(created) != row["app_creation"]:
+		frappe.throw("This action is not part of an approved plan", frappe.PermissionError)
+	_check_viewer(app)
+	return json.loads(row["spec"])
+
+
+def _check_values(doctype: str, values: dict[str, Any], spec: dict[str, Any]) -> None:
+	from huf.ai.deskai.studio_authoring.validator import _typed_value
+
+	meta = frappe.get_meta(doctype)
+	for name, value in values.items():
+		field = meta.get_field(name)
+		if field is None or field.fieldtype not in SCALAR_FIELDTYPES or isinstance(value, (dict, list, bool)) and field.fieldtype != "Check":
+			frappe.throw(f"Field {name!r} is not part of the approved action", frappe.PermissionError)
+		if not _typed_value(field, "=", value) or not _clean(value) or not _in_options(field, value):
+			frappe.throw(f"Value for {name!r} is not valid", frappe.ValidationError)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -111,7 +171,10 @@ def run_action(app: str, action: str, name: str | None = None, values: Any = Non
 	if is_denylisted(doctype):
 		frappe.throw("This DocType is not available to Studio actions", frappe.PermissionError)
 	if isinstance(values, str):
-		values = json.loads(values)
+		try:
+			values = json.loads(values)
+		except ValueError:
+			frappe.throw("Values must be valid JSON", frappe.ValidationError)
 	values = values or {}
 	if not isinstance(values, dict):
 		frappe.throw("Values must be an object", frappe.ValidationError)
@@ -119,6 +182,7 @@ def run_action(app: str, action: str, name: str | None = None, values: Any = Non
 		extra = set(values) - set(spec["fields"])
 		if extra:
 			frappe.throw(f"Field {sorted(extra)[0]!r} is not part of the approved action", frappe.PermissionError)
+		_check_values(doctype, values, spec)
 		frappe.has_permission(doctype, "create", throw=True)
 		doc = frappe.get_doc({"doctype": doctype, **spec["defaults"], **values})
 		doc.check_permission("create")
@@ -129,6 +193,8 @@ def run_action(app: str, action: str, name: str | None = None, values: Any = Non
 	doc = frappe.get_doc(doctype, name, for_update=True)
 	doc.check_permission("write")
 	field = spec["field"]
+	if spec["kind"] == "set_field" and spec.get("from") and doc.get(field) not in spec["from"]:
+		frappe.throw(f"This record cannot change from {doc.get(field)}", frappe.ValidationError)
 	if spec["kind"] == "transition":
 		if spec["from"] and doc.get(field) not in spec["from"]:
 			frappe.throw(f"This record cannot move from {doc.get(field)}", frappe.ValidationError)
