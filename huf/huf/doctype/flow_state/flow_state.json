@@ -54,8 +54,30 @@
  "naming_rule": "By script",
  "owner": "Administrator",
  "permissions": [
-  {"create": 1, "delete": 1, "read": 1, "report": 1, "role": "System Manager", "write": 1},
-  {"create": 1, "delete": 1, "read": 1, "report": 1, "role": "Huf Manager", "write": 1}
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Huf Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Huf Admin",
+   "write": 1
+  }
  ],
  "sort_field": "modified",
  "sort_order": "DESC",
