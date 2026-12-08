@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://huf.dev/schemas/decision/decision-eval-run.v1.json",
+  "title": "DecisionEvalRun",
+  "type": "object",
+  "properties": {
+    "eval_run": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string"
+    },
+    "metrics": {
+      "type": [
+        "object",
+        "array",
+        "null"
+      ]
+    },
+    "results": {
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": true
+}

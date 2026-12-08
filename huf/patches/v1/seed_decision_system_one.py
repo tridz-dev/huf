@@ -49,11 +49,18 @@ FAMILIES = [
 	("structured_llm", "Structured LLM", "structured_llm", "structured_llm"),
 ]
 
+# Verified live against OpenCode Zen (jev-1.13-free): System One answers carry `confidence`
+# and per-option `probabilities` for choice questions. The runtime rejects answers carrying
+# either unless the family and the deployment both declare the capability.
+JEV_FAMILY_CAPABILITIES = {"parallel_questions": True, "probabilities": True, "confidence": True}
+
 DECISION_MODEL_KEY = "jev-1-13"
 DECISION_MODEL_NAME = "Jev 1.13"
 
 DEPLOYMENT_KEY = "jev-1-13-opencode-zen"
-DEPLOYMENT_NAME = "Jev 1.13 @ OpenCode Zen"
+# Bare canonical model name, matching AI Model's own naming convention (provider is its
+# own field, never concatenated into the display name -- see api.py's setup_deployment).
+DEPLOYMENT_NAME = "Jev 1.13"
 
 
 def _get_or_create(
@@ -142,6 +149,11 @@ def _seed_families(class_names: dict) -> dict:
 				"model_class": class_names[class_key],
 				"description": f"{family_name} decision model family (adapter '{adapter_id}').",
 				"enabled": 1,
+				**(
+					{"default_capabilities_json": json.dumps(JEV_FAMILY_CAPABILITIES)}
+					if family_key == "jev"
+					else {}
+				),
 			},
 		)
 	return names
@@ -200,6 +212,8 @@ def _seed_deployment(decision_model_name: str, ai_model_name: str, provider_name
 			"endpoint_path": endpoint_path,
 			"priority": 10,
 			"is_default_for_model": 1,
+			"supports_probabilities": 1,
+			"supports_confidence": 1,
 			"enabled": 0,
 		},
 	)
@@ -209,7 +223,17 @@ def _seed_deployment(decision_model_name: str, ai_model_name: str, provider_name
 # these create an Agent Decision Binding, so they change nothing by
 # themselves -- they exist as ready-to-publish starting points.
 def _policy_definition(policy_id: str, question: dict) -> str:
-	return json.dumps({"policy_id": policy_id, "questions": [question]})
+	# Every policy must explicitly bind at least one piece of provider-visible state
+	# (huf.ai.decision.state.prepare_state) or it can be published but never actually run.
+	# Sample policies bind the whole caller-supplied state under "request"; a real policy
+	# built in the Decisions editor will usually bind narrower, named fields instead.
+	return json.dumps(
+		{
+			"policy_id": policy_id,
+			"questions": [question],
+			"state_bindings": [{"name": "request", "path": "request"}],
+		}
+	)
 
 
 SAMPLE_POLICIES = [

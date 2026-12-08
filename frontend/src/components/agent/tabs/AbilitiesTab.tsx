@@ -1,6 +1,6 @@
 /**
  * AbilitiesTab (AF-3, composition state 4): Knowledge + Actions as ToggleRow
- * lists, and a collapsed "Skills, MCP servers, procedures" group.
+ * lists, and a collapsed "Skills, MCP servers, procedures" group, then Decision policies as their own visible section.
  *
  * Switch semantics (the data model has no per-row `enabled` except on MCP):
  *  - MCP row: switch = Agent MCP Server.enabled (onToggleMCP).
@@ -31,6 +31,8 @@ import type { AgentSkillRow } from '@/types/skill.types';
 import { getToolIconForType } from '../../tools/toolIconMap';
 import { SkillsTab } from '../SkillsTab';
 import { ProcedureBindingsTab } from '../ProcedureBindingsTab';
+import { AgentDecisionBindings } from '@/components/decision/AgentDecisionBindings';
+import type { AgentDecisionBindingRow } from '@/components/decision/DecisionBindingControl';
 import { KnowledgeSection, type KnowledgeStatus } from './KnowledgeSection';
 import type { InheritedKnowledge } from '../knowledge/useInheritedKnowledge';
 
@@ -69,6 +71,8 @@ export interface AbilitiesTabProps {
   onSkillsChange: (skills: AgentSkillRow[]) => void;
   /** Procedure bindings need a saved agent. */
   agentId?: string;
+  decisionBindings?: AgentDecisionBindingRow[];
+  onDecisionBindingsChange?: (bindings: AgentDecisionBindingRow[]) => void;
 }
 
 const isOn = (v: boolean | number | undefined) => v === undefined || v === true || v === 1;
@@ -155,6 +159,12 @@ export function AbilitiesTab(p: AbilitiesTabProps) {
         <SkillsTab skills={p.skills} skillOptions={p.skillOptions} onChange={p.onSkillsChange} />
         <ProcedureBindingsTab agentId={p.agentId} />
       </SettingsAdvanced>
+
+      {p.onDecisionBindingsChange && (
+        <FormSection title="Decision policies" description="Optional. Bind a policy to a step to shadow-test it, advise the agent or enforce its answer.">
+          <AgentDecisionBindings agentName={p.agentId} bindings={p.decisionBindings ?? []} onChange={p.onDecisionBindingsChange} locked={p.locked} />
+        </FormSection>
+      )}
 
     </div>
   );

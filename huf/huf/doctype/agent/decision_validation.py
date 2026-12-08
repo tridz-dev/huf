@@ -20,7 +20,12 @@ def reject_decision_only_models(agent) -> None:
 
 
 def validate_decision_bindings(agent) -> None:
-	"""Advise mode is only allowed on the surfaces that support it."""
+	"""Advise mode only where supported; bound policies must exist and be runnable by the saver."""
+	_validate_advise_modes(agent)
+	validate_binding_policies(agent)
+
+
+def _validate_advise_modes(agent) -> None:
 	from huf.ai.decision.binding import ADVISE_SURFACES
 
 	for row in agent.get("decision_bindings", []):
@@ -30,4 +35,24 @@ def validate_decision_bindings(agent) -> None:
 					row.surface, ", ".join(sorted(ADVISE_SURFACES))
 				),
 				title=_("Invalid Decision Surface for Advise Mode"),
+			)
+
+
+def validate_binding_policies(agent) -> None:
+	"""Refuse a binding to a policy that does not exist or that the saving user cannot run."""
+	from huf.permissions import has_capability
+
+	user = frappe.session.user
+	for row in agent.get("decision_bindings", []):
+		if not row.policy or not row.get("enabled", 1) or row.mode == "Off":
+			continue
+		if not frappe.db.exists("Decision Policy", row.policy):
+			frappe.throw(
+				_("Decision Policy '{0}' for surface '{1}' does not exist.").format(row.policy, row.surface),
+				title=_("Invalid Decision Binding"),
+			)
+		if user != "Administrator" and not has_capability(user, "decision.run"):
+			frappe.throw(
+				_("You need the decision.run capability to bind policy '{0}'.").format(row.policy),
+				frappe.PermissionError,
 			)

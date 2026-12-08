@@ -183,6 +183,23 @@ describe('ChatMessage — live answer after tool calls', () => {
 	});
 });
 
+describe('ChatMessage: persisted decide tool result', () => {
+	const trace = { decision_call: 'DC-1', policy: 'triage', outcome: 'answered', mode: 'enforce', answers: [{ value: 'refund' }] };
+	const forms: Record<string, string> = {
+		json: JSON.stringify({ decision_trace: trace }),
+		narrative: `Requesting Tool: decide\n\n**Tool Result:**\n${JSON.stringify({ decision_trace: trace })}`,
+	};
+	for (const [label, content] of Object.entries(forms)) {
+		it(`shows the trace chip, not a bare tool row, for the ${label} form`, () => {
+			renderMessage(
+				baseMessage({ key: `AR-d-${label}`, from: 'assistant', kind: 'Tool Result', versions: [{ id: `v-d-${label}`, content }], tools: [] })
+			);
+			expect(screen.getByText(/triage/)).toBeInTheDocument();
+			expect(screen.queryByText(/Requesting Tool/)).toBeNull();
+		});
+	}
+});
+
 describe('ChatMessage — tool-call approve/deny is UI-only (TODO(tool-call-approval-api))', () => {
 	it('clicking Allow on a pending-approval tool call shows a toast but calls no backend API', async () => {
 		const user = userEvent.setup();

@@ -12,7 +12,9 @@ import { getToolFunction, updateToolFunction } from '@/services/toolApi';
 import { syncMCPTools, type MCPServerDoc, type MCPServerRef } from '@/services/mcpApi';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import type { AgentKnowledgeRow, AgentToolFunctionRef, ToolType } from '@/types/agent.types';
+import { decisionRows } from './decisionRows';
 import type { AgentSkillRow } from '@/types/skill.types';
+import type { AgentDecisionBindingRow } from '@/components/decision/DecisionBindingControl';
 import { knowledgeRows, mcpRows, sig, skillRows, toolRows } from './agentFormModel';
 import { attachMessage } from './attachFeedback';
 import type { SaveOutcome } from './useAgentSections';
@@ -22,6 +24,7 @@ export interface AbilitiesSnapshot {
   mcp: MCPServerRef[];
   knowledge: AgentKnowledgeRow[];
   skills: AgentSkillRow[];
+  decisions: AgentDecisionBindingRow[];
 }
 
 const toolsSig = (tools: AgentToolFunctionRef[], mcp: MCPServerRef[]) =>
@@ -33,7 +36,8 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
   const [mcp, setMcp] = useState<MCPServerRef[]>([]);
   const [knowledge, setKnowledge] = useState<AgentKnowledgeRow[]>([]);
   const [skills, setSkills] = useState<AgentSkillRow[]>([]);
-  const [saved, setSaved] = useState<AbilitiesSnapshot>({ tools: [], mcp: [], knowledge: [], skills: [] });
+  const [decisionBindings, setDecisionBindings] = useState<AgentDecisionBindingRow[]>([]);
+  const [saved, setSaved] = useState<AbilitiesSnapshot>({ tools: [], mcp: [], knowledge: [], skills: [], decisions: [] });
   const [mcpLoading, setMcpLoading] = useState(false);
   const [showTools, setShowTools] = useState(false);
   const [showMcp, setShowMcp] = useState(false);
@@ -50,13 +54,15 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
     tools: toolsSig(tools, mcp) !== toolsSig(saved.tools, saved.mcp),
     knowledge: sig(knowledgeRows(knowledge)) !== sig(knowledgeRows(saved.knowledge)),
     skills: sig(skillRows(skills)) !== sig(skillRows(saved.skills)),
-  }), [tools, mcp, knowledge, skills, saved]);
+    decisions: sig(decisionRows(decisionBindings)) !== sig(decisionRows(saved.decisions)),
+  }), [tools, mcp, knowledge, skills, decisionBindings, saved]);
 
   const hydrate = (s: Partial<AbilitiesSnapshot>) => {
     if (s.tools) setTools(s.tools);
     if (s.mcp) setMcp(s.mcp);
     if (s.knowledge) setKnowledge(s.knowledge);
     if (s.skills) setSkills(s.skills);
+    if (s.decisions) setDecisionBindings(s.decisions);
     setSaved((cur) => ({ ...cur, ...s }));
   };
   const markSaved = (s: Partial<AbilitiesSnapshot>) => setSaved((cur) => ({ ...cur, ...s }));
@@ -200,6 +206,8 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
     mcpLoading,
     skills,
     onSkillsChange: setSkills,
+    decisionBindings,
+    onDecisionBindingsChange: setDecisionBindings,
   };
 
   const modals: ReactNode = (
@@ -222,5 +230,5 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
     </>
   );
 
-  return { tools, mcp, knowledge, skills, dirty, persistRef, hydrate, markSaved, addLinkedKnowledge, addLinkedMcp, tabProps, modals };
+  return { tools, mcp, knowledge, skills, decisionBindings, dirty, persistRef, hydrate, markSaved, addLinkedKnowledge, addLinkedMcp, tabProps, modals };
 }

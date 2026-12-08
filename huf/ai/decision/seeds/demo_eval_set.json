@@ -1,0 +1,13 @@
+{
+  "_comment": "Demo eval set for demo-route-ticket. Cases are labelled by hand. Loaded only when the eval set title is absent and the Decision Eval Set doctype exists (owned by the evaluation lane). Expected values are illustrative.",
+  "title": "Demo: ticket routing",
+  "policy": "demo-route-ticket",
+  "description": "Five hand-labelled tickets for trying a replay or a run report. Replace with real labelled calls before using the metrics.",
+  "cases": [
+    {"tags": "billing", "weight": 1.0, "state": {"ticket": {"subject": "Double charged", "body": "I was charged twice this month."}}, "candidates": [], "expected": {"queue": "billing", "urgent": false}},
+    {"tags": "technical", "weight": 1.0, "state": {"ticket": {"subject": "Site down", "body": "Our whole site returns 500 since 9am."}}, "candidates": [], "expected": {"queue": "technical", "urgent": true}},
+    {"tags": "sales", "weight": 1.0, "state": {"ticket": {"subject": "Enterprise pricing", "body": "Can we get a quote for 40 seats?"}}, "candidates": [], "expected": {"queue": "sales", "urgent": false}},
+    {"tags": "technical", "weight": 1.0, "state": {"ticket": {"subject": "Export fails", "body": "CSV export shows an error on page 3."}}, "candidates": [], "expected": {"queue": "technical", "urgent": false}},
+    {"tags": "other", "weight": 1.0, "state": {"ticket": {"subject": "Feature idea", "body": "Please add dark mode to the mobile app."}}, "candidates": [], "expected": {"queue": "other", "urgent": false}}
+  ]
+}

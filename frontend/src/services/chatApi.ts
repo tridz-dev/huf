@@ -118,8 +118,8 @@ export interface PendingConversationRun {
   conversation?: string | null;
 }
 
-/** Text chats plus saved voice calls. */
-export const HISTORY_CHANNELS = ['Chat', 'elevenlabs_voice', 'realtime_voice'];
+/** Text chats plus saved voice calls; '' also matches a NULL channel (API/agent-created chats). */
+export const HISTORY_CHANNELS = ['Chat', 'elevenlabs_voice', 'realtime_voice', ''];
 const CONVERSATION_LIST_FIELDS = [
   'name',
   'title',

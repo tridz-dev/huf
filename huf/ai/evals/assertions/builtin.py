@@ -74,7 +74,7 @@ def _num(spec, key):
 	return isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0
 
 
-def _require(*keys, typ=None):
+def require_capability(*keys, typ=None):
 	def validator(spec):
 		errs = []
 		for k in keys:
@@ -88,7 +88,7 @@ def _require(*keys, typ=None):
 
 
 def _tool_validator(spec):
-	errs = _require("tool", typ=str)(spec)
+	errs = require_capability("tool", typ=str)(spec)
 	if "args_match" in spec and not isinstance(spec["args_match"], dict):
 		errs.append("'args_match' must be an object")
 	return errs
@@ -110,14 +110,14 @@ def tool_called(spec, obs):
 	)
 
 
-@register("tool_not_called", _require("tool", typ=str))
+@register("tool_not_called", require_capability("tool", typ=str))
 def tool_not_called(spec, obs):
 	n = len(_calls(obs, spec["tool"]))
 	return AssertionResult("tool_not_called", n == 0, "" if n == 0 else f"{spec['tool']} was called {n}x")
 
 
 def _args_validator(spec):
-	errs = _require("tool", "args_match")(spec)
+	errs = require_capability("tool", "args_match")(spec)
 	if "args_match" in spec and not isinstance(spec["args_match"], dict):
 		errs.append("'args_match' must be an object")
 	if spec.get("match", "any") not in ("any", "all"):
@@ -135,7 +135,7 @@ def tool_args_match(spec, obs):
 	return AssertionResult("tool_args_match", ok, "" if ok else f"arguments of {spec['tool']} did not match")
 
 
-@register("tool_order", _require("tools", typ=list))
+@register("tool_order", require_capability("tools", typ=list))
 def tool_order(spec, obs):
 	wanted = list(spec["tools"])
 	names = [c.get("tool") for c in _calls(obs)]
@@ -151,7 +151,7 @@ def _text(obs) -> str:
 	return str(obs.get("output") or "")
 
 
-@register("output_contains", _require("value", typ=str))
+@register("output_contains", require_capability("value", typ=str))
 def output_contains(spec, obs):
 	text, value = _text(obs), spec["value"]
 	if not spec.get("case_sensitive"):
@@ -161,7 +161,7 @@ def output_contains(spec, obs):
 
 
 def _regex_validator(spec):
-	errs = _require("pattern", typ=str)(spec)
+	errs = require_capability("pattern", typ=str)(spec)
 	if not errs:
 		if len(spec["pattern"]) > MAX_PATTERN:
 			errs.append(f"pattern longer than {MAX_PATTERN}")
@@ -180,7 +180,7 @@ def output_regex(spec, obs):
 	return AssertionResult("output_regex", ok, "" if ok else "output did not match pattern")
 
 
-@register("output_equals", _require("value", typ=str))
+@register("output_equals", require_capability("value", typ=str))
 def output_equals(spec, obs):
 	got, want = _text(obs), spec["value"]
 	if spec.get("strip", True):
@@ -231,7 +231,7 @@ def schema_errors(schema, data, path="$") -> list[str]:
 	return errs
 
 
-@register("output_json_schema", _require("schema", typ=dict))
+@register("output_json_schema", require_capability("schema", typ=dict))
 def output_json_schema(spec, obs):
 	import json
 

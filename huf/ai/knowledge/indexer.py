@@ -13,6 +13,7 @@ from .ingestion.source_stats import update_source_stats
 from .ingestion import direct as direct_ingestion
 from .ingestion.ocr import apply_ocr_fallback, has_text
 from .pages import chunk_metadata
+from .ingestion.decision_tags import _apply_ingestion_decision_tags
 from .extractors import ExtractedText, TextExtractor
 from .ingestion.embedding_usage import pop_usage, stored_error
 from .ingestion.usage import record_embedding_usage
@@ -130,6 +131,9 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 			pdoc, config_hash = _run_ingestion_pipeline(doc, source)
 			extracted = pdoc  # exposes .character_count like the old ExtractedText
 			chunk_data = _build_chunk_data(doc, pdoc)
+
+			# Apply decision-based tagging to chunks (after chunking, before embedding)
+			_apply_ingestion_decision_tags(source, chunk_data)
 
 			# Initialize backend and add chunks
 			pop_usage()  # only this input's embeddings are billed to the source
@@ -283,12 +287,8 @@ def rebuild_knowledge_index(knowledge_source: str) -> dict:
 			frappe.db.commit()
 
 			# Process each input
-			inputs = frappe.get_all(
-				"Knowledge Input", filters={"knowledge_source": source.name}, pluck="name"
-			)
-
-			total_chunks = 0
-			failures = []
+			inputs = frappe.get_all("Knowledge Input", filters={"knowledge_source": source.name}, pluck="name")
+			total_chunks, failures = 0, []
 			for input_name in inputs:
 				result = process_knowledge_input(input_name, skip_lock=True)
 				if result.get("status") == "success":

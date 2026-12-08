@@ -88,6 +88,13 @@ export const buildNavItems = [
     badge: "Experimental",
   },
   {
+    title: "Decisions",
+    url: "/decisions",
+    icon: SquareChevronRight,
+    capability: "decision.author",
+    badge: "Experimental",
+  },
+  {
     title: "Intelligence",
     url: "/memory",
     icon: Brain,
@@ -177,7 +184,7 @@ export const settingsNavGroups: Array<{ label?: string; items: Array<{ title: st
   {
     items: [
       { title: "General", url: "/settings/general", icon: SlidersHorizontal, capability: null },
-      { title: "AI providers & models", url: "/providers", icon: Cpu, capability: "system.providers.manage" },
+      { title: "AI providers & models", url: "/providers", icon: Cpu, capability: ["system.providers.manage", "decision.admin"] },
       { title: "MCP servers", url: "/mcp", icon: Server, capability: "system.mcp.manage" },
       { title: "Gateways", url: "/gateways", icon: GlobeLock, capability: "system.integrations.manage" },
       { title: "Channels", url: "/channels", icon: MessageCircle, capability: "system.integrations.manage" },
@@ -294,7 +301,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   className="font-medium"
                 >
                   <ArrowLeft strokeWidth={1.6} />
-                  <span className="font-body text-[13.5px] group-data-[collapsible=icon]:hidden">
+                  <span className="font-body text-ui-text group-data-[collapsible=icon]:hidden">
                     Settings
                   </span>
                 </SidebarMenuButton>
@@ -320,7 +327,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             <SidebarMenuItem>
               <SidebarMenuButton tooltip="Settings" onClick={() => setSettingsMode(true)}>
                 <Settings strokeWidth={1.6} />
-                <span className="font-body text-[13.5px] group-data-[collapsible=icon]:hidden">Settings</span>
+                <span className="font-body text-ui-text group-data-[collapsible=icon]:hidden">Settings</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
@@ -334,7 +341,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 className="group/shortcut-hint group-data-[collapsible=icon]:justify-center"
               >
                 <Keyboard strokeWidth={1.6} />
-                <span className="font-body text-[13.5px] flex-1 group-data-[collapsible=icon]:hidden">
+                <span className="font-body text-ui-text flex-1 group-data-[collapsible=icon]:hidden">
                   Keyboard shortcuts
                 </span>
                 <ShortcutKey

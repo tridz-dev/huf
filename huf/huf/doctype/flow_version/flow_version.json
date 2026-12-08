@@ -19,18 +19,90 @@
   "definition_json"
  ],
  "fields": [
-  {"fieldname": "flow", "fieldtype": "Data", "in_list_view": 1, "in_standard_filter": 1, "label": "Flow", "length": 140, "read_only": 1, "reqd": 1, "search_index": 1},
-  {"fieldname": "version_number", "fieldtype": "Int", "in_list_view": 1, "label": "Version", "read_only": 1, "reqd": 1},
-  {"default": "publish", "fieldname": "source", "fieldtype": "Select", "in_list_view": 1, "label": "Source", "options": "publish\nrollback\nbackfill", "read_only": 1},
-  {"fieldname": "rolled_back_from", "fieldtype": "Int", "label": "Rolled Back From Version", "read_only": 1},
-  {"fieldname": "column_break_1", "fieldtype": "Column Break"},
-  {"fieldname": "fingerprint", "fieldtype": "Data", "label": "Fingerprint", "length": 64, "read_only": 1, "search_index": 1},
-  {"fieldname": "node_count", "fieldtype": "Int", "label": "Steps", "read_only": 1},
-  {"fieldname": "published_by", "fieldtype": "Link", "label": "Published By", "options": "User", "read_only": 1},
-  {"fieldname": "published_at", "fieldtype": "Datetime", "in_list_view": 1, "label": "Published At", "read_only": 1},
-  {"fieldname": "note", "fieldtype": "Small Text", "label": "Note", "read_only": 1},
-  {"fieldname": "definition_section", "fieldtype": "Section Break", "label": "Definition"},
-  {"fieldname": "definition_json", "fieldtype": "Long Text", "label": "Definition JSON", "read_only": 1, "reqd": 1}
+  {
+   "fieldname": "flow",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Flow",
+   "length": 140,
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "version_number",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Version",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "default": "publish",
+   "fieldname": "source",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Source",
+   "options": "publish\nrollback\nbackfill",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rolled_back_from",
+   "fieldtype": "Int",
+   "label": "Rolled Back From Version",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "fingerprint",
+   "fieldtype": "Data",
+   "label": "Fingerprint",
+   "length": 64,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "node_count",
+   "fieldtype": "Int",
+   "label": "Steps",
+   "read_only": 1
+  },
+  {
+   "fieldname": "published_by",
+   "fieldtype": "Link",
+   "label": "Published By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "published_at",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "Published At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "note",
+   "fieldtype": "Small Text",
+   "label": "Note",
+   "read_only": 1
+  },
+  {
+   "fieldname": "definition_section",
+   "fieldtype": "Section Break",
+   "label": "Definition"
+  },
+  {
+   "fieldname": "definition_json",
+   "fieldtype": "Long Text",
+   "label": "Definition JSON",
+   "read_only": 1,
+   "reqd": 1
+  }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
@@ -41,10 +113,29 @@
  "naming_rule": "Expression",
  "owner": "Administrator",
  "permissions": [
-  {"read": 1, "report": 1, "role": "System Manager"},
-  {"read": 1, "report": 1, "role": "Huf Manager"},
-  {"read": 1, "role": "Huf User"},
-  {"read": 1, "role": "Huf Viewer"}
+  {
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Huf Manager"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Huf Admin"
+  },
+  {
+   "read": 1,
+   "role": "Huf User"
+  },
+  {
+   "read": 1,
+   "role": "Huf Viewer"
+  }
  ],
  "sort_field": "creation",
  "sort_order": "DESC",

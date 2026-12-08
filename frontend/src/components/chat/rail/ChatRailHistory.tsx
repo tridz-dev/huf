@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight, MessageSquare, Mic } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { ChatListItem } from '@/services/chatApi';
+import { getConversation, hostFromConversation, type ChatListItem } from '@/services/chatApi';
 import { useLocalStorageBoolean } from '@/hooks/useLocalStorageBoolean';
 import { Skeleton } from '../../ui/skeleton';
 import { useChatList } from '../useChatList';
@@ -14,6 +14,25 @@ const UNTITLED_CONVERSATION_TITLE = 'Untitled Chat';
 
 function isUntitledConversationTitle(title: string): boolean {
   return !title || title === UNTITLED_CONVERSATION_TITLE;
+}
+
+/** Short "Dec 4, 18:54" form of a Frappe timestamp; falls back to the conversation id when there is none. */
+export function disambiguator(chat: Pick<ChatListItem, 'id' | 'timestamp'>): string {
+  const when = chat.timestamp ? new Date(chat.timestamp.replace(' ', 'T')) : null;
+  if (!when || Number.isNaN(when.getTime())) return `#${chat.id.slice(0, 6)}`;
+  return when.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+/** Titles shown by more than one listed conversation (untitled ones are already one label). */
+export function duplicateTitles(chats: Array<Pick<ChatListItem, 'title'>>): Set<string> {
+  const seen = new Set<string>();
+  const dup = new Set<string>();
+  for (const { title } of chats) {
+    if (isUntitledConversationTitle(title)) continue;
+    if (seen.has(title)) dup.add(title);
+    seen.add(title);
+  }
+  return dup;
 }
 
 export interface ChatRailHistoryProps {
@@ -41,6 +60,8 @@ interface ConversationRowProps {
   chat: ChatListItem;
   isSelected: boolean;
   isPinned: boolean;
+  /** Shown beside the title when another listed conversation has the same one. */
+  hint?: string;
   onRename: (conversationId: string) => void;
   onFork: (conversationId: string, title: string, agentName: string) => void;
   titleRefs: React.MutableRefObject<Map<string, ConversationTitleRef>>;
@@ -53,6 +74,7 @@ function ConversationRow({
   chat,
   isSelected,
   isPinned,
+  hint,
   onRename,
   onFork,
   titleRefs,
@@ -107,6 +129,9 @@ function ConversationRow({
           animate={animatingConversationId === chat.id}
           className={cn('min-w-0 flex-1 truncate', isUntitledConversationTitle(chat.title) && 'italic text-steel-soft')}
         />
+        {hint ? (
+          <span className="flex-none text-meta text-steel-soft" data-testid={`chat-row-hint-${chat.id}`}>{hint}</span>
+        ) : null}
         {chat.host && <DesktopHostBadge host={chat.host} compact className="flex-none" />}
       </Link>
     </ConversationMenu>
@@ -196,6 +221,48 @@ export function ChatRailHistory({
   }, [addItem, onAddItemReady]);
 
 
+  // The list only asks for chat/voice channels, so a conversation opened by link or created by an
+  // API/agent run (no channel) would be open yet missing from Recents. Add the open conversation
+  // once the list has loaded, if it belongs in this rail's scope.
+  const checkedSelectedRef = useRef<string | null>(null);
+  const selectedIdRef = useRef(selectedChatId);
+  selectedIdRef.current = selectedChatId;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!selectedChatId || initialLoading || error) return;
+    if (chats.some((chat) => chat.id === selectedChatId) || pinnedChats.some((chat) => chat.id === selectedChatId)) {
+      checkedSelectedRef.current = null; // listed: look again if a refresh later drops it
+      return;
+    }
+    if (checkedSelectedRef.current === selectedChatId) return;
+    checkedSelectedRef.current = selectedChatId;
+    void getConversation(selectedChatId)
+      .then((doc) => {
+        // Not cancelled on dependency changes: the list re-renders while this is in flight and a
+        // cancelled lookup is never retried (the ref guard above). Only a changed selection or an
+        // unmount discards the result.
+        if (!mountedRef.current || selectedIdRef.current !== selectedChatId || !doc) return;
+        if (project && doc.project !== project) return;
+        if (agent && doc.agent !== agent) return;
+        addItem({
+          id: selectedChatId,
+          title: doc.title || UNTITLED_CONVERSATION_TITLE,
+          agent: doc.agent || '',
+          timestamp: doc.last_activity || doc.modified || undefined,
+          project: doc.project || undefined,
+          host: hostFromConversation(doc),
+          isVoice: doc.channel === 'elevenlabs_voice' || doc.channel === 'realtime_voice',
+        });
+      })
+      .catch(() => undefined);
+  }, [selectedChatId, initialLoading, error, chats, pinnedChats, project, agent, addItem]);
+
   // §19 collapse-state-persistence: Pinned/Recents each persist their
   // expand/collapse choice separately for the global vs. project-scoped
   // rail, so collapsing Recents globally doesn't also collapse it inside
@@ -222,6 +289,9 @@ export function ChatRailHistory({
     [agent, chats, pinnedIds]
   );
 
+  const duplicates = useMemo(() => duplicateTitles([...visiblePinned, ...recentChats]), [visiblePinned, recentChats]);
+  const hintFor = (chat: ChatListItem) => (duplicates.has(chat.title) ? disambiguator(chat) : undefined);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-2">
       {hasPinned && (
@@ -238,6 +308,7 @@ export function ChatRailHistory({
                 chat={chat}
                 isSelected={selectedChatId === chat.id}
                 isPinned
+                hint={hintFor(chat)}
                 onRename={onRename}
                 onFork={onFork}
                 titleRefs={titleRefs}
@@ -276,6 +347,7 @@ export function ChatRailHistory({
                   chat={chat}
                   isSelected={selectedChatId === chat.id}
                   isPinned={false}
+                  hint={hintFor(chat)}
                   onRename={onRename}
                   onFork={onFork}
                   titleRefs={titleRefs}

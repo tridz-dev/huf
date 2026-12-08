@@ -126,9 +126,36 @@ export function toServerDatetime(date: Date): string {
   return `${g('year')}-${g('month')}-${g('day')} ${g('hour')}:${g('minute')}:${g('second')}`;
 }
 
-/** Absolute time in the browser's zone, e.g. "Oct 28, 2026, 7:15 AM"; no seconds fractions. */
-export function formatAbsoluteTime(value: string | Date | null | undefined): string {
+// dateStyle/timeStyle cannot be combined with timeZoneName, so the default spells the fields out.
+const DEFAULT_SITE_TIME_FORMAT: Intl.DateTimeFormatOptions = {
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZoneName: 'short',
+};
+
+/**
+ * Absolute time in the site time zone (falls back to the browser's until the site zone is known), e.g.
+ * "Oct 28, 2026, 7:15 AM IST". Every decision page uses this one formatter so a time never reads
+ * differently from page to page.
+ */
+export function formatSiteTime(
+  value: string | Date | null | undefined,
+  options: Intl.DateTimeFormatOptions = DEFAULT_SITE_TIME_FORMAT,
+): string {
   const d = parseServerDate(value);
   if (!d) return '';
-  return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const zoneOptions: Intl.DateTimeFormatOptions = { ...options };
+  if (siteTimeZone) zoneOptions.timeZone = siteTimeZone;
+  if (!('dateStyle' in zoneOptions) && !('timeStyle' in zoneOptions) && !zoneOptions.timeZoneName) {
+    zoneOptions.timeZoneName = 'short';
+  }
+  return d.toLocaleString('en-US', zoneOptions);
+}
+
+/** Kept for existing callers: the same site-zone rendering. */
+export function formatAbsoluteTime(value: string | Date | null | undefined): string {
+  return formatSiteTime(value);
 }

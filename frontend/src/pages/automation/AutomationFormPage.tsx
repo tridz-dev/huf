@@ -9,13 +9,6 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { Combobox } from '@/components/ui/combobox';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
@@ -37,18 +30,21 @@ import {
 } from '@/services/automationApi';
 import { getAgents, getAIModels, type AIModelItem } from '@/services/agentApi';
 import { listProjects } from '@/services/projectApi';
+import { getAgentSettings } from '@/services/agentSettingsApi';
 import { db } from '@/lib/frappe-sdk';
 import { doctype } from '@/data/doctypes';
 import { automationStatusBadgeVariant, automationStatusToggleAction } from '@/utils/automationDisplay';
+import { ActionTypeCard, AgentSetupCard, DecisionSetupCard } from '@/components/automation/AutomationDecisionFields';
+import { useDecisionForm } from '@/components/automation/useDecisionForm';
 import type {
   Automation,
   AutomationConversationMode,
+  AutomationActionType,
   AutomationTrigger as AutomationTriggerDoc,
 } from '@/types/automation.types';
 import type { AgentDoc } from '@/types/agent.types';
 import type { HufProject } from '@/services/projectApi';
 
-const CONVERSATION_MODES: AutomationConversationMode[] = ['New', 'Dedicated', 'No-UI'];
 
 let localTriggerCounter = 0;
 function nextLocalId(): string {
@@ -143,6 +139,8 @@ export function AutomationFormPage() {
   const [instruction, setInstruction] = useState('');
   const [modelOverride, setModelOverride] = useState('');
   const [conversationMode, setConversationMode] = useState<AutomationConversationMode>('New');
+  const [actionType, setActionType] = useState<string>('Agent Run');
+  const decision = useDecisionForm();
 
   // Execution
   const [runAsUser, setRunAsUser] = useState('');
@@ -168,6 +166,11 @@ export function AutomationFormPage() {
         filters: [['enabled', '=', 1]],
         limit: 500,
       }),
+      getAgentSettings().then((settings) => {
+        decision.setRuntimeEnabled(!!settings?.decision_runtime_enabled);
+      }).catch(() => {
+        decision.setRuntimeEnabled(false);
+      }),
     ]).then(([agentList, projectList, modelList, userList]) => {
       setAgents(agentList || []);
       setProjects(projectList || []);
@@ -188,11 +191,13 @@ export function AutomationFormPage() {
       setAutomation(automationDoc);
       setAutomationName(automationDoc.automation_name);
       setDescription(automationDoc.description || '');
-      setAgent(automationDoc.agent);
+      setActionType(automationDoc.action_type || 'Agent Run');
+      setAgent(automationDoc.agent || '');
       setProject(automationDoc.project || '');
       setInstruction(automationDoc.instruction || '');
       setModelOverride(automationDoc.model_override || '');
       setConversationMode(automationDoc.conversation_mode || 'New');
+      decision.load(automationDoc);
       setRunAsUser(automationDoc.run_as_user || '');
       setNotifyUser(automationDoc.notify_user ? 1 : 0);
       setTriggerRows((triggers as unknown as AutomationTriggerDoc[]).map(toTriggerRow));
@@ -278,8 +283,15 @@ export function AutomationFormPage() {
 
   const validate = (): string | null => {
     if (!automationName.trim()) return 'Name is required.';
-    if (!agent) return 'Select an Agent.';
-    if (!instruction.trim()) return 'Task instruction is required.';
+
+    if (actionType === 'Agent Run') {
+      if (!agent) return 'Select an Agent.';
+      if (!instruction.trim()) return 'Task instruction is required.';
+    } else if (actionType === 'Decision') {
+      const decisionError = decision.validate();
+      if (decisionError) return decisionError;
+    }
+
     for (const row of triggerRows) {
       if (row.trigger_type === 'Schedule' && (!row.scheduled_interval || !row.interval_count)) {
         return 'Every Schedule trigger needs an interval and a count.';
@@ -308,13 +320,15 @@ export function AutomationFormPage() {
       if (isNew) {
         const created = await createAutomation({
           automation_name: automationName.trim(),
-          agent,
-          instruction: instruction.trim(),
+          action_type: actionType as AutomationActionType || 'Agent Run',
+          agent: actionType === 'Agent Run' ? agent : undefined,
+          instruction: actionType === 'Agent Run' ? instruction.trim() : undefined,
+          ...decision.payload(actionType),
           description: description.trim() || undefined,
           project: project || undefined,
           model_override: modelOverride || undefined,
           run_as_user: runAsUser || undefined,
-          conversation_mode: conversationMode,
+          conversation_mode: conversationMode || undefined,
           notify_user: notifyUser,
         });
         automationName_ = created.name;
@@ -323,13 +337,15 @@ export function AutomationFormPage() {
         const updated = await updateAutomation({
           automation: automationId as string,
           automation_name: automationName.trim(),
-          description: description.trim(),
-          agent,
+          description: description.trim() || undefined,
+          action_type: actionType as AutomationActionType || 'Agent Run',
+          agent: actionType === 'Agent Run' ? agent : undefined,
+          instruction: actionType === 'Agent Run' ? instruction.trim() : undefined,
+          ...decision.payload(actionType),
           project: project || undefined,
           model_override: modelOverride || undefined,
           run_as_user: runAsUser || undefined,
-          instruction: instruction.trim(),
-          conversation_mode: conversationMode,
+          conversation_mode: conversationMode || undefined,
           notify_user: notifyUser,
         });
         automationName_ = updated.name;
@@ -441,7 +457,7 @@ export function AutomationFormPage() {
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
         <TabsList className="w-full">
           <TabsTrigger value="general">General</TabsTrigger>
-          <TabsTrigger value="task">Task</TabsTrigger>
+          <TabsTrigger value="task">Action</TabsTrigger>
           <TabsTrigger value="trigger">
             Trigger{triggerRows.length > 0 ? ` (${triggerRows.length})` : ''}
           </TabsTrigger>
@@ -538,57 +554,28 @@ export function AutomationFormPage() {
 
       {/* Task */}
       <TabsContent value="task" className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>Task</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="space-y-1.5">
-            <Label>Instruction</Label>
-            <Textarea
-              className="min-h-[120px]"
-              value={instruction}
-              onChange={(e) => setInstruction(e.target.value)}
-              placeholder="What should the agent do when this automation runs?"
-            />
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label>Model override (optional)</Label>
-              <Combobox
-                options={modelOptions}
-                value={modelOverride}
-                onValueChange={setModelOverride}
-                placeholder="Agent default"
-                searchPlaceholder="Search models..."
-                emptyText="No model found."
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Conversation mode</Label>
-              <Select
-                onValueChange={(v) => setConversationMode(v as AutomationConversationMode)}
-                value={conversationMode}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {CONVERSATION_MODES.map((m) => (
-                    <SelectItem key={m} value={m}>
-                      {m}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <p className="text-xs text-steel-soft">
-                New starts a fresh conversation each run; Dedicated reuses one conversation across runs;
-                No-UI runs without creating a visible conversation.
-              </p>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      <ActionTypeCard actionType={actionType} onChange={setActionType} runtimeEnabled={decision.runtimeEnabled} />
+
+      {/* Agent Run Section */}
+      {actionType === 'Agent Run' && (
+        <AgentSetupCard
+          agentOptions={agentOptions}
+          agent={agent}
+          onAgentChange={setAgent}
+          instruction={instruction}
+          onInstructionChange={setInstruction}
+          modelOptions={modelOptions}
+          modelOverride={modelOverride}
+          onModelOverrideChange={setModelOverride}
+          conversationMode={conversationMode}
+          onConversationModeChange={setConversationMode}
+        />
+      )}
+
+      {/* Decision Section */}
+      {actionType === 'Decision' && (
+        <DecisionSetupCard automation={automation} form={decision} />
+      )}
       </TabsContent>
 
       {/* Trigger */}
@@ -686,14 +673,16 @@ export function AutomationFormPage() {
                 {automation.last_error}
               </div>
             )}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => navigate(`/executions?agents=${encodeURIComponent(automation.agent)}`)}
-            >
-              View this agent&apos;s runs
-            </Button>
+            {automation.agent && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => navigate(`/executions?agents=${encodeURIComponent(automation.agent || '')}`)}
+              >
+                View this agent&apos;s runs
+              </Button>
+            )}
           </CardContent>
         </Card>
         </TabsContent>

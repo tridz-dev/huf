@@ -70,6 +70,11 @@
    "read": 1,
    "report": 0,
    "role": "Huf Manager"
+  },
+  {
+   "read": 1,
+   "report": 0,
+   "role": "Huf Admin"
   }
  ],
  "sort_field": "captured_at",

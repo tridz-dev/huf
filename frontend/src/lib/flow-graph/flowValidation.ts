@@ -207,7 +207,7 @@ export function validateNode(node: NodeLike, edges: EdgeLike[]): FlowIssue[] {
         const aiDecides = c.decision !== null && typeof c.decision === 'object';
         if (aiDecides) {
           if (rules.length < 2) add('options', 'Add at least two paths for the AI to choose from.');
-          if (isBlank(asObj(c.decision).instructions)) add('decision', 'Describe how the AI should choose a path.');
+          if (isBlank(asObj(c.decision).policy) && isBlank(asObj(c.decision).instructions)) add('decision', 'Describe how the AI should choose a path.');
         } else if (rules.some((e) => isBlank(asObj((e as { data?: unknown }).data).expression))) add('options', 'Write the check for this rule.');
         const names = rules.map((e) => (typeof e.label === 'string' ? e.label.trim().toLowerCase() : '')).filter((n) => n !== '');
         if (new Set(names).size !== names.length) add('options', 'Give each rule a different name.');

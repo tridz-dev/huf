@@ -18,16 +18,73 @@
   "required_metrics"
  ],
  "fields": [
-  {"default": "1", "fieldname": "enabled", "fieldtype": "Check", "label": "Enabled"},
-  {"fieldname": "agent", "fieldtype": "Link", "label": "Agent", "options": "Agent", "reqd": 1, "in_list_view": 1, "in_standard_filter": 1},
-  {"default": "block", "fieldname": "mode", "fieldtype": "Select", "label": "Mode", "options": "block\nwarn", "in_list_view": 1, "description": "block: a failing gate refuses publish (unless overridden). warn: publish proceeds with the report attached."},
-  {"fieldname": "datasets", "fieldtype": "Small Text", "label": "Datasets", "reqd": 1, "description": "Evaluation Dataset names, one per line or comma separated."},
-  {"fieldname": "cb1", "fieldtype": "Column Break"},
-  {"default": "0", "fieldname": "min_pass_rate", "fieldtype": "Percent", "label": "Min Pass Rate"},
-  {"fieldname": "max_regression", "fieldtype": "Percent", "label": "Max Regression (pp)", "description": "Allowed drop in pass rate versus the currently published snapshot. Empty = not checked."},
-  {"fieldname": "max_cost_per_run", "fieldtype": "Currency", "label": "Max Cost per Run (USD)", "description": "Empty or 0 = not checked."},
-  {"default": "24", "fieldname": "gate_ttl_hours", "fieldtype": "Int", "label": "Run Freshness (hours)", "description": "A completed run for the same config hash newer than this is reused."},
-  {"fieldname": "required_metrics", "fieldtype": "Code", "label": "Required Metrics (JSON)", "options": "JSON", "description": "Optional {\"metric\": min_value} over run metrics, e.g. {\"pass_rate\": 90}."}
+  {
+   "default": "1",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled"
+  },
+  {
+   "fieldname": "agent",
+   "fieldtype": "Link",
+   "label": "Agent",
+   "options": "Agent",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "default": "block",
+   "fieldname": "mode",
+   "fieldtype": "Select",
+   "label": "Mode",
+   "options": "block\nwarn",
+   "in_list_view": 1,
+   "description": "block: a failing gate refuses publish (unless overridden). warn: publish proceeds with the report attached."
+  },
+  {
+   "fieldname": "datasets",
+   "fieldtype": "Small Text",
+   "label": "Datasets",
+   "reqd": 1,
+   "description": "Evaluation Dataset names, one per line or comma separated."
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "min_pass_rate",
+   "fieldtype": "Percent",
+   "label": "Min Pass Rate"
+  },
+  {
+   "fieldname": "max_regression",
+   "fieldtype": "Percent",
+   "label": "Max Regression (pp)",
+   "description": "Allowed drop in pass rate versus the currently published snapshot. Empty = not checked."
+  },
+  {
+   "fieldname": "max_cost_per_run",
+   "fieldtype": "Currency",
+   "label": "Max Cost per Run (USD)",
+   "description": "Empty or 0 = not checked."
+  },
+  {
+   "default": "24",
+   "fieldname": "gate_ttl_hours",
+   "fieldtype": "Int",
+   "label": "Run Freshness (hours)",
+   "description": "A completed run for the same config hash newer than this is reused."
+  },
+  {
+   "fieldname": "required_metrics",
+   "fieldtype": "Code",
+   "label": "Required Metrics (JSON)",
+   "options": "JSON",
+   "description": "Optional {\"metric\": min_value} over run metrics, e.g. {\"pass_rate\": 90}."
+  }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
@@ -37,8 +94,33 @@
  "name": "Evaluation Gate",
  "owner": "Administrator",
  "permissions": [
-  {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1, "report": 1, "export": 1},
-  {"role": "Huf Manager", "read": 1, "write": 1, "create": 1, "delete": 1, "report": 1, "export": 1}
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "Huf Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "Huf Admin",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1
+  }
  ],
  "sort_field": "modified",
  "sort_order": "DESC",

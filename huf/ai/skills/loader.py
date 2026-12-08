@@ -3,6 +3,8 @@
 This module turns Skill definitions attached to an Agent into concrete runtime
 capabilities: FunctionTool instances, mandatory knowledge source configs,
 MCP server names, and system prompt additions.
+
+Skill Selection decision logic (T4.03) lives in ``huf.ai.skills.selection``.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from agents import FunctionTool
 
 from huf.ai.prompts.lineage import latest_row
 from huf.ai.skills.auto_load import format_skill_content, is_injected_up_front
+from huf.ai.skills.selection import _DEFAULT_LATENCY_BUDGET_MS, _decide_skill_selection, skill_selection_extra_args  # noqa: F401  (re-exported)
 from huf.ai.tools.types import _GUEST_DOCTYPE_PINNED_TYPES
 
 
@@ -411,30 +414,65 @@ def create_load_skill_tool(agent_name: str) -> FunctionTool | None:
     )
 
 
-def handle_list_skills(agent_name: str, **kwargs) -> str:
-    """Handler for the runtime list_skills tool."""
-    skills = []
+def handle_list_skills(
+    agent_name: str,
+    skill_selection_ids: Optional[list[str]] = None,
+    skill_selection_hint: Optional[str] = None,
+    **kwargs,
+) -> str:
+    """Handler for the runtime list_skills tool.
 
-    for skill in get_agent_skills(agent_name):
+    Enforce (``skill_selection_ids``) narrows the listing; Advise (``skill_selection_hint``)
+    appends the hint. With neither, every attached skill is listed unchanged.
+    """
+    all_skills = get_agent_skills(agent_name)
+
+    selected = all_skills
+    if skill_selection_ids:
+        wanted = set(skill_selection_ids)
+        narrowed = [skill for skill in all_skills if skill.skill_name in wanted]
+        if narrowed:
+            selected = narrowed
+        # else: an unresolvable narrowed set (e.g. a skill detached since selection)
+        # falls back to the full list rather than reporting "no skills" (escape hatch).
+
+    skills = []
+    for skill in selected:
         description = getattr(skill, "description", None) or ""
         skills.append(f"- {skill.skill_name}: {description}".strip())
 
     if not skills:
         return "No skills are attached to this agent."
 
-    return "Skills available to this agent:\n" + "\n".join(skills)
+    output = "Skills available to this agent:\n" + "\n".join(skills)
+    if skill_selection_hint:
+        output += "\n\n" + skill_selection_hint
+    return output
 
 
-def create_list_skills_tool(agent_name: str) -> Optional[FunctionTool]:
-    """Build a runtime list_skills tool for the given agent."""
+def create_list_skills_tool(
+    agent_name: str,
+    *,
+    conversation_id: Optional[str] = None,
+    agent_run_id: Optional[str] = None,
+    request_text: Optional[str] = None,
+) -> Optional[FunctionTool]:
+    """Build a runtime list_skills tool for the given agent.
+
+    Applies the Skill Selection decision (T4.03) once at build time; the result is baked into
+    ``extra_args``. With no binding this is a no-op.
+    """
     if not _skill_doctypes_exist():
         return None
 
-    if not get_agent_skills(agent_name):
+    skills = get_agent_skills(agent_name)
+    if not skills:
         return None
 
     # Lazy import to avoid circular dependency.
     from huf.ai.sdk_tools import create_function_tool
+
+    extra_args = skill_selection_extra_args(agent_name, skills, conversation_id, agent_run_id, request_text, decide=_decide_skill_selection)
 
     try:
         return create_function_tool(
@@ -442,7 +480,7 @@ def create_list_skills_tool(agent_name: str) -> Optional[FunctionTool]:
             description="List all skills attached to this agent.",
             tool_name="huf.ai.skills.loader.handle_list_skills",
             parameters={"type": "object", "properties": {}, "required": []},
-            extra_args={"agent_name": agent_name},
+            extra_args=extra_args,
         )
     except Exception as e:
         frappe.log_error(

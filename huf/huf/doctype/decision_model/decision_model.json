@@ -15,7 +15,9 @@
   "capabilities_json",
   "context_limit",
   "state_limit",
-  "metadata_json"
+  "metadata_json",
+  "catalog_key",
+  "source"
  ],
  "fields": [
   {
@@ -88,12 +90,27 @@
    "label": "Metadata",
    "options": "JSON",
    "description": "Additional structured metadata about this decision model."
+  },
+  {
+   "fieldname": "catalog_key",
+   "fieldtype": "Data",
+   "label": "Catalog Key",
+   "read_only": 1,
+   "description": "Catalog entry this model was created from, if any."
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Select",
+   "label": "Source",
+   "options": "builtin\nhook\ncustom",
+   "default": "custom",
+   "description": "Where this model came from: built-in catalog, an installed app, or entered by a user."
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-09-23 13:26:16.817",
+ "modified": "2026-12-04 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Decision Model",
@@ -113,6 +130,16 @@
   },
   {
    "role": "Huf Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "print": 1,
+   "email": 1,
+   "export": 1,
+   "share": 1
+  },
+  {
+   "role": "Huf Admin",
    "read": 1,
    "write": 1,
    "create": 1,

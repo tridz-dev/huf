@@ -146,3 +146,14 @@ class TestWithheldFlowCapabilities(IntegrationTestCase):
 		self.assertIn("flows.create", me["capabilities"])
 		self.assertIn("flows.manage", me["capabilities"])
 		self.assertEqual(me["withheld_capabilities"], [])
+
+	def test_custom_role_is_not_hidden_by_the_native_role_it_maps_to(self):
+		user = self._user_with_role("Huf User")
+		assigned = frappe.db.get_value("Huf User Role", {"user": user}, "huf_role")
+		self.assertNotEqual(assigned, "Huf User")
+		self.assertEqual(permissions.get_user_huf_role(user), assigned)
+
+	def test_native_role_that_outranks_the_custom_role_still_wins(self):
+		user = self._user_with_role("Huf User")
+		frappe.get_doc("User", user).add_roles("Huf Manager")
+		self.assertEqual(permissions.get_user_huf_role(user), "Huf Manager")

@@ -11,6 +11,7 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
+from huf.ai.decision.tests._helpers import unthrottled_users
 from huf.api.v1 import registry
 from huf.api.v1.context import AuthMode, RequestContext
 from huf.api.v1.endpoints import runs, runs_events
@@ -187,7 +188,8 @@ class TestRunLifecycleLive(IntegrationTestCase):
 		u = frappe.get_doc({"doctype": "User", "email": email, "first_name": prefix, "send_welcome_email": 0,
 			"enabled": 1, "roles": [{"role": "Huf User"}]})
 		u.flags.ignore_permissions = True
-		u.insert()
+		with unthrottled_users():
+			u.insert()
 		frappe.db.commit()
 		return email
 

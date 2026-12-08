@@ -45,7 +45,7 @@ export function RightSidebar({ onToggle, variant = 'panel' }: RightSidebarProps)
         </div>
       )}
       {selectedNode && !selectedEdge ? (
-        <StepFrame key={selectedNode.id} node={selectedNode} onClose={isSheet ? undefined : onToggle} onDelete={() => setShowDeleteConfirm(true)} />
+        <StepFrame key={`step-${selectedNode.id}`} node={selectedNode} onClose={isSheet ? undefined : onToggle} onDelete={() => setShowDeleteConfirm(true)} />
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
           {selectedEdge ? (
@@ -62,7 +62,7 @@ export function RightSidebar({ onToggle, variant = 'panel' }: RightSidebarProps)
           )}
         </div>
       )}
-      {selectedNode && !selectedEdge && <NodeCommentsPanel key={selectedNode.id} nodeId={selectedNode.id} />}
+      {selectedNode && !selectedEdge && <NodeCommentsPanel key={`comments-${selectedNode.id}`} nodeId={selectedNode.id} />}
       <DeleteStepDialog nodeId={showDeleteConfirm ? selectedNodeId : null} onOpenChange={setShowDeleteConfirm} />
     </div>
   );

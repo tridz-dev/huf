@@ -124,7 +124,7 @@ def run_automation(
 			from huf.huf.doctype.automation.automation import assert_procedure_runnable
 
 			assert_procedure_runnable(automation.procedure)
-	elif not automation.agent:
+	elif getattr(automation, "action_type", None) != "Decision" and not automation.agent:
 		frappe.throw(
 			_("Automation '{0}' has no agent configured.").format(automation_name),
 			frappe.ValidationError,
@@ -254,6 +254,10 @@ def _execute_procedure(automation, trigger_name, trigger_context, commit=True):
 
 
 def _execute(automation, trigger_name, trigger_context, now, commit=True, parent_run_id=None):
+	if getattr(automation, "action_type", None) == "Decision":
+		from huf.ai.automation.decision_runner import _execute_decision
+
+		return _execute_decision(automation, trigger_name, trigger_context, commit=commit)
 	if automation.get("target_type") == "Agent Procedure":
 		return _execute_procedure(automation, trigger_name, trigger_context, commit)
 
@@ -433,7 +437,15 @@ def _resolve_conversation_routing(automation):
 	return None, channel_id, f"automation-new:{automation.name}:{run_uuid}", False
 
 
-def _update_automation_bookkeeping(automation, agent_run_id, error_message):
+def _update_automation_bookkeeping(automation, agent_run_id=None, error_message=None, decision_call_id=None):
+	"""Shared run bookkeeping for both the Agent Run and Decision branches.
+
+	``decision_call_id`` only sets ``last_decision_call`` (existing
+	``last_execution``/``total_runs``/``last_status``/``last_error`` fields,
+	unchanged). ``total_decision_calls``/``total_decision_cost`` are
+	deliberately NOT updated here -- that's spend accounting (D15, T2A.17),
+	out of scope for this function; see PLAN.md §3.7 / §4.10.
+	"""
 	automation.reload()
 	updates = {
 		"last_execution": frappe.utils.now_datetime(),
@@ -443,6 +455,8 @@ def _update_automation_bookkeeping(automation, agent_run_id, error_message):
 	}
 	if agent_run_id:
 		updates["last_run"] = agent_run_id
+	if decision_call_id:
+		updates["last_decision_call"] = decision_call_id
 	for fieldname, value in updates.items():
 		automation.db_set(fieldname, value, update_modified=False)
 

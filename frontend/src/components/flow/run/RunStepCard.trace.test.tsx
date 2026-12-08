@@ -47,3 +47,15 @@ describe('RunStepCard trace attributes (T05-PR12)', () => {
     expect(li.hasAttribute('data-parent-span-id')).toBe(false);
   });
 });
+
+describe('RunStepCard decision trace', () => {
+  it('shows the decision trace block when the output carries one', () => {
+    const out = { decision_trace: { policy: 'route-ticket', outcome: 'answered', answers: [], next_node_id: null, reason: 'clear', latency_ms: 5, error_code: null } };
+    renderCard(step({ output: out }));
+    expect(screen.getByTestId('flow-run-step-n1').textContent).toContain('route-ticket');
+  });
+  it('renders no block for plain output', () => {
+    renderCard(step({ output: { a: 1 } }));
+    expect(screen.getByTestId('flow-run-step-n1').textContent).not.toContain('route-ticket');
+  });
+});

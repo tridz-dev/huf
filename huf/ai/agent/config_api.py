@@ -43,6 +43,7 @@ from frappe.utils import get_datetime
 AGENT_SECTIONS: dict[str, tuple[str, ...]] = {
 	"general": (
 		"agent_name",
+		"allowed_models",
 		"agent_modality",
 		"provider",
 		"model",
@@ -82,6 +83,7 @@ AGENT_SECTIONS: dict[str, tuple[str, ...]] = {
 	"tools": ("agent_tool", "agent_mcp_server"),
 	"knowledge": ("agent_knowledge",),
 	"skills": ("agent_skill",),
+	"decisions": ("decision_bindings",),
 	"permissions": (
 		"allow_all_users",
 		"allow_guest",

@@ -11,7 +11,8 @@
   "mode",
   "latency_budget_ms",
   "priority",
-  "enabled"
+  "enabled",
+  "expose_as_tool"
  ],
  "fields": [
   {
@@ -60,12 +61,21 @@
    "label": "Enabled",
    "default": "1",
    "description": "Uncheck to temporarily disable this binding without deleting it."
+  },
+  {
+   "fieldname": "expose_as_tool",
+   "fieldtype": "Check",
+   "label": "Expose as its own tool",
+   "default": "0",
+   "depends_on": "eval:doc.surface=='Agent Tool'",
+   "description": "Also give the agent a tool named decide_<policy> for this policy, in addition to the shared decide tool.",
+   "in_list_view": 0
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-09-23 13:26:58.731",
+ "modified": "2026-12-04 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Agent Decision Binding",
@@ -85,6 +95,16 @@
   },
   {
    "role": "Huf Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "print": 1,
+   "email": 1,
+   "export": 1,
+   "share": 1
+  },
+  {
+   "role": "Huf Admin",
    "read": 1,
    "write": 1,
    "create": 1,

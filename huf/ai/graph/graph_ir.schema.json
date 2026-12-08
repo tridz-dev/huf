@@ -1632,6 +1632,23 @@
                     "policy_id": {
                       "type": "string"
                     },
+                    "policy": {
+                      "type": "string",
+                      "description": "Decision Policy to ask (needs the Decision Runtime switched on)."
+                    },
+                    "state_bindings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["name", "path"],
+                        "properties": {
+                          "name": {"type": "string", "minLength": 1},
+                          "path": {"type": "string", "minLength": 1},
+                          "target": {"type": "string", "minLength": 1, "description": "Where the policy reads the value; defaults to the policy's own path."}
+                        }
+                      }
+                    },
                     "state": {
                       "type": "object"
                     }

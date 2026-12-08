@@ -176,6 +176,7 @@ def _call_instructions_hook(hook, gateway) -> str | None:
 # call sites here turn "whatever the exception says" into an externally
 # readable string -- ``notification_status`` returned to the caller of
 # ``approve_gateway_pairing``, and ``frappe.log_error``'s traceback dump.
+from huf.ai.gateway_core.pre_filter import run_gateway_pre_filter
 from huf.ai.gateway_core.redaction import _URL_TOKEN_PATTERNS, _redact_error_text, _JSON_NATIVE_TYPES, _redact_payload, SENSITIVE_PAYLOAD_KEYS  # noqa: F401
 
 
@@ -2649,6 +2650,10 @@ def _process_gateway_event(event_name: str) -> dict:
     blocked_reason = _process_time_block_reason(gateway, event)
     if blocked_reason:
         return _reject_gateway_event(gateway, event, "Rejected", blocked_reason)
+
+    pre_filter_result = run_gateway_pre_filter(gateway, event)
+    if pre_filter_result is not None:
+        return pre_filter_result
 
     if event.target_type == "Agent":
         # GW-08: this pre-gate authorizes the run as the Gateway's configured

@@ -24,6 +24,7 @@ import { FlowNodeRail, NODE_RAIL_ACTION_CATEGORY, NodeRailCategory } from './Flo
 import { ConvertToProcedureDialog } from './ConvertToProcedureDialog';
 import { DeleteStepDialog } from './flow/DeleteStepDialog';
 import { KeepSelectedVisible, FLOW_TOOLBAR_ATTR } from './flow/canvas/KeepSelectedVisible';
+import { NodeWrapperRoles } from './flow/canvas/NodeWrapperRoles';
 import { CANVAS_CLASS, FIT_VIEW_OPTIONS, FitViewAfterRemovalOrLayout, FlowControls, FlowMiniMap, KeepRunClearOfSheet, KeepSelectedClearOfToolbar, keepCanvasUnscrolled } from './flow/canvas/canvasView';
 import { ZOOM_MAX, ZOOM_MIN } from '@/lib/flow-canvas/zoomLod';
 import { useRenderedGraph } from './flow/canvas/useRenderedGraph';
@@ -516,6 +517,7 @@ export function FlowCanvas({
         <FlowMiniMap stepCount={nodes.length} />
         <KeepSelectedClearOfToolbar selectedNodeId={selectedNodeId} />
         <KeepSelectedVisible selectedNodeId={selectedNodeId} /><KeepRunClearOfSheet runOpen={!!openRunId} />
+        <NodeWrapperRoles />
         <FlowShortcuts />
         <FitViewAfterRemovalOrLayout flowId={activeFlow?.id} nodeCount={activeFlow?.nodes.length ?? 0} edgeCount={activeFlow?.edges.length ?? 0} layoutRevision={layoutRevision} />
         {canManage && !isPhone && !selectedNodeId && nodes.length <= 1 && <FirstRunGuide />}
