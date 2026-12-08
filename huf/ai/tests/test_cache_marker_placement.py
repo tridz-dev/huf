@@ -279,6 +279,7 @@ class TestCacheSkippedBelowMinTokensEndToEnd(unittest.TestCase):
 
     def _agent_and_provider_mocks(self, instructions="Hi"):
         agent = Mock()
+        agent.huf_tool_final = None
         agent.instructions = instructions
         agent.tools = None
         agent.max_turns = 5
@@ -699,6 +700,7 @@ class TestDynamicMarkerRoundGate(unittest.TestCase):
 
     def _agent_and_provider_mocks(self, instructions="Hi", mode="Advanced", cache_dynamic_content=True):
         agent = Mock()
+        agent.huf_tool_final = None
         agent.instructions = instructions
         agent.tools = []  # _find_tool iterates agent.tools; None is not iterable
         agent.max_turns = 5
