@@ -21,16 +21,7 @@ from huf.ai.deskai.contracts import ContractError
 def apply_blueprint(spec: dict) -> dict[str, Any]:
 	"""Persist a new app bundle; report irreversible partial DDL explicitly."""
 	blueprint = validate_blueprint(spec)
-	_require_builder()
-	relative_reports = [report for report in blueprint["reports"] if _is_relative_report(report)]
-	if relative_reports:
-		if not frappe.db.table_exists("Huf Relative Report") or not frappe.db.exists(
-			"Page", "huf_relative_report"
-		):
-			raise ContractError("Relative-date reports require the installed Huf report viewer")
-		for report in relative_reports:
-			if frappe.db.exists("Huf Relative Report", report["name"]):
-				raise ContractError(f"Relative report {report['name']!r} already exists")
+	preflight(blueprint)
 	module = blueprint["title"]
 	created: dict[str, list[str]] = {
 		"modules": [],
@@ -84,6 +75,20 @@ def apply_blueprint(spec: dict) -> dict[str, Any]:
 			f"Blueprint partially applied; created: {prior}; failed at {current} ({type(exc).__name__}). "
 			"DocType schema changes may persist; do not retry without reviewing the site."
 		) from None
+
+
+def preflight(blueprint: dict) -> None:
+	"""Check permissions and name clashes before anything is created."""
+	_require_builder()
+	relative_reports = [report for report in blueprint["reports"] if _is_relative_report(report)]
+	if relative_reports:
+		if not frappe.db.table_exists("Huf Relative Report") or not frappe.db.exists(
+			"Page", "huf_relative_report"
+		):
+			raise ContractError("Relative-date reports require the installed Huf report viewer")
+		for report in relative_reports:
+			if frappe.db.exists("Huf Relative Report", report["name"]):
+				raise ContractError(f"Relative report {report['name']!r} already exists")
 
 
 def _set_landing(role: str, route: str) -> dict[str, Any]:
@@ -191,40 +196,51 @@ def _unique_name(doctype: str, name: str, fallback_prefix: str) -> str:
 
 def _home_parts(blueprint: dict[str, Any], created: dict[str, list[str]]) -> dict[str, Any]:
 	"""Insert the hero block and Number Cards, returning the names the workspace must reference."""
-	home, title, role = blueprint["home"], blueprint["title"], blueprint["role"]
+	home = blueprint["home"]
 	parts: dict[str, Any] = {"block": None, "cards": [], "lists": home.get("lists", [])}
 	if home.get("primary") or home.get("actions"):
-		name = _unique_name("Custom HTML Block", f"{title} Home", title)
-		frappe.get_doc(
-			{
-				"doctype": "Custom HTML Block",
-				"name": name,
-				"html": home_compiler.render_hero(home),
-				"style": home_compiler.HERO_CSS,
-				"roles": [{"role": role}],
-				"private": 0,
-			}
-		).insert()
-		created["custom_blocks"].append(name)
-		parts["block"] = name
+		parts["block"] = insert_home_block(blueprint)
+		created["custom_blocks"].append(parts["block"])
 	for item in home.get("counts", []):
-		card = frappe.get_doc(
-			{
-				"doctype": "Number Card",
-				"type": "Document Type",
-				"function": "Count",
-				"document_type": item["doctype"],
-				"label": _unique_name("Number Card", item["label"], title),
-				"filters_json": home_compiler.filters_json(item["doctype"], item.get("filters", [])),
-				"is_public": 1,
-				"module": title,
-				"show_percentage_stats": 0,
-			}
-		)
-		card.insert()
-		created["number_cards"].append(card.name)
-		parts["cards"].append(card.name)
+		name = insert_home_card(blueprint, item)
+		created["number_cards"].append(name)
+		parts["cards"].append(name)
 	return parts
+
+
+def insert_home_block(blueprint: dict[str, Any]) -> str:
+	home, title, role = blueprint["home"], blueprint["title"], blueprint["role"]
+	name = _unique_name("Custom HTML Block", f"{title} Home", title)
+	frappe.get_doc(
+		{
+			"doctype": "Custom HTML Block",
+			"name": name,
+			"html": home_compiler.render_hero(home),
+			"style": home_compiler.HERO_CSS,
+			"roles": [{"role": role}],
+			"private": 0,
+		}
+	).insert()
+	return name
+
+
+def insert_home_card(blueprint: dict[str, Any], item: dict[str, Any]) -> str:
+	title = blueprint["title"]
+	card = frappe.get_doc(
+		{
+			"doctype": "Number Card",
+			"type": "Document Type",
+			"function": "Count",
+			"document_type": item["doctype"],
+			"label": _unique_name("Number Card", item["label"], title),
+			"filters_json": home_compiler.filters_json(item["doctype"], item.get("filters", [])),
+			"is_public": 1,
+			"module": title,
+			"show_percentage_stats": 0,
+		}
+	)
+	card.insert()
+	return card.name
 
 
 def _save_workspace(blueprint: dict[str, Any], parts: dict[str, Any] | None) -> None:
@@ -324,3 +340,64 @@ def _add_shortcut_block(content: list, label: str) -> None:
 	content.append(
 		{"id": uuid.uuid4().hex[:12], "type": "shortcut", "data": {"shortcut_name": label, "col": 4}}
 	)
+
+
+def build_stages(blueprint: dict) -> list[dict[str, str]]:
+	"""Ordered, individually idempotent stages equivalent to ``apply_blueprint``."""
+	stages = [{"key": "module", "kind": "module", "name": blueprint["title"]}]
+	stages += [{"key": f"doctype:{r['name']}", "kind": "doctype", "name": r["name"]} for r in blueprint["doctypes"]]
+	stages += [{"key": f"report:{r['name']}", "kind": "report", "name": r["name"]} for r in blueprint["reports"]]
+	home = blueprint.get("home")
+	if home:
+		if home.get("primary") or home.get("actions"):
+			stages.append({"key": "home:block", "kind": "home_block", "name": "block"})
+		stages += [
+			{"key": f"home:card:{i}", "kind": "home_card", "name": item["label"]}
+			for i, item in enumerate(home.get("counts", []))
+		]
+	stages.append({"key": "workspace", "kind": "workspace", "name": blueprint["title"]})
+	if home and home.get("landing"):
+		stages.append({"key": "landing", "kind": "landing", "name": blueprint["role"]})
+	return stages
+
+
+def run_stage(blueprint: dict, stage: dict, done: dict[str, dict]) -> dict[str, Any]:
+	"""Run one stage, skipping artifacts that already exist. ``done`` holds earlier stage results."""
+	_require_builder()
+	module, kind, name = blueprint["title"], stage["kind"], stage["name"]
+	if kind == "module":
+		if frappe.db.exists("Module Def", module):
+			return {"skipped": True}
+		frappe.get_doc({"doctype": "Module Def", "module_name": module, "custom": 1}).insert()
+		return {"created": module}
+	if kind == "doctype":
+		if frappe.db.exists("DocType", name):
+			return {"skipped": True}
+		row = next(r for r in blueprint["doctypes"] if r["name"] == name)
+		_doc_type(row, blueprint["role"], module).insert()
+		frappe.clear_cache(doctype=name)
+		return {"created": name}
+	if kind == "report":
+		row = next(r for r in blueprint["reports"] if r["name"] == name)
+		relative = _is_relative_report(row)
+		if frappe.db.exists("Huf Relative Report" if relative else "Report", name):
+			return {"skipped": True}
+		builder = persist_relative_report if relative else _report
+		builder(row, blueprint["role"], module).insert()
+		return {"created": name}
+	if kind == "home_block":
+		return {"created": insert_home_block(blueprint)}
+	if kind == "home_card":
+		item = next(i for n, i in enumerate(blueprint["home"]["counts"]) if f"home:card:{n}" == stage["key"])
+		return {"created": insert_home_card(blueprint, item)}
+	if kind == "workspace":
+		parts = None
+		if blueprint.get("home"):
+			block = done.get("home:block", {}).get("created")
+			cards = [r["created"] for k, r in done.items() if k.startswith("home:card:") and r.get("created")]
+			parts = {"block": block, "cards": cards, "lists": blueprint["home"].get("lists", [])}
+		_save_workspace(blueprint, parts)
+		return {"created": module}
+	if kind == "landing":
+		return {"landing": _set_landing(blueprint["role"], f"/desk/{home_compiler.slug(module)}")}
+	raise ContractError(f"Unknown build stage {kind!r}")
