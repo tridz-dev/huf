@@ -138,6 +138,20 @@ class TestTtsModelProvider(IntegrationTestCase):
 		self.assertEqual(cfg["api_key"], "key-openai")
 		self.assertEqual(cfg["source"], "provider_default")
 
+	def test_tool_voice_overrides_agent_voice_with_agent_tts_model(self):
+		agent = _agent(tts_model="oa-tts", tts_voice="alloy")
+		models = {"oa-tts": _Doc(model_name="tts-1", provider="OpenAI")}
+		with patch("frappe.get_doc", side_effect=_router(agent, models, PROVIDERS)):
+			cfg = media._resolve_tts_config(agent, tool_voice="Nova")
+		self.assertEqual(cfg["voice"], "nova")
+		self.assertEqual(cfg["source"], "agent_config")
+
+	def test_agent_voice_used_when_no_tool_voice(self):
+		agent = _agent(tts_model="oa-tts", tts_voice="echo")
+		models = {"oa-tts": _Doc(model_name="tts-1", provider="OpenAI")}
+		cfg = self._resolve(agent, models)
+		self.assertEqual(cfg["voice"], "echo")
+
 	def test_missing_key_on_tts_provider_names_provider(self):
 		providers = dict(PROVIDERS, OpenAI=_provider("OpenAI", None))
 		agent = _agent(tts_model="oa-tts")

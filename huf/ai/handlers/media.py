@@ -654,9 +654,9 @@ def _resolve_tts_config(
         provider_name = tts_provider_doc.provider_name.lower()
 
         voice = (
-            getattr(agent_doc, "tts_voice", None)
+            tool_voice
+            or getattr(agent_doc, "tts_voice", None)
             or _get_default_voice(provider_name)
-            or tool_voice
         )
         if voice and provider_name == "openai":
             voice = voice.lower()
