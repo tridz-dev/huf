@@ -195,8 +195,9 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
       });
     });
     return () => { cancelled = true; };
+    // `saving` (state) re-runs the check once an in-flight save ends, since the ref guard above does not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [valuesSig]);
+  }, [valuesSig, saving]);
 
   const explicitDirty = dirtySections('explicit');
   const autoDirty = dirtySections('auto');
@@ -303,7 +304,8 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
       outcome.failed = { section: current_section ?? 'form', message };
       toast.error(`Couldn't save: ${message}`);
       // A concurrent edit (TimestampMismatchError): fetch the latest now so the banner offers Keep mine / Use theirs at once.
-      if (/modified|timestamp|changed|conflict/i.test(message)) {
+      // Skipped after a rename in this save: the reload would target the old, now-missing name; the navigation to the new name reloads.
+      if (/modified|timestamp|changed|conflict/i.test(message) && !(renamedRef.current && target !== target0)) {
         void reloadRef.current().catch((e) => console.error('Reload after conflict failed:', e));
       }
     } finally {

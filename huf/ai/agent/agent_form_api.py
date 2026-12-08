@@ -323,7 +323,9 @@ def purge_draft_test_records():
         limit_page_length=0,
     )
     for r in runs:
-        _safe_discard_draft_records(r["name"], r["conversation"])
+        # Commit per item so a later deadlock/rollback cannot undo the deletes already done.
+        if _safe_discard_draft_records(r["name"], r["conversation"]):
+            frappe.db.commit()
     # Orphaned draft conversations (crash before the run was inserted).
     for name in frappe.get_all(
         "Agent Conversation",
@@ -331,7 +333,8 @@ def purge_draft_test_records():
         pluck="name",
         limit_page_length=0,
     ):
-        _safe_discard_draft_records(None, name)
+        if _safe_discard_draft_records(None, name):
+            frappe.db.commit()
 
 
 @frappe.whitelist(methods=["POST"])
