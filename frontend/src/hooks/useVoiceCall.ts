@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { call } from '@/lib/frappe-sdk';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
+import { parseRealtimeFrame, REALTIME_PCM_RATE } from '@/lib/realtimeFrames';
 
 export type VoiceCallStatus = 'idle' | 'connecting' | 'live' | 'error' | 'ended';
 
@@ -55,8 +56,12 @@ const CAPTURE_SAMPLE_RATE = 16000;
  * dependency-free implementation — good enough for a mic capture path, not a
  * general-purpose resampler.
  */
-function floatTo16kPcm16(input: Float32Array, inputSampleRate: number): ArrayBuffer {
-  const ratio = inputSampleRate / CAPTURE_SAMPLE_RATE;
+function floatTo16kPcm16(
+  input: Float32Array,
+  inputSampleRate: number,
+  targetSampleRate = CAPTURE_SAMPLE_RATE,
+): ArrayBuffer {
+  const ratio = inputSampleRate / targetSampleRate;
   const outLength = Math.floor(input.length / ratio);
   const out = new Int16Array(outLength);
   for (let i = 0; i < outLength; i += 1) {
@@ -246,7 +251,7 @@ export function useVoiceCall(
   );
 
   const startMicCapture = useCallback(
-    async (onFrame: (pcm16: ArrayBuffer) => void) => {
+    async (onFrame: (pcm16: ArrayBuffer) => void, targetSampleRate = CAPTURE_SAMPLE_RATE) => {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       mediaStreamRef.current = stream;
 
@@ -269,7 +274,7 @@ export function useVoiceCall(
           return;
         }
         const input = event.inputBuffer.getChannelData(0);
-        const pcm16 = floatTo16kPcm16(input, audioContext.sampleRate);
+        const pcm16 = floatTo16kPcm16(input, audioContext.sampleRate, targetSampleRate);
         onFrame(pcm16);
       };
 
@@ -448,7 +453,7 @@ export function useVoiceCall(
               return;
             }
             ws.send(pcm16);
-          }).catch((err) => {
+          }, REALTIME_PCM_RATE).catch((err) => {
             handleTransportError(err instanceof Error ? err.message : 'Microphone access failed');
           });
 
@@ -467,36 +472,30 @@ export function useVoiceCall(
           if (typeof event.data !== 'string') {
             return;
           }
-          // String frames are JSON control/status/transcript messages
-          // relayed from the OpenAI Realtime API by the sidecar (see
-          // huf/ai/voice/sidecar/app.py's own `_try_persist_agent_turn`,
-          // which parses this same wire format for `response.audio_
-          // transcript.done`). Defensive try/catch: a parse failure here
-          // must never affect the live audio path above.
-          try {
-            const parsed = JSON.parse(event.data) as {
-              type?: string;
-              delta?: string;
-              transcript?: string;
-              item_id?: string;
-              response_id?: string;
-            };
-            if (parsed?.type === 'response.audio_transcript.delta' && parsed.delta) {
-              const id = streamingAgentTurnIdRef.current ?? parsed.item_id ?? parsed.response_id ?? nextTranscriptId();
-              streamingAgentTurnIdRef.current = id;
-              upsertTranscriptTurn(id, 'agent', parsed.delta, false, true);
-            } else if (parsed?.type === 'response.audio_transcript.done') {
-              const id = streamingAgentTurnIdRef.current ?? parsed.item_id ?? parsed.response_id ?? nextTranscriptId();
-              upsertTranscriptTurn(id, 'agent', parsed.transcript ?? '', true, false);
-              streamingAgentTurnIdRef.current = null;
+          // String frames are the provider's JSON realtime events relayed by
+          // the sidecar. Audio arrives as base64 PCM16 deltas (not binary
+          // frames); transcripts as agent delta/done and the user's
+          // transcribed turn (enabled by the sidecar's session.update).
+          const frame = parseRealtimeFrame(event.data);
+          if (frame.kind === 'audio') {
+            const binary = atob(frame.base64);
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i += 1) {
+              bytes[i] = binary.charCodeAt(i);
             }
-            // `conversation.item.input_audio_transcription.completed` (user
-            // speech) is deliberately NOT handled here — the sidecar never
-            // sends a session.update enabling input transcription, so there
-            // is no evidence the provider emits it for these sessions. Left
-            // as a documented gap rather than fabricated.
-          } catch {
-            // Non-JSON/malformed string frames are ignored.
+            playIncomingPcm16(bytes.buffer, REALTIME_PCM_RATE);
+          } else if (frame.kind === 'agent_delta') {
+            const id = streamingAgentTurnIdRef.current ?? frame.id ?? nextTranscriptId();
+            streamingAgentTurnIdRef.current = id;
+            upsertTranscriptTurn(id, 'agent', frame.text, false, true);
+          } else if (frame.kind === 'agent_done') {
+            const id = streamingAgentTurnIdRef.current ?? frame.id ?? nextTranscriptId();
+            upsertTranscriptTurn(id, 'agent', frame.text, true, false);
+            streamingAgentTurnIdRef.current = null;
+          } else if (frame.kind === 'user_done' && frame.text) {
+            upsertTranscriptTurn(frame.id ?? nextTranscriptId(), 'user', frame.text, true);
+          } else if (frame.kind === 'error') {
+            handleTransportError(frame.message);
           }
         });
 
