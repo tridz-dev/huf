@@ -82,7 +82,7 @@ describe('AdvancedPresetsTab', () => {
     expect(screen.getByTestId('dz')).toBeInTheDocument();
   });
 
-  it('Max turns explains the site ceiling and warns when the value is above it', async () => {
+  it('Max turns explains the site ceiling and shows the 20-turn default placeholder', async () => {
     mount({ max_turns: 5 });
     await waitFor(() => expect(screen.getByText(/Capped at 12 by Agent Settings/)).toBeInTheDocument());
     expect(screen.getByPlaceholderText('20')).toBeInTheDocument();

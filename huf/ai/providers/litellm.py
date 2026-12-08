@@ -865,7 +865,7 @@ def _tool_result_error_text(result_content):
     return "Tool call failed"
 
 
-def _publish_stream_tool_outcome(context, tool_call, tool_name, result_content, message_name, user=None, checkpoint=True):
+def _publish_stream_tool_outcome(context, tool_call, tool_name, result_content, message_name, user=None, checkpoint=True, after_commit=False):
     """Publish ``tool_call_completed`` / ``tool_call_failed`` for one streamed tool call.
 
     Keyed by the LLM-issued id, the same one ``tool_call_started`` used, and published even when the
@@ -895,7 +895,7 @@ def _publish_stream_tool_outcome(context, tool_call, tool_name, result_content, 
             "result": json.dumps(tool_result_for_socket) if isinstance(tool_result_for_socket, (dict, list)) else str(result_content)[:1000],
         },
         user=user or frappe.session.user,
-        after_commit=False,
+        after_commit=after_commit,
     )
     published = True
     try:
