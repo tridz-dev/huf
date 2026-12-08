@@ -5,6 +5,7 @@ import frappe
 from huf.ai.memory.defaults import (
 	DEFAULT_MEMORY,
 	DEFAULT_RECORD_TYPES,
+	_normalize,
 	insert_default_memory_record,
 	uses_default_memory,
 )
@@ -225,15 +226,36 @@ def _save_default(candidates, agent_name, subject, run_id):
 			)
 
 
+def _known_texts(agent_name, scope_type, scope_key) -> set:
+	"""Normalised titles and summaries of the live records already in this agent's scope."""
+	rows = frappe.get_all(
+		"Memory Record",
+		filters={
+			"agent": agent_name,
+			"scope_type": scope_type,
+			"scope_key": scope_key,
+			"status": ["in", ["Draft", "Active"]],
+		},
+		fields=["title", "summary_text"],
+		limit_page_length=500,
+	)
+	return {t for r in rows for t in (_normalize(r.get("summary_text")), _normalize(r.get("title"))) if t}
+
+
 def _save_with_policy(candidates, policy, agent_name, subject, run, run_id):
 	from huf.ai.memory_tools import save_memory_record
 
 	scope_type = policy.scope_type or "Agent"
 	scope_key = {"Agent": agent_name, "User": subject}.get(scope_type)
 	status = "Draft" if policy.capture_mode == "Agent Suggested" else "Active"
+	known = _known_texts(agent_name, scope_type, scope_key)
 	for c in candidates:
 		if not c.get("title") or not c.get("summary_text"):
 			continue
+		wanted = {_normalize(c["summary_text"]), _normalize(c["title"])} - {""}
+		if wanted & known:
+			continue  # the same fact is already remembered in this scope (a later turn re-extracts it)
+		known |= wanted
 		try:
 			save_memory_record(
 				title=c["title"],
