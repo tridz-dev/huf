@@ -33,3 +33,11 @@ class BlockCompileContext:
 	legacy_navigation: Callable[[], dict | None]
 	index: int = 0
 	binding: dict | None = field(default=None)
+
+	variables: list[dict] = field(default_factory=list)
+
+	def add_variable(self, name: str, variable_type: str, initial: str) -> str:
+		"""Declare a page variable (deduped by name); initial is the JSON text Studio stores."""
+		if not any(v["variable_name"] == name for v in self.variables):
+			self.variables.append({"variable_name": name, "variable_type": variable_type, "initial_value": initial})
+		return name

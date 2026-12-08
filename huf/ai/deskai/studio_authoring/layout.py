@@ -7,7 +7,7 @@ from __future__ import annotations
 import hashlib
 
 from huf.ai.deskai.contracts import ContractError
-from huf.ai.deskai.studio_authoring.blocks import REGISTRY
+from huf.ai.deskai.studio_authoring.blocks import REGISTRY, flatten
 from huf.ai.deskai.studio_authoring.blocks._render import _HAIRLINE, _text
 from huf.ai.deskai.studio_authoring.blocks.context import BlockCompileContext
 
@@ -21,13 +21,21 @@ def compile_plan(plan: dict) -> list[dict]:
 	pages = plan["pages"]
 	compiled = []
 	for page in pages:
-		blocks, resources = compile_page(plan, page)
-		compiled.append({"id": page["id"], "route": page["route"], "blocks": blocks, "resources": resources})
+		blocks, resources, variables = _compile_page(plan, page)
+		entry = {"id": page["id"], "route": page["route"], "blocks": blocks, "resources": resources}
+		if variables:
+			entry["variables"] = variables
+		compiled.append(entry)
 	return compiled
 
 
 def compile_page(plan: dict, page: dict) -> tuple[list[dict], list[dict]]:
 	"""Compile a page into responsive native blocks and verified data sources."""
+	blocks, resources, _variables = _compile_page(plan, page)
+	return blocks, resources
+
+
+def _compile_page(plan: dict, page: dict) -> tuple[list[dict], list[dict], list[dict]]:
 	bindings = {item["id"]: item for item in plan["bindings"]}
 	actions = {item["id"]: item for item in plan["actions"]}
 	layout = page["layout"]
@@ -44,7 +52,7 @@ def compile_page(plan: dict, page: dict) -> tuple[list[dict], list[dict]]:
 			children.append(legacy_nav)
 	resources = []
 	resource_ids = set()
-	table_bindings = {b["binding"] for b in layout if b["kind"] == "data_table"}
+	table_bindings = {b["binding"] for b in flatten(layout) if b["kind"] == "data_table"}
 	titles = {bid: _link_titles(bindings[bid]) for bid in table_bindings}
 
 	def add_list_resource(binding: dict) -> None:
@@ -85,8 +93,8 @@ def compile_page(plan: dict, page: dict) -> tuple[list[dict], list[dict]]:
 		ctx.index = index
 		children.extend(REGISTRY[block["kind"]].compile(block, ctx))
 	if navigation_style:
-		return [_shell_root(plan, page, children, navigation_style)], resources
-	return [_root(page, children)], resources
+		return [_shell_root(plan, page, children, navigation_style)], resources, ctx.variables
+	return [_root(page, children)], resources, ctx.variables
 
 
 def _legacy_navigation(plan: dict, page: dict) -> dict | None:

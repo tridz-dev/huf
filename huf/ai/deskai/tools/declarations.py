@@ -54,7 +54,12 @@ DESKAI_TOOLS = [
 				"page_header{title, subtitle?, primary_action{action}|{route,label}}; "
 				"stat_cards{cards[1-4]{label, binding, tone?}}; "
 				"data_table{binding, title?, columns[1-6]{field,label,kind?: text|date|badge|link}, row_action?, "
-				"empty?{title, caption?, cta?}}. page_header must be first and at most one per page; one primary "
+				"empty?{title, caption?, cta?}}. Instead of layout a page may give pattern{name, slots}, expanded into those blocks "
+				"(slots reference binding/action IDs and binding fields): work_queue{title, binding, columns, primary_action?, stats?, "
+				"row_action?, empty_title?}; browse_detail{title, binding, search_field, columns, detail_fields}; "
+				"overview{title, stats, chart{binding, chart_kind, group_by}, top{binding, columns}}; "
+				"board{title, binding, status_field, title_field, meta_fields?, filter_field?}; "
+				"schedule{title, binding, date_field, title_field, stats?}; entry{title, primary_action, binding, columns}. page_header must be first and at most one per page; one primary "
 				"action per page; column fields must come from the binding. Example: "
 				'{"kind":"page_header","title":"Today","primary_action":{"action":"issue_book"}}, '
 				'{"kind":"data_table","binding":"open_loans","columns":[{"field":"book","label":"Book"}],'
