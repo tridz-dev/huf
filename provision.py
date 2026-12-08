@@ -8,7 +8,7 @@ os.chdir(bench)
 import frappe
 from frappe.utils.password import update_password
 
-frappe.init(site='renewal.localhost', sites_path=str(bench / 'sites'))
+frappe.init(site='renewal.localhost')
 frappe.connect()
 update_password('Administrator', os.environ['RENEWAL_ADMIN_TEMP'])
 if frappe.db.exists('AI Provider', 'Google'):
