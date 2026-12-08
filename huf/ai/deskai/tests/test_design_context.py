@@ -82,5 +82,5 @@ def test_non_app_prompt_unaffected():
 
 def test_app_prompt_appends_digest_and_caches():
 	studio = SimpleNamespace(name="deskai_propose_studio_app_draft")
-	with patch.object(dc, "build_digest", return_value="DIGEST"):
+	with patch.object(dc, "build_digest", return_value="DIGEST"), patch("huf.ai.deskai.tools.design_pack.enabled", return_value=False):
 		assert speed._tool_scoped_instructions([studio], "Build a Studio app").endswith("DIGEST")
