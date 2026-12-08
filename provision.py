@@ -2,6 +2,13 @@ import os
 import sys
 from pathlib import Path
 
+secrets_dir = Path(os.environ['USE_LLM_SECRETS_DIR'])
+for secret_file in secrets_dir.glob('*.env'):
+    for line in secret_file.read_text().splitlines():
+        if line and not line.lstrip().startswith('#') and '=' in line:
+            key, value = line.split('=', 1)
+            os.environ.setdefault(key, value.strip().strip('\"').strip("'"))
+
 bench = Path('/home/ubuntu/rts/frappe/benches/renewal')
 sys.path.insert(0, str(bench / 'apps'))
 os.chdir(bench)
