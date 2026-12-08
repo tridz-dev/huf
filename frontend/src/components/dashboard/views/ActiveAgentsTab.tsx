@@ -4,6 +4,7 @@ import { Zap, Loader2 } from 'lucide-react';
 import { getAgents } from '@/services/agentApi';
 import type { AgentDoc } from '@/types/agent.types';
 import { LedgerSection, LedgerRow } from '@/components/dashboard';
+import { linkRoutes } from '@/lib/link-routes';
 
 interface ActiveAgentsTabProps {
   agents?: AgentDoc[];
@@ -64,7 +65,7 @@ export function ActiveAgentsTab({ agents: providedAgents, loading: providedLoadi
   }, [providedAgents, providedLoading]);
 
   const handleAgentClick = (agentName: string) => {
-    navigate(`/agents/${encodeURIComponent(agentName)}`);
+    navigate(linkRoutes.agent(agentName));
   };
 
   return (

@@ -47,6 +47,7 @@ import type {
 } from '@/types/automation.types';
 import type { AgentDoc } from '@/types/agent.types';
 import type { HufProject } from '@/services/projectApi';
+import { linkRoutes } from '@/lib/link-routes';
 
 const CONVERSATION_MODES: AutomationConversationMode[] = ['New', 'Dedicated', 'No-UI'];
 
@@ -426,7 +427,7 @@ export function AutomationFormPage() {
             type="button"
             variant="outline"
             onClick={() =>
-              navigate(agent ? `/agents/${encodeURIComponent(agent)}#triggers` : '/automations', { replace: true })
+              navigate(agent ? `${linkRoutes.agent(agent)}#triggers` : '/automations', { replace: true })
             }
           >
             Cancel

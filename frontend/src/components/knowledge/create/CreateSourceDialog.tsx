@@ -24,6 +24,7 @@ import { CreateAttachStep, type AttachMode } from './CreateAttachStep';
 import { CreateStepper } from './CreateStepper';
 import { AddContentDialog } from '../import/AddContentDialog';
 import { CREATE_SOURCE_DEFAULTS, buildCreatePayload, embeddingProviderProblem, isSmartSearch } from './createSourceHelpers';
+import { linkRoutes } from '@/lib/link-routes';
 
 interface CreateSourceDialogProps {
   open: boolean;
@@ -87,7 +88,7 @@ export function CreateSourceDialog({ open, onOpenChange, agent, initialAddTab }:
     if (!created) return;
     onOpenChange(false);
     if (to) {
-      navigate(`/agents/${encodeURIComponent(to)}#knowledge`, { state: { linkedKnowledge: linked, showTab: 'knowledge' }, replace: true });
+      navigate(`${linkRoutes.agent(to)}#knowledge`, { state: { linkedKnowledge: linked, showTab: 'knowledge' }, replace: true });
     } else {
       navigate(`/knowledge/${encodeURIComponent(created.name)}`);
     }

@@ -34,6 +34,7 @@ import { DEFAULT_COLD_START_AGENT } from "./useChatAgentIdentity";
 import { draftAutomationFromConversation } from "@/services/automationApi";
 import { DesktopHostBadge } from "./desktop/DesktopHostBadge";
 import { DesktopPermissionModeControl } from "./desktop/DesktopPermissionModeControl";
+import { linkRoutes } from '@/lib/link-routes';
 
 interface ChatWindowHeaderProps {
     chatId?: string | null;
@@ -353,7 +354,7 @@ export function ChatWindowHeader({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-[260px] px-0 py-[5px]">
                     <DropdownMenuItem
-                        onSelect={() => navigate(`/agents/${encodeURIComponent(agent.name)}`)}
+                        onSelect={() => navigate(linkRoutes.agent(agent.name))}
                         className="h-[30px] gap-[9px] px-3 py-0 text-[13px] whitespace-nowrap"
                     >
                         <Settings className="size-[15px]" />

@@ -4,6 +4,7 @@ import { UnifiedLayout } from '../layouts/UnifiedLayout';
 import { McpDetailsPage } from './McpDetailsPage';
 import { getMCPServer } from '../services/mcpApi';
 import { getAgent } from '../services/agentApi';
+import { linkRoutes } from '@/lib/link-routes';
 
 export { McpDetailsPageWrapper };
 export default McpDetailsPageWrapper;
@@ -43,7 +44,7 @@ function McpDetailsPageWrapper() {
 
   const breadcrumbs = [
     ...(fromAgent
-      ? [{ label: agentLabel, href: `/agents/${fromAgent}#tools` }]
+      ? [{ label: agentLabel, href: `${linkRoutes.agent(fromAgent)}#tools` }]
       : []),
     { label: 'MCP servers', href: '/mcp' },
     { label: serverName },
