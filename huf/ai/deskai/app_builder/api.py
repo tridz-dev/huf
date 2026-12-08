@@ -12,6 +12,7 @@ import frappe
 
 from huf.ai.deskai import action_claims, action_registry
 from huf.ai.deskai.contracts import VERSION, ContractError, user_message, validate_action, validate_context
+from huf.ai.deskai.quality.checks import check_blueprint, summarize
 from huf.ai.deskai.settings_api import SETTINGS_DOCTYPE, _settings_payload
 
 ACTION_KIND = "app_blueprint_create"
@@ -37,9 +38,11 @@ def propose_app_blueprint(payload=None):
 		approval_id = action_claims.issue_approval(
 			{**action, "args": {"blueprint": blueprint}}, policy_generation=generation
 		)
+		quality = summarize(check_blueprint(blueprint))
 	except ContractError as exc:
 		frappe.throw(user_message(exc), frappe.ValidationError)
 	return {
+		"quality": quality,
 		"version": VERSION,
 		"approval_id": approval_id,
 		"expires_at": action_claims.approval_expires_at(approval_id),

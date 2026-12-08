@@ -277,7 +277,20 @@ def _proposal(
 			"fields": artifact_fields(review),
 		}
 	)
+	quality = review.get("quality") if isinstance(review.get("quality"), dict) else None
+	if quality is not None and quality.get("findings"):
+		# One repair round: the model sees the findings and may propose a corrected blueprint.
+		review["quality"] = quality
+		repair = {
+			"repair_suggested": True,
+			"quality_findings": quality["findings"],
+			"repair_notice": "Quality checks found issues. Fix them and propose again once, or keep this proposal if they are acceptable.",
+		}
+	else:
+		review.pop("quality", None)
+		repair = {}
 	return {
+		**repair,
 		"version": VERSION,
 		"status": "proposed",
 		"applied": False,
