@@ -50,7 +50,7 @@ def apply_blueprint(spec: dict) -> dict[str, Any]:
 			created["modules"].append(module)
 		for row in blueprint["doctypes"]:
 			current = f"DocType {row['name']}"
-			_doc_type(row, blueprint["role"], module).insert()
+			_doc_type(row, blueprint["role"], module, {d["name"]: d for d in blueprint["doctypes"]}).insert()
 			frappe.clear_cache(doctype=row["name"])
 			created["doctypes"].append(row["name"])
 		for row in blueprint["reports"]:
@@ -86,19 +86,36 @@ def apply_blueprint(spec: dict) -> dict[str, Any]:
 		) from None
 
 
+def landing_decision(role: str, route: str) -> dict[str, Any]:
+	"""Decide (without writing) whether the role can land on the app, with a plain-language reason."""
+	is_custom, previous = frappe.db.get_value("Role", role, ["is_custom", "home_page"]) or (0, None)
+	if not is_custom:
+		return {
+			"status": "skipped",
+			"reason": "standard role",
+			"message": f"Landing not set: {role} is a standard role shared with other apps, so its home page is left alone.",
+			"route": route,
+		}
+	if previous and previous != route:
+		return {
+			"status": "skipped",
+			"reason": "role already has a home page",
+			"message": f"Landing not set: {role} already lands on {previous}.",
+			"previous": previous,
+		}
+	return {"status": "set", "route": route, "previous": previous}
+
+
 def _set_landing(role: str, route: str) -> dict[str, Any]:
 	"""Point a role at the app only when the role is site-owned and not already landing elsewhere.
 
 	Role.home_page redirects every holder of the role, so a shared or standard role (e.g. an
 	ERPNext role) is never repointed. The previous value is returned so the change can be undone.
 	"""
-	is_custom, previous = frappe.db.get_value("Role", role, ["is_custom", "home_page"]) or (0, None)
-	if not is_custom:
-		return {"status": "skipped", "reason": "standard role", "route": route}
-	if previous and previous != route:
-		return {"status": "skipped", "reason": "role already has a home page", "previous": previous}
-	frappe.db.set_value("Role", role, "home_page", route)
-	return {"status": "set", "route": route, "previous": previous}
+	decision = landing_decision(role, route)
+	if decision["status"] == "set":
+		frappe.db.set_value("Role", role, "home_page", route)
+	return decision
 
 
 def _require_builder() -> None:
@@ -111,7 +128,46 @@ def _require_builder() -> None:
 		frappe.has_permission(doctype, "create", throw=True)
 
 
-def _doc_type(row: dict[str, Any], role: str, module: str):
+def _first_data(fields: list[dict[str, Any]]) -> str | None:
+	return next((f["fieldname"] for f in fields if f["fieldtype"] == "Data"), None)
+
+
+def _title_field(row: dict[str, Any], fields: list[dict[str, Any]], doctypes: dict[str, Any]) -> str | None:
+	"""Pick a readable title_field; a Link-only DocType gets a hidden Data ``title`` via fetch_from.
+
+	Frappe accepts any fieldname as title_field, but a Link field would show the raw linked ID.
+	fetch_from copies the linked record's own title into a Data field on save, the native way to
+	build a title (no custom code). Appends the field to ``fields`` when needed.
+	"""
+	if data := _first_data(fields):
+		return data
+	taken = {f["fieldname"] for f in fields}
+	for field in fields:
+		if field["fieldtype"] != "Link":
+			continue
+		target = doctypes.get(field.get("options"))
+		source = _first_data([_plain(f) for f in target["fields"]]) if target else None
+		if source:
+			name = next(n for n in ("title", "record_title") if n not in taken)
+			fields.append(
+				{
+					"fieldname": name,
+					"label": "Title",
+					"fieldtype": "Data",
+					"hidden": 1,
+					"read_only": 1,
+					"fetch_from": f"{field['fieldname']}.{source}",
+				}
+			)
+			return name
+	return None
+
+
+def _plain(field: dict[str, Any]) -> dict[str, Any]:
+	return {"fieldname": field["fieldname"], "fieldtype": field["fieldtype"]}
+
+
+def _doc_type(row: dict[str, Any], role: str, module: str, doctypes: dict[str, Any] | None = None):
 	fields = []
 	for item in row["fields"]:
 		field = {
@@ -127,7 +183,7 @@ def _doc_type(row: dict[str, Any], role: str, module: str):
 			default = item["default"]
 			field["default"] = str(int(default)) if item["fieldtype"] == "Check" else default
 		fields.append(field)
-	first_data = next((field["fieldname"] for field in fields if field["fieldtype"] == "Data"), None)
+	title_field = _title_field(row, fields, doctypes or {})
 	prefix = re.sub(r"[^A-Z0-9]", "", row["name"].upper())[:8] or "REC"
 	return frappe.get_doc(
 		{
@@ -137,7 +193,8 @@ def _doc_type(row: dict[str, Any], role: str, module: str):
 			"module": module,
 			"engine": "InnoDB",
 			"autoname": f"format:{prefix}-{{####}}",
-			"title_field": first_data,
+			"title_field": title_field,
+			"show_title_field_in_link": int(bool(title_field)),
 			"sort_field": "modified",
 			"sort_order": "DESC",
 			"track_changes": 1,

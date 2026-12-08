@@ -33,6 +33,7 @@ def propose_app_blueprint(payload=None):
 		_, action = _request(payload, confirming=False)
 		generation = _require_policy()
 		blueprint = _review(action)
+		notes = _review_notes(blueprint)
 		approval_id = action_claims.issue_approval(
 			{**action, "args": {"blueprint": blueprint}}, policy_generation=generation
 		)
@@ -43,6 +44,7 @@ def propose_app_blueprint(payload=None):
 		"approval_id": approval_id,
 		"expires_at": action_claims.approval_expires_at(approval_id),
 		"blueprint": blueprint,
+		"notes": notes,
 		"remaining_seconds": action_claims.approval_remaining_seconds(approval_id),
 	}
 
@@ -163,3 +165,16 @@ def _review(action):
 	if blueprint["title"] != action["target"]["docname"]:
 		raise ContractError("App title does not match its reviewed workspace")
 	return blueprint
+
+
+def _review_notes(blueprint):
+	"""Plain-language caveats shown before approval; never part of the signed blueprint."""
+	from huf.ai.deskai.app_builder import home as home_compiler
+	from huf.ai.deskai.app_builder.apply import landing_decision
+
+	notes = []
+	if blueprint.get("home", {}).get("landing"):
+		decision = landing_decision(blueprint["role"], f"/desk/{home_compiler.slug(blueprint['title'])}")
+		if decision["status"] == "skipped":
+			notes.append(decision["message"])
+	return notes

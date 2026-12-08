@@ -183,7 +183,9 @@ def _home_item(
 		}
 		filters = _filters(item["filters"], allowed_fields, doctypes[doctype])
 		if any(operator == "before_today" for _, operator, _ in filters):
-			raise ContractError(f"{where} filters cannot use before_today")
+			# Frappe's native filters have no "before today" operator: Timespan values are ranges that
+			# include today and db_query does not resolve "Today" as an operand. Overdue stays a report.
+			raise ContractError(f"{where} filters cannot use before_today; put overdue in a report")
 		row["filters"] = filters
 	return row
 
