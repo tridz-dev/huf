@@ -380,8 +380,15 @@ async def _process_with_vision_model(
     api_key: str,
     mime_type: str,
     file_name: str | None = None,
+    page_index: int | None = None,
+    transcribe: bool = False,
 ) -> ExtractionResult:
-    """Process image/PDF using a vision-capable LLM via LiteLLM."""
+    """Process image/PDF using a vision-capable LLM via LiteLLM.
+
+    ``page_index`` (0-based, PDFs only) renders just that page and reports the
+    result under that index. ``transcribe`` asks for a bare transcription
+    (no description, no preamble) for knowledge ingestion.
+    """
     from huf.ai.providers.litellm import _litellm_completion_with_retry
 
     file_size = os.path.getsize(file_path)
@@ -406,6 +413,13 @@ async def _process_with_vision_model(
             "2. If it is an image, photograph, or diagram, provide a detailed description and explanation of its contents. "
             "Do not omit any information."
         )
+        if transcribe:
+            prompt_text = (
+                f"Transcribe all text in the attached file '{file_name or os.path.basename(file_path)}' exactly as written, "
+                "in reading order, including table cells and form fields. "
+                "Output ONLY the transcribed text: no introduction, no commentary, no markdown formatting, no code fences. "
+                "If there is no text, describe the content in one plain sentence."
+            )
 
         content_list = [{"type": "text", "text": prompt_text}]
 
@@ -417,7 +431,8 @@ async def _process_with_vision_model(
                 import io
 
                 pdf = pdfium.PdfDocument(file_path)
-                for i in range(min(len(pdf), 15)):  # Limit to 15 pages for safety
+                indexes = [page_index] if page_index is not None else range(min(len(pdf), 15))  # 15 pages max
+                for i in indexes:
                     page = pdf[i]
                     bitmap = page.render(scale=2)  # ~144 DPI
                     pil_image = bitmap.to_pil()
@@ -463,7 +478,7 @@ async def _process_with_vision_model(
         return ExtractionResult(
             success=True,
             text=extracted_text,
-            pages=[{"index": 0, "text": extracted_text}],
+            pages=[{"index": page_index or 0, "text": extracted_text}],
             strategy="vision",
             model=model,
             file_name=file_name or os.path.basename(file_path),
