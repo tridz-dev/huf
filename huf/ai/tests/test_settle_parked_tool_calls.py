@@ -65,6 +65,7 @@ class TestFinishRunOrdering(unittest.TestCase):
 		db._cursor.rowcount = 1
 		with (
 			patch.object(integ.frappe, "db", db),
+			patch.object(integ, "now_datetime", return_value="2026-12-08 00:00:00"),
 			patch("huf.ai.run_control.settle_parked_tool_calls", side_effect=lambda *a, **k: order.append("settle")),
 			patch("huf.ai.run_control.mark_cancelled_tool_calls", side_effect=lambda *a, **k: order.append("fail")),
 		):
