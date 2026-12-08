@@ -1506,6 +1506,11 @@ def run_agent_sync(
         provider=provider,
     )
 
+    # Spend cap, checked before a conversation or run is written (the streaming path does the same).
+    budget = RunBudget.from_agent(agent_doc, parent_run_id=parent_run_id)
+    if budget.spend_cap_usd:
+        budget.check_spend(estimate_run_cost(agent_doc, model=resolved_model, provider=resolved_provider))
+
     solution = _effective_solution(solution)
     stamp_kwargs = {"solution": solution} if solution else {}
 
@@ -1596,8 +1601,7 @@ def run_agent_sync(
         **_trace_ids_for_new_run(parent_run_id),
     }
 
-    # Compute and persist budget fields (ST-09.2)
-    budget = RunBudget.from_agent(agent_doc, parent_run_id=parent_run_id)
+    # Persist the budget fields computed above (ST-09.2)
     run_doc_data["budget_deadline_at"] = budget.deadline_at
     run_doc_data["budget_depth"] = budget.current_depth
     run_doc_data["budget_ancestry"] = frappe.as_json(budget.ancestry)
