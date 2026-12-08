@@ -45,7 +45,10 @@ add_to_apps_screen = [
 # ------------------
 
 app_include_css = "/assets/huf/css/huf_deskai.bundle.css"
-app_include_js = "/assets/huf/js/huf_deskai.bundle.js"
+app_include_js = [
+	"/assets/huf/js/huf_deskai.bundle.js",
+	"/assets/huf/js/huf_primary_action_guard.js",
+]
 boot_session = "huf.ai.deskai.runtime_api.add_boot_info"
 
 # Legacy DeskAI launcher suppression (the legacy widget gates itself on this endpoint).
