@@ -66,6 +66,19 @@ class TestDataTableToolHandlers(unittest.TestCase):
 			res = crud.handle_update_document(document_id="99999", reference_doctype="QA", title="x")
 		self.assertIn("No QA record with id '99999' exists", res["error"])
 
+	def test_create_keeps_context_named_real_field(self):
+		fields = {"agent_name": SimpleNamespace(fieldtype="Data")}
+		meta = MagicMock()
+		meta.get_field.side_effect = fields.get
+		with patch("huf.ai.handlers.crud.frappe.get_meta", return_value=meta), \
+			patch("huf.ai.handlers.crud.frappe.db", MagicMock(**{"exists.return_value": True})), \
+			patch("huf.ai.handlers.crud.frappe.has_permission", return_value=True), \
+			patch("huf.ai.handlers.crud.frappe.get_doc") as gd:
+			gd.return_value = MagicMock(creation="c")
+			crud.handle_create_document(reference_doctype="Agent", agent_name="Sales Bot", call_id="call_1")
+		sent = gd.call_args.args[0]
+		self.assertEqual(sent["agent_name"], "Sales Bot")
+		self.assertNotIn("call_id", sent)
 
 class TestNumericCoercion(unittest.TestCase):
 	def setUp(self):

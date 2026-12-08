@@ -37,9 +37,16 @@ hard_cap = 500
 _INTERNAL_CONTEXT_KEYS = frozenset({"conversation_id", "agent_run_id", "agent_name", "call_id"})
 
 
-def _strip_internal_keys(values: dict) -> dict:
-    """Drop harness-injected context keys so they are never saved or echoed to the LLM."""
-    return {k: v for k, v in values.items() if k not in _INTERNAL_CONTEXT_KEYS}
+def _strip_internal_keys(values: dict, doctype: str | None = None) -> dict:
+    """Drop harness-injected context keys so they are never saved or echoed to the LLM.
+
+    A key that is a real field of the target doctype (e.g. Agent.agent_name) is kept.
+    """
+    meta = frappe.get_meta(doctype) if doctype else None
+    return {
+        k: v for k, v in values.items()
+        if k not in _INTERNAL_CONTEXT_KEYS or (meta is not None and meta.get_field(k))
+    }
 
 
 def _numeric_field_error(doctype: str, values: dict) -> str | None:
@@ -354,7 +361,7 @@ def handle_create_document(reference_doctype=None, ignore_permissions=False, **k
             kwargs.update(doc_fields)
 
         # the checked doctype goes last: a "doctype" argument must not replace it
-        kwargs = _strip_internal_keys(kwargs)
+        kwargs = _strip_internal_keys(kwargs, reference_doctype)
         _num_err = _numeric_field_error(reference_doctype, kwargs)
         if _num_err:
             return {"success": False, "error": _num_err}
@@ -548,7 +555,9 @@ def handle_update_document(document_id=None, data=None, reference_doctype=None, 
     if _guard_err:
         return json.loads(_guard_err)
 
-    data = _strip_internal_keys({key: value for key, value in data.items() if key != "doctype"})
+    data = _strip_internal_keys(
+        {key: value for key, value in data.items() if key != "doctype"}, reference_doctype
+    )
 
     if not frappe.db.exists(reference_doctype, document_id):
         return {"success": False, "error": _not_found(reference_doctype, document_id)}
