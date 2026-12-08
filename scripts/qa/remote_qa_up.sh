@@ -37,7 +37,7 @@ PORT=$(echo "$("$FB" status "$BENCH")" | sed -n 's/.*web=127\.0\.0\.1:\([0-9]*\)
 mkdir -p "$HOME/rts/secrets/$RUN"; chmod 700 "$HOME/rts/secrets/$RUN"
 PW=$(openssl rand -base64 12 | tr -d '/+=' | cut -c1-14)
 bench --site "$SITE" set-admin-password "$PW" >/dev/null
-PYTHONPATH="$HERE" bench --site "$SITE" execute seed_qa_agents.run --kwargs "{\"providers\": \"$PROVIDERS\"}" | grep -E '^QA_SEED::' | cut -c1-1500
+(cd "$BDIR/sites" && PYTHONPATH="$HERE" ../env/bin/python -W ignore "$HERE/qa_exec.py" "$SITE" seed_qa_agents.run "{\"providers\": \"$PROVIDERS\"}") | grep -E '^QA_SEED::' | cut -c1-1500
 bench --site "$SITE" execute frappe.core.doctype.user.user.generate_keys --kwargs '{"user":"Administrator"}' >/dev/null
 bench --site "$SITE" execute frappe.db.commit >/dev/null
 python3 - "$BDIR" "$SITE" "$PORT" "$PW" "$OUT" "$RUN" <<'PY'

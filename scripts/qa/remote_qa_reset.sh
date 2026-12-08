@@ -3,5 +3,5 @@
 set -euo pipefail
 BENCH=${1:?bench}; HERE=$(cd "$(dirname "$0")" && pwd)
 export PATH=$HOME/rts/bin:$PATH
-cd "$HOME/rts/frappe/benches/$BENCH"
-PYTHONPATH="$HERE" bench --site "$BENCH.localhost" execute seed_qa_agents.reset
+cd "$HOME/rts/frappe/benches/$BENCH/sites"
+PYTHONPATH="$HERE" ../env/bin/python -W ignore "$HERE/qa_exec.py" "$BENCH.localhost" seed_qa_agents.reset

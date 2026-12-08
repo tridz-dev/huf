@@ -1,10 +1,9 @@
 """Seed a disposable QA site with real-LLM keys and the four QA agents.
 
-Run through bench so the site is initialised:
+Run with the bench python from <bench>/sites (`bench execute` only imports installed apps):
 
-    PYTHONPATH=<dir of this file> bench --site SITE execute seed_qa_agents.run \
-        --kwargs '{"providers": "Google,Anthropic,OpenAI"}'
-    PYTHONPATH=<dir of this file> bench --site SITE execute seed_qa_agents.reset
+    PYTHONPATH=<dir of this file> ../env/bin/python qa_exec.py SITE seed_qa_agents.run '{"providers": "Google,Anthropic,OpenAI"}'
+    PYTHONPATH=<dir of this file> ../env/bin/python qa_exec.py SITE seed_qa_agents.reset
 
 Agents (names are stable, other QA scripts rely on them):
 
