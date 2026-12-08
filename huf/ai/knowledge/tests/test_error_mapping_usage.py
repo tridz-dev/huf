@@ -106,5 +106,7 @@ class TestMissingApiKeyReason(unittest.TestCase):
 			"Missing Gemini API key. Unsupported provider configuration",
 			"litellm.AuthenticationError: Missing Gemini API key for model gemini-embedding-001 (unsupported)",
 			"No API key configured for provider Google",
+			"litellm.InternalServerError: MistralException - Missing credentials. Please pass an `api_key`, or set the "
+			"`MISTRAL_API_KEY` environment variable.",
 		):
 			self.assertEqual(friendly_reason(raw), NO_API_KEY, raw)

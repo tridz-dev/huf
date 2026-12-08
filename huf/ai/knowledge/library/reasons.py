@@ -31,7 +31,7 @@ def _dimension_reason(text: str) -> str | None:
 
 _PATTERNS: list[tuple[str, str]] = [
 	# First: a missing key must not fall through to a later rule that matches words in the wrapper text.
-	(r"missing [\w .-]{0,40}api[ _-]?key|no [\w .-]{0,40}api[ _-]?key|api[ _-]?key [^.]{0,20}(missing|required|not set|not configured)", NO_API_KEY),
+	(r"missing (credentials|[\w .-]{0,40}api[ _-]?key)|no [\w .-]{0,40}api[ _-]?key|api[ _-]?key [^.]{0,20}(missing|required|not set|not configured)", NO_API_KEY),
 	# A bare model name with no provider is sent to Vertex, which wants Google sign-in, not the key.
 	(r"default credentials|application default", NO_PROVIDER),
 	# Before the generic "not supported"/404 rules: providers word a missing model many ways.
