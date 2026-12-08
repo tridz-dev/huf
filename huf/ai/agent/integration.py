@@ -1805,16 +1805,20 @@ def _normalize_files(files):
     Anything that is not a list of dicts afterwards is dropped so image embedding never
     iterates characters of a string.
     """
+    raw = files
     if isinstance(files, str):
         try:
             files = json.loads(files) if files.strip() else None
         except ValueError:
-            return None
+            files = None
     if isinstance(files, dict):
         files = [files]
     if not isinstance(files, list):
-        return None
-    return [f for f in files if isinstance(f, dict)] or None
+        files = None
+    result = [f for f in files if isinstance(f, dict)] if files else []
+    if raw and not result:
+        frappe.logger("huf").warning("files argument could not be parsed into attachment dicts; ignoring it")
+    return result or None
 
 
 def _is_truthy(value):
@@ -1979,6 +1983,7 @@ def _execute_agent_run(
     holding the conversation lock. This function never creates another run
     or user message.
     """
+    files = _normalize_files(files)
     agent_doc = apply_draft_overrides(frappe.get_doc("Agent", agent_name), draft_overrides)
     resolved_provider, resolved_model, resolved_model_name = _resolve_effective_model(
         agent_doc,
@@ -3672,6 +3677,7 @@ async def _run_agent_stream_impl(
             - tool_call: dict (for tool_call type)
             - error: str (for error type)
     """
+    files = _normalize_files(files)
     if not agent_name or not prompt:
         yield {
             "type": "error",
