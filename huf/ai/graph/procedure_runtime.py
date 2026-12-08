@@ -433,7 +433,9 @@ class _Runner:
 		classify_tool: Callable[[str], Any] | None = None,
 		procedure_name: str = "",
 		dedup_window_seconds: int = DEDUP_WINDOW_SECONDS,
+		inline_parallel: bool = False,
 	):
+		self.inline_parallel = inline_parallel
 		self.version = version
 		self.tool_invoker = tool_invoker
 		self.limits = limits
@@ -932,7 +934,18 @@ class _Runner:
 			kwargs = {"max_parallel_calls": max_parallel_calls, "graph_semaphore": self.graph_semaphore, "policy": policy}
 			if timeout_s is not None:
 				kwargs["timeout_s"] = timeout_s
-			results = run_parallel_branches(branch_fns, **kwargs)
+			if self.inline_parallel:
+				# A frappe-backed tool_invoker (frappe.db, frappe.local) is not safe off the
+				# request thread, so run the branches one after another in branch order. Same
+				# result merge and join policy, no concurrency.
+				if len(branch_fns) > max_parallel_calls:
+					raise ParallelLimitExceeded(
+						f"parallel node has {len(branch_fns)} branches, exceeds max_parallel_calls "
+						f"({max_parallel_calls})"
+					)
+				results = [fn() for fn in branch_fns]
+			else:
+				results = run_parallel_branches(branch_fns, **kwargs)
 		except ParallelLimitExceeded as exc:
 			# Fail closed (I7 / T-30 "Done when"): a deliberate breach of max_parallel_calls
 			# is rejected before any branch starts, never silently serialized or queued.
@@ -984,6 +997,7 @@ def execute_procedure(
 	classify_tool: Callable[[str], Any] | None = None,
 	procedure_name: str = "",
 	dedup_window_seconds: int = DEDUP_WINDOW_SECONDS,
+	inline_parallel: bool = False,
 ) -> ProcedureOutcome:
 	"""Execute a pinned Procedure graph to completion, frappe-free.
 
@@ -1028,6 +1042,7 @@ def execute_procedure(
 		classify_tool=classify_tool,
 		procedure_name=procedure_name,
 		dedup_window_seconds=dedup_window_seconds,
+		inline_parallel=inline_parallel,
 	)
 
 	program = build_program(version)
@@ -1369,6 +1384,7 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 			on_node_start=on_node_start,
 			classify_tool=_permissions.default_tool_classifier,
 			procedure_name=run.procedure_id or run.procedure,
+			inline_parallel=True,
 		)
 
 		# T-40 idempotency/recovery audit trail: backfill operation_key / idempotency_key /

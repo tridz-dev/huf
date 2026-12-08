@@ -90,3 +90,46 @@ class TestSchemaAcceptsOptOut(unittest.TestCase):
 		g = _graph({"fail_on_tool_error": False})
 		messages = [str(e) for e in validate_procedure_graph(g).errors]
 		self.assertFalse([m for m in messages if "fail_on_tool_error" in m], messages)
+
+
+class TestInlineParallel(unittest.TestCase):
+	def _graph(self):
+		return {
+			"schema_version": "1.0.0",
+			"profile": "procedure",
+			"entry": "par",
+			"contract": _contract(),
+			"nodes": [
+				{
+					"id": "par",
+					"type": "parallel",
+					"config": {"branches": [["a"], ["b"]], "join": "all"},
+					"next": "out",
+				},
+				{"id": "a", "type": "tool.call", "config": {"tool_id": "get_a", "input": {}}},
+				{"id": "b", "type": "tool.call", "config": {"tool_id": "get_b", "input": {}}},
+				{"id": "out", "type": "output", "config": {"value": {"a": {"$from": "a.result"}}}},
+			],
+		}
+
+	def _run(self, **kwargs):
+		import threading
+
+		threads = []
+
+		def invoker(tool_id, args):
+			threads.append(threading.get_ident())
+			return ToolInvocation(tool_id=tool_id, args=args, success=True, result=tool_id)
+
+		outcome = execute_procedure(_pin(self._graph()), {}, tool_invoker=invoker, **kwargs)
+		return outcome, threads, threading.get_ident()
+
+	def test_inline_runs_branches_on_the_calling_thread(self):
+		outcome, threads, main = self._run(inline_parallel=True)
+		self.assertEqual(outcome.status, ProcedureOutcome.SUCCESS)
+		self.assertEqual(threads, [main, main])
+
+	def test_default_still_uses_worker_threads(self):
+		outcome, threads, main = self._run()
+		self.assertEqual(outcome.status, ProcedureOutcome.SUCCESS)
+		self.assertNotIn(main, threads)
