@@ -51,6 +51,9 @@ def handle_run_agent(target_agent_name: str, prompt: str, **kwargs):
             model=target_agent.model,
             parent_conversation_id=conversation_id,
             invoked_by_agent=agent_name_self,
+            # Without the parent run the child starts a fresh budget at depth 0, so "Max Depth" never
+            # counts the hop and an agent-to-agent loop is never stopped.
+            parent_run_id=agent_run_id,
         )
 
         return {
