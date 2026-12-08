@@ -1123,11 +1123,27 @@ def _run_async_safely(coro):
         return asyncio.run(coro)
 
 
+def _assert_helper_job_caller(conversation_name, agent_name):
+    """The summarize/title helpers are whitelisted so jobs can import them by path, but a direct
+    HTTP call must be the conversation's owner (or a System Manager) on the conversation's own agent.
+    Without this any logged-in user could rewrite another user's conversation title or summary
+    and spend any agent's model key. Queued jobs have no request and are unaffected."""
+    if getattr(frappe.local, "request", None) is None:
+        return
+    row = frappe.db.get_value("Agent Conversation", conversation_name, ["agent", "owner"], as_dict=True)
+    allowed = bool(row) and row.agent == agent_name and frappe.has_permission(
+        "Agent Conversation", "write", conversation_name
+    )
+    if not allowed:
+        frappe.throw(_("Conversation not found or access denied."), frappe.PermissionError)
+
+
 @frappe.whitelist()
 def run_background_summarization(conversation_name, agent_name):
     """
     Background job to summarize conversation history.
     """
+    _assert_helper_job_caller(conversation_name, agent_name)
     try:
         from huf.ai.prompt_resolver import resolve_summary_prompt
 
@@ -1197,6 +1213,7 @@ def generate_conversation_title(conversation_name, agent_name):
     """
     Background job to auto-name conversation based on context.
     """
+    _assert_helper_job_caller(conversation_name, agent_name)
     try:
         # Check if title is still default to avoid overwriting user changes
         current_title = frappe.db.get_value("Agent Conversation", conversation_name, "title")
