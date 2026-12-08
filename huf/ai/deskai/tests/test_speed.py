@@ -247,11 +247,17 @@ def test_build_agent_is_none_when_not_applicable():
 
 def test_studio_guidance_is_scoped_to_studio_authoring_tools():
 	studio = SimpleNamespace(name="deskai_propose_studio_app_draft")
-	assert speed._tool_scoped_instructions([studio]).strip() == speed.STUDIO_AUTHORING_GUIDANCE
-	assert speed._tool_scoped_instructions([SimpleNamespace(name="deskai_navigate")]) == ""
+	assert speed._tool_scoped_instructions([studio], "Build a Studio app").strip() == speed.STUDIO_AUTHORING_GUIDANCE
+	assert speed._tool_scoped_instructions([SimpleNamespace(name="deskai_propose_app_blueprint")], "Propose an app blueprint")
+	assert not speed._tool_scoped_instructions([studio], "What can I do here?")
+	assert speed._tool_scoped_instructions([SimpleNamespace(name="deskai_navigate")], "Build a Studio app") == ""
+	assert speed._tool_scoped_instructions([SimpleNamespace(name="deskai_propose_report")], "Build a Studio app") == ""
+	assert speed._tool_scoped_instructions([SimpleNamespace(name="deskai_get_context")], "Build a Studio app") == ""
 	assert "phone" in speed.STUDIO_AUTHORING_GUIDANCE
 	assert "publish" in speed.STUDIO_AUTHORING_GUIDANCE
 	assert "unsupported workflows" in speed.STUDIO_AUTHORING_GUIDANCE
+	for phrase in ("header", "sidebar", "task frequency", "next action", "empty", "loading", "error", "icons"):
+		assert phrase in speed.STUDIO_AUTHORING_GUIDANCE
 	assert len(speed.STUDIO_AUTHORING_GUIDANCE.split()) < 100
 
 
@@ -289,3 +295,30 @@ def test_build_agent_adds_studio_guidance_only_for_studio_turns():
 def test_studio_app_with_reports_keeps_authoring_tools():
 	assert speed.classify("Build a Studio app with reports", None, False) is speed.FALLBACK
 	assert speed.classify("Build a Studio application with reports", "Studio Page", True) is speed.FALLBACK
+	assert speed.classify("Generate a Studio application and include an overdue report", None, False) is speed.FALLBACK
+
+
+def test_native_app_blueprint_with_reports_keeps_authoring_tools():
+	assert (
+		speed.classify(
+			"Build a small library lending desk for staff. Add an Overdue Loans report and a staff Workspace. "
+			"Propose the native Desk app blueprint and show the review card.",
+			None,
+			False,
+		)
+		is speed.FALLBACK
+	)
+	assert speed.classify(
+		"Create a native Desk app with a Loans list and an Overdue Loans report.", None, False
+	) is speed.FALLBACK
+
+
+@pytest.mark.parametrize(
+	("prompt", "doctype", "has_record", "expected"),
+	[
+		("Create a report on the Invoice DocType", None, False, "report"),
+		("Summarize this invoice and list its key points", "Invoice", True, "read"),
+	],
+)
+def test_ordinary_report_and_read_requests_keep_their_fast_paths(prompt, doctype, has_record, expected):
+	assert speed.classify(prompt, doctype, has_record).name == expected

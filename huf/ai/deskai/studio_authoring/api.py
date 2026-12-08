@@ -1,0 +1,64 @@
+"""Review and approve creation of an unpublished Studio application."""
+
+# ruff: noqa: TRY003
+
+import frappe
+
+from huf.ai.deskai import action_claims, action_registry
+from huf.ai.deskai.app_builder.api import _request, _require_policy
+from huf.ai.deskai.contracts import VERSION, ContractError, user_message
+from huf.ai.deskai.studio_authoring.drafts import create_draft
+from huf.ai.deskai.studio_authoring.plan import validate_plan
+
+ACTION_KIND = "studio_app_draft_create"
+TARGET_DOCTYPE = "Studio App"
+CONFIRM_METHOD = f"{__name__}.confirm_studio_app_draft"
+CONFIRM_PATHS = {f"{prefix}/method/{CONFIRM_METHOD}" for prefix in ("/api", "/api/v1", "/api/v2")}
+
+action_registry.register(ACTION_KIND, CONFIRM_METHOD, ACTION_KIND, True)
+
+
+@frappe.whitelist(methods=["POST"])
+def propose_studio_app_draft(payload=None):
+	try:
+		_, action = _request(payload, confirming=False, kind=ACTION_KIND, target=TARGET_DOCTYPE)
+		generation = _require_policy(ACTION_KIND)
+		bound = _review(action)
+		approval_id = action_claims.issue_approval(bound, policy_generation=generation)
+	except ContractError as exc:
+		frappe.throw(user_message(exc), frappe.ValidationError)
+	blueprint = bound["args"]["blueprint"]
+	return {
+		"version": VERSION,
+		"approval_id": approval_id,
+		"blueprint": blueprint,
+		"review": {"actions": blueprint.get("actions", [])},
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def confirm_studio_app_draft(payload=None):
+	request = getattr(frappe.local, "request", None)
+	if request is None or request.method != "POST" or request.path not in CONFIRM_PATHS:
+		frappe.throw(
+			"Studio draft creation requires its dedicated confirmation endpoint", frappe.PermissionError
+		)
+	try:
+		data, action = _request(payload, confirming=True, kind=ACTION_KIND, target=TARGET_DOCTYPE)
+		# The policy row stays locked until the native draft and claim commit together.
+		generation = _require_policy(ACTION_KIND)
+		bound = _review(action)
+		approval_id = data["approval_id"]
+		action_claims.claim_approval(approval_id, bound, policy_generation=generation)
+		with action_claims.recorded_outcome(approval_id):
+			result = create_draft(bound["args"]["blueprint"])
+	except ContractError as exc:
+		frappe.throw(user_message(exc), frappe.ValidationError)
+	return {"version": VERSION, "status": "draft_created", **result}
+
+
+def _review(action):
+	plan = validate_plan(action["args"]["blueprint"])
+	if plan.get("app", plan)["slug"] != action["target"]["docname"]:
+		raise ContractError("Studio app route does not match the reviewed target")
+	return {**action, "args": {"blueprint": plan}}

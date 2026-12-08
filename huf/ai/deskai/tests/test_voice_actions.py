@@ -540,4 +540,4 @@ def test_args_without_target_bind_to_the_record_on_screen(env):
 def test_get_state_is_post_only():
 	from frappe import allowed_http_methods_for_whitelisted_func
 
-	assert allowed_http_methods_for_whitelisted_func[va.get_state] == ["POST"]
+	assert tuple(allowed_http_methods_for_whitelisted_func[va.get_state]) == ("POST",)
