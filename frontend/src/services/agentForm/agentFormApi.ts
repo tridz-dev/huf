@@ -44,6 +44,10 @@ export interface DraftOverrides {
   top_p?: number;
   /** Tool function names. */
   agent_tool?: string[];
+  /** Unsaved knowledge rows (replace the saved ones for the test run). */
+  agent_knowledge?: Array<{ knowledge_source: string; enabled?: number; mode?: string; priority?: number; max_chunks?: number; token_budget?: number; description?: string }>;
+  agent_mcp_server?: Array<{ mcp_server: string; enabled?: number }>;
+  agent_skill?: Array<{ skill: string; mode?: string; auto_load?: number; priority?: number; description?: string }>;
 }
 
 export interface DraftToolCall {

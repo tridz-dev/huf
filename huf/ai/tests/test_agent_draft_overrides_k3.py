@@ -1,0 +1,141 @@
+# Track-Item: K3-ST-7
+"""Unsaved knowledge / MCP server / skill edits must reach Try (draft test) runs.
+
+Real-bench tests: no model call is made. The saved Agent must never change.
+
+Run: bench --site <site> run-tests --module huf.ai.tests.test_agent_draft_overrides_k3
+"""
+
+from unittest.mock import patch
+
+import frappe
+from frappe.tests import IntegrationTestCase
+
+from huf.ai.agent import agent_form_api, integration
+from huf.ai.agent.draft_context import agent_rows, current_draft_agent, draft_agent_context
+from huf.ai.knowledge.tool import _get_allowed_knowledge_sources, handle_get_knowledge_sources
+from huf.ai.skills.loader import get_agent_skill_mcp_servers, get_agent_skills
+from huf.testing.factories import make_agent, make_knowledge_source, make_mcp_server
+
+
+def _make_skill(mcp_server=None):
+	doc = frappe.get_doc({
+		"doctype": "Skill", "title": f"K3 skill {frappe.generate_hash(length=6)}", "status": "Active",
+		"source_type": "Local",
+	})
+	if mcp_server:
+		doc.append("skill_mcp_servers", {"mcp_server": mcp_server, "enabled": 1})
+	doc.insert(ignore_permissions=True)
+	return doc
+
+
+class TestDraftOverridesK3(IntegrationTestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.agent = make_agent()
+		self.ks = make_knowledge_source()
+		self.mcp = make_mcp_server()
+		self.skill = _make_skill(mcp_server=self.mcp.name)
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		frappe.db.rollback()
+
+	def _draft(self, overrides):
+		cleaned = agent_form_api._clean_overrides(overrides)
+		agent_form_api._validate_draft_overrides(cleaned)
+		return cleaned, agent_form_api.apply_draft_overrides(frappe.get_doc("Agent", self.agent.name), cleaned)
+
+	def test_fields_are_whitelisted(self):
+		for f in ("agent_knowledge", "agent_mcp_server", "agent_skill"):
+			self.assertIn(f, agent_form_api.DRAFT_OVERRIDE_FIELDS)
+
+	def test_apply_builds_rows_without_saving(self):
+		_, doc = self._draft({
+			"agent_knowledge": [{"knowledge_source": self.ks.name, "mode": "Optional", "evil": 1}],
+			"agent_mcp_server": [{"mcp_server": self.mcp.name}],
+			"agent_skill": [{"skill": self.skill.name, "mode": "Mandatory"}],
+		})
+		self.assertEqual([r.knowledge_source for r in doc.agent_knowledge], [self.ks.name])
+		self.assertEqual([r.mcp_server for r in doc.agent_mcp_server], [self.mcp.name])
+		self.assertEqual([r.skill for r in doc.agent_skill], [self.skill.name])
+		self.assertEqual([r.enabled for r in doc.agent_knowledge], [1])  # a row sent without "enabled" is on
+		self.assertEqual([r.enabled for r in doc.agent_mcp_server], [1])
+		_, off = self._draft({"agent_knowledge": [{"knowledge_source": self.ks.name, "enabled": 0}]})
+		self.assertEqual([r.enabled for r in off.agent_knowledge], [0])
+		saved = frappe.get_doc("Agent", self.agent.name)
+		self.assertEqual(len(saved.agent_knowledge), 0)
+		self.assertEqual(len(saved.agent_mcp_server), 0)
+		self.assertEqual(len(saved.agent_skill), 0)
+		self.assertEqual(frappe.db.count("Agent Knowledge", {"parent": self.agent.name}), 0)
+
+	def test_loaders_see_draft_only_inside_context(self):
+		_, doc = self._draft({
+			"agent_knowledge": [{"knowledge_source": self.ks.name, "mode": "Optional"}],
+			"agent_skill": [{"skill": self.skill.name, "mode": "Mandatory"}],
+		})
+		name = self.agent.name
+		self.assertEqual(_get_allowed_knowledge_sources(name), [])
+		self.assertEqual(get_agent_skills(name), [])
+		with draft_agent_context(doc):
+			self.assertIs(current_draft_agent(name), doc)
+			self.assertIn(self.ks.name, _get_allowed_knowledge_sources(name))
+			self.assertIn(self.ks.name, handle_get_knowledge_sources(name))
+			self.assertEqual([s.name for s in get_agent_skills(name)], [self.skill.name])
+			self.assertEqual(get_agent_skill_mcp_servers(name), [self.mcp.name])
+			self.assertEqual([r.knowledge_source for r in agent_rows(name, "agent_knowledge")], [self.ks.name])
+			# a different agent is untouched
+			self.assertIsNone(current_draft_agent("some-other-agent"))
+		self.assertIsNone(current_draft_agent(name))
+		self.assertEqual(_get_allowed_knowledge_sources(name), [])
+
+	def test_draft_can_remove_saved_rows(self):
+		doc = frappe.get_doc("Agent", self.agent.name)
+		doc.append("agent_knowledge", {"knowledge_source": self.ks.name, "mode": "Mandatory"})
+		doc.save(ignore_permissions=True)
+		_, draft = self._draft({"agent_knowledge": []})
+		self.assertEqual(_get_allowed_knowledge_sources(self.agent.name), [self.ks.name])
+		with draft_agent_context(draft):
+			self.assertEqual(_get_allowed_knowledge_sources(self.agent.name), [])
+		self.assertEqual(frappe.db.count("Agent Knowledge", {"parent": self.agent.name}), 1)
+
+	def test_execute_wrapper_sets_and_resets_context(self):
+		seen = {}
+
+		def fake_impl(*a, **kw):
+			seen["doc"] = current_draft_agent(self.agent.name)
+			return {}
+
+		cleaned, _ = self._draft({"agent_knowledge": [{"knowledge_source": self.ks.name, "mode": "Optional"}]})
+		with patch.object(integration, "_execute_agent_run_impl", fake_impl):
+			integration._execute_agent_run(
+				agent_name=self.agent.name, run_id="x", conversation_id="y", draft_overrides=cleaned
+			)
+			self.assertEqual([r.knowledge_source for r in seen["doc"].agent_knowledge], [self.ks.name])
+			self.assertIsNone(current_draft_agent(self.agent.name))
+			seen.clear()
+			integration._execute_agent_run(agent_name=self.agent.name, run_id="x", conversation_id="y")
+			self.assertIsNone(seen["doc"])
+
+	def test_validation(self):
+		bad = [
+			{"agent_knowledge": "nope"},
+			{"agent_knowledge": [{"mode": "Optional"}]},
+			{"agent_knowledge": [{"knowledge_source": 5}]},
+			{"agent_mcp_server": [self.mcp.name, self.mcp.name]},
+			{"agent_skill": {"skill": self.skill.name}},
+			{"agent_skill": "[not json"},
+		]
+		for payload in bad:
+			with self.assertRaises(frappe.ValidationError, msg=str(payload)):
+				agent_form_api._clean_overrides(payload)
+		for payload in (
+			{"agent_knowledge": [{"knowledge_source": "no-such-source"}]},
+			{"agent_mcp_server": ["no-such-mcp"]},
+			{"agent_skill": [{"skill": "no-such-skill", "mode": "Optional"}]},
+		):
+			with self.assertRaises(frappe.ValidationError, msg=str(payload)):
+				agent_form_api._validate_draft_overrides(agent_form_api._clean_overrides(payload))
+		# string names and JSON strings are accepted
+		ok = agent_form_api._clean_overrides({"agent_mcp_server": f'["{self.mcp.name}"]'})
+		self.assertEqual(ok["agent_mcp_server"], [{"mcp_server": self.mcp.name}])
