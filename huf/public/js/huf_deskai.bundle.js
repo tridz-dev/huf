@@ -77,6 +77,40 @@
 		};
 	}
 
+	// "What was built": poll the background render and show thumbnails plus live check notes.
+	// Screenshots live beside the review, never in the signed action arguments.
+	async function showBuilt(card, slot, approvalId) {
+		if (!approvalId) return;
+		const section = element('section', 'huf-deskai-review-group huf-deskai-built');
+		section.hidden = true;
+		slot.after(section);
+		for (let i = 0; i < 20; i += 1) {
+			await new Promise((resolve) => window.setTimeout(resolve, 3000));
+			let data;
+			try { data = await call('huf.ai.deskai.quality.render.job.render_result', { approval_id: approvalId }); } catch (e) { return; }
+			if (!data || data.status === 'queued') continue;
+			if (data.status !== 'done') return;
+			section.append(element('h4', '', 'What was built'));
+			const row = element('div', 'huf-deskai-built-shots');
+			for (const shot of data.screenshots || []) {
+				const url = String(shot.url || '');
+				if (!url.startsWith('/private/files/') && !url.startsWith('/files/')) continue;
+				const link = element('a', '');
+				link.href = url; link.target = '_blank'; link.rel = 'noopener';
+				const img = document.createElement('img');
+				img.src = url; img.alt = `Screenshot at ${Number(shot.width)} pixels wide`; img.loading = 'lazy';
+				img.style.cssText = 'max-width:' + (shot.width > 800 ? '240px' : '90px') + ';border:1px solid #ddd;border-radius:4px;margin-right:8px';
+				link.append(img); row.append(link);
+			}
+			section.append(row);
+			for (const f of (data.findings || []).slice(0, 6)) {
+				section.append(element('p', 'huf-deskai-review-note', `${safeRecordText(f.where)}: ${safeRecordText(f.message)}`));
+			}
+			section.hidden = false;
+			return;
+		}
+	}
+
 	async function call(method, args) {
 		const response = await fetch('/api/method/' + method, {
 			method: 'POST',
@@ -2049,6 +2083,7 @@
 					anchor.rel = 'noopener';
 					linkSlot.replaceChildren(anchor);
 				}
+				if (outcome.status !== 'queued') showBuilt(card, linkSlot, confirmation.payload?.approval_id);
 			} catch (failure) {
 				// The reviewed details stay beside the error; renewal never applies the blueprint.
 				const stale = failure.exceptionType === 'TimestampMismatchError';

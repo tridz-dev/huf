@@ -120,6 +120,9 @@ def confirm_app_blueprint(payload=None):
 			frappe.db.commit()  # nosemgrep: huf-no-explicit-frappe-commit
 	except ContractError as exc:
 		frappe.throw(user_message(exc), frappe.ValidationError)
+	from huf.ai.deskai.quality.render.job import enqueue_result_render
+
+	enqueue_result_render(approval_id, result)
 	return {"version": VERSION, "status": "created", **result}
 
 
