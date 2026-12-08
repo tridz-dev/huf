@@ -45,7 +45,7 @@ class TestGetMessageAttachments(IntegrationTestCase):
 		with patch.object(chat.frappe, "get_all", side_effect=fake_get_all), patch.object(
 			chat.frappe.db, "get_value", side_effect=lambda dt, n, f: owners[n]
 		), patch.object(chat.frappe, "get_roles", return_value=["Desk User"]), patch.object(
-			chat.frappe.session, "user", "u@x.com"
+			chat.frappe, "session", SimpleNamespace(user="u@x.com")
 		):
 			out = chat.get_message_attachments('["M1", "M2"]')
 		self.assertEqual(list(out), ["M1"])
