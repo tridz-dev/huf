@@ -16,7 +16,8 @@ DEFAULT_PAGE_LENGTH = 50
 MAX_PAGE_LENGTH = 100
 
 
-def persist_relative_report(row: dict[str, Any], role: str):
+def persist_relative_report(row: dict[str, Any], role: str, module: str | None = None):
+	# Huf Relative Report rows are module-less; the shared page is reached from the workspace.
 	"""Build an unsaved app-owned report definition after blueprint validation."""
 	return frappe.get_doc(
 		{

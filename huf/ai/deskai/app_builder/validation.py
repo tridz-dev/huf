@@ -22,6 +22,11 @@ MAX_FIELDS = 40
 MAX_REPORTS = 12
 MAX_COLUMNS = 20
 MAX_FILTERS = 10
+MAX_HOME_ACTIONS = 6
+MAX_HOME_LISTS = 2
+MAX_HOME_COUNTS = 4
+HOME_OPEN = frozenset({"new", "list"})
+HOME_GROUPS = frozenset({"main", "setup"})
 FIELD_TYPES = frozenset({"Data", "Small Text", "Int", "Float", "Date", "Datetime", "Check", "Select", "Link"})
 FILTER_OPERATORS = frozenset(
 	{"=", "!=", ">", "<", ">=", "<=", "like", "not like", "in", "not in", "timespan", "before_today"}
@@ -68,8 +73,11 @@ RESTRICTED_FIELDS = (
 
 def validate_blueprint(spec: dict) -> dict:
 	"""Return a normalized blueprint after checking names, links and report filters."""
-	if not isinstance(spec, Mapping) or set(spec) != {"title", "role", "doctypes", "reports"}:
-		raise ContractError("blueprint must contain exactly title, role, doctypes and reports")
+	required = {"title", "role", "doctypes", "reports"}
+	if not isinstance(spec, Mapping) or not required <= set(spec) or set(spec) - required - {"home"}:
+		raise ContractError(
+			"blueprint must contain exactly title, role, doctypes and reports (and optionally home)"
+		)
 	title = _text(spec["title"], "title", 1, 80)
 	if not WORKSPACE_TITLE.fullmatch(title):
 		raise ContractError("title may contain only letters, numbers, spaces and hyphens")
@@ -98,9 +106,86 @@ def validate_blueprint(spec: dict) -> dict:
 		raise ContractError("Workspace shortcuts need different names for DocTypes and reports")
 	if frappe.db.exists("Workspace", title):
 		raise ContractError(f"Workspace {title!r} already exists; app builder is create-only")
-	if not frappe.db.exists("Module Def", "Huf"):
-		raise ContractError("Huf module is not installed")
-	return {"title": title, "role": role, "doctypes": doctype_rows, "reports": reports}
+	# The app gets its own module named after the title; never take over a standard module.
+	if frappe.db.exists("Module Def", title) and not frappe.db.get_value("Module Def", title, "custom"):
+		raise ContractError(
+			f"Module {title!r} already exists and belongs to an installed app; choose another title"
+		)
+	normalized = {"title": title, "role": role, "doctypes": doctype_rows, "reports": reports}
+	if "home" in spec:
+		normalized["home"] = _home(spec["home"], by_name)
+	return normalized
+
+
+def _home(value: Any, doctypes: dict[str, dict[str, Any]]) -> dict[str, Any]:
+	"""Validate the optional typed home page; the compiler never receives free-form markup."""
+	allowed = {"primary", "actions", "lists", "counts", "landing"}
+	if not isinstance(value, Mapping) or set(value) - allowed:
+		raise ContractError("home may only contain primary, actions, lists, counts and landing")
+	home: dict[str, Any] = {}
+	if "primary" in value:
+		home["primary"] = _home_item(
+			value["primary"], doctypes, "home primary", {"label", "doctype", "open", "filters"}, groups=False
+		)
+	for key, limit, extra in (
+		("actions", MAX_HOME_ACTIONS, {"open", "group"}),
+		("lists", MAX_HOME_LISTS, set()),
+		("counts", MAX_HOME_COUNTS, set()),
+	):
+		if key not in value:
+			continue
+		items = value[key]
+		if not isinstance(items, list) or len(items) > limit:
+			raise ContractError(f"home {key} must be a list of at most {limit} items")
+		rows = [
+			_home_item(
+				item, doctypes, f"home {key[:-1]}", {"label", "doctype", "filters"} | extra, key == "actions"
+			)
+			for item in items
+		]
+		labels = [row["label"].casefold() for row in rows]
+		if len(set(labels)) != len(labels):
+			raise ContractError(f"home {key} labels must be unique")
+		home[key] = rows
+	if "landing" in value:
+		home["landing"] = _bool(value["landing"], "landing")
+	return home
+
+
+def _home_item(
+	item: Any, doctypes: dict[str, dict[str, Any]], where: str, allowed: set[str], groups: bool
+) -> dict[str, Any]:
+	if not isinstance(item, Mapping) or set(item) - allowed or not {"label", "doctype"} <= set(item):
+		raise ContractError(f"{where} has missing or unsupported properties")
+	label = _text(item["label"], f"{where} label", 1, 60)
+	if '"' in label:
+		raise ContractError(f"{where} label must not contain double quotes")
+	doctype = item["doctype"]
+	if not isinstance(doctype, str) or doctype not in doctypes:
+		raise ContractError(f"{where} doctype {doctype!r} must be one of the new DocTypes")
+	row: dict[str, Any] = {"label": label, "doctype": doctype}
+	if "open" in allowed:
+		if item.get("open") not in HOME_OPEN:
+			raise ContractError(f"{where} open must be 'new' or 'list'")
+		row["open"] = item["open"]
+	if groups:
+		if item.get("group") not in HOME_GROUPS:
+			raise ContractError(f"{where} group must be 'main' or 'setup'")
+		row["group"] = item["group"]
+	if "filters" in item:
+		if row.get("open") == "new":
+			raise ContractError(f"{where} filters are only allowed with open 'list'")
+		allowed_fields = {f["fieldname"] for f in doctypes[doctype]["fields"]} | {
+			"name",
+			"creation",
+			"modified",
+			"owner",
+		}
+		filters = _filters(item["filters"], allowed_fields, doctypes[doctype])
+		if any(operator == "before_today" for _, operator, _ in filters):
+			raise ContractError(f"{where} filters cannot use before_today")
+		row["filters"] = filters
+	return row
 
 
 def _doctypes(value: Any) -> list[dict[str, Any]]:

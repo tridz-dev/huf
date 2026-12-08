@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 
 import frappe
 
+from huf.ai.deskai.app_builder import home as home_compiler
 from huf.ai.deskai.app_builder.relative_reports import persist_relative_report
 from huf.ai.deskai.app_builder.validation import validate_blueprint
 from huf.ai.deskai.contracts import ContractError
@@ -30,40 +31,74 @@ def apply_blueprint(spec: dict) -> dict[str, Any]:
 		for report in relative_reports:
 			if frappe.db.exists("Huf Relative Report", report["name"]):
 				raise ContractError(f"Relative report {report['name']!r} already exists")
-	created: dict[str, list[str]] = {"doctypes": [], "reports": [], "workspaces": []}
+	module = blueprint["title"]
+	created: dict[str, list[str]] = {
+		"modules": [],
+		"doctypes": [],
+		"reports": [],
+		"custom_blocks": [],
+		"number_cards": [],
+		"workspaces": [],
+	}
 	current = "preflight"
 	try:
+		if not frappe.db.exists("Module Def", module):
+			current = f"Module {module}"
+			# custom=1 makes the site the owner; app_name stays empty so the module is not
+			# placed into (or removed with) any installed app's dock.
+			frappe.get_doc({"doctype": "Module Def", "module_name": module, "custom": 1}).insert()
+			created["modules"].append(module)
 		for row in blueprint["doctypes"]:
 			current = f"DocType {row['name']}"
-			_doc_type(row, blueprint["role"]).insert()
+			_doc_type(row, blueprint["role"], module).insert()
 			frappe.clear_cache(doctype=row["name"])
 			created["doctypes"].append(row["name"])
 		for row in blueprint["reports"]:
 			current = f"Report {row['name']}"
 			builder = persist_relative_report if _is_relative_report(row) else _report
-			builder(row, blueprint["role"]).insert()
+			builder(row, blueprint["role"], module).insert()
 			created["reports"].append(row["name"])
+		parts = None
+		if blueprint.get("home"):
+			current = "Home page"
+			parts = _home_parts(blueprint, created)
 		current = f"Workspace {blueprint['title']}"
-		workspace = _workspace(blueprint)
-		workspace.insert()
+		_save_workspace(blueprint, parts)
 		created["workspaces"].append(blueprint["title"])
-		from frappe.desk.doctype.workspace.workspace import add_to_sidebar
-
-		add_to_sidebar(workspace)
+		landing = None
+		if blueprint.get("home", {}).get("landing"):
+			current = f"Landing page for role {blueprint['role']}"
+			landing = _set_landing(blueprint["role"], f"/desk/{home_compiler.slug(module)}")
 		return {
 			"status": "created",
 			"title": blueprint["title"],
 			"label": blueprint["title"],
 			"role": blueprint["role"],
+			"landing": landing,
 			"route": f"/app/{blueprint['title'].lower().replace(' ', '-')}",
 			**created,
 		}
 	except Exception as exc:
-		prior = ", ".join(created["doctypes"] + created["reports"] + created["workspaces"]) or "none"
+		prior = ", ".join([name for names in created.values() for name in names]) or "none"
 		raise ContractError(
 			f"Blueprint partially applied; created: {prior}; failed at {current} ({type(exc).__name__}). "
 			"DocType schema changes may persist; do not retry without reviewing the site."
 		) from None
+
+
+def _set_landing(role: str, route: str) -> dict[str, Any]:
+	"""Point a role at the app only when the role is site-owned and not already landing elsewhere.
+
+	Role.home_page redirects every holder of the role, so a shared or standard role (e.g. an
+	ERPNext role) is never repointed. The previous value is returned so the change can be undone.
+	"""
+	is_custom, previous = frappe.db.get_value("Role", role, ["is_custom", "home_page"]) or (0, None)
+	if not is_custom:
+		return {"status": "skipped", "reason": "standard role", "route": route}
+	if previous and previous != route:
+		return {"status": "skipped", "reason": "role already has a home page", "previous": previous}
+	frappe.db.set_value("Role", role, "home_page", route)
+	return {"status": "set", "route": route, "previous": previous}
 
 
 def _require_builder() -> None:
@@ -72,11 +107,11 @@ def _require_builder() -> None:
 		frappe.throw("Authentication is required", frappe.AuthenticationError)
 	if user != "Administrator" or not frappe.has_permission("DocType", "create"):
 		frappe.throw("Administrator permission is required to create DocTypes", frappe.PermissionError)
-	for doctype in ("Report", "Workspace"):
+	for doctype in ("Report", "Workspace", "Module Def", "Custom HTML Block", "Number Card"):
 		frappe.has_permission(doctype, "create", throw=True)
 
 
-def _doc_type(row: dict[str, Any], role: str):
+def _doc_type(row: dict[str, Any], role: str, module: str):
 	fields = []
 	for item in row["fields"]:
 		field = {
@@ -99,7 +134,7 @@ def _doc_type(row: dict[str, Any], role: str):
 			"doctype": "DocType",
 			"name": row["name"],
 			"custom": 1,
-			"module": "Huf",
+			"module": module,
 			"engine": "InnoDB",
 			"autoname": f"format:{prefix}-{{####}}",
 			"title_field": first_data,
@@ -116,7 +151,7 @@ def _is_relative_report(row: dict) -> bool:
 	return any(operator == "before_today" for _, operator, _ in row["filters"])
 
 
-def _report(row: dict[str, Any], role: str):
+def _report(row: dict[str, Any], role: str, module: str):
 	settings = {
 		"fields": [[field, row["doctype"]] for field in row["columns"]],
 		# The native filter widget matches "Timespan" case-sensitively.
@@ -133,6 +168,7 @@ def _report(row: dict[str, Any], role: str):
 			"doctype": "Report",
 			"report_name": row["name"],
 			"ref_doctype": row["doctype"],
+			"module": module,
 			"report_type": "Report Builder",
 			"is_standard": "No",
 			"json": json.dumps(settings, ensure_ascii=False, separators=(",", ":")),
@@ -141,36 +177,130 @@ def _report(row: dict[str, Any], role: str):
 	)
 
 
-def _workspace(blueprint: dict[str, Any]):
-	links, shortcuts, content = [], [], []
+def _unique_name(doctype: str, name: str, fallback_prefix: str) -> str:
+	if not frappe.db.exists(doctype, name):
+		return name
+	prefixed = f"{fallback_prefix} {name}"
+	suffix = 2
+	candidate = prefixed
+	while frappe.db.exists(doctype, candidate):
+		candidate = f"{prefixed} {suffix}"
+		suffix += 1
+	return candidate
+
+
+def _home_parts(blueprint: dict[str, Any], created: dict[str, list[str]]) -> dict[str, Any]:
+	"""Insert the hero block and Number Cards, returning the names the workspace must reference."""
+	home, title, role = blueprint["home"], blueprint["title"], blueprint["role"]
+	parts: dict[str, Any] = {"block": None, "cards": [], "lists": home.get("lists", [])}
+	if home.get("primary") or home.get("actions"):
+		name = _unique_name("Custom HTML Block", f"{title} Home", title)
+		frappe.get_doc(
+			{
+				"doctype": "Custom HTML Block",
+				"name": name,
+				"html": home_compiler.render_hero(home),
+				"style": home_compiler.HERO_CSS,
+				"roles": [{"role": role}],
+				"private": 0,
+			}
+		).insert()
+		created["custom_blocks"].append(name)
+		parts["block"] = name
+	for item in home.get("counts", []):
+		card = frappe.get_doc(
+			{
+				"doctype": "Number Card",
+				"type": "Document Type",
+				"function": "Count",
+				"document_type": item["doctype"],
+				"label": _unique_name("Number Card", item["label"], title),
+				"filters_json": home_compiler.filters_json(item["doctype"], item.get("filters", [])),
+				"is_public": 1,
+				"module": title,
+				"show_percentage_stats": 0,
+			}
+		)
+		card.insert()
+		created["number_cards"].append(card.name)
+		parts["cards"].append(card.name)
+	return parts
+
+
+def _save_workspace(blueprint: dict[str, Any], parts: dict[str, Any] | None) -> None:
+	# A new custom Module Def brings its own empty workspace of the same name; adopt it.
+	if frappe.db.exists("Workspace", blueprint["title"]):
+		values = _workspace_values(blueprint, parts)
+		values.pop("doctype")
+		existing = frappe.get_doc("Workspace", blueprint["title"])
+		existing.update(values)
+		existing.save()
+	else:
+		_workspace(blueprint, parts).insert()
+
+
+def _workspace(blueprint: dict[str, Any], parts: dict[str, Any] | None = None):
+	return frappe.get_doc(_workspace_values(blueprint, parts))
+
+
+def _workspace_values(blueprint: dict[str, Any], parts: dict[str, Any] | None) -> dict[str, Any]:
+	links, shortcuts = [], []
+	records, reports = [], []
 	for doctype in blueprint["doctypes"]:
-		_add_link(links, shortcuts, content, doctype["name"], doctype["name"], "DocType")
+		_add_link(links, shortcuts, records, doctype["name"], doctype["name"], "DocType")
 	for report in blueprint["reports"]:
 		if _is_relative_report(report):
 			query = urlencode({"report_id": report["name"]})
 			shortcuts.append(
 				{"label": report["name"], "type": "URL", "url": f"/desk/huf_relative_report?{query}"}
 			)
-			_add_shortcut_block(content, report["name"])
+			_add_shortcut_block(reports, report["name"])
 		else:
-			_add_link(links, shortcuts, content, report["name"], report["name"], "Report")
-	return frappe.get_doc(
-		{
-			"doctype": "Workspace",
-			"label": blueprint["title"],
-			"title": blueprint["title"],
-			"module": "Huf",
-			"type": "Workspace",
-			"icon": "folder",
-			"public": 1,
-			"standard": 0,
-			"roles": [{"role": blueprint["role"]}],
-			"hide_custom": 0,
-			"content": json.dumps(content, ensure_ascii=False, separators=(",", ":")),
-			"shortcuts": shortcuts,
-			"links": links,
-		}
-	)
+			_add_link(links, shortcuts, reports, report["name"], report["name"], "Report")
+	extra: dict[str, Any] = {}
+	if parts is None:
+		content = records + reports
+	else:
+		content = []
+		if parts["block"]:
+			content.append(
+				home_compiler.block("custom_block", {"custom_block_name": parts["block"], "col": 12})
+			)
+			extra["custom_blocks"] = [{"custom_block_name": parts["block"], "label": parts["block"]}]
+		for card in parts["cards"]:
+			# Cards fill their own row so they never stretch to the height of a list beside them.
+			content.append(home_compiler.block("number_card", {"number_card_name": card, "col": 12 // len(parts["cards"])}))
+		extra["number_cards"] = [{"number_card_name": card, "label": card} for card in parts["cards"]]
+		extra["quick_lists"] = []
+		for item in parts["lists"]:
+			content.append(home_compiler.block("quick_list", {"quick_list_name": item["label"], "col": 12 // len(parts["lists"])}))
+			extra["quick_lists"].append(
+				{
+					"document_type": item["doctype"],
+					"label": item["label"],
+					"quick_list_filter": home_compiler.filters_json(item["doctype"], item.get("filters", [])),
+				}
+			)
+		if reports:
+			content += [home_compiler.header_block("Reports"), *reports]
+		if records:
+			content += [home_compiler.header_block("Records"), *records]
+	return {
+		"doctype": "Workspace",
+		"label": blueprint["title"],
+		"title": blueprint["title"],
+		"module": blueprint["title"],
+		"type": "Workspace",
+		"icon": "folder",
+		"public": 1,
+		"standard": 0,
+		"roles": [{"role": blueprint["role"]}],
+		"hide_custom": 0,
+		"content": json.dumps(content, ensure_ascii=False, separators=(",", ":")),
+		"shortcuts": shortcuts,
+		"links": links,
+		**extra,
+	}
 
 
 def _add_link(links: list, shortcuts: list, content: list, label: str, target: str, kind: str) -> None:

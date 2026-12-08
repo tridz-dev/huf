@@ -1,0 +1,302 @@
+"""Blueprint `home` validation and compilation into native workspace records."""
+
+# ruff: noqa: S101
+
+import copy
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from huf.ai.deskai import contracts
+from huf.ai.deskai.app_builder import apply, home, validation
+
+TITLE = "Library Desk"
+
+
+class Doc(dict):
+	"""Minimal stand-in for a frappe document recording inserts."""
+
+	def __init__(self, values, log, existing=None):
+		super().__init__(values)
+		self.log = log
+		self.name = values.get("name") or values.get("label") or values.get("module_name")
+
+	def insert(self):
+		self.log.append(("insert", self["doctype"], dict(self)))
+		return self
+
+	def save(self):
+		self.log.append(("save", self["doctype"], dict(self)))
+
+
+@pytest.fixture
+def boundary(monkeypatch):
+	log = []
+	existing = {("Role", "Staff")}
+	db = SimpleNamespace(
+		exists=lambda doctype, name=None: (doctype, name) in existing,
+		get_value=lambda doctype, name, field: (1, None) if isinstance(field, list) else int(field == "desk_access"),
+		set_value=lambda *args: log.append(("set_value", *args)),
+	)
+
+	def get_doc(*args):
+		if len(args) == 1:
+			return Doc(args[0], log)
+		return Doc({"doctype": args[0], "name": args[1]}, log)
+
+	stub = SimpleNamespace(
+		db=db, has_permission=lambda *a, **k: True, get_doc=get_doc, clear_cache=lambda **k: None
+	)
+	monkeypatch.setattr(validation, "frappe", stub)
+	monkeypatch.setattr(apply, "frappe", stub)
+	monkeypatch.setattr(apply, "_require_builder", lambda: None)
+	return SimpleNamespace(log=log, existing=existing)
+
+
+def _spec(home_value=None):
+	loan = {
+		"name": "Loan",
+		"fields": [
+			{"label": "Title", "fieldname": "title", "fieldtype": "Data"},
+			{"label": "Status", "fieldname": "status", "fieldtype": "Select", "options": "Issued\nReturned"},
+		],
+	}
+	book = {"name": "Book", "fields": [{"label": "Title", "fieldname": "title", "fieldtype": "Data"}]}
+	spec = {
+		"title": TITLE,
+		"role": "Staff",
+		"doctypes": [loan, book],
+		"reports": [{"name": "Open Loans", "doctype": "Loan", "columns": ["title"], "filters": []}],
+	}
+	if home_value is not None:
+		spec["home"] = home_value
+	return spec
+
+
+def _home():
+	return {
+		"primary": {"label": "Issue Book", "doctype": "Loan", "open": "new"},
+		"actions": [
+			{
+				"label": "Return Book",
+				"doctype": "Loan",
+				"open": "list",
+				"filters": [["status", "=", "Issued"]],
+				"group": "main",
+			},
+			{"label": "Register Book", "doctype": "Book", "open": "new", "group": "setup"},
+		],
+		"lists": [{"label": "On loan", "doctype": "Loan", "filters": [["status", "=", "Issued"]]}],
+		"counts": [{"label": "Books on loan", "doctype": "Loan", "filters": [["status", "=", "Issued"]]}],
+		"landing": True,
+	}
+
+
+def test_home_is_normalized_and_hash_stable_when_absent(boundary):
+	with_home = validation.validate_blueprint(_spec(_home()))
+	assert with_home["home"] == _home()
+	assert "home" not in validation.validate_blueprint(_spec())
+
+
+@pytest.mark.parametrize(
+	("mutate", "message"),
+	[
+		(lambda h: h.update(extra=1), "home may only contain"),
+		(lambda h: h["primary"].update(doctype="Nope"), "one of the new DocTypes"),
+		(lambda h: h["primary"].update(open="edit"), "open must be"),
+		(lambda h: h["primary"].update(filters=[["status", "=", "Issued"]]), "only allowed with open 'list'"),
+		(lambda h: h["primary"].update(bogus=1), "unsupported properties"),
+		(lambda h: h["primary"].update(label='Say "hi"'), "double quotes"),
+		(lambda h: h["actions"][0].update(group="top"), "group must be"),
+		(lambda h: h["actions"][1].update(filters=[["title", "=", "x"]]), "only allowed with open 'list'"),
+		(lambda h: h["actions"].append(dict(h["actions"][0])), "labels must be unique"),
+		(lambda h: h.update(actions=[dict(h["actions"][1], label=f"A{i}") for i in range(7)]), "at most 6"),
+		(lambda h: h.update(lists=[h["lists"][0]] * 3), "at most 2"),
+		(lambda h: h.update(counts=[dict(h["counts"][0], label=f"C{i}") for i in range(5)]), "at most 4"),
+		(lambda h: h["counts"][0].update(label="<b>x</b>"), "plain text"),
+		(lambda h: h["counts"][0].update(filters=[["status", "=", "Lost"]]), "Select field"),
+		(lambda h: h.update(landing="yes"), "landing must be a boolean"),
+	],
+)
+def test_invalid_home_is_rejected(boundary, mutate, message):
+	value = copy.deepcopy(_home())
+	mutate(value)
+	with pytest.raises(contracts.ContractError, match=message):
+		validation.validate_blueprint(_spec(value))
+
+
+def test_standard_module_with_same_name_is_rejected(boundary):
+	boundary.existing.add(("Module Def", TITLE))
+	with pytest.raises(contracts.ContractError, match="belongs to an installed app"):
+		validation.validate_blueprint(_spec())
+
+
+def _inserted(log, doctype):
+	return [row[2] for row in log if row[0] == "insert" and row[1] == doctype]
+
+
+def test_apply_builds_native_home(boundary):
+	result = apply.apply_blueprint(_spec(_home()))
+	log = boundary.log
+	module = _inserted(log, "Module Def")[0]
+	assert module["module_name"] == TITLE
+	assert module["custom"] == 1
+	assert result["modules"] == [TITLE]
+	assert {d["module"] for d in _inserted(log, "DocType")} == {TITLE}
+	assert _inserted(log, "Report")[0]["module"] == TITLE
+	workspace = _inserted(log, "Workspace")[0]
+	assert workspace["module"] == TITLE
+	blocks = json.loads(workspace["content"])
+	assert [(b["type"], b["data"]["col"]) for b in blocks] == [
+		("custom_block", 12),
+		("number_card", 12),
+		("quick_list", 12),
+		("header", 12),
+		("shortcut", 4),
+		("header", 12),
+		("shortcut", 4),
+		("shortcut", 4),
+	]
+	assert blocks[3]["data"]["text"] == '<span class="h4"><b>Reports</b></span>'
+	assert blocks[5]["data"]["text"] == '<span class="h4"><b>Records</b></span>'
+	assert workspace["quick_lists"][0]["quick_list_filter"] == json.dumps(
+		[["Loan", "status", "=", "Issued"]], separators=(",", ":")
+	)
+	assert workspace["roles"] == [{"role": "Staff"}]
+	block = _inserted(log, "Custom HTML Block")[0]
+	assert block["roles"] == [{"role": "Staff"}]
+	assert block["private"] == 0
+	assert workspace["custom_blocks"][0]["custom_block_name"] == block["name"]
+	card = _inserted(log, "Number Card")[0]
+	assert card["type"] == "Document Type"
+	assert card["function"] == "Count"
+	assert card["is_public"] == 1
+	assert card["module"] == TITLE
+	assert json.loads(card["filters_json"]) == [["Loan", "status", "=", "Issued"]]
+	assert ("set_value", "Role", "Staff", "home_page", "/desk/library-desk") in log
+	assert result["custom_blocks"] and result["number_cards"]
+
+
+def test_no_landing_leaves_role_alone_and_no_sidebar_call(boundary):
+	value = _home()
+	value["landing"] = False
+	apply.apply_blueprint(_spec(value))
+	assert not [row for row in boundary.log if row[0] == "set_value"]
+	assert not hasattr(apply, "add_to_sidebar")
+
+
+def test_blueprint_without_home_keeps_shortcut_layout_in_own_module(boundary):
+	apply.apply_blueprint(_spec())
+	workspace = _inserted(boundary.log, "Workspace")[0]
+	assert workspace["module"] == TITLE
+	blocks = json.loads(workspace["content"])
+	assert {b["type"] for b in blocks} == {"shortcut"}
+	assert not _inserted(boundary.log, "Custom HTML Block")
+	assert not _inserted(boundary.log, "Number Card")
+
+
+def test_existing_auto_workspace_is_adopted(boundary):
+	blueprint = validation.validate_blueprint(_spec())
+	# The new custom Module Def brings its own empty page of the same name.
+	boundary.existing.add(("Workspace", TITLE))
+	apply._save_workspace(blueprint, None)
+	assert [row[:2] for row in boundary.log] == [("save", "Workspace")]
+	assert boundary.log[0][2]["module"] == TITLE
+
+
+def test_hero_html_escapes_and_has_no_script():
+	hostile = {
+		"primary": {"label": 'Tom & "Jerry"', "doctype": "Loan", "open": "new"},
+		"actions": [
+			{
+				"label": "It's <ok>",
+				"doctype": "Loan",
+				"open": "list",
+				"filters": [["title", "=", 'a"b&c']],
+				"group": "main",
+			}
+		],
+	}
+	html = home.render_hero(hostile)
+	assert "<script" not in html.lower()
+	assert "Tom &amp; &quot;Jerry&quot;" in html
+	assert "It&#x27;s &lt;ok&gt;" in html
+	assert 'href="/desk/loan?title=a%22b%26c"' in html
+	assert "Setup" not in html
+
+
+def test_hrefs():
+	assert home.href({"doctype": "Book Copy", "open": "new"}) == "/desk/book-copy/new"
+	assert home.href({"doctype": "Loan", "open": "list"}) == "/desk/loan"
+	assert (
+		home.href({"doctype": "Loan", "open": "list", "filters": [["status", "=", "Issued"], ["n", "=", 3]]})
+		== "/desk/loan?status=Issued&n=3"
+	)
+	assert (
+		home.href({"doctype": "Loan", "open": "list", "filters": [["status", "!=", "Issued"]]})
+		== "/desk/loan"
+	)
+	assert (
+		home.href({"doctype": "Loan", "open": "list", "filters": [["status", "=", "A"], ["n", ">", 1]]})
+		== "/desk/loan"
+	)
+
+
+def test_hero_groups_primary_main_and_setup():
+	html = home.render_hero(_home())
+	assert html.index("huf-home__primary") < html.index("huf-home__peer") < html.index("huf-home__setup")
+	assert "Setup" in html
+	assert "<script" not in home.HERO_CSS.lower()
+	assert "max-width:480px" in home.HERO_CSS
+	assert "var(--btn-default-bg)" in home.HERO_CSS
+
+
+def test_number_card_name_collision_is_prefixed(boundary):
+	boundary.existing.add(("Number Card", "Books on loan"))
+	apply.apply_blueprint(_spec(_home()))
+	assert _inserted(boundary.log, "Number Card")[0]["label"] == f"{TITLE} Books on loan"
+
+
+def test_report_builders_share_the_apply_call_shape():
+	"""apply_blueprint calls every report builder as (row, role, module)."""
+	import inspect
+
+	from huf.ai.deskai.app_builder import apply as apply_module
+	from huf.ai.deskai.app_builder.relative_reports import persist_relative_report
+
+	for builder in (persist_relative_report, apply_module._report):
+		inspect.signature(builder).bind({}, "Librarian", "Book Lending Desk")
+
+
+def _role_stub(monkeypatch, row):
+	from types import SimpleNamespace
+
+	from huf.ai.deskai.app_builder import apply as apply_module
+
+	calls = []
+	db = SimpleNamespace(
+		get_value=lambda *a, **k: row,
+		set_value=lambda *a, **k: calls.append(a),
+	)
+	monkeypatch.setattr(apply_module, "frappe", SimpleNamespace(db=db))
+	return apply_module, calls
+
+
+def test_landing_never_repoints_a_standard_role(monkeypatch):
+	apply_module, calls = _role_stub(monkeypatch, (0, None))
+	assert apply_module._set_landing("Stock User", "/desk/x")["status"] == "skipped"
+	assert calls == []
+
+
+def test_landing_keeps_an_existing_home_page(monkeypatch):
+	apply_module, calls = _role_stub(monkeypatch, (1, "/desk/other"))
+	result = apply_module._set_landing("Librarian", "/desk/x")
+	assert result == {"status": "skipped", "reason": "role already has a home page", "previous": "/desk/other"}
+	assert calls == []
+
+
+def test_landing_sets_a_site_role_and_records_previous(monkeypatch):
+	apply_module, calls = _role_stub(monkeypatch, (1, None))
+	assert apply_module._set_landing("Librarian", "/desk/x") == {"status": "set", "route": "/desk/x", "previous": None}
+	assert calls == [("Role", "Librarian", "home_page", "/desk/x")]
