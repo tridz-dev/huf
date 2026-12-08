@@ -9,6 +9,8 @@ const DecisionPoliciesPage = lazy(() => import('./DecisionPoliciesPage'));
 const DecisionPolicyEditor = lazy(() => import('./DecisionPolicyEditor'));
 const DecisionCallDetail = lazy(() => import('./DecisionCallDetail'));
 const SetupWizardPage = lazy(() => import('./setup/SetupWizardPage'));
+const EvalSetsPage = lazy(() => import('./eval/EvalSetsPage'));
+const EvalRunPage = lazy(() => import('./eval/EvalRunPage'));
 const PolicyVersionsPage = lazy(() => import('./versions/PolicyVersionsPage'));
 const ReplayPage = lazy(() => import('./replay/ReplayPage'));
 
@@ -27,6 +29,9 @@ export const decisionRoutes = (
     <Route path="/decision-policies/:name" element={<GuardedPage requiredCapability="decision.author"><DecisionPolicyEditor /></GuardedPage>} />
     <Route path="/decision-policies/:name/versions" element={<GuardedPage requiredCapability="decision.author"><PolicyVersionsPage /></GuardedPage>} />
     <Route path="/decision-policies/:name/replay" element={<GuardedPage requiredCapability="decision.author"><ReplayPage /></GuardedPage>} />
+    <Route path="/decision-evals" element={<GuardedPage requiredCapability="decision.author"><EvalSetsPage /></GuardedPage>} />
+    <Route path="/decision-evals/runs/:run" element={<GuardedPage requiredCapability="decision.author"><EvalRunPage /></GuardedPage>} />
+    <Route path="/decision-evals/:set" element={<GuardedPage requiredCapability="decision.author"><EvalSetsPage /></GuardedPage>} />
     <Route path="/executions/decisions/:name" element={<GuardedPage requiredCapability="decision.run"><DecisionCallDetail /></GuardedPage>} />
   </>
 );
