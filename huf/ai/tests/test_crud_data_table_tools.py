@@ -87,6 +87,41 @@ class TestNumericCoercion(unittest.TestCase):
 		self.assertIsNone(c("QA", v))
 		self.assertEqual(v, {"qty": 7, "price": 1200.5, "pct": 12, "weight": 3.0, "title": "x"})
 
+	def test_ambiguous_commas_are_rejected_not_silently_merged(self):
+		from huf.ai.tools.numeric_fields import coerce_numeric_values as c
+		for bad in ("1,5", "1,2,3", "12,34", "1,2345", ",5", "1,200,"):
+			v = {"price": bad}
+			self.assertIn("must be a number", c("QA", v) or "", bad)
+			self.assertEqual(v["price"], bad)
+		v = {"price": "1,234,567.5", "qty": "-2,000"}
+		self.assertIsNone(c("QA", v))
+		self.assertEqual(v, {"price": 1234567.5, "qty": -2000})
+
+	def test_overflow_returns_an_error_instead_of_crashing(self):
+		from huf.ai.tools.numeric_fields import coerce_numeric_values as c
+		for field in ("qty", "price"):
+			self.assertIn("must be a number", c("QA", {field: 10**400}) or "")
+		self.assertIn("must be a number", c("QA", {"qty": "1e999"}) or "")
+
+	def test_meta_failure_is_logged_not_silent(self):
+		from huf.ai.tools.numeric_fields import coerce_numeric_values as c
+		with patch("huf.ai.tools.numeric_fields.frappe.get_meta", side_effect=RuntimeError("db down")), \
+			patch("huf.ai.tools.numeric_fields.frappe.log_error") as log:
+			self.assertIsNone(c("QA", {"qty": "abc"}))
+		log.assert_called_once()
+
+	def test_create_document_checks_permission_before_field_validation(self):
+		from huf.ai.tools import functions as f
+		with patch("huf.ai.tools.functions._check_doctype_allowed", return_value=(None, None)), \
+			patch("huf.ai.tools.numeric_fields.frappe.get_meta", return_value=_meta()), \
+			patch("huf.ai.tools.functions.frappe.has_permission", return_value=False):
+			res = f.create_document("QA", {"qty": "abc"})
+		self.assertTrue(res.get("permission_denied"))
+		self.assertNotIn("must be a number", res["error"])
+		with patch("huf.ai.tools.functions._check_doctype_allowed", return_value=(None, None)), \
+			patch("huf.ai.tools.functions.frappe.has_permission", return_value=False):
+			self.assertTrue(f.create_document("QA", None).get("permission_denied"))
+
 	def test_empty_and_none_left_alone(self):
 		from huf.ai.tools.numeric_fields import coerce_numeric_values as c
 		v = {"qty": "", "price": None}

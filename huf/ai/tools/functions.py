@@ -49,6 +49,7 @@ def create_document(doctype: str, data: dict, function=None):
 	if _guard_err:
 		return json.loads(_guard_err)
 
+	data = dict(data or {})
 	if function:
 		# Get any default values
 		for param in function.parameters:
@@ -61,17 +62,16 @@ def create_document(doctype: str, data: dict, function=None):
 				if not data.get(param.fieldname):
 					data[param.fieldname] = param.default_value
 
-	data = dict(data or {})
-	if _num_err := coerce_numeric_values(doctype, data):
-		return {"success": False, "error": _num_err}
-
-	#Pre-check permission
+	#Pre-check permission (before field validation, so a denied user learns nothing about the schema)
 	if not frappe.has_permission(doctype, "create"):
 		return {
 			"success": False,
 			"error": f"You do not have permission to create {doctype}",
 			"permission_denied": True
 		}
+
+	if _num_err := coerce_numeric_values(doctype, data):
+		return {"success": False, "error": _num_err}
 
 	# the checked doctype goes last: a "doctype" key in data must not replace it
 	doc = frappe.get_doc({**data, "doctype": doctype})

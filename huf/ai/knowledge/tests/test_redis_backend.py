@@ -441,10 +441,6 @@ class TestRedisBackendRegistry(unittest.TestCase):
 		self.assertNotIn("redis", _BUILTIN_BACKENDS)
 
 
-if __name__ == "__main__":
-	unittest.main()
-
-
 class TestRedisDimensionAndDrops(TestRedisBackend):
 	"""C6: dimension change recreates the index; dropped chunks raise."""
 
@@ -461,15 +457,11 @@ class TestRedisDimensionAndDrops(TestRedisBackend):
 	def test_add_chunks_ignores_concurrent_loads(self):
 		"""Other inputs changing the index size must not look like dropped chunks."""
 		self._initialize()
-		self._search_total(2)
+		self._search_total(2)  # exactly len(chunks)
 		chunks = [
 			{"text": "a", "input_id": "i", "input_type": "Text", "chunk_index": 0},
 			{"text": "b", "input_id": "i", "input_type": "Text", "chunk_index": 1},
 		]
-		self.backend.redis_client.ft.return_value.info.return_value = {
-			"hash_indexing_failures": 0,
-			"num_docs": 1,
-		}
 		self.assertEqual(self.backend.add_chunks(chunks), 2)
 
 	def test_check_indexed_queries_by_chunk_id(self):
@@ -482,7 +474,8 @@ class TestRedisDimensionAndDrops(TestRedisBackend):
 	def test_clear_recreates_index_when_dimension_changed(self):
 		self._initialize({"vector_dimension": 3072})
 		self.backend.redis_client.ft.return_value.info.return_value = {
-			"attributes": [["identifier", "vector", "type", "VECTOR", "dim", 768]]
+			"num_docs": 0,
+			"attributes": [["identifier", "vector", "type", "VECTOR", "dim", 768]],
 		}
 		with patch.object(rb, "redis_delete_scoped"), patch.object(
 			self.backend, "_create_index", return_value="new"
@@ -490,3 +483,32 @@ class TestRedisDimensionAndDrops(TestRedisBackend):
 			self.backend.clear()
 		create.assert_called_once()
 		self.assertEqual(self.backend.index, "new")
+
+	def test_clear_never_drops_other_sites_documents(self):
+		"""drop=True would delete every hash under the shared prefix, including other sites'."""
+		self._initialize({"vector_dimension": 3072})
+		old_index = self.backend.index
+		self.backend.redis_client.ft.return_value.info.return_value = {
+			"num_docs": 7,
+			"attributes": [["identifier", "vector", "type", "VECTOR", "dim", 768]],
+		}
+		with patch.object(rb, "redis_delete_scoped"), patch.object(self.backend, "_create_index") as create:
+			with self.assertRaises(frappe.ValidationError):
+				self.backend.clear()
+		old_index.delete.assert_not_called()
+		create.assert_not_called()
+
+	def test_clear_drops_only_the_index_when_empty(self):
+		self._initialize({"vector_dimension": 3072})
+		old_index = self.backend.index
+		self.backend.redis_client.ft.return_value.info.return_value = {
+			"num_docs": 0,
+			"attributes": [["identifier", "vector", "type", "VECTOR", "dim", 768]],
+		}
+		with patch.object(rb, "redis_delete_scoped"), patch.object(self.backend, "_create_index", return_value="n"):
+			self.backend.clear()
+		old_index.delete.assert_called_once_with(drop=False)
+
+
+if __name__ == "__main__":
+	unittest.main()

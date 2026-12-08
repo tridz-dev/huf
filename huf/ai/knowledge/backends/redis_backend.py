@@ -492,7 +492,17 @@ class RedisBackend(KnowledgeBackend):
 			# A changed vector_dimension needs a new index: FT.CREATE is skipped when it exists.
 			live_dim = self._index_dimension()
 			if live_dim is not None and live_dim != self.dimension:
-				self.index.delete(drop=True)
+				# The index is shared by every site using this name: only replace it when no
+				# document of any site/source remains, and never delete documents with it.
+				remaining = int(self.redis_client.ft(self.index_name).info().get("num_docs", 1) or 0)
+				if remaining:
+					frappe.throw(
+						_(
+							"The Redis index {0} stores {1}-dimension vectors and still holds documents of other "
+							"sources or sites, so it cannot change to {2}. Use a different index name for this source."
+						).format(self.index_name, live_dim, self.dimension)
+					)
+				self.index.delete(drop=False)
 				self.index = self._create_index()
 		except Exception as exc:
 			frappe.logger().warning(f"Redis clear error: {exc!s}")

@@ -231,7 +231,8 @@ class PGVectorBackend(LlamaIndexBackend, KnowledgeBackend):
 		return url
 
 	def _get_sql_table_name(self) -> str:
-		return f"data_{self.table_name}"
+		# llama-index lowercases the table name; match it so regclass lookups, COUNT and DROP agree.
+		return f"data_{self.table_name}".lower()
 
 	def _get_existing_embedding_column_type(self) -> str | None:
 		"""Return the embedding column type ("vector"/"halfvec") of an existing table.
@@ -384,12 +385,16 @@ class PGVectorBackend(LlamaIndexBackend, KnowledgeBackend):
 				ExactMatchFilter(key="knowledge_source", value=self.knowledge_source),
 			]
 		)
+		# Refuse a dimension change on a shared table before anything is deleted, so a refusal
+		# never leaves this source emptied with no way forward.
+		rebuild = self._dimension_rebuild_needed()
 		try:
 			self.vector_store.delete_nodes(filters=filters)
 		except Exception as exc:
 			frappe.logger().warning(f"PGVector clear error for {self.knowledge_source}: {exc!s}")
 			raise
-		self._rebuild_table_if_dimension_changed()
+		if rebuild:
+			self._rebuild_table()
 
 	def _existing_table_dimension(self) -> int | None:
 		"""Dimension of the existing embedding column (atttypmod), None if no table or unknown."""
@@ -409,27 +414,52 @@ class PGVectorBackend(LlamaIndexBackend, KnowledgeBackend):
 			frappe.logger().warning(f"PGVector dimension check failed for {self.table_name}: {exc!s}")
 			return None
 
-	def _rebuild_table_if_dimension_changed(self) -> None:
-		"""A changed vector_dimension needs a new table: the column size is fixed at creation.
+	def _dimension_rebuild_needed(self) -> bool:
+		"""True when the table's vector width differs from the configured one.
 
-		The table is shared by every source using the table name, so it is only dropped when this
-		source was its last user.
+		Throws when the table is shared with rows of other sites or sources: those cannot be
+		re-embedded here, so the table must not be dropped.
 		"""
 		live_dim = self._existing_table_dimension()
 		if live_dim is None or live_dim == self.dimension:
-			return
+			return False
+		engine = create_engine(self._get_sqlalchemy_url())
+		try:
+			with engine.begin() as conn:
+				others = conn.execute(
+					text(  # noqa: S608 - table name comes from validated config; values are bound
+						f'SELECT COUNT(*) FROM "{self._get_sql_table_name()}" WHERE '
+						"COALESCE(metadata_->>'site_name' = :site AND metadata_->>'knowledge_source' = :src, false) = false"
+					),
+					{"site": frappe.local.site, "src": self.knowledge_source},
+				).scalar() or 0
+		finally:
+			engine.dispose()
+		if others:
+			frappe.throw(
+				_(
+					"The table {0} stores {1}-dimension vectors and is shared with other sources, "
+					"so it cannot change to {2}. Use a different table name for this source."
+				).format(self.table_name, live_dim, self.dimension)
+			)
+		return True
+
+	def _rebuild_table(self) -> None:
+		"""Drop the (now source-empty) table under a lock and recreate the vector store at the new width."""
 		engine = create_engine(self._get_sqlalchemy_url())
 		table = self._get_sql_table_name()
-		with engine.begin() as conn:
-			remaining = conn.execute(text(f'SELECT COUNT(*) FROM "{table}"')).scalar() or 0
-			if remaining:
-				frappe.throw(
-					_(
-						"The table {0} stores {1}-dimension vectors and is shared with other sources, "
-						"so it cannot change to {2}. Use a different table name for this source."
-					).format(self.table_name, live_dim, self.dimension)
-				)
-			conn.execute(text(f'DROP TABLE IF EXISTS "{table}"'))
+		try:
+			with engine.begin() as conn:
+				conn.execute(text(f'LOCK TABLE "{table}" IN ACCESS EXCLUSIVE MODE'))
+				if conn.execute(text(f'SELECT COUNT(*) FROM "{table}"')).scalar():
+					frappe.throw(
+						_("The table {0} gained rows from another source while changing its dimension.").format(
+							self.table_name
+						)
+					)
+				conn.execute(text(f'DROP TABLE IF EXISTS "{table}"'))
+		finally:
+			engine.dispose()
 		self.vector_store = self._create_vector_store()
 		from llama_index.core import StorageContext
 

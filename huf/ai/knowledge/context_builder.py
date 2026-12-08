@@ -118,6 +118,7 @@ def build_knowledge_context(
 			spec = _infer_source_filters(agent_name, user_query, source_name) if auto_filter else None
 
 			# The row's min_score / search_mode apply to injected context exactly as they do to the search tool.
+			# A 0 floor cannot be told apart from an empty Float field, so 0 means "use the source default".
 			row_search = {}
 			if source_config.get("min_score"):
 				row_search["min_score"] = float(source_config["min_score"])
@@ -145,6 +146,7 @@ def build_knowledge_context(
 					ignore_permissions=False,
 					agent=agent_name,
 					skipped_out=not_searched,
+					**row_search,
 				)
 			if auto_filter:
 				inferred_filters.append({"source": source_name, "filters": spec, "fallback_used": fallback_used})
