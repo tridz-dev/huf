@@ -2,7 +2,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { AgentTryPanel } from './AgentTryPanel';
+import { AgentTryPanel, toolCallFailed } from './AgentTryPanel';
 
 const { run } = vi.hoisted(() => ({ run: vi.fn() }));
 vi.mock('@/services/agentForm/agentFormApi', () => ({
@@ -31,7 +31,7 @@ describe('AgentTryPanel', () => {
     render(<AgentTryPanel agentName="A" getDraftOverrides={() => ({})} starters={['Hi']} renderBanner={(l) => (l && !l.errored ? <p>banner</p> : null)} />);
     await userEvent.click(screen.getByRole('button', { name: 'Hi' }));
     expect((await screen.findAllByText(/has no API key/)).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole('link', { name: 'Providers' })[0]).toHaveAttribute('href', '/providers');
+    expect(screen.getAllByRole('link', { name: 'Providers' })[0]).toHaveAttribute('href', '/huf/providers');
     expect(screen.queryByText(/Password not found/)).toBeNull();
     expect(screen.queryByText('banner')).toBeNull();
   });
@@ -40,5 +40,29 @@ describe('AgentTryPanel', () => {
     render(<AgentTryPanel agentName="A" getDraftOverrides={() => ({})} starters={['Hi']} />);
     await userEvent.click(screen.getByRole('button', { name: 'Hi' }));
     expect((await screen.findAllByText(/Draft testing is unavailable/))[0]).toBeInTheDocument();
+  });
+  it('hides the run details link when agent_run_id is null', async () => {
+    run.mockResolvedValue({ success: true, response: 'Hi', agent_run_id: null, tool_calls: [], latency_ms: 1 });
+    render(<AgentTryPanel agentName="A" getDraftOverrides={() => ({})} starters={['Go']} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Go' }));
+    await screen.findByText('Hi');
+    expect(screen.queryByRole('link', { name: 'View run details' })).toBeNull();
+  });
+  it('shows the server error text for a 429', async () => {
+    run.mockRejectedValue({ httpStatus: 429, _server_messages: JSON.stringify([JSON.stringify({ message: 'Too many draft tests' })]) });
+    render(<AgentTryPanel agentName="A" getDraftOverrides={() => ({})} starters={['Go']} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Go' }));
+    expect((await screen.findAllByText(/Too many draft tests/))[0]).toBeInTheDocument();
+    expect(screen.queryByText(/Could not run the test/)).toBeNull();
+  });
+  it.each([
+    [{ success: false, error: 'nope' }],
+    ['{"isError":true}'],
+    [{ approval_required: true }],
+  ])('flags a Completed tool call whose result is a failure', (tool_result) => {
+    expect(toolCallFailed({ status: 'Completed', error_message: null, tool_result })).toBe(true);
+  });
+  it('does not flag a successful tool call', () => {
+    expect(toolCallFailed({ status: 'Completed', tool_result: { success: true } })).toBe(false);
   });
 });

@@ -25,6 +25,36 @@ const MISSING_KEY_RE = /password not found|api[_ ]?key|authentication|unauthori[
 export const isMissingKeyError = (r: { error?: string | null; error_code?: string | null }) =>
   r.error_code === 'missing_api_key' || (!!r.error && MISSING_KEY_RE.test(r.error));
 
+/** Pull a readable message from a frappe-react-sdk error (_server_messages, exception, message). */
+export function serverErrorText(e: unknown): string | null {
+  const x = e as { _server_messages?: string; message?: unknown; exception?: string; httpStatus?: number; status?: number; response?: { status?: number } } | null;
+  const strip = (t: string) => t.replace(/<[^>]*>/g, '').trim();
+  if (x?._server_messages) {
+    try {
+      const msgs = (JSON.parse(x._server_messages) as string[]).map((m) => {
+        try { return strip(String((JSON.parse(m) as { message?: string }).message ?? '')); } catch { return strip(String(m)); }
+      }).filter(Boolean);
+      if (msgs.length) return msgs.join(' ');
+    } catch { /* fall through */ }
+  }
+  const status = x?.httpStatus ?? x?.status ?? x?.response?.status;
+  const exc = typeof x?.exception === 'string' ? x.exception.replace(/^[\w.]+Error:\s*|^[\w.]+:\s*/, '').trim() : '';
+  const msg = typeof x?.message === 'string' ? x.message.trim() : '';
+  const text = exc || msg;
+  if (text) return text;
+  return status === 429 ? 'Too many draft tests. Wait a moment and try again.' : null;
+}
+
+/** A tool call failed if its status/error says so, or its result reports success:false, isError or approval_required. */
+export function toolCallFailed(c: { status?: string | null; error_message?: string | null; tool_result?: unknown }): boolean {
+  if (c.status === 'Failed' || !!c.error_message) return true;
+  let res: unknown = c.tool_result;
+  if (typeof res === 'string') { try { res = JSON.parse(res); } catch { return false; } }
+  if (!res || typeof res !== 'object') return false;
+  const o = res as Record<string, unknown>;
+  return o.success === false || o.isError === true || o.is_error === true || o.approval_required === true || o.status === 'approval_required';
+}
+
 const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
 
 export function AgentTryPanel({ agentName, chatEnabled = true, getDraftOverrides, starters = [], renderBanner, modelLabel, badge = 'Draft · not published' }: AgentTryPanelProps) {
@@ -56,21 +86,21 @@ export function AgentTryPanel({ agentName, chatEnabled = true, getDraftOverrides
     try {
       const r = await runAgentDraftTest(agentName, prompt, getDraftOverrides());
       const inspector: InspectorItem[] = [
-        ...r.tool_calls.map((c) => ({ kind: 'call' as const, label: c.tool, detail: c.error_message ?? undefined, failed: c.status === 'Failed' || !!c.error_message })),
+        ...r.tool_calls.map((c) => ({ kind: 'call' as const, label: c.tool, detail: c.error_message ?? undefined, failed: toolCallFailed(c) })),
         { kind: 'metric', label: secs(r.latency_ms) },
         ...(r.tokens?.total ? [{ kind: 'metric' as const, label: `${r.tokens.total} tokens` }] : []),
       ];
       setRunId(r.agent_run_id);
       setLast({ toolNames: r.tool_calls.map((c) => c.tool), response: r.response, errored: !r.success });
       const failure = isMissingKeyError(r)
-        ? <span>{MISSING_KEY_TEXT.replace(' Add a key in Providers.', '')} Add a key in <a className="underline" href="/providers">Providers</a>.</span>
+        ? <span>{MISSING_KEY_TEXT.replace(' Add a key in Providers.', '')} Add a key in <a className="underline" href="/huf/providers">Providers</a>.</span>
         : (r.error || 'That run did not finish. Check the details.');
       settle({ content: r.success ? (r.response ?? '') : failure, inspector });
     } catch (e) {
       settle({
         content: isEndpointUnavailable(e)
           ? 'Draft testing is unavailable on this server.'
-          : 'Could not run the test. Try again.',
+          : (serverErrorText(e) ?? 'Could not run the test. Try again.'),
         inspector: [{ kind: 'call', label: 'Failed', failed: true }],
       });
     } finally {
