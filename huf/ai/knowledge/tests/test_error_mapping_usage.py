@@ -95,3 +95,16 @@ class TestUsage(unittest.TestCase):
 			sql.reset_mock()
 			u.record_embedding_usage("KS-1", {"tokens": 0, "cost": 0})
 			sql.assert_not_called()
+
+
+class TestMissingApiKeyReason(unittest.TestCase):
+	def test_missing_key_is_not_reported_as_unsupported_file(self):
+		from huf.ai.knowledge.library.reasons import NO_API_KEY
+
+		for raw in (
+			"Missing Gemini API key",
+			"Missing Gemini API key. Unsupported provider configuration",
+			"litellm.AuthenticationError: Missing Gemini API key for model gemini-embedding-001 (unsupported)",
+			"No API key configured for provider Google",
+		):
+			self.assertEqual(friendly_reason(raw), NO_API_KEY, raw)
