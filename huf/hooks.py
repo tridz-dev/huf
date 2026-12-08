@@ -218,6 +218,7 @@ override_doctype_class = {
 # Hook on document methods and events
 
 doc_events = {
+	"Studio App": {"on_trash": "huf.ai.deskai.studio_authoring.generic_actions.on_studio_app_trash"},
 	"Loan": {
 		"validate": "huf.ai.deskai.studio_authoring.lending_lifecycle.validate_loan",
 		"on_trash": "huf.ai.deskai.studio_authoring.lending_lifecycle.guard_loan_deletion",
