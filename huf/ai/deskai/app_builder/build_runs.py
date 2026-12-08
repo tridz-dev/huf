@@ -75,9 +75,17 @@ def _commit() -> None:
 
 @contextmanager
 def _lock(build_id: str):
+	"""Single-writer lock shared by the job and resume. Held for the whole job, so a held lock
+	means a live worker whatever the heartbeat says (the TTL only covers a dead worker)."""
 	cache = frappe.cache()
-	with cache.lock(cache.make_key(f"huf-deskai-build-{build_id}"), timeout=600, blocking_timeout=5):
+	with cache.lock(cache.make_key(f"huf-deskai-build-{build_id}"), timeout=3600, blocking_timeout=5):
 		yield
+
+
+def _lock_error():
+	from redis.exceptions import LockError
+
+	return LockError
 
 
 def _enqueue(build_id: str) -> None:
@@ -106,46 +114,64 @@ def start_build(blueprint: dict, approval_id: str) -> str:
 
 def execute_build(build_id: str) -> dict:
 	"""Background job: run pending stages in order, committing after each."""
-	with _lock(build_id):
-		run = _read(build_id)
-		if run["status"] in ("Completed", "Failed"):
-			return _summary(run)
-		if run["blueprint_hash"] != blueprint_hash(run["blueprint"]):
-			raise ContractError("Stored blueprint no longer matches its approval")
-		blueprint = run["blueprint"]  # validated at start; hash-bound, so not re-validated against its own output
-		run["status"], run["error"] = "Running", ""
-		for stage in run["stages"]:
-			if stage["status"] == "running":  # interrupted mid-stage; stages are idempotent
-				stage["status"] = "pending"
-		for stage in run["stages"]:
-			if stage["status"] == "done":
-				continue
-			stage["status"] = "running"
-			run["heartbeat"] = int(time.time())
-			_write(build_id, run)
-			_commit()
-			done = {s["key"]: s["result"] for s in run["stages"] if s["status"] == "done"}
-			try:
-				stage["result"] = applier.run_stage(blueprint, stage, done)
-			except Exception as exc:
-				stage["status"], stage["error"] = "failed", type(exc).__name__
-				run["status"] = "Failed"
-				run["error"] = f"Failed at {stage['key']} ({type(exc).__name__}: {str(exc)[:300]}); resume to retry"
-				_write(build_id, run)
-				_commit()
-				return _summary(run)
-			stage["status"], stage["error"] = "done", None
-			run["heartbeat"] = int(time.time())
-			_write(build_id, run)
-			_commit()
-		run["status"] = "Completed"
+	try:
+		with _lock(build_id):
+			return _execute_locked(build_id)
+	except _lock_error():
+		frappe.logger("huf_deskai").warning("build %s: another job holds the lock; exiting", build_id)
+		return {"status": "Locked", "error": "Another job is running this build"}
+
+
+def _execute_locked(build_id: str) -> dict:
+	run = _read(build_id)
+	if run["status"] in ("Completed", "Failed"):
+		return _summary(run)
+	if run["blueprint_hash"] != blueprint_hash(run["blueprint"]):
+		raise ContractError("Stored blueprint no longer matches its approval")
+	blueprint = run["blueprint"]  # validated at start; hash-bound, so not re-validated against its own output
+	run["status"], run["error"] = "Running", ""
+	for stage in run["stages"]:
+		if stage["status"] == "running":  # interrupted mid-stage; stages are idempotent
+			stage["status"] = "pending"
+	for stage in run["stages"]:
+		if stage["status"] == "done":
+			continue
+		stage["status"] = "running"
+		run["heartbeat"] = int(time.time())
 		_write(build_id, run)
 		_commit()
-		return _summary(run)
+		done = {s["key"]: s["result"] for s in run["stages"] if s["status"] == "done"}
+		try:
+			stage["result"] = applier.run_stage(blueprint, stage, done)
+		except Exception as exc:
+			stage["status"], stage["error"] = "failed", type(exc).__name__
+			run["status"] = "Failed"
+			run["error"] = f"Failed at {stage['key']} ({type(exc).__name__}: {str(exc)[:300]}); resume to retry"
+			_write(build_id, run)
+			_commit()
+			return _summary(run)
+		stage["status"], stage["error"] = "done", None
+		run["heartbeat"] = int(time.time())
+		_write(build_id, run)
+		_commit()
+	run["status"] = "Completed"
+	_write(build_id, run)
+	_commit()
+	return _summary(run)
 
 
 def resume_build(build_id: str, user: str | None = None) -> dict:
-	"""Re-queue a failed or interrupted build against its original approval and snapshot."""
+	"""Re-queue a failed or interrupted build against its original approval and snapshot.
+
+	Takes the job's lock: if a job holds it the build is live and resume refuses."""
+	try:
+		with _lock(build_id):
+			return _resume_locked(build_id, user)
+	except _lock_error() as exc:
+		raise ContractError("Build is still running") from exc
+
+
+def _resume_locked(build_id: str, user: str | None) -> dict:
 	run = _read(build_id)
 	if user is not None and run["owner_user"] != user:
 		raise ContractError("Build belongs to another user")
@@ -153,13 +179,12 @@ def resume_build(build_id: str, user: str | None = None) -> dict:
 		raise ContractError("Stored blueprint no longer matches its approval")
 	if run["status"] == "Completed":
 		return _summary(run)
-	if run["status"] == "Running" and time.time() - int(run.get("heartbeat") or 0) < STALE_SECONDS:
-		raise ContractError("Build is still running")
 	for stage in run["stages"]:
 		if stage["status"] in ("failed", "running"):
 			stage["status"] = "pending"
 	run["status"], run["error"] = "Queued", ""
 	_write(build_id, run)
+	_commit()  # visible before the lock is released and the job starts
 	_enqueue(build_id)
 	return _summary(run)
 
@@ -180,13 +205,25 @@ def _summary(run: dict) -> dict:
 def _authorize(build_id: str) -> dict:
 	from huf.ai.deskai.app_builder.api import ACTION_KIND, _require_policy
 
-	if frappe.session.user != "Administrator":
-		frappe.throw("Only the Administrator can manage app builds", frappe.PermissionError)
+	# Administrator-only is intentional (builds create DocTypes); same gate as apply_blueprint.
+	applier._require_builder()
 	_require_policy(ACTION_KIND)
 	run = _read(build_id)
 	if run["owner_user"] != frappe.session.user:
 		frappe.throw("Build belongs to another user", frappe.PermissionError)
 	return run
+
+
+def _require_original_approval(run: dict) -> None:
+	from huf.ai.deskai.action_policy import hash_arguments
+
+	row = frappe.db.get_value(
+		"Huf DeskAI Action Approval", run["approval_id"], ["status", "arguments_hash"], as_dict=True
+	)
+	if not row or row["status"] != "Applied":
+		frappe.throw("The build's approval is not in a resumable state", frappe.PermissionError)
+	if row["arguments_hash"] != hash_arguments({"blueprint": run["blueprint"]}):
+		frappe.throw("The build no longer matches its approval", frappe.PermissionError)
 
 
 @frappe.whitelist()
@@ -197,9 +234,7 @@ def get_app_build(build_id: str):
 @frappe.whitelist(methods=["POST"])
 def resume_app_build(build_id: str):
 	run = _authorize(build_id)
-	status = frappe.db.get_value("Huf DeskAI Action Approval", run["approval_id"], "status")
-	if status != "Applied":
-		frappe.throw("The build's approval is not in a resumable state", frappe.PermissionError)
+	_require_original_approval(run)
 	try:
 		result = resume_build(build_id, frappe.session.user)
 	except ContractError as exc:
