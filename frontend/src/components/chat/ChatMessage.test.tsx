@@ -353,3 +353,59 @@ describe('ChatMessage list rendering — duplicate message ids are NOT deduplica
 		expect(screen.getAllByText('Duplicate content')).toHaveLength(2);
 	});
 });
+
+describe('ChatMessage — a tool call parked behind an approval card', () => {
+	const parkedMessage = () =>
+		baseMessage({
+			key: 'AR-0090',
+			from: 'assistant',
+			versions: [{ id: 'v-90', content: '' }],
+			tools: [
+				{
+					tool_call_id: 'call-90',
+					name: 'send_whatsapp_template',
+					description: 'send_whatsapp_template',
+					status: 'output-available',
+					parameters: { to: '+10000000000' },
+					result: undefined,
+					error: undefined,
+				},
+			],
+		});
+
+	const renderWithConfirmation = (state: 'pending' | 'executed') =>
+		render(
+			<MemoryRouter>
+				<ChatMessage
+					message={parkedMessage()}
+					status="ready"
+					onFeedback={noop}
+					scrollToBottomAfterPaint={noop}
+					confirmationOverrides={{
+						'ATC-1': {
+							type: 'confirmation_request',
+							id: 'ATC-1',
+							tool: 'send_whatsapp_template',
+							state,
+							summary: { action: null, recipient_count: null, template: null, channel: null, sample: null },
+							expires_at: null,
+						},
+					}}
+				/>
+			</MemoryRouter>
+		);
+
+	it('reads "needs approval", not "done", and has no row buttons while the confirmation is pending', () => {
+		renderWithConfirmation('pending');
+
+		expect(screen.getByText('needs approval')).toBeInTheDocument();
+		expect(screen.queryByText('done')).not.toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Allow' })).not.toBeInTheDocument();
+	});
+
+	it('reads "done" once the confirmation has been executed', () => {
+		renderWithConfirmation('executed');
+
+		expect(screen.getByText('done')).toBeInTheDocument();
+	});
+});

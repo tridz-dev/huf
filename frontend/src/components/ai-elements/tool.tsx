@@ -61,6 +61,8 @@ function ApprovalActions({
   onApprove?: () => void;
   onDeny?: () => void;
 }) {
+  // A call parked behind an approval card has its own Allow/Deny there: the row only shows the state.
+  if (!onApprove && !onDeny) return null;
   return (
     <div className="flex shrink-0 items-center gap-1.5">
       <button
