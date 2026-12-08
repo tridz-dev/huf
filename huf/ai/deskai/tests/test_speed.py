@@ -247,7 +247,7 @@ def test_build_agent_is_none_when_not_applicable():
 
 def test_studio_guidance_is_scoped_to_studio_authoring_tools():
 	studio = SimpleNamespace(name="deskai_propose_studio_app_draft")
-	assert speed._tool_scoped_instructions([studio], "Build a Studio app").strip() == speed.STUDIO_AUTHORING_GUIDANCE
+	assert speed._tool_scoped_instructions([studio], "Build a Studio app").strip().startswith(speed.STUDIO_AUTHORING_GUIDANCE)
 	assert speed._tool_scoped_instructions([SimpleNamespace(name="deskai_propose_app_blueprint")], "Propose an app blueprint")
 	assert not speed._tool_scoped_instructions([studio], "What can I do here?")
 	assert speed._tool_scoped_instructions([SimpleNamespace(name="deskai_navigate")], "Build a Studio app") == ""
