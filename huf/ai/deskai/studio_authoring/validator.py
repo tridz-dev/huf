@@ -14,6 +14,7 @@ from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.studio_authoring.blocks import REGISTRY, top_level
 from huf.ai.deskai.studio_authoring.blocks._util import _id, _list, _object, _text
 from huf.ai.deskai.studio_authoring.blocks.context import BlockValidationContext
+from huf.ai.deskai.studio_authoring.patterns import expand_pattern
 
 _SLUG = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 _OPERATORS = {"=", "!=", "in", "not in", ">", ">=", "<", "<=", "like"}
@@ -49,7 +50,7 @@ def validate_typed_plan(value: Any) -> dict[str, Any]:
 	normal_actions = [_action(row) for row in actions]
 	action_ids = {row["id"] for row in normal_actions}
 
-	pages = _unique_rows(plan["pages"], _MAX_PAGES, "page", {"id", "title", "route", "guest_access", "layout"})
+	pages = _unique_rows(plan["pages"], _MAX_PAGES, "page", {"id", "title", "route", "guest_access"}, {"layout", "pattern"})
 	known_routes = {row["route"] for row in pages if isinstance(row["route"], str)}
 	binding_rows = {row["id"]: row for row in normal_bindings}
 	action_rows = {row["id"]: row for row in normal_actions}
@@ -63,9 +64,11 @@ def validate_typed_plan(value: Any) -> dict[str, Any]:
 		routes.add(page["route"])
 		if type(page["guest_access"]) is not bool:
 			raise ContractError("guest_access must be a boolean")
-		layout = _list(page["layout"], 1, 20, "page layout")
-		blocks = []
 		vctx = BlockValidationContext(binding_ids, binding_rows, action_ids, action_rows, known_routes, _field_map)
+		if ("layout" in page) == ("pattern" in page):
+			raise ContractError("A page needs exactly one of layout or pattern")
+		layout = _list(expand_pattern(page["pattern"], vctx) if "pattern" in page else page["layout"], 1, 20, "page layout")
+		blocks = []
 		for block in layout:
 			kind = block.get("kind") if isinstance(block, Mapping) else None
 			module = top_level(kind)
@@ -179,9 +182,9 @@ def _typed_value(field: Any, operator: str, value: Any) -> bool:
 	return isinstance(value, str) and len(value) <= 160 and not any(c in value for c in "<>\x00")
 
 
-def _unique_rows(value: Any, limit: int, name: str, required: set[str]) -> list[dict[str, Any]]:
+def _unique_rows(value: Any, limit: int, name: str, required: set[str], optional: set[str] | None = None) -> list[dict[str, Any]]:
 	rows = _list(value, 0, limit, f"{name}s")
-	result = [_object(row, required) for row in rows]
+	result = [_object(row, required, optional) for row in rows]
 	ids = [_id(row["id"]) for row in result]
 	if len(ids) != len(set(ids)):
 		raise ContractError(f"{name} IDs must be unique")
