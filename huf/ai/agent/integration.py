@@ -704,7 +704,9 @@ class AgentManager:
         )
 
         # Set max_turns from agent configuration
-        agent.max_turns = self.agent_doc.max_turns or 20
+        from huf.ai.run_budget import effective_max_turns
+
+        agent.max_turns = effective_max_turns(self.agent_doc.max_turns)
 
         if not hasattr(agent, "tools") or agent.tools is None:
             agent.tools = []
@@ -929,9 +931,13 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
                             val = val[:140000]
                         update_data["tool_result"] = {"output": val}
 
+                if not error:
+                    from huf.ai.run_budget import tool_result_error
+
+                    error = tool_result_error(result)
                 if error:
                     update_data["status"] = "Failed"
-                    update_data["error_message"] = error
+                    update_data["error_message"] = str(error)[:140000]
                 else:
                     update_data["status"] = "Completed"
 
@@ -2411,6 +2417,20 @@ def _execute_agent_run(
                     )
 
         final_output = getattr(result, "final_output", str(result))
+        from huf.ai.run_budget import MAX_ROUNDS_MESSAGE
+
+        if final_output == MAX_ROUNDS_MESSAGE:
+            error_msg = _("The agent reached its maximum number of tool-call turns before finishing. Increase the agent's max turns (capped by Agent Settings) or simplify the request.")
+            _guarded_finish_started_run(run_doc.name, "Failed", error_message=error_msg)
+            _emit_run_lifecycle_event(run_doc, conversation, "failed", {"error": error_msg})
+            return {
+                "success": False,
+                "error": error_msg,
+                "error_kind": "max_turns",
+                "agent_run_id": run_doc.name,
+                "conversation_id": conversation.name,
+                "session_id": conv_manager.session_id,
+            }
         usage = getattr(result, "usage", None)
         cost = getattr(result, "cost", 0)
         input_tokens = 0

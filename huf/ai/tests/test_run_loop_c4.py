@@ -1,0 +1,45 @@
+# Track-Item: C4-run-loop
+"""Stubbed tests: max_turns ceiling and tool_result failure detection."""
+
+import importlib.util
+import os
+import sys
+import unittest
+from unittest.mock import MagicMock
+
+PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "run_budget.py")
+
+
+def _load(ceiling):
+	fr = MagicMock()
+	fr.db.get_single_value.return_value = ceiling
+	utils = MagicMock()
+	utils.cint = lambda v, d=0: int(v) if v not in (None, "") else d
+	saved = {k: sys.modules.get(k) for k in ("frappe", "frappe.utils", "huf", "huf.ai", "huf.ai.cost_calculator")}
+	sys.modules.update({"frappe": fr, "frappe.utils": utils, "huf": MagicMock(), "huf.ai": MagicMock(), "huf.ai.cost_calculator": MagicMock()})
+	try:
+		spec = importlib.util.spec_from_file_location("rb_c4", PATH)
+		mod = importlib.util.module_from_spec(spec)
+		spec.loader.exec_module(mod)
+	finally:
+		for k, v in saved.items():
+			if v is None:
+				sys.modules.pop(k, None)
+			else:
+				sys.modules[k] = v
+	return mod
+
+
+class TestC4(unittest.TestCase):
+	def test_ceiling_caps_agent_turns(self):
+		self.assertEqual(_load(1).effective_max_turns(20), 1)
+		self.assertEqual(_load(20).effective_max_turns(5), 5)
+		self.assertEqual(_load(0).effective_max_turns(30), 20)
+
+	def test_tool_result_errors(self):
+		m = _load(20)
+		self.assertIsNone(m.tool_result_error({"success": True}))
+		self.assertIsNone(m.tool_result_error("text"))
+		self.assertEqual(m.tool_result_error({"success": False, "error": "boom"}), "boom")
+		self.assertTrue(m.tool_result_error({"isError": True}))
+		self.assertTrue(m.tool_result_error({"approval_required": True}))

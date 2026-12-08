@@ -348,3 +348,24 @@ def estimate_run_cost(agent_doc, model: str = None, provider: str = None) -> flo
     except Exception as e:
         frappe.logger("huf").warning(f"Failed to estimate run cost for {model}: {str(e)}")
         return 0.0
+
+
+MAX_ROUNDS_MESSAGE = "Agent stopped after max rounds of tool calls."
+
+
+def effective_max_turns(agent_max_turns, default: int = 20) -> int:
+    """min(agent.max_turns, Agent Settings.max_turns_ceiling)."""
+    ceiling = cint(frappe.db.get_single_value("Agent Settings", "max_turns_ceiling")) or 20
+    return max(1, min(cint(agent_max_turns) or default, ceiling))
+
+
+def tool_result_error(result):
+    """Return an error message when a tool_result dict signals failure, else None."""
+    if not isinstance(result, dict):
+        return None
+    msg = result.get("error") or result.get("message")
+    if result.get("approval_required"):
+        return str(msg or "Approval required before this tool can run.")
+    if result.get("isError") or result.get("success") is False:
+        return str(msg or "Tool reported failure.")
+    return None
