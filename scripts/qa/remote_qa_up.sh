@@ -1,0 +1,57 @@
+#!/bin/bash
+# Runs ON the remote test server (as an rts job). Builds a QA bench+site for this repo checkout and seeds it.
+# Usage: remote_qa_up.sh RUN BENCH [PROVIDERS]
+# Idempotent: re-running reuses the bench, site, and agents. Needs USE_LLM_SECRETS_DIR (rts sets it) for real keys.
+set -euo pipefail
+RUN=${1:?run}; BENCH=${2:?bench}; PROVIDERS=${3:-Google}
+HERE=$(cd "$(dirname "$0")" && pwd)
+REPO=$(cd "$HERE/../.." && pwd)
+SITE=$BENCH.localhost
+export FBENCH_ROOT=${FBENCH_ROOT:-$HOME/rts/frappe} FBENCH_SECRETS=${FBENCH_SECRETS:-$HOME/rts/secrets/fbench} FBENCH_EXTRA_PATH=$HOME/rts/bin
+export PATH=$HOME/rts/bin:$PATH
+FB=$HOME/rts/tools/fbench/fbench
+BDIR=$FBENCH_ROOT/benches/$BENCH
+OUT=$HOME/rts/runs/$RUN
+mkdir -p "$OUT"
+
+# 1. bench + empty site. new-site WITHOUT --apps: huf is not part of the master apps, so
+#    `rts bench up --apps huf` / `fbench new-site --apps huf` fails until the app is linked in.
+"$FB" ls | grep -qw "$BENCH" || "$FB" new "$BENCH" --version 16
+[ -d "$BDIR/sites/$SITE" ] || "$FB" new-site "$BENCH" "$SITE"
+# 2. link this checkout as apps/huf (editable install, assets symlink, frontend build), then install it
+"$FB" link-app "$BENCH" "$REPO"
+cd "$BDIR"
+bench --site "$SITE" list-apps | grep -qw huf || bench --site "$SITE" install-app huf
+bench --site "$SITE" set-config allow_tests true
+bench --site "$SITE" migrate
+# 3. gunicorn that serves /assets and /files (see static_wsgi.py), then start
+cp "$HERE/static_wsgi.py" "$BDIR/sites/static_wsgi.py"
+sed -i 's#frappe\.app:application#static_wsgi:application#' "$BDIR/Procfile"
+"$FB" status "$BENCH" | grep -q ' up ' || "$FB" start "$BENCH"
+PORT=$("$FB" ports | awk -v b="$BENCH" '$1==b{print $2}')
+# 4. keys, agents, API token, known admin password
+mkdir -p "$HOME/rts/secrets/$RUN"; chmod 700 "$HOME/rts/secrets/$RUN"
+PW=$(openssl rand -base64 12 | tr -d '/+=' | cut -c1-14)
+bench --site "$SITE" set-admin-password "$PW" >/dev/null
+PYTHONPATH="$HERE" bench --site "$SITE" execute seed_qa_agents.run --kwargs "{\"providers\": \"$PROVIDERS\"}" | grep -E '^QA_SEED::' | cut -c1-1500
+bench --site "$SITE" execute frappe.core.doctype.user.user.generate_keys --kwargs '{"user":"Administrator"}' >/dev/null
+bench --site "$SITE" execute frappe.db.commit >/dev/null
+python3 - "$BDIR" "$SITE" "$PORT" "$PW" "$OUT" "$RUN" <<'PY'
+import json, subprocess, sys
+bdir, site, port, pw, out, run = sys.argv[1:]
+code = ("import frappe;frappe.init(site=%r,sites_path='.');frappe.connect();"
+        "u=frappe.get_doc('User','Administrator');print('K::'+u.api_key+':'+u.get_password('api_secret'))") % site
+r = subprocess.run([bdir + "/env/bin/python", "-c", code], cwd=bdir + "/sites", capture_output=True, text=True)
+tok = [l for l in r.stdout.splitlines() if l.startswith("K::")][0][3:]
+k, s = tok.split(":", 1)
+import os
+d = os.path.expanduser("~/rts/secrets/%s" % run)
+with open(d + "/qa-api.env", "w") as f:
+    f.write("KEY=%s\nSECRET=%s\n" % (k, s))
+os.chmod(d + "/qa-api.env", 0o600)
+info = {"bench": bdir.rsplit("/", 1)[1], "site": site, "web_port": int(port), "admin_user": "Administrator", "admin_password": pw,
+        "api_env": d + "/qa-api.env", "host_header": site}
+open(out + "/qa-site.json", "w").write(json.dumps(info, indent=1))
+print("QA_SITE::" + json.dumps({x: info[x] for x in ("bench", "site", "web_port")}))
+PY
+echo "QA site ready: http://127.0.0.1:$PORT (Host: $SITE). Details: $OUT/qa-site.json"
