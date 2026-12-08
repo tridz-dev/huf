@@ -32,10 +32,10 @@ def validate(raw: Any, ctx) -> dict[str, Any]:
 
 def compile(block: dict, ctx) -> list[dict]:
 	"""block is the owning data_table block; ctx.binding is its data source."""
-	return [_empty_state(block, ctx.binding, ctx.actions, ctx.index, ctx.header_primary)]
+	return [_empty_state(block, ctx.binding, ctx.actions, ctx.index, ctx.header_primary, ctx)]
 
 
-def _empty_state(block: dict, binding: dict, actions: dict, index: int, header_primary: bool) -> dict:
+def _empty_state(block: dict, binding: dict, actions: dict, index: int, header_primary: bool, ctx=None) -> dict:
 	empty = block.get("empty") or {"title": f"No {binding['doctype'].lower()} records yet"}
 	children = [
 		{
@@ -64,7 +64,7 @@ def _empty_state(block: dict, binding: dict, actions: dict, index: int, header_p
 		if empty["cta"] not in actions:
 			raise ContractError("Studio action does not resolve to a fixed lending control")
 		# The header already carries the page's one solid primary; the CTA then steps down.
-		children.append(_trigger(empty["cta"], f"empty-{index}-cta", "subtle" if header_primary else "solid"))
+		children.append(_trigger(empty["cta"], f"empty-{index}-cta", "subtle" if header_primary else "solid", ctx))
 	name = binding["id"]
 	return {
 		"componentId": f"empty-{index}",
