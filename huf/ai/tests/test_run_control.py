@@ -681,7 +681,7 @@ class TestSyncPathFinalWritesGuarded(unittest.TestCase):
 
 		from huf.ai.agent import integration as ai
 
-		src = inspect.getsource(ai._execute_agent_run)
+		src = inspect.getsource(ai._execute_agent_run_impl)
 		self.assertIn('_guarded_finish_started_run(\n            run_doc.name, "Success"', src)
 		self.assertEqual(src.count('_guarded_finish_started_run(run_doc.name, "Failed", error_message=error_msg)'), 3)
 		self.assertNotIn('run_doc.db_set("status", "Failed"', src)
