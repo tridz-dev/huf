@@ -281,9 +281,12 @@ def _proposal(
 	if quality is not None and quality.get("findings"):
 		# One repair round: the model sees the findings and may propose a corrected blueprint.
 		review["quality"] = quality
+		from huf.ai.deskai.tools.design_context import BEGIN, END, clean
+
+		findings = [clean(f if isinstance(f, str) else json.dumps(f, default=str), 200) for f in quality["findings"][:20]]
 		repair = {
 			"repair_suggested": True,
-			"quality_findings": quality["findings"],
+			"quality_findings": [BEGIN, *findings, END],
 			"repair_notice": "Quality checks found issues. Fix them and propose again once, or keep this proposal if they are acceptable.",
 		}
 		from huf.ai.deskai.tools import design_pack
