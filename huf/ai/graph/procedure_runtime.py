@@ -434,8 +434,10 @@ class _Runner:
 		procedure_name: str = "",
 		dedup_window_seconds: int = DEDUP_WINDOW_SECONDS,
 		inline_parallel: bool = False,
+		needs_confirmation: Callable[[str], bool] | None = None,
 	):
 		self.inline_parallel = inline_parallel
+		self.needs_confirmation = needs_confirmation
 		self.version = version
 		self.tool_invoker = tool_invoker
 		self.limits = limits
@@ -591,6 +593,19 @@ class _Runner:
 		self._charge_external_call()
 		with self._counters_lock:
 			self.tool_call_count += 1
+
+		if (
+			self.needs_confirmation is not None
+			and node.config.get("approved") is not True
+			and self.needs_confirmation(tool_id)
+		):
+			# Fail closed: a procedure has no way to park a node for a human, so a tool that
+			# an agent could only run after confirmation must not run unattended here.
+			return Outcome.failed(
+				f"tool.call node '{node.id}' invokes '{tool_id}', which requires confirmation. A "
+				"procedure cannot wait for it; set \"approved\": true on the node once a reviewer has "
+				"accepted that this step runs without a prompt."
+			)
 
 		is_write = self._is_write_tool(tool_id)
 
@@ -998,6 +1013,7 @@ def execute_procedure(
 	procedure_name: str = "",
 	dedup_window_seconds: int = DEDUP_WINDOW_SECONDS,
 	inline_parallel: bool = False,
+	needs_confirmation: Callable[[str], bool] | None = None,
 ) -> ProcedureOutcome:
 	"""Execute a pinned Procedure graph to completion, frappe-free.
 
@@ -1043,6 +1059,7 @@ def execute_procedure(
 		procedure_name=procedure_name,
 		dedup_window_seconds=dedup_window_seconds,
 		inline_parallel=inline_parallel,
+		needs_confirmation=needs_confirmation,
 	)
 
 	program = build_program(version)
@@ -1180,6 +1197,19 @@ def _build_fallback_for_run(run, graph: dict, outcome: "ProcedureOutcome"):
 			f"persisting the plain failure only.\n{frappe.get_traceback()}"
 		)
 		return None
+
+
+def _tool_needs_confirmation(tool_id: str) -> bool:
+	"""True when the tool is flagged ``requires_confirmation`` or ``is_outbound`` (fails closed on a lookup error)."""
+	import frappe
+
+	try:
+		row = frappe.db.get_value(
+			"Agent Tool Function", {"tool_name": tool_id}, ["requires_confirmation", "is_outbound"], as_dict=True
+		)
+	except Exception:  # noqa: BLE001 -- unknown state: refuse rather than run unattended
+		return True
+	return bool(row and (row.requires_confirmation or row.is_outbound))
 
 
 def _pending_approval_name(tool_result: Any) -> str | None:
@@ -1385,6 +1415,7 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 			classify_tool=_permissions.default_tool_classifier,
 			procedure_name=run.procedure_id or run.procedure,
 			inline_parallel=True,
+			needs_confirmation=_tool_needs_confirmation,
 		)
 
 		# T-40 idempotency/recovery audit trail: backfill operation_key / idempotency_key /

@@ -133,3 +133,41 @@ class TestInlineParallel(unittest.TestCase):
 		outcome, threads, main = self._run()
 		self.assertEqual(outcome.status, ProcedureOutcome.SUCCESS)
 		self.assertNotIn(main, threads)
+
+
+class TestConfirmationGate(unittest.TestCase):
+	def _graph(self, approved=None):
+		cfg = {"tool_id": "send_mail", "input": {}}
+		if approved is not None:
+			cfg["approved"] = approved
+		return {
+			"schema_version": "1.0.0",
+			"profile": "procedure",
+			"entry": "send",
+			"contract": _contract(),
+			"nodes": [
+				{"id": "send", "type": "tool.call", "config": cfg, "next": "out"},
+				{"id": "out", "type": "output", "config": {"value": "sent"}},
+			],
+		}
+
+	def _run(self, graph):
+		calls = []
+
+		def invoker(tool_id, args):
+			calls.append(tool_id)
+			return ToolInvocation(tool_id=tool_id, args=args, success=True, result={})
+
+		outcome = execute_procedure(_pin(graph), {}, tool_invoker=invoker, needs_confirmation=lambda t: t == "send_mail")
+		return outcome, calls
+
+	def test_unapproved_confirmation_tool_is_refused_before_invocation(self):
+		outcome, calls = self._run(self._graph())
+		self.assertEqual(outcome.status, ProcedureOutcome.FAILED)
+		self.assertIn("requires confirmation", outcome.error)
+		self.assertEqual(calls, [])
+
+	def test_node_approved_true_runs_the_tool(self):
+		outcome, calls = self._run(self._graph(approved=True))
+		self.assertEqual(outcome.status, ProcedureOutcome.SUCCESS)
+		self.assertEqual(calls, ["send_mail"])
