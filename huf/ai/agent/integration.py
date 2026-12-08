@@ -2019,7 +2019,7 @@ def _execute_agent_run(
             prompt and not str(prompt).startswith("[SILENT_TRIGGER]")
         )
         fetch_limit = (agent_doc.history_limit or 20) + 10
-        history = conv_manager.get_conversation_history(conversation.name, limit=fetch_limit)
+        history = conv_manager.get_conversation_history(conversation.name, limit=fetch_limit, include_images=True)
         history = _history_without_pending_user_turn(history, user_message_persisted)
 
         # Check for multi-run orchestration mode
@@ -3792,7 +3792,7 @@ async def _run_agent_stream_impl(
         history_limit = agent_doc.history_limit or 20
         fetch_limit = history_limit + 10
 
-        history = conv_manager.get_conversation_history(conversation.name, limit=fetch_limit)
+        history = conv_manager.get_conversation_history(conversation.name, limit=fetch_limit, include_images=True)
         history = _history_without_pending_user_turn(history, skip_user_message)
 
         if client_idempotency_key:

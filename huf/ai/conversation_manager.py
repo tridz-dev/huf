@@ -454,12 +454,13 @@ class ConversationManager:
             frappe.log_error(title="Conversation Manager", message=f"Error adding message: {str(e)}")
             raise
 
-    def get_conversation_history(self, conversation_name, limit=20, exclude_runs=None):
+    def get_conversation_history(self, conversation_name, limit=20, exclude_runs=None, include_images=False):
         """Get conversation history for model context, applying context policies."""
         messages = frappe.get_all(
             "Agent Message",
             filters={"conversation": conversation_name},
             fields=[
+                "name",
                 "role",
                 "kind",
                 "content",
@@ -482,15 +483,47 @@ class ConversationManager:
         if exclude_runs:
             messages = [m for m in messages if m.get("agent_run") not in exclude_runs]
 
+        image_files = self._image_files_by_message(messages) if include_images else {}
+
         result = []
         for msg in messages:
             ctx = self._message_to_context(msg)
             if ctx is not None:
+                if isinstance(ctx, dict) and image_files.get(msg.get("name")):
+                    # Marker consumed (and removed) by the provider layer.
+                    ctx["_image_files"] = image_files[msg["name"]]
                 if isinstance(ctx, list):
                     result.extend(ctx)
                 else:
                     result.append(ctx)
         return supersede_duplicate_tool_results(result)
+
+    _HISTORY_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp")
+
+    def _image_files_by_message(self, messages):
+        """Map user message name -> image File refs attached to it (for follow-up turns)."""
+        names = [m["name"] for m in messages if m.get("role") == "user" and m.get("name")]
+        if not names:
+            return {}
+        rows = frappe.get_all(
+            "File",
+            filters={"attached_to_doctype": "Agent Message", "attached_to_name": ["in", names]},
+            fields=["name", "file_url", "file_name", "attached_to_name"],
+            order_by="creation asc",
+        )
+        out = {}
+        for row in rows:
+            if not (row.get("file_name") or row.get("file_url") or "").lower().endswith(self._HISTORY_IMAGE_EXTS):
+                continue
+            out.setdefault(row["attached_to_name"], []).append(
+                {
+                    "file_id": row["name"],
+                    "file_url": row.get("file_url"),
+                    "filename": row.get("file_name"),
+                    "is_image": 1,
+                }
+            )
+        return out
 
     def _resolve_tool_call_details(self, tool_call_id: str, tool_call_link: str):
         """Return (call_id, tool_name, tool_args) for a tool call, preferring the

@@ -724,7 +724,85 @@ def _format_conversation_history(conversation_history: list) -> list:
         return []
 
     formatted = [dict(msg) for msg in conversation_history]
-    return formatted
+    return _rehydrate_history_images(formatted)
+
+
+# Prior-turn images re-sent to the model: newest first, capped so a long chat does not
+# balloon the request (each image is base64-embedded).
+HISTORY_IMAGE_MAX_COUNT = 3
+
+
+def _rehydrate_history_images(messages: list) -> list:
+    """Turn the ``_image_files`` marker on prior user messages into image parts.
+
+    Without this a follow-up turn ("what colour was the dog?") reaches the model with only the
+    text of the earlier message, and the model says it cannot see the image.
+    """
+    budget = HISTORY_IMAGE_MAX_COUNT
+    for msg in reversed(messages):
+        files = msg.pop("_image_files", None)
+        if not files or budget <= 0 or not isinstance(msg.get("content"), (str, list)):
+            continue
+        parts = []
+        for file_dict in files:
+            if budget <= 0:
+                break
+            try:
+                part = _file_dict_to_data_image_url(file_dict)
+            except ImageAttachmentError:
+                part = None
+            if part:
+                parts.append(part)
+                budget -= 1
+        if parts:
+            content = msg["content"]
+            base = [{"type": "text", "text": content}] if isinstance(content, str) else list(content)
+            msg["content"] = base + parts
+    return messages
+
+
+class ImageAttachmentError(ValueError):
+    """An image attachment could not be loaded for the model (message is user-facing)."""
+
+
+EXTERNAL_IMAGE_MAX_BYTES = 10 * 1024 * 1024
+_MAX_IMAGE_REDIRECTS = 3
+
+
+def _fetch_external_image_data_url(url: str) -> dict:
+    """Fetch a public http(s) image (SSRF-guarded, size-capped) as a base64 data URI part."""
+    from urllib.parse import urljoin
+
+    from huf.ai.http_handler import _http_request
+
+    current = url
+    for _hop in range(_MAX_IMAGE_REDIRECTS + 1):
+        try:
+            resp = _http_request("GET", current, timeout=20, stream=True, allow_redirects=False)
+        except ValueError as e:
+            raise ImageAttachmentError(f"URL not allowed ({e})") from e
+        except Exception as e:  # boundary: network errors from requests
+            raise ImageAttachmentError(f"download failed ({type(e).__name__})") from e
+        try:
+            location = resp.headers.get("Location")
+            if resp.status_code in (301, 302, 303, 307, 308) and location:
+                current = urljoin(current, location)
+                continue
+            if resp.status_code >= 400:
+                raise ImageAttachmentError(f"HTTP {resp.status_code}")
+            mime = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if not mime.startswith("image/"):
+                raise ImageAttachmentError(f"not an image (content type {mime or 'unknown'})")
+            buf = bytearray()
+            for chunk in resp.iter_content(65536):
+                buf.extend(chunk)
+                if len(buf) > EXTERNAL_IMAGE_MAX_BYTES:
+                    raise ImageAttachmentError("image larger than 10 MB")
+        finally:
+            resp.close()
+        encoded = base64.b64encode(bytes(buf)).decode("utf-8")
+        return {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{encoded}"}}
+    raise ImageAttachmentError("too many redirects")
 
 
 def _file_dict_to_data_image_url(file_dict: dict) -> dict | None:
@@ -739,6 +817,9 @@ def _file_dict_to_data_image_url(file_dict: dict) -> dict | None:
     file_url = file_dict.get("file_url")
     if not file_id and not file_url:
         return None
+
+    if not file_id and isinstance(file_url, str) and file_url.lower().startswith(("http://", "https://")):
+        return _fetch_external_image_data_url(file_url)
 
     try:
         from huf.ai.ocr_engine import _mime_type_and_extension, _resolve_file_doc
@@ -767,7 +848,12 @@ def _append_context_images_to_user_content(user_content, files: list):
     """Append base64-embedded image parts from context files to user message content."""
     image_parts = []
     for file_dict in files:
-        part = _file_dict_to_data_image_url(file_dict)
+        try:
+            part = _file_dict_to_data_image_url(file_dict)
+        except ImageAttachmentError as e:
+            # Tell the model the image is missing so it says so instead of guessing.
+            label = file_dict.get("filename") or file_dict.get("file_url") or "image"
+            part = {"type": "text", "text": f"[Attachment not available: {label} ({e})]"}
         if part:
             image_parts.append(part)
 
