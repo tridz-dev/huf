@@ -286,6 +286,10 @@ def _proposal(
 			"quality_findings": quality["findings"],
 			"repair_notice": "Quality checks found issues. Fix them and propose again once, or keep this proposal if they are acceptable.",
 		}
+		from huf.ai.deskai.tools import design_pack
+
+		if design_pack.enabled():
+			repair["repair_guide"] = design_pack.REPAIR_GUIDE
 	else:
 		review.pop("quality", None)
 		repair = {}
