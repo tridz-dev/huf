@@ -356,10 +356,13 @@ def settle_parked_tool_calls(run_id):
 		rows = frappe.get_all(
 			"Agent Tool Call",
 			filters={"agent_run": run_id, "status": "Started"},
-			fields=["name", "tool_result"],
+			fields=["name", "tool", "call_id", "tool_result"],
 		)
 	except Exception:
 		return 0
+	if not rows:
+		return 0
+	conversation = None
 	count = 0
 	for row in rows:
 		result = row.get("tool_result")
@@ -375,6 +378,15 @@ def settle_parked_tool_calls(run_id):
 		try:
 			frappe.db.set_value("Agent Tool Call", row.name, "status", "Completed", update_modified=True)
 			count += 1
+			if conversation is None:
+				conversation = frappe.db.get_value("Agent Run", run_id, "conversation") or ""
+			# Flip the open chat's "running" chip to done (the row alone is only read on reload).
+			from huf.ai.providers.litellm import _publish_stream_tool_outcome
+
+			ctx = {"agent_run_id": run_id, "conversation_id": conversation}
+			_publish_stream_tool_outcome(
+				ctx, {"id": row.get("call_id") or row.name}, row.get("tool"), result, None, checkpoint=False
+			)
 		except Exception:
 			frappe.logger("huf").warning(f"settle_parked_tool_calls failed for {row.name}")
 	return count
