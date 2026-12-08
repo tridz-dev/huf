@@ -16,7 +16,7 @@ PROVIDERS=Google; BRANCH=$(git rev-parse --abbrev-ref HEAD); RUN=$(date +%Y%m%d)
 while [ $# -gt 0 ]; do case "$1" in
   --providers) PROVIDERS=$2; shift 2;; --branch) BRANCH=$2; shift 2;; --run) RUN=$2; shift 2;; --reset) RESET=1; shift;; --bench) BENCH=$2; shift 2;;
   *) echo "unknown arg $1" >&2; exit 2;; esac; done
-REPO=$(git rev-parse --show-toplevel)
+REPO=$(cd "$(git rev-parse --git-common-dir)/.." && pwd)   # main checkout: rts names the remote repo after it
 BENCH=${BENCH:-r-$SLUG}
 WT=/home/ubuntu/rts/wt/$RUN/$(echo "$BRANCH" | tr / -)
 ENVF=$HOME/.config/secrets/huf-ai.env
