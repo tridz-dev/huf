@@ -550,8 +550,9 @@ class Agent(Document):
             or self.has_value_changed("agent_prompt")
             or self.has_value_changed("prompt_mode")
         )
-        # Toggling multi-step on must not start a planner run; plan only when the prompt changes.
-        if self.enable_multi_run and prompt_changed:
+        if self.enable_multi_run and (
+            prompt_changed or self.has_value_changed("enable_multi_run")
+        ):
             from huf.huf.doctype.agent.default_plan import enqueue_default_plan
 
             enqueue_default_plan(self.name)

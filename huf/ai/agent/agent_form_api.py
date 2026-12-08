@@ -341,11 +341,6 @@ def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None) -> 
         agent_doc.check_permission("write")
     except frappe.PermissionError:
         frappe.throw(_("You need edit access to this agent to run a draft test."), frappe.PermissionError)
-    if agent_doc.get("enable_multi_run"):
-        frappe.throw(
-            _("Draft tests are not available for agents with Multi-step runs enabled. Turn it off to test."),
-            frappe.ValidationError,
-        )
     overrides = _clean_overrides(draft_overrides)
     _validate_draft_overrides(overrides)
     _check_draft_rate_limit()

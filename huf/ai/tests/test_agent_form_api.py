@@ -339,14 +339,10 @@ class DraftHardening(unittest.TestCase):
         m._discard_draft_records = MagicMock(side_effect=RuntimeError("x"))
         self.assertFalse(m._safe_discard_draft_records("R", "C"))
 
-    def test_multi_run_agent_rejected_and_permission_message(self):
+    def test_permission_message(self):
         f = _fake_frappe()
         doc = MagicMock()
-        doc.get.return_value = 1
         f.get_doc.return_value = doc
-        with self.assertRaises(_ValErr):
-            _load(f).run_agent_draft_test("a", "hi")
-        doc.get.return_value = 0
         doc.check_permission.side_effect = _PermErr("")
         with self.assertRaises(_PermErr) as cm:
             _load(f).run_agent_draft_test("a", "hi")
