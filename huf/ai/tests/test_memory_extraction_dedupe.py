@@ -39,3 +39,15 @@ class TestExtractionDedupe(unittest.TestCase):
 		c = {"title": "Dog", "summary_text": "The user's dog is named Biscuit."}
 		saved = self._save([], [c, dict(c)])
 		self.assertEqual(saved.call_count, 1)
+
+
+class TestExtractionPrompt(unittest.TestCase):
+	def test_prompt_lists_what_is_already_remembered(self):
+		rows = [frappe._dict(title="Dog", summary_text="The user's dog is named Biscuit.")]
+		prompt = extraction._prompt("user: hi", False, rows)
+		self.assertIn("ALREADY REMEMBERED", prompt)
+		self.assertIn("Biscuit", prompt)
+		self.assertLess(prompt.index("ALREADY REMEMBERED"), prompt.index("TRANSCRIPT"))
+
+	def test_prompt_without_records_has_no_section(self):
+		self.assertNotIn("ALREADY REMEMBERED", extraction._prompt("user: hi", False, []))
