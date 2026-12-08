@@ -352,7 +352,9 @@ async def _safe_close(websocket: WebSocket, code: int, reason: str) -> None:
 	"""Close the browser leg, tolerating a browser that already went away."""
 	try:
 		await websocket.close(code=code, reason=reason)
-	except RuntimeError:
+	except (RuntimeError, WebSocketDisconnect):
+		# RuntimeError: already closed. WebSocketDisconnect: the browser left
+		# first (hang-up), which is the normal way a call ends.
 		pass
 
 
@@ -370,6 +372,11 @@ def _try_persist_agent_turn(raw_frame: str, cm, conversation, agent_name: str) -
 			record_voice_turn(cm, conversation, agent_name, role="agent", content=event.get("transcript", ""))
 		elif kind == USER_TRANSCRIPT_DONE_EVENT:
 			record_voice_turn(cm, conversation, agent_name, role="user", content=event.get("transcript", ""))
+		else:
+			return
+		# This process has no request lifecycle, so nothing commits for us:
+		# without this the turns are rolled back by frappe.destroy() at hang-up.
+		frappe.db.commit()
 	except Exception:
 		pass
 

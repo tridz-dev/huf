@@ -42,16 +42,19 @@ def test_binary_mic_audio_is_wrapped_into_append_event():
 )
 def test_completed_transcripts_are_persisted_with_their_role(event_type, transcript, role):
 	frame = json.dumps({"type": event_type, "transcript": transcript})
-	with patch.object(sidecar, "record_voice_turn") as record:
+	with patch.object(sidecar, "record_voice_turn") as record, patch.object(sidecar, "frappe") as fake_frappe:
 		sidecar._try_persist_agent_turn(frame, "cm", "conv", "agent-1")
 	record.assert_called_once_with("cm", "conv", "agent-1", role=role, content=transcript)
+	# The sidecar has no request lifecycle: the turn must be committed explicitly.
+	fake_frappe.db.commit.assert_called_once_with()
 
 
 def test_other_events_and_garbage_are_ignored():
-	with patch.object(sidecar, "record_voice_turn") as record:
+	with patch.object(sidecar, "record_voice_turn") as record, patch.object(sidecar, "frappe") as fake_frappe:
 		sidecar._try_persist_agent_turn('{"type":"response.output_audio.delta","delta":"AA=="}', "cm", "c", "a")
 		sidecar._try_persist_agent_turn("not json", "cm", "c", "a")
 	record.assert_not_called()
+	fake_frappe.db.commit.assert_not_called()
 
 
 def test_browser_pump_wraps_binary_and_relays_text():
