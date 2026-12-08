@@ -87,8 +87,6 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
   // ---------- load ----------
   useEffect(() => {
     if (!id || isNew) { setLoading(false); return; }
-    // The route just caught up with a rename this form saved: keep the live form (a failed section's edit is still pending).
-    if (aliasRef.current?.to === id && baselineRef.current) { aliasRef.current = null; return; }
     aliasRef.current = null;
     let cancelled = false;
     baselineRef.current = null;

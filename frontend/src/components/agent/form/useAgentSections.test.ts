@@ -104,7 +104,7 @@ describe('useAgentSections', () => {
     expect(targets.slice(1).every((t) => t === 'AG-2')).toBe(true);
   });
 
-  it('a save queued during the rename save goes to the new name and the failed edit survives the route change', async () => {
+  it('a save queued during the rename save goes to the new name, not the old one', async () => {
     const hook = renderHook(useRoutedHarness);
     await waitFor(() => expect(hook.result.current.sections.loading).toBe(false));
     const { result } = hook;
@@ -129,7 +129,6 @@ describe('useAgentSections', () => {
     await act(async () => { release(); await first; await new Promise((r) => setTimeout(r, 400)); });
     expect(result.current.id).toBe('AG-2');
     expect(targets.some((t) => t.endsWith('@AG-1') && t !== 'general@AG-1')).toBe(false);
-    expect(result.current.form.getValues('max_turns')).toBe(7); // not reset by a reload of the new route
   });
 
   it('FEF-A: loading an agent with 0 template versions triggers no save', async () => {
