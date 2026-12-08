@@ -36,6 +36,12 @@ def retarget(source: str) -> str:
 
 def main() -> None:
     os.environ["USE_LLM_SECRETS_DIR"] = f"/home/ubuntu/rts/secrets/{RUN}"
+    secrets_dir = Path(os.environ["USE_LLM_SECRETS_DIR"])
+    for env_file in secrets_dir.glob("*.env"):
+        for line in env_file.read_text().splitlines():
+            if line and not line.startswith("#") and "=" in line:
+                name, value = line.split("=", 1)
+                os.environ[name] = value.strip().strip("\"\'")
     DESTINATION.write_text(retarget(SOURCE.read_text()))
     DESTINATION.chmod(0o600)
     os.chdir(BENCH)
