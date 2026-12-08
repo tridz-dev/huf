@@ -486,22 +486,32 @@ class RedisBackend(KnowledgeBackend):
 			raise RuntimeError("Backend not initialized. Call initialize() first.")
 
 		try:
-			redis_delete_scoped(
-				self.redis_client, self.index_name, frappe.local.site, self.knowledge_source, _escape_tag
-			)
 			# A changed vector_dimension needs a new index: FT.CREATE is skipped when it exists.
+			# Decide before any delete: a refusal must leave this source's documents intact.
 			live_dim = self._index_dimension()
-			if live_dim is not None and live_dim != self.dimension:
+			recreate = live_dim is not None and live_dim != self.dimension
+			if recreate:
 				# The index is shared by every site using this name: only replace it when no
-				# document of any site/source remains, and never delete documents with it.
-				remaining = int(self.redis_client.ft(self.index_name).info().get("num_docs", 1) or 0)
-				if remaining:
+				# document of another site/source remains, and never delete documents with it.
+				total = int(self.redis_client.ft(self.index_name).info().get("num_docs", 1) or 0)
+				from redis.commands.search.query import Query
+
+				own_query = (
+					f"@site_name:{{{_escape_tag(frappe.local.site)}}} "
+					f"@knowledge_source:{{{_escape_tag(self.knowledge_source)}}}"
+				)
+				own = int(self.redis_client.ft(self.index_name).search(Query(own_query).paging(0, 0)).total or 0)
+				if total - own > 0:
 					frappe.throw(
 						_(
 							"The Redis index {0} stores {1}-dimension vectors and still holds documents of other "
 							"sources or sites, so it cannot change to {2}. Use a different index name for this source."
 						).format(self.index_name, live_dim, self.dimension)
 					)
+			redis_delete_scoped(
+				self.redis_client, self.index_name, frappe.local.site, self.knowledge_source, _escape_tag
+			)
+			if recreate:
 				self.index.delete(drop=False)
 				self.index = self._create_index()
 		except Exception as exc:

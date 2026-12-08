@@ -1113,8 +1113,13 @@ def _run_async_safely(coro):
     if current_loop and current_loop.is_running():
         site = frappe.local.site
         user = getattr(frappe.session, "user", None)
+        from huf.ai.agent.draft_context import _DRAFT_AGENT
+
+        draft = _DRAFT_AGENT.get()
 
         def _thread_worker():
+            # A fresh thread has its own frappe.local; only the draft value crosses over.
+            _DRAFT_AGENT.set(draft)
             frappe.init(site)
             frappe.connect()
             if user:
@@ -1124,11 +1129,8 @@ def _run_async_safely(coro):
             finally:
                 frappe.destroy()
 
-        # executor.submit does not copy the context: run inside a copy so ContextVars (the draft
-        # Agent doc of a Try run) stay visible to loaders in the worker thread.
-        ctx = contextvars.copy_context()
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-            return executor.submit(ctx.run, _thread_worker).result()
+            return executor.submit(_thread_worker).result()
     else:
         return asyncio.run(coro)
 

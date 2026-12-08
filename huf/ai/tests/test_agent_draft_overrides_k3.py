@@ -145,6 +145,30 @@ class TestDraftOverridesK3(IntegrationTestCase):
 			self.assertEqual(asyncio.run(outer()), "ok")
 		self.assertIs(seen["draft"], doc)
 
+	def test_thread_bridge_never_shares_the_parents_frappe_local(self):
+		"""The worker must not run in a copy of the parent's context: its session stays its own."""
+		import asyncio
+
+		_, doc = self._draft({"agent_knowledge": []})
+		parent_user = frappe.session.user
+		seen = {}
+
+		def fake_set_user(user):
+			frappe.local.session = frappe._dict(user="worker-" + str(user))
+			seen["worker_user"] = frappe.local.session.user
+
+		async def inner():
+			return "ok"
+
+		async def outer():
+			return integration._run_async_safely(inner())
+
+		with patch("frappe.init"), patch("frappe.connect"), patch("frappe.destroy"), \
+			patch("frappe.set_user", fake_set_user), draft_agent_context(doc):
+			self.assertEqual(asyncio.run(outer()), "ok")
+		self.assertTrue(seen["worker_user"].startswith("worker-"))
+		self.assertEqual(frappe.session.user, parent_user)
+
 	def test_run_resolves_draft_sources_and_mcp_end_to_end(self):
 		"""Only the model call is faked: what the run's loaders resolve must be the draft's rows."""
 		saved = frappe.get_doc("Agent", self.agent.name)
