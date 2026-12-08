@@ -146,6 +146,13 @@ class TestTtsModelProvider(IntegrationTestCase):
 		self.assertEqual(cfg["voice"], "nova")
 		self.assertEqual(cfg["source"], "agent_config")
 
+	def test_tool_voice_used_when_agent_has_no_voice(self):
+		agent = _agent(tts_model="oa-tts")
+		models = {"oa-tts": _Doc(model_name="tts-1", provider="OpenAI")}
+		with patch("frappe.get_doc", side_effect=_router(agent, models, PROVIDERS)):
+			cfg = media._resolve_tts_config(agent, tool_voice="Nova")
+		self.assertEqual(cfg["voice"], "nova")
+
 	def test_agent_voice_used_when_no_tool_voice(self):
 		agent = _agent(tts_model="oa-tts", tts_voice="echo")
 		models = {"oa-tts": _Doc(model_name="tts-1", provider="OpenAI")}

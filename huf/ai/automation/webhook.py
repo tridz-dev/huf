@@ -109,16 +109,20 @@ def handle_automation_webhook():
 			title=f"Automation webhook run failed: {trigger.automation}",
 			message=frappe.get_traceback(),
 		)
-		frappe.local.response["http_status_code"] = 500
-		return {"success": False, "error": _("Automation run failed.")}
+		return _run_failed_response()
 
 	# run_automation() swallows a failed run (it records last_error and returns None, or a dict with
 	# success False), so the caller must be told the run did not happen instead of getting a 200.
+	# Callers must be idempotent: a failure after tool side effects answers 500 and may be retried.
 	if not result or result.get("success") is False:
-		frappe.local.response["http_status_code"] = 500
-		return {"success": False, "error": _("Automation run failed.")}
+		return _run_failed_response()
 
 	return {"success": True, "result": result}
+
+
+def _run_failed_response() -> dict:
+	frappe.local.response["http_status_code"] = 500
+	return {"success": False, "error": _("Automation run failed.")}
 
 
 def _safe_headers(headers) -> dict:
