@@ -243,3 +243,49 @@ def test_build_agent_is_none_when_not_applicable():
 	manager = SimpleNamespace(agent_doc=SimpleNamespace(name="x"))
 	with patch.object(speed, "applies", return_value=False):
 		assert speed.build_agent(manager, "i", "p", "C-1") is None
+
+
+def test_studio_guidance_is_scoped_to_studio_authoring_tools():
+	studio = SimpleNamespace(name="deskai_propose_studio_app_draft")
+	assert speed._tool_scoped_instructions([studio]).strip() == speed.STUDIO_AUTHORING_GUIDANCE
+	assert speed._tool_scoped_instructions([SimpleNamespace(name="deskai_navigate")]) == ""
+	assert "phone" in speed.STUDIO_AUTHORING_GUIDANCE
+	assert "publish" in speed.STUDIO_AUTHORING_GUIDANCE
+	assert "unsupported workflows" in speed.STUDIO_AUTHORING_GUIDANCE
+	assert len(speed.STUDIO_AUTHORING_GUIDANCE.split()) < 100
+
+
+def test_build_agent_adds_studio_guidance_only_for_studio_turns():
+	from types import ModuleType
+
+	class FakeAgent:
+		def __init__(self, **kwargs):
+			self.__dict__.update(kwargs)
+
+	class FakeModelSettings:
+		def __init__(self, **kwargs):
+			self.__dict__.update(kwargs)
+
+	agents = ModuleType("agents")
+	agents.Agent = FakeAgent
+	agents.ModelSettings = FakeModelSettings
+	manager = SimpleNamespace(
+		agent_doc=SimpleNamespace(agent_name="DeskAI", temperature=0, top_p=1, max_turns=3),
+		tools=[SimpleNamespace(name="deskai_propose_studio_app_draft")],
+		provider=SimpleNamespace(get_model=lambda _: "model"),
+		effective_model="model",
+	)
+	with (
+		patch.dict("sys.modules", {"agents": agents}),
+		patch.object(speed, "applies", return_value=True),
+		patch.object(speed, "plan_turn", return_value=SimpleNamespace(tools=manager.tools, prompt_context="", plan="fallback")),
+		patch.object(speed, "_extra_instructions", return_value=""),
+	):
+		agent = speed.build_agent(manager, "Base instructions", "Create a Studio app", "C-1")
+	assert speed.STUDIO_AUTHORING_GUIDANCE in agent.instructions
+	assert agent.instructions.startswith("Base instructions")
+
+
+def test_studio_app_with_reports_keeps_authoring_tools():
+	assert speed.classify("Build a Studio app with reports", None, False) is speed.FALLBACK
+	assert speed.classify("Build a Studio application with reports", "Studio Page", True) is speed.FALLBACK
