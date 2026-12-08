@@ -34,6 +34,34 @@ class TestMandatoryContext(unittest.TestCase):
 		self.assertEqual(seen["agent"], "Agent A")
 		self.assertFalse(seen["ignore_permissions"])
 
+	def test_row_min_score_and_search_mode_reach_the_search(self):
+		seen = {}
+
+		def fake(**kw):
+			seen.update(kw)
+			return []
+
+		cfg = [{"knowledge_source": "S1", "max_chunks": 3, "min_score": 0.9, "search_mode": "Vector"}]
+		with (
+			patch.object(context_builder, "get_mandatory_knowledge", return_value=cfg),
+			patch.object(context_builder.frappe, "has_permission", return_value=True),
+			patch.object(context_builder, "knowledge_search", fake),
+		):
+			context_builder.build_knowledge_context("Agent A", "how long do refunds take?")
+		self.assertEqual(seen["min_score"], 0.9)
+		self.assertEqual(seen["mode"], "Vector")
+
+	def test_unset_row_min_score_is_not_forwarded(self):
+		seen = {}
+
+		def fake(**kw):
+			seen.update(kw)
+			return []
+
+		self._build(fake)
+		self.assertNotIn("min_score", seen)
+		self.assertNotIn("mode", seen)
+
 	def test_failing_source_is_still_skipped_with_a_note(self):
 		def boom(**kw):
 			raise RuntimeError("backend down")
