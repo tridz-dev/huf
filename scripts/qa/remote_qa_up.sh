@@ -16,18 +16,21 @@ mkdir -p "$OUT"
 
 # 1. bench + empty site. new-site WITHOUT --apps: huf is not part of the master apps, so
 #    `rts bench up --apps huf` / `fbench new-site --apps huf` fails until the app is linked in.
-"$FB" ls | grep -qw "$BENCH" || "$FB" new "$BENCH" --version 16
+[ -d "$BDIR/sites" ] || "$FB" new "$BENCH" --version 16
 [ -d "$BDIR/sites/$SITE" ] || "$FB" new-site "$BENCH" "$SITE"
 # 2. link this checkout as apps/huf (editable install, assets symlink, frontend build), then install it
 "$FB" link-app "$BENCH" "$REPO"
 cd "$BDIR"
-bench --site "$SITE" list-apps | grep -qw huf || bench --site "$SITE" install-app huf
+apps=$(bench --site "$SITE" list-apps) || true
+case " $(echo $apps | tr "\n" " ") " in *" huf "*|*"huf "*) ;; *) bench --site "$SITE" install-app huf;; esac
 bench --site "$SITE" set-config allow_tests true
 bench --site "$SITE" migrate
 # 3. gunicorn that serves /assets and /files (see static_wsgi.py), then start
 cp "$HERE/static_wsgi.py" "$BDIR/sites/static_wsgi.py"
 sed -i 's#frappe\.app:application#static_wsgi:application#' "$BDIR/Procfile"
-"$FB" status "$BENCH" | grep -q ' up ' || "$FB" start "$BENCH"
+st=$("$FB" status "$BENCH"); case "$st" in *" up "*) "$FB" stop "$BENCH";; esac   # restart so the Procfile change applies
+"$FB" start "$BENCH"
+sleep 20
 PORT=$("$FB" ports | awk -v b="$BENCH" '$1==b{print $2}')
 # 4. keys, agents, API token, known admin password
 mkdir -p "$HOME/rts/secrets/$RUN"; chmod 700 "$HOME/rts/secrets/$RUN"
