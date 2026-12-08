@@ -32,9 +32,11 @@ const abilities = {
 let server: Record<string, unknown>;
 let rev: string;
 
+const onRenamed = vi.fn();
+
 function useHarness() {
   const form = useForm<AgentFormValues>({ defaultValues: mapAgentDocToFormValues({}) });
-  const sections = useAgentSections({ id: 'AG-1', isNew: false, form, abilities, canSave: true, onRenamed: vi.fn(), onTabWithError: vi.fn() });
+  const sections = useAgentSections({ id: 'AG-1', isNew: false, form, abilities, canSave: true, onRenamed, onTabWithError: vi.fn() });
   return { form, sections };
 }
 
@@ -53,6 +55,22 @@ beforeEach(() => {
 });
 
 describe('useAgentSections', () => {
+  it('rename then a later section failing navigates only after all sections were attempted', async () => {
+    const { result } = await mount();
+    const order: string[] = [];
+    api.updateAgentSection.mockImplementation(async (_t: string, section: string) => {
+      order.push(section);
+      if (order.length === 1) return { name: 'AG-2', modified: 'r2' };
+      throw new Error('boom');
+    });
+    onRenamed.mockImplementation(() => order.push('navigate'));
+    act(() => { result.current.form.setValue('agent_name', 'Renamed'); result.current.form.setValue('instructions', 'new'); result.current.form.setValue('max_turns', 7 as never); });
+    await act(async () => { await result.current.sections.saveNow(); });
+    expect(onRenamed).toHaveBeenCalledTimes(1);
+    expect(order[order.length - 1]).toBe('navigate');
+    expect(order.filter((x) => x !== 'navigate').length).toBeGreaterThanOrEqual(1);
+  });
+
   it('FEF-A: loading an agent with 0 template versions triggers no save', async () => {
     const { result } = await mount();
     await act(async () => { await new Promise((r) => setTimeout(r, 1900)); }); // past the 1500ms autosave debounce

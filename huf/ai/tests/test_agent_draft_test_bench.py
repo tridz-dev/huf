@@ -116,6 +116,28 @@ class TestAgentDraftTestBench(IntegrationTestCase):
 		agent_form_api.purge_draft_test_records()
 		self.assertFalse(frappe.db.exists("Agent Conversation", conv.name))
 
+	def test_multi_run_draft_test_creates_no_orchestration(self):
+		frappe.db.set_value("Agent", self.agent.name, "enable_multi_run", 1)
+		frappe.db.commit()
+		before = frappe.db.count("Agent Orchestration")
+		with patch("huf.ai.orchestration.orchestrator.create_orchestration") as create:
+			out = agent_form_api.run_agent_draft_test(self.agent.name, "do a big thing", {})
+		create.assert_not_called()
+		self.assertEqual(frappe.db.count("Agent Orchestration"), before)
+		self.assertFalse(out["success"])
+		self.assertEqual(out["error_code"], "multi_run_started")
+		self.assertEqual(_draft_counts(), self.before)
+
+	def test_approval_pending_tool_call_is_not_failed(self):
+		from huf.ai.run_budget import tool_result_error, tool_result_pending_approval
+
+		parked = {"approval_required": True, "message": "needs approval"}
+		self.assertIsNone(tool_result_error(parked))
+		self.assertTrue(tool_result_pending_approval(parked))
+		self.assertFalse(tool_result_pending_approval({"success": True}))
+
+
+
 
 class TestProviderDraftSampling(IntegrationTestCase):
 	def test_load_agent_doc_applies_draft_overrides(self):

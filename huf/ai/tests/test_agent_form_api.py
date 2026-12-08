@@ -238,10 +238,19 @@ class DraftTestSecurity(unittest.TestCase):
     def test_rate_limit_per_user(self):
         f = _fake_frappe()
         f.cache.incrby.return_value = 11
+        f.cache.ttl.return_value = 30
         with self.assertRaises(_ValErr):
             _load(f)._check_draft_rate_limit()
         f.cache.incrby.return_value = 10
         _load(f)._check_draft_rate_limit()
+        f.cache.get.assert_not_called()
+
+    def test_rate_limit_sets_ttl_on_first_hit(self):
+        f = _fake_frappe()
+        f.cache.incrby.return_value = 1
+        _load(f)._check_draft_rate_limit()
+        f.cache.expire.assert_called_once()
+        self.assertEqual(f.cache.expire.call_args.args[1], 60)
 
     def test_discard_removes_run_calls_messages_conversation(self):
         f = _fake_frappe()
@@ -324,6 +333,7 @@ class DraftHardening(unittest.TestCase):
         with patch.object(m.time, "sleep"):
             self.assertTrue(m._safe_discard_draft_records("R", "C"))
         self.assertEqual(len(calls), 3)
+        self.assertEqual(f.db.rollback.call_count, 2)
 
     def test_safe_discard_never_raises(self):
         class Dead(Exception):

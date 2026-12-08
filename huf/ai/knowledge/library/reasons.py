@@ -11,6 +11,23 @@ DIMENSION_MISMATCH = "The embedding size does not match this source. Change the 
 # Our own check states both sizes; keep them in the sentence.
 _SIZES = re.compile(r"embedding size \((\d+)\) does not match this source \((\d+)\)")
 
+# pgvector: "expected 768 dimensions, not 3072" (table size first, embedding size second).
+_PG_DIMS = re.compile(r"expected (\d+) dimensions?, not (\d+)")
+
+
+def _dimension_reason(text: str) -> str | None:
+	if m := _SIZES.search(text):
+		table, embedding = m.group(2), m.group(1)
+	elif m := _PG_DIMS.search(text):
+		table, embedding = m.group(1), m.group(2)
+	else:
+		return None
+	return (
+		f"The embedding size ({embedding}) does not match this source ({table}). "
+		"Change the dimension in Settings and rebuild."
+	)
+
+
 _PATTERNS: list[tuple[str, str]] = [
 	# A bare model name with no provider is sent to Vertex, which wants Google sign-in, not the key.
 	(r"default credentials|application default", NO_PROVIDER),
@@ -71,7 +88,7 @@ def search_reason(exc: BaseException | str) -> str:
 	"""Plain reason a search failed. The one mapper for search, the agent tool and the library card."""
 	text = exc if isinstance(exc, str) else f"{type(exc).__name__} {exc}"
 	low = text.lower()
-	if _SIZES.search(low):  # our own size check states both sizes
+	if _dimension_reason(low):  # a size check states both sizes
 		return friendly_reason(low)
 	if looks_like_postgres(low) and (db := database_reason(text)):
 		return db
@@ -88,12 +105,8 @@ def friendly_reason(raw: str | None, *, source: bool = False) -> str:
 	if raw in SEARCH_REASONS:
 		return raw
 	text = (raw or "").lower()
-	sizes = _SIZES.search(text)
-	if sizes:
-		return (
-			f"The embedding size ({sizes.group(1)}) does not match this source ({sizes.group(2)}). "
-			"Change the dimension in Settings and rebuild."
-		)
+	if dims := _dimension_reason(text):
+		return dims
 	for pattern, reason in _PATTERNS:
 		if re.search(pattern, text):
 			return reason

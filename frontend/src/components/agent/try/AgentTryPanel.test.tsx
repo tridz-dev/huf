@@ -2,7 +2,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { AgentTryPanel, toolCallFailed } from './AgentTryPanel';
+import { AgentTryPanel, toolCallFailed, toolCallPending } from './AgentTryPanel';
 
 const { run } = vi.hoisted(() => ({ run: vi.fn() }));
 vi.mock('@/services/agentForm/agentFormApi', () => ({
@@ -58,9 +58,14 @@ describe('AgentTryPanel', () => {
   it.each([
     [{ success: false, error: 'nope' }],
     ['{"isError":true}'],
-    [{ approval_required: true }],
   ])('flags a Completed tool call whose result is a failure', (tool_result) => {
     expect(toolCallFailed({ status: 'Completed', error_message: null, tool_result })).toBe(true);
+  });
+  it('treats an approval-parked call as pending, not failed', () => {
+    const c = { status: 'Started', tool_result: { approval_required: true } };
+    expect(toolCallFailed(c)).toBe(false);
+    expect(toolCallPending(c)).toBe(true);
+    expect(toolCallPending({ status: 'Completed', tool_result: { success: true } })).toBe(false);
   });
   it('does not flag a successful tool call', () => {
     expect(toolCallFailed({ status: 'Completed', tool_result: { success: true } })).toBe(false);

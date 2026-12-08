@@ -80,6 +80,7 @@ class TestRedisBackend(unittest.TestCase):
 		self.mock_redis_module = MagicMock()
 		self.mock_redis_client = MagicMock()
 		self.mock_redis_module.Redis.return_value = self.mock_redis_client
+		self.mock_redis_client.ft.return_value.search.return_value = MagicMock(total=10**6)
 		self.mock_index = MagicMock()
 		self.mock_index_cls = MagicMock(return_value=self.mock_index)
 
@@ -447,14 +448,36 @@ if __name__ == "__main__":
 class TestRedisDimensionAndDrops(TestRedisBackend):
 	"""C6: dimension change recreates the index; dropped chunks raise."""
 
+	def _search_total(self, total):
+		self.backend.redis_client.ft.return_value.search.return_value = MagicMock(total=total)
+
 	def test_add_chunks_raises_when_redis_drops_documents(self):
 		self._initialize()
-		info = {"hash_indexing_failures": 0, "num_docs": 0}
-		after = {"hash_indexing_failures": 3, "num_docs": 0}
-		self.backend.redis_client.ft.return_value.info.side_effect = [info, after]
+		self._search_total(0)
 		chunk = {"text": "t", "input_id": "i", "input_type": "Text", "chunk_index": 0}
 		with self.assertRaises(frappe.ValidationError):
 			self.backend.add_chunks([chunk])
+
+	def test_add_chunks_ignores_concurrent_loads(self):
+		"""Other inputs changing the index size must not look like dropped chunks."""
+		self._initialize()
+		self._search_total(2)
+		chunks = [
+			{"text": "a", "input_id": "i", "input_type": "Text", "chunk_index": 0},
+			{"text": "b", "input_id": "i", "input_type": "Text", "chunk_index": 1},
+		]
+		self.backend.redis_client.ft.return_value.info.return_value = {
+			"hash_indexing_failures": 0,
+			"num_docs": 1,
+		}
+		self.assertEqual(self.backend.add_chunks(chunks), 2)
+
+	def test_check_indexed_queries_by_chunk_id(self):
+		self._initialize()
+		self._search_total(1)
+		self.backend._check_indexed(["abc-123"])
+		query = self.backend.redis_client.ft.return_value.search.call_args[0][0]
+		self.assertIn("@chunk_id:{abc\\-123}", query.query_string())
 
 	def test_clear_recreates_index_when_dimension_changed(self):
 		self._initialize({"vector_dimension": 3072})

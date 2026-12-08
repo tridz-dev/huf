@@ -268,35 +268,40 @@ class RedisBackend(KnowledgeBackend):
 			records.append(self._chunk_to_record(chunk, chunk_id, embedding))
 
 		if records:
-			before = self._index_counters()
 			self.index.load(records)
-			self._check_indexed(before, len(records))
+			self._check_indexed([r["chunk_id"] for r in records])
 
 		return len(chunks)
 
-	def _index_counters(self) -> tuple[int, int]:
-		"""(hash_indexing_failures, num_docs) from FT.INFO; (0, 0) if unavailable."""
-		try:
-			info = self.redis_client.ft(self.index_name).info()
-			failures, docs = info.get("hash_indexing_failures", 0), info.get("num_docs", 0)
-			if not (isinstance(failures, (int, str, bytes)) and isinstance(docs, (int, str, bytes))):
-				return 0, 0
-			return int(failures or 0), int(docs or 0)
-		except Exception as exc:
-			frappe.logger().warning(f"Redis FT.INFO failed: {exc!s}")
-			return 0, 0
+	def _count_indexed(self, chunk_ids: list[str]) -> int | None:
+		"""How many of these chunk ids the index can find; None if Redis cannot be asked."""
+		from redis.commands.search.query import Query
 
-	def _check_indexed(self, before: tuple[int, int], expected: int) -> None:
-		"""Redis silently skips hashes whose vector does not fit the index dim; surface that."""
-		failures, num_docs = self._index_counters()
-		if (failures, num_docs) == (0, 0) and before == (0, 0):
-			return
-		if failures > before[0] or num_docs < before[1] + expected:
+		found = 0
+		try:
+			for i in range(0, len(chunk_ids), 100):
+				batch = "|".join(_escape_tag(c) for c in chunk_ids[i : i + 100])
+				res = self.redis_client.ft(self.index_name).search(
+					Query(f"@chunk_id:{{{batch}}}").paging(0, 0)
+				)
+				found += int(res.total)
+		except Exception as exc:
+			frappe.logger().warning(f"Redis FT.SEARCH failed: {exc!s}")
+			return None
+		return found
+
+	def _check_indexed(self, chunk_ids: list[str]) -> None:
+		"""Redis silently skips hashes whose vector does not fit the index dim; surface that.
+
+		Verified per chunk id, so concurrent loads into the same index cannot cause a false error.
+		"""
+		found = self._count_indexed(chunk_ids)
+		if found is not None and found < len(chunk_ids):
 			frappe.throw(
 				_(
-					"Redis dropped chunks while indexing (hash_indexing_failures={0}, num_docs={1}). "
+					"Redis dropped chunks while indexing ({0} of {1} were indexed). "
 					"The index vector dimension likely differs from the embedding size; rebuild the source."
-				).format(failures, num_docs)
+				).format(found, len(chunk_ids))
 			)
 
 	def _index_dimension(self) -> int | None:

@@ -170,11 +170,12 @@ DRAFT_TEST_LIMIT_PER_MIN = 10
 
 
 def _check_draft_rate_limit():
-    """Per-user cap (the decorator below is IP based): 10 draft tests per minute."""
+    """Per-user cap: 10 draft tests per minute. Atomic: one INCR, TTL set on first hit."""
     key = frappe.cache.make_key(f"huf_draft_test_rl:{frappe.session.user}")
-    if not frappe.cache.get(key):
-        frappe.cache.setex(key, 60, 0)
-    if frappe.cache.incrby(key, 1) > DRAFT_TEST_LIMIT_PER_MIN:
+    count = frappe.cache.incrby(key, 1)
+    if count == 1 or frappe.cache.ttl(key) in (-1, None):
+        frappe.cache.expire(key, 60)
+    if count > DRAFT_TEST_LIMIT_PER_MIN:
         frappe.throw(_("Too many draft tests. Please wait a minute."), frappe.ValidationError)
 
 
@@ -262,6 +263,11 @@ def _safe_discard_draft_records(run_name=None, conversation_name=None):
             _discard_draft_records(run_name, conversation_name)
             return True
         except deadlock:
+            # MariaDB aborted the whole transaction; start a clean one before retrying.
+            try:
+                frappe.db.rollback()
+            except Exception:
+                pass
             if attempt + 1 < DISCARD_RETRIES:
                 time.sleep(0.1 * (attempt + 1))
                 continue
@@ -417,10 +423,10 @@ def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None) -> 
         _safe_discard_draft_records(run_doc.name if run_doc else None, conversation.name)
     error, error_code = friendly_run_error(run.get("error_message"))
     response_text = run.get("response") or result.get("response")
-    if not error and draft_doc.enable_multi_run and str(response_text or "").startswith("Orchestration started"):
+    if not error and result.get("multi_run_skipped"):
         error = _(
-            "This agent runs as a multi-step orchestration. A draft test only starts it in the background and "
-            "cannot show its result here. Test it from Chat instead."
+            "This agent runs as a multi-step orchestration. A draft test does not start it, so nothing ran. "
+            "Test it from Chat instead."
         )
         error_code = "multi_run_started"
     return {

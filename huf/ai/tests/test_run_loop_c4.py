@@ -42,4 +42,5 @@ class TestC4(unittest.TestCase):
 		self.assertIsNone(m.tool_result_error("text"))
 		self.assertEqual(m.tool_result_error({"success": False, "error": "boom"}), "boom")
 		self.assertTrue(m.tool_result_error({"isError": True}))
-		self.assertTrue(m.tool_result_error({"approval_required": True}))
+		self.assertIsNone(m.tool_result_error({"approval_required": True}))
+		self.assertTrue(m.tool_result_pending_approval({"status": "approval_required"}))
