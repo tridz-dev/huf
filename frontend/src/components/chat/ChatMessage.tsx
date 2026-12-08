@@ -1,5 +1,6 @@
 import { Fragment } from 'react';
 import { KNOWLEDGE_SEARCH_TOOL, toolTitle } from './stream/streamTools';
+import { renderDecisionResult } from './decision/DecisionToolCard';
 import { useNavigate } from 'react-router-dom';
 import { BrainIcon, ChevronDownIcon } from 'lucide-react';
 import { toast } from 'sonner';
@@ -191,7 +192,7 @@ export function ChatMessage({
     // for every tool of a live run, whether or not the collapsed tool rows are expanded.
     const cardOptions = { confirmationOverrides, resolutions: confirmationResolutions, onUpdated: onConfirmationUpdated, onDecided: onConfirmationDecided };
     const toolCards = message.kind === 'Tool Result' ? [] : (message.tools ?? [])
-        .map((tool, i) => { const card = renderFlowBuilderResult(tool.result, cardOptions); return card ? <div key={`card-${tool.tool_call_id || i}`} className="flex w-full flex-col">{card}</div> : null; })
+        .map((tool, i) => { const card = renderFlowBuilderResult(tool.result, cardOptions) ?? renderDecisionResult(tool.result); return card ? <div key={`card-${tool.tool_call_id || i}`} className="flex w-full flex-col">{card}</div> : null; })
         .filter(Boolean);
 
     // N06: a persisted `confirmation_request` Tool Result renders as an inline
@@ -204,7 +205,7 @@ export function ChatMessage({
         const visible = candidates.filter((raw) => !isConfirmationResult(raw));
         if (candidates.length && !visible.length) return null;
         const cards = visible
-            .map((raw) => renderToolResultCard(raw, cardOptions))
+            .map((raw) => renderToolResultCard(raw, cardOptions) ?? renderDecisionResult(raw))
             .filter(Boolean);
         if (cards.length) return <div className="flex w-full flex-col gap-2">{cards.map((card, i) => <Fragment key={i}>{card}</Fragment>)}</div>;
     }

@@ -29,6 +29,7 @@ import { DeleteGatewayDialog } from './channel/DeleteGatewayDialog';
 import { ConnectionStatus } from './channel/ConnectionStatus';
 import { SlackPolicySection, slackSaveFields } from './channel/SlackPolicySection';
 import { DirectPolicySection } from './channel/DirectPolicySection';
+import { PreFilterSection } from './channel/PreFilterSection';
 import { RoomPolicySection } from './channel/RoomPolicySection';
 import { RoutingTargetSection } from './channel/RoutingTargetSection';
 import { TestMessageSection } from './channel/TestMessageSection';
@@ -167,6 +168,9 @@ export function ChannelTab({ settingId, isNew }: ChannelTabProps) {
         default_target_type: gateway.default_target_type,
         default_agent: gateway.default_agent || '',
         default_flow: gateway.default_flow || '',
+        pre_filter_policy: gateway.pre_filter_policy || '',
+        pre_filter_mode: gateway.pre_filter_mode || 'Off',
+        pre_filter_no_agent_reply: gateway.pre_filter_no_agent_reply || '',
         ...slackSaveFields(gateway),
         ...(gateway.provider === 'WhatsApp'
           ? Object.fromEntries(WHATSAPP_GATEWAY_FIELDS.map((field) => [field, gateway[field] ?? null]))
@@ -308,6 +312,8 @@ export function ChannelTab({ settingId, isNew }: ChannelTabProps) {
       <ConnectionStatus gateway={gateway} />
 
       <RoutingTargetSection gateway={gateway} agents={agents} flows={flows} onChange={handleFieldChange} />
+
+      <PreFilterSection gateway={gateway} onChange={handleFieldChange} />
 
       <DirectPolicySection gateway={gateway} onChange={handleFieldChange} />
 
