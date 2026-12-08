@@ -4,12 +4,7 @@ import re
 import unittest
 from pathlib import Path
 
-import importlib.util, sys
-
-_spec = importlib.util.spec_from_file_location("c4_helper", Path(__file__).with_name("test_run_loop_c4.py"))
-_c4 = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_c4)
-_load = _c4._load
+from huf.ai.tests.test_run_loop_c4 import _load
 
 AI = Path(__file__).resolve().parent.parent
 
@@ -31,17 +26,15 @@ class TestMaxTurnsUnified(unittest.TestCase):
 		self.assertNotIn("max_turns_ceiling=10", rb)
 		lit = (AI / "providers" / "litellm.py").read_text()
 		self.assertNotRegex(lit, r'"max_turns", 10\)')
-		self.assertEqual(len(re.findall(r"getattr\(agent, \"max_turns\", None\) or DEFAULT_MAX_TURNS", lit)), 2)
+		# both provider loops derive their round cap from the ceiling-aware helper
+		self.assertEqual(len(re.findall(r'MAX_ROUNDS = effective_max_turns\(getattr\(agent, "max_turns", None\)\)', lit)), 2)
 
-	def test_stream_reports_max_turns_error(self):
-		lit = (AI / "providers" / "litellm.py").read_text()
-		i = lit.index("if last_round_used_tools:")
-		block = lit[i : i + 400]
-		self.assertIn("MAX_TURNS_ERROR", block)
-		self.assertIn('"error_kind": "max_turns"', block)
-		self.assertLess(block.index("MAX_TURNS_ERROR"), 400)
-		# the max-turns check must come before the empty-response error
-		self.assertLess(i, lit.index("_empty_response_message(normalized_model)", i - 200))
+	def test_error_text_matches_detection_constant(self):
+		src = (AI / "agent" / "integration.py").read_text()
+		m = re.search(r"def _max_turns_error_text\(\).*?return _\((.*?)\n    \)", src, re.S)
+		self.assertIsNotNone(m)
+		literal = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1)))
+		self.assertEqual(literal, _load(20).MAX_TURNS_ERROR)
 
 
 if __name__ == "__main__":

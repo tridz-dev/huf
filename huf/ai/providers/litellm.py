@@ -40,7 +40,7 @@ from huf.ai.providers.unavailable import (  # noqa: F401
     _raise_provider_unavailable,
     _sanitize_provider_error_message,
 )
-from huf.ai.run_budget import DEFAULT_MAX_TURNS, MAX_ROUNDS_MESSAGE, MAX_TURNS_ERROR, RunBudgetExceeded, get_current_budget
+from huf.ai.run_budget import MAX_ROUNDS_MESSAGE, MAX_TURNS_ERROR, RunBudgetExceeded, effective_max_turns, get_current_budget
 from huf.huf.doctype.ai_model.ai_model import reject_decision_only_model
 from huf.ai.providers.round_span import record_round_span as _record_round_span
 from huf.ai.providers.tool_context_cap import cap_for_tool
@@ -1555,7 +1555,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
         total_cost = 0.0
         all_new_items = []
 
-        MAX_ROUNDS = getattr(agent, "max_turns", None) or DEFAULT_MAX_TURNS
+        MAX_ROUNDS = effective_max_turns(getattr(agent, "max_turns", None))
 
         # Tool-call loop guard for non-streaming path (same rationale as run_stream).
         last_tool_signature = None
@@ -2592,7 +2592,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
         # Stream response
         full_response = ""
         had_tool_calls = False
-        MAX_ROUNDS = getattr(agent, "max_turns", None) or DEFAULT_MAX_TURNS
+        MAX_ROUNDS = effective_max_turns(getattr(agent, "max_turns", None))
 
         # Tool-call loop guard: some local models (e.g. gemma4 via Ollama)
         # call the same tool repeatedly with new IDs and never produce a final
@@ -3107,7 +3107,15 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
         if last_round_used_tools:
             # The loop ran out of turns without a final answer: same text and
             # kind the non-streaming path reports, never "empty response".
-            yield {"type": "error", "error": MAX_TURNS_ERROR, "error_kind": "max_turns", "public": True}
+            # Carry the spend of every tool round: the consumer records it on the failed run.
+            yield {
+                "type": "error",
+                "error": MAX_TURNS_ERROR,
+                "error_kind": "max_turns",
+                "public": True,
+                "usage": stream_total_usage,
+                "cost": stream_total_cost,
+            }
             return
 
         # Never report an empty response as a successful completion.

@@ -8,7 +8,7 @@ export type ToolCallEvent = {
     message_id: string;
     tool_call_id: string;
     tool_name: string;
-    tool_status: 'Queued' | 'Started' | 'Completed' | 'Failed';
+    tool_status: 'Queued' | 'Started' | 'Awaiting Approval' | 'Completed' | 'Failed';
     tool_args?: Record<string, unknown>;
     tool_result?: Record<string, unknown>;
     error?: string | null;
