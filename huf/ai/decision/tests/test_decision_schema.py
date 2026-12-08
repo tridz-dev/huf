@@ -72,3 +72,20 @@ class TestDecisionSchema(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestGapClosureSchema(unittest.TestCase):
+    def load(self, slug):
+        return json.loads((ROOT / slug / f"{slug}.json").read_text())
+
+    def test_decision_call_eval_origin_and_link(self):
+        fields = {f["fieldname"]: f for f in self.load("decision_call")["fields"]}
+        self.assertIn("Eval", fields["origin_type"]["options"].split("\n"))
+        self.assertEqual(fields["eval_run"]["fieldtype"], "Link")
+        self.assertEqual(fields["eval_run"]["options"], "Decision Eval Run")
+
+    def test_hooks_import_declares_catalog(self):
+        hooks = (Path(__file__).parents[3] / "hooks.py").read_text()
+        self.assertIn("from huf.hooks_decision import *", hooks)
+        decision_hooks = (Path(__file__).parents[3] / "hooks_decision.py").read_text()
+        self.assertIn("huf_decision_catalog =", decision_hooks)

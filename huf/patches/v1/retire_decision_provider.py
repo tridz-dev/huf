@@ -16,14 +16,22 @@ Order of work, all before anything is deleted:
 3. Copy a stored API key to the mapped AI Provider when that one has none.
 4. Write the full row (never the secret) to the Error Log.
 5. Delete the DocType only if no reference is left unmapped. Otherwise the
-   DocType is kept so no link is left dangling and nothing is lost; a later
-   run of the patch finishes the job once the references are fixed.
+   patch raises, so it is not recorded as done: the DocType is kept (no link is
+   left dangling, nothing is lost) and the next ``bench migrate`` retries once
+   the references are fixed.
+
+The Error Log row never carries secrets: ``configuration_json`` is masked key
+by key (secret-like keys and URL credentials) and ``api_base_url`` has its
+userinfo and query string removed. Leftover ``__Auth`` rows for the retired
+DocType hold only the encrypted ``api_key`` copied in step 3; they are deleted
+together with the DocType, never earlier.
 
 Idempotent: safe to run twice.
 """
 
 import json
 import re
+from urllib.parse import urlsplit, urlunsplit
 
 import frappe
 from frappe.utils.password import get_decrypted_password, set_encrypted_password
@@ -114,10 +122,52 @@ def _copy_keys(rows: list[dict], mapping: dict[str, str]) -> None:
 			set_encrypted_password("AI Provider", target, secret, "api_key")
 
 
+_SECRET_KEY = re.compile(r"key|secret|token|password|passwd|credential|auth|bearer|signature", re.I)
+
+
+def _mask_value(value):
+	if isinstance(value, dict):
+		return {k: ("***" if _SECRET_KEY.search(str(k)) else _mask_value(v)) for k, v in value.items()}
+	if isinstance(value, list):
+		return [_mask_value(v) for v in value]
+	return value
+
+
+def _mask_config(raw):
+	"""``configuration_json`` with every secret-like key masked; unparseable text is withheld."""
+	if not raw:
+		return raw
+	try:
+		return json.dumps(_mask_value(json.loads(raw)))
+	except (TypeError, ValueError):
+		return "[unparseable configuration withheld]"
+
+
+def _mask_url(url):
+	"""``api_base_url`` without userinfo or query string (either can carry credentials)."""
+	if not url:
+		return url
+	try:
+		parts = urlsplit(url)
+		host = parts.hostname or ""
+		if parts.port:
+			host = f"{host}:{parts.port}"
+		return urlunsplit((parts.scheme, host, parts.path, "", ""))
+	except ValueError:
+		return "[unparseable url withheld]"
+
+
+def _masked_rows(rows: list[dict]) -> list[dict]:
+	return [
+		{**row, "configuration_json": _mask_config(row.get("configuration_json")), "api_base_url": _mask_url(row.get("api_base_url"))}
+		for row in rows
+	]
+
+
 def _log_rows(rows: list[dict], mapping: dict[str, str], unresolved: list[str]) -> None:
 	if not rows and not unresolved:
 		return
-	payload = {"rows": rows, "mapped_to_ai_provider": mapping, "unresolved_references": unresolved}
+	payload = {"rows": _masked_rows(rows), "mapped_to_ai_provider": mapping, "unresolved_references": unresolved}
 	frappe.log_error(
 		title="Retire Decision Provider DocType",
 		message=json.dumps(payload, default=str, indent=1),
@@ -152,11 +202,15 @@ def execute():
 	_log_rows(rows, mapping, unresolved)
 
 	if unresolved:
-		frappe.logger().warning(
+		# Raising keeps this patch out of the "done" list so a later migrate retries it.
+		frappe.db.commit()  # keep the repointing and the (masked) Error Log row already written
+		raise frappe.ValidationError(
 			"retire_decision_provider: kept the Decision Provider DocType because these "
-			f"references have no AI Provider match: {', '.join(unresolved)}"
+			f"references have no AI Provider match: {', '.join(sorted(set(map(str, unresolved))))}. "
+			"Create or rename the matching AI Provider, then run bench migrate again."
 		)
-		return
 
 	frappe.delete_doc("DocType", "Decision Provider", ignore_missing=True, force=True)
+	# The secret was copied to the AI Provider in step 3; drop the orphaned encrypted originals.
+	frappe.db.delete("__Auth", {"doctype": "Decision Provider"})
 	frappe.logger().info("retire_decision_provider: Decision Provider DocType deleted.")
