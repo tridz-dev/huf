@@ -683,7 +683,7 @@ class TestSyncPathFinalWritesGuarded(unittest.TestCase):
 
 		src = inspect.getsource(ai._execute_agent_run_impl)
 		self.assertIn('_guarded_finish_started_run(\n            run_doc.name, "Success"', src)
-		self.assertEqual(src.count('_guarded_finish_started_run(run_doc.name, "Failed", error_message=error_msg)'), 3)
+		self.assertEqual(src.count('_guarded_finish_started_run(run_doc.name, "Failed", error_message=error_msg)'), 4)
 		self.assertNotIn('run_doc.db_set("status", "Failed"', src)
 		self.assertNotIn('"Agent Run", run_doc.name, run_update', src)
 
