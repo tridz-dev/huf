@@ -106,6 +106,7 @@ def after_install():
     create_huf_roles()
     create_demo_ai_providers()
     create_demo_ai_models()
+    seed_voice_engines()
     seed_decision_defaults()
     create_hub_orchestrator_agent()
     create_design_system_skill()

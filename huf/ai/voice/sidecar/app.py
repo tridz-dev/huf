@@ -75,6 +75,7 @@ from fastapi.websockets import WebSocketDisconnect
 
 from huf.ai.voice.history import resolve_writer
 from huf.ai.voice.persistence import get_or_create_voice_conversation, record_voice_turn
+from huf.ai.voice.turn_order import TurnOrderer
 
 app = FastAPI(title="HUF Realtime Voice Sidecar")
 
@@ -87,15 +88,6 @@ OPENAI_REALTIME_URL = "wss://api.openai.com/v1/realtime"
 # them into the JSON ``input_audio_buffer.append`` events the provider expects.
 REALTIME_PCM_RATE = 24000
 INPUT_TRANSCRIPTION_MODEL = "gpt-4o-mini-transcribe"
-
-# GA renamed the agent transcript events (``response.audio_transcript.*`` in
-# the retired beta). Both spellings are accepted so the persistence hook keeps
-# working if a provider/gateway still emits the old one.
-AGENT_TRANSCRIPT_DONE_EVENTS = (
-	"response.output_audio_transcript.done",
-	"response.audio_transcript.done",
-)
-USER_TRANSCRIPT_DONE_EVENT = "conversation.item.input_audio_transcription.completed"
 
 # Close codes used towards the browser leg.
 CLOSE_MISCONFIGURED = 4500  # sidecar itself is not configured (no FRAPPE_SITE)
@@ -147,30 +139,118 @@ def _resolve_provider_credentials(session: dict) -> tuple[str | None, str | None
 	return api_key, model_id
 
 
-def build_session_update() -> dict:
+# Voices the GA Realtime API accepts. Agent.tts_voice may name a voice from
+# another provider's TTS catalogue (e.g. a Gemini voice); sending that would
+# make the provider reject the whole session.update, so only these pass.
+REALTIME_VOICES = frozenset(
+	{"alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse", "marin", "cedar"}
+)
+
+
+def build_session_update(
+	instructions: str | None = None,
+	voice: str | None = None,
+	tools: list[dict] | None = None,
+) -> dict:
 	"""GA ``session.update`` sent once on connect.
 
 	Pins the audio format to 24 kHz PCM16 in both directions, turns on server
-	VAD (so the browser needs no push-to-talk) and enables input transcription
-	so the user's side of the call can be shown and persisted. Instructions,
-	voice and tools are deliberately left at the provider defaults (see the
-	``capabilities()`` note in the engine).
+	VAD (barge-in: the provider cancels its answer when the caller speaks, see
+	``interrupt_response``) and enables input transcription so the user's side
+	of the call can be shown and persisted. The agent's ``instructions``, a
+	supported ``voice`` and its function ``tools`` are included when given.
 	"""
 	pcm = {"type": "audio/pcm", "rate": REALTIME_PCM_RATE}
-	return {
-		"type": "session.update",
-		"session": {
-			"type": "realtime",
-			"audio": {
-				"input": {
-					"format": pcm,
-					"transcription": {"model": INPUT_TRANSCRIPTION_MODEL},
-					"turn_detection": {"type": "server_vad"},
-				},
-				"output": {"format": pcm},
+	session: dict = {
+		"type": "realtime",
+		"audio": {
+			"input": {
+				"format": pcm,
+				"transcription": {"model": INPUT_TRANSCRIPTION_MODEL},
+				"turn_detection": {"type": "server_vad", "interrupt_response": True},
 			},
+			"output": {"format": pcm},
 		},
 	}
+	if instructions and instructions.strip():
+		session["instructions"] = instructions
+	if voice and voice.lower() in REALTIME_VOICES:
+		session["audio"]["output"]["voice"] = voice.lower()
+	if tools:
+		session["tools"] = tools
+		session["tool_choice"] = "auto"
+	return {"type": "session.update", "session": session}
+
+
+def load_agent_realtime_config(agent_name: str | None) -> dict:
+	"""Instructions, voice and function tools to configure the realtime session with.
+
+	Best-effort: a broken agent or tool must not stop the call from
+	connecting, it just falls back to the provider defaults. Tools are built
+	with the same factory chat runs use (permission checks, confirmation
+	gates, extra args) and are executed through ``on_invoke_tool`` when the
+	model calls them. Client Side Tools are skipped: they wait on a browser
+	tool-result round trip this audio socket does not carry.
+	"""
+	config: dict = {"instructions": None, "voice": None, "tools": [], "tool_map": {}}
+	if not agent_name:
+		return config
+	try:
+		agent = frappe.get_doc("Agent", agent_name)
+	except Exception:
+		return config
+	config["instructions"] = agent.get("instructions")
+	config["voice"] = agent.get("tts_voice")
+	try:
+		from huf.ai.sdk_tools import create_agent_tools
+
+		for tool in create_agent_tools(agent):
+			if getattr(tool, "name", None) and getattr(tool, "on_invoke_tool", None):
+				if frappe.db.get_value("Agent Tool Function", {"tool_name": tool.name}, "types") == "Client Side Tool":
+					continue
+				config["tool_map"][tool.name] = tool
+				config["tools"].append(
+					{
+						"type": "function",
+						"name": tool.name,
+						"description": tool.description or "",
+						"parameters": tool.params_json_schema or {"type": "object", "properties": {}},
+					}
+				)
+	except Exception:
+		config["tools"], config["tool_map"] = [], {}
+	return config
+
+
+async def run_tool_call(provider, event: dict, tool_map: dict, context: dict | None = None) -> None:
+	"""Execute one model function call and hand the result back to the model.
+
+	Sends ``conversation.item.create`` (``function_call_output``) followed by
+	``response.create`` so the model speaks the outcome. Errors become the
+	tool output instead of killing the call.
+	"""
+	from huf.ai.providers.litellm import _execute_tool_call
+
+	call_id = event.get("call_id")
+	name = event.get("name")
+	tool = tool_map.get(name)
+	if tool is None:
+		output = json.dumps({"error": f"Unknown tool {name}"})
+	else:
+		try:
+			result = await _execute_tool_call(tool, event.get("arguments") or "{}", context=context or {}, tool_call_id=call_id)
+			output = result if isinstance(result, str) else json.dumps(result, default=str)
+		except Exception as e:
+			output = json.dumps({"error": f"Tool {name} failed: {type(e).__name__}: {e}"})
+	await provider.send_str(
+		json.dumps(
+			{
+				"type": "conversation.item.create",
+				"item": {"type": "function_call_output", "call_id": call_id, "output": output},
+			}
+		)
+	)
+	await provider.send_str(json.dumps({"type": "response.create"}))
 
 
 def audio_append_event(pcm16: bytes) -> str:
@@ -202,25 +282,50 @@ async def _pump_provider_to_browser(
 	agent_name: str | None = None,
 	cm=None,
 	conversation=None,
+	tool_map: dict | None = None,
+	tool_context: dict | None = None,
 ) -> None:
 	"""Forward every provider frame back to the browser.
 
-	Tool-call events (``response.function_call_arguments.done`` and friends)
-	pass through untouched along with everything else: bridging them to the
-	existing Redis handoff in ``huf/ai/client_side_tool.py`` is a follow-up and
-	is explicitly not attempted here. Unrecognized event types are therefore a
-	non-event for the sidecar - it never inspects the payload, so no event type
-	can crash this pump.
+	Frames are relayed verbatim first. Then, best-effort: completed turns are
+	persisted in spoken order (``TurnOrderer``), and model function calls
+	(``response.function_call_arguments.done``) are executed as background
+	tasks so a slow tool never stalls the audio relay. Unrecognized events are
+	a non-event, so no event type can crash this pump.
 	"""
-	async for frame in provider:
-		if frame.type == aiohttp.WSMsgType.TEXT:
-			await browser.send_text(frame.data)
-			if cm and conversation and agent_name:
-				_try_persist_agent_turn(frame.data, cm, conversation, agent_name)
-		elif frame.type == aiohttp.WSMsgType.BINARY:
-			await browser.send_bytes(frame.data)
-		elif frame.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSING, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
-			return
+	orderer = TurnOrderer()
+	tasks: set[asyncio.Task] = set()
+	try:
+		async for frame in provider:
+			if frame.type == aiohttp.WSMsgType.TEXT:
+				await browser.send_text(frame.data)
+				if cm and conversation and agent_name:
+					_persist_turns(orderer.feed(frame.data), cm, conversation, agent_name)
+				if tool_map:
+					call = _function_call_event(frame.data)
+					if call:
+						task = asyncio.create_task(run_tool_call(provider, call, tool_map, tool_context))
+						tasks.add(task)
+						task.add_done_callback(tasks.discard)
+			elif frame.type == aiohttp.WSMsgType.BINARY:
+				await browser.send_bytes(frame.data)
+			elif frame.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSING, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
+				return
+	finally:
+		for task in tasks:
+			task.cancel()
+		if cm and conversation and agent_name:
+			_persist_turns(orderer.flush(), cm, conversation, agent_name)
+
+
+def _function_call_event(raw_frame: str) -> dict | None:
+	try:
+		event = json.loads(raw_frame)
+	except (TypeError, ValueError):
+		return None
+	if isinstance(event, dict) and event.get("type") == "response.function_call_arguments.done":
+		return event
+	return None
 
 
 @app.websocket("/voice/realtime/{session_id}")
@@ -279,6 +384,7 @@ async def realtime_bridge(websocket: WebSocket, session_id: str) -> None:
 			await websocket.close(code=CLOSE_UPSTREAM_FAILED, reason="Voice session is missing provider credentials")
 			return
 
+		agent_config = load_agent_realtime_config(agent_name)
 		await _proxy_openai_realtime(
 			websocket,
 			api_key=api_key,
@@ -286,6 +392,7 @@ async def realtime_bridge(websocket: WebSocket, session_id: str) -> None:
 			agent_name=agent_name,
 			cm=cm,
 			conversation=conversation,
+			agent_config=agent_config,
 		)
 	finally:
 		frappe.destroy()
@@ -299,6 +406,7 @@ async def _proxy_openai_realtime(
 	agent_name: str | None = None,
 	cm=None,
 	conversation=None,
+	agent_config: dict | None = None,
 ) -> None:
 	"""Dial OpenAI's Realtime API and pump frames both ways until either closes.
 
@@ -316,7 +424,16 @@ async def _proxy_openai_realtime(
 				headers=headers,
 				heartbeat=30,
 			) as provider:
-				await provider.send_str(json.dumps(build_session_update()))
+				agent_config = agent_config or {}
+				await provider.send_str(
+					json.dumps(
+						build_session_update(
+							instructions=agent_config.get("instructions"),
+							voice=agent_config.get("voice"),
+							tools=agent_config.get("tools"),
+						)
+					)
+				)
 				pumps = [
 					asyncio.create_task(_pump_browser_to_provider(websocket, provider)),
 					asyncio.create_task(
@@ -326,6 +443,8 @@ async def _proxy_openai_realtime(
 							agent_name=agent_name,
 							cm=cm,
 							conversation=conversation,
+							tool_map=agent_config.get("tool_map"),
+							tool_context={"conversation_id": getattr(conversation, "name", None)},
 						)
 					),
 				]
@@ -358,22 +477,17 @@ async def _safe_close(websocket: WebSocket, code: int, reason: str) -> None:
 		pass
 
 
-def _try_persist_agent_turn(raw_frame: str, cm, conversation, agent_name: str) -> None:
-	"""Best-effort: persist a completed spoken turn (agent or transcribed user).
+def _persist_turns(turns: list[tuple[str, str]], cm, conversation, agent_name: str) -> None:
+	"""Best-effort: persist completed spoken turns, in the order given.
 
-	Never raises - a parse failure or persistence error here must never affect
-	the live audio relay, which has already happened by the time this runs
-	(see the call site in _pump_provider_to_browser).
+	Never raises - a persistence error here must never affect the live audio
+	relay, which has already happened by the time this runs.
 	"""
+	if not turns:
+		return
 	try:
-		event = json.loads(raw_frame)
-		kind = event.get("type")
-		if kind in AGENT_TRANSCRIPT_DONE_EVENTS:
-			record_voice_turn(cm, conversation, agent_name, role="agent", content=event.get("transcript", ""))
-		elif kind == USER_TRANSCRIPT_DONE_EVENT:
-			record_voice_turn(cm, conversation, agent_name, role="user", content=event.get("transcript", ""))
-		else:
-			return
+		for role, text in turns:
+			record_voice_turn(cm, conversation, agent_name, role=role, content=text)
 		# This process has no request lifecycle, so nothing commits for us:
 		# without this the turns are rolled back by frappe.destroy() at hang-up.
 		frappe.db.commit()

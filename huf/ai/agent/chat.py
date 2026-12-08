@@ -273,6 +273,8 @@ def upload_audio_and_transcribe_web(
         model=effective_model,
         channel_id="Chat",
         conversation_id=conversation_id,
+        # The Audio message above already holds the transcript as the user turn.
+        skip_user_message=True,
     )
 
     return {

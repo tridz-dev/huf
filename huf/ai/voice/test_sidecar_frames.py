@@ -20,7 +20,7 @@ def test_session_update_is_ga_shaped_24k_pcm_with_input_transcription():
 	assert session["audio"]["input"]["format"] == {"type": "audio/pcm", "rate": 24000}
 	assert session["audio"]["output"]["format"] == {"type": "audio/pcm", "rate": 24000}
 	assert session["audio"]["input"]["transcription"]["model"] == sidecar.INPUT_TRANSCRIPTION_MODEL
-	assert session["audio"]["input"]["turn_detection"] == {"type": "server_vad"}
+	assert session["audio"]["input"]["turn_detection"] == {"type": "server_vad", "interrupt_response": True}
 	# The retired beta shape must not come back.
 	assert "input_audio_format" not in session and "modalities" not in session
 
@@ -41,18 +41,25 @@ def test_binary_mic_audio_is_wrapped_into_append_event():
 	],
 )
 def test_completed_transcripts_are_persisted_with_their_role(event_type, transcript, role):
-	frame = json.dumps({"type": event_type, "transcript": transcript})
+	from huf.ai.voice.turn_order import TurnOrderer
+
+	turns = TurnOrderer().feed(json.dumps({"type": event_type, "transcript": transcript}))
+	assert turns == [(role, transcript)]
 	with patch.object(sidecar, "record_voice_turn") as record, patch.object(sidecar, "frappe") as fake_frappe:
-		sidecar._try_persist_agent_turn(frame, "cm", "conv", "agent-1")
+		sidecar._persist_turns(turns, "cm", "conv", "agent-1")
 	record.assert_called_once_with("cm", "conv", "agent-1", role=role, content=transcript)
 	# The sidecar has no request lifecycle: the turn must be committed explicitly.
 	fake_frappe.db.commit.assert_called_once_with()
 
 
 def test_other_events_and_garbage_are_ignored():
+	from huf.ai.voice.turn_order import TurnOrderer
+
+	orderer = TurnOrderer()
+	assert orderer.feed('{"type":"response.output_audio.delta","delta":"AA=="}') == []
+	assert orderer.feed("not json") == []
 	with patch.object(sidecar, "record_voice_turn") as record, patch.object(sidecar, "frappe") as fake_frappe:
-		sidecar._try_persist_agent_turn('{"type":"response.output_audio.delta","delta":"AA=="}', "cm", "c", "a")
-		sidecar._try_persist_agent_turn("not json", "cm", "c", "a")
+		sidecar._persist_turns([], "cm", "c", "a")
 	record.assert_not_called()
 	fake_frappe.db.commit.assert_not_called()
 
@@ -83,3 +90,96 @@ def test_browser_pump_wraps_binary_and_relays_text():
 	asyncio.run(sidecar._pump_browser_to_provider(Browser(), Provider()))
 	assert json.loads(sent[0])["type"] == "input_audio_buffer.append"
 	assert sent[1] == '{"type":"response.create"}'
+
+
+def test_session_update_carries_agent_instructions_voice_and_tools():
+	tools = [{"type": "function", "name": "lookup", "description": "d", "parameters": {"type": "object"}}]
+	session = sidecar.build_session_update("Be brief.", "Coral", tools)["session"]
+	assert session["instructions"] == "Be brief."
+	assert session["audio"]["output"]["voice"] == "coral"
+	assert session["tools"] == tools and session["tool_choice"] == "auto"
+	assert session["audio"]["input"]["turn_detection"]["interrupt_response"] is True
+
+
+def test_session_update_drops_unsupported_voice_and_blank_instructions():
+	session = sidecar.build_session_update("  ", "Puck", [])["session"]
+	assert "instructions" not in session and "tools" not in session
+	assert "voice" not in session["audio"]["output"]
+
+
+def test_function_call_is_executed_and_result_sent_back():
+	import asyncio
+
+	sent = []
+
+	class Provider:
+		async def send_str(self, data):
+			sent.append(json.loads(data))
+
+	class Tool:
+		name = "lookup"
+
+		async def on_invoke_tool(self, ctx, args_json):
+			return json.dumps({"echo": json.loads(args_json)})
+
+	event = {"type": "response.function_call_arguments.done", "call_id": "c1", "name": "lookup", "arguments": '{"q": 1}'}
+	asyncio.run(sidecar.run_tool_call(Provider(), event, {"lookup": Tool()}, {}))
+	assert sent[0]["type"] == "conversation.item.create"
+	assert sent[0]["item"]["call_id"] == "c1"
+	assert json.loads(sent[0]["item"]["output"]) == {"echo": {"q": 1}}
+	assert sent[1] == {"type": "response.create"}
+
+
+def test_unknown_tool_reports_error_instead_of_crashing():
+	import asyncio
+
+	sent = []
+
+	class Provider:
+		async def send_str(self, data):
+			sent.append(json.loads(data))
+
+	event = {"type": "response.function_call_arguments.done", "call_id": "c2", "name": "nope", "arguments": "{}"}
+	asyncio.run(sidecar.run_tool_call(Provider(), event, {}, {}))
+	assert "error" in json.loads(sent[0]["item"]["output"])
+
+
+def _ev(**kw):
+	return json.dumps(kw)
+
+
+def test_agent_turn_is_held_until_the_earlier_user_transcript_arrives():
+	from huf.ai.voice.turn_order import TurnOrderer
+
+	o = TurnOrderer()
+	assert o.feed(_ev(type="input_audio_buffer.committed", item_id="u1")) == []
+	assert o.feed(_ev(type="response.created", response={"id": "r1"})) == []
+	# the reply finishes BEFORE the question's transcript: must not be persisted yet
+	assert o.feed(_ev(type="response.output_audio_transcript.done", response_id="r1", transcript="Paris.")) == []
+	out = o.feed(_ev(type="conversation.item.input_audio_transcription.completed", item_id="u1", transcript="Capital of France?"))
+	assert out == [("user", "Capital of France?"), ("agent", "Paris.")]
+
+
+def test_barge_in_does_not_reorder_an_earlier_reply():
+	from huf.ai.voice.turn_order import TurnOrderer
+
+	o = TurnOrderer()
+	o.feed(_ev(type="response.created", response={"id": "r1"}))
+	# caller interrupts: a new user item is pending when the cut-off reply finishes
+	o.feed(_ev(type="input_audio_buffer.committed", item_id="u2"))
+	out = o.feed(_ev(type="response.output_audio_transcript.done", response_id="r1", transcript="The capital"))
+	assert out == [("agent", "The capital")]
+
+
+def test_failed_transcription_releases_held_turns_and_flush_drains():
+	from huf.ai.voice.turn_order import TurnOrderer
+
+	o = TurnOrderer()
+	o.feed(_ev(type="input_audio_buffer.committed", item_id="u1"))
+	o.feed(_ev(type="response.created", response={"id": "r1"}))
+	o.feed(_ev(type="response.output_audio_transcript.done", response_id="r1", transcript="Hi"))
+	assert o.feed(_ev(type="conversation.item.input_audio_transcription.failed", item_id="u1")) == [("agent", "Hi")]
+	o.feed(_ev(type="input_audio_buffer.committed", item_id="u3"))
+	o.feed(_ev(type="response.created", response={"id": "r3"}))
+	o.feed(_ev(type="response.output_audio_transcript.done", response_id="r3", transcript="Bye"))
+	assert o.flush() == [("agent", "Bye")]

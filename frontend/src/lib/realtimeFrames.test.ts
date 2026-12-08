@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseRealtimeFrame } from './realtimeFrames';
+import { parseRealtimeFrame, playedAudioMs, reserveUserTurn, resolveUserTurn, type TranscriptTurnLike } from './realtimeFrames';
 
 describe('parseRealtimeFrame', () => {
   it('reads GA audio deltas', () => {
@@ -42,5 +42,38 @@ describe('parseRealtimeFrame', () => {
     });
     expect(parseRealtimeFrame('not json')).toEqual({ kind: 'other' });
     expect(parseRealtimeFrame('{"type":"session.created"}')).toEqual({ kind: 'other' });
+  });
+});
+
+describe('barge-in and ordering helpers', () => {
+  it('reads speech_started with the user item id', () => {
+    expect(parseRealtimeFrame('{"type":"input_audio_buffer.speech_started","item_id":"u1"}')).toEqual({
+      kind: 'speech_started',
+      id: 'u1',
+    });
+  });
+
+  it('keeps the user line above the agent reply even if the transcript arrives late', () => {
+    let turns: TranscriptTurnLike[] = [];
+    turns = reserveUserTurn(turns, 'u1');
+    turns = [...turns, { id: 'a1', role: 'agent', text: 'Paris.', final: true }];
+    turns = resolveUserTurn(turns, 'u1', 'Capital of France?');
+    expect(turns.map((t) => [t.role, t.text])).toEqual([
+      ['user', 'Capital of France?'],
+      ['agent', 'Paris.'],
+    ]);
+  });
+
+  it('drops a reserved slot whose transcript is blank, and reserving twice is a no-op', () => {
+    let turns = reserveUserTurn<TranscriptTurnLike>([], 'u1');
+    expect(reserveUserTurn(turns, 'u1')).toBe(turns);
+    turns = resolveUserTurn(turns, 'u1', '');
+    expect(turns).toEqual([]);
+  });
+
+  it('clamps the played audio to what was scheduled', () => {
+    expect(playedAudioMs(10, 10.5, 2000)).toBe(500);
+    expect(playedAudioMs(10, 20, 2000)).toBe(2000);
+    expect(playedAudioMs(10, 9, 2000)).toBe(0);
   });
 });
