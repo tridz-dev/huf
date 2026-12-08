@@ -20,7 +20,7 @@ def create_draft(plan: object) -> dict:
 	compiled = _compile_draft_pages(review)
 	requires_resources = any(page["resources"] for page in compiled)
 	requires_lending_component = review.get("version") == 2 and any(
-		block["kind"] == "action_button"
+		_uses_lending_component(block)
 		for page in review.get("pages", [])
 		for block in page.get("layout", [])
 	)
@@ -77,6 +77,18 @@ def create_draft(plan: object) -> dict:
 			raise ContractError("Studio changed a reviewed page route")
 		pages.append({"name": page.name, "route": page.route, "revision": str(page.modified)})
 	return {"app": app.name, "preview_url": f"/dev/{app.route}", "pages": pages}
+
+
+def _uses_lending_component(block: dict) -> bool:
+	"""True for blocks that compile to the packaged lending component."""
+	kind = block["kind"]
+	if kind == "action_button":
+		return True
+	if kind == "page_header":
+		return "action" in block.get("primary_action", {})
+	if kind == "data_table":
+		return "row_action" in block or "cta" in block.get("empty", {})
+	return False
 
 
 def _compile_draft_pages(review: dict) -> list[dict]:

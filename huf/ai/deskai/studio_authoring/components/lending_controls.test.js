@@ -116,3 +116,29 @@ test("unexpected server failures never expose database or stack details", async 
 		assert.equal(setup.statusMessage.value, `Request failed (${status})`)
 	}
 })
+
+test("row mode skips the pickers and returns only the bound loan", async () => {
+	const requests = []
+	let reloads = 0
+	const component = makeComponent(
+		async (url, options) => {
+			requests.push({ url, args: JSON.parse(options.body) })
+			return response({ loan: "LOAN-1", status: "Returned" })
+		},
+		{ location: { reload: () => { reloads += 1 } } },
+	)
+	const state = await component.setup({ actions: ["return_book"], loan: "LOAN-1", trigger: "", variant: "solid" })
+	assert.equal(requests.length, 0)
+	assert.equal(state.rowLoan, "LOAN-1")
+	await state.returnBook(state.rowLoan, null)
+	assert.deepEqual(requests.map(({ url, args }) => [url.split("/").pop(), args]), [
+		["huf.ai.deskai.studio_authoring.lending.return_book", { loan: "LOAN-1" }],
+	])
+	await new Promise((resolve) => setTimeout(resolve, 800))
+	assert.equal(reloads, 1)
+})
+
+test("row mode rejects the issue action", async () => {
+	const component = makeComponent(async () => response([]))
+	await assert.rejects(component.setup({ actions: ["issue_book"], loan: "LOAN-1" }), /Row mode/)
+})
