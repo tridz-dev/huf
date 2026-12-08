@@ -369,10 +369,28 @@ def effective_max_turns(agent_max_turns, default: int = DEFAULT_MAX_TURNS) -> in
 
 
 def tool_result_pending_approval(result) -> bool:
-    """True when a tool result says the call is parked awaiting a human decision."""
-    return isinstance(result, dict) and (
-        bool(result.get("approval_required")) or result.get("status") == "approval_required"
-    )
+    """True when a tool result says the call is parked awaiting a human decision.
+
+    Covers the legacy ``approval_required`` shape and the confirmation-gate payload
+    (``type: confirmation_request`` / ``requires_confirmation`` with a pending state).
+    """
+    if isinstance(result, str):
+        text = result.strip()
+        if not text.startswith("{"):
+            return False
+        try:
+            import json
+
+            result = json.loads(text)
+        except ValueError:
+            return False
+    if not isinstance(result, dict):
+        return False
+    if result.get("approval_required") or result.get("status") == "approval_required":
+        return True
+    if result.get("type") == "confirmation_request" or result.get("requires_confirmation"):
+        return str(result.get("state") or "pending").lower() == "pending"
+    return False
 
 
 def tool_result_error(result):

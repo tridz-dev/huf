@@ -56,7 +56,10 @@ function resultObject(c: ToolCallLike): Record<string, unknown> | null {
 /** True when the call is parked for a human decision (not a failure). */
 export function toolCallPending(c: ToolCallLike): boolean {
   const o = resultObject(c);
-  return !!o && (o.approval_required === true || o.status === 'approval_required');
+  if (!o) return false;
+  if (o.approval_required === true || o.status === 'approval_required') return true;
+  if (o.type === 'confirmation_request' || o.requires_confirmation === true) return String(o.state ?? 'pending').toLowerCase() === 'pending';
+  return false;
 }
 
 /** A tool call failed if its status/error says so, or its result reports success:false or isError. Awaiting approval is pending, not failed. */

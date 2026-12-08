@@ -67,6 +67,12 @@ describe('AgentTryPanel', () => {
     expect(toolCallPending(c)).toBe(true);
     expect(toolCallPending({ status: 'Completed', tool_result: { success: true } })).toBe(false);
   });
+  it('treats a confirmation-gate payload (JSON string) as pending', () => {
+    const c = { status: 'Completed', tool_result: '{"type":"confirmation_request","state":"pending","requires_confirmation":true,"denied":true}' };
+    expect(toolCallPending(c)).toBe(true);
+    expect(toolCallFailed(c)).toBe(false);
+    expect(toolCallPending({ status: 'Completed', tool_result: '{"type":"confirmation_request","state":"executed"}' })).toBe(false);
+  });
   it('does not flag a successful tool call', () => {
     expect(toolCallFailed({ status: 'Completed', tool_result: { success: true } })).toBe(false);
   });

@@ -44,3 +44,9 @@ class TestC4(unittest.TestCase):
 		self.assertTrue(m.tool_result_error({"isError": True}))
 		self.assertIsNone(m.tool_result_error({"approval_required": True}))
 		self.assertTrue(m.tool_result_pending_approval({"status": "approval_required"}))
+		gate = '{"type":"confirmation_request","id":"ATC-1","state":"pending","requires_confirmation":true,"denied":true}'
+		self.assertTrue(m.tool_result_pending_approval(gate))
+		self.assertTrue(m.tool_result_pending_approval(__import__("json").loads(gate)))
+		self.assertIsNone(m.tool_result_error(gate))
+		self.assertFalse(m.tool_result_pending_approval('{"type":"confirmation_request","state":"executed"}'))
+		self.assertFalse(m.tool_result_pending_approval("plain text"))
