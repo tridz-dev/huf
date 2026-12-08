@@ -71,7 +71,7 @@
   },
   {
    "fieldname": "tool_call_id",
-   "fieldtype": "Data",
+   "fieldtype": "Small Text",
    "label": "Tool Call ID",
    "read_only": 1
   },
