@@ -74,6 +74,19 @@ const ACTION_OPTIONS: Array<{
     description:
       'Save fields, filters and order for a Report Builder report. Query and script reports are never changed.',
   },
+  {
+    value: 'studio_app_draft_create',
+    label: 'Create a Studio draft',
+    group: 'publish',
+    description: 'Allow the Administrator to review and create unpublished Studio pages.',
+  },
+  {
+    value: 'app_blueprint_create',
+    label: 'Create a Desk app',
+    group: 'publish',
+    description:
+      'Let the Administrator review and create custom forms, list views, reports and a workspace together.',
+  },
 ];
 const ACTION_GROUPS: Array<{ id: ActionGroup; title: string; hint?: string }> = [
   { id: 'read', title: 'Read' },

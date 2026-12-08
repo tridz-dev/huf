@@ -45,12 +45,14 @@ def setup_frappe(monkeypatch):
 		policy_generation=3,
 		expires_at=2000,
 		status="Pending",
+		renewed_at=None,
 	)
 	frappe = SimpleNamespace(
 		session=SimpleNamespace(user="user@example.test"),
 		local=SimpleNamespace(site="huf.example.test"),
 		db=SimpleNamespace(sql=MagicMock(return_value=[record])),
 		get_doc=MagicMock(),
+		utils=SimpleNamespace(now=lambda: "2026-12-08 00:00:00"),
 	)
 	monkeypatch.setattr(claims, "frappe", frappe)
 	return frappe, record
@@ -157,8 +159,56 @@ def test_expire_pending_sweeps_only_pending_past_expiry(setup_frappe):
 	frappe.db.sql.reset_mock()
 	claims.expire_pending(now=5000)
 	query, params = frappe.db.sql.call_args.args
-	assert "status='Expired'" in query and "where status='Pending' and expires_at < %s" in query
+	assert "status='Expired'" in query and "where status='Pending' and expires_at <= %s" in query
 	assert params[1] == 5000
+
+
+def test_renewal_rebinds_same_action_once_with_current_policy_and_fake_clock(setup_frappe):
+	frappe, record = setup_frappe
+	record.expires_at = 2000
+	record.status = "Expired"
+	expires_at = claims.renew_approval("opaque" * 8, action(), policy_generation=4, now=2000)
+	assert expires_at == 2300
+	select, update = frappe.db.sql.call_args_list
+	assert "for update" in select.args[0].lower()
+	query, params = update.args
+	assert "set status='Pending', policy_generation=%s" in query
+	assert params == (4, 2300, "2026-12-08 00:00:00", "2026-12-08 00:00:00", "opaque" * 8)
+
+
+@pytest.mark.parametrize(
+	"changes,actor,site,generation,message",
+	[
+		(
+			{"args": {"status": "Closed"}},
+			"user@example.test",
+			"huf.example.test",
+			4,
+			"binding does not match",
+		),
+		({}, "other@example.test", "huf.example.test", 4, "binding does not match"),
+		({}, "user@example.test", "other.example.test", 4, "binding does not match"),
+		({}, "user@example.test", "huf.example.test", -1, "non-negative"),
+	],
+)
+def test_renewal_refuses_changed_binding_or_invalid_policy(
+	setup_frappe, changes, actor, site, generation, message
+):
+	frappe, record = setup_frappe
+	record.expires_at = 2000
+	frappe.session.user, frappe.local.site = actor, site
+	with pytest.raises(ContractError, match=message):
+		claims.renew_approval("opaque" * 8, action(**changes), policy_generation=generation, now=2000)
+
+
+def test_renewal_refuses_replay_and_nonexpired_approval(setup_frappe):
+	frappe, record = setup_frappe
+	with pytest.raises(ContractError, match="not expired"):
+		claims.renew_approval("opaque" * 8, action(), policy_generation=3, now=1999)
+	record.expires_at = 2000
+	record.renewed_at = "2026-12-08 00:00:00"
+	with pytest.raises(ContractError, match="already been claimed"):
+		claims.renew_approval("opaque" * 8, action(), policy_generation=3, now=2000)
 
 
 def test_mark_unverified_only_downgrades_a_durable_applied_row_and_never_fails_it(setup_frappe):
