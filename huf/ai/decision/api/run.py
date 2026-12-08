@@ -439,6 +439,7 @@ def _serialize_response(response: Any, *, include_raw: bool) -> dict | None:
 		"usage": _serialize_usage(response.usage),
 		"latency_ms": round_latency(response.latency_ms),
 		"error_code": response.error_code,
+		"error_detail": response.error_detail,
 		"policy_fallback_action": response.policy_fallback_action,
 		"gate_result": response.gate_result,
 		"deployment_selection_source": response.deployment_selection_source,

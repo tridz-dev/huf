@@ -43,6 +43,8 @@ interface DecisionPlaygroundPanelProps {
   /** Incremented by the Playground header's Run button; each change triggers one run. */
   runRequest: number;
   onRunningChange?: (running: boolean) => void;
+  /** Policy name preselected from the Run in Playground link. */
+  initialPolicy?: string;
 }
 
 type PolicyMode = 'published' | 'adhoc';
@@ -55,7 +57,7 @@ interface DecisionCandidate {
 
 const chevron = <ChevronDown className="h-3.5 w-3.5 text-steel" strokeWidth={1.8} />;
 
-export function DecisionPlaygroundPanel({ runRequest, onRunningChange }: DecisionPlaygroundPanelProps) {
+export function DecisionPlaygroundPanel({ runRequest, onRunningChange, initialPolicy }: DecisionPlaygroundPanelProps) {
   const { hasCapability } = usePermissions();
   const isAdmin = hasCapability('decision.admin');
   const canAuthor = hasCapability('decision.author');
@@ -71,7 +73,7 @@ export function DecisionPlaygroundPanel({ runRequest, onRunningChange }: Decisio
 
   // Policy vs ad-hoc mode
   const [policyMode, setPolicyMode] = useState<PolicyMode>('published');
-  const [selectedPolicy, setSelectedPolicy] = useState<string>('');
+  const [selectedPolicy, setSelectedPolicy] = useState<string>(initialPolicy ?? '');
   const [adHocDefinition, setAdHocDefinition] = useState<PolicyDefinition | null>(() =>
     newPolicyDefinition('playground_ad_hoc')
   );

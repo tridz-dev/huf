@@ -244,6 +244,8 @@ class DecisionResponse:
 	usage: DecisionUsage = field(default_factory=DecisionUsage)
 	latency_ms: float | None = None
 	error_code: str | None = None
+	#: Sanitised provider error summary for a failed call (status + truncated message).
+	error_detail: str | None = None
 	policy_fallback_action: str | None = None
 	gate_result: str | None = None
 	deployment_selection_source: str | None = None

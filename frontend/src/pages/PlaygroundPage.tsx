@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { useSidebar } from '@/components/ui/sidebar';
@@ -9,6 +10,7 @@ import {
   SaveTemplateDialog,
   TemplatePickerDialog,
   emptyPlaygroundConfig,
+  playgroundModeFromSearch,
   loadLedgerEntries,
   saveLedgerEntries,
   usePlaygroundSlot,
@@ -33,7 +35,8 @@ function PlaygroundPage() {
   const [loading, setLoading] = useState(true);
   const [agents, setAgents] = useState<AgentDoc[]>([]);
   const [providers, setProviders] = useState<AIProvider[]>([]);
-  const [mode, setMode] = useState<PlaygroundMode>('playground');
+  const [searchParams] = useSearchParams();
+  const [mode, setMode] = useState<PlaygroundMode>(() => playgroundModeFromSearch(searchParams));
   const [playgroundConfig, setPlaygroundConfig] = useState<PlaygroundConfig>(emptyPlaygroundConfig());
   const [compareConfigA, setCompareConfigA] = useState<PlaygroundConfig>(emptyPlaygroundConfig());
   const [compareConfigB, setCompareConfigB] = useState<PlaygroundConfig>(emptyPlaygroundConfig());
@@ -192,6 +195,7 @@ function PlaygroundPage() {
         ) : mode === 'decision' ? (
           <DecisionPlaygroundPanel
             runRequest={decisionRunRequest}
+            initialPolicy={searchParams.get('policy') ?? undefined}
             onRunningChange={setDecisionRunning}
           />
         ) : (
