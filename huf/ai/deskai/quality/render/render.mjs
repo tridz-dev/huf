@@ -6,8 +6,8 @@ import fs from 'node:fs';
 
 const [baseUrl, route, outDir, storageState] = process.argv.slice(2);
 fs.mkdirSync(outDir, { recursive: true });
-const browser = await chromium.launch();
-const result = { shots: [], console: [], http_errors: [] };
+const browser = await chromium.launch({ executablePath: process.env.HUF_RENDER_CHROME || undefined });
+const result = { shots: [], console: [], http_errors: [], overflow: [] };
 try {
   for (const [width, height] of [[1440, 900], [390, 844]]) {
     const context = await browser.newContext({ viewport: { width, height }, storageState: storageState || undefined });
@@ -15,6 +15,7 @@ try {
     page.on('console', (m) => m.type() === 'error' && result.console.push({ width, text: m.text() }));
     page.on('response', (r) => r.status() >= 400 && result.http_errors.push({ width, status: r.status(), url: r.url() }));
     await page.goto(new URL(route, baseUrl).toString(), { waitUntil: 'networkidle' });
+    if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) result.overflow.push({ width });
     const file = path.join(outDir, `shot-${width}.png`);
     await page.screenshot({ path: file, fullPage: true });
     result.shots.push({ width, path: file });

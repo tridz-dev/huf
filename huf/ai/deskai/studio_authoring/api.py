@@ -57,6 +57,9 @@ def confirm_studio_app_draft(payload=None):
 			result = create_draft(bound["args"]["blueprint"])
 	except ContractError as exc:
 		frappe.throw(user_message(exc), frappe.ValidationError)
+	from huf.ai.deskai.quality.render.job import enqueue_result_render
+
+	enqueue_result_render(approval_id, result)
 	return {"version": VERSION, "status": "draft_created", **result}
 
 
