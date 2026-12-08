@@ -14,7 +14,7 @@ from frappe.utils import add_to_date, now_datetime
 from litellm import token_counter
 
 from huf.ai.agent.run_stats import live_run_stats, mark_run_citations, resolve_cost_source
-from huf.ai import run_delivery
+from huf.ai import guest_run, run_delivery
 from huf.ai.agent.access import (
 	TRIGGER_DIRECT_API,
 	assert_agent_access,
@@ -948,12 +948,12 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
                     update_data["status"] = "Completed"
 
                 doc.update(update_data)
-                if not frappe.has_permission("Agent Tool Call", "write", doc=doc):
+                if not guest_run.may("Agent Tool Call", "write", doc=doc):
                     frappe.throw(
                         _("Not permitted to update Agent Tool Call records."),
                         frappe.PermissionError,
                     )
-                doc.save()
+                guest_run.allow_write(doc).save()
                 return doc.name
             else:
                 return None
@@ -1015,12 +1015,12 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
 
                 if update_data:
                     doc.update(update_data)
-                    if not frappe.has_permission("Agent Tool Call", "write", doc=doc):
+                    if not guest_run.may("Agent Tool Call", "write", doc=doc):
                         frappe.throw(
                             _("Not permitted to update Agent Tool Call records."),
                             frappe.PermissionError,
                         )
-                    doc.save()
+                    guest_run.allow_write(doc).save()
                 return doc.name
 
             doc = frappe.get_doc({
@@ -1038,12 +1038,12 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
                 **_idempotency_stamp(agent_run, tool_call_id),
                 **_tool_trace_fields(is_mcp_tool),
             })
-            if not frappe.has_permission("Agent Tool Call", "create"):
+            if not guest_run.may("Agent Tool Call", "create"):
                 frappe.throw(
                     _("Not permitted to create Agent Tool Call records."),
                     frappe.PermissionError,
                 )
-            doc.insert()
+            guest_run.allow_write(doc).insert()
             return doc.name
 
     except frappe.PermissionError:
@@ -1468,6 +1468,9 @@ def run_agent_sync(
     if not identity.authorized:
         frappe.throw(_(identity.reason), frappe.PermissionError)
 
+    # An anonymous visitor on an allow_guest agent may write the run's own bookkeeping rows.
+    guest_run.mark_guest_run(agent_name)
+
     if frappe.session.user == "Guest":
         # Guests may not redirect execution to a caller-chosen provider/model.
         provider = None
@@ -1651,14 +1654,14 @@ def run_agent_sync(
             }, desktop_status)
         run_doc_data["idempotency_key"] = client_idempotency_key
 
-    if not frappe.has_permission("Agent Run", "create"):
+    if not guest_run.may("Agent Run", "create"):
         frappe.throw(
             _("You do not have permission to create an Agent Run."),
             frappe.PermissionError
         )
 
     run_doc = frappe.get_doc(run_doc_data)
-    run_doc.insert()
+    guest_run.allow_write(run_doc).insert()
     if desktop_ctx:
         _sign_run_desktop_pin(run_doc, runtime_context, conversation.name)
 
@@ -3200,6 +3203,8 @@ def _run_queued_agent(lock_attempt=0, **kwargs):
             run_doc = frappe.get_doc("Agent Run", run_id)
             if run_doc.status != "Queued":
                 continue
+            # A guest run was authorised when it was queued; the worker keeps the Guest identity.
+            guest_run.mark_guest_run(run_doc.agent)
             last_result = _drain_run(run_doc, lock_key)
             if last_result is _POOL_DEFERRED:
                 # Pool at capacity: leave the run Queued; a finishing pooled run
@@ -3688,6 +3693,7 @@ async def _run_agent_stream_impl(
         # 1. Guest + Permission Check (User/Role binding)
         try:
             assert_agent_access(agent_doc, user=frappe.session.user)
+            guest_run.mark_guest_run(agent_name)
         except frappe.PermissionError as e:
             yield {
                 "type": "error",
@@ -3817,7 +3823,7 @@ async def _run_agent_stream_impl(
                 return
 
         # Create Agent Run document
-        if not frappe.has_permission("Agent Run", "create"):
+        if not guest_run.may("Agent Run", "create"):
             yield {
                 "type": "error",
                 "error": "You do not have permission to create an Agent Run."
@@ -3863,7 +3869,7 @@ async def _run_agent_stream_impl(
             run_doc_data["runtime_context"] = frappe.as_json(stream_runtime_context)
 
         run_doc = frappe.get_doc(run_doc_data)
-        run_doc.insert()
+        guest_run.allow_write(run_doc).insert()
         # Retry-safety: claim_desktop_pin commits the Agent Run (the pin protocol needs the
         # signed pin + consumed marker durable before any tool call). If anything fails after
         # that commit but before the user message is committed, message_saved stays False
