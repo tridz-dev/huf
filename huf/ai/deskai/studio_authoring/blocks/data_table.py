@@ -31,7 +31,7 @@ def check_page(blocks: list[dict]) -> None:
 
 
 def validate(raw: Any, ctx) -> dict[str, Any]:
-	row = _object(raw, {"kind", "binding", "columns"}, {"title", "row_action", "empty"})
+	row = _object(raw, {"kind", "binding", "columns"}, {"title", "row_action", "empty", "select"})
 	binding = ctx.binding_rows.get(row["binding"])
 	if binding is None:
 		raise ContractError("Table references an unknown data source")
@@ -68,6 +68,10 @@ def validate(raw: Any, ctx) -> dict[str, Any]:
 		if action["doctype"] != binding["doctype"]:
 			raise ContractError("Table row action must act on the table's data source DocType")
 		result["row_action"] = action["id"]
+	if "select" in row:
+		if row["select"] is not True:
+			raise ContractError("Table select must be true")
+		result["select"] = True
 	if "empty" in row:
 		result["empty"] = empty_state.validate(row["empty"], ctx)
 	return result
@@ -77,6 +81,8 @@ def compile(block: dict, ctx) -> list[dict]:
 	binding = ctx.bindings[block["binding"]]
 	ctx.add_list_resource(binding)
 	ctx.binding = binding
+	if block.get("select"):
+		ctx.add_variable(f"selected_{binding['id']}", "Object", "null")
 	return [_data_table(block, binding, ctx.actions, ctx.index, ctx.header_primary, ctx.titles[binding["id"]], ctx)]
 
 
@@ -226,6 +232,12 @@ def _data_table(block: dict, binding: dict, actions: dict, index: int, header_pr
 		},
 		"children": row_cells,
 	}
+	if block.get("select"):
+		# Clicking a row stores it in the page variable a detail_panel reads.
+		row["baseStyles"]["cursor"] = "pointer"
+		row["componentEvents"] = {
+			"click": {"event": "click", "action": "Run Script", "script": f"selected_{name}.value = dataItem"}
+		}
 	table = {
 		"componentId": f"table-{index}",
 		"componentName": "div",

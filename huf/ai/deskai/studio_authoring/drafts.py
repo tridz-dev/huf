@@ -7,6 +7,7 @@ from __future__ import annotations
 import frappe
 
 from huf.ai.deskai.contracts import ContractError
+from huf.ai.deskai.studio_authoring.blocks import flatten
 from huf.ai.deskai.studio_authoring.component_packaging import (
 	package_lending_component,
 	preflight_lending_component,
@@ -71,6 +72,7 @@ def create_draft(plan: object) -> dict:
 				"blocks": [],
 				"draft_blocks": page_spec["blocks"],
 				"resources": page_spec["resources"],
+				**({"variables": page_spec["variables"]} if page_spec.get("variables") else {}),
 			}
 		).insert()
 		if page.route != item["route"]:
@@ -82,6 +84,8 @@ def create_draft(plan: object) -> dict:
 def _uses_lending_component(block: dict) -> bool:
 	"""True for blocks that compile to the packaged lending component."""
 	kind = block["kind"]
+	if any(_uses_lending_component(inner) for inner in flatten([block])[1:]):
+		return True
 	if kind == "action_button":
 		return True
 	if kind == "page_header":
@@ -97,4 +101,4 @@ def _compile_draft_pages(review: dict) -> list[dict]:
 	if any(page["guest_access"] for page in review["pages"]):
 		raise ContractError("Studio draft creation supports signed-in pages only")
 	compiled = compile_typed_plan(review)
-	return [{"blocks": page["blocks"], "resources": page["resources"]} for page in compiled]
+	return [{key: value for key, value in page.items() if key in {"blocks", "resources", "variables"}} for page in compiled]
