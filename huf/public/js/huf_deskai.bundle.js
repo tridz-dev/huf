@@ -77,6 +77,53 @@
 		};
 	}
 
+	// A large build runs as a background job: poll its status, offer Resume if it fails.
+	async function trackBuild(buildId, { status, error, linkSlot, alive, failureMessage }) {
+		const api = 'huf.ai.deskai.app_builder.build_runs';
+		const show = (state) => {
+			if (state.status === 'Completed') {
+				status.textContent = 'Forms, lists, reports and workspace created.';
+				const anchor = element('a', 'huf-deskai-studio-link', 'Open workspace');
+				anchor.href = safeRoute(`/app/${String(state.title || '').toLowerCase().replace(/ /g, '-')}`);
+				anchor.target = '_blank';
+				anchor.rel = 'noopener';
+				linkSlot.replaceChildren(anchor);
+				return true;
+			}
+			if (state.status === 'Failed') {
+				status.textContent = '';
+				error.textContent = 'The build stopped part-way. Nothing already created is lost.';
+				const resume = element('button', 'huf-deskai-secondary', 'Resume build');
+				resume.type = 'button';
+				resume.addEventListener('click', async () => {
+					resume.disabled = true;
+					error.textContent = '';
+					try {
+						await call(`${api}.resume_app_build`, { build_id: buildId });
+						linkSlot.replaceChildren();
+						trackBuild(buildId, { status, error, linkSlot, alive, failureMessage });
+					} catch (failure) {
+						error.textContent = failureMessage(failure);
+						resume.disabled = false;
+					}
+				});
+				linkSlot.replaceChildren(resume);
+				return true;
+			}
+			status.textContent = `Building your app… ${state.done || 0} of ${state.total || '?'} steps`;
+			return false;
+		};
+		for (let attempt = 0; attempt < 600 && alive(); attempt += 1) {
+			try {
+				if (show(await call(`${api}.get_app_build`, { build_id: buildId }))) return;
+			} catch (failure) {
+				error.textContent = failureMessage(failure);
+				return;
+			}
+			await new Promise((resolve) => setTimeout(resolve, attempt ? 3000 : 0));
+		}
+	}
+
 	// "What was built": poll the background render and show thumbnails plus live check notes.
 	// Screenshots live beside the review, never in the signed action arguments.
 	async function showBuilt(card, slot, approvalId) {
@@ -698,52 +745,6 @@
 			sync();
 			review.focus();
 		});
-		// A large build runs as a background job: poll its status, offer Resume if it fails.
-		async function trackBuild(buildId) {
-			const api = 'huf.ai.deskai.app_builder.build_runs';
-			const show = (state) => {
-				if (state.status === 'Completed') {
-					status.textContent = 'Forms, lists, reports and workspace created.';
-					const anchor = element('a', 'huf-deskai-studio-link', 'Open workspace');
-					anchor.href = safeRoute(`/app/${String(state.title || '').toLowerCase().replace(/ /g, '-')}`);
-					anchor.target = '_blank';
-					anchor.rel = 'noopener';
-					linkSlot.replaceChildren(anchor);
-					return true;
-				}
-				if (state.status === 'Failed') {
-					status.textContent = '';
-					error.textContent = 'The build stopped part-way. Nothing already created is lost.';
-					const resume = element('button', 'huf-deskai-secondary', 'Resume build');
-					resume.type = 'button';
-					resume.addEventListener('click', async () => {
-						resume.disabled = true;
-						error.textContent = '';
-						try {
-							await call(`${api}.resume_app_build`, { build_id: buildId });
-							linkSlot.replaceChildren();
-							trackBuild(buildId);
-						} catch (failure) {
-							error.textContent = failureText(failure, spec);
-							resume.disabled = false;
-						}
-					});
-					linkSlot.replaceChildren(resume);
-					return true;
-				}
-				status.textContent = `Building your app… ${state.done || 0} of ${state.total || '?'} steps`;
-				return false;
-			};
-			for (let attempt = 0; attempt < 600 && current(); attempt += 1) {
-				try {
-					if (show(await call(`${api}.get_app_build`, { build_id: buildId }))) return;
-				} catch (failure) {
-					error.textContent = failureText(failure, spec);
-					return;
-				}
-				await new Promise((resolve) => setTimeout(resolve, attempt ? 3000 : 0));
-			}
-		}
 		confirm.addEventListener('click', async () => {
 			if (pending || !proposal || !current()) return;
 			pending = true;
@@ -1278,7 +1279,7 @@
 					anchor.rel = 'noopener';
 					linkSlot.replaceChildren(anchor);
 				}
-				if (result.status === 'queued') trackBuild(result.build_id);
+				if (result.status === 'queued') trackBuild(result.build_id, { status, error, linkSlot, alive: current, failureMessage: (failure) => failureText(failure, spec) });
 			} catch (failure) {
 				// Keep the reviewed target, revision and details beside the one error message.
 				stale = failure.exceptionType === 'TimestampMismatchError';
@@ -2083,7 +2084,9 @@
 					anchor.rel = 'noopener';
 					linkSlot.replaceChildren(anchor);
 				}
-				if (outcome.status !== 'queued') showBuilt(card, linkSlot, confirmation.payload?.approval_id);
+				if (outcome.status === 'queued') {
+					trackBuild(outcome.build_id, { status, error, linkSlot, alive: () => card.isConnected, failureMessage: (failure) => failure.serverMessage || 'The build status could not be read.' });
+				} else showBuilt(card, linkSlot, confirmation.payload?.approval_id);
 			} catch (failure) {
 				// The reviewed details stay beside the error; renewal never applies the blueprint.
 				const stale = failure.exceptionType === 'TimestampMismatchError';

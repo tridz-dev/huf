@@ -48,6 +48,6 @@ def attach_screenshots(rendered: dict, attached_to: tuple[str, str]) -> list[str
 				"is_private": 1,
 				"content": content,
 			}
-		).insert()
+		).insert(ignore_permissions=True)
 		urls.append(file.file_url)
 	return urls
