@@ -29,6 +29,7 @@ test("picker queries use the Frappe JSON-string list contract", async () => {
 		return response([])
 	})
 	await component.setup({ actions: ["issue_book"] })
+	requests.splice(0, requests.length, ...requests.filter(({ url }) => !url.endsWith("display_settings")))
 
 	assert.deepEqual(requests.map(({ args }) => [args.doctype, args.fields, args.filters]), [
 		["Book", '["name","title"]', '{"active":1}'],
@@ -60,11 +61,11 @@ test("Issue and Return keep their endpoint payloads as ordinary JSON values", as
 	await setup.issueBook("BOOK-1", "BORROWER-1", "2026-12-08", "2026-12-15")
 	await setup.returnBook("LOAN-1", "2026-12-09")
 
-	assert.deepEqual(requests[3], {
+	assert.deepEqual(requests[4], {
 		url: "/api/method/huf.ai.deskai.studio_authoring.lending.issue_book",
 		args: { book: "BOOK-1", borrower: "BORROWER-1", issued_on: "2026-12-08", due_date: "2026-12-15" },
 	})
-	assert.deepEqual(requests[7], {
+	assert.deepEqual(requests[8], {
 		url: "/api/method/huf.ai.deskai.studio_authoring.lending.return_book",
 		args: { loan: "LOAN-1", returned_on: "2026-12-09" },
 	})
@@ -141,4 +142,33 @@ test("row mode skips the pickers and returns only the bound loan", async () => {
 test("row mode rejects the issue action", async () => {
 	const component = makeComponent(async () => response([]))
 	await assert.rejects(component.setup({ actions: ["issue_book"], loan: "LOAN-1" }), /Row mode/)
+})
+
+test("dates display in the site format and default the due date to 14 days out", async () => {
+	const component = makeComponent(async (url) => response(url.endsWith("display_settings") ? { date_format: "dd-mm-yyyy" } : []))
+	const setup = await component.setup({ actions: ["issue_book"] })
+
+	assert.match(setup.issuedOn.value, /^\d{2}-\d{2}-\d{4}$/)
+	const [d, m, y] = setup.dueDate.value.split("-").map(Number)
+	const [d0, m0, y0] = setup.issuedOn.value.split("-").map(Number)
+	const days = (new Date(y, m - 1, d) - new Date(y0, m0 - 1, d0)) / 86400000
+	assert.equal(Math.round(days), 14)
+	assert.equal(setup.dateHint, "dd-mm-yyyy")
+})
+
+test("boot date format wins and entered dates are sent as ISO", async () => {
+	const requests = []
+	const component = makeComponent(
+		async (url, options) => {
+			requests.push({ url, args: JSON.parse(options.body) })
+			return response([])
+		},
+		{ frappe: { boot: { sysdefaults: { date_format: "mm/dd/yyyy" } } } },
+	)
+	const setup = await component.setup({ actions: ["issue_book"] })
+	await setup.issueBook("B", "R", "12/08/2026", "12/22/2026")
+	assert.ok(!requests.some((r) => r.url.endsWith("display_settings")))
+	assert.deepEqual(requests.find((r) => r.url.endsWith("issue_book")).args, { book: "B", borrower: "R", issued_on: "2026-12-08", due_date: "2026-12-22" })
+	await setup.issueBook("B", "R", "13/40/2026", "12/22/2026")
+	assert.equal(setup.statusMessage.value, "Enter dates as mm/dd/yyyy.")
 })

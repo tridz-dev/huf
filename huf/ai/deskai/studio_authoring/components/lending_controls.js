@@ -23,6 +23,69 @@ const lendingValidationMessages = new Set([
 
 class LendingRequestError extends Error {}
 
+const DATE_FORMATS = new Set([
+	"yyyy-mm-dd", "dd-mm-yyyy", "dd/mm/yyyy", "dd.mm.yyyy", "mm-dd-yyyy", "mm/dd/yyyy", "mm.dd.yyyy", "dd-mmm-yyyy",
+])
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+const DATE_SETTINGS = "huf.ai.deskai.studio_authoring.lending.display_settings"
+
+function isoDate(date) {
+	const pad = (n) => String(n).padStart(2, "0")
+	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+function addDays(date, days) {
+	const next = new Date(date.getTime())
+	next.setDate(next.getDate() + days)
+	return next
+}
+
+// ISO yyyy-mm-dd -> the site's date format (frappe.boot.sysdefaults.date_format).
+function formatDate(iso, format) {
+	const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "")
+	if (!match) return ""
+	const [, y, m, d] = match
+	const sep = format.includes("/") ? "/" : format.includes(".") ? "." : "-"
+	if (format === "dd-mmm-yyyy") return `${d}-${MONTHS[+m - 1]}-${y}`
+	return format.split(sep).map((part) => (part === "yyyy" ? y : part === "mm" ? m : d)).join(sep)
+}
+
+// Site-format text -> ISO yyyy-mm-dd, or "" when it is not a valid date.
+function parseDate(text, format) {
+	const value = String(text || "").trim()
+	if (/^\d{4}-\d{2}-\d{2}$/.test(value) && format !== "yyyy-mm-dd") return validIso(value)
+	const sep = format.includes("/") ? "/" : format.includes(".") ? "." : "-"
+	const parts = value.split(sep)
+	const order = format.split(sep)
+	if (parts.length !== 3) return ""
+	let y, m, d
+	order.forEach((key, i) => {
+		if (key === "yyyy") y = parts[i]
+		else if (key === "mmm") m = String(MONTHS.findIndex((n) => n.toLowerCase() === parts[i].toLowerCase()) + 1)
+		else if (key === "mm") m = parts[i]
+		else d = parts[i]
+	})
+	if (!/^\d{4}$/.test(y || "") || !/^\d{1,2}$/.test(m || "") || !/^\d{1,2}$/.test(d || "")) return ""
+	return validIso(`${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`)
+}
+
+function validIso(iso) {
+	const date = new Date(`${iso}T00:00:00`)
+	return Number.isNaN(date.getTime()) || isoDate(date) !== iso ? "" : iso
+}
+
+async function siteDateFormat() {
+	const boot = typeof window !== "undefined" ? window.frappe?.boot?.sysdefaults?.date_format : ""
+	if (DATE_FORMATS.has(boot)) return boot
+	try {
+		const settings = await request(DATE_SETTINGS, {})
+		if (DATE_FORMATS.has(settings?.date_format)) return settings.date_format
+	} catch {
+		// The site format is a display nicety; fall back to an unambiguous one.
+	}
+	return "yyyy-mm-dd"
+}
+
 function listRequest(args) {
 	return request(LIST, {
 		...args,
@@ -109,9 +172,11 @@ export default {
 		const selectedBook = ref("")
 		const selectedBorrower = ref("")
 		const selectedLoan = ref("")
-		const issuedOn = ref(today())
-		const dueDate = ref("")
-		const returnedOn = ref(today())
+		const dateFormat = rowLoan ? "yyyy-mm-dd" : await siteDateFormat()
+		const dateHint = dateFormat
+		const issuedOn = ref(formatDate(today(), dateFormat))
+		const dueDate = ref(formatDate(isoDate(addDays(new Date(), 14)), dateFormat))
+		const returnedOn = ref(formatDate(today(), dateFormat))
 		const statusMessage = ref("")
 		const bookOptions = computed(() => books.value.map((book) => ({ label: book.title, value: book.name })))
 		const borrowerOptions = computed(() =>
@@ -151,9 +216,20 @@ export default {
 			if (results[1].status === "fulfilled") borrowers.value = results[1].value || []
 			if (results[2].status === "fulfilled") loans.value = results[2].value || []
 			const failure = results.find((result) => result.status === "rejected")
-			if (failure) statusMessage.value = "Some choices could not be loaded. Check your access and try again."
+			const names = ["books", "borrowers", "open loans"]
+			const failed = results.flatMap((result, i) => (result.status === "rejected" ? [names[i]] : []))
+			if (failed.length) {
+				const detail = failure.reason instanceof LendingRequestError ? ` (${failure.reason.message})` : ""
+				statusMessage.value = `Could not load ${failed.join(", ")}${detail}. Check your access and try again.`
+			}
 		}
-		const issueBook = async (book, borrower, issued_on, due_date) => {
+		const issueBook = async (book, borrower, issuedText, dueText) => {
+			const issued_on = parseDate(issuedText, dateFormat)
+			const due_date = parseDate(dueText, dateFormat)
+			if (issuedText && dueText && (!issued_on || !due_date)) {
+				statusMessage.value = `Enter dates as ${dateFormat}.`
+				return
+			}
 			if (!book || !borrower || !issued_on || !due_date) {
 				statusMessage.value = "Choose a book, borrower, issue date, and due date."
 				return
@@ -167,7 +243,12 @@ export default {
 				statusMessage.value = error instanceof LendingRequestError ? error.message : "The book could not be issued."
 			}
 		}
-		const returnBook = async (loan, returned_on) => {
+		const returnBook = async (loan, returnedText) => {
+			const returned_on = returnedText ? parseDate(returnedText, dateFormat) : ""
+			if (returnedText && !returned_on) {
+				statusMessage.value = `Enter the date as ${dateFormat}.`
+				return
+			}
 			if (!loan) {
 				statusMessage.value = "Choose an open loan to return."
 				return
@@ -187,7 +268,7 @@ export default {
 			if (compact) setTimeout(() => window.location?.reload?.(), 700)
 		}
 		function today() {
-			return new Date().toISOString().slice(0, 10)
+			return isoDate(new Date())
 		}
 		if (!rowLoan) await loadChoices()
 		return {
@@ -203,6 +284,7 @@ export default {
 			issuedOn,
 			dueDate,
 			returnedOn,
+			dateHint,
 			statusMessage,
 			issueBook,
 			returnBook,
