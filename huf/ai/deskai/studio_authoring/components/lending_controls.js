@@ -82,6 +82,11 @@ function plainText(value) {
 export default {
 	props: {
 		actions: { type: Array, required: true },
+		// Compact modes used by the page compiler: a button that opens the form in a panel,
+		// or a per-row Return button bound to one loan name.
+		trigger: { type: String, required: false, default: "" },
+		variant: { type: String, required: false, default: "solid" },
+		loan: { type: String, required: false, default: "" },
 	},
 	async setup(props) {
 		const allowedActions = new Set(["issue_book", "return_book"])
@@ -92,6 +97,12 @@ export default {
 		) {
 			throw new Error("Unsupported Huf lending action")
 		}
+		const rowLoan = typeof props.loan === "string" ? props.loan : ""
+		if (rowLoan && (props.actions.length !== 1 || props.actions[0] !== "return_book")) {
+			throw new Error("Row mode supports only return_book")
+		}
+		const compact = Boolean(rowLoan || props.trigger)
+		const open = ref(false)
 		const books = ref([])
 		const borrowers = ref([])
 		const loans = ref([])
@@ -150,7 +161,8 @@ export default {
 			try {
 				await request(ISSUE, { book, borrower, issued_on, due_date })
 				statusMessage.value = "Book issued."
-				await loadChoices()
+				if (!rowLoan) await loadChoices()
+				refreshPage()
 			} catch (error) {
 				statusMessage.value = error instanceof LendingRequestError ? error.message : "The book could not be issued."
 			}
@@ -163,17 +175,25 @@ export default {
 			try {
 				await request(RETURN, { loan, ...(returned_on ? { returned_on } : {}) })
 				statusMessage.value = "Book returned."
-				await loadChoices()
+				if (!rowLoan) await loadChoices()
+				refreshPage()
 			} catch (error) {
 				statusMessage.value = error instanceof LendingRequestError ? error.message : "The book could not be returned."
 			}
 		}
+		// Compact modes sit beside page data sources this component cannot see, so reload the page
+		// once the write succeeds to show the new rows and counts.
+		function refreshPage() {
+			if (compact) setTimeout(() => window.location?.reload?.(), 700)
+		}
 		function today() {
 			return new Date().toISOString().slice(0, 10)
 		}
-		await loadChoices()
+		if (!rowLoan) await loadChoices()
 		return {
 			actions: [...new Set(props.actions)],
+			open,
+			rowLoan,
 			bookOptions,
 			borrowerOptions,
 			loanOptions,

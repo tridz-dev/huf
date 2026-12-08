@@ -96,38 +96,158 @@ def _read_owned_source() -> str:
 
 
 def _component_block() -> dict[str, Any]:
+	# Inline forms (legacy action_button blocks) hide whenever a compact mode prop is set.
+	inline = "!props.trigger && !props.loan && "
 	return {
 		"componentId": "huf-lending-controls-root",
 		"componentName": "div",
 		"originalElement": "div",
 		"baseStyles": {"display": "flex", "flexDirection": "column", "gap": "24px"},
 		"children": [
-			_action_form(
-				"issue",
-				"Issue a book",
-				"issue_book",
-				[
-					_select("issue-book", "Book", "bookOptions", "selectedBook"),
-					_select("issue-borrower", "Borrower", "borrowerOptions", "selectedBorrower"),
-					_date_input("issue-issued-on", "Issue date", "issuedOn"),
-					_date_input("issue-due-date", "Due date", "dueDate"),
-				],
-				"issueBook(selectedBook.value, selectedBorrower.value, issuedOn.value, dueDate.value)",
-			),
-			_action_form(
-				"return",
-				"Return a book",
-				"return_book",
-				[
-					_select("return-loan", "Open loan", "loanOptions", "selectedLoan"),
-					_date_input("return-date", "Return date", "returnedOn"),
-				],
-				"returnBook(selectedLoan.value, returnedOn.value)",
-			),
+			*_issue_return_forms("", inline, boxed=True),
 			{
 				"componentId": "lending-controls-status",
 				"componentName": "TextBlock",
+				"visibilityCondition": f"{{{{ {inline}true }}}}",
 				"componentProps": {"text": "{{ statusMessage }}", "tag": "p", "fontSize": "text-p-base"},
+			},
+			_trigger_block(),
+			_row_return_block(),
+		],
+	}
+
+
+def _issue_return_forms(prefix: str, gate: str, *, boxed: bool) -> list[dict[str, Any]]:
+	return [
+		_action_form(
+			f"{prefix}issue",
+			"Issue a book",
+			"issue_book",
+			[
+				_select(f"{prefix}issue-book", "Book", "bookOptions", "selectedBook"),
+				_select(f"{prefix}issue-borrower", "Borrower", "borrowerOptions", "selectedBorrower"),
+				_date_input(f"{prefix}issue-issued-on", "Issue date", "issuedOn"),
+				_date_input(f"{prefix}issue-due-date", "Due date", "dueDate"),
+			],
+			"issueBook(selectedBook.value, selectedBorrower.value, issuedOn.value, dueDate.value)",
+			gate=gate,
+			boxed=boxed,
+		),
+		_action_form(
+			f"{prefix}return",
+			"Return a book",
+			"return_book",
+			[
+				_select(f"{prefix}return-loan", "Open loan", "loanOptions", "selectedLoan"),
+				_date_input(f"{prefix}return-date", "Return date", "returnedOn"),
+			],
+			"returnBook(selectedLoan.value, returnedOn.value)",
+			gate=gate,
+			boxed=boxed,
+		),
+	]
+
+
+def _trigger_block() -> dict[str, Any]:
+	"""A button that opens the lending forms in a floating panel (header and empty-state CTAs)."""
+	return {
+		"componentId": "lending-trigger",
+		"componentName": "div",
+		"visibilityCondition": "{{ !props.loan && !!props.trigger }}",
+		"baseStyles": {"display": "flex", "flexDirection": "column", "alignItems": "center"},
+		"children": [
+			{
+				"componentId": "lending-trigger-button",
+				"componentName": "Button",
+				"componentProps": {"label": "{{ props.trigger }}", "variant": "{{ props.variant || 'solid' }}"},
+				"componentEvents": {"click": {"event": "click", "action": "Run Script", "script": "open.value = !open.value"}},
+			},
+			{
+				"componentId": "lending-scrim",
+				"componentName": "div",
+				"visibilityCondition": "{{ open }}",
+				"baseStyles": {
+					"position": "fixed",
+					"top": "0px",
+					"right": "0px",
+					"bottom": "0px",
+					"left": "0px",
+					"zIndex": "49",
+					"backgroundColor": "rgba(0, 0, 0, 0.4)",
+				},
+				"componentEvents": {"click": {"event": "click", "action": "Run Script", "script": "open.value = false"}},
+			},
+			{
+				"componentId": "lending-panel",
+				"componentName": "div",
+				"visibilityCondition": "{{ open }}",
+				"baseStyles": {
+					"position": "fixed",
+					"top": "50%",
+					"left": "50%",
+					"transform": "translate(-50%, -50%)",
+					"width": "min(440px, calc(100vw - 24px))",
+					"maxHeight": "calc(100vh - 48px)",
+					"overflowY": "auto",
+					"zIndex": "50",
+					"display": "flex",
+					"flexDirection": "column",
+					"gap": "16px",
+					"padding": "20px",
+					"backgroundColor": "var(--surface-base)",
+					"border": "1px solid var(--outline-gray-2)",
+					"borderRadius": "16px",
+					"boxShadow": "0px 8px 24px rgba(0, 0, 0, 0.12)",
+					"textAlign": "left",
+				},
+				# Below 768px the dialog becomes a full-width bottom sheet.
+				"tabletStyles": {
+					"top": "auto",
+					"bottom": "0px",
+					"left": "0px",
+					"transform": "none",
+					"width": "100%",
+					"maxHeight": "85vh",
+					"padding": "16px 16px 24px",
+					"borderRadius": "16px 16px 0px 0px",
+				},
+				"children": [
+					*_issue_return_forms("pop-", "", boxed=False),
+					{
+						"componentId": "lending-pop-status",
+						"componentName": "TextBlock",
+						"componentProps": {"text": "{{ statusMessage }}", "tag": "p", "fontSize": "text-p-base"},
+					},
+					{
+						"componentId": "lending-pop-close",
+						"componentName": "Button",
+						"componentProps": {"label": "Close", "variant": "ghost"},
+						"componentEvents": {"click": {"event": "click", "action": "Run Script", "script": "open.value = false"}},
+					},
+				],
+			},
+		],
+	}
+
+
+def _row_return_block() -> dict[str, Any]:
+	"""A compact Return button for one loan row; the page passes the row's loan name."""
+	return {
+		"componentId": "lending-row-return",
+		"componentName": "div",
+		"visibilityCondition": "{{ !!props.loan }}",
+		"baseStyles": {"display": "flex", "flexDirection": "column", "alignItems": "flex-end", "gap": "4px"},
+		"children": [
+			{
+				"componentId": "lending-row-return-button",
+				"componentName": "Button",
+				"componentProps": {"label": "Return", "variant": "subtle", "size": "sm"},
+				"componentEvents": {"click": {"event": "click", "action": "Run Script", "script": "returnBook(rowLoan, null)"}},
+			},
+			{
+				"componentId": "lending-row-status",
+				"componentName": "TextBlock",
+				"componentProps": {"text": "{{ statusMessage }}", "tag": "p", "fontSize": "text-xs"},
 			},
 		],
 	}
@@ -139,18 +259,20 @@ def _action_form(
 	action: str,
 	fields: list[dict[str, Any]],
 	script: str,
+	*,
+	gate: str = "",
+	boxed: bool = True,
 ) -> dict[str, Any]:
+	box = {"padding": "20px", "border": "1px solid var(--outline-gray-2)", "borderRadius": "8px"} if boxed else {}
 	return {
 		"componentId": f"lending-{form_id}-form",
 		"componentName": "div",
-		"visibilityCondition": f"{{{{ props.actions.includes('{action}') }}}}",
+		"visibilityCondition": f"{{{{ {gate}props.actions.includes('{action}') }}}}",
 		"baseStyles": {
 			"display": "flex",
 			"flexDirection": "column",
 			"gap": "12px",
-			"padding": "20px",
-			"border": "1px solid var(--outline-gray-2)",
-			"borderRadius": "8px",
+			**box,
 		},
 		"children": [
 			{

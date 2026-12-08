@@ -21,6 +21,13 @@ _MAX_BINDINGS = 12
 _MAX_ACTIONS = 12
 _MAX_ROWS = 30
 _BOOK_DOCTYPES = {"Book", "Borrower", "Loan"}
+_NAVIGATION = {"sidebar", "header"}
+_TONES = {"gray", "blue", "green", "orange", "red"}
+_COLUMN_KINDS = {"text", "date", "badge", "link"}
+_DATE_FIELDTYPES = {"Date", "Datetime"}
+_ROW_ACTIONS = {"return_book"}
+_MAX_STAT_CARDS = 4
+_MAX_COLUMNS = 6
 
 
 def validate_typed_plan(value: Any) -> dict[str, Any]:
@@ -28,7 +35,10 @@ def validate_typed_plan(value: Any) -> dict[str, Any]:
 	plan = _object(value, {"version", "app", "pages", "bindings", "actions"})
 	if type(plan["version"]) is not int or plan["version"] != 2:
 		raise ContractError("unsupported Studio plan version")
-	app = _object(plan["app"], {"title", "slug", "show_on_desktop"})
+	app = _object(plan["app"], {"title", "slug", "show_on_desktop"}, {"navigation"})
+	navigation = app.get("navigation")
+	if "navigation" in app and navigation not in _NAVIGATION:
+		raise ContractError("navigation must be sidebar or header")
 	title = _text(app["title"], 80)
 	slug = app["slug"]
 	if not isinstance(slug, str) or not _SLUG.fullmatch(slug):
@@ -44,6 +54,9 @@ def validate_typed_plan(value: Any) -> dict[str, Any]:
 	action_ids = {row["id"] for row in normal_actions}
 
 	pages = _unique_rows(plan["pages"], _MAX_PAGES, "page", {"id", "title", "route", "guest_access", "layout"})
+	known_routes = {row["route"] for row in pages if isinstance(row["route"], str)}
+	binding_rows = {row["id"]: row for row in normal_bindings}
+	action_rows = {row["id"]: row for row in normal_actions}
 	routes: set[str] = set()
 	normal_pages = []
 	for page in pages:
@@ -71,10 +84,19 @@ def validate_typed_plan(value: Any) -> dict[str, Any]:
 				if row["action"] not in action_ids:
 					raise ContractError("Page button references an unknown typed action")
 				blocks.append({"kind": kind, "action": row["action"]})
+			elif kind == "page_header":
+				blocks.append(_page_header(block, known_routes, action_ids))
+			elif kind == "stat_cards":
+				blocks.append(_stat_cards(block, binding_ids))
+			elif kind == "data_table":
+				blocks.append(_data_table(block, binding_rows, action_rows, known_routes))
 			else:
 				raise ContractError("Unsupported page component")
+		_check_page_shape(blocks)
 		if page["guest_access"] and any(
-			block["kind"] in {"record_list", "action_button"} for block in blocks
+			block["kind"] in {"record_list", "action_button", "stat_cards", "data_table"}
+			or (block["kind"] == "page_header" and "action" in block.get("primary_action", {}))
+			for block in blocks
 		):
 			raise ContractError("Guest pages cannot contain book lending controls")
 		# Store only validated component properties; arbitrary props/scripts are rejected.
@@ -83,7 +105,116 @@ def validate_typed_plan(value: Any) -> dict[str, Any]:
 		raise ContractError("Include a home page at /")
 	if len({p["title"].casefold() for p in normal_pages}) != len(normal_pages):
 		raise ContractError("Page titles must be unique")
-	return {"version": 2, "app": {"title": title, "slug": slug, "show_on_desktop": app["show_on_desktop"]}, "pages": sorted(normal_pages, key=lambda p: p["route"] != "/"), "bindings": normal_bindings, "actions": normal_actions}
+	normal_app = {"title": title, "slug": slug, "show_on_desktop": app["show_on_desktop"]}
+	if navigation:
+		normal_app["navigation"] = navigation
+	return {"version": 2, "app": normal_app, "pages": sorted(normal_pages, key=lambda p: p["route"] != "/"), "bindings": normal_bindings, "actions": normal_actions}
+
+
+def _page_header(block: Mapping, routes: set[str], action_ids: set[str]) -> dict[str, Any]:
+	row = _object(block, {"kind", "title"}, {"subtitle", "primary_action"})
+	result: dict[str, Any] = {"kind": "page_header", "title": _text(row["title"], 80)}
+	if "subtitle" in row:
+		result["subtitle"] = _text(row["subtitle"], 160)
+	if "primary_action" in row:
+		primary = row["primary_action"]
+		if isinstance(primary, Mapping) and "action" in primary:
+			primary = _object(primary, {"action"})
+			if primary["action"] not in action_ids:
+				raise ContractError("Page header action references an unknown typed action")
+			result["primary_action"] = {"action": primary["action"]}
+		else:
+			primary = _object(primary, {"route", "label"})
+			if primary["route"] not in routes:
+				raise ContractError("Page header link must point at a page in this app")
+			result["primary_action"] = {"route": primary["route"], "label": _text(primary["label"], 40)}
+	return result
+
+
+def _stat_cards(block: Mapping, binding_ids: set[str]) -> dict[str, Any]:
+	row = _object(block, {"kind", "cards"})
+	cards = []
+	for card in _list(row["cards"], 1, _MAX_STAT_CARDS, "stat cards"):
+		item = _object(card, {"label", "binding"}, {"tone"})
+		if item["binding"] not in binding_ids:
+			raise ContractError("Stat card references an unknown data source")
+		tone = item.get("tone", "gray")
+		if tone not in _TONES:
+			raise ContractError("Stat card tone must be gray, blue, green, orange or red")
+		if f"{item['binding']}_count" in binding_ids:
+			raise ContractError("A data source ID collides with a generated stat count")
+		cards.append({"label": _text(item["label"], 40), "binding": item["binding"], "tone": tone})
+	return {"kind": "stat_cards", "cards": cards}
+
+
+def _data_table(
+	block: Mapping,
+	bindings: dict[str, dict[str, Any]],
+	actions: dict[str, dict[str, Any]],
+	routes: set[str],
+) -> dict[str, Any]:
+	row = _object(block, {"kind", "binding", "columns"}, {"title", "row_action", "empty"})
+	binding = bindings.get(row["binding"])
+	if binding is None:
+		raise ContractError("Table references an unknown data source")
+	result: dict[str, Any] = {"kind": "data_table", "binding": binding["id"]}
+	if "title" in row:
+		result["title"] = _text(row["title"], 80)
+	fields = _field_map(binding["doctype"])
+	columns = []
+	for column in _list(row["columns"], 1, _MAX_COLUMNS, "table columns"):
+		item = _object(column, {"field", "label"}, {"kind", "route"})
+		if item["field"] not in binding["fields"]:
+			raise ContractError("Table column fields must be fields of the table's data source")
+		kind = item.get("kind", "text")
+		if kind not in _COLUMN_KINDS:
+			raise ContractError("Table column kind must be text, date, badge or link")
+		if kind == "date" and getattr(fields.get(item["field"]), "fieldtype", None) not in _DATE_FIELDTYPES:
+			raise ContractError("Date columns must use a Date or Datetime field")
+		if kind == "link":
+			if item.get("route") not in routes:
+				raise ContractError("Link columns need the route of a page in this app")
+		elif "route" in item:
+			raise ContractError("Only link columns take a route")
+		normal = {"field": item["field"], "label": _text(item["label"], 40), "kind": kind}
+		if kind == "link":
+			normal["route"] = item["route"]
+		columns.append(normal)
+	if len({c["field"] for c in columns}) != len(columns):
+		raise ContractError("Table columns must not repeat a field")
+	result["columns"] = columns
+	if "row_action" in row:
+		action = actions.get(row["row_action"])
+		if action is None or action["id"] not in _ROW_ACTIONS:
+			raise ContractError("Table row action must be a declared return_book action")
+		if action["doctype"] != binding["doctype"]:
+			raise ContractError("Table row action must act on the table's data source DocType")
+		result["row_action"] = action["id"]
+	if "empty" in row:
+		empty = _object(row["empty"], {"title"}, {"caption", "cta"})
+		normal_empty = {"title": _text(empty["title"], 80)}
+		if "caption" in empty:
+			normal_empty["caption"] = _text(empty["caption"], 160)
+		if "cta" in empty:
+			if empty["cta"] not in actions:
+				raise ContractError("Empty state button references an unknown typed action")
+			normal_empty["cta"] = empty["cta"]
+		result["empty"] = normal_empty
+	return result
+
+
+def _check_page_shape(blocks: list[dict[str, Any]]) -> None:
+	headers = [i for i, block in enumerate(blocks) if block["kind"] == "page_header"]
+	if len(headers) > 1:
+		raise ContractError("A page can have at most one page header")
+	if headers and headers[0] != 0:
+		raise ContractError("The page header must be the first block on the page")
+	if sum(block["kind"] == "stat_cards" for block in blocks) > 1:
+		raise ContractError("A page can have at most one stat strip")
+	if sum(block["kind"] == "data_table" for block in blocks) > 3:
+		raise ContractError("A page can have at most three tables")
+	if headers and "primary_action" in blocks[0] and any(block["kind"] == "action_button" for block in blocks):
+		raise ContractError("A page can have only one primary action: use the header action or a button, not both")
 
 
 def _binding(row: dict[str, Any]) -> dict[str, Any]:
