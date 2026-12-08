@@ -1,61 +1,90 @@
-"""Read-only artifact snapshot for the isolated Library trial."""
+"""Read-only artifact and conversation snapshot for the isolated Library trial."""
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 
 import frappe
 
+BENCH = "/home/ubuntu/rts/frappe/benches/libraryhufadmin01"
 SITE = "libraryhufadmin01.localhost"
 
 
-def records(doctype: str, fields: list[str], filters: dict | None = None) -> list[dict]:
+def records(
+    doctype: str,
+    fields: list[str],
+    filters: dict | None = None,
+    order_by: str = "name asc",
+    limit: int = 1000,
+) -> list[dict]:
     if not frappe.db.exists("DocType", doctype):
         return []
-    return frappe.get_all(doctype, filters=filters or {}, fields=fields, order_by="name asc")
+    return frappe.get_all(
+        doctype,
+        filters=filters or {},
+        fields=fields,
+        order_by=order_by,
+        limit_page_length=limit,
+    )
 
 
 def main() -> None:
+    os.chdir(BENCH)
     frappe.init(site=SITE)
     frappe.connect()
-    custom_doctypes = records(
-        "DocType",
-        ["name", "module", "istable", "custom"],
-        {"custom": 1},
+    conversations = records(
+        "Agent Conversation",
+        ["name", "title", "owner", "agent", "model", "status", "last_activity"],
+        order_by="creation desc",
+        limit=10,
     )
-    reports = records(
-        "Report",
-        ["name", "report_name", "report_type", "ref_doctype", "is_standard"],
-        {"is_standard": "No"},
+    latest_conversation = conversations[0]["name"] if conversations else None
+    messages = records(
+        "Agent Message",
+        [
+            "name", "conversation", "conversation_index", "role", "kind", "content",
+            "tool_name", "tool_args", "tool_status", "creation",
+        ],
+        {"conversation": latest_conversation} if latest_conversation else {},
+        order_by="conversation_index asc",
+        limit=200,
     )
-    workspaces = records(
-        "Workspace",
-        ["name", "label", "title", "module", "is_standard"],
-        {"is_standard": "No"},
-    )
-    apps = records("Studio App", ["name", "app_name", "app_title"])
-    approvals = records(
-        "Huf DeskAI Action Approval",
-        ["name", "status", "action_kind", "created_by", "creation"],
-    )
-    library_doctypes = [
-        name
-        for name in ("Book", "Borrower", "Book Loan", "Library Loan", "Loan")
-        if frappe.db.exists("DocType", name)
-    ]
     snapshot = {
-        "custom_doctypes": custom_doctypes,
-        "reports": reports,
-        "workspaces": workspaces,
-        "studio_apps": apps,
-        "approvals": approvals,
-        "library_doctypes": library_doctypes,
+        "custom_doctypes": records(
+            "DocType", ["name", "module", "istable", "custom"], {"custom": 1}
+        ),
+        "reports": records(
+            "Report",
+            ["name", "report_name", "report_type", "ref_doctype", "is_standard"],
+            {"is_standard": "No"},
+        ),
+        "workspaces": records(
+            "Workspace",
+            ["name", "label", "title", "module", "is_standard"],
+            {"is_standard": "No"},
+        ),
+        "studio_apps": records("Studio App", ["name", "app_name", "app_title"]),
+        "approvals": records(
+            "Huf DeskAI Action Approval",
+            ["name", "owner", "action_kind", "target_doctype", "status", "creation"],
+        ),
+        "library_doctypes": [
+            name
+            for name in ("Book", "Borrower", "Book Loan", "Library Loan", "Loan")
+            if frappe.db.exists("DocType", name)
+        ],
+        "conversations": conversations,
+        "messages": messages,
     }
+    snapshot["timezone"] = frappe.db.get_single_value("System Settings", "time_zone")
     canonical = json.dumps(snapshot, sort_keys=True, default=str, separators=(",", ":"))
+    counts = {
+        key: len(value) for key, value in snapshot.items() if isinstance(value, list)
+    }
     print(json.dumps({
         "site": SITE,
-        "timezone": frappe.db.get_single_value("System Settings", "time_zone"),
-        "counts": {key: len(value) for key, value in snapshot.items()},
+        "counts": counts,
         "snapshot": snapshot,
         "sha256": hashlib.sha256(canonical.encode()).hexdigest(),
     }, indent=2, default=str))
