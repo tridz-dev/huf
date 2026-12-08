@@ -306,7 +306,7 @@ export function McpDetailsPage() {
         if (fromAgent) {
           const linkedServer = await linkMcpServerToAgent(fromAgent, newMCP.name);
           toast.success('MCP server created and linked to agent');
-          navigate(`/agents/${fromAgent}#tools`, {
+          navigate(`/agents/${encodeURIComponent(fromAgent)}#tools`, {
             state: { linkedMcpServer: linkedServer, showTab: 'tools' },
             replace: true,
           });
@@ -557,7 +557,7 @@ export function McpDetailsPage() {
       if (fromAgent) {
         const linkedServer = await linkMcpServerToAgent(fromAgent, newMCP.name);
         toast.success('MCP server created and linked to agent');
-        navigate(`/agents/${fromAgent}#tools`, {
+        navigate(`/agents/${encodeURIComponent(fromAgent)}#tools`, {
           state: { linkedMcpServer: linkedServer, showTab: 'tools' },
           replace: true,
         });

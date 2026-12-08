@@ -247,7 +247,7 @@ function AgentsPage() {
                 {
                   icon: Settings,
                   label: 'Configure',
-                  onClick: () => navigate(`/agents/${agent.name}`),
+                  onClick: () => navigate(`/agents/${encodeURIComponent(agent.name)}`),
                 },
                 {
                   icon: Activity,
@@ -255,7 +255,7 @@ function AgentsPage() {
                   onClick: () => navigate(`/executions?agents=${encodeURIComponent(agent.name)}`),
                 },
               ]}
-              onClick={() => navigate(`/agents/${agent.name}`)}
+              onClick={() => navigate(`/agents/${encodeURIComponent(agent.name)}`)}
             />
           );
         }}

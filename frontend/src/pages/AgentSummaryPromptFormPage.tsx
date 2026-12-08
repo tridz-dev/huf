@@ -431,7 +431,7 @@ export function AgentSummaryPromptFormPage() {
                           <DropdownMenuItem disabled>No agents found.</DropdownMenuItem>
                         ) : (
                           usageAgents.map((agent) => (
-                            <DropdownMenuItem key={agent.name} onClick={() => navigate(`/agents/${agent.name}`)}>
+                            <DropdownMenuItem key={agent.name} onClick={() => navigate(`/agents/${encodeURIComponent(agent.name)}`)}>
                               {agent.agent_name || agent.name}
                             </DropdownMenuItem>
                           ))
