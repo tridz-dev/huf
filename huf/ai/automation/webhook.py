@@ -24,7 +24,7 @@ response shape (``{"success": bool, "error": str}`` on failure) also mirrors
 Trigger settings honoured here: ``allowed_methods`` (blank keeps the legacy
 GET/POST pair), ``auth_mode`` (blank keeps the legacy ``X-Webhook-Key`` header;
 ``None``, ``Bearer Token``, ``Basic Auth`` and ``Signature`` are the other
-modes, all checked against the trigger's ``webhook_key`` secret) and
+modes (Bearer and Basic read ``X-Webhook-Authorization``, falling back to ``Authorization``), all checked against the trigger's ``webhook_key`` secret) and
 ``response_mode`` (``Sync`` runs the agent in the request and returns its
 answer; blank or ``Async`` keeps the queue-first behaviour). ``payload_mapping``
 is still out of scope. Credentials travel in headers, never the query string or
@@ -50,7 +50,7 @@ from frappe import _
 
 # Headers never forwarded into trigger_context: credentials that must not be
 # echoed back into automation prompts, logs, or (eventually) chat history.
-_EXCLUDED_HEADERS = frozenset({"authorization", "cookie", "x-webhook-key"})
+_EXCLUDED_HEADERS = frozenset({"authorization", "cookie", "x-webhook-key", "x-webhook-authorization"})
 
 # Blank ``allowed_methods`` keeps the behaviour the endpoint had before the field was honoured.
 _DEFAULT_METHODS = ("GET", "POST")
@@ -167,17 +167,24 @@ def _is_authorized(trigger, raw_body: bytes) -> bool:
 		return False
 
 	if mode == "Bearer Token":
-		header = frappe.get_request_header("Authorization") or ""
+		header = _authorization_header()
 		scheme, _sep, token = header.partition(" ")
 		supplied = token.strip() if scheme.lower() == "bearer" else ""
 	elif mode == "Basic Auth":
-		supplied = _basic_auth_password(frappe.get_request_header("Authorization") or "")
+		supplied = _basic_auth_password(_authorization_header())
 	elif mode == "Signature":
 		return _signature_matches(trigger, expected, raw_body)
 	else:
 		supplied = frappe.get_request_header("X-Webhook-Key") or ""
 
 	return hmac.compare_digest(supplied.encode(), expected.encode())
+
+
+def _authorization_header() -> str:
+	"""The ``Authorization``-style credential. Frappe validates the real ``Authorization`` header itself and
+	answers 401 to any Bearer or Basic value that is not one of its own API tokens, so it never reaches this
+	handler; a sender whose secret is the webhook key sends the same value in ``X-Webhook-Authorization``."""
+	return frappe.get_request_header("X-Webhook-Authorization") or frappe.get_request_header("Authorization") or ""
 
 
 def _basic_auth_password(header: str) -> str:

@@ -86,6 +86,15 @@ class TestWebhookSettings(unittest.TestCase):
 		self.assertTrue(ok[0]["success"])
 		self.assertEqual(bad[1], 401)
 
+	def test_bearer_token_in_x_webhook_authorization(self):
+		# Frappe answers 401 to an unrecognised Authorization header before the handler runs.
+		ok = self._call(auth_mode="Bearer Token", headers={"X-Webhook-Authorization": "Bearer s3cret"})
+		self.assertTrue(ok[0]["success"])
+
+	def test_basic_auth_in_x_webhook_authorization(self):
+		good = "Basic " + base64.b64encode(b"hook:s3cret").decode()
+		self.assertTrue(self._call(auth_mode="Basic Auth", headers={"X-Webhook-Authorization": good})[0]["success"])
+
 	def test_basic_auth(self):
 		good = "Basic " + base64.b64encode(b"hook:s3cret").decode()
 		wrong = "Basic " + base64.b64encode(b"hook:nope").decode()
