@@ -46,12 +46,11 @@ CONTEXT_HEADER = (
 )
 APP_AUTHORING_TOOLS = frozenset({"deskai_propose_app_blueprint", "deskai_propose_studio_app_draft"})
 STUDIO_AUTHORING_GUIDANCE = (
-	"For a requested Studio app: set app.navigation to sidebar. Every page starts with a page_header; one "
-	"primary action per screen. Home: header with the most frequent action as primary, stat_cards only when "
-	"counts change the next decision, and one data_table of work needing action (on loan, overdue) with a "
-	"row_action. Catalog and list pages: data_table with a badge status column. Always give an empty state "
-	"with a CTA. Sentence case. No raw HTML or scripts. Studio apps are editable drafts; preview for review. "
-	"Propose publishing only when explicitly requested."
+	"For a requested Studio app: set app.navigation to sidebar. Prefer a page pattern {name, slots} over a "
+	"layout: work_queue (open items, row_action), browse_detail, overview, board, schedule, entry. Patterns "
+	"expand to page_header, stat_cards, data_table and more; one primary action per screen. Status columns use "
+	"a badge. Always give an empty state with a CTA. Sentence case. No raw HTML or scripts. Studio apps are "
+	"editable drafts; preview for review. Propose publishing only when explicitly requested."
 )
 NATIVE_HOME_GUIDANCE = (
 	"For a native app blueprint, always include `home` for operational apps. primary is the most frequent daily "
