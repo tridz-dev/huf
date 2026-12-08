@@ -630,6 +630,13 @@ export function mergeConversationItemsIntoMessages(
       voiceMessage: item.voiceMessage,
       sttModel: item.sttModel,
       status: item.status,
+      attachments: item.attachments?.length
+        ? item.attachments.map((a) => ({
+            name: a.name,
+            label: a.isImage ? 'Image' : 'File',
+            previewUrl: a.isImage ? a.url : undefined,
+          }))
+        : tempMessage?.attachments,
       injected_memories: item.injectedMemories,
       // Reasoning/thinking text is streamed client-side only (not persisted
       // server-side), so it must be carried over from the prior local

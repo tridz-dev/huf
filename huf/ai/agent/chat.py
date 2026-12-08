@@ -724,7 +724,7 @@ def upload_file_and_process_web(
 
         is_image_or_pdf = filename.lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf"))
         use_ocr = bool(agent_doc.get("enable_ocr")) and "OCR" in supported
-        use_vision = "Vision" in supported and is_image_or_pdf
+        use_vision = is_image_or_pdf and _vision_allowed(model_name, supported)
 
         if not use_ocr and not use_vision:
             return {"success": False, "error": _("This model does not support file analysis.")}
@@ -798,6 +798,26 @@ def upload_file_and_process_web(
     }
 
 
+_VISION_FILE_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf")
+
+
+def _vision_allowed(model_name: str | None, supported: set[str]) -> bool:
+    """Vision gate: allow when the model declares Vision, or declares no modalities at all.
+
+    An empty modality list means "unknown" (untagged catalogue rows such as gpt-5.2-pro are real
+    vision models), so it is allowed with a warning instead of blocked. A model that declares
+    modalities without Vision is known text-only and stays blocked.
+    """
+    if "Vision" in supported:
+        return True
+    if not supported:
+        logger.warning(
+            f"Vision gate: model {model_name!r} has no modalities metadata; allowing the image/PDF attachment."
+        )
+        return True
+    return False
+
+
 def _validate_web_file_upload(agent: str, filename: str, file_bytes: bytes, model_override: str | None = None):
     """Shared validation for web chat file uploads."""
     if not agent:
@@ -843,7 +863,7 @@ def _validate_web_file_upload(agent: str, filename: str, file_bytes: bytes, mode
 
     is_image_or_pdf = filename.lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf"))
     use_ocr = bool(agent_doc.get("enable_ocr")) and "OCR" in supported
-    use_vision = "Vision" in supported and is_image_or_pdf
+    use_vision = is_image_or_pdf and _vision_allowed(effective_model, supported)
 
     if not use_ocr and not use_vision:
         return None, {"success": False, "error": _("This model does not support file analysis.")}
@@ -934,6 +954,76 @@ def _load_staged_chat_file(file_id: str, agent: str):
     return file_doc
 
 
+MAX_EXTRA_IMAGES = 4
+
+
+def _attach_extra_images(extra_file_ids, agent: str, message_name: str):
+    """Attach more staged images to ``message_name``. Returns (files_payload, error_dict)."""
+    if isinstance(extra_file_ids, str):
+        try:
+            extra_file_ids = json.loads(extra_file_ids) if extra_file_ids.strip() else []
+        except ValueError:
+            extra_file_ids = [extra_file_ids]
+    extra_file_ids = [f for f in (extra_file_ids or []) if f]
+    if len(extra_file_ids) > MAX_EXTRA_IMAGES:
+        return [], {"success": False, "error": _("At most {0} images can be sent in one message.").format(MAX_EXTRA_IMAGES + 1)}
+    payload = []
+    for extra_id in extra_file_ids:
+        file_doc = _load_staged_chat_file(extra_id, agent)
+        if media_prep.classify_media(file_doc.file_name) != "image":
+            return [], {"success": False, "error": _("Only images can be combined in one message: {0}").format(file_doc.file_name)}
+        frappe.db.set_value(
+            "File",
+            file_doc.name,
+            {"attached_to_doctype": "Agent Message", "attached_to_name": message_name},
+        )
+        payload.append(
+            {"file_id": file_doc.name, "file_url": file_doc.file_url, "filename": file_doc.file_name, "is_image": 1}
+        )
+    return payload, None
+
+
+@frappe.whitelist()
+def get_message_attachments(message_names: str | list):
+    """Return ``{message_name: [{file_id, file_url, filename, is_image}]}`` for the caller's own messages.
+
+    Lets the chat UI show attachment thumbnails on user bubbles after a reload.
+    """
+    if isinstance(message_names, str):
+        try:
+            message_names = json.loads(message_names)
+        except ValueError:
+            message_names = [message_names]
+    message_names = [m for m in (message_names or []) if isinstance(m, str)][:200]
+    if not message_names:
+        return {}
+    allowed = []
+    for row in frappe.get_all(
+        "Agent Message", filters={"name": ["in", message_names]}, fields=["name", "conversation"]
+    ):
+        conv_owner = frappe.db.get_value("Agent Conversation", row.conversation, "owner")
+        if conv_owner == frappe.session.user or "System Manager" in frappe.get_roles():
+            allowed.append(row.name)
+    if not allowed:
+        return {}
+    out: dict[str, list] = {}
+    for f in frappe.get_all(
+        "File",
+        filters={"attached_to_doctype": "Agent Message", "attached_to_name": ["in", allowed]},
+        fields=["name", "file_url", "file_name", "attached_to_name"],
+        order_by="creation asc",
+    ):
+        out.setdefault(f.attached_to_name, []).append(
+            {
+                "file_id": f.name,
+                "file_url": f.file_url,
+                "filename": f.file_name,
+                "is_image": 1 if media_prep.classify_media(f.file_name or "") == "image" else 0,
+            }
+        )
+    return out
+
+
 @frappe.whitelist()
 def prepare_message_with_file_web(
     agent: str,
@@ -943,8 +1033,12 @@ def prepare_message_with_file_web(
     filename: str | None = None,
     b64data: str | None = None,
     model_override: str | None = None,
+    extra_file_ids: str | list | None = None,
 ):
-    """Attach a staged file to a conversation message and prepare the agent prompt without running the agent."""
+    """Attach a staged file to a conversation message and prepare the agent prompt without running the agent.
+
+    ``extra_file_ids`` attaches further staged images to the same message (multi-image turns).
+    """
     if not file_id and (not b64data or not filename):
         frappe.throw(_("Either file_id or filename and file data are required"))
 
@@ -1031,6 +1125,10 @@ def prepare_message_with_file_web(
             "filename": resolved_filename,
             "is_image": 1,
         }]
+        extra_payload, extra_error = _attach_extra_images(extra_file_ids, agent, msg.name)
+        if extra_error:
+            return extra_error
+        files_payload.extend(extra_payload)
     elif is_audio:
         result = audio_service.transcribe_audio_file(
             file_id=resolved_file_id,

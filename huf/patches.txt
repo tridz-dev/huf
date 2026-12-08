@@ -58,3 +58,4 @@ huf.patches.v1.knowledge_source_move_secrets
 huf.patches.v1.knowledge_source_scrub_error_log
 huf.patches.v1.seed_decision_system_one
 huf.patches.v1.retire_decision_provider
+huf.patches.v1.retire_openai_gpt_oss

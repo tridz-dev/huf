@@ -418,7 +418,16 @@ export function ChatMessage({
                                 </div>
                             ) : !message.generatedAudio && !(showLoading && !message.tools) && (
                                 <>
-                                    {message.attachment && (
+                                    {message.attachments?.map((att, idx) => (
+                                        <ChatAttachmentCard
+                                            key={`${att.name}-${idx}`}
+                                            name={att.name}
+                                            label={att.label}
+                                            previewUrl={att.previewUrl}
+                                            className="mb-2 max-w-sm"
+                                        />
+                                    ))}
+                                    {!message.attachments?.length && message.attachment && (
                                         <ChatAttachmentCard
                                             name={message.attachment.name}
                                             label={message.attachment.label}
