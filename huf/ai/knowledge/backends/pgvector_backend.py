@@ -389,6 +389,51 @@ class PGVectorBackend(LlamaIndexBackend, KnowledgeBackend):
 		except Exception as exc:
 			frappe.logger().warning(f"PGVector clear error for {self.knowledge_source}: {exc!s}")
 			raise
+		self._rebuild_table_if_dimension_changed()
+
+	def _existing_table_dimension(self) -> int | None:
+		"""Dimension of the existing embedding column (atttypmod), None if no table or unknown."""
+		try:
+			engine = create_engine(self._get_sqlalchemy_url())
+			with engine.begin() as conn:
+				row = conn.execute(
+					text(
+						"SELECT a.atttypmod FROM pg_attribute a "
+						"WHERE a.attrelid = to_regclass(:tbl) AND a.attname = 'embedding' "
+						"AND NOT a.attisdropped"
+					),
+					{"tbl": f"public.{self._get_sql_table_name()}"},
+				).fetchone()
+			return int(row[0]) if row and row[0] and int(row[0]) > 0 else None
+		except Exception as exc:
+			frappe.logger().warning(f"PGVector dimension check failed for {self.table_name}: {exc!s}")
+			return None
+
+	def _rebuild_table_if_dimension_changed(self) -> None:
+		"""A changed vector_dimension needs a new table: the column size is fixed at creation.
+
+		The table is shared by every source using the table name, so it is only dropped when this
+		source was its last user.
+		"""
+		live_dim = self._existing_table_dimension()
+		if live_dim is None or live_dim == self.dimension:
+			return
+		engine = create_engine(self._get_sqlalchemy_url())
+		table = self._get_sql_table_name()
+		with engine.begin() as conn:
+			remaining = conn.execute(text(f'SELECT COUNT(*) FROM "{table}"')).scalar() or 0
+			if remaining:
+				frappe.throw(
+					_(
+						"The table {0} stores {1}-dimension vectors and is shared with other sources, "
+						"so it cannot change to {2}. Use a different table name for this source."
+					).format(self.table_name, live_dim, self.dimension)
+				)
+			conn.execute(text(f'DROP TABLE IF EXISTS "{table}"'))
+		self.vector_store = self._create_vector_store()
+		from llama_index.core import StorageContext
+
+		self.storage_context = StorageContext.from_defaults(vector_store=self.vector_store)
 
 	def get_stats(self) -> dict[str, Any]:
 		chunk_count, input_count = self._count_by_filters()
