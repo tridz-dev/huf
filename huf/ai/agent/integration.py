@@ -939,8 +939,8 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
 
                     error = tool_result_error(result)
                 if pending_approval:
-                    # Parked for a human decision: not a failure and not done yet.
-                    update_data["status"] = "Started"
+                    # Parked for a human decision: not a failure and not completed.
+                    update_data["status"] = "Pending"
                 elif error:
                     update_data["status"] = "Failed"
                     update_data["error_message"] = str(error)[:140000]
@@ -2363,6 +2363,9 @@ def _execute_agent_run(
                     # Get tool call doc to check status
                     tool_call_doc = frappe.get_doc("Agent Tool Call", updated_tool_call_id)
                     tool_status = tool_call_doc.status or "Completed"
+                    # A parked call is stored as Pending but clients still render its confirmation card from the
+                    # result, so the realtime event reports it like a completed call.
+                    event_status = "Completed" if tool_status == "Pending" else tool_status
                     tool_name = tool_call_doc.tool or "Unknown Tool"
                     call_id = tool_call_doc.call_id
 
@@ -2433,7 +2436,7 @@ def _execute_agent_run(
                         if image_message:
                             message_name = image_message
 
-                    event_type = "tool_call_completed" if tool_status == "Completed" else "tool_call_failed"
+                    event_type = "tool_call_completed" if event_status == "Completed" else "tool_call_failed"
                     frappe.publish_realtime(
                         event=f'conversation:{conversation.name}',
                         message={
@@ -2448,8 +2451,8 @@ def _execute_agent_run(
                             "tool_call_ref": updated_tool_call_id,
                             "message_id": message_name or None,
                             "tool_name": tool_name,
-                            "tool_status": tool_status,
-                            "tool_result": tool_result if tool_status == "Completed" else None,
+                            "tool_status": event_status,
+                            "tool_result": tool_result if event_status == "Completed" else None,
                             "error": tool_call_doc.error_message if tool_status == "Failed" else None,
                         },
                         user=frappe.session.user,

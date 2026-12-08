@@ -5,7 +5,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { TryPanel, TemplateChips, type InspectorItem, type TryMessage } from '@/components/builder';
 import { Button } from '@/components/ui/button';
-import { isEndpointUnavailable, runAgentDraftTest, type DraftOverrides } from '@/services/agentForm/agentFormApi';
+import { isEndpointUnavailable, runAgentDraftTest, type DraftApprovedCall, type DraftOverrides, type DraftToolCall } from '@/services/agentForm/agentFormApi';
 
 export interface AgentTryPanelProps {
   agentName: string | undefined;
@@ -70,6 +70,47 @@ export function toolCallFailed(c: ToolCallLike): boolean {
   return !!o && (o.success === false || o.isError === true || o.is_error === true);
 }
 
+/** The approve-once grant for a parked call, or null when the payload has no grant_key. */
+export function approvalGrant(c: ToolCallLike & { tool: string }): DraftApprovedCall | null {
+  const o = resultObject(c);
+  const hash = o && typeof o.grant_key === 'string' ? o.grant_key : '';
+  return toolCallPending(c) && hash ? { tool: c.tool, grant_key: hash } : null;
+}
+
+function approvalDetail(c: DraftToolCall): string {
+  const o = resultObject(c);
+  const summary = o?.summary && typeof o.summary === 'object' ? (o.summary as Record<string, unknown>) : null;
+  const text = summary ? [summary.title, summary.description, summary.text].find((v) => typeof v === 'string') : null;
+  if (typeof text === 'string' && text) return text;
+  const raw = typeof c.tool_args === 'string' ? c.tool_args : c.tool_args ? JSON.stringify(c.tool_args) : '';
+  return raw.length > 240 ? `${raw.slice(0, 240)}…` : raw;
+}
+
+/** Inline approve/deny for one parked call. Approving re-runs the test once with that call allowed, in memory only. */
+export function DraftApprovalCard({ call, onApprove, disabled }: { call: DraftToolCall; onApprove: (g: DraftApprovedCall) => void; disabled?: boolean }) {
+  const [decision, setDecision] = useState<'approved' | 'denied' | null>(null);
+  const grant = approvalGrant(call);
+  if (!grant) return null;
+  const detail = approvalDetail(call);
+  return (
+    <div data-testid="draft-approval" className="mt-2 rounded-md border border-line bg-panel p-3 text-ui-text">
+      <p className="font-medium text-ink">{call.tool} needs approval</p>
+      {detail && <p className="mt-1 break-words text-steel">{detail}</p>}
+      {decision === null ? (
+        <>
+          <p className="mt-1 text-steel">Approving runs this tool for real, once, and re-runs this test. Nothing from the test is saved.</p>
+          <div className="mt-2 flex gap-2">
+            <Button size="sm" disabled={disabled} onClick={() => { setDecision('approved'); onApprove(grant); }}>Approve and run</Button>
+            <Button size="sm" variant="outline" disabled={disabled} onClick={() => setDecision('denied')}>Deny</Button>
+          </div>
+        </>
+      ) : (
+        <p className="mt-1 text-steel">{decision === 'approved' ? 'Approved. Re-running the test.' : 'Denied. The tool did not run.'}</p>
+      )}
+    </div>
+  );
+}
+
 const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
 
 export function AgentTryPanel({ agentName, chatEnabled = true, getDraftOverrides, starters = [], renderBanner, modelLabel, badge = 'Draft · not published' }: AgentTryPanelProps) {
@@ -89,7 +130,7 @@ export function AgentTryPanel({ agentName, chatEnabled = true, getDraftOverrides
     );
   }
 
-  const send = async (text = draft) => {
+  const send = async (text = draft, grants: DraftApprovedCall[] = []) => {
     const prompt = text.trim();
     if (!prompt || busy) return;
     const id = ++seq.current;
@@ -99,7 +140,7 @@ export function AgentTryPanel({ agentName, chatEnabled = true, getDraftOverrides
     const settle = (patch: Partial<TryMessage>) =>
       setMessages((m) => m.map((x) => (x.id === `r${id}` ? { ...x, pending: false, ...patch } : x)));
     try {
-      const r = await runAgentDraftTest(agentName, prompt, getDraftOverrides());
+      const r = await runAgentDraftTest(agentName, prompt, getDraftOverrides(), grants);
       const inspector: InspectorItem[] = [
         ...r.tool_calls.map((c) => ({ kind: 'call' as const, label: c.tool, detail: c.error_message ?? undefined, failed: toolCallFailed(c), pending: toolCallPending(c) })),
         { kind: 'metric', label: secs(r.latency_ms) },
@@ -111,8 +152,12 @@ export function AgentTryPanel({ agentName, chatEnabled = true, getDraftOverrides
         ? <span>{MISSING_KEY_TEXT.replace(' Add a key in Providers.', '')} Add a key in <a className="underline" href="/huf/providers">Providers</a>.</span>
         : (r.error || 'That run did not finish. Check the details.');
       const awaiting = r.tool_calls.some(toolCallPending);
-      const note = awaiting ? ' A tool in this test needs approval. Draft tests cannot approve it, so it did not run. Approve tools from Chat.' : '';
-      settle({ content: r.success ? `${r.response ?? ''}${note}` : failure, inspector });
+      const parked = r.tool_calls.filter((c) => approvalGrant(c));
+      const note = awaiting && !parked.length ? ' A tool in this test needs approval, but it cannot be approved here, so it did not run. Approve it from Chat.' : '';
+      const cards = parked.map((c, i) => (
+        <DraftApprovalCard key={`${id}-${i}`} call={c} onApprove={(g) => void send(prompt, [...grants, g])} />
+      ));
+      settle({ content: r.success ? <>{`${r.response ?? ''}${note}`}{cards}</> : failure, inspector });
     } catch (e) {
       settle({
         content: isEndpointUnavailable(e)
