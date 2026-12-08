@@ -72,7 +72,10 @@ def finalize_tool_call_telemetry(doc, tool_result: ToolResult) -> None:
 	"""
 	result_val = tool_result.result
 	if isinstance(result_val, (dict, list)):
-		formatted_result = result_val
+		# A result carrying datetime/date/Decimal values (e.g. Get Document's as_dict()) is not
+		# JSON-serializable as is; saving it raised below, was swallowed, and left the record
+		# in 'Started' forever. Normalise to plain JSON types first.
+		formatted_result = json.loads(json.dumps(result_val, default=str))
 	else:
 		formatted_result = {"output": str(result_val)} if result_val is not None else None
 
