@@ -177,6 +177,29 @@ class ToolInvocation:
 	success: bool = False
 	result: Any = None
 	error: str | None = None
+	soft_failure: bool = False
+	"""True when the tool handler did not raise but returned ``{"success": false, ...}``.
+	``success`` is already False in that case; a ``tool.call`` node may opt out of failing
+	the step with ``fail_on_tool_error: false``."""
+
+
+def soft_failure_error(result: Any) -> str | None:
+	"""Error text when a tool handler *returned* a failure payload (``success`` is False).
+
+	Handlers report most errors as ``{"success": False, "error": ...}`` instead of
+	raising, so the invoker alone cannot tell them from a real success. Returns None
+	when ``result`` is not such a payload.
+	"""
+	payload = result
+	if isinstance(payload, str) and payload.lstrip().startswith("{"):
+		try:
+			payload = json.loads(payload)
+		except ValueError:
+			return None
+	if isinstance(payload, dict) and payload.get("success") is False:
+		err = payload.get("error") or payload.get("message") or payload.get("exc")
+		return str(err) if err else "tool returned success=false"
+	return None
 
 
 ToolInvoker = Callable[[str, dict], ToolInvocation]
@@ -410,7 +433,11 @@ class _Runner:
 		classify_tool: Callable[[str], Any] | None = None,
 		procedure_name: str = "",
 		dedup_window_seconds: int = DEDUP_WINDOW_SECONDS,
+		inline_parallel: bool = False,
+		needs_confirmation: Callable[[str], bool] | None = None,
 	):
+		self.inline_parallel = inline_parallel
+		self.needs_confirmation = needs_confirmation
 		self.version = version
 		self.tool_invoker = tool_invoker
 		self.limits = limits
@@ -567,6 +594,19 @@ class _Runner:
 		with self._counters_lock:
 			self.tool_call_count += 1
 
+		if (
+			self.needs_confirmation is not None
+			and node.config.get("approved") is not True
+			and self.needs_confirmation(tool_id)
+		):
+			# Fail closed: a procedure has no way to park a node for a human, so a tool that
+			# an agent could only run after confirmation must not run unattended here.
+			return Outcome.failed(
+				f"tool.call node '{node.id}' invokes '{tool_id}', which requires confirmation. A "
+				"procedure cannot wait for it; set \"approved\": true on the node once a reviewer has "
+				"accepted that this step runs without a prompt."
+			)
+
 		is_write = self._is_write_tool(tool_id)
 
 		# -- T-40 idempotency: every write node carries operation_key + idempotency_key,
@@ -626,6 +666,9 @@ class _Runner:
 				tool_id=tool_id, args=args, success=False, result=None, error=f"tool.call '{tool_id}' raised: {exc}"
 			)
 
+		if invocation.soft_failure and node.config.get("fail_on_tool_error", True) is False:
+			invocation.success = True
+
 		if is_write and not invocation.success and recovery == RECOVERY_RETRY:
 			# Bounded: exactly one extra attempt, never a loop. Safe only because the
 			# reservation above already guarantees a genuinely-committed first attempt
@@ -643,6 +686,8 @@ class _Runner:
 					result=None,
 					error=f"tool.call '{tool_id}' raised on retry: {exc}",
 				)
+			if invocation.soft_failure and node.config.get("fail_on_tool_error", True) is False:
+				invocation.success = True
 
 		if is_write:
 			if not invocation.success and recovery == RECOVERY_COMPENSATE:
@@ -904,7 +949,18 @@ class _Runner:
 			kwargs = {"max_parallel_calls": max_parallel_calls, "graph_semaphore": self.graph_semaphore, "policy": policy}
 			if timeout_s is not None:
 				kwargs["timeout_s"] = timeout_s
-			results = run_parallel_branches(branch_fns, **kwargs)
+			if self.inline_parallel:
+				# A frappe-backed tool_invoker (frappe.db, frappe.local) is not safe off the
+				# request thread, so run the branches one after another in branch order. Same
+				# result merge and join policy, no concurrency.
+				if len(branch_fns) > max_parallel_calls:
+					raise ParallelLimitExceeded(
+						f"parallel node has {len(branch_fns)} branches, exceeds max_parallel_calls "
+						f"({max_parallel_calls})"
+					)
+				results = [fn() for fn in branch_fns]
+			else:
+				results = run_parallel_branches(branch_fns, **kwargs)
 		except ParallelLimitExceeded as exc:
 			# Fail closed (I7 / T-30 "Done when"): a deliberate breach of max_parallel_calls
 			# is rejected before any branch starts, never silently serialized or queued.
@@ -956,6 +1012,8 @@ def execute_procedure(
 	classify_tool: Callable[[str], Any] | None = None,
 	procedure_name: str = "",
 	dedup_window_seconds: int = DEDUP_WINDOW_SECONDS,
+	inline_parallel: bool = False,
+	needs_confirmation: Callable[[str], bool] | None = None,
 ) -> ProcedureOutcome:
 	"""Execute a pinned Procedure graph to completion, frappe-free.
 
@@ -1000,6 +1058,8 @@ def execute_procedure(
 		classify_tool=classify_tool,
 		procedure_name=procedure_name,
 		dedup_window_seconds=dedup_window_seconds,
+		inline_parallel=inline_parallel,
+		needs_confirmation=needs_confirmation,
 	)
 
 	program = build_program(version)
@@ -1139,6 +1199,19 @@ def _build_fallback_for_run(run, graph: dict, outcome: "ProcedureOutcome"):
 		return None
 
 
+def _tool_needs_confirmation(tool_id: str) -> bool:
+	"""True when the tool is flagged ``requires_confirmation`` or ``is_outbound`` (fails closed on a lookup error)."""
+	import frappe
+
+	try:
+		row = frappe.db.get_value(
+			"Agent Tool Function", {"tool_name": tool_id}, ["requires_confirmation", "is_outbound"], as_dict=True
+		)
+	except Exception:  # noqa: BLE001 -- unknown state: refuse rather than run unattended
+		return True
+	return bool(row and (row.requires_confirmation or row.is_outbound))
+
+
 def _pending_approval_name(tool_result: Any) -> str | None:
 	"""Detect the "Pending Approval" shape a tool returns instead of throwing (T-40).
 
@@ -1253,7 +1326,9 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 				envelope=envelope,
 				classify_tool=_permissions.default_tool_classifier,
 			)
-			ctx = _tool_invocation.RunContext(agent_run_id=run.agent_run, conversation_id=None)
+			ctx = _tool_invocation.RunContext(
+				agent_run_id=run.agent_run, conversation_id=None, procedure_run_id=run.name
+			)
 			result = _tool_invocation.invoke_tool_sync(tool_id, args, ctx=ctx, telemetry=True)
 			approval_name = _pending_approval_name(result.result) if result.success else None
 			if approval_name:
@@ -1271,6 +1346,16 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 					success=False,
 					result=result.result,
 					error=f"{_APPROVAL_PENDING_PREFIX}{approval_name}",
+				)
+			soft_error = soft_failure_error(result.result) if result.success else None
+			if soft_error:
+				return ToolInvocation(
+					tool_id=tool_id,
+					args=args,
+					success=False,
+					result=result.result,
+					error=f"tool '{tool_id}' reported failure: {soft_error}",
+					soft_failure=True,
 				)
 			return ToolInvocation(
 				tool_id=tool_id, args=args, success=result.success, result=result.result, error=result.error
@@ -1329,6 +1414,8 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 			on_node_start=on_node_start,
 			classify_tool=_permissions.default_tool_classifier,
 			procedure_name=run.procedure_id or run.procedure,
+			inline_parallel=True,
+			needs_confirmation=_tool_needs_confirmation,
 		)
 
 		# T-40 idempotency/recovery audit trail: backfill operation_key / idempotency_key /

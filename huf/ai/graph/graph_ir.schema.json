@@ -387,6 +387,10 @@
                 },
                 "approved": {
                   "type": "boolean"
+                },
+                "fail_on_tool_error": {
+                  "type": "boolean",
+                  "default": true
                 }
               }
             }

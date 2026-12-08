@@ -36,6 +36,7 @@ def start_tool_call_telemetry(tool_name: str, args: dict, ctx: RunContext):
 	doc = frappe.get_doc({
 		"doctype": "Agent Tool Call",
 		"agent_run": ctx.agent_run_id,
+		"agent_procedure_run": getattr(ctx, "procedure_run_id", None),
 		"conversation": ctx.conversation_id,
 		"tool": tool_name,
 		"is_mcp_tool": is_mcp_tool,
