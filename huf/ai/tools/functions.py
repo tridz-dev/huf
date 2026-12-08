@@ -95,7 +95,7 @@ def create_documents(doctype: str, data: list, function=None):
         try:
             res = create_document(doctype, item, function)
             if not res or not res.get("document_id"):
-                raise ValueError("Create returned no document_id")
+                raise ValueError((res or {}).get("error") or "Create returned no document_id")
             created_ids.append(res["document_id"])
         except (ValueError, TypeError, KeyError, AttributeError, json.JSONDecodeError, ImportError) as e:
             errors.append({"index": idx, "error": str(e)})
