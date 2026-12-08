@@ -7,6 +7,7 @@ import frappe
 from huf.ai.deskai import action_claims, action_registry
 from huf.ai.deskai.app_builder.api import _request, _require_policy
 from huf.ai.deskai.contracts import VERSION, ContractError, user_message
+from huf.ai.deskai.quality.checks import check_studio_plan, summarize
 from huf.ai.deskai.studio_authoring.drafts import create_draft
 from huf.ai.deskai.studio_authoring.plan import validate_plan
 
@@ -25,6 +26,7 @@ def propose_studio_app_draft(payload=None):
 		generation = _require_policy(ACTION_KIND)
 		bound = _review(action)
 		approval_id = action_claims.issue_approval(bound, policy_generation=generation)
+		quality = summarize(check_studio_plan(bound["args"]["blueprint"]))
 	except ContractError as exc:
 		frappe.throw(user_message(exc), frappe.ValidationError)
 	blueprint = bound["args"]["blueprint"]
@@ -33,6 +35,7 @@ def propose_studio_app_draft(payload=None):
 		"approval_id": approval_id,
 		"blueprint": blueprint,
 		"review": {"actions": blueprint.get("actions", [])},
+		"quality": quality,
 	}
 
 
