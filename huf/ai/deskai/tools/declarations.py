@@ -50,7 +50,15 @@ DESKAI_TOOLS = [
 				description="Legacy outline: {title, slug, pages}. Typed v2: {version: 2, app, pages, bindings, actions}; "
 				"pages contain {id, title, route, guest_access, layout}, bindings are permission-checked document lists, "
 				"and actions are fixed Loan issue_book/return_book commands with matching IDs. Layout may use "
-				"heading, record_list, and action_button blocks. Include the home route '/'. Review shows the exact actions.",
+				"heading, record_list, and action_button blocks, plus: app.navigation sidebar|header; "
+				"page_header{title, subtitle?, primary_action{action}|{route,label}}; "
+				"stat_cards{cards[1-4]{label, binding, tone?}}; "
+				"data_table{binding, title?, columns[1-6]{field,label,kind?: text|date|badge|link}, row_action?, "
+				"empty?{title, caption?, cta?}}. page_header must be first and at most one per page; one primary "
+				"action per page; column fields must come from the binding. Example: "
+				'{"kind":"page_header","title":"Today","primary_action":{"action":"issue_book"}}, '
+				'{"kind":"data_table","binding":"open_loans","columns":[{"field":"book","label":"Book"}],'
+				'"row_action":"return_book"}. Include the home route "/". Review shows the exact actions.',
 			),
 		],
 	},
@@ -71,14 +79,24 @@ DESKAI_TOOLS = [
 				"object",
 				required=True,
 				description=(
-					"{title, role, doctypes, reports}. role is an existing staff Role. Each DocType is "
+					"{title, role, doctypes, reports, home?}. role is an existing staff Role. Each DocType is "
 					"{name, fields}; each field is {label, fieldname, fieldtype, required?, in_list_view?, "
 					"options?, default?}. Use semantic fields in task order (Data, Link, Date, Check, Int, "
 					"Select, Small Text). Link options name a DocType; Select options are newline-separated. "
 					"Reports are {name, doctype, columns, filters} with fieldnames for columns and "
 					"a list of [fieldname, operator, value] filters. Date fields support the timespan "
 					"operator with relative periods such as 'this week'. For every date earlier than today, use "
-				'["date_field", "before_today", null] on a Date field. This opens in the Huf report viewer.'
+					'["date_field", "before_today", null] on a Date field. This opens in the Huf report viewer. '
+					"Optional home: {primary: {label, doctype, open: new|list, filters?}, actions: [{label, doctype, "
+					"open: new|list, filters? (list only), group: main|setup}] (max 6), lists: [{label, doctype, filters?}] "
+					"(max 2), counts: [{label, doctype, filters?}] (max 4), landing: bool}. doctype must be a blueprint "
+					"DocType name; filters are [field, op, value] triples with the same operators as reports EXCEPT "
+					"before_today (use status or timespan filters for open/overdue work); landing only applies to "
+					"site-created (custom) roles; labels are plain text without double quotes. "
+					"Example: {\"primary\": {\"label\": \"Issue Book\", \"doctype\": \"Loan\", \"open\": \"new\"}, "
+					"\"actions\": [{\"label\": \"Register Book\", \"doctype\": \"Book\", \"open\": \"new\", "
+					"\"group\": \"setup\"}], \"lists\": [{\"label\": \"On loan\", \"doctype\": \"Loan\", "
+					"\"filters\": [[\"status\", \"=\", \"Issued\"]]}], \"landing\": true}."
 				),
 			),
 		],

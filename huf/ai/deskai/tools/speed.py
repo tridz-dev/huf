@@ -46,13 +46,21 @@ CONTEXT_HEADER = (
 )
 APP_AUTHORING_TOOLS = frozenset({"deskai_propose_app_blueprint", "deskai_propose_studio_app_draft"})
 STUDIO_AUTHORING_GUIDANCE = (
-	"For an explicitly requested app blueprint or Studio app, fit layout to users and tasks. Choose header, "
-	"sidebar or combined navigation by page count and task frequency; prioritize the main workflow and pages. "
-	"Give home a useful next action; add recent items, lists, status or cards only when useful. Use meaningful "
-	"sections, consistent icons, role-aware access and phone-friendly navigation and actions. Include empty, "
-	"loading and error states. Use supported components, bindings and controls; don't promise unsupported "
-	"workflows. Studio apps are editable drafts; native blueprints create data-backed forms, lists and reports. "
-	"Preview for review. Propose publishing only when explicitly requested."
+	"For a requested Studio app: set app.navigation to sidebar. Every page starts with a page_header; one "
+	"primary action per screen. Home: header with the most frequent action as primary, stat_cards only when "
+	"counts change the next decision, and one data_table of work needing action (on loan, overdue) with a "
+	"row_action. Catalog and list pages: data_table with a badge status column. Always give an empty state "
+	"with a CTA. Sentence case. No raw HTML or scripts. Studio apps are editable drafts; preview for review. "
+	"Propose publishing only when explicitly requested."
+)
+NATIVE_HOME_GUIDANCE = (
+	"For a native app blueprint, always include `home` for operational apps. primary is the most frequent daily "
+	"task; actions are the next most frequent peers with explicit labels. Put registration and setup actions in "
+	'group "setup". lists show work needing action (open, overdue), not catalogs. Add counts only when they change '
+	"the next decision. Home filters support the same operators as reports EXCEPT before_today (use status or "
+	"timespan filters for open or overdue work). Set landing true when the role exists mainly for this app; it "
+	"only applies to site-created (custom) roles. Don't repeat one destination "
+	"across primary, actions and lists. Never ask for raw HTML."
 )
 
 
@@ -135,6 +143,9 @@ def _requests_app(prompt: str) -> bool:
 		r"\bapp(?:lication)? blueprints?\b",
 		r"\b(?:build|create|design|generate|propose)\b.{0,50}\b(?:native )?(?:desk )?app\b",
 		r"\b(?:native )?(?:desk )?app\b.{0,50}\b(?:blueprint|studio|forms?|lists?|workspace)\b",
+		# Operational briefs often never say "app": "build a book lending desk ... give staff a workspace".
+		r"\b(?:build|create|design|generate|set up)\b (?:(?:a|an|the|our|my)\s+)?(?:[\w-]+\s+){0,3}(?:desk|tracker|portal)\b",
+		r"\bgive (?:staff|users|the team|them)\b.{0,30}\bworkspace\b",
 	)
 
 
@@ -312,7 +323,10 @@ def _extra_instructions(manager, conversation_id: str) -> str:
 def _tool_scoped_instructions(tools: list, prompt: str) -> str:
 	"""Return guidance for app requests with an available authoring tool."""
 	if _requests_app(prompt) and any(getattr(tool, "name", "") in APP_AUTHORING_TOOLS for tool in tools):
-		return "\n\n" + STUDIO_AUTHORING_GUIDANCE
+		extra = "\n\n" + STUDIO_AUTHORING_GUIDANCE
+		if any(getattr(tool, "name", "") == "deskai_propose_app_blueprint" for tool in tools):
+			extra += "\n\n" + NATIVE_HOME_GUIDANCE
+		return extra
 	return ""
 
 
