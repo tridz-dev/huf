@@ -1,0 +1,105 @@
+"""Detail panel: labelled fields of the selected record (or the first record when none is selected)."""
+
+# ruff: noqa: TRY003
+
+from __future__ import annotations
+
+from typing import Any
+
+from huf.ai.deskai.contracts import ContractError
+from huf.ai.deskai.studio_authoring.blocks._render import _HAIRLINE, _text
+from huf.ai.deskai.studio_authoring.blocks._util import _list, _object
+from huf.ai.deskai.studio_authoring.blocks._util import _text as _plain
+from huf.ai.deskai.studio_authoring.blocks.data_table import _MONTHS
+
+KIND = "detail_panel"
+_KINDS = {"text", "date", "badge"}
+_DATE_FIELDTYPES = {"Date", "Datetime"}
+_MAX_FIELDS = 8
+
+
+def guest_blocked(block: dict) -> bool:
+	return True
+
+
+def check_page(blocks: list[dict]) -> None:
+	from huf.ai.deskai.studio_authoring.blocks import flatten
+
+	if sum(b["kind"] == KIND for b in flatten(blocks)) > 2:
+		raise ContractError("A page can have at most two detail panels")
+
+
+def validate(raw: Any, ctx) -> dict[str, Any]:
+	row = _object(raw, {"kind", "binding", "fields"}, {"title"})
+	binding = ctx.binding_rows.get(row["binding"])
+	if binding is None:
+		raise ContractError("Detail panel references an unknown data source")
+	meta = ctx.field_map(binding["doctype"])
+	fields = []
+	for item in _list(row["fields"], 1, _MAX_FIELDS, "detail fields"):
+		item = _object(item, {"field", "label"}, {"kind"})
+		kind = item.get("kind", "text")
+		if kind not in _KINDS:
+			raise ContractError("Detail field kind must be text, date or badge")
+		if item["field"] not in binding["fields"]:
+			raise ContractError("Detail fields must be fields of the data source")
+		if kind == "date" and getattr(meta.get(item["field"]), "fieldtype", None) not in _DATE_FIELDTYPES:
+			raise ContractError("Date fields must use a Date or Datetime field")
+		fields.append({"field": item["field"], "label": _plain(item["label"], 40), "kind": kind})
+	if len({f["field"] for f in fields}) != len(fields):
+		raise ContractError("Detail fields must not repeat a field")
+	result = {"kind": KIND, "binding": binding["id"], "fields": fields}
+	if "title" in row:
+		result["title"] = _plain(row["title"], 80)
+	return result
+
+
+def compile(block: dict, ctx) -> list[dict]:
+	binding = ctx.bindings[block["binding"]]
+	name = binding["id"]
+	ctx.add_list_resource(binding)
+	ctx.add_variable(f"selected_{name}", "Object", "null")
+	index = ctx.index
+	record = f"(selected_{name} || ({name}.data || [])[0] || {{}})"
+	children = []
+	if "title" in block:
+		children.append(_text(f"detail-{index}-title", block["title"], "h2", "text-lg", {"fontWeight": "600", "color": "var(--ink-gray-8)"}))
+	for position, item in enumerate(block["fields"], start=1):
+		cell_id = f"detail-{index}-{position}"
+		value = f"{record}.{item['field']}"
+		if item["kind"] == "date":
+			shown = f"({value} ? (+{value}.slice(8, 10)) + ' ' + {_MONTHS}[+{value}.slice(5, 7) - 1] + ' ' + {value}.slice(0, 4) : '')"
+			inner = _text(f"{cell_id}-value", f"{{{{ {shown} }}}}", "p", "text-base", {"color": "var(--ink-gray-8)"})
+		elif item["kind"] == "badge":
+			inner = {
+				"componentId": f"{cell_id}-badge",
+				"componentName": "Badge",
+				"componentProps": {"label": f"{{{{ {value} }}}}", "theme": "gray", "variant": "subtle", "size": "md"},
+			}
+		else:
+			inner = _text(f"{cell_id}-value", f"{{{{ {value} ?? '' }}}}", "p", "text-base", {"color": "var(--ink-gray-8)"})
+		children.append(
+			{
+				"componentId": cell_id,
+				"componentName": "div",
+				"baseStyles": {
+					"display": "grid",
+					"gridTemplateColumns": "minmax(0, 1fr) minmax(0, 2fr)",
+					"columnGap": "16px",
+					"alignItems": "center",
+					"minHeight": "40px",
+					**_HAIRLINE,
+				},
+				"tabletStyles": {"gridTemplateColumns": "minmax(0, 1fr)", "rowGap": "2px", "padding": "8px 0px"},
+				"children": [_text(f"{cell_id}-label", item["label"], "p", "text-sm", {"color": "var(--ink-gray-5)"}), inner],
+			}
+		)
+	return [
+		{
+			"componentId": f"detail-panel-{index}",
+			"componentName": "div",
+			"visibilityCondition": f"{{{{ ({name}.data || []).length > 0 }}}}",
+			"baseStyles": {"display": "flex", "flexDirection": "column", "gap": "8px", "width": "100%"},
+			"children": children,
+		}
+	]
