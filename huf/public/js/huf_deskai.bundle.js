@@ -1912,6 +1912,14 @@
 			}
 			card.append(heading, details);
 		}
+		const qualityFindings = Array.isArray(result.review?.quality?.findings) ? result.review.quality.findings : [];
+		if (qualityFindings.length) {
+			const quality = element('section', 'huf-deskai-review-group huf-deskai-quality');
+			quality.append(element('h4', '', 'Quality'));
+			appendDefinitionList(quality, qualityFindings.slice(0, 12).map((f) => [
+				safeRecordText(f.where || f.check), `${safeRecordText(f.message)} Fix: ${safeRecordText(f.fix)}`]));
+			card.append(quality);
+		}
 		const note = element('p', 'huf-deskai-review-note');
 		note.hidden = true;
 		const expiry = element('p', 'huf-deskai-review-note');
