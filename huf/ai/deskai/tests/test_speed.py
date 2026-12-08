@@ -253,11 +253,11 @@ def test_studio_guidance_is_scoped_to_studio_authoring_tools():
 	assert speed._tool_scoped_instructions([SimpleNamespace(name="deskai_navigate")], "Build a Studio app") == ""
 	assert speed._tool_scoped_instructions([SimpleNamespace(name="deskai_propose_report")], "Build a Studio app") == ""
 	assert speed._tool_scoped_instructions([SimpleNamespace(name="deskai_get_context")], "Build a Studio app") == ""
-	assert "phone" in speed.STUDIO_AUTHORING_GUIDANCE
 	assert "publish" in speed.STUDIO_AUTHORING_GUIDANCE
-	assert "unsupported workflows" in speed.STUDIO_AUTHORING_GUIDANCE
-	for phrase in ("header", "sidebar", "task frequency", "next action", "empty", "loading", "error", "icons"):
+	for phrase in ("sidebar", "page_header", "stat_cards", "data_table", "row_action", "badge", "empty state", "CTA", "Sentence case", "raw HTML"):
 		assert phrase in speed.STUDIO_AUTHORING_GUIDANCE
+	for dropped in ("icons", "loading", "unsupported workflows"):
+		assert dropped not in speed.STUDIO_AUTHORING_GUIDANCE
 	assert len(speed.STUDIO_AUTHORING_GUIDANCE.split()) < 100
 
 
@@ -292,6 +292,26 @@ def test_build_agent_adds_studio_guidance_only_for_studio_turns():
 	assert agent.instructions.startswith("Base instructions")
 
 
+def test_native_blueprint_guidance_covers_workspace_home():
+	bp = SimpleNamespace(name="deskai_propose_app_blueprint")
+	text = speed._tool_scoped_instructions([bp], "Build a small library lending desk app blueprint")
+	assert speed.NATIVE_HOME_GUIDANCE in text
+	for phrase in ("home", "primary", "peers", '"setup"', "overdue", "counts", "landing", "Never ask for raw HTML"):
+		assert phrase in speed.NATIVE_HOME_GUIDANCE
+	studio = SimpleNamespace(name="deskai_propose_studio_app_draft")
+	assert speed.NATIVE_HOME_GUIDANCE not in speed._tool_scoped_instructions([studio], "Build a Studio app")
+	assert speed._tool_scoped_instructions([bp], "What can I do here?") == ""
+
+
+def test_blueprint_declaration_documents_home():
+	from huf.ai.deskai.tools.declarations import DESKAI_TOOLS
+
+	tool = next(t for t in DESKAI_TOOLS if t["tool_name"] == "deskai_propose_app_blueprint")
+	desc = tool["parameters"][0]["description"]
+	for phrase in ("home?", "primary", "group: main|setup", "open: new|list", "max 2", "max 4", "landing", "[field, op, value]"):
+		assert phrase in desc
+
+
 def test_studio_app_with_reports_keeps_authoring_tools():
 	assert speed.classify("Build a Studio app with reports", None, False) is speed.FALLBACK
 	assert speed.classify("Build a Studio application with reports", "Studio Page", True) is speed.FALLBACK
@@ -322,3 +342,22 @@ def test_native_app_blueprint_with_reports_keeps_authoring_tools():
 )
 def test_ordinary_report_and_read_requests_keep_their_fast_paths(prompt, doctype, has_record, expected):
 	assert speed.classify(prompt, doctype, has_record).name == expected
+
+
+def test_operational_brief_without_the_word_app_gets_app_guidance():
+	from huf.ai.deskai.tools import speed
+
+	brief = (
+		"Build a book lending desk for a small library. Staff need to register books and borrowers, "
+		"issue and return books. Give staff a workspace that makes these tasks easy to find."
+	)
+	assert speed._requests_app(brief)
+	assert not speed._requests_app("What is the status of my desk order?")
+	assert not speed._requests_app("Create a ticket for the help desk about my broken laptop")
+
+
+def test_native_home_guidance_states_operators_and_landing_limits():
+	from huf.ai.deskai.tools import speed
+
+	assert "EXCEPT before_today" in speed.NATIVE_HOME_GUIDANCE
+	assert "custom" in speed.NATIVE_HOME_GUIDANCE
