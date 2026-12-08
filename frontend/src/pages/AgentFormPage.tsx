@@ -157,8 +157,13 @@ export function AgentFormPage() {
       ...(v.prompt_mode === 'Local' ? { instructions: v.instructions } : {}),
       provider: v.provider || undefined, model: v.model || undefined, temperature: v.temperature, top_p: v.top_p,
       agent_tool: abilities.tools.map((t) => t.name),
+      agent_knowledge: abilities.knowledge.map(({ knowledge_source, enabled, mode, priority, max_chunks, token_budget, description }) =>
+        ({ knowledge_source, enabled: enabled === 0 ? 0 : 1, mode, priority, max_chunks, token_budget, description: description || '' })),
+      agent_mcp_server: abilities.mcp.map((s) => ({ mcp_server: s.mcp_server, enabled: s.enabled === 0 || s.enabled === false ? 0 : 1 })),
+      agent_skill: abilities.skills.map(({ skill, mode, auto_load, priority, description }) =>
+        ({ skill, mode, auto_load: auto_load ? 1 : 0, priority: priority ?? 0, description: description || '' })),
     };
-  }, [form, abilities.tools]);
+  }, [form, abilities.tools, abilities.knowledge, abilities.mcp, abilities.skills]);
 
   // ---- render ----
   if (isNew) {
