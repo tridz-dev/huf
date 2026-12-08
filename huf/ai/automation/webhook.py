@@ -112,6 +112,12 @@ def handle_automation_webhook():
 		frappe.local.response["http_status_code"] = 500
 		return {"success": False, "error": _("Automation run failed.")}
 
+	# run_automation() swallows a failed run (it records last_error and returns None, or a dict with
+	# success False), so the caller must be told the run did not happen instead of getting a 200.
+	if not result or result.get("success") is False:
+		frappe.local.response["http_status_code"] = 500
+		return {"success": False, "error": _("Automation run failed.")}
+
 	return {"success": True, "result": result}
 
 
