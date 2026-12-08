@@ -74,9 +74,49 @@ async function say(text: string) {
 }
 
 beforeEach(() => { vi.spyOn(console, 'debug').mockImplementation(() => {}); });
-afterEach(() => { vi.unstubAllGlobals(); document.body.replaceChildren(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.replaceChildren(); });
 
 describe('DeskAI inline conversation cards', () => {
+  it('uses each absolute blueprint deadline and refreshes the same card after renewal', async () => {
+    let now = 1_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    let tick: (() => void) | undefined;
+    const blueprintProposal = {
+      version: 1, status: 'proposed', applied: false, kind: 'app_blueprint_create', approval_id: 'ap1',
+      artifact: { kind: 'record' }, review: { title: 'Library Desk', expires_at: 1010, remaining_seconds: 10 },
+      confirm: { method: 'huf.ai.deskai.app_builder.api.confirm_app_blueprint', payload: {
+        version: 1, context: { version: 1, context_id: 'desk', site: 'site.test', user: 'u@example.com', route: 'Form/Note/n1', doctype: 'Workspace', docname: 'Library Desk', modified: 'new' },
+        action: { version: 1, kind: 'app_blueprint_create', target: { doctype: 'Workspace', docname: 'Library Desk' }, args: { blueprint: { title: 'Library Desk' } }, context_id: 'desk', expected_revision: 'new', idempotency_key: 'build-1' }, approval_id: 'ap1',
+      } },
+    };
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(blueprintProposal) }]);
+    vi.spyOn(window, 'setInterval').mockImplementation(((fn: TimerHandler) => {
+      tick = fn as () => void;
+      return 1;
+    }) as typeof window.setInterval);
+    vi.spyOn(window, 'clearInterval').mockImplementation(() => {});
+    handlers['huf.ai.deskai.app_builder.api.renew_app_blueprint'] = () => ({
+      version: 1, approval_id: 'ap1', expires_at: 1100, remaining_seconds: 300,
+    });
+    handlers['huf.ai.deskai.app_builder.api.confirm_app_blueprint'] = () => ({ version: 1, status: 'created' });
+    await say('create app');
+    await vi.waitFor(() => expect(btn(/Create app/)).toBeTruthy());
+    now += 11_000;
+    tick?.();
+    await vi.waitFor(() => expect(btn(/Review again/).hidden).toBe(false));
+    expect(btn(/Create app/).disabled).toBe(true);
+    const card = root().querySelector('.huf-deskai-inline-card');
+    btn(/Review again/).click();
+    await vi.waitFor(() => expect(btn(/Create app/).disabled).toBe(false));
+    expect(root().querySelector('.huf-deskai-inline-card')).toBe(card);
+    expect(calls.find((call) => call.method === 'renew_app_blueprint')?.body.payload.reviewed_expires_at).toBe(1010);
+    expect(calls.some((call) => call.method === 'confirm_app_blueprint')).toBe(false);
+    now = 1_050_000;
+    btn(/Create app/).click();
+    await vi.waitFor(() => expect(root().textContent).toContain('Forms, lists, reports and workspace created.'));
+    expect(calls.find((call) => call.method === 'confirm_app_blueprint')?.body.payload.reviewed_expires_at).toBe(1100);
+  });
+
   it('renders the proposal inline and Apply posts the exact confirm payload once', async () => {
     setup(() => [{ name: 't1', tool: 'deskai_propose_studio_text', tool_result: JSON.stringify(proposal) }]);
     handlers[proposal.confirm.method] = () => ({ version: 1, draft_only: true });
@@ -103,7 +143,70 @@ describe('DeskAI inline conversation cards', () => {
     await vi.waitFor(() => expect(btn(/Review again/).hidden).toBe(false));
     expect(root().textContent).toContain('Old');
     expect(root().textContent).toContain('New');
-    expect(root().textContent).toContain('changed after the review');
+    expect(root().textContent).toContain('changed on the server');
+    expect(root().textContent).toContain('refresh the form before reviewing again');
+  });
+
+  it('refuses Apply when the reviewed form has unsaved edits', async () => {
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(proposal) }]);
+    const form = (window as any).cur_frm;
+    form.is_dirty = () => true;
+    handlers[proposal.confirm.method] = () => ({ version: 1, draft_only: true });
+    await say('change heading');
+    await vi.waitFor(() => expect(btn(/Apply text change/)).toBeTruthy());
+    btn(/Apply text change/).click();
+    expect(root().textContent).toContain('Save or discard your form edits');
+    expect(calls.some((c) => c.method === 'confirm_studio_draft')).toBe(false);
+    expect(form.reload_doc).not.toHaveBeenCalled();
+  });
+
+  it('does not refresh a newly navigated form when Apply finishes', async () => {
+    let resolve: (value: any) => void = () => {};
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(proposal) }]);
+    const reviewedForm = (window as any).cur_frm;
+    const otherReload = vi.fn();
+    handlers[proposal.confirm.method] = () => new Promise((done) => { resolve = done; });
+    await say('change heading');
+    await vi.waitFor(() => expect(btn(/Apply text change/)).toBeTruthy());
+    btn(/Apply text change/).click();
+    await vi.waitFor(() => expect(calls.some((c) => c.method === 'confirm_studio_draft')).toBe(true));
+    (window as any).frappe.get_route = () => ['Form', 'Customer', 'c1'];
+    (window as any).cur_frm = { doctype: 'Customer', doc: { name: 'c1', modified: MOD }, is_dirty: () => false, reload_doc: otherReload };
+    resolve({ version: 1, draft_only: true });
+    await vi.waitFor(() => expect(root().textContent).toContain('Draft saved'));
+    expect(reviewedForm.reload_doc).not.toHaveBeenCalled();
+    expect(otherReload).not.toHaveBeenCalled();
+  });
+
+  it('preserves edits typed while Apply is pending', async () => {
+    let resolve: (value: any) => void = () => {};
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(proposal) }]);
+    const form = (window as any).cur_frm;
+    const reload = form.reload_doc;
+    handlers[proposal.confirm.method] = () => new Promise((done) => { resolve = done; });
+    await say('change heading');
+    await vi.waitFor(() => expect(btn(/Apply text change/)).toBeTruthy());
+    btn(/Apply text change/).click();
+    await vi.waitFor(() => expect(calls.some((c) => c.method === 'confirm_studio_draft')).toBe(true));
+    form.is_dirty = () => true;
+    resolve({ version: 1, draft_only: true });
+    await vi.waitFor(() => expect(root().textContent).toContain('Draft saved'));
+    expect(reload).not.toHaveBeenCalled();
+    expect(form.is_dirty()).toBe(true);
+  });
+
+  it('does not send Review again after navigation away from the reviewed form', async () => {
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(proposal) }]);
+    handlers[proposal.confirm.method] = () => ({ ok: false, data: { exc_type: 'ValidationError', exc: 'x' } });
+    await say('change heading');
+    await vi.waitFor(() => expect(btn(/Apply text change/)).toBeTruthy());
+    btn(/Apply text change/).click();
+    await vi.waitFor(() => expect(btn(/Review again/).hidden).toBe(false));
+    (window as any).frappe.get_route = () => ['Form', 'Customer', 'c1'];
+    const before = calls.filter((c) => c.method === 'run_agent_sync_chat').length;
+    btn(/Review again/).click();
+    expect(root().textContent).toContain('Return to the reviewed record');
+    expect(calls.filter((c) => c.method === 'run_agent_sync_chat')).toHaveLength(before);
   });
 
   it('creates and stamps the conversation before the first run, and re-stamps every later turn', async () => {
