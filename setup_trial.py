@@ -77,6 +77,7 @@ def configure_deskai() -> None:
                 "provider": "Google",
                 "model": "gemini-4-carbon",
                 "agent_modality": "Text",
+                "instructions": "Use the approved DeskAI tools to help staff complete their request. Describe proposed changes and wait for the visible approval control before claiming a write is complete.",
                 "temperature": 0,
                 "allow_chat": 1,
             }
