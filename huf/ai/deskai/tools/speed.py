@@ -326,6 +326,11 @@ def _tool_scoped_instructions(tools: list, prompt: str) -> str:
 		extra = "\n\n" + STUDIO_AUTHORING_GUIDANCE
 		if any(getattr(tool, "name", "") == "deskai_propose_app_blueprint" for tool in tools):
 			extra += "\n\n" + NATIVE_HOME_GUIDANCE
+		from huf.ai.deskai.tools.design_context import build_digest
+
+		digest = build_digest(prompt)
+		if digest:
+			extra += "\n\n" + digest
 		return extra
 	return ""
 
