@@ -416,9 +416,16 @@ def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None) -> 
     finally:
         _safe_discard_draft_records(run_doc.name if run_doc else None, conversation.name)
     error, error_code = friendly_run_error(run.get("error_message"))
+    response_text = run.get("response") or result.get("response")
+    if not error and draft_doc.enable_multi_run and str(response_text or "").startswith("Orchestration started"):
+        error = _(
+            "This agent runs as a multi-step orchestration. A draft test only starts it in the background and "
+            "cannot show its result here. Test it from Chat instead."
+        )
+        error_code = "multi_run_started"
     return {
-        "success": run.get("status") == "Success",
-        "response": run.get("response") or result.get("response"),
+        "success": run.get("status") == "Success" and not error_code,
+        "response": response_text,
         "error": error,
         "error_code": error_code,
         "agent_run_id": None,
