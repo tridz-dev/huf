@@ -177,6 +177,29 @@ class ToolInvocation:
 	success: bool = False
 	result: Any = None
 	error: str | None = None
+	soft_failure: bool = False
+	"""True when the tool handler did not raise but returned ``{"success": false, ...}``.
+	``success`` is already False in that case; a ``tool.call`` node may opt out of failing
+	the step with ``fail_on_tool_error: false``."""
+
+
+def soft_failure_error(result: Any) -> str | None:
+	"""Error text when a tool handler *returned* a failure payload (``success`` is False).
+
+	Handlers report most errors as ``{"success": False, "error": ...}`` instead of
+	raising, so the invoker alone cannot tell them from a real success. Returns None
+	when ``result`` is not such a payload.
+	"""
+	payload = result
+	if isinstance(payload, str) and payload.lstrip().startswith("{"):
+		try:
+			payload = json.loads(payload)
+		except ValueError:
+			return None
+	if isinstance(payload, dict) and payload.get("success") is False:
+		err = payload.get("error") or payload.get("message") or payload.get("exc")
+		return str(err) if err else "tool returned success=false"
+	return None
 
 
 ToolInvoker = Callable[[str, dict], ToolInvocation]
@@ -626,6 +649,9 @@ class _Runner:
 				tool_id=tool_id, args=args, success=False, result=None, error=f"tool.call '{tool_id}' raised: {exc}"
 			)
 
+		if invocation.soft_failure and node.config.get("fail_on_tool_error", True) is False:
+			invocation.success = True
+
 		if is_write and not invocation.success and recovery == RECOVERY_RETRY:
 			# Bounded: exactly one extra attempt, never a loop. Safe only because the
 			# reservation above already guarantees a genuinely-committed first attempt
@@ -643,6 +669,8 @@ class _Runner:
 					result=None,
 					error=f"tool.call '{tool_id}' raised on retry: {exc}",
 				)
+			if invocation.soft_failure and node.config.get("fail_on_tool_error", True) is False:
+				invocation.success = True
 
 		if is_write:
 			if not invocation.success and recovery == RECOVERY_COMPENSATE:
@@ -1253,7 +1281,9 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 				envelope=envelope,
 				classify_tool=_permissions.default_tool_classifier,
 			)
-			ctx = _tool_invocation.RunContext(agent_run_id=run.agent_run, conversation_id=None)
+			ctx = _tool_invocation.RunContext(
+				agent_run_id=run.agent_run, conversation_id=None, procedure_run_id=run.name
+			)
 			result = _tool_invocation.invoke_tool_sync(tool_id, args, ctx=ctx, telemetry=True)
 			approval_name = _pending_approval_name(result.result) if result.success else None
 			if approval_name:
@@ -1271,6 +1301,16 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 					success=False,
 					result=result.result,
 					error=f"{_APPROVAL_PENDING_PREFIX}{approval_name}",
+				)
+			soft_error = soft_failure_error(result.result) if result.success else None
+			if soft_error:
+				return ToolInvocation(
+					tool_id=tool_id,
+					args=args,
+					success=False,
+					result=result.result,
+					error=f"tool '{tool_id}' reported failure: {soft_error}",
+					soft_failure=True,
 				)
 			return ToolInvocation(
 				tool_id=tool_id, args=args, success=result.success, result=result.result, error=result.error

@@ -114,6 +114,7 @@ class RunContext:
 	agent_run_id: str | None = None
 	agent_name: str | None = None
 	call_id: str | None = None
+	procedure_run_id: str | None = None
 	user: str | None = None
 	extra: dict = field(default_factory=dict)
 
