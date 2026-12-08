@@ -35,7 +35,7 @@ else
 fi
 echo "job $JOB started; waiting"
 while :; do
-  sleep 15; st=$(rts logs "$RUN" "$JOB" -n 1 2>/dev/null | tail -1 || true)
+  sleep 15; st=$(rts logs "$RUN" "$JOB" -n 1 2>/dev/null | head -1 || true)
   case "$st" in *state=done*|*state=failed*) break;; esac
 done
 rts logs "$RUN" "$JOB" -n 15

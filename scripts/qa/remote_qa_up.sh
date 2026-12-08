@@ -3,6 +3,7 @@
 # Usage: remote_qa_up.sh RUN BENCH [PROVIDERS]
 # Idempotent: re-running reuses the bench, site, and agents. Needs USE_LLM_SECRETS_DIR (rts sets it) for real keys.
 set -euo pipefail
+[ -z "${QA_TRACE:-}" ] || set -x
 RUN=${1:?run}; BENCH=${2:?bench}; PROVIDERS=${3:-Google}
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
@@ -31,7 +32,7 @@ sed -i 's#frappe\.app:application#static_wsgi:application#' "$BDIR/Procfile"
 st=$("$FB" status "$BENCH"); case "$st" in *" up "*) "$FB" stop "$BENCH";; esac   # restart so the Procfile change applies
 "$FB" start "$BENCH"
 sleep 20
-PORT=$("$FB" ports | awk -v b="$BENCH" '$1==b{print $2}')
+PORT=$(echo "$("$FB" status "$BENCH")" | sed -n 's/.*web=127\.0\.0\.1:\([0-9]*\).*/\1/p' | head -1)
 # 4. keys, agents, API token, known admin password
 mkdir -p "$HOME/rts/secrets/$RUN"; chmod 700 "$HOME/rts/secrets/$RUN"
 PW=$(openssl rand -base64 12 | tr -d '/+=' | cut -c1-14)
