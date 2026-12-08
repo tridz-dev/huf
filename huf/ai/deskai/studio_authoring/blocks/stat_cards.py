@@ -1,0 +1,102 @@
+"""Stat strip: up to four server-side counts of a data source."""
+
+# ruff: noqa: TRY003
+
+from __future__ import annotations
+
+from typing import Any
+
+from huf.ai.deskai.contracts import ContractError
+from huf.ai.deskai.studio_authoring.blocks._render import _text
+from huf.ai.deskai.studio_authoring.blocks._util import _list, _object
+from huf.ai.deskai.studio_authoring.blocks._util import _text as _plain
+
+KIND = "stat_cards"
+_TONES = {"gray", "blue", "green", "orange", "red"}
+_MAX_STAT_CARDS = 4
+_TONE_INK = {
+	"gray": "var(--ink-gray-9)",
+	"blue": "var(--ink-blue-5)",
+	"green": "var(--ink-green-5)",
+	"orange": "var(--ink-amber-5)",
+	"red": "var(--ink-red-5)",
+}
+
+
+def guest_blocked(block: dict) -> bool:
+	return True
+
+
+def check_page(blocks: list[dict]) -> None:
+	if sum(block["kind"] == KIND for block in blocks) > 1:
+		raise ContractError("A page can have at most one stat strip")
+
+
+def validate(raw: Any, ctx) -> dict[str, Any]:
+	row = _object(raw, {"kind", "cards"})
+	cards = []
+	for card in _list(row["cards"], 1, _MAX_STAT_CARDS, "stat cards"):
+		item = _object(card, {"label", "binding"}, {"tone"})
+		if item["binding"] not in ctx.binding_ids:
+			raise ContractError("Stat card references an unknown data source")
+		tone = item.get("tone", "gray")
+		if tone not in _TONES:
+			raise ContractError("Stat card tone must be gray, blue, green, orange or red")
+		if f"{item['binding']}_count" in ctx.binding_ids:
+			raise ContractError("A data source ID collides with a generated stat count")
+		cards.append({"label": _plain(item["label"], 40), "binding": item["binding"], "tone": tone})
+	return {"kind": "stat_cards", "cards": cards}
+
+
+def compile(block: dict, ctx) -> list[dict]:
+	names = [ctx.add_count_resource(ctx.bindings[card["binding"]]) for card in block["cards"]]
+	return [_stat_cards(block, names, ctx.index)]
+
+
+def _stat_cards(block: dict, resource_names: list[str], index: int) -> dict:
+	cells = []
+	for position, (card, name) in enumerate(zip(block["cards"], resource_names, strict=True), start=1):
+		first = position == 1
+		cells.append(
+			{
+				"componentId": f"stat-{index}-{position}",
+				"componentName": "div",
+				"baseStyles": {
+					"display": "flex",
+					"flexDirection": "column",
+					"gap": "4px",
+					"flex": "1 1 0px",
+					"minWidth": "120px",
+					"padding": "0px 24px 0px 0px" if first else "0px 24px",
+					"borderWidth": "0px" if first else "0px 0px 0px 1px",
+					"borderColor": "var(--outline-gray-1)",
+					"borderStyle": "solid",
+				},
+				"mobileStyles": {"flex": "1 1 40%", "padding": "0px 12px 0px 0px", "borderWidth": "0px"},
+				"children": [
+					_text(f"stat-{index}-{position}-label", card["label"], "p", "text-sm", {"color": "var(--ink-gray-5)"}),
+					_text(
+						f"stat-{index}-{position}-value",
+						f"{{{{ String({name}.data ?? '-') }}}}",
+						"p",
+						"text-3xl",
+						{"fontWeight": "600", "color": _TONE_INK[card["tone"]]},
+					),
+				],
+			}
+		)
+	return {
+		"componentId": f"stats-{index}",
+		"componentName": "div",
+		"baseStyles": {
+			"display": "flex",
+			"flexDirection": "row",
+			"flexWrap": "wrap",
+			"gap": "16px 0px",
+			"padding": "16px 0px",
+			"borderWidth": "1px 0px 1px 0px",
+			"borderColor": "var(--outline-gray-1)",
+			"borderStyle": "solid",
+		},
+		"children": cells,
+	}

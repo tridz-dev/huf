@@ -1,0 +1,261 @@
+"""Data table archetype: grid rows on desktop, list items on phone."""
+
+# ruff: noqa: TRY003
+
+from __future__ import annotations
+
+from typing import Any
+
+from huf.ai.deskai.contracts import ContractError
+from huf.ai.deskai.studio_authoring.blocks import empty_state
+from huf.ai.deskai.studio_authoring.blocks._render import _HAIRLINE, _text
+from huf.ai.deskai.studio_authoring.blocks._util import _list, _object
+from huf.ai.deskai.studio_authoring.blocks._util import _text as _plain
+from huf.ai.deskai.studio_authoring.component_packaging import COMPONENT_ID
+
+KIND = "data_table"
+_COLUMN_KINDS = {"text", "date", "badge", "link"}
+_DATE_FIELDTYPES = {"Date", "Datetime"}
+_ROW_ACTIONS = {"return_book"}
+_MAX_COLUMNS = 6
+_MONTHS = "['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']"
+
+
+def guest_blocked(block: dict) -> bool:
+	return True
+
+
+def check_page(blocks: list[dict]) -> None:
+	if sum(block["kind"] == KIND for block in blocks) > 3:
+		raise ContractError("A page can have at most three tables")
+
+
+def validate(raw: Any, ctx) -> dict[str, Any]:
+	row = _object(raw, {"kind", "binding", "columns"}, {"title", "row_action", "empty"})
+	binding = ctx.binding_rows.get(row["binding"])
+	if binding is None:
+		raise ContractError("Table references an unknown data source")
+	result: dict[str, Any] = {"kind": "data_table", "binding": binding["id"]}
+	if "title" in row:
+		result["title"] = _plain(row["title"], 80)
+	fields = ctx.field_map(binding["doctype"])
+	columns = []
+	for column in _list(row["columns"], 1, _MAX_COLUMNS, "table columns"):
+		item = _object(column, {"field", "label"}, {"kind", "route"})
+		if item["field"] not in binding["fields"]:
+			raise ContractError("Table column fields must be fields of the table's data source")
+		kind = item.get("kind", "text")
+		if kind not in _COLUMN_KINDS:
+			raise ContractError("Table column kind must be text, date, badge or link")
+		if kind == "date" and getattr(fields.get(item["field"]), "fieldtype", None) not in _DATE_FIELDTYPES:
+			raise ContractError("Date columns must use a Date or Datetime field")
+		if kind == "link":
+			if item.get("route") not in ctx.routes:
+				raise ContractError("Link columns need the route of a page in this app")
+		elif "route" in item:
+			raise ContractError("Only link columns take a route")
+		normal = {"field": item["field"], "label": _plain(item["label"], 40), "kind": kind}
+		if kind == "link":
+			normal["route"] = item["route"]
+		columns.append(normal)
+	if len({c["field"] for c in columns}) != len(columns):
+		raise ContractError("Table columns must not repeat a field")
+	result["columns"] = columns
+	if "row_action" in row:
+		action = ctx.action_rows.get(row["row_action"])
+		if action is None or action["id"] not in _ROW_ACTIONS:
+			raise ContractError("Table row action must be a declared return_book action")
+		if action["doctype"] != binding["doctype"]:
+			raise ContractError("Table row action must act on the table's data source DocType")
+		result["row_action"] = action["id"]
+	if "empty" in row:
+		result["empty"] = empty_state.validate(row["empty"], ctx)
+	return result
+
+
+def compile(block: dict, ctx) -> list[dict]:
+	binding = ctx.bindings[block["binding"]]
+	ctx.add_list_resource(binding)
+	ctx.binding = binding
+	return [_data_table(block, binding, ctx.actions, ctx.index, ctx.header_primary, ctx.titles[binding["id"]], ctx)]
+
+
+def _grid_columns(columns: list[dict], row_action: bool) -> str:
+	tracks = ["minmax(0, 2fr)" if i == 0 else "minmax(0, 1fr)" for i in range(len(columns))]
+	if row_action:
+		tracks.append("96px")
+	return " ".join(tracks)
+
+
+def _value(field: str, titles: dict) -> str:
+	# Frappe drops joined columns the viewer cannot read, so fall back to the stored ID.
+	if field in titles:
+		return f"(dataItem.{titles[field][0]} || dataItem.{field})"
+	return f"dataItem.{field}"
+
+
+def _date_value(field: str) -> str:
+	item = f"dataItem.{field}"
+	return f"({item} ? (+{item}.slice(8, 10)) + ' ' + {_MONTHS}[+{item}.slice(5, 7) - 1] + ' ' + {item}.slice(0, 4) : '')"
+
+
+def _date_expression(field: str) -> str:
+	return f"{{{{ {_date_value(field)} }}}}"
+
+
+def _badge_theme_expression(field: str) -> str:
+	item = f"dataItem.{field}"
+	return (
+		f"{{{{ {item} === 'Overdue' ? 'red' : ({item} === 'Returned' ? 'green' : "
+		f"({item} === 'On Loan' || {item} === 'Issued' ? 'blue' : 'gray')) }}}}"
+	)
+
+
+def _cell(column: dict, index: int, position: int, titles: dict) -> dict:
+	field, kind = column["field"], column["kind"]
+	cell_id = f"cell-{index}-{position}"
+	lead = position == 1
+	color = "var(--ink-gray-8)" if lead else "var(--ink-gray-7)"
+	value = _value(field, titles)
+	if kind == "date":
+		inner = _text(f"{cell_id}-text", _date_expression(field), "p", "text-base", {"color": color})
+	elif kind == "badge":
+		inner = {
+			"componentId": f"{cell_id}-badge",
+			"componentName": "Badge",
+			"componentProps": {
+				"label": f"{{{{ dataItem.{field} }}}}",
+				"theme": _badge_theme_expression(field),
+				"variant": "subtle",
+				"size": "md",
+			},
+		}
+	elif kind == "link":
+		inner = {
+			"componentId": f"{cell_id}-link",
+			"componentName": "Button",
+			"componentProps": {"label": f"{{{{ {value} }}}}", "route": column["route"], "variant": "ghost"},
+		}
+	else:
+		inner = _text(f"{cell_id}-text", f"{{{{ {value} }}}}", "p", "text-base", {"color": color})
+	cell = {
+		"componentId": cell_id,
+		"componentName": "div",
+		"baseStyles": {"minWidth": "0px", "overflow": "hidden"},
+		"children": [inner],
+	}
+	# Phone list item: first column is the title line, badges sit right of it, and the other
+	# text columns are folded into the meta line, so their own cells hide.
+	if lead:
+		cell["tabletStyles"] = {"gridColumn": "1", "gridRow": "1"}
+	elif kind == "badge":
+		cell["tabletStyles"] = {"gridColumn": "2", "gridRow": "1", "justifySelf": "end"}
+	else:
+		cell["tabletStyles"] = {"display": "none"}
+	return cell
+
+
+def _meta_line(columns: list[dict], index: int, titles: dict) -> dict | None:
+	parts = []
+	for column in columns[1:]:
+		if column["kind"] == "badge":
+			continue
+		parts.append(_date_value(column["field"]) if column["kind"] == "date" else _value(column["field"], titles))
+	if not parts:
+		return None
+	line = _text(
+		f"meta-{index}",
+		f"{{{{ [{', '.join(parts)}].filter(Boolean).join(' \u00b7 ') }}}}",
+		"p",
+		"text-sm",
+		{"color": "var(--ink-gray-5)", "display": "none", "gridColumn": "1", "gridRow": "2"},
+	)
+	line["tabletStyles"] = {"display": "block", "gridColumn": "1", "gridRow": "2"}
+	return line
+
+
+def _data_table(block: dict, binding: dict, actions: dict, index: int, header_primary: bool, titles: dict, ctx) -> dict:
+	columns = block["columns"]
+	name = binding["id"]
+	row_action = block.get("row_action")
+	template = _grid_columns(columns, bool(row_action))
+	grid = {"display": "grid", "gridTemplateColumns": template, "columnGap": "16px", "alignItems": "center", "width": "100%"}
+	head_cells = [
+		{
+			"componentId": f"head-{index}-{position}",
+			"componentName": "div",
+			"baseStyles": {"minWidth": "0px"},
+			"children": [_text(f"head-{index}-{position}-text", col["label"], "p", "text-sm", {"color": "var(--ink-gray-5)"})],
+		}
+		for position, col in enumerate(columns, start=1)
+	]
+	row_cells = [_cell(col, index, position, titles) for position, col in enumerate(columns, start=1)]
+	meta = _meta_line(columns, index, titles)
+	if meta:
+		row_cells.append(meta)
+	if row_action:
+		if row_action not in actions:
+			raise ContractError("Studio action does not resolve to a fixed lending control")
+		action_cell = {
+			"componentId": f"row-action-{index}",
+			"componentName": "div",
+			"baseStyles": {"display": "flex", "justifyContent": "flex-end"},
+			"tabletStyles": {"gridColumn": "2", "gridRow": "2", "justifySelf": "end"},
+			"children": [
+				{
+					"componentId": f"row-action-{index}-controls",
+					"componentName": COMPONENT_ID,
+					"isStudioComponent": True,
+					"componentProps": {"actions": [row_action], "loan": "{{ dataItem.name }}"},
+				}
+			],
+		}
+		if "status" in binding["fields"]:
+			action_cell["visibilityCondition"] = "{{ dataItem.status !== 'Returned' }}"
+		row_cells.append(action_cell)
+	row = {
+		"componentId": f"row-{index}",
+		"componentName": "div",
+		"baseStyles": {"minHeight": "48px", "padding": "8px 0px", **grid, **_HAIRLINE},
+		"tabletStyles": {
+			"gridTemplateColumns": "minmax(0, 1fr) auto",
+			"columnGap": "12px",
+			"rowGap": "4px",
+			"padding": "12px 0px",
+			"minHeight": "60px",
+		},
+		"children": row_cells,
+	}
+	table = {
+		"componentId": f"table-{index}",
+		"componentName": "div",
+		"visibilityCondition": f"{{{{ ({name}.data || []).length > 0 }}}}",
+		"baseStyles": {"display": "flex", "flexDirection": "column", "width": "100%"},
+		"children": [
+			{
+				"componentId": f"table-head-{index}",
+				"componentName": "div",
+				"baseStyles": {"padding": "0px 0px 8px 0px", **grid, **_HAIRLINE},
+				"tabletStyles": {"display": "none"},
+				"children": head_cells,
+			},
+			{
+				"componentId": f"rows-{index}",
+				"componentName": "Repeater",
+				"componentProps": {"data": f"{{{{ {name}.data }}}}", "dataKey": "name"},
+				# Studio's Repeater root is a wrapping flex row; force a single full-width column.
+				"baseStyles": {"display": "flex", "flexDirection": "column", "flexWrap": "nowrap", "gap": "0px", "width": "100%"},
+				"children": [row],
+			},
+		],
+	}
+	section = []
+	if "title" in block:
+		section.append(_text(f"table-{index}-title", block["title"], "h2", "text-lg", {"fontWeight": "600", "color": "var(--ink-gray-8)"}))
+	section += [table, *empty_state.compile(block, ctx)]
+	return {
+		"componentId": f"data-table-{index}",
+		"componentName": "div",
+		"baseStyles": {"display": "flex", "flexDirection": "column", "gap": "12px", "width": "100%"},
+		"children": section,
+	}
