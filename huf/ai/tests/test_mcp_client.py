@@ -518,6 +518,20 @@ class TestSyncAnnotationsAndLookup(unittest.TestCase):
         self.assertEqual(rows["write"].destructive_hint, 1)
         self.assertEqual(rows["bare"].requires_approval, 1)
 
+    def test_sync_reports_the_tools_an_agent_cannot_run_until_approved(self):
+        server = SimpleNamespace(name="MCP-S", tools=[], available_tools=None, last_sync=None)
+        server.append = lambda field, row: server.tools.append(SimpleNamespace(**row))
+        server.save = MagicMock()
+        frappe = MagicMock()
+        frappe.get_doc.return_value = server
+        frappe.has_permission.return_value = True
+        tools = [self._tool("read", {"readOnlyHint": True}), self._tool("write", {})]
+        with patch.object(mcp_client, "frappe", frappe), patch.object(
+            mcp_client, "_sync_tools_via_mcp_sdk", return_value=tools
+        ), patch.object(mcp_client, "commit_if_background"):
+            out = mcp_client.sync_mcp_server_tools("MCP-S")
+        self.assertEqual(out["requires_approval"], ["write"])
+
     def test_resync_updates_hints_but_keeps_admin_approval_choice(self):
         existing = SimpleNamespace(
             tool_name="write", description="", parameters="{}", read_only_hint=0,

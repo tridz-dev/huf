@@ -14,6 +14,7 @@ from huf.ai.conversation.history import (  # noqa: F401
     safe_history_split,
 )
 from huf.ai.conversation.tool_results import _synthesize_assistant_tool_call, supersede_duplicate_tool_results
+from huf.ai import guest_run
 from huf.permissions import has_capability
 
 
@@ -90,12 +91,12 @@ def update_tool_call_message(
         # Only users who can write Agent Messages should be able to mutate a
         # persisted tool-call row. Standard permissions cover authenticated
         # Huf users; system callers must run as a user with this permission.
-        if not frappe.has_permission("Agent Message", "write", doc=msg_doc):
+        if not guest_run.may("Agent Message", "write", doc=msg_doc):
             frappe.throw(
                 _("Not permitted to update Agent Message {0}").format(msg_doc.name),
                 frappe.PermissionError,
             )
-        msg_doc.save()
+        guest_run.allow_write(msg_doc).save()
         return True
     except (frappe.ValidationError, frappe.PermissionError, frappe.TimestampMismatchError) as e:
         frappe.log_error(
@@ -269,12 +270,12 @@ class ConversationManager:
                 "host_label": host.get("label"),
             })
             conv.flags.huf_desktop_host_write = True
-        if not frappe.has_permission("Agent Conversation", "create"):
+        if not guest_run.may("Agent Conversation", "create"):
             frappe.throw(
                 _("Not permitted to create Agent Conversation"),
                 frappe.PermissionError,
             )
-        conv.insert()
+        guest_run.allow_write(conv).insert()
         return conv
 
     def get_or_create_conversation(self, title=None, conversation_id=None, project=None, solution=None):
@@ -295,7 +296,9 @@ class ConversationManager:
                 # (agent unset), so the steps of that flow may all join it.
                 joins_flow = not conversation.agent and (conversation.session_id or "").startswith("flow:")
                 accessible = (conversation.agent == self.agent_name or joins_flow) and (
-                    conversation.owner == frappe.session.user
+                    # Every guest is owned by "Guest", so ownership proves nothing for them: a guest
+                    # reaches only the conversation of its own session.
+                    (conversation.owner == frappe.session.user and frappe.session.user != "Guest")
                     or conversation.session_id == self.session_id
                     or has_capability(frappe.session.user, "chat.view_all")
                 )
@@ -309,8 +312,12 @@ class ConversationManager:
             if conversation.is_active:
                 return conversation
 
+        # An anonymous visitor that names no session of its own must not land in the conversation of
+        # another visitor (they all share the session key ``<channel>:Guest``): it gets a fresh one.
+        anonymous_without_session = frappe.session.user == "Guest" and not self.external_id
+
         # Try to get existing active conversation
-        conversation = frappe.get_all(
+        conversation = [] if anonymous_without_session else frappe.get_all(
             "Agent Conversation",
             filters={
                 "agent": self.agent_name,
@@ -344,12 +351,12 @@ class ConversationManager:
         stamped = self._stamp_solution(solution)
         if stamped:
             conv.solution = stamped
-        if not frappe.has_permission("Agent Conversation", "create"):
+        if not guest_run.may("Agent Conversation", "create"):
             frappe.throw(
                 _("Not permitted to create Agent Conversation"),
                 frappe.PermissionError,
             )
-        conv.insert()
+        guest_run.allow_write(conv).insert()
         return conv
 
     def add_message(
@@ -437,12 +444,12 @@ class ConversationManager:
                 doc_data["token_estimate"] = token_estimate
 
             message = frappe.get_doc(doc_data)
-            if not frappe.has_permission("Agent Message", "create"):
+            if not guest_run.may("Agent Message", "create"):
                 frappe.throw(
                     _("Not permitted to create Agent Message"),
                     frappe.PermissionError,
                 )
-            message.insert()
+            guest_run.allow_write(message).insert()
 
             frappe.db.set_value("Agent Conversation", conversation.name, {
                 "total_messages": last_index + 1,

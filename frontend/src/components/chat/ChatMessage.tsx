@@ -149,7 +149,19 @@ export function ChatMessage({
     type ToolGroupItem = { kind: 'tool'; tool: NonNullable<MessageType['tools']>[number] };
     type ProcedureGroupItem = { kind: 'procedure'; procedureRunId: string; tools: NonNullable<MessageType['tools']> };
     const toolGroups: (ToolGroupItem | ProcedureGroupItem)[] = [];
-    (message.tools ?? []).forEach((tool) => {
+    // A call parked behind a confirm-before-send card reports "Completed" (the model got a confirmation
+    // request and moved on) but nothing has run: show it as awaiting approval, with no row buttons
+    // because the card below carries Allow/Deny.
+    const pendingConfirmationTools = new Set(
+        Object.values(confirmationOverrides ?? {}).filter((c) => c.state === 'pending').map((c) => c.tool),
+    );
+    const parkedCallIds = new Set<string>();
+    const rowTools = (message.tools ?? []).map((tool) => {
+        if (tool.status !== 'output-available' || !pendingConfirmationTools.has(tool.name)) return tool;
+        parkedCallIds.add(tool.tool_call_id);
+        return { ...tool, status: 'approval-requested' as const };
+    });
+    rowTools.forEach((tool) => {
         const procedureRunId = procedureRunByToolCallId[tool.tool_call_id];
         if (procedureRunId) {
             const existing = toolGroups.find(
@@ -165,7 +177,7 @@ export function ChatMessage({
     const procedureGroups = toolGroups.filter((g): g is ProcedureGroupItem => g.kind === 'procedure');
 
     const toToolGroupCall = (tool: NonNullable<MessageType['tools']>[number]): ToolGroupCall => ({
-        callId: tool.tool_call_id,
+        callId: parkedCallIds.has(tool.tool_call_id) ? undefined : tool.tool_call_id,
         name: toolTitle(tool.name, tool.status),
         state: tool.status,
         input: tool.parameters,
@@ -261,8 +273,8 @@ export function ChatMessage({
                                 state={looseTools[0].status}
                                 durationMs={looseTools[0].durationMs}
                                 onRetry={handleRegenerate}
-                                onApprove={() => handleToolCallApprove(looseTools[0].tool_call_id)}
-                                onDeny={() => handleToolCallDeny(looseTools[0].tool_call_id)}
+                                onApprove={parkedCallIds.has(looseTools[0].tool_call_id) ? undefined : () => handleToolCallApprove(looseTools[0].tool_call_id)}
+                                onDeny={parkedCallIds.has(looseTools[0].tool_call_id) ? undefined : () => handleToolCallDeny(looseTools[0].tool_call_id)}
                             />
                             <ToolContent>
                                 <ToolInput input={looseTools[0].parameters} />

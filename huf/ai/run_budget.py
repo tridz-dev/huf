@@ -23,9 +23,21 @@ class AIDisabled(RunBudgetExceeded):
 
 
 def _site_switch_off() -> bool:
-    """Site config ``huf_ai_disabled``; with no site bound there is no config, so nothing is off."""
+    """Site config ``huf_ai_disabled``; with no site bound there is no config, so nothing is off.
+
+    A web process caches the site config when it starts, so ``bench set-config`` (the way an operator pulls
+    the switch) would not stop it until a restart. The file is therefore read afresh as well; either source
+    saying "off" switches AI off, and an unreadable file leaves the cached value in charge.
+    """
     conf = getattr(frappe.local, "conf", None)
-    return bool(conf and cint(conf.get("huf_ai_disabled")))
+    if conf and cint(conf.get("huf_ai_disabled")):
+        return True
+    if not getattr(frappe.local, "site", None):
+        return False
+    try:
+        return bool(cint(frappe.get_site_config().get("huf_ai_disabled")))
+    except Exception:  # noqa: BLE001 - the switch must not break a run because the file is unreadable
+        return False
 
 
 def ai_policy(agent: str | None = None) -> dict:
