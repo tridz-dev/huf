@@ -8,6 +8,7 @@ const DecisionModelsPage = lazy(() =>
 const DecisionPoliciesPage = lazy(() => import('./DecisionPoliciesPage'));
 const DecisionPolicyEditor = lazy(() => import('./DecisionPolicyEditor'));
 const DecisionCallDetail = lazy(() => import('./DecisionCallDetail'));
+const SetupWizardPage = lazy(() => import('./setup/SetupWizardPage'));
 const PolicyVersionsPage = lazy(() => import('./versions/PolicyVersionsPage'));
 const ReplayPage = lazy(() => import('./replay/ReplayPage'));
 
@@ -18,6 +19,7 @@ const ReplayPage = lazy(() => import('./replay/ReplayPage'));
 export const decisionRoutes = (
   <>
     <Route path="/decision-models" element={<GuardedPage requiredCapability="decision.admin"><DecisionModelsPage /></GuardedPage>} />
+    <Route path="/decision-models/setup" element={<GuardedPage requiredCapability="decision.admin"><SetupWizardPage /></GuardedPage>} />
     <Route path="/decisions" element={<GuardedPage requiredCapability="decision.author"><DecisionPoliciesPage /></GuardedPage>} />
     <Route path="/decisions/new" element={<GuardedPage requiredCapability="decision.author"><DecisionPolicyEditor /></GuardedPage>} />
     <Route path="/decisions/:name" element={<GuardedPage requiredCapability="decision.author"><DecisionPolicyEditor /></GuardedPage>} />
