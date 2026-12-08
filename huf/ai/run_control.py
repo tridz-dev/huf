@@ -340,6 +340,46 @@ async def iter_with_cancel_poll(stream, run_id, slice_s: float = CANCEL_POLL_SLI
 			raise outer
 
 
+def settle_parked_tool_calls(run_id):
+	"""Close tool calls parked for a human decision as Completed when their run ends.
+
+	A tool gated by the confirmation layer returns a ``confirmation_request`` and is left ``Started``
+	until the run ends. Failing it as "Run finished before the tool completed" showed a red Failed chip
+	with Retry in Chat while the Approve card was open. The call did return (its payload is what the
+	model saw), so it is Completed, as on the streaming path. Returns how many rows were settled.
+	"""
+	import json
+
+	from huf.ai.run_budget import tool_result_pending_approval
+
+	try:
+		rows = frappe.get_all(
+			"Agent Tool Call",
+			filters={"agent_run": run_id, "status": "Started"},
+			fields=["name", "tool_result"],
+		)
+	except Exception:
+		return 0
+	count = 0
+	for row in rows:
+		result = row.get("tool_result")
+		if isinstance(result, str):
+			try:
+				result = json.loads(result)
+			except ValueError:
+				continue
+		if isinstance(result, dict) and isinstance(result.get("output"), str):
+			result = result["output"]
+		if not tool_result_pending_approval(result):
+			continue
+		try:
+			frappe.db.set_value("Agent Tool Call", row.name, "status", "Completed", update_modified=True)
+			count += 1
+		except Exception:
+			frappe.logger("huf").warning(f"settle_parked_tool_calls failed for {row.name}")
+	return count
+
+
 def mark_cancelled_tool_calls(run_id, context=None, message=CANCELLED_BY_USER, user=None, checkpoint=True):
 	"""Fail a cancelled run's non-terminal Agent Tool Call rows and publish ``tool_call_failed`` for each."""
 	try:
