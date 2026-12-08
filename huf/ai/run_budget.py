@@ -359,13 +359,20 @@ def effective_max_turns(agent_max_turns, default: int = 20) -> int:
     return max(1, min(cint(agent_max_turns) or default, ceiling))
 
 
+def tool_result_pending_approval(result) -> bool:
+    """True when a tool result says the call is parked awaiting a human decision."""
+    return isinstance(result, dict) and (
+        bool(result.get("approval_required")) or result.get("status") == "approval_required"
+    )
+
+
 def tool_result_error(result):
     """Return an error message when a tool_result dict signals failure, else None."""
     if not isinstance(result, dict):
         return None
     msg = result.get("error") or result.get("message")
-    if result.get("approval_required"):
-        return str(msg or "Approval required before this tool can run.")
+    if tool_result_pending_approval(result):
+        return None
     if result.get("isError") or result.get("success") is False:
         return str(msg or "Tool reported failure.")
     return None

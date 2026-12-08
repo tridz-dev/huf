@@ -20,6 +20,8 @@ export interface InspectorItem {
   label: string;
   detail?: string;
   failed?: boolean;
+  /** Waiting for a human decision: neither failed nor done. */
+  pending?: boolean;
 }
 
 export interface TryMessage {
@@ -62,8 +64,8 @@ export function Inspector({ items }: { items: InspectorItem[] }) {
     <ul aria-label="Run details" className="mt-2 flex flex-wrap gap-1.5">
       {items.map((it, i) => (
         <li key={`${it.kind}-${i}`} title={it.detail}
-          className={cn('rounded-full px-2 py-0.5 text-meta', it.failed ? 'bg-destructive-tint text-destructive' : CHIP[it.kind])}>
-          {it.kind === 'source' ? `Read: ${it.label}` : it.label}
+          className={cn('rounded-full px-2 py-0.5 text-meta', it.failed ? 'bg-destructive-tint text-destructive' : it.pending ? 'bg-paper-deep text-steel italic' : CHIP[it.kind])}>
+          {it.kind === 'source' ? `Read: ${it.label}` : it.pending ? `${it.label} (awaiting approval)` : it.label}
         </li>
       ))}
     </ul>

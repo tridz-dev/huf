@@ -931,11 +931,17 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
                             val = val[:140000]
                         update_data["tool_result"] = {"output": val}
 
-                if not error:
+                from huf.ai.run_budget import tool_result_pending_approval
+
+                pending_approval = not error and tool_result_pending_approval(result)
+                if not error and not pending_approval:
                     from huf.ai.run_budget import tool_result_error
 
                     error = tool_result_error(result)
-                if error:
+                if pending_approval:
+                    # Parked for a human decision: not a failure and not done yet.
+                    update_data["status"] = "Started"
+                elif error:
                     update_data["status"] = "Failed"
                     update_data["error_message"] = str(error)[:140000]
                 else:
@@ -2019,6 +2025,16 @@ def _execute_agent_run(
         # Check for multi-run orchestration mode
         # Skip if already called from orchestration to prevent infinite loop
         if agent_doc.enable_multi_run and channel_id not in ("orchestration", "orchestration_planning"):
+            if channel_id == "draft_test" or draft_overrides is not None:
+                # A draft test must not leave a live orchestration (it would run the saved
+                # agent against records the draft discard deletes).
+                return {
+                    "success": False,
+                    "response": None,
+                    "mode": "multi_run",
+                    "multi_run_skipped": True,
+                    "agent_run_id": run_doc.name,
+                }
             from huf.ai.orchestration.orchestrator import create_orchestration
             orch_name = create_orchestration(
                 agent_name,

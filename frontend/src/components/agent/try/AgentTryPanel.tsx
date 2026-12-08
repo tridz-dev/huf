@@ -45,14 +45,26 @@ export function serverErrorText(e: unknown): string | null {
   return status === 429 ? 'Too many draft tests. Wait a moment and try again.' : null;
 }
 
-/** A tool call failed if its status/error says so, or its result reports success:false, isError or approval_required. */
-export function toolCallFailed(c: { status?: string | null; error_message?: string | null; tool_result?: unknown }): boolean {
-  if (c.status === 'Failed' || !!c.error_message) return true;
+type ToolCallLike = { status?: string | null; error_message?: string | null; tool_result?: unknown };
+
+function resultObject(c: ToolCallLike): Record<string, unknown> | null {
   let res: unknown = c.tool_result;
-  if (typeof res === 'string') { try { res = JSON.parse(res); } catch { return false; } }
-  if (!res || typeof res !== 'object') return false;
-  const o = res as Record<string, unknown>;
-  return o.success === false || o.isError === true || o.is_error === true || o.approval_required === true || o.status === 'approval_required';
+  if (typeof res === 'string') { try { res = JSON.parse(res); } catch { return null; } }
+  return res && typeof res === 'object' ? (res as Record<string, unknown>) : null;
+}
+
+/** True when the call is parked for a human decision (not a failure). */
+export function toolCallPending(c: ToolCallLike): boolean {
+  const o = resultObject(c);
+  return !!o && (o.approval_required === true || o.status === 'approval_required');
+}
+
+/** A tool call failed if its status/error says so, or its result reports success:false or isError. Awaiting approval is pending, not failed. */
+export function toolCallFailed(c: ToolCallLike): boolean {
+  if (toolCallPending(c)) return false;
+  if (c.status === 'Failed' || !!c.error_message) return true;
+  const o = resultObject(c);
+  return !!o && (o.success === false || o.isError === true || o.is_error === true);
 }
 
 const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
@@ -86,7 +98,7 @@ export function AgentTryPanel({ agentName, chatEnabled = true, getDraftOverrides
     try {
       const r = await runAgentDraftTest(agentName, prompt, getDraftOverrides());
       const inspector: InspectorItem[] = [
-        ...r.tool_calls.map((c) => ({ kind: 'call' as const, label: c.tool, detail: c.error_message ?? undefined, failed: toolCallFailed(c) })),
+        ...r.tool_calls.map((c) => ({ kind: 'call' as const, label: c.tool, detail: c.error_message ?? undefined, failed: toolCallFailed(c), pending: toolCallPending(c) })),
         { kind: 'metric', label: secs(r.latency_ms) },
         ...(r.tokens?.total ? [{ kind: 'metric' as const, label: `${r.tokens.total} tokens` }] : []),
       ];
@@ -95,7 +107,9 @@ export function AgentTryPanel({ agentName, chatEnabled = true, getDraftOverrides
       const failure = isMissingKeyError(r)
         ? <span>{MISSING_KEY_TEXT.replace(' Add a key in Providers.', '')} Add a key in <a className="underline" href="/huf/providers">Providers</a>.</span>
         : (r.error || 'That run did not finish. Check the details.');
-      settle({ content: r.success ? (r.response ?? '') : failure, inspector });
+      const awaiting = r.tool_calls.some(toolCallPending);
+      const note = awaiting ? ' A tool in this test needs approval. Draft tests cannot approve it, so it did not run. Approve tools from Chat.' : '';
+      settle({ content: r.success ? `${r.response ?? ''}${note}` : failure, inspector });
     } catch (e) {
       settle({
         content: isEndpointUnavailable(e)
