@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { call } from '@/lib/frappe-sdk';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
-import { parseRealtimeFrame, REALTIME_PCM_RATE } from '@/lib/realtimeFrames';
+import {
+  parseRealtimeFrame,
+  playedAudioMs,
+  REALTIME_PCM_RATE,
+  reserveUserTurn,
+  resolveUserTurn,
+} from '@/lib/realtimeFrames';
 
 export type VoiceCallStatus = 'idle' | 'connecting' | 'live' | 'error' | 'ended';
 
@@ -149,6 +155,10 @@ export function useVoiceCall(
   const engineRef = useRef<StartSessionResult['engine'] | null>(null);
   const isMutedRef = useRef(false);
   const playbackTimeRef = useRef(0);
+  // Barge-in: every scheduled output chunk, so it can be cut when the caller speaks,
+  // plus the output item being played and when/how much of it was scheduled.
+  const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
+  const outputItemRef = useRef<{ id: string; startedAt: number; scheduledMs: number } | null>(null);
   // Tracks the latest status so close/error listeners registered at start()
   // time can check "were we actually live" without stale closures.
   const statusRef = useRef(status);
@@ -191,6 +201,8 @@ export function useVoiceCall(
       playbackContextRef.current = null;
     }
     playbackTimeRef.current = 0;
+    activeSourcesRef.current.clear();
+    outputItemRef.current = null;
   }, []);
 
   const closeSocket = useCallback(() => {
@@ -226,7 +238,42 @@ export function useVoiceCall(
     source.connect(ctx.destination);
     const startAt = Math.max(ctx.currentTime, playbackTimeRef.current);
     source.start(startAt);
+    activeSourcesRef.current.add(source);
+    source.onended = () => activeSourcesRef.current.delete(source);
     playbackTimeRef.current = startAt + audioBuffer.duration;
+  }, []);
+
+  /**
+   * Barge-in: the caller started speaking, so stop whatever the agent is
+   * still saying (already-scheduled chunks included) and tell the provider how
+   * much of the answer was actually heard.
+   */
+  const interruptPlayback = useCallback((ws: WebSocket | null) => {
+    const ctx = playbackContextRef.current;
+    const item = outputItemRef.current;
+    for (const source of activeSourcesRef.current) {
+      source.onended = null;
+      try {
+        source.stop();
+      } catch {
+        // Already finished.
+      }
+    }
+    activeSourcesRef.current.clear();
+    if (ctx) {
+      playbackTimeRef.current = ctx.currentTime;
+    }
+    if (item && ctx && ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(
+        JSON.stringify({
+          type: 'conversation.item.truncate',
+          item_id: item.id,
+          content_index: 0,
+          audio_end_ms: playedAudioMs(item.startedAt, ctx.currentTime, item.scheduledMs),
+        }),
+      );
+    }
+    outputItemRef.current = null;
   }, []);
 
   /**
@@ -483,17 +530,40 @@ export function useVoiceCall(
             for (let i = 0; i < binary.length; i += 1) {
               bytes[i] = binary.charCodeAt(i);
             }
+            const ctx = playbackContextRef.current;
+            if (ctx && frame.itemId) {
+              const current = outputItemRef.current;
+              const startAt = Math.max(ctx.currentTime, playbackTimeRef.current);
+              const chunkMs = (bytes.byteLength / 2 / REALTIME_PCM_RATE) * 1000;
+              outputItemRef.current =
+                current && current.id === frame.itemId
+                  ? { ...current, scheduledMs: current.scheduledMs + chunkMs }
+                  : { id: frame.itemId, startedAt: startAt, scheduledMs: chunkMs };
+            }
             playIncomingPcm16(bytes.buffer, REALTIME_PCM_RATE);
+          } else if (frame.kind === 'speech_started') {
+            interruptPlayback(ws);
+            // The agent line being spoken is cut short: close it, so the next response starts fresh.
+            if (streamingAgentTurnIdRef.current) {
+              const cutId = streamingAgentTurnIdRef.current;
+              streamingAgentTurnIdRef.current = null;
+              setTranscript((prev) => prev.map((turn) => (turn.id === cutId ? { ...turn, final: true } : turn)));
+            }
+            if (frame.id) {
+              const userId = frame.id;
+              setTranscript((prev) => reserveUserTurn(prev, userId));
+            }
           } else if (frame.kind === 'agent_delta') {
-            const id = streamingAgentTurnIdRef.current ?? frame.id ?? nextTranscriptId();
+            const id = frame.id ?? streamingAgentTurnIdRef.current ?? nextTranscriptId();
             streamingAgentTurnIdRef.current = id;
             upsertTranscriptTurn(id, 'agent', frame.text, false, true);
           } else if (frame.kind === 'agent_done') {
-            const id = streamingAgentTurnIdRef.current ?? frame.id ?? nextTranscriptId();
+            const id = frame.id ?? streamingAgentTurnIdRef.current ?? nextTranscriptId();
             upsertTranscriptTurn(id, 'agent', frame.text, true, false);
             streamingAgentTurnIdRef.current = null;
-          } else if (frame.kind === 'user_done' && frame.text) {
-            upsertTranscriptTurn(frame.id ?? nextTranscriptId(), 'user', frame.text, true);
+          } else if (frame.kind === 'user_done') {
+            const userId = frame.id ?? nextTranscriptId();
+            setTranscript((prev) => resolveUserTurn(prev, userId, frame.text));
           } else if (frame.kind === 'error') {
             handleTransportError(frame.message);
           }
@@ -512,7 +582,7 @@ export function useVoiceCall(
       handleTransportError(err instanceof Error ? err.message : 'Failed to open voice call');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agentName, conversationId, status, startMicCapture, playIncomingPcm16, handleTransportError, upsertTranscriptTurn]);
+  }, [agentName, conversationId, status, startMicCapture, playIncomingPcm16, interruptPlayback, handleTransportError, upsertTranscriptTurn]);
 
   const mute = useCallback(() => setIsMuted(true), []);
   const unmute = useCallback(() => setIsMuted(false), []);

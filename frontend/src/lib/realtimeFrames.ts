@@ -7,7 +7,8 @@
  * `response.output_audio*`; both spellings are accepted.
  */
 export type RealtimeFrame =
-  | { kind: 'audio'; base64: string }
+  | { kind: 'audio'; base64: string; itemId?: string }
+  | { kind: 'speech_started'; id?: string }
   | { kind: 'agent_delta'; id?: string; text: string }
   | { kind: 'agent_done'; id?: string; text: string }
   | { kind: 'user_done'; id?: string; text: string }
@@ -36,7 +37,11 @@ export function parseRealtimeFrame(raw: string): RealtimeFrame {
   switch (parsed?.type) {
     case 'response.output_audio.delta':
     case 'response.audio.delta':
-      return parsed.delta ? { kind: 'audio', base64: parsed.delta } : { kind: 'other' };
+      return parsed.delta
+        ? { kind: 'audio', base64: parsed.delta, itemId: parsed.item_id }
+        : { kind: 'other' };
+    case 'input_audio_buffer.speech_started':
+      return { kind: 'speech_started', id: parsed.item_id };
     case 'response.output_audio_transcript.delta':
     case 'response.audio_transcript.delta':
       return parsed.delta
@@ -52,4 +57,47 @@ export function parseRealtimeFrame(raw: string): RealtimeFrame {
     default:
       return { kind: 'other' };
   }
+}
+
+export interface TranscriptTurnLike {
+  id: string;
+  role: 'user' | 'agent';
+  text: string;
+  final: boolean;
+}
+
+/**
+ * Reserve the user's slot in the transcript the moment they start speaking.
+ *
+ * The provider transcribes the user's audio asynchronously, so the transcript
+ * arrives after the agent has started answering. Reserving the slot at
+ * `speech_started` (item id shared with the later transcript event) keeps the
+ * user's line above the agent's reply. Idempotent per id.
+ */
+export function reserveUserTurn<T extends TranscriptTurnLike>(turns: T[], id: string): T[] {
+  if (turns.some((t) => t.id === id)) return turns;
+  return [...turns, { id, role: 'user', text: '', final: false } as T];
+}
+
+/**
+ * Fill (or create) the user's turn with its final transcript. A blank
+ * transcript (noise, a cough) removes the reserved slot instead of leaving an
+ * empty line.
+ */
+export function resolveUserTurn<T extends TranscriptTurnLike>(turns: T[], id: string, text: string): T[] {
+  const index = turns.findIndex((t) => t.id === id);
+  if (!text) return index === -1 ? turns : turns.filter((t) => t.id !== id);
+  if (index === -1) return [...turns, { id, role: 'user', text, final: true } as T];
+  const next = [...turns];
+  next[index] = { ...next[index], text, final: true };
+  return next;
+}
+
+/**
+ * Milliseconds of an output item that were actually played, for
+ * `conversation.item.truncate` after a barge-in (so the model's context holds
+ * what the caller heard, not what was merely generated).
+ */
+export function playedAudioMs(startedAt: number, now: number, scheduledMs: number): number {
+  return Math.max(0, Math.min(scheduledMs, Math.round((now - startedAt) * 1000)));
 }
