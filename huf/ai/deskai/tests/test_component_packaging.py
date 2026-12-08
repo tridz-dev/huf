@@ -64,7 +64,7 @@ def test_package_inserts_only_the_stamped_component(monkeypatch):
 		"name": "selectedBook",
 	}
 	date_inputs = [node for node in component_nodes if node.get("componentName") == "TextInput"]
-	assert date_inputs and all(node["componentProps"]["type"] == "date" for node in date_inputs)
+	assert date_inputs and all(node["componentProps"]["type"] == "text" and node["componentProps"]["placeholder"] == "{{ dateHint }}" for node in date_inputs)
 	buttons = {node["componentId"]: node for node in component_nodes if node.get("componentName") == "Button"}
 	assert buttons["lending-issue-submit"]["componentEvents"]["click"]["action"] == "Run Script"
 	assert buttons["lending-return-submit"]["componentEvents"]["click"]["action"] == "Run Script"

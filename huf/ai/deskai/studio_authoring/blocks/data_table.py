@@ -31,7 +31,7 @@ def check_page(blocks: list[dict]) -> None:
 
 
 def validate(raw: Any, ctx) -> dict[str, Any]:
-	row = _object(raw, {"kind", "binding", "columns"}, {"title", "row_action", "empty"})
+	row = _object(raw, {"kind", "binding", "columns"}, {"title", "row_action", "empty", "overdue"})
 	binding = ctx.binding_rows.get(row["binding"])
 	if binding is None:
 		raise ContractError("Table references an unknown data source")
@@ -68,6 +68,14 @@ def validate(raw: Any, ctx) -> dict[str, Any]:
 		if action["doctype"] != binding["doctype"]:
 			raise ContractError("Table row action must act on the table's data source DocType")
 		result["row_action"] = action["id"]
+	if "overdue" in row:
+		flag = _object(row["overdue"], {"date_field"}, set())
+		date_field = flag["date_field"]
+		if date_field not in binding["fields"]:
+			raise ContractError("Overdue date_field must be a field of the table's data source")
+		if getattr(fields.get(date_field), "fieldtype", None) not in _DATE_FIELDTYPES:
+			raise ContractError("Overdue date_field must be a Date or Datetime field")
+		result["overdue"] = {"date_field": date_field}
 	if "empty" in row:
 		result["empty"] = empty_state.validate(row["empty"], ctx)
 	return result
@@ -103,6 +111,18 @@ def _date_expression(field: str) -> str:
 	return f"{{{{ {_date_value(field)} }}}}"
 
 
+_CLOSED_STATUSES = "['Returned', 'Closed', 'Done', 'Cancelled', 'Completed']"
+
+
+def _overdue_expression(block: dict, binding: dict) -> str:
+	"""Date before today and, when the source has a status field, that status still open."""
+	item = f"dataItem.{block['overdue']['date_field']}"
+	condition = f"{item} && {item}.slice(0, 10) < new Date().toISOString().slice(0, 10)"
+	if "status" in binding["fields"]:
+		condition += f" && !{_CLOSED_STATUSES}.includes(dataItem.status)"
+	return f"{{{{ !!({condition}) }}}}"
+
+
 def _badge_theme_expression(field: str) -> str:
 	item = f"dataItem.{field}"
 	return (
@@ -111,7 +131,7 @@ def _badge_theme_expression(field: str) -> str:
 	)
 
 
-def _cell(column: dict, index: int, position: int, titles: dict) -> dict:
+def _cell(column: dict, index: int, position: int, titles: dict, overdue: str = "") -> dict:
 	field, kind = column["field"], column["kind"]
 	cell_id = f"cell-{index}-{position}"
 	lead = position == 1
@@ -138,11 +158,28 @@ def _cell(column: dict, index: int, position: int, titles: dict) -> dict:
 		}
 	else:
 		inner = _text(f"{cell_id}-text", f"{{{{ {value} }}}}", "p", "text-base", {"color": color})
+	children = [inner]
+	if lead and overdue:
+		inner = {
+			"componentId": f"{cell_id}-lead",
+			"componentName": "div",
+			"baseStyles": {"display": "flex", "alignItems": "center", "gap": "8px", "minWidth": "0px"},
+			"children": [
+				inner,
+				{
+					"componentId": f"{cell_id}-overdue",
+					"componentName": "Badge",
+					"visibilityCondition": overdue,
+					"componentProps": {"label": "Overdue", "theme": "red", "variant": "subtle", "size": "md"},
+				},
+			],
+		}
+		children = [inner]
 	cell = {
 		"componentId": cell_id,
 		"componentName": "div",
 		"baseStyles": {"minWidth": "0px", "overflow": "hidden"},
-		"children": [inner],
+		"children": children,
 	}
 	# Phone list item: first column is the title line, badges sit right of it, and the other
 	# text columns are folded into the meta line, so their own cells hide.
@@ -189,7 +226,27 @@ def _data_table(block: dict, binding: dict, actions: dict, index: int, header_pr
 		}
 		for position, col in enumerate(columns, start=1)
 	]
-	row_cells = [_cell(col, index, position, titles) for position, col in enumerate(columns, start=1)]
+	overdue = _overdue_expression(block, binding) if "overdue" in block else ""
+	row_cells = [_cell(col, index, position, titles, overdue) for position, col in enumerate(columns, start=1)]
+	if overdue:
+		row_cells.append(
+			{
+				"componentId": f"row-tint-{index}",
+				"componentName": "div",
+				"visibilityCondition": overdue,
+				"baseStyles": {
+					"position": "absolute",
+					"top": "0px",
+					"right": "-8px",
+					"bottom": "0px",
+					"left": "-8px",
+					"backgroundColor": "rgba(220, 38, 38, 0.07)",
+					"borderRadius": "6px",
+					"pointerEvents": "none",
+					"zIndex": "0",
+				},
+			}
+		)
 	meta = _meta_line(columns, index, titles)
 	if meta:
 		row_cells.append(meta)
@@ -216,7 +273,7 @@ def _data_table(block: dict, binding: dict, actions: dict, index: int, header_pr
 	row = {
 		"componentId": f"row-{index}",
 		"componentName": "div",
-		"baseStyles": {"minHeight": "48px", "padding": "8px 0px", **grid, **_HAIRLINE},
+		"baseStyles": {"minHeight": "48px", "padding": "8px 0px", **grid, **_HAIRLINE, **({"position": "relative"} if overdue else {})},
 		"tabletStyles": {
 			"gridTemplateColumns": "minmax(0, 1fr) auto",
 			"columnGap": "12px",
