@@ -22,7 +22,7 @@ from huf.ai.deskai.app_builder import apply as applier
 from huf.ai.deskai.contracts import VERSION, ContractError, user_message
 
 DOCTYPE = "Huf DeskAI Build Run"
-DURABLE_STAGE_THRESHOLD = 8
+DURABLE_STAGE_THRESHOLD = 20  # ordinary briefs (~10 stages) keep the synchronous approval flow
 STALE_SECONDS = 180
 JOB = f"{__name__}.execute_build"
 
@@ -130,7 +130,7 @@ def execute_build(build_id: str) -> dict:
 			except Exception as exc:
 				stage["status"], stage["error"] = "failed", type(exc).__name__
 				run["status"] = "Failed"
-				run["error"] = f"Failed at {stage['key']} ({type(exc).__name__}); resume to retry"
+				run["error"] = f"Failed at {stage['key']} ({type(exc).__name__}: {str(exc)[:300]}); resume to retry"
 				_write(build_id, run)
 				_commit()
 				return _summary(run)
