@@ -120,7 +120,7 @@ def main() -> None:
             else 0
         ),
         "library_doctypes": sum(
-            frappe.db.exists("DocType", name)
+            bool(frappe.db.exists("DocType", name))
             for name in ("Book", "Borrower", "Book Loan")
         ),
     }
