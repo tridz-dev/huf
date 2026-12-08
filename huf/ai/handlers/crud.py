@@ -33,6 +33,38 @@ default_limit = 20
 hard_cap = 500
 
 
+_INTERNAL_CONTEXT_KEYS = frozenset({"conversation_id", "agent_run_id", "agent_name", "call_id"})
+_NUMERIC_FIELDTYPES = {"Int", "Float", "Currency", "Percent"}
+
+
+def _strip_internal_keys(values: dict) -> dict:
+    """Drop harness-injected context keys so they are never saved or echoed to the LLM."""
+    return {k: v for k, v in values.items() if k not in _INTERNAL_CONTEXT_KEYS}
+
+
+def _numeric_field_error(doctype: str, values: dict) -> str | None:
+    """Return an error when a numeric field is given a non-numeric value (Frappe would coerce it to 0)."""
+    meta = frappe.get_meta(doctype)
+    for field, value in values.items():
+        df = meta.get_field(field)
+        if not df or df.fieldtype not in _NUMERIC_FIELDTYPES or value is None or value == "":
+            continue
+        if isinstance(value, bool):
+            return f"Field '{field}' must be a number, got {value!r}."
+        try:
+            float(str(value).replace(",", "") if isinstance(value, str) else value)
+        except (TypeError, ValueError):
+            return f"Field '{field}' must be a number, got {value!r}."
+    return None
+
+
+def _not_found(doctype: str, document_id) -> str:
+    return (
+        f"No {doctype} record with id '{document_id}' exists. "
+        "Look up valid ids with the list/get tool first."
+    )
+
+
 def wrap_frappe_function(func: Callable) -> Callable:
     """
     Wrap a Frappe function to handle exceptions
@@ -333,6 +365,10 @@ def handle_create_document(reference_doctype=None, ignore_permissions=False, **k
             kwargs.update(doc_fields)
 
         # the checked doctype goes last: a "doctype" argument must not replace it
+        kwargs = _strip_internal_keys(kwargs)
+        _num_err = _numeric_field_error(reference_doctype, kwargs)
+        if _num_err:
+            return {"success": False, "error": _num_err}
         doc = frappe.get_doc({**kwargs, "doctype": reference_doctype})
         doc.insert(ignore_permissions=ignore_permissions)
 
@@ -372,7 +408,7 @@ def handle_delete_document(document_id=None, reference_doctype=None, ignore_perm
             return json.loads(_guard_err)
 
         if not frappe.db.exists(reference_doctype, document_id):
-            return {"success": False, "error": f"Document {document_id} not found in {reference_doctype}"}
+            return {"success": False, "error": _not_found(reference_doctype, document_id)}
 
         # Pre-check delete permission
         if not ignore_permissions and not frappe.has_permission(reference_doctype, "delete", doc=document_id):
@@ -523,10 +559,14 @@ def handle_update_document(document_id=None, data=None, reference_doctype=None, 
     if _guard_err:
         return json.loads(_guard_err)
 
-    data = {key: value for key, value in data.items() if key != "doctype"}
+    data = _strip_internal_keys({key: value for key, value in data.items() if key != "doctype"})
 
     if not frappe.db.exists(reference_doctype, document_id):
-        return {"success": False, "error": f"{reference_doctype} {document_id} not found"}
+        return {"success": False, "error": _not_found(reference_doctype, document_id)}
+
+    _num_err = _numeric_field_error(reference_doctype, data)
+    if _num_err:
+        return {"success": False, "error": _num_err}
 
     if not ignore_permissions and not frappe.has_permission(reference_doctype, "write", doc=document_id):
         return {
