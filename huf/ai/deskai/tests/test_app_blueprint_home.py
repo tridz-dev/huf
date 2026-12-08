@@ -292,7 +292,8 @@ def test_landing_never_repoints_a_standard_role(monkeypatch):
 def test_landing_keeps_an_existing_home_page(monkeypatch):
 	apply_module, calls = _role_stub(monkeypatch, (1, "/desk/other"))
 	result = apply_module._set_landing("Librarian", "/desk/x")
-	assert result == {"status": "skipped", "reason": "role already has a home page", "previous": "/desk/other"}
+	assert result["status"] == "skipped" and result["reason"] == "role already has a home page"
+	assert result["previous"] == "/desk/other" and "/desk/other" in result["message"]
 	assert calls == []
 
 
@@ -300,3 +301,30 @@ def test_landing_sets_a_site_role_and_records_previous(monkeypatch):
 	apply_module, calls = _role_stub(monkeypatch, (1, None))
 	assert apply_module._set_landing("Librarian", "/desk/x") == {"status": "set", "route": "/desk/x", "previous": None}
 	assert calls == [("Role", "Librarian", "home_page", "/desk/x")]
+
+
+def test_link_only_doctype_gets_a_fetched_title(monkeypatch):
+	from huf.ai.deskai.app_builder import apply as apply_module
+
+	captured = {}
+	monkeypatch.setattr(
+		apply_module, "frappe", SimpleNamespace(get_doc=lambda d: captured.update(doc=d) or d)
+	)
+	book = {"name": "Book", "fields": [{"fieldname": "title", "fieldtype": "Data"}]}
+	loan = {
+		"name": "Loan",
+		"fields": [
+			{"fieldname": "book", "label": "Book", "fieldtype": "Link", "options": "Book", "required": 1, "in_list_view": 1}
+		],
+	}
+	apply_module._doc_type(loan, "Librarian", "Lib", {"Book": book, "Loan": loan})
+	doc = captured["doc"]
+	assert doc["title_field"] == "title" and doc["show_title_field_in_link"] == 1
+	title = doc["fields"][-1]
+	assert title["fetch_from"] == "book.title" and title["hidden"] == 1 and title["fieldtype"] == "Data"
+
+
+def test_landing_decision_explains_a_skip(monkeypatch):
+	apply_module, _ = _role_stub(monkeypatch, (0, None))
+	decision = apply_module.landing_decision("Stock User", "/desk/x")
+	assert decision["status"] == "skipped" and "standard role" in decision["message"]
