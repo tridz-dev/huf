@@ -276,7 +276,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
         const result = await updateAgentSection(target, section, payload as Partial<AgentDoc>, expected);
         setAllRevisions(result.modified);
         target = result.name || target;
-        if (target !== target0) { renamedRef.current = true; aliasRef.current = { from: idRef.current, to: target }; }
+        if (target !== target0) { renamedRef.current = true; aliasRef.current = { from: idRef.current ?? target0, to: target }; }
 
         const saved: Partial<AgentFormValues> = pickFields(current, fields) as Partial<AgentFormValues>;
         if (section === 'permissions' && desktopAccessStatus === 'ready') {
