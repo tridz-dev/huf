@@ -50,8 +50,8 @@ class TestRealtimeModelSeeded(unittest.TestCase):
 		from huf.ai.model_catalogue import MODELS
 
 		s2s = {m["model_name"] for m in MODELS if "Speech-to-Speech" in (m.get("modalities") or "")}
-		self.assertIn("gpt-realtime", s2s)
-		self.assertIn("gpt-realtime-mini", s2s)
+		self.assertTrue("gpt-realtime" in s2s, "gpt-realtime missing from the Speech-to-Speech catalogue")
+		self.assertTrue("gpt-realtime-mini" in s2s, "gpt-realtime-mini missing from the Speech-to-Speech catalogue")
 
 
 class TestVoiceEnginesSeededOnInstall(unittest.TestCase):
