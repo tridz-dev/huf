@@ -87,7 +87,7 @@ export function CreateSourceDialog({ open, onOpenChange, agent, initialAddTab }:
     if (!created) return;
     onOpenChange(false);
     if (to) {
-      navigate(`/agents/${to}#knowledge`, { state: { linkedKnowledge: linked, showTab: 'knowledge' }, replace: true });
+      navigate(`/agents/${encodeURIComponent(to)}#knowledge`, { state: { linkedKnowledge: linked, showTab: 'knowledge' }, replace: true });
     } else {
       navigate(`/knowledge/${encodeURIComponent(created.name)}`);
     }

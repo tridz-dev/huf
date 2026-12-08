@@ -64,7 +64,7 @@ export function ActiveAgentsTab({ agents: providedAgents, loading: providedLoadi
   }, [providedAgents, providedLoading]);
 
   const handleAgentClick = (agentName: string) => {
-    navigate(`/agents/${agentName}`);
+    navigate(`/agents/${encodeURIComponent(agentName)}`);
   };
 
   return (

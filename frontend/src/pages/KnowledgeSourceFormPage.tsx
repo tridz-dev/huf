@@ -265,7 +265,7 @@ function KnowledgeSourceFormPage() {
           const linkedRow = await linkKnowledgeToAgent(fromAgent, created.name);
           toast.success('Knowledge source created and linked to agent');
           allowNavigationRef.current = true;
-          navigate(`/agents/${fromAgent}#knowledge`, {
+          navigate(`/agents/${encodeURIComponent(fromAgent)}#knowledge`, {
             state: { linkedKnowledge: linkedRow, showTab: 'knowledge' },
             replace: true,
           });
