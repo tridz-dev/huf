@@ -335,10 +335,14 @@ def purge_draft_test_records():
 
 
 @frappe.whitelist(methods=["POST"])
-def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None) -> dict:
+def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None, approved_calls=None) -> dict:
     """Run a saved agent once with unsaved draft values applied in memory (never saved).
 
     Requires write access to the agent (agent.edit capability). Non-streaming.
+
+    ``approved_calls`` (``[{tool, args_hash}]``, from the ``confirmation_request`` a previous test returned)
+    is the Try panel's approve-once: each matching approval-gated call runs once in this test only, held in
+    memory, never stored.
     """
     if not agent_name or not prompt:
         frappe.throw(_("Agent Name and prompt are required."), frappe.ValidationError)
@@ -349,6 +353,9 @@ def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None) -> 
         frappe.throw(_("You need edit access to this agent to run a draft test."), frappe.PermissionError)
     overrides = _clean_overrides(draft_overrides)
     _validate_draft_overrides(overrides)
+    from huf.ai import draft_approvals
+
+    grants = draft_approvals.clean_grants(approved_calls)
     _check_draft_rate_limit()
     if not frappe.has_permission("Agent Run", "create"):
         frappe.throw(_("You do not have permission to create an Agent Run."), frappe.PermissionError)
@@ -384,6 +391,8 @@ def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None) -> 
             "run_kind": "draft_test",
         })
         run_doc.insert()
+        if grants:
+            draft_approvals.set_grants(run_doc.name, grants)
         result = _execute_agent_run(
             agent_name=agent_name,
             run_id=run_doc.name,
@@ -420,6 +429,7 @@ def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None) -> 
             }
         raise
     finally:
+        draft_approvals.clear_grants()
         _safe_discard_draft_records(run_doc.name if run_doc else None, conversation.name)
     error, error_code = friendly_run_error(run.get("error_message"))
     response_text = run.get("response") or result.get("response")

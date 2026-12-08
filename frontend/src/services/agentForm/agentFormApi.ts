@@ -84,11 +84,20 @@ export const getWorkspaceDefaultModel = () =>
 export const setWorkspaceDefaultModel = (provider: string | null, model: string) =>
   request<WorkspaceDefaultModel>('post', 'set_workspace_default_model', { provider, model });
 
-export const runAgentDraftTest = (agentName: string, prompt: string, draftOverrides: DraftOverrides = {}) =>
+/** One approve-once grant: the tool and the grant_key from the parked confirmation_request. */
+export interface DraftApprovedCall { tool: string; grant_key: string }
+
+export const runAgentDraftTest = (
+  agentName: string,
+  prompt: string,
+  draftOverrides: DraftOverrides = {},
+  approvedCalls: DraftApprovedCall[] = [],
+) =>
   request<DraftTestResult>('post', 'run_agent_draft_test', {
     agent_name: agentName,
     prompt,
     draft_overrides: JSON.stringify(draftOverrides),
+    ...(approvedCalls.length ? { approved_calls: JSON.stringify(approvedCalls) } : {}),
   });
 
 export const getAgentDeletePrecheck = (agentName: string) =>

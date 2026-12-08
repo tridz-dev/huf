@@ -125,6 +125,18 @@ def _redact(obj):
 		return {"redacted": True}
 
 
+def _grant_field(doc) -> dict:
+	"""``grant_key`` lets the Try panel approve this parked call once in a draft test (see draft_approvals)."""
+	if getattr(doc, "state", None) != "pending" or not getattr(doc, "raw_args", None):
+		return {}
+	try:
+		from huf.ai import draft_approvals
+
+		return {"grant_key": draft_approvals.grant_key(doc.tool, json.loads(doc.raw_args))}
+	except Exception:
+		return {}
+
+
 def _serialize(doc) -> dict:
 	return {
 		"type": "confirmation_request",
@@ -135,6 +147,7 @@ def _serialize(doc) -> dict:
 		"expires_at": iso_utc(doc.expires_at),
 		"conversation": doc.conversation or None,
 		"requires_confirmation": True,
+		**_grant_field(doc),
 		"denied": doc.state != "executed",
 		"message": "Awaiting user approval. The action was not executed."
 		if doc.state == "pending"

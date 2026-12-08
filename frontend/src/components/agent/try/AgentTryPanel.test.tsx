@@ -2,7 +2,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { AgentTryPanel, toolCallFailed, toolCallPending } from './AgentTryPanel';
+import { AgentTryPanel, approvalGrant, toolCallFailed, toolCallPending } from './AgentTryPanel';
 
 const { run } = vi.hoisted(() => ({ run: vi.fn() }));
 vi.mock('@/services/agentForm/agentFormApi', () => ({
@@ -20,7 +20,7 @@ describe('AgentTryPanel', () => {
     render(<AgentTryPanel agentName="A" chatEnabled={false} getDraftOverrides={() => ({ instructions: 'draft' })} starters={['Hi there']} />);
     expect(screen.getByText(/Chat in HUF is off/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Hi there' }));
-    expect(run).toHaveBeenCalledWith('A', 'Hi there', { instructions: 'draft' });
+    expect(run).toHaveBeenCalledWith('A', 'Hi there', { instructions: 'draft' }, []);
     expect(await screen.findByText('Hello')).toBeInTheDocument();
     expect(screen.getByText('1.8s')).toBeInTheDocument();
     expect(screen.getByText('412 tokens')).toBeInTheDocument();
@@ -73,7 +73,41 @@ describe('AgentTryPanel', () => {
     expect(toolCallFailed(c)).toBe(false);
     expect(toolCallPending({ status: 'Completed', tool_result: '{"type":"confirmation_request","state":"executed"}' })).toBe(false);
   });
+  it('exposes the approve-once grant only for a parked call with a grant_key', () => {
+    const parked = { tool: 'fin_confirm_todo', status: 'Pending', tool_result: '{"type":"confirmation_request","state":"pending","grant_key":"abc"}' };
+    expect(approvalGrant(parked)).toEqual({ tool: 'fin_confirm_todo', grant_key: 'abc' });
+    expect(approvalGrant({ tool: 't', tool_result: '{"type":"confirmation_request","state":"pending"}' })).toBeNull();
+    expect(approvalGrant({ tool: 't', tool_result: { success: true, grant_key: 'x' } })).toBeNull();
+  });
   it('does not flag a successful tool call', () => {
     expect(toolCallFailed({ status: 'Completed', tool_result: { success: true } })).toBe(false);
+  });
+});
+
+describe('AgentTryPanel inline approval', () => {
+  const parked = {
+    tool: 'fin_confirm_todo', status: 'Pending', tool_args: '{"title":"x"}',
+    tool_result: '{"type":"confirmation_request","state":"pending","grant_key":"h1","summary":{"title":"Create ToDo x"}}',
+  };
+  it('approve re-runs the same prompt with the grant; deny runs nothing', async () => {
+    run.mockReset();
+    run.mockResolvedValueOnce({ success: true, response: 'Waiting', agent_run_id: null, tool_calls: [parked], latency_ms: 1, tokens: {} })
+      .mockResolvedValueOnce({ success: true, response: 'Created', agent_run_id: null, tool_calls: [{ tool: 'fin_confirm_todo', status: 'Completed', tool_result: '{"success":true}' }], latency_ms: 1, tokens: {} });
+    render(<AgentTryPanel agentName="A" getDraftOverrides={() => ({})} starters={['Make it']} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Make it' }));
+    expect(await screen.findByTestId('draft-approval')).toHaveTextContent('Create ToDo x');
+    await userEvent.click(screen.getByRole('button', { name: 'Approve and run' }));
+    expect(await screen.findByText('Created')).toBeInTheDocument();
+    expect(run).toHaveBeenLastCalledWith('A', 'Make it', {}, [{ tool: 'fin_confirm_todo', grant_key: 'h1' }]);
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+  it('deny does not call the API again', async () => {
+    run.mockReset();
+    run.mockResolvedValue({ success: true, response: 'Waiting', agent_run_id: null, tool_calls: [parked], latency_ms: 1, tokens: {} });
+    render(<AgentTryPanel agentName="A" getDraftOverrides={() => ({})} starters={['Make it']} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Make it' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Deny' }));
+    expect(screen.getByText(/Denied. The tool did not run/)).toBeInTheDocument();
+    expect(run).toHaveBeenCalledTimes(1);
   });
 });

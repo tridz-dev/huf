@@ -2907,7 +2907,11 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
 
                                             if tool_call_doc:
                                                 tc_doc = frappe.get_doc("Agent Tool Call", tool_call_doc)
-                                                tc_doc.status = "Completed"
+                                                from huf.ai.run_budget import tool_result_pending_approval
+
+                                                tc_doc.status = (
+                                                    "Pending" if tool_result_pending_approval(result_content) else "Completed"
+                                                )
                                                 # JSON field: store valid JSON (dict)
                                                 if isinstance(result_content, (dict, list)):
                                                     tc_doc.tool_result = result_content

@@ -18,6 +18,7 @@ export function mapToolStatusToState(status?: string): ExtendedToolState {
     case 'Queued':
       return 'input-streaming';
     case 'Completed':
+    case 'Pending':
       return 'output-available';
     case 'Failed':
       return 'output-error';
