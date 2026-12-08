@@ -71,7 +71,9 @@ def apply_draft_overrides(agent_doc, draft_overrides):
         for row in rows:
             # Columns the editor does not send (min_score, rerank, ...) keep their saved values.
             kept = {k: v for k, v in existing[row[link]].as_dict().items() if k not in skip} if row[link] in existing else {}
-            agent_doc.append(fieldname, {**kept, link: row[link], **{k: row[k] for k in keys if k in row}})
+            # In-memory rows get no doctype defaults, and the loaders read a missing "enabled" as off.
+            defaults = {k: v for k, v in (("enabled", 1), ("mode", "Mandatory")) if k in keys}
+            agent_doc.append(fieldname, {**defaults, **kept, link: row[link], **{k: row[k] for k in keys if k in row}})
     return agent_doc
 
 
