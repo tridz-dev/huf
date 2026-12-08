@@ -39,6 +39,8 @@ import { MODEL_MODALITY_IMAGE, IMAGE_MODEL_LABEL, IMAGE_MODEL_PLACEHOLDER, IMAGE
 import type { AIModel } from '@/types/agent.types';
 import type { AgentPromptOption } from '../PromptTemplateSection';
 import type { MemoryPolicyOption } from '../AdvancedTab';
+import { useMaxTurnsCeiling } from '../maxTurnsCeiling';
+import { maxTurnsHint } from '../maxTurnsHint';
 import {
   CREATIVITY_PRESETS, presetToReasoning, presetToTemperature, reasoningToPreset, temperatureToPreset,
   type CreativityPreset, type ThinkingPreset,
@@ -84,6 +86,7 @@ export function AdvancedPresetsTab({
   loadingMemoryPolicies = false, cacheStatus, onCreateSummaryPrompt, dangerZone, locked = false,
 }: AdvancedPresetsTabProps) {
   const { get, set, error } = useFormBinding(form);
+  const maxTurnsCeiling = useMaxTurnsCeiling();
   const isVoiceOnly = get('agent_modality') === 'Voice';
 
   const temperature = get('temperature');
@@ -164,7 +167,7 @@ export function AdvancedPresetsTab({
             options={[{ value: 'Summarize', label: 'Summarize' }, { value: 'FIFO', label: 'FIFO' }, { value: 'None', label: 'None' }]} />
           <div className="grid gap-4 sm:grid-cols-2">
             <NumberField label="History limit" placeholder="50" value={get('history_limit')} onChange={(v) => set('history_limit', v)} error={error('history_limit')} hint="Messages kept in context." />
-            <NumberField label="Max turns" placeholder="10" value={get('max_turns')} onChange={(v) => set('max_turns', v)} error={error('max_turns')} hint="Consecutive actions in one run." />
+            <NumberField label="Max turns" placeholder="20" value={get('max_turns')} onChange={(v) => set('max_turns', v)} error={error('max_turns')} hint={maxTurnsHint(get('max_turns'), maxTurnsCeiling)} />
             <NumberField label="Max knowledge tokens" placeholder="2000" value={get('max_knowledge_tokens')} onChange={(v) => set('max_knowledge_tokens', v)} error={error('max_knowledge_tokens')} hint="Budget for injected knowledge." />
             <NumberField label="Max context characters" placeholder="2000" value={get('max_context_chars')} onChange={(v) => set('max_context_chars', v)} error={error('max_context_chars')} hint="Tool results are truncated beyond this." />
           </div>

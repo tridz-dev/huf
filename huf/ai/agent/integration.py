@@ -3033,7 +3033,8 @@ def _guarded_finish_started_run(run_name: str, status: str, **fields) -> bool:
         return False
     # Safety net: a terminal run must not leave Queued/Started tool calls behind (shown as "Running").
     try:
-        from huf.ai.run_control import mark_cancelled_tool_calls
+        from huf.ai.run_control import mark_cancelled_tool_calls, settle_parked_tool_calls
+        settle_parked_tool_calls(run_name)
         mark_cancelled_tool_calls(run_name, message="Run finished before the tool completed")
     except Exception:
         frappe.logger("huf").warning(f"could not close open tool calls of run {run_name}")
