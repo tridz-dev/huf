@@ -664,6 +664,52 @@
 			sync();
 			review.focus();
 		});
+		// A large build runs as a background job: poll its status, offer Resume if it fails.
+		async function trackBuild(buildId) {
+			const api = 'huf.ai.deskai.app_builder.build_runs';
+			const show = (state) => {
+				if (state.status === 'Completed') {
+					status.textContent = 'Forms, lists, reports and workspace created.';
+					const anchor = element('a', 'huf-deskai-studio-link', 'Open workspace');
+					anchor.href = safeRoute(`/app/${String(state.title || '').toLowerCase().replace(/ /g, '-')}`);
+					anchor.target = '_blank';
+					anchor.rel = 'noopener';
+					linkSlot.replaceChildren(anchor);
+					return true;
+				}
+				if (state.status === 'Failed') {
+					status.textContent = '';
+					error.textContent = 'The build stopped part-way. Nothing already created is lost.';
+					const resume = element('button', 'huf-deskai-secondary', 'Resume build');
+					resume.type = 'button';
+					resume.addEventListener('click', async () => {
+						resume.disabled = true;
+						error.textContent = '';
+						try {
+							await call(`${api}.resume_app_build`, { build_id: buildId });
+							linkSlot.replaceChildren();
+							trackBuild(buildId);
+						} catch (failure) {
+							error.textContent = failureText(failure, spec);
+							resume.disabled = false;
+						}
+					});
+					linkSlot.replaceChildren(resume);
+					return true;
+				}
+				status.textContent = `Building your app… ${state.done || 0} of ${state.total || '?'} steps`;
+				return false;
+			};
+			for (let attempt = 0; attempt < 600 && current(); attempt += 1) {
+				try {
+					if (show(await call(`${api}.get_app_build`, { build_id: buildId }))) return;
+				} catch (failure) {
+					error.textContent = failureText(failure, spec);
+					return;
+				}
+				await new Promise((resolve) => setTimeout(resolve, attempt ? 3000 : 0));
+			}
+		}
 		confirm.addEventListener('click', async () => {
 			if (pending || !proposal || !current()) return;
 			pending = true;
@@ -1198,6 +1244,7 @@
 					anchor.rel = 'noopener';
 					linkSlot.replaceChildren(anchor);
 				}
+				if (result.status === 'queued') trackBuild(result.build_id);
 			} catch (failure) {
 				// Keep the reviewed target, revision and details beside the one error message.
 				stale = failure.exceptionType === 'TimestampMismatchError';
@@ -1814,9 +1861,9 @@
 							: 'Filter condition unavailable')].join(' · '),
 				]),
 			],
-			confirmed: (result) => result.status === 'created',
-			success: () => 'Forms, lists, reports and workspace created.',
-			link: (result) => ({ href: safeRoute(result.route), label: 'Open workspace' }),
+			confirmed: (result) => result.status === 'created' || (result.status === 'queued' && typeof result.build_id === 'string'),
+			success: (result) => (result.status === 'queued' ? 'Building your app…' : 'Forms, lists, reports and workspace created.'),
+			link: (result) => (result.status === 'queued' ? undefined : { href: safeRoute(result.route), label: 'Open workspace' }),
 		},
 		studio_draft_text: {
 			rows: (review, result) => [['Page', result.artifact?.fields?.target?.docname || ''], ['Before', review.before_text], ['After', review.after_text]],

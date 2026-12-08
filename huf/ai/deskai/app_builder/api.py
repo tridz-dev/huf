@@ -104,6 +104,14 @@ def confirm_app_blueprint(payload=None):
 			)
 			# Creating a DocType runs DDL. Keep the one-time claim even if Frappe commits schema changes.
 			frappe.db.commit()  # nosemgrep: huf-no-explicit-frappe-commit
+			from huf.ai.deskai.app_builder import build_runs
+
+			if build_runs.is_large(blueprint):
+				# Durable path: the claimed approval stays authoritative; stages run in a job.
+				with action_claims.recorded_outcome(approval_id):
+					build_id = build_runs.start_build(blueprint, approval_id)
+				frappe.db.commit()  # nosemgrep: huf-no-explicit-frappe-commit
+				return {"version": VERSION, "status": "queued", "build_id": build_id, "title": blueprint["title"]}
 			with action_claims.recorded_outcome(approval_id):
 				result = apply_blueprint(blueprint)
 			frappe.db.commit()  # nosemgrep: huf-no-explicit-frappe-commit
