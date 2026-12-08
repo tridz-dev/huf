@@ -1,6 +1,5 @@
 """huf_tools hook declarations, action registry entries and agent installation."""
 
-# ruff: noqa: TRY003, TRY301
 
 from __future__ import annotations
 
@@ -31,6 +30,59 @@ READ = "huf.ai.deskai.tools.read_tools"
 PROPOSE = "huf.ai.deskai.tools.propose_tools"
 
 DESKAI_TOOLS = [
+	{
+		"tool_name": "deskai_propose_studio_app_draft",
+		"description": "Propose a new editable Studio app with responsive, unpublished layout pages. "
+		"Use Studio for a custom page experience. Use the Desk app blueprint for staff forms, lists, "
+		"and reports. Organize Studio pages around the audience's main tasks, with clear page names, "
+		"a short purpose-led introduction, and distinct sections ordered by priority. "
+		"Approval creates an unpublished draft. A typed v2 plan can include native record lists and fixed "
+		"lending controls on a registered site. Review the rendered preview "
+		"before proposing publication, and propose publishing only when the user requests it.",
+		"function_path": f"{PROPOSE}.deskai_propose_studio_app_draft",
+		"category": TOOL_CATEGORY,
+		"side_effect": "write",
+		"parameters": [
+			_p(
+				"blueprint",
+				"object",
+				required=True,
+				description="Legacy outline: {title, slug, pages}. Typed v2: {version: 2, app, pages, bindings, actions}; "
+				"pages contain {id, title, route, guest_access, layout}, bindings are permission-checked document lists, "
+				"and actions are fixed Loan issue_book/return_book commands with matching IDs. Layout may use "
+				"heading, record_list, and action_button blocks. Include the home route '/'. Review shows the exact actions.",
+			),
+		],
+	},
+	{
+		"tool_name": "deskai_propose_app_blueprint",
+		"description": (
+			"Propose a new native Frappe app in one review: ordered custom DocType forms, list columns, "
+			"Reports and a workspace. Administrator only. The app is created only on Apply. "
+			"Use this for open-ended requests to build a business workflow. Never claim the app is created "
+			"until the approval card has been applied."
+		),
+		"function_path": f"{PROPOSE}.deskai_propose_app_blueprint",
+		"category": TOOL_CATEGORY,
+		"side_effect": "write",
+		"parameters": [
+			_p(
+				"blueprint",
+				"object",
+				required=True,
+				description=(
+					"{title, role, doctypes, reports}. role is an existing staff Role. Each DocType is "
+					"{name, fields}; each field is {label, fieldname, fieldtype, required?, in_list_view?, "
+					"options?, default?}. Use semantic fields in task order (Data, Link, Date, Check, Int, "
+					"Select, Small Text). Link options name a DocType; Select options are newline-separated. "
+					"Reports are {name, doctype, columns, filters} with fieldnames for columns and "
+					"a list of [fieldname, operator, value] filters. Date fields support the timespan "
+					"operator with relative periods such as 'this week'. For every date earlier than today, use "
+				'["date_field", "before_today", null] on a Date field. This opens in the Huf report viewer.'
+				),
+			),
+		],
+	},
 	{
 		"tool_name": "deskai_get_context",
 		"description": (
@@ -193,7 +245,11 @@ def attach_to_agent(agent_name: str | None, *, authorized: bool = False) -> list
 
 def _require_system_manager() -> None:
 	user = getattr(getattr(frappe, "session", None), "user", None)
-	if not user or user == "Guest" or (user != "Administrator" and "System Manager" not in frappe.get_roles(user)):
+	if (
+		not user
+		or user == "Guest"
+		or (user != "Administrator" and "System Manager" not in frappe.get_roles(user))
+	):
 		frappe.throw("System Manager access is required to attach DeskAI tools", frappe.PermissionError)
 
 

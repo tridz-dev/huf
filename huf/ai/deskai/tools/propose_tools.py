@@ -1,6 +1,6 @@
 """Propose-only tools: each runs the existing propose handler and never applies."""
 
-# ruff: noqa: TRY003, TRY301
+# ruff: noqa: TRY003
 
 from __future__ import annotations
 
@@ -20,6 +20,54 @@ from huf.ai.deskai.tools.session import (
 
 
 # --------------------------------------------------------------------------- propose tools
+@_tool(("blueprint",))
+def deskai_propose_app_blueprint(context, conversation_id, blueprint=None):
+	"""Propose creating native forms, lists, reports and a workspace together."""
+	from huf.ai.deskai.app_builder import api
+
+	if not isinstance(blueprint, Mapping) or not isinstance(blueprint.get("title"), str):
+		raise ToolError("Supply an app blueprint object with a workspace title")
+	return _proposal(
+		kind=api.ACTION_KIND,
+		confirm_method=f"{api.__name__}.confirm_app_blueprint",
+		propose=api.propose_app_blueprint,
+		context=context,
+		conversation_id=conversation_id,
+		target=(api.TARGET_DOCTYPE, blueprint["title"], "new"),
+		args={"blueprint": dict(blueprint)},
+		artifact_kind="record",
+		artifact_fields=lambda r: {"doctype": "Workspace", "title": r["blueprint"]["title"]},
+	)
+
+
+@_tool(("blueprint",))
+def deskai_propose_studio_app_draft(context, conversation_id, blueprint=None):
+	"""Propose an editable Studio app with unpublished pages."""
+	from huf.ai.deskai.studio_authoring import api
+
+	app = blueprint.get("app", blueprint) if isinstance(blueprint, Mapping) else None
+	if not isinstance(app, Mapping) or not isinstance(app.get("slug"), str):
+		raise ToolError("Supply a Studio blueprint with an app route slug")
+	return _proposal(
+		kind=api.ACTION_KIND,
+		confirm_method=api.CONFIRM_METHOD,
+		propose=api.propose_studio_app_draft,
+		context=context,
+		conversation_id=conversation_id,
+		target=(api.TARGET_DOCTYPE, app["slug"], "new"),
+		args={"blueprint": dict(blueprint)},
+		artifact_kind="record",
+		artifact_fields=lambda review: {
+			"doctype": "Studio App",
+			"title": review["blueprint"].get("app", review["blueprint"])["title"],
+			**{
+				f"Action {index}": f"{action['id']} ({action['kind']}) on {action['doctype']}: {', '.join(action['fields'])}"
+				for index, action in enumerate(review["blueprint"].get("actions", []), start=1)
+			},
+		},
+	)
+
+
 def _studio_target(context: dict[str, Any]) -> tuple[Any, str]:
 	if context["doctype"] != "Studio Page" or not context["docname"]:
 		raise ToolError("open the Studio page first: the active record is not a Studio Page")

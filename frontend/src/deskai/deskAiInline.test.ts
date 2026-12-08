@@ -74,9 +74,88 @@ async function say(text: string) {
 }
 
 beforeEach(() => { vi.spyOn(console, 'debug').mockImplementation(() => {}); });
-afterEach(() => { vi.unstubAllGlobals(); document.body.replaceChildren(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.replaceChildren(); });
 
 describe('DeskAI inline conversation cards', () => {
+  it('uses each absolute blueprint deadline and refreshes the same card after renewal', async () => {
+    let now = 1_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    let tick: (() => void) | undefined;
+    const blueprintProposal = {
+      version: 1, status: 'proposed', applied: false, kind: 'app_blueprint_create', approval_id: 'ap1',
+      artifact: { kind: 'record' }, review: { title: 'Library Desk', expires_at: 1010, remaining_seconds: 10 },
+      confirm: { method: 'huf.ai.deskai.app_builder.api.confirm_app_blueprint', payload: {
+        version: 1, context: { version: 1, context_id: 'desk', site: 'site.test', user: 'u@example.com', route: 'Form/Note/n1', doctype: 'Workspace', docname: 'Library Desk', modified: 'new' },
+        action: { version: 1, kind: 'app_blueprint_create', target: { doctype: 'Workspace', docname: 'Library Desk' }, args: { blueprint: { title: 'Library Desk' } }, context_id: 'desk', expected_revision: 'new', idempotency_key: 'build-1' }, approval_id: 'ap1',
+      } },
+    };
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(blueprintProposal) }]);
+    vi.spyOn(window, 'setInterval').mockImplementation(((fn: TimerHandler) => {
+      tick = fn as () => void;
+      return 1;
+    }) as typeof window.setInterval);
+    vi.spyOn(window, 'clearInterval').mockImplementation(() => {});
+    handlers['huf.ai.deskai.app_builder.api.renew_app_blueprint'] = () => ({
+      version: 1, approval_id: 'ap1', expires_at: 1100, remaining_seconds: 300,
+    });
+    handlers['huf.ai.deskai.app_builder.api.confirm_app_blueprint'] = () => ({ version: 1, status: 'created' });
+    await say('create app');
+    await vi.waitFor(() => expect(btn(/Create app/)).toBeTruthy());
+    now += 11_000;
+    tick?.();
+    await vi.waitFor(() => expect(btn(/Review again/).hidden).toBe(false));
+    expect(btn(/Create app/).disabled).toBe(true);
+    const card = root().querySelector('.huf-deskai-inline-card');
+    btn(/Review again/).click();
+    await vi.waitFor(() => expect(btn(/Create app/).disabled).toBe(false));
+    expect(root().querySelector('.huf-deskai-inline-card')).toBe(card);
+    expect(calls.find((call) => call.method === 'renew_app_blueprint')?.body.payload.reviewed_expires_at).toBe(1010);
+    expect(calls.some((call) => call.method === 'confirm_app_blueprint')).toBe(false);
+    now = 1_050_000;
+    btn(/Create app/).click();
+    await vi.waitFor(() => expect(root().textContent).toContain('Forms, lists, reports and workspace created.'));
+    expect(calls.find((call) => call.method === 'confirm_app_blueprint')?.body.payload.reviewed_expires_at).toBe(1100);
+  });
+
+  it('summarizes blueprint forms, report filters and access while preserving the confirm payload', async () => {
+    const payload = { version: 1, approval_id: 'blueprint-1', action: { kind: 'app_blueprint_create', args: { exact: true } } };
+    const expiresAt = Math.ceil(Date.now() / 1000) + 600;
+    const blueprintProposal = {
+      version: 1, status: 'proposed', applied: false, kind: 'app_blueprint_create', approval_id: 'blueprint-1',
+      review: { title: 'Library Desk', role: 'Librarian', expires_at: expiresAt, blueprint: {
+        title: 'Library Desk', role: 'Librarian',
+        doctypes: [{ name: 'Book', fields: [
+          { label: 'Book Title', fieldname: 'book_title', fieldtype: 'Data', required: true, in_list_view: true },
+          { label: 'Status', fieldname: 'status', fieldtype: 'Select', options: 'Available\\nLoaned' },
+        ] }],
+        reports: [{ name: 'Available Books', doctype: 'Book', columns: ['book_title'], filters: [['status', '=', 'Available'], ['book_title', 'like', 'Guide']] }],
+      } },
+      confirm: { method: 'huf.ai.deskai.app_builder.api.confirm_app_blueprint', payload },
+    };
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(blueprintProposal) }]);
+    handlers[blueprintProposal.confirm.method] = () => ({ version: 1, status: 'created' });
+    await say('create app');
+    await vi.waitFor(() => expect(btn(/Create app/)).toBeTruthy());
+    const card = root().querySelector('.huf-deskai-inline-card')!;
+    expect(card.textContent).toContain('Forms');
+    expect(card.textContent).toContain('Book form');
+    expect(card.textContent).toContain('Reports');
+    expect(card.textContent).toContain('Status is Available');
+    expect(card.textContent).toContain('Book Title contains Guide');
+    expect(card.textContent).toContain('Access');
+    expect(card.textContent).toContain('Librarian');
+    expect(card.textContent).not.toContain('["status","="');
+    expect((card.querySelector('details') as HTMLDetailsElement).open).toBe(false);
+    (card.querySelector('details summary') as HTMLElement).click();
+    expect(card.textContent).toContain('Field name: book_title');
+    expect(card.textContent).toContain('operator = · value Available');
+    btn(/Create app/).click();
+    await vi.waitFor(() => expect(root().textContent).toContain('Forms, lists, reports and workspace created.'));
+    expect(calls.find((call) => call.method === 'confirm_app_blueprint')?.body).toEqual({
+      payload: { ...payload, reviewed_expires_at: expiresAt },
+    });
+  });
+
   it('renders the proposal inline and Apply posts the exact confirm payload once', async () => {
     setup(() => [{ name: 't1', tool: 'deskai_propose_studio_text', tool_result: JSON.stringify(proposal) }]);
     handlers[proposal.confirm.method] = () => ({ version: 1, draft_only: true });
@@ -103,7 +182,70 @@ describe('DeskAI inline conversation cards', () => {
     await vi.waitFor(() => expect(btn(/Review again/).hidden).toBe(false));
     expect(root().textContent).toContain('Old');
     expect(root().textContent).toContain('New');
-    expect(root().textContent).toContain('changed after the review');
+    expect(root().textContent).toContain('changed on the server');
+    expect(root().textContent).toContain('refresh the form before reviewing again');
+  });
+
+  it('refuses Apply when the reviewed form has unsaved edits', async () => {
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(proposal) }]);
+    const form = (window as any).cur_frm;
+    form.is_dirty = () => true;
+    handlers[proposal.confirm.method] = () => ({ version: 1, draft_only: true });
+    await say('change heading');
+    await vi.waitFor(() => expect(btn(/Apply text change/)).toBeTruthy());
+    btn(/Apply text change/).click();
+    expect(root().textContent).toContain('Save or discard your form edits');
+    expect(calls.some((c) => c.method === 'confirm_studio_draft')).toBe(false);
+    expect(form.reload_doc).not.toHaveBeenCalled();
+  });
+
+  it('does not refresh a newly navigated form when Apply finishes', async () => {
+    let resolve: (value: any) => void = () => {};
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(proposal) }]);
+    const reviewedForm = (window as any).cur_frm;
+    const otherReload = vi.fn();
+    handlers[proposal.confirm.method] = () => new Promise((done) => { resolve = done; });
+    await say('change heading');
+    await vi.waitFor(() => expect(btn(/Apply text change/)).toBeTruthy());
+    btn(/Apply text change/).click();
+    await vi.waitFor(() => expect(calls.some((c) => c.method === 'confirm_studio_draft')).toBe(true));
+    (window as any).frappe.get_route = () => ['Form', 'Customer', 'c1'];
+    (window as any).cur_frm = { doctype: 'Customer', doc: { name: 'c1', modified: MOD }, is_dirty: () => false, reload_doc: otherReload };
+    resolve({ version: 1, draft_only: true });
+    await vi.waitFor(() => expect(root().textContent).toContain('Draft saved'));
+    expect(reviewedForm.reload_doc).not.toHaveBeenCalled();
+    expect(otherReload).not.toHaveBeenCalled();
+  });
+
+  it('preserves edits typed while Apply is pending', async () => {
+    let resolve: (value: any) => void = () => {};
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(proposal) }]);
+    const form = (window as any).cur_frm;
+    const reload = form.reload_doc;
+    handlers[proposal.confirm.method] = () => new Promise((done) => { resolve = done; });
+    await say('change heading');
+    await vi.waitFor(() => expect(btn(/Apply text change/)).toBeTruthy());
+    btn(/Apply text change/).click();
+    await vi.waitFor(() => expect(calls.some((c) => c.method === 'confirm_studio_draft')).toBe(true));
+    form.is_dirty = () => true;
+    resolve({ version: 1, draft_only: true });
+    await vi.waitFor(() => expect(root().textContent).toContain('Draft saved'));
+    expect(reload).not.toHaveBeenCalled();
+    expect(form.is_dirty()).toBe(true);
+  });
+
+  it('does not send Review again after navigation away from the reviewed form', async () => {
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(proposal) }]);
+    handlers[proposal.confirm.method] = () => ({ ok: false, data: { exc_type: 'ValidationError', exc: 'x' } });
+    await say('change heading');
+    await vi.waitFor(() => expect(btn(/Apply text change/)).toBeTruthy());
+    btn(/Apply text change/).click();
+    await vi.waitFor(() => expect(btn(/Review again/).hidden).toBe(false));
+    (window as any).frappe.get_route = () => ['Form', 'Customer', 'c1'];
+    const before = calls.filter((c) => c.method === 'run_agent_sync_chat').length;
+    btn(/Review again/).click();
+    expect(root().textContent).toContain('Return to the reviewed record');
+    expect(calls.filter((c) => c.method === 'run_agent_sync_chat')).toHaveLength(before);
   });
 
   it('creates and stamps the conversation before the first run, and re-stamps every later turn', async () => {
@@ -208,6 +350,36 @@ describe('DeskAI inline conversation cards', () => {
     expect(root().querySelector('summary')!.textContent).toContain('Read the open record: n1');
   });
 
+  it('summarizes legacy and current record formats without exposing HTML or secret fields', async () => {
+    setup(() => [{ name: 't1', tool: 'deskai_get_context', tool_result: JSON.stringify({
+      status: 'ok', record: { name: 'n1', title: '<b>Quarterly note</b>', fields: {
+        summary: 'Reviewed by the team', api_secret: 'never-show-this',
+        notes: '<script>stealCredentials()</script><img src=x onerror=alert(1)>safe note',
+        detail: 'Authorization: Bearer private-token',
+      } },
+    }) }]);
+    await say('what is this');
+    await vi.waitFor(() => expect(root().querySelector('details.huf-deskai-read')).toBeTruthy());
+    const chip = root().querySelector('details.huf-deskai-read')!;
+    expect(chip.textContent).toContain('Quarterly note');
+    expect(chip.textContent).toContain('Reviewed by the team');
+    expect(chip.textContent).toContain('safe note');
+    expect(chip.textContent).not.toContain('never-show-this');
+    expect(chip.textContent).not.toContain('stealCredentials');
+    expect(chip.textContent).not.toContain('onerror');
+    expect(chip.textContent).not.toContain('private-token');
+    expect(chip.querySelector('script, img')).toBeNull();
+
+    setup(() => [{ name: 't1', tool: 'deskai_get_context', tool_result: JSON.stringify({
+      record: { name: 'legacy-1', title: 'Legacy record', status: 'Open', password: 'hidden-value' },
+    }) }]);
+    await say('read legacy record');
+    await vi.waitFor(() => expect(root().querySelector('details.huf-deskai-read')).toBeTruthy());
+    expect(root().textContent).toContain('Status');
+    expect(root().textContent).toContain('Open');
+    expect(root().textContent).not.toContain('hidden-value');
+  });
+
   it('shows an announced Working status with a spinner while the answer is pending', async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -222,6 +394,48 @@ describe('DeskAI inline conversation cards', () => {
     expect(working.querySelector('.huf-deskai-spinner')!.getAttribute('aria-hidden')).toBe('true');
     expect(working.querySelector('.huf-deskai-elapsed')!.textContent).toBe('0s');
     release();
+  });
+
+  it('continues the same run after a soft timeout and reads tool calls again after terminal status', async () => {
+    vi.useFakeTimers();
+    let status = 'Running';
+    let terminalToolReads = 0;
+    const lateTool = { name: 'late-tool', tool: 'x', tool_result: JSON.stringify(proposal) };
+    setup(() => []);
+    handlers['frappe.client.get_list'] = (b) => (b.doctype === 'Agent Tool Call'
+      ? (status === 'Success' && ++terminalToolReads > 1 ? [lateTool] : [])
+      : [{ name: 'r1', status, response: 'Done' }]);
+    await say('make a draft');
+    await vi.waitFor(() => expect(root().querySelector('.huf-deskai-working')).toBeTruthy());
+    await vi.advanceTimersByTimeAsync(120_100);
+    await vi.waitFor(() => expect(root().textContent).toContain('Continue waiting'));
+    expect(calls.filter((c) => c.method === 'run_agent_sync_chat')).toHaveLength(1);
+    expect(calls.some((c) => c.method === 'confirm_studio_draft')).toBe(false);
+
+    status = 'Success';
+    btn(/Continue waiting/).click();
+    await vi.waitFor(() => expect(root().querySelectorAll('.huf-deskai-inline-card')).toHaveLength(1));
+    expect(calls.filter((c) => c.method === 'run_agent_sync_chat')).toHaveLength(1);
+    expect(calls.filter((c) => c.method === 'get_list').slice(-3).map((c) => c.body.doctype))
+      .toEqual(['Agent Tool Call', 'Agent Run', 'Agent Tool Call']);
+    expect(calls.some((c) => c.method === 'confirm_studio_draft')).toBe(false);
+  });
+
+  it('ignores poll responses after the Desk route changes', async () => {
+    let releaseRunRead: (value: any) => void = () => {};
+    setup(() => []);
+    handlers['frappe.client.get_list'] = (b) => (b.doctype === 'Agent Tool Call'
+      ? []
+      : new Promise((resolve) => { releaseRunRead = resolve; }));
+    await say('hello');
+    await vi.waitFor(() => expect(calls.some((c) => c.method === 'get_list')).toBe(true));
+    (window as any).frappe.get_route = () => ['Form', 'Customer', 'c1'];
+    releaseRunRead([{ name: 'r1', status: 'Success', response: 'Stale response' }]);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(root().textContent).not.toContain('Stale response');
+    expect(root().querySelector('.huf-deskai-inline-card')).toBeNull();
+    expect(calls.filter((c) => c.method === 'run_agent_sync_chat')).toHaveLength(1);
   });
 
   it('renders review field keys in title case', async () => {

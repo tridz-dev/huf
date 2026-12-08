@@ -17,6 +17,7 @@
   "idempotency_key",
   "policy_generation",
   "expires_at",
+  "renewed_at",
   "status",
   "applied_on",
   "failed_on",
@@ -112,6 +113,13 @@
    "fieldtype": "Int",
    "reqd": 1,
    "read_only": 1
+  },
+  {
+   "fieldname": "renewed_at",
+   "label": "Renewed At",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "fieldname": "status",
