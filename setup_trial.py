@@ -67,6 +67,31 @@ def configure_provider(api_key: str) -> None:
         ).insert(ignore_permissions=True)
 
 
+def configure_deskai() -> None:
+    agent_name = "Library Trial Assistant"
+    if not frappe.db.exists("Agent", agent_name):
+        frappe.get_doc(
+            {
+                "doctype": "Agent",
+                "agent_name": agent_name,
+                "provider": "Google",
+                "model": "gemini-4-carbon",
+                "agent_modality": "Text",
+                "temperature": 0,
+                "allow_chat": 1,
+            }
+        ).insert(ignore_permissions=True)
+    from huf.ai.deskai.tools.declarations import attach_to_agent
+
+    attach_to_agent(agent_name, authorized=True)
+    settings = frappe.get_doc("Huf DeskAI Settings")
+    settings.enabled = 1
+    settings.default_agent = agent_name
+    settings.allowed_actions = json.dumps(["app_blueprint_create", "navigate", "record_read"])
+    settings.policy_generation = int(settings.policy_generation or 0) + 1
+    settings.save(ignore_permissions=True)
+
+
 def main() -> None:
     secret_values = {}
     for secret_file in SECRETS.glob("*.env"):
@@ -82,6 +107,7 @@ def main() -> None:
     ensure_role()
     operator = ensure_operator(password)
     configure_provider(api_key)
+    configure_deskai()
     frappe.db.commit()
 
     counts = {
