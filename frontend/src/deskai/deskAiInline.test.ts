@@ -77,6 +77,29 @@ beforeEach(() => { vi.spyOn(console, 'debug').mockImplementation(() => {}); });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.replaceChildren(); });
 
 describe('DeskAI inline conversation cards', () => {
+  it('shows progress for a queued blueprint build and offers Resume after a failure', async () => {
+    const blueprintProposal = {
+      version: 1, status: 'proposed', applied: false, kind: 'app_blueprint_create', approval_id: 'ap1',
+      artifact: { kind: 'record' }, review: { title: 'Library Desk', expires_at: 1010, remaining_seconds: 10 },
+      confirm: { method: 'huf.ai.deskai.app_builder.api.confirm_app_blueprint', payload: {
+        version: 1, context: { version: 1, context_id: 'desk', site: 'site.test', user: 'u@example.com', route: 'Form/Note/n1', doctype: 'Workspace', docname: 'Library Desk', modified: 'new' },
+        action: { version: 1, kind: 'app_blueprint_create', target: { doctype: 'Workspace', docname: 'Library Desk' }, args: { blueprint: { title: 'Library Desk' } }, context_id: 'desk', expected_revision: 'new', idempotency_key: 'build-1' }, approval_id: 'ap1',
+      } },
+    };
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(blueprintProposal) }]);
+    const states = [{ status: 'Failed', done: 3, total: 25, title: 'Library Desk' }, { status: 'Completed', done: 25, total: 25, title: 'Library Desk' }];
+    handlers['huf.ai.deskai.app_builder.api.confirm_app_blueprint'] = () => ({ version: 1, status: 'queued', build_id: 'b1', title: 'Library Desk' });
+    handlers['huf.ai.deskai.app_builder.build_runs.get_app_build'] = () => ({ version: 1, ...states[0] });
+    handlers['huf.ai.deskai.app_builder.build_runs.resume_app_build'] = () => { states.shift(); return { version: 1, status: 'Queued' }; };
+    await say('create app');
+    await vi.waitFor(() => expect(btn(/Create app/)).toBeTruthy());
+    btn(/Create app/).click();
+    await vi.waitFor(() => expect(btn(/Resume build/)).toBeTruthy());
+    btn(/Resume build/).click();
+    await vi.waitFor(() => expect(root().textContent).toContain('Forms, lists, reports and workspace created.'));
+    expect(calls.some((call) => call.method === 'resume_app_build')).toBe(true);
+  });
+
   it('uses each absolute blueprint deadline and refreshes the same card after renewal', async () => {
     let now = 1_000_000;
     vi.spyOn(Date, 'now').mockImplementation(() => now);

@@ -63,6 +63,7 @@ def world(monkeypatch):
 	monkeypatch.setattr(build_runs, "_commit", lambda: None)
 	monkeypatch.setattr(build_runs, "_enqueue", lambda i: state.jobs.append(i))
 	monkeypatch.setattr(build_runs, "frappe", stub)
+	monkeypatch.setattr(build_runs, "DURABLE_STAGE_THRESHOLD", 8)
 
 	def create(run):
 		state.runs["b1"] = copy.deepcopy(run)
