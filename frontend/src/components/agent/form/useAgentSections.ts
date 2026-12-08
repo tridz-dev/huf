@@ -80,10 +80,16 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
   abilitiesRef.current = abilities;
   const idRef = useRef(id);
   idRef.current = id;
+  // After a rename the route lags behind (navigate is async), so saves queued meanwhile must use the new name.
+  const aliasRef = useRef<{ from: string; to: string } | null>(null);
+  const currentId = () => { const a = aliasRef.current; return a && idRef.current === a.from ? a.to : idRef.current; };
 
   // ---------- load ----------
   useEffect(() => {
     if (!id || isNew) { setLoading(false); return; }
+    // The route just caught up with a rename this form saved: keep the live form (a failed section's edit is still pending).
+    if (aliasRef.current?.to === id && baselineRef.current) { aliasRef.current = null; return; }
+    aliasRef.current = null;
     let cancelled = false;
     baselineRef.current = null;
     loadedRef.current = new Set();
@@ -204,7 +210,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
 
   // ---------- save ----------
   const saveAll = useCallback(async (mode: SaveMode): Promise<SaveOutcome> => {
-    const target0 = idRef.current;
+    const target0 = currentId();
     if (!target0 || isNew || !baselineRef.current || !canSave) return { saved: [], local: true };
     if (conflictRef.current.length > 0) return { saved: [], failed: { section: 'form', message: 'Resolve the conflicting changes first.' } }; // never overwrite the other user's change
     if (savingRef.current) { if (mode === 'explicit' || !pendingRef.current) pendingRef.current = mode; return { saved: [] }; }
@@ -270,7 +276,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
         const result = await updateAgentSection(target, section, payload as Partial<AgentDoc>, expected);
         setAllRevisions(result.modified);
         target = result.name || target;
-        if (target !== target0) renamedRef.current = true;
+        if (target !== target0) { renamedRef.current = true; aliasRef.current = { from: idRef.current, to: target }; }
 
         const saved: Partial<AgentFormValues> = pickFields(current, fields) as Partial<AgentFormValues>;
         if (section === 'permissions' && desktopAccessStatus === 'ready') {
@@ -346,7 +352,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
    * server value, fields only the user changed stay as edited, fields both changed are reported (local edit kept).
    */
   const reloadLatest = useCallback(async (): Promise<ReloadResult> => {
-    const target = idRef.current;
+    const target = currentId();
     const base = baselineRef.current;
     if (!target || isNew || !base) return { conflicts: [], partial: false };
     const sections = ALL_SECTIONS.filter((s) => loadedRef.current.has(s));

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useState } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useForm } from 'react-hook-form';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -40,6 +41,14 @@ function useHarness() {
   return { form, sections };
 }
 
+// Like AgentFormPage: onRenamed moves the route, so the hook receives the new id.
+function useRoutedHarness() {
+  const form = useForm<AgentFormValues>({ defaultValues: mapAgentDocToFormValues({}) });
+  const [id, setId] = useState('AG-1');
+  const sections = useAgentSections({ id, isNew: false, form, abilities, canSave: true, onRenamed: (n) => { window.setTimeout(() => setId(n), 60); }, onTabWithError: vi.fn() });
+  return { form, sections, id };
+}
+
 async function mount() {
   const hook = renderHook(useHarness);
   await waitFor(() => expect(hook.result.current.sections.loading).toBe(false));
@@ -69,6 +78,58 @@ describe('useAgentSections', () => {
     expect(onRenamed).toHaveBeenCalledTimes(1);
     expect(order[order.length - 1]).toBe('navigate');
     expect(order.filter((x) => x !== 'navigate').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('after rename then a later section failure, no save is sent to the old name', async () => {
+    const hook = renderHook(useRoutedHarness);
+    await waitFor(() => expect(hook.result.current.sections.loading).toBe(false));
+    const { result } = hook;
+    const renamedServer = new Set<string>();
+    const targets: string[] = [];
+    api.getAgentSection.mockImplementation(async (name: string) => {
+      if (renamedServer.has('AG-1') && name === 'AG-1') throw new Error('Agent AG-1 not found (404)');
+      return { name, modified: rev, values: { ...server, agent_name: name === 'AG-2' ? 'Renamed' : server.agent_name } };
+    });
+    api.updateAgentSection.mockImplementation(async (target: string, section: string) => {
+      targets.push(target);
+      if (target === 'AG-1' && renamedServer.has('AG-1')) throw new Error('Agent AG-1 not found (404)');
+      if (section === 'general') { renamedServer.add('AG-1'); return { name: 'AG-2', modified: 'r2' }; }
+      throw new Error('boom');
+    });
+    act(() => { result.current.form.setValue('agent_name', 'Renamed'); result.current.form.setValue('max_turns', 7 as never); });
+    await act(async () => { await result.current.sections.saveNow(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 2200)); }); // past the autosave debounce
+    expect(result.current.id).toBe('AG-2');
+    expect(targets.filter((t) => t === 'AG-1').length).toBe(1); // only the rename itself
+    expect(targets.slice(1).every((t) => t === 'AG-2')).toBe(true);
+  });
+
+  it('a save queued during the rename save goes to the new name and the failed edit survives the route change', async () => {
+    const hook = renderHook(useRoutedHarness);
+    await waitFor(() => expect(hook.result.current.sections.loading).toBe(false));
+    const { result } = hook;
+    const gone = new Set<string>();
+    const targets: string[] = [];
+    api.getAgentSection.mockImplementation(async (name: string) => {
+      if (gone.has(name)) throw new Error(`Agent ${name} not found`);
+      return { name, modified: rev, values: { ...server, agent_name: name === 'AG-2' ? 'Renamed' : server.agent_name } };
+    });
+    let release!: () => void;
+    api.updateAgentSection.mockImplementation(async (target: string, section: string) => {
+      targets.push(`${section}@${target}`);
+      if (gone.has(target)) throw new Error(`Agent ${target} not found`);
+      if (section === 'general') { await new Promise<void>((r) => { release = r; }); gone.add('AG-1'); return { name: 'AG-2', modified: 'r2' }; }
+      throw new Error('boom');
+    });
+    act(() => { result.current.form.setValue('agent_name', 'Renamed'); result.current.form.setValue('max_turns', 7 as never); });
+    let first!: Promise<void>;
+    act(() => { first = result.current.sections.saveNow(); });
+    await waitFor(() => expect(targets).toEqual(['general@AG-1']));
+    await act(async () => { await result.current.sections.saveNow(); }); // queued while the rename is in flight
+    await act(async () => { release(); await first; await new Promise((r) => setTimeout(r, 400)); });
+    expect(result.current.id).toBe('AG-2');
+    expect(targets.some((t) => t.endsWith('@AG-1') && t !== 'general@AG-1')).toBe(false);
+    expect(result.current.form.getValues('max_turns')).toBe(7); // not reset by a reload of the new route
   });
 
   it('FEF-A: loading an agent with 0 template versions triggers no save', async () => {
