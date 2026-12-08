@@ -607,14 +607,18 @@ def _ensure_table_tool_type() -> str:
 	return _TABLE_TOOL_TYPE
 
 
-_NUMERIC_HINTS = {'Int': 'Whole number only', 'Float': 'Number only', 'Currency': 'Number only', 'Percent': 'Number only'}
+_NUMERIC_NOTE = ' Never substitute 0 or a guess when the user gave text; ask the user or report the problem instead.'
+_NUMERIC_HINTS = {
+	'Int': 'Whole number only.' + _NUMERIC_NOTE, 'Float': 'Number only.' + _NUMERIC_NOTE,
+	'Currency': 'Number only.' + _NUMERIC_NOTE, 'Percent': 'Number only.' + _NUMERIC_NOTE,
+}
 
 
 def _numeric_hint(field) -> str:
 	"""Field description, prefixed with a numeric-only hint so a model never sends text for a number."""
 	hint = _NUMERIC_HINTS.get(field.fieldtype)
 	desc = field.description or ''
-	return f'{hint}. {desc}'.strip() if hint else desc
+	return f'{hint} {desc}'.strip() if hint else desc
 
 
 def _table_field_params(doctype_name: str, types: str) -> list[dict]:
