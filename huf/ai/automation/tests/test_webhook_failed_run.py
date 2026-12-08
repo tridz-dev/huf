@@ -14,10 +14,12 @@ class TestWebhookFailedRun(unittest.TestCase):
 		trigger.name = "T1"
 		trigger.automation = "A1"
 		trigger.get_password.return_value = "k"
+		trigger.get.return_value = None
 		request = MagicMock()
 		request.args = {"slug": "s"}
 		request.get_data.return_value = b"{}"
 		request.headers = {}
+		request.method = "POST"
 		frappe.local.response = frappe._dict()
 		with (
 			patch.object(webhook.frappe, "request", request),
