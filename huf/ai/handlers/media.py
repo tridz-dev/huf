@@ -734,6 +734,17 @@ def _resolve_stt_config(
     return audio_service.resolve_stt_config(agent_name, model=tool_model)
 
 
+def _generated_audio_filename(conversation_index, response_format: str) -> str:
+    """Name for a generated speech file.
+
+    With a conversation the message index keeps names ordered; without one
+    (no conversation_index) a random suffix is used instead of the literal
+    string "None", which also made unrelated calls collide on one name.
+    """
+    suffix = conversation_index if conversation_index is not None else frappe.generate_hash(length=8)
+    return f"generated_audio_{suffix}.{response_format}"
+
+
 @frappe.whitelist()
 async def handle_generate_audio(
     input: str,
@@ -858,7 +869,7 @@ async def handle_generate_audio(
                 )
 
         # Generate filename
-        filename = f"generated_audio_{conversation_index}.{response_format}"
+        filename = _generated_audio_filename(conversation_index, response_format)
 
         # Create Agent Message first (we'll attach the file to it)
         message_doc = None
