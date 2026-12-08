@@ -803,10 +803,17 @@ def sync_mcp_server_tools(server_name: str) -> dict:
         mcp_server.save(ignore_permissions=True)
         commit_if_background()
         
+        # Tools an agent cannot run until an admin clears "Requires Approval": the caller shows them
+        # instead of leaving the first agent run to hit the block.
+        gated = [
+            row.tool_name for row in mcp_server.tools
+            if getattr(row, "enabled", 1) and getattr(row, "requires_approval", 0)
+        ]
         return {
             "success": True,
             "tool_count": len(tools),
-            "tools": [t.get("function", t).get("name", "unknown") for t in tools]
+            "tools": [t.get("function", t).get("name", "unknown") for t in tools],
+            "requires_approval": gated,
         }
         
     except Exception as e:

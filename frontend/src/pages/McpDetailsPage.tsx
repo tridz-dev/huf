@@ -437,6 +437,9 @@ export function McpDetailsPage() {
       const result = await syncMCPTools(mcpId);
       if (result.success) {
         toast.success(`Successfully synced ${result.tool_count || 0} tools`);
+        if (result.requires_approval?.length) {
+          toast.info(`${result.requires_approval.length} tool${result.requires_approval.length === 1 ? '' : 's'} need approval before an agent can run them (${result.requires_approval.slice(0, 3).join(', ')}${result.requires_approval.length > 3 ? ', ...' : ''}). Turn off "Requires Approval" on a tool you trust.`);
+        }
         // Reload MCP server to get updated tools
         const updatedData = await getMCPServer(mcpId);
         if (updatedData.tools && Array.isArray(updatedData.tools)) {
