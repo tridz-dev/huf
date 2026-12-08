@@ -88,6 +88,8 @@ class RedisBackend(KnowledgeBackend):
 	"""
 
 	_backend_type = "redis"
+	# The index is cosine and the score is ``1 - vector_distance``, i.e. cosine similarity.
+	score_kind = "cosine"
 
 	def __init__(self):
 		self.knowledge_source = None
