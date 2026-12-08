@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from huf.ai.deskai.studio_authoring.blocks import (
 	action_button,
+	board,
+	chart,
 	data_table,
 	detail_panel,
 	empty_state,
@@ -16,6 +18,7 @@ from huf.ai.deskai.studio_authoring.blocks import (
 	page_header,
 	record_list,
 	search,
+	schedule,
 	stat_cards,
 	tabs,
 )
@@ -32,6 +35,9 @@ REGISTRY = {
 	search.KIND: search,
 	filter_chips.KIND: filter_chips,
 	tabs.KIND: tabs,
+	board.KIND: board,
+	schedule.KIND: schedule,
+	chart.KIND: chart,
 }
 
 
