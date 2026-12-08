@@ -442,3 +442,28 @@ class TestRedisBackendRegistry(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class TestRedisDimensionAndDrops(TestRedisBackend):
+	"""C6: dimension change recreates the index; dropped chunks raise."""
+
+	def test_add_chunks_raises_when_redis_drops_documents(self):
+		self._initialize()
+		info = {"hash_indexing_failures": 0, "num_docs": 0}
+		after = {"hash_indexing_failures": 3, "num_docs": 0}
+		self.backend.redis_client.ft.return_value.info.side_effect = [info, after]
+		chunk = {"text": "t", "input_id": "i", "input_type": "Text", "chunk_index": 0}
+		with self.assertRaises(frappe.ValidationError):
+			self.backend.add_chunks([chunk])
+
+	def test_clear_recreates_index_when_dimension_changed(self):
+		self._initialize({"vector_dimension": 3072})
+		self.backend.redis_client.ft.return_value.info.return_value = {
+			"attributes": [["identifier", "vector", "type", "VECTOR", "dim", 768]]
+		}
+		with patch.object(rb, "redis_delete_scoped"), patch.object(
+			self.backend, "_create_index", return_value="new"
+		) as create:
+			self.backend.clear()
+		create.assert_called_once()
+		self.assertEqual(self.backend.index, "new")

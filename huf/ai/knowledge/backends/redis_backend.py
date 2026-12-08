@@ -268,9 +268,48 @@ class RedisBackend(KnowledgeBackend):
 			records.append(self._chunk_to_record(chunk, chunk_id, embedding))
 
 		if records:
+			before = self._index_counters()
 			self.index.load(records)
+			self._check_indexed(before, len(records))
 
 		return len(chunks)
+
+	def _index_counters(self) -> tuple[int, int]:
+		"""(hash_indexing_failures, num_docs) from FT.INFO; (0, 0) if unavailable."""
+		try:
+			info = self.redis_client.ft(self.index_name).info()
+			failures, docs = info.get("hash_indexing_failures", 0), info.get("num_docs", 0)
+			if not (isinstance(failures, (int, str, bytes)) and isinstance(docs, (int, str, bytes))):
+				return 0, 0
+			return int(failures or 0), int(docs or 0)
+		except Exception as exc:
+			frappe.logger().warning(f"Redis FT.INFO failed: {exc!s}")
+			return 0, 0
+
+	def _check_indexed(self, before: tuple[int, int], expected: int) -> None:
+		"""Redis silently skips hashes whose vector does not fit the index dim; surface that."""
+		failures, num_docs = self._index_counters()
+		if (failures, num_docs) == (0, 0) and before == (0, 0):
+			return
+		if failures > before[0] or num_docs < before[1] + expected:
+			frappe.throw(
+				_(
+					"Redis dropped chunks while indexing (hash_indexing_failures={0}, num_docs={1}). "
+					"The index vector dimension likely differs from the embedding size; rebuild the source."
+				).format(failures, num_docs)
+			)
+
+	def _index_dimension(self) -> int | None:
+		try:
+			attrs = self.redis_client.ft(self.index_name).info().get("attributes") or []
+		except Exception:
+			return None
+		for attr in attrs:
+			flat = [a.decode() if isinstance(a, bytes) else a for a in attr]
+			if "dim" in flat or "DIM" in flat:
+				key = "dim" if "dim" in flat else "DIM"
+				return int(flat[flat.index(key) + 1])
+		return None
 
 	def _build_filter_expression(self, filters: dict[str, Any] | None) -> Any:
 		"""Build the redisvl filter expression scoping every query to this source."""
@@ -445,6 +484,11 @@ class RedisBackend(KnowledgeBackend):
 			redis_delete_scoped(
 				self.redis_client, self.index_name, frappe.local.site, self.knowledge_source, _escape_tag
 			)
+			# A changed vector_dimension needs a new index: FT.CREATE is skipped when it exists.
+			live_dim = self._index_dimension()
+			if live_dim is not None and live_dim != self.dimension:
+				self.index.delete(drop=True)
+				self.index = self._create_index()
 		except Exception as exc:
 			frappe.logger().warning(f"Redis clear error: {exc!s}")
 			raise

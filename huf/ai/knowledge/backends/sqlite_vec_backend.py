@@ -308,8 +308,11 @@ class SQLiteVecBackend(KnowledgeBackend):
 			return sql_chunks(conn, input_id, start, limit)
 
 	def clear(self) -> None:
+		# DROP + recreate (not DELETE) so a changed vector_dimension takes effect on rebuild;
+		# CREATE ... IF NOT EXISTS in initialize() keeps the old vec0 width forever.
 		with self._get_connection() as conn:
-			conn.execute("DELETE FROM chunks_vec")
+			conn.execute("DROP TABLE IF EXISTS chunks_vec")
+			conn.execute(f"CREATE VIRTUAL TABLE chunks_vec USING vec0(embedding FLOAT[{int(self.dimension)}])")
 			conn.execute("DELETE FROM chunks")
 
 	def destroy(self) -> None:
