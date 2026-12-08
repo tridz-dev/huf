@@ -78,3 +78,21 @@ def test_one_primary_rule_counts_generic_create_triggers():
 	two = checks.check_compiled_page([header, solid, dict(solid)], route="/b")
 	assert not [f for f in one if f["check"] == "primary_action"]
 	assert [f for f in two if f["check"] == "primary_action"]
+
+
+def test_work_queue_with_overdue_flag_over_generic_binding_compiles(monkeypatch):
+	monkeypatch.setattr(frappe, "get_meta", lambda doctype: SimpleNamespace(get_field=lambda n: next(f for f in base.FIELDS[doctype] if f.fieldname == n)), raising=False)
+	monkeypatch.setattr(generic_actions, "frappe", frappe)
+	plan = _plan()
+	plan["pages"] = [
+		{
+			"id": "queue", "title": "Queue", "route": "/", "guest_access": False,
+			"layout": [
+				{"kind": "page_header", "title": "Queue", "primary_action": {"action": "add_task"}},
+				{"kind": "data_table", "binding": "todos", "columns": COLS, "row_action": "close_task", "overdue": {"date_field": "date"}},
+			],
+		}
+	]
+	pages = compile_typed_plan(validate_plan(plan))
+	dump = json.dumps(pages)
+	assert "Overdue" in dump and "huf_generic_actions" in dump
