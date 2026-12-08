@@ -394,3 +394,9 @@ def _persist_completed_turn(raw_frame: str, cm, conversation, agent_name: str) -
 			frappe.db.rollback()
 		except Exception:
 			pass
+
+
+if __name__ == "__main__":
+	import uvicorn
+
+	uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("REALTIME_SIDECAR_PORT", 8091)))

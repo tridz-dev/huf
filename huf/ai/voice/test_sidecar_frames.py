@@ -194,3 +194,12 @@ def test_proxy_sends_session_update_first_and_no_beta_header():
 		asyncio.run(sidecar._proxy_openai_realtime(Browser(), api_key="k", model_id="m"))
 	assert "OpenAI-Beta" not in captured["headers"]
 	assert json.loads(captured["provider"].sent[0])["type"] == "session.update"
+
+
+def test_sidecar_module_has_launch_entry_point():
+	import inspect
+
+	source = inspect.getsource(sidecar)
+	assert 'if __name__ == "__main__":' in source
+	assert "uvicorn.run(app" in source
+	assert "REALTIME_SIDECAR_PORT" in source
