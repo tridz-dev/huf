@@ -48,7 +48,7 @@ def validate(raw: Any, ctx) -> dict[str, Any]:
 
 
 def compile(block: dict, ctx) -> list[dict]:
-	out = [_page_header(block, ctx.actions)]
+	out = [_page_header(block, ctx.actions, ctx)]
 	if not ctx.navigation_style:
 		legacy_nav = ctx.legacy_navigation()
 		if legacy_nav:
@@ -56,7 +56,7 @@ def compile(block: dict, ctx) -> list[dict]:
 	return out
 
 
-def _page_header(block: dict, actions: dict) -> dict:
+def _page_header(block: dict, actions: dict, ctx=None) -> dict:
 	title_column = {
 		"componentId": "page-header-text",
 		"componentName": "div",
@@ -75,7 +75,7 @@ def _page_header(block: dict, actions: dict) -> dict:
 	if primary and "action" in primary:
 		if primary["action"] not in actions:
 			raise ContractError("Studio action does not resolve to a fixed lending control")
-		children.append(_trigger(primary["action"], "page-header-primary", "solid"))
+		children.append(_trigger(primary["action"], "page-header-primary", "solid", ctx))
 	elif primary:
 		children.append(
 			{

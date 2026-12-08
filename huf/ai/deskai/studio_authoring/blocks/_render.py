@@ -5,7 +5,9 @@
 from __future__ import annotations
 
 from huf.ai.deskai.contracts import ContractError
+from huf.ai.deskai.studio_authoring import generic_actions
 from huf.ai.deskai.studio_authoring.component_packaging import COMPONENT_ID
+from huf.ai.deskai.studio_authoring.generic_packaging import generic_component
 
 _HAIRLINE = {"borderWidth": "0px 0px 1px 0px", "borderColor": "var(--outline-gray-1)", "borderStyle": "solid"}
 _ACTION_LABELS = {"issue_book": "Issue a book", "return_book": "Return a book"}
@@ -22,8 +24,13 @@ def _text(block_id: str, text: str, tag: str, size: str, styles: dict | None = N
 	return block
 
 
-def _trigger(action_id: str, block_id: str, variant: str) -> dict:
-	"""The packaged lending component in button mode: opens its typed form in a panel."""
+def _trigger(action_id: str, block_id: str, variant: str, ctx=None) -> dict:
+	"""The packaged lending component in button mode: opens its typed form in a panel.
+
+	With ctx and a generic action (create_doc), the generic actions component renders instead.
+	"""
+	if ctx is not None and action_id in ctx.actions and ctx.actions[action_id]["kind"] in generic_actions.GENERIC_KINDS:
+		return generic_component(ctx, ctx.actions[action_id], block_id, {"trigger": ctx.actions[action_id]["label"], "variant": variant})
 	if action_id not in _ACTION_LABELS:
 		raise ContractError("Studio action does not resolve to a fixed lending control")
 	return {
