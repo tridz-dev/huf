@@ -9,11 +9,11 @@ Archive and hard delete reuse ``huf.huf.doctype.agent.agent.archive_agent`` (age
 capability or owner) and ``delete_agent_cascade`` (System Manager only).
 """
 
+import json
 import time
 
 import frappe
 from frappe import _
-from frappe.rate_limiter import rate_limit
 
 # Names containing these are not chat models (mirrors app_seeding.hub_orchestrator).
 _NON_CHAT_MARKERS = ("embedding", "whisper", "dall-e", "gpt-image", "tts", "image", "alternate")
@@ -125,9 +125,15 @@ def set_workspace_default_model(provider: str = None, model: str = None) -> dict
     return {"provider": model_provider, "model": model}
 
 
+_RANGES = {"temperature": (0.0, 2.0), "top_p": (0.0, 1.0)}
+
+
 def _clean_overrides(draft_overrides) -> dict:
     if isinstance(draft_overrides, str):
-        draft_overrides = frappe.parse_json(draft_overrides) if draft_overrides.strip() else {}
+        try:
+            draft_overrides = json.loads(draft_overrides) if draft_overrides.strip() else {}
+        except ValueError:
+            frappe.throw(_("draft_overrides is not valid JSON."), frappe.ValidationError)
     if not draft_overrides:
         return {}
     if not isinstance(draft_overrides, dict):
@@ -139,10 +145,16 @@ def _clean_overrides(draft_overrides) -> dict:
                 cleaned[key] = float(cleaned[key])
             except (TypeError, ValueError):
                 frappe.throw(_("{0} must be a number.").format(key), frappe.ValidationError)
+            low, high = _RANGES[key]
+            if not low <= cleaned[key] <= high:
+                frappe.throw(_("{0} must be between {1} and {2}.").format(key, low, high), frappe.ValidationError)
     if "agent_tool" in cleaned:
         tools = cleaned["agent_tool"]
         if isinstance(tools, str):
-            tools = frappe.parse_json(tools)
+            try:
+                tools = json.loads(tools)
+            except ValueError:
+                frappe.throw(_("agent_tool must be a list of tool names."), frappe.ValidationError)
         if tools is None:
             tools = []
         if not isinstance(tools, (list, tuple)) or not all(isinstance(t, str) for t in tools):
@@ -180,6 +192,8 @@ def _validate_draft_overrides(overrides: dict):
             frappe.throw(
                 _("Model '{0}' does not belong to provider '{1}'.").format(model, provider), frappe.ValidationError
             )
+        if not provider:
+            overrides["provider"] = row["provider"]
         if not _is_chat_model({"name": model, **row}):
             frappe.throw(_("Model '{0}' is not a chat model.").format(model), frappe.ValidationError)
     elif provider and not frappe.db.exists("AI Provider", provider):
@@ -203,23 +217,69 @@ def _discard_draft_records(run_name=None, conversation_name=None):
     run, and draft runs are excluded from them (run_kind != draft_test), so none remain.
     """
     if run_name:
-        frappe.db.delete("Agent Tool Call", {"agent_run": run_name})
-        frappe.db.delete("Agent Message", {"agent_run": run_name})
-        frappe.db.delete("Agent Context Artifact", {"agent_run": run_name})
-        frappe.db.delete("Memory Record", {"run": run_name})
-        frappe.db.delete("Comment", {"reference_doctype": "Agent Run", "reference_name": run_name})
-        frappe.db.delete("Version", {"ref_doctype": "Agent Run", "docname": run_name})
-        frappe.db.delete("Agent Run", {"name": run_name})
+        _delete_pending_confirmations({"agent_run": run_name})
+        _delete_rows("Agent Tool Call", {"agent_run": run_name})
+        _delete_rows("Agent Message", {"agent_run": run_name})
+        _delete_rows("Agent Context Artifact", {"agent_run": run_name})
+        _delete_rows("Memory Record", {"run": run_name})
+        _delete_rows("Comment", {"reference_doctype": "Agent Run", "reference_name": run_name})
+        _delete_rows("Version", {"ref_doctype": "Agent Run", "docname": run_name})
+        _delete_rows("Agent Run", {"name": run_name})
     if conversation_name and frappe.db.get_value("Agent Conversation", conversation_name, "channel") == DRAFT_CHANNEL:
+        _delete_pending_confirmations({"conversation": conversation_name})
+        run_names = frappe.get_all("Agent Run", filters={"conversation": conversation_name}, pluck="name")
+        if run_names:
+            _delete_rows("Agent Tool Call", {"agent_run": ["in", run_names]})
         for dt in ("Agent Message", "Agent Context Artifact", "Memory Record", "Conversation Pin",
                    "Agent Chat", "Agent Run Analytics Rollup Archive"):
-            frappe.db.delete(dt, {"conversation": conversation_name})
-        frappe.db.delete("Agent Tool Call", {"agent_run": ["in", frappe.get_all(
-            "Agent Run", filters={"conversation": conversation_name}, pluck="name")]})
-        frappe.db.delete("Agent Run", {"conversation": conversation_name})
-        frappe.db.delete("Comment", {"reference_doctype": "Agent Conversation", "reference_name": conversation_name})
-        frappe.db.delete("Version", {"ref_doctype": "Agent Conversation", "docname": conversation_name})
-        frappe.db.delete("Agent Conversation", {"name": conversation_name})
+            _delete_rows(dt, {"conversation": conversation_name})
+        _delete_rows("Agent Run", {"conversation": conversation_name})
+        _delete_rows("Comment", {"reference_doctype": "Agent Conversation", "reference_name": conversation_name})
+        _delete_rows("Version", {"ref_doctype": "Agent Conversation", "docname": conversation_name})
+        _delete_rows("Agent Conversation", {"name": conversation_name})
+
+
+def _delete_rows(doctype, filters):
+    """Delete matching rows child-first, in name order, so concurrent discards lock in a stable order."""
+    names = sorted(frappe.get_all(doctype, filters=filters, pluck="name", limit_page_length=0) or [])
+    if names:
+        frappe.db.delete(doctype, {"name": ["in", names]})
+
+
+def _delete_pending_confirmations(filters):
+    """A draft run is discarded, so approvals parked by it can never be acted on: remove them."""
+    _delete_rows("Agent Tool Confirmation", {**filters, "state": "pending"})
+
+
+DISCARD_RETRIES = 3
+
+
+def _safe_discard_draft_records(run_name=None, conversation_name=None):
+    """Discard with deadlock retry; never raises (the daily purge sweeps leftovers)."""
+    deadlock = getattr(frappe, "QueryDeadlockError", ())
+    for attempt in range(DISCARD_RETRIES):
+        try:
+            _discard_draft_records(run_name, conversation_name)
+            return True
+        except deadlock:
+            if attempt + 1 < DISCARD_RETRIES:
+                time.sleep(0.1 * (attempt + 1))
+                continue
+            _log_discard_failure(run_name, conversation_name)
+        except Exception:
+            _log_discard_failure(run_name, conversation_name)
+            break
+    return False
+
+
+def _log_discard_failure(run_name, conversation_name):
+    try:
+        frappe.log_error(
+            title="Draft test discard failed",
+            message=f"run={run_name} conversation={conversation_name}; left for the daily purge",
+        )
+    except Exception:
+        pass
 
 
 MISSING_KEY_MESSAGE = "This agent's model has no API key. Add a key in Providers."
@@ -257,7 +317,7 @@ def purge_draft_test_records():
         limit_page_length=0,
     )
     for r in runs:
-        _discard_draft_records(r["name"], r["conversation"])
+        _safe_discard_draft_records(r["name"], r["conversation"])
     # Orphaned draft conversations (crash before the run was inserted).
     for name in frappe.get_all(
         "Agent Conversation",
@@ -265,11 +325,10 @@ def purge_draft_test_records():
         pluck="name",
         limit_page_length=0,
     ):
-        _discard_draft_records(None, name)
+        _safe_discard_draft_records(None, name)
 
 
 @frappe.whitelist(methods=["POST"])
-@rate_limit(limit=DRAFT_TEST_LIMIT_PER_MIN, seconds=60)
 def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None) -> dict:
     """Run a saved agent once with unsaved draft values applied in memory (never saved).
 
@@ -278,7 +337,15 @@ def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None) -> 
     if not agent_name or not prompt:
         frappe.throw(_("Agent Name and prompt are required."), frappe.ValidationError)
     agent_doc = frappe.get_doc("Agent", agent_name)
-    agent_doc.check_permission("write")
+    try:
+        agent_doc.check_permission("write")
+    except frappe.PermissionError:
+        frappe.throw(_("You need edit access to this agent to run a draft test."), frappe.PermissionError)
+    if agent_doc.get("enable_multi_run"):
+        frappe.throw(
+            _("Draft tests are not available for agents with Multi-step runs enabled. Turn it off to test."),
+            frappe.ValidationError,
+        )
     overrides = _clean_overrides(draft_overrides)
     _validate_draft_overrides(overrides)
     _check_draft_rate_limit()
@@ -352,7 +419,7 @@ def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None) -> 
             }
         raise
     finally:
-        _discard_draft_records(run_doc.name if run_doc else None, conversation.name)
+        _safe_discard_draft_records(run_doc.name if run_doc else None, conversation.name)
     error, error_code = friendly_run_error(run.get("error_message"))
     return {
         "success": run.get("status") == "Success",

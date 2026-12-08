@@ -246,7 +246,7 @@ class DraftTestSecurity(unittest.TestCase):
     def test_discard_removes_run_calls_messages_conversation(self):
         f = _fake_frappe()
         f.db.get_value.return_value = "draft_test"
-        f.get_all.return_value = []
+        f.get_all.return_value = ["X1"]
         _load(f)._discard_draft_records("RUN-1", "CONV-1")
         doctypes = [c.args[0] for c in f.db.delete.call_args_list]
         self.assertIn("Agent Tool Call", doctypes)
@@ -256,6 +256,7 @@ class DraftTestSecurity(unittest.TestCase):
     def test_discard_spares_non_draft_conversation(self):
         f = _fake_frappe()
         f.db.get_value.return_value = "Chat"
+        f.get_all.return_value = ["X1"]
         _load(f)._discard_draft_records("RUN-1", "CONV-1")
         doctypes = [c.args[0] for c in f.db.delete.call_args_list]
         self.assertIn("Agent Run", doctypes)
@@ -264,6 +265,94 @@ class DraftTestSecurity(unittest.TestCase):
     def test_discard_tolerates_missing_run(self):
         f = _fake_frappe()
         f.db.get_value.return_value = "draft_test"
-        f.get_all.return_value = []
+        f.get_all.return_value = ["X1"]
         _load(f)._discard_draft_records(None, "CONV-1")
         self.assertEqual(f.db.delete.call_args_list[-1].args[0], "Agent Conversation")
+
+
+class DraftHardening(unittest.TestCase):
+    def test_bad_json_is_validation_error(self):
+        with self.assertRaises(_ValErr):
+            _load(_fake_frappe())._clean_overrides("{bad")
+
+    def test_temperature_and_top_p_ranges(self):
+        m = _load(_fake_frappe())
+        for bad in ({"temperature": 5}, {"temperature": -1}, {"top_p": 9}, {"top_p": -0.1}):
+            with self.assertRaises(_ValErr):
+                m._clean_overrides(bad)
+        self.assertEqual(m._clean_overrides({"temperature": 2, "top_p": 1}), {"temperature": 2.0, "top_p": 1.0})
+
+    def test_model_only_override_resolves_provider(self):
+        f = _fake_frappe()
+        f.db.get_value.return_value = {"provider": "Anthropic", "model_name": "claude-haiku", "modalities": "text"}
+        ov = {"model": "claude-haiku"}
+        _load(f)._validate_draft_overrides(ov)
+        self.assertEqual(ov["provider"], "Anthropic")
+
+    def test_discard_deletes_children_first_in_name_order(self):
+        f = _fake_frappe()
+        f.db.get_value.return_value = "draft_test"
+        f.get_all.return_value = ["b", "a"]
+        _load(f)._discard_draft_records("RUN-1", "CONV-1")
+        doctypes = [c.args[0] for c in f.db.delete.call_args_list]
+        self.assertLess(doctypes.index("Agent Tool Call"), doctypes.index("Agent Run"))
+        self.assertEqual(f.db.delete.call_args_list[0].args[1], {"name": ["in", ["a", "b"]]})
+
+    def test_discard_removes_pending_confirmations(self):
+        f = _fake_frappe()
+        f.db.get_value.return_value = "draft_test"
+        f.get_all.return_value = ["ATC-1"]
+        _load(f)._discard_draft_records("RUN-1", "CONV-1")
+        self.assertIn("Agent Tool Confirmation", [c.args[0] for c in f.db.delete.call_args_list])
+        calls = [c for c in f.get_all.call_args_list if c.args[0] == "Agent Tool Confirmation"]
+        self.assertEqual(calls[0].kwargs["filters"]["state"], "pending")
+
+    def test_safe_discard_retries_deadlock_then_succeeds(self):
+        class Dead(Exception):
+            pass
+        f = _fake_frappe()
+        f.QueryDeadlockError = Dead
+        m = _load(f)
+        calls = []
+
+        def flaky(*a):
+            calls.append(1)
+            if len(calls) < 3:
+                raise Dead()
+
+        m._discard_draft_records = flaky
+        with patch.object(m.time, "sleep"):
+            self.assertTrue(m._safe_discard_draft_records("R", "C"))
+        self.assertEqual(len(calls), 3)
+
+    def test_safe_discard_never_raises(self):
+        class Dead(Exception):
+            pass
+        f = _fake_frappe()
+        f.QueryDeadlockError = Dead
+        f.log_error = MagicMock()
+        m = _load(f)
+        m._discard_draft_records = MagicMock(side_effect=Dead())
+        with patch.object(m.time, "sleep"):
+            self.assertFalse(m._safe_discard_draft_records("R", "C"))
+        f.log_error.assert_called()
+        m._discard_draft_records = MagicMock(side_effect=RuntimeError("x"))
+        self.assertFalse(m._safe_discard_draft_records("R", "C"))
+
+    def test_multi_run_agent_rejected_and_permission_message(self):
+        f = _fake_frappe()
+        doc = MagicMock()
+        doc.get.return_value = 1
+        f.get_doc.return_value = doc
+        with self.assertRaises(_ValErr):
+            _load(f).run_agent_draft_test("a", "hi")
+        doc.get.return_value = 0
+        doc.check_permission.side_effect = _PermErr("")
+        with self.assertRaises(_PermErr) as cm:
+            _load(f).run_agent_draft_test("a", "hi")
+        self.assertTrue(str(cm.exception))
+
+    def test_no_ip_rate_limit_decorator(self):
+        src = open(os.path.join(ROOT, "ai", "agent", "agent_form_api.py")).read()
+        self.assertNotIn("@rate_limit", src)
+
