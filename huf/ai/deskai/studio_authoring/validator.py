@@ -1,0 +1,204 @@
+"""Validate the closed, typed Studio authoring contract v2."""
+
+# ruff: noqa: TRY003
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from typing import Any
+
+import frappe
+
+from huf.ai.deskai.contracts import ContractError
+
+_ID = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")
+_SLUG = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
+_OPERATORS = {"=", "!=", "in", "not in", ">", ">=", "<", "<=", "like"}
+_SYSTEM_FIELDS = {"name", "owner", "creation", "modified", "modified_by", "docstatus", "idx"}
+_MAX_PAGES = 8
+_MAX_BINDINGS = 12
+_MAX_ACTIONS = 12
+_MAX_ROWS = 30
+_BOOK_DOCTYPES = {"Book", "Borrower", "Loan"}
+
+
+def validate_typed_plan(value: Any) -> dict[str, Any]:
+	"""Return a normalized plan after resolving every local reference and field."""
+	plan = _object(value, {"version", "app", "pages", "bindings", "actions"})
+	if type(plan["version"]) is not int or plan["version"] != 2:
+		raise ContractError("unsupported Studio plan version")
+	app = _object(plan["app"], {"title", "slug", "show_on_desktop"})
+	title = _text(app["title"], 80)
+	slug = app["slug"]
+	if not isinstance(slug, str) or not _SLUG.fullmatch(slug):
+		raise ContractError("Use lowercase letters, numbers and hyphens for the app route")
+	if type(app["show_on_desktop"]) is not bool:
+		raise ContractError("show_on_desktop must be a boolean")
+
+	bindings = _unique_rows(plan["bindings"], _MAX_BINDINGS, "binding", {"id", "kind", "doctype", "fields", "filters", "sort", "limit"})
+	normal_bindings = [_binding(row) for row in bindings]
+	binding_ids = {row["id"] for row in normal_bindings}
+	actions = _unique_rows(plan["actions"], _MAX_ACTIONS, "action", {"id", "kind", "doctype", "fields"})
+	normal_actions = [_action(row) for row in actions]
+	action_ids = {row["id"] for row in normal_actions}
+
+	pages = _unique_rows(plan["pages"], _MAX_PAGES, "page", {"id", "title", "route", "guest_access", "layout"})
+	routes: set[str] = set()
+	normal_pages = []
+	for page in pages:
+		if not isinstance(page["route"], str) or (page["route"] != "/" and not re.fullmatch(r"/[a-z0-9]+(?:-[a-z0-9]+)*", page["route"])):
+			raise ContractError("Page routes must be / or a simple lowercase route")
+		if page["route"] in routes:
+			raise ContractError("Page routes must be unique")
+		routes.add(page["route"])
+		if type(page["guest_access"]) is not bool:
+			raise ContractError("guest_access must be a boolean")
+		layout = _list(page["layout"], 1, 20, "page layout")
+		blocks = []
+		for block in layout:
+			kind = block.get("kind") if isinstance(block, Mapping) else None
+			if kind == "heading":
+				row = _object(block, {"kind", "text"})
+				blocks.append({"kind": kind, "text": _text(row["text"], 160)})
+			elif kind == "record_list":
+				row = _object(block, {"kind", "binding"})
+				if row["binding"] not in binding_ids:
+					raise ContractError("Page list references an unknown data source")
+				blocks.append(dict(row))
+			elif kind == "action_button":
+				row = _object(block, {"kind", "action"})
+				if row["action"] not in action_ids:
+					raise ContractError("Page button references an unknown typed action")
+				blocks.append({"kind": kind, "action": row["action"]})
+			else:
+				raise ContractError("Unsupported page component")
+		if page["guest_access"] and any(
+			block["kind"] in {"record_list", "action_button"} for block in blocks
+		):
+			raise ContractError("Guest pages cannot contain book lending controls")
+		# Store only validated component properties; arbitrary props/scripts are rejected.
+		normal_pages.append({"id": _id(page["id"]), "title": _text(page["title"], 80), "route": page["route"], "guest_access": page["guest_access"], "layout": blocks})
+	if "/" not in routes:
+		raise ContractError("Include a home page at /")
+	if len({p["title"].casefold() for p in normal_pages}) != len(normal_pages):
+		raise ContractError("Page titles must be unique")
+	return {"version": 2, "app": {"title": title, "slug": slug, "show_on_desktop": app["show_on_desktop"]}, "pages": sorted(normal_pages, key=lambda p: p["route"] != "/"), "bindings": normal_bindings, "actions": normal_actions}
+
+
+def _binding(row: dict[str, Any]) -> dict[str, Any]:
+	if row["kind"] != "document_list":
+		raise ContractError("Only typed document list data sources are supported")
+	if row["doctype"] not in _BOOK_DOCTYPES:
+		raise ContractError("Book lending data sources must use Book, Borrower or Loan")
+	doctype = _doctype(row["doctype"], "read")
+	fields = _fields(doctype, row["fields"], require_read=True)
+	filters = row["filters"]
+	if not isinstance(filters, list) or len(filters) > 10:
+		raise ContractError("Data source filters must be a list of at most 10 conditions")
+	parsed = []
+	for condition in filters:
+		if not isinstance(condition, list) or len(condition) != 3:
+			raise ContractError("Each data source filter must have a field, operator and value")
+		field, operator, operand = condition
+		if field not in _field_map(doctype) or operator not in _OPERATORS or not _typed_value(_field_map(doctype)[field], operator, operand):
+			raise ContractError("Data source filter does not match an available field type")
+		parsed.append([field, operator, operand])
+	sort = _object(row["sort"], {"field", "order"})
+	if sort["field"] not in _field_map(doctype) and sort["field"] not in _SYSTEM_FIELDS:
+		raise ContractError("Data source sort field is unavailable")
+	if sort["field"] not in _SYSTEM_FIELDS:
+		_fields(doctype, [sort["field"]], require_read=True)
+	if sort["order"] not in {"ASC", "DESC"}:
+		raise ContractError("Data source sort order must be ASC or DESC")
+	if type(row["limit"]) is not int or not 1 <= row["limit"] <= _MAX_ROWS:
+		raise ContractError(f"Data source limit must be between 1 and {_MAX_ROWS}")
+	return {"id": _id(row["id"]), "kind": "document_list", "doctype": doctype, "fields": fields, "filters": parsed, "sort": dict(sort), "limit": row["limit"]}
+
+
+def _action(row: dict[str, Any]) -> dict[str, Any]:
+	# These are domain commands, never caller-selected method or API names.
+	kind = row["kind"]
+	if kind not in {"issue_book", "return_book"} or row["doctype"] != "Loan" or row["id"] != kind:
+		raise ContractError("Actions must use fixed lending action IDs: issue_book or return_book on Loan")
+	doctype = _doctype("Loan", "write")
+	fields = _fields(doctype, row["fields"], require_read=False)
+	allowed = {"issue_book": {"book", "borrower", "issued_on", "due_date"}, "return_book": {"returned_on"}}[kind]
+	if not fields or set(fields) - allowed or (kind == "issue_book" and set(fields) != allowed):
+		raise ContractError("Book lending action contains unsupported Loan fields")
+	return {"id": _id(row["id"]), "kind": kind, "doctype": "Loan", "fields": fields}
+
+
+def _doctype(name: Any, permission: str):
+	if not isinstance(name, str) or not name.strip() or not frappe.db.exists("DocType", name):
+		raise ContractError(f"Data source DocType {name!r} is unavailable")
+	if not frappe.has_permission(name, permission):
+		raise ContractError(f"You do not have {permission} access to {name!r}")
+	return name
+
+
+def _field_map(doctype: str) -> dict[str, Any]:
+	meta = frappe.get_meta(doctype)
+	return {f.fieldname: f for f in meta.fields if f.fieldname and f.fieldtype not in {"Section Break", "Column Break", "Tab Break", "Table", "Table MultiSelect", "HTML", "Button", "Password", "Code", "Attach", "Attach Image"}}
+
+
+def _fields(doctype: str, value: Any, *, require_read: bool) -> list[str]:
+	if not isinstance(value, list) or not 1 <= len(value) <= 20 or len(set(value)) != len(value):
+		raise ContractError("Fields must be a non-empty list without duplicates")
+	available = _field_map(doctype)
+	permitted = _permitted_fields(doctype) if require_read else set(available)
+	for field in value:
+		if not isinstance(field, str) or field not in available or field in _SYSTEM_FIELDS or (require_read and field not in permitted):
+			raise ContractError(f"Field {field!r} is unavailable or not readable on {doctype}")
+	return list(value)
+
+
+def _permitted_fields(doctype: str) -> set[str]:
+	from frappe.model import get_permitted_fields
+
+	return set(get_permitted_fields(doctype))
+
+
+def _typed_value(field: Any, operator: str, value: Any) -> bool:
+	if operator in {"in", "not in"}:
+		return isinstance(value, list) and 1 <= len(value) <= 20 and all(_typed_value(field, "=", item) for item in value)
+	if field.fieldtype in {"Int", "Check"}:
+		return type(value) is int and (field.fieldtype != "Check" or value in {0, 1})
+	if field.fieldtype in {"Float", "Currency"}:
+		return type(value) in {int, float} and abs(value) < 1e12
+	if field.fieldtype in {"Date", "Datetime"}:
+		return isinstance(value, str) and len(value) <= 32 and bool(re.fullmatch(r"[0-9T:+. -]+", value))
+	return isinstance(value, str) and len(value) <= 160 and not any(c in value for c in "<>\x00")
+
+
+def _unique_rows(value: Any, limit: int, name: str, required: set[str]) -> list[dict[str, Any]]:
+	rows = _list(value, 0, limit, f"{name}s")
+	result = [_object(row, required) for row in rows]
+	ids = [_id(row["id"]) for row in result]
+	if len(ids) != len(set(ids)):
+		raise ContractError(f"{name} IDs must be unique")
+	return result
+
+
+def _object(value: Any, required: set[str], optional: set[str] | None = None) -> dict[str, Any]:
+	if not isinstance(value, Mapping) or set(value) - required - (optional or set()) or required - set(value):
+		raise ContractError(f"Expected exactly these fields: {', '.join(sorted(required))}")
+	return dict(value)
+
+
+def _list(value: Any, minimum: int, maximum: int, name: str) -> list[Any]:
+	if not isinstance(value, list) or not minimum <= len(value) <= maximum:
+		raise ContractError(f"{name} must contain between {minimum} and {maximum} items")
+	return value
+
+
+def _id(value: Any) -> str:
+	if not isinstance(value, str) or not _ID.fullmatch(value):
+		raise ContractError("IDs must use lowercase letters, numbers and underscores")
+	return value
+
+
+def _text(value: Any, maximum: int) -> str:
+	if not isinstance(value, str) or not 1 <= len(value.strip()) <= maximum or any(c in value for c in "<>{}"):
+		raise ContractError(f"Expected plain text of up to {maximum} characters")
+	return value.strip()

@@ -1666,7 +1666,7 @@
 	const CHAT_STAMP = 'huf.ai.deskai.tools.session.set_conversation_context';
 	const chat = {
 		conversationId: null, busy: false, log: null, seen: new Set(), history: [],
-		lastNavigation: null, token: 0,
+		lastNavigation: null, token: 0, turnContext: null,
 	};
 
 	function chatContext() {
@@ -1692,16 +1692,52 @@
 	}
 
 	const KIND_HEADING = {
+		studio_app_draft_create: 'Create Studio draft',
+		app_blueprint_create: 'Create a Desk app',
 		studio_draft_text: 'Change Studio text', studio_publish_page: 'Publish Studio page',
 		web_page_create: 'Create Web Page', report_builder_save: 'Save report',
 		desk_page_register: 'Register Desk page',
 	};
 	const KIND_CONFIRM = {
+		studio_app_draft_create: 'Create draft',
+		app_blueprint_create: 'Create app',
 		studio_draft_text: 'Apply text change', studio_publish_page: 'Publish page',
 		web_page_create: (review) => (review.published ? 'Create and publish Web Page' : 'Create unpublished Web Page'),
 		report_builder_save: 'Save report', desk_page_register: 'Register Desk page',
 	};
 	const INLINE = {
+		studio_app_draft_create: {
+			rows: ({ blueprint = {} }) => [
+				['Studio app', (blueprint.app || blueprint).title],
+				['Preview route', `/dev/${(blueprint.app || blueprint).slug}`],
+				...(blueprint.pages || []).flatMap((page) => [
+					[`${page.title} · ${page.route}`, page.intro],
+					...(page.sections || []).map((section) => [section.heading, section.body]),
+					...(page.layout || []).map((block) => [block.text || block.label || block.binding, '']),
+				]),
+			],
+			confirmed: (result) => result.status === 'draft_created',
+			success: () => 'Studio draft saved. Nothing is published yet.',
+			link: (result) => ({ href: safeRoute(result.preview_url), label: 'Open Studio preview' }),
+		},
+		app_blueprint_create: {
+			rows: ({ blueprint = {} }) => [
+				['Workspace', blueprint.title], ['Staff role', blueprint.role],
+				...(blueprint.doctypes || []).flatMap((doctype) => (doctype.fields || []).map((field) => [
+					`${doctype.name} · ${field.label}`,
+					[field.fieldtype, field.required ? 'Required' : '', field.in_list_view ? 'List column' : '',
+						field.options ? `Options: ${field.options}` : '', field.default !== undefined ? `Default: ${field.default}` : '']
+						.filter(Boolean).join(' · '),
+				])),
+				...(blueprint.reports || []).map((report) => [
+					`Report · ${report.name}`,
+					`${report.doctype}: ${(report.columns || []).join(', ')}. Filters: ${JSON.stringify(report.filters || {})}`,
+				]),
+			],
+			confirmed: (result) => result.status === 'created',
+			success: () => 'Forms, lists, reports and workspace created.',
+			link: (result) => ({ href: safeRoute(result.route), label: 'Open workspace' }),
+		},
 		studio_draft_text: {
 			rows: (review, result) => [['Page', result.artifact?.fields?.target?.docname || ''], ['Before', review.before_text], ['After', review.after_text]],
 			confirmed: (r) => r.draft_only === true,
@@ -1751,6 +1787,25 @@
 		const spec = INLINE[result.kind];
 		const confirmation = result.confirm;
 		if (!spec || !result.approval_id || !confirmation?.method || !confirmation.payload) return null;
+		const reviewedForm = chat.turnContext?.form ?? window.cur_frm ?? null;
+		const reviewedContext = chat.turnContext?.context ?? currentContext();
+		const reviewedRoute = chat.turnContext?.route ?? (frappe.get_route?.() || []).map(String).join('/');
+		function formState() {
+			const form = window.cur_frm;
+			const route = (frappe.get_route?.() || []).map(String).join('/');
+			const context = currentContext();
+			const sameTarget = form === reviewedForm && route === reviewedRoute && context && reviewedContext
+				&& ['site', 'user', 'route', 'doctype', 'docname'].every((key) => context[key] === reviewedContext[key]);
+			const sameRevision = sameTarget && context.modified === reviewedContext.modified;
+			return { form, context, sameTarget, sameRevision, dirty: Boolean(form?.is_dirty?.()) };
+		}
+		function guardForm(requireRevision = true) {
+			const state = formState();
+			if (!state.sameTarget) return 'This form changed. Return to the reviewed record to continue.';
+			if (requireRevision && !state.sameRevision) return 'This record changed after the review. Use Review again to check the latest version.';
+			if (state.dirty) return 'Save or discard your form edits before continuing.';
+			return '';
+		}
 		const card = element('section', 'huf-deskai-publish huf-deskai-action huf-deskai-inline-card');
 		card.dataset.kind = result.kind;
 		const heading = element('h3', '', KIND_HEADING[result.kind] || 'Proposed change');
@@ -1777,6 +1832,13 @@
 		let used = false;
 		apply.addEventListener('click', async () => {
 			if (pending || used) return;
+			const guard = guardForm();
+			if (guard) {
+				error.textContent = guard;
+				const state = formState();
+				if (state.sameTarget && !state.sameRevision) again.hidden = false;
+				return;
+			}
 			pending = apply.disabled = true;
 			error.textContent = '';
 			status.textContent = 'Applying…';
@@ -1797,7 +1859,6 @@
 					anchor.rel = 'noopener';
 					linkSlot.replaceChildren(anchor);
 				}
-				try { await window.cur_frm?.reload_doc?.(); } catch { /* the form reports its own state */ }
 			} catch (failure) {
 				// The reviewed details stay beside the error; the approval is single-use, so review again.
 				const stale = failure.exceptionType === 'TimestampMismatchError';
@@ -1805,9 +1866,11 @@
 				apply.hidden = true;
 				again.hidden = actions.hidden = false;
 				note.hidden = false;
-				note.textContent = 'Not applied. The review above is kept.';
+				note.textContent = result.kind === 'app_blueprint_create'
+					? 'App creation did not complete. Check which records were created before trying again.'
+					: 'Not applied. The review above is kept.';
 				error.textContent = stale
-					? 'This document changed after the review. Use Review again to check the latest revision.'
+					? 'This document changed on the server. Save or discard any edits, then refresh the form before reviewing again.'
 					: failure.serverMessage || 'The change could not be applied. Use Review again to try once more.';
 				status.textContent = '';
 			} finally {
@@ -1815,10 +1878,10 @@
 				apply.disabled = false;
 			}
 		});
-		again.addEventListener('click', async () => {
+		again.addEventListener('click', () => {
 			if (chat.busy) return;
-			try { await window.cur_frm?.reload_doc?.(); } catch { /* current context is re-read on send */ }
-			again.disabled = true;
+			const guard = guardForm(false);
+			if (guard) { error.textContent = guard; return; }
 			chatSend(prompt || 'Review the same change again against the latest version.');
 		});
 		return card;
@@ -1958,6 +2021,10 @@
 		if (chat.busy || !prompt.trim() || !settings?.default_agent) return;
 		chat.busy = true;
 		chat.view?.sync();
+		chat.turnContext = {
+			context: currentContext(), form: window.cur_frm || null,
+			route: (frappe.get_route?.() || []).map(String).join('/'),
+		};
 		chat.history.push(prompt);
 		addEntry(element('p', 'huf-deskai-voice-turn you', prompt)).prepend(element('strong', '', 'You: '));
 		const token = (chat.token += 1);

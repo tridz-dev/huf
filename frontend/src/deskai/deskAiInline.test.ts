@@ -106,6 +106,68 @@ describe('DeskAI inline conversation cards', () => {
     expect(root().textContent).toContain('changed after the review');
   });
 
+  it('refuses Apply when the reviewed form has unsaved edits', async () => {
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(proposal) }]);
+    const form = (window as any).cur_frm;
+    form.is_dirty = () => true;
+    handlers[proposal.confirm.method] = () => ({ version: 1, draft_only: true });
+    await say('change heading');
+    await vi.waitFor(() => expect(btn(/Apply text change/)).toBeTruthy());
+    btn(/Apply text change/).click();
+    expect(root().textContent).toContain('Save or discard your form edits');
+    expect(calls.some((c) => c.method === 'confirm_studio_draft')).toBe(false);
+    expect(form.reload_doc).not.toHaveBeenCalled();
+  });
+
+  it('does not refresh a newly navigated form when Apply finishes', async () => {
+    let resolve: (value: any) => void = () => {};
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(proposal) }]);
+    const reviewedForm = (window as any).cur_frm;
+    const otherReload = vi.fn();
+    handlers[proposal.confirm.method] = () => new Promise((done) => { resolve = done; });
+    await say('change heading');
+    await vi.waitFor(() => expect(btn(/Apply text change/)).toBeTruthy());
+    btn(/Apply text change/).click();
+    await vi.waitFor(() => expect(calls.some((c) => c.method === 'confirm_studio_draft')).toBe(true));
+    (window as any).frappe.get_route = () => ['Form', 'Customer', 'c1'];
+    (window as any).cur_frm = { doctype: 'Customer', doc: { name: 'c1', modified: MOD }, is_dirty: () => false, reload_doc: otherReload };
+    resolve({ version: 1, draft_only: true });
+    await vi.waitFor(() => expect(root().textContent).toContain('Draft saved'));
+    expect(reviewedForm.reload_doc).not.toHaveBeenCalled();
+    expect(otherReload).not.toHaveBeenCalled();
+  });
+
+  it('preserves edits typed while Apply is pending', async () => {
+    let resolve: (value: any) => void = () => {};
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(proposal) }]);
+    const form = (window as any).cur_frm;
+    const reload = form.reload_doc;
+    handlers[proposal.confirm.method] = () => new Promise((done) => { resolve = done; });
+    await say('change heading');
+    await vi.waitFor(() => expect(btn(/Apply text change/)).toBeTruthy());
+    btn(/Apply text change/).click();
+    await vi.waitFor(() => expect(calls.some((c) => c.method === 'confirm_studio_draft')).toBe(true));
+    form.is_dirty = () => true;
+    resolve({ version: 1, draft_only: true });
+    await vi.waitFor(() => expect(root().textContent).toContain('Draft saved'));
+    expect(reload).not.toHaveBeenCalled();
+    expect(form.is_dirty()).toBe(true);
+  });
+
+  it('does not send Review again after navigation away from the reviewed form', async () => {
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(proposal) }]);
+    handlers[proposal.confirm.method] = () => ({ ok: false, data: { exc_type: 'ValidationError', exc: 'x' } });
+    await say('change heading');
+    await vi.waitFor(() => expect(btn(/Apply text change/)).toBeTruthy());
+    btn(/Apply text change/).click();
+    await vi.waitFor(() => expect(btn(/Review again/).hidden).toBe(false));
+    (window as any).frappe.get_route = () => ['Form', 'Customer', 'c1'];
+    const before = calls.filter((c) => c.method === 'run_agent_sync_chat').length;
+    btn(/Review again/).click();
+    expect(root().textContent).toContain('Return to the reviewed record');
+    expect(calls.filter((c) => c.method === 'run_agent_sync_chat')).toHaveLength(before);
+  });
+
   it('creates and stamps the conversation before the first run, and re-stamps every later turn', async () => {
     setup(() => []);
     await say('hello');
