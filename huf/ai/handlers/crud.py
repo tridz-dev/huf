@@ -21,6 +21,7 @@ from huf.ai.tools.functions import (
 )
 from huf.ai.transaction import commit_if_background
 from huf.ai.tools.doctype_guard import _check_doctype_allowed
+from huf.ai.tools.numeric_fields import coerce_numeric_values
 
 logger = frappe.logger("huf")
 
@@ -34,7 +35,6 @@ hard_cap = 500
 
 
 _INTERNAL_CONTEXT_KEYS = frozenset({"conversation_id", "agent_run_id", "agent_name", "call_id"})
-_NUMERIC_FIELDTYPES = {"Int", "Float", "Currency", "Percent"}
 
 
 def _strip_internal_keys(values: dict) -> dict:
@@ -43,19 +43,8 @@ def _strip_internal_keys(values: dict) -> dict:
 
 
 def _numeric_field_error(doctype: str, values: dict) -> str | None:
-    """Return an error when a numeric field is given a non-numeric value (Frappe would coerce it to 0)."""
-    meta = frappe.get_meta(doctype)
-    for field, value in values.items():
-        df = meta.get_field(field)
-        if not df or df.fieldtype not in _NUMERIC_FIELDTYPES or value is None or value == "":
-            continue
-        if isinstance(value, bool):
-            return f"Field '{field}' must be a number, got {value!r}."
-        try:
-            float(str(value).replace(",", "") if isinstance(value, str) else value)
-        except (TypeError, ValueError):
-            return f"Field '{field}' must be a number, got {value!r}."
-    return None
+    """Reject (or coerce in place) non-numeric values for numeric fields; see numeric_fields."""
+    return coerce_numeric_values(doctype, values)
 
 
 def _not_found(doctype: str, document_id) -> str:
@@ -888,6 +877,11 @@ def handle_set_value(doctype: str = None, filters: dict = None, fieldname: str =
                 "success": False,
                 "error": f"You do not have write permission on {doctype} {doc_name}"
             }
+
+        _num_vals = {fieldname: value}
+        if _num_err := _numeric_field_error(doctype, _num_vals):
+            return {"success": False, "error": _num_err}
+        value = _num_vals[fieldname]
 
         doc = frappe.get_doc(doctype, doc_name)
         doc.set(fieldname, value)

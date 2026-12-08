@@ -607,6 +607,16 @@ def _ensure_table_tool_type() -> str:
 	return _TABLE_TOOL_TYPE
 
 
+_NUMERIC_HINTS = {'Int': 'Whole number only', 'Float': 'Number only', 'Currency': 'Number only', 'Percent': 'Number only'}
+
+
+def _numeric_hint(field) -> str:
+	"""Field description, prefixed with a numeric-only hint so a model never sends text for a number."""
+	hint = _NUMERIC_HINTS.get(field.fieldtype)
+	desc = field.description or ''
+	return f'{hint}. {desc}'.strip() if hint else desc
+
+
 def _table_field_params(doctype_name: str, types: str) -> list[dict]:
 	rows = []
 	for field in frappe.get_meta(doctype_name).fields:
@@ -617,7 +627,7 @@ def _table_field_params(doctype_name: str, types: str) -> list[dict]:
 			'fieldname': field.fieldname,
 			'type': _FIELD_TYPE_TO_PARAM_TYPE.get(field.fieldtype, 'string'),
 			'required': 1 if types == 'Create Document' and field.reqd else 0,
-			'description': field.description or '',
+			'description': _numeric_hint(field),
 			'options': field.options if field.fieldtype == 'Select' and field.options else '',
 		})
 	return rows
