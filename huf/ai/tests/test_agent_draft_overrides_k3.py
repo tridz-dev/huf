@@ -59,6 +59,10 @@ class TestDraftOverridesK3(IntegrationTestCase):
 		self.assertEqual([r.knowledge_source for r in doc.agent_knowledge], [self.ks.name])
 		self.assertEqual([r.mcp_server for r in doc.agent_mcp_server], [self.mcp.name])
 		self.assertEqual([r.skill for r in doc.agent_skill], [self.skill.name])
+		self.assertEqual([r.enabled for r in doc.agent_knowledge], [1])  # a row sent without "enabled" is on
+		self.assertEqual([r.enabled for r in doc.agent_mcp_server], [1])
+		_, off = self._draft({"agent_knowledge": [{"knowledge_source": self.ks.name, "enabled": 0}]})
+		self.assertEqual([r.enabled for r in off.agent_knowledge], [0])
 		saved = frappe.get_doc("Agent", self.agent.name)
 		self.assertEqual(len(saved.agent_knowledge), 0)
 		self.assertEqual(len(saved.agent_mcp_server), 0)
