@@ -20,7 +20,7 @@ def test_session_update_is_ga_shaped_24k_pcm_with_input_transcription():
 	assert session["audio"]["input"]["format"] == {"type": "audio/pcm", "rate": 24000}
 	assert session["audio"]["output"]["format"] == {"type": "audio/pcm", "rate": 24000}
 	assert session["audio"]["input"]["transcription"]["model"] == sidecar.INPUT_TRANSCRIPTION_MODEL
-	assert session["audio"]["input"]["turn_detection"] == {"type": "server_vad"}
+	assert session["audio"]["input"]["turn_detection"] == {"type": "server_vad", "interrupt_response": True}
 	# The retired beta shape must not come back.
 	assert "input_audio_format" not in session and "modalities" not in session
 
