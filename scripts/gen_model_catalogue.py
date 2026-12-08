@@ -427,6 +427,8 @@ _TV = "Text,Vision"
 EXTRA_MODELS: list[dict] = [
     _e("gpt-oss-20b", "OpenAI", "Text", 131072),
     _e("gpt-oss-120b", "OpenAI", "Text", 131072),
+    _e("gpt-realtime", "OpenAI", "Speech-to-Speech"),
+    _e("gpt-realtime-mini", "OpenAI", "Speech-to-Speech"),
     _e("eleven_flash_v2_5", "ElevenLabs", "Text-to-Speech"),
     _e("huggingface/meta-llama/Llama-3.2-3B-Instruct", "Huggingface", "Text"),
     # OpenRouter -- latest-tracking aliases

@@ -157,6 +157,8 @@ MODELS = [
     {"model_name": 'gpt-image-2.5-sunburst', "provider": 'OpenAI', "modalities": 'Image'},
     {"model_name": 'gpt-oss-120b', "provider": 'OpenAI', "modalities": 'Text', "context_window": 131072},
     {"model_name": 'gpt-oss-20b', "provider": 'OpenAI', "modalities": 'Text', "context_window": 131072},
+    {"model_name": 'gpt-realtime', "provider": 'OpenAI', "modalities": 'Speech-to-Speech'},
+    {"model_name": 'gpt-realtime-mini', "provider": 'OpenAI', "modalities": 'Speech-to-Speech'},
     {"model_name": 'gpt-transcribe', "provider": 'OpenAI', "modalities": 'Transcription'},
     {"model_name": 'text-embedding-3-large', "provider": 'OpenAI', "modalities": 'Embeddings', "context_window": 8191},
     {"model_name": 'text-embedding-3-small', "provider": 'OpenAI', "modalities": 'Embeddings', "context_window": 8191},
