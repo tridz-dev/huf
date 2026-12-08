@@ -64,6 +64,8 @@ the resolved AI Provider, not by branching inside the proxy pump.
 from __future__ import annotations
 
 import asyncio
+import base64
+import json
 import os
 
 import aiohttp
@@ -79,6 +81,21 @@ app = FastAPI(title="HUF Realtime Voice Sidecar")
 SESSION_CACHE_KEY_PREFIX = "huf:voice:realtime:session:"
 
 OPENAI_REALTIME_URL = "wss://api.openai.com/v1/realtime"
+
+# OpenAI's GA Realtime API only speaks 24 kHz PCM16 on the wire. The browser
+# leg sends raw PCM16 binary frames (see useVoiceCall.ts); this sidecar wraps
+# them into the JSON ``input_audio_buffer.append`` events the provider expects.
+REALTIME_PCM_RATE = 24000
+INPUT_TRANSCRIPTION_MODEL = "gpt-4o-mini-transcribe"
+
+# GA renamed the agent transcript events (``response.audio_transcript.*`` in
+# the retired beta). Both spellings are accepted so the persistence hook keeps
+# working if a provider/gateway still emits the old one.
+AGENT_TRANSCRIPT_DONE_EVENTS = (
+	"response.output_audio_transcript.done",
+	"response.audio_transcript.done",
+)
+USER_TRANSCRIPT_DONE_EVENT = "conversation.item.input_audio_transcription.completed"
 
 # Close codes used towards the browser leg.
 CLOSE_MISCONFIGURED = 4500  # sidecar itself is not configured (no FRAPPE_SITE)
@@ -130,11 +147,43 @@ def _resolve_provider_credentials(session: dict) -> tuple[str | None, str | None
 	return api_key, model_id
 
 
-async def _pump_browser_to_provider(browser: WebSocket, provider: aiohttp.ClientWebSocketResponse) -> None:
-	"""Forward every frame the browser sends straight through to the provider.
+def build_session_update() -> dict:
+	"""GA ``session.update`` sent once on connect.
 
-	Frames are relayed verbatim - the sidecar deliberately does not parse or
-	rewrite the realtime event protocol on this leg.
+	Pins the audio format to 24 kHz PCM16 in both directions, turns on server
+	VAD (so the browser needs no push-to-talk) and enables input transcription
+	so the user's side of the call can be shown and persisted. Instructions,
+	voice and tools are deliberately left at the provider defaults (see the
+	``capabilities()`` note in the engine).
+	"""
+	pcm = {"type": "audio/pcm", "rate": REALTIME_PCM_RATE}
+	return {
+		"type": "session.update",
+		"session": {
+			"type": "realtime",
+			"audio": {
+				"input": {
+					"format": pcm,
+					"transcription": {"model": INPUT_TRANSCRIPTION_MODEL},
+					"turn_detection": {"type": "server_vad"},
+				},
+				"output": {"format": pcm},
+			},
+		},
+	}
+
+
+def audio_append_event(pcm16: bytes) -> str:
+	"""Wrap one raw PCM16 chunk from the browser into an ``input_audio_buffer.append`` event."""
+	return json.dumps({"type": "input_audio_buffer.append", "audio": base64.b64encode(pcm16).decode("ascii")})
+
+
+async def _pump_browser_to_provider(browser: WebSocket, provider: aiohttp.ClientWebSocketResponse) -> None:
+	"""Forward every frame the browser sends to the provider.
+
+	Text frames (JSON realtime events) are relayed verbatim. Binary frames are
+	raw PCM16 microphone audio and are wrapped into ``input_audio_buffer.append``
+	events: the provider rejects raw binary frames.
 	"""
 	while True:
 		message = await browser.receive()
@@ -143,7 +192,7 @@ async def _pump_browser_to_provider(browser: WebSocket, provider: aiohttp.Client
 		if message.get("text") is not None:
 			await provider.send_str(message["text"])
 		elif message.get("bytes") is not None:
-			await provider.send_bytes(message["bytes"])
+			await provider.send_str(audio_append_event(message["bytes"]))
 
 
 async def _pump_provider_to_browser(
@@ -256,10 +305,9 @@ async def _proxy_openai_realtime(
 	``aiohttp`` is used for the upstream leg because it is already a declared
 	huf dependency; no extra websocket client library is introduced.
 	"""
-	headers = {
-		"Authorization": f"Bearer {api_key}",
-		"OpenAI-Beta": "realtime=v1",
-	}
+	# No ``OpenAI-Beta: realtime=v1`` header: the beta protocol is retired and
+	# OpenAI closes such sessions with ``beta_api_shape_disabled``.
+	headers = {"Authorization": f"Bearer {api_key}"}
 
 	try:
 		async with aiohttp.ClientSession() as http:
@@ -268,6 +316,7 @@ async def _proxy_openai_realtime(
 				headers=headers,
 				heartbeat=30,
 			) as provider:
+				await provider.send_str(json.dumps(build_session_update()))
 				pumps = [
 					asyncio.create_task(_pump_browser_to_provider(websocket, provider)),
 					asyncio.create_task(
@@ -308,18 +357,19 @@ async def _safe_close(websocket: WebSocket, code: int, reason: str) -> None:
 
 
 def _try_persist_agent_turn(raw_frame: str, cm, conversation, agent_name: str) -> None:
-	"""Best-effort: persist an agent-spoken turn if this frame is a completed transcript event.
+	"""Best-effort: persist a completed spoken turn (agent or transcribed user).
 
 	Never raises - a parse failure or persistence error here must never affect
 	the live audio relay, which has already happened by the time this runs
 	(see the call site in _pump_provider_to_browser).
 	"""
-	import json as _json
-
 	try:
-		event = _json.loads(raw_frame)
-		if event.get("type") == "response.audio_transcript.done":
+		event = json.loads(raw_frame)
+		kind = event.get("type")
+		if kind in AGENT_TRANSCRIPT_DONE_EVENTS:
 			record_voice_turn(cm, conversation, agent_name, role="agent", content=event.get("transcript", ""))
+		elif kind == USER_TRANSCRIPT_DONE_EVENT:
+			record_voice_turn(cm, conversation, agent_name, role="user", content=event.get("transcript", ""))
 	except Exception:
 		pass
 
