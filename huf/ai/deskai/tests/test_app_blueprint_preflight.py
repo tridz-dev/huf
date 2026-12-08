@@ -191,7 +191,7 @@ def test_check_defaults_use_native_frappe_values(persistence_boundary, default, 
 		]
 	)
 	blueprint = validation.validate_blueprint(spec)
-	apply._doc_type(blueprint["doctypes"][0], blueprint["role"])
+	apply._doc_type(blueprint["doctypes"][0], blueprint["role"], blueprint["title"])
 	doc = persistence_boundary.call_args.args[0]
 	assert doc["fields"][0]["default"] == expected
 
@@ -201,6 +201,7 @@ def test_native_report_uses_the_timespan_selector(persistence_boundary):
 	apply._report(
 		{"name": "Due This Week", "doctype": "Loan", "columns": ["due_date"], "filters": filters},
 		"Staff",
+		"Library",
 	)
 	settings = json.loads(persistence_boundary.call_args.args[0]["json"])
 	assert settings["filters"] == [
