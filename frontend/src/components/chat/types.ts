@@ -20,6 +20,12 @@ export type MessageType = {
   error?: string;
   sttModel?: string;
   status?: string;
+  /** Every file attached to this user message (thumbnails for images). */
+  attachments?: {
+    name: string;
+    label: string;
+    previewUrl?: string;
+  }[];
   attachment?: {
     name: string;
     label: string;
