@@ -39,6 +39,8 @@ describe('parseRealtimeFrame', () => {
     expect(parseRealtimeFrame('{"type":"error","error":{"message":"boom"}}')).toEqual({
       kind: 'error',
       message: 'boom',
+      code: undefined,
+      fatal: false,
     });
     expect(parseRealtimeFrame('not json')).toEqual({ kind: 'other' });
     expect(parseRealtimeFrame('{"type":"session.created"}')).toEqual({ kind: 'other' });
