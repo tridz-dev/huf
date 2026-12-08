@@ -115,3 +115,36 @@ class TestAgentDraftTestBench(IntegrationTestCase):
 		frappe.db.set_value("Agent Conversation", conv.name, "creation", old, update_modified=False)
 		agent_form_api.purge_draft_test_records()
 		self.assertFalse(frappe.db.exists("Agent Conversation", conv.name))
+
+
+class TestProviderDraftSampling(IntegrationTestCase):
+	def test_load_agent_doc_applies_draft_overrides(self):
+		from huf.ai.providers import litellm as prov
+
+		agent = make_agent()
+		doc = prov._load_agent_doc(
+			{"agent_name": agent.name, "draft_overrides": {"temperature": 1.3, "top_p": 0.9}}
+		)
+		self.assertEqual(doc.temperature, 1.3)
+		self.assertEqual(doc.top_p, 0.9)
+		self.assertNotEqual(frappe.get_doc("Agent", agent.name).temperature, 1.3)
+
+	def test_anthropic_thinking_forces_temperature_one_and_drops_top_p(self):
+		from huf.ai.providers import litellm as prov
+
+		kw = {"temperature": 0.2, "top_p": 0.9, "thinking": {"type": "enabled", "budget_tokens": 1024}}
+		prov._apply_anthropic_thinking_sampling(kw)
+		self.assertEqual(kw["temperature"], 1)
+		self.assertNotIn("top_p", kw)
+		kw2 = {"temperature": 0.2, "top_p": 0.9}
+		prov._apply_anthropic_thinking_sampling(kw2)
+		self.assertEqual(kw2, {"temperature": 0.2, "top_p": 0.9})
+
+	def test_safe_trim_messages_handles_list_content(self):
+		from huf.ai.providers import litellm as prov
+
+		msgs = [
+			{"role": "system", "content": [{"type": "text", "text": "sys"}]},
+			{"role": "user", "content": "hi"},
+		]
+		self.assertEqual(len(prov._safe_trim_messages(msgs, "gemini/gemini-flash-latest")), 2)

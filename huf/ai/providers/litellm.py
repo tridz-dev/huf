@@ -1273,6 +1273,47 @@ def _accumulate_tool_exchange_tokens(usage_totals: dict, pricing_model: str, new
         usage_totals["tool_exchange_tokens"] += count
 
 
+def _load_agent_doc(context):
+    """Load the Agent doc, applying any editor-draft overrides carried in context."""
+    from huf.ai.agent.agent_form_api import apply_draft_overrides
+
+    doc = frappe.get_doc("Agent", context.get("agent_name"))
+    overrides = context.get("draft_overrides")
+    return apply_draft_overrides(doc, overrides) if overrides else doc
+
+
+def _apply_anthropic_thinking_sampling(completion_kwargs):
+    """Anthropic rejects temperature != 1 and top_p when thinking is enabled."""
+    thinking = completion_kwargs.get("thinking")
+    if not isinstance(thinking, dict) or thinking.get("type") not in ("enabled", "adaptive"):
+        return
+    if "temperature" in completion_kwargs:
+        completion_kwargs["temperature"] = 1
+    completion_kwargs.pop("top_p", None)
+
+
+def _safe_trim_messages(messages, model):
+    """trim_messages that tolerates list-type content (litellm concatenates str only)."""
+    has_list = any(isinstance(m, dict) and isinstance(m.get("content"), list) for m in messages)
+    if not has_list:
+        return trim_messages(messages=messages, model=model)
+    flat = []
+    for m in messages:
+        c = m.get("content") if isinstance(m, dict) else None
+        if isinstance(c, list) and m.get("role") in ("system", "user"):
+            text = "\n".join(
+                p.get("text", "") for p in c if isinstance(p, dict) and p.get("type") == "text"
+            )
+            if len(text) == 0 or any(isinstance(p, dict) and p.get("type") != "text" for p in c):
+                flat.append(m)
+                continue
+            m = {**m, "content": text}
+        flat.append(m)
+    if any(isinstance(m, dict) and isinstance(m.get("content"), list) for m in flat):
+        return messages  # non-text parts present; skip trimming rather than raise
+    return trim_messages(messages=flat, model=model)
+
+
 async def run(agent, enhanced_prompt, provider, model, context=None):
     """
     Unified LiteLLM provider implementation.
@@ -1336,7 +1377,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
         agent_doc = None
         if context and context.get("agent_name"):
             try:
-                agent_doc = frappe.get_doc("Agent", context.get("agent_name"))
+                agent_doc = _load_agent_doc(context)
             except frappe.DoesNotExistError:
                 # Will fall back to agent.model_settings if DocType load fails
                 pass
@@ -1614,7 +1655,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
             # on the char-based tool-result limiting (max_context_chars) instead.
             if not is_local_llm:
                 try:
-                    messages = trim_messages(messages=messages, model=normalized_model)
+                    messages = _safe_trim_messages(messages, normalized_model)
                 except Exception as e:
                     logger.warning(
                         f"Failed to trim messages: {e!s}; continuing with untrimmed messages\n{frappe.get_traceback()}"
@@ -1684,6 +1725,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                 context["reasoning_resolution"] = r_res
 
             completion_kwargs.update(build_reasoning_kwargs(r_res))
+            _apply_anthropic_thinking_sampling(completion_kwargs)
 
             capability_cache_key = _site_scoped_key(f"litellm_tool_json_conflict:{provider_name}")
             
@@ -2237,7 +2279,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
         agent_doc = None
         if context and context.get("agent_name"):
             try:
-                agent_doc = frappe.get_doc("Agent", context.get("agent_name"))
+                agent_doc = _load_agent_doc(context)
             except frappe.DoesNotExistError:
                 # Will fall back to agent.model_settings if DocType load fails
                 pass
@@ -2462,7 +2504,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
         # on the char-based tool-result limiting (max_context_chars) instead.
         if not is_local_llm:
             try:
-                messages = trim_messages(messages=messages, model=normalized_model)
+                messages = _safe_trim_messages(messages, normalized_model)
             except Exception as e:
                 logger.warning(
                     f"Failed to trim messages: {e!s}; continuing with untrimmed messages\n{frappe.get_traceback()}"
@@ -2528,6 +2570,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
             context["reasoning_resolution"] = r_res
 
         completion_kwargs.update(build_reasoning_kwargs(r_res))
+        _apply_anthropic_thinking_sampling(completion_kwargs)
 
         if tools and local_overrides.get("supports_tools") is False:
             # Model does not support tool calling — strip tools and continue
