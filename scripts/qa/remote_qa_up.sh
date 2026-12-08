@@ -21,6 +21,10 @@ mkdir -p "$OUT"
 [ -d "$BDIR/sites/$SITE" ] || "$FB" new-site "$BENCH" "$SITE"
 # 2. link this checkout as apps/huf (editable install, assets symlink, frontend build), then install it
 "$FB" link-app "$BENCH" "$REPO"
+# the Huf SPA (huf/public/frontend, served at /huf) is a separate yarn build; link-app only runs `bench build`
+if [ ! -d "$REPO/huf/public/frontend/assets" ]; then
+  (cd "$REPO/frontend" && yarn install --frozen-lockfile && yarn build)
+fi
 cd "$BDIR"
 apps=$(bench --site "$SITE" list-apps) || true
 case " $(echo $apps | tr "\n" " ") " in *" huf "*|*"huf "*) ;; *) bench --site "$SITE" install-app huf;; esac
