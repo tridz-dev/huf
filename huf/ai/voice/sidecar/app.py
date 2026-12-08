@@ -206,7 +206,7 @@ def load_agent_realtime_config(agent_name: str | None) -> dict:
 
 		for tool in create_agent_tools(agent):
 			if getattr(tool, "name", None) and getattr(tool, "on_invoke_tool", None):
-				if getattr(tool, "tool_type", None) == "Client Side Tool":
+				if frappe.db.get_value("Agent Tool Function", {"tool_name": tool.name}, "types") == "Client Side Tool":
 					continue
 				config["tool_map"][tool.name] = tool
 				config["tools"].append(
