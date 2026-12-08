@@ -315,7 +315,7 @@ export function DecisionResultPanel({
                   <div className="space-y-2 px-3.5 py-2.5">
                     {result.decision_call && (
                       <a
-                        href={`/executions/decisions/${result.decision_call}`}
+                        href={`/huf/executions/decisions/${result.decision_call}`}
                         className="inline-flex items-center gap-1 font-mono text-xs text-steel hover:text-ink"
                       >
                         Decision Call {result.decision_call}

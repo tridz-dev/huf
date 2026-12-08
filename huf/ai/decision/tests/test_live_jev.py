@@ -35,18 +35,20 @@ class TestLiveJev(FrappeTestCase):
 		# Capture initial state for tearDown
 		self.provider_name = "OpenCodeZen"
 		self.decision_model_name = "Jev 1.13"
+		self.decision_model_key = "jev-1-13"
 		self.deployment_key = "jev-1-13-opencode-zen"
 		self.policy_name = "Support Urgency"
 		self.api_key = os.environ.get("OPENCODE_API_KEY")
 
 		# Get seeded records
 		self.provider = frappe.get_doc("AI Provider", self.provider_name)
-		self.decision_model = frappe.get_doc("Decision Model", self.decision_model_name)
+		self.decision_model = frappe.get_doc("Decision Model", self.decision_model_key)
 		self.deployment = frappe.get_doc("Decision Deployment", self.deployment_key)
 		self.policy = frappe.get_doc("Decision Policy", self.policy_name)
 
 		# Save initial state
-		self._initial_provider_api_key = self.provider.api_key or ""
+		# api_key is a Password field: .api_key holds the masked placeholder, not the secret.
+		self._initial_provider_api_key = self.provider.get_password("api_key", raise_exception=False) or ""
 		self._initial_deployment_enabled = self.deployment.enabled
 		self._initial_policy_enabled = self.policy.enabled
 		self._initial_current_version = self.policy.current_version
@@ -56,9 +58,9 @@ class TestLiveJev(FrappeTestCase):
 		frappe.db.set_single_value("Agent Settings", "decision_runtime_enabled", 1)
 
 		# 1. Save OPENCODE_API_KEY onto the AI Provider
-		# Use Frappe's set_password to securely store the API key
-		self.provider.set_password("api_key", self.api_key)
-		self.provider.db_update()
+		# api_key is a Password field: assigning and saving encrypts it (Document has no set_password)
+		self.provider.api_key = self.api_key
+		self.provider.save(ignore_permissions=True)
 
 		# 2. Enable the deployment
 		frappe.db.set_value("Decision Deployment", self.deployment_key, "enabled", 1)
@@ -76,7 +78,7 @@ class TestLiveJev(FrappeTestCase):
 			# Delete Decision Calls created during the test
 			for call_name in frappe.get_all(
 				"Decision Call",
-				filters={"decision_model": self.decision_model_name},
+				filters={"decision_model": self.decision_model_key},
 				pluck="name",
 			):
 				frappe.delete_doc("Decision Call", call_name, ignore_permissions=True, ignore_missing=True, force=True)
@@ -120,8 +122,8 @@ class TestLiveJev(FrappeTestCase):
 			# Restore provider API key
 			if self.provider_name:
 				provider = frappe.get_doc("AI Provider", self.provider_name)
-				provider.set_password("api_key", self._initial_provider_api_key)
-				provider.db_update()
+				provider.api_key = self._initial_provider_api_key
+				provider.save(ignore_permissions=True)
 
 			# Restore kill switch
 			frappe.db.set_single_value("Agent Settings", "decision_runtime_enabled", self._prev_kill_switch)
@@ -152,14 +154,21 @@ class TestLiveJev(FrappeTestCase):
 		self.assertEqual(self.provider.name, self.provider_name)
 		self.assertEqual(self.decision_model.model_name, self.decision_model_name)
 		self.assertEqual(self.deployment.deployment_key, self.deployment_key)
-		self.assertTrue(self.deployment.enabled, "Deployment should be enabled by setUp")
+		self.assertTrue(
+			frappe.db.get_value("Decision Deployment", self.deployment_key, "enabled"),
+			"Deployment should be enabled by setUp",
+		)
 		self.assertEqual(self.policy.name, self.policy_name)
-		self.assertTrue(self.policy.enabled, "Policy should be enabled by setUp")
+		self.assertTrue(
+			frappe.db.get_value("Decision Policy", self.policy_name, "enabled"),
+			"Policy should be enabled by setUp",
+		)
 		self.assertIsNotNone(self.published_version, "Policy should have been published by setUp")
 
 		# Run the policy with some minimal state
 		result = service.run_policy(
 			self.policy.name,
+			decision_model=self.decision_model_key,
 			state={
 				"request": "Customer reports urgent service outage affecting critical workflow"
 			},
@@ -176,11 +185,12 @@ class TestLiveJev(FrappeTestCase):
 		)
 		self.assertIsNotNone(result.decision_call, "A Decision Call should be persisted")
 		self.assertIsNotNone(result.response, "A response should be returned")
-		self.assertIsNotNone(result.response.resolved_deployment, "Deployment should be resolved")
+		self.assertIsNotNone(result.response.resolved_model, "Model should be resolved")
+		self.assertEqual(result.response.backend_adapter, "jev_system_one")
 
 		# Verify the Decision Call was persisted correctly
 		call_doc = frappe.get_doc("Decision Call", result.decision_call)
-		self.assertEqual(call_doc.decision_model, self.decision_model_name)
+		self.assertEqual(call_doc.decision_model, self.decision_model_key)
 		self.assertEqual(call_doc.policy, self.policy_name)
 		self.assertEqual(call_doc.policy_version, self.published_version)
 		self.assertEqual(call_doc.mode, "Enforce")

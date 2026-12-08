@@ -37,6 +37,16 @@ transport accepts the JSON that `backends/jev.py` builds and returns the same
 shape. A transport that talks another wire format translates inside itself.
 Backends never see a foreign format.
 
+## Live wire check (OpenCode Zen, jev-1.13-free)
+
+Checked against the real service on 2026-12-09. A choice answer comes back as
+`{"type": "choice", "choice": ..., "confidence": 1, "probabilities": {...}}` and a judge
+answer as `{"type": "noul", "noul": 0.95}` (no confidence or probabilities). `usage` carries
+`input_tokens`, `output_tokens` and `cost` (0 on the free tier), plus a provider-specific
+`opencode` block that Huf ignores. Because choice answers carry probabilities and confidence,
+the Jev family and deployment must declare both capabilities; the runtime rejects an answer
+that carries a field its deployment does not declare. Box questions were not exercised.
+
 ## Built-in transports
 
 | Id | Module | Notes |

@@ -62,3 +62,4 @@ huf.patches.v1.retire_decision_provider_retry
 huf.patches.v1.decision_wire_protocol_data
 huf.patches.v1.ensure_comment_node_id_column
 huf.patches.v1.normalize_decision_policy_versions
+huf.patches.v1.jev_probability_confidence_capabilities
