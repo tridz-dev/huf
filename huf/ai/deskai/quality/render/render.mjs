@@ -1,12 +1,33 @@
 // Usage: node render.mjs <base-url> <route> <out-dir> <storage-state.json>
 // Renders the route at 1440 and 390 wide and prints JSON: {shots: [{width, path}], console: [], http_errors: []}.
-import { chromium } from 'playwright';
 import path from 'node:path';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+// Resolve playwright from the app's frontend install when it is not a sibling package.
+async function loadChromium() {
+  try {
+    return (await import('playwright')).chromium;
+  } catch {
+    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../../frontend/package.json');
+    return createRequire(root)('playwright').chromium;
+  }
+}
+const chromium = await loadChromium();
+
+// HUF_RENDER_CHROME wins; else Playwright's own browser; else a system Chrome when one is installed.
+function chromePath() {
+  if (process.env.HUF_RENDER_CHROME) return process.env.HUF_RENDER_CHROME;
+  try {
+    if (fs.existsSync(chromium.executablePath())) return undefined;
+  } catch {}
+  return ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((p) => fs.existsSync(p));
+}
 
 const [baseUrl, route, outDir, storageState] = process.argv.slice(2);
 fs.mkdirSync(outDir, { recursive: true });
-const browser = await chromium.launch({ executablePath: process.env.HUF_RENDER_CHROME || undefined });
+const browser = await chromium.launch({ executablePath: chromePath() });
 const result = { shots: [], console: [], http_errors: [], overflow: [] };
 try {
   for (const [width, height] of [[1440, 900], [390, 844]]) {
