@@ -81,3 +81,12 @@ class TestRecoveryText(unittest.TestCase):
 		text = " ".join(payload["safe_recovery_actions"]).lower()
 		self.assertNotIn("read-only", text)
 		self.assertIn("do not blindly retry", text)
+
+
+class TestSchemaAcceptsOptOut(unittest.TestCase):
+	def test_fail_on_tool_error_is_a_valid_tool_call_config_key(self):
+		from huf.ai.graph.validator import validate_procedure_graph
+
+		g = _graph({"fail_on_tool_error": False})
+		messages = [str(e) for e in validate_procedure_graph(g).errors]
+		self.assertFalse([m for m in messages if "fail_on_tool_error" in m], messages)

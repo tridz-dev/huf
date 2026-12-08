@@ -330,7 +330,9 @@ def _safe_recovery_actions(failed_node_type: str | None, failed_tool_is_write: b
 		]
 	if failed_node_type == "tool.call":
 		return [
-			"Safe to retry: the failed node was a read-only tool call with no side effects.",
+			"Safe to retry only if the error looks transient: the failed node was a read-only tool "
+			"call with no side effects, but a missing record, a permission error or bad arguments "
+			"will fail the same way again.",
 			"Re-run the same lookup via an atomic tool call, or proceed using completed_steps.",
 		]
 	if failed_node_type == "validate":
