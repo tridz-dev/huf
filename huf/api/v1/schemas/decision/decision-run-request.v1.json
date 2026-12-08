@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://huf.dev/schemas/decision/decision-run-request.v1.json",
+  "title": "DecisionRunRequest",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "policy": {
+      "type": "string"
+    },
+    "policy_version": {
+      "type": [
+        "integer",
+        "string"
+      ]
+    },
+    "state": {},
+    "candidates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "questions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "instructions"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "select",
+              "judge",
+              "score"
+            ]
+          },
+          "instructions": {
+            "type": "string",
+            "minLength": 1
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "description": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "allow_none": {
+            "type": "boolean"
+          },
+          "positive_criteria": {
+            "type": "string"
+          },
+          "negative_criteria": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "Ad-hoc questions. Needs decisions:admin and a deployment; mutually exclusive with policy."
+    },
+    "deployment": {
+      "type": "string",
+      "description": "Pin one Decision Deployment. Needs decisions:admin."
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Echoed in the response; metadata.origin_ref (string, max 140) is stored on the call."
+    }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "policy"
+      ]
+    },
+    {
+      "required": [
+        "questions",
+        "deployment"
+      ]
+    }
+  ]
+}
