@@ -125,6 +125,12 @@ def build_knowledge_context(
 			auto_filter, auto_fallback = _auto_filter_settings(agent_name, source_name)
 			spec = _infer_source_filters(agent_name, user_query, source_name) if auto_filter else None
 
+			# The row's min_score / search_mode apply to injected context exactly as they do to the search tool.
+			row_search = {}
+			if source_config.get("min_score"):
+				row_search["min_score"] = float(source_config["min_score"])
+			if source_config.get("search_mode"):
+				row_search["mode"] = source_config["search_mode"]
 			results = knowledge_search(
 				query=user_query,
 				knowledge_source=source_name,
@@ -132,6 +138,7 @@ def build_knowledge_context(
 				ignore_permissions=False,
 				agent=agent_name,
 				skipped_out=not_searched,
+				**row_search,
 				**({"filters": spec} if spec else {}),
 			)
 			fallback_used = False

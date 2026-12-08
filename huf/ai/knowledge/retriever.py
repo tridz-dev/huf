@@ -471,6 +471,8 @@ def get_mandatory_knowledge(agent_name: str) -> list[dict[str, Any]]:
 				"priority": ak.priority or 0,
 				"max_chunks": ak.max_chunks or 5,
 				"token_budget": ak.token_budget or 2000,
+				"min_score": ak.get("min_score") or None,
+				"search_mode": ak.get("search_mode") or None,
 			})
 	
 	# Sort by priority (higher first)
