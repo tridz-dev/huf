@@ -202,6 +202,18 @@ def _validate_draft_overrides(overrides: dict):
 
 
 DRAFT_CHANNEL = "draft_test"
+RESERVED_RUN_KINDS = ("draft_test", "eval")
+
+
+def reject_reserved_run_markers(run_kind=None, channel_id=None):
+    """Refuse caller-supplied markers that mean "throwaway" or "evaluation".
+
+    A run with run_kind draft_test/eval is left out of run stats and analytics, skips memory
+    extraction, and (draft_test) is deleted by the purge job. Those labels are set only by the
+    Try-it endpoint and the eval runner, never by the public run/chat APIs.
+    """
+    if run_kind in RESERVED_RUN_KINDS or channel_id == DRAFT_CHANNEL:
+        frappe.throw(_("run_kind and channel_id values 'draft_test' and 'eval' are reserved."), frappe.ValidationError)
 
 
 def _discard_draft_records(run_name=None, conversation_name=None):

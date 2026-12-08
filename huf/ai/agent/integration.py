@@ -1441,6 +1441,8 @@ def run_agent_sync(
 
     if not agent_name:
         frappe.throw(_("Agent Name is required"))
+    from huf.ai.agent.agent_form_api import reject_reserved_run_markers
+    reject_reserved_run_markers(run_kind, channel_id)
     if not channel_id:
         channel_id = "api"
 

@@ -245,6 +245,14 @@ class DraftTestSecurity(unittest.TestCase):
         _load(f)._check_draft_rate_limit()
         f.cache.get.assert_not_called()
 
+    def test_reserved_run_markers_rejected(self):
+        m = _load(_fake_frappe())
+        for kwargs in ({"run_kind": "draft_test"}, {"run_kind": "eval"}, {"channel_id": "draft_test"}):
+            with self.assertRaises(_ValErr):
+                m.reject_reserved_run_markers(**kwargs)
+        m.reject_reserved_run_markers(run_kind="agent", channel_id="api")
+        m.reject_reserved_run_markers()
+
     def test_rate_limit_sets_ttl_on_first_hit(self):
         f = _fake_frappe()
         f.cache.incrby.return_value = 1
