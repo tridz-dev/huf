@@ -132,9 +132,7 @@ class RunBudget:
         if deadline_secs is None:
             deadline_secs = cint(frappe.db.get_single_value("Agent Settings",
                                             "deadline_seconds")) or 900
-        settings_max_turns_ceiling = cint(frappe.db.get_single_value("Agent Settings",
-                                            "max_turns_ceiling")) or 20
-        max_turns = min(cint(agent_doc.max_turns) or 10, settings_max_turns_ceiling)
+        max_turns = effective_max_turns(agent_doc.max_turns)
         # spend_cap_usd == 0 means unlimited (see ST-09.4); do not coalesce
         # a falsy site-wide value into a non-zero default — that inverts
         # "unlimited" into a hard cap (reviewer item 12).
@@ -190,7 +188,7 @@ class RunBudget:
 
         budget = RunBudget(
             deadline_at=deadline_at,
-            max_turns_ceiling=10,  # fallback; read actual ceiling from settings if needed
+            max_turns_ceiling=max_turns_ceiling(),
             depth=run_doc.get("budget_depth") or 0,
             ancestry=ancestry,
             spend_cap_usd=spend_cap
@@ -221,7 +219,7 @@ def get_current_budget() -> RunBudget:
         # Return a default budget (depth 0, unlimited deadline/spend)
         budget = RunBudget(
             deadline_at=datetime.now() + timedelta(seconds=900),
-            max_turns_ceiling=20,
+            max_turns_ceiling=DEFAULT_MAX_TURNS,
             depth=0,
             ancestry=[],
             spend_cap_usd=0
@@ -351,12 +349,23 @@ def estimate_run_cost(agent_doc, model: str = None, provider: str = None) -> flo
 
 
 MAX_ROUNDS_MESSAGE = "Agent stopped after max rounds of tool calls."
+MAX_TURNS_ERROR = (
+    "The agent reached its maximum number of tool-call turns before finishing. "
+    "Increase the agent's max turns (capped by Agent Settings) or simplify the request."
+)
 
 
-def effective_max_turns(agent_max_turns, default: int = 20) -> int:
-    """min(agent.max_turns, Agent Settings.max_turns_ceiling)."""
-    ceiling = cint(frappe.db.get_single_value("Agent Settings", "max_turns_ceiling")) or 20
-    return max(1, min(cint(agent_max_turns) or default, ceiling))
+DEFAULT_MAX_TURNS = 20  # agent.max_turns unset/0, and the ceiling when Agent Settings has none
+
+
+def max_turns_ceiling() -> int:
+    """Site-wide Agent Settings.max_turns_ceiling (DEFAULT_MAX_TURNS when unset)."""
+    return cint(frappe.db.get_single_value("Agent Settings", "max_turns_ceiling")) or DEFAULT_MAX_TURNS
+
+
+def effective_max_turns(agent_max_turns, default: int = DEFAULT_MAX_TURNS) -> int:
+    """min(agent.max_turns, Agent Settings.max_turns_ceiling); the one place the default lives."""
+    return max(1, min(cint(agent_max_turns) or default, max_turns_ceiling()))
 
 
 def tool_result_error(result):

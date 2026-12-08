@@ -15,6 +15,8 @@ import { Plus } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import type { AgentPromptOption } from './PromptTemplateSection';
 import { FormSettingsSection } from './FormSettingsSection';
+import { maxTurnsHint } from './maxTurnsHint';
+import { useMaxTurnsCeiling } from './maxTurnsCeiling';
 import {
 	MODEL_MODALITY_IMAGE,
 	IMAGE_MODEL_LABEL,
@@ -84,6 +86,7 @@ export function AdvancedTab({
 	const summaryPromptMode = form.watch('summary_prompt_mode');
 	const enableConversationData = form.watch('enable_conversation_data');
 	const enableMemory = form.watch('enable_memory');
+	const maxTurnsCeiling = useMaxTurnsCeiling();
 	const navigate = useNavigate();
 	const location = useLocation();
 	const selectedSummaryPrompt = summaryPromptOptions.find(
@@ -186,13 +189,14 @@ export function AdvancedTab({
 								<FormControl>
 									<Input
 										type="number"
-										placeholder="10"
+										placeholder="20"
+										max={maxTurnsCeiling}
 										{...field}
 										value={field.value?.toString() || ''}
 										onChange={(e) => field.onChange(parseOptionalNumber(e.target.value, (v) => parseInt(v, 10)))}
 									/>
 								</FormControl>
-								<FormDescription>Consecutive actions in a single run.</FormDescription>
+								<FormDescription>{maxTurnsHint(field.value, maxTurnsCeiling)}</FormDescription>
 								<FormMessage />
 							</FormItem>
 						)}

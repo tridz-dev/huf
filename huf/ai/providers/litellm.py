@@ -40,7 +40,7 @@ from huf.ai.providers.unavailable import (  # noqa: F401
     _raise_provider_unavailable,
     _sanitize_provider_error_message,
 )
-from huf.ai.run_budget import RunBudgetExceeded, get_current_budget
+from huf.ai.run_budget import DEFAULT_MAX_TURNS, MAX_ROUNDS_MESSAGE, MAX_TURNS_ERROR, RunBudgetExceeded, get_current_budget
 from huf.huf.doctype.ai_model.ai_model import reject_decision_only_model
 from huf.ai.providers.round_span import record_round_span as _record_round_span
 from huf.ai.providers.tool_context_cap import cap_for_tool
@@ -1555,7 +1555,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
         total_cost = 0.0
         all_new_items = []
 
-        MAX_ROUNDS = getattr(agent, "max_turns", 10) or 10
+        MAX_ROUNDS = getattr(agent, "max_turns", None) or DEFAULT_MAX_TURNS
 
         # Tool-call loop guard for non-streaming path (same rationale as run_stream).
         last_tool_signature = None
@@ -2092,7 +2092,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
             )
 
         return SimpleResult(
-            "Agent stopped after max rounds of tool calls.",
+            MAX_ROUNDS_MESSAGE,
             _finalize_usage_totals(total_usage),
             all_new_items,
             cost=total_cost,
@@ -2592,7 +2592,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
         # Stream response
         full_response = ""
         had_tool_calls = False
-        MAX_ROUNDS = getattr(agent, "max_turns", 10) or 10
+        MAX_ROUNDS = getattr(agent, "max_turns", None) or DEFAULT_MAX_TURNS
 
         # Tool-call loop guard: some local models (e.g. gemma4 via Ollama)
         # call the same tool repeatedly with new IDs and never produce a final
@@ -2621,8 +2621,10 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
             "round_prompt_tokens": [],
         }
         stream_total_cost = 0.0
+        last_round_used_tools = False
 
         for round_num in range(MAX_ROUNDS):
+            last_round_used_tools = False
             _round_t0, round_cost = time.time(), None
             # Check deadline at the top of each round (ST-09.3)
             try:
@@ -3023,6 +3025,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                             # Reset for next round
                             streaming_content = ""
                             current_tool_calls = {}
+                            last_round_used_tools = True
                             break
 
                         if finish_reason == "stop":
@@ -3100,6 +3103,12 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
         # Max rounds reached (or the loop broke via is_stop). Finalize the
         # accumulated per-round totals — never the last round's usage alone.
         _finalize_usage_totals(stream_total_usage)
+
+        if last_round_used_tools:
+            # The loop ran out of turns without a final answer: same text and
+            # kind the non-streaming path reports, never "empty response".
+            yield {"type": "error", "error": MAX_TURNS_ERROR, "error_kind": "max_turns", "public": True}
+            return
 
         # Never report an empty response as a successful completion.
         if not full_response.strip() and not run_delivery.current_run_delivered():

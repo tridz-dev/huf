@@ -2417,10 +2417,10 @@ def _execute_agent_run(
                     )
 
         final_output = getattr(result, "final_output", str(result))
-        from huf.ai.run_budget import MAX_ROUNDS_MESSAGE
+        from huf.ai.run_budget import MAX_ROUNDS_MESSAGE, MAX_TURNS_ERROR
 
         if final_output == MAX_ROUNDS_MESSAGE:
-            error_msg = _("The agent reached its maximum number of tool-call turns before finishing. Increase the agent's max turns (capped by Agent Settings) or simplify the request.")
+            error_msg = _(MAX_TURNS_ERROR)
             _guarded_finish_started_run(run_doc.name, "Failed", error_message=error_msg)
             _emit_run_lifecycle_event(run_doc, conversation, "failed", {"error": error_msg})
             return {
