@@ -80,6 +80,7 @@ class TestRedisBackend(unittest.TestCase):
 		self.mock_redis_module = MagicMock()
 		self.mock_redis_client = MagicMock()
 		self.mock_redis_module.Redis.return_value = self.mock_redis_client
+		self.mock_redis_client.ft.return_value.search.return_value = MagicMock(total=10**6)
 		self.mock_index = MagicMock()
 		self.mock_index_cls = MagicMock(return_value=self.mock_index)
 
