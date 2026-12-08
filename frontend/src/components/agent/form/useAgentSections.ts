@@ -292,7 +292,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
       console.error('Error saving agent:', error);
       const message = getFrappeErrorMessage(error) || (error as Error)?.message || "Couldn't save";
       setSaveError(message);
-      if (current_section === 'setup' && /exists|already|duplicate/i.test(message) && String(form.getValues('agent_name') ?? '').trim() !== target0) {
+      if (current_section === 'general' && /exists|already|duplicate/i.test(message) && String(form.getValues('agent_name') ?? '').trim() !== target0) {
         const plain = message.replace(/<[^>]*>/g, '');
         form.setError('agent_name', { type: 'server', message: plain });
         setErrors([{ fieldId: 'agent_name', message: plain }]);

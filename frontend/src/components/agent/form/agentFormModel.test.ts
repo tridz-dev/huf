@@ -4,7 +4,7 @@ import { mapAgentDocToFormValues } from './agentFormModel';
 import { agentFormSchema } from '../types';
 
 describe('agentFormSchema limits and plan rows', () => {
-  const base = { agent_name: 'a', instructions: 'x' };
+  const base = { agent_name: 'a', instructions: 'x', temperature: 0.7, top_p: 1, disabled: false, allow_chat: true, persist_conversation: true, persist_user_history: true, enable_multi_run: false };
   it.each([['history_limit', -3], ['history_limit', 0], ['history_limit', 999999], ['max_turns', 0], ['max_turns', 101]])('rejects %s=%s', (field, value) => {
     expect(agentFormSchema.safeParse({ ...base, [field]: value }).success).toBe(false);
   });
