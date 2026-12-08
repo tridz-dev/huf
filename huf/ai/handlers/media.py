@@ -830,6 +830,12 @@ async def handle_generate_audio(
                 speech_params["speed"] = speed
             if response_format != "mp3":
                 speech_params["response_format"] = response_format
+            # A custom API Base URL / extra headers on the provider (OpenAI-compatible gateways).
+            from huf.ai.providers.litellm import _apply_provider_headers, _resolve_api_base
+            _tts_base = _resolve_api_base(tts_provider_doc)
+            if _tts_base:
+                speech_params["api_base"] = _tts_base
+            _apply_provider_headers(speech_params, tts_provider_doc)
 
             # LiteLLM speech returns HttpxBinaryResponseContent
             response = await asyncio.to_thread(litellm.speech, **speech_params)

@@ -1026,7 +1026,10 @@ def _normalize_model_name(model: str, provider: str, brand: str = None) -> str:
     This allows users to keep existing model names while supporting LiteLLM format.
     """
     provider_lower = provider.lower()
-    if provider_lower == "openrouter":
+    # An OpenRouter provider routes via the "openrouter/" prefix whatever the record is
+    # named: model ids look like "mistralai/mistral-small", which LiteLLM would otherwise
+    # read as a provider prefix.
+    if provider_lower == "openrouter" or (brand or "").lower() == "openrouter":
         if model.startswith("openrouter/"):
             return model
         elif "/" in model:
@@ -1226,6 +1229,30 @@ def _resolve_api_base(provider_doc) -> str | None:
     if port and not url.endswith(f":{port}"):
         return f"{url}:{port}"
     return url
+
+
+def _resolve_extra_headers(provider_doc) -> dict:
+    """HTTP headers an AI Provider adds to every request (e.g. a gateway's routing/session header).
+
+    Stored as a JSON object in ``extra_headers``. Anything that is not a JSON object of
+    string-able values is ignored (the doctype validates on save, so this is defensive).
+    """
+    raw = (provider_doc.get("extra_headers") if provider_doc else None) or ""
+    if not str(raw).strip():
+        return {}
+    try:
+        data = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): str(v) for k, v in data.items() if str(k).strip() and v is not None}
+
+
+def _apply_provider_headers(completion_kwargs: dict, provider_doc) -> None:
+    headers = _resolve_extra_headers(provider_doc)
+    if headers:
+        completion_kwargs["extra_headers"] = {**(completion_kwargs.get("extra_headers") or {}), **headers}
 
 
 def _finalize_usage_totals(usage_totals: dict) -> dict:
@@ -1649,6 +1676,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
 
             if api_base:
                 completion_kwargs["api_base"] = api_base
+                _apply_provider_headers(completion_kwargs, provider_doc)
 
             # Trim messages to fit context window, then sanitize tool-call pairs.
             # Local model tokenizers are unknown to LiteLLM — skip trimming and rely
@@ -2139,6 +2167,7 @@ async def get_simple_completion(model: str, messages: list, provider: str) -> st
         api_base = _resolve_api_base(provider_doc)
         if api_base:
             completion_kwargs["api_base"] = api_base
+            _apply_provider_headers(completion_kwargs, provider_doc)
         
         _drop_sampling_params_if_rejected(completion_kwargs, normalized_model)
         _setup_api_key(provider_name, api_key, completion_kwargs)
@@ -2194,6 +2223,7 @@ async def get_simple_completion_with_usage(
         api_base = _resolve_api_base(provider_doc)
         if api_base:
             completion_kwargs["api_base"] = api_base
+            _apply_provider_headers(completion_kwargs, provider_doc)
 
         _drop_sampling_params_if_rejected(completion_kwargs, normalized_model)
         _setup_api_key(provider_name, api_key, completion_kwargs)
@@ -2498,6 +2528,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
 
         if api_base:
             completion_kwargs["api_base"] = api_base
+            _apply_provider_headers(completion_kwargs, provider_doc)
 
         # Trim messages to fit context window, then sanitize tool-call pairs.
         # Local model tokenizers are unknown to LiteLLM — skip trimming and rely
