@@ -1441,6 +1441,7 @@ def run_agent_sync(
 
     if not agent_name:
         frappe.throw(_("Agent Name is required"))
+    files = _normalize_files(files)
     if not channel_id:
         channel_id = "api"
 
@@ -1796,6 +1797,24 @@ def run_agent_sync(
         except Exception as exc:
             # Defensive finally cleanup: must not suppress the original exception.
             frappe.logger("huf").warning(f"Drain enqueue failed: {exc!s}")
+
+
+def _normalize_files(files):
+    """Accept ``files`` as a list or a JSON string (form-encoded API callers send a string).
+
+    Anything that is not a list of dicts afterwards is dropped so image embedding never
+    iterates characters of a string.
+    """
+    if isinstance(files, str):
+        try:
+            files = json.loads(files) if files.strip() else None
+        except ValueError:
+            return None
+    if isinstance(files, dict):
+        files = [files]
+    if not isinstance(files, list):
+        return None
+    return [f for f in files if isinstance(f, dict)] or None
 
 
 def _is_truthy(value):
