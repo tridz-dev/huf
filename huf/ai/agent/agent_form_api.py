@@ -21,7 +21,19 @@ _CHAT_MODALITIES = {"", "text", "vision"}
 
 
 
-DRAFT_OVERRIDE_FIELDS = ("instructions", "provider", "model", "temperature", "top_p", "agent_tool")
+DRAFT_OVERRIDE_FIELDS = (
+    "instructions", "provider", "model", "temperature", "top_p", "agent_tool",
+    "agent_knowledge", "agent_mcp_server", "agent_skill",
+)
+
+# Child tables a draft can replace: fieldname -> (link field, child doctype, linked doctype, allowed row keys).
+DRAFT_TABLES = {
+    "agent_knowledge": ("knowledge_source", "Knowledge Source", (
+        "enabled", "mode", "priority", "max_chunks", "token_budget", "min_score", "search_mode",
+        "description", "rerank_enabled", "expand_parents", "auto_filter", "auto_filter_fallback")),
+    "agent_mcp_server": ("mcp_server", "MCP Server", ("enabled",)),
+    "agent_skill": ("skill", "Skill", ("mode", "auto_load", "priority", "description")),
+}
 
 
 def apply_draft_overrides(agent_doc, draft_overrides):
@@ -48,6 +60,18 @@ def apply_draft_overrides(agent_doc, draft_overrides):
                         "modified", "modified_by", "owner", "docstatus", "doctype"}
                 data = {k: v for k, v in row.as_dict().items() if k not in skip}
             agent_doc.append("agent_tool", data)
+    for fieldname, (link, _dt, keys) in DRAFT_TABLES.items():
+        rows = draft_overrides.get(fieldname)
+        if rows is None:
+            continue
+        existing = {r.get(link): r for r in (agent_doc.get(fieldname) or [])}
+        skip = {"name", "parent", "parenttype", "parentfield", "idx", "creation",
+                "modified", "modified_by", "owner", "docstatus", "doctype"}
+        agent_doc.set(fieldname, [])
+        for row in rows:
+            # Columns the editor does not send (min_score, rerank, ...) keep their saved values.
+            kept = {k: v for k, v in existing[row[link]].as_dict().items() if k not in skip} if row[link] in existing else {}
+            agent_doc.append(fieldname, {**kept, link: row[link], **{k: row[k] for k in keys if k in row}})
     return agent_doc
 
 
@@ -163,6 +187,33 @@ def _clean_overrides(draft_overrides) -> dict:
             if not frappe.db.exists("Agent Tool Function", name):
                 frappe.throw(_("Tool '{0}' was not found.").format(name), frappe.ValidationError)
         cleaned["agent_tool"] = list(tools)
+    for fieldname, (link, _dt, keys) in DRAFT_TABLES.items():
+        if fieldname in cleaned:
+            cleaned[fieldname] = _clean_table_rows(fieldname, cleaned[fieldname], link, keys)
+    return cleaned
+
+
+def _clean_table_rows(fieldname, rows, link, keys):
+    """Rows as a list of objects naming a linked record; only whitelisted columns survive."""
+    if isinstance(rows, str):
+        try:
+            rows = json.loads(rows)
+        except ValueError:
+            frappe.throw(_("{0} must be a list of rows.").format(fieldname), frappe.ValidationError)
+    if rows is None:
+        rows = []
+    if not isinstance(rows, (list, tuple)):
+        frappe.throw(_("{0} must be a list of rows.").format(fieldname), frappe.ValidationError)
+    cleaned, seen = [], set()
+    for row in rows:
+        if isinstance(row, str):
+            row = {link: row}
+        if not isinstance(row, dict) or not isinstance(row.get(link), str) or not row.get(link):
+            frappe.throw(_("Each {0} row needs a {1}.").format(fieldname, link), frappe.ValidationError)
+        if row[link] in seen:
+            frappe.throw(_("{0}: {1} is listed twice.").format(fieldname, row[link]), frappe.ValidationError)
+        seen.add(row[link])
+        cleaned.append({link: row[link], **{k: row[k] for k in keys if k in row}})
     return cleaned
 
 
@@ -184,6 +235,11 @@ def _validate_draft_overrides(overrides: dict):
     for name in overrides.get("agent_tool") or []:
         if not frappe.has_permission("Agent Tool Function", "read", name):
             frappe.throw(_("Tool '{0}' was not found.").format(name), frappe.ValidationError)
+    for fieldname, (link, doctype, _keys) in DRAFT_TABLES.items():
+        for row in overrides.get(fieldname) or []:
+            name = row[link]
+            if not frappe.db.exists(doctype, name) or not frappe.has_permission(doctype, "read", name):
+                frappe.throw(_("{0} '{1}' was not found.").format(doctype, name), frappe.ValidationError)
     model, provider = overrides.get("model"), overrides.get("provider")
     if model:
         row = frappe.db.get_value("AI Model", model, ["provider", "model_name", "modalities"], as_dict=True)

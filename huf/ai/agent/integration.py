@@ -1932,7 +1932,19 @@ def _notify_sub_agent_failure(agent_name, error_msg, parent_conversation_id, inv
     )
 
 
-def _execute_agent_run(
+def _execute_agent_run(*args, draft_overrides=None, **kwargs):
+    """Run with the draft Agent doc active (if any) so loaders that look an agent up by name see it."""
+    if not draft_overrides:
+        return _execute_agent_run_impl(*args, draft_overrides=draft_overrides, **kwargs)
+    from huf.ai.agent.draft_context import draft_agent_context
+
+    name = kwargs.get("agent_name") or (args[0] if args else None)
+    draft_doc = apply_draft_overrides(frappe.get_doc("Agent", name), draft_overrides)
+    with draft_agent_context(draft_doc):
+        return _execute_agent_run_impl(*args, draft_overrides=draft_overrides, **kwargs)
+
+
+def _execute_agent_run_impl(
     agent_name,
     run_id,
     conversation_id,

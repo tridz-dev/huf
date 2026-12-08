@@ -461,7 +461,8 @@ def get_mandatory_knowledge(agent_name: str) -> list[dict[str, Any]]:
 	
 	Returns list of knowledge source configurations with mode='Mandatory'.
 	"""
-	agent = frappe.get_doc("Agent", agent_name)
+	from huf.ai.agent.draft_context import agent_doc_for
+	agent = agent_doc_for(agent_name)
 	
 	mandatory_sources = []
 	for ak in agent.get("agent_knowledge", []):
@@ -485,7 +486,8 @@ def get_optional_knowledge(agent_name: str) -> list[dict[str, Any]]:
 	
 	Returns list of knowledge source configurations with mode='Optional'.
 	"""
-	agent = frappe.get_doc("Agent", agent_name)
+	from huf.ai.agent.draft_context import agent_doc_for
+	agent = agent_doc_for(agent_name)
 	
 	optional_sources = []
 	for ak in agent.get("agent_knowledge", []):
