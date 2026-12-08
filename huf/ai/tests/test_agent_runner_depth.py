@@ -26,3 +26,14 @@ class TestRunAgentToolDepth(unittest.TestCase):
 		self.assertEqual(out["status"], "Queued")
 		self.assertEqual(enqueue.call_args.kwargs["parent_run_id"], "RUN-A")
 		budget.check_depth.assert_called_once()
+
+
+class TestAwakenCarriesTheRun(unittest.TestCase):
+	def test_failure_awaken_of_the_invoking_agent_is_queued_as_a_child_of_the_run(self):
+		from huf.ai.agent import integration
+
+		enqueue = MagicMock()
+		with patch.object(integration, "enqueue_job", enqueue), patch.object(integration.frappe, "publish_realtime"):
+			integration._notify_sub_agent_failure("B", "boom", "CONV-A", "A", "api", "ext", parent_run="RUN-B")
+		self.assertEqual(enqueue.call_args.kwargs["parent_run_id"], "RUN-B")
+		self.assertEqual(enqueue.call_args.kwargs["agent_name"], "A")

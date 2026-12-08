@@ -1897,7 +1897,7 @@ def _update_agent_run_stats(agent_name):
         )
 
 
-def _notify_sub_agent_failure(agent_name, error_msg, parent_conversation_id, invoked_by_agent, channel_id=None, external_id=None):
+def _notify_sub_agent_failure(agent_name, error_msg, parent_conversation_id, invoked_by_agent, channel_id=None, external_id=None, parent_run=None):
     """Sub-Agent Failure Lifecycle Hook: silent auto-awaken trigger + realtime notice."""
     # 1. Silent Auto-Awaken Trigger
     try:
@@ -1912,6 +1912,8 @@ def _notify_sub_agent_failure(agent_name, error_msg, parent_conversation_id, inv
             agent_name=invoked_by_agent,
             prompt=silent_trigger,
             parent_conversation_id=None,
+            # The awaken is downstream of this run: it carries the run so Max Depth bounds a loop.
+            parent_run_id=parent_run,
             conversation_id=parent_conversation_id,
             channel_id=channel_id,
             external_id=external_id,
@@ -2686,6 +2688,8 @@ def _execute_agent_run(
                     agent_name=invoked_by_agent,
                     prompt=silent_trigger,
                     parent_conversation_id=None,
+                    # The awaken is downstream of this run: it carries the run so Max Depth bounds a loop.
+                    parent_run_id=run_doc.name,
                     conversation_id=parent_conversation_id,
                     channel_id=channel_id,
                     external_id=external_id,
@@ -2774,7 +2778,7 @@ def _execute_agent_run(
 
         # Handle Sub-Agent Failure Lifecycle Hook
         if parent_conversation_id and invoked_by_agent:
-            _notify_sub_agent_failure(agent_name, error_msg, parent_conversation_id, invoked_by_agent, channel_id, external_id)
+            _notify_sub_agent_failure(agent_name, error_msg, parent_conversation_id, invoked_by_agent, channel_id, external_id, parent_run=run_doc.name)
 
         return {
             "success": False,
@@ -2854,6 +2858,8 @@ def _execute_agent_run(
                     agent_name=invoked_by_agent,
                     prompt=silent_trigger,
                     parent_conversation_id=None,
+                    # The awaken is downstream of this run: it carries the run so Max Depth bounds a loop.
+                    parent_run_id=run_doc.name,
                     conversation_id=parent_conversation_id,
                     channel_id=channel_id,
                     external_id=external_id,
@@ -4455,6 +4461,8 @@ async def _run_agent_stream_impl(
                                 agent_name=invoked_by_agent,
                                 prompt=silent_trigger,
                                 parent_conversation_id=None,
+                                # The awaken is downstream of this run: it carries the run so Max Depth bounds a loop.
+                                parent_run_id=run_doc.name,
                                 conversation_id=parent_conversation_id,
                                 channel_id=channel_id,
                                 external_id=external_id
@@ -4594,6 +4602,8 @@ async def _run_agent_stream_impl(
                                 agent_name=invoked_by_agent,
                                 prompt=silent_trigger,
                                 parent_conversation_id=None,
+                                # The awaken is downstream of this run: it carries the run so Max Depth bounds a loop.
+                                parent_run_id=run_doc.name,
                                 conversation_id=parent_conversation_id,
                                 channel_id=channel_id,
                                 external_id=external_id
@@ -4704,6 +4714,8 @@ async def _run_agent_stream_impl(
                         agent_name=invoked_by_agent,
                         prompt=silent_trigger,
                         parent_conversation_id=None,
+                        # The awaken is downstream of this run: it carries the run so Max Depth bounds a loop.
+                        parent_run_id=run_doc.name,
                         conversation_id=parent_conversation_id,
                         channel_id=channel_id,
                         external_id=external_id
