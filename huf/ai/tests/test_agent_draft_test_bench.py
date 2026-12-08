@@ -139,6 +139,42 @@ class TestAgentDraftTestBench(IntegrationTestCase):
 
 
 
+class TestDraftToolTrace(IntegrationTestCase):
+	def tearDown(self):
+		frappe.flags.huf_tool_trace = None
+
+	def test_trace_records_raw_args_only_when_enabled(self):
+		from huf.ai.sdk_tools import _trace_tool_call
+
+		_trace_tool_call("T", '{"qty": "abc"}', '{"success": false}')
+		self.assertIsNone(frappe.flags.get("huf_tool_trace"))
+		frappe.flags.huf_tool_trace = []
+		_trace_tool_call("T", '{"qty": "abc"}', '{"success": false}')
+		self.assertEqual(frappe.flags.huf_tool_trace[0]["tool_args"], '{"qty": "abc"}')
+		self.assertEqual(frappe.flags.huf_tool_trace[0]["tool"], "T")
+
+	def test_failed_run_still_returns_tool_calls(self):
+		frappe.set_user("Administrator")
+		frappe.cache.delete_value(frappe.cache.make_key("huf_draft_test_rl:Administrator"))
+		agent = make_agent()
+
+		async def boom(*a, **k):
+			from huf.ai.sdk_tools import _trace_tool_call
+
+			_trace_tool_call("Items_Create", '{"qty": 0}', '{"success": true}')
+			raise RuntimeError("Password not found for AI Provider X api_key")
+
+		try:
+			with patch("huf.ai.run.RunProvider.run", new=boom):
+				out = agent_form_api.run_agent_draft_test(agent.name, "hi")
+			self.assertFalse(out["success"])
+			self.assertEqual(out["tool_calls"][0]["tool_args"], '{"qty": 0}')
+		finally:
+			frappe.db.delete("Agent Run", {"agent": agent.name})
+			frappe.db.delete("Agent", {"name": agent.name})
+			frappe.db.commit()
+
+
 class TestProviderDraftSampling(IntegrationTestCase):
 	def test_load_agent_doc_applies_draft_overrides(self):
 		from huf.ai.providers import litellm as prov

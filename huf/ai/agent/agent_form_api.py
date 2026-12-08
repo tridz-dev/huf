@@ -334,6 +334,21 @@ def purge_draft_test_records():
         _safe_discard_draft_records(None, name)
 
 
+def _draft_tool_calls(run_name) -> list:
+	"""Tool calls of a draft run with the raw args the model sent and the result (rows are discarded after)."""
+	if not run_name:
+		return []
+	try:
+		return frappe.get_all(
+			"Agent Tool Call",
+			filters={"agent_run": run_name},
+			fields=["tool", "tool_args", "tool_result", "status", "error_message"],
+			order_by="creation asc",
+		)
+	except Exception:
+		return []
+
+
 @frappe.whitelist(methods=["POST"])
 def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None) -> dict:
     """Run a saved agent once with unsaved draft values applied in memory (never saved).
@@ -365,6 +380,7 @@ def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None) -> 
         draft_doc, model=overrides.get("model"), provider=overrides.get("provider")
     )
 
+    frappe.flags.huf_tool_trace = []
     channel = "draft_test"
     conv_manager = ConversationManager(agent_name=agent_name, channel=channel, external_id=None)
     conversation = conv_manager.create_new_conversation(title=f"Draft test of {agent_name}")
@@ -403,24 +419,23 @@ def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None) -> 
             ["status", "response", "error_message", "input_tokens", "output_tokens", "total_tokens"],
             as_dict=True,
         ) or {}
-        calls = frappe.get_all(
-            "Agent Tool Call",
-            filters={"agent_run": run_doc.name},
-            fields=["tool", "tool_args", "tool_result", "status", "error_message"],
-            order_by="creation asc",
-        )
+        calls = _draft_tool_calls(run_doc.name) or list(frappe.flags.get("huf_tool_trace") or [])
     except Exception as exc:
         message, code = friendly_run_error(str(exc))
         if code:
             return {
                 "success": False, "response": None, "error": message, "error_code": code,
-                "agent_run_id": None, "conversation_id": None, "tool_calls": [],
+                "agent_run_id": None, "conversation_id": None,
+                # keep what the model really sent even when the run then failed (loop, timeout)
+                "tool_calls": _draft_tool_calls(run_doc.name if run_doc else None)
+                or list(frappe.flags.get("huf_tool_trace") or []),
                 "latency_ms": int((time.monotonic() - started) * 1000),
                 "tokens": {"input": None, "output": None, "total": None},
             }
         raise
     finally:
         _safe_discard_draft_records(run_doc.name if run_doc else None, conversation.name)
+        frappe.flags.huf_tool_trace = None
     error, error_code = friendly_run_error(run.get("error_message"))
     response_text = run.get("response") or result.get("response")
     if not error and result.get("multi_run_skipped"):
