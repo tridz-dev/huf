@@ -60,7 +60,7 @@ sending content into an active session"). This is wired end-to-end but unimpleme
   `huf.ai.voice.persistence.get_or_create_voice_conversation` (channel `"realtime_voice"`). The sidecar
   sends a GA `session.update` on connect (24 kHz PCM16 both ways, server VAD, input transcription) and
   wraps the browser's raw PCM16 binary frames into `input_audio_buffer.append` events. It parses the
-  provider frames in `_try_persist_agent_turn`, persisting `response.output_audio_transcript.done`
+  provider frames in `_persist_completed_turn`, persisting `response.output_audio_transcript.done`
   (agent) and `conversation.item.input_audio_transcription.completed` (user); anything else, or a JSON
   parse failure, is silently swallowed by design so persistence never breaks the live audio relay.
   Persistence resolution itself is best-effort: if `get_or_create_voice_conversation` raises, the call

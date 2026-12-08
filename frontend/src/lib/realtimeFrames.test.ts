@@ -43,4 +43,12 @@ describe('parseRealtimeFrame', () => {
     expect(parseRealtimeFrame('not json')).toEqual({ kind: 'other' });
     expect(parseRealtimeFrame('{"type":"session.created"}')).toEqual({ kind: 'other' });
   });
+
+  it('marks only known-fatal provider errors as fatal', () => {
+    const soft = parseRealtimeFrame('{"type":"error","error":{"code":"response_cancel_not_active","message":"x"}}');
+    expect(soft).toMatchObject({ kind: 'error', fatal: false, code: 'response_cancel_not_active' });
+    const hard = parseRealtimeFrame('{"type":"error","error":{"code":"invalid_api_key","message":"bad"}}');
+    expect(hard).toMatchObject({ kind: 'error', fatal: true });
+    expect(parseRealtimeFrame('{"type":"error"}')).toMatchObject({ kind: 'error', fatal: false });
+  });
 });

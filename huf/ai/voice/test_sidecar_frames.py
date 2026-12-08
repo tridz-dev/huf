@@ -43,7 +43,7 @@ def test_binary_mic_audio_is_wrapped_into_append_event():
 def test_completed_transcripts_are_persisted_with_their_role(event_type, transcript, role):
 	frame = json.dumps({"type": event_type, "transcript": transcript})
 	with patch.object(sidecar, "record_voice_turn") as record, patch.object(sidecar, "frappe") as fake_frappe:
-		sidecar._try_persist_agent_turn(frame, "cm", "conv", "agent-1")
+		sidecar._persist_completed_turn(frame, "cm", "conv", "agent-1")
 	record.assert_called_once_with("cm", "conv", "agent-1", role=role, content=transcript)
 	# The sidecar has no request lifecycle: the turn must be committed explicitly.
 	fake_frappe.db.commit.assert_called_once_with()
@@ -51,8 +51,8 @@ def test_completed_transcripts_are_persisted_with_their_role(event_type, transcr
 
 def test_other_events_and_garbage_are_ignored():
 	with patch.object(sidecar, "record_voice_turn") as record, patch.object(sidecar, "frappe") as fake_frappe:
-		sidecar._try_persist_agent_turn('{"type":"response.output_audio.delta","delta":"AA=="}', "cm", "c", "a")
-		sidecar._try_persist_agent_turn("not json", "cm", "c", "a")
+		sidecar._persist_completed_turn('{"type":"response.output_audio.delta","delta":"AA=="}', "cm", "c", "a")
+		sidecar._persist_completed_turn("not json", "cm", "c", "a")
 	record.assert_not_called()
 	fake_frappe.db.commit.assert_not_called()
 
@@ -83,3 +83,114 @@ def test_browser_pump_wraps_binary_and_relays_text():
 	asyncio.run(sidecar._pump_browser_to_provider(Browser(), Provider()))
 	assert json.loads(sent[0])["type"] == "input_audio_buffer.append"
 	assert sent[1] == '{"type":"response.create"}'
+
+
+def test_blank_transcript_is_not_persisted():
+	frame = json.dumps({"type": "conversation.item.input_audio_transcription.completed", "transcript": "  "})
+	with patch.object(sidecar, "record_voice_turn") as record, patch.object(sidecar, "frappe") as fake_frappe:
+		sidecar._persist_completed_turn(frame, "cm", "c", "a")
+	record.assert_not_called()
+	fake_frappe.db.commit.assert_not_called()
+
+
+def test_failed_write_is_rolled_back_not_committed():
+	frame = json.dumps({"type": "response.output_audio_transcript.done", "transcript": "hi"})
+	with patch.object(sidecar, "record_voice_turn", side_effect=RuntimeError("boom")), patch.object(
+		sidecar, "frappe"
+	) as fake_frappe:
+		sidecar._persist_completed_turn(frame, "cm", "c", "a")
+	fake_frappe.db.rollback.assert_called_once_with()
+	fake_frappe.db.commit.assert_not_called()
+
+
+def test_persistence_runs_off_the_event_loop_thread():
+	import asyncio
+	import threading
+
+	frame = json.dumps({"type": "response.output_audio_transcript.done", "transcript": "hi"})
+	threads = []
+
+	def record(*a, **k):
+		threads.append(threading.current_thread())
+
+	class Provider:
+		def __init__(self):
+			self.frames = [type("F", (), {"type": sidecar.aiohttp.WSMsgType.TEXT, "data": frame})()]
+
+		def __aiter__(self):
+			return self
+
+		async def __anext__(self):
+			if not self.frames:
+				raise StopAsyncIteration
+			return self.frames.pop(0)
+
+	class Browser:
+		async def send_text(self, data):
+			pass
+
+	async def run():
+		with patch.object(sidecar, "record_voice_turn", record), patch.object(sidecar, "frappe"):
+			await sidecar._pump_provider_to_browser(Browser(), Provider(), agent_name="a", cm="cm", conversation="c")
+		return threading.current_thread()
+
+	loop_thread = asyncio.run(run())
+	assert threads and threads[0] is not loop_thread
+
+
+def test_safe_close_tolerates_browser_disconnect():
+	import asyncio
+
+	class WS:
+		async def close(self, code, reason):
+			raise sidecar.WebSocketDisconnect()
+
+	asyncio.run(sidecar._safe_close(WS(), 1000, "bye"))
+
+
+def test_proxy_sends_session_update_first_and_no_beta_header():
+	import asyncio
+
+	captured = {}
+
+	class Provider:
+		def __init__(self):
+			self.sent = []
+
+		async def send_str(self, data):
+			self.sent.append(data)
+
+		async def close(self):
+			pass
+
+		async def __aenter__(self):
+			captured["provider"] = self
+			return self
+
+		async def __aexit__(self, *a):
+			return False
+
+	class Http:
+		async def __aenter__(self):
+			return self
+
+		async def __aexit__(self, *a):
+			return False
+
+		def ws_connect(self, url, headers=None, heartbeat=None):
+			captured["headers"] = headers
+			return Provider()
+
+	class Browser:
+		async def close(self, code=1000, reason=""):
+			pass
+
+	async def stop_pumps(*a, **k):
+		return None
+
+	with patch.object(sidecar.aiohttp, "ClientSession", lambda: Http()), patch.object(
+		sidecar, "_pump_browser_to_provider", stop_pumps
+	), patch.object(sidecar, "_pump_provider_to_browser", stop_pumps):
+		asyncio.run(sidecar._proxy_openai_realtime(Browser(), api_key="k", model_id="m"))
+	assert "OpenAI-Beta" not in captured["headers"]
+	assert json.loads(captured["provider"].sent[0])["type"] == "session.update"

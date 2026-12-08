@@ -215,8 +215,9 @@ async def _pump_provider_to_browser(
 	async for frame in provider:
 		if frame.type == aiohttp.WSMsgType.TEXT:
 			await browser.send_text(frame.data)
-			if cm and conversation and agent_name:
-				_try_persist_agent_turn(frame.data, cm, conversation, agent_name)
+			if cm and conversation and agent_name and _is_persistable_frame(frame.data):
+				# Off the event loop: the DB write + commit must not hold up the audio relay.
+				await asyncio.to_thread(_persist_completed_turn, frame.data, cm, conversation, agent_name)
 		elif frame.type == aiohttp.WSMsgType.BINARY:
 			await browser.send_bytes(frame.data)
 		elif frame.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSING, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
@@ -244,7 +245,8 @@ async def realtime_bridge(websocket: WebSocket, session_id: str) -> None:
 	# the code-execution broker thread in huf/ai/tools/code_execution.py.
 	# These frappe.* calls are synchronous and block the event loop briefly;
 	# they only run once per connection, at connect time, before any audio
-	# flows - the steady-state proxy below touches frappe not at all.
+	# flows. In steady state the proxy only touches frappe to persist completed
+	# transcripts, which runs in a worker thread (asyncio.to_thread).
 	#
 	# frappe.init() and frappe.connect() are INSIDE the try: if connect()
 	# raises (DB unreachable, bad site), frappe.init() has already set up
@@ -358,30 +360,37 @@ async def _safe_close(websocket: WebSocket, code: int, reason: str) -> None:
 		pass
 
 
-def _try_persist_agent_turn(raw_frame: str, cm, conversation, agent_name: str) -> None:
+def _is_persistable_frame(raw_frame: str) -> bool:
+	"""Cheap pre-check so only completed-transcript frames pay for a thread hop."""
+	return "transcript" in raw_frame and ("transcript.done" in raw_frame or "transcription.completed" in raw_frame)
+
+
+def _persist_completed_turn(raw_frame: str, cm, conversation, agent_name: str) -> None:
 	"""Best-effort: persist a completed spoken turn (agent or transcribed user).
 
-	Never raises - a parse failure or persistence error here must never affect
-	the live audio relay, which has already happened by the time this runs
-	(see the call site in _pump_provider_to_browser).
+	Runs in a worker thread (blocking DB I/O). Never raises - a parse failure or
+	persistence error here must never affect the live audio relay. Blank
+	transcripts are skipped; a failed write is rolled back so a partial insert
+	is not committed with the next turn.
 	"""
 	try:
 		event = json.loads(raw_frame)
 		kind = event.get("type")
 		if kind in AGENT_TRANSCRIPT_DONE_EVENTS:
-			record_voice_turn(cm, conversation, agent_name, role="agent", content=event.get("transcript", ""))
+			role = "agent"
 		elif kind == USER_TRANSCRIPT_DONE_EVENT:
-			record_voice_turn(cm, conversation, agent_name, role="user", content=event.get("transcript", ""))
+			role = "user"
 		else:
 			return
+		text = (event.get("transcript") or "").strip()
+		if not text:
+			return
+		record_voice_turn(cm, conversation, agent_name, role=role, content=text)
 		# This process has no request lifecycle, so nothing commits for us:
 		# without this the turns are rolled back by frappe.destroy() at hang-up.
 		frappe.db.commit()
 	except Exception:
-		pass
-
-
-if __name__ == "__main__":
-	import uvicorn
-
-	uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("REALTIME_SIDECAR_PORT", 8091)))
+		try:
+			frappe.db.rollback()
+		except Exception:
+			pass
