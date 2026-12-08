@@ -1,8 +1,9 @@
 #!/bin/bash
 # One command: a QA Huf site on the remote test server with real LLM keys and the QA agents.
 #
-#   scripts/qa/rts_qa_site.sh SLUG [--providers Google,Anthropic,OpenAI] [--branch BRANCH] [--run RUN] [--reset]
+#   scripts/qa/rts_qa_site.sh SLUG [--providers Google,Anthropic,OpenAI] [--branch BRANCH] [--run RUN] [--bench NAME] [--reset]
 #
+# --bench    reuse/choose the bench name (default r-SLUG)
 # SLUG        short id; bench is r-SLUG, site r-SLUG.localhost, rts run YYYYMMDD-qa-SLUG (override with --run)
 # --branch    branch of THIS repo to test (default: the checked-out branch; commit first, rts syncs commits)
 # --providers first one owns qa-prompt/qa-tables/qa-tools/qa-knowledge, others get -anthropic/-openai copies
@@ -11,12 +12,12 @@
 # Tear down: rts reap  or  rts destroy RUN --yes
 set -euo pipefail
 SLUG=${1:?usage: rts_qa_site.sh SLUG [--providers ...] [--branch B] [--run RUN] [--reset]}; shift
-PROVIDERS=Google; BRANCH=$(git rev-parse --abbrev-ref HEAD); RUN=$(date +%Y%m%d)-qa-$SLUG; RESET=0
+PROVIDERS=Google; BRANCH=$(git rev-parse --abbrev-ref HEAD); RUN=$(date +%Y%m%d)-qa-$SLUG; RESET=0; BENCH=
 while [ $# -gt 0 ]; do case "$1" in
-  --providers) PROVIDERS=$2; shift 2;; --branch) BRANCH=$2; shift 2;; --run) RUN=$2; shift 2;; --reset) RESET=1; shift;;
+  --providers) PROVIDERS=$2; shift 2;; --branch) BRANCH=$2; shift 2;; --run) RUN=$2; shift 2;; --reset) RESET=1; shift;; --bench) BENCH=$2; shift 2;;
   *) echo "unknown arg $1" >&2; exit 2;; esac; done
 REPO=$(git rev-parse --show-toplevel)
-BENCH=r-$SLUG
+BENCH=${BENCH:-r-$SLUG}
 WT=/home/ubuntu/rts/wt/$RUN/$(echo "$BRANCH" | tr / -)
 ENVF=$HOME/.config/secrets/huf-ai.env
 rts() { command rts "$@" 2> >(grep -v -E 'distutils|_distutils_hack|frozen|<string>|Remainder|Traceback|^\s*$' >&2); }
