@@ -30,7 +30,7 @@ def records(
 
 
 def main() -> None:
-    os.chdir(BENCH)
+    os.chdir(f"{BENCH}/sites")
     frappe.init(site=SITE)
     frappe.connect()
     conversations = records(
