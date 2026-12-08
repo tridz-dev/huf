@@ -29,9 +29,11 @@ from huf.api.v1.endpoints.decision_errors import (  # noqa: F401  (re-exported)
 	IdempotencyConflictError,
 	InvalidRequestError,
 	NotImplementedApiError,
+	PROVIDER_FAILURES,
 	PayloadTooLargeError,
 	PolicyNotFoundError,
 	ScopeMissingError,
+	run_failure,
 )
 from huf.api.v1.decision_request import (  # noqa: F401  (re-exported)
 	MAX_BODY_BYTES,
@@ -52,9 +54,6 @@ from huf.api.v1.responses import (
 IDEMPOTENCY_TTL_SECONDS = 24 * 60 * 60
 DEFAULT_RATE_LIMIT_PER_MIN = 60
 MAX_IDEMPOTENCY_KEY_LENGTH = 200
-PROVIDER_FAILURES = frozenset(
-	{"unavailable", "authentication_failed", "timeout", "invalid_response", "rate_limited", "throughput_budget_exhausted"}
-)
 ADMIN_CALL_FIELDS = ("answer_json", "state_snapshot", "question_snapshot", "state_hash")
 
 
@@ -186,11 +185,9 @@ def _execute_run(context: RequestContext, parsed: dict, admin: bool, key: str | 
 		raise
 	if result["status"] == "disabled":
 		raise DecisionRuntimeDisabledError()
-	if result["status"] in PROVIDER_FAILURES and not result.get("fallback_action"):
-		raise DeploymentUnavailableError(f"The decision failed with status '{result['status']}'.")
-	if result["status"] == "failed" and not result.get("fallback_action"):
-		code = ((result.get("response") or {}).get("error_code")) or "unknown"
-		raise DecisionFailedError(f"The decision failed ({code}). Decision call: {result.get('decision_call')}.")
+	failure = run_failure(result)
+	if failure:
+		raise failure
 	run_api.stamp_call(
 		result.get("decision_call"),
 		idempotency_key=key,

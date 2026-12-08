@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -54,7 +55,7 @@ class FakeOpener:
 			raise item
 		status, body = item
 		if status >= 400:
-			raise HTTPError(request.full_url, status, "err", {}, None)
+			raise HTTPError(request.full_url, status, "err", {}, io.BytesIO(json.dumps(body).encode("utf-8")))
 		return Response(status, body)
 
 	@property

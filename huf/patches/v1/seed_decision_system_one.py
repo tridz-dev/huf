@@ -336,7 +336,9 @@ SAMPLE_POLICIES = [
 
 def _seed_sample_policies() -> list:
 	from huf.ai.decision.policy import validate_policy_data
+	from huf.ai.decision.seeds.default_model import SEEDED_POLICY_NAMES, seeded_default_model
 
+	default_model = seeded_default_model()
 	created = []
 	for policy in SAMPLE_POLICIES:
 		# Validate before insert so a bad definition never lands on disk half-seeded.
@@ -351,6 +353,7 @@ def _seed_sample_policies() -> list:
 				"definition_json": policy["definition"],
 				"schema_version": "1.0",
 				"enabled": 0,
+				**({"default_model": default_model} if default_model and policy["policy_name"] in SEEDED_POLICY_NAMES else {}),
 			},
 		)
 		created.append(name)

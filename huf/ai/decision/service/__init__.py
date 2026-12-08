@@ -336,7 +336,10 @@ def _resolve_policy(
 
 	resolved_model = decision_model or version_doc.default_model or policy_doc.default_model
 	if not resolved_model:
-		raise ValueError(f"Decision Policy {policy!r} has no default_model and none was given")
+		raise ValueError(
+			f"Decision Policy {policy!r} has no default model, so it cannot run without one. "
+			f"Set 'Default Model' on the policy (then publish a new version), or pass a model with the request."
+		)
 
 	return _ResolvedPolicy(
 		policy=decision_policy,

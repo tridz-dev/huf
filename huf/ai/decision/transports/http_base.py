@@ -333,11 +333,23 @@ def _default_opener(settings: HttpSettings):
 	return urlopen if settings.allow_private else build_pinned_opener()
 
 
+def _error_summary(status: int, exc: HTTPError, request_headers: Mapping[str, str]) -> dict[str, str]:
+	"""``{"error_summary": ...}`` from an HTTP error body (never raises; the body is size-bounded)."""
+	from huf.ai.decision.transports.error_summary import MAX_BODY_BYTES, summarize_http_error
+
+	try:
+		raw = exc.read(MAX_BODY_BYTES)
+	except Exception:
+		raw = b""
+	return {"error_summary": summarize_http_error(status, raw, request_headers)}
+
+
 def post_json(settings: HttpSettings, body: Mapping[str, Any], *, opener=None, sleep=None) -> tuple[int, Mapping[str, Any]]:
 	"""POST ``body`` as JSON; retry 5xx with backoff inside the deadline; return ``(status, body)``.
 
-	4xx (including 429) and exhausted 5xx come back as ``(status, {})`` (a 429 carrying a
-	Retry-After header returns ``{"retry_after": seconds}`` instead): cool-down on 429 is the
+	4xx (including 429) and exhausted 5xx come back as ``(status, {"error_summary": ...})``, a
+	short sanitised provider message (a 429 carrying a Retry-After header returns only
+	``"retry_after": seconds``): cool-down on 429 is the
 	deployment loader's job. Socket timeouts raise ``TransportTimeout`` and connection errors
 	``TransportUnavailable``.
 	"""
@@ -358,6 +370,7 @@ def post_json(settings: HttpSettings, body: Mapping[str, Any], *, opener=None, s
 			try:
 				status = int(exc.code)
 				retry_after = parse_retry_after(exc.headers.get("Retry-After") if exc.headers else None)
+				summary = _error_summary(status, exc, settings.headers)
 			finally:
 				exc.close()
 			if status == 429 and retry_after:
@@ -368,7 +381,7 @@ def post_json(settings: HttpSettings, body: Mapping[str, Any], *, opener=None, s
 					attempt += 1
 					(sleep or time.sleep)(backoff)
 					continue
-			return status, {}
+			return status, summary
 		except TimeoutError as exc:
 			raise TransportTimeout("transport timed out") from exc
 		except PrivateAddressError as exc:

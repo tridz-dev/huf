@@ -47,6 +47,19 @@ answer as `{"type": "noul", "noul": 0.95}` (no confidence or probabilities). `us
 the Jev family and deployment must declare both capabilities; the runtime rejects an answer
 that carries a field its deployment does not declare. Box questions were not exercised.
 
+`usage.cost`, when the provider sends a finite non-negative number (0 included), is stored on
+the Decision Call as `cost` with `cost_source = provider_reported`; without it both stay empty.
+
+## Provider errors
+
+`post_json` returns `(status, {"error_summary": "HTTP 400: <provider message>"})` for a 4xx
+and for a 5xx that stays after retries. The message is the provider's own text, cut to 200
+characters, with anything that looks like a key or token masked; headers are never included.
+The backend copies it to `DecisionResponse.error_detail`, and the REST API returns it as
+`error.details.provider_error` next to `error.details.decision_call` (the Decision Call to open)
+for `deployment_unavailable` and `decision_failed` responses. A custom transport can do the same
+by returning `{"error_summary": ...}` as the body of a non-2xx result.
+
 ## Built-in transports
 
 | Id | Module | Notes |
