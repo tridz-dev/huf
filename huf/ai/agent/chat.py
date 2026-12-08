@@ -544,6 +544,9 @@ def send_message_to_conversation(
         if not conv_doc.is_active:
             frappe.throw(_("Conversation is not active"))
 
+        if conv_doc.get("status") == "Trashed":
+            frappe.throw(_("Conversation is in the trash. Restore it before sending messages."))
+
         agent_name = conv_doc.agent
         if not agent_name:
             frappe.throw(_("Conversation has no agent set"))
@@ -883,7 +886,7 @@ def upload_file_attachment_web(filename: str, b64data: str, agent: str, model_ov
     except (ValueError, binascii.Error):
         frappe.throw(_("Invalid base64 data"))
 
-    _, error = _validate_web_file_upload(agent, filename, file_bytes, model_override=model_override)
+    _unused, error = _validate_web_file_upload(agent, filename, file_bytes, model_override=model_override)
     if error:
         return error
 
@@ -954,7 +957,7 @@ def prepare_message_with_file_web(
         except (ValueError, binascii.Error):
             frappe.throw(_("Invalid base64 data"))
 
-        _, error = _validate_web_file_upload(agent, filename, file_bytes, model_override=model_override)
+        _unused, error = _validate_web_file_upload(agent, filename, file_bytes, model_override=model_override)
         if error:
             return error
 
