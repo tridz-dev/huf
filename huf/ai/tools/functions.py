@@ -8,6 +8,7 @@ from frappe import _, client
 from frappe.utils.file_manager import save_file
 
 from huf.ai.tools.doctype_guard import _check_doctype_allowed
+from huf.ai.tools.numeric_fields import coerce_numeric_values
 from huf.ai.transaction import commit_if_background
 
 
@@ -60,6 +61,10 @@ def create_document(doctype: str, data: dict, function=None):
 				if not data.get(param.fieldname):
 					data[param.fieldname] = param.default_value
 
+	data = dict(data or {})
+	if _num_err := coerce_numeric_values(doctype, data):
+		return {"success": False, "error": _num_err}
+
 	#Pre-check permission
 	if not frappe.has_permission(doctype, "create"):
 		return {
@@ -90,7 +95,7 @@ def create_documents(doctype: str, data: list, function=None):
         try:
             res = create_document(doctype, item, function)
             if not res or not res.get("document_id"):
-                raise ValueError("Create returned no document_id")
+                raise ValueError((res or {}).get("error") or "Create returned no document_id")
             created_ids.append(res["document_id"])
         except (ValueError, TypeError, KeyError, AttributeError, json.JSONDecodeError, ImportError) as e:
             errors.append({"index": idx, "error": str(e)})
@@ -143,6 +148,8 @@ def update_document(doctype: str, document_id: str, data: dict, tool=None):
                     data[param.fieldname] = param.default_value
 
         data = {key: value for key, value in data.items() if key != "doctype"}
+        if _num_err := coerce_numeric_values(doctype, data):
+            return {"success": False, "error": _num_err}
         doc.update(data)
         doc.save()
 

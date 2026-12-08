@@ -477,6 +477,21 @@ def _local_skills_state(desktop_ctx, executor_id, agent):
 _build_desktop_workspace_tools = _build_desktop_tools
 
 
+def _trace_tool_call(tool_name, args_json, result) -> None:
+    """Draft tests only: remember the raw arguments the model sent and the result, so they can be
+    shown even when the run later fails before its Agent Tool Call rows are saved."""
+    trace = frappe.flags.get("huf_tool_trace")
+    if trace is None or len(trace) >= 50:
+        return
+    trace.append({
+        "tool": tool_name,
+        "tool_args": str(args_json)[:4000],
+        "tool_result": str(result)[:4000],
+        "status": None,
+        "error_message": None,
+    })
+
+
 def create_agent_tools(agent, model_name: str = None, desktop_ctx: dict | None = None, **kwargs) -> list[FunctionTool]:
     """
     Create function tools for Huf Agent
@@ -1011,7 +1026,9 @@ def create_function_tool(
             from huf.ai.secrets import agent_tool_context
 
             with agent_tool_context():
-                return await _inner_invoke_tool(ctx, args_json)
+                result = await _inner_invoke_tool(ctx, args_json)
+            _trace_tool_call(name, args_json if args_json is not None else ctx, result)
+            return result
 
         safe_name = re.sub(r'[^a-zA-Z0-9_-]', '_', (name or ""))
         if len(safe_name) > 128:

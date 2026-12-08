@@ -111,6 +111,8 @@ export function DraftApprovalCard({ call, onApprove, disabled }: { call: DraftTo
   );
 }
 
+const clip = (v?: string | null) => (v ? (v.length > 1500 ? `${v.slice(0, 1500)}…` : v) : undefined);
+
 const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
 
 export function AgentTryPanel({ agentName, chatEnabled = true, getDraftOverrides, starters = [], renderBanner, modelLabel, badge = 'Draft · not published' }: AgentTryPanelProps) {
@@ -142,7 +144,7 @@ export function AgentTryPanel({ agentName, chatEnabled = true, getDraftOverrides
     try {
       const r = await runAgentDraftTest(agentName, prompt, getDraftOverrides(), grants);
       const inspector: InspectorItem[] = [
-        ...r.tool_calls.map((c) => ({ kind: 'call' as const, label: c.tool, detail: c.error_message ?? undefined, failed: toolCallFailed(c), pending: toolCallPending(c) })),
+        ...r.tool_calls.map((c) => ({ kind: 'call' as const, label: c.tool, detail: c.error_message ?? undefined, args: clip(c.tool_args), result: clip(c.tool_result), failed: toolCallFailed(c), pending: toolCallPending(c) })),
         { kind: 'metric', label: secs(r.latency_ms) },
         ...(r.tokens?.total ? [{ kind: 'metric' as const, label: `${r.tokens.total} tokens` }] : []),
       ];
