@@ -95,7 +95,7 @@ def create_documents(doctype: str, data: list, function=None):
         try:
             res = create_document(doctype, item, function)
             if not res or not res.get("document_id"):
-                raise ValueError("Create returned no document_id")
+                raise ValueError((res or {}).get("error") or "Create returned no document_id")
             created_ids.append(res["document_id"])
         except (ValueError, TypeError, KeyError, AttributeError, json.JSONDecodeError, ImportError) as e:
             errors.append({"index": idx, "error": str(e)})
@@ -138,9 +138,6 @@ def update_document(doctype: str, document_id: str, data: dict, tool=None):
                 "permission_denied": True
             }
 
-
-        doc = frappe.get_doc(doctype, document_id)
-
         # Apply default values from tool if available
         if tool:
             for param in tool.parameters:
@@ -150,6 +147,7 @@ def update_document(doctype: str, document_id: str, data: dict, tool=None):
         data = {key: value for key, value in data.items() if key != "doctype"}
         if _num_err := coerce_numeric_values(doctype, data):
             return {"success": False, "error": _num_err}
+        doc = frappe.get_doc(doctype, document_id)
         doc.update(data)
         doc.save()
 
