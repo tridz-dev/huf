@@ -724,7 +724,7 @@ def upload_file_and_process_web(
 
         is_image_or_pdf = filename.lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf"))
         use_ocr = bool(agent_doc.get("enable_ocr")) and "OCR" in supported
-        use_vision = "Vision" in supported and is_image_or_pdf
+        use_vision = is_image_or_pdf and _vision_allowed(model_name, supported)
 
         if not use_ocr and not use_vision:
             return {"success": False, "error": _("This model does not support file analysis.")}
@@ -798,6 +798,26 @@ def upload_file_and_process_web(
     }
 
 
+_VISION_FILE_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf")
+
+
+def _vision_allowed(model_name: str | None, supported: set[str]) -> bool:
+    """Vision gate: allow when the model declares Vision, or declares no modalities at all.
+
+    An empty modality list means "unknown" (untagged catalogue rows such as gpt-5.2-pro are real
+    vision models), so it is allowed with a warning instead of blocked. A model that declares
+    modalities without Vision is known text-only and stays blocked.
+    """
+    if "Vision" in supported:
+        return True
+    if not supported:
+        logger.warning(
+            f"Vision gate: model {model_name!r} has no modalities metadata; allowing the image/PDF attachment."
+        )
+        return True
+    return False
+
+
 def _validate_web_file_upload(agent: str, filename: str, file_bytes: bytes, model_override: str | None = None):
     """Shared validation for web chat file uploads."""
     if not agent:
@@ -843,7 +863,7 @@ def _validate_web_file_upload(agent: str, filename: str, file_bytes: bytes, mode
 
     is_image_or_pdf = filename.lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf"))
     use_ocr = bool(agent_doc.get("enable_ocr")) and "OCR" in supported
-    use_vision = "Vision" in supported and is_image_or_pdf
+    use_vision = is_image_or_pdf and _vision_allowed(effective_model, supported)
 
     if not use_ocr and not use_vision:
         return None, {"success": False, "error": _("This model does not support file analysis.")}
