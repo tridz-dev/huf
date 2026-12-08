@@ -15,6 +15,13 @@ describe('AgentTryPanel', () => {
     render(<AgentTryPanel agentName={undefined} getDraftOverrides={() => ({})} />);
     expect(screen.getByTestId('try-disabled')).toHaveTextContent('Create the agent first');
   });
+  it('lets the tester expand a tool call to see the args the model sent and the result', async () => {
+    run.mockResolvedValue({ success: true, response: 'Done', agent_run_id: null, latency_ms: 1, tool_calls: [{ tool: 'Items_Create', tool_args: '{"qty": "abc"}', tool_result: '{"success": false, "error": "Field \'qty\' must be a number"}' }] });
+    render(<AgentTryPanel agentName="A" getDraftOverrides={() => ({})} starters={['go']} />);
+    await userEvent.click(screen.getByRole('button', { name: 'go' }));
+    expect(await screen.findByTestId('tool-args')).toHaveTextContent('"qty": "abc"');
+    expect(screen.getByTestId('tool-result')).toHaveTextContent('must be a number');
+  });
   it('sends draft overrides and shows inspector + run link', async () => {
     run.mockResolvedValue({ success: true, response: 'Hello', agent_run_id: 'RUN-1', tool_calls: [{ tool: 'lookup' }], latency_ms: 1800, tokens: { total: 412 } });
     render(<AgentTryPanel agentName="A" chatEnabled={false} getDraftOverrides={() => ({ instructions: 'draft' })} starters={['Hi there']} />);
