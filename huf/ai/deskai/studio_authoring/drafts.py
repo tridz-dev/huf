@@ -11,6 +11,8 @@ from huf.ai.deskai.studio_authoring.component_packaging import (
 	package_lending_component,
 	preflight_lending_component,
 )
+from huf.ai.deskai.studio_authoring import generic_actions
+from huf.ai.deskai.studio_authoring.generic_packaging import package_generic_component, preflight_generic_component
 from huf.ai.deskai.studio_authoring.plan import compile_page, compile_typed_plan, validate_plan
 
 
@@ -19,15 +21,20 @@ def create_draft(plan: object) -> dict:
 	review = validate_plan(plan)
 	compiled = _compile_draft_pages(review)
 	requires_resources = any(page["resources"] for page in compiled)
-	requires_lending_component = review.get("version") == 2 and any(
-		_uses_lending_component(block)
+	kinds = {a["id"]: a["kind"] for a in review.get("actions", [])} if review.get("version") == 2 else {}
+	uses = [
+		(_uses_lending_component(block), _action_ids(block))
 		for page in review.get("pages", [])
 		for block in page.get("layout", [])
+	] if kinds else []
+	requires_generic_component = any(kinds[i] in generic_actions.GENERIC_KINDS for _, ids in uses for i in ids)
+	requires_lending_component = any(
+		used and (not ids or any(kinds[i] not in generic_actions.GENERIC_KINDS for i in ids)) for used, ids in uses
 	)
 	doctypes = ["Studio App", "Studio Page"]
 	if requires_resources:
 		doctypes.append("Studio Page Resource")
-	if requires_lending_component:
+	if requires_lending_component or requires_generic_component:
 		doctypes.append("Studio Component")
 	for doctype in doctypes:
 		if not frappe.db.exists("DocType", doctype):
@@ -41,6 +48,8 @@ def create_draft(plan: object) -> dict:
 		raise ContractError("A Studio app already uses this name or route")
 	if requires_lending_component:
 		preflight_lending_component(slug)
+	if requires_generic_component:
+		preflight_generic_component(slug)
 	for page in compiled:
 		for resource in page["resources"]:
 			if frappe.db.exists("Studio Page Resource", resource["name"]):
@@ -59,6 +68,10 @@ def create_draft(plan: object) -> dict:
 		raise ContractError("Studio changed the reviewed app name or route")
 	if requires_lending_component:
 		package_lending_component(app.name)
+	if requires_generic_component:
+		package_generic_component(app.name)
+	if kinds:
+		generic_actions.store_specs(app.name, review["actions"])
 	pages = []
 	for item, page_spec in zip(review["pages"], compiled, strict=True):
 		page = frappe.get_doc(
@@ -89,6 +102,12 @@ def _uses_lending_component(block: dict) -> bool:
 	if kind == "data_table":
 		return "row_action" in block or "cta" in block.get("empty", {})
 	return False
+
+
+def _action_ids(block: dict) -> list[str]:
+	"""Action IDs a block references (page button, header action, table row action or empty-state button)."""
+	found = [block.get("action"), block.get("primary_action", {}).get("action"), block.get("row_action"), block.get("empty", {}).get("cta")]
+	return [i for i in found if i]
 
 
 def _compile_draft_pages(review: dict) -> list[dict]:

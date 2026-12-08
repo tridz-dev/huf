@@ -58,7 +58,7 @@ DESKAI_TOOLS = [
 				"action per page; column fields must come from the binding. Example: "
 				'{"kind":"page_header","title":"Today","primary_action":{"action":"issue_book"}}, '
 				'{"kind":"data_table","binding":"open_loans","columns":[{"field":"book","label":"Book"}],'
-				'"row_action":"return_book"}. Include the home route "/". Review shows the exact actions.',
+				'"row_action":"return_book"}. Include the home route "/". Review shows the exact actions. Bindings accept any readable DocType; generic actions {id, kind: create_doc|set_field|transition, doctype, ...} (create_doc: fields[], defaults?; set_field: field, value; transition: field, to, from?[]) work as action_button, header action or table row_action.',
 			),
 		],
 	},

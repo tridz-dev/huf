@@ -8,7 +8,9 @@ from typing import Any
 
 from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.studio_authoring.blocks._util import _object
+from huf.ai.deskai.studio_authoring import generic_actions
 from huf.ai.deskai.studio_authoring.component_packaging import COMPONENT_ID
+from huf.ai.deskai.studio_authoring.generic_packaging import generic_component
 
 KIND = "action_button"
 
@@ -33,6 +35,8 @@ def compile(block: dict, ctx) -> list[dict]:
 	action = ctx.actions.get(block["action"])
 	if action is None:
 		raise ContractError("Studio action does not resolve to a fixed lending control")
+	if action["kind"] in generic_actions.GENERIC_KINDS:
+		return [generic_component(ctx, action, f"generic-actions-{ctx.index}", {"trigger": action["label"], "variant": "solid"})]
 	return [_lending_controls(block["action"], action, ctx.index)]
 
 

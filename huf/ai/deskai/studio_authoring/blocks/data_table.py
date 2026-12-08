@@ -11,7 +11,9 @@ from huf.ai.deskai.studio_authoring.blocks import empty_state
 from huf.ai.deskai.studio_authoring.blocks._render import _HAIRLINE, _text
 from huf.ai.deskai.studio_authoring.blocks._util import _list, _object
 from huf.ai.deskai.studio_authoring.blocks._util import _text as _plain
+from huf.ai.deskai.studio_authoring import generic_actions
 from huf.ai.deskai.studio_authoring.component_packaging import COMPONENT_ID
+from huf.ai.deskai.studio_authoring.generic_packaging import generic_component
 
 KIND = "data_table"
 _COLUMN_KINDS = {"text", "date", "badge", "link"}
@@ -63,10 +65,12 @@ def validate(raw: Any, ctx) -> dict[str, Any]:
 	result["columns"] = columns
 	if "row_action" in row:
 		action = ctx.action_rows.get(row["row_action"])
-		if action is None or action["id"] not in _ROW_ACTIONS:
-			raise ContractError("Table row action must be a declared return_book action")
+		if action is None or (action["id"] not in _ROW_ACTIONS and action["kind"] not in generic_actions.ROW_KINDS):
+			raise ContractError("Table row action must be return_book or a declared set_field/transition action")
 		if action["doctype"] != binding["doctype"]:
 			raise ContractError("Table row action must act on the table's data source DocType")
+		if action["kind"] in generic_actions.ROW_KINDS and action["field"] not in binding["fields"]:
+			raise ContractError("Table data source must include the field the row action changes")
 		result["row_action"] = action["id"]
 	if "empty" in row:
 		result["empty"] = empty_state.validate(row["empty"], ctx)
@@ -155,6 +159,19 @@ def _cell(column: dict, index: int, position: int, titles: dict) -> dict:
 	return cell
 
 
+def _row_controls(row_action: str, actions: dict, index: int, ctx) -> dict:
+	spec = actions[row_action]
+	block_id = f"row-action-{index}-controls"
+	if spec["kind"] in generic_actions.ROW_KINDS:
+		return generic_component(ctx, spec, block_id, {"row": "{{ dataItem.name }}"})
+	return {
+		"componentId": block_id,
+		"componentName": COMPONENT_ID,
+		"isStudioComponent": True,
+		"componentProps": {"actions": [row_action], "loan": "{{ dataItem.name }}"},
+	}
+
+
 def _meta_line(columns: list[dict], index: int, titles: dict) -> dict | None:
 	parts = []
 	for column in columns[1:]:
@@ -202,15 +219,16 @@ def _data_table(block: dict, binding: dict, actions: dict, index: int, header_pr
 			"baseStyles": {"display": "flex", "justifyContent": "flex-end"},
 			"tabletStyles": {"gridColumn": "2", "gridRow": "2", "justifySelf": "end"},
 			"children": [
-				{
-					"componentId": f"row-action-{index}-controls",
-					"componentName": COMPONENT_ID,
-					"isStudioComponent": True,
-					"componentProps": {"actions": [row_action], "loan": "{{ dataItem.name }}"},
-				}
+				_row_controls(row_action, actions, index, ctx)
 			],
 		}
-		if "status" in binding["fields"]:
+		if actions[row_action]["kind"] == "transition":
+			spec = actions[row_action]
+			expected = " && ".join([f"dataItem.{spec['field']} !== {spec['to']!r}", *([f"{spec['from']!r}.includes(dataItem.{spec['field']})"] if spec["from"] else [])])
+			action_cell["visibilityCondition"] = f"{{{{ {expected} }}}}"
+		elif actions[row_action]["kind"] == "set_field":
+			action_cell["visibilityCondition"] = f"{{{{ dataItem.{actions[row_action]['field']} !== {actions[row_action]['value']!r} }}}}"
+		elif "status" in binding["fields"]:
 			action_cell["visibilityCondition"] = "{{ dataItem.status !== 'Returned' }}"
 		row_cells.append(action_cell)
 	row = {

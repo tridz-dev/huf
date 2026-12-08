@@ -11,9 +11,11 @@ from typing import Any
 import frappe
 
 from huf.ai.deskai.contracts import ContractError
+from huf.ai.deskai.studio_authoring import generic_actions
 from huf.ai.deskai.studio_authoring.blocks import REGISTRY, top_level
 from huf.ai.deskai.studio_authoring.blocks._util import _id, _list, _object, _text
 from huf.ai.deskai.studio_authoring.blocks.context import BlockValidationContext
+from huf.ai.tools.doctype_guard import is_denylisted
 
 _SLUG = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 _OPERATORS = {"=", "!=", "in", "not in", ">", ">=", "<", "<=", "like"}
@@ -22,7 +24,6 @@ _MAX_PAGES = 8
 _MAX_BINDINGS = 12
 _MAX_ACTIONS = 12
 _MAX_ROWS = 30
-_BOOK_DOCTYPES = {"Book", "Borrower", "Loan"}
 _NAVIGATION = {"sidebar", "header"}
 
 
@@ -45,7 +46,7 @@ def validate_typed_plan(value: Any) -> dict[str, Any]:
 	bindings = _unique_rows(plan["bindings"], _MAX_BINDINGS, "binding", {"id", "kind", "doctype", "fields", "filters", "sort", "limit"})
 	normal_bindings = [_binding(row) for row in bindings]
 	binding_ids = {row["id"] for row in normal_bindings}
-	actions = _unique_rows(plan["actions"], _MAX_ACTIONS, "action", {"id", "kind", "doctype", "fields"})
+	actions = _unique_rows(plan["actions"], _MAX_ACTIONS, "action", {"id", "kind", "doctype"}, {"fields", *generic_actions._OPTIONAL})
 	normal_actions = [_action(row) for row in actions]
 	action_ids = {row["id"] for row in normal_actions}
 
@@ -97,9 +98,11 @@ def _check_page_shape(blocks: list[dict[str, Any]]) -> None:
 def _binding(row: dict[str, Any]) -> dict[str, Any]:
 	if row["kind"] != "document_list":
 		raise ContractError("Only typed document list data sources are supported")
-	if row["doctype"] not in _BOOK_DOCTYPES:
-		raise ContractError("Book lending data sources must use Book, Borrower or Loan")
+	if not isinstance(row["doctype"], str) or is_denylisted(row["doctype"], read_only=True):
+		raise ContractError(f"Data source DocType {row['doctype']!r} is unavailable")
 	doctype = _doctype(row["doctype"], "read")
+	if getattr(frappe.get_meta(doctype), "istable", 0):
+		raise ContractError("Data sources cannot use child tables")
 	fields = _fields(doctype, row["fields"], require_read=True)
 	filters = row["filters"]
 	if not isinstance(filters, list) or len(filters) > 10:
@@ -127,10 +130,13 @@ def _binding(row: dict[str, Any]) -> dict[str, Any]:
 def _action(row: dict[str, Any]) -> dict[str, Any]:
 	# These are domain commands, never caller-selected method or API names.
 	kind = row["kind"]
+	if kind in generic_actions.GENERIC_KINDS:
+		doctype = _doctype(row["doctype"], "create" if kind == "create_doc" else "write")
+		return generic_actions.normalize(row, doctype, _field_map(doctype), _permitted_fields(doctype), _typed_value)
 	if kind not in {"issue_book", "return_book"} or row["doctype"] != "Loan" or row["id"] != kind:
 		raise ContractError("Actions must use fixed lending action IDs: issue_book or return_book on Loan")
 	doctype = _doctype("Loan", "write")
-	fields = _fields(doctype, row["fields"], require_read=False)
+	fields = _fields(doctype, row.get("fields"), require_read=False)
 	allowed = {"issue_book": {"book", "borrower", "issued_on", "due_date"}, "return_book": {"returned_on"}}[kind]
 	if not fields or set(fields) - allowed or (kind == "issue_book" and set(fields) != allowed):
 		raise ContractError("Book lending action contains unsupported Loan fields")
@@ -179,9 +185,9 @@ def _typed_value(field: Any, operator: str, value: Any) -> bool:
 	return isinstance(value, str) and len(value) <= 160 and not any(c in value for c in "<>\x00")
 
 
-def _unique_rows(value: Any, limit: int, name: str, required: set[str]) -> list[dict[str, Any]]:
+def _unique_rows(value: Any, limit: int, name: str, required: set[str], optional: set[str] | None = None) -> list[dict[str, Any]]:
 	rows = _list(value, 0, limit, f"{name}s")
-	result = [_object(row, required) for row in rows]
+	result = [_object(row, required, optional) for row in rows]
 	ids = [_id(row["id"]) for row in result]
 	if len(ids) != len(set(ids)):
 		raise ContractError(f"{name} IDs must be unique")
