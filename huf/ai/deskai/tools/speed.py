@@ -322,7 +322,12 @@ def _extra_instructions(manager, conversation_id: str) -> str:
 def _tool_scoped_instructions(tools: list, prompt: str) -> str:
 	"""Return guidance for app requests with an available authoring tool."""
 	if _requests_app(prompt) and any(getattr(tool, "name", "") in APP_AUTHORING_TOOLS for tool in tools):
+		from huf.ai.deskai.tools import design_pack
+
+		pack = design_pack.enabled()
 		extra = "\n\n" + STUDIO_AUTHORING_GUIDANCE
+		if pack:
+			extra += "\n\n" + design_pack.PREFIX
 		if any(getattr(tool, "name", "") == "deskai_propose_app_blueprint" for tool in tools):
 			extra += "\n\n" + NATIVE_HOME_GUIDANCE
 		from huf.ai.deskai.tools.design_context import build_digest
@@ -330,6 +335,8 @@ def _tool_scoped_instructions(tools: list, prompt: str) -> str:
 		digest = build_digest(prompt)
 		if digest:
 			extra += "\n\n" + digest
+		if pack:
+			extra += "\n\n" + design_pack.SUFFIX
 		return extra
 	return ""
 
