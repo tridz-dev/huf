@@ -19,3 +19,101 @@ def test_send_ignores_proxy_environment(monkeypatch):
 	ssrf._send("GET", "https://remote.example/x", ["93.184.216.34"])
 	assert seen["trust_env"] is False
 	assert not seen["proxies"]
+
+
+# -- RFS-060: huf_remote_allow_private_hosts ---------------------------------------------------------
+
+from unittest.mock import patch  # noqa: E402
+
+from huf.ai.remote_site import policy  # noqa: E402
+
+
+def _conf(dev=True, flag=True):
+	return patch.object(
+		ssrf, "_site_conf", return_value={"developer_mode": int(dev), "huf_remote_allow_private_hosts": int(flag)}
+	)
+
+
+def _resolve(url, ip, **conf):
+	resolver = lambda host, port: [(2, 1, 6, "", (ip, 0))]  # noqa: E731
+	with _conf(**conf):
+		return ssrf.resolve_public_ips(url, resolver=resolver)
+
+
+@pytest.mark.parametrize("ip", ["127.0.0.1", "::1", "10.1.2.3", "172.16.5.5", "192.168.1.9", "::ffff:127.0.0.1"])
+def test_flag_allows_loopback_and_rfc1918(ip):
+	ips, error = _resolve("http://dev.local:8000", ip)
+	assert error is None and ips == [ip]
+
+
+@pytest.mark.parametrize(
+	"ip",
+	[
+		"169.254.169.254",
+		"169.254.1.1",
+		"fe80::1",
+		"fd00:ec2::254",
+		"0.0.0.0",
+		"224.0.0.1",
+		"::ffff:169.254.169.254",
+		"::ffff:0.0.0.0",
+		"64:ff9b::a9fe:a9fe",
+		"64:ff9b::7f00:1",
+		"64:ff9b::a00:1",
+	],
+)
+def test_flag_still_blocks_link_local_metadata_and_mapped_forms(ip):
+	ips, error = _resolve("http://dev.local:8000", ip)
+	assert ips is None and error
+
+
+@pytest.mark.parametrize("kw", [{"dev": False}, {"flag": False}, {"dev": False, "flag": False}])
+@pytest.mark.parametrize("ip", ["127.0.0.1", "10.0.0.1", "::ffff:127.0.0.1"])
+def test_flag_needs_developer_mode_and_the_flag(ip, kw):
+	ips, error = _resolve("https://dev.local", ip, **kw)
+	assert ips is None and error
+
+
+def test_nat64_of_metadata_is_blocked_without_the_flag_too():
+	assert not ssrf._is_public_ip("64:ff9b::a9fe:a9fe")
+	assert ssrf._is_public_ip("64:ff9b::808:808")  # 8.8.8.8 stays public
+
+
+def test_every_private_use_logs_a_warning(caplog):
+	with caplog.at_level("WARNING", logger="huf.remote_private_hosts"):
+		_resolve("http://dev.local:8000", "127.0.0.1")
+		_resolve("http://dev.local:8000", "10.0.0.2")
+	assert len([r for r in caplog.records if "huf_remote_allow_private_hosts" in r.message]) == 2
+
+
+def test_public_address_does_not_log(caplog):
+	with caplog.at_level("WARNING", logger="huf.remote_private_hosts"):
+		ips, error = _resolve("https://example.com", "93.184.216.34")
+	assert error is None and not caplog.records
+
+
+@pytest.mark.parametrize(
+	"url, ok",
+	[
+		("http://127.0.0.1:8000", True),
+		("http://localhost:8000", True),
+		("http://10.0.0.5", True),
+		("http://[::1]:8000", True),
+		("http://169.254.169.254", False),
+		("http://example.com", False),
+		("http://8.8.8.8", False),
+		("https://127.0.0.1:8000", True),
+	],
+)
+def test_normalise_site_url_http_only_for_private_hosts_with_flag(url, ok):
+	with _conf():
+		root, error = policy.normalise_site_url(url)
+	assert (error is None) == ok
+	if ok:
+		assert root.startswith(url.split("://")[0] + "://")
+
+
+@pytest.mark.parametrize("kw", [{"dev": False}, {"flag": False}])
+def test_normalise_site_url_rejects_http_without_dev_flag(kw):
+	with _conf(**kw):
+		assert policy.normalise_site_url("http://127.0.0.1:8000")[1]

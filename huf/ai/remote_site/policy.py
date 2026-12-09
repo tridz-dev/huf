@@ -207,7 +207,12 @@ def normalise_site_url(url):
 		port = parsed.port
 	except ValueError:
 		return None, "Enter the site address, for example https://example.com"
-	if parsed.scheme != "https" or not parsed.hostname:
+	from huf.ai.outbound import ssrf
+
+	private_ok = ssrf.private_hosts_enabled() and ssrf.is_dev_private_host_literal(parsed.hostname or "")
+	if parsed.scheme == "http" and private_ok:
+		ssrf._log.warning("huf_remote_allow_private_hosts: accepting http site address %s", parsed.hostname)
+	elif parsed.scheme != "https" or not parsed.hostname:
 		return None, "The site address must start with https://"
 	if parsed.username or parsed.password:
 		return None, "Do not put a user name or password in the site address."
@@ -215,8 +220,9 @@ def normalise_site_url(url):
 		return None, "Enter only the site address, without a path."
 	if port is not None and port not in ALLOWED_PORTS:
 		return None, "This port is not allowed."
-	netloc = parsed.hostname.lower() + (f":{port}" if port else "")
-	return f"https://{netloc}", None
+	host = parsed.hostname.lower()
+	netloc = (f"[{host}]" if ":" in host else host) + (f":{port}" if port else "")
+	return f"{parsed.scheme}://{netloc}", None
 
 
 def mcp_url(site_url):

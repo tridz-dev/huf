@@ -6,6 +6,7 @@ and callers patch them there.
 """
 
 import ipaddress
+import logging
 import socket
 from urllib.parse import urlparse
 
@@ -14,6 +15,48 @@ from requests.adapters import HTTPAdapter
 from urllib3.connection import HTTPConnection, HTTPSConnection
 from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
 from urllib3.exceptions import ConnectTimeoutError, NewConnectionError
+
+
+_log = logging.getLogger("huf.remote_private_hosts")
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+_RFC1918 = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+
+
+def _site_conf():
+    try:
+        import frappe
+
+        return frappe.conf or {}
+    except Exception:
+        return {}
+
+
+def private_hosts_enabled():
+    """RFS-060: dev-only opt-in for loopback/RFC1918 remote sites. Needs developer_mode AND the flag."""
+    conf = _site_conf()
+    return bool(conf.get("developer_mode") and conf.get("huf_remote_allow_private_hosts"))
+
+
+def _is_dev_private_ip(ip_str: str) -> bool:
+    """Loopback or RFC1918 only. IPv4-mapped forms are judged as their IPv4; NAT64 forms never qualify."""
+    try:
+        addr = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return False
+    if addr.version == 6:
+        if addr in _NAT64:
+            return False
+        mapped = addr.ipv4_mapped
+        if mapped is None:
+            return addr.is_loopback
+        addr = mapped
+    return addr.is_loopback or any(addr in net for net in _RFC1918)
+
+
+def is_dev_private_host_literal(hostname: str) -> bool:
+    """True for ``localhost`` or an IP literal that :func:`_is_dev_private_ip` accepts (no DNS)."""
+    host = (hostname or "").strip("[]").lower()
+    return host == "localhost" or _is_dev_private_ip(host)
 
 
 def _is_public_ip(ip_str: str) -> bool:
@@ -33,6 +76,9 @@ def _is_public_ip(ip_str: str) -> bool:
 	mapped = getattr(addr, "ipv4_mapped", None)
 	if mapped is not None:
 		addr = mapped
+	elif addr.version == 6 and addr in _NAT64:
+		# NAT64 (64:ff9b::/96) embeds an IPv4 address: judge that one, e.g. 64:ff9b::a9fe:a9fe is 169.254.169.254.
+		addr = ipaddress.ip_address(int(addr) & 0xFFFFFFFF)
 
 	if (
 		addr.is_private
@@ -88,10 +134,18 @@ def resolve_public_ips(url, resolver=None):
     if not ips:
         return None, f"Cannot resolve hostname: {parsed.hostname}"
 
+    allow_private = private_hosts_enabled()
+    used_private = False
     for ip in ips:
-        if not _is_public_ip(ip):
-            return None, "Requests to private/internal addresses are not allowed"
+        if _is_public_ip(ip):
+            continue
+        if allow_private and _is_dev_private_ip(ip):
+            used_private = True
+            continue
+        return None, "Requests to private/internal addresses are not allowed"
 
+    if used_private:
+        _log.warning("huf_remote_allow_private_hosts: allowing %s -> %s (developer mode)", parsed.hostname, ips)
     return ips, None
 
 
