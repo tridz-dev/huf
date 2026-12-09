@@ -201,6 +201,25 @@ describe('DeskAI inline conversation cards', () => {
     });
   });
 
+  it('sends the reviewed deadline when confirming a Studio app draft', async () => {
+    const payload = { version: 1, approval_id: 'studio-1', action: { kind: 'studio_app_draft_create', args: { blueprint: { slug: 'library', title: 'Library', pages: [] } } } };
+    const expiresAt = Math.ceil(Date.now() / 1000) + 600;
+    const studioProposal = {
+      version: 1, status: 'proposed', applied: false, kind: 'studio_app_draft_create', approval_id: 'studio-1',
+      review: { expires_at: expiresAt, blueprint: { slug: 'library', title: 'Library', pages: [] } },
+      confirm: { method: 'huf.ai.deskai.studio_authoring.api.confirm_studio_app_draft', payload },
+    };
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(studioProposal) }]);
+    handlers[studioProposal.confirm.method] = () => ({ version: 1, status: 'draft_created', preview_url: '/dev/library' });
+    await say('create studio app');
+    await vi.waitFor(() => expect(btn(/Create draft/)).toBeTruthy());
+    btn(/Create draft/).click();
+    await vi.waitFor(() => expect(root().textContent).toContain('Studio draft saved'));
+    expect(calls.find((call) => call.method === 'confirm_studio_app_draft')?.body).toEqual({
+      payload: { ...payload, reviewed_expires_at: expiresAt },
+    });
+  });
+
   it('renders the proposal inline and Apply posts the exact confirm payload once', async () => {
     setup(() => [{ name: 't1', tool: 'deskai_propose_studio_text', tool_result: JSON.stringify(proposal) }]);
     handlers[proposal.confirm.method] = () => ({ version: 1, draft_only: true });
