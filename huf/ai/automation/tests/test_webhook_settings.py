@@ -28,16 +28,19 @@ class TestWebhookSettings(unittest.TestCase):
 		request.get_data.return_value = body
 		request.headers = headers or {}
 		frappe.local.response = frappe._dict()
+		enqueue = MagicMock()
 		runner = MagicMock(return_value={"success": True, "agent_run_id": "R1"})
 		with (
 			patch.object(webhook.frappe, "request", request),
 			patch("huf.ai.automation.runtime_flag.automation_runtime_is_new", return_value=True),
-			patch.object(webhook.frappe.db, "get_value", return_value="T1"),
+			patch.object(webhook.frappe.db, "get_value", side_effect=lambda dt, *a, **k: fields.get("run_as_user") if dt == "Automation" else "T1"),
 			patch.object(webhook.frappe, "get_doc", return_value=trigger),
 			patch.object(webhook.frappe, "get_request_header", side_effect=lambda h: (headers or {}).get(h)),
+			patch.object(webhook.frappe, "enqueue", enqueue),
 			patch("huf.ai.automation.runner.run_automation", runner),
 		):
 			out = webhook.handle_automation_webhook()
+		self.enqueue = enqueue
 		return out, frappe.local.response.get("http_status_code"), runner
 
 	def test_allowed_methods_rejects_other_method_and_does_not_run(self):
@@ -81,8 +84,29 @@ class TestWebhookSettings(unittest.TestCase):
 		_, status, _ = self._call(auth_mode="Signature", signature_header="X-Hub-Sig", headers={"X-Webhook-Key": KEY}, body=body)
 		self.assertEqual(status, 401)
 
-	def test_async_response_mode_answers_202(self):
-		_, status, _ = self._call(headers={"X-Webhook-Key": KEY}, response_mode="Async")
+	def test_async_enqueues_and_answers_202_without_running_inline(self):
+		out, status, runner = self._call(headers={"X-Webhook-Key": KEY}, response_mode="Async")
 		self.assertEqual(status, 202)
-		_, status, _ = self._call(headers={"X-Webhook-Key": KEY}, response_mode="Sync")
+		self.assertTrue(out["success"])
+		runner.assert_not_called()
+		self.enqueue.assert_called_once()
+
+	def test_sync_runs_inline_and_does_not_enqueue(self):
+		_, status, runner = self._call(headers={"X-Webhook-Key": KEY}, response_mode="Sync")
 		self.assertNotEqual(status, 202)
+		runner.assert_called_once()
+		self.enqueue.assert_not_called()
+
+	def test_auth_none_refused_when_automation_has_run_as_user(self):
+		out, status, runner = self._call(auth_mode="None", run_as_user="admin@example.com")
+		self.assertEqual(status, 403)
+		self.assertFalse(out["success"])
+		runner.assert_not_called()
+
+	def test_unauthenticated_wrong_method_gets_401_not_405(self):
+		_, status, _ = self._call(method="GET", headers={"X-Webhook-Key": "bad"}, allowed_methods="POST")
+		self.assertEqual(status, 401)
+
+	def test_custom_signature_header_not_forwarded(self):
+		headers = webhook._safe_headers({"X-Hub-Sig": "x", "X-Other": "y"}, "X-Hub-Sig")
+		self.assertEqual(headers, {"X-Other": "y"})

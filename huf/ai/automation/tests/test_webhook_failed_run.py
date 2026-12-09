@@ -13,8 +13,13 @@ class TestWebhookFailedRun(unittest.TestCase):
 		trigger = MagicMock()
 		trigger.name = "T1"
 		trigger.automation = "A1"
+		trigger.allowed_methods = ""
+		trigger.auth_mode = ""
+		trigger.response_mode = ""
+		trigger.signature_header = ""
 		trigger.get_password.return_value = "k"
 		request = MagicMock()
+		request.method = "POST"
 		request.args = {"slug": "s"}
 		request.get_data.return_value = b"{}"
 		request.headers = {}

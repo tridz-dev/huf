@@ -89,15 +89,16 @@ def handle_automation_webhook():
 
 	trigger = frappe.get_doc("Automation Trigger", trigger_name)
 
-	method = (frappe.request.method if frappe.request is not None else "POST").upper()
-	if method not in allowed_methods(trigger):
-		frappe.local.response["http_status_code"] = 405
-		return dict(_METHOD_NOT_ALLOWED)
-
 	raw_body = frappe.request.get_data(as_text=False) if frappe.request is not None else b""
 	if not is_authenticated(trigger, raw_body):
 		frappe.local.response["http_status_code"] = 401
 		return dict(_INVALID_KEY)
+
+	# Method is checked after auth so an unauthenticated prober cannot tell a valid slug (405) from an unknown one.
+	method = (frappe.request.method if frappe.request is not None else "POST").upper()
+	if method not in allowed_methods(trigger):
+		frappe.local.response["http_status_code"] = 405
+		return dict(_METHOD_NOT_ALLOWED)
 
 	if not trigger.automation:
 		# Configured but incomplete (no Automation linked yet) -- same
@@ -105,11 +106,30 @@ def handle_automation_webhook():
 		frappe.local.response["http_status_code"] = 404
 		return dict(_NOT_FOUND)
 
+	if (trigger.auth_mode or "") == "None" and frappe.db.get_value("Automation", trigger.automation, "run_as_user"):
+		# An open endpoint must never run with a configured (possibly privileged) identity.
+		frappe.local.response["http_status_code"] = 403
+		return {"success": False, "error": _("Auth mode None is not allowed for an Automation with Run As User.")}
+
 	trigger_context = {
 		"type": "webhook",
 		"payload": _parse_payload(raw_body),
-		"headers": _safe_headers(frappe.request.headers if frappe.request is not None else {}),
+		"headers": _safe_headers(
+			frappe.request.headers if frappe.request is not None else {}, trigger.signature_header
+		),
 	}
+
+	if (trigger.response_mode or "") == "Async":
+		# Accepted: run in the background and answer 202 now, so callers never wait on the agent run.
+		frappe.enqueue(
+			"huf.ai.automation.runner.run_automation",
+			queue="default",
+			automation_name=trigger.automation,
+			trigger_name=trigger.name,
+			trigger_context=trigger_context,
+		)
+		frappe.local.response["http_status_code"] = 202
+		return {"success": True, "accepted": True}
 
 	try:
 		result = run_automation(trigger.automation, trigger.name, trigger_context=trigger_context)
@@ -127,9 +147,6 @@ def handle_automation_webhook():
 		frappe.local.response["http_status_code"] = 500
 		return {"success": False, "error": _("Automation run failed.")}
 
-	# Async: the caller only needs to know the run was accepted (202); Sync (or blank) keeps 200.
-	if (trigger.response_mode or "") == "Async":
-		frappe.local.response["http_status_code"] = 202
 	return {"success": True, "result": result}
 
 
@@ -146,8 +163,8 @@ def allowed_methods(trigger) -> frozenset:
 def is_authenticated(trigger, raw_body: bytes) -> bool:
 	"""Check the request against the trigger's ``auth_mode`` (blank = Webhook Key).
 
-	* None: no credentials required (the slug alone selects the trigger).
-	* Webhook Key (and Bearer Token / Basic Auth): the key in ``X-Webhook-Key``. Frappe's own auth layer
+	* None: no credentials required (the slug alone selects the trigger); refused when the Automation has run_as_user.
+	* Webhook Key (Bearer Token / Basic Auth are NOT implemented and behave as Webhook Key): the key in ``X-Webhook-Key``. Frappe's own auth layer
 	  consumes the ``Authorization`` header before this endpoint runs, so a Bearer or Basic credential can
 	  never reach it; those two modes therefore use the same header as Webhook Key.
 	* Signature: hex HMAC-SHA256 of the raw body, keyed with ``secret``, in ``signature_header``
@@ -171,12 +188,13 @@ def is_authenticated(trigger, raw_body: bytes) -> bool:
 	return bool(expected_key) and hmac.compare_digest(supplied_key, expected_key)
 
 
-def _safe_headers(headers) -> dict:
-	"""Drop credential-bearing headers before they become trigger_context data."""
+def _safe_headers(headers, signature_header=None) -> dict:
+	"""Drop credential-bearing headers (incl. the custom signature header) before they become trigger_context data."""
+	excluded = _EXCLUDED_HEADERS | {(signature_header or "").strip().lower()} - {""}
 	return {
 		key: value
 		for key, value in dict(headers or {}).items()
-		if key.lower() not in _EXCLUDED_HEADERS
+		if key.lower() not in excluded
 	}
 
 
