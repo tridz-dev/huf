@@ -12,7 +12,7 @@ export type RealtimeFrame =
   | { kind: 'agent_delta'; id?: string; text: string }
   | { kind: 'agent_done'; id?: string; text: string }
   | { kind: 'user_done'; id?: string; text: string }
-  | { kind: 'error'; message: string }
+  | { kind: 'error'; message: string; code?: string; fatal: boolean }
   | { kind: 'other' };
 
 /** The realtime provider's PCM16 output rate; playback must use it. */
@@ -24,7 +24,25 @@ interface RawFrame {
   transcript?: string;
   item_id?: string;
   response_id?: string;
-  error?: { message?: string };
+  error?: { message?: string; code?: string; type?: string };
+}
+
+/**
+ * Provider error codes after which the session cannot continue. Anything else
+ * (response_cancel_not_active, a rejected session.update field, a rate-limit
+ * notice) leaves the socket open, so the call must survive it.
+ */
+const FATAL_ERROR_CODES = new Set([
+  'invalid_api_key',
+  'insufficient_quota',
+  'session_expired',
+  'beta_api_shape_disabled',
+  'model_not_found',
+  'authentication_error',
+]);
+
+export function isFatalRealtimeError(code?: string): boolean {
+  return !!code && FATAL_ERROR_CODES.has(code);
 }
 
 export function parseRealtimeFrame(raw: string): RealtimeFrame {
@@ -53,7 +71,12 @@ export function parseRealtimeFrame(raw: string): RealtimeFrame {
     case 'conversation.item.input_audio_transcription.completed':
       return { kind: 'user_done', id: parsed.item_id, text: (parsed.transcript ?? '').trim() };
     case 'error':
-      return { kind: 'error', message: parsed.error?.message ?? 'Realtime provider error' };
+      return {
+        kind: 'error',
+        message: parsed.error?.message ?? 'Realtime provider error',
+        code: parsed.error?.code,
+        fatal: isFatalRealtimeError(parsed.error?.code),
+      };
     default:
       return { kind: 'other' };
   }

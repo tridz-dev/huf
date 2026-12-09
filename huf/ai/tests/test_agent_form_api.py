@@ -349,6 +349,23 @@ class DraftHardening(unittest.TestCase):
         m._discard_draft_records = MagicMock(side_effect=RuntimeError("x"))
         self.assertFalse(m._safe_discard_draft_records("R", "C"))
 
+    def test_purge_commits_after_each_successful_discard(self):
+        f = _fake_frappe()
+        f.get_all.side_effect = [[{"name": "R1", "conversation": "C1"}, {"name": "R2", "conversation": "C2"}], ["C3"]]
+        m = _load(f)
+        order = []
+        f.db.commit.side_effect = lambda: order.append("commit")
+
+        def discard(run, conv):
+            order.append(f"discard:{run or conv}")
+            return run != "R2"
+
+        m._safe_discard_draft_records = discard
+        utils = types.SimpleNamespace(add_to_date=lambda *a, **k: "cutoff")
+        with patch.dict(sys.modules, {"frappe": types.SimpleNamespace(utils=utils), "frappe.utils": utils}):
+            m.purge_draft_test_records()
+        self.assertEqual(order, ["discard:R1", "commit", "discard:R2", "discard:C3", "commit"])
+
     def test_permission_message(self):
         f = _fake_frappe()
         doc = MagicMock()

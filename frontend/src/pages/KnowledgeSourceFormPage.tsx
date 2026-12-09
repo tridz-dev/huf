@@ -51,6 +51,7 @@ import { createFormSubmitHandler, type TabFieldMapping } from '../utils/formVali
 import { useSaveShortcut } from '../hooks/useSaveShortcut';
 import { UnsavedChangesDialog } from '../components/UnsavedChangesDialog';
 import { linkKnowledgeToAgent } from '../services/agentApi';
+import { linkRoutes } from '@/lib/link-routes';
 
 export { KnowledgeSourceFormPage };
 export default KnowledgeSourceFormPage;
@@ -265,7 +266,7 @@ function KnowledgeSourceFormPage() {
           const linkedRow = await linkKnowledgeToAgent(fromAgent, created.name);
           toast.success('Knowledge source created and linked to agent');
           allowNavigationRef.current = true;
-          navigate(`/agents/${fromAgent}#knowledge`, {
+          navigate(`${linkRoutes.agent(fromAgent)}#knowledge`, {
             state: { linkedKnowledge: linkedRow, showTab: 'knowledge' },
             replace: true,
           });

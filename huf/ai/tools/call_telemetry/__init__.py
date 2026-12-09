@@ -66,19 +66,24 @@ def _trace_fields(is_mcp_tool, ctx) -> dict:
 		return {}
 
 
+def _json_safe_result(result_val):
+	"""Plain JSON types for a result (datetime/date/Decimal become strings). May raise on circular refs."""
+	if isinstance(result_val, (dict, list)):
+		# Get Document's as_dict() carries datetimes; saving them raised, was swallowed and left
+		# the record in 'Started' forever.
+		return json.loads(json.dumps(result_val, default=str))
+	return {"output": str(result_val)} if result_val is not None else None
+
+
 def finalize_tool_call_telemetry(doc, tool_result: ToolResult) -> None:
 	"""Finalize the Agent Tool Call record as Completed/Failed, after
 	invocation. Never raises -- a telemetry write failure must not turn a
 	successful tool call into a failed one.
 	"""
-	result_val = tool_result.result
-	if isinstance(result_val, (dict, list)):
-		# A result carrying datetime/date/Decimal values (e.g. Get Document's as_dict()) is not
-		# JSON-serializable as is; saving it raised below, was swallowed, and left the record
-		# in 'Started' forever. Normalise to plain JSON types first.
-		formatted_result = json.loads(json.dumps(result_val, default=str))
-	else:
-		formatted_result = {"output": str(result_val)} if result_val is not None else None
+	try:
+		formatted_result = _json_safe_result(tool_result.result)
+	except Exception:  # noqa: BLE001 - circular refs etc.
+		formatted_result = {"output": str(tool_result.result)}
 
 	try:
 		from huf.ai.observability import propagation
@@ -91,4 +96,8 @@ def finalize_tool_call_telemetry(doc, tool_result: ToolResult) -> None:
 		})
 		doc.save(ignore_permissions=True)
 	except Exception as e:
-		logger.debug(f"tool_invocation: failed to finalize Agent Tool Call telemetry: {e!s}")
+		logger.warning(f"tool_invocation: failed to finalize Agent Tool Call telemetry: {e!s}")
+		try:
+			frappe.log_error(title="Agent Tool Call telemetry finalize failed")
+		except Exception:  # noqa: BLE001
+			pass

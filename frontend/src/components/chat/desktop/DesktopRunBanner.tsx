@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { MonitorOff, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { formatLastSeen, type DesktopRunError } from '@/services/desktopHostApi';
+import { linkRoutes } from '@/lib/link-routes';
 
 interface DesktopRunBannerProps {
   error: DesktopRunError;
@@ -60,7 +61,7 @@ export function DesktopRunBanner({
           <>
             Turn on &ldquo;Allow remote desktop control&rdquo; in the{' '}
             {agentName ? (
-              <Link to={`/agents/${encodeURIComponent(agentName)}#permissions`} className="underline">
+              <Link to={`${linkRoutes.agent(agentName)}#permissions`} className="underline">
                 agent&apos;s permissions
               </Link>
             ) : (

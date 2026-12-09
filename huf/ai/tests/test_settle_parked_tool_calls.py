@@ -51,5 +51,27 @@ class TestSettleParkedToolCalls(unittest.TestCase):
 		db.set_value.assert_not_called()
 
 
+	def test_chat_is_told_only_after_commit(self):
+		self._run([_row("TC-1", PENDING)])
+		self.assertTrue(self.publish.call_args.kwargs.get("after_commit"))
+
+
+class TestFinishRunOrdering(unittest.TestCase):
+	def test_guarded_finish_settles_parked_before_failure_sweep(self):
+		import huf.ai.agent.integration as integ
+
+		order = []
+		db = MagicMock()
+		db._cursor.rowcount = 1
+		with (
+			patch.object(integ.frappe, "db", db),
+			patch.object(integ, "now_datetime", return_value="2026-12-08 00:00:00"),
+			patch("huf.ai.run_control.settle_parked_tool_calls", side_effect=lambda *a, **k: order.append("settle")),
+			patch("huf.ai.run_control.mark_cancelled_tool_calls", side_effect=lambda *a, **k: order.append("fail")),
+		):
+			self.assertTrue(integ._guarded_finish_started_run("RUN-1", "Success"))
+		self.assertEqual(order, ["settle", "fail"])
+
+
 if __name__ == "__main__":
 	unittest.main()

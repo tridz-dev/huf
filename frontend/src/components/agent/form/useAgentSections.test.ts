@@ -71,6 +71,21 @@ describe('useAgentSections', () => {
     expect(order.filter((x) => x !== 'navigate').length).toBeGreaterThanOrEqual(1);
   });
 
+  it('rename then a conflict on a later section does not reload the old, now-missing name', async () => {
+    const { result } = await mount();
+    api.updateAgentSection.mockImplementation(async (_t: string, section: string, ...rest: unknown[]) => {
+      void rest;
+      if (section === 'general') return { name: 'AG-2', modified: 'r2' };
+      throw new Error('TimestampMismatchError: Document has been modified after you have opened it');
+    });
+    act(() => { result.current.form.setValue('agent_name', 'Renamed'); result.current.form.setValue('instructions', 'new'); result.current.form.setValue('max_turns', 7 as never); });
+    const loadsBefore = api.getAgentSection.mock.calls.length;
+    await act(async () => { await result.current.sections.saveNow(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 100)); });
+    expect(onRenamed).toHaveBeenCalledWith('AG-2');
+    expect(api.getAgentSection.mock.calls.length).toBe(loadsBefore);
+  });
+
   it('FEF-A: loading an agent with 0 template versions triggers no save', async () => {
     const { result } = await mount();
     await act(async () => { await new Promise((r) => setTimeout(r, 1900)); }); // past the 1500ms autosave debounce

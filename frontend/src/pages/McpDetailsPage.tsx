@@ -37,6 +37,7 @@ import { createFormSubmitHandler, type TabFieldMapping } from '../utils/formVali
 import { useSaveShortcut } from '../hooks/useSaveShortcut';
 import { linkMcpServerToAgent } from '../services/agentApi';
 import { usePermissions } from '../contexts/PermissionsContext';
+import { linkRoutes } from '@/lib/link-routes';
 
 export function McpDetailsPage() {
   const { mcpId } = useParams<{ mcpId: string }>();
@@ -306,7 +307,7 @@ export function McpDetailsPage() {
         if (fromAgent) {
           const linkedServer = await linkMcpServerToAgent(fromAgent, newMCP.name);
           toast.success('MCP server created and linked to agent');
-          navigate(`/agents/${fromAgent}#tools`, {
+          navigate(`${linkRoutes.agent(fromAgent)}#tools`, {
             state: { linkedMcpServer: linkedServer, showTab: 'tools' },
             replace: true,
           });
@@ -560,7 +561,7 @@ export function McpDetailsPage() {
       if (fromAgent) {
         const linkedServer = await linkMcpServerToAgent(fromAgent, newMCP.name);
         toast.success('MCP server created and linked to agent');
-        navigate(`/agents/${fromAgent}#tools`, {
+        navigate(`${linkRoutes.agent(fromAgent)}#tools`, {
           state: { linkedMcpServer: linkedServer, showTab: 'tools' },
           replace: true,
         });

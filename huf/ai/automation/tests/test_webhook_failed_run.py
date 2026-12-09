@@ -9,6 +9,12 @@ from huf.ai.automation import webhook
 
 
 class TestWebhookFailedRun(unittest.TestCase):
+	def setUp(self):
+		self._saved_response = getattr(frappe.local, "response", None)
+
+	def tearDown(self):
+		frappe.local.response = self._saved_response
+
 	def _call(self, run_result):
 		trigger = MagicMock()
 		trigger.name = "T1"

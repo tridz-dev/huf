@@ -129,7 +129,7 @@ function base64FromArrayBuffer(buffer: ArrayBuffer): string {
  * - litellm_realtime: `response.audio_transcript.delta` (`{delta}`, partial)
  *   and `response.audio_transcript.done` (`{transcript}`, final) for the
  *   agent's spoken text — this matches exactly what the sidecar itself
- *   parses in `_try_persist_agent_turn` (huf/ai/voice/sidecar/app.py), so
+ *   parses in `_persist_completed_turn` (huf/ai/voice/sidecar/app.py), so
  *   confidence here is high. User-side transcription
  *   (`conversation.item.input_audio_transcription.completed`) is NOT
  *   implemented: the sidecar never sends a `session.update` enabling input
@@ -565,7 +565,12 @@ export function useVoiceCall(
             const userId = frame.id ?? nextTranscriptId();
             setTranscript((prev) => resolveUserTurn(prev, userId, frame.text));
           } else if (frame.kind === 'error') {
-            handleTransportError(frame.message);
+            if (frame.fatal) {
+              handleTransportError(frame.message);
+            } else {
+              // Recoverable provider notice: the socket stays open, so keep the call.
+              console.warn('Realtime provider error (non-fatal):', frame.code, frame.message);
+            }
           }
         });
 

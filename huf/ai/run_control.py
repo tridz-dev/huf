@@ -348,8 +348,6 @@ def settle_parked_tool_calls(run_id):
 	with Retry in Chat while the Approve card was open. The call did return (its payload is what the
 	model saw), so it is Completed, as on the streaming path. Returns how many rows were settled.
 	"""
-	import json
-
 	from huf.ai.run_budget import tool_result_pending_approval
 
 	try:
@@ -366,11 +364,7 @@ def settle_parked_tool_calls(run_id):
 	count = 0
 	for row in rows:
 		result = row.get("tool_result")
-		if isinstance(result, str):
-			try:
-				result = json.loads(result)
-			except ValueError:
-				continue
+		# tool_result_pending_approval parses JSON strings itself; only unwrap the {"output": "..."} envelope.
 		if isinstance(result, dict) and isinstance(result.get("output"), str):
 			result = result["output"]
 		if not tool_result_pending_approval(result):
@@ -380,12 +374,13 @@ def settle_parked_tool_calls(run_id):
 			count += 1
 			if conversation is None:
 				conversation = frappe.db.get_value("Agent Run", run_id, "conversation") or ""
-			# Flip the open chat's "running" chip to done (the row alone is only read on reload).
+			# Flip the open chat's "running" chip to done (the row alone is only read on reload); after commit so a rollback cannot leave the chat ahead of the row.
 			from huf.ai.providers.litellm import _publish_stream_tool_outcome
 
 			ctx = {"agent_run_id": run_id, "conversation_id": conversation}
 			_publish_stream_tool_outcome(
-				ctx, {"id": row.get("call_id") or row.name}, row.get("tool"), result, None, checkpoint=False
+				ctx, {"id": row.get("call_id") or row.name}, row.get("tool"), result, None,
+				checkpoint=False, after_commit=True,
 			)
 		except Exception:
 			frappe.logger("huf").warning(f"settle_parked_tool_calls failed for {row.name}")

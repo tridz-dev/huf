@@ -300,7 +300,10 @@ async def _pump_provider_to_browser(
 			if frame.type == aiohttp.WSMsgType.TEXT:
 				await browser.send_text(frame.data)
 				if cm and conversation and agent_name:
-					_persist_turns(orderer.feed(frame.data), cm, conversation, agent_name)
+					turns = orderer.feed(frame.data)
+					if turns:
+						# Off the event loop: the DB write + commit must not hold up the audio relay.
+						await asyncio.to_thread(_persist_turns, turns, cm, conversation, agent_name)
 				if tool_map:
 					call = _function_call_event(frame.data)
 					if call:
@@ -483,6 +486,7 @@ def _persist_turns(turns: list[tuple[str, str]], cm, conversation, agent_name: s
 	Never raises - a persistence error here must never affect the live audio
 	relay, which has already happened by the time this runs.
 	"""
+	turns = [(role, text) for role, text in turns if (text or "").strip()]
 	if not turns:
 		return
 	try:
@@ -492,7 +496,10 @@ def _persist_turns(turns: list[tuple[str, str]], cm, conversation, agent_name: s
 		# without this the turns are rolled back by frappe.destroy() at hang-up.
 		frappe.db.commit()
 	except Exception:
-		pass
+		try:
+			frappe.db.rollback()
+		except Exception:
+			pass
 
 
 if __name__ == "__main__":

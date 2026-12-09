@@ -12,6 +12,7 @@ import { formatTimeAgo } from '../utils/time';
 import type { AgentDoc } from '../types/agent.types';
 import { ProviderBrandIcon } from '@/components/providers/ProviderBrandIcon';
 import { resolveProviderBrand } from '@/utils/providerBrands';
+import { linkRoutes } from '@/lib/link-routes';
 
 const statusOptions = [
   { label: 'All status', value: 'all' },
@@ -247,7 +248,7 @@ function AgentsPage() {
                 {
                   icon: Settings,
                   label: 'Configure',
-                  onClick: () => navigate(`/agents/${agent.name}`),
+                  onClick: () => navigate(linkRoutes.agent(agent.name)),
                 },
                 {
                   icon: Activity,
@@ -255,7 +256,7 @@ function AgentsPage() {
                   onClick: () => navigate(`/executions?agents=${encodeURIComponent(agent.name)}`),
                 },
               ]}
-              onClick={() => navigate(`/agents/${agent.name}`)}
+              onClick={() => navigate(linkRoutes.agent(agent.name))}
             />
           );
         }}

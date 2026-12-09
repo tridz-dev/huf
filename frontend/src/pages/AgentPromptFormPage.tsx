@@ -35,6 +35,7 @@ import { agentPromptFormSchema, mapDocToFormValues, type AgentPromptFormValues }
 import { clearPromptReturn, readPromptReturn, savePrompt } from '@/components/prompts/promptSave';
 import { PromptAdvancedFields } from '@/components/prompts/PromptAdvancedFields';
 import { PromptVersionInfo } from '@/components/prompts/PromptVersionInfo';
+import { linkRoutes } from '@/lib/link-routes';
 
 export function AgentPromptFormPage() {
   const { id } = useParams<{ id: string }>();
@@ -414,7 +415,7 @@ export function AgentPromptFormPage() {
                           <DropdownMenuItem disabled>No agents found.</DropdownMenuItem>
                         ) : (
                           usageAgents.map((agent) => (
-                            <DropdownMenuItem key={agent.name} onClick={() => navigate(`/agents/${agent.name}`)}>
+                            <DropdownMenuItem key={agent.name} onClick={() => navigate(linkRoutes.agent(agent.name))}>
                               {agent.agent_name || agent.name}
                             </DropdownMenuItem>
                           ))
