@@ -203,3 +203,9 @@ def run_action(app: str, action: str, name: str | None = None, values: Any = Non
 		doc.set(field, spec["value"])
 	doc.save()
 	return {"name": doc.name, field: doc.get(field)}
+
+
+@frappe.whitelist(methods=["GET", "POST"])
+def display_settings():
+	"""Site display formats for Studio forms; read-only and the same for every user."""
+	return {"date_format": frappe.db.get_single_value("System Settings", "date_format") or "yyyy-mm-dd"}

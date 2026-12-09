@@ -127,6 +127,8 @@ def table(row: dict, source: dict, ctx, *, select: bool = False) -> dict:
 	if "overdue" in row:
 		flag = slots_object(row["overdue"], {"date_field"}, set())
 		block["overdue"] = {"date_field": field(flag["date_field"], source, "overdue date_field")}
+	if "nulls_last" in row:
+		block["nulls_last"] = field(row["nulls_last"], source, "nulls_last")
 	empty_row = empty(row, ctx)
 	if empty_row:
 		block["empty"] = empty_row
