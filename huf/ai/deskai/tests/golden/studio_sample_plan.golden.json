@@ -286,6 +286,7 @@
        "tabletStyles": {
         "flexDirection": "column"
        },
+       "visibilityCondition": "{{ !app_access.loading && !(app_access.data && app_access.data.can_read === false) }}",
        "children": [
         {
          "componentId": "shell-navigation",
@@ -1176,6 +1177,71 @@
          ]
         }
        ]
+      },
+      {
+       "componentId": "access-panel",
+       "componentName": "div",
+       "visibilityCondition": "{{ !app_access.loading && !!app_access.data && app_access.data.can_read === false }}",
+       "baseStyles": {
+        "display": "flex",
+        "flexDirection": "column",
+        "alignItems": "center",
+        "justifyContent": "center",
+        "gap": "12px",
+        "minHeight": "100vh",
+        "padding": "24px 16px",
+        "textAlign": "center",
+        "color": "var(--ink-gray-8)"
+       },
+       "children": [
+        {
+         "componentId": "access-title",
+         "componentName": "TextBlock",
+         "componentProps": {
+          "text": "You don't have access to Library.",
+          "tag": "h1",
+          "fontSize": "text-xl"
+         },
+         "baseStyles": {
+          "fontWeight": "600"
+         }
+        },
+        {
+         "componentId": "access-hint",
+         "componentName": "TextBlock",
+         "componentProps": {
+          "text": "{{ (app_access.data && app_access.data.guest) ? 'Log in with an account that has access.' : ((app_access.data && app_access.data.missing_role_hint) ? 'Ask an administrator for the ' + (app_access.data && app_access.data.missing_role_hint) + ' role.' : 'Ask an administrator for access.') }}",
+          "tag": "p",
+          "fontSize": "text-p-base"
+         },
+         "baseStyles": {
+          "color": "var(--ink-gray-6)",
+          "maxWidth": "420px"
+         }
+        },
+        {
+         "componentId": "access-home",
+         "componentName": "Button",
+         "componentProps": {
+          "label": "Go to desk home",
+          "href": "/app",
+          "variant": "subtle",
+          "size": "md"
+         },
+         "visibilityCondition": "{{ !(app_access.data && app_access.data.guest) }}"
+        },
+        {
+         "componentId": "access-login",
+         "componentName": "Button",
+         "componentProps": {
+          "label": "Log in",
+          "href": "/login",
+          "variant": "subtle",
+          "size": "md"
+         },
+         "visibilityCondition": "{{ !!(app_access.data && app_access.data.guest) }}"
+        }
+       ]
       }
      ]
     }
@@ -1256,6 +1322,17 @@
      "sort_field": "due_date",
      "sort_order": "ASC",
      "auto": 1
+    },
+    {
+     "name": "deskai-5956b0b301725774d0e880e29924e546a805d3a812f663a29c2a509e57d7c05b",
+     "resource_type": "API Resource",
+     "resource_name": "app_access",
+     "url": "/api/method/huf.ai.deskai.studio_authoring.access.app_access",
+     "method": "GET",
+     "params": {
+      "app": "library-desk"
+     },
+     "auto": 1
     }
    ]
   },
@@ -1285,6 +1362,7 @@
        "tabletStyles": {
         "flexDirection": "column"
        },
+       "visibilityCondition": "{{ !app_access.loading && !(app_access.data && app_access.data.can_read === false) }}",
        "children": [
         {
          "componentId": "shell-navigation",
@@ -1805,6 +1883,71 @@
          ]
         }
        ]
+      },
+      {
+       "componentId": "access-panel",
+       "componentName": "div",
+       "visibilityCondition": "{{ !app_access.loading && !!app_access.data && app_access.data.can_read === false }}",
+       "baseStyles": {
+        "display": "flex",
+        "flexDirection": "column",
+        "alignItems": "center",
+        "justifyContent": "center",
+        "gap": "12px",
+        "minHeight": "100vh",
+        "padding": "24px 16px",
+        "textAlign": "center",
+        "color": "var(--ink-gray-8)"
+       },
+       "children": [
+        {
+         "componentId": "access-title",
+         "componentName": "TextBlock",
+         "componentProps": {
+          "text": "You don't have access to Library.",
+          "tag": "h1",
+          "fontSize": "text-xl"
+         },
+         "baseStyles": {
+          "fontWeight": "600"
+         }
+        },
+        {
+         "componentId": "access-hint",
+         "componentName": "TextBlock",
+         "componentProps": {
+          "text": "{{ (app_access.data && app_access.data.guest) ? 'Log in with an account that has access.' : ((app_access.data && app_access.data.missing_role_hint) ? 'Ask an administrator for the ' + (app_access.data && app_access.data.missing_role_hint) + ' role.' : 'Ask an administrator for access.') }}",
+          "tag": "p",
+          "fontSize": "text-p-base"
+         },
+         "baseStyles": {
+          "color": "var(--ink-gray-6)",
+          "maxWidth": "420px"
+         }
+        },
+        {
+         "componentId": "access-home",
+         "componentName": "Button",
+         "componentProps": {
+          "label": "Go to desk home",
+          "href": "/app",
+          "variant": "subtle",
+          "size": "md"
+         },
+         "visibilityCondition": "{{ !(app_access.data && app_access.data.guest) }}"
+        },
+        {
+         "componentId": "access-login",
+         "componentName": "Button",
+         "componentProps": {
+          "label": "Log in",
+          "href": "/login",
+          "variant": "subtle",
+          "size": "md"
+         },
+         "visibilityCondition": "{{ !!(app_access.data && app_access.data.guest) }}"
+        }
+       ]
       }
      ]
     }
@@ -1830,6 +1973,17 @@
      "limit": 30,
      "sort_field": "title",
      "sort_order": "ASC",
+     "auto": 1
+    },
+    {
+     "name": "deskai-2073b1e33e716e4644939ad6bd732c0a1276c3bb417b0a46489131c08bb94874",
+     "resource_type": "API Resource",
+     "resource_name": "app_access",
+     "url": "/api/method/huf.ai.deskai.studio_authoring.access.app_access",
+     "method": "GET",
+     "params": {
+      "app": "library-desk"
+     },
      "auto": 1
     }
    ]
@@ -1860,6 +2014,7 @@
        "tabletStyles": {
         "flexDirection": "column"
        },
+       "visibilityCondition": "{{ !app_access.loading && !(app_access.data && app_access.data.can_read === false) }}",
        "children": [
         {
          "componentId": "shell-navigation",
@@ -2463,6 +2618,71 @@
          ]
         }
        ]
+      },
+      {
+       "componentId": "access-panel",
+       "componentName": "div",
+       "visibilityCondition": "{{ !app_access.loading && !!app_access.data && app_access.data.can_read === false }}",
+       "baseStyles": {
+        "display": "flex",
+        "flexDirection": "column",
+        "alignItems": "center",
+        "justifyContent": "center",
+        "gap": "12px",
+        "minHeight": "100vh",
+        "padding": "24px 16px",
+        "textAlign": "center",
+        "color": "var(--ink-gray-8)"
+       },
+       "children": [
+        {
+         "componentId": "access-title",
+         "componentName": "TextBlock",
+         "componentProps": {
+          "text": "You don't have access to Library.",
+          "tag": "h1",
+          "fontSize": "text-xl"
+         },
+         "baseStyles": {
+          "fontWeight": "600"
+         }
+        },
+        {
+         "componentId": "access-hint",
+         "componentName": "TextBlock",
+         "componentProps": {
+          "text": "{{ (app_access.data && app_access.data.guest) ? 'Log in with an account that has access.' : ((app_access.data && app_access.data.missing_role_hint) ? 'Ask an administrator for the ' + (app_access.data && app_access.data.missing_role_hint) + ' role.' : 'Ask an administrator for access.') }}",
+          "tag": "p",
+          "fontSize": "text-p-base"
+         },
+         "baseStyles": {
+          "color": "var(--ink-gray-6)",
+          "maxWidth": "420px"
+         }
+        },
+        {
+         "componentId": "access-home",
+         "componentName": "Button",
+         "componentProps": {
+          "label": "Go to desk home",
+          "href": "/app",
+          "variant": "subtle",
+          "size": "md"
+         },
+         "visibilityCondition": "{{ !(app_access.data && app_access.data.guest) }}"
+        },
+        {
+         "componentId": "access-login",
+         "componentName": "Button",
+         "componentProps": {
+          "label": "Log in",
+          "href": "/login",
+          "variant": "subtle",
+          "size": "md"
+         },
+         "visibilityCondition": "{{ !!(app_access.data && app_access.data.guest) }}"
+        }
+       ]
       }
      ]
     }
@@ -2490,6 +2710,17 @@
      "limit": 30,
      "sort_field": "returned_on",
      "sort_order": "DESC",
+     "auto": 1
+    },
+    {
+     "name": "deskai-0ae033d069a7b90d42b573fbcf1f7e36638cf4e7305f65dea7075168ccd76c48",
+     "resource_type": "API Resource",
+     "resource_name": "app_access",
+     "url": "/api/method/huf.ai.deskai.studio_authoring.access.app_access",
+     "method": "GET",
+     "params": {
+      "app": "library-desk"
+     },
      "auto": 1
     }
    ]
