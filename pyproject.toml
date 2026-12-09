@@ -72,6 +72,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Optional in-process LiteLLM decisions transport (huf/ai/decision/transports/litellm_sdk.py), imported
+# lazily; the transport reports itself unavailable when litellm is missing or older than 1.104.3.
+decision-litellm = [
+    "litellm>=1.104.3,!=1.82.7,!=1.82.8,<1.113",
+]
 # Search-engine knowledge backends (huf/ai/knowledge/backends/elasticsearch_backend.py,
 # opensearch_backend.py). Imported lazily; the backends raise an install hint when missing.
 search-engines = [

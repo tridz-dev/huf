@@ -1,0 +1,177 @@
+{
+ "actions": [],
+ "autoname": "format:EVR-{#####}",
+ "creation": "2026-12-04 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "eval_set",
+  "policy",
+  "policy_version",
+  "policy_version_doc",
+  "deployments",
+  "status",
+  "started_at",
+  "finished_at",
+  "progress_done",
+  "progress_total",
+  "error",
+  "set_fingerprint",
+  "metrics_json",
+  "results"
+ ],
+ "fields": [
+  {
+   "fieldname": "eval_set",
+   "fieldtype": "Link",
+   "label": "Eval Set",
+   "options": "Decision Eval Set",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "policy",
+   "fieldtype": "Link",
+   "label": "Policy",
+   "options": "Decision Policy",
+   "fetch_from": "eval_set.policy",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "policy_version",
+   "fieldtype": "Int",
+   "label": "Policy Version",
+   "read_only": 1,
+   "description": "Version number the run used."
+  },
+  {
+   "fieldname": "policy_version_doc",
+   "fieldtype": "Link",
+   "label": "Policy Version Record",
+   "options": "Decision Policy Version",
+   "read_only": 1
+  },
+  {
+   "fieldname": "deployments",
+   "fieldtype": "Small Text",
+   "label": "Deployments",
+   "read_only": 1,
+   "description": "JSON list of deployment names."
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Queued\nRunning\nDone\nFailed\nCancelled",
+   "default": "Queued",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "started_at",
+   "fieldtype": "Datetime",
+   "label": "Started At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "finished_at",
+   "fieldtype": "Datetime",
+   "label": "Finished At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "progress_done",
+   "fieldtype": "Int",
+   "label": "Calls Done",
+   "read_only": 1
+  },
+  {
+   "fieldname": "progress_total",
+   "fieldtype": "Int",
+   "label": "Calls Total",
+   "read_only": 1
+  },
+  {
+   "fieldname": "error",
+   "fieldtype": "Small Text",
+   "label": "Error",
+   "read_only": 1
+  },
+  {
+   "fieldname": "set_fingerprint",
+   "fieldtype": "Data",
+   "label": "Set Fingerprint",
+   "read_only": 1,
+   "description": "Hash of the cases when the run started."
+  },
+  {
+   "fieldname": "metrics_json",
+   "fieldtype": "Code",
+   "label": "Metrics JSON",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "results",
+   "fieldtype": "Table",
+   "label": "Results",
+   "options": "Decision Eval Result",
+   "read_only": 1
+  }
+ ],
+ "modified": "2026-12-04 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "Decision Eval Run",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "print": 1,
+   "email": 1,
+   "export": 1,
+   "share": 1
+  },
+  {
+   "role": "Huf Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "print": 1,
+   "email": 1,
+   "export": 1,
+   "share": 1
+  },
+  {
+   "role": "Huf Admin",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "print": 1,
+   "email": 1,
+   "export": 1,
+   "share": 1
+  },
+  {
+   "role": "Huf User",
+   "read": 1,
+   "select": 1,
+   "print": 1,
+   "export": 1
+  }
+ ],
+ "search_fields": "eval_set,policy,status",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0
+}

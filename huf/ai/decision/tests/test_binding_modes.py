@@ -120,6 +120,32 @@ class TestBindingResolutionWithAdvise(unittest.TestCase):
 class TestAdviceSurfaceValidation(unittest.TestCase):
 	"""Test Agent.validate() with decision binding surfaces."""
 
+	def setUp(self):
+		# Earlier tests may leave a non-admin session user behind; Agent validate gates system-agent edits.
+		frappe.set_user("Administrator")
+		# Bindings must reference an existing Decision Policy (validate_decision_bindings).
+		if not frappe.db.exists("Decision Policy", "test_policy"):
+			frappe.get_doc({
+				"doctype": "Decision Policy",
+				"policy_name": "test_policy",
+				"purpose": "Generic",
+				"definition_json": frappe.as_json({
+					"policy_id": "test_policy",
+					"version": "1.0",
+					"questions": [
+						{
+							"id": "route",
+							"kind": "select",
+							"instructions": "Choose a route",
+							"options": [{"id": "a", "description": "A"}, {"id": "b", "description": "B"}],
+						}
+					],
+					"minimum_confidence": 0.8,
+					"fallback_action": "fallback",
+					"store_state": False,
+				}),
+			}).insert(ignore_permissions=True)
+
 	def test_advise_on_tool_selection_is_valid(self):
 		"""Advise mode on Tool Selection surface should be valid."""
 		try:

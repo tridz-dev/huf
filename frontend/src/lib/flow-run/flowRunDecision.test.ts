@@ -19,3 +19,15 @@ describe('decisionMovedRun', () => {
     expect(decisionMovedRun({ status: 'Waiting Approval' }, 'a')).toBe(false);
   });
 });
+
+import { traceFromOutput } from './flowRunDecision';
+
+describe('traceFromOutput', () => {
+  it('reads the router trace and ignores other outputs', () => {
+    const t = traceFromOutput({ decision_trace: { policy: 'p', outcome: 'answered', answers: [{ question: 'q', value: 'a', confidence: 0.9 }], next_node_id: 'n' } });
+    expect(t?.policy).toBe('p');
+    expect(t?.answers[0].value).toBe('a');
+    expect(traceFromOutput({ other: 1 })).toBeNull();
+    expect(traceFromOutput(null)).toBeNull();
+  });
+});
