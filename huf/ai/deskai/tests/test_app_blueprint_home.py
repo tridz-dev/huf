@@ -151,18 +151,15 @@ def test_apply_builds_native_home(boundary):
 	assert [(b["type"], b["data"]["col"]) for b in blocks] == [
 		("custom_block", 12),
 		("number_card", 12),
-		("quick_list", 12),
 		("header", 12),
 		("shortcut", 4),
 		("header", 12),
 		("shortcut", 4),
 		("shortcut", 4),
 	]
-	assert blocks[3]["data"]["text"] == '<span class="h4"><b>Reports</b></span>'
-	assert blocks[5]["data"]["text"] == '<span class="h4"><b>Records</b></span>'
-	assert workspace["quick_lists"][0]["quick_list_filter"] == json.dumps(
-		[["Loan", "status", "=", "Issued"]], separators=(",", ":")
-	)
+	assert blocks[2]["data"]["text"] == '<span class="h4"><b>Reports</b></span>'
+	assert blocks[4]["data"]["text"] == '<span class="h4"><b>Records</b></span>'
+	assert not workspace.get("quick_lists")
 	assert workspace["roles"] == [{"role": "Staff"}]
 	block = _inserted(log, "Custom HTML Block")[0]
 	assert block["roles"] == [{"role": "Staff"}]
@@ -340,3 +337,47 @@ def test_ui_created_role_used_only_by_custom_doctypes_is_set(monkeypatch):
 	apply_module, calls = _role_stub(monkeypatch, (None,))
 	assert apply_module._set_landing("Clerk", "/desk/x")["status"] == "set"
 	assert calls == [("Role", "Clerk", "home_page", "/desk/x")]
+
+
+def test_lists_render_inside_hero_with_fixed_script_and_no_model_strings(boundary):
+	value = _home()
+	value["lists"][0]["label"] = "On loan & more"
+	apply.apply_blueprint(_spec(value))
+	block = _inserted(boundary.log, "Custom HTML Block")[0]
+	assert block["script"] == home.HERO_SCRIPT
+	for model_string in ("On loan", "Loan", "Issued", "Staff", TITLE):
+		assert model_string not in block["script"]
+	assert "innerHTML" not in block["script"] and "eval(" not in block["script"]
+	assert "frappe.client.get_list" in block["script"]
+	assert "On loan & more" not in block["html"]
+	assert "On loan & more" not in block["html"]
+	attr = block["html"].split('data-huf-lists="')[1].split('"')[0]
+	config = json.loads(__import__("html").unescape(attr))[0]
+	assert config["label"] == "On loan & more"
+	assert config["route"] == "/desk/loan" and config["all_href"] == "/desk/loan?status=Issued"
+	assert config["status"] == "status" and config["title"] == "title"
+	assert json.loads(config["filters"]) == [["Loan", "status", "=", "Issued"]]
+	assert json.loads(config["fields"]) == ["name", "title", "status"]
+	assert config["new_label"] == "Issue Book"
+
+
+def test_hero_without_lists_has_no_script(boundary):
+	value = _home()
+	value["lists"] = []
+	apply.apply_blueprint(_spec(value))
+	assert _inserted(boundary.log, "Custom HTML Block")[0]["script"] == ""
+
+
+def test_list_config_picks_status_date_and_hostile_attr_is_escaped():
+	fields = [
+		{"fieldname": "name_x", "fieldtype": "Data", "label": "N"},
+		{"fieldname": "issued_on", "fieldtype": "Date", "label": "Issued on"},
+		{"fieldname": "due", "fieldtype": "Date", "label": "Due date"},
+		{"fieldname": "state", "fieldtype": "Select", "label": "State"},
+	]
+	item = {"label": 'x"><script>', "doctype": "Loan", "filters": [["due", "timespan", "this week"]]}
+	cfg = home.list_config(item, fields, "name_x", "New Loan")
+	assert cfg["date"] == "due" and cfg["status"] == "state"
+	assert json.loads(cfg["filters"]) == [["Loan", "due", "Timespan", "this week"]]
+	html = home.render_hero({"primary": None, "actions": []}, [cfg])
+	assert "<script" not in html.lower() and 'x"><' not in html
