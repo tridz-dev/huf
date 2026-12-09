@@ -82,6 +82,7 @@ class TestAsyncBridgeKeepsParentFrappeLocal(unittest.TestCase):
 			return _run_async_safely(inner())
 
 		def run():
+			_contextvar.set(frappe._dict())
 			frappe.local.site = "test.site"
 			frappe.local.session = frappe._dict(user="Administrator", sid="parent-sid")
 			parent_dict = _contextvar.get()
@@ -94,11 +95,11 @@ class TestAsyncBridgeKeepsParentFrappeLocal(unittest.TestCase):
 						carried = asyncio.run(outer())
 			finally:
 				_PROBE.reset(token)
-			return carried, parent_dict
+			self.assertEqual(carried, "carried")
+			self.assertTrue(seen["worker_user"].startswith("worker-"))
+			self.assertEqual(frappe.local.session.user, "Administrator")
+			self.assertEqual(frappe.local.session.sid, "parent-sid")
+			self.assertIs(_contextvar.get(), parent_dict)
 
-		carried, parent_dict = run()
-		self.assertEqual(carried, "carried")
-		self.assertTrue(seen["worker_user"].startswith("worker-"))
-		self.assertEqual(frappe.local.session.user, "Administrator")
-		self.assertEqual(frappe.local.session.sid, "parent-sid")
-		self.assertIs(_contextvar.get(), parent_dict)
+		# Isolated context: the test never touches the process's real frappe.local.
+		contextvars.copy_context().run(run)
