@@ -40,6 +40,8 @@ class TestC4(unittest.TestCase):
 		m = _load(20)
 		self.assertIsNone(m.tool_result_error({"success": True}))
 		self.assertIsNone(m.tool_result_error("text"))
+		self.assertIsNotNone(m.tool_result_error({"ok": False, "status": "Failed"}))
+		self.assertIsNotNone(m.tool_result_error({"ok": False, "status": "ERROR"}))
 		self.assertEqual(m.tool_result_error({"success": False, "error": "boom"}), "boom")
 		self.assertTrue(m.tool_result_error({"isError": True}))
 		self.assertIsNone(m.tool_result_error({"approval_required": True}))
