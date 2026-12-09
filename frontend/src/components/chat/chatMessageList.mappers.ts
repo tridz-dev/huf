@@ -676,7 +676,7 @@ export function mergeConversationItemsIntoMessages(
         tool_call_id,
         name: item.toolName,
         description: item.toolName,
-        status: mapToolStatusToState(item.toolStatus) as ToolUIPart['state'],
+        status: mapToolStatusToState(item.toolStatus) as NonNullable<MessageType['tools']>[number]['status'],
         parameters: parsedArgs,
         result: item.toolStatus === 'Completed' ? item.content : undefined,
         error: item.toolStatus === 'Failed' ? item.content : undefined,
