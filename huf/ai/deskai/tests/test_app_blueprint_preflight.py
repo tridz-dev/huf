@@ -60,14 +60,13 @@ def test_native_reserved_document_property_is_rejected_before_any_insert(persist
 	get_doc.assert_not_called()
 
 
-def test_duplicate_generated_autoname_prefixes_are_rejected(persistence_boundary):
-	get_doc = persistence_boundary
+def test_colliding_generated_prefixes_are_made_unique_not_rejected(persistence_boundary):
+	# a live benchmark build failed at apply on "Library Book"/"Library Borrower" (both LIBRARYB)
+	from huf.ai.deskai.app_builder.validation import validate_blueprint
+
 	spec = _blueprint([_doctype("Customer Alpha"), _doctype("Customer Beta")])
-
-	with pytest.raises(contracts.ContractError, match="same autoname prefix"):
-		apply.apply_blueprint(spec)
-
-	get_doc.assert_not_called()
+	blueprint = validate_blueprint(spec["args"]["blueprint"] if "args" in spec else spec)
+	assert apply._prefixes(blueprint) == {"Customer Alpha": "CUSTOMER", "Customer Beta": "CUSTOME2"}
 
 
 @pytest.mark.parametrize(
@@ -211,3 +210,13 @@ def test_native_report_uses_the_timespan_selector(persistence_boundary):
 		["Loan", "status", "=", "Issued"],
 	]
 	assert filters[0][1] == "timespan"
+
+
+def test_title_equal_to_a_doctype_name_is_rejected_before_any_insert(persistence_boundary):
+	# live benchmark: "Workshop Equipment" app with a "Workshop Equipment" DocType failed half-applied
+	get_doc = persistence_boundary
+	spec = _blueprint([_doctype("Workshop Equipment")])
+	(spec["args"]["blueprint"] if "args" in spec else spec)["title"] = "Workshop Equipment"
+	with pytest.raises(contracts.ContractError, match="must differ from every DocType name"):
+		apply.apply_blueprint(spec)
+	get_doc.assert_not_called()

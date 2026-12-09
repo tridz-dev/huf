@@ -88,6 +88,12 @@ def validate_blueprint(spec: dict) -> dict:
 	role = _role(spec["role"])
 	doctype_rows = _doctypes(spec["doctypes"])
 	by_name = {row["name"]: row for row in doctype_rows}
+	if title.casefold() in {name.casefold() for name in by_name}:
+		# the title names the module and workspace; Frappe refuses a DocType named like its module,
+		# and the workspace route would collide with the DocType list route
+		raise ContractError(
+			f"title {title!r} must differ from every DocType name; name the app for the job (e.g. {title + ' Desk'!r})"
+		)
 	dependencies = {name: [] for name in by_name}
 	for row in doctype_rows:
 		for field in row["fields"]:
@@ -215,12 +221,7 @@ def _doctypes(value: Any) -> list[dict[str, Any]]:
 			raise ContractError(
 				f"DocType {name!r} already exists; standard and existing schema is never modified"
 			)
-		prefix = re.sub(r"[^A-Z0-9]", "", name.upper())[:8] or "REC"
-		if prefix in series_prefixes:
-			raise ContractError(
-				f"DocTypes {series_prefixes[prefix]!r} and {name!r} generate the same autoname prefix"
-			)
-		series_prefixes[prefix] = name
+		series_prefixes[series_prefix(name, set(series_prefixes))] = name
 		rows.append({"name": name, "fields": _fields(item["fields"], name)})
 	return rows
 
@@ -445,3 +446,14 @@ def _scalar(value: Any) -> bool:
 	if isinstance(value, float):
 		return math.isfinite(value)
 	return value is None or isinstance(value, int | bool)
+
+
+def series_prefix(name: str, taken: set[str] | frozenset[str] = frozenset()) -> str:
+	"""Naming-series prefix for a generated DocType: letters/digits of the name, at most 8, unique among
+	``taken`` ("Library Book" and "Library Borrower" both start LIBRARYB; the second becomes LIBRARY2)."""
+	base = re.sub(r"[^A-Z0-9]", "", name.upper())[:8] or "REC"
+	prefix, n = base, 2
+	while prefix in taken:
+		prefix = base[: 8 - len(str(n))] + str(n)
+		n += 1
+	return prefix
