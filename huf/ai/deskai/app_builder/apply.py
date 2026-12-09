@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 import uuid
@@ -14,7 +15,7 @@ import frappe
 
 from huf.ai.deskai.app_builder import home as home_compiler
 from huf.ai.deskai.app_builder.relative_reports import persist_relative_report
-from huf.ai.deskai.app_builder.validation import validate_blueprint
+from huf.ai.deskai.app_builder.validation import MAX_HOME_COUNTS, MAX_HOME_LISTS, validate_blueprint
 from huf.ai.deskai.contracts import ContractError
 
 
@@ -299,8 +300,43 @@ def _hero_links(blueprint: dict[str, Any]) -> tuple[list[dict[str, str]], list[d
 	return reports, records
 
 
+MIN_HOME_COUNTS = 3
+MIN_HOME_LISTS = 2
+
+
+def _fill_home_depth(blueprint: dict[str, Any]) -> dict[str, Any]:
+	"""Return a copy of home topped up to a few counts and lists; the approved blueprint is untouched."""
+	home = copy.deepcopy(blueprint["home"])
+	names = [d["name"] for d in blueprint["doctypes"]]
+	counts, lists = home.setdefault("counts", []), home.setdefault("lists", [])
+	labels = {str(i.get("label", "")).strip().lower() for i in counts + lists}
+	counted = {i["doctype"] for i in counts}
+	for name in names:
+		if len(counts) >= min(MIN_HOME_COUNTS, MAX_HOME_COUNTS):
+			break
+		label = display_label(name, "DocType")
+		if name in counted or label.lower() in labels:
+			continue
+		counts.append({"label": label, "doctype": name})
+		counted.add(name)
+		labels.add(label.lower())
+	primary = home.get("primary")
+	order = ([primary["doctype"]] if primary and primary.get("doctype") in names else []) + names
+	listed = {i["doctype"] for i in lists}
+	for name in order:
+		if len(lists) >= min(MIN_HOME_LISTS, MAX_HOME_LISTS):
+			break
+		label = f"Recently updated {display_label(name, 'DocType').lower()}"
+		if name in listed or label.lower() in labels:
+			continue
+		lists.append({"label": label, "doctype": name})
+		listed.add(name)
+		labels.add(label.lower())
+	return home
+
+
 def insert_home_block(blueprint: dict[str, Any]) -> str:
-	home, title, role = blueprint["home"], blueprint["title"], blueprint["role"]
+	home, title, role = _fill_home_depth(blueprint), blueprint["title"], blueprint["role"]
 	name = _unique_name("Custom HTML Block", f"{title} Home", title)
 	lists = [_list_config(item, blueprint) for item in home.get("lists", [])]
 	counts = [home_compiler.count_config(item) for item in home.get("counts", [])]
@@ -309,7 +345,7 @@ def insert_home_block(blueprint: dict[str, Any]) -> str:
 		{
 			"doctype": "Custom HTML Block",
 			"name": name,
-			"html": home_compiler.render_hero(home, lists, counts, reports, records),
+			"html": home_compiler.render_hero(home, lists, counts, reports, records, title=title),
 			"style": home_compiler.HERO_CSS,
 			"script": home_compiler.HERO_SCRIPT if lists or counts else "",
 			"roles": [{"role": role}],

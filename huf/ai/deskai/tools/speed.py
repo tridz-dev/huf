@@ -69,10 +69,12 @@ SEMANTIC_GUIDANCE = (
 	"a report with before_today on Desk, the data_table overdue flag or a schedule overdue in Studio."
 )
 NATIVE_HOME_GUIDANCE = (
-	"For a native app blueprint, always include `home` for operational apps. primary is the most frequent daily "
-	"task; actions are the next most frequent peers with explicit labels. Put registration and setup actions in "
-	'group "setup". lists show work needing action (open, overdue), not catalogs. Add counts only when they change '
-	"the next decision. Home filters support the same operators as reports EXCEPT before_today (use status or "
+	"For a native app blueprint, always include `home` for operational apps. Set home.subtitle to one plain "
+	"sentence (max 140 chars) saying what the desk is for. Keep one primary (the most frequent daily task) and "
+	"at most 3 main peer actions with explicit labels; put registration in group \"setup\". Use 3-4 counts that "
+	"change the next decision (e.g. on loan, due this week, total registered); show overdue through a report "
+	"link, not a count. Use 2 lists: one of work needing action now, one of recent activity or the catalog. "
+	"Home filters support the same operators as reports EXCEPT before_today (use status or "
 	"timespan filters for open or overdue work). Set landing true when the role exists mainly for this app; it "
 	"only applies to site-created (custom) roles. Don't repeat one destination "
 	"across primary, actions and lists. Never ask for raw HTML."

@@ -71,6 +71,7 @@ def blueprint_schema() -> dict[str, Any]:
 	)
 	home = obj(
 		{
+			"subtitle": string(140, "One plain sentence saying what this desk is for, e.g. 'Issue and return books, and see what is due.'"),
 			"primary": _home_item({"open": enum(sorted(v.HOME_OPEN), "new opens a blank form")}, ["label", "doctype", "open"]),
 			"actions": array(
 				_home_item({"open": enum(sorted(v.HOME_OPEN)), "group": enum(sorted(v.HOME_GROUPS))}, ["label", "doctype", "open", "group"]),

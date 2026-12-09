@@ -353,12 +353,15 @@ def test_lists_render_inside_hero_with_fixed_script_and_no_model_strings(boundar
 	assert config["new_label"] == "Issue book"
 
 
-def test_hero_without_lists_has_no_script(boundary):
+def test_empty_home_lists_and_counts_are_filled_by_the_compiler(boundary):
+	# depth is guaranteed by the compiler, not left to the model: an empty home still gets counts and lists
 	value = _home()
 	value["lists"] = []
 	value["counts"] = []
 	apply.apply_blueprint(_spec(value))
-	assert _inserted(boundary.log, "Custom HTML Block")[0]["script"] == ""
+	block = _inserted(boundary.log, "Custom HTML Block")[0]
+	assert block["script"] != ""
+	assert 'data-huf-counts="' in block["html"] and 'data-huf-lists="' in block["html"]
 
 
 def test_list_config_picks_status_date_and_hostile_attr_is_escaped():

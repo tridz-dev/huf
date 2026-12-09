@@ -19,14 +19,18 @@ HERO_CSS = """
 .huf-home a{text-decoration:none}
 .huf-home__primary,.huf-home__peer,.huf-home__link,.huf-stat{box-sizing:border-box;border-radius:var(--border-radius-md)}
 .huf-home__primary{display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:0 32px;font-size:18px;font-weight:600;border:1px solid var(--text-color);background:var(--text-color);color:var(--bg-color);width:fit-content}
-.huf-home__main{display:flex;flex-wrap:wrap;gap:12px}
+.huf-home__panel{display:flex;flex-direction:column;gap:12px;padding:20px;border:1px solid var(--border-color);border-radius:var(--border-radius-lg,var(--border-radius-md));background:var(--card-bg,var(--bg-color))}
+.huf-home__title{margin:0;font-size:18px;font-weight:600;line-height:1.3;color:var(--text-color)}
+.huf-home__subtitle{margin:0;font-size:14px;line-height:1.5;color:var(--huf-muted)}
+.huf-home__actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.huf-home__main{display:contents}
 .huf-home__peer{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;font-size:14px;font-weight:500;border:1px solid var(--border-color);background:var(--btn-default-bg);color:var(--text-color)}
 .huf-home__group{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:14px}
 .huf-home__label{font-size:14px;font-weight:600;color:var(--text-color);min-width:72px}
 .huf-home__link{display:inline-flex;align-items:center;min-height:36px;padding:0 14px;font-size:14px;border:1px solid var(--border-color);background:transparent;color:var(--text-color)}
 .huf-home__link:hover,.huf-stat:hover{background:var(--btn-default-bg)}
-.huf-home__stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
-.huf-stat{display:flex;flex-direction:column;gap:2px;padding:12px 16px;border:1px solid var(--border-color);color:var(--text-color)}
+.huf-home__stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.huf-stat{display:flex;flex-direction:column;gap:2px;padding:16px;min-height:40px;background:var(--card-bg,var(--bg-color));border:1px solid var(--border-color);color:var(--text-color)}
 .huf-stat__value{font-size:24px;font-weight:600;line-height:1.2}
 .huf-stat__label{font-size:14px;color:var(--huf-muted)}
 .huf-home__lists{display:flex;flex-direction:column;gap:20px}
@@ -50,7 +54,8 @@ HERO_CSS = """
 .huf-list__badge--late{border-color:var(--huf-late);color:var(--huf-late)}
 .huf-list__empty{font-size:14px;color:var(--text-color);padding:8px 0;margin:0}
 .huf-list__empty a{font-weight:600;color:var(--text-color);text-decoration:underline}
-@media (max-width:480px){.huf-home__primary,.huf-home__peer{width:100%;box-sizing:border-box;min-height:48px}.huf-home__main{flex-direction:column}.huf-home__link{min-height:40px}.huf-home__label{width:100%}.huf-list__cols{display:none}.huf-list__link{grid-template-columns:minmax(0,1fr) auto}.huf-list__date{grid-column:1/-1;order:3}.huf-list__k{display:inline}}
+@media (min-width:1024px){.huf-home__stats{grid-template-columns:repeat(4,minmax(0,1fr))}.huf-home__lists{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.huf-list__slot:last-child:nth-child(odd){grid-column:1/-1}}
+@media (max-width:480px){.huf-home__panel{padding:16px}.huf-home__actions{flex-direction:column;align-items:stretch}.huf-home__primary,.huf-home__peer{width:100%;box-sizing:border-box;min-height:48px}.huf-home__main{flex-direction:column}.huf-home__link{min-height:40px}.huf-home__label{width:100%}.huf-list__cols{display:none}.huf-list__link{grid-template-columns:minmax(0,1fr) auto}.huf-list__date{grid-column:1/-1;order:3}.huf-list__k{display:inline}}
 """.strip()
 
 
@@ -273,17 +278,29 @@ def render_hero(
 	counts: list[dict[str, Any]] | None = None,
 	reports: list[dict[str, str]] | None = None,
 	records: list[dict[str, str]] | None = None,
+	*,
+	title: str = "",
 ) -> str:
 	parts = ['<div class="huf-home">']
-	if primary := home.get("primary"):
-		parts.append(_link(primary, "huf-home__primary"))
 	actions = home.get("actions", [])
 	main = [a for a in actions if a["group"] == "main"]
 	setup = [a for a in actions if a["group"] == "setup"]
+	panel = []
+	if title:
+		panel.append(f'<h2 class="huf-home__title">{escape(str(title), quote=True)}</h2>')
+	if subtitle := home.get("subtitle"):
+		panel.append(f'<p class="huf-home__subtitle">{escape(str(subtitle), quote=True)}</p>')
+	row = []
+	if primary := home.get("primary"):
+		row.append(_link(primary, "huf-home__primary"))
 	if main:
-		parts.append(
+		row.append(
 			'<div class="huf-home__main">' + "".join(_link(a, "huf-home__peer") for a in main) + "</div>"
 		)
+	if row:
+		panel.append('<div class="huf-home__actions">' + "".join(row) + "</div>")
+	if panel:
+		parts.append('<section class="huf-home__panel">' + "".join(panel) + "</section>")
 	if counts:
 		payload = escape(json.dumps(counts, ensure_ascii=False, separators=(",", ":")), quote=True)
 		parts.append(f'<div class="huf-home__stats" data-huf-counts="{payload}"></div>')
