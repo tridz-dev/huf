@@ -308,7 +308,7 @@ def _data_table(block: dict, binding: dict, actions: dict, index: int, header_pr
 					"backgroundColor": "var(--surface-red-1)",
 					"borderRadius": "6px",
 					"pointerEvents": "none",
-					"zIndex": "0",
+					"zIndex": "-1",
 				},
 			}
 		)
@@ -339,7 +339,7 @@ def _data_table(block: dict, binding: dict, actions: dict, index: int, header_pr
 	row = {
 		"componentId": f"row-{index}",
 		"componentName": "div",
-		"baseStyles": {"minHeight": "48px", "padding": "8px 0px", **grid, **_HAIRLINE, **({"position": "relative"} if overdue else {})},
+		"baseStyles": {"minHeight": "48px", "padding": "8px 0px", **grid, **_HAIRLINE, **({"position": "relative", "isolation": "isolate"} if overdue else {})},
 		"tabletStyles": {
 			"gridTemplateColumns": "minmax(0, 1fr) auto",
 			"columnGap": "12px",
