@@ -454,7 +454,8 @@ async def execute_mcp_tool(
             if not getattr(mcp_server, "enabled", 1):
                 return {"error": "This remote site server is disabled.", "success": False}
             refusal = remote_binding_mod.check_call(
-                agent, server_name, tool_name, _is_tool_read_only(server_name, tool_name), approved
+                agent, server_name, tool_name, _is_tool_read_only(server_name, tool_name), approved,
+                arguments=arguments if isinstance(arguments, dict) else None,
             )
             if refusal:
                 return {"error": refusal, "success": False, "approval_required": "approval" in refusal}

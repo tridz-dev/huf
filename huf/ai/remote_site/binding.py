@@ -108,9 +108,11 @@ def sync_derived_server_state(credential):
 	name = credential.mcp_server or frappe.db.get_value("Remote Credential", credential.name, "mcp_server")
 	if not name or not frappe.db.exists("MCP Server", name):
 		return
-	bindable = not policy.check_bindable(credential.tier, credential.escalation_capable, credential.revoked)
-	site_enabled = frappe.db.get_value("Remote Site", credential.site, "enabled")
-	frappe.db.set_value("MCP Server", name, "enabled", 1 if bindable and site_enabled else 0, update_modified=False)
+	if policy.check_bindable(credential.tier, credential.escalation_capable, credential.revoked):
+		frappe.db.set_value("MCP Server", name, "enabled", 0, update_modified=False)
+		return
+	# Bindable: rebuild the row so server_url and the auth header follow the current site and key.
+	ensure_derived_server(credential)
 
 
 def _record_site_status(site, status, code):
@@ -226,7 +228,7 @@ def get_binding(agent_doc, server_name):
 	return None
 
 
-def check_call(agent_doc, server_name, tool_name, read_only_hint=None, approved=False):
+def check_call(agent_doc, server_name, tool_name, read_only_hint=None, approved=False, arguments=None):
 	"""Run-time gate for one tool call on a managed server; returns an error message or None."""
 	if agent_doc is None:
 		return policy.check_managed_call(None, tool_name, read_only_hint, approved)
@@ -234,7 +236,10 @@ def check_call(agent_doc, server_name, tool_name, read_only_hint=None, approved=
 		return "This server is not available to this agent."
 	row = get_binding(agent_doc, server_name)
 	binding = {"tool_mode": row.tool_mode, "require_write_approval": row.require_write_approval} if row else None
-	return policy.check_managed_call(binding, tool_name, read_only_hint, approved)
+	refusal = policy.check_managed_call(binding, tool_name, read_only_hint, approved)
+	if refusal or row is None:
+		return refusal
+	return policy.check_doctype_scope(tool_name, arguments, row.get("allowed_doctypes"))
 
 
 def server_allowed_for_agent(agent_doc, server_name):

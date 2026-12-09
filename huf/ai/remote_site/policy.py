@@ -182,7 +182,31 @@ def check_managed_call(binding, tool_name, read_only_hint=None, approved=False):
 def doctype_allowed(doctype, allowed_doctypes):
 	"""Empty allowlist means no extra Huf-side restriction (the remote still enforces its own)."""
 	allowed = [d.strip() for d in (allowed_doctypes or "").replace("\n", ",").split(",") if d.strip()]
-	return not allowed or doctype in allowed
+	return not allowed or str(doctype or "").strip().lower() in {d.lower() for d in allowed}
+
+
+DOCTYPE_SCOPED_TOOLS = (
+	"get_document",
+	"list_documents",
+	"count_documents",
+	"create_document",
+	"update_document",
+	"delete_document",
+	"get_doctype_schema",
+	"call_document_method",
+)
+
+
+def check_doctype_scope(tool_name, arguments, allowed_doctypes):
+	"""Refuse a document-level tool whose doctype is outside a non-empty binding allowlist; else None."""
+	if tool_name not in DOCTYPE_SCOPED_TOOLS:
+		return None
+	if not (allowed_doctypes or "").strip():
+		return None
+	doctype = (arguments or {}).get("doctype")
+	if not doctype or not doctype_allowed(doctype, allowed_doctypes):
+		return f"{tool_name} on {doctype or 'an unspecified doctype'} is outside this binding's allowed doctypes."
+	return None
 
 
 def map_remote_error(text):

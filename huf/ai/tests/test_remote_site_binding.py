@@ -189,11 +189,114 @@ def _cred(tier, esc=0):
 @pytest.mark.parametrize("tier,esc,expected", [("data", 0, 1), ("designer", 0, 1), ("builder", 1, 0), ("", 1, 0)])
 def test_server_enabled_state_follows_bindability(monkeypatch, tier, esc, expected):
 	calls = _state_stub(monkeypatch)
+	rebuilt = []
+	monkeypatch.setattr(binding, "ensure_derived_server", lambda c: rebuilt.append(c))
 	binding.sync_derived_server_state(_cred(tier, esc))
-	assert calls == [("MCP Server", "enabled", expected)]
+	if expected:
+		assert rebuilt and calls == []
+	else:
+		assert not rebuilt and calls == [("MCP Server", "enabled", 0)]
+
+
+class _Store:
+	"""Fake document store so the real ensure_derived_server runs against changing site and key."""
+
+	def __init__(self):
+		self.site = types.SimpleNamespace(site_name="erp", site_url="https://a.example", enabled=1)
+		self.key = ("k1", "s1")
+		self.server = {}
+
+
+def _real_ensure_world(monkeypatch):
+	store = _Store()
+
+	class _Server(dict):
+		name = "SRV"
+
+		def update(self, values):
+			dict.update(self, values)
+
+		def save(self, **k):
+			store.server.update(self)
+
+	cred = types.SimpleNamespace(
+		name="C", label="sales", mcp_server="SRV", site="S", tier="data", escalation_capable=0, revoked=0,
+		get_password=lambda f: store.key[0 if f == "api_key" else 1],
+	)
+
+	def get_doc(doctype, name=None):
+		return store.site if doctype == "Remote Site" else _Server(store.server)
+
+	stub = types.SimpleNamespace(
+		get_doc=get_doc,
+		_=lambda s: s,
+		db=types.SimpleNamespace(
+			exists=lambda *a, **k: True,
+			get_value=lambda *a, **k: "SRV",
+			set_value=lambda *a, **k: None,
+		),
+	)
+	monkeypatch.setattr(binding, "frappe", stub)
+	monkeypatch.setattr(binding, "_", lambda s: s)
+	return store, cred
+
+
+def test_reprobe_refreshes_server_url(monkeypatch):
+	store, cred = _real_ensure_world(monkeypatch)
+	binding.sync_derived_server_state(cred)
+	assert store.server["server_url"] == policy.mcp_url("https://a.example")
+	store.site.site_url = "https://b.example"
+	binding.sync_derived_server_state(cred)
+	assert store.server["server_url"] == policy.mcp_url("https://b.example")
+
+
+def test_reprobe_refreshes_auth_header(monkeypatch):
+	store, cred = _real_ensure_world(monkeypatch)
+	binding.sync_derived_server_state(cred)
+	before = store.server["auth_header_value"]
+	store.key = ("k2", "s2")
+	binding.sync_derived_server_state(cred)
+	assert store.server["auth_header_value"] != before
+	assert store.server["auth_header_value"] == binding._auth_header(cred)
 
 
 def test_server_stays_disabled_when_site_disabled(monkeypatch):
-	calls = _state_stub(monkeypatch, site_enabled=0)
-	binding.sync_derived_server_state(_cred("data"))
-	assert calls == [("MCP Server", "enabled", 0)]
+	store, cred = _real_ensure_world(monkeypatch)
+	store.site.enabled = 0
+	binding.sync_derived_server_state(cred)
+	assert store.server["enabled"] == 0
+
+
+# -- allowed_doctypes enforcement ---------------------------------------------------------------------
+
+SCOPED = policy.DOCTYPE_SCOPED_TOOLS
+
+
+def _call(monkeypatch, allowed, tool, args, tool_mode="read_write"):
+	row = _Row(credential="C-SALES", enabled=1, tool_mode=tool_mode, require_write_approval=0, allowed_doctypes=allowed)
+	monkeypatch.setattr(binding, "managed_credential_of", lambda n: "C-SALES")
+	monkeypatch.setattr(binding, "server_allowed_for_agent", lambda a, n: True)
+	return binding.check_call(_Agent([row]), "erp:sales", tool, tool in policy.READ_ONLY_TOOLS, False, args)
+
+
+@pytest.mark.parametrize("tool", [t for t in SCOPED if t != "call_document_method"])
+def test_allowed_doctype_passes(monkeypatch, tool):
+	assert _call(monkeypatch, "Customer\nItem", tool, {"doctype": "customer"}) is None
+
+
+@pytest.mark.parametrize("tool", [t for t in SCOPED if t != "call_document_method"])
+def test_denied_doctype_refused(monkeypatch, tool):
+	assert "allowed doctypes" in _call(monkeypatch, "Customer", tool, {"doctype": "User"})
+
+
+def test_denied_doctype_refused_when_missing_arg(monkeypatch):
+	assert "allowed doctypes" in _call(monkeypatch, "Customer", "get_document", {})
+
+
+@pytest.mark.parametrize("allowed", ["", None, "  "])
+def test_empty_allowlist_means_no_restriction(monkeypatch, allowed):
+	assert _call(monkeypatch, allowed, "get_document", {"doctype": "User"}) is None
+
+
+def test_non_document_tools_not_scoped(monkeypatch):
+	assert _call(monkeypatch, "Customer", "search_doctypes", {"query": "User"}) is None
