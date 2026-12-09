@@ -475,11 +475,13 @@ def _close(doc, state=None, clear_args=False):
 	doc.save(ignore_permissions=True)
 
 
-def _sweep_row(name, values, state, only_if_pending=False):
+def _sweep_row(name, values, state, only_if_pending=False, own_transaction=True):
 	"""Update one row, tell the model (so it does not re-call the tool) and the user; isolated per row.
 
 	``only_if_pending`` re-checks the state under a row lock first, so a concurrent ``decide`` that already
 	moved the row on (approved/executed/denied) is never overwritten. Returns False when skipped.
+	``own_transaction=False`` leaves commit and rollback to the caller (the cancel path runs inside the
+	request that just failed the run), so neither is issued here.
 	"""
 	try:
 		if only_if_pending:
@@ -489,16 +491,18 @@ def _sweep_row(name, values, state, only_if_pending=False):
 		frappe.db.set_value(DOCTYPE, name, values, update_modified=False)
 		doc = frappe.get_doc(DOCTYPE, name)
 		_append_followup(doc, state, {"error": doc.error} if doc.error else {})
-		frappe.db.commit()
+		if own_transaction:
+			frappe.db.commit()
 		_publish("approval-resolved", doc)
 		return True
 	except Exception:
-		frappe.db.rollback()
+		if own_transaction:
+			frappe.db.rollback()
 		frappe.log_error(title="tool_confirmation: sweep row failed")
 		return False
 
 
-def _legacy_call_id(run_id, name) -> str:
+def _legacy_call_id(run_id, name, claimed=()) -> str:
 	"""A confirmation without a tool_call_id: match its parked tool call row by tool name (as the UI does)."""
 	tool = frappe.db.get_value(DOCTYPE, name, "tool")
 	if not tool:
@@ -507,9 +511,12 @@ def _legacy_call_id(run_id, name) -> str:
 		"Agent Tool Call",
 		filters={"agent_run": run_id, "tool": tool, "status": "Awaiting Approval"},
 		fields=["name", "call_id"],
-		limit=1,
 	)
-	return (rows[0].get("call_id") or rows[0].name) if rows else ""
+	for row in rows:
+		call_id = row.get("call_id") or row.name
+		if call_id not in claimed:
+			return call_id
+	return ""
 
 
 def cancel_pending_ids_for_run(run_id, reason) -> list:
@@ -520,8 +527,11 @@ def cancel_pending_ids_for_run(run_id, reason) -> list:
 	names = frappe.db.get_all(DOCTYPE, filters={"agent_run": run_id, "state": "pending"}, pluck="name")
 	settled = []
 	for name in names:
-		call_id = frappe.db.get_value(DOCTYPE, name, "tool_call_id") or _legacy_call_id(run_id, name)
-		if _sweep_row(name, {"state": "expired", "raw_args": "", "error": reason}, "expired", only_if_pending=True):
+		call_id = frappe.db.get_value(DOCTYPE, name, "tool_call_id") or _legacy_call_id(run_id, name, claimed=settled)
+		if _sweep_row(
+			name, {"state": "expired", "raw_args": "", "error": reason}, "expired",
+			only_if_pending=True, own_transaction=False,
+		):
 			settled.append(call_id or "")
 	return settled
 

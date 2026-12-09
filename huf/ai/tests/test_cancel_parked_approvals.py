@@ -120,6 +120,22 @@ class TestCancelEndedRunWithParkedApproval(unittest.TestCase):
 		rc.cancel_agent_run("R1")
 		self.assertEqual(self.store.calls["TC-1"]["status"], "Failed")
 
+	def test_two_legacy_confirmations_for_one_tool_settle_two_distinct_rows(self):
+		st = self.store
+		st.calls["TC-2"] = dict(st.calls["TC-1"], name="TC-2", call_id="c-2")
+		st.calls["TC-1"]["call_id"] = "c-1"
+		st.confs["ATC-2"] = dict(st.confs["ATC-1"], name="ATC-2")
+		for k in ("ATC-1", "ATC-2"):
+			st.confs[k].update(tool_call_id="", tool="t")
+		rc.cancel_agent_run("R1")
+		self.assertEqual((st.calls["TC-1"]["status"], st.calls["TC-2"]["status"]), ("Failed", "Failed"))
+
+	def test_successful_sweep_does_not_commit_the_callers_transaction(self):
+		commits = []
+		self.store.commit = lambda: commits.append(1)
+		rc.cancel_agent_run("R1")
+		self.assertEqual(commits, [])
+
 	def test_cancel_is_a_noop_when_nothing_is_parked(self):
 		self.store.calls.clear()
 		self.store.confs.clear()
