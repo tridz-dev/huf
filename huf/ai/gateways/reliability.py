@@ -118,7 +118,9 @@ def on_run_failure(gateway, event, kind, error) -> bool:
 	"""Tell the sender the run failed. Returns True when that notice was delivered as a reply, so the caller
 	does not add the generic fallback reply on top of it (the sender would get two error messages)."""
 	# ``error`` is deliberately ignored: no internal error text reaches the user.
-	return _notify("failure", gateway, event, FAILURE_TEXT.format(ref=getattr(event, "name", "")))
+	# The gateway's own "Message when the agent fails" wins over the generic notice when it is set.
+	custom = str(getattr(gateway, "error_reply_text", "") or "").strip()
+	return _notify("failure", gateway, event, custom or FAILURE_TEXT.format(ref=getattr(event, "name", "")))
 
 
 def on_event_rejected(gateway, event, status, reason) -> None:

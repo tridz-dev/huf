@@ -297,6 +297,15 @@ class TestModule(SupportCase):
 		assert reliability.on_run_failure(tg, ev("GE-T"), "agent", RuntimeError("x")) is False
 		assert len(env.public) == 1
 
+	def test_failure_notice_uses_the_gateways_own_error_text_when_set(self):
+		env = self.use(_fx_env)
+		tg = SimpleNamespace(provider="Telegram", error_reply_text="  Back in a minute.  ")
+		assert reliability.on_run_failure(tg, ev("GE-C"), "agent", RuntimeError("x")) is True
+		assert env.public == ["Back in a minute."]
+		blank = SimpleNamespace(provider="Telegram", error_reply_text="   ")
+		assert reliability.on_run_failure(blank, ev("GE-D"), "agent", RuntimeError("x")) is True
+		assert "GE-D" in env.public[1] and "Sorry" in env.public[1]
+
 	def test_failure_notice_reports_false_when_send_fails(self):
 		monkeypatch = self.monkeypatch
 		env = self.use(_fx_env)
