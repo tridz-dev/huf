@@ -239,7 +239,7 @@ def check_call(agent_doc, server_name, tool_name, read_only_hint=None, approved=
 	refusal = policy.check_managed_call(binding, tool_name, read_only_hint, approved)
 	if refusal or row is None:
 		return refusal
-	return policy.check_doctype_scope(tool_name, arguments, row.get("allowed_doctypes"))
+	return policy.check_doctype_scope(tool_name, arguments, getattr(row, "allowed_doctypes", None))
 
 
 def server_allowed_for_agent(agent_doc, server_name):
