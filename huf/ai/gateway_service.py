@@ -1039,7 +1039,14 @@ def _send_pairing_code(gateway, pairing_code: str, target_conv: str, expires_at=
             f"Please share this code with the bot administrator to get approved. "
             f"It expires in {minutes} minutes."
         )
-        adapter.send_reply(GatewayReply(conversation_id=target_conv, text=reply_msg))
+        if str(gateway.provider or "").lower() == "telegram":
+            # The adapter's own sender is plain text, so the backticks around the code would show up literally;
+            # the gateway's sender applies its parse mode like every agent reply.
+            from huf.ai.gateway_adapters.telegram_pipeline import build_sender
+
+            build_sender(adapter, gateway).send_text(target_conv, reply_msg)
+        else:
+            adapter.send_reply(GatewayReply(conversation_id=target_conv, text=reply_msg))
     except _whatsapp_send_errors(gateway.provider) as exc:
         frappe.logger("huf").warning(
             f"Pairing code message not delivered (window closed or bridge error): {_whatsapp_error_text(exc)}"
@@ -1381,6 +1388,10 @@ def _send_welcome(entry) -> str:
                 "🎉 Your access pairing request has been approved!\n\n"
                 "You can now interact directly with this assistant."
             )
+            if str(gw_doc.provider or "").lower() == "telegram":
+                # Telegram's event thread_id is the inbound message id, not a forum topic: sending it as
+                # message_thread_id fails with "message thread not found".
+                target_thread = None
             adapter.send_reply(GatewayReply(
                 conversation_id=target_conv,
                 text=welcome_text,
@@ -2872,8 +2883,10 @@ def _process_gateway_event(event_name: str) -> dict:
         event.db_set({"status": "Failed", "error_message": message[-500:]})
         frappe.db.commit()
         frappe.log_error(message, "Gateway event failed")
-        gw_hooks.call_all(gw_hooks.ON_RUN_FAILURE, gateway, event, kind, run_error)
-        if not getattr(event, "reply_message_id", ""):
+        notice_sent = any(
+            r is True for r in gw_hooks.call_all(gw_hooks.ON_RUN_FAILURE, gateway, event, kind, run_error)
+        )
+        if not notice_sent and not getattr(event, "reply_message_id", ""):
             try:
                 if _send_fallback_once(event, frappe.get_doc("Gateway", event.gateway), "error"):
                     frappe.db.commit()

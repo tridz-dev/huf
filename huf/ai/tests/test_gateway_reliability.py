@@ -286,6 +286,70 @@ class TestModule(SupportCase):
 		)
 		assert env.public == ["hello"] and env.sent == []
 
+	def test_failure_notice_reports_public_delivery_so_no_second_reply_follows(self):
+		env = self.use(_fx_env)
+		tg = SimpleNamespace(provider="Telegram")
+		assert reliability.on_run_failure(tg, ev("GE-T"), "agent", RuntimeError("x")) is True
+		assert len(env.public) == 1 and "GE-T" in env.public[0]
+		# Slack's notice is private to the sender, so the public fallback must still follow.
+		assert reliability.on_run_failure(GW, ev("GE-S"), "agent", RuntimeError("x")) is False
+		# A repeat for the same event sends nothing and reports nothing.
+		assert reliability.on_run_failure(tg, ev("GE-T"), "agent", RuntimeError("x")) is False
+		assert len(env.public) == 1
+
+	def test_failure_notice_reports_false_when_send_fails(self):
+		monkeypatch = self.monkeypatch
+		env = self.use(_fx_env)
+
+		def boom(*a, **k):
+			raise RuntimeError("send failed")
+
+		monkeypatch.setattr(gateway_webhook, "send_gateway_reply", boom)
+		assert reliability.on_run_failure(SimpleNamespace(provider="Telegram"), ev("GE-X"), "agent", RuntimeError("x")) is False
+
+	def test_telegram_welcome_never_sends_inbound_message_id_as_topic(self):
+		monkeypatch = self.monkeypatch
+		if gateway_service is None:
+			self.skipTest("gateway_service not importable in stub env")
+		replies = []
+		adapter = SimpleNamespace(send_reply=lambda r: replies.append(r))
+		monkeypatch.setattr(gateway_webhook, "get_gateway_adapter", lambda g, *a, **k: adapter)
+		gw_doc = SimpleNamespace(integration_settings="IS-1", provider="Telegram")
+		monkeypatch.setattr(gateway_service.frappe, "get_doc", lambda *a, **k: gw_doc)
+		monkeypatch.setattr(
+			gateway_service.frappe, "get_all",
+			lambda *a, **k: [SimpleNamespace(conversation_id="777", thread_id="271")],
+		)
+		entry = SimpleNamespace(gateway="G1", external_id="777", provider="Telegram")
+		assert gateway_service._send_welcome(entry) == "Welcome message sent to sender"
+		assert replies[0].conversation_id == "777"
+		assert replies[0].thread_id is None and replies[0].reply_to_provider_message_id is None
+
+	def test_telegram_pairing_code_is_sent_with_the_gateway_parse_mode(self):
+		monkeypatch = self.monkeypatch
+		if gateway_service is None:
+			self.skipTest("gateway_service not importable in stub env")
+		sent = []
+		built = []
+
+		class FakeSender:
+			def send_text(self, chat_id, text, **kw):
+				sent.append((chat_id, text))
+
+		import types
+
+		pipeline = types.ModuleType("huf.ai.gateway_adapters.telegram_pipeline")
+		pipeline.build_sender = lambda adapter, gateway=None: built.append(gateway) or FakeSender()
+		name = "huf.ai.gateway_adapters.telegram_pipeline"
+		previous = sys.modules.get(name)
+		sys.modules[name] = pipeline
+		self.addCleanup(lambda: sys.modules.pop(name, None) if previous is None else sys.modules.__setitem__(name, previous))
+		monkeypatch.setattr(gateway_webhook, "_adapter_class_for_provider", lambda p: (lambda creds: SimpleNamespace(client=object())))
+		monkeypatch.setattr(gateway_service.frappe, "get_doc", lambda *a, **k: SimpleNamespace(credentials=[]))
+		gw = SimpleNamespace(provider="Telegram", integration_settings="IS-1", pairing_ttl_minutes=60)
+		gateway_service._send_pairing_code(gw, "PAIR-ABC", "777")
+		assert built == [gw] and sent[0][0] == "777" and "`PAIR-ABC`" in sent[0][1]
+
 	def test_failure_notice_never_raises_on_cache_error(self):
 		monkeypatch = self.monkeypatch
 		env = self.use(_fx_env)
