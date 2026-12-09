@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import time
 from collections.abc import Mapping
 from typing import Any
 
@@ -74,7 +75,7 @@ def confirm_studio_publish(payload: Any = None) -> dict[str, Any]:
 		frappe.db.commit()  # nosemgrep: huf-no-explicit-frappe-commit
 		try:
 			build = _build_app(app)
-			served = _verify_served(app, page, review, built=build == "built")
+			served = _verify_with_retry(app, page, review, built=build == "built")
 		except ContractError as exc:
 			return _unverified(
 				data["approval_id"], review, stored_revision, result, user_message(exc), page, restore
@@ -186,17 +187,53 @@ def _require_promoted(page: Any, review: dict[str, Any]) -> None:
 		raise ContractError("Studio did not promote the reviewed draft")
 
 
+BUILD_ATTEMPTS = 3
+BUILD_BACKOFF_SECONDS = 5
+_KILLED_MARKERS = ("exit code 143", "exit code 137", "terminated", "killed", "sigterm", "sigkill", "heap out of memory")
+
+
+def _was_killed(exc: BaseException) -> bool:
+	"""A build the host killed (earlyoom or the kernel OOM killer sends SIGTERM/SIGKILL) is transient."""
+	text = f"{exc} {getattr(exc, 'output', '')}".lower()
+	return any(marker in text for marker in _KILLED_MARKERS)
+
+
 def _build_app(app: Any) -> str:
 	if not _can_build_bundle():
 		return "not_required"  # database apps are served by the browser renderer without a bundle
-	try:
-		app.build_app_bundle()
-	except Exception as exc:
-		frappe.log_error(title=f"DeskAI Studio publish build failed: {app.name}")
+	last: Exception | None = None
+	for attempt in range(1, BUILD_ATTEMPTS + 1):
+		try:
+			app.build_app_bundle()
+			return "built"
+		except Exception as exc:
+			last = exc
+			if not _was_killed(exc) or attempt == BUILD_ATTEMPTS:
+				break
+			time.sleep(BUILD_BACKOFF_SECONDS * attempt)
+	frappe.log_error(title=f"DeskAI Studio publish build failed: {app.name}")
+	if _was_killed(last):
 		raise ContractError(
-			"The page is published in the database but the app build failed, so it is not verified live"
-		) from exc
-	return "built"
+			"The page is published in the database but the app build was killed by the host "
+			f"(out of memory) on all {BUILD_ATTEMPTS} attempts, so it is not verified live"
+		) from last
+	raise ContractError(
+		"The page is published in the database but the app build failed, so it is not verified live"
+	) from last
+
+
+def _verify_with_retry(app: Any, page: Any, review: dict[str, Any], *, built: bool) -> dict[str, Any]:
+	"""The server that must answer may itself have been restarted by the host after a kill: retry a
+	transport failure or 5xx a few times with backoff; a content mismatch is final."""
+	for attempt in range(1, BUILD_ATTEMPTS + 1):
+		try:
+			return _verify_served(app, page, review, built=built)
+		except ContractError as exc:
+			transient = any(t in str(exc) for t in ("Error)", "Timeout)", "route 5", "returned 5"))
+			if not transient or attempt == BUILD_ATTEMPTS:
+				raise
+			time.sleep(BUILD_BACKOFF_SECONDS * attempt)
+	raise AssertionError("unreachable")
 
 
 def _verify_served(
@@ -226,7 +263,7 @@ def _verify_served(
 		)
 		served_blocks = api.json()["message"]["blocks"] if api.status_code == 200 else None
 	except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
-		raise ContractError(failure) from exc
+		raise ContractError(f"{failure} ({type(exc).__name__})") from exc
 	if route.status_code != 200 or served_blocks is None:
 		raise ContractError(f"{failure} (route {route.status_code}, page data {api.status_code})")
 	if _blocks_digest(served_blocks) != expected:
@@ -251,7 +288,7 @@ def _verify_bundle(base: str, html: str, cookies: dict[str, str], failure: str) 
 				f"{base}{path}", cookies=cookies, allow_redirects=False, timeout=VERIFY_TIMEOUT
 			)
 		except requests.RequestException as exc:
-			raise ContractError(failure) from exc
+			raise ContractError(f"{failure} ({type(exc).__name__})") from exc
 		if response.status_code != 200:
 			raise ContractError(f"{failure}: bundle {path} returned {response.status_code}")
 	return paths
