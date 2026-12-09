@@ -106,3 +106,15 @@ class TestUnavailableTool(TestCase):
 		self.assertEqual(args[2]["status"], "Failed")
 		self.assertEqual(pub.call_args.args[1], {"id": "call_x"})
 		self.assertEqual(pub.call_args.args[4], "MSG-1")
+
+
+class TestNotApplicableNotFailed(TestCase):
+	def test_not_applicable_envelope_is_not_failed(self):
+		env = {"ok": False, "status": "not_applicable", "error": "does not apply"}
+		self.assertFalse(lp._tool_result_failed(env))
+		import json
+
+		self.assertFalse(lp._tool_result_failed(json.dumps(env)))
+
+	def test_failed_envelope_still_failed(self):
+		self.assertTrue(lp._tool_result_failed({"ok": False, "status": "failed", "error": "x"}))
