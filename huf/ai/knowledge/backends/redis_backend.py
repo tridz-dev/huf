@@ -189,8 +189,8 @@ class RedisBackend(KnowledgeBackend):
 
 	def _create_index(self) -> Any:
 		"""Build the IndexSchema and SearchIndex, creating the index if needed."""
-		site_part = re.sub(r"[^0-9a-zA-Z_]", "_", frappe.local.site or "")
-		self.index_name = f"{self.index_prefix}_{site_part}_{frappe.scrub(self.knowledge_source)}"
+		# Legacy name kept so existing indexes stay valid; site isolation comes from the site tag filter.
+		self.index_name = f"{self.index_prefix}_{frappe.scrub(self.knowledge_source)}"
 		schema = IndexSchema.from_dict(
 			{
 				"index": {

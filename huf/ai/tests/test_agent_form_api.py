@@ -396,10 +396,29 @@ class HardeningF3F4F5(unittest.TestCase):
         self.assertEqual(out, {"instructions": "hi", "temperature": 0.5, "model": "m"})
 
     def test_public_endpoints_rate_limit_user_keyed(self):
-        for rel in (("ai", "chat_api.py"), ("ai", "agent", "integration.py")):
-            src = open(os.path.join(ROOT, *rel)).read()
-            self.assertIn("ip_based=True, user_based=True", src)
+        import ast
 
-    def test_redis_index_name_has_site(self):
+        for rel in (("ai", "chat_api.py"), ("ai", "agent", "integration.py")):
+            tree = ast.parse(open(os.path.join(ROOT, *rel)).read())
+            found = False
+            for node in ast.walk(tree):
+                if isinstance(node, ast.FunctionDef):
+                    for d in node.decorator_list:
+                        if isinstance(d, ast.Call) and getattr(d.func, "id", "") == "rate_limit":
+                            kw = {k.arg: getattr(k.value, "value", None) for k in d.keywords}
+                            if kw.get("key") == "agent_name":
+                                found = True
+                                self.assertIs(kw.get("user_based"), True, node.name)
+                                self.assertIs(kw.get("ip_based"), True, node.name)
+            self.assertTrue(found, rel)
+
+    def test_redis_index_name_keeps_legacy_form(self):
         src = open(os.path.join(ROOT, "ai", "knowledge", "backends", "redis_backend.py")).read()
-        self.assertIn("frappe.local.site", src.split("def _create_index")[1][:400])
+        line = [l for l in src.split("def _create_index")[1].splitlines() if "self.index_name =" in l][0]
+        self.assertEqual(line.strip(), 'self.index_name = f"{self.index_prefix}_{frappe.scrub(self.knowledge_source)}"')
+
+    def test_name_length_cap_uses_constant(self):
+        m = _load(_fake_frappe())
+        with self.assertRaises(_ValErr):
+            m._clean_overrides({"model": "x" * (m.MAX_OVERRIDE_NAME_LENGTH + 1)})
+        m._clean_overrides({"model": "x" * m.MAX_OVERRIDE_NAME_LENGTH})

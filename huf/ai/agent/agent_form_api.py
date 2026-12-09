@@ -126,6 +126,7 @@ def set_workspace_default_model(provider: str = None, model: str = None) -> dict
 
 
 MAX_OVERRIDE_INSTRUCTIONS = 100_000
+MAX_OVERRIDE_NAME_LENGTH = 140
 _RANGES = {"temperature": (0.0, 2.0), "top_p": (0.0, 1.0)}
 
 
@@ -152,7 +153,7 @@ def _clean_overrides(draft_overrides) -> dict:
             frappe.ValidationError,
         )
     for key in ("provider", "model"):
-        if len(cleaned.get(key) or "") > 140:
+        if len(cleaned.get(key) or "") > MAX_OVERRIDE_NAME_LENGTH:
             frappe.throw(_("{0} is too long.").format(key), frappe.ValidationError)
     for key in ("temperature", "top_p"):
         if isinstance(cleaned.get(key), bool):
