@@ -11,6 +11,8 @@ from typing import Any
 
 import frappe
 
+from huf.ai.api_support import require_permission
+
 from huf.ai.deskai.studio_authoring.generic_actions import SPEC_DOCTYPE, _spec_name
 
 ACCESS_ACTION = "__access__"
@@ -54,9 +56,14 @@ def _role_hint(spec: dict[str, Any], missing: list[str]) -> str | None:
 	return sorted(roles)[0] if roles else None
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET", "POST"])
+@frappe.whitelist(methods=["GET", "POST"])
 def app_access(app: str | None = None):
-	"""{can_read, missing_role_hint, guest}: can this user read the DocTypes the app's plan binds. Read-only."""
+	"""{can_read, missing_role_hint, guest}: can this user read the DocTypes the app's plan binds. Read-only.
+
+	Not guest-callable: Frappe rejects an anonymous call before this runs, and Studio's page access
+	already stops guests, so the endpoint only answers for logged-in users.
+	"""
+	require_permission(frappe.session.user != "Guest", "Log in to check app access")
 	spec = _stored(app)
 	if spec is None:
 		# Not a plan-built app: nothing to gate here (guests are still stopped by Studio's page access).

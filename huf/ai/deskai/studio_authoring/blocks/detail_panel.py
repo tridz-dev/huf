@@ -11,7 +11,7 @@ from huf.ai.deskai.studio_authoring.blocks._render import _HAIRLINE, _text
 from huf.ai.deskai.studio_authoring.blocks._util import BINDING_ID, FIELD_NAME, _list, _object, array, enum, obj, spec_object, string
 from huf.ai.deskai.studio_authoring.blocks._util import _label
 from huf.ai.deskai.studio_authoring.blocks._util import _text as _plain
-from huf.ai.deskai.studio_authoring.blocks.data_table import _MONTHS
+from huf.ai.deskai.studio_authoring.blocks.data.data_table import _MONTHS
 
 KIND = "detail_panel"
 _KINDS = {"text", "date", "badge"}

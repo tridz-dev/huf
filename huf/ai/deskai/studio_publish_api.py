@@ -14,7 +14,8 @@ from typing import Any
 import frappe
 import requests
 
-from huf.ai.deskai import action_claims, studio_draft
+from huf.ai.deskai import action_claims
+from huf.ai.deskai.restore import studio_draft
 from huf.ai.deskai.contracts import (
 	VERSION,
 	ContractError,

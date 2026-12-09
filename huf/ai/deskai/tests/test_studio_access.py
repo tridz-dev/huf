@@ -40,11 +40,6 @@ def test_user_without_read_on_a_bound_doctype_gets_hint(monkeypatch):
 	assert access.app_access("library") == {"can_read": False, "missing_role_hint": "Librarian", "guest": False}
 
 
-def test_guest_is_denied_without_hint(monkeypatch):
-	_fake(monkeypatch, user="Guest", readable=("Book",), spec={"doctypes": ["Book"]})
-	assert access.app_access("library") == {"can_read": False, "missing_role_hint": None, "guest": True}
-
-
 @pytest.mark.parametrize("app", [None, "", 5, "other"])
 def test_unknown_app_or_replaced_spec_is_not_gated(monkeypatch, app):
 	_fake(monkeypatch, spec=None)
@@ -62,3 +57,9 @@ def test_endpoint_takes_only_the_app_name():
 	import inspect
 
 	assert list(inspect.signature(access.app_access).parameters) == ["app"]
+
+
+def test_guest_cannot_call_app_access(monkeypatch):
+	_fake(monkeypatch, user="Guest", readable=("Book",), spec={"doctypes": ["Book"]})
+	with pytest.raises(frappe.PermissionError):
+		access.app_access("library")

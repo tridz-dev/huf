@@ -18,6 +18,8 @@ from typing import Any
 
 import frappe
 
+from huf.ai.api_support import require_permission
+
 JOB = "huf.ai.deskai.quality.render.job.run_result_render"
 APPROVAL_DOCTYPE = "Huf DeskAI Action Approval"
 CACHE_PREFIX = "huf-deskai-render:"
@@ -130,6 +132,8 @@ def render_result(approval_id: str | None = None) -> dict:
 	if not approval_id or not isinstance(approval_id, str):
 		frappe.throw("approval_id is required", frappe.ValidationError)
 	actor = frappe.db.get_value(APPROVAL_DOCTYPE, approval_id, "actor")
-	if not actor or actor != frappe.session.user:
-		frappe.throw("Not permitted", frappe.PermissionError)
+	require_permission(
+		bool(actor) and (actor == frappe.session.user or "System Manager" in frappe.get_roles()),
+		"Not permitted",
+	)
 	return frappe.cache().get_value(CACHE_PREFIX + approval_id) or {"status": "none"}

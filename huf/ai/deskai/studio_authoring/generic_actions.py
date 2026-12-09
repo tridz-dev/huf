@@ -16,6 +16,8 @@ from typing import Any
 
 import frappe
 
+from huf.ai.api_support import require_permission
+
 from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.studio_authoring.blocks._util import _id, _list, _object, _text
 from huf.ai.tools.doctype_guard import is_denylisted
@@ -232,5 +234,6 @@ def run_action(app: str, action: str, name: str | None = None, values: Any = Non
 
 @frappe.whitelist(methods=["GET", "POST"])
 def display_settings():
-	"""Site display formats for Studio forms; read-only and the same for every user."""
+	"""Site display formats for Studio forms; read-only. Logged-in users only (never guests)."""
+	require_permission(frappe.session.user != "Guest", "Log in to read display settings")
 	return {"date_format": frappe.db.get_single_value("System Settings", "date_format") or "yyyy-mm-dd"}
