@@ -53,10 +53,10 @@ def validate(raw: Any, ctx) -> dict[str, Any]:
 
 def compile(block: dict, ctx) -> list[dict]:
 	names = [ctx.add_count_resource(ctx.bindings[card["binding"]]) for card in block["cards"]]
-	return [_stat_cards(block, names, ctx.index)]
+	return [_stat_cards(block, names, ctx.index, bool(ctx.navigation_style), getattr(ctx, "rail", False))]
 
 
-def _stat_cards(block: dict, resource_names: list[str], index: int) -> dict:
+def _stat_cards(block: dict, resource_names: list[str], index: int, styled: bool = False, rail: bool = False) -> dict:
 	cells = []
 	for position, (card, name) in enumerate(zip(block["cards"], resource_names, strict=True), start=1):
 		first = position == 1
@@ -77,7 +77,7 @@ def _stat_cards(block: dict, resource_names: list[str], index: int) -> dict:
 				},
 				"mobileStyles": {"flex": "1 1 40%", "padding": "0px 12px 0px 0px", "borderWidth": "0px"},
 				"children": [
-					_text(f"stat-{index}-{position}-label", card["label"], "p", "text-sm", {"color": "var(--ink-gray-5)"}),
+					_text(f"stat-{index}-{position}-label", card["label"], "p", "text-sm", {"color": "var(--ink-gray-5)", **({"fontSize": "13px"} if styled else {})}),
 					_text(
 						f"stat-{index}-{position}-value",
 						f"{{{{ String({name}.data ?? '-') }}}}",
@@ -88,6 +88,29 @@ def _stat_cards(block: dict, resource_names: list[str], index: int) -> dict:
 				],
 			}
 		)
+	if rail:
+		for cell in cells:
+			cell["baseStyles"] = {
+				"display": "flex",
+				"flexDirection": "column",
+				"gap": "4px",
+				"flex": "1 1 auto",
+				"minWidth": "120px",
+				"padding": "14px 16px",
+				"borderWidth": "1px",
+				"borderColor": "var(--outline-gray-1)",
+				"borderStyle": "solid",
+				"borderRadius": "8px",
+			}
+			cell["tabletStyles"] = {"flex": "1 1 40%"}
+			cell["mobileStyles"] = {"flex": "1 1 40%", "padding": "12px"}
+		return {
+			"componentId": f"stats-{index}",
+			"componentName": "div",
+			"baseStyles": {"display": "flex", "flexDirection": "column", "gap": "12px"},
+			"tabletStyles": {"flexDirection": "row", "flexWrap": "wrap"},
+			"children": cells,
+		}
 	return {
 		"componentId": f"stats-{index}",
 		"componentName": "div",

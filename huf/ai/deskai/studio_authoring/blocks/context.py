@@ -34,6 +34,7 @@ class BlockCompileContext:
 	index: int = 0
 	binding: dict | None = field(default=None)
 
+	rail: bool = False
 	variables: list[dict] = field(default_factory=list)
 
 	def add_variable(self, name: str, variable_type: str, initial: str) -> str:

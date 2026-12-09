@@ -89,12 +89,70 @@ def _compile_page(plan: dict, page: dict) -> tuple[list[dict], list[dict], list[
 		add_count_resource=add_count_resource,
 		legacy_navigation=lambda: _legacy_navigation(plan, page),
 	)
+	rail_indexes = _rail_indexes(layout) if navigation_style else set()
+	ctx.rail = bool(rail_indexes)
+	main_children, rail_children = [], []
 	for index, block in enumerate(layout, start=1):
 		ctx.index = index
-		children.extend(REGISTRY[block["kind"]].compile(block, ctx))
+		compiled = REGISTRY[block["kind"]].compile(block, ctx)
+		if index in rail_indexes:
+			rail_children.extend(compiled)
+		elif rail_indexes and block["kind"] != "page_header":
+			main_children.extend(compiled)
+		else:
+			children.extend(compiled)
+	if rail_indexes:
+		children.append(_two_column(main_children, rail_children))
 	if navigation_style:
 		return [_shell_root(plan, page, children, navigation_style)], resources, ctx.variables
 	return [_root(page, children)], resources, ctx.variables
+
+
+_RAIL_KINDS = {"page_header", "stat_cards", "data_table", "chart"}
+
+
+def _rail_indexes(layout: list[dict]) -> set[int]:
+	"""1-based layout positions that move to the right rail on wide screens (stat cards, extra tables).
+
+	Only simple summary pages qualify: header, stat strip, chart and tables, with a main table or chart to fill the left column.
+	"""
+	kinds = [block["kind"] for block in layout]
+	if not set(kinds) <= _RAIL_KINDS or not ({"data_table", "chart"} & set(kinds)):
+		return set()
+	tables = [i for i, kind in enumerate(kinds, start=1) if kind == "data_table"]
+	rail = {i for i, kind in enumerate(kinds, start=1) if kind == "stat_cards"}
+	# The first table (or the chart) is the main column; further tables sit in the rail.
+	rail |= set(tables[1:])
+	return rail if rail else set()
+
+
+def _two_column(main: list[dict], rail: list[dict]) -> dict:
+	"""2/3 main column and 1/3 rail; wraps to one column (rail first) when the content area is narrow."""
+	for item in rail:
+		# Phone: the rail dissolves into the column so stats lead and extra lists trail the main content.
+		first = item["componentId"].startswith("stats-")
+		item["tabletStyles"] = {**item.get("tabletStyles", {}), "order": "1" if first else "3", "flex": "1 1 100%", "width": "100%"}
+	return {
+		"componentId": "content-columns",
+		"componentName": "div",
+		"baseStyles": {"display": "flex", "flexDirection": "row", "flexWrap": "wrap", "gap": "24px", "alignItems": "flex-start", "width": "100%"},
+		"children": [
+			{
+				"componentId": "content-main",
+				"componentName": "div",
+				"baseStyles": {"display": "flex", "flexDirection": "column", "gap": "24px", "flex": "2 1 560px", "minWidth": "0px"},
+				"tabletStyles": {"flex": "1 1 100%", "order": "2", "width": "100%"},
+				"children": main,
+			},
+			{
+				"componentId": "content-rail",
+				"componentName": "div",
+				"baseStyles": {"display": "flex", "flexDirection": "column", "gap": "24px", "flex": "1 1 280px", "minWidth": "0px"},
+				"tabletStyles": {"display": "contents"},
+				"children": rail,
+			},
+		],
+	}
 
 
 def _legacy_navigation(plan: dict, page: dict) -> dict | None:
@@ -287,7 +345,7 @@ def _shell_root(plan: dict, page: dict, children: list[dict], style: str) -> dic
 					"display": "flex",
 					"flexDirection": "column",
 					"gap": "24px",
-					"maxWidth": "1120px",
+					"maxWidth": "1240px",
 					"margin": "0 auto",
 					"padding": "24px 28px 48px",
 				},
