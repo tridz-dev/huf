@@ -58,7 +58,7 @@ def extract_origin(url_str):
 	return (parsed.scheme, parsed.hostname, port)
 
 
-def resolve_public_ips(url):
+def resolve_public_ips(url, resolver=None):
     """Resolve ``url``'s host ONCE and check every address it maps to (A and AAAA).
 
     Returns ``(ips, None)`` when the URL is http/https and all resolved addresses are public, else
@@ -76,7 +76,7 @@ def resolve_public_ips(url):
         return None, "Invalid URL: no hostname"
 
     try:
-        addr_info = socket.getaddrinfo(parsed.hostname, None)
+        addr_info = (resolver or socket.getaddrinfo)(parsed.hostname, None)
     except socket.gaierror:
         return None, f"Cannot resolve hostname: {parsed.hostname}"
 
