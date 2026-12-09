@@ -30,6 +30,8 @@ def _text(block_id: str, text: str, tag: str, size: str, styles: dict | None = N
 		"componentName": "TextBlock",
 		"componentProps": {"text": text, "tag": tag, "fontSize": size},
 	}
+	if size == "text-sm":
+		styles = {"fontSize": "13px", **(styles or {})}
 	if styles:
 		block["baseStyles"] = styles
 	return block

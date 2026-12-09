@@ -295,7 +295,7 @@ def _shell_root(plan: dict, page: dict, children: list[dict], style: str) -> dic
 				"size": "md",
 			},
 			"baseStyles": {"width": "100%", "justifyContent": "flex-start"} if style == "sidebar" else {"flex": "none"},
-			"tabletStyles": {"width": "auto", "flex": "none"},
+			"tabletStyles": {"width": "auto", "flex": "none", "minHeight": "40px"},
 		}
 		for item in plan["pages"]
 	]

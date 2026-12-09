@@ -67,8 +67,9 @@ def compile(block: dict, ctx) -> list[dict]:
 						"type": "search",
 						"placeholder": block.get("placeholder", "Search"),
 						"modelValue": {"$type": "variable", "name": variable},
-						"size": "md",
+						"size": "lg",
 					},
+					"baseStyles": {"fontSize": "14px"},
 				}
 			],
 		}
