@@ -125,7 +125,6 @@ PATCHES = "huf/patches.txt"
 PY_DEPS = "pyproject.toml"
 FE_DEPS = ["frontend/package.json", "frontend/package-lock.json"]
 MANIFESTS = HOOKS_FILES + [PATCHES, PY_DEPS] + FE_DEPS
-HOOKS_BULK_DEFAULT = 60
 
 
 def norm_name(n):
@@ -219,22 +218,20 @@ def patch_match(line, patch_globs, doctypes):
     return any(norm_doctype(d) in flat for d in doctypes or [])
 
 
-def manifest_class(feat, shared_edges, ch, bulk):
+def manifest_class(feat, shared_edges, ch):
     """-> (class, [reasons]) for the manifest-driven changes (hooks, patches, deps)."""
     own_hit, smoke, full = [], [], []
     if ch["frappe_pin"]:
         full.append(f"{PY_DEPS} (frappe pin)")
     hooks_changed = bool(ch["hooks"])
-    if hooks_changed and len(ch["hooks"]) > bulk:
-        full.append(f"{HOOKS} (bulk edit, {len(ch['hooks'])} lines)")
-    elif hooks_changed:
+    if hooks_changed:  # a bulk edit is judged the same way: only mentioned modules make it dirty
         terms = set(feat.get("hook_terms") or []) | dotted_terms(feat.get("depends_on"))
         terms |= {norm_doctype(d) for d in feat.get("doctypes") or []} - {""}
         hit = [ln.strip() for ln in ch["hooks"] if any(t in ln or t in ln.lower() for t in terms)]
         if hit:
             own_hit.append(f"{HOOKS}: {hit[0][:70]}")
         elif feat.get("uses") or feat.get("hook_consumer"):
-            smoke.append(f"{HOOKS} (unrelated lines; feature uses hook-registered handlers)")
+            smoke.append(f"{HOOKS} (no mention of this feature; {len(ch['hooks'])} net lines; feature uses hook-registered handlers)")
     for line in ch["patches"]:
         if patch_match(line, feat.get("patch_globs"), feat.get("doctypes")):
             own_hit.append(f"{PATCHES}: {line}")
@@ -262,7 +259,6 @@ def manifest_class(feat, shared_edges, ch, bulk):
 def analyze(reg, repo, head="HEAD"):
     ignore = Globs(reg.get("ignore"))
     glob_dirty = Globs(reg.get("global_dirty"))
-    bulk = int(reg.get("hooks_bulk_threshold", HOOKS_BULK_DEFAULT))
     unowned = {u["id"]: Globs(u.get("depends_on")) for u in reg.get("unowned") or []}
     shared = reg.get("shared") or {}
     feats = resolve(reg)
@@ -296,7 +292,7 @@ def analyze(reg, repo, head="HEAD"):
             continue
         if base not in mcache:
             mcache[base] = manifest_changes(repo, base, head)
-        mcls, mwhy = manifest_class(f, shared, mcache[base], bulk)
+        mcls, mwhy = manifest_class(f, shared, mcache[base])
         if mcls == "full-rerun":
             r["class"], r["files"] = "full-rerun", mwhy
             continue

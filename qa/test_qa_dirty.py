@@ -221,11 +221,13 @@ class ManifestTests(Base):
         c, _ = self.classes()
         self.assertEqual((c["feat"], c["lone"]), ("clean", "clean"))
 
-    def test_hooks_bulk_edit_is_full_rerun(self):
-        self.reg["hooks_bulk_threshold"] = 5
-        self.edit("huf/hooks.py", "".join(f'x{i} = "huf.ai.q{i}"\n' for i in range(8)), append=True)
+    def test_hooks_bulk_edit_is_not_full_rerun(self):
+        self.edit("huf/hooks.py", "".join(f'x{i} = "huf.ai.q{i}"\n' for i in range(80)), append=True)
         c, _ = self.classes()
-        self.assertEqual((c["feat"], c["lone"]), ("full-rerun", "full-rerun"))
+        self.assertEqual((c["feat"], c["lone"]), ("smoke", "clean"))
+        self.edit("huf/hooks.py", 'y = "huf.ai.feat.z"\n', append=True)
+        c, _ = self.classes()
+        self.assertEqual((c["feat"], c["lone"]), ("dirty", "clean"))
 
     def test_python_dep_change_smoke_only_where_stack_includes_it(self):
         self.edit("pyproject.toml", PYPROJECT.format(litellm="litellm>=1", frappe=">=16.0").replace("boto3", "boto3>=1.2"))

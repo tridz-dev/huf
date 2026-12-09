@@ -3,8 +3,8 @@
 version: 1
 # Only truly global files. Everything else that used to be here is now handled per feature:
 #   huf/hooks.py       -> dirty only if changed lines mention the feature's modules or doctypes,
-#                         smoke for features that use hook-registered handlers, full-rerun only
-#                         for a bulk edit (> hooks_bulk_threshold changed lines).
+#                         smoke for features that use hook-registered handlers, else clean. Size
+#                         of the edit never forces a full-rerun.
 #   huf/patches.txt    -> dirty only if an added patch matches the feature's patch_globs or doctypes.
 #   pyproject.toml, frontend/package.json, frontend/package-lock.json
 #                      -> smoke if a dependency changed and the feature's `stack` includes it,
@@ -13,7 +13,6 @@ version: 1
 # huf/modules.txt decides which modules Frappe loads at all, so a change can affect every feature.
 global_dirty:
   - huf/modules.txt
-hooks_bulk_threshold: 60
 ignore:
   - "docs/**"
   - "**/docs/**"
