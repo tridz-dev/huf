@@ -22,6 +22,8 @@ export interface ToolConfirmation {
   type: 'confirmation_request';
   id: string;
   tool: string;
+  /** The model's call id this confirmation parked; chips match on it, falling back to the tool name. */
+  tool_call_id?: string | null;
   state: ToolConfirmationState;
   summary: ToolConfirmationSummary;
   /** ISO-8601 UTC with offset (legacy naive `YYYY-MM-DD HH:MM:SS` is read as UTC). */

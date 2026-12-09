@@ -471,11 +471,22 @@ def cancel_parked_approvals(run_id) -> int:
 
 	Returns how many rows plus confirmations were settled (0 when nothing was parked).
 	"""
-	rows = mark_cancelled_tool_calls(run_id, message=CANCELLED_BY_USER)
-	return rows + _expire_pending_confirmations(run_id)
+	# Expire first (row-locked, pending only), then fail only the calls whose confirmation was really
+	# expired: one a user approved in the meantime did run, so its row must not be failed.
+	try:
+		from huf.ai.tool_confirmation import cancel_pending_ids_for_run
+
+		expired = cancel_pending_ids_for_run(run_id, CANCELLED_BY_USER)
+	except Exception:
+		frappe.logger("huf").warning(f"cancel_agent_run: expiring confirmations failed for {run_id}")
+		return 0
+	if not expired:
+		return 0
+	rows = mark_cancelled_tool_calls(run_id, message=CANCELLED_BY_USER, only_call_ids=set(expired))
+	return rows + len(expired)
 
 
-def mark_cancelled_tool_calls(run_id, context=None, message=CANCELLED_BY_USER, user=None, checkpoint=True):
+def mark_cancelled_tool_calls(run_id, context=None, message=CANCELLED_BY_USER, user=None, checkpoint=True, only_call_ids=None):
 	"""Fail a run's non-terminal Agent Tool Call rows and publish ``tool_call_failed`` for each.
 
 	Calls parked for approval (``Awaiting Approval``, or ``Started`` with a pending confirmation payload) are
@@ -501,6 +512,8 @@ def mark_cancelled_tool_calls(run_id, context=None, message=CANCELLED_BY_USER, u
 	count = 0
 	for row in rows:
 		try:
+			if only_call_ids is not None and (row.get("call_id") or row.name) not in only_call_ids:
+				continue
 			if not fail_parked:
 				result, parked = _parked_payload(row)
 				if row.get("status") == "Awaiting Approval":

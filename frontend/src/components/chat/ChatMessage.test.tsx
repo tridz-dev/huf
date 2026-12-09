@@ -415,4 +415,53 @@ describe('ChatMessage — a tool call parked behind an approval card', () => {
 
 		expect(screen.getByText('done')).toBeInTheDocument();
 	});
+
+	it('relabels only the call a confirmation belongs to, not every call of the same tool', () => {
+		const call = (id: string) => ({
+			tool_call_id: id,
+			name: 'send_whatsapp_template',
+			description: 'send_whatsapp_template',
+			status: 'output-available' as const,
+			parameters: {},
+			result: undefined,
+			error: undefined,
+		});
+		const conf = (id: string, callId: string, state: 'pending' | 'denied') => ({
+			type: 'confirmation_request' as const,
+			id,
+			tool: 'send_whatsapp_template',
+			tool_call_id: callId,
+			state,
+			summary: { action: null, recipient_count: null, template: null, channel: null, sample: null },
+			expires_at: null,
+		});
+		// One message per call, as in a conversation: every message gets the same conversation-wide map.
+		const overrides = {
+			'ATC-2': conf('ATC-2', 'call-denied', 'denied'),
+			'ATC-3': conf('ATC-3', 'call-parked', 'pending'),
+		};
+		render(
+			<MemoryRouter>
+				{['call-ok', 'call-denied', 'call-parked'].map((id, i) => (
+					<ChatMessage
+						key={id}
+						message={baseMessage({
+							key: `AR-009${i + 1}`,
+							from: 'assistant',
+							versions: [{ id: `v-9${i + 1}`, content: '' }],
+							tools: [call(id)],
+						})}
+						status="ready"
+						onFeedback={noop}
+						scrollToBottomAfterPaint={noop}
+						confirmationOverrides={overrides}
+					/>
+				))}
+			</MemoryRouter>
+		);
+
+		expect(screen.getAllByText('denied')).toHaveLength(1);
+		expect(screen.getAllByText('needs approval')).toHaveLength(1);
+		expect(screen.getAllByText('done')).toHaveLength(1);
+	});
 });

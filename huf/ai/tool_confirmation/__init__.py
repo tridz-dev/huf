@@ -142,6 +142,7 @@ def _serialize(doc) -> dict:
 		"type": "confirmation_request",
 		"id": doc.name,
 		"tool": doc.tool,
+		"tool_call_id": doc.get("tool_call_id") or None,
 		"state": doc.state,
 		"summary": json.loads(doc.summary or "{}"),
 		"expires_at": iso_utc(doc.expires_at),
@@ -474,9 +475,17 @@ def _close(doc, state=None, clear_args=False):
 	doc.save(ignore_permissions=True)
 
 
-def _sweep_row(name, values, state):
-	"""Update one row, tell the model (so it does not re-call the tool) and the user; isolated per row."""
+def _sweep_row(name, values, state, only_if_pending=False):
+	"""Update one row, tell the model (so it does not re-call the tool) and the user; isolated per row.
+
+	``only_if_pending`` re-checks the state under a row lock first, so a concurrent ``decide`` that already
+	moved the row on (approved/executed/denied) is never overwritten. Returns False when skipped.
+	"""
 	try:
+		if only_if_pending:
+			if frappe.db.get_value(DOCTYPE, name, "state", for_update=True) != "pending":
+				frappe.db.rollback()
+				return False
 		frappe.db.set_value(DOCTYPE, name, values, update_modified=False)
 		doc = frappe.get_doc(DOCTYPE, name)
 		_append_followup(doc, state, {"error": doc.error} if doc.error else {})
@@ -489,18 +498,27 @@ def _sweep_row(name, values, state):
 		return False
 
 
+def cancel_pending_ids_for_run(run_id, reason) -> list:
+	"""Expire every pending confirmation of a run; returns the model call ids of the rows actually expired.
+
+	Each row is locked and re-checked, so one a user just decided is left alone.
+	"""
+	names = frappe.db.get_all(DOCTYPE, filters={"agent_run": run_id, "state": "pending"}, pluck="name")
+	settled = []
+	for name in names:
+		call_id = frappe.db.get_value(DOCTYPE, name, "tool_call_id")
+		if _sweep_row(name, {"state": "expired", "raw_args": "", "error": reason}, "expired", only_if_pending=True):
+			settled.append(call_id or "")
+	return settled
+
+
 def cancel_pending_for_run(run_id, reason) -> int:
 	"""Expire every pending confirmation of a run (user cancelled it); it can no longer be approved.
 
 	``decide`` refuses an ``expired`` row, and ``raw_args`` are cleared. The model and the open chat are told
 	like any other expiry. Returns how many rows were expired.
 	"""
-	names = frappe.db.get_all(DOCTYPE, filters={"agent_run": run_id, "state": "pending"}, pluck="name")
-	count = 0
-	for name in names:
-		if _sweep_row(name, {"state": "expired", "raw_args": "", "error": reason}, "expired"):
-			count += 1
-	return count
+	return len(cancel_pending_ids_for_run(run_id, reason))
 
 
 def sweep_expired() -> dict:

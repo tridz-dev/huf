@@ -20,7 +20,7 @@ class FakeStore:
 
 	def __init__(self):
 		self.calls = {"TC-1": {"name": "TC-1", "agent_run": "R1", "tool": "t", "call_id": "c-1", "status": "Awaiting Approval", "tool_result": PENDING_RESULT, "error_message": None}}
-		self.confs = {"ATC-1": {"name": "ATC-1", "agent_run": "R1", "state": "pending", "raw_args": "{}", "error": None}}
+		self.confs = {"ATC-1": {"name": "ATC-1", "agent_run": "R1", "tool_call_id": "c-1", "state": "pending", "raw_args": "{}", "error": None}}
 		self.published = []
 
 	def _table(self, doctype):
@@ -46,6 +46,8 @@ class FakeStore:
 		self._table(doctype)[name].update(a if isinstance(a, dict) else {a: b})
 
 	def get_value(self, doctype, name, field=None, *a, **kw):
+		if doctype == "Agent Tool Confirmation":
+			return self.confs[name].get(field)
 		return "CONV-1" if doctype == "Agent Run" else None
 
 	def commit(self):
@@ -95,6 +97,16 @@ class TestCancelEndedRunWithParkedApproval(unittest.TestCase):
 				patch.object(tc.frappe, "get_doc", lambda *a, **k: conf):
 			with self.assertRaises(tc.Expired):
 				tc.decide("ATC-1", True)
+
+	def test_cancel_never_overwrites_a_confirmation_decided_meanwhile(self):
+		# decide() committed "executed" between the pending listing and the sweep: the listing is stale.
+		self.store.confs["ATC-1"]["state"] = "executed"
+		with patch.object(self.store, "get_all", lambda dt, filters=None, **kw: ["ATC-1"] if dt == "Agent Tool Confirmation" else FakeStore.get_all(self.store, dt, filters, **kw)):
+			out = rc.cancel_agent_run("R1")
+		self.assertFalse(out["cancel_requested"])
+		self.assertEqual(self.store.confs["ATC-1"]["state"], "executed")
+		self.assertIsNone(self.store.confs["ATC-1"]["error"])
+		self.assertEqual(self.store.calls["TC-1"]["status"], "Awaiting Approval")
 
 	def test_cancel_is_a_noop_when_nothing_is_parked(self):
 		self.store.calls.clear()
