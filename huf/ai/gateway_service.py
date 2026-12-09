@@ -1033,9 +1033,11 @@ def _send_pairing_code(gateway, pairing_code: str, target_conv: str, expires_at=
 
             adapter_cls = _adapter_class_for_provider(gateway.provider)
             adapter = adapter_cls(creds)
+        # Backticks only around a code that is safe in Markdown; anything else goes out bare so it cannot break parsing.
+        shown_code = f"`{pairing_code}`" if re.fullmatch(r"[A-Za-z0-9-]+", str(pairing_code)) else str(pairing_code)
         reply_msg = (
             f"🔒 Access approval required.\n\n"
-            f"Your pairing code is: `{pairing_code}`\n\n"
+            f"Your pairing code is: {shown_code}\n\n"
             f"Please share this code with the bot administrator to get approved. "
             f"It expires in {minutes} minutes."
         )
@@ -1360,6 +1362,22 @@ def _approve_gateway_pairing(code_or_entry_name: str, notes: str | None = None, 
     }
 
 
+def _telegram_topic_thread(raw_payload) -> str | None:
+    """The real forum-topic thread id of the inbound Telegram update, else None."""
+    try:
+        if isinstance(raw_payload, str):
+            raw_payload = json.loads(raw_payload)
+        message = (raw_payload or {}).get("message") or {}
+        if not isinstance(message, dict):
+            return None
+        thread = message.get("message_thread_id")
+        if thread is None or not message.get("is_topic_message"):
+            return None  # plain reply chains carry a thread id too; sending it back fails
+        return str(thread)
+    except Exception:
+        return None
+
+
 def _send_welcome(entry) -> str:
     """Tell an approved sender they can talk to the assistant. Best effort; returns what happened."""
     notification_status = "Not attempted"
@@ -1376,7 +1394,7 @@ def _send_welcome(entry) -> str:
             recent_events = frappe.get_all(
                 "Gateway Event",
                 filters={"gateway": entry.gateway, "sender_id": entry.external_id},
-                fields=["conversation_id", "thread_id"],
+                fields=["conversation_id", "thread_id", "raw_payload"],
                 order_by="creation desc",
                 limit=1
             )
@@ -1390,13 +1408,15 @@ def _send_welcome(entry) -> str:
             )
             if str(gw_doc.provider or "").lower() == "telegram":
                 # Telegram's event thread_id is the inbound message id, not a forum topic: sending it as
-                # message_thread_id fails with "message thread not found".
-                target_thread = None
+                # message_thread_id fails with "message thread not found". Keep it only for a genuine topic.
+                target_thread = _telegram_topic_thread(getattr(recent_events[0], "raw_payload", None) if recent_events else None)
             adapter.send_reply(GatewayReply(
                 conversation_id=target_conv,
                 text=welcome_text,
                 thread_id=target_thread or None,
-                reply_to_provider_message_id=target_thread or None,
+                reply_to_provider_message_id=(
+                    None if str(gw_doc.provider or "").lower() == "telegram" else target_thread or None
+                ),
             ))
             notification_status = "Welcome message sent to sender"
     except _whatsapp_send_errors(entry.provider) as exc:
