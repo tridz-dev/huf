@@ -166,7 +166,7 @@ def test_stat_cards_use_native_server_counts():
 	compiled = _compile(_plan())
 	nodes = _by_id(compiled)
 	assert nodes["stat-2-1-value"]["componentProps"]["text"] == "{{ String(open_loans_count.data ?? '-') }}"
-	assert nodes["stat-2-1-value"]["baseStyles"]["color"] == "var(--ink-blue-5)"
+	assert nodes["stat-2-1-value"]["baseStyles"]["color"] == "var(--ink-gray-9)"
 	counts = {r["resource_name"]: r for r in compiled["resources"] if r["resource_type"] == "API Resource"}
 	assert set(counts) == {"open_loans_count", "books_count"}
 	assert counts["open_loans_count"]["url"] == "/api/method/frappe.client.get_count"

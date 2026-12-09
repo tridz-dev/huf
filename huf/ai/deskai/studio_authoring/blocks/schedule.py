@@ -68,11 +68,12 @@ def compile(block: dict, ctx) -> list[dict]:
 				"componentName": "div",
 				"baseStyles": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": "8px"},
 				"children": [
-					_text(f"schedule-{i}-label", "{{ dataItem.label }}", "p", "text-sm", {"color": "var(--ink-gray-6)", "fontWeight": "600", **({"fontSize": "13px"} if getattr(ctx, "navigation_style", None) else {})}),
+					_text(f"schedule-{i}-label", "{{ dataItem.label }}", "p", "text-sm", {"color": "var(--ink-gray-7)", "fontWeight": "600", **({"fontSize": "13px"} if getattr(ctx, "navigation_style", None) else {})}),
 					{
 						"componentId": f"schedule-{i}-overdue",
 						"componentName": "Badge",
-						"componentProps": {"label": "Overdue", "theme": "red", "variant": "subtle", "size": "sm"},
+						"componentProps": {"label": "Overdue", "theme": "red", "variant": "subtle", "size": "md"},
+						"baseStyles": {"fontSize": "13px", "fontWeight": "600"},
 						"visibilityCondition": "{{ dataItem.overdue }}",
 					},
 				],

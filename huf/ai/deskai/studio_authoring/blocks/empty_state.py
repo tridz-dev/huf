@@ -12,6 +12,7 @@ from typing import Any
 from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.studio_authoring.blocks._render import _text, _trigger
 from huf.ai.deskai.studio_authoring.blocks._util import _object, obj, spec_object, string
+from huf.ai.deskai.studio_authoring.blocks._util import _label
 from huf.ai.deskai.studio_authoring.blocks._util import _text as _plain
 
 KIND = "empty_state"
@@ -22,7 +23,7 @@ SPEC = obj({"title": string(80), "caption": string(160), "cta": string(None, "id
 
 def validate(raw: Any, ctx) -> dict[str, Any]:
 	empty = spec_object(raw, SPEC)
-	normal_empty = {"title": _plain(empty["title"], 80)}
+	normal_empty = {"title": _label(empty["title"], 80)}
 	if "caption" in empty:
 		normal_empty["caption"] = _plain(empty["caption"], 160)
 	if "cta" in empty:
@@ -49,7 +50,7 @@ def _empty_state(block: dict, binding: dict, actions: dict, index: int, header_p
 				"padding": "12px",
 				"borderRadius": "9999px",
 				"backgroundColor": "var(--surface-gray-2)",
-				"color": "var(--ink-gray-5)",
+				"color": "var(--ink-gray-7)",
 			},
 			"children": [
 				{
@@ -62,7 +63,7 @@ def _empty_state(block: dict, binding: dict, actions: dict, index: int, header_p
 		_text(f"empty-{index}-title", empty["title"], "p", "text-base", {"color": "var(--ink-gray-7)"}),
 	]
 	if "caption" in empty:
-		children.append(_text(f"empty-{index}-caption", empty["caption"], "p", "text-sm", {"color": "var(--ink-gray-5)", **({"fontSize": "13px"} if styled else {})}))
+		children.append(_text(f"empty-{index}-caption", empty["caption"], "p", "text-sm", {"color": "var(--ink-gray-7)", **({"fontSize": "13px"} if styled else {})}))
 	if "cta" in empty:
 		if empty["cta"] not in actions:
 			raise ContractError("Studio action does not resolve to a fixed lending control")
