@@ -10,7 +10,7 @@ import litellm
 from agents import Agent, ModelSettings, OpenAIProvider, Runner, Tool, function_tool
 from frappe import _
 from frappe.rate_limiter import rate_limit
-from frappe.utils import add_to_date, now_datetime
+from frappe.utils import add_to_date, flt, now_datetime
 from litellm import token_counter
 
 from huf.ai.agent.run_stats import live_run_stats, mark_run_citations, resolve_cost_source
@@ -939,8 +939,8 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
 
                     error = tool_result_error(result)
                 if pending_approval:
-                    # Parked for a human decision: not a failure and not completed.
-                    update_data["status"] = "Pending"
+                    # Parked for a human decision: not a failure and not done yet.
+                    update_data["status"] = "Awaiting Approval"
                 elif error:
                     update_data["status"] = "Failed"
                     update_data["error_message"] = str(error)[:140000]
@@ -2065,9 +2065,13 @@ def _execute_agent_run_impl(
         # Check for multi-run orchestration mode
         # Skip if already called from orchestration to prevent infinite loop
         if agent_doc.enable_multi_run and channel_id not in ("orchestration", "orchestration_planning"):
-            if channel_id == "draft_test" or draft_overrides is not None:
+            if channel_id in _NO_ORCHESTRATION_CHANNELS:
                 # A draft test must not leave a live orchestration (it would run the saved
-                # agent against records the draft discard deletes).
+                # agent against records the draft discard deletes), and an eval case cannot
+                # wait on one. Finalize the run so it is never left 'Started'.
+                _guarded_finish_started_run(
+                    run_doc.name, "Failed", error_message=_MULTI_RUN_SKIPPED_MESSAGE, end_time=now_datetime()
+                )
                 return {
                     "success": False,
                     "response": None,
@@ -2476,11 +2480,14 @@ def _execute_agent_run_impl(
                     )
 
         final_output = getattr(result, "final_output", str(result))
-        from huf.ai.run_budget import MAX_ROUNDS_MESSAGE, MAX_TURNS_ERROR
+        from huf.ai.run_budget import MAX_ROUNDS_MESSAGE
 
         if final_output == MAX_ROUNDS_MESSAGE:
-            error_msg = _(MAX_TURNS_ERROR)
-            _guarded_finish_started_run(run_doc.name, "Failed", error_message=error_msg)
+            error_msg = _max_turns_error_text()
+            _guarded_finish_started_run(
+                run_doc.name, "Failed", error_message=error_msg, end_time=now_datetime(),
+                **_spend_fields_for_failed_run(getattr(result, "usage", None), getattr(result, "cost", 0)),
+            )
             _emit_run_lifecycle_event(run_doc, conversation, "failed", {"error": error_msg})
             return {
                 "success": False,
@@ -3038,6 +3045,43 @@ def _guarded_fail_queued_run(run_name: str, message: str) -> bool:
     except Exception as exc:
         frappe.logger("huf").debug(f"Failed-run lifecycle event emission failed for {run_name}: {exc!r}")
     return True
+
+
+_NO_ORCHESTRATION_CHANNELS = ("draft_test", "eval")
+_MULTI_RUN_SKIPPED_MESSAGE = (
+    "This agent runs as a multi-step orchestration, which draft tests and evals do not start, so nothing ran."
+)
+
+
+def _max_turns_error_text() -> str:
+    """User-facing max-turns text. The literal lives here so string extraction sees it;
+    run_budget.MAX_TURNS_ERROR is the same English text and stays the detection key."""
+    return _(
+        "The agent reached its maximum number of tool-call turns before finishing. "
+        "Increase the agent's max turns (capped by Agent Settings) or simplify the request."
+    )
+
+
+def _spend_fields_for_failed_run(usage, cost) -> dict:
+    """Agent Run token/cost columns for a run that failed after spending (e.g. max turns),
+    so the tool rounds it paid for are still recorded."""
+    try:
+        round_usage = extract_round_usage(usage) if usage else None
+        if not round_usage:
+            return {"cost": flt(cost) if cost else 0}
+        usage_dict = normalise_usage_payload(usage) or {}
+        input_tokens = round_usage["input_tokens"]
+        output_tokens = round_usage["output_tokens"]
+        return {
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "cached_tokens": round_usage["cache_read_tokens"],
+            "cache_creation_tokens": round_usage["cache_write_tokens"],
+            "total_tokens": usage_dict.get("total_tokens") or (input_tokens + output_tokens),
+            "cost": flt(cost) if cost else 0,
+        }
+    except (TypeError, ValueError, KeyError, AttributeError):
+        return {}
 
 
 def _guarded_finish_started_run(run_name: str, status: str, **fields) -> bool:
@@ -4623,8 +4667,14 @@ async def _run_agent_stream_impl(
                                 f"Failed to handle rate limit in stream inner block: {str(inner_e)}"
                             )
 
+                    spend_fields = {}
+                    if chunk.get("error_kind") == "max_turns":
+                        error_msg = chunk["error"] = _max_turns_error_text()
+                        spend_fields = _spend_fields_for_failed_run(chunk.get("usage"), chunk.get("cost"))
+                    chunk.pop("usage", None)
+                    chunk.pop("cost", None)
                     _guarded_finish_started_run(
-                        run_doc.name, "Failed", error_message=error_msg, end_time=now_datetime()
+                        run_doc.name, "Failed", error_message=error_msg, end_time=now_datetime(), **spend_fields
                     )
                     safe_commit()
 

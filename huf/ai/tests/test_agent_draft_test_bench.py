@@ -125,18 +125,65 @@ class TestAgentDraftTestBench(IntegrationTestCase):
 		create.assert_not_called()
 		self.assertEqual(frappe.db.count("Agent Orchestration"), before)
 		self.assertFalse(out["success"])
-		self.assertEqual(out["error_code"], "multi_run_started")
+		self.assertEqual(out["error_code"], "multi_run_skipped")
 		self.assertEqual(_draft_counts(), self.before)
 
-	def test_approval_pending_tool_call_is_not_failed(self):
-		from huf.ai.run_budget import tool_result_error, tool_result_pending_approval
+	def test_approval_parked_tool_call_persists_awaiting_approval_not_failed(self):
+		from huf.ai.agent.integration import process_tool_call
 
-		parked = {"approval_required": True, "message": "needs approval"}
-		self.assertIsNone(tool_result_error(parked))
-		self.assertTrue(tool_result_pending_approval(parked))
-		self.assertFalse(tool_result_pending_approval({"success": True}))
+		conv = make_agent_conversation(agent=self.agent.name, channel="Chat")
+		run = make_agent_run(conversation=conv.name, agent=self.agent.name)
+		call = frappe.get_doc(
+			{"doctype": "Agent Tool Call", "agent_run": run.name, "call_id": "c-park", "status": "Queued"}
+		).insert(ignore_permissions=True)
+		process_tool_call(
+			agent_run=run.name, conversation=conv.name, result={"approval_required": True, "message": "needs approval"},
+			is_output=True, tool_call_id="c-park",
+		)
+		row = frappe.db.get_value("Agent Tool Call", call.name, ["status", "error_message"], as_dict=True)
+		self.assertEqual(row.status, "Awaiting Approval")
+		self.assertFalse(row.error_message)
 
+	def test_multi_run_eval_channel_finalizes_run_without_orchestration(self):
+		from huf.ai.agent.integration import _execute_agent_run
 
+		frappe.db.set_value("Agent", self.agent.name, "enable_multi_run", 1)
+		conv = make_agent_conversation(agent=self.agent.name, channel="eval")
+		run = make_agent_run(conversation=conv.name, agent=self.agent.name, status="Started", run_kind="eval")
+		with patch("huf.ai.orchestration.orchestrator.create_orchestration") as create:
+			res = _execute_agent_run(
+				agent_name=self.agent.name, run_id=run.name, conversation_id=conv.name, prompt="p",
+				provider=None, model=None, channel_id="eval", skip_user_message=True, draft_overrides={"temperature": 0.5},
+			)
+		create.assert_not_called()
+		self.assertTrue(res.get("multi_run_skipped"))
+		row = frappe.db.get_value("Agent Run", run.name, ["status", "error_message"], as_dict=True)
+		self.assertEqual(row.status, "Failed")
+		self.assertIn("multi-step orchestration", row.error_message)
+
+	def test_multi_run_overrides_outside_draft_or_eval_still_orchestrate(self):
+		from huf.ai.agent.integration import _execute_agent_run
+
+		frappe.db.set_value("Agent", self.agent.name, "enable_multi_run", 1)
+		conv = make_agent_conversation(agent=self.agent.name, channel="Chat")
+		run = make_agent_run(conversation=conv.name, agent=self.agent.name, status="Started")
+		with patch("huf.ai.orchestration.orchestrator.create_orchestration", return_value="ORCH-X") as create:
+			res = _execute_agent_run(
+				agent_name=self.agent.name, run_id=run.name, conversation_id=conv.name, prompt="p",
+				provider=None, model=None, channel_id="Chat", skip_user_message=True, draft_overrides={"temperature": 0.5},
+			)
+		create.assert_called_once()
+		self.assertEqual(res.get("orchestration_id"), "ORCH-X")
+
+	def test_failed_run_spend_fields_record_tool_round_usage(self):
+		from huf.ai.agent.integration import _spend_fields_for_failed_run
+
+		fields = _spend_fields_for_failed_run({"input_tokens": 300, "output_tokens": 40, "total_tokens": 340}, 0.0123)
+		self.assertEqual(fields["input_tokens"], 300)
+		self.assertEqual(fields["output_tokens"], 40)
+		self.assertEqual(fields["total_tokens"], 340)
+		self.assertAlmostEqual(fields["cost"], 0.0123)
+		self.assertEqual(_spend_fields_for_failed_run(None, 0.5), {"cost": 0.5})
 
 
 class TestDraftToolTrace(IntegrationTestCase):

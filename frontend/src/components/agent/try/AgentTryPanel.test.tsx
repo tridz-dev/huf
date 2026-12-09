@@ -74,6 +74,17 @@ describe('AgentTryPanel', () => {
     expect(toolCallPending(c)).toBe(true);
     expect(toolCallPending({ status: 'Completed', tool_result: { success: true } })).toBe(false);
   });
+  it('treats the Awaiting Approval status as pending, not failed', () => {
+    const c = { status: 'Awaiting Approval', tool_result: { message: 'needs approval' } };
+    expect(toolCallPending(c)).toBe(true);
+    expect(toolCallFailed(c)).toBe(false);
+  });
+  it('a denied approval (Failed or error_message) stays failed even if approval_required is still set', () => {
+    const denied = { status: 'Failed', error_message: 'Denied', tool_result: { approval_required: true } };
+    expect(toolCallPending(denied)).toBe(false);
+    expect(toolCallFailed(denied)).toBe(true);
+    expect(toolCallFailed({ status: 'Started', error_message: 'Expired', tool_result: { approval_required: true } })).toBe(true);
+  });
   it('treats a confirmation-gate payload (JSON string) as pending', () => {
     const c = { status: 'Completed', tool_result: '{"type":"confirmation_request","state":"pending","requires_confirmation":true,"denied":true}' };
     expect(toolCallPending(c)).toBe(true);

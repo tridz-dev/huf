@@ -157,12 +157,12 @@ def take_pending(run_id, call_id) -> dict:
 
 
 def has_unsafe_effect(run_id: str) -> bool:
-	"""True when an ``external`` call of this run is in an unknown state (Queued/Started):
+	"""True when an ``external`` call of this run is in an unknown state (Queued/Started/Awaiting Approval):
 	it may or may not have reached the outside world, so the run must not auto-retry."""
 	return bool(
 		frappe.db.exists(
 			"Agent Tool Call",
-			{"agent_run": run_id, "effect_class": EXTERNAL, "status": ["in", ["Queued", "Started"]]},
+			{"agent_run": run_id, "effect_class": EXTERNAL, "status": ["in", ["Queued", "Started", "Awaiting Approval"]]},
 		)
 	)
 

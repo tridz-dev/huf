@@ -190,7 +190,6 @@ export function AdvancedTab({
 									<Input
 										type="number"
 										placeholder="20"
-										max={maxTurnsCeiling}
 										{...field}
 										value={field.value?.toString() || ''}
 										onChange={(e) => field.onChange(parseOptionalNumber(e.target.value, (v) => parseInt(v, 10)))}

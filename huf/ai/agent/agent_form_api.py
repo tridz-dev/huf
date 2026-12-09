@@ -505,13 +505,13 @@ def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None, app
         _safe_discard_draft_records(run_doc.name if run_doc else None, conversation.name)
         frappe.flags.huf_tool_trace = None
     error, error_code = friendly_run_error(run.get("error_message"))
-    response_text = run.get("response") or result.get("response")
-    if not error and result.get("multi_run_skipped"):
+    if result.get("multi_run_skipped"):
         error = _(
             "This agent runs as a multi-step orchestration. A draft test does not start it, so nothing ran. "
             "Test it from Chat instead."
         )
-        error_code = "multi_run_started"
+        error_code = "multi_run_skipped"
+    response_text = run.get("response") or result.get("response")
     return {
         "success": run.get("status") == "Success" and not error_code,
         "response": response_text,
