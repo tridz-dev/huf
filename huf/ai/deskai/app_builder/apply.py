@@ -305,7 +305,7 @@ def insert_home_block(blueprint: dict[str, Any]) -> str:
 
 def _list_config(item: dict[str, Any], blueprint: dict[str, Any]) -> dict[str, Any]:
 	row = next((d for d in blueprint["doctypes"] if d["name"] == item["doctype"]), None)
-	fields = [_plain(f) | {"label": f["label"]} for f in row["fields"]] if row else []
+	fields = [_plain(f) | {"label": f["label"], "options": f.get("options")} for f in row["fields"]] if row else []
 	title_field = _title_field(row, fields, {d["name"]: d for d in blueprint["doctypes"]}) if row else None
 	primary = blueprint["home"].get("primary")
 	label = primary["label"] if primary and primary["doctype"] == item["doctype"] and primary.get("open") == "new" else f"New {item['doctype']}"

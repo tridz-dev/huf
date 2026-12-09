@@ -122,7 +122,7 @@ HERO_SCRIPT = r"""
 			var li = el("li", "huf-list__row");
 			var a = link("huf-list__link", cfg.route + "/" + encodeURIComponent(row.name), "");
 			var text = el("span", "huf-list__text");
-			text.appendChild(el("span", "huf-list__name", first(row, [cfg.title].concat(cfg.link_aliases)) || row.name));
+			text.appendChild(el("span", "huf-list__name", first(row, (cfg.title === "name" ? [] : [cfg.title]).concat(cfg.link_aliases)) || row.name));
 			var bits = [];
 			var who = first(row, cfg.link_aliases.slice(1));
 			if (who) { bits.push(who); }
