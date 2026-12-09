@@ -8,5 +8,6 @@ for m in huf.ai.tests.test_cancel_approve_realdb huf.ai.tests.test_cancel_parked
   echo "=== $m"
   bench --site "$BENCH.localhost" run-tests --app huf --module "$m" > "/tmp/$BENCH-$m.log" 2>&1
   echo "exit=$?"
-  grep -Ev "distutils|frozen|Remainder|<string>" "/tmp/$BENCH-$m.log" | tail -40
+  TAILN=60; [ "$m" = huf.ai.tests.test_cancel_approve_realdb ] && TAILN=220
+  grep -Ev "distutils|frozen|Remainder|<string>" "/tmp/$BENCH-$m.log" | tail -${TAILN:-60}
 done

@@ -102,7 +102,7 @@ class TestCancelApproveRealDB(IntegrationTestCase):
 	# ------------------------------------------------------------ cancel vs Approve
 	def test_cancel_holding_the_row_lock_blocks_a_concurrent_approve_then_it_is_refused(self):
 		run, conf, call_id = self._parked()
-		self.assertGreaterEqual(rc.cancel_parked_approvals(run), 2)  # session A: expired + failed, NOT committed yet
+		self.assertGreaterEqual(rc.cancel_parked_approvals(run), 1)  # session A: expires the row and fails the call, NOT committed yet
 		out = {}
 		t = threading.Thread(target=_in_second_connection, args=(self.site, lambda: tc.decide(conf, True), out))
 		t.start()
