@@ -1,4 +1,5 @@
 import contextlib
+import json
 import io
 import os
 import subprocess
@@ -9,6 +10,14 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qa_dirty  # noqa: E402
 import qa_mark  # noqa: E402
+
+PYPROJECT = '''[project]
+name = "x"
+dependencies = ["{litellm}", "boto3"]
+
+[tool.bench.frappe-dependencies]
+frappe = "{frappe}"
+'''
 
 
 def run(repo, *a):
@@ -35,16 +44,22 @@ class Base(unittest.TestCase):
         write(self.repo, "app/shared/core.py", "x\n")
         write(self.repo, "app/other/o.py", "o\n")
         write(self.repo, "docs/x.md", "d\n")
+        write(self.repo, "huf/modules.txt", "Huf\n")
+        write(self.repo, "huf/hooks.py", "# hooks\nfoo = 1\nhandlers = [\"huf.ai.feat.run\"]\n")
+        write(self.repo, "huf/patches.txt", "huf.patches.v1.old\n")
+        write(self.repo, "pyproject.toml", PYPROJECT.format(litellm="litellm>=1", frappe=">=16.0"))
+        write(self.repo, "frontend/package.json", json.dumps({"dependencies": {"react": "^18", "zod": "^3"}}))
         self.commit("base")
         self.base = self.rev()
         self.reg = {
             "ignore": ["docs/**", "**/*.md", "**/tests/**"],
-            "global_dirty": ["hooks.py"],
+            "global_dirty": ["huf/modules.txt"],
             "shared": {"core": {"paths": ["app/shared/**"]}},
             "features": [
-                {"id": "feat", "depends_on": ["app/feat/**"], "uses": ["core"],
+                {"id": "feat", "depends_on": ["app/feat/**"], "uses": ["core"], "stack": ["python"],
+                 "deps": ["litellm"], "hook_terms": ["huf.ai.feat"], "doctypes": ["Feat Doc"], "patch_globs": ["huf/patches/**/feat_*.py"],
                  "last_e2e": {"commit": self.base}},
-                {"id": "lone", "depends_on": ["app/other/**"],
+                {"id": "lone", "depends_on": ["app/other/**"], "stack": ["frontend"],
                  "last_e2e": {"commit": self.base}},
                 {"id": "fresh", "depends_on": ["app/zzz/**"], "last_e2e": None},
             ],
@@ -62,7 +77,7 @@ class Base(unittest.TestCase):
                               capture_output=True, text=True).stdout.strip()
 
     def classes(self):
-        res, unc = qa_dirty.analyze(self.reg, self.repo)
+        res, unc, _un = qa_dirty.analyze(self.reg, self.repo)
         return {k: v["class"] for k, v in res.items()}, unc
 
 
@@ -132,14 +147,14 @@ class Tests(Base):
         c, unc = self.classes()
         self.assertEqual(unc, ["app/new/thing.py"])
         path = os.path.join(self.repo, "reg.json")
-        import json
         with open(path, "w") as fh:
             json.dump(self.reg, fh)
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(qa_dirty.main(["--repo", self.repo, "--registry", path]), 2)
+            self.assertEqual(qa_dirty.main(["--repo", self.repo, "--registry", path, "--strict"]), 2)
+            self.assertEqual(qa_dirty.main(["--repo", self.repo, "--registry", path]), 1)
 
     def test_global_dirty_full_rerun(self):
-        write(self.repo, "hooks.py", "h\n")
+        write(self.repo, "huf/modules.txt", "Huf\nOther\n")
         self.commit("hooks")
         c, _ = self.classes()
         self.assertEqual((c["feat"], c["lone"]), ("full-rerun", "full-rerun"))
@@ -161,6 +176,97 @@ class Tests(Base):
         self.reg["features"][0]["last_e2e"] = {"commit": "deadbeef"}
         c, _ = self.classes()
         self.assertEqual(c["feat"], "never-tested")
+
+
+class ManifestTests(Base):
+    def edit(self, path, text, append=False):
+        full = os.path.join(self.repo, path)
+        old = ""
+        if append:
+            with open(full) as fh:
+                old = fh.read()
+        write(self.repo, path, old + text)
+        self.commit("m")
+
+    def test_unrelated_patch_is_clean_related_is_dirty(self):
+        self.edit("huf/patches.txt", "huf.patches.v1.retire_something\n", append=True)
+        c, _ = self.classes()
+        self.assertEqual((c["feat"], c["lone"]), ("clean", "clean"))
+        self.edit("huf/patches.txt", "huf.patches.v1.feat_backfill\n", append=True)
+        c, _ = self.classes()
+        self.assertEqual((c["feat"], c["lone"]), ("dirty", "clean"))
+
+    def test_patch_naming_doctype_and_shared_edge_doctype(self):
+        self.edit("huf/patches.txt", "huf.patches.v1.fix_feat_doc_index\n", append=True)
+        self.assertEqual(self.classes()[0]["feat"], "dirty")
+        self.reg["shared"]["core"]["doctypes"] = ["Core Thing"]
+        self.reg["features"][0]["doctypes"] = []
+        self.edit("huf/patches.txt", "huf.patches.v1.core_thing_unique\n", append=True)
+        self.assertEqual(self.classes()[0]["feat"], "smoke")
+
+    def test_hooks_lines_about_feature_are_dirty(self):
+        self.edit("huf/hooks.py", 'more = ["huf.ai.feat.other"]\n', append=True)
+        c, _ = self.classes()
+        self.assertEqual((c["feat"], c["lone"]), ("dirty", "clean"))
+
+    def test_hooks_unrelated_smoke_for_consumers_clean_otherwise(self):
+        self.edit("huf/hooks.py", 'more = ["huf.ai.elsewhere.fn"]\n', append=True)
+        c, _ = self.classes()
+        self.assertEqual((c["feat"], c["lone"]), ("smoke", "clean"))
+
+    def test_hooks_comment_only_and_moved_block_are_clean(self):
+        self.edit("huf/hooks.py", "# just a comment\n", append=True)
+        write(self.repo, "huf/hooks.py", "# hooks\nhandlers = [\"huf.ai.feat.run\"]\nfoo = 1\n")
+        self.commit("reorder")
+        c, _ = self.classes()
+        self.assertEqual((c["feat"], c["lone"]), ("clean", "clean"))
+
+    def test_hooks_bulk_edit_is_full_rerun(self):
+        self.reg["hooks_bulk_threshold"] = 5
+        self.edit("huf/hooks.py", "".join(f'x{i} = "huf.ai.q{i}"\n' for i in range(8)), append=True)
+        c, _ = self.classes()
+        self.assertEqual((c["feat"], c["lone"]), ("full-rerun", "full-rerun"))
+
+    def test_python_dep_change_smoke_only_where_stack_includes_it(self):
+        self.edit("pyproject.toml", PYPROJECT.format(litellm="litellm>=1", frappe=">=16.0").replace("boto3", "boto3>=1.2"))
+        c, _ = self.classes()
+        self.assertEqual((c["feat"], c["lone"]), ("smoke", "clean"))
+
+    def test_named_dep_change_is_full_rerun(self):
+        self.edit("pyproject.toml", PYPROJECT.format(litellm="litellm>=1,<2", frappe=">=16.0"))
+        c, _ = self.classes()
+        self.assertEqual((c["feat"], c["lone"]), ("full-rerun", "clean"))
+
+    def test_frappe_pin_is_full_rerun_for_all(self):
+        self.edit("pyproject.toml", PYPROJECT.format(litellm="litellm>=1", frappe=">=17.0"))
+        c, _ = self.classes()
+        self.assertEqual((c["feat"], c["lone"]), ("full-rerun", "full-rerun"))
+
+    def test_frontend_dep_change_smoke_for_frontend_stack(self):
+        self.edit("frontend/package.json", json.dumps({"dependencies": {"react": "^18", "zod": "^4"}}))
+        c, _ = self.classes()
+        self.assertEqual((c["feat"], c["lone"]), ("clean", "smoke"))
+        self.reg["features"][1]["deps"] = ["zod"]
+        self.assertEqual(self.classes()[0]["lone"], "full-rerun")
+
+    def test_script_only_manifest_edit_is_clean(self):
+        self.edit("frontend/package.json", json.dumps({"scripts": {"a": "b"}, "dependencies": {"react": "^18", "zod": "^3"}}))
+        c, _ = self.classes()
+        self.assertEqual((c["feat"], c["lone"]), ("clean", "clean"))
+
+    def test_unowned_area_is_reported_never_tested_and_strict_fails(self):
+        self.reg["unowned"] = [{"id": "unowned.app-new", "depends_on": ["app/new/**"]}]
+        write(self.repo, "app/new/t.py", "n\n")
+        self.commit("new")
+        res, unc, un = qa_dirty.analyze(self.reg, self.repo)
+        self.assertEqual((unc, un), ([], ["app/new/t.py"]))
+        self.assertEqual(res["unowned.app-new"]["class"], "never-tested")
+        path = os.path.join(self.repo, "reg.json")
+        with open(path, "w") as fh:
+            json.dump(self.reg, fh)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(qa_dirty.main(["--repo", self.repo, "--registry", path, "--strict"]), 2)
+        self.assertIn("WARNING", out.getvalue())
 
 
 class MarkTests(Base):
