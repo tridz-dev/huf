@@ -56,7 +56,7 @@ def test_v2_normalizes_book_lending_plan_and_resolves_references(monkeypatch):
 	(lambda p: p["pages"][0].update(route="/bad/route"), "pages\\[0\\].route: got '/bad/route'"),
 	(lambda p: p["pages"][0]["layout"][0].update(script="alert(1)"), "layout\\[0\\]: unknown key 'script'; allowed: kind, text"),
 	(lambda p: p["actions"][0].update(kind="call_api", method="frappe.client.insert"), "actions\\[0\\]: unknown key 'method'"),
-	(lambda p: p["actions"][0].update(id="arbitrary"), "fixed lending action"),
+	(lambda p: p["actions"][0].update(id="arbitrary"), "preset needs id"),
 	(lambda p: p["bindings"][0].update(filters=[["status", "in", "Issued"]]), "filters\\[0\\]\\[2\\]: operator 'in' needs a list"),
 ])
 def test_v2_rejects_untyped_or_invalid_references(monkeypatch, mutate, message):
@@ -89,4 +89,27 @@ def test_guest_page_cannot_render_lending_actions(monkeypatch):
 	plan["pages"][0]["guest_access"] = True
 	plan["pages"][0]["layout"] = [{"kind": "action_button", "action": "issue_book"}]
 	with pytest.raises(ContractError, match="Guest pages"):
+		validate_plan(plan)
+
+
+@pytest.mark.parametrize("fields", [None, ["due_date"], ["issued_on", "due_date"], ["borrower", "book", "issued_on", "due_date"]])
+def test_issue_book_preset_normalizes_fields_seen_in_benchmark_arm_b(monkeypatch, fields):
+	monkeypatch.setattr(validator, "frappe", _frappe_mock())
+	monkeypatch.setattr(validator, "_permitted_fields", lambda doctype: set(FIELDS[doctype]))
+	plan = _plan()
+	plan["actions"][0].pop("fields")
+	if fields is not None:
+		plan["actions"][0]["fields"] = fields
+	assert validate_plan(plan)["actions"][0]["fields"] == ["book", "borrower", "issued_on", "due_date"]
+
+
+def test_preset_errors_name_the_fixed_fields(monkeypatch):
+	monkeypatch.setattr(validator, "frappe", _frappe_mock())
+	monkeypatch.setattr(validator, "_permitted_fields", lambda doctype: set(FIELDS[doctype]))
+	plan = _plan()
+	plan["actions"][0]["fields"] = ["title"]
+	with pytest.raises(ContractError, match=r"fixed fields \['book', 'borrower', 'issued_on', 'due_date'\]"):
+		validate_plan(plan)
+	plan["actions"][0].pop("fields"); plan["actions"][0]["id"] = "issue_loan"
+	with pytest.raises(ContractError, match="needs id 'issue_book'"):
 		validate_plan(plan)
