@@ -8,7 +8,7 @@ import json
 import re
 import uuid
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import frappe
 
@@ -272,30 +272,45 @@ def _unique_name(doctype: str, name: str, fallback_prefix: str) -> str:
 
 
 def _home_parts(blueprint: dict[str, Any], created: dict[str, list[str]]) -> dict[str, Any]:
-	"""Insert the hero block and Number Cards, returning the names the workspace must reference."""
-	home = blueprint["home"]
-	parts: dict[str, Any] = {"block": None, "cards": [], "lists": home.get("lists", [])}
-	if home.get("primary") or home.get("actions") or home.get("lists"):
-		parts["block"] = insert_home_block(blueprint)
-		created["custom_blocks"].append(parts["block"])
-	for item in home.get("counts", []):
-		name = insert_home_card(blueprint, item)
-		created["number_cards"].append(name)
-		parts["cards"].append(name)
+	"""Insert the hero block (stats, lists and links render inside it) and return the workspace parts."""
+	parts: dict[str, Any] = {"block": insert_home_block(blueprint)}
+	created["custom_blocks"].append(parts["block"])
 	return parts
+
+
+def _hero_links(blueprint: dict[str, Any]) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+	"""Report and record links the hero renders (what the native Reports/Records tiles used to be)."""
+	seen_labels, seen_hrefs = _home_destinations(blueprint["home"])
+	records = [
+		{"label": d["name"], "href": _slug_href(d["name"])}
+		for d in blueprint["doctypes"]
+		if _slug_href(d["name"]) not in seen_hrefs
+	]
+	reports = []
+	for report in blueprint["reports"]:
+		if report["name"].strip().lower() in seen_labels:
+			continue
+		if _is_relative_report(report):
+			target = "/desk/huf_relative_report?" + urlencode({"report_id": report["name"]})
+		else:
+			target = "/desk/query-report/" + quote(report["name"])
+		reports.append({"label": report["name"], "href": target})
+	return reports, records
 
 
 def insert_home_block(blueprint: dict[str, Any]) -> str:
 	home, title, role = blueprint["home"], blueprint["title"], blueprint["role"]
 	name = _unique_name("Custom HTML Block", f"{title} Home", title)
 	lists = [_list_config(item, blueprint) for item in home.get("lists", [])]
+	counts = [home_compiler.count_config(item) for item in home.get("counts", [])]
+	reports, records = _hero_links(blueprint)
 	frappe.get_doc(
 		{
 			"doctype": "Custom HTML Block",
 			"name": name,
-			"html": home_compiler.render_hero(home, lists),
+			"html": home_compiler.render_hero(home, lists, counts, reports, records),
 			"style": home_compiler.HERO_CSS,
-			"script": home_compiler.HERO_SCRIPT if lists else "",
+			"script": home_compiler.HERO_SCRIPT if lists or counts else "",
 			"roles": [{"role": role}],
 			"private": 0,
 		}
@@ -316,25 +331,6 @@ def _list_config(item: dict[str, Any], blueprint: dict[str, Any]) -> dict[str, A
 		if target and (src := _first_data([_plain(x) for x in target["fields"]])):
 			links[f["fieldname"]] = src
 	return home_compiler.list_config(item, fields, title_field, label, links)
-
-
-def insert_home_card(blueprint: dict[str, Any], item: dict[str, Any]) -> str:
-	title = blueprint["title"]
-	card = frappe.get_doc(
-		{
-			"doctype": "Number Card",
-			"type": "Document Type",
-			"function": "Count",
-			"document_type": item["doctype"],
-			"label": _unique_name("Number Card", item["label"], title),
-			"filters_json": home_compiler.filters_json(item["doctype"], item.get("filters", [])),
-			"is_public": 1,
-			"module": title,
-			"show_percentage_stats": 0,
-		}
-	)
-	card.insert()
-	return card.name
 
 
 def _save_workspace(blueprint: dict[str, Any], parts: dict[str, Any] | None) -> None:
@@ -377,19 +373,11 @@ def _workspace_values(blueprint: dict[str, Any], parts: dict[str, Any] | None) -
 		content = records + reports
 	else:
 		content = []
-		if parts["block"]:
+		if parts["block"]:  # counts, reports and records render inside the hero; shortcuts/links stay in the sidebar
 			content.append(
 				home_compiler.block("custom_block", {"custom_block_name": parts["block"], "col": 12})
 			)
 			extra["custom_blocks"] = [{"custom_block_name": parts["block"], "label": parts["block"]}]
-		for card in parts["cards"]:
-			# Cards fill their own row so they never stretch to the height of a list beside them.
-			content.append(home_compiler.block("number_card", {"number_card_name": card, "col": 12 // len(parts["cards"])}))
-		extra["number_cards"] = [{"number_card_name": card, "label": card} for card in parts["cards"]]
-		if reports:
-			content += [home_compiler.header_block("Reports"), *reports]
-		if records:
-			content += [home_compiler.header_block("Records"), *records]
 	return {
 		"doctype": "Workspace",
 		"label": blueprint["title"],
@@ -458,12 +446,7 @@ def build_stages(blueprint: dict) -> list[dict[str, str]]:
 	stages += [{"key": f"report:{r['name']}", "kind": "report", "name": r["name"]} for r in blueprint["reports"]]
 	home = blueprint.get("home")
 	if home:
-		if home.get("primary") or home.get("actions"):
-			stages.append({"key": "home:block", "kind": "home_block", "name": "block"})
-		stages += [
-			{"key": f"home:card:{i}", "kind": "home_card", "name": item["label"]}
-			for i, item in enumerate(home.get("counts", []))
-		]
+		stages.append({"key": "home:block", "kind": "home_block", "name": "block"})
 	stages.append({"key": "workspace", "kind": "workspace", "name": blueprint["title"]})
 	if home and home.get("landing"):
 		stages.append({"key": "landing", "kind": "landing", "name": blueprint["role"]})
@@ -496,15 +479,11 @@ def run_stage(blueprint: dict, stage: dict, done: dict[str, dict]) -> dict[str, 
 		return {"created": name}
 	if kind == "home_block":
 		return {"created": insert_home_block(blueprint)}
-	if kind == "home_card":
-		item = next(i for n, i in enumerate(blueprint["home"]["counts"]) if f"home:card:{n}" == stage["key"])
-		return {"created": insert_home_card(blueprint, item)}
 	if kind == "workspace":
 		parts = None
 		if blueprint.get("home"):
 			block = done.get("home:block", {}).get("created")
-			cards = [r["created"] for k, r in done.items() if k.startswith("home:card:") and r.get("created")]
-			parts = {"block": block, "cards": cards, "lists": blueprint["home"].get("lists", [])}
+			parts = {"block": block}
 		_save_workspace(blueprint, parts)
 		return {"created": module}
 	if kind == "landing":
