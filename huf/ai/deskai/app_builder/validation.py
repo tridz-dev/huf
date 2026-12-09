@@ -88,6 +88,12 @@ def validate_blueprint(spec: dict) -> dict:
 	role = _role(spec["role"])
 	doctype_rows = _doctypes(spec["doctypes"])
 	by_name = {row["name"]: row for row in doctype_rows}
+	if title.casefold() in {name.casefold() for name in by_name}:
+		# the title names the module and workspace; Frappe refuses a DocType named like its module,
+		# and the workspace route would collide with the DocType list route
+		raise ContractError(
+			f"title {title!r} must differ from every DocType name; name the app for the job (e.g. {title + ' Desk'!r})"
+		)
 	dependencies = {name: [] for name in by_name}
 	for row in doctype_rows:
 		for field in row["fields"]:
