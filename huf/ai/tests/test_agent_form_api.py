@@ -404,7 +404,7 @@ class HardeningF3F4F5(unittest.TestCase):
             for node in ast.walk(tree):
                 if isinstance(node, ast.FunctionDef):
                     for d in node.decorator_list:
-                        if isinstance(d, ast.Call) and getattr(d.func, "id", "") == "rate_limit":
+                        if isinstance(d, ast.Call) and getattr(d.func, "id", "") == "compat_rate_limit":
                             kw = {k.arg: getattr(k.value, "value", None) for k in d.keywords}
                             if kw.get("key") == "agent_name":
                                 found = True

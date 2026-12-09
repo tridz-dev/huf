@@ -58,10 +58,10 @@ def _hit_rate_limit(counter: str, limit: int, ip_based: bool) -> None:
 	Thin wrapper over `frappe.rate_limiter.rate_limit` (redis-backed fixed
 	window) so tests can patch a single seam.
 	"""
-	from frappe.rate_limiter import rate_limit
+	from huf.rate_limit_compat import compat_rate_limit
 
 	try:
-		rate_limit(
+		compat_rate_limit(
 			limit=limit,
 			seconds=RATE_LIMIT_WINDOW_SECONDS,
 			ip_based=ip_based,

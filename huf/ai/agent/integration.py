@@ -9,7 +9,7 @@ import frappe
 import litellm
 from agents import Agent, ModelSettings, OpenAIProvider, Runner, Tool, function_tool
 from frappe import _
-from frappe.rate_limiter import rate_limit
+from huf.rate_limit_compat import compat_rate_limit
 from frappe.utils import add_to_date, now_datetime
 from litellm import token_counter
 
@@ -1379,7 +1379,7 @@ def _effective_solution(solution):
 
 
 @frappe.whitelist(allow_guest=True)
-@rate_limit(key="agent_name", limit=20, seconds=60, ip_based=True, user_based=True)
+@compat_rate_limit(key="agent_name", limit=20, seconds=60, ip_based=True, user_based=True)
 def run_agent_sync(
     agent_name: str,
     prompt: str = None,
@@ -1433,7 +1433,7 @@ def run_agent_sync(
     both cases, otherwise the exception shape becomes an oracle for
     enumerating agent names.
 
-    The ``@rate_limit`` decorator above is IP-scoped and applies to every
+    The ``@compat_rate_limit`` decorator above is IP-scoped and applies to every
     caller, not only Guests, but its limit (20 calls/60s per IP) is sized to
     be a no-op for a normal authenticated browser session while throttling a
     flooding script against an ``allow_guest=1`` agent.
