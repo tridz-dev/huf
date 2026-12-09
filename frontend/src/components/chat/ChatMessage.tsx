@@ -152,14 +152,22 @@ export function ChatMessage({
     // A call parked behind a confirm-before-send card reports "Completed" (the model got a confirmation
     // request and moved on) but nothing has run: show it as awaiting approval, with no row buttons
     // because the card below carries Allow/Deny.
-    const pendingConfirmationTools = new Set(
-        Object.values(confirmationOverrides ?? {}).filter((c) => c.state === 'pending').map((c) => c.tool),
-    );
+    // A confirmation belongs to one call: match on its tool_call_id (legacy rows without one fall back to the
+    // tool name), so a denied call never relabels other successful calls of the same tool.
+    const confirmations = Object.values(confirmationOverrides ?? {});
+    const hasConfirmation = (tool: { name: string; tool_call_id: string }, state: string) =>
+        confirmations.some((c) => c.state === state && (c.tool_call_id ? c.tool_call_id === tool.tool_call_id : c.tool === tool.name));
     const parkedCallIds = new Set<string>();
     const rowTools = (message.tools ?? []).map((tool) => {
-        if (tool.status !== 'output-available' || !pendingConfirmationTools.has(tool.name)) return tool;
-        parkedCallIds.add(tool.tool_call_id);
-        return { ...tool, status: 'approval-requested' as const };
+        if (tool.status === 'output-available' && hasConfirmation(tool, 'pending')) {
+            parkedCallIds.add(tool.tool_call_id);
+            return { ...tool, status: 'approval-requested' as const };
+        }
+        const settled = tool.status === 'output-available' || tool.status === 'output-error';
+        if (settled && hasConfirmation(tool, 'denied') && !hasConfirmation(tool, 'pending')) {
+            return { ...tool, status: 'output-denied' as const };
+        }
+        return tool;
     });
     rowTools.forEach((tool) => {
         const procedureRunId = procedureRunByToolCallId[tool.tool_call_id];

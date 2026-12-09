@@ -513,3 +513,42 @@ describe('applyPolledRunStatus', () => {
     expect(next).toBe(prev);
   });
 });
+
+describe('mergeConversationItemsIntoMessages: streamed bubble and persisted reply', () => {
+  const tool = {
+    tool_call_id: 'call-1',
+    name: 'r8_confirm_todo',
+    description: 'r8_confirm_todo',
+    status: 'output-available' as const,
+    parameters: {},
+    result: '',
+    error: undefined,
+  };
+
+  it('shows the assistant text once when the run-keyed bubble (with tools) meets the persisted message', () => {
+    const prev: MessageType[] = [
+      { key: 'AR-1', from: 'assistant', agentRunId: 'AR-1', versions: [{ id: 'AR-1', content: 'I added the todo.' }], tools: [tool] },
+    ];
+    const items: ChatMessage[] = [
+      { id: 'AM-9', conversation: 'C', content: 'I added the todo.', isAgent: true, agentRun: 'AR-1' },
+    ];
+    for (const transition of [false, true]) {
+      const next = mergeConversationItemsIntoMessages(prev, items, transition);
+      const withText = next.filter((m) => m.versions[0]?.content === 'I added the todo.');
+      expect(withText).toHaveLength(1);
+      expect(withText[0].key).toBe('AM-9');
+      expect(withText[0].tools?.map((t) => t.tool_call_id)).toEqual(['call-1']);
+    }
+  });
+
+  it('keeps a tool-bearing bubble whose text differs from the persisted message', () => {
+    const prev: MessageType[] = [
+      { key: 'AR-1', from: 'assistant', agentRunId: 'AR-1', versions: [{ id: 'AR-1', content: 'draft' }], tools: [tool] },
+    ];
+    const items: ChatMessage[] = [
+      { id: 'AM-9', conversation: 'C', content: 'other text', isAgent: true, agentRun: 'AR-1' },
+    ];
+    const next = mergeConversationItemsIntoMessages(prev, items, false);
+    expect(next.map((m) => m.key).sort()).toEqual(['AM-9', 'AR-1']);
+  });
+});

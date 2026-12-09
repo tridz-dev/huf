@@ -21,7 +21,8 @@
   "decided_by",
   "decided_at",
   "result",
-  "error"
+  "error",
+  "reason"
  ],
  "fields": [
   {
@@ -141,6 +142,13 @@
    "fieldname": "error",
    "fieldtype": "Small Text",
    "label": "Error",
+   "read_only": 1
+  },
+  {
+   "description": "Why an expired request ended: \"cancelled\" when the user cancelled the run, empty for a timeout.",
+   "fieldname": "reason",
+   "fieldtype": "Data",
+   "label": "Reason",
    "read_only": 1
   }
  ],

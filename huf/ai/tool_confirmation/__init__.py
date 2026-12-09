@@ -30,6 +30,7 @@ EXPIRY_MINUTES = 15
 APPROVED_STALE_MINUTES = 45  # must exceed the run_approved job timeout (1800s = 30 min)
 _EXECUTING = "__executing__"
 _SAMPLE_LEN = 200
+CANCELLED_REASON = "cancelled"  # Agent Tool Confirmation.reason of a request expired by cancelling its run
 
 
 class ConfirmationError(frappe.ValidationError):
@@ -142,6 +143,7 @@ def _serialize(doc) -> dict:
 		"type": "confirmation_request",
 		"id": doc.name,
 		"tool": doc.tool,
+		"tool_call_id": doc.get("tool_call_id") or None,
 		"state": doc.state,
 		"summary": json.loads(doc.summary or "{}"),
 		"expires_at": iso_utc(doc.expires_at),
@@ -153,10 +155,11 @@ def _serialize(doc) -> dict:
 		if doc.state == "pending"
 		else f"Confirmation {doc.state}.",
 		**({"error": doc.error} if doc.error else {}),
+		**({"reason": doc.reason} if getattr(doc, "reason", None) else {}),
 	}
 
 
-def _publish(event_type: str, doc, agent_run=None):
+def _publish(event_type: str, doc, agent_run=None, after_commit=False):
 	if not doc.conversation:
 		return
 	try:
@@ -169,6 +172,7 @@ def _publish(event_type: str, doc, agent_run=None):
 				"confirmation": _serialize(doc),
 			},
 			user=doc.user,
+			after_commit=after_commit,
 		)
 	except Exception:
 		frappe.log_error(title="tool_confirmation: realtime publish failed")
@@ -321,6 +325,7 @@ def _append_followup(doc, state: str, result):
 		"state": state,
 		"result": result,
 		"message": _OUTCOME_NOTE.get(state, f"Confirmation {state}."),
+		**({"reason": doc.reason} if getattr(doc, "reason", None) else {}),
 	}
 	call_id = getattr(doc, "tool_call_id", None)
 	row = {
@@ -474,19 +479,88 @@ def _close(doc, state=None, clear_args=False):
 	doc.save(ignore_permissions=True)
 
 
-def _sweep_row(name, values, state):
-	"""Update one row, tell the model (so it does not re-call the tool) and the user; isolated per row."""
+def _sweep_row(name, values, state, only_if_pending=False, own_transaction=True):
+	"""Update one row, tell the model (so it does not re-call the tool) and the user; isolated per row.
+
+	``only_if_pending`` re-checks the state under a row lock first, so a concurrent ``decide`` that already
+	moved the row on (approved/executed/denied) is never overwritten. Returns False when skipped.
+	``own_transaction=False`` leaves commit and rollback to the caller (the cancel path runs inside the
+	request that just failed the run), so neither is issued here.
+	"""
+	savepoint = f"sweep_row_{abs(hash(name))}"
 	try:
+		if only_if_pending:
+			if frappe.db.get_value(DOCTYPE, name, "state", for_update=True) != "pending":
+				# No rollback: that would discard the caller's uncommitted work (e.g. a run just failed).
+				return False
+		if not own_transaction:
+			frappe.db.savepoint(savepoint)
 		frappe.db.set_value(DOCTYPE, name, values, update_modified=False)
 		doc = frappe.get_doc(DOCTYPE, name)
 		_append_followup(doc, state, {"error": doc.error} if doc.error else {})
-		frappe.db.commit()
-		_publish("approval-resolved", doc)
+		if own_transaction:
+			frappe.db.commit()
+		else:
+			try:
+				frappe.db.release_savepoint(savepoint)
+			except Exception:
+				pass  # releasing is housekeeping; the row is already updated
+		# On the caller's transaction the event must wait for its commit (a later rollback must not show Cancelled).
+		_publish("approval-resolved", doc, after_commit=not own_transaction)
 		return True
 	except Exception:
-		frappe.db.rollback()
+		if own_transaction:
+			frappe.db.rollback()
+		else:
+			try:
+				frappe.db.rollback(save_point=savepoint)
+			except Exception:
+				frappe.log_error(title="tool_confirmation: sweep savepoint rollback failed")
 		frappe.log_error(title="tool_confirmation: sweep row failed")
 		return False
+
+
+def _legacy_call_id(run_id, name, claimed=()) -> str:
+	"""A confirmation without a tool_call_id: match its parked tool call row by tool name (as the UI does)."""
+	tool = frappe.db.get_value(DOCTYPE, name, "tool")
+	if not tool:
+		return ""
+	rows = frappe.get_all(
+		"Agent Tool Call",
+		filters={"agent_run": run_id, "tool": tool, "status": "Awaiting Approval"},
+		fields=["name", "call_id"],
+	)
+	for row in rows:
+		call_id = row.get("call_id") or row.name
+		if call_id not in claimed:
+			return call_id
+	return ""
+
+
+def cancel_pending_ids_for_run(run_id, reason) -> list:
+	"""Expire every pending confirmation of a run; returns the model call ids of the rows actually expired.
+
+	Each row is locked and re-checked, so one a user just decided is left alone.
+	"""
+	names = frappe.db.get_all(DOCTYPE, filters={"agent_run": run_id, "state": "pending"}, pluck="name")
+	settled = []
+	for name in names:
+		call_id = frappe.db.get_value(DOCTYPE, name, "tool_call_id") or _legacy_call_id(run_id, name, claimed=settled)
+		if _sweep_row(
+			name, {"state": "expired", "raw_args": "", "error": reason, "reason": CANCELLED_REASON}, "expired",
+			only_if_pending=True, own_transaction=False,
+		):
+			settled.append(call_id or "")
+	return settled
+
+
+def cancel_pending_for_run(run_id, reason) -> int:
+	"""Expire every pending confirmation of a run (user cancelled it); it can no longer be approved.
+
+	``decide`` refuses an ``expired`` row, and ``raw_args`` are cleared. The model and the open chat are told
+	like any other expiry. Returns how many rows were expired.
+	"""
+	return len(cancel_pending_ids_for_run(run_id, reason))
 
 
 def sweep_expired() -> dict:

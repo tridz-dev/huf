@@ -56,6 +56,17 @@ describe('ToolConfirmationCard', () => {
 		expect(screen.getByTestId('tool-confirmation-card').getAttribute('data-state')).toBe(state);
 	});
 
+	it('labels an expired request that the user cancelled with the run as Cancelled', () => {
+		render(<ToolConfirmationCard confirmation={{ ...pending, state: 'expired', reason: 'cancelled' }} now={() => T0} />);
+		expect(screen.getByTestId('confirmation-state').textContent).toBe('Cancelled');
+		expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+	});
+
+	it('does not read cancellation from error text: a plain expiry that mentions it stays Expired', () => {
+		render(<ToolConfirmationCard confirmation={{ ...pending, state: 'expired', error: 'Cancelled by user' }} now={() => T0} />);
+		expect(screen.getByTestId('confirmation-state').textContent).toBe('Expired');
+	});
+
 	it('treats a past expires_at as expired locally', () => {
 		render(<ToolConfirmationCard confirmation={pending} now={() => T0 + 10 * 60_000} />);
 		expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();

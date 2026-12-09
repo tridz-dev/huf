@@ -22,12 +22,16 @@ export interface ToolConfirmation {
   type: 'confirmation_request';
   id: string;
   tool: string;
+  /** The model's call id this confirmation parked; chips match on it, falling back to the tool name. */
+  tool_call_id?: string | null;
   state: ToolConfirmationState;
   summary: ToolConfirmationSummary;
   /** ISO-8601 UTC with offset (legacy naive `YYYY-MM-DD HH:MM:SS` is read as UTC). */
   expires_at: string | null;
   conversation?: string | null;
   error?: string | null;
+  /** Why an expired request ended: 'cancelled' when the user cancelled the run (absent for a timeout). */
+  reason?: string | null;
   /** Outcome text from the recorded `confirmation_result`, when known. */
   outcome?: string | null;
 }
@@ -151,6 +155,7 @@ export function normalize(o: Record<string, any>): ToolConfirmation { // eslint-
     expires_at: o.expires_at ?? null,
     conversation: o.conversation ?? null,
     error: o.error ?? null,
+    reason: o.reason ?? null,
   };
 }
 
