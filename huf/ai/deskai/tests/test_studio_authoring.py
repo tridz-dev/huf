@@ -132,6 +132,7 @@ def test_create_draft_persists_native_list_resources(monkeypatch):
 	assert result["app"] == "library"
 	assert created[1]["resources"] == resources
 	assert created[1]["draft_blocks"] == [{"componentName": "div"}]
+	assert "data-theme" in created[1]["script"]
 
 
 def test_resource_collision_is_rejected_before_any_insert(monkeypatch):
