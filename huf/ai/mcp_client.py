@@ -471,8 +471,12 @@ async def execute_mcp_tool(
             )
             if isinstance(result, dict) and (result.get("error") or result.get("success") is False):
                 span.set_status("error")
+            elif getattr(mcp_server, "managed_by_credential", None) and tool_name == "update_document":
+                result = await _check_silent_noop(mcp_server, arguments, result)
+                if isinstance(result, dict) and result.get("code") == "silent_noop":
+                    span.set_status("error")
             return result
-            
+
     except Exception as e:
         frappe.log_error(
             message=f"Error executing MCP tool {tool_name} on {server_name}: {str(e)}\n\n{frappe.get_traceback()}",
@@ -482,6 +486,67 @@ async def execute_mcp_tool(
 
 
 from typing import Callable, Any
+
+
+def _readback_document(result) -> dict | None:
+    """Pull the document dict out of a get_document MCP result, or None if unreadable."""
+    import json
+
+    if not isinstance(result, dict) or result.get("error") or result.get("success") is False or result.get("isError"):
+        return None
+    payload = result.get("structuredContent")
+    if not isinstance(payload, dict):
+        payload = None
+        for part in result.get("content") or []:
+            if isinstance(part, dict) and part.get("type") == "text":
+                try:
+                    payload = json.loads(part.get("text") or "")
+                except ValueError:
+                    return None
+                break
+    if isinstance(payload, dict) and isinstance(payload.get("data"), dict):
+        payload = payload["data"]
+    return payload if isinstance(payload, dict) else None
+
+
+async def _check_silent_noop(mcp_server, arguments, write_result):
+    """After a successful managed update_document, read the document back (same pinned client and
+    binding policy as any call) and fail closed when claimed fields did not change (RFS-061).
+
+    A read-back failure never masks the write result: it is returned with a
+    ``readback_warning`` so the caller can see the write was not verified."""
+    from huf.ai.remote_site import policy
+
+    args = arguments if isinstance(arguments, dict) else {}
+    requested = args.get("data") or args.get("values") or args.get("fields") or {}
+    if not isinstance(requested, dict) or not requested or not args.get("doctype") or not args.get("name"):
+        return write_result
+    warning = "The change was sent but could not be verified by reading the document back."
+    try:
+        read = await _execute_mcp_tool_via_sdk(
+            mcp_server, "get_document", {"doctype": args["doctype"], "name": args["name"]}, approved=True
+        )
+        document = _readback_document(read)
+    except Exception:
+        document = None
+    if document is None:
+        if isinstance(write_result, dict):
+            return {**write_result, "readback_warning": warning}
+        return {"result": write_result, "readback_warning": warning}
+    unchanged = policy.detect_silent_noop(requested, document)
+    if unchanged:
+        return {
+            "error": (
+                "The remote site accepted the update but did not change: "
+                + ", ".join(str(f) for f in unchanged)
+                + ". You may not have permission to edit these fields."
+            ),
+            "success": False,
+            "code": "silent_noop",
+            "fields": unchanged,
+        }
+    return write_result
+
 
 # Bounded exponential backoff parameters for 429 / 5xx retries.
 _MCP_RETRY_MAX_ATTEMPTS = 5
