@@ -41,6 +41,7 @@ HERO_CSS = """
 .huf-list__rows{list-style:none;margin:0;padding:0}
 .huf-list__cols,.huf-list__link{display:grid;grid-template-columns:minmax(0,1fr) 120px 104px;align-items:center;gap:4px 16px}
 .huf-list__cols{padding:4px 0 6px;font-size:13px;font-weight:600;color:var(--huf-muted)}
+@media (min-width:481px){.huf-list--nodate .huf-list__cols,.huf-list--nodate .huf-list__link{grid-template-columns:minmax(0,1fr) 104px}.huf-list--nostatus .huf-list__cols,.huf-list--nostatus .huf-list__link{grid-template-columns:minmax(0,1fr) 120px}.huf-list--nodate.huf-list--nostatus .huf-list__cols,.huf-list--nodate.huf-list--nostatus .huf-list__link{grid-template-columns:minmax(0,1fr)}}
 .huf-list__row{border-top:1px solid var(--border-color)}
 .huf-list__link{min-height:48px;padding:8px 0;color:var(--text-color)}
 .huf-list__link:hover .huf-list__name{text-decoration:underline}
@@ -145,11 +146,15 @@ HERO_SCRIPT = r"""
 			box.appendChild(empty);
 			return box;
 		}
+		var showDate = !!cfg.date && rows.some(function (row) { return !!when(row[cfg.date]); });
+		var showStatus = !!cfg.status && rows.some(function (row) { return row[cfg.status] !== undefined && row[cfg.status] !== null && String(row[cfg.status]).trim() !== ""; });
+		if (!showDate) { box.className += " huf-list--nodate"; }
+		if (!showStatus) { box.className += " huf-list--nostatus"; }
 		var cols = el("div", "huf-list__cols");
 		cols.setAttribute("aria-hidden", "true");
 		cols.appendChild(el("span", "", cfg.title_label));
-		cols.appendChild(el("span", "", cfg.date_label));
-		cols.appendChild(el("span", "", cfg.status_label));
+		if (showDate) { cols.appendChild(el("span", "", cfg.date_label)); }
+		if (showStatus) { cols.appendChild(el("span", "", cfg.status_label)); }
 		box.appendChild(cols);
 		var ul = el("ul", "huf-list__rows");
 		rows.forEach(function (row) {
@@ -162,17 +167,19 @@ HERO_SCRIPT = r"""
 			if (who) { bits.push(who); }
 			if (bits.length) { text.appendChild(el("span", "huf-list__meta", bits.join(" \u00b7 "))); }
 			a.appendChild(text);
-			var stamp = el("span", "huf-list__date", "");
-			var meta = when(cfg.date ? row[cfg.date] : "");
-			if (meta) {
-				stamp.appendChild(el("span", "huf-list__k", cfg.date_label + ": "));
-				stamp.appendChild(document.createTextNode(meta));
+			if (showDate) {
+				var stamp = el("span", "huf-list__date", "");
+				var meta = when(row[cfg.date]);
+				if (meta) {
+					stamp.appendChild(el("span", "huf-list__k", cfg.date_label + ": "));
+					stamp.appendChild(document.createTextNode(meta));
+				}
+				a.appendChild(stamp);
 			}
-			a.appendChild(stamp);
 			var badges = el("span", "huf-list__badges");
 			if (late(cfg, row)) { badges.appendChild(el("span", "huf-list__badge huf-list__badge--late", "Overdue")); }
-			if (cfg.status && row[cfg.status]) { badges.appendChild(el("span", "huf-list__badge", row[cfg.status])); }
-			a.appendChild(badges);
+			if (showStatus && row[cfg.status]) { badges.appendChild(el("span", "huf-list__badge", row[cfg.status])); }
+			if (badges.childNodes.length) { a.appendChild(badges); }
 			li.appendChild(a);
 			ul.appendChild(li);
 		});

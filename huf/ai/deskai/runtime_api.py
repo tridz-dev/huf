@@ -74,13 +74,17 @@ def _runtime_settings():
 
 @frappe.whitelist(methods=["POST"])
 def bootstrap(context: Any = None) -> dict[str, Any]:
-	"""Return the safe runtime settings for the authenticated session."""
+	"""Return the safe runtime settings, or {"available": False} when DeskAI is not usable by this user."""
 	user = _identity()
 	validated_context = _authorize_context(context, user)
-	settings = _runtime_settings()
-	if settings["default_agent"]:
-		_authorize_agent(settings["default_agent"], user)
-	return {"settings": settings, "context": validated_context}
+	try:
+		settings = _runtime_settings()
+		if settings["default_agent"]:
+			_authorize_agent(settings["default_agent"], user)
+	except (frappe.PermissionError, frappe.ValidationError):
+		# Not configured or not allowed: reveal nothing (no settings, agent name or context).
+		return {"available": False}
+	return {"available": True, "settings": settings, "context": validated_context}
 
 
 def start_conversation(payload: Any = None) -> dict[str, Any]:
