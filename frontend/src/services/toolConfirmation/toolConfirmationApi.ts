@@ -30,6 +30,8 @@ export interface ToolConfirmation {
   expires_at: string | null;
   conversation?: string | null;
   error?: string | null;
+  /** Why an expired request ended: 'cancelled' when the user cancelled the run (absent for a timeout). */
+  reason?: string | null;
   /** Outcome text from the recorded `confirmation_result`, when known. */
   outcome?: string | null;
 }
@@ -153,6 +155,7 @@ export function normalize(o: Record<string, any>): ToolConfirmation { // eslint-
     expires_at: o.expires_at ?? null,
     conversation: o.conversation ?? null,
     error: o.error ?? null,
+    reason: o.reason ?? null,
   };
 }
 

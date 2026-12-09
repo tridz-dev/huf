@@ -34,9 +34,9 @@ const STATE_LABEL: Record<string, string> = {
 	cancelled: 'Cancelled',
 };
 
-/** An expired request the user cancelled with the run (the server records "Cancelled by user"). */
-export const isCancelledConfirmation = (c: Pick<ToolConfirmation, 'state' | 'error' | 'outcome'>): boolean =>
-	c.state === 'expired' && /cancelled by user/i.test(`${c.error ?? ''} ${c.outcome ?? ''}`);
+/** An expired request the user cancelled with the run: the server sets `reason: 'cancelled'` (no text matching). */
+export const isCancelledConfirmation = (c: Pick<ToolConfirmation, 'state' | 'reason'>): boolean =>
+	c.state === 'expired' && c.reason === 'cancelled';
 
 export interface ToolConfirmationCardProps {
 	confirmation: ToolConfirmation;

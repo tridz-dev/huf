@@ -1,4 +1,5 @@
 import asyncio
+import copy
 import json
 import random
 import threading
@@ -1128,9 +1129,13 @@ def _isolate_frappe_local():
         value = parent.get(key) if hasattr(parent, "get") else None
         if value is not None:
             try:
-                fresh[key] = value.copy()
-            except AttributeError:
-                pass
+                # Deep copy: nested values (session.data, flags.<dict>) must not be shared with the parent.
+                fresh[key] = copy.deepcopy(value)
+            except Exception:
+                try:
+                    fresh[key] = value.copy()
+                except AttributeError:
+                    pass
     _contextvar.set(fresh)
 
 

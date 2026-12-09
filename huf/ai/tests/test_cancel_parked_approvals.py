@@ -82,6 +82,7 @@ class TestCancelEndedRunWithParkedApproval(unittest.TestCase):
 		self.assertEqual(self.store.calls["TC-1"]["error_message"], rc.CANCELLED_BY_USER)
 		conf = self.store.confs["ATC-1"]
 		self.assertEqual((conf["state"], conf["error"], conf["raw_args"]), ("expired", rc.CANCELLED_BY_USER, ""))
+		self.assertEqual(conf["reason"], "cancelled")  # the UI reads this field, not the error text
 
 	def test_chat_is_told_the_call_failed_and_the_card_resolved(self):
 		rc.cancel_agent_run("R1")
@@ -195,3 +196,22 @@ class TestDanglingProcedureSteps(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class TestIsolateFrappeLocalDeepCopy(unittest.TestCase):
+	def test_nested_session_and_flags_are_not_shared_with_the_parent(self):
+		from frappe.utils.local import _contextvar
+
+		from huf.ai.agent import integration
+
+		parent = {"session": {"user": "u", "data": {"k": [1]}}, "flags": {"nested": {"a": 1}}}
+		token = _contextvar.set(parent)
+		try:
+			integration._isolate_frappe_local()
+			child = _contextvar.get()
+			child["session"]["data"]["k"].append(2)
+			child["flags"]["nested"]["a"] = 99
+		finally:
+			_contextvar.reset(token)
+		self.assertEqual(parent["session"]["data"]["k"], [1])
+		self.assertEqual(parent["flags"]["nested"]["a"], 1)

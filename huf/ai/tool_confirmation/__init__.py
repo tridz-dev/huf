@@ -30,6 +30,7 @@ EXPIRY_MINUTES = 15
 APPROVED_STALE_MINUTES = 45  # must exceed the run_approved job timeout (1800s = 30 min)
 _EXECUTING = "__executing__"
 _SAMPLE_LEN = 200
+CANCELLED_REASON = "cancelled"  # Agent Tool Confirmation.reason of a request expired by cancelling its run
 
 
 class ConfirmationError(frappe.ValidationError):
@@ -154,6 +155,7 @@ def _serialize(doc) -> dict:
 		if doc.state == "pending"
 		else f"Confirmation {doc.state}.",
 		**({"error": doc.error} if doc.error else {}),
+		**({"reason": doc.reason} if doc.get("reason") else {}),
 	}
 
 
@@ -322,6 +324,7 @@ def _append_followup(doc, state: str, result):
 		"state": state,
 		"result": result,
 		"message": _OUTCOME_NOTE.get(state, f"Confirmation {state}."),
+		**({"reason": doc.reason} if doc.get("reason") else {}),
 	}
 	call_id = getattr(doc, "tool_call_id", None)
 	row = {
@@ -529,7 +532,7 @@ def cancel_pending_ids_for_run(run_id, reason) -> list:
 	for name in names:
 		call_id = frappe.db.get_value(DOCTYPE, name, "tool_call_id") or _legacy_call_id(run_id, name, claimed=settled)
 		if _sweep_row(
-			name, {"state": "expired", "raw_args": "", "error": reason}, "expired",
+			name, {"state": "expired", "raw_args": "", "error": reason, "reason": CANCELLED_REASON}, "expired",
 			only_if_pending=True, own_transaction=False,
 		):
 			settled.append(call_id or "")

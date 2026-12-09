@@ -121,7 +121,15 @@ def _is_young_run(row) -> bool:
 
 @frappe.whitelist(methods=["POST"])
 def cancel_agent_run(run_id: str):
-	"""Request cooperative cancellation of a run. Idempotent; returns its status."""
+	"""Request cooperative cancellation of a run. Idempotent; returns its status.
+
+	``cancel_requested`` semantics: for a run still in flight it is True once a cancel marker was written or
+	the run was finalised. For a run that has ALREADY ended (Success/Failed) it used to be always False; it is
+	now True only when the call settled something the run left parked (its ``Awaiting Approval`` tool call
+	row and the pending Agent Tool Confirmation, which is expired with ``reason="cancelled"``), and False
+	when nothing was parked (a repeat call, or a confirmation a user decided first). The cancel path never
+	commits or rolls back the caller's transaction.
+	"""
 	row = _assert_can_cancel(run_id)
 	if row.status == "Failed" and _relabel_fresh_disconnect(run_id):
 		return {"run_id": run_id, "status": "Failed", "cancel_requested": True}
