@@ -52,3 +52,21 @@ def run(base_url, env, agent="qa-prompt", direct_policy="Open", token=None):
 	)
 	gw.save(ignore_permissions=True)
 	print("TG_GATEWAY::", gw.name, "integration", doc.name)
+
+
+def call(fn, **kw):
+	"""Call any dotted python function as Administrator and print its (token-redacted) JSON result."""
+	import importlib
+	import json
+	import re
+
+	frappe.set_user("Administrator")
+	mod, name = fn.rsplit(".", 1)
+	res = getattr(importlib.import_module(mod), name)(**kw)
+	print("TG_CALL::", re.sub(r"\d{8,}:[A-Za-z0-9_-]{20,}", "<token>", json.dumps(res, default=str))[:3000])
+
+
+def sql(query):
+	import json
+
+	print("TG_SQL::", json.dumps(frappe.db.sql(query, as_dict=True), default=str)[:6000])
