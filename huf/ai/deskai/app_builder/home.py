@@ -15,34 +15,42 @@ from typing import Any
 from urllib.parse import urlencode
 
 HERO_CSS = """
-.huf-home{display:flex;flex-direction:column;gap:16px;padding:8px 0;color:var(--text-color);font-size:14px}
+.huf-home{--huf-muted:color-mix(in srgb,var(--text-color) 76%,var(--bg-color));--huf-late:color-mix(in srgb,#b42318 62%,var(--text-color));display:flex;flex-direction:column;gap:20px;padding:8px 0;color:var(--text-color);font-size:14px;line-height:1.4}
 .huf-home a{text-decoration:none}
-.huf-home__primary,.huf-home__peer,.huf-home__link{box-sizing:border-box;border-radius:var(--border-radius-md)}
+.huf-home__primary,.huf-home__peer,.huf-home__link,.huf-stat{box-sizing:border-box;border-radius:var(--border-radius-md)}
 .huf-home__primary{display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:0 32px;font-size:18px;font-weight:600;border:1px solid var(--text-color);background:var(--text-color);color:var(--bg-color);width:fit-content}
 .huf-home__main{display:flex;flex-wrap:wrap;gap:12px}
 .huf-home__peer{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;font-size:14px;font-weight:500;border:1px solid var(--border-color);background:var(--btn-default-bg);color:var(--text-color)}
-.huf-home__setup{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:13px}
-.huf-home__setup-label{font-size:13px;font-weight:500;color:var(--text-color)}
-.huf-home__link{display:inline-flex;align-items:center;min-height:32px;padding:0 12px;font-size:13px;border:1px solid var(--border-color);background:transparent;color:var(--text-color)}
-.huf-home__link:hover{background:var(--btn-default-bg)}
+.huf-home__group{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:14px}
+.huf-home__label{font-size:14px;font-weight:600;color:var(--text-color);min-width:72px}
+.huf-home__link{display:inline-flex;align-items:center;min-height:36px;padding:0 14px;font-size:14px;border:1px solid var(--border-color);background:transparent;color:var(--text-color)}
+.huf-home__link:hover,.huf-stat:hover{background:var(--btn-default-bg)}
+.huf-home__stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
+.huf-stat{display:flex;flex-direction:column;gap:2px;padding:12px 16px;border:1px solid var(--border-color);color:var(--text-color)}
+.huf-stat__value{font-size:24px;font-weight:600;line-height:1.2}
+.huf-stat__label{font-size:14px;color:var(--huf-muted)}
 .huf-home__lists{display:flex;flex-direction:column;gap:20px}
 .huf-list{border:1px solid var(--border-color);border-radius:var(--border-radius-md);padding:16px}
 .huf-list__head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:8px}
 .huf-list__title{margin:0;font-size:16px;font-weight:600;color:var(--text-color)}
 .huf-list__all{font-size:14px;font-weight:500;color:var(--text-color);text-decoration:underline;min-height:32px;display:inline-flex;align-items:center}
 .huf-list__rows{list-style:none;margin:0;padding:0}
+.huf-list__cols,.huf-list__link{display:grid;grid-template-columns:minmax(0,1fr) 120px 104px;align-items:center;gap:4px 16px}
+.huf-list__cols{padding:4px 0 6px;font-size:13px;font-weight:600;color:var(--huf-muted)}
 .huf-list__row{border-top:1px solid var(--border-color)}
-.huf-list__link{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;min-height:48px;padding:8px 0;color:var(--text-color)}
+.huf-list__link{min-height:48px;padding:8px 0;color:var(--text-color)}
 .huf-list__link:hover .huf-list__name{text-decoration:underline}
 .huf-list__text{display:flex;flex-direction:column;gap:2px;min-width:0}
 .huf-list__name{font-size:14px;font-weight:500;overflow-wrap:anywhere}
-.huf-list__meta{font-size:13px;color:var(--text-muted)}
+.huf-list__meta,.huf-list__date{font-size:13px;color:var(--huf-muted)}
+.huf-list__date{white-space:nowrap}
+.huf-list__k{display:none}
 .huf-list__badges{display:flex;gap:6px;flex-wrap:wrap}
-.huf-list__badge{font-size:12px;font-weight:600;padding:2px 10px;border-radius:999px;border:1px solid var(--border-color);background:var(--btn-default-bg);color:var(--text-color);white-space:nowrap}
-.huf-list__badge--late{border-color:var(--red-600,#c00);color:var(--red-600,#c00)}
-.huf-list__empty{font-size:14px;color:var(--text-color);padding:8px 0}
+.huf-list__badge{font-size:13px;font-weight:600;padding:2px 10px;border-radius:999px;border:1px solid var(--border-color);background:var(--btn-default-bg);color:var(--text-color);white-space:nowrap}
+.huf-list__badge--late{border-color:var(--huf-late);color:var(--huf-late)}
+.huf-list__empty{font-size:14px;color:var(--text-color);padding:8px 0;margin:0}
 .huf-list__empty a{font-weight:600;color:var(--text-color);text-decoration:underline}
-@media (max-width:480px){.huf-home__primary,.huf-home__peer{width:100%;box-sizing:border-box;min-height:48px}.huf-home__main{flex-direction:column}.huf-home__link{min-height:40px;font-size:14px}.huf-home__setup{font-size:14px}.huf-home__setup-label{width:100%}}
+@media (max-width:480px){.huf-home__primary,.huf-home__peer{width:100%;box-sizing:border-box;min-height:48px}.huf-home__main{flex-direction:column}.huf-home__link{min-height:40px}.huf-home__label{width:100%}.huf-list__cols{display:none}.huf-list__link{grid-template-columns:minmax(0,1fr) auto}.huf-list__date{grid-column:1/-1;order:3}.huf-list__k{display:inline}}
 """.strip()
 
 
@@ -64,16 +72,29 @@ def href(item: dict[str, Any]) -> str:
 	return base
 
 
+def sentence(text: str) -> str:
+	"""Display casing: sentence case, keeping acronyms and words with digits as written."""
+	words = str(text).split()
+	out = []
+	for n, word in enumerate(words):
+		keep = (len(word) > 1 and word.isupper()) or any(c.isdigit() for c in word)
+		word = word if keep else word.lower()
+		out.append(word[:1].upper() + word[1:] if n == 0 else word)
+	return " ".join(out)
+
+
 def _link(item: dict[str, Any], css: str) -> str:
-	return f'<a class="{css}" href="{escape(href(item), quote=True)}">{escape(item["label"], quote=True)}</a>'
+	return f'<a class="{css}" href="{escape(href(item), quote=True)}">{escape(sentence(item["label"]), quote=True)}</a>'
 
 
 HERO_SCRIPT = r"""
 (function () {
 	var holder = root_element.querySelector("[data-huf-lists]");
-	if (!holder) { return; }
+	var statbox = root_element.querySelector("[data-huf-counts]");
 	var configs = [];
-	try { configs = JSON.parse(holder.getAttribute("data-huf-lists")) || []; } catch (e) { return; }
+	var counts = [];
+	try { configs = holder ? JSON.parse(holder.getAttribute("data-huf-lists")) || [] : []; } catch (e) { configs = []; }
+	try { counts = statbox ? JSON.parse(statbox.getAttribute("data-huf-counts")) || [] : []; } catch (e) { counts = []; }
 	function el(tag, cls, text) {
 		var node = document.createElement(tag);
 		if (cls) { node.className = cls; }
@@ -109,7 +130,9 @@ HERO_SCRIPT = r"""
 		box.setAttribute("aria-label", cfg.label);
 		var head = el("div", "huf-list__head");
 		head.appendChild(el("h3", "huf-list__title", cfg.label));
-		head.appendChild(link("huf-list__all", cfg.all_href, "View all " + cfg.doctype + " records"));
+		var all = link("huf-list__all", cfg.all_href, "View all");
+		all.setAttribute("aria-label", "View all " + cfg.doctype_label);
+		head.appendChild(all);
 		box.appendChild(head);
 		if (!rows.length) {
 			var empty = el("p", "huf-list__empty", "Nothing here yet. ");
@@ -117,6 +140,12 @@ HERO_SCRIPT = r"""
 			box.appendChild(empty);
 			return box;
 		}
+		var cols = el("div", "huf-list__cols");
+		cols.setAttribute("aria-hidden", "true");
+		cols.appendChild(el("span", "", cfg.title_label));
+		cols.appendChild(el("span", "", cfg.date_label));
+		cols.appendChild(el("span", "", cfg.status_label));
+		box.appendChild(cols);
 		var ul = el("ul", "huf-list__rows");
 		rows.forEach(function (row) {
 			var li = el("li", "huf-list__row");
@@ -126,10 +155,15 @@ HERO_SCRIPT = r"""
 			var bits = [];
 			var who = first(row, cfg.link_aliases.slice(1));
 			if (who) { bits.push(who); }
-			var meta = when(cfg.date ? row[cfg.date] : "");
-			if (meta) { bits.push(cfg.date_label + ": " + meta); }
 			if (bits.length) { text.appendChild(el("span", "huf-list__meta", bits.join(" \u00b7 "))); }
 			a.appendChild(text);
+			var stamp = el("span", "huf-list__date", "");
+			var meta = when(cfg.date ? row[cfg.date] : "");
+			if (meta) {
+				stamp.appendChild(el("span", "huf-list__k", cfg.date_label + ": "));
+				stamp.appendChild(document.createTextNode(meta));
+			}
+			a.appendChild(stamp);
 			var badges = el("span", "huf-list__badges");
 			if (late(cfg, row)) { badges.appendChild(el("span", "huf-list__badge huf-list__badge--late", "Overdue")); }
 			if (cfg.status && row[cfg.status]) { badges.appendChild(el("span", "huf-list__badge", row[cfg.status])); }
@@ -140,6 +174,23 @@ HERO_SCRIPT = r"""
 		box.appendChild(ul);
 		return box;
 	}
+	if (statbox) {
+		statbox.textContent = "";
+		counts.forEach(function (cfg) {
+			var tile = link("huf-stat", cfg.href, "");
+			var value = el("span", "huf-stat__value", "\u2026");
+			tile.appendChild(value);
+			tile.appendChild(el("span", "huf-stat__label", cfg.label));
+			statbox.appendChild(tile);
+			frappe.call({
+				method: "frappe.client.get_count",
+				args: { doctype: cfg.doctype, filters: cfg.filters },
+				callback: function (r) { value.textContent = r && r.message !== undefined && r.message !== null ? String(r.message) : "\u2013"; },
+				error: function () { value.textContent = "\u2013"; }
+			});
+		});
+	}
+	if (!holder) { return; }
 	holder.textContent = "";
 	configs.forEach(function (cfg) {
 		var slot = el("div", "huf-list__slot");
@@ -151,7 +202,7 @@ HERO_SCRIPT = r"""
 			callback: function (r) { slot.replaceChildren(render(cfg, (r && r.message) || [])); },
 			error: function () {
 				var msg = el("p", "huf-list__empty", "You can't see " + cfg.label + ". ");
-				msg.appendChild(link("", cfg.all_href, "Open " + cfg.doctype));
+				msg.appendChild(link("", cfg.all_href, "Open " + cfg.doctype_label));
 				slot.replaceChildren(msg);
 			}
 		});
@@ -179,25 +230,50 @@ def list_config(item: dict[str, Any], fields: list[dict[str, Any]], title_field:
 	overdue = bool(date) and (date in filtered or re.search(r"due|deadline|expir|end", date) is not None)
 	label_of = lambda name: by_name.get(name, {}).get("label") or name  # noqa: E731
 	return {
-		"label": item["label"],
+		"label": sentence(item["label"]),
 		"doctype": item["doctype"],
+		"doctype_label": sentence(item["doctype"]),
+		"title_label": sentence(label_of(title)) if title != "name" else "Name",
+		"status_label": sentence(label_of(status)) if status else "Status",
 		"route": f"/desk/{slug(item['doctype'])}",
 		"all_href": href({"doctype": item["doctype"], "filters": item.get("filters", [])}),
 		"new_href": f"/desk/{slug(item['doctype'])}/new",
-		"new_label": new_label,
+		"new_label": sentence(new_label),
 		"filters": filters_json(item["doctype"], item.get("filters", [])),
 		"fields": json.dumps(columns),
 		"order_by": f"`tab{item['doctype']}`.`{date or 'modified'}` desc",
 		"title": title,
 		"status": status,
 		"date": date,
-		"date_label": label_of(date) if date else "",
+		"date_label": sentence(label_of(date)) if date else "",
 		"link_aliases": aliases,
 		"overdue": overdue,
 	}
 
 
-def render_hero(home: dict[str, Any], lists: list[dict[str, Any]] | None = None) -> str:
+def count_config(item: dict[str, Any]) -> dict[str, Any]:
+	return {
+		"label": sentence(item["label"]),
+		"doctype": item["doctype"],
+		"filters": json.loads(filters_json(item["doctype"], item.get("filters", []))),
+		"href": href(item),
+	}
+
+
+def _group(label: str, items: list[dict[str, str]], css: str = "huf-home__link") -> str:
+	chips = "".join(
+		f'<a class="{css}" href="{escape(i["href"], quote=True)}">{escape(sentence(i["label"]), quote=True)}</a>' for i in items
+	)
+	return f'<div class="huf-home__group"><span class="huf-home__label">{escape(label)}</span>{chips}</div>'
+
+
+def render_hero(
+	home: dict[str, Any],
+	lists: list[dict[str, Any]] | None = None,
+	counts: list[dict[str, Any]] | None = None,
+	reports: list[dict[str, str]] | None = None,
+	records: list[dict[str, str]] | None = None,
+) -> str:
 	parts = ['<div class="huf-home">']
 	if primary := home.get("primary"):
 		parts.append(_link(primary, "huf-home__primary"))
@@ -208,15 +284,18 @@ def render_hero(home: dict[str, Any], lists: list[dict[str, Any]] | None = None)
 		parts.append(
 			'<div class="huf-home__main">' + "".join(_link(a, "huf-home__peer") for a in main) + "</div>"
 		)
-	if setup:
-		parts.append(
-			'<div class="huf-home__setup"><span class="huf-home__setup-label">Setup</span>'
-			+ "".join(_link(a, "huf-home__link") for a in setup)
-			+ "</div>"
-		)
+	if counts:
+		payload = escape(json.dumps(counts, ensure_ascii=False, separators=(",", ":")), quote=True)
+		parts.append(f'<div class="huf-home__stats" data-huf-counts="{payload}"></div>')
 	if lists:
 		payload = escape(json.dumps(lists, ensure_ascii=False, separators=(",", ":")), quote=True)
 		parts.append(f'<div class="huf-home__lists" data-huf-lists="{payload}"></div>')
+	if setup:
+		parts.append(_group("Setup", [{"label": a["label"], "href": href(a)} for a in setup]))
+	if reports:
+		parts.append(_group("Reports", reports))
+	if records:
+		parts.append(_group("Records", records))
 	parts.append("</div>")
 	return "".join(parts)
 

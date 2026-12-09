@@ -90,7 +90,7 @@ def _blueprint():
 		{
 			"title": "Library Desk",
 			"role": "Staff",
-			"doctypes": [doctype("Book"), doctype("Loan"), doctype("Member"), doctype("Fine")],
+			"doctypes": [doctype("Book"), doctype("Loan"), doctype("Member"), doctype("Fine"), doctype("Shelf")],
 			"reports": [{"name": "Open Loans", "doctype": "Loan", "columns": ["title"], "filters": []}],
 			"home": {"primary": {"label": "New loan", "doctype": "Loan", "open": "new"}, "counts": [{"label": "Books", "doctype": "Book"}]},
 		}
