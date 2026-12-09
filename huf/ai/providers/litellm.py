@@ -1435,7 +1435,12 @@ def _safe_trim_messages(messages, model):
         flat.append(m)
     if any(isinstance(m, dict) and isinstance(m.get("content"), list) for m in flat):
         return messages  # non-text parts present; skip trimming rather than raise
-    return trim_messages(messages=flat, model=model)
+    trimmed = trim_messages(messages=flat, model=model)
+    # Nothing was trimmed: hand back the ORIGINAL messages. The flattened copy has lost its
+    # cache_control blocks, which would silently turn prompt caching off for every Anthropic turn.
+    if trimmed == flat:
+        return messages
+    return trimmed
 
 
 async def run(agent, enhanced_prompt, provider, model, context=None):
