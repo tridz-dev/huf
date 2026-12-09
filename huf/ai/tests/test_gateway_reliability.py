@@ -306,6 +306,15 @@ class TestModule(SupportCase):
 		assert reliability.on_run_failure(blank, ev("GE-D"), "agent", RuntimeError("x")) is True
 		assert "GE-D" in env.public[1] and "Sorry" in env.public[1]
 
+	def test_failure_notice_custom_text_and_empty_value_apply_to_whatsapp_too(self):
+		env = self.use(_fx_env)
+		wa = SimpleNamespace(provider="WhatsApp", error_reply_text="We will be right back.")
+		assert reliability.on_run_failure(wa, ev("GE-W1"), "agent", RuntimeError("x")) is True
+		assert env.public == ["We will be right back."]
+		empty = SimpleNamespace(provider="WhatsApp", error_reply_text="")
+		assert reliability.on_run_failure(empty, ev("GE-W2"), "agent", RuntimeError("x")) is True
+		assert "GE-W2" in env.public[1]
+
 	def test_failure_notice_reports_false_when_send_fails(self):
 		monkeypatch = self.monkeypatch
 		env = self.use(_fx_env)

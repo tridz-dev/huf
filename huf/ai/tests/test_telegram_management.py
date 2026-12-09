@@ -104,6 +104,11 @@ class TestStaleWebhookError(unittest.TestCase):
 		drop_stale_webhook_error(checks, None, "2026-12-09 14:15:00", self.EPOCH, self.NOW)
 		self.assertFalse(checks[0]["ok"])
 
+	def test_health_query_selects_last_event_at(self):
+		from huf.ai.telegram_management import _GATEWAY_FIELDS
+
+		self.assertIn("last_event_at", _GATEWAY_FIELDS)
+
 	def test_other_checks_untouched(self):
 		self.assertTrue(self._run(600, "2026-12-09 14:15:00")["webhook_url"]["ok"])
 
