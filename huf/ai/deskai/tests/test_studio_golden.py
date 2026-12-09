@@ -45,3 +45,13 @@ def test_sample_plan_matches_golden():
 	if os.environ.get("UPDATE_STUDIO_GOLDEN"):
 		GOLDEN.write_text(json.dumps(produced, indent=1, sort_keys=False) + "\n")
 	assert json.dumps(produced) == json.dumps(json.loads(GOLDEN.read_text()))
+
+
+def test_layout_adds_recent_rail_list_only_for_marked_navigation_work_queue():
+	bindings = {"b": {"id": "b", "doctype": "Loan", "fields": ["book", "status"], "filters": [], "sort": {"field": "due_date", "order": "ASC"}, "limit": 20}}
+	main = {"kind": "data_table", "binding": "b", "columns": [{"field": "book"}, {"field": "status"}, {"field": "book"}], "recent_rail": True}
+	blocks = [{"kind": "page_header", "title": "Q"}, {"kind": "stat_cards", "cards": []}, main]
+	out = layout._with_recent_rail(blocks, bindings)
+	assert out[:3] == blocks and out[-1]["binding"] == "b_recent" and len(out[-1]["columns"]) == 2
+	assert bindings["b_recent"]["limit"] == 5 and bindings["b_recent"]["sort"] == {"field": "modified", "order": "DESC"}
+	assert layout._with_recent_rail([{**main, "recent_rail": False}], bindings) == [{**main, "recent_rail": False}]
