@@ -123,10 +123,14 @@ def validate_blueprint(spec: dict) -> dict:
 
 def _home(value: Any, doctypes: dict[str, dict[str, Any]]) -> dict[str, Any]:
 	"""Validate the optional typed home page; the compiler never receives free-form markup."""
-	allowed = {"primary", "actions", "lists", "counts", "landing"}
+	allowed = {"primary", "actions", "lists", "counts", "landing", "subtitle"}
 	if not isinstance(value, Mapping) or set(value) - allowed:
-		raise ContractError("home may only contain primary, actions, lists, counts and landing")
+		raise ContractError("home may only contain primary, actions, lists, counts, landing and subtitle")
 	home: dict[str, Any] = {}
+	if "subtitle" in value:
+		subtitle = value["subtitle"]
+		if subtitle is not None and not (isinstance(subtitle, str) and not subtitle.strip()):
+			home["subtitle"] = _text(subtitle, "home subtitle", 1, 140)
 	if "primary" in value:
 		home["primary"] = _home_item(
 			value["primary"], doctypes, "home primary", {"label", "doctype", "open", "filters"}, groups=False

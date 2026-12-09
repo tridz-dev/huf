@@ -81,7 +81,7 @@ DESKAI_TOOLS = [
 					"a list of [fieldname, operator, value] filters. Date fields support the timespan "
 					"operator with relative periods such as 'this week'. For every date earlier than today, use "
 					'["date_field", "before_today", null] on a Date field. This opens in the Huf report viewer. '
-					"Optional home: {primary: {label, doctype, open: new|list, filters?}, actions: [{label, doctype, "
+					"Optional home: {subtitle?: one plain sentence (max 140), primary: {label, doctype, open: new|list, filters?}, actions: [{label, doctype, "
 					"open: new|list, filters? (list only), group: main|setup}] (max 6), lists: [{label, doctype, filters?}] "
 					"(max 2), counts: [{label, doctype, filters?}] (max 4), landing: bool}. doctype must be a blueprint "
 					"DocType name; filters are [field, op, value] triples with the same operators as reports EXCEPT "
