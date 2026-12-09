@@ -49,8 +49,9 @@ def _gateway_fallback_reply_text(gateway) -> str:
     if own:
         return own
     try:
-        if gateway.integration_settings:
-            int_doc = frappe.get_doc("Integration Settings", gateway.integration_settings)
+        settings_name = getattr(gateway, "integration_settings", None)
+        if settings_name:
+            int_doc = frappe.get_doc("Integration Settings", settings_name)
             for row in getattr(int_doc, "credentials", []) or []:
                 if row.key == "fallback_reply_text":
                     value = row.get_password("value") if hasattr(row, "get_password") else row.value
@@ -1033,13 +1034,22 @@ def _send_pairing_code(gateway, pairing_code: str, target_conv: str, expires_at=
 
             adapter_cls = _adapter_class_for_provider(gateway.provider)
             adapter = adapter_cls(creds)
+        # Backticks only around a code that is safe in Markdown; anything else goes out bare so it cannot break parsing.
+        shown_code = f"`{pairing_code}`" if re.fullmatch(r"[A-Za-z0-9-]+", str(pairing_code)) else str(pairing_code)
         reply_msg = (
             f"🔒 Access approval required.\n\n"
-            f"Your pairing code is: `{pairing_code}`\n\n"
+            f"Your pairing code is: {shown_code}\n\n"
             f"Please share this code with the bot administrator to get approved. "
             f"It expires in {minutes} minutes."
         )
-        adapter.send_reply(GatewayReply(conversation_id=target_conv, text=reply_msg))
+        if str(gateway.provider or "").lower() == "telegram":
+            # The adapter's own sender is plain text, so the backticks around the code would show up literally;
+            # the gateway's sender applies its parse mode like every agent reply.
+            from huf.ai.gateway_adapters.telegram_pipeline import build_sender
+
+            build_sender(adapter, gateway).send_text(target_conv, reply_msg)
+        else:
+            adapter.send_reply(GatewayReply(conversation_id=target_conv, text=reply_msg))
     except _whatsapp_send_errors(gateway.provider) as exc:
         frappe.logger("huf").warning(
             f"Pairing code message not delivered (window closed or bridge error): {_whatsapp_error_text(exc)}"
@@ -1353,6 +1363,22 @@ def _approve_gateway_pairing(code_or_entry_name: str, notes: str | None = None, 
     }
 
 
+def _telegram_topic_thread(raw_payload) -> str | None:
+    """The real forum-topic thread id of the inbound Telegram update, else None."""
+    try:
+        if isinstance(raw_payload, str):
+            raw_payload = json.loads(raw_payload)
+        message = (raw_payload or {}).get("message") or {}
+        if not isinstance(message, dict):
+            return None
+        thread = message.get("message_thread_id")
+        if thread is None or not message.get("is_topic_message"):
+            return None  # plain reply chains carry a thread id too; sending it back fails
+        return str(thread)
+    except Exception:
+        return None
+
+
 def _send_welcome(entry) -> str:
     """Tell an approved sender they can talk to the assistant. Best effort; returns what happened."""
     notification_status = "Not attempted"
@@ -1369,7 +1395,7 @@ def _send_welcome(entry) -> str:
             recent_events = frappe.get_all(
                 "Gateway Event",
                 filters={"gateway": entry.gateway, "sender_id": entry.external_id},
-                fields=["conversation_id", "thread_id"],
+                fields=["conversation_id", "thread_id", "raw_payload"],
                 order_by="creation desc",
                 limit=1
             )
@@ -1381,11 +1407,17 @@ def _send_welcome(entry) -> str:
                 "🎉 Your access pairing request has been approved!\n\n"
                 "You can now interact directly with this assistant."
             )
+            if str(gw_doc.provider or "").lower() == "telegram":
+                # Telegram's event thread_id is the inbound message id, not a forum topic: sending it as
+                # message_thread_id fails with "message thread not found". Keep it only for a genuine topic.
+                target_thread = _telegram_topic_thread(getattr(recent_events[0], "raw_payload", None) if recent_events else None)
             adapter.send_reply(GatewayReply(
                 conversation_id=target_conv,
                 text=welcome_text,
                 thread_id=target_thread or None,
-                reply_to_provider_message_id=target_thread or None,
+                reply_to_provider_message_id=(
+                    None if str(gw_doc.provider or "").lower() == "telegram" else target_thread or None
+                ),
             ))
             notification_status = "Welcome message sent to sender"
     except _whatsapp_send_errors(entry.provider) as exc:
@@ -2872,8 +2904,10 @@ def _process_gateway_event(event_name: str) -> dict:
         event.db_set({"status": "Failed", "error_message": message[-500:]})
         frappe.db.commit()
         frappe.log_error(message, "Gateway event failed")
-        gw_hooks.call_all(gw_hooks.ON_RUN_FAILURE, gateway, event, kind, run_error)
-        if not getattr(event, "reply_message_id", ""):
+        notice_sent = any(
+            r is True for r in gw_hooks.call_all(gw_hooks.ON_RUN_FAILURE, gateway, event, kind, run_error)
+        )
+        if not notice_sent and not getattr(event, "reply_message_id", ""):
             try:
                 if _send_fallback_once(event, frappe.get_doc("Gateway", event.gateway), "error"):
                     frappe.db.commit()

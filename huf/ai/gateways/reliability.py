@@ -87,10 +87,11 @@ def _send_private_slack(gateway, event, text: str) -> None:
 		pass
 
 
-def _send_notice(gateway, event, text: str) -> None:
+def _send_notice(gateway, event, text: str) -> bool:
+	"""Send the notice; True only when it went out as a public reply in the conversation (not Slack's private notice)."""
 	if str(getattr(gateway, "provider", "") or "").lower() == "slack":
 		_send_private_slack(gateway, event, text)
-		return
+		return False
 	from huf.ai.gateway_webhook import send_gateway_reply
 
 	target = SimpleNamespace(
@@ -98,23 +99,75 @@ def _send_notice(gateway, event, text: str) -> None:
 		thread_id=getattr(event, "thread_id", None),
 	)
 	if not target.conversation_id:
-		return
-	send_gateway_reply(gateway, target, text)
+		return False
+	delivery = send_gateway_reply(gateway, target, text)
+	_record_public_reply(event, delivery)
+	return True
 
 
-def _notify(kind: str, gateway, event, text: str) -> None:
+def _record_public_reply(event, delivery) -> None:
+	"""Remember the outbound message id so delivery statuses join back to the event. Never raises."""
 	try:
-		name = str(getattr(event, "name", "") or "")
-		if not name or not _claim(kind, name):
-			return
-		_send_notice(gateway, event, text)
+		from huf.ai.gateway_service import _record_reply_sent
+
+		_record_reply_sent(event, getattr(delivery, "provider_message_id", None))
 	except Exception:
 		pass
 
 
-def on_run_failure(gateway, event, kind, error) -> None:
+def _failure_text(gateway, event) -> str:
+	"""Gateway.error_reply_text, then the ``fallback_reply_text`` credential row, then the generic notice."""
+	custom = ""
+	try:
+		from huf.ai.gateway_service import _gateway_fallback_reply_text
+
+		custom = str(_gateway_fallback_reply_text(gateway) or "").strip()
+	except Exception:
+		custom = str(getattr(gateway, "error_reply_text", "") or "").strip()
+	ref = getattr(event, "name", "")
+	if custom:
+		return custom
+	try:
+		from huf.ai.gateway_core.fallback_texts import _FALLBACK_TEXTS
+		from huf.ai.gateway_service import _default_fallback_text
+
+		localized = _default_fallback_text(gateway, event, "error")
+		if localized and localized != _FALLBACK_TEXTS["en"]["error"]:
+			return f"{localized} ({ref})"
+	except Exception:
+		pass
+	return FAILURE_TEXT.format(ref=ref)
+
+
+def _sender_opted_out(gateway, event) -> bool:
+	if str(getattr(gateway, "provider", "") or "").lower() == "slack":
+		return False
+	try:
+		from huf.ai.gateway_service import is_opted_out
+
+		sender = getattr(event, "sender_id", None)
+		return bool(sender and is_opted_out(gateway, sender))
+	except Exception:
+		return False
+
+
+def _notify(kind: str, gateway, event, text: str) -> bool:
+	try:
+		name = str(getattr(event, "name", "") or "")
+		if not name or not _claim(kind, name):
+			return False
+		return bool(_send_notice(gateway, event, text))
+	except Exception:
+		return False
+
+
+def on_run_failure(gateway, event, kind, error) -> bool:
+	"""Tell the sender the run failed. Returns True when that notice was delivered as a reply, so the caller
+	does not add the generic fallback reply on top of it (the sender would get two error messages)."""
 	# ``error`` is deliberately ignored: no internal error text reaches the user.
-	_notify("failure", gateway, event, FAILURE_TEXT.format(ref=getattr(event, "name", "")))
+	if _sender_opted_out(gateway, event):
+		return False
+	return _notify("failure", gateway, event, _failure_text(gateway, event))
 
 
 def on_event_rejected(gateway, event, status, reason) -> None:
