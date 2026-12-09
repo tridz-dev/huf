@@ -77,8 +77,7 @@ def _commit() -> None:
 def _lock(build_id: str):
 	"""Single-writer lock shared by the job and resume. Held for the whole job, so a held lock
 	means a live worker whatever the heartbeat says (the TTL only covers a dead worker)."""
-	cache = frappe.cache()
-	with cache.lock(cache.make_key(f"huf-deskai-build-{build_id}"), timeout=3600, blocking_timeout=5):
+	with held_lock(f"huf-deskai-build-{build_id}", timeout=3600):
 		yield
 
 
@@ -240,3 +239,25 @@ def resume_app_build(build_id: str):
 	except ContractError as exc:
 		frappe.throw(user_message(exc), frappe.ValidationError)
 	return {"version": VERSION, "build_id": build_id, **result}
+
+
+@contextmanager
+def held_lock(name: str, timeout: int, blocking_timeout: int = 5):
+	"""Redis lock for app builds that tolerates the cache being cleared while it is held.
+
+	Creating DocTypes clears the site cache, which deletes this lock's key; releasing it then raised
+	LockNotOwnedError (HTTP 500) although the work was done and committed. One-time approval claims, not
+	this lock, prevent a second apply, so a lost lock at release is not an error."""
+	from redis.exceptions import LockError
+
+	cache = frappe.cache()
+	lock = cache.lock(cache.make_key(name), timeout=timeout, blocking_timeout=blocking_timeout)
+	if not lock.acquire():
+		raise LockError("another app build holds the lock")
+	try:
+		yield lock
+	finally:
+		try:
+			lock.release()
+		except LockError:
+			pass
