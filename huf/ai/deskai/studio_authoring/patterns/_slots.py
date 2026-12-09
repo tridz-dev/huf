@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 from huf.ai.deskai.contracts import ContractError
-from huf.ai.deskai.studio_authoring.blocks._util import _list, _object
+from huf.ai.deskai.studio_authoring.blocks._util import _list, _object, array, enum, obj, string
 from huf.ai.deskai.studio_authoring.blocks._util import _text as _plain
 
 
@@ -16,6 +16,49 @@ def slots_object(raw: Any, required: set[str], optional: set[str]) -> dict[str, 
 		return _object(raw, required, optional)
 	except ContractError as exc:
 		raise ContractError(f"Pattern slots: {exc}") from exc
+
+
+ROUTE_LABEL = obj({"route": string(None, "route of a page in this app"), "label": string(40)}, ["route", "label"])
+COLUMN = obj({"field": string(None, "field of the binding"), "label": string(40), "kind": enum(["text", "date", "badge", "link"]), "route": string(None, "link columns only")}, ["field", "label"])
+DETAIL = obj({"field": string(None, "field of the binding"), "label": string(40), "kind": enum(["text", "date", "badge"])}, ["field", "label"])
+STAT = obj({"label": string(40), "binding": string(None, "binding id"), "tone": enum(["blue", "gray", "green", "orange", "red"])}, ["label", "binding"])
+CHART = obj({"binding": string(None, "binding id"), "chart_kind": enum(["bar", "line", "donut"]), "group_by": string(None, "field of the binding"), "title": string(80)}, ["binding", "chart_kind", "group_by"])
+TOP = obj({"binding": string(None, "binding id"), "columns": array(COLUMN, 1, 6), "title": string(80), "row_action": string(None, "action id"), "open_filter": string(None, "binding id already limited to open records; replaces the top binding")}, ["binding", "columns"])
+_ACTION_ID = string(None, "action id declared in the plan")
+_FIELD = string(None, "field of the binding")
+# Every slot any pattern accepts. tests/test_schema.py fails when a pattern declares a slot missing here.
+SLOT_SCHEMA = {
+	"title": string(80),
+	"subtitle": string(160),
+	"binding": string(None, "binding id declared in the plan"),
+	"columns": array(COLUMN, 1, 6),
+	"primary_action": {**string(None, "action id, or an object {route, label} linking to another page"), "x-accepts": ["string", "object"], "x-object": ROUTE_LABEL},
+	"empty_title": string(80),
+	"empty_caption": string(160),
+	"empty_cta": _ACTION_ID,
+	"stats": array(STAT, 1, 4),
+	"row_action": _ACTION_ID,
+	"list_title": string(80),
+	"search_field": _FIELD,
+	"detail_fields": array(DETAIL, 1, 8),
+	"detail_title": string(80),
+	"placeholder": string(60),
+	"chart": CHART,
+	"top": TOP,
+	"status_field": _FIELD,
+	"title_field": _FIELD,
+	"meta_fields": array(_FIELD, 0, 3),
+	"badge_field": _FIELD,
+	"filter_field": _FIELD,
+	"date_field": _FIELD,
+	"overdue": obj({"date_field": _FIELD}, ["date_field"]),
+	"select": {"type": "boolean", "description": "true to let a row be selected (feeds detail_panel)"},
+}
+
+
+def spec_slots(raw: Any, spec: dict) -> dict[str, Any]:
+	required = set(spec.get("required", ()))
+	return slots_object(raw, required, set(spec["properties"]) - required)
 
 
 def binding(value: Any, ctx, name: str = "binding") -> dict:
@@ -48,7 +91,7 @@ def primary_action(value: Any, ctx) -> dict:
 	"""A plan action ID, or {route, label} linking to another page."""
 	if isinstance(value, str):
 		return {"action": action(value, ctx, "primary_action")}
-	row = slots_object(value, {"route", "label"}, set())
+	row = spec_slots(value, ROUTE_LABEL)
 	if row["route"] not in ctx.routes:
 		raise ContractError("Pattern slot primary_action route must be a page in this app")
 	return {"route": row["route"], "label": text(row["label"], 40, "primary_action label")}
@@ -57,7 +100,7 @@ def primary_action(value: Any, ctx) -> dict:
 def columns(value: Any, source: dict, maximum: int = 6) -> list[dict]:
 	out = []
 	for item in _list(value, 1, maximum, "columns"):
-		item = slots_object(item, {"field", "label"}, {"kind", "route"})
+		item = spec_slots(item, COLUMN)
 		col = {"field": field(item["field"], source, "columns"), "label": text(item["label"], 40, "column label")}
 		for key in ("kind", "route"):
 			if key in item:
@@ -69,7 +112,7 @@ def columns(value: Any, source: dict, maximum: int = 6) -> list[dict]:
 def detail_fields(value: Any, source: dict) -> list[dict]:
 	out = []
 	for item in _list(value, 1, 8, "detail_fields"):
-		item = slots_object(item, {"field", "label"}, {"kind"})
+		item = spec_slots(item, DETAIL)
 		row = {"field": field(item["field"], source, "detail_fields"), "label": text(item["label"], 40, "detail label")}
 		if "kind" in item:
 			row["kind"] = item["kind"]
@@ -80,7 +123,7 @@ def detail_fields(value: Any, source: dict) -> list[dict]:
 def stats(value: Any, ctx) -> list[dict]:
 	out = []
 	for item in _list(value, 1, 4, "stats"):
-		item = slots_object(item, {"label", "binding"}, {"tone"})
+		item = spec_slots(item, STAT)
 		binding(item["binding"], ctx, "stats binding")
 		card = {"label": text(item["label"], 40, "stat label"), "binding": item["binding"]}
 		if "tone" in item:

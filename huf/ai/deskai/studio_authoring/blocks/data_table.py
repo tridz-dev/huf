@@ -8,8 +8,9 @@ from typing import Any
 
 from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.studio_authoring.blocks import empty_state
+from huf.ai.deskai.studio_authoring.blocks.empty_state import SPEC as EMPTY
 from huf.ai.deskai.studio_authoring.blocks._render import _HAIRLINE, _text
-from huf.ai.deskai.studio_authoring.blocks._util import _list, _object
+from huf.ai.deskai.studio_authoring.blocks._util import BINDING_ID, FIELD_NAME, _list, _object, array, enum, obj, spec_object, string
 from huf.ai.deskai.studio_authoring.blocks._util import _text as _plain
 from huf.ai.deskai.studio_authoring import generic_actions
 from huf.ai.deskai.studio_authoring.component_packaging import COMPONENT_ID
@@ -20,6 +21,27 @@ _COLUMN_KINDS = {"text", "date", "badge", "link"}
 _DATE_FIELDTYPES = {"Date", "Datetime"}
 _ROW_ACTIONS = {"return_book"}
 _MAX_COLUMNS = 6
+COLUMN = obj(
+	{"field": FIELD_NAME, "label": string(40), "kind": enum(sorted(_COLUMN_KINDS)), "route": string(None, "page route; link columns only")},
+	["field", "label"],
+)
+OVERDUE = obj({"date_field": string(None, "Date/Datetime field in the binding's fields")}, ["date_field"])
+SPEC = obj(
+	{
+		"kind": enum([KIND]),
+		"binding": BINDING_ID,
+		"columns": array(COLUMN, 1, _MAX_COLUMNS),
+		"title": string(80),
+		"row_action": string(None, "id of a declared set_field/transition action (or return_book)"),
+		"select": {"type": "boolean", "description": "true to let a row be selected (feeds detail_panel)"},
+		"overdue": OVERDUE,
+		"nulls_last": string(None, "Date field of the binding; records without a date sort last"),
+		"empty": EMPTY,
+	},
+	["kind", "binding", "columns"],
+	"Table of records.",
+)
+
 _MONTHS = "['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']"
 
 
@@ -33,7 +55,7 @@ def check_page(blocks: list[dict]) -> None:
 
 
 def validate(raw: Any, ctx) -> dict[str, Any]:
-	row = _object(raw, {"kind", "binding", "columns"}, {"title", "row_action", "empty", "select", "overdue", "nulls_last"})
+	row = spec_object(raw, SPEC)
 	binding = ctx.binding_rows.get(row["binding"])
 	if binding is None:
 		raise ContractError("Table references an unknown data source")
@@ -43,7 +65,7 @@ def validate(raw: Any, ctx) -> dict[str, Any]:
 	fields = ctx.field_map(binding["doctype"])
 	columns = []
 	for column in _list(row["columns"], 1, _MAX_COLUMNS, "table columns"):
-		item = _object(column, {"field", "label"}, {"kind", "route"})
+		item = spec_object(column, COLUMN)
 		if item["field"] not in binding["fields"]:
 			raise ContractError("Table column fields must be fields of the table's data source")
 		kind = item.get("kind", "text")
@@ -77,7 +99,7 @@ def validate(raw: Any, ctx) -> dict[str, Any]:
 			raise ContractError("Table select must be true")
 		result["select"] = True
 	if "overdue" in row:
-		flag = _object(row["overdue"], {"date_field"}, set())
+		flag = spec_object(row["overdue"], OVERDUE)
 		date_field = flag["date_field"]
 		if date_field not in binding["fields"]:
 			raise ContractError("Overdue date_field must be a field of the table's data source")

@@ -53,11 +53,11 @@ def test_v2_normalizes_book_lending_plan_and_resolves_references(monkeypatch):
 @pytest.mark.parametrize("mutate, message", [
 	(lambda p: p["pages"][0]["layout"].append({"kind": "action_button", "action": "arbitrary.api"}), "unknown typed action"),
 	(lambda p: p["bindings"][0].update(fields=["secret_field"]), "unavailable or not readable"),
-	(lambda p: p["pages"][0].update(route="/bad/route"), "Page routes"),
-	(lambda p: p["pages"][0]["layout"][0].update(script="alert(1)"), "exactly these fields"),
-	(lambda p: p["actions"][0].update(kind="call_api", method="frappe.client.insert"), "exactly these fields"),
+	(lambda p: p["pages"][0].update(route="/bad/route"), "pages\\[0\\].route: got '/bad/route'"),
+	(lambda p: p["pages"][0]["layout"][0].update(script="alert(1)"), "layout\\[0\\]: unknown key 'script'; allowed: kind, text"),
+	(lambda p: p["actions"][0].update(kind="call_api", method="frappe.client.insert"), "actions\\[0\\]: unknown key 'method'"),
 	(lambda p: p["actions"][0].update(id="arbitrary"), "fixed lending action"),
-	(lambda p: p["bindings"][0].update(filters=[["status", "in", "Issued"]]), "field type"),
+	(lambda p: p["bindings"][0].update(filters=[["status", "in", "Issued"]]), "filters\\[0\\]\\[2\\]: operator 'in' needs a list"),
 ])
 def test_v2_rejects_untyped_or_invalid_references(monkeypatch, mutate, message):
 	monkeypatch.setattr(validator, "frappe", _frappe_mock())

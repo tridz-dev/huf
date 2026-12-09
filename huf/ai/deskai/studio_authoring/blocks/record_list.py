@@ -8,9 +8,11 @@ from typing import Any
 
 from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.studio_authoring.blocks._render import _text
-from huf.ai.deskai.studio_authoring.blocks._util import _object
+from huf.ai.deskai.studio_authoring.blocks._util import BINDING_ID, _object, enum, obj, spec_object
 
 KIND = "record_list"
+SPEC = obj({"kind": enum([KIND]), "binding": BINDING_ID}, ["kind", "binding"], "Simple list of records of a binding.")
+
 
 
 def guest_blocked(block: dict) -> bool:
@@ -18,7 +20,7 @@ def guest_blocked(block: dict) -> bool:
 
 
 def validate(raw: Any, ctx) -> dict[str, Any]:
-	row = _object(raw, {"kind", "binding"})
+	row = spec_object(raw, SPEC)
 	if row["binding"] not in ctx.binding_ids:
 		raise ContractError("Page list references an unknown data source")
 	return dict(row)

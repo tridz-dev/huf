@@ -8,7 +8,7 @@ from typing import Any
 
 from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.studio_authoring.blocks._render import _text
-from huf.ai.deskai.studio_authoring.blocks._util import _object
+from huf.ai.deskai.studio_authoring.blocks._util import BINDING_ID, FIELD_NAME, _object, array, enum, obj, spec_object, string
 from huf.ai.deskai.studio_authoring.blocks._util import _text as _plain
 from huf.ai.deskai.studio_authoring.blocks._viz import api_resource, field_def, known_binding
 
@@ -17,6 +17,19 @@ _CHARTS = {"bar": "BarChart", "line": "LineChart", "donut": "DonutChart"}
 _GROUPABLE = {"Select", "Link", "Check", "Data"}
 _URL = "/api/method/frappe.client.get_list"
 _MAX_GROUPS = 50
+SPEC = obj(
+	{
+		"kind": enum([KIND]),
+		"binding": BINDING_ID,
+		"chart_kind": enum(sorted(_CHARTS)),
+		"group_by": string(None, "Select/Link/Check/Data field"),
+		"aggregate": enum(["count"]),
+		"title": string(80),
+	},
+	["kind", "binding", "chart_kind", "group_by"],
+	"Count of records grouped by a field.",
+)
+
 
 
 def guest_blocked(block: dict) -> bool:
@@ -24,7 +37,7 @@ def guest_blocked(block: dict) -> bool:
 
 
 def validate(raw: Any, ctx) -> dict[str, Any]:
-	row = _object(raw, {"kind", "binding", "chart_kind", "group_by"}, {"aggregate", "title"})
+	row = spec_object(raw, SPEC)
 	binding = known_binding(ctx, row["binding"])
 	if row["chart_kind"] not in _CHARTS:
 		raise ContractError("Chart kind must be bar, line or donut")

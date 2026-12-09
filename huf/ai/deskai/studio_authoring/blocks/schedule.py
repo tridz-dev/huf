@@ -7,10 +7,16 @@ from __future__ import annotations
 from typing import Any
 
 from huf.ai.deskai.studio_authoring.blocks._render import _HAIRLINE, _text, date_or_text
-from huf.ai.deskai.studio_authoring.blocks._util import _object
+from huf.ai.deskai.studio_authoring.blocks._util import BINDING_ID, FIELD_NAME, _object, array, enum, obj, spec_object, string
 from huf.ai.deskai.studio_authoring.blocks._viz import binding_field, field_def, known_binding
 
 KIND = "schedule"
+SPEC = obj(
+	{"kind": enum([KIND]), "binding": BINDING_ID, "date_field": string(None, "Date/Datetime field"), "title_field": FIELD_NAME},
+	["kind", "binding", "date_field", "title_field"],
+	"Records grouped by day.",
+)
+
 
 _TODAY = "new Date().toLocaleDateString('en-CA')"
 _TOMORROW = "new Date(Date.now() + 86400000).toLocaleDateString('en-CA')"
@@ -21,7 +27,7 @@ def guest_blocked(block: dict) -> bool:
 
 
 def validate(raw: Any, ctx) -> dict[str, Any]:
-	row = _object(raw, {"kind", "binding", "date_field", "title_field"})
+	row = spec_object(raw, SPEC)
 	binding = known_binding(ctx, row["binding"])
 	date = binding_field(ctx, row, row["date_field"], "Schedule date field")
 	field_def(ctx, binding, date, {"Date", "Datetime"}, "Schedule date field")
