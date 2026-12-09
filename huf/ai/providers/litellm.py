@@ -1433,7 +1433,6 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                     ),
                 }
             )
-        
         if agent.instructions:
             system_cache_enabled = (
                 enable_prompt_caching and model_supports_caching and cache_system_message
@@ -2041,13 +2040,16 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                 )
 
             messages.extend(tool_results)
-
             # Accumulate just this round's growth (the assistant tool-call
             # request plus its results) — never re-tokenise the whole
             # `messages` list, which would make this O(rounds^2).
             _accumulate_tool_exchange_tokens(
                 total_usage, pricing_model, [assistant_message] + tool_results
             )
+
+            _final = getattr(agent, "huf_tool_final", None)
+            if _final and (_text := _final(all_new_items, len(tool_results), [r["tool_call_id"] for r in tool_results])):
+                return SimpleResult(_text, _finalize_usage_totals(total_usage), all_new_items, cost=total_cost)
 
         return SimpleResult(
             "Agent stopped after max rounds of tool calls.",
@@ -2071,7 +2073,6 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
             raise e
 
         _raise_provider_unavailable(msg, locals().get("normalized_model"), provider, getattr(e, "status_code", None))
-
 
 async def get_simple_completion(model: str, messages: list, provider: str) -> str:
     """
@@ -2117,7 +2118,6 @@ async def get_simple_completion(model: str, messages: list, provider: str) -> st
     except Exception as e:  # boundary exception handler: external provider/tool boundary
         logger.warning(f"LiteLLM simple completion failed: {e!s}\n{frappe.get_traceback()}")
         return ""
-
 
 async def get_simple_completion_with_usage(
     model: str,

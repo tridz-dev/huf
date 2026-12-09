@@ -11,26 +11,10 @@ import frappe
 
 from huf.install_presets import create_default_execution_profiles, create_default_memory_policies, seed_decision_defaults  # noqa: F401,E501
 from huf.install_ocr_tool import create_ocr_document_tool  # noqa: F401
+from huf.install_desktop_icon import _resolve_workspace_link_type, _setup_desktop_icon_as_workspace  # noqa: F401
 from huf.utils import is_frappe_16
 
 logger = frappe.logger("huf")
-
-def _resolve_workspace_link_type():
-	"""Pick a link_type whose target actually resolves for link_to="Huf".
-
-	Frappe validates Desktop Icon.link_to against the doctype named by
-	link_type. "Workspace Sidebar" does not always carry a "Huf" record at
-	after_app_install time (on a fresh site it does not exist yet), which made
-	frappe raise LinkValidationError and abort the whole install. Fall back to
-	"Workspace", which the fixture sync has already created by this point.
-	"""
-	for link_type in ("Workspace Sidebar", "Workspace"):
-		if not frappe.db.table_exists(f"tab{link_type}"):
-			continue
-		if frappe.db.exists(link_type, "Huf"):
-			return link_type
-	return None
-
 
 def setup_desktop_icon_as_workspace(app_name):
 	"""
@@ -53,53 +37,6 @@ def setup_desktop_icon_as_workspace(app_name):
 			title="Huf: desktop icon setup skipped",
 			message=frappe.get_traceback(with_context=True),
 		)
-
-
-def _setup_desktop_icon_as_workspace():
-	link_type = _resolve_workspace_link_type()
-	if not link_type:
-		logger.warning("huf: no resolvable workspace link target; skipping desktop icon")
-		return
-
-	# Delete the App icon (External type) - we want Workspace Sidebar instead
-	app_icons = frappe.get_all(
-		"Desktop Icon",
-		filters={"label": "Huf", "icon_type": "App", "app": "huf"},
-		pluck="name",
-	)
-	for name in app_icons:
-		frappe.delete_doc("Desktop Icon", name, force=True)
-		frappe.db.commit()
-
-	# Ensure the Huf workspace icon exists and is visible (Workspace Sidebar type)
-	workspace_icon = frappe.db.exists(
-		"Desktop Icon",
-		{"label": "Huf", "icon_type": "Link"},
-	)
-	if workspace_icon:
-		doc = frappe.get_doc("Desktop Icon", workspace_icon)
-		doc.link_type = link_type
-		doc.link_to = "Huf"
-		doc.hidden = 0
-		doc.parent_icon = None
-		doc.standard = 1
-		doc.logo_url = "/assets/huf/Images/huf.png"
-		doc.save()
-	else:
-		# Create if workspace icon doesn't exist (e.g. workspace created later)
-		workspace = frappe.db.get_value("Workspace", "Huf", ["name", "icon"], as_dict=True)
-		if workspace:
-			icon = frappe.new_doc("Desktop Icon")
-			icon.label = "Huf"
-			icon.icon_type = "Link"
-			icon.link_type = link_type
-			icon.link_to = "Huf"
-			icon.icon = workspace.get("icon") or "header"
-			icon.standard = 1
-			icon.logo_url = "/assets/huf/Images/huf.png"
-			icon.insert()
-
-	frappe.db.commit()
 
 
 def after_install():
@@ -789,7 +726,7 @@ def create_huf_roles():
 	#    don't already have a Huf User Role record.
 	_migrate_existing_system_managers()
 
-	# 6. Every System User gets Huf's default roles (Huf Manager + Huf Gateway User), never a downgrade.
+	# 6. Every System User gets Huf's default roles (Huf Gateway User only), never a downgrade.
 	from huf.huf.doctype.huf_user_role.huf_user_role import grant_default_roles_to_system_users
 
 	grant_default_roles_to_system_users()
