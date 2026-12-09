@@ -153,20 +153,28 @@ def _binding(row: dict[str, Any]) -> dict[str, Any]:
 	return {"id": _id(row["id"]), "kind": "document_list", "doctype": doctype, "fields": fields, "filters": parsed, "sort": dict(sort), "limit": row["limit"]}
 
 
+PRESET_FIELDS = {"issue_book": ["book", "borrower", "issued_on", "due_date"], "return_book": ["returned_on"]}
+
+
 def _action(row: dict[str, Any]) -> dict[str, Any]:
 	# These are domain commands, never caller-selected method or API names.
 	kind = row["kind"]
 	if kind in generic_actions.GENERIC_KINDS:
 		doctype = _doctype(row["doctype"], "create" if kind == "create_doc" else "write")
 		return generic_actions.normalize(row, doctype, _field_map(doctype), _permitted_fields(doctype), _typed_value)
-	if kind not in {"issue_book", "return_book"} or row["doctype"] != "Loan" or row["id"] != kind:
-		raise ContractError("Actions must use fixed lending action IDs: issue_book or return_book on Loan")
+	if kind not in {"issue_book", "return_book"}:
+		raise ContractError(f"Unknown action kind {kind!r}; use create_doc, set_field, transition, or the lending presets issue_book / return_book (id and kind both equal the preset name, doctype Loan)")
+	if row["doctype"] != "Loan" or row["id"] != kind:
+		raise ContractError(f"The {kind} preset needs id {kind!r}, kind {kind!r} and doctype 'Loan'")
 	doctype = _doctype("Loan", "write")
-	fields = _fields(doctype, row.get("fields"), require_read=False)
-	allowed = {"issue_book": {"book", "borrower", "issued_on", "due_date"}, "return_book": {"returned_on"}}[kind]
-	if not fields or set(fields) - allowed or (kind == "issue_book" and set(fields) != allowed):
-		raise ContractError("Book lending action contains unsupported Loan fields")
-	return {"id": _id(row["id"]), "kind": kind, "doctype": "Loan", "fields": fields}
+	fixed = PRESET_FIELDS[kind]
+	supplied = row.get("fields")
+	if supplied is not None:
+		if not isinstance(supplied, list) or any(not isinstance(f, str) for f in supplied) or set(supplied) - set(fixed):
+			raise ContractError(f"The {kind} preset has fixed fields {fixed}; omit fields or use exactly those")
+	# The preset's field set is fixed server side, so a partial or reordered list is normalized, never trusted.
+	_fields(doctype, list(fixed), require_read=False)
+	return {"id": _id(row["id"]), "kind": kind, "doctype": "Loan", "fields": list(fixed)}
 
 
 def _doctype(name: Any, permission: str):

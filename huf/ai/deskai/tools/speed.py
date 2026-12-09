@@ -58,7 +58,9 @@ STUDIO_ROUTING_GUIDANCE = (
 	"(deskai_propose_studio_app_draft) is the primary tool. Explicit Studio wording wins over the native "
 	"blueprint tool. If the DocTypes do not exist yet, create the data model natively first "
 	"(deskai_propose_app_blueprint) and then propose the Studio plan; if they exist, go straight to the Studio "
-	f"plan and never re-propose them natively. Use at most about {MAX_AUTHORING_PROPOSALS} proposals: fix every error each time and, "
+	"plan and never re-propose them natively. Lending presets: an action with kind issue_book or return_book "
+	"must use id equal to the kind and doctype Loan, and omit fields (they are fixed); create_doc actions "
+	"need a non-empty fields list of writable fields (never read-only title/name). Use at most about {MAX_AUTHORING_PROPOSALS} proposals: fix every error each time and, "
 	"if still rejected, stop and tell the user what remains."
 )
 SEMANTIC_GUIDANCE = (
