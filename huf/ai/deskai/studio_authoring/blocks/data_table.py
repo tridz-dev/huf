@@ -37,6 +37,7 @@ SPEC = obj(
 		"overdue": OVERDUE,
 		"nulls_last": string(None, "Date field of the binding; records without a date sort last"),
 		"empty": EMPTY,
+		"recent_rail": {"type": "boolean", "description": "Set by work_queue: show a compact recently updated list in the desktop rail"},
 	},
 	["kind", "binding", "columns"],
 	"Table of records.",
@@ -113,6 +114,8 @@ def validate(raw: Any, ctx) -> dict[str, Any]:
 		result["nulls_last"] = last
 	if "empty" in row:
 		result["empty"] = empty_state.validate(row["empty"], ctx)
+	if row.get("recent_rail") is True:
+		result["recent_rail"] = True
 	return result
 
 
