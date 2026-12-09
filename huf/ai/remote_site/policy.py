@@ -70,6 +70,7 @@ READ_ONLY_TOOLS = (
 	"list_document_methods",
 	"list_documents",
 	"get_document",
+	"count_documents",
 	"search_documents",
 	"run_report",  # Huf-side managed tool, see run_report_tool_def
 )
@@ -180,6 +181,87 @@ def check_managed_call(binding, tool_name, read_only_hint=None, approved=False):
 	if requires_approval(tool_name, read_only_hint, bool(binding.get("require_write_approval", 1))) and not approved:
 		return f"{tool_name} needs a human approval first."
 	return None
+
+
+# -- approved-write resume (RFS-082): the exact call a human approved, stored on Agent Tool Confirmation ----
+
+APPROVAL_TOOL_PREFIX = "remote_site:"
+
+
+def approval_tool_name(tool_name):
+	return f"{APPROVAL_TOOL_PREFIX}{tool_name}"
+
+
+def is_remote_approval(tool):
+	return str(tool or "").startswith(APPROVAL_TOOL_PREFIX)
+
+
+def binding_fingerprint(credential, server_url, tool_mode, require_write_approval, allowed_doctypes):
+	"""Stable digest of what a call was approved under; any change to it voids a pending approval."""
+	import hashlib
+	import json
+
+	blob = json.dumps(
+		[
+			str(credential or ""),
+			str(server_url or ""),
+			str(tool_mode or ""),
+			bool(require_write_approval),
+			sorted(d.strip().lower() for d in (allowed_doctypes or "").replace("\n", ",").split(",") if d.strip()),
+		],
+		separators=(",", ":"),
+	)
+	return hashlib.sha256(blob.encode()).hexdigest()
+
+
+def bound_call(server, tool_name, arguments, credential, fingerprint):
+	"""The payload an approval is bound to (hashed as a whole): server, tool, exact arguments, credential, binding."""
+	return {
+		"server": server,
+		"tool": tool_name,
+		"arguments": arguments if isinstance(arguments, dict) else {},
+		"credential": credential,
+		"binding": fingerprint,
+	}
+
+
+def check_resume(stored, current_fingerprint, current_credential, bind_error=None):
+	"""Return an error message when a stored approved call must not run now, else None.
+
+	``current_fingerprint`` / ``current_credential`` describe the binding as it is at resume time (None when
+	the agent no longer has an enabled one); ``bind_error`` is the bind-rule message for that credential.
+	call_method is never resumable, whatever the stored row says.
+	"""
+	if not isinstance(stored, dict) or not stored.get("server") or not stored.get("tool"):
+		return "The stored approval is not a remote site call."
+	if is_call_method(stored["tool"]):
+		return f"{stored['tool']} cannot be run, even with an approval."
+	if current_fingerprint is None or current_credential != stored.get("credential"):
+		return "The agent's binding to this remote site is no longer in place."
+	if current_fingerprint != stored.get("binding"):
+		return "The agent's binding to this remote site changed after the approval was requested. Ask again."
+	if bind_error:
+		return bind_error
+	return None
+
+
+def approval_card(bound):
+	"""Plain-language approval card (summary dict) for a stored remote call."""
+	import json
+
+	args = (bound or {}).get("arguments") or {}
+	doctype = args.get("doctype")
+	name = args.get("name")
+	verb = str((bound or {}).get("tool") or "").replace("_", " ")
+	target = " ".join(x for x in (doctype, name) if x)
+	sample = json.dumps({k: v for k, v in args.items() if k not in ("doctype", "name")}, default=str)[:200]
+	return {
+		"action": f"{verb} on the remote site" + (f": {target}" if target else ""),
+		"recipient_count": None,
+		"template": None,
+		"channel": "remote Frappe site",
+		"sample": sample,
+	}
 
 
 def doctype_allowed(doctype, allowed_doctypes):

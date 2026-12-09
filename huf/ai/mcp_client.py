@@ -374,6 +374,15 @@ def _create_mcp_function_tool(
                 args_dict = json.loads(args_json or "{}")
                 if (held := gate_mcp_call(server_name, original_tool_name, args_dict, ctx)) is not None:
                     return held
+                if force_approval and getattr(mcp_server, "managed_by_credential", None) and agent_doc is not None:
+                    # Gated write on a managed remote site: park it as a real approval (RFS-082).
+                    from huf.ai.remote_site import approval as remote_approval
+                    from huf.ai.tools.support.run_context import _frappe_run_context_dict
+
+                    return remote_approval.park_call(
+                        agent_doc, server_name, original_tool_name, args_dict,
+                        _frappe_run_context_dict(ctx), getattr(ctx, "tool_call_id", None),
+                    )
                 if force_approval:
                     # Binding policy: writes and call_method need a human approval (T4.3).
                     return json.dumps({

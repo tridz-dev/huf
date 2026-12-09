@@ -282,3 +282,17 @@ def get_permission_query_conditions(user=None):
 	if set(frappe.get_roles(user or frappe.session.user)) & set(MANAGER_ROLES):
 		return None
 	return "ifnull(`tabMCP Server`.`managed_by_credential`, '') = ''"
+
+
+# -- approved-write resume (RFS-082) -------------------------------------------------------------------
+
+
+def current_binding_fingerprint(agent_doc, server_name):
+	"""``(credential, fingerprint)`` of the agent's enabled binding for a managed server, or ``(None, None)``."""
+	row = get_binding(agent_doc, server_name)
+	if row is None:
+		return None, None
+	url = frappe.db.get_value("MCP Server", server_name, "server_url")
+	return row.credential, policy.binding_fingerprint(
+		row.credential, url, row.tool_mode, row.require_write_approval, getattr(row, "allowed_doctypes", None)
+	)
