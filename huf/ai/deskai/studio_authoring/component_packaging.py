@@ -159,6 +159,8 @@ def _trigger_block() -> dict[str, Any]:
 			{
 				"componentId": "lending-trigger-button",
 				"componentName": "Button",
+				"baseStyles": {"minHeight": "36px", "fontSize": "14px"},
+				"mobileStyles": {"minHeight": "44px"},
 				"componentProps": {"label": "{{ props.trigger }}", "variant": "{{ props.variant || 'solid' }}"},
 				"componentEvents": {"click": {"event": "click", "action": "Run Script", "script": "open.value = !open.value"}},
 			},
@@ -241,7 +243,9 @@ def _row_return_block() -> dict[str, Any]:
 			{
 				"componentId": "lending-row-return-button",
 				"componentName": "Button",
-				"componentProps": {"label": "Return", "variant": "subtle", "size": "sm"},
+				"baseStyles": {"minHeight": "32px", "fontSize": "14px"},
+				"mobileStyles": {"minHeight": "44px"},
+				"componentProps": {"label": "Return", "variant": "subtle", "size": "md"},
 				"componentEvents": {"click": {"event": "click", "action": "Run Script", "script": "returnBook(rowLoan, null)"}},
 			},
 			{

@@ -38,6 +38,7 @@ def compile(block: dict, ctx) -> list[dict]:
 
 
 def _empty_state(block: dict, binding: dict, actions: dict, index: int, header_primary: bool, ctx=None) -> dict:
+	styled = bool(ctx is not None and ctx.navigation_style)
 	empty = block.get("empty") or {"title": f"No {binding['doctype'].lower()} records yet"}
 	children = [
 		{
@@ -61,7 +62,7 @@ def _empty_state(block: dict, binding: dict, actions: dict, index: int, header_p
 		_text(f"empty-{index}-title", empty["title"], "p", "text-base", {"color": "var(--ink-gray-7)"}),
 	]
 	if "caption" in empty:
-		children.append(_text(f"empty-{index}-caption", empty["caption"], "p", "text-sm", {"color": "var(--ink-gray-5)"}))
+		children.append(_text(f"empty-{index}-caption", empty["caption"], "p", "text-sm", {"color": "var(--ink-gray-5)", **({"fontSize": "13px"} if styled else {})}))
 	if "cta" in empty:
 		if empty["cta"] not in actions:
 			raise ContractError("Studio action does not resolve to a fixed lending control")
@@ -78,7 +79,7 @@ def _empty_state(block: dict, binding: dict, actions: dict, index: int, header_p
 			"alignItems": "center",
 			"textAlign": "center",
 			"gap": "12px",
-			"padding": "64px 0px",
+			"padding": "32px 0px" if styled else "64px 0px",
 		},
 		"mobileStyles": {"padding": "40px 0px"},
 		"children": children,

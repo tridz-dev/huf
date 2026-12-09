@@ -100,9 +100,9 @@ def _component_block() -> dict[str, Any]:
 		"children": [
 			{"componentId": "generic-heading", "componentName": "TextBlock", "componentProps": {"text": "{{ props.label }}", "tag": "h2", "fontSize": "text-xl"}},
 			{"componentId": "generic-fields", "componentName": "Repeater", "componentProps": {"data": "{{ props.fields }}", "dataKey": "fieldname"}, "baseStyles": {"display": "flex", "flexDirection": "column", "flexWrap": "nowrap", "gap": "12px", "width": "100%"}, "children": [{"componentId": "generic-field", "componentName": "div", "children": [field_input, field_select]}]},
-			{"componentId": "generic-submit", "componentName": "Button", "componentProps": {"label": "{{ props.label }}", "variant": "solid"}, "componentEvents": _event("submit()")},
+			{"componentId": "generic-submit", "componentName": "Button", "mobileStyles": {"minHeight": "44px"}, "componentProps": {"label": "{{ props.label }}", "variant": "solid"}, "componentEvents": _event("submit()")},
 			{"componentId": "generic-status", "componentName": "TextBlock", "componentProps": {"text": "{{ statusMessage }}", "tag": "p", "fontSize": "text-p-base"}},
-			{"componentId": "generic-close", "componentName": "Button", "componentProps": {"label": "Close", "variant": "ghost"}, "componentEvents": _event("open.value = false")},
+			{"componentId": "generic-close", "componentName": "Button", "mobileStyles": {"minHeight": "44px"}, "componentProps": {"label": "Close", "variant": "ghost"}, "componentEvents": _event("open.value = false")},
 		],
 	}
 	return {
@@ -116,7 +116,7 @@ def _component_block() -> dict[str, Any]:
 				"visibilityCondition": "{{ props.kind === 'create_doc' }}",
 				"baseStyles": {"display": "flex", "flexDirection": "column", "alignItems": "center"},
 				"children": [
-					{"componentId": "generic-trigger-button", "componentName": "Button", "componentProps": {"label": "{{ props.trigger || props.label }}", "variant": "{{ props.variant || 'solid' }}"}, "componentEvents": _event("open.value = !open.value")},
+					{"componentId": "generic-trigger-button", "componentName": "Button", "baseStyles": {"minHeight": "36px", "fontSize": "14px"}, "mobileStyles": {"minHeight": "44px"}, "componentProps": {"label": "{{ props.trigger || props.label }}", "variant": "{{ props.variant || 'solid' }}"}, "componentEvents": _event("open.value = !open.value")},
 					scrim,
 					panel,
 				],
@@ -127,8 +127,8 @@ def _component_block() -> dict[str, Any]:
 				"visibilityCondition": "{{ props.kind !== 'create_doc' }}",
 				"baseStyles": {"display": "flex", "flexDirection": "column", "alignItems": "flex-end", "gap": "4px"},
 				"children": [
-					{"componentId": "generic-row-button", "componentName": "Button", "componentProps": {"label": "{{ props.label }}", "variant": "subtle", "size": "sm"}, "componentEvents": _event("submit()")},
-					{"componentId": "generic-row-status", "componentName": "TextBlock", "componentProps": {"text": "{{ statusMessage }}", "tag": "p", "fontSize": "text-xs"}},
+					{"componentId": "generic-row-button", "componentName": "Button", "baseStyles": {"minHeight": "32px", "fontSize": "14px"}, "mobileStyles": {"minHeight": "44px"}, "componentProps": {"label": "{{ props.label }}", "variant": "subtle", "size": "md"}, "componentEvents": _event("submit()")},
+					{"componentId": "generic-row-status", "componentName": "TextBlock", "componentProps": {"text": "{{ statusMessage }}", "tag": "p", "fontSize": "text-sm"}},
 				],
 			},
 		],

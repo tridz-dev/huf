@@ -402,7 +402,7 @@
             "display": "flex",
             "flexDirection": "column",
             "gap": "24px",
-            "maxWidth": "1120px",
+            "maxWidth": "1240px",
             "margin": "0 auto",
             "padding": "24px 28px 48px"
            },
@@ -483,484 +483,444 @@
              ]
             },
             {
-             "componentId": "stats-2",
+             "componentId": "content-columns",
              "componentName": "div",
              "baseStyles": {
               "display": "flex",
               "flexDirection": "row",
               "flexWrap": "wrap",
-              "gap": "16px 0px",
-              "padding": "16px 0px",
-              "borderWidth": "1px 0px 1px 0px",
-              "borderColor": "var(--outline-gray-1)",
-              "borderStyle": "solid"
-             },
-             "children": [
-              {
-               "componentId": "stat-2-1",
-               "componentName": "div",
-               "baseStyles": {
-                "display": "flex",
-                "flexDirection": "column",
-                "gap": "4px",
-                "flex": "1 1 0px",
-                "minWidth": "120px",
-                "padding": "0px 24px 0px 0px",
-                "borderWidth": "0px",
-                "borderColor": "var(--outline-gray-1)",
-                "borderStyle": "solid"
-               },
-               "mobileStyles": {
-                "flex": "1 1 40%",
-                "padding": "0px 12px 0px 0px",
-                "borderWidth": "0px"
-               },
-               "children": [
-                {
-                 "componentId": "stat-2-1-label",
-                 "componentName": "TextBlock",
-                 "componentProps": {
-                  "text": "On loan",
-                  "tag": "p",
-                  "fontSize": "text-sm"
-                 },
-                 "baseStyles": {
-                  "color": "var(--ink-gray-5)"
-                 }
-                },
-                {
-                 "componentId": "stat-2-1-value",
-                 "componentName": "TextBlock",
-                 "componentProps": {
-                  "text": "{{ String(open_loans_count.data ?? '-') }}",
-                  "tag": "p",
-                  "fontSize": "text-3xl"
-                 },
-                 "baseStyles": {
-                  "fontWeight": "600",
-                  "color": "var(--ink-blue-5)"
-                 }
-                }
-               ]
-              },
-              {
-               "componentId": "stat-2-2",
-               "componentName": "div",
-               "baseStyles": {
-                "display": "flex",
-                "flexDirection": "column",
-                "gap": "4px",
-                "flex": "1 1 0px",
-                "minWidth": "120px",
-                "padding": "0px 24px",
-                "borderWidth": "0px 0px 0px 1px",
-                "borderColor": "var(--outline-gray-1)",
-                "borderStyle": "solid"
-               },
-               "mobileStyles": {
-                "flex": "1 1 40%",
-                "padding": "0px 12px 0px 0px",
-                "borderWidth": "0px"
-               },
-               "children": [
-                {
-                 "componentId": "stat-2-2-label",
-                 "componentName": "TextBlock",
-                 "componentProps": {
-                  "text": "Returned",
-                  "tag": "p",
-                  "fontSize": "text-sm"
-                 },
-                 "baseStyles": {
-                  "color": "var(--ink-gray-5)"
-                 }
-                },
-                {
-                 "componentId": "stat-2-2-value",
-                 "componentName": "TextBlock",
-                 "componentProps": {
-                  "text": "{{ String(returned_loans_count.data ?? '-') }}",
-                  "tag": "p",
-                  "fontSize": "text-3xl"
-                 },
-                 "baseStyles": {
-                  "fontWeight": "600",
-                  "color": "var(--ink-green-5)"
-                 }
-                }
-               ]
-              },
-              {
-               "componentId": "stat-2-3",
-               "componentName": "div",
-               "baseStyles": {
-                "display": "flex",
-                "flexDirection": "column",
-                "gap": "4px",
-                "flex": "1 1 0px",
-                "minWidth": "120px",
-                "padding": "0px 24px",
-                "borderWidth": "0px 0px 0px 1px",
-                "borderColor": "var(--outline-gray-1)",
-                "borderStyle": "solid"
-               },
-               "mobileStyles": {
-                "flex": "1 1 40%",
-                "padding": "0px 12px 0px 0px",
-                "borderWidth": "0px"
-               },
-               "children": [
-                {
-                 "componentId": "stat-2-3-label",
-                 "componentName": "TextBlock",
-                 "componentProps": {
-                  "text": "In catalog",
-                  "tag": "p",
-                  "fontSize": "text-sm"
-                 },
-                 "baseStyles": {
-                  "color": "var(--ink-gray-5)"
-                 }
-                },
-                {
-                 "componentId": "stat-2-3-value",
-                 "componentName": "TextBlock",
-                 "componentProps": {
-                  "text": "{{ String(catalog_books_count.data ?? '-') }}",
-                  "tag": "p",
-                  "fontSize": "text-3xl"
-                 },
-                 "baseStyles": {
-                  "fontWeight": "600",
-                  "color": "var(--ink-gray-9)"
-                 }
-                }
-               ]
-              }
-             ]
-            },
-            {
-             "componentId": "data-table-3",
-             "componentName": "div",
-             "baseStyles": {
-              "display": "flex",
-              "flexDirection": "column",
-              "gap": "12px",
+              "gap": "24px",
+              "alignItems": "flex-start",
               "width": "100%"
              },
              "children": [
               {
-               "componentId": "table-3-title",
-               "componentName": "TextBlock",
-               "componentProps": {
-                "text": "On loan",
-                "tag": "h2",
-                "fontSize": "text-lg"
-               },
-               "baseStyles": {
-                "fontWeight": "600",
-                "color": "var(--ink-gray-8)"
-               }
-              },
-              {
-               "componentId": "table-3",
+               "componentId": "content-main",
                "componentName": "div",
-               "visibilityCondition": "{{ (open_loans.data || []).length > 0 }}",
                "baseStyles": {
                 "display": "flex",
                 "flexDirection": "column",
+                "gap": "24px",
+                "flex": "2 1 560px",
+                "minWidth": "0px"
+               },
+               "tabletStyles": {
+                "flex": "1 1 100%",
+                "order": "2",
                 "width": "100%"
                },
                "children": [
                 {
-                 "componentId": "table-head-3",
+                 "componentId": "data-table-3",
                  "componentName": "div",
-                 "baseStyles": {
-                  "padding": "0px 0px 8px 0px",
-                  "display": "grid",
-                  "gridTemplateColumns": "minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 96px",
-                  "columnGap": "16px",
-                  "alignItems": "center",
-                  "width": "100%",
-                  "borderWidth": "0px 0px 1px 0px",
-                  "borderColor": "var(--outline-gray-1)",
-                  "borderStyle": "solid"
-                 },
-                 "tabletStyles": {
-                  "display": "none"
-                 },
-                 "children": [
-                  {
-                   "componentId": "head-3-1",
-                   "componentName": "div",
-                   "baseStyles": {
-                    "minWidth": "0px"
-                   },
-                   "children": [
-                    {
-                     "componentId": "head-3-1-text",
-                     "componentName": "TextBlock",
-                     "componentProps": {
-                      "text": "Book",
-                      "tag": "p",
-                      "fontSize": "text-sm"
-                     },
-                     "baseStyles": {
-                      "color": "var(--ink-gray-5)"
-                     }
-                    }
-                   ]
-                  },
-                  {
-                   "componentId": "head-3-2",
-                   "componentName": "div",
-                   "baseStyles": {
-                    "minWidth": "0px"
-                   },
-                   "children": [
-                    {
-                     "componentId": "head-3-2-text",
-                     "componentName": "TextBlock",
-                     "componentProps": {
-                      "text": "Borrower",
-                      "tag": "p",
-                      "fontSize": "text-sm"
-                     },
-                     "baseStyles": {
-                      "color": "var(--ink-gray-5)"
-                     }
-                    }
-                   ]
-                  },
-                  {
-                   "componentId": "head-3-3",
-                   "componentName": "div",
-                   "baseStyles": {
-                    "minWidth": "0px"
-                   },
-                   "children": [
-                    {
-                     "componentId": "head-3-3-text",
-                     "componentName": "TextBlock",
-                     "componentProps": {
-                      "text": "Due",
-                      "tag": "p",
-                      "fontSize": "text-sm"
-                     },
-                     "baseStyles": {
-                      "color": "var(--ink-gray-5)"
-                     }
-                    }
-                   ]
-                  },
-                  {
-                   "componentId": "head-3-4",
-                   "componentName": "div",
-                   "baseStyles": {
-                    "minWidth": "0px"
-                   },
-                   "children": [
-                    {
-                     "componentId": "head-3-4-text",
-                     "componentName": "TextBlock",
-                     "componentProps": {
-                      "text": "Status",
-                      "tag": "p",
-                      "fontSize": "text-sm"
-                     },
-                     "baseStyles": {
-                      "color": "var(--ink-gray-5)"
-                     }
-                    }
-                   ]
-                  }
-                 ]
-                },
-                {
-                 "componentId": "rows-3",
-                 "componentName": "Repeater",
-                 "componentProps": {
-                  "data": "{{ open_loans.data }}",
-                  "dataKey": "name"
-                 },
                  "baseStyles": {
                   "display": "flex",
                   "flexDirection": "column",
-                  "flexWrap": "nowrap",
-                  "gap": "0px",
+                  "gap": "12px",
                   "width": "100%"
                  },
                  "children": [
                   {
-                   "componentId": "row-3",
-                   "componentName": "div",
-                   "baseStyles": {
-                    "minHeight": "48px",
-                    "padding": "8px 0px",
-                    "display": "grid",
-                    "gridTemplateColumns": "minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 96px",
-                    "columnGap": "16px",
-                    "alignItems": "center",
-                    "width": "100%",
-                    "borderWidth": "0px 0px 1px 0px",
-                    "borderColor": "var(--outline-gray-1)",
-                    "borderStyle": "solid"
+                   "componentId": "table-3-title",
+                   "componentName": "TextBlock",
+                   "componentProps": {
+                    "text": "On loan",
+                    "tag": "h2",
+                    "fontSize": "text-lg"
                    },
-                   "tabletStyles": {
-                    "gridTemplateColumns": "minmax(0, 1fr) auto",
-                    "columnGap": "12px",
-                    "rowGap": "4px",
-                    "padding": "12px 0px",
-                    "minHeight": "60px"
+                   "baseStyles": {
+                    "fontWeight": "600",
+                    "color": "var(--ink-gray-8)"
+                   }
+                  },
+                  {
+                   "componentId": "table-3",
+                   "componentName": "div",
+                   "visibilityCondition": "{{ (open_loans.data || []).length > 0 }}",
+                   "baseStyles": {
+                    "display": "flex",
+                    "flexDirection": "column",
+                    "width": "100%"
                    },
                    "children": [
                     {
-                     "componentId": "cell-3-1",
+                     "componentId": "table-head-3",
                      "componentName": "div",
                      "baseStyles": {
-                      "minWidth": "0px",
-                      "overflow": "hidden"
+                      "padding": "0px 0px 8px 0px",
+                      "display": "grid",
+                      "gridTemplateColumns": "minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 96px",
+                      "columnGap": "16px",
+                      "alignItems": "center",
+                      "width": "100%",
+                      "borderWidth": "0px 0px 1px 0px",
+                      "borderColor": "var(--outline-gray-1)",
+                      "borderStyle": "solid"
                      },
-                     "children": [
-                      {
-                       "componentId": "cell-3-1-text",
-                       "componentName": "TextBlock",
-                       "componentProps": {
-                        "text": "{{ (dataItem.book_title || dataItem.book) }}",
-                        "tag": "p",
-                        "fontSize": "text-base"
-                       },
-                       "baseStyles": {
-                        "color": "var(--ink-gray-8)"
-                       }
-                      }
-                     ],
-                     "tabletStyles": {
-                      "gridColumn": "1",
-                      "gridRow": "1"
-                     }
-                    },
-                    {
-                     "componentId": "cell-3-2",
-                     "componentName": "div",
-                     "baseStyles": {
-                      "minWidth": "0px",
-                      "overflow": "hidden"
-                     },
-                     "children": [
-                      {
-                       "componentId": "cell-3-2-text",
-                       "componentName": "TextBlock",
-                       "componentProps": {
-                        "text": "{{ dataItem.borrower }}",
-                        "tag": "p",
-                        "fontSize": "text-base"
-                       },
-                       "baseStyles": {
-                        "color": "var(--ink-gray-7)"
-                       }
-                      }
-                     ],
                      "tabletStyles": {
                       "display": "none"
-                     }
-                    },
-                    {
-                     "componentId": "cell-3-3",
-                     "componentName": "div",
-                     "baseStyles": {
-                      "minWidth": "0px",
-                      "overflow": "hidden"
                      },
                      "children": [
                       {
-                       "componentId": "cell-3-3-text",
-                       "componentName": "TextBlock",
-                       "componentProps": {
-                        "text": "{{ (dataItem.due_date ? (+dataItem.due_date.slice(8, 10)) + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+dataItem.due_date.slice(5, 7) - 1] + ' ' + dataItem.due_date.slice(0, 4) : '') }}",
-                        "tag": "p",
-                        "fontSize": "text-base"
-                       },
+                       "componentId": "head-3-1",
+                       "componentName": "div",
                        "baseStyles": {
-                        "color": "var(--ink-gray-7)"
-                       }
+                        "minWidth": "0px"
+                       },
+                       "children": [
+                        {
+                         "componentId": "head-3-1-text",
+                         "componentName": "TextBlock",
+                         "componentProps": {
+                          "text": "Book",
+                          "tag": "p",
+                          "fontSize": "text-sm"
+                         },
+                         "baseStyles": {
+                          "color": "var(--ink-gray-5)",
+                          "fontSize": "13px"
+                         }
+                        }
+                       ]
+                      },
+                      {
+                       "componentId": "head-3-2",
+                       "componentName": "div",
+                       "baseStyles": {
+                        "minWidth": "0px"
+                       },
+                       "children": [
+                        {
+                         "componentId": "head-3-2-text",
+                         "componentName": "TextBlock",
+                         "componentProps": {
+                          "text": "Borrower",
+                          "tag": "p",
+                          "fontSize": "text-sm"
+                         },
+                         "baseStyles": {
+                          "color": "var(--ink-gray-5)",
+                          "fontSize": "13px"
+                         }
+                        }
+                       ]
+                      },
+                      {
+                       "componentId": "head-3-3",
+                       "componentName": "div",
+                       "baseStyles": {
+                        "minWidth": "0px"
+                       },
+                       "children": [
+                        {
+                         "componentId": "head-3-3-text",
+                         "componentName": "TextBlock",
+                         "componentProps": {
+                          "text": "Due",
+                          "tag": "p",
+                          "fontSize": "text-sm"
+                         },
+                         "baseStyles": {
+                          "color": "var(--ink-gray-5)",
+                          "fontSize": "13px"
+                         }
+                        }
+                       ]
+                      },
+                      {
+                       "componentId": "head-3-4",
+                       "componentName": "div",
+                       "baseStyles": {
+                        "minWidth": "0px"
+                       },
+                       "children": [
+                        {
+                         "componentId": "head-3-4-text",
+                         "componentName": "TextBlock",
+                         "componentProps": {
+                          "text": "Status",
+                          "tag": "p",
+                          "fontSize": "text-sm"
+                         },
+                         "baseStyles": {
+                          "color": "var(--ink-gray-5)",
+                          "fontSize": "13px"
+                         }
+                        }
+                       ]
                       }
-                     ],
-                     "tabletStyles": {
-                      "display": "none"
-                     }
+                     ]
                     },
                     {
-                     "componentId": "cell-3-4",
-                     "componentName": "div",
+                     "componentId": "rows-3",
+                     "componentName": "Repeater",
+                     "componentProps": {
+                      "data": "{{ open_loans.data }}",
+                      "dataKey": "name"
+                     },
                      "baseStyles": {
-                      "minWidth": "0px",
-                      "overflow": "hidden"
+                      "display": "flex",
+                      "flexDirection": "column",
+                      "flexWrap": "nowrap",
+                      "gap": "0px",
+                      "width": "100%"
                      },
                      "children": [
                       {
-                       "componentId": "cell-3-4-badge",
-                       "componentName": "Badge",
+                       "componentId": "row-3",
+                       "componentName": "div",
+                       "baseStyles": {
+                        "minHeight": "48px",
+                        "padding": "8px 0px",
+                        "display": "grid",
+                        "gridTemplateColumns": "minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 96px",
+                        "columnGap": "16px",
+                        "alignItems": "center",
+                        "width": "100%",
+                        "borderWidth": "0px 0px 1px 0px",
+                        "borderColor": "var(--outline-gray-1)",
+                        "borderStyle": "solid"
+                       },
+                       "tabletStyles": {
+                        "gridTemplateColumns": "minmax(0, 1fr) auto",
+                        "columnGap": "12px",
+                        "rowGap": "4px",
+                        "padding": "12px 0px",
+                        "minHeight": "60px"
+                       },
+                       "children": [
+                        {
+                         "componentId": "cell-3-1",
+                         "componentName": "div",
+                         "baseStyles": {
+                          "minWidth": "0px",
+                          "overflow": "hidden"
+                         },
+                         "children": [
+                          {
+                           "componentId": "cell-3-1-text",
+                           "componentName": "TextBlock",
+                           "componentProps": {
+                            "text": "{{ (dataItem.book_title || dataItem.book) }}",
+                            "tag": "p",
+                            "fontSize": "text-base"
+                           },
+                           "baseStyles": {
+                            "color": "var(--ink-gray-8)"
+                           }
+                          }
+                         ],
+                         "tabletStyles": {
+                          "gridColumn": "1",
+                          "gridRow": "1"
+                         }
+                        },
+                        {
+                         "componentId": "cell-3-2",
+                         "componentName": "div",
+                         "baseStyles": {
+                          "minWidth": "0px",
+                          "overflow": "hidden"
+                         },
+                         "children": [
+                          {
+                           "componentId": "cell-3-2-text",
+                           "componentName": "TextBlock",
+                           "componentProps": {
+                            "text": "{{ dataItem.borrower }}",
+                            "tag": "p",
+                            "fontSize": "text-base"
+                           },
+                           "baseStyles": {
+                            "color": "var(--ink-gray-7)"
+                           }
+                          }
+                         ],
+                         "tabletStyles": {
+                          "display": "none"
+                         }
+                        },
+                        {
+                         "componentId": "cell-3-3",
+                         "componentName": "div",
+                         "baseStyles": {
+                          "minWidth": "0px",
+                          "overflow": "hidden"
+                         },
+                         "children": [
+                          {
+                           "componentId": "cell-3-3-text",
+                           "componentName": "TextBlock",
+                           "componentProps": {
+                            "text": "{{ (dataItem.due_date ? (+dataItem.due_date.slice(8, 10)) + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+dataItem.due_date.slice(5, 7) - 1] + ' ' + dataItem.due_date.slice(0, 4) : '') }}",
+                            "tag": "p",
+                            "fontSize": "text-base"
+                           },
+                           "baseStyles": {
+                            "color": "var(--ink-gray-7)"
+                           }
+                          }
+                         ],
+                         "tabletStyles": {
+                          "display": "none"
+                         }
+                        },
+                        {
+                         "componentId": "cell-3-4",
+                         "componentName": "div",
+                         "baseStyles": {
+                          "minWidth": "0px",
+                          "overflow": "hidden"
+                         },
+                         "children": [
+                          {
+                           "componentId": "cell-3-4-badge",
+                           "componentName": "Badge",
+                           "componentProps": {
+                            "label": "{{ dataItem.status }}",
+                            "theme": "{{ dataItem.status === 'Overdue' ? 'red' : (dataItem.status === 'Returned' ? 'green' : (dataItem.status === 'On Loan' || dataItem.status === 'Issued' ? 'blue' : 'gray')) }}",
+                            "variant": "subtle",
+                            "size": "md"
+                           },
+                           "baseStyles": {
+                            "fontSize": "13px",
+                            "fontWeight": "600",
+                            "minHeight": "24px"
+                           }
+                          }
+                         ],
+                         "tabletStyles": {
+                          "gridColumn": "2",
+                          "gridRow": "1",
+                          "justifySelf": "end"
+                         }
+                        },
+                        {
+                         "componentId": "meta-3",
+                         "componentName": "TextBlock",
+                         "componentProps": {
+                          "text": "{{ [dataItem.borrower, (dataItem.due_date ? (+dataItem.due_date.slice(8, 10)) + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+dataItem.due_date.slice(5, 7) - 1] + ' ' + dataItem.due_date.slice(0, 4) : '')].filter(Boolean).join(' \u00b7 ') }}",
+                          "tag": "p",
+                          "fontSize": "text-sm"
+                         },
+                         "baseStyles": {
+                          "color": "var(--ink-gray-5)",
+                          "display": "none",
+                          "gridColumn": "1",
+                          "gridRow": "2",
+                          "fontSize": "13px"
+                         },
+                         "tabletStyles": {
+                          "display": "block",
+                          "gridColumn": "1",
+                          "gridRow": "2"
+                         }
+                        },
+                        {
+                         "componentId": "row-action-3",
+                         "componentName": "div",
+                         "baseStyles": {
+                          "display": "flex",
+                          "justifyContent": "flex-end"
+                         },
+                         "tabletStyles": {
+                          "gridColumn": "2",
+                          "gridRow": "2",
+                          "justifySelf": "end"
+                         },
+                         "children": [
+                          {
+                           "componentId": "row-action-3-controls",
+                           "componentName": "huf_lending_controls",
+                           "isStudioComponent": true,
+                           "componentProps": {
+                            "actions": [
+                             "return_book"
+                            ],
+                            "loan": "{{ dataItem.name }}"
+                           }
+                          }
+                         ],
+                         "visibilityCondition": "{{ dataItem.status !== 'Returned' }}"
+                        }
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  },
+                  {
+                   "componentId": "empty-3",
+                   "componentName": "div",
+                   "visibilityCondition": "{{ !open_loans.loading && (open_loans.data || []).length === 0 }}",
+                   "baseStyles": {
+                    "display": "flex",
+                    "flexDirection": "column",
+                    "alignItems": "center",
+                    "textAlign": "center",
+                    "gap": "12px",
+                    "padding": "32px 0px"
+                   },
+                   "mobileStyles": {
+                    "padding": "40px 0px"
+                   },
+                   "children": [
+                    {
+                     "componentId": "empty-3-icon",
+                     "componentName": "div",
+                     "baseStyles": {
+                      "display": "flex",
+                      "padding": "12px",
+                      "borderRadius": "9999px",
+                      "backgroundColor": "var(--surface-gray-2)",
+                      "color": "var(--ink-gray-5)"
+                     },
+                     "children": [
+                      {
+                       "componentId": "empty-3-icon-glyph",
+                       "componentName": "Icon",
                        "componentProps": {
-                        "label": "{{ dataItem.status }}",
-                        "theme": "{{ dataItem.status === 'Overdue' ? 'red' : (dataItem.status === 'Returned' ? 'green' : (dataItem.status === 'On Loan' || dataItem.status === 'Issued' ? 'blue' : 'gray')) }}",
-                        "variant": "subtle",
-                        "size": "md"
+                        "icon": "lucide-inbox"
                        }
                       }
-                     ],
-                     "tabletStyles": {
-                      "gridColumn": "2",
-                      "gridRow": "1",
-                      "justifySelf": "end"
-                     }
+                     ]
                     },
                     {
-                     "componentId": "meta-3",
+                     "componentId": "empty-3-title",
                      "componentName": "TextBlock",
                      "componentProps": {
-                      "text": "{{ [dataItem.borrower, (dataItem.due_date ? (+dataItem.due_date.slice(8, 10)) + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+dataItem.due_date.slice(5, 7) - 1] + ' ' + dataItem.due_date.slice(0, 4) : '')].filter(Boolean).join(' \u00b7 ') }}",
+                      "text": "Nothing on loan",
+                      "tag": "p",
+                      "fontSize": "text-base"
+                     },
+                     "baseStyles": {
+                      "color": "var(--ink-gray-7)"
+                     }
+                    },
+                    {
+                     "componentId": "empty-3-caption",
+                     "componentName": "TextBlock",
+                     "componentProps": {
+                      "text": "Issued books appear here.",
                       "tag": "p",
                       "fontSize": "text-sm"
                      },
                      "baseStyles": {
                       "color": "var(--ink-gray-5)",
-                      "display": "none",
-                      "gridColumn": "1",
-                      "gridRow": "2"
-                     },
-                     "tabletStyles": {
-                      "display": "block",
-                      "gridColumn": "1",
-                      "gridRow": "2"
+                      "fontSize": "13px"
                      }
                     },
                     {
-                     "componentId": "row-action-3",
-                     "componentName": "div",
-                     "baseStyles": {
-                      "display": "flex",
-                      "justifyContent": "flex-end"
-                     },
-                     "tabletStyles": {
-                      "gridColumn": "2",
-                      "gridRow": "2",
-                      "justifySelf": "end"
-                     },
-                     "children": [
-                      {
-                       "componentId": "row-action-3-controls",
-                       "componentName": "huf_lending_controls",
-                       "isStudioComponent": true,
-                       "componentProps": {
-                        "actions": [
-                         "return_book"
-                        ],
-                        "loan": "{{ dataItem.name }}"
-                       }
-                      }
-                     ],
-                     "visibilityCondition": "{{ dataItem.status !== 'Returned' }}"
+                     "componentId": "empty-3-cta",
+                     "componentName": "huf_lending_controls",
+                     "isStudioComponent": true,
+                     "componentProps": {
+                      "actions": [
+                       "issue_book"
+                      ],
+                      "trigger": "Issue a book",
+                      "variant": "subtle"
+                     }
                     }
                    ]
                   }
@@ -969,76 +929,189 @@
                ]
               },
               {
-               "componentId": "empty-3",
+               "componentId": "content-rail",
                "componentName": "div",
-               "visibilityCondition": "{{ !open_loans.loading && (open_loans.data || []).length === 0 }}",
                "baseStyles": {
                 "display": "flex",
                 "flexDirection": "column",
-                "alignItems": "center",
-                "textAlign": "center",
-                "gap": "12px",
-                "padding": "64px 0px"
+                "gap": "24px",
+                "flex": "1 1 280px",
+                "minWidth": "0px"
                },
-               "mobileStyles": {
-                "padding": "40px 0px"
+               "tabletStyles": {
+                "display": "contents"
                },
                "children": [
                 {
-                 "componentId": "empty-3-icon",
+                 "componentId": "stats-2",
                  "componentName": "div",
                  "baseStyles": {
                   "display": "flex",
-                  "padding": "12px",
-                  "borderRadius": "9999px",
-                  "backgroundColor": "var(--surface-gray-2)",
-                  "color": "var(--ink-gray-5)"
+                  "flexDirection": "column",
+                  "gap": "12px"
+                 },
+                 "tabletStyles": {
+                  "flexDirection": "row",
+                  "flexWrap": "wrap",
+                  "order": "1",
+                  "flex": "1 1 100%",
+                  "width": "100%"
                  },
                  "children": [
                   {
-                   "componentId": "empty-3-icon-glyph",
-                   "componentName": "Icon",
-                   "componentProps": {
-                    "icon": "lucide-inbox"
+                   "componentId": "stat-2-1",
+                   "componentName": "div",
+                   "baseStyles": {
+                    "display": "flex",
+                    "flexDirection": "column",
+                    "gap": "4px",
+                    "flex": "1 1 auto",
+                    "minWidth": "120px",
+                    "padding": "14px 16px",
+                    "borderWidth": "1px",
+                    "borderColor": "var(--outline-gray-1)",
+                    "borderStyle": "solid",
+                    "borderRadius": "8px"
+                   },
+                   "mobileStyles": {
+                    "flex": "1 1 40%",
+                    "padding": "12px"
+                   },
+                   "children": [
+                    {
+                     "componentId": "stat-2-1-label",
+                     "componentName": "TextBlock",
+                     "componentProps": {
+                      "text": "On loan",
+                      "tag": "p",
+                      "fontSize": "text-sm"
+                     },
+                     "baseStyles": {
+                      "color": "var(--ink-gray-5)",
+                      "fontSize": "13px"
+                     }
+                    },
+                    {
+                     "componentId": "stat-2-1-value",
+                     "componentName": "TextBlock",
+                     "componentProps": {
+                      "text": "{{ String(open_loans_count.data ?? '-') }}",
+                      "tag": "p",
+                      "fontSize": "text-3xl"
+                     },
+                     "baseStyles": {
+                      "fontWeight": "600",
+                      "color": "var(--ink-blue-5)"
+                     }
+                    }
+                   ],
+                   "tabletStyles": {
+                    "flex": "1 1 40%"
+                   }
+                  },
+                  {
+                   "componentId": "stat-2-2",
+                   "componentName": "div",
+                   "baseStyles": {
+                    "display": "flex",
+                    "flexDirection": "column",
+                    "gap": "4px",
+                    "flex": "1 1 auto",
+                    "minWidth": "120px",
+                    "padding": "14px 16px",
+                    "borderWidth": "1px",
+                    "borderColor": "var(--outline-gray-1)",
+                    "borderStyle": "solid",
+                    "borderRadius": "8px"
+                   },
+                   "mobileStyles": {
+                    "flex": "1 1 40%",
+                    "padding": "12px"
+                   },
+                   "children": [
+                    {
+                     "componentId": "stat-2-2-label",
+                     "componentName": "TextBlock",
+                     "componentProps": {
+                      "text": "Returned",
+                      "tag": "p",
+                      "fontSize": "text-sm"
+                     },
+                     "baseStyles": {
+                      "color": "var(--ink-gray-5)",
+                      "fontSize": "13px"
+                     }
+                    },
+                    {
+                     "componentId": "stat-2-2-value",
+                     "componentName": "TextBlock",
+                     "componentProps": {
+                      "text": "{{ String(returned_loans_count.data ?? '-') }}",
+                      "tag": "p",
+                      "fontSize": "text-3xl"
+                     },
+                     "baseStyles": {
+                      "fontWeight": "600",
+                      "color": "var(--ink-green-5)"
+                     }
+                    }
+                   ],
+                   "tabletStyles": {
+                    "flex": "1 1 40%"
+                   }
+                  },
+                  {
+                   "componentId": "stat-2-3",
+                   "componentName": "div",
+                   "baseStyles": {
+                    "display": "flex",
+                    "flexDirection": "column",
+                    "gap": "4px",
+                    "flex": "1 1 auto",
+                    "minWidth": "120px",
+                    "padding": "14px 16px",
+                    "borderWidth": "1px",
+                    "borderColor": "var(--outline-gray-1)",
+                    "borderStyle": "solid",
+                    "borderRadius": "8px"
+                   },
+                   "mobileStyles": {
+                    "flex": "1 1 40%",
+                    "padding": "12px"
+                   },
+                   "children": [
+                    {
+                     "componentId": "stat-2-3-label",
+                     "componentName": "TextBlock",
+                     "componentProps": {
+                      "text": "In catalog",
+                      "tag": "p",
+                      "fontSize": "text-sm"
+                     },
+                     "baseStyles": {
+                      "color": "var(--ink-gray-5)",
+                      "fontSize": "13px"
+                     }
+                    },
+                    {
+                     "componentId": "stat-2-3-value",
+                     "componentName": "TextBlock",
+                     "componentProps": {
+                      "text": "{{ String(catalog_books_count.data ?? '-') }}",
+                      "tag": "p",
+                      "fontSize": "text-3xl"
+                     },
+                     "baseStyles": {
+                      "fontWeight": "600",
+                      "color": "var(--ink-gray-9)"
+                     }
+                    }
+                   ],
+                   "tabletStyles": {
+                    "flex": "1 1 40%"
                    }
                   }
                  ]
-                },
-                {
-                 "componentId": "empty-3-title",
-                 "componentName": "TextBlock",
-                 "componentProps": {
-                  "text": "Nothing on loan",
-                  "tag": "p",
-                  "fontSize": "text-base"
-                 },
-                 "baseStyles": {
-                  "color": "var(--ink-gray-7)"
-                 }
-                },
-                {
-                 "componentId": "empty-3-caption",
-                 "componentName": "TextBlock",
-                 "componentProps": {
-                  "text": "Issued books appear here.",
-                  "tag": "p",
-                  "fontSize": "text-sm"
-                 },
-                 "baseStyles": {
-                  "color": "var(--ink-gray-5)"
-                 }
-                },
-                {
-                 "componentId": "empty-3-cta",
-                 "componentName": "huf_lending_controls",
-                 "isStudioComponent": true,
-                 "componentProps": {
-                  "actions": [
-                   "issue_book"
-                  ],
-                  "trigger": "Issue a book",
-                  "variant": "subtle"
-                 }
                 }
                ]
               }
@@ -1274,7 +1347,7 @@
             "display": "flex",
             "flexDirection": "column",
             "gap": "24px",
-            "maxWidth": "1120px",
+            "maxWidth": "1240px",
             "margin": "0 auto",
             "padding": "24px 28px 48px"
            },
@@ -1347,6 +1420,13 @@
                 "label": "Back to today",
                 "route": "/",
                 "variant": "solid"
+               },
+               "baseStyles": {
+                "minHeight": "36px",
+                "fontSize": "14px"
+               },
+               "mobileStyles": {
+                "minHeight": "44px"
                }
               }
              ]
@@ -1405,7 +1485,8 @@
                       "fontSize": "text-sm"
                      },
                      "baseStyles": {
-                      "color": "var(--ink-gray-5)"
+                      "color": "var(--ink-gray-5)",
+                      "fontSize": "13px"
                      }
                     }
                    ]
@@ -1426,7 +1507,8 @@
                       "fontSize": "text-sm"
                      },
                      "baseStyles": {
-                      "color": "var(--ink-gray-5)"
+                      "color": "var(--ink-gray-5)",
+                      "fontSize": "13px"
                      }
                     }
                    ]
@@ -1447,7 +1529,8 @@
                       "fontSize": "text-sm"
                      },
                      "baseStyles": {
-                      "color": "var(--ink-gray-5)"
+                      "color": "var(--ink-gray-5)",
+                      "fontSize": "13px"
                      }
                     }
                    ]
@@ -1580,7 +1663,8 @@
                       "color": "var(--ink-gray-5)",
                       "display": "none",
                       "gridColumn": "1",
-                      "gridRow": "2"
+                      "gridRow": "2",
+                      "fontSize": "13px"
                      },
                      "tabletStyles": {
                       "display": "block",
@@ -1604,7 +1688,7 @@
                 "alignItems": "center",
                 "textAlign": "center",
                 "gap": "12px",
-                "padding": "64px 0px"
+                "padding": "32px 0px"
                },
                "mobileStyles": {
                 "padding": "40px 0px"
@@ -1651,7 +1735,8 @@
                   "fontSize": "text-sm"
                  },
                  "baseStyles": {
-                  "color": "var(--ink-gray-5)"
+                  "color": "var(--ink-gray-5)",
+                  "fontSize": "13px"
                  }
                 }
                ]
@@ -1834,7 +1919,7 @@
             "display": "flex",
             "flexDirection": "column",
             "gap": "24px",
-            "maxWidth": "1120px",
+            "maxWidth": "1240px",
             "margin": "0 auto",
             "padding": "24px 28px 48px"
            },
@@ -1969,7 +2054,8 @@
                       "fontSize": "text-sm"
                      },
                      "baseStyles": {
-                      "color": "var(--ink-gray-5)"
+                      "color": "var(--ink-gray-5)",
+                      "fontSize": "13px"
                      }
                     }
                    ]
@@ -1990,7 +2076,8 @@
                       "fontSize": "text-sm"
                      },
                      "baseStyles": {
-                      "color": "var(--ink-gray-5)"
+                      "color": "var(--ink-gray-5)",
+                      "fontSize": "13px"
                      }
                     }
                    ]
@@ -2011,7 +2098,8 @@
                       "fontSize": "text-sm"
                      },
                      "baseStyles": {
-                      "color": "var(--ink-gray-5)"
+                      "color": "var(--ink-gray-5)",
+                      "fontSize": "13px"
                      }
                     }
                    ]
@@ -2032,7 +2120,8 @@
                       "fontSize": "text-sm"
                      },
                      "baseStyles": {
-                      "color": "var(--ink-gray-5)"
+                      "color": "var(--ink-gray-5)",
+                      "fontSize": "13px"
                      }
                     }
                    ]
@@ -2053,7 +2142,8 @@
                       "fontSize": "text-sm"
                      },
                      "baseStyles": {
-                      "color": "var(--ink-gray-5)"
+                      "color": "var(--ink-gray-5)",
+                      "fontSize": "13px"
                      }
                     }
                    ]
@@ -2215,6 +2305,11 @@
                         "theme": "{{ dataItem.status === 'Overdue' ? 'red' : (dataItem.status === 'Returned' ? 'green' : (dataItem.status === 'On Loan' || dataItem.status === 'Issued' ? 'blue' : 'gray')) }}",
                         "variant": "subtle",
                         "size": "md"
+                       },
+                       "baseStyles": {
+                        "fontSize": "13px",
+                        "fontWeight": "600",
+                        "minHeight": "24px"
                        }
                       }
                      ],
@@ -2236,7 +2331,8 @@
                       "color": "var(--ink-gray-5)",
                       "display": "none",
                       "gridColumn": "1",
-                      "gridRow": "2"
+                      "gridRow": "2",
+                      "fontSize": "13px"
                      },
                      "tabletStyles": {
                       "display": "block",
@@ -2260,7 +2356,7 @@
                 "alignItems": "center",
                 "textAlign": "center",
                 "gap": "12px",
-                "padding": "64px 0px"
+                "padding": "32px 0px"
                },
                "mobileStyles": {
                 "padding": "40px 0px"
