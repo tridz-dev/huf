@@ -1,4 +1,4 @@
-"""ST-4 regression: Try-panel approve-once grants and the Pending status for parked calls.
+"""ST-4 regression: Try-panel approve-once grants and the Awaiting Approval status for parked calls.
 Run: bench --site <site> run-tests --module huf.ai.tests.test_draft_approvals"""
 
 import json
@@ -67,7 +67,7 @@ class TestDraftApprovals(IntegrationTestCase):
 			with self.assertRaises(frappe.ValidationError):
 				da.clean_grants(bad)
 
-	def test_parked_tool_call_is_stored_pending_not_completed(self):
+	def test_parked_tool_call_is_stored_awaiting_approval_not_completed(self):
 		agent = frappe.get_all("Agent", pluck="name", limit=1)
 		if not agent:
 			self.skipTest("no Agent on site")
@@ -76,7 +76,7 @@ class TestDraftApprovals(IntegrationTestCase):
 			name = process_tool_call(run.name, None, name="send_campaign", args="{}", tool_call_id="c1")
 			parked = tc._serialize(frappe._dict(name="ATC-X", tool="send_campaign", state="pending", summary="{}", expires_at=frappe.utils.now_datetime(), conversation=None, error=None, grant_key="h"))
 			process_tool_call(run.name, None, result=parked, is_output=True, tool_call_id="c1")
-			self.assertEqual(frappe.db.get_value("Agent Tool Call", name, "status"), "Pending")
+			self.assertEqual(frappe.db.get_value("Agent Tool Call", name, "status"), "Awaiting Approval")
 			name2 = process_tool_call(run.name, None, name="ok_tool", args="{}", tool_call_id="c2")
 			process_tool_call(run.name, None, result={"success": True}, is_output=True, tool_call_id="c2")
 			self.assertEqual(frappe.db.get_value("Agent Tool Call", name2, "status"), "Completed")
