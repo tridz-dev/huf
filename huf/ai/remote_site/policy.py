@@ -196,8 +196,34 @@ def is_remote_approval(tool):
 	return str(tool or "").startswith(APPROVAL_TOOL_PREFIX)
 
 
-def binding_fingerprint(credential, server_url, tool_mode, require_write_approval, allowed_doctypes):
-	"""Stable digest of what a call was approved under; any change to it voids a pending approval."""
+def secret_digest(*parts):
+	"""sha256 of secret parts, so a key rotation changes the fingerprint without the secret ever being stored."""
+	import hashlib
+
+	h = hashlib.sha256()
+	for p in parts:
+		h.update(b"\x00" + str(p or "").encode())
+	return h.hexdigest()
+
+
+def binding_fingerprint(
+	credential,
+	server_url,
+	tool_mode,
+	require_write_approval,
+	allowed_doctypes,
+	remote_user="",
+	tier="",
+	key_digest="",
+	revoked=False,
+	site_enabled=True,
+	allow_code_reports=False,
+):
+	"""Stable digest of what a call was approved under; any change to it voids a pending approval.
+
+	Covers the identity the call runs as (remote user, tier, a digest of the key and secret, revoked) and the
+	Remote Site it goes to (URL, enabled), so a key rotation or a re-probe to another user or tier voids it.
+	"""
 	import hashlib
 	import json
 
@@ -208,6 +234,12 @@ def binding_fingerprint(credential, server_url, tool_mode, require_write_approva
 			str(tool_mode or ""),
 			bool(require_write_approval),
 			sorted(d.strip().lower() for d in (allowed_doctypes or "").replace("\n", ",").split(",") if d.strip()),
+			str(remote_user or ""),
+			str(tier or ""),
+			str(key_digest or ""),
+			bool(revoked),
+			bool(site_enabled),
+			bool(allow_code_reports),
 		],
 		separators=(",", ":"),
 	)
@@ -245,16 +277,35 @@ def check_resume(stored, current_fingerprint, current_credential, bind_error=Non
 	return None
 
 
-def approval_card(bound):
-	"""Plain-language approval card (summary dict) for a stored remote call."""
+APPROVAL_ARGS_CAP = 8192
+
+
+def approval_arguments_text(arguments):
+	"""Pretty JSON of the full arguments shown on the approval card."""
 	import json
 
+	return json.dumps(arguments if isinstance(arguments, dict) else {}, indent=2, default=str, sort_keys=True)
+
+
+def check_approval_size(arguments):
+	"""Refuse to park a call whose arguments are too large to show in full; else None."""
+	size = len(approval_arguments_text(arguments).encode())
+	if size > APPROVAL_ARGS_CAP:
+		return (
+			f"The arguments are {size} bytes, more than the {APPROVAL_ARGS_CAP} bytes an approval card can show in full, "
+			"so no approval was requested and nothing was run. Split the change into smaller calls."
+		)
+	return None
+
+
+def approval_card(bound):
+	"""Plain-language approval card (summary dict) for a stored remote call."""
 	args = (bound or {}).get("arguments") or {}
 	doctype = args.get("doctype")
 	name = args.get("name")
 	verb = str((bound or {}).get("tool") or "").replace("_", " ")
 	target = " ".join(x for x in (doctype, name) if x)
-	sample = json.dumps({k: v for k, v in args.items() if k not in ("doctype", "name")}, default=str)[:200]
+	sample = approval_arguments_text(args)
 	return {
 		"action": f"{verb} on the remote site" + (f": {target}" if target else ""),
 		"recipient_count": None,
@@ -341,7 +392,7 @@ def run_report_tool_def():
 		"name": REPORT_TOOL,
 		"description": (
 			"Run a report on the remote site as the connected user (Script, Query and simple Report Builder reports) "
-			f"and return its columns and rows, capped at {REPORT_ROW_DEFAULT} rows by default. Read only. "
+			f"and return its columns and rows, capped at {REPORT_ROW_DEFAULT} rows by default. Read only. Query and Script reports run only when the binding allows code reports. "
 			"Prepared Reports are not supported; Report Builder reports with group by or aggregates are not. Pass the report's filters, for example company and dates."
 		),
 		"parameters": {
@@ -385,6 +436,23 @@ def parse_report_arguments(arguments):
 	except (TypeError, ValueError):
 		return None, None, None, "row_limit must be a number."
 	return name, filters, max(1, min(limit, REPORT_ROW_MAX)), None
+
+
+CODE_REPORT_TYPES_SAFE = ("Report Builder",)
+
+
+def check_report_type(report_type, ref_doctype, allow_code_reports):
+	"""Fail closed on unknown metadata; Query and Script reports need the binding's allow_code_reports."""
+	if not report_type or not ref_doctype:
+		return "The report's type or doctype could not be determined, so it was not run."
+	if report_type in CODE_REPORT_TYPES_SAFE:
+		return None
+	if not allow_code_reports:
+		return (
+			f"{report_type}s can run code or raw queries on the remote site and may show rows the connected user's "
+			"permissions would normally hide. This binding does not allow them (allow code reports is off)."
+		)
+	return None
 
 
 def check_report_scope(ref_doctype, allowed_doctypes):

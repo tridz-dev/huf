@@ -261,6 +261,7 @@ function BindStep({ credential }: { credential: RemoteCredential }) {
   const [agent, setAgent] = useState('');
   const [toolMode, setToolMode] = useState<ToolMode>('read_only');
   const [approval, setApproval] = useState(true);
+  const [allowCodeReports, setAllowCodeReports] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -277,7 +278,7 @@ function BindStep({ credential }: { credential: RemoteCredential }) {
     setBusy(true);
     setError(null);
     try {
-      await bindAgentToCredential({ agent, credential: credential.name, toolMode, requireWriteApproval: approval });
+      await bindAgentToCredential({ agent, credential: credential.name, toolMode, requireWriteApproval: approval, allowCodeReports });
       setDone(true);
     } catch (e) {
       setError(getFrappeErrorMessage(e));
@@ -326,6 +327,13 @@ function BindStep({ credential }: { credential: RemoteCredential }) {
           <p className="text-sm text-steel">Recommended. The agent waits for your approval before it changes anything.</p>
         </div>
         <Switch id="rs-approve" checked={approval} disabled={toolMode === 'read_only'} onCheckedChange={setApproval} />
+      </div>
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <Label htmlFor="rs-code-reports">Allow Query and Script reports</Label>
+          <p className="text-sm text-steel">Off by default. Reports can run code or raw queries on the remote and may show rows your permissions would normally hide.</p>
+        </div>
+        <Switch id="rs-code-reports" checked={allowCodeReports} onCheckedChange={setAllowCodeReports} />
       </div>
       {error && <ErrorBox title="Could not connect the agent">{error}</ErrorBox>}
       <div className="flex items-center gap-3">

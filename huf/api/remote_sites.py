@@ -155,6 +155,7 @@ def bind_agent(
 	tool_mode: str = "read_only",
 	require_write_approval: int | bool = 1,
 	allowed_doctypes: str = "",
+	allow_code_reports: int | bool = 0,
 ) -> dict:
 	"""Bind one credential to an agent (step 5). Read-only and approval on by default; builder keys are refused."""
 	_require_manager()
@@ -189,10 +190,12 @@ def bind_agent(
 			"tool_mode": tool_mode,
 			"require_write_approval": 1 if _truthy(require_write_approval) else 0,
 			"allowed_doctypes": (allowed_doctypes or "").strip(),
+			"allow_code_reports": 1 if _truthy(allow_code_reports) else 0,
 		},
 	)
 	doc.save()
-	return {"agent": agent, "credential": credential, "site": cred.site, "tool_mode": tool_mode}
+	return {"agent": agent, "credential": credential, "site": cred.site, "tool_mode": tool_mode,
+		"allow_code_reports": 1 if _truthy(allow_code_reports) else 0}
 
 
 def _truthy(value):

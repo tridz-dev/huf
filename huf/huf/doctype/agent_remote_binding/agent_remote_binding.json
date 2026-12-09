@@ -10,7 +10,8 @@
   "enabled",
   "tool_mode",
   "require_write_approval",
-  "allowed_doctypes"
+  "allowed_doctypes",
+  "allow_code_reports"
  ],
  "fields": [
   {
@@ -63,6 +64,13 @@
    "fieldtype": "Small Text",
    "label": "Allowed DocTypes",
    "description": "Optional, one per line. Empty means whatever the remote user may access."
+  },
+  {
+   "fieldname": "allow_code_reports",
+   "fieldtype": "Check",
+   "label": "Allow Query And Script Reports",
+   "default": "0",
+   "description": "Reports can run code or raw queries on the remote and may show rows the connected user's permissions would normally hide. Report Builder reports are always allowed."
   }
  ],
  "index_web_pages_for_search": 1,

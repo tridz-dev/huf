@@ -235,7 +235,15 @@ def check_call(agent_doc, server_name, tool_name, read_only_hint=None, approved=
 	if not server_allowed_for_agent(agent_doc, server_name):
 		return "This server is not available to this agent."
 	row = get_binding(agent_doc, server_name)
-	binding = {"tool_mode": row.tool_mode, "require_write_approval": row.require_write_approval} if row else None
+	binding = (
+		{
+			"tool_mode": row.tool_mode,
+			"require_write_approval": row.require_write_approval,
+			"allow_code_reports": getattr(row, "allow_code_reports", 0),
+		}
+		if row
+		else None
+	)
 	refusal = policy.check_managed_call(binding, tool_name, read_only_hint, approved)
 	if refusal or row is None:
 		return refusal
@@ -288,11 +296,33 @@ def get_permission_query_conditions(user=None):
 
 
 def current_binding_fingerprint(agent_doc, server_name):
-	"""``(credential, fingerprint)`` of the agent's enabled binding for a managed server, or ``(None, None)``."""
+	"""``(credential, fingerprint)`` of the agent's enabled binding for a managed server, or ``(None, None)``.
+
+	Covers the credential's remote user, tier, revoked flag and a digest of its key and secret, plus the Remote
+	Site's URL and enabled flag, so rotation or a re-probe to another identity voids a pending approval.
+	"""
 	row = get_binding(agent_doc, server_name)
 	if row is None:
 		return None, None
 	url = frappe.db.get_value("MCP Server", server_name, "server_url")
+	cred = frappe.db.get_value(
+		"Remote Credential", row.credential, ["site", "tier", "remote_user", "revoked"], as_dict=True
+	)
+	if not cred:
+		return None, None
+	site = frappe.db.get_value("Remote Site", cred.site, ["site_url", "enabled"], as_dict=True) or {}
+	cred_doc = frappe.get_doc("Remote Credential", row.credential)
+	digest = policy.secret_digest(cred_doc.get_password("api_key"), cred_doc.get_password("api_secret"))
 	return row.credential, policy.binding_fingerprint(
-		row.credential, url, row.tool_mode, row.require_write_approval, getattr(row, "allowed_doctypes", None)
+		row.credential,
+		f"{url}|{site.get('site_url') or ''}",
+		row.tool_mode,
+		row.require_write_approval,
+		getattr(row, "allowed_doctypes", None),
+		remote_user=cred.remote_user,
+		tier=cred.tier,
+		key_digest=digest,
+		revoked=cred.revoked,
+		site_enabled=site.get("enabled"),
+		allow_code_reports=getattr(row, "allow_code_reports", 0),
 	)

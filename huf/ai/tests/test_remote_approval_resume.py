@@ -221,3 +221,71 @@ def test_assert_decision_allowed_routes_remote_rows_to_remote_recheck():
 	with patch.object(approval, "recheck") as recheck:
 		mcp_capability.assert_decision_allowed(_doc(), "u@example.com", False)
 	recheck.assert_called_once()
+
+
+def _fp(**kw):
+	base = dict(
+		credential="CRED", server_url="https://r.example/api/v2/mcp", tool_mode="read_write",
+		require_write_approval=1, allowed_doctypes="Customer", remote_user="a@x", tier="data",
+		key_digest=policy.secret_digest("k", "s"), revoked=0, site_enabled=1, allow_code_reports=0,
+	)
+	base.update(kw)
+	return policy.binding_fingerprint(**base)
+
+
+@pytest.mark.parametrize(
+	"change",
+	[
+		{"remote_user": "b@x"},
+		{"tier": "read_only"},
+		{"key_digest": policy.secret_digest("k2", "s")},
+		{"revoked": 1},
+		{"site_enabled": 0},
+		{"server_url": "https://moved.example/api/v2/mcp"},
+		{"allow_code_reports": 1},
+	],
+)
+def test_fingerprint_covers_identity_and_site(change):
+	assert _fp() == _fp()
+	assert _fp() != _fp(**change)
+
+
+def test_secret_digest_never_contains_the_secret():
+	assert "hunter2" not in policy.secret_digest("hunter2", "x") and len(policy.secret_digest("a")) == 64
+
+
+def test_fingerprint_recomputed_immediately_before_execution():
+	calls = []
+
+	def fp(agent, server):
+		calls.append(1)
+		return ("CRED", FP if len(calls) < 2 else "rotated")  # changes between first check and run
+
+	mcp = AsyncMock()
+	with patch.object(approval, "_load_agent", return_value=_agent()), patch(
+		"huf.ai.agent.access.check_agent_access", return_value=True
+	), patch.object(binding, "current_binding_fingerprint", side_effect=fp), patch.object(
+		binding, "server_allowed_for_agent", return_value=True
+	), patch("huf.ai.mcp_client.execute_mcp_tool", new=mcp), pytest.raises(tc.RoleDenied):
+		approval.execute(_doc(), _bound())
+	mcp.assert_not_awaited()
+	assert len(calls) >= 2
+
+
+def test_card_shows_full_arguments_and_oversize_is_refused_not_truncated():
+	big = {"doctype": "Note", "name": "N", "data": {"content": "x" * 5000}}
+	card = policy.approval_card(policy.bound_call(SERVER, "update_document", big, "CRED", FP))
+	assert "x" * 5000 in card["sample"]
+	huge = {"doctype": "Note", "data": {"content": "x" * 9000}}
+	with patch.object(binding, "check_call", return_value=None), patch.object(tc, "park") as park:
+		out = json.loads(approval.park_call(_agent(), SERVER, "create_document", huge, {}))
+	assert out["success"] is False and "no approval was requested" in out["error"]
+	park.assert_not_called()
+
+
+def test_check_report_type_policy():
+	assert policy.check_report_type("Report Builder", "Lead", False) is None
+	assert policy.check_report_type("Query Report", "Lead", False)
+	assert policy.check_report_type("Script Report", "Lead", True) is None
+	assert policy.check_report_type(None, "Lead", True)
+	assert policy.check_report_type("Query Report", None, True)

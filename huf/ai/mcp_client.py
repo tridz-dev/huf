@@ -175,9 +175,9 @@ def create_mcp_tools(agent_doc, mcp_server_names: list[str] = None) -> list[Func
                 if tool:
                     tools.append(tool)
 
-            if remote_binding is not None and any(
-                r.tool_name == "call_method" and r.enabled for r in mcp_server.tools
-            ):
+            if remote_binding is not None:
+                # run_report is Huf-managed and independent of the call_method row: Report Builder runs through
+                # list_documents, and code reports are gated at run time by allow_code_reports.
                 report_tool = _create_mcp_function_tool(
                     mcp_server, remote_policy.run_report_tool_def(), seen_tool_names, agent_doc=agent_doc
                 )
@@ -532,6 +532,7 @@ async def _run_managed_report(mcp_server, agent, arguments):
         return {"error": error, "success": False}
     row = remote_binding_mod.get_binding(agent, mcp_server.name)
     allowed = getattr(row, "allowed_doctypes", None) if row else None
+    allow_code = bool(getattr(row, "allow_code_reports", 0)) if row else False
 
     ref_doctype, prepared, report_type = None, False, None
     try:
@@ -548,7 +549,10 @@ async def _run_managed_report(mcp_server, agent, arguments):
             prepared = bool(docs[0].get("prepared_report"))
             report_type = docs[0].get("report_type")
     except Exception:
-        pass
+        ref_doctype, prepared, report_type = None, False, None
+    refusal = policy.check_report_type(report_type, ref_doctype, allow_code)
+    if refusal:
+        return {"error": refusal, "success": False, "error_code": "report_not_allowed"}
     refusal = policy.check_report_scope(ref_doctype, allowed)
     if refusal:
         return {"error": refusal, "success": False}

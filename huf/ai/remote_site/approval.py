@@ -25,6 +25,9 @@ def park_call(agent_doc, server_name, tool_name, arguments, run_ctx, tool_call_i
 	refusal = binding.check_call(agent_doc, server_name, tool_name, approved=True, arguments=arguments)
 	if refusal:
 		return json.dumps({"success": False, "error": refusal})
+	too_big = policy.check_approval_size(arguments)
+	if too_big:
+		return json.dumps({"success": False, "error": too_big})
 	credential, fingerprint = binding.current_binding_fingerprint(agent_doc, server_name)
 	if not fingerprint:
 		return json.dumps({"success": False, "error": "This agent has no valid binding to this remote site."})
@@ -83,11 +86,15 @@ def execute(doc, args):
 	from huf.ai.tools.support.sync import _run_coroutine_sync
 
 	agent_doc, stored = recheck(doc, doc.user, args)
-	result = _run_coroutine_sync(
-		execute_mcp_tool(
+
+	async def _run_rechecked():
+		# Recompute the binding fingerprint immediately before the call (closes the check-to-run gap).
+		recheck(doc, doc.user, args)
+		return await execute_mcp_tool(
 			stored["server"], stored["tool"], stored.get("arguments") or {}, approved=True, agent=agent_doc
 		)
-	)
+
+	result = _run_coroutine_sync(_run_rechecked())
 	text = result.get("error") if isinstance(result, dict) else None
 	if not (isinstance(result, dict) and result.get("error_code")):
 		mapped = policy.map_remote_error(

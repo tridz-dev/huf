@@ -65,7 +65,7 @@ def test_permission_text_is_mapped():
 
 def _call(arguments, binding_row, calls_result, list_result=None, agent="A"):
 	server = SimpleNamespace(name="S1", managed_by_credential="C1")
-	list_result = list_result if list_result is not None else _mcp_result({"documents": [{"ref_doctype": "Sales Invoice", "prepared_report": 0}]})
+	list_result = list_result if list_result is not None else _mcp_result({"documents": [{"ref_doctype": "Sales Invoice", "report_type": "Script Report", "prepared_report": 0}]})
 
 	async def fake_sdk(srv, tool, args, approved=False):
 		fake_sdk.calls.append((tool, args))
@@ -81,7 +81,7 @@ def _call(arguments, binding_row, calls_result, list_result=None, agent="A"):
 
 def test_runs_only_the_report_method_through_call_method():
 	ok = _mcp_result({"result": {"result": [{"x": 1}], "columns": []}})
-	out, calls = _call({"report_name": "Accounts Receivable", "filters": {"company": "C"}}, SimpleNamespace(allowed_doctypes=""), ok)
+	out, calls = _call({"report_name": "Accounts Receivable", "filters": {"company": "C"}}, SimpleNamespace(allowed_doctypes="", allow_code_reports=1), ok)
 	assert out["success"] and out["rows"] == [{"x": 1}] and out["ref_doctype"] == "Sales Invoice"
 	run = [c for c in calls if c[0] == "call_method"]
 	assert run == [("call_method", {"method": policy.REPORT_METHOD, "args": {"report_name": "Accounts Receivable", "filters": {"company": "C"}}})]
@@ -89,23 +89,50 @@ def test_runs_only_the_report_method_through_call_method():
 
 
 def test_allowed_doctypes_blocks_before_running():
-	out, calls = _call({"report_name": "R"}, SimpleNamespace(allowed_doctypes="Customer"), _mcp_result({}))
+	out, calls = _call({"report_name": "R"}, SimpleNamespace(allowed_doctypes="Customer", allow_code_reports=1), _mcp_result({}))
 	assert out["success"] is False and "allowed doctypes" in out["error"]
 	assert all(c[0] != "call_method" for c in calls)
 
 
-def test_unknown_ref_doctype_fails_closed_with_allowlist_only():
+def test_unknown_report_metadata_fails_closed():
 	empty = _mcp_result({"documents": []})
-	blocked, calls = _call({"report_name": "R"}, SimpleNamespace(allowed_doctypes="Customer"), _mcp_result({}), empty)
-	assert blocked["success"] is False and all(c[0] != "call_method" for c in calls)
-	ok = _mcp_result({"result": {"result": [], "columns": []}})
-	allowed, _ = _call({"report_name": "R"}, SimpleNamespace(allowed_doctypes=""), ok, empty)
-	assert allowed["success"]
+	for allowed in ("Customer", ""):
+		out, calls = _call({"report_name": "R"}, SimpleNamespace(allowed_doctypes=allowed, allow_code_reports=1), _mcp_result({}), empty)
+		assert out["success"] is False and "could not be determined" in out["error"]
+		assert all(c[0] != "call_method" for c in calls)
+
+
+def test_metadata_lookup_exception_fails_closed():
+	server = SimpleNamespace(name="S1", managed_by_credential="C1")
+
+	async def boom(srv, tool, args, approved=False):
+		raise RuntimeError("network")
+
+	row = SimpleNamespace(allowed_doctypes="", allow_code_reports=1)
+	with patch.object(binding, "get_binding", return_value=row), patch.object(mcp_client, "_execute_mcp_tool_via_sdk", new=boom):
+		out = asyncio.run(mcp_client._run_managed_report(server, "A", {"report_name": "R"}))
+	assert out["success"] is False and "could not be determined" in out["error"]
+
+
+def test_code_reports_refused_unless_binding_allows():
+	for rtype in ("Query Report", "Script Report"):
+		meta = _mcp_result({"documents": [{"ref_doctype": "Lead", "report_type": rtype, "prepared_report": 0}]})
+		ok = _mcp_result({"result": {"result": [], "columns": []}})
+		out, calls = _call({"report_name": "R"}, SimpleNamespace(allowed_doctypes="", allow_code_reports=0), ok, meta)
+		assert out["success"] is False and out["error_code"] == "report_not_allowed"
+		assert all(c[0] != "call_method" for c in calls)
+		out, calls = _call({"report_name": "R"}, SimpleNamespace(allowed_doctypes="", allow_code_reports=1), ok, meta)
+		assert out["success"] and any(c[0] == "call_method" for c in calls)
+
+
+def test_report_builder_allowed_without_code_report_flag():
+	out, _ = _rb_call(json.dumps({"fields": [["name", "Lead"]]}), rows=[{"name": "L1"}], binding_row=SimpleNamespace(allowed_doctypes="", allow_code_reports=0))
+	assert out["success"]
 
 
 def test_prepared_report_refused_without_running():
-	prepared = _mcp_result({"documents": [{"ref_doctype": "Item", "prepared_report": 1}]})
-	out, calls = _call({"report_name": "R"}, SimpleNamespace(allowed_doctypes=""), _mcp_result({}), prepared)
+	prepared = _mcp_result({"documents": [{"ref_doctype": "Item", "report_type": "Script Report", "prepared_report": 1}]})
+	out, calls = _call({"report_name": "R"}, SimpleNamespace(allowed_doctypes="", allow_code_reports=1), _mcp_result({}), prepared)
 	assert out["error_code"] == "prepared_report_unsupported"
 	assert all(c[0] != "call_method" for c in calls)
 
@@ -196,7 +223,7 @@ def test_report_builder_remote_denial_is_mapped():
 
 def test_query_report_carries_user_permission_warning():
 	q = _mcp_result({"documents": [{"ref_doctype": "Lead", "report_type": "Query Report", "prepared_report": 0}]})
-	out, _ = _call({"report_name": "R"}, SimpleNamespace(allowed_doctypes=""), _mcp_result({"result": {"result": [], "columns": []}}), q)
+	out, _ = _call({"report_name": "R"}, SimpleNamespace(allowed_doctypes="", allow_code_reports=1), _mcp_result({"result": {"result": [], "columns": []}}), q)
 	assert out["report_type"] == "Query Report" and "User Permissions" in out["warning"]
 	script = _mcp_result({"documents": [{"ref_doctype": "Lead", "report_type": "Script Report", "prepared_report": 0}]})
 	out2, _ = _call({"report_name": "R"}, SimpleNamespace(allowed_doctypes=""), _mcp_result({"result": {"result": [], "columns": []}}), script)
@@ -206,7 +233,7 @@ def test_query_report_carries_user_permission_warning():
 def test_remote_denial_is_mapped():
 	denied = _mcp_result("You don't have access to Report: X", error=True)
 	denied["content"][0]["text"] = "You don't have access to Report: X"
-	out, _ = _call({"report_name": "X"}, SimpleNamespace(allowed_doctypes=""), denied)
+	out, _ = _call({"report_name": "X"}, SimpleNamespace(allowed_doctypes="", allow_code_reports=1), denied)
 	assert out["error_code"] == "remote_permission_denied"
 
 

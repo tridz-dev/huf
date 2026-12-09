@@ -60,6 +60,7 @@ export async function bindAgentToCredential(args: {
   toolMode: ToolMode;
   requireWriteApproval: boolean;
   allowedDoctypes?: string;
+  allowCodeReports?: boolean;
 }): Promise<void> {
   await call.post(`${BASE}.bind_agent`, {
     agent: args.agent,
@@ -67,5 +68,6 @@ export async function bindAgentToCredential(args: {
     tool_mode: args.toolMode,
     require_write_approval: args.requireWriteApproval ? 1 : 0,
     allowed_doctypes: args.allowedDoctypes ?? '',
+    allow_code_reports: args.allowCodeReports ? 1 : 0,
   });
 }
