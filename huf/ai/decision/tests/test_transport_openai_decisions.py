@@ -43,7 +43,7 @@ class TestWire(unittest.TestCase):
 
 	def test_status_passthrough(self):
 		for code in (401, 429, 503):
-			self.assertEqual(make(FakeOpener((code, {})))(SYSTEMONE_PAYLOAD), (code, {}))
+			self.assertEqual(make(FakeOpener((code, {})))(SYSTEMONE_PAYLOAD), (code, {"error_summary": f"HTTP {code}"}))
 
 
 class TestWithBackend(unittest.TestCase):

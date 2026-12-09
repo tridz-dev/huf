@@ -83,14 +83,30 @@ class TestPostJson(unittest.TestCase):
 	def test_5xx_exhausted_returns_status(self):
 		opener = FakeOpener((500, {}))
 		status, body = post_json(self.settings(max_retries=1), {}, opener=opener, sleep=lambda s: None)
-		self.assertEqual((status, body), (500, {}))
+		self.assertEqual((status, body), (500, {"error_summary": "HTTP 500"}))
 		self.assertEqual(len(opener.requests), 2)
 
 	def test_4xx_not_retried(self):
 		for code in (400, 401, 429):
 			opener = FakeOpener((code, {}))
-			self.assertEqual(post_json(self.settings(), {}, opener=opener, sleep=lambda s: None), (code, {}))
+			self.assertEqual(
+				post_json(self.settings(), {}, opener=opener, sleep=lambda s: None),
+				(code, {"error_summary": f"HTTP {code}"}),
+			)
 			self.assertEqual(len(opener.requests), 1)
+
+	def test_4xx_body_is_summarised_without_credentials(self):
+		body = {"error": {"message": f"Unknown model jev-9. Authorization: Bearer {SECRET}"}}
+		opener = FakeOpener((400, body))
+		status, result = post_json(self.settings(), {}, opener=opener, sleep=lambda s: None)
+		self.assertEqual(status, 400)
+		self.assertTrue(result["error_summary"].startswith("HTTP 400: Unknown model jev-9."))
+		self.assertNotIn(SECRET, result["error_summary"])
+
+	def test_4xx_summary_is_truncated(self):
+		opener = FakeOpener((422, {"message": "x " * 2000}))
+		_, result = post_json(self.settings(), {}, opener=opener, sleep=lambda s: None)
+		self.assertLessEqual(len(result["error_summary"]), 200)
 
 	def test_no_retry_past_deadline(self):
 		opener = FakeOpener((503, {}))

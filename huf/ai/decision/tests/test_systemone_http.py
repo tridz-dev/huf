@@ -199,7 +199,7 @@ class TestBuildTransportResponses(unittest.TestCase):
 		transport = self._transport(opener)
 		status, body = transport({"model": "x"})
 		self.assertEqual(status, 401)
-		self.assertEqual(body, {})
+		self.assertEqual(body, {"error_summary": "HTTP 401"})
 		self.assertEqual(len(calls), 1)
 
 	def test_429_never_retried(self):
@@ -214,7 +214,7 @@ class TestBuildTransportResponses(unittest.TestCase):
 		transport = self._transport(opener)
 		status, body = transport({"model": "x"})
 		self.assertEqual(status, 429)
-		self.assertEqual(body, {})
+		self.assertEqual(body, {"error_summary": "HTTP 429"})
 		self.assertEqual(len(calls), 1, "429 must never be retried by the transport")
 
 	def test_5xx_retried_with_backoff_then_fails(self):
@@ -230,7 +230,7 @@ class TestBuildTransportResponses(unittest.TestCase):
 			transport = self._transport(opener)
 			status, body = transport({"model": "x"})
 		self.assertEqual(status, 503)
-		self.assertEqual(body, {})
+		self.assertEqual(body, {"error_summary": "HTTP 503"})
 		# Default max_retries=2 => 1 initial attempt + 2 retries = 3 calls.
 		self.assertEqual(len(calls), 3)
 		self.assertEqual(mock_sleep.call_count, 2)

@@ -2,6 +2,15 @@ import type { EvaluateRunResult } from '@/services/consoleApi';
 
 export type PlaygroundMode = 'playground' | 'compare' | 'decision';
 
+const PLAYGROUND_MODES: readonly PlaygroundMode[] = ['playground', 'compare', 'decision'];
+
+/** The tab named by `?mode=` (the "Run in Playground" link uses `decision`); anything else opens the default tab. */
+export function playgroundModeFromSearch(search: URLSearchParams | string): PlaygroundMode {
+  const params = typeof search === 'string' ? new URLSearchParams(search) : search;
+  const requested = params.get('mode');
+  return PLAYGROUND_MODES.find((mode) => mode === requested) ?? 'playground';
+}
+
 /**
  * One bench configuration. Temperature / max tokens are kept as raw input
  * strings ('' = unset) so the numeric fields stay controlled without

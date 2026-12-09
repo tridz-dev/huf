@@ -283,7 +283,7 @@ class TestTransportErrorSemantics(ContractCase):
 			with self.subTest(status=status):
 				self.server.script(Behavior.http_status(status))
 				code, body = self.transport()({"model": "m", "state": "s", "questions": {}})
-				self.assertEqual((code, dict(body)), (status, {}))
+				self.assertEqual((code, dict(body)), (status, {"error_summary": f"HTTP {status}: scripted"}))
 
 	def test_retry_flags(self):
 		self.assertEqual(classify_status(401), ("auth_failed", False))

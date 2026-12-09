@@ -59,6 +59,11 @@ SCHEMAS: dict[str, dict] = {
 					"code": {"type": "string"},
 					"message": {"type": "string"},
 					"request_id": {"type": ["string", "null"]},
+					"details": {
+						"type": "object",
+						"description": "Optional context, e.g. decision_call and a sanitised provider_error for a failed run.",
+						"additionalProperties": True,
+					},
 				},
 			}
 		},
@@ -393,7 +398,7 @@ _DECISION_ERROR_RESPONSES = {
 	"413": "payload_too_large: the body is over 1 MiB.",
 	"415": "unsupported_media_type: the body must be sent as application/json.",
 	"422": "invalid_request: the body failed validation; decision_failed: the decision ran but could not be completed.",
-	"502": "deployment_unavailable: the decision deployment failed.",
+	"502": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error.",
 	"503": "decision_runtime_disabled: the kill switch is off.",
 }
 
@@ -480,7 +485,7 @@ def get_openapi_spec() -> dict:
 			"title": "Huf Developer API",
 			"version": "v1",
 			"description": "Public developer API for Huf. Responses use a `{data, request_id, meta}` "
-			"envelope; errors use `{error: {code, message, request_id}}`.",
+			"envelope; errors use `{error: {code, message, request_id, details?}}`.",
 		},
 		"servers": [{"url": "/"}],
 		"paths": paths,

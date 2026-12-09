@@ -34,6 +34,8 @@ def seed_demo_policy() -> str | None:
 	if frappe.db.exists("Decision Policy", {"policy_name": name}):
 		return name
 	validate_policy_data(fixture["definition"])
+	from huf.ai.decision.seeds.default_model import seeded_default_model
+
 	doc = frappe.new_doc("Decision Policy")
 	doc.update({
 		"policy_name": name,
@@ -42,6 +44,7 @@ def seed_demo_policy() -> str | None:
 		"definition_json": json.dumps(fixture["definition"], sort_keys=True),
 		"schema_version": "1.0",
 		"enabled": 0,
+		"default_model": seeded_default_model(),
 	})
 	doc.insert(ignore_permissions=True)
 	return name
