@@ -69,6 +69,7 @@ READ_ONLY_TOOLS = (
 	"list_documents",
 	"get_document",
 	"search_documents",
+	"run_report",  # Huf-side managed tool, see run_report_tool_def
 )
 CALL_METHOD_TOOLS = ("call_method", "call_document_method")
 
@@ -221,6 +222,13 @@ def map_remote_error(text):
 			"error": f"The remote site denied this action for the connected user. Remote said: {text}",
 			"hint": "Ask the site owner to grant the role this credential needs; do not retry.",
 		}
+	if "you don't have access to" in lowered or "you don't have permission to get a report" in lowered:
+		return {
+			"success": False,
+			"error_code": "remote_permission_denied",
+			"error": f"The remote site denied this action for the connected user. Remote said: {text}",
+			"hint": "Ask the site owner to grant the role this credential needs; do not retry.",
+		}
 	if "do not allow mcp access" in lowered:
 		return {
 			"success": False,
@@ -233,6 +241,125 @@ def map_remote_error(text):
 def detect_silent_noop(requested, readback):
 	"""Fields a write claimed to set that the remote did not change (permlevel no-op, RFS-053)."""
 	return sorted(k for k, v in (requested or {}).items() if k in (readback or {}) and readback[k] != v)
+
+
+# -- run_report: the one Huf-managed way to run a remote report (call_method itself stays refused) ----------
+
+REPORT_TOOL = "run_report"
+REPORT_METHOD = "frappe.desk.query_report.run"
+REPORT_ROW_DEFAULT = 100
+REPORT_ROW_MAX = 500
+
+
+def run_report_tool_def():
+	"""Tool definition (name, description, JSON schema) of the managed run_report tool."""
+	return {
+		"name": REPORT_TOOL,
+		"description": (
+			"Run a report on the remote site as the connected user (Script and Query reports) "
+			f"and return its columns and rows, capped at {REPORT_ROW_DEFAULT} rows by default. Read only. "
+			"Report Builder and Prepared Reports are not supported. Pass the report's filters, for example company and dates."
+		),
+		"parameters": {
+			"type": "object",
+			"properties": {
+				"report_name": {"type": "string", "description": "Exact report name, for example Accounts Receivable."},
+				"filters": {"type": "object", "description": "Report filters as an object (optional)."},
+				"row_limit": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": REPORT_ROW_MAX,
+					"default": REPORT_ROW_DEFAULT,
+					"description": "Maximum rows to return.",
+				},
+			},
+			"required": ["report_name"],
+		},
+	}
+
+
+def parse_report_arguments(arguments):
+	"""Return ``(report_name, filters, row_limit, error)`` from the model's arguments."""
+	import json
+
+	args = arguments if isinstance(arguments, dict) else {}
+	name = str(args.get("report_name") or "").strip()
+	if not name:
+		return None, None, None, "report_name is required."
+	filters = args.get("filters")
+	if isinstance(filters, str):
+		try:
+			filters = json.loads(filters) if filters.strip() else {}
+		except ValueError:
+			return None, None, None, "filters must be an object."
+	if filters is None:
+		filters = {}
+	if not isinstance(filters, dict):
+		return None, None, None, "filters must be an object."
+	try:
+		limit = int(args.get("row_limit") or REPORT_ROW_DEFAULT)
+	except (TypeError, ValueError):
+		return None, None, None, "row_limit must be a number."
+	return name, filters, max(1, min(limit, REPORT_ROW_MAX)), None
+
+
+def check_report_scope(ref_doctype, allowed_doctypes):
+	"""Refuse a report whose ref_doctype is outside a non-empty allowlist; fail closed when it is unknown."""
+	if not (allowed_doctypes or "").strip():
+		return None
+	if not ref_doctype:
+		return "This report's doctype could not be determined, so it cannot be checked against this binding's allowed doctypes."
+	if not doctype_allowed(ref_doctype, allowed_doctypes):
+		return f"Report on {ref_doctype} is outside this binding's allowed doctypes."
+	return None
+
+
+def shape_report_result(report_name, ref_doctype, payload, row_limit, report_type=None):
+	"""Compact a frappe.desk.query_report.run payload: columns, capped rows and an explicit truncation note."""
+	payload = payload if isinstance(payload, dict) else {}
+	if isinstance(payload.get("result"), dict):
+		payload = payload["result"]
+	rows = payload.get("result")
+	if not isinstance(rows, list):
+		rows = []
+	if payload.get("prepared_report") or payload.get("status") in ("Queued", "Started"):
+		return {
+			"success": False,
+			"error_code": "prepared_report_unsupported",
+			"error": "This is a Prepared Report (generated in the background on the remote site). run_report does not support it.",
+		}
+	columns = []
+	for col in payload.get("columns") or []:
+		if isinstance(col, dict):
+			columns.append({k: col.get(k) for k in ("label", "fieldname", "fieldtype") if col.get(k) is not None})
+		else:
+			columns.append(str(col))
+	total = len(rows)
+	out = {
+		"success": True,
+		"report": report_name,
+		"ref_doctype": ref_doctype,
+		"columns": columns,
+		"rows": rows[:row_limit],
+		"total_rows": total,
+		"returned_rows": min(total, row_limit),
+		"truncated": total > row_limit,
+	}
+	if total > row_limit:
+		out["truncation_note"] = (
+			f"Showing {row_limit} of {total} rows. Narrow the filters to see the rest; the last row may be a total row that was cut."
+		)
+	if report_type:
+		out["report_type"] = report_type
+	if report_type == "Query Report":
+		out["warning"] = (
+			"Query Reports run raw SQL on the remote site: rows outside the connected user's User Permissions "
+			"may be included."
+		)
+	for key in ("message", "report_summary"):
+		if payload.get(key):
+			out[key] = payload[key]
+	return out
 
 
 MCP_PATH = "/api/v2/mcp"

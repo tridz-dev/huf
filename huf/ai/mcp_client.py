@@ -128,6 +128,7 @@ def create_mcp_tools(agent_doc, mcp_server_names: list[str] = None) -> list[Func
             remote_binding = None
             if getattr(mcp_server, "managed_by_credential", None):
                 from huf.ai.remote_site import binding as remote_binding_mod
+                from huf.ai.remote_site import policy as remote_policy
 
                 if not remote_binding_mod.server_allowed_for_agent(agent_doc, mcp_server.name):
                     continue
@@ -170,7 +171,16 @@ def create_mcp_tools(agent_doc, mcp_server_names: list[str] = None) -> list[Func
                 )
                 if tool:
                     tools.append(tool)
-                    
+
+            if remote_binding is not None and any(
+                r.tool_name == "call_method" and r.enabled for r in mcp_server.tools
+            ):
+                report_tool = _create_mcp_function_tool(
+                    mcp_server, remote_policy.run_report_tool_def(), seen_tool_names, agent_doc=agent_doc
+                )
+                if report_tool:
+                    tools.append(report_tool)
+
         except Exception as e:
             frappe.log_error(
                 message=f"Error loading MCP tools from {mcp_link.mcp_server}: {str(e)}\n\n{frappe.get_traceback()}",
@@ -380,7 +390,11 @@ def _create_mcp_function_tool(
                     from huf.ai.remote_site.policy import map_remote_error
 
                     text = result.get("error") if isinstance(result, dict) else None
-                    mapped = map_remote_error(text or (str(result) if isinstance(result, dict) and result.get("isError") else None))
+                    mapped = None
+                    if not (isinstance(result, dict) and result.get("error_code")):
+                        mapped = map_remote_error(
+                            text or (str(result) if isinstance(result, dict) and result.get("isError") else None)
+                        )
                     if mapped:
                         result = mapped
 
@@ -466,6 +480,11 @@ async def execute_mcp_tool(
         attrs = {"server": server_name, "tool": tool_name, "approved": bool(approved),
                  "args_len": len(str(arguments or "")), "args_hash": content_hash(arguments or "")}
         with recorded_span("mcp_call", f"mcp.{tool_name}", attrs) as span:
+            if getattr(mcp_server, "managed_by_credential", None) and tool_name == "run_report":
+                result = await _run_managed_report(mcp_server, agent, arguments)
+                if isinstance(result, dict) and result.get("success") is False:
+                    span.set_status("error")
+                return result
             result = await _execute_mcp_tool_via_sdk(
                 mcp_server, tool_name, arguments, approved=approved
             )
@@ -486,6 +505,72 @@ async def execute_mcp_tool(
 
 
 from typing import Callable, Any
+
+
+async def _run_managed_report(mcp_server, agent, arguments):
+    """Huf-managed run_report: runs ONLY frappe.desk.query_report.run through the bound credential's pinned
+    client (call_method itself stays refused), after checking the report's ref_doctype against the binding's
+    allowed_doctypes. Prepared Reports are refused up front (running one would queue a remote background job).
+    """
+    from huf.ai.remote_site import binding as remote_binding_mod
+    from huf.ai.remote_site import policy
+
+    name, filters, row_limit, error = policy.parse_report_arguments(arguments)
+    if error:
+        return {"error": error, "success": False}
+    row = remote_binding_mod.get_binding(agent, mcp_server.name)
+    allowed = getattr(row, "allowed_doctypes", None) if row else None
+
+    ref_doctype, prepared, report_type = None, False, None
+    try:
+        meta = await _execute_mcp_tool_via_sdk(
+            mcp_server,
+            "list_documents",
+            {"doctype": "Report", "filters": {"name": name}, "fields": ["ref_doctype", "report_type", "prepared_report"], "limit": 1},
+            approved=True,
+        )
+        payload = _readback_document(meta) or {}
+        docs = payload.get("documents") if isinstance(payload.get("documents"), list) else []
+        if docs and isinstance(docs[0], dict):
+            ref_doctype = docs[0].get("ref_doctype")
+            prepared = bool(docs[0].get("prepared_report"))
+            report_type = docs[0].get("report_type")
+    except Exception:
+        pass
+    refusal = policy.check_report_scope(ref_doctype, allowed)
+    if refusal:
+        return {"error": refusal, "success": False}
+    if prepared:
+        return {
+            "error": "This is a Prepared Report (generated in the background on the remote site). run_report does not support it.",
+            "success": False,
+            "error_code": "prepared_report_unsupported",
+        }
+
+    if report_type == "Report Builder":
+        return {
+            "error": (
+                "Report Builder reports are not run by frappe.desk.query_report.run (the remote returns no rows), "
+                f"so run_report does not support them. Use list_documents on {ref_doctype or 'the report doctype'} instead."
+            ),
+            "success": False,
+            "error_code": "report_builder_unsupported",
+        }
+
+    raw = await _execute_mcp_tool_via_sdk(
+        mcp_server,
+        "call_method",
+        {"method": policy.REPORT_METHOD, "args": {"report_name": name, "filters": filters}},
+        approved=True,
+    )
+    if isinstance(raw, dict) and (raw.get("error") or raw.get("success") is False):
+        return raw
+    if isinstance(raw, dict) and raw.get("isError"):
+        text = " ".join(
+            p.get("text", "") for p in raw.get("content") or [] if isinstance(p, dict) and p.get("type") == "text"
+        )
+        return policy.map_remote_error(text) or {"error": text or "The report failed.", "success": False}
+    return policy.shape_report_result(name, ref_doctype, _readback_document(raw), row_limit, report_type)
 
 
 def _readback_document(result) -> dict | None:
