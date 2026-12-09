@@ -25,11 +25,12 @@ def draft_agent_context(agent_doc):
 		_DRAFT_AGENT.reset(token)
 
 
-def current_draft_agent(agent_name: str | None = None):
+def current_draft_agent(agent_name: str):
+	"""The active draft for ``agent_name``; None for any other agent (and for a missing name)."""
 	doc = _DRAFT_AGENT.get()
-	if doc is None:
+	if doc is None or not agent_name:
 		return None
-	if agent_name and agent_name not in (doc.name, doc.get("agent_name")):
+	if agent_name not in (doc.name, doc.get("agent_name")):
 		return None
 	return doc
 

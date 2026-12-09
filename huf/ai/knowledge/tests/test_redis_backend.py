@@ -441,10 +441,6 @@ class TestRedisBackendRegistry(unittest.TestCase):
 		self.assertNotIn("redis", _BUILTIN_BACKENDS)
 
 
-if __name__ == "__main__":
-	unittest.main()
-
-
 class TestRedisDimensionAndDrops(TestRedisBackend):
 	"""C6: dimension change recreates the index; dropped chunks raise."""
 
@@ -461,15 +457,11 @@ class TestRedisDimensionAndDrops(TestRedisBackend):
 	def test_add_chunks_ignores_concurrent_loads(self):
 		"""Other inputs changing the index size must not look like dropped chunks."""
 		self._initialize()
-		self._search_total(2)
+		self._search_total(2)  # exactly len(chunks)
 		chunks = [
 			{"text": "a", "input_id": "i", "input_type": "Text", "chunk_index": 0},
 			{"text": "b", "input_id": "i", "input_type": "Text", "chunk_index": 1},
 		]
-		self.backend.redis_client.ft.return_value.info.return_value = {
-			"hash_indexing_failures": 0,
-			"num_docs": 1,
-		}
 		self.assertEqual(self.backend.add_chunks(chunks), 2)
 
 	def test_check_indexed_queries_by_chunk_id(self):
@@ -482,7 +474,8 @@ class TestRedisDimensionAndDrops(TestRedisBackend):
 	def test_clear_recreates_index_when_dimension_changed(self):
 		self._initialize({"vector_dimension": 3072})
 		self.backend.redis_client.ft.return_value.info.return_value = {
-			"attributes": [["identifier", "vector", "type", "VECTOR", "dim", 768]]
+			"num_docs": 0,
+			"attributes": [["identifier", "vector", "type", "VECTOR", "dim", 768]],
 		}
 		with patch.object(rb, "redis_delete_scoped"), patch.object(
 			self.backend, "_create_index", return_value="new"
@@ -490,3 +483,63 @@ class TestRedisDimensionAndDrops(TestRedisBackend):
 			self.backend.clear()
 		create.assert_called_once()
 		self.assertEqual(self.backend.index, "new")
+
+	def test_clear_never_drops_other_sites_documents(self):
+		"""drop=True would delete every hash under the shared prefix, including other sites'."""
+		self._initialize({"vector_dimension": 3072})
+		old_index = self.backend.index
+		self.backend.redis_client.ft.return_value.info.return_value = {
+			"num_docs": 7,
+			"attributes": [["identifier", "vector", "type", "VECTOR", "dim", 768]],
+		}
+		with patch.object(rb, "redis_delete_scoped"), patch.object(self.backend, "_create_index") as create:
+			with self.assertRaises(frappe.ValidationError):
+				self.backend.clear()
+		old_index.delete.assert_not_called()
+		create.assert_not_called()
+
+	def test_clear_drops_only_the_index_when_empty(self):
+		self._initialize({"vector_dimension": 3072})
+		old_index = self.backend.index
+		self.backend.redis_client.ft.return_value.info.return_value = {
+			"num_docs": 0,
+			"attributes": [["identifier", "vector", "type", "VECTOR", "dim", 768]],
+		}
+		with patch.object(rb, "redis_delete_scoped"), patch.object(self.backend, "_create_index", return_value="n"):
+			self.backend.clear()
+		old_index.delete.assert_called_once_with(drop=False)
+
+	def _shared_index(self, total, own):
+		self._initialize({"vector_dimension": 3072})
+		client = self.backend.redis_client
+		client.ft.return_value.info.return_value = {
+			"num_docs": total,
+			"attributes": [["identifier", "vector", "type", "VECTOR", "dim", 768]],
+		}
+		client.ft.return_value.search.return_value = MagicMock(total=own)
+
+	def test_clear_refuses_dimension_change_before_deleting_anything(self):
+		"""Own documents (3 of 10) must survive a refused shared-index dimension change."""
+		self._shared_index(total=10, own=3)
+		with patch.object(rb, "redis_delete_scoped") as delete, patch.object(
+			self.backend, "_create_index"
+		) as create:
+			with self.assertRaises(frappe.ValidationError):
+				self.backend.clear()
+		delete.assert_not_called()
+		create.assert_not_called()
+
+	def test_clear_dimension_change_with_only_own_documents_deletes_then_recreates(self):
+		self._shared_index(total=3, own=3)
+		order = []
+		old_index = self.backend.index
+		old_index.delete.side_effect = lambda **kw: order.append("drop")
+		with patch.object(rb, "redis_delete_scoped", side_effect=lambda *a, **k: order.append("delete")), \
+			patch.object(self.backend, "_create_index", return_value="new"):
+			self.backend.clear()
+		self.assertEqual(order, ["delete", "drop"])
+		self.assertEqual(self.backend.index, "new")
+
+
+if __name__ == "__main__":
+	unittest.main()

@@ -7,10 +7,13 @@ numeric strings ("7", "1,200.5") to real numbers.
 """
 
 import math
+import re
 
 import frappe
 
 NUMERIC_FIELDTYPES = frozenset({"Int", "Float", "Currency", "Percent"})
+# A comma is only accepted as thousands grouping ("1,200.5"); "1,5" or "1,2,3" are ambiguous and rejected.
+_GROUPED_NUMBER = re.compile(r"^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$")
 
 
 def _coerce(field: str, fieldtype: str, value):
@@ -18,8 +21,16 @@ def _coerce(field: str, fieldtype: str, value):
 	if isinstance(value, bool) or not isinstance(value, (int, float, str)):
 		return None, err
 	try:
-		num = float(value.strip().replace(",", "")) if isinstance(value, str) else float(value)
-	except ValueError:
+		if isinstance(value, str):
+			text = value.strip()
+			if "," in text:
+				if not _GROUPED_NUMBER.match(text):
+					return None, err
+				text = text.replace(",", "")
+			num = float(text)
+		else:
+			num = float(value)
+	except (ValueError, OverflowError):
 		return None, err
 	if not math.isfinite(num):
 		return None, err
@@ -40,7 +51,10 @@ def coerce_numeric_values(doctype: str, values: dict) -> str | None:
 		return None
 	try:
 		meta = frappe.get_meta(doctype)
+	except frappe.DoesNotExistError:
+		return None
 	except Exception:
+		frappe.log_error(title="numeric_fields: get_meta failed", message=frappe.get_traceback())
 		return None
 	for field, value in list(values.items()):
 		df = meta.get_field(field)

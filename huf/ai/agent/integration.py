@@ -150,7 +150,13 @@ class AgentManager:
     desktop_ctx = None
 
     def __init__(self, agent_name, file_handler=None, provider_override=None, model_override=None, conversation_id=None, desktop_ctx=None, draft_overrides=None):
-        self.agent_doc = apply_draft_overrides(frappe.get_doc("Agent", agent_name), draft_overrides) if draft_overrides else frappe.get_cached_doc("Agent", agent_name)
+        if draft_overrides:
+            # Reuse the doc the run already built so loaders and the runner see the same rows.
+            from huf.ai.agent.draft_context import current_draft_agent
+
+            self.agent_doc = current_draft_agent(agent_name) or apply_draft_overrides(frappe.get_doc("Agent", agent_name), draft_overrides)
+        else:
+            self.agent_doc = frappe.get_cached_doc("Agent", agent_name)
         self.conversation_id = conversation_id
         # Pinned Huf Desktop executor context (None for every non-desktop run).
         self.desktop_ctx = desktop_ctx
@@ -1095,6 +1101,7 @@ def _run_async_safely(coro):
     """
     import asyncio
     import concurrent.futures
+    import contextvars
 
     import frappe
 
@@ -1106,8 +1113,13 @@ def _run_async_safely(coro):
     if current_loop and current_loop.is_running():
         site = frappe.local.site
         user = getattr(frappe.session, "user", None)
+        from huf.ai.agent.draft_context import _DRAFT_AGENT
+
+        draft = _DRAFT_AGENT.get()
 
         def _thread_worker():
+            # A fresh thread has its own frappe.local; only the draft value crosses over.
+            _DRAFT_AGENT.set(draft)
             frappe.init(site)
             frappe.connect()
             if user:
@@ -2000,7 +2012,11 @@ def _execute_agent_run_impl(
     holding the conversation lock. This function never creates another run
     or user message.
     """
-    agent_doc = apply_draft_overrides(frappe.get_doc("Agent", agent_name), draft_overrides)
+    from huf.ai.agent.draft_context import current_draft_agent
+
+    agent_doc = (current_draft_agent(agent_name) if draft_overrides else None) or apply_draft_overrides(
+        frappe.get_doc("Agent", agent_name), draft_overrides
+    )
     resolved_provider, resolved_model, resolved_model_name = _resolve_effective_model(
         agent_doc,
         model=model,

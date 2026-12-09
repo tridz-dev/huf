@@ -40,18 +40,40 @@ class TestPgvectorRebuild(unittest.TestCase):
 
 	def test_drops_and_recreates_when_dimension_differs_and_table_empty(self):
 		b, conn = self._backend(live=768, remaining=0)
-		b._rebuild_table_if_dimension_changed()
+		self.assertTrue(b._dimension_rebuild_needed())
+		b._rebuild_table()
 		sql = [str(c.args[0]) for c in conn.execute.call_args_list]
+		self.assertTrue(any("LOCK TABLE" in s for s in sql))
 		self.assertTrue(any("DROP TABLE" in s for s in sql))
 		self.assertEqual(b.vector_store, "new")
 
 	def test_same_dimension_keeps_table(self):
 		b, conn = self._backend(live=3072, remaining=0)
-		b._rebuild_table_if_dimension_changed()
+		self.assertFalse(b._dimension_rebuild_needed())
 		conn.execute.assert_not_called()
 
-	def test_shared_table_is_not_dropped(self):
+	def test_shared_table_is_refused(self):
 		b, conn = self._backend(live=768, remaining=5)
 		with self.assertRaises(frappe.ValidationError):
-			b._rebuild_table_if_dimension_changed()
+			b._dimension_rebuild_needed()
 		self.assertFalse(any("DROP" in str(c.args[0]) for c in conn.execute.call_args_list))
+
+	def test_clear_refuses_a_shared_table_before_deleting_this_sources_rows(self):
+		b, _conn = self._backend(live=768, remaining=5)
+		b.vector_store = MagicMock()
+		with self.assertRaises(frappe.ValidationError):
+			b.clear()
+		b.vector_store.delete_nodes.assert_not_called()
+
+	def test_table_name_is_lowercased_like_llama_index(self):
+		b, _conn = self._backend(live=None, remaining=0)
+		b.table_name = "MixedCase"
+		self.assertEqual(b._get_sql_table_name(), "data_mixedcase")
+
+	def test_engines_are_disposed(self):
+		b, _conn = self._backend(live=768, remaining=0)
+		b._dimension_rebuild_needed()
+		b._rebuild_table()
+		from huf.ai.knowledge.backends import pgvector_backend as pb
+
+		self.assertGreaterEqual(pb.create_engine.return_value.dispose.call_count, 2)

@@ -117,6 +117,96 @@ class TestDraftOverridesK3(IntegrationTestCase):
 			integration._execute_agent_run(agent_name=self.agent.name, run_id="x", conversation_id="y")
 			self.assertIsNone(seen["doc"])
 
+	def test_unnamed_lookup_never_returns_the_draft(self):
+		_, doc = self._draft({"agent_knowledge": []})
+		with draft_agent_context(doc):
+			self.assertIsNone(current_draft_agent(None))
+			self.assertIsNone(current_draft_agent(""))
+
+	def test_draft_survives_the_sync_to_async_thread_bridge(self):
+		"""_run_async_safely hops to a worker thread when a loop is running; the draft must follow."""
+		import asyncio
+
+		_, doc = self._draft({"agent_knowledge": [{"knowledge_source": self.ks.name, "mode": "Optional"}]})
+		name = self.agent.name
+		seen = {}
+
+		async def inner():
+			seen["sources"] = _get_allowed_knowledge_sources(name)
+			seen["draft"] = current_draft_agent(name)
+			return "ok"
+
+		async def outer():
+			# a loop is running here, so the bridge takes the thread path
+			return integration._run_async_safely(inner())
+
+		with patch("frappe.init"), patch("frappe.connect"), patch("frappe.destroy"), patch("frappe.set_user"), \
+			draft_agent_context(doc):
+			self.assertEqual(asyncio.run(outer()), "ok")
+		self.assertIs(seen["draft"], doc)
+
+	def test_thread_bridge_never_shares_the_parents_frappe_local(self):
+		"""The worker must not run in a copy of the parent's context: its session stays its own."""
+		import asyncio
+
+		_, doc = self._draft({"agent_knowledge": []})
+		parent_user = frappe.session.user
+		seen = {}
+
+		def fake_set_user(user):
+			frappe.local.session = frappe._dict(user="worker-" + str(user))
+			seen["worker_user"] = frappe.local.session.user
+
+		async def inner():
+			return "ok"
+
+		async def outer():
+			return integration._run_async_safely(inner())
+
+		with patch("frappe.init"), patch("frappe.connect"), patch("frappe.destroy"), \
+			patch("frappe.set_user", fake_set_user), draft_agent_context(doc):
+			self.assertEqual(asyncio.run(outer()), "ok")
+		self.assertTrue(seen["worker_user"].startswith("worker-"))
+		self.assertEqual(frappe.session.user, parent_user)
+
+	def test_run_resolves_draft_sources_and_mcp_end_to_end(self):
+		"""Only the model call is faked: what the run's loaders resolve must be the draft's rows."""
+		saved = frappe.get_doc("Agent", self.agent.name)
+		saved.append("agent_knowledge", {"knowledge_source": self.ks.name, "mode": "Optional"})
+		saved.save(ignore_permissions=True)
+		cleaned, _ = self._draft({
+			"agent_knowledge": [],
+			"agent_mcp_server": [{"mcp_server": self.mcp.name}],
+			"agent_skill": [{"skill": self.skill.name, "mode": "Mandatory"}],
+		})
+		seen = {}
+
+		def fake_impl(*a, **kw):
+			import asyncio
+
+			async def inner():
+				return (
+					_get_allowed_knowledge_sources(self.agent.name),
+					get_agent_skill_mcp_servers(self.agent.name),
+					[r.mcp_server for r in agent_rows(self.agent.name, "agent_mcp_server")],
+				)
+
+			async def outer():
+				return integration._run_async_safely(inner())
+
+			seen["resolved"] = asyncio.run(outer())
+			return {}
+
+		with patch("frappe.init"), patch("frappe.connect"), patch("frappe.destroy"), patch("frappe.set_user"), \
+			patch.object(integration, "_execute_agent_run_impl", fake_impl):
+			integration._execute_agent_run(
+				agent_name=self.agent.name, run_id="x", conversation_id="y", draft_overrides=cleaned
+			)
+		sources, skill_mcp, rows = seen["resolved"]
+		self.assertEqual(sources, [])  # the draft removed the saved source; it must not be searchable
+		self.assertEqual(skill_mcp, [self.mcp.name])
+		self.assertEqual(rows, [self.mcp.name])
+
 	def test_validation(self):
 		bad = [
 			{"agent_knowledge": "nope"},
