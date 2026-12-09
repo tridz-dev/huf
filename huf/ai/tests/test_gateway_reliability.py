@@ -419,6 +419,54 @@ class TestModule(SupportCase):
 		gateway_service._send_pairing_code(gw, "PAIR-ABC", "777")
 		assert built == [gw] and sent[0][0] == "777" and "`PAIR-ABC`" in sent[0][1]
 
+	def test_telegram_welcome_keeps_thread_only_for_a_real_topic(self):
+		monkeypatch = self.monkeypatch
+		if gateway_service is None:
+			self.skipTest("gateway_service not importable in stub env")
+		replies = []
+		adapter = SimpleNamespace(send_reply=lambda r: replies.append(r))
+		monkeypatch.setattr(gateway_webhook, "get_gateway_adapter", lambda g, *a, **k: adapter)
+		monkeypatch.setattr(
+			gateway_service.frappe, "get_doc", lambda *a, **k: SimpleNamespace(integration_settings="IS-1", provider="Telegram")
+		)
+		entry = SimpleNamespace(gateway="G1", external_id="777", provider="Telegram")
+		topic = {"message": {"message_thread_id": 9, "is_topic_message": True, "chat": {"type": "supergroup"}}}
+		reply_chain = {"message": {"message_thread_id": 9, "chat": {"type": "supergroup"}}}
+		for payload, expected in ((topic, "9"), (reply_chain, None)):
+			replies.clear()
+			monkeypatch.setattr(
+				gateway_service.frappe, "get_all",
+				lambda *a, payload=payload, **k: [SimpleNamespace(conversation_id="-100", thread_id="271", raw_payload=payload)],
+			)
+			gateway_service._send_welcome(entry)
+			assert replies[0].thread_id == expected, replies[0]
+			assert replies[0].reply_to_provider_message_id is None
+
+	def test_telegram_pairing_code_with_markdown_chars_is_bare_and_sender_errors_are_swallowed(self):
+		monkeypatch = self.monkeypatch
+		if gateway_service is None:
+			self.skipTest("gateway_service not importable in stub env")
+		sent = []
+
+		class BoomSender:
+			def send_text(self, chat_id, text, **kw):
+				sent.append(text)
+				raise RuntimeError("can't parse entities")
+
+		import types
+
+		name = "huf.ai.gateway_adapters.telegram_pipeline"
+		pipeline = types.ModuleType(name)
+		pipeline.build_sender = lambda adapter, gateway=None: BoomSender()
+		previous = sys.modules.get(name)
+		sys.modules[name] = pipeline
+		self.addCleanup(lambda: sys.modules.pop(name, None) if previous is None else sys.modules.__setitem__(name, previous))
+		monkeypatch.setattr(gateway_webhook, "_adapter_class_for_provider", lambda p: (lambda creds: SimpleNamespace(client=object())))
+		monkeypatch.setattr(gateway_service.frappe, "get_doc", lambda *a, **k: SimpleNamespace(credentials=[]))
+		gw = SimpleNamespace(provider="Telegram", integration_settings="IS-1", pairing_ttl_minutes=60)
+		gateway_service._send_pairing_code(gw, "PA_IR*[1]", "777")  # must not raise
+		assert "`PA" not in sent[0] and "PA_IR*[1]" in sent[0]
+
 	def test_failure_notice_never_raises_on_cache_error(self):
 		monkeypatch = self.monkeypatch
 		env = self.use(_fx_env)
