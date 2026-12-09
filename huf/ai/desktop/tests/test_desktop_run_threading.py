@@ -180,6 +180,8 @@ class TestAgentManagerPassesCtx(unittest.TestCase):
 		mgr.effective_model = "m"
 		mgr.conversation_id = "C"
 		mgr.desktop_ctx = CTX
+		mgr.agent_run_id = None
+		mgr.request_text = None
 		mgr.tool_setup_warnings = []
 		with patch("huf.ai.sdk_tools.create_agent_tools", return_value=[]) as cat, \
 				patch("huf.ai.mcp_client.create_mcp_tools", return_value=[]):
