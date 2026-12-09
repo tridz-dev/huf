@@ -910,7 +910,12 @@ def _tool_result_failed(result_content):
 
     Covers the desktop executor's ``{"ok": False, "error": {code, message}}`` shape, a bare
     ``{"error": ...}`` dict and the "Error executing tool" string the loop synthesises.
+    A call parked for a human decision is pending, never failed.
     """
+    from huf.ai.run_budget import tool_result_pending_approval
+
+    if tool_result_pending_approval(result_content):
+        return False
     if isinstance(result_content, str):
         text = result_content.lstrip()
         if text.startswith("{"):
@@ -961,6 +966,10 @@ def _publish_stream_tool_outcome(context, tool_call, tool_name, result_content, 
     """
     published = False
     failed = _tool_result_failed(result_content)
+    from huf.ai.run_budget import tool_result_pending_approval
+
+    parked = not failed and tool_result_pending_approval(result_content)
+    final_status = "Failed" if failed else "Awaiting Approval" if parked else "Completed"
     tool_result_for_socket = (
         result_content
         if isinstance(result_content, (dict, list))
@@ -976,8 +985,8 @@ def _publish_stream_tool_outcome(context, tool_call, tool_name, result_content, 
             "tool_call_id": tool_call["id"],
             "call_id": tool_call["id"],
             "tool_name": tool_name,
-            "tool_status": "Failed" if failed else "Completed",
-            "status": "Failed" if failed else "Completed",
+            "tool_status": final_status,
+            "status": final_status,
             "error": _tool_result_error_text(result_content) if failed else None,
             "tool_result": None if failed else tool_result_for_socket,
             "result": json.dumps(tool_result_for_socket) if isinstance(tool_result_for_socket, (dict, list)) else str(result_content)[:1000],

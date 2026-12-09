@@ -108,6 +108,23 @@ describe('upsertAgentRunStatusFromSocket', () => {
 });
 
 describe('upsertToolUpdateFromSocket', () => {
+  it('shows an Awaiting Approval tool as pending, never failed with an error', () => {
+    for (const type of ['tool_call_completed', 'tool_call_failed'] as const) {
+      const next = upsertToolUpdateFromSocket([pendingRun('AR-1')], {
+        type,
+        conversation_id: 'CONV-1',
+        agent_run_id: 'AR-1',
+        tool_call_id: 'call-ap',
+        tool_name: 'create_todo',
+        tool_status: 'Awaiting Approval',
+        tool_result: { requires_confirmation: true, state: 'pending' },
+      });
+      const tool = (next[0].tools ?? [])[0];
+      expect(tool.status).toBe('input-available');
+      expect(tool.error).toBeUndefined();
+    }
+  });
+
   it('keeps two calls to the same tool within one run as separate tool cards', () => {
     const prev: MessageType[] = [pendingRun('AR-1')];
 

@@ -2501,7 +2501,8 @@ def _execute_agent_run_impl(
                         if image_message:
                             message_name = image_message
 
-                    event_type = "tool_call_completed" if event_status == "Completed" else "tool_call_failed"
+                    # Awaiting Approval is pending, not a failure: it must never arrive as tool_call_failed.
+                    event_type = "tool_call_failed" if event_status == "Failed" else "tool_call_completed"
                     frappe.publish_realtime(
                         event=f'conversation:{conversation.name}',
                         message={
@@ -2517,7 +2518,7 @@ def _execute_agent_run_impl(
                             "message_id": message_name or None,
                             "tool_name": tool_name,
                             "tool_status": event_status,
-                            "tool_result": tool_result if event_status == "Completed" else None,
+                            "tool_result": tool_result if event_status in ("Completed", "Awaiting Approval") else None,
                             "error": tool_call_doc.error_message if tool_status == "Failed" else None,
                         },
                         user=frappe.session.user,
