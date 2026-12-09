@@ -622,7 +622,7 @@ def _resolve_tts_config(
         voice = tool_voice or _get_default_voice(provider_name)
         if voice and provider_name == "openai":
             voice = voice.lower()
-        normalized = _normalize_model_name(model_name, provider_link)
+        normalized = _normalize_model_name(model_name, provider_link, brand=provider_doc.get("provider_brand"))
         return {
             "tts_model":     normalized,
             "voice":         voice,
@@ -662,7 +662,7 @@ def _resolve_tts_config(
             voice = voice.lower()
 
         normalized = _normalize_model_name(
-            tts_model_doc.model_name, tts_model_doc.provider
+            tts_model_doc.model_name, tts_model_doc.provider, brand=tts_provider_doc.get("provider_brand")
         )
         return {
             "tts_model":     normalized,
@@ -697,7 +697,7 @@ def _resolve_tts_config(
     voice = tool_voice or _get_default_voice(provider_name)
     if voice and provider_name == "openai":
         voice = voice.lower()
-    normalized = _normalize_model_name(tts_model, agent_doc.provider)
+    normalized = _normalize_model_name(tts_model, agent_doc.provider, brand=provider_doc.get("provider_brand"))
     return {
         "tts_model":     normalized,
         "voice":         voice,

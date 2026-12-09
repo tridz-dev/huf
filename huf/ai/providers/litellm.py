@@ -1676,7 +1676,8 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
 
             if api_base:
                 completion_kwargs["api_base"] = api_base
-                _apply_provider_headers(completion_kwargs, provider_doc)
+
+            _apply_provider_headers(completion_kwargs, provider_doc)
 
             # Trim messages to fit context window, then sanitize tool-call pairs.
             # Local model tokenizers are unknown to LiteLLM — skip trimming and rely
@@ -2167,7 +2168,8 @@ async def get_simple_completion(model: str, messages: list, provider: str) -> st
         api_base = _resolve_api_base(provider_doc)
         if api_base:
             completion_kwargs["api_base"] = api_base
-            _apply_provider_headers(completion_kwargs, provider_doc)
+
+        _apply_provider_headers(completion_kwargs, provider_doc)
         
         _drop_sampling_params_if_rejected(completion_kwargs, normalized_model)
         _setup_api_key(provider_name, api_key, completion_kwargs)
@@ -2223,7 +2225,8 @@ async def get_simple_completion_with_usage(
         api_base = _resolve_api_base(provider_doc)
         if api_base:
             completion_kwargs["api_base"] = api_base
-            _apply_provider_headers(completion_kwargs, provider_doc)
+
+        _apply_provider_headers(completion_kwargs, provider_doc)
 
         _drop_sampling_params_if_rejected(completion_kwargs, normalized_model)
         _setup_api_key(provider_name, api_key, completion_kwargs)
@@ -2528,7 +2531,8 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
 
         if api_base:
             completion_kwargs["api_base"] = api_base
-            _apply_provider_headers(completion_kwargs, provider_doc)
+
+        _apply_provider_headers(completion_kwargs, provider_doc)
 
         # Trim messages to fit context window, then sanitize tool-call pairs.
         # Local model tokenizers are unknown to LiteLLM — skip trimming and rely

@@ -102,5 +102,42 @@ class TestProviderExtraHeaders(unittest.TestCase):
 			"The OpenRouter account is out of quota or credit: check billing at the provider.")
 
 
+class TestHeadersAndBrandWiring(unittest.TestCase):
+	ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+	def test_headers_applied_outside_api_base_guard(self):
+		import ast
+
+		tree = ast.parse((self.ROOT / "ai/providers/litellm.py").read_text())
+		calls = 0
+		for node in ast.walk(tree):
+			if isinstance(node, ast.If) and "api_base" in ast.dump(node.test) and not node.orelse:
+				for inner in ast.walk(node):
+					if isinstance(inner, ast.Name) and inner.id == "_apply_provider_headers":
+						self.fail(f"_apply_provider_headers inside `if api_base` at line {inner.lineno}")
+			if isinstance(node, ast.Name) and node.id == "_apply_provider_headers":
+				calls += 1
+		self.assertEqual(calls, 4)
+
+	def test_stt_tts_normalization_passes_brand(self):
+		import ast
+
+		for rel in ("ai/audio_service.py", "ai/handlers/media.py"):
+			tree = ast.parse((self.ROOT / rel).read_text())
+			for node in ast.walk(tree):
+				if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "_normalize_model_name":
+					if rel.endswith("audio_service.py") or "tts" in ast.dump(node).lower():
+						self.assertIn("brand", [k.arg for k in node.keywords], f"{rel}:{node.lineno}")
+
+	def test_credential_headers_rejected(self):
+		from huf.huf.doctype.ai_provider.ai_provider import _is_credential_header
+
+		for name in ("Authorization", "proxy-authorization", "x-goog-api-key", "x-api-key",
+			"anthropic-api-key", "Cookie", "X-Auth-Token", "x-secret"):
+			self.assertTrue(_is_credential_header(name), name)
+		for name in ("x-session", "x-opencode-session", "HTTP-Referer", "X-Title"):
+			self.assertFalse(_is_credential_header(name), name)
+
+
 if __name__ == "__main__":
 	unittest.main()

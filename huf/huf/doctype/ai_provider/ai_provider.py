@@ -9,6 +9,15 @@ from frappe.model.document import Document
 from huf.ai.provider_security import validate_api_base_url
 
 
+_CREDENTIAL_HEADER_MARKERS = ("auth", "key", "token", "secret", "cookie", "password", "credential")
+
+
+def _is_credential_header(name) -> bool:
+	"""True for header names that would carry a credential (kept out of this plain-text field)."""
+	lowered = str(name).lower()
+	return any(marker in lowered for marker in _CREDENTIAL_HEADER_MARKERS)
+
+
 class AIProvider(Document):
 	def validate(self):
 		self.validate_provider_name()
@@ -51,7 +60,7 @@ class AIProvider(Document):
 			frappe.throw(_("Extra Headers must be a JSON object, e.g. {\"x-session\": \"huf\"}."))
 		if not isinstance(data, dict) or not all(isinstance(v, (str, int, float)) for v in data.values()):
 			frappe.throw(_("Extra Headers must be a JSON object of header names to simple values."))
-		if any(str(k).lower() in ("authorization", "x-api-key", "api-key") for k in data):
+		if any(_is_credential_header(k) for k in data):
 			frappe.throw(_("Put the key in the API Key field, not in Extra Headers."))
 
 	def validate_api_base_url(self):
