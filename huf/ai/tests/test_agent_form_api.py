@@ -247,11 +247,31 @@ class DraftTestSecurity(unittest.TestCase):
 
     def test_reserved_run_markers_rejected(self):
         m = _load(_fake_frappe())
-        for kwargs in ({"run_kind": "draft_test"}, {"run_kind": "eval"}, {"channel_id": "draft_test"}):
+        for kwargs in ({"run_kind": "draft_test"}, {"run_kind": "eval"}, {"channel_id": "draft_test"}, {"channel_id": "eval"}):
             with self.assertRaises(_ValErr):
                 m.reject_reserved_run_markers(**kwargs)
         m.reject_reserved_run_markers(run_kind="agent", channel_id="api")
         m.reject_reserved_run_markers()
+
+    def test_create_conversation_rejects_reserved_channel(self):
+        import ast
+        path = os.path.join(os.path.dirname(__file__), "..", "agent", "chat.py")
+        tree = ast.parse(open(path).read())
+        fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "create_conversation")
+        fn.decorator_list = []
+        f = _fake_frappe()
+        f.get_doc.side_effect = AssertionError("must reject before touching the agent")
+        ns = {"frappe": f, "_": lambda s: s, "assert_agent_access": MagicMock(), "ConversationManager": MagicMock(),
+              "_host_for_new_conversation": MagicMock()}
+        agent_form = _load(f)
+        mod = types.ModuleType("huf.ai.agent.agent_form_api")
+        mod.reject_reserved_run_markers = agent_form.reject_reserved_run_markers
+        exec(compile(ast.Module([fn], []), path, "exec"), ns)
+        with patch.dict(sys.modules, {"huf.ai.agent.agent_form_api": mod}):
+            for ch in ("draft_test", "eval"):
+                with self.assertRaises(_ValErr):
+                    ns["create_conversation"]("A", channel=ch)
+            ns["ConversationManager"].assert_not_called()
 
     def test_rate_limit_sets_ttl_on_first_hit(self):
         f = _fake_frappe()

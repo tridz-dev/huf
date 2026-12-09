@@ -203,6 +203,7 @@ def _validate_draft_overrides(overrides: dict):
 
 DRAFT_CHANNEL = "draft_test"
 RESERVED_RUN_KINDS = ("draft_test", "eval")
+RESERVED_CHANNELS = ("draft_test", "eval")
 
 
 def reject_reserved_run_markers(run_kind=None, channel_id=None):
@@ -210,9 +211,11 @@ def reject_reserved_run_markers(run_kind=None, channel_id=None):
 
     A run with run_kind draft_test/eval is left out of run stats and analytics, skips memory
     extraction, and (draft_test) is deleted by the purge job. Those labels are set only by the
-    Try-it endpoint and the eval runner, never by the public run/chat APIs.
+    Try-it endpoint and the eval runner, never by the public run/chat APIs (run_agent_sync, run_agent_sync_chat, create_conversation).
+
+    Note: a call made inline during an HTTP request is checked as a request, not as a queued job.
     """
-    if run_kind in RESERVED_RUN_KINDS or channel_id == DRAFT_CHANNEL:
+    if run_kind in RESERVED_RUN_KINDS or channel_id in RESERVED_CHANNELS:
         frappe.throw(_("run_kind and channel_id values 'draft_test' and 'eval' are reserved."), frappe.ValidationError)
 
 

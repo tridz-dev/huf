@@ -403,6 +403,9 @@ def create_conversation(
     if not agent:
         frappe.throw(_("agent is required"))
 
+    from huf.ai.agent.agent_form_api import reject_reserved_run_markers
+    reject_reserved_run_markers(channel_id=channel)
+
     agent_doc = frappe.get_doc("Agent", agent)
     assert_agent_access(agent_doc, user=frappe.session.user)
 
