@@ -424,6 +424,7 @@ def tool_result_error(result):
     if result.get("isError") or result.get("success") is False:
         return str(msg or "Tool reported failure.")
     # Bound-procedure wrapper envelope: {"ok": false, "status": ..., "error": ...}
-    if result.get("ok") is False and "status" in result:
+    # not_applicable is a designed decline/fallback to the model, not an error.
+    if result.get("ok") is False and result.get("status") in ("failed", "error"):
         return str(msg or f"Procedure ended with status {result.get('status')}.")
     return None

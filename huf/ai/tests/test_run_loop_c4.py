@@ -48,6 +48,8 @@ class TestC4(unittest.TestCase):
 		self.assertTrue(m.tool_result_pending_approval(gate))
 		self.assertTrue(m.tool_result_pending_approval(__import__("json").loads(gate)))
 		self.assertIsNone(m.tool_result_error(gate))
+		self.assertFalse(m.tool_result_pending_approval('{"type":"confirmation_request","state":"executed"}'))
+		self.assertFalse(m.tool_result_pending_approval("plain text"))
 
 	def test_bound_procedure_envelope_failure(self):
 		m = _load(20)
@@ -57,5 +59,15 @@ class TestC4(unittest.TestCase):
 		self.assertIsNone(m.tool_result_error('{"ok": true, "status": "completed", "error": null}'))
 		self.assertIsNone(m.tool_result_error({"ok": False}))
 		self.assertIsNone(m.tool_result_error("{not json"))
-		self.assertFalse(m.tool_result_pending_approval('{"type":"confirmation_request","state":"executed"}'))
-		self.assertFalse(m.tool_result_pending_approval("plain text"))
+
+	def test_not_applicable_is_not_an_error(self):
+		m = _load(20)
+		self.assertIsNone(m.tool_result_error('{"ok": false, "status": "not_applicable", "error": null}'))
+		self.assertIsNone(m.tool_result_error({"ok": False, "status": "not_applicable"}))
+
+	def test_plain_string_tool_json_failures(self):
+		m = _load(20)
+		self.assertEqual(m.tool_result_error('{"success": false, "error": "nope"}'), "nope")
+		self.assertTrue(m.tool_result_error('{"isError": true}'))
+		# HTTP-style payloads without a procedure status are not failures
+		self.assertIsNone(m.tool_result_error('{"ok": false, "code": 404}'))
