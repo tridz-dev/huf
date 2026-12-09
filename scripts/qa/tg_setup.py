@@ -14,10 +14,11 @@ GW = "tg-test"
 
 def _env(path):
 	out = {}
-	for line in open(path):
-		if "=" in line and not line.lstrip().startswith("#"):
-			k, v = line.strip().split("=", 1)
-			out[k] = v.strip().strip('"')
+	with open(path) as fh:
+		for line in fh:
+			if "=" in line and not line.lstrip().startswith("#"):
+				k, v = line.strip().split("=", 1)
+				out[k] = v.strip().strip('"')
 	return out
 
 

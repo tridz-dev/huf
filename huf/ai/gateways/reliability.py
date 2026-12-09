@@ -100,8 +100,43 @@ def _send_notice(gateway, event, text: str) -> bool:
 	)
 	if not target.conversation_id:
 		return False
-	send_gateway_reply(gateway, target, text)
+	delivery = send_gateway_reply(gateway, target, text)
+	_record_public_reply(event, delivery)
 	return True
+
+
+def _record_public_reply(event, delivery) -> None:
+	"""Remember the outbound message id so delivery statuses join back to the event. Never raises."""
+	try:
+		from huf.ai.gateway_service import _record_reply_sent
+
+		_record_reply_sent(event, getattr(delivery, "provider_message_id", None))
+	except Exception:
+		pass
+
+
+def _failure_text(gateway, event) -> str:
+	"""Gateway.error_reply_text, then the ``fallback_reply_text`` credential row, then the generic notice."""
+	custom = ""
+	try:
+		from huf.ai.gateway_service import _gateway_fallback_reply_text
+
+		custom = str(_gateway_fallback_reply_text(gateway) or "").strip()
+	except Exception:
+		custom = str(getattr(gateway, "error_reply_text", "") or "").strip()
+	return custom or FAILURE_TEXT.format(ref=getattr(event, "name", ""))
+
+
+def _sender_opted_out(gateway, event) -> bool:
+	if str(getattr(gateway, "provider", "") or "").lower() == "slack":
+		return False
+	try:
+		from huf.ai.gateway_service import is_opted_out
+
+		sender = getattr(event, "sender_id", None)
+		return bool(sender and is_opted_out(gateway, sender))
+	except Exception:
+		return False
 
 
 def _notify(kind: str, gateway, event, text: str) -> bool:
@@ -118,9 +153,9 @@ def on_run_failure(gateway, event, kind, error) -> bool:
 	"""Tell the sender the run failed. Returns True when that notice was delivered as a reply, so the caller
 	does not add the generic fallback reply on top of it (the sender would get two error messages)."""
 	# ``error`` is deliberately ignored: no internal error text reaches the user.
-	# The gateway's own "Message when the agent fails" wins over the generic notice when it is set.
-	custom = str(getattr(gateway, "error_reply_text", "") or "").strip()
-	return _notify("failure", gateway, event, custom or FAILURE_TEXT.format(ref=getattr(event, "name", "")))
+	if _sender_opted_out(gateway, event):
+		return False
+	return _notify("failure", gateway, event, _failure_text(gateway, event))
 
 
 def on_event_rejected(gateway, event, status, reason) -> None:

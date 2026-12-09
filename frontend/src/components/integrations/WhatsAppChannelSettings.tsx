@@ -203,7 +203,7 @@ export function WhatsAppChannelSettings({ gateway, onChange }: WhatsAppChannelSe
         </FieldRow>
         <Field
           label="Message when the agent fails"
-          hint="Sent to the customer when the agent can't answer (at most once every 10 minutes). Leave empty to send the standard apology with a reference."
+          hint="Sent to the customer when the agent can't answer (once per failed message). Leave empty to send the standard apology with a reference."
           size="sm"
         >
           <Textarea

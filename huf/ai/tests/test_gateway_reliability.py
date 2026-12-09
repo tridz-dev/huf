@@ -325,6 +325,46 @@ class TestModule(SupportCase):
 		monkeypatch.setattr(gateway_webhook, "send_gateway_reply", boom)
 		assert reliability.on_run_failure(SimpleNamespace(provider="Telegram"), ev("GE-X"), "agent", RuntimeError("x")) is False
 
+	def _with_gateway_service(self, **attrs):
+		if gateway_service is None:
+			self.skipTest("gateway_service not importable in stub env")
+		from unittest.mock import patch
+
+		p = patch.dict(sys.modules, {"huf.ai.gateway_service": gateway_service})
+		p.start()
+		self.addCleanup(p.stop)
+		for k, v in attrs.items():
+			self.monkeypatch.setattr(gateway_service, k, v)
+
+	def test_failure_notice_honours_the_fallback_credential_row(self):
+		env = self.use(_fx_env)
+		self._with_gateway_service(_gateway_fallback_reply_text=lambda gw: "Row text.")
+		tg = SimpleNamespace(provider="Telegram", error_reply_text="", name="G")
+		assert reliability.on_run_failure(tg, ev("GE-R"), "agent", RuntimeError("x")) is True
+		assert env.public == ["Row text."]
+
+	def test_failure_notice_skips_opted_out_sender(self):
+		env = self.use(_fx_env)
+		self._with_gateway_service(is_opted_out=lambda gw, sender: True)
+		tg = SimpleNamespace(provider="Telegram", error_reply_text="", name="G")
+		assert reliability.on_run_failure(tg, ev("GE-O"), "agent", RuntimeError("x")) is False
+		assert env.public == []
+
+	def test_failure_notice_records_the_reply_message_id(self):
+		env = self.use(_fx_env)
+		recorded = []
+		self._with_gateway_service(
+			_record_reply_sent=lambda e, mid: recorded.append((e.name, mid)),
+			is_opted_out=lambda gw, sender: False,
+		)
+		self.monkeypatch.setattr(
+			gateway_webhook, "send_gateway_reply",
+			lambda g, e, t, **k: SimpleNamespace(provider_message_id="m-9"),
+		)
+		tg = SimpleNamespace(provider="Telegram", error_reply_text="", name="G")
+		assert reliability.on_run_failure(tg, ev("GE-M"), "agent", RuntimeError("x")) is True
+		assert recorded == [("GE-M", "m-9")]
+
 	def test_telegram_welcome_never_sends_inbound_message_id_as_topic(self):
 		monkeypatch = self.monkeypatch
 		if gateway_service is None:
