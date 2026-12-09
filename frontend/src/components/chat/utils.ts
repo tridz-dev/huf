@@ -14,6 +14,7 @@ export function formatTime(timestamp?: string): string {
 export function mapToolStatusToState(status?: string): ExtendedToolState {
   switch (status) {
     case 'Started':
+    case 'Awaiting Approval':
       return 'input-available';
     case 'Queued':
       return 'input-streaming';

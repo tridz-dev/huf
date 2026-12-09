@@ -345,7 +345,7 @@ def mark_cancelled_tool_calls(run_id, context=None, message=CANCELLED_BY_USER, u
 	try:
 		rows = frappe.get_all(
 			"Agent Tool Call",
-			filters={"agent_run": run_id, "status": ["in", ["Started", "Queued"]]},
+			filters={"agent_run": run_id, "status": ["in", ["Started", "Queued", "Awaiting Approval"]]},
 			fields=["name", "tool", "call_id"],
 		)
 	except Exception:
@@ -421,7 +421,7 @@ def _has_recent_tool_call(name, cutoff) -> bool:
 		return bool(
 			frappe.db.exists(
 				"Agent Tool Call",
-				{"agent_run": name, "status": ["in", ["Started", "Queued"]], "modified": [">=", cutoff]},
+				{"agent_run": name, "status": ["in", ["Started", "Queued", "Awaiting Approval"]], "modified": [">=", cutoff]},
 			)
 		)
 	except Exception:
