@@ -299,6 +299,7 @@ def _select(block_id: str, label: str, options: str, variable: str, placeholder:
 	return {
 		"componentId": f"lending-{block_id}",
 		"componentName": "Select",
+		"baseStyles": {"fontSize": "14px"},
 		"componentProps": {
 			"label": label,
 			"placeholder": placeholder,
@@ -312,6 +313,7 @@ def _date_input(block_id: str, label: str, variable: str) -> dict[str, Any]:
 	return {
 		"componentId": f"lending-{block_id}",
 		"componentName": "TextInput",
+		"baseStyles": {"fontSize": "14px"},
 		"componentProps": {
 			"label": label,
 			"type": "text",

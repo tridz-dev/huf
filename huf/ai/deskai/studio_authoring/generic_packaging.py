@@ -69,6 +69,7 @@ def _component_block() -> dict[str, Any]:
 		"componentId": "generic-field-input",
 		"componentName": "TextInput",
 		"visibilityCondition": "{{ dataItem.fieldtype !== 'Select' }}",
+		"baseStyles": {"fontSize": "14px"},
 		"componentProps": {"size": "lg", "label": "{{ dataItem.label }}", "type": "{{ inputType(dataItem.fieldtype) }}", "placeholder": "{{ placeholderFor(dataItem) }}", "modelValue": "{{ fieldText(dataItem) }}"},
 		"componentEvents": {"update:modelValue": {"event": "update:modelValue", "action": "Run Script", "script": "function handleEvent(value) { setValue(dataItem.fieldname, value) }"}},
 	}
@@ -76,6 +77,7 @@ def _component_block() -> dict[str, Any]:
 		"componentId": "generic-field-select",
 		"componentName": "Select",
 		"visibilityCondition": "{{ dataItem.fieldtype === 'Select' }}",
+		"baseStyles": {"fontSize": "14px"},
 		"componentProps": {"label": "{{ dataItem.label }}", "options": "{{ selectOptions(dataItem.options) }}", "modelValue": "{{ values[dataItem.fieldname] }}"},
 		"componentEvents": {"update:modelValue": {"event": "update:modelValue", "action": "Run Script", "script": "function handleEvent(value) { setValue(dataItem.fieldname, value) }"}},
 	}
