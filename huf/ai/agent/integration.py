@@ -1112,6 +1112,15 @@ def log_tool_call(run_doc, conversation, raw_call, tool_result=None, error=None,
         tool_call_id=call_id
     )
 
+def _isolate_frappe_local():
+    """Give the current (copied) context its own frappe.local dict; no-op if frappe has no such ContextVar."""
+    try:
+        from frappe.utils.local import _contextvar
+    except ImportError:
+        return
+    _contextvar.set({})
+
+
 def _run_async_safely(coro):
     """
     Safely execute an asyncio coroutine in a synchronous Frappe context.
@@ -1134,7 +1143,11 @@ def _run_async_safely(coro):
         user = getattr(frappe.session, "user", None)
         def _thread_worker():
             # Runs inside a copy of the caller's context so every ContextVar (draft agent, eval sandbox,
-            # run_as, batch state) carries over; frappe.init/destroy only replace frappe.local in that copy.
+            # run_as, batch state) carries over. frappe.local is itself a ContextVar holding ONE dict,
+            # and a context copy shares that dict object, so init/set_user/destroy would mutate (and
+            # clear) the parent's session. Rebind it to a fresh dict first: the worker gets its own
+            # frappe.local, every other ContextVar is still inherited, the parent's is untouched.
+            _isolate_frappe_local()
             frappe.init(site)
             frappe.connect()
             if user:
