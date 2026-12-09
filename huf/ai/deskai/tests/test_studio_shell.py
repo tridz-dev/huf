@@ -372,8 +372,10 @@ def test_navigation_pages_carry_access_resource_and_panel():
 		panel = nodes["access-panel"]
 		assert "can_read === false" in panel["visibilityCondition"]
 		assert "You don't have access to Library." == nodes["access-title"]["componentProps"]["text"]
-		assert nodes["access-home"]["componentProps"]["label"] == "Go to desk home"
+		assert nodes["access-home"]["componentProps"]["label"] == "Go to desk home" and nodes["access-home"]["componentProps"]["href"] == "/app"
 		assert "guest" in nodes["access-login"]["visibilityCondition"]
+		# the role is parenthesised so `'text' + a && b` cannot drop the leading text
+		assert "'Ask an administrator for the ' + (app_access.data && app_access.data.missing_role_hint) + ' role.'" in nodes["access-hint"]["componentProps"]["text"]
 
 
 def test_legacy_plan_has_no_access_resource_or_panel():
