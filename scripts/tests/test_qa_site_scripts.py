@@ -40,6 +40,13 @@ class ShellScriptTests(unittest.TestCase):
         self.assertNotIn("--apps", new_site)
         self.assertIn("static_wsgi:application", src)
 
+    def test_remote_up_starts_bench_before_install_and_migrate(self):
+        # a fresh bench has no redis until started; install-app/migrate need it
+        src = (QA / "remote_qa_up.sh").read_text()
+        start = src.index('"$FB" start "$BENCH"')
+        self.assertLess(start, src.index("install-app huf"))
+        self.assertLess(start, src.index('"$SITE" migrate'))
+
     def test_driver_never_prints_key_files(self):
         src = (QA / "rts_qa_site.sh").read_text()
         self.assertIn("secrets push", src)
