@@ -1293,6 +1293,19 @@ def run_background_summarization(conversation_name, agent_name):
             "Agent Background Summarization Error"
         )
 
+def _set_conversation_title_with_retry(conversation_name, title, max_retries=2):
+    """Set the conversation title, retrying once on a transient MariaDB deadlock."""
+    for attempt in range(max_retries):
+        try:
+            frappe.db.set_value("Agent Conversation", conversation_name, "title", title)
+            return
+        except frappe.QueryDeadlockError:
+            if attempt < max_retries - 1:
+                time.sleep(0.2 * (attempt + 1))
+                continue
+            raise
+
+
 @frappe.whitelist()
 def generate_conversation_title(conversation_name, agent_name):
     """
@@ -1331,7 +1344,7 @@ def generate_conversation_title(conversation_name, agent_name):
             latest = frappe.db.get_value("Agent Conversation", conversation_name, "title", for_update=True)
             if latest != current_title:
                 return  # renamed while the title was being generated
-            frappe.db.set_value("Agent Conversation", conversation_name, "title", title)
+            _set_conversation_title_with_retry(conversation_name, title)
             frappe.db.commit()  # nosemgrep: justified background-job commit
             _emit_conversation_title_updated(conversation_name, title)
     except Exception as e:

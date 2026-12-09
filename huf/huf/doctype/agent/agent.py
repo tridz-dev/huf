@@ -184,6 +184,8 @@ class Agent(Document):
             self._validate_prompt_caching()
 
         self._validate_advanced_models()
+        self._validate_voice_config()
+        self._validate_max_upload_size()
         validate_decision_bindings(self)
         self._validate_skills()
         self._validate_starter_prompts()
@@ -452,6 +454,30 @@ class Agent(Document):
                     _("OCR is enabled but the agent's model does not support modality: OCR"),
                     title=_("Invalid Model Capability"),
                 )
+
+    def _validate_voice_config(self):
+        """Ensure voice_config is valid JSON when voice is enabled."""
+        if not getattr(self, "voice_enabled", 0):
+            return
+        raw_config = getattr(self, "voice_config", None)
+        if not raw_config:
+            return
+        try:
+            json.loads(raw_config)
+        except (TypeError, ValueError):
+            frappe.throw(
+                _("Voice Configuration must be valid JSON."),
+                title=_("Invalid Voice Configuration"),
+            )
+
+    def _validate_max_upload_size(self):
+        """Reject a negative Max Upload Size (MB); it would make every upload look oversized."""
+        value = getattr(self, "max_upload_size_mb", None)
+        if value is not None and value < 0:
+            frappe.throw(
+                _("Max Upload Size (MB) cannot be negative."),
+                title=_("Invalid Upload Size"),
+            )
 
     def _validate_prompt_caching(self):
         if not self.model:
