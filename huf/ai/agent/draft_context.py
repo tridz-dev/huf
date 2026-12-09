@@ -25,11 +25,13 @@ def draft_agent_context(agent_doc):
 		_DRAFT_AGENT.reset(token)
 
 
-def current_draft_agent(agent_name: str | None = None):
+def current_draft_agent(agent_name: str):
+	"""The active draft only when it belongs to ``agent_name``. A falsy name matches nothing, so a
+	sub-agent or handoff lookup can never pick up another agent's draft by accident."""
 	doc = _DRAFT_AGENT.get()
-	if doc is None:
+	if doc is None or not agent_name:
 		return None
-	if agent_name and agent_name not in (doc.name, doc.get("agent_name")):
+	if agent_name not in (doc.name, doc.get("agent_name")):
 		return None
 	return doc
 
