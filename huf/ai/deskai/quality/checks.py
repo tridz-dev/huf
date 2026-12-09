@@ -227,7 +227,80 @@ def check_studio_plan(plan: dict, field_types: dict[str, str] | None = None) -> 
 	findings: list[dict] = []
 	for page in compile_plan(plan):
 		findings += check_compiled_page(page["blocks"], route=page["route"], field_types=types)
-	return findings
+	return findings + check_unset_select_values_plan(plan)
+
+
+def _options(raw: Any) -> list[str]:
+	return [o.strip() for o in str(raw or "").split("\n") if o.strip()]
+
+
+def _unset_finding(where: str, doctype: str, field: str, value: Any) -> dict[str, str]:
+	return finding(
+		"unset_status_value",
+		where,
+		f"Filters on {doctype}.{field} = '{value}', a value no action or default ever sets, so it matches nothing.",
+		"Filter on a value the app sets, or for overdue work use a date mechanism "
+		"(report before_today, data_table overdue flag, schedule overdue).",
+	)
+
+
+def check_unset_select_values_plan(plan: dict) -> list[dict]:
+	"""Studio plan: '=' filters on Select values that no transition/set_field/create_doc default or field default sets."""
+	out: list[dict] = []
+	reachable: dict[tuple[str, str], set] = {}
+	for action in plan.get("actions", []):
+		field = action.get("field")
+		if action.get("kind") == "transition" and field:
+			reachable.setdefault((action["doctype"], field), set()).add(action.get("to"))
+		elif action.get("kind") == "set_field" and field:
+			reachable.setdefault((action["doctype"], field), set()).add(action.get("value"))
+		elif action.get("kind") == "create_doc":
+			for name, value in (action.get("defaults") or {}).items():
+				reachable.setdefault((action["doctype"], name), set()).add(value)
+	try:
+		import frappe
+	except Exception:  # noqa: BLE001
+		return out
+	for binding in plan.get("bindings", []):
+		for condition in binding.get("filters", []):
+			if not isinstance(condition, list) or len(condition) != 3 or condition[1] != "=":
+				continue
+			field, _, value = condition
+			try:
+				df = frappe.get_meta(binding["doctype"]).get_field(field)
+			except Exception:  # noqa: BLE001 - checks never block
+				continue
+			if df is None or df.fieldtype != "Select" or not isinstance(value, str):
+				continue
+			options = _options(df.options)
+			settable = set(reachable.get((binding["doctype"], field), set()))
+			settable.add(df.default or (options[0] if options else None))
+			if value not in settable:
+				out.append(_unset_finding(f"binding:{binding['id']}", binding["doctype"], field, value))
+	return out
+
+
+def check_unset_select_values_blueprint(blueprint: dict) -> list[dict]:
+	"""Native blueprint: home count/list filters on a Select value other than its default (workflow-free apps
+	have no action that sets a non-default status), where the value names a time-derived state (overdue...)."""
+	out: list[dict] = []
+	doctypes = {d["name"]: d for d in blueprint.get("doctypes", [])}
+	home = blueprint.get("home") or {}
+	for key in ("lists", "counts"):
+		for item in home.get(key, []):
+			fields = {f["fieldname"]: f for f in doctypes.get(item.get("doctype"), {}).get("fields", [])}
+			for condition in item.get("filters") or []:
+				if len(condition) != 3 or condition[1] != "=" or condition[0] not in fields:
+					continue
+				field = fields[condition[0]]
+				options = _options(field.get("options"))
+				default = field.get("default") or (options[0] if options else None)
+				if field["fieldtype"] == "Select" and condition[2] != default and _TIME_STATE.search(str(condition[2])):
+					out.append(_unset_finding(f"home:{item['label']}", item["doctype"], condition[0], condition[2]))
+	return out
+
+
+_TIME_STATE = re.compile(r"overdue|late|expired|lapsed|past due", re.I)
 
 
 # ------------------------------------------------------------------------- native blueprint
@@ -281,7 +354,7 @@ def check_blueprint(blueprint: dict) -> list[dict]:
 							"Give the linked DocType a Data field (such as a name or title) to use as its title.",
 						)
 					)
-	return out
+	return out + check_unset_select_values_blueprint(blueprint)
 
 
 def _has_title(doctype: dict) -> bool:

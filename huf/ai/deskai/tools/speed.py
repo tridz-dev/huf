@@ -52,6 +52,20 @@ STUDIO_AUTHORING_GUIDANCE = (
 	"a badge. Always give an empty state with a CTA. Sentence case. No raw HTML or scripts. Studio apps are "
 	"editable drafts; preview for review. Propose publishing only when explicitly requested."
 )
+STUDIO_ROUTING_GUIDANCE = (
+	"The request asks for a web app, Studio app, portal or phone app: the Studio authoring tool "
+	"(deskai_propose_studio_app_draft) is the primary tool. Explicit Studio wording wins over the native "
+	"blueprint tool. If the DocTypes do not exist yet, create the data model natively first "
+	"(deskai_propose_app_blueprint) and then propose the Studio plan; if they exist, go straight to the Studio "
+	"plan and never re-propose them natively. Use at most about 8 proposals: fix every error each time and, "
+	"if still rejected, stop and tell the user what remains."
+)
+SEMANTIC_GUIDANCE = (
+	"Counts, lists and filters may only use values the app itself sets (Select options set by an action or the "
+	"default). Never filter on a status such as Overdue that no action sets. For overdue use date mechanisms: "
+	"a report with before_today on Desk, the data_table overdue flag or a schedule overdue in Studio."
+)
+MAX_AUTHORING_PROPOSALS = 8
 NATIVE_HOME_GUIDANCE = (
 	"For a native app blueprint, always include `home` for operational apps. primary is the most frequent daily "
 	"task; actions are the next most frequent peers with explicit labels. Put registration and setup actions in "
@@ -145,6 +159,17 @@ def _requests_app(prompt: str) -> bool:
 		# Operational briefs often never say "app": "build a book lending desk ... give staff a workspace".
 		r"\b(?:build|create|design|generate|set up)\b (?:(?:a|an|the|our|my)\s+)?(?:[\w-]+\s+){0,3}(?:desk|tracker|portal)\b",
 		r"\bgive (?:staff|users|the team|them)\b.{0,30}\bworkspace\b",
+	)
+
+
+def _requests_studio(prompt: str) -> bool:
+	return _has(
+		(prompt or "").lower(),
+		r"\bstudio\b",
+		r"\bweb ?apps?\b",
+		r"\bportals?\b",
+		r"\b(?:mobile|phone) apps?\b",
+		r"\bapps? (?:for|on) (?:a |my |the )?(?:phone|mobile)\b",
 	)
 
 
@@ -325,7 +350,12 @@ def _tool_scoped_instructions(tools: list, prompt: str) -> str:
 		from huf.ai.deskai.tools import design_pack
 
 		pack = design_pack.enabled()
-		extra = "\n\n" + STUDIO_AUTHORING_GUIDANCE
+		extra = ""
+		if _requests_studio(prompt) and any(
+			getattr(tool, "name", "") == "deskai_propose_studio_app_draft" for tool in tools
+		):
+			extra += "\n\n" + STUDIO_ROUTING_GUIDANCE
+		extra += "\n\n" + STUDIO_AUTHORING_GUIDANCE + "\n\n" + SEMANTIC_GUIDANCE
 		if pack:
 			extra += "\n\n" + design_pack.PREFIX
 		if any(getattr(tool, "name", "") == "deskai_propose_app_blueprint" for tool in tools):
@@ -361,6 +391,7 @@ def build_agent(manager, instructions: str, prompt: str, conversation_id: str):
 		),
 	)
 	agent.max_turns = manager.agent_doc.max_turns or 20
+	agent.huf_max_authoring_proposals = MAX_AUTHORING_PROPOSALS
 	agent.huf_prompt_context = turn.prompt_context
 	agent.huf_tool_final = tool_final
 	agent.huf_fast_plan = turn.plan

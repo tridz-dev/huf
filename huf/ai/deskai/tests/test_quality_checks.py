@@ -125,3 +125,34 @@ class TestStudioPlanIntegration(TestCase):
 		self.assertEqual(
 			{"primary_action", "link_title", "raw_date", "empty_state"}, set(kinds(found)) & {"primary_action", "link_title", "raw_date", "empty_state"}
 		)
+
+
+def test_w33_unset_overdue_status_in_blueprint():
+	bp = {
+		"doctypes": [{"name": "Loan", "fields": [{"fieldname": "status", "fieldtype": "Select", "options": "Issued\nReturned\nOverdue"}]}],
+		"home": {
+			"primary": {"label": "Issue", "doctype": "Loan", "open": "new"},
+			"counts": [{"label": "Overdue loans", "doctype": "Loan", "filters": [["status", "=", "Overdue"]]}, {"label": "On loan", "doctype": "Loan", "filters": [["status", "=", "Issued"]]}],
+		},
+		"reports": [],
+	}
+	found = [f for f in checks.check_blueprint(bp) if f["check"] == "unset_status_value"]
+	assert len(found) == 1 and "Overdue" in found[0]["message"]
+
+
+def test_w33_unset_value_in_studio_plan():
+	from unittest.mock import patch
+
+	plan = {
+		"actions": [{"kind": "transition", "doctype": "Loan", "field": "status", "to": "Returned", "from": []}],
+		"bindings": [
+			{"id": "a", "doctype": "Loan", "filters": [["status", "=", "Overdue"]]},
+			{"id": "b", "doctype": "Loan", "filters": [["status", "=", "Returned"]]},
+			{"id": "c", "doctype": "Loan", "filters": [["status", "=", "Issued"]]},
+		],
+	}
+	df = type("DF", (), {"fieldtype": "Select", "options": "Issued\nReturned\nOverdue", "default": None})()
+	meta = type("M", (), {"get_field": lambda self, f: df})()
+	with patch("frappe.get_meta", return_value=meta):
+		found = checks.check_unset_select_values_plan(plan)
+	assert [f["where"] for f in found] == ["binding:a"]
