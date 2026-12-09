@@ -197,8 +197,20 @@ class TestDraftOverridesK3(IntegrationTestCase):
 			seen["resolved"] = asyncio.run(outer())
 			return {}
 
-		with patch("frappe.init"), patch("frappe.connect"), patch("frappe.destroy"), patch("frappe.set_user"), \
-			patch.object(integration, "_execute_agent_run_impl", fake_impl):
+		# The bridge worker gets its own, nearly empty frappe.local; a real init()+connect() would fill
+		# in the site, db, caches and meta. Those are stubbed here, so stand in for them by handing
+		# the worker the test's own values (session and flags stay the worker's own copies).
+		from frappe.utils.local import _contextvar
+
+		parent_state = dict(_contextvar.get())
+
+		def fake_init(*a, **kw):
+			for key, value in parent_state.items():
+				if key not in ("session", "flags"):
+					setattr(frappe.local, key, value)
+
+		with patch("frappe.init", fake_init), patch("frappe.connect"), patch("frappe.destroy"), \
+			patch("frappe.set_user"), patch.object(integration, "_execute_agent_run_impl", fake_impl):
 			integration._execute_agent_run(
 				agent_name=self.agent.name, run_id="x", conversation_id="y", draft_overrides=cleaned
 			)
