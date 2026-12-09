@@ -158,11 +158,12 @@ def _send(method, url, ips, **kwargs):
     """One HTTP request whose connection goes to ``ips`` (already validated), not to a fresh DNS answer.
 
     Returns the response; the session that owns its connection is on ``response._huf_session`` so the
-    caller can close it once the body is read. When an HTTP proxy is configured in the environment the
-    proxy resolves the name itself and pinning does not apply.
+    caller can close it once the body is read. Environment proxies are ignored (``trust_env`` off), because a
+    proxy would resolve the name itself and pinning would not apply.
     """
     host = urlparse(url).hostname
     session = requests.Session()
+    session.trust_env = False  # HTTPS_PROXY/NO_PROXY must not route around the pinned connection
     adapter = PinnedDNSAdapter({host: ips})
     session.mount("http://", adapter)
     session.mount("https://", adapter)
