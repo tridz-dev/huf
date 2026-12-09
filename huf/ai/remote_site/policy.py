@@ -1,0 +1,176 @@
+"""Pure rules for remote Frappe site credentials (no frappe import, unit-testable).
+
+A credential's tier is derived from what the remote site says it can do (see ``probe.py``); a user never
+types it. The bind rule here is the single source of truth, used by the Agent validate hook, the derived
+MCP Server row creation and the MCP Server permission path (RFS-054).
+"""
+
+TIER_READ_ONLY = "read-only"
+TIER_DATA = "data"
+TIER_DESIGNER = "designer"
+TIER_BUILDER = "builder"
+TIERS = (TIER_READ_ONLY, TIER_DATA, TIER_DESIGNER, TIER_BUILDER)
+BINDABLE_TIERS = (TIER_READ_ONLY, TIER_DATA, TIER_DESIGNER)
+
+ESCALATION_ROLES = ("System Manager", "Administrator")
+
+# The designer tier may build pages, views and reports but must not change structure, scripts or access.
+# Write access to any of these (or the roles above) makes a credential escalation-capable: builder tier.
+DESIGNER_EXCLUSIONS = (
+	"DocType",
+	"Customize Form",
+	"Custom Field",
+	"Property Setter",
+	"Server Script",
+	"Client Script",
+	"Role",
+	"Custom DocPerm",
+	"Role Profile",
+	"User Permission",
+	"System Settings",
+	"User",
+)
+
+# Doctypes whose write access marks a credential as a designer (views, pages, reports).
+DESIGNER_DOCTYPES = (
+	"Report",
+	"Dashboard",
+	"Dashboard Chart",
+	"Number Card",
+	"Workspace",
+	"Page",
+	"Print Format",
+	"Web Page",
+	"Web Form",
+	"Kanban Board",
+)
+
+WRITE_PTYPES = ("write", "create", "delete", "submit", "cancel", "amend")
+
+# Remote MCP tools that change data. Anything not known to be read-only also counts as a write.
+READ_ONLY_TOOLS = (
+	"search_doctypes",
+	"get_doctype_schema",
+	"search_methods",
+	"list_document_methods",
+	"list_documents",
+	"get_document",
+	"search_documents",
+)
+CALL_METHOD_TOOLS = ("call_method", "call_document_method")
+
+
+def _can_write(perms):
+	return any(bool((perms or {}).get(p)) for p in WRITE_PTYPES)
+
+
+def derive_tier(snapshot):
+	"""Return ``(tier, escalation_capable, reasons)`` from a probe snapshot.
+
+	``snapshot`` is ``{"user", "roles": [...], "perms": {doctype: {ptype: bool|None}}, "complete": bool}``.
+	``None`` for a permission means the check failed and counts as granted for the exclusion list (fail
+	closed). An incomplete snapshot yields ``("", True, [...])``: unclassified, so it can never be bound.
+	"""
+	reasons = []
+	if not snapshot or not snapshot.get("complete"):
+		return "", True, ["probe incomplete"]
+
+	roles = set(snapshot.get("roles") or [])
+	perms = snapshot.get("perms") or {}
+
+	for role in ESCALATION_ROLES:
+		if role in roles:
+			reasons.append(f"has role {role}")
+	if snapshot.get("user") == "Administrator":
+		reasons.append("is Administrator")
+
+	for doctype in DESIGNER_EXCLUSIONS:
+		granted = perms.get(doctype)
+		if granted is None:
+			reasons.append(f"{doctype} permission unknown")
+		elif any(v is None or v for p, v in granted.items() if p in WRITE_PTYPES):
+			reasons.append(f"can change {doctype}")
+
+	if reasons:
+		return TIER_BUILDER, True, reasons
+
+	if any(_can_write(perms.get(dt)) for dt in DESIGNER_DOCTYPES):
+		return TIER_DESIGNER, False, []
+	if any(_can_write(p) for p in perms.values()):
+		return TIER_DATA, False, []
+	return TIER_READ_ONLY, False, []
+
+
+def check_bindable(tier, escalation_capable, revoked=False):
+	"""Return an error message when the credential must not be bound or get an MCP Server row, else None."""
+	if revoked:
+		return "This credential is revoked."
+	if not tier:
+		return "This credential has not been tested yet. Run the connection test first."
+	if escalation_capable or tier == TIER_BUILDER:
+		return "This credential can change the remote site's structure or permissions and cannot be used by an agent."
+	if tier not in BINDABLE_TIERS:
+		return f"Unknown credential tier {tier!r}."
+	return None
+
+
+def is_call_method(tool_name):
+	return tool_name in CALL_METHOD_TOOLS
+
+
+def is_write_tool(tool_name, read_only_hint=None):
+	"""A tool is a write unless it is a known read-only tool or carries a read-only hint (fail closed)."""
+	if is_call_method(tool_name):
+		return True
+	if tool_name in READ_ONLY_TOOLS:
+		return False
+	return read_only_hint is not True
+
+
+def requires_approval(tool_name, read_only_hint=None, binding_requires_write_approval=True):
+	"""Whether a tool call needs a human approval. call_method is always gated; other writes follow the binding."""
+	if is_call_method(tool_name):
+		return True
+	if not is_write_tool(tool_name, read_only_hint):
+		return False
+	return bool(binding_requires_write_approval)
+
+
+def filter_tools_for_binding(tool_names, tool_mode, read_only_hints=None):
+	"""Per-binding tool_mode filter: ``read_only`` hides every write tool."""
+	hints = read_only_hints or {}
+	if tool_mode == "read_write":
+		return list(tool_names)
+	return [n for n in tool_names if not is_write_tool(n, hints.get(n))]
+
+
+def doctype_allowed(doctype, allowed_doctypes):
+	"""Empty allowlist means no extra Huf-side restriction (the remote still enforces its own)."""
+	allowed = [d.strip() for d in (allowed_doctypes or "").replace("\n", ",").split(",") if d.strip()]
+	return not allowed or doctype in allowed
+
+
+def map_remote_error(text):
+	"""Turn a terse remote denial into a visible, agent-readable error dict, or None if it is not one (RFS-050)."""
+	if not text:
+		return None
+	lowered = str(text).lower()
+	if "insufficient permission" in lowered or "permissionerror" in lowered or "not permitted" in lowered:
+		return {
+			"success": False,
+			"error_code": "remote_permission_denied",
+			"error": f"The remote site denied this action for the connected user. Remote said: {text}",
+			"hint": "Ask the site owner to grant the role this credential needs; do not retry.",
+		}
+	if "do not allow mcp access" in lowered:
+		return {
+			"success": False,
+			"error_code": "remote_mcp_access",
+			"error": "The remote user has no role that allows MCP access.",
+		}
+	return None
+
+
+def detect_silent_noop(requested, readback):
+	"""Fields a write claimed to set that the remote did not change (permlevel no-op, RFS-053)."""
+	return sorted(k for k, v in (requested or {}).items() if k in (readback or {}) and readback[k] != v)

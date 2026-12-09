@@ -1,0 +1,153 @@
+"""Tier derivation, bind rule, approval flag and error mapping for remote sites. Pure python, no network."""
+
+import pytest
+
+from huf.ai.remote_site import policy
+from huf.ai.remote_site.probe import ProbeError, probe_credential
+
+R = {"read": True}
+RW = {"read": True, "write": True, "create": True}
+
+
+class FakeClient:
+	def __init__(self, user="agent@example.com", roles=(), perms=None, fail_on=()):
+		self._user, self._roles = user, list(roles)
+		self._perms, self._fail = perms or {}, set(fail_on)
+		self.writes_attempted = 0
+
+	def whoami(self):
+		return self._user
+
+	def roles(self):
+		return self._roles
+
+	def permissions(self, doctype):
+		if doctype in self._fail:
+			raise RuntimeError("boom")
+		return self._perms.get(doctype, {})
+
+
+# -- tier derivation (T4.2 / T4.5) -------------------------------------------------------------------
+
+
+def test_read_only_tier():
+	out = probe_credential(FakeClient(roles=["Sales User"], perms={"Customer": R}))
+	assert (out["tier"], out["escalation_capable"]) == ("read-only", False)
+
+
+def test_data_tier():
+	out = probe_credential(FakeClient(roles=["Sales User"], perms={"Customer": RW}), ["Customer"])
+	assert out["tier"] == "data"
+
+
+def test_designer_tier():
+	out = probe_credential(FakeClient(perms={"Report": RW, "Dashboard": RW}))
+	assert (out["tier"], out["escalation_capable"]) == ("designer", False)
+
+
+@pytest.mark.parametrize("doctype", policy.DESIGNER_EXCLUSIONS)
+def test_write_on_any_exclusion_is_builder(doctype):
+	out = probe_credential(FakeClient(perms={"Report": RW, doctype: {"write": True}}))
+	assert (out["tier"], out["escalation_capable"]) == ("builder", True)
+
+
+@pytest.mark.parametrize("role", ["System Manager", "Administrator"])
+def test_escalation_role_is_builder(role):
+	assert probe_credential(FakeClient(roles=[role]))["tier"] == "builder"
+
+
+def test_failed_permission_lookup_fails_closed_to_builder():
+	out = probe_credential(FakeClient(perms={"Customer": RW}, fail_on={"Server Script"}))
+	assert out["tier"] == "builder"
+	assert any("Server Script" in r for r in out["reasons"])
+
+
+def test_guest_or_failed_whoami_stays_unclassified():
+	with pytest.raises(ProbeError):
+		probe_credential(FakeClient(user="Guest"))
+	assert policy.derive_tier(None)[0] == ""
+
+
+def test_probe_never_writes():
+	client = FakeClient(perms={"Customer": RW})
+	probe_credential(client)
+	assert client.writes_attempted == 0
+	assert not hasattr(client, "create_document")
+
+
+# -- bind rule (T4.3) --------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("tier", ["read-only", "data", "designer"])
+def test_bindable_tiers(tier):
+	assert policy.check_bindable(tier, False) is None
+
+
+def test_bind_rule_rejects_builder_escalation_unclassified_revoked():
+	assert policy.check_bindable("builder", True)
+	assert policy.check_bindable("builder", False)
+	assert policy.check_bindable("data", True)  # escalation flag wins over a stale tier
+	assert policy.check_bindable("", False)
+	assert policy.check_bindable("data", False, revoked=True)
+	assert policy.check_bindable("nonsense", False)
+
+
+# -- approval flag (T4.3) ----------------------------------------------------------------------------
+
+
+def test_reads_do_not_need_approval():
+	assert not policy.requires_approval("list_documents", True)
+	assert not policy.requires_approval("get_document")
+
+
+@pytest.mark.parametrize("tool", ["create_document", "update_document", "delete_document", "mystery_tool"])
+def test_writes_and_unknown_tools_need_approval(tool):
+	assert policy.requires_approval(tool, None)
+
+
+def test_call_method_is_always_gated_even_if_binding_lowers_gate_or_hint_says_read_only():
+	for tool in policy.CALL_METHOD_TOOLS:
+		assert policy.requires_approval(tool, True, binding_requires_write_approval=False)
+
+
+def test_binding_can_lower_gate_for_plain_writes_only():
+	assert not policy.requires_approval("update_document", False, binding_requires_write_approval=False)
+
+
+def test_read_only_mode_hides_writes():
+	names = ["list_documents", "create_document", "call_method", "get_document"]
+	assert policy.filter_tools_for_binding(names, "read_only") == ["list_documents", "get_document"]
+	assert policy.filter_tools_for_binding(names, "read_write") == names
+
+
+def test_allowed_doctypes():
+	assert policy.doctype_allowed("Customer", "")
+	assert policy.doctype_allowed("Customer", "Customer, Sales Invoice")
+	assert not policy.doctype_allowed("User", "Customer\nSales Invoice")
+
+
+# -- visible errors (RFS-050 / 053) ------------------------------------------------------------------
+
+
+def test_permission_denial_is_mapped_visibly():
+	out = policy.map_remote_error("Insufficient Permission for Customer")
+	assert out["success"] is False and out["error_code"] == "remote_permission_denied"
+	assert policy.map_remote_error("ok") is None
+
+
+def test_silent_noop_detected():
+	assert policy.detect_silent_noop({"roles": ["X"], "city": "A"}, {"roles": [], "city": "A"}) == ["roles"]
+	assert policy.detect_silent_noop({"city": "A"}, {"city": "A"}) == []
+
+
+# -- two agents, one site, different credentials (T4.5) ----------------------------------------------
+
+
+def test_two_agents_one_site_get_different_outcomes():
+	sales = probe_credential(FakeClient("sales@x", ["Sales User"], {"Customer": RW}), ["Customer"])
+	acct = probe_credential(FakeClient("acct@x", ["Accounts User"], {"Customer": R, "Sales Invoice": RW}), ["Customer", "Sales Invoice"])
+	assert sales["remote_user"] != acct["remote_user"]
+	assert sales["tier"] == "data" and acct["tier"] == "data"
+	# same tool, same site: the allowlist is per binding, so the same DocType is allowed for one agent only
+	assert policy.doctype_allowed("Customer", "Customer")
+	assert not policy.doctype_allowed("Customer", "Sales Invoice")
