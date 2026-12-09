@@ -8,6 +8,7 @@ the lists with DOM text nodes, so nothing is ever parsed as markup.
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from html import escape
 from typing import Any
@@ -36,7 +37,9 @@ HERO_CSS = """
 .huf-list__text{display:flex;flex-direction:column;gap:2px;min-width:0}
 .huf-list__name{font-size:14px;font-weight:500;overflow-wrap:anywhere}
 .huf-list__meta{font-size:13px;color:var(--text-muted)}
+.huf-list__badges{display:flex;gap:6px;flex-wrap:wrap}
 .huf-list__badge{font-size:12px;font-weight:600;padding:2px 10px;border-radius:999px;border:1px solid var(--border-color);background:var(--btn-default-bg);color:var(--text-color);white-space:nowrap}
+.huf-list__badge--late{border-color:var(--red-600,#c00);color:var(--red-600,#c00)}
 .huf-list__empty{font-size:14px;color:var(--text-color);padding:8px 0}
 .huf-list__empty a{font-weight:600;color:var(--text-color);text-decoration:underline}
 @media (max-width:480px){.huf-home__primary,.huf-home__peer{width:100%;box-sizing:border-box;min-height:48px}.huf-home__main{flex-direction:column}.huf-home__link{min-height:40px;font-size:14px}.huf-home__setup{font-size:14px}.huf-home__setup-label{width:100%}}
@@ -65,7 +68,7 @@ def _link(item: dict[str, Any], css: str) -> str:
 	return f'<a class="{css}" href="{escape(href(item), quote=True)}">{escape(item["label"], quote=True)}</a>'
 
 
-HERO_SCRIPT = """
+HERO_SCRIPT = r"""
 (function () {
 	var holder = root_element.querySelector("[data-huf-lists]");
 	if (!holder) { return; }
@@ -82,9 +85,24 @@ HERO_SCRIPT = """
 		a.setAttribute("href", href);
 		return a;
 	}
+	var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+	var CLOSED = ["returned", "closed", "done", "completed", "cancelled", "canceled", "resolved", "paid", "fulfilled", "rejected", "archived"];
 	function when(value) {
-		if (!value) { return ""; }
-		try { return frappe.datetime.str_to_user(String(value).slice(0, 10)); } catch (e) { return String(value); }
+		var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || ""));
+		if (!m) { return ""; }
+		return Number(m[3]) + " " + MONTHS[Number(m[2]) - 1] + " " + m[1];
+	}
+	function late(cfg, row) {
+		var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(cfg.date ? row[cfg.date] || "" : ""));
+		if (!cfg.overdue || !m) { return false; }
+		if (cfg.status && CLOSED.indexOf(String(row[cfg.status] || "").toLowerCase()) !== -1) { return false; }
+		var due = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+		var now = new Date();
+		return due < new Date(now.getFullYear(), now.getMonth(), now.getDate());
+	}
+	function first(row, keys) {
+		for (var i = 0; i < keys.length; i++) { if (keys[i] && row[keys[i]]) { return row[keys[i]]; } }
+		return "";
 	}
 	function render(cfg, rows) {
 		var box = el("section", "huf-list");
@@ -104,11 +122,18 @@ HERO_SCRIPT = """
 			var li = el("li", "huf-list__row");
 			var a = link("huf-list__link", cfg.route + "/" + encodeURIComponent(row.name), "");
 			var text = el("span", "huf-list__text");
-			text.appendChild(el("span", "huf-list__name", row[cfg.title] || row.name));
+			text.appendChild(el("span", "huf-list__name", first(row, [cfg.title].concat(cfg.link_aliases)) || row.name));
+			var bits = [];
+			var who = first(row, cfg.link_aliases.slice(1));
+			if (who) { bits.push(who); }
 			var meta = when(cfg.date ? row[cfg.date] : "");
-			if (meta) { text.appendChild(el("span", "huf-list__meta", cfg.date_label + ": " + meta)); }
+			if (meta) { bits.push(cfg.date_label + ": " + meta); }
+			if (bits.length) { text.appendChild(el("span", "huf-list__meta", bits.join(" \u00b7 "))); }
 			a.appendChild(text);
-			if (cfg.status && row[cfg.status]) { a.appendChild(el("span", "huf-list__badge", row[cfg.status])); }
+			var badges = el("span", "huf-list__badges");
+			if (late(cfg, row)) { badges.appendChild(el("span", "huf-list__badge huf-list__badge--late", "Overdue")); }
+			if (cfg.status && row[cfg.status]) { badges.appendChild(el("span", "huf-list__badge", row[cfg.status])); }
+			a.appendChild(badges);
 			li.appendChild(a);
 			ul.appendChild(li);
 		});
@@ -135,7 +160,7 @@ HERO_SCRIPT = """
 """.strip()
 
 
-def list_config(item: dict[str, Any], fields: list[dict[str, Any]], title_field: str | None, new_label: str) -> dict[str, Any]:
+def list_config(item: dict[str, Any], fields: list[dict[str, Any]], title_field: str | None, new_label: str, link_titles: dict[str, str] | None = None) -> dict[str, Any]:
 	"""Per-list settings for the script, resolved server-side from DocType fields (no model code)."""
 	by_name = {f["fieldname"]: f for f in fields}
 	filtered = {row[0] for row in item.get("filters", [])}
@@ -146,6 +171,12 @@ def list_config(item: dict[str, Any], fields: list[dict[str, Any]], title_field:
 	title = title_field if title_field in by_name else "name"
 	columns = list(dict.fromkeys(["name", title, status, date]))
 	columns = [c for c in columns if c]
+	aliases = []
+	for n, (link, target_title) in enumerate((link_titles or {}).items()):
+		if n < 2 and link in by_name and re.fullmatch(r"\w+", link) and re.fullmatch(r"\w+", target_title):
+			columns.append(f"{link}.{target_title} as huf_t{n}")
+			aliases.append(f"huf_t{n}")
+	overdue = bool(date) and (date in filtered or re.search(r"due|deadline|expir|end", date) is not None)
 	label_of = lambda name: by_name.get(name, {}).get("label") or name  # noqa: E731
 	return {
 		"label": item["label"],
@@ -161,6 +192,8 @@ def list_config(item: dict[str, Any], fields: list[dict[str, Any]], title_field:
 		"status": status,
 		"date": date,
 		"date_label": label_of(date) if date else "",
+		"link_aliases": aliases,
+		"overdue": overdue,
 	}
 
 

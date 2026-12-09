@@ -309,7 +309,13 @@ def _list_config(item: dict[str, Any], blueprint: dict[str, Any]) -> dict[str, A
 	title_field = _title_field(row, fields, {d["name"]: d for d in blueprint["doctypes"]}) if row else None
 	primary = blueprint["home"].get("primary")
 	label = primary["label"] if primary and primary["doctype"] == item["doctype"] and primary.get("open") == "new" else f"New {item['doctype']}"
-	return home_compiler.list_config(item, fields, title_field, label)
+	by_name = {d["name"]: d for d in blueprint["doctypes"]}
+	links = {}
+	for f in row["fields"] if row else []:
+		target = by_name.get(f.get("options")) if f["fieldtype"] == "Link" else None
+		if target and (src := _first_data([_plain(x) for x in target["fields"]])):
+			links[f["fieldname"]] = src
+	return home_compiler.list_config(item, fields, title_field, label, links)
 
 
 def insert_home_card(blueprint: dict[str, Any], item: dict[str, Any]) -> str:

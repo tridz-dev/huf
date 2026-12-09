@@ -357,7 +357,7 @@ def test_lists_render_inside_hero_with_fixed_script_and_no_model_strings(boundar
 	assert config["route"] == "/desk/loan" and config["all_href"] == "/desk/loan?status=Issued"
 	assert config["status"] == "status" and config["title"] == "title"
 	assert json.loads(config["filters"]) == [["Loan", "status", "=", "Issued"]]
-	assert json.loads(config["fields"]) == ["name", "title", "status"]
+	assert json.loads(config["fields"])[:3] == ["name", "title", "status"]
 	assert config["new_label"] == "Issue Book"
 
 
@@ -381,3 +381,20 @@ def test_list_config_picks_status_date_and_hostile_attr_is_escaped():
 	assert json.loads(cfg["filters"]) == [["Loan", "due", "Timespan", "this week"]]
 	html = home.render_hero({"primary": None, "actions": []}, [cfg])
 	assert "<script" not in html.lower() and 'x"><' not in html
+
+
+def test_list_titles_use_linked_titles_overdue_and_readable_dates():
+	fields = [
+		{"fieldname": "book", "fieldtype": "Link", "label": "Book"},
+		{"fieldname": "borrower", "fieldtype": "Link", "label": "Borrower"},
+		{"fieldname": "status", "fieldtype": "Select", "label": "Status"},
+		{"fieldname": "due_date", "fieldtype": "Date", "label": "Due date"},
+	]
+	cfg = home.list_config(
+		{"label": "Due", "doctype": "Loan", "filters": []}, fields, None, "New", {"book": "book_title", "borrower": "full_name"}
+	)
+	assert cfg["title"] == "name" and cfg["overdue"] is True
+	assert json.loads(cfg["fields"])[-2:] == ["book.book_title as huf_t0", "borrower.full_name as huf_t1"]
+	assert cfg["link_aliases"] == ["huf_t0", "huf_t1"]
+	assert "str_to_user" not in home.HERO_SCRIPT and "MONTHS" in home.HERO_SCRIPT and "Overdue" in home.HERO_SCRIPT
+	assert "\\d" in home.HERO_SCRIPT
