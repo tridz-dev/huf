@@ -61,3 +61,4 @@ huf.patches.v1.retire_decision_provider
 huf.patches.v1.migrate_deskai_settings
 huf.patches.v1.deskai_approval_outcomes
 huf.patches.v1.least_privilege_default_huf_roles
+huf.patches.v1.studio_theme_script_huf_pages

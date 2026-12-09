@@ -388,6 +388,7 @@
 		if (!context) return;
 		try {
 			const response = await call(API, { context });
+			if (!response || response.available === false) return;
 			if (response?.settings?.version !== 1 || response.context?.context_id !== context.context_id) return;
 			const studio = response.settings.enabled ? await studioTarget(response) : null;
 			const cards = response.settings.enabled ? actionCardsFor(response) : [];
