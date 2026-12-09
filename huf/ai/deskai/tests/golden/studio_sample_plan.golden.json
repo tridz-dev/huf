@@ -711,7 +711,8 @@
                             "fontSize": "text-base"
                            },
                            "baseStyles": {
-                            "color": "var(--ink-gray-8)"
+                            "color": "var(--ink-gray-8)",
+                            "fontSize": "14px"
                            }
                           }
                          ],
@@ -737,7 +738,8 @@
                             "fontSize": "text-base"
                            },
                            "baseStyles": {
-                            "color": "var(--ink-gray-7)"
+                            "color": "var(--ink-gray-7)",
+                            "fontSize": "14px"
                            }
                           }
                          ],
@@ -762,7 +764,8 @@
                             "fontSize": "text-base"
                            },
                            "baseStyles": {
-                            "color": "var(--ink-gray-7)"
+                            "color": "var(--ink-gray-7)",
+                            "fontSize": "14px"
                            }
                           }
                          ],
@@ -899,7 +902,8 @@
                       "fontSize": "text-base"
                      },
                      "baseStyles": {
-                      "color": "var(--ink-gray-7)"
+                      "color": "var(--ink-gray-7)",
+                      "fontSize": "14px"
                      }
                     },
                     {
@@ -1727,7 +1731,8 @@
                         "fontSize": "text-base"
                        },
                        "baseStyles": {
-                        "color": "var(--ink-gray-8)"
+                        "color": "var(--ink-gray-8)",
+                        "fontSize": "14px"
                        }
                       }
                      ],
@@ -1753,7 +1758,8 @@
                         "fontSize": "text-base"
                        },
                        "baseStyles": {
-                        "color": "var(--ink-gray-7)"
+                        "color": "var(--ink-gray-7)",
+                        "fontSize": "14px"
                        }
                       }
                      ],
@@ -1778,7 +1784,8 @@
                         "fontSize": "text-base"
                        },
                        "baseStyles": {
-                        "color": "var(--ink-gray-7)"
+                        "color": "var(--ink-gray-7)",
+                        "fontSize": "14px"
                        }
                       }
                      ],
@@ -1858,7 +1865,8 @@
                   "fontSize": "text-base"
                  },
                  "baseStyles": {
-                  "color": "var(--ink-gray-7)"
+                  "color": "var(--ink-gray-7)",
+                  "fontSize": "14px"
                  }
                 },
                 {
@@ -2420,7 +2428,8 @@
                         "fontSize": "text-base"
                        },
                        "baseStyles": {
-                        "color": "var(--ink-gray-8)"
+                        "color": "var(--ink-gray-8)",
+                        "fontSize": "14px"
                        }
                       }
                      ],
@@ -2446,7 +2455,8 @@
                         "fontSize": "text-base"
                        },
                        "baseStyles": {
-                        "color": "var(--ink-gray-7)"
+                        "color": "var(--ink-gray-7)",
+                        "fontSize": "14px"
                        }
                       }
                      ],
@@ -2471,7 +2481,8 @@
                         "fontSize": "text-base"
                        },
                        "baseStyles": {
-                        "color": "var(--ink-gray-7)"
+                        "color": "var(--ink-gray-7)",
+                        "fontSize": "14px"
                        }
                       }
                      ],
@@ -2496,7 +2507,8 @@
                         "fontSize": "text-base"
                        },
                        "baseStyles": {
-                        "color": "var(--ink-gray-7)"
+                        "color": "var(--ink-gray-7)",
+                        "fontSize": "14px"
                        }
                       }
                      ],
@@ -2606,7 +2618,8 @@
                   "fontSize": "text-base"
                  },
                  "baseStyles": {
-                  "color": "var(--ink-gray-7)"
+                  "color": "var(--ink-gray-7)",
+                  "fontSize": "14px"
                  }
                 }
                ]

@@ -104,9 +104,18 @@ def _compile_page(plan: dict, page: dict) -> tuple[list[dict], list[dict], list[
 	if rail_indexes:
 		children.append(_two_column(main_children, rail_children))
 	if navigation_style:
+		_body_text_14(children)
 		resources.append(_access_resource(plan, page))
 		return [_shell_root(plan, page, children, navigation_style)], resources, ctx.variables
 	return [_root(page, children)], resources, ctx.variables
+
+
+def _body_text_14(nodes: list[dict]) -> None:
+	"""Navigation plans: body text (cells, row titles, detail values) is 14px; meta/labels keep their 13px floor."""
+	for node in nodes:
+		if node.get("componentName") == "TextBlock" and node.get("componentProps", {}).get("fontSize") == "text-base":
+			node.setdefault("baseStyles", {}).setdefault("fontSize", "14px")
+		_body_text_14(node.get("children") or [])
 
 
 def _with_recent_rail(layout: list[dict], bindings: dict) -> list[dict]:
