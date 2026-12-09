@@ -1876,7 +1876,7 @@
 				]),
 			],
 			confirmed: (result) => result.status === 'draft_created',
-			success: () => 'Studio draft saved. Nothing is published yet.',
+			success: () => 'Studio draft saved. Nothing is published yet, and only Studio editors can open the preview. Open the page in Studio and review a publish so role users can open the app.',
 			link: (result) => ({ href: safeRoute(result.preview_url), label: 'Open Studio preview' }),
 		},
 		app_blueprint_create: {
@@ -2021,7 +2021,7 @@
 		card.append(note, expiry, error, actions, status, linkSlot);
 		let pending = false;
 		let used = false;
-		let reviewedExpiresAt = result.kind === 'app_blueprint_create'
+		let reviewedExpiresAt = ['app_blueprint_create', 'studio_app_draft_create'].includes(result.kind)
 			? Number(result.review?.expires_at) || 0 : null;
 		if (reviewedExpiresAt !== null) confirmation.payload = {
 			...confirmation.payload, reviewed_expires_at: reviewedExpiresAt,

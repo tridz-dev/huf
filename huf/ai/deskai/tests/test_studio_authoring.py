@@ -29,7 +29,7 @@ def test_confirmation_applies_the_same_plan_that_was_reviewed(monkeypatch):
 		],
 	}
 	action = {"target": {"docname": "library"}, "args": {"blueprint": plan}}
-	monkeypatch.setattr(api, "_request", lambda *args, **kwargs: ({"approval_id": "review"}, action))
+	monkeypatch.setattr(api, "_request", lambda *args, **kwargs: ({"approval_id": "review", "reviewed_expires_at": 1700}, action))
 	monkeypatch.setattr(api, "_require_policy", lambda kind: 3)
 	monkeypatch.setattr(
 		api,
@@ -47,13 +47,20 @@ def test_confirmation_applies_the_same_plan_that_was_reviewed(monkeypatch):
 	claim = Mock()
 	create = Mock(return_value={"preview_url": "/dev/library"})
 	monkeypatch.setattr(api.action_claims, "issue_approval", issue)
+	monkeypatch.setattr(api.action_claims, "approval_expires_at", lambda approval_id: 1700)
+	monkeypatch.setattr(api.action_claims, "approval_remaining_seconds", lambda approval_id: 600)
 	monkeypatch.setattr(api.action_claims, "claim_approval", claim)
 	monkeypatch.setattr(api.action_claims, "recorded_outcome", lambda approval_id: nullcontext())
 	monkeypatch.setattr(api, "create_draft", create)
-	assert api.propose_studio_app_draft()["approval_id"] == "review"
+	proposal = api.propose_studio_app_draft()
+	assert proposal["approval_id"] == "review"
+	# The review carries the deadline the card sends back, like the native app review.
+	assert proposal["expires_at"] == 1700 and proposal["remaining_seconds"] == 600
 	create.assert_not_called()
 	assert api.confirm_studio_app_draft()["preview_url"] == "/dev/library"
-	claim.assert_called_once_with("review", issue.call_args.args[0], policy_generation=3)
+	claim.assert_called_once_with(
+		"review", issue.call_args.args[0], policy_generation=3, expected_expires_at=1700
+	)
 	create.assert_called_once_with(plan)
 	action["target"]["docname"] = "different"
 	with pytest.raises(ContractError, match="reviewed target"):
@@ -150,3 +157,10 @@ def test_resource_collision_is_rejected_before_any_insert(monkeypatch):
 	with pytest.raises(ContractError, match="data source ID is already in use"):
 		drafts.create_draft({})
 	insert.assert_not_called()
+
+
+@pytest.mark.parametrize("deadline", [None, "1700", 1700.0, True])
+def test_confirmation_requires_the_reviewed_deadline_as_an_integer(deadline):
+	with pytest.raises(ContractError, match="deadline is missing"):
+		api._reviewed_deadline({"reviewed_expires_at": deadline})
+	assert api._reviewed_deadline({"reviewed_expires_at": 1700}) == 1700

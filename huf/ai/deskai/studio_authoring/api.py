@@ -33,6 +33,8 @@ def propose_studio_app_draft(payload=None):
 	return {
 		"version": VERSION,
 		"approval_id": approval_id,
+		"expires_at": action_claims.approval_expires_at(approval_id),
+		"remaining_seconds": action_claims.approval_remaining_seconds(approval_id),
 		"blueprint": blueprint,
 		"review": {"actions": blueprint.get("actions", [])},
 		"quality": quality,
@@ -52,7 +54,12 @@ def confirm_studio_app_draft(payload=None):
 		generation = _require_policy(ACTION_KIND)
 		bound = _review(action)
 		approval_id = data["approval_id"]
-		action_claims.claim_approval(approval_id, bound, policy_generation=generation)
+		action_claims.claim_approval(
+			approval_id,
+			bound,
+			policy_generation=generation,
+			expected_expires_at=_reviewed_deadline(data),
+		)
 		with action_claims.recorded_outcome(approval_id):
 			result = create_draft(bound["args"]["blueprint"])
 	except ContractError as exc:
@@ -68,3 +75,11 @@ def _review(action):
 	if plan.get("app", plan)["slug"] != action["target"]["docname"]:
 		raise ContractError("Studio app route does not match the reviewed target")
 	return {**action, "args": {"blueprint": plan}}
+
+
+def _reviewed_deadline(data):
+	"""The approval deadline the user saw; the card sends it back exactly as the native app review does."""
+	reviewed_expires_at = data.get("reviewed_expires_at")
+	if type(reviewed_expires_at) is not int:
+		raise ContractError("approval deadline is missing; review the plan again")
+	return reviewed_expires_at
