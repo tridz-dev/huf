@@ -20,6 +20,11 @@ lookups on 2026-12-08):
 * ElevenLabs speech-to-text: POST {base}/v1/speech-to-text, multipart `model_id`, `file`; response `{"language_code","language_probability","text","words"}`.
 * ElevenLabs text-to-speech: POST {base}/v1/text-to-speech/{voice_id}, JSON `{"text","model_id"}`, header `xi-api-key`; response is raw audio bytes.
 
+MANUAL-ONLY: CI (server-tests.yml) runs unittest via `bench run-tests`, which does not
+collect these pytest-style functions. They guard nothing unless run by hand. They also
+exercise litellm's wire behaviour (via an api_base override), not Huf's request building,
+except where a Huf helper is named in the test.
+
 Run: ``python -m pytest huf/ai/tests/test_vendor_wire_contracts_mock.py``
 Live tests (not written here) need: GROQ_API_KEY, MISTRAL_API_KEY (chat, Voxtral STT,
 OCR, speech) and ELEVENLABS_API_KEY (Scribe STT, TTS) set in the environment or seeded
@@ -275,8 +280,8 @@ def test_mistral_chat_completion_wire_contract(vendor_routed):
 
 
 @pytest.mark.xfail(
-	strict=True,
-	reason="litellm 1.103.2 Groq transform needs service_tier in the response; the Groq docs example omits it",
+	strict=False,  # litellm >= ~1.112 defaults service_tier to None and passes; older versions fail
+	reason="older litellm Groq transform needs service_tier in the response; the Groq docs example omits it",
 )
 def test_groq_chat_response_without_service_tier_parses(vendor_routed):
 	import litellm
@@ -504,3 +509,15 @@ def test_mistral_ocr_wire_contract_via_huf_helper(vendor_routed, sample_pdf):
 	assert "pages" not in body  # no page filter when Huf gets pages=None
 	assert result.success is True
 	assert "Invoice 42" in result.text
+
+
+def test_groq_service_tier_xfail_is_not_strict():
+	"""The service_tier xfail must tolerate litellm versions where it passes (XPASS must not fail)."""
+	import inspect
+	import re
+
+	src = inspect.getsource(test_groq_chat_response_without_service_tier_parses)
+	marks = [m for m in test_groq_chat_response_without_service_tier_parses.pytestmark if m.name == "xfail"]
+	assert marks and marks[0].kwargs.get("strict") is False
+	assert src
+	assert re.search(r"def test_", src)
