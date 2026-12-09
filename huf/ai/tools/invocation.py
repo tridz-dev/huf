@@ -233,6 +233,20 @@ def _gate_run_context(ctx: RunContext) -> dict:
 	return {"agent_run_id": getattr(ctx, "agent_run_id", None)}
 
 
+INJECTED_KEYS_MARKER = "_huf_injected_keys"
+
+
+def drop_injected_marker(args_dict: dict, handler) -> dict:
+	"""Remove the harness marker from args unless the handler is a CRUD handler.
+
+	Only ``huf.ai.handlers.crud`` reads the marker; every other **kwargs handler
+	(telegram validation, idempotency keys, local MCP forwarding) must never see it.
+	"""
+	if INJECTED_KEYS_MARKER in args_dict and getattr(handler, "__module__", "") != "huf.ai.handlers.crud":
+		args_dict = {k: v for k, v in args_dict.items() if k != INJECTED_KEYS_MARKER}
+	return args_dict
+
+
 def _merge_run_context(args_dict: dict, ctx: RunContext) -> dict:
 	"""Inject run-context values into tool args without clobbering the
 	caller's own. Ported byte-for-byte from ``sdk_tools._merge_run_context``
@@ -245,6 +259,8 @@ def _merge_run_context(args_dict: dict, ctx: RunContext) -> dict:
 		"agent_run_id": ctx.agent_run_id,
 		"agent_name": ctx.agent_name,
 	}
+	# The model must never supply the marker: always discard its value.
+	args_dict.pop(INJECTED_KEYS_MARKER, None)
 	injected = []
 	for key, value in huf_ctx.items():
 		if value is None:
@@ -438,6 +454,7 @@ async def invoke_tool(
 
 	_agent_tok = _in_agent_tool_call.set(True)
 	try:
+		args_dict = drop_injected_marker(args_dict, handler)
 		sig = inspect.signature(handler)
 		accepts_kwargs = any(
 			p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()

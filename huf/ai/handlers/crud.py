@@ -564,7 +564,7 @@ def handle_update_document(document_id=None, data=None, reference_doctype=None, 
         return json.loads(_guard_err)
 
     data = _strip_internal_keys(
-        {key: value for key, value in data.items() if key != "doctype"}, reference_doctype
+        {key: value for key, value in data.items() if key != "doctype"}, reference_doctype, _meta
     )
 
     if not frappe.db.exists(reference_doctype, document_id):
