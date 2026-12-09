@@ -144,6 +144,24 @@ def filter_tools_for_binding(tool_names, tool_mode, read_only_hints=None):
 	return [n for n in tool_names if not is_write_tool(n, hints.get(n))]
 
 
+def check_managed_call(binding, tool_name, read_only_hint=None, approved=False):
+	"""Gate for one call on a managed server. ``binding`` is the agent's enabled binding (None: no context).
+
+	Returns an error message or None. ``call_method`` never runs here, whatever ``approved`` says; other
+	gated writes run only with a human approval.
+	"""
+	if binding is None:
+		return "Remote site tools can only be called by an agent with a valid binding to this site."
+	hints = {tool_name: read_only_hint}
+	if not filter_tools_for_binding([tool_name], binding.get("tool_mode"), hints):
+		return f"{tool_name} is a write tool and this binding is read-only."
+	if is_call_method(tool_name):
+		return f"{tool_name} always needs a human approval and cannot be run directly."
+	if requires_approval(tool_name, read_only_hint, bool(binding.get("require_write_approval", 1))) and not approved:
+		return f"{tool_name} needs a human approval first."
+	return None
+
+
 def doctype_allowed(doctype, allowed_doctypes):
 	"""Empty allowlist means no extra Huf-side restriction (the remote still enforces its own)."""
 	allowed = [d.strip() for d in (allowed_doctypes or "").replace("\n", ",").split(",") if d.strip()]

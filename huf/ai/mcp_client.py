@@ -166,7 +166,7 @@ def create_mcp_tools(agent_doc, mcp_server_names: list[str] = None) -> list[Func
                     )
 
                 tool = _create_mcp_function_tool(
-                    mcp_server, tool_def, seen_tool_names, force_approval=force_approval
+                    mcp_server, tool_def, seen_tool_names, force_approval=force_approval, agent_doc=agent_doc
                 )
                 if tool:
                     tools.append(tool)
@@ -309,7 +309,8 @@ def find_unique_mcp_server_for_tool(tool_name: str) -> str | None:
 
 
 def _create_mcp_function_tool(
-    mcp_server, tool_def: dict, seen_names: set[str] | None = None, force_approval: bool = False
+    mcp_server, tool_def: dict, seen_names: set[str] | None = None, force_approval: bool = False,
+    agent_doc=None,
 ) -> FunctionTool:
     """
     Create a FunctionTool wrapper for an MCP tool.
@@ -372,7 +373,8 @@ def _create_mcp_function_tool(
                 result = await execute_mcp_tool(
                     server_name=server_name,
                     tool_name=original_tool_name,
-                    arguments=args_dict
+                    arguments=args_dict,
+                    agent=agent_doc,
                 )
                 if getattr(mcp_server, "managed_by_credential", None):
                     from huf.ai.remote_site.policy import map_remote_error
@@ -420,6 +422,7 @@ async def execute_mcp_tool(
     tool_name: str,
     arguments: dict,
     approved: bool = False,
+    agent=None,
 ) -> Any:
     """
     Execute a tool call on an MCP server and return the result.
@@ -432,7 +435,10 @@ async def execute_mcp_tool(
         arguments: Arguments to pass to the tool
         approved: Set only by a caller that already holds a human approval (a flow
             tool node marked ``approved``). Tools marked Requires Approval are
-            refused unless this is true.
+            refused unless this is true. Never lifts the call_method gate of a
+            remote-site server.
+        agent: The calling agent document. Required for managed remote-site servers,
+            which are refused without it (and without a valid binding).
     Returns:
         The result from the MCP tool execution
     """
@@ -441,6 +447,15 @@ async def execute_mcp_tool(
             return {"error": f"Permission denied: You do not have access to MCP Server {server_name}", "success": False}
 
         mcp_server = frappe.get_doc("MCP Server", server_name)
+
+        if getattr(mcp_server, "managed_by_credential", None):
+            from huf.ai.remote_site import binding as remote_binding_mod
+
+            refusal = remote_binding_mod.check_call(
+                agent, server_name, tool_name, _is_tool_read_only(server_name, tool_name), approved
+            )
+            if refusal:
+                return {"error": refusal, "success": False, "approval_required": "approval" in refusal}
 
         from huf.ai.observability.redact import content_hash
         from huf.ai.observability.spans import recorded_span

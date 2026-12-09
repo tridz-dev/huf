@@ -199,6 +199,17 @@ def get_binding(agent_doc, server_name):
 	return None
 
 
+def check_call(agent_doc, server_name, tool_name, read_only_hint=None, approved=False):
+	"""Run-time gate for one tool call on a managed server; returns an error message or None."""
+	if agent_doc is None:
+		return policy.check_managed_call(None, tool_name, read_only_hint, approved)
+	if not server_allowed_for_agent(agent_doc, server_name):
+		return "This server is not available to this agent."
+	row = get_binding(agent_doc, server_name)
+	binding = {"tool_mode": row.tool_mode, "require_write_approval": row.require_write_approval} if row else None
+	return policy.check_managed_call(binding, tool_name, read_only_hint, approved)
+
+
 def server_allowed_for_agent(agent_doc, server_name):
 	"""True for ordinary servers; for managed ones only when an enabled, bindable binding exists (run time)."""
 	managed = managed_credential_of(server_name)
