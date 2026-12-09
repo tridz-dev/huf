@@ -175,7 +175,7 @@ _RUN_PENDING = ("Queued", "Started")
 
 
 def _sync_timeout(trigger) -> int:
-	"""Seconds a Sync webhook waits for its run: the trigger's ``sync_timeout_seconds``, default 60, max 600."""
+	"""Seconds a Sync webhook waits for its run: the trigger's ``sync_timeout_seconds``, default 60, capped at 110s or the site http_timeout minus 10s, whichever is lower."""
 	configured = trigger.get("sync_timeout_seconds")
 	if isinstance(configured, bool) or not isinstance(configured, (int, float, str)):
 		return SYNC_DEFAULT_TIMEOUT_S
@@ -220,10 +220,11 @@ def _await_run(result: dict, timeout_s: int) -> dict:
 	run_id = result["agent_run_id"]
 	deadline = time.monotonic() + timeout_s
 	row = None
+	# Persist earlier request writes once (the run is already enqueued), so per-poll rollbacks lose nothing.
+	frappe.db.commit()
 	while True:
-		# End the read snapshot so the worker's committed status change becomes visible. Note this also
-		# commits anything else the request wrote earlier; the run is already enqueued, so that is fine.
-		frappe.db.commit()
+		# Rollback only ends the read snapshot so the worker's committed status change becomes visible.
+		frappe.db.rollback()
 		row = frappe.db.get_value("Agent Run", run_id, ["status", "response", "error_message"], as_dict=True)
 		if not row or row.get("status") not in _RUN_PENDING:
 			break

@@ -41,14 +41,27 @@ class TestWebhookSyncWait(unittest.TestCase):
 			patch.object(webhook.frappe.local, "session", session),
 			patch("huf.ai.automation.runtime_flag.automation_runtime_is_new", return_value=True),
 			patch.object(webhook.frappe.db, "get_value", side_effect=get_value),
-			patch.object(webhook.frappe.db, "commit"),
+			patch.object(webhook.frappe.db, "commit") as commit,
+			patch.object(webhook.frappe.db, "rollback") as rollback,
 			patch.object(webhook.frappe, "log_error"),
 			patch.object(webhook.frappe, "get_doc", return_value=trigger),
 			patch.object(webhook.frappe, "get_request_header", return_value="k"),
 			patch.object(webhook.time, "sleep"),
 			patch("huf.ai.automation.runner.run_automation", return_value=result or dict(QUEUED)),
 		):
+			self.commit, self.rollback = commit, rollback
 			return webhook.handle_automation_webhook()
+
+	def test_polls_with_rollback_and_commits_once(self):
+		rows = [{"status": "Queued"}, {"status": "Started"}, {"status": "Success", "response": "x", "error_message": None}]
+		self._call(rows)
+		self.assertEqual(self.commit.call_count, 1)
+		self.assertEqual(self.rollback.call_count, 3)
+
+	def test_sync_timeout_docs_state_real_cap(self):
+		import inspect
+		self.assertNotIn("max 600", inspect.getdoc(webhook._sync_timeout))
+		self.assertIn("110", inspect.getdoc(webhook._sync_timeout))
 
 	def test_waits_for_run_and_returns_its_response(self):
 		rows = [{"status": "Queued"}, {"status": "Started"}, {"status": "Success", "response": "hello", "error_message": None}]
