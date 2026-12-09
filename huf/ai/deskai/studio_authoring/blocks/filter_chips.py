@@ -31,7 +31,8 @@ def check_page(blocks: list[dict]) -> None:
 
 
 def validate(raw: Any, ctx) -> dict[str, Any]:
-	row = _object(raw, {"kind", "binding", "field"})
+	# `options` is accepted so normalized output re-validates; it must equal the field's own options.
+	row = _object(raw, {"kind", "binding", "field"}, {"options"})
 	binding = ctx.binding_rows.get(row["binding"])
 	if binding is None:
 		raise ContractError("Chips reference an unknown data source")
@@ -44,6 +45,8 @@ def validate(raw: Any, ctx) -> dict[str, Any]:
 	options = [o.strip() for o in str(getattr(df, "options", "") or "").split("\n") if o.strip()]
 	if not 1 <= len(options) <= _MAX_OPTIONS or any(c in o for o in options for c in "<>{}'\"\\"):
 		raise ContractError(f"Chip fields need between 1 and {_MAX_OPTIONS} plain options")
+	if "options" in row and row["options"] != options:
+		raise ContractError("Chip options come from the field and cannot be set")
 	return {"kind": KIND, "binding": binding["id"], "field": field, "options": options}
 
 

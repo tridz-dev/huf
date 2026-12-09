@@ -7,12 +7,13 @@ from __future__ import annotations
 from typing import Any
 
 from huf.ai.deskai.contracts import ContractError
-from huf.ai.deskai.studio_authoring.blocks._render import _text
+from huf.ai.deskai.studio_authoring.blocks._render import _text, date_or_text
 from huf.ai.deskai.studio_authoring.blocks._util import _list, _object
 from huf.ai.deskai.studio_authoring.blocks._viz import binding_field, field_def, known_binding, select_options
 
 KIND = "board"
 _MAX_META = 3
+_FIT_COLUMNS = 4
 
 
 def guest_blocked(block: dict) -> bool:
@@ -20,7 +21,7 @@ def guest_blocked(block: dict) -> bool:
 
 
 def validate(raw: Any, ctx) -> dict[str, Any]:
-	row = _object(raw, {"kind", "binding", "group_by", "title_field"}, {"meta_fields", "badge_field"})
+	row = _object(raw, {"kind", "binding", "group_by", "title_field"}, {"meta_fields", "badge_field", "columns"})
 	binding = known_binding(ctx, row["binding"])
 	group = binding_field(ctx, row, row["group_by"], "Board group field")
 	columns = select_options(field_def(ctx, binding, group, {"Select"}, "Board group field"))
@@ -41,21 +42,39 @@ def compile(block: dict, ctx) -> list[dict]:
 	columns = []
 	for n, option in enumerate(block["columns"], start=1):
 		rows = f"{{{{ ({binding['id']}.data || []).filter(r => r.{block['group_by']} === '{option}') }}}}"
-		columns.append(_column(block, binding, option, rows, i, n))
+		columns.append(_column(block, binding, option, rows, i, n, len(block["columns"]) <= _FIT_COLUMNS))
+	many = len(columns) > _FIT_COLUMNS
+	strip = {
+		"componentId": f"board-{i}",
+		"componentName": "div",
+		"baseStyles": {"display": "flex", "flexDirection": "row", "gap": "12px", "width": "100%", "overflowX": "auto", "alignItems": "flex-start", "paddingBottom": "8px"},
+		"children": columns,
+	}
+	if not many:
+		return [strip]
+	# More than four columns scroll sideways; a right-edge fade shows there is more.
+	strip["baseStyles"]["scrollbarWidth"] = "thin"
 	return [
 		{
-			"componentId": f"board-{i}",
+			"componentId": f"board-{i}-scroll",
 			"componentName": "div",
-			"baseStyles": {"display": "flex", "flexDirection": "row", "gap": "12px", "width": "100%", "overflowX": "auto", "alignItems": "flex-start", "paddingBottom": "8px"},
-			"children": columns,
+			"baseStyles": {"position": "relative", "width": "100%", "minWidth": "0px", "maxWidth": "100%"},
+			"children": [
+				strip,
+				{
+					"componentId": f"board-{i}-fade",
+					"componentName": "div",
+					"baseStyles": {"position": "absolute", "top": "0px", "right": "0px", "bottom": "8px", "width": "32px", "pointerEvents": "none", "background": "linear-gradient(to right, transparent, var(--surface-base))"},
+				},
+			],
 		}
 	]
 
 
-def _column(block: dict, binding: dict, option: str, rows: str, i: int, n: int) -> dict:
+def _column(block: dict, binding: dict, option: str, rows: str, i: int, n: int, fit: bool = False) -> dict:
 	card_children = [_text(f"board-{i}-{n}-title", f"{{{{ dataItem.{block['title_field']} }}}}", "p", "text-base", {"color": "var(--ink-gray-8)"})]
 	card_children += [
-		_text(f"board-{i}-{n}-meta-{m}", f"{{{{ dataItem.{f} ?? '' }}}}", "p", "text-sm", {"color": "var(--ink-gray-5)"})
+		_text(f"board-{i}-{n}-meta-{m}", f"{{{{ {date_or_text('dataItem.' + f)} }}}}", "p", "text-sm", {"color": "var(--ink-gray-5)"})
 		for m, f in enumerate(block["meta_fields"], start=1)
 	]
 	if "badge_field" in block:
@@ -63,7 +82,7 @@ def _column(block: dict, binding: dict, option: str, rows: str, i: int, n: int) 
 			{
 				"componentId": f"board-{i}-{n}-badge",
 				"componentName": "Badge",
-				"componentProps": {"label": f"{{{{ dataItem.{block['badge_field']} }}}}", "theme": "gray", "variant": "subtle", "size": "sm"},
+				"componentProps": {"label": f"{{{{ {date_or_text('dataItem.' + block['badge_field'])} }}}}", "theme": "gray", "variant": "subtle", "size": "sm"},
 				"baseStyles": {"alignSelf": "flex-start"},
 			}
 		)
@@ -76,8 +95,8 @@ def _column(block: dict, binding: dict, option: str, rows: str, i: int, n: int) 
 	return {
 		"componentId": f"board-{i}-{n}",
 		"componentName": "div",
-		"baseStyles": {"display": "flex", "flexDirection": "column", "gap": "8px", "flex": "0 0 280px", "padding": "12px", "background": "var(--surface-gray-1)", "borderRadius": "12px"},
-		"mobileStyles": {"flex": "0 0 260px"},
+		"baseStyles": {"display": "flex", "flexDirection": "column", "gap": "8px", "flex": "1 1 0px" if fit else "0 0 280px", "minWidth": "0px" if fit else "280px", "padding": "12px", "background": "var(--surface-gray-1)", "borderRadius": "12px"},
+		"mobileStyles": {"flex": "0 0 260px", "minWidth": "260px"},
 		"children": [
 			_text(f"board-{i}-{n}-head", option, "p", "text-sm", {"color": "var(--ink-gray-6)", "fontWeight": "600"}),
 			{

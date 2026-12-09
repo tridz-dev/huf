@@ -49,7 +49,7 @@ def compile(block: dict, ctx) -> list[dict]:
 		_URL,
 		{
 			"doctype": binding["doctype"],
-			"fields": [block["group_by"], "count(name) as count"],
+			"fields": [block["group_by"], {"COUNT": "*", "as": "count"}],
 			"filters": {f: [op, v] for f, op, v in binding["filters"]},
 			"group_by": block["group_by"],
 			"order_by": "count desc",

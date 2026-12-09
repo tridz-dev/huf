@@ -6,7 +6,7 @@ from huf.ai.deskai.studio_authoring.patterns import _slots as s
 
 NAME = "work_queue"
 REQUIRED = {"title", "binding", "columns"}
-OPTIONAL = s.HEADER_SLOTS | s.EMPTY_SLOTS | {"stats", "row_action", "list_title"}
+OPTIONAL = s.HEADER_SLOTS | s.EMPTY_SLOTS | {"stats", "row_action", "list_title", "overdue", "select"}
 
 
 def expand(raw, ctx) -> list[dict]:
