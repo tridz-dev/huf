@@ -123,11 +123,29 @@ def create_mcp_tools(agent_doc, mcp_server_names: list[str] = None) -> list[Func
             
             if not mcp_server.enabled:
                 continue
-            
+
+            # Managed remote-site server: only through a valid binding (RFS-054), filtered per binding.
+            remote_binding = None
+            if getattr(mcp_server, "managed_by_credential", None):
+                from huf.ai.remote_site import binding as remote_binding_mod
+
+                if not remote_binding_mod.server_allowed_for_agent(agent_doc, mcp_server.name):
+                    continue
+                remote_binding = remote_binding_mod.get_binding(agent_doc, mcp_server.name)
+                if remote_binding is None:
+                    continue
+
             # Iterate through enabled tools in child table
             for tool_row in mcp_server.tools:
                 if not tool_row.enabled:
                     continue
+                if remote_binding is not None:
+                    from huf.ai.remote_site import policy as remote_policy
+
+                    if not remote_policy.filter_tools_for_binding(
+                        [tool_row.tool_name], remote_binding.tool_mode
+                    ):
+                        continue
                     
                 # Reconstruct tool definition from child table
                 try:
@@ -141,8 +159,15 @@ def create_mcp_tools(agent_doc, mcp_server_names: list[str] = None) -> list[Func
                     "parameters": parameters,
                     "requires_approval": bool(getattr(tool_row, "requires_approval", 0)),
                 }
-                
-                tool = _create_mcp_function_tool(mcp_server, tool_def, seen_tool_names)
+                force_approval = False
+                if remote_binding is not None:
+                    force_approval = remote_policy.requires_approval(
+                        tool_row.tool_name, None, bool(remote_binding.require_write_approval)
+                    )
+
+                tool = _create_mcp_function_tool(
+                    mcp_server, tool_def, seen_tool_names, force_approval=force_approval
+                )
                 if tool:
                     tools.append(tool)
                     
@@ -283,7 +308,9 @@ def find_unique_mcp_server_for_tool(tool_name: str) -> str | None:
     return next(iter(parents)) if len(parents) == 1 else None
 
 
-def _create_mcp_function_tool(mcp_server, tool_def: dict, seen_names: set[str] | None = None) -> FunctionTool:
+def _create_mcp_function_tool(
+    mcp_server, tool_def: dict, seen_names: set[str] | None = None, force_approval: bool = False
+) -> FunctionTool:
     """
     Create a FunctionTool wrapper for an MCP tool.
 
@@ -333,11 +360,27 @@ def _create_mcp_function_tool(mcp_server, tool_def: dict, seen_names: set[str] |
                 args_dict = json.loads(args_json or "{}")
                 if (held := gate_mcp_call(server_name, original_tool_name, args_dict, ctx)) is not None:
                     return held
+                if force_approval:
+                    # Binding policy: writes and call_method need a human approval (T4.3).
+                    return json.dumps({
+                        "success": False,
+                        "approval_required": True,
+                        "error": MCP_APPROVAL_REQUIRED_MESSAGE.format(
+                            tool=original_tool_name, server=server_name
+                        ),
+                    })
                 result = await execute_mcp_tool(
                     server_name=server_name,
                     tool_name=original_tool_name,
                     arguments=args_dict
                 )
+                if getattr(mcp_server, "managed_by_credential", None):
+                    from huf.ai.remote_site.policy import map_remote_error
+
+                    text = result.get("error") if isinstance(result, dict) else None
+                    mapped = map_remote_error(text or (str(result) if isinstance(result, dict) and result.get("isError") else None))
+                    if mapped:
+                        result = mapped
 
                 return json.dumps(mark_mcp_result_untrusted(result), default=str)
                 
@@ -574,6 +617,11 @@ async def _open_mcp_session(mcp_server, headers, stack: AsyncExitStack):
     transport_type = getattr(mcp_server, "transport_type", "http").lower()
     timeout_sec = float(mcp_server.timeout_seconds or 30.0)
 
+    managed = bool(getattr(mcp_server, "managed_by_credential", None))
+    if managed and transport_type == "sse":
+        # The SSE client builds its own httpx client and cannot be DNS-pinned (RFS-055).
+        raise ValueError("Remote Frappe sites must use the HTTP transport, not SSE")
+
     if transport_type == "sse":
         from mcp.client.sse import sse_client
         streams = await stack.enter_async_context(
@@ -585,10 +633,18 @@ async def _open_mcp_session(mcp_server, headers, stack: AsyncExitStack):
         # httpx and yields (read, write, get_session_id). openai-agents pulls
         # mcp in unpinned, so a fresh install may get either.
         _httpx_impl = _mcp_http_module()
-        client = _httpx_impl.AsyncClient(
-            headers=headers,
-            timeout=_httpx_impl.Timeout(timeout_sec, read=timeout_sec)
-        )
+        if managed:
+            from huf.ai.outbound.pinned_httpx import build_pinned_async_client
+
+            client = build_pinned_async_client(
+                url, _httpx_impl, headers=headers, timeout=timeout_sec,
+                verify=_remote_site_verify(mcp_server),
+            )
+        else:
+            client = _httpx_impl.AsyncClient(
+                headers=headers,
+                timeout=_httpx_impl.Timeout(timeout_sec, read=timeout_sec)
+            )
         await stack.enter_async_context(client)
         streams = await stack.enter_async_context(
             streamable_http_client(url, http_client=client)
@@ -598,6 +654,13 @@ async def _open_mcp_session(mcp_server, headers, stack: AsyncExitStack):
     session = await stack.enter_async_context(ClientSession(read_stream, write_stream))
     await session.initialize()
     return session
+
+
+def _remote_site_verify(mcp_server) -> bool:
+    """TLS verification follows the Remote Site behind a managed server (default on)."""
+    credential = getattr(mcp_server, "managed_by_credential", None)
+    site = frappe.db.get_value("Remote Credential", credential, "site") if credential else None
+    return bool(frappe.db.get_value("Remote Site", site, "tls_verify")) if site else True
 
 
 async def _do_execute_mcp_session(mcp_server, headers, operation):

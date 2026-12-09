@@ -151,3 +151,22 @@ def test_two_agents_one_site_get_different_outcomes():
 	# same tool, same site: the allowlist is per binding, so the same DocType is allowed for one agent only
 	assert policy.doctype_allowed("Customer", "Customer")
 	assert not policy.doctype_allowed("Customer", "Sales Invoice")
+
+
+@pytest.mark.parametrize(
+	"url,ok",
+	[
+		("https://Example.com/", True),
+		("https://example.com:8443", True),
+		("http://example.com", False),
+		("https://user:pw@example.com", False),
+		("https://example.com/app", False),
+		("https://example.com:22", False),
+		("", False),
+	],
+)
+def test_site_url_normalisation(url, ok):
+	root, error = policy.normalise_site_url(url)
+	assert (error is None) == ok
+	if ok:
+		assert root.startswith("https://") and not root.endswith("/")

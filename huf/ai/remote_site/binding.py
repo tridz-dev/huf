@@ -1,0 +1,241 @@
+"""Frappe-side glue for remote site credentials: probe, derived MCP Server rows and the bind rule (T4.1-T4.3).
+
+The decisions live in ``policy`` (pure); this module reads and writes documents. Every path that can reach
+a managed MCP Server row goes through ``policy.check_server_access``: the Agent validate hook, the
+agent tool loader, skill-injected servers and the MCP Server permission hook (RFS-054).
+"""
+
+import frappe
+from frappe import _
+from frappe.utils import now_datetime
+
+from huf.ai.remote_site import policy
+from huf.ai.remote_site.probe import ProbeError, RemoteProbeClient, probe_credential
+
+MANAGER_ROLES = ("System Manager", "Huf Manager")
+
+
+def _cred_info(name):
+	row = frappe.db.get_value(
+		"Remote Credential", name, ["site", "tier", "escalation_capable", "revoked"], as_dict=True
+	)
+	return dict(row) if row else None
+
+
+def managed_credential_of(server_name):
+	return frappe.db.get_value("MCP Server", server_name, "managed_by_credential") if server_name else None
+
+
+def enabled_bound_credentials(agent_doc):
+	return {
+		row.credential for row in (agent_doc.get("remote_bindings") or []) if row.credential and row.enabled
+	}
+
+
+# -- derived MCP Server rows -------------------------------------------------------------------------
+
+
+def ensure_derived_server(credential):
+	"""Create or refresh the MCP Server row for a credential. Refuses unless the bind rule passes."""
+	cred = credential if hasattr(credential, "get_password") else frappe.get_doc("Remote Credential", credential)
+	problem = policy.check_bindable(cred.tier, cred.escalation_capable, cred.revoked)
+	if problem:
+		frappe.throw(_(problem), title=_("Credential cannot be used by agents"))
+
+	site = frappe.get_doc("Remote Site", cred.site)
+	values = {
+		"server_name": f"{site.site_name}:{cred.label}",
+		"enabled": 1 if site.enabled else 0,
+		"transport_type": "http",
+		"server_url": policy.mcp_url(site.site_url),
+		"auth_type": "custom_header",
+		"auth_header_name": "Authorization",
+		"auth_header_value": f"token {cred.get_password('api_key')}:{cred.get_password('api_secret')}",
+		"managed_by_credential": cred.name,
+	}
+	if cred.mcp_server and frappe.db.exists("MCP Server", cred.mcp_server):
+		server = frappe.get_doc("MCP Server", cred.mcp_server)
+		server.update(values)
+		server.save(ignore_permissions=True)
+	else:
+		server = frappe.get_doc({"doctype": "MCP Server", **values}).insert(ignore_permissions=True)
+		frappe.db.set_value("Remote Credential", cred.name, "mcp_server", server.name, update_modified=False)
+	return server.name
+
+
+def retire_derived_server(credential, delete=False):
+	"""Disable (or delete) the derived row, so a credential that stopped being bindable has no live row."""
+	name = credential.mcp_server or frappe.db.get_value("Remote Credential", credential.name, "mcp_server")
+	if not name or not frappe.db.exists("MCP Server", name):
+		return
+	if delete:
+		frappe.delete_doc("MCP Server", name, ignore_permissions=True, force=True)
+	else:
+		frappe.db.set_value("MCP Server", name, "enabled", 0, update_modified=False)
+
+
+# -- probe -------------------------------------------------------------------------------------------
+
+
+def apply_probe(credential, result):
+	"""Store a probe result (the only writer of ``tier``) and retire the derived row if it is no longer bindable."""
+	credential.flags.from_probe = True
+	credential.tier = result["tier"]
+	credential.escalation_capable = 1 if result["escalation_capable"] else 0
+	credential.remote_user = result["remote_user"]
+	credential.remote_roles = "\n".join(result["remote_roles"])
+	credential.probe_reasons = "\n".join(result["reasons"])
+	credential.probed_at = now_datetime()
+	credential.save(ignore_permissions=True)
+	if policy.check_bindable(credential.tier, credential.escalation_capable, credential.revoked):
+		retire_derived_server(credential)
+
+
+def _auth_header(credential):
+	return f"token {credential.get_password('api_key')}:{credential.get_password('api_secret')}"
+
+
+def _build_probe_client(credential):
+	"""Probe client over the pinned transport. Uses an unsaved MCP Server doc, so no row exists before the tier is known."""
+	import json
+
+	from huf.ai.outbound.ssrf import _close_response, _send, resolve_public_ips
+
+	site = frappe.get_doc("Remote Site", credential.site)
+	headers = {"Authorization": _auth_header(credential), "Accept": "application/json"}
+
+	def rest_get(path):
+		url = site.site_url + path
+		ips, error = resolve_public_ips(url)
+		if error:
+			raise ProbeError("ssrf_blocked", error)
+		response = _send(
+			"GET", url, ips, headers=headers, timeout=15, allow_redirects=False, verify=bool(site.tls_verify)
+		)
+		try:
+			if response.status_code in (401, 403):
+				raise ProbeError("bad_key", "The remote site rejected this key.")
+			if response.status_code == 404 or "json" not in response.headers.get("content-type", ""):
+				raise ProbeError("not_frappe", "This does not look like a Frappe site, or the address is wrong.")
+			return json.loads(response.content)
+		finally:
+			_close_response(response)
+
+	def call_tool(name, args):
+		import asyncio
+
+		from huf.ai.mcp_client import _execute_mcp_tool_via_sdk
+
+		server = frappe.new_doc("MCP Server")
+		server.update(
+			{
+				"name": f"probe:{credential.name}",
+				"server_name": "probe",
+				"transport_type": "http",
+				"server_url": policy.mcp_url(site.site_url),
+				"auth_type": "custom_header",
+				"auth_header_name": "Authorization",
+				"managed_by_credential": credential.name,
+			}
+		)
+		header = _auth_header(credential)
+		# Unsaved doc: the header cannot come from the Password store, so serve it from memory.
+		server.get_password = lambda fieldname=None, *a, **k: header
+		return asyncio.run(_execute_mcp_tool_via_sdk(server, name, args))
+
+	return RemoteProbeClient(rest_get, call_tool)
+
+
+def run_probe_for(credential, extra_doctypes=()):
+	"""Probe, store and return ``{tier, escalation_capable, reasons, remote_user}`` or a visible error."""
+	try:
+		result = probe_credential(_build_probe_client(credential), extra_doctypes)
+	except ProbeError as exc:
+		return {"success": False, "error_code": exc.code, "error": str(exc)}
+	apply_probe(credential, result)
+	return {"success": True, **result}
+
+
+# -- agent binding -----------------------------------------------------------------------------------
+
+
+def validate_agent_bindings(agent_doc):
+	"""Agent validate hook: enforce the bind rule, derive Agent MCP Server rows, reject hand-added managed rows."""
+	bindings = list(agent_doc.get("remote_bindings") or [])
+	creds = {r.credential: _cred_info(r.credential) for r in bindings if r.credential}
+	errors = policy.check_agent_bindings(
+		[{"credential": r.credential, "enabled": r.enabled} for r in bindings],
+		{k: v for k, v in creds.items() if v},
+	)
+	# Manually added Agent MCP Server rows pointing at a managed server must match an enabled, bindable binding.
+	bound = enabled_bound_credentials(agent_doc)
+	for row in agent_doc.get("agent_mcp_server") or []:
+		if row.get("managed_by_binding"):
+			continue
+		managed = managed_credential_of(row.mcp_server)
+		error = policy.check_server_access(managed, bound, _cred_info(managed) if managed else None)
+		if error:
+			errors.append(f"{row.mcp_server}: {error}")
+	if errors:
+		frappe.throw("<br>".join(_(e) for e in errors), title=_("Remote site binding refused"))
+
+	# Rebuild the derived rows from the bindings (source of truth).
+	agent_doc.set(
+		"agent_mcp_server", [r for r in agent_doc.get("agent_mcp_server") or [] if not r.get("managed_by_binding")]
+	)
+	for row in bindings:
+		if row.enabled:
+			agent_doc.append(
+				"agent_mcp_server",
+				{"mcp_server": ensure_derived_server(row.credential), "enabled": 1, "managed_by_binding": 1},
+			)
+
+
+def get_binding(agent_doc, server_name):
+	managed = managed_credential_of(server_name)
+	for row in agent_doc.get("remote_bindings") or []:
+		if row.enabled and row.credential == managed:
+			return row
+	return None
+
+
+def server_allowed_for_agent(agent_doc, server_name):
+	"""True for ordinary servers; for managed ones only when an enabled, bindable binding exists (run time)."""
+	managed = managed_credential_of(server_name)
+	return not policy.check_server_access(
+		managed, enabled_bound_credentials(agent_doc), _cred_info(managed) if managed else None
+	)
+
+
+def filter_server_names(agent_doc, names):
+	"""Drop managed servers the agent has no valid binding for (skill-injected servers, RFS-054)."""
+	return [n for n in names if server_allowed_for_agent(agent_doc, n)]
+
+
+# -- MCP Server permission path ----------------------------------------------------------------------
+
+
+def has_permission_mcp_server(doc, ptype=None, user=None):
+	"""Managed rows: never usable when the credential is not bindable; non-managers need an enabled binding."""
+	managed = getattr(doc, "managed_by_credential", None)
+	if not managed:
+		return None
+	user = user or frappe.session.user
+	cred = _cred_info(managed)
+	if not cred or policy.check_bindable(cred.get("tier"), cred.get("escalation_capable"), cred.get("revoked")):
+		return False
+	if set(frappe.get_roles(user)) & set(MANAGER_ROLES):
+		return None
+	if ptype not in (None, "read"):
+		return False
+	bound = frappe.db.exists(
+		"Agent Remote Binding", {"credential": managed, "enabled": 1, "parenttype": "Agent"}
+	)
+	return None if bound else False
+
+
+def get_permission_query_conditions(user=None):
+	"""Hide managed rows from the generic MCP Server list for everyone except managers."""
+	if set(frappe.get_roles(user or frappe.session.user)) & set(MANAGER_ROLES):
+		return None
+	return "ifnull(`tabMCP Server`.`managed_by_credential`, '') = ''"

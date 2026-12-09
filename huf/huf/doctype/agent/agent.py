@@ -189,9 +189,16 @@ class Agent(Document):
         self._validate_starter_prompts()
         self._validate_allowed_users_and_roles()
         self._validate_max_turns_ceiling()
+        self._sync_remote_bindings()
         self._update_mcp_tool_counts()
         self._ensure_publishable_key()
         self._sync_modality_voice_flag()
+
+    def _sync_remote_bindings(self):
+        """Enforce the remote credential bind rule and derive the managed MCP rows (RFS-054)."""
+        from huf.ai.remote_site.binding import validate_agent_bindings
+
+        validate_agent_bindings(self)
 
     def _ensure_publishable_key(self):
         """Auto-generate a publishable key when embedding is enabled.

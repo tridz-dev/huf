@@ -174,3 +174,77 @@ def map_remote_error(text):
 def detect_silent_noop(requested, readback):
 	"""Fields a write claimed to set that the remote did not change (permlevel no-op, RFS-053)."""
 	return sorted(k for k, v in (requested or {}).items() if k in (readback or {}) and readback[k] != v)
+
+
+MCP_PATH = "/api/v2/mcp"
+ALLOWED_PORTS = (80, 443) + tuple(range(8000, 9000))
+
+
+def normalise_site_url(url):
+	"""Return ``(root_url, error)``. https root only, no credentials in the URL, no path, sane port."""
+	from urllib.parse import urlparse
+
+	try:
+		parsed = urlparse((url or "").strip())
+		port = parsed.port
+	except ValueError:
+		return None, "Enter the site address, for example https://example.com"
+	if parsed.scheme != "https" or not parsed.hostname:
+		return None, "The site address must start with https://"
+	if parsed.username or parsed.password:
+		return None, "Do not put a user name or password in the site address."
+	if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+		return None, "Enter only the site address, without a path."
+	if port is not None and port not in ALLOWED_PORTS:
+		return None, "This port is not allowed."
+	netloc = parsed.hostname.lower() + (f":{port}" if port else "")
+	return f"https://{netloc}", None
+
+
+def mcp_url(site_url):
+	return site_url.rstrip("/") + MCP_PATH
+
+
+def check_agent_bindings(bindings, credentials):
+	"""Validate an agent's remote bindings; returns a list of error messages (empty means valid).
+
+	``bindings``: dicts with ``credential`` and ``enabled``. ``credentials``: ``{name: {"site", "tier",
+	"escalation_capable", "revoked"}}``. One enabled credential per site per agent, and each must pass the
+	bind rule.
+	"""
+	errors = []
+	seen_sites = {}
+	for row in bindings:
+		if not row.get("enabled", 1):
+			continue
+		name = row.get("credential")
+		cred = credentials.get(name)
+		if not cred:
+			errors.append(f"Credential {name} does not exist.")
+			continue
+		problem = check_bindable(cred.get("tier"), cred.get("escalation_capable"), cred.get("revoked"))
+		if problem:
+			errors.append(f"{name}: {problem}")
+		site = cred.get("site")
+		if site in seen_sites and seen_sites[site] != name:
+			errors.append(f"Only one credential per remote site can be bound to an agent ({site}).")
+		seen_sites[site] = name
+	return errors
+
+
+def check_server_access(managed_credential, enabled_bound_credentials, cred):
+	"""Gate for a managed MCP Server row, used by agent tool loading, skills and the permission hook.
+
+	``managed_credential`` is the credential the server row belongs to (None for ordinary servers, which
+	are not this module's business). Returns an error message or None.
+	"""
+	if not managed_credential:
+		return None
+	if not cred:
+		return "The credential behind this server no longer exists."
+	problem = check_bindable(cred.get("tier"), cred.get("escalation_capable"), cred.get("revoked"))
+	if problem:
+		return problem
+	if managed_credential not in (enabled_bound_credentials or ()):
+		return "This server belongs to a remote site credential that is not bound to this agent."
+	return None
