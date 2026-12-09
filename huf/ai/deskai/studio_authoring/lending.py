@@ -4,6 +4,8 @@ from datetime import date
 from uuid import uuid4
 
 import frappe
+
+from huf.ai.api_support import require_permission
 from frappe.utils import getdate, nowdate
 
 from huf.ai.deskai.studio_authoring.lending_lifecycle import (
@@ -106,5 +108,6 @@ def _date(value, label):
 
 @frappe.whitelist(methods=["GET", "POST"])
 def display_settings():
-	"""Site display formats for Studio forms; read-only and the same for every user."""
+	"""Site display formats for Studio forms; read-only. Logged-in users only (never guests)."""
+	require_permission(frappe.session.user != "Guest", "Log in to read display settings")
 	return {"date_format": frappe.db.get_single_value("System Settings", "date_format") or "yyyy-mm-dd"}

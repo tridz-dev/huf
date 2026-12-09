@@ -529,13 +529,9 @@ class AgentManager:
         from huf.ai.prompt_resolver import resolve_prompt
         instructions = resolve_prompt(self.agent_doc) or ""
 
-        try:
-            from huf.ai.deskai.tools.speed import build_agent as _deskai_fast_agent
+        from huf.ai.orchestration.deskai_fast_turn import try_fast_agent
 
-            fast_agent = _deskai_fast_agent(self, instructions, memory_query, conversation_id)
-        except Exception as e:
-            frappe.log_error(title="DeskAI Fast Turn Error", message=f"Falling back to the normal agent: {e}")
-            fast_agent = None
+        fast_agent = try_fast_agent(self, instructions, memory_query, conversation_id)
         if fast_agent is not None:
             return fast_agent
 

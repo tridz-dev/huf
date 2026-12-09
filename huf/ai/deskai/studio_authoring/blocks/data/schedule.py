@@ -8,7 +8,7 @@ from typing import Any
 
 from huf.ai.deskai.studio_authoring.blocks._render import _HAIRLINE, _text, date_or_text
 from huf.ai.deskai.studio_authoring.blocks._util import BINDING_ID, FIELD_NAME, _object, array, enum, obj, spec_object, string
-from huf.ai.deskai.studio_authoring.blocks._viz import binding_field, field_def, known_binding
+from huf.ai.deskai.studio_authoring.blocks.data._viz import binding_field, field_def, known_binding
 
 KIND = "schedule"
 SPEC = obj(

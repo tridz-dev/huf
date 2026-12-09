@@ -34,7 +34,8 @@ def guest_blocked(block: dict) -> bool:
 
 
 def check_page(blocks: list[dict]) -> None:
-	from huf.ai.deskai.studio_authoring.blocks import data_table, flatten, stat_cards
+	from huf.ai.deskai.studio_authoring.blocks import flatten, stat_cards
+	from huf.ai.deskai.studio_authoring.blocks.data import data_table
 
 	if sum(b["kind"] == KIND for b in blocks) > 1:
 		raise ContractError("A page can have at most one tab set")

@@ -106,3 +106,30 @@ def test_timeout_kills_process_group(monkeypatch, tmp_path):
 	time.sleep(0.3)
 	with pytest.raises(ProcessLookupError):
 		os.killpg(killed[0], 0)
+
+
+def _result_fake(server, actor, user, roles=()):
+	fake, cache = server
+	fake.db = SimpleNamespace(get_value=lambda *a, **k: actor)
+	fake.session = SimpleNamespace(user=user)
+	fake.get_roles = lambda: list(roles)
+	cache.get_value.return_value = {"status": "done"}
+	return fake
+
+
+def test_render_result_owner_and_system_manager_allowed(server):
+	_result_fake(server, "a@x.com", "a@x.com")
+	assert job.render_result("AP1") == {"status": "done"}
+	_result_fake(server, "a@x.com", "admin@x.com", ["System Manager"])
+	assert job.render_result("AP1") == {"status": "done"}
+
+
+def test_render_result_other_user_or_missing_approval_denied(server):
+	import frappe
+
+	_result_fake(server, "a@x.com", "b@x.com", ["Desk User"])
+	with pytest.raises(frappe.PermissionError):
+		job.render_result("AP1")
+	_result_fake(server, None, "b@x.com", ["System Manager"])
+	with pytest.raises(frappe.PermissionError):
+		job.render_result("AP1")

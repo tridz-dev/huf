@@ -11,7 +11,7 @@ from huf.ai.deskai.studio_authoring.blocks._render import _text
 from huf.ai.deskai.studio_authoring.blocks._util import BINDING_ID, FIELD_NAME, _object, array, enum, obj, spec_object, string
 from huf.ai.deskai.studio_authoring.blocks._util import _label
 from huf.ai.deskai.studio_authoring.blocks._util import _text as _plain
-from huf.ai.deskai.studio_authoring.blocks._viz import api_resource, field_def, known_binding
+from huf.ai.deskai.studio_authoring.blocks.data._viz import api_resource, field_def, known_binding
 
 KIND = "chart"
 _CHARTS = {"bar": "BarChart", "line": "LineChart", "donut": "DonutChart"}

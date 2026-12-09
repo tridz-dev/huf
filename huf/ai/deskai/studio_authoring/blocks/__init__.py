@@ -6,19 +6,15 @@ REGISTRY line below. validator.py and layout.py dispatch through REGISTRY and ne
 
 from __future__ import annotations
 
+from huf.ai.deskai.studio_authoring.blocks.data import board, chart, data_table, record_list, schedule  # noqa: F401
 from huf.ai.deskai.studio_authoring.blocks import (
 	action_button,
-	board,
-	chart,
-	data_table,
 	detail_panel,
 	empty_state,
 	filter_chips,
 	heading,
 	page_header,
-	record_list,
 	search,
-	schedule,
 	stat_cards,
 	tabs,
 )

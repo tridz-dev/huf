@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from huf.ai.deskai import studio_draft
+from huf.ai.deskai.restore import studio_draft
 from huf.ai.deskai.contracts import ContractError
 
 

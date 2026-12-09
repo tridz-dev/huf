@@ -13,7 +13,7 @@ from urllib.parse import quote
 
 import frappe
 
-from huf.ai.deskai import studio_draft
+from huf.ai.deskai.restore import studio_draft
 from huf.ai.deskai.contracts import VERSION, validate_artifact
 from huf.ai.deskai.tools.session import (
 	_TAGS,

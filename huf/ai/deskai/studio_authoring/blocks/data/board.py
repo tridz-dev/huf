@@ -9,7 +9,7 @@ from typing import Any
 from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.studio_authoring.blocks._render import _text, date_or_text
 from huf.ai.deskai.studio_authoring.blocks._util import BINDING_ID, FIELD_NAME, _list, _object, array, enum, obj, spec_object, string
-from huf.ai.deskai.studio_authoring.blocks._viz import binding_field, field_def, known_binding, select_options
+from huf.ai.deskai.studio_authoring.blocks.data._viz import binding_field, field_def, known_binding, select_options
 
 KIND = "board"
 _MAX_META = 3
