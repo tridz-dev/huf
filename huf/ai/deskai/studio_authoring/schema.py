@@ -111,7 +111,7 @@ def plan_schema() -> dict[str, Any]:
 			"id": ID,
 			"kind": enum(generic, "create_doc | set_field | transition (issue_book/return_book are fixed lending presets)"),
 			"doctype": string(),
-			"fields": array(string(), 0, 20, "create_doc: fields shown in the form"),
+			"fields": array(string(), 0, 20, "create_doc: fields shown in the form (required, 1-20). issue_book/return_book: omit; their fields are fixed"),
 			"field": string(None, "set_field/transition: the field changed"),
 			"value": {**string(None, "set_field: the new value"), "x-accepts": _SCALAR_TYPES},
 			"to": string(None, "transition: target option"),

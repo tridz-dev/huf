@@ -446,3 +446,20 @@ def test_w36_window_is_fixed_from_first_rejection():
 		assert session._record_rejection("C", "t") == 2
 		clock.return_value = 1000.0 + session._ROUNDS_TTL + 1
 		assert session._rejections("C") == 0
+
+
+BENCH_BRIEF_STUDIO = (
+	"Build a book lending desk for a small library as a web app in Studio. Staff need to register books and borrowers, "
+	"issue and return books, find overdue loans, and see what is due this week. Give staff a workspace that makes these "
+	"tasks easy to find, and make it practical to issue and return a book on a phone. Use the site's normal roles and "
+	"approval process. Leave it ready for library staff to use. The site already has a Librarian role."
+)
+
+
+def test_bench_brief_studio_routes_to_studio_with_preset_contract_and_two_step_data_model():
+	tools = [SimpleNamespace(name=n) for n in ("deskai_propose_studio_app_draft", "deskai_propose_app_blueprint")]
+	assert speed.classify(BENCH_BRIEF_STUDIO, None, False) is speed.FALLBACK
+	text = speed._tool_scoped_instructions(tools, BENCH_BRIEF_STUDIO)
+	assert speed.STUDIO_ROUTING_GUIDANCE in text
+	for phrase in ("create the data model natively first", "never re-propose them natively", "issue_book or return_book", "omit fields", "non-empty fields"):
+		assert phrase in speed.STUDIO_ROUTING_GUIDANCE
