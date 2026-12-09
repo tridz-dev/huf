@@ -4,5 +4,6 @@ export type ExtendedToolState =
   | ToolUIPart["state"]
   | "approval-requested"
   | "approval-responded"
-  | "output-denied";
+  | "output-denied"
+  | "output-cancelled";
 

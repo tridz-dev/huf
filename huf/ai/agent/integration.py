@@ -1113,6 +1113,39 @@ def log_tool_call(run_doc, conversation, raw_call, tool_result=None, error=None,
         tool_call_id=call_id
     )
 
+def _copy_local_value(value, label):
+    """Independent copy of one frappe.local value. deepcopy first; if that fails, rebuild the containers
+    one by one (dict/list/set/tuple) and deepcopy each leaf, so nested state is never silently re-shared
+    with the parent. A leaf that cannot be copied at all is shared and logged by path (never swallowed)."""
+    try:
+        return copy.deepcopy(value)
+    except Exception as exc:
+        logger.warning("frappe.local[%s] deepcopy failed (%s); copying container by container", label, exc)
+    return _copy_piecewise(value, label)
+
+
+def _copy_piecewise(value, path):
+    if isinstance(value, dict):
+        try:
+            out = value.__class__()  # keep frappe._dict attribute access
+        except Exception:
+            out = {}
+        for k, v in value.items():
+            out[k] = _copy_piecewise(v, f"{path}.{k}")
+        return out
+    if isinstance(value, list):
+        return [_copy_piecewise(v, f"{path}[{i}]") for i, v in enumerate(value)]
+    if isinstance(value, set):
+        return set(value)
+    if isinstance(value, tuple):
+        return tuple(_copy_piecewise(v, f"{path}[{i}]") for i, v in enumerate(value))
+    try:
+        return copy.deepcopy(value)
+    except Exception as exc:
+        logger.warning("frappe.local %s is not copyable (%s); shared with the parent", path, exc)
+        return value
+
+
 def _isolate_frappe_local():
     """Give the current (copied) context its own frappe.local dict; no-op if frappe has no such ContextVar."""
     try:
@@ -1128,14 +1161,7 @@ def _isolate_frappe_local():
     for key in ("session", "flags"):
         value = parent.get(key) if hasattr(parent, "get") else None
         if value is not None:
-            try:
-                # Deep copy: nested values (session.data, flags.<dict>) must not be shared with the parent.
-                fresh[key] = copy.deepcopy(value)
-            except Exception:
-                try:
-                    fresh[key] = value.copy()
-                except AttributeError:
-                    pass
+            fresh[key] = _copy_local_value(value, key)
     _contextvar.set(fresh)
 
 

@@ -150,7 +150,8 @@ def _serialize(doc) -> dict:
 		"conversation": doc.conversation or None,
 		"requires_confirmation": True,
 		**_grant_field(doc),
-		"denied": doc.state != "executed",
+		# "not executed (and not going to run)": an approved row is queued/in flight, so it is not denied.
+		"denied": doc.state not in ("approved", "executed"),
 		"message": "Awaiting user approval. The action was not executed."
 		if doc.state == "pending"
 		else f"Confirmation {doc.state}.",
@@ -357,6 +358,26 @@ def get_pending(conversation=None):
 	return {"confirmations": [_serialize(frappe.get_doc(DOCTYPE, n)) for n in names]}
 
 
+def _lock_for_decide(id):
+	"""Lock the confirmation row for a decision, surviving a snapshot conflict.
+
+	Contract: a concurrent cancel/decide that committed after this request's snapshot makes MariaDB raise
+	1020 "record has changed since last read" (QueryDeadlockError). Nothing of ours was written yet, so we
+	rollback() - which discards the WHOLE request transaction, not just this read - and re-read once in a fresh
+	transaction. If the row conflicts a second time in a row we do not retry again: the row is being decided
+	concurrently, so the caller gets AlreadyDecided (a clean 409-style result) rather than a raw database error.
+	"""
+	try:
+		return frappe.get_doc(DOCTYPE, id, for_update=True)
+	except frappe.QueryDeadlockError:
+		frappe.db.rollback()
+	try:
+		return frappe.get_doc(DOCTYPE, id, for_update=True)
+	except frappe.QueryDeadlockError:
+		frappe.db.rollback()
+		raise AlreadyDecided(f"{id} was decided concurrently")
+
+
 @frappe.whitelist(methods=["POST"])
 def decide(id, approve):
 	if isinstance(approve, str):
@@ -365,7 +386,7 @@ def decide(id, approve):
 	user = frappe.session.user
 	if not frappe.db.exists(DOCTYPE, id):
 		raise NotFound(str(id))
-	doc = frappe.get_doc(DOCTYPE, id, for_update=True)
+	doc = _lock_for_decide(id)
 	if doc.user != user:
 		raise Forbidden("only the requesting user may decide")
 	if doc.state != "pending":

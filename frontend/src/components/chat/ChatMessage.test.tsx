@@ -410,6 +410,50 @@ describe('ChatMessage — a tool call parked behind an approval card', () => {
 		expect(screen.queryByText('done')).not.toBeInTheDocument();
 	});
 
+	it('reads "cancelled" with no Retry once the user cancelled the parked approval (call is failed server-side)', () => {
+		render(
+			<MemoryRouter>
+				<ChatMessage
+					message={baseMessage({
+						key: 'AR-0099',
+						from: 'assistant',
+						versions: [{ id: 'v-99', content: '' }],
+						tools: [
+							{
+								tool_call_id: 'call-c',
+								name: 'send_whatsapp_template',
+								description: 'send_whatsapp_template',
+								status: 'output-error' as const,
+								parameters: {},
+								result: undefined,
+								error: 'Approval expired',
+							},
+						],
+					})}
+					status="ready"
+					onFeedback={noop}
+					scrollToBottomAfterPaint={noop}
+					confirmationOverrides={{
+						'ATC-9': {
+							type: 'confirmation_request',
+							id: 'ATC-9',
+							tool: 'send_whatsapp_template',
+							tool_call_id: 'call-c',
+							state: 'expired',
+							reason: 'cancelled',
+							summary: { action: null, recipient_count: null, template: null, channel: null, sample: null },
+							expires_at: null,
+						},
+					}}
+				/>
+			</MemoryRouter>
+		);
+
+		expect(screen.getByText('cancelled')).toBeInTheDocument();
+		expect(screen.queryByText('failed')).not.toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+	});
+
 	it('reads "done" once the confirmation has been executed', () => {
 		renderWithConfirmation('executed');
 
@@ -463,5 +507,80 @@ describe('ChatMessage — a tool call parked behind an approval card', () => {
 		expect(screen.getAllByText('denied')).toHaveLength(1);
 		expect(screen.getAllByText('needs approval')).toHaveLength(1);
 		expect(screen.getAllByText('done')).toHaveLength(1);
+	});
+
+	describe('cancelled chip matching', () => {
+		const call = (id: string, status: 'output-available' | 'output-error') => ({
+			tool_call_id: id,
+			name: 'send_whatsapp_template',
+			description: 'send_whatsapp_template',
+			status: status as 'output-available' | 'output-error',
+			parameters: {},
+			result: undefined,
+			error: status === 'output-error' ? 'Approval expired' : undefined,
+		});
+		const cancelledConf = (callId: string) => ({
+			'ATC-1': {
+				type: 'confirmation_request' as const,
+				id: 'ATC-1',
+				tool: 'send_whatsapp_template',
+				tool_call_id: callId,
+				state: 'expired' as const,
+				reason: 'cancelled' as const,
+				summary: { action: null, recipient_count: null, template: null, channel: null, sample: null },
+				expires_at: null,
+			},
+		});
+		const renderCalls = (calls: ReturnType<typeof call>[], overrides: ReturnType<typeof cancelledConf>) =>
+			render(
+				<MemoryRouter>
+					{calls.map((c, i) => (
+						<ChatMessage
+							key={`${c.tool_call_id}-${i}`}
+							message={baseMessage({
+								key: `AR-07${i}`,
+								from: 'assistant',
+								versions: [{ id: `v-07${i}`, content: '' }],
+								tools: [c],
+							})}
+							status="ready"
+							onFeedback={noop}
+							scrollToBottomAfterPaint={noop}
+							confirmationOverrides={overrides}
+						/>
+					))}
+				</MemoryRouter>
+			);
+
+		it('marks only the cancelled call among several calls of the same tool', () => {
+			renderCalls([call('a', 'output-available'), call('b', 'output-error'), call('c', 'output-available')], cancelledConf('b'));
+			expect(screen.getAllByText('cancelled')).toHaveLength(1);
+			expect(screen.getAllByText('done')).toHaveLength(2);
+		});
+
+		it('without a tool_call_id, only a failed call is claimed and completed calls alone', () => {
+			const overrides = cancelledConf('b');
+			(overrides['ATC-1'] as { tool_call_id?: string }).tool_call_id = undefined;
+			renderCalls(
+				[call('a', 'output-available'), call('b', 'output-error'), call('d', 'output-available')],
+				overrides
+			);
+			expect(screen.getAllByText('cancelled')).toHaveLength(1);
+			expect(screen.getAllByText('done')).toHaveLength(2);
+		});
+
+		it('an id match is authoritative: the matching call shows cancelled even if it was recorded as completed', () => {
+			renderCalls([call('a', 'output-available'), call('b', 'output-available')], cancelledConf('b'));
+			expect(screen.getAllByText('cancelled')).toHaveLength(1);
+			expect(screen.getAllByText('done')).toHaveLength(1);
+		});
+
+		it('keeps a completed call completed when the id-less cancel has no failed call to claim', () => {
+			const overrides = cancelledConf('x');
+			(overrides['ATC-1'] as { tool_call_id?: string }).tool_call_id = undefined;
+			renderCalls([call('a', 'output-available'), call('b', 'output-available')], overrides);
+			expect(screen.queryByText('cancelled')).not.toBeInTheDocument();
+			expect(screen.getAllByText('done')).toHaveLength(2);
+		});
 	});
 });
