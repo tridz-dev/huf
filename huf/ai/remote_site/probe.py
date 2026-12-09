@@ -6,6 +6,8 @@ tries a write, so there is nothing to roll back. ``call_method`` is treated as a
 not probed. The result decides the tier through ``policy.derive_tier``.
 """
 
+import json
+
 from huf.ai.remote_site import policy
 
 
@@ -21,7 +23,7 @@ def probe_credential(client, extra_doctypes=()):
 	"""Run the probe through ``client`` and return the snapshot plus derived tier.
 
 	``client`` provides ``whoami() -> str``, ``roles() -> list[str]`` and ``permissions(doctype) -> dict``
-	(ptype -> bool). A failing permission lookup is recorded as unknown (None) and fails closed in
+	(ptype -> bool; ``{}`` only for an explicit remote denial, ``None`` when unknown). A failing permission lookup is recorded as unknown (None) and fails closed in
 	``derive_tier``. ``extra_doctypes`` are business doctypes (e.g. from discovery) used to tell the data
 	tier from read-only. A failing whoami/roles lookup aborts: the credential stays unclassified.
 	"""
@@ -38,9 +40,14 @@ def probe_credential(client, extra_doctypes=()):
 	perms = {}
 	for doctype in policy.DESIGNER_EXCLUSIONS + policy.DESIGNER_DOCTYPES + tuple(extra_doctypes):
 		try:
-			perms[doctype] = {p: bool(v) for p, v in (client.permissions(doctype) or {}).items()}
+			granted = client.permissions(doctype)
 		except Exception:
 			perms[doctype] = None  # unknown: counts as granted for the exclusion list
+		else:
+			if granted is None:
+				perms[doctype] = None  # unparsed/missing permissions: unknown, fail closed
+			else:
+				perms[doctype] = {p: bool(v) for p, v in granted.items()}
 
 	snapshot = {"user": user, "roles": roles, "perms": perms, "complete": True}
 	tier, escalation_capable, reasons = policy.derive_tier(snapshot)
@@ -71,9 +78,30 @@ class RemoteProbeClient:
 		return self._rest_get("/api/method/frappe.core.doctype.user.user.get_roles").get("message") or []
 
 	def permissions(self, doctype):
+		"""ptype -> bool; ``{}`` for an explicit remote denial; ``None`` when the answer has no usable permissions."""
 		result = self._call_tool("get_doctype_schema", {"doctype": doctype})
 		mapped = policy.map_remote_error(result.get("error") if isinstance(result, dict) else None)
 		if mapped:
 			# A denial on get_doctype_schema means no access to the doctype: nothing is granted.
 			return {}
-		return (result or {}).get("permissions") or {}
+		return _extract_permissions(result)
+
+
+def _extract_permissions(result):
+	"""Find the ``permissions`` dict in a schema result, also inside an MCP text content block."""
+	if not isinstance(result, dict):
+		return None
+	perms = result.get("permissions")
+	if isinstance(perms, dict):
+		return perms
+	for block in result.get("content") or []:
+		text = block.get("text") if isinstance(block, dict) else None
+		if not text:
+			continue
+		try:
+			parsed = json.loads(text)
+		except (TypeError, ValueError):
+			continue
+		if isinstance(parsed, dict) and isinstance(parsed.get("permissions"), dict):
+			return parsed["permissions"]
+	return None

@@ -170,3 +170,58 @@ def test_site_url_normalisation(url, ok):
 	assert (error is None) == ok
 	if ok:
 		assert root.startswith("https://") and not root.endswith("/")
+
+
+# -- permissions parsing: unknown is not denied (G4 must-fix 1) ---------------------------------------
+
+
+def _schema_client(results):
+	from huf.ai.remote_site.probe import RemoteProbeClient
+
+	return RemoteProbeClient(lambda path: {}, lambda name, args: results(args["doctype"]))
+
+
+def test_missing_permissions_is_unknown_not_denied():
+	client = _schema_client(lambda dt: {"fields": []})
+	assert client.permissions("DocType") is None
+
+
+def test_text_block_wrapped_permissions_are_parsed():
+	import json
+
+	block = {"content": [{"type": "text", "text": json.dumps({"permissions": {"read": True, "write": 1}})}]}
+	assert _schema_client(lambda dt: block).permissions("DocType") == {"read": True, "write": 1}
+
+
+def test_unparseable_text_block_is_unknown():
+	block = {"content": [{"type": "text", "text": "not json"}]}
+	assert _schema_client(lambda dt: block).permissions("DocType") is None
+
+
+def test_explicit_denial_is_empty_dict():
+	assert _schema_client(lambda dt: {"error": "Insufficient Permission for DocType"}).permissions("X") == {}
+
+
+def test_unknown_permissions_fail_closed_to_builder():
+	out = probe_credential(_UnknownPermsClient())
+	assert out["tier"] == "builder" and out["escalation_capable"] is True
+	assert any("unknown" in r for r in out["reasons"])
+
+
+def test_explicit_denial_does_not_escalate():
+	class Denied(_UnknownPermsClient):
+		def permissions(self, doctype):
+			return {}
+
+	assert probe_credential(Denied())["tier"] == "read-only"
+
+
+class _UnknownPermsClient:
+	def whoami(self):
+		return "agent@example.com"
+
+	def roles(self):
+		return ["Sales User"]
+
+	def permissions(self, doctype):
+		return None
