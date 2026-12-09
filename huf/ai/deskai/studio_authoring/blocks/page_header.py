@@ -10,6 +10,7 @@ from typing import Any
 from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.studio_authoring.blocks._render import _text, _trigger
 from huf.ai.deskai.studio_authoring.blocks._util import _object, enum, obj, spec_object, string
+from huf.ai.deskai.studio_authoring.blocks._util import _label
 from huf.ai.deskai.studio_authoring.blocks._util import _text as _plain
 
 KIND = "page_header"
@@ -46,7 +47,7 @@ def check_page(blocks: list[dict]) -> None:
 
 def validate(raw: Any, ctx) -> dict[str, Any]:
 	row = spec_object(raw, SPEC)
-	result: dict[str, Any] = {"kind": "page_header", "title": _plain(row["title"], 80)}
+	result: dict[str, Any] = {"kind": "page_header", "title": _label(row["title"], 80)}
 	if "subtitle" in row:
 		result["subtitle"] = _plain(row["subtitle"], 160)
 	if "primary_action" in row:
@@ -60,7 +61,7 @@ def validate(raw: Any, ctx) -> dict[str, Any]:
 			primary = spec_object(primary, PRIMARY_LINK)
 			if primary["route"] not in ctx.routes:
 				raise ContractError("Page header link must point at a page in this app")
-			result["primary_action"] = {"route": primary["route"], "label": _plain(primary["label"], 40)}
+			result["primary_action"] = {"route": primary["route"], "label": _label(primary["label"], 40)}
 	return result
 
 
@@ -81,7 +82,7 @@ def _page_header(block: dict, actions: dict, ctx=None) -> dict:
 		"children": [
 			_text("page-header-title", block["title"], "h1", "text-2xl", {"fontWeight": "600", "color": "var(--ink-gray-9)"}),
 			*(
-				[_text("page-header-subtitle", block["subtitle"], "p", "text-p-base", {"color": "var(--ink-gray-6)"})]
+				[_text("page-header-subtitle", block["subtitle"], "p", "text-p-base", {"color": "var(--ink-gray-7)"})]
 				if "subtitle" in block
 				else []
 			),

@@ -8,6 +8,7 @@ from typing import Any
 
 from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.studio_authoring.blocks._util import BINDING_ID, FIELD_NAME, _list, _object, array, enum, obj, spec_object, string
+from huf.ai.deskai.studio_authoring.blocks._util import _label
 from huf.ai.deskai.studio_authoring.blocks._util import _text as _plain
 
 KIND = "tabs"
@@ -58,7 +59,7 @@ def validate(raw: Any, ctx) -> dict[str, Any]:
 			if module is None or kind in _NOT_NESTABLE:
 				raise ContractError("Tabs cannot contain this component")
 			blocks.append(module.validate(inner, ctx))
-		tabs.append({"label": _plain(tab["label"], 30), "blocks": blocks})
+		tabs.append({"label": _label(tab["label"], 30), "blocks": blocks})
 	if len({t["label"].casefold() for t in tabs}) != len(tabs):
 		raise ContractError("Tab labels must be unique")
 	return {"kind": KIND, "tabs": tabs}

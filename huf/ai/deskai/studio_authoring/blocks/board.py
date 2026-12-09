@@ -88,7 +88,7 @@ def compile(block: dict, ctx) -> list[dict]:
 def _column(block: dict, binding: dict, option: str, rows: str, i: int, n: int, fit: bool = False) -> dict:
 	card_children = [_text(f"board-{i}-{n}-title", f"{{{{ dataItem.{block['title_field']} }}}}", "p", "text-base", {"color": "var(--ink-gray-8)"})]
 	card_children += [
-		_text(f"board-{i}-{n}-meta-{m}", f"{{{{ {date_or_text('dataItem.' + f)} }}}}", "p", "text-sm", {"color": "var(--ink-gray-5)"})
+		_text(f"board-{i}-{n}-meta-{m}", f"{{{{ {date_or_text('dataItem.' + f)} }}}}", "p", "text-sm", {"color": "var(--ink-gray-7)"})
 		for m, f in enumerate(block["meta_fields"], start=1)
 	]
 	if "badge_field" in block:
@@ -96,7 +96,7 @@ def _column(block: dict, binding: dict, option: str, rows: str, i: int, n: int, 
 			{
 				"componentId": f"board-{i}-{n}-badge",
 				"componentName": "Badge",
-				"componentProps": {"label": f"{{{{ {date_or_text('dataItem.' + block['badge_field'])} }}}}", "theme": "gray", "variant": "subtle", "size": "sm"},
+				"componentProps": {"label": f"{{{{ {date_or_text('dataItem.' + block['badge_field'])} }}}}", "theme": "gray", "variant": "subtle", "size": "md"},
 				"baseStyles": {"alignSelf": "flex-start"},
 			}
 		)
@@ -112,7 +112,7 @@ def _column(block: dict, binding: dict, option: str, rows: str, i: int, n: int, 
 		"baseStyles": {"display": "flex", "flexDirection": "column", "gap": "8px", "flex": "1 1 0px" if fit else "0 0 280px", "minWidth": "0px" if fit else "280px", "padding": "12px", "background": "var(--surface-gray-1)", "borderRadius": "12px"},
 		"mobileStyles": {"flex": "0 0 260px", "minWidth": "260px"},
 		"children": [
-			_text(f"board-{i}-{n}-head", option, "p", "text-sm", {"color": "var(--ink-gray-6)", "fontWeight": "600"}),
+			_text(f"board-{i}-{n}-head", option, "p", "text-sm", {"color": "var(--ink-gray-7)", "fontWeight": "600"}),
 			{
 				"componentId": f"board-{i}-{n}-cards",
 				"componentName": "Repeater",

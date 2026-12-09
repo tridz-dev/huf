@@ -9,6 +9,7 @@ from typing import Any
 from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.studio_authoring.blocks._render import _HAIRLINE, _text
 from huf.ai.deskai.studio_authoring.blocks._util import BINDING_ID, FIELD_NAME, _list, _object, array, enum, obj, spec_object, string
+from huf.ai.deskai.studio_authoring.blocks._util import _label
 from huf.ai.deskai.studio_authoring.blocks._util import _text as _plain
 from huf.ai.deskai.studio_authoring.blocks.data_table import _MONTHS
 
@@ -48,12 +49,12 @@ def validate(raw: Any, ctx) -> dict[str, Any]:
 			raise ContractError("Detail fields must be fields of the data source")
 		if kind == "date" and getattr(meta.get(item["field"]), "fieldtype", None) not in _DATE_FIELDTYPES:
 			raise ContractError("Date fields must use a Date or Datetime field")
-		fields.append({"field": item["field"], "label": _plain(item["label"], 40), "kind": kind})
+		fields.append({"field": item["field"], "label": _label(item["label"], 40), "kind": kind})
 	if len({f["field"] for f in fields}) != len(fields):
 		raise ContractError("Detail fields must not repeat a field")
 	result = {"kind": KIND, "binding": binding["id"], "fields": fields}
 	if "title" in row:
-		result["title"] = _plain(row["title"], 80)
+		result["title"] = _label(row["title"], 80)
 	return result
 
 
@@ -94,7 +95,7 @@ def compile(block: dict, ctx) -> list[dict]:
 					**_HAIRLINE,
 				},
 				"tabletStyles": {"gridTemplateColumns": "minmax(0, 1fr)", "rowGap": "2px", "padding": "8px 0px"},
-				"children": [_text(f"{cell_id}-label", item["label"], "p", "text-sm", {"color": "var(--ink-gray-5)"}), inner],
+				"children": [_text(f"{cell_id}-label", item["label"], "p", "text-sm", {"color": "var(--ink-gray-7)"}), inner],
 			}
 		)
 	sheet = f"selected_{name}"
