@@ -596,23 +596,13 @@ class HardeningF3F4F5(unittest.TestCase):
         f.logger.return_value.warning.assert_called_once()
 
         def boom(**k):
-            raise RuntimeError("model exploded")
+            raise RuntimeError("API key not valid")
 
-        m_f = _fake_frappe()
-        with patch("builtins.print"):
-            try:
-                out = self._run_endpoint(m_f, boom, {"max_tokens": "lots"})
-            except RuntimeError:
-                out = None
-        if out is not None:  # a friendly error code returns instead of raising
-            self.assertEqual(out["ignored_overrides"], ["max_tokens"])
-            self.assertEqual(out["ignored_overrides_more"], 0)
-
-    def test_error_return_path_includes_ignored(self):
-        f = _fake_frappe()
-        m = _load(f)
-        src = open(os.path.join(ROOT, "ai", "agent", "agent_form_api.py")).read()
-        self.assertEqual(src.count('"ignored_overrides_more": ignored_overrides_more'), 2)
+        out = self._run_endpoint(_fake_frappe(), boom, {"max_tokens": "lots"})
+        self.assertFalse(out["success"])
+        self.assertEqual(out["error_code"], "missing_api_key")
+        self.assertEqual(out["ignored_overrides"], ["max_tokens"])
+        self.assertEqual(out["ignored_overrides_more"], 0)
 
     def test_rate_limit_hit_before_validation_and_log(self):
         f = _fake_frappe()
