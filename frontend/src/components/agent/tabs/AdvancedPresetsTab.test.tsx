@@ -19,7 +19,6 @@ function mount(values: Partial<AgentFormValues> = {}, props: Partial<AdvancedPre
   return () => form;
 }
 
-vi.mock('../maxTurnsCeiling', () => ({ useMaxTurnsCeiling: () => 20 }));
 
 describe('AdvancedPresetsTab', () => {
   it('Max turns shows the default placeholder and the site ceiling hint', () => {
