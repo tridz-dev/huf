@@ -155,7 +155,7 @@ def _serialize(doc) -> dict:
 		if doc.state == "pending"
 		else f"Confirmation {doc.state}.",
 		**({"error": doc.error} if doc.error else {}),
-		**({"reason": doc.reason} if doc.get("reason") else {}),
+		**({"reason": doc.reason} if getattr(doc, "reason", None) else {}),
 	}
 
 
@@ -324,7 +324,7 @@ def _append_followup(doc, state: str, result):
 		"state": state,
 		"result": result,
 		"message": _OUTCOME_NOTE.get(state, f"Confirmation {state}."),
-		**({"reason": doc.reason} if doc.get("reason") else {}),
+		**({"reason": doc.reason} if getattr(doc, "reason", None) else {}),
 	}
 	call_id = getattr(doc, "tool_call_id", None)
 	row = {
