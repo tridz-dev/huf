@@ -306,8 +306,8 @@ def _access_resource(plan: dict, page: dict) -> dict:
 def _access_panel(plan: dict) -> dict:
 	"""Centered no-access message, shown only when the check says the viewer cannot read the app's data."""
 	title = plan["app"]["title"]
-	role = f"{_ACCESS}.data && {_ACCESS}.data.missing_role_hint"
-	guest = f"{_ACCESS}.data && {_ACCESS}.data.guest"
+	role = f"({_ACCESS}.data && {_ACCESS}.data.missing_role_hint)"
+	guest = f"({_ACCESS}.data && {_ACCESS}.data.guest)"
 	ask = f"{{{{ {guest} ? 'Log in with an account that has access.' : ({role} ? 'Ask an administrator for the ' + {role} + ' role.' : 'Ask an administrator for access.') }}}}"
 	return {
 		"componentId": "access-panel",
@@ -323,14 +323,14 @@ def _access_panel(plan: dict) -> dict:
 			{
 				"componentId": "access-home",
 				"componentName": "Button",
-				"componentProps": {"label": "Go to desk home", "route": "/app", "variant": "subtle", "size": "md"},
-				"visibilityCondition": f"{{{{ !({guest}) }}}}",
+				"componentProps": {"label": "Go to desk home", "href": "/app", "variant": "subtle", "size": "md"},
+				"visibilityCondition": f"{{{{ !{guest} }}}}",
 			},
 			{
 				"componentId": "access-login",
 				"componentName": "Button",
-				"componentProps": {"label": "Log in", "route": "/login", "variant": "subtle", "size": "md"},
-				"visibilityCondition": f"{{{{ !!({guest}) }}}}",
+				"componentProps": {"label": "Log in", "href": "/login", "variant": "subtle", "size": "md"},
+				"visibilityCondition": f"{{{{ !!{guest} }}}}",
 			},
 		],
 	}

@@ -1161,7 +1161,7 @@
          "componentId": "access-hint",
          "componentName": "TextBlock",
          "componentProps": {
-          "text": "{{ app_access.data && app_access.data.guest ? 'Log in with an account that has access.' : (app_access.data && app_access.data.missing_role_hint ? 'Ask an administrator for the ' + app_access.data && app_access.data.missing_role_hint + ' role.' : 'Ask an administrator for access.') }}",
+          "text": "{{ (app_access.data && app_access.data.guest) ? 'Log in with an account that has access.' : ((app_access.data && app_access.data.missing_role_hint) ? 'Ask an administrator for the ' + (app_access.data && app_access.data.missing_role_hint) + ' role.' : 'Ask an administrator for access.') }}",
           "tag": "p",
           "fontSize": "text-p-base"
          },
@@ -1175,7 +1175,7 @@
          "componentName": "Button",
          "componentProps": {
           "label": "Go to desk home",
-          "route": "/app",
+          "href": "/app",
           "variant": "subtle",
           "size": "md"
          },
@@ -1186,7 +1186,7 @@
          "componentName": "Button",
          "componentProps": {
           "label": "Log in",
-          "route": "/login",
+          "href": "/login",
           "variant": "subtle",
           "size": "md"
          },
@@ -1864,7 +1864,7 @@
          "componentId": "access-hint",
          "componentName": "TextBlock",
          "componentProps": {
-          "text": "{{ app_access.data && app_access.data.guest ? 'Log in with an account that has access.' : (app_access.data && app_access.data.missing_role_hint ? 'Ask an administrator for the ' + app_access.data && app_access.data.missing_role_hint + ' role.' : 'Ask an administrator for access.') }}",
+          "text": "{{ (app_access.data && app_access.data.guest) ? 'Log in with an account that has access.' : ((app_access.data && app_access.data.missing_role_hint) ? 'Ask an administrator for the ' + (app_access.data && app_access.data.missing_role_hint) + ' role.' : 'Ask an administrator for access.') }}",
           "tag": "p",
           "fontSize": "text-p-base"
          },
@@ -1878,7 +1878,7 @@
          "componentName": "Button",
          "componentProps": {
           "label": "Go to desk home",
-          "route": "/app",
+          "href": "/app",
           "variant": "subtle",
           "size": "md"
          },
@@ -1889,7 +1889,7 @@
          "componentName": "Button",
          "componentProps": {
           "label": "Log in",
-          "route": "/login",
+          "href": "/login",
           "variant": "subtle",
           "size": "md"
          },
@@ -2596,7 +2596,7 @@
          "componentId": "access-hint",
          "componentName": "TextBlock",
          "componentProps": {
-          "text": "{{ app_access.data && app_access.data.guest ? 'Log in with an account that has access.' : (app_access.data && app_access.data.missing_role_hint ? 'Ask an administrator for the ' + app_access.data && app_access.data.missing_role_hint + ' role.' : 'Ask an administrator for access.') }}",
+          "text": "{{ (app_access.data && app_access.data.guest) ? 'Log in with an account that has access.' : ((app_access.data && app_access.data.missing_role_hint) ? 'Ask an administrator for the ' + (app_access.data && app_access.data.missing_role_hint) + ' role.' : 'Ask an administrator for access.') }}",
           "tag": "p",
           "fontSize": "text-p-base"
          },
@@ -2610,7 +2610,7 @@
          "componentName": "Button",
          "componentProps": {
           "label": "Go to desk home",
-          "route": "/app",
+          "href": "/app",
           "variant": "subtle",
           "size": "md"
          },
@@ -2621,7 +2621,7 @@
          "componentName": "Button",
          "componentProps": {
           "label": "Log in",
-          "route": "/login",
+          "href": "/login",
           "variant": "subtle",
           "size": "md"
          },
