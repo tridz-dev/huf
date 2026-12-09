@@ -569,6 +569,12 @@ describe('ChatMessage — a tool call parked behind an approval card', () => {
 			expect(screen.getAllByText('done')).toHaveLength(2);
 		});
 
+		it('an id match is authoritative: the matching call shows cancelled even if it was recorded as completed', () => {
+			renderCalls([call('a', 'output-available'), call('b', 'output-available')], cancelledConf('b'));
+			expect(screen.getAllByText('cancelled')).toHaveLength(1);
+			expect(screen.getAllByText('done')).toHaveLength(1);
+		});
+
 		it('keeps a completed call completed when the id-less cancel has no failed call to claim', () => {
 			const overrides = cancelledConf('x');
 			(overrides['ATC-1'] as { tool_call_id?: string }).tool_call_id = undefined;
