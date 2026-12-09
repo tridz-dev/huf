@@ -82,6 +82,9 @@ export function AccessTab({
   const desktopOn = desktopLevels.some((l) => l !== 'off') || remote;
   const desktopDisabled = desktopAccessStatus !== 'ready' || locked;
 
+  // A saved 'off' for every capability (switch was on only via remote control) would make re-enabling a no-op.
+  const allOff = () => DESKTOP_ACCESS_FIELDS.every((f) => lastLevels.current[f.name] === 'off');
+  const restoreLevel = (l: DesktopAccessLevel | undefined): DesktopAccessLevel => (l === undefined || allOff() ? 'ask' : l);
   const lastLevels = useRef<Record<string, DesktopAccessLevel>>({});
   const setLevel = (name: DesktopAccessFieldName, level: DesktopAccessLevel) => {
     set(name, level);
@@ -185,8 +188,9 @@ export function AccessTab({
               if (!on) {
                 lastLevels.current = Object.fromEntries(DESKTOP_ACCESS_FIELDS.map((f) => [f.name, toDesktopAccessLevel(get(f.name))]));
                 for (const f of DESKTOP_ACCESS_FIELDS) setLevel(f.name, 'off');
+                if (remote) { set('allow_remote_desktop', false); onRemoteDesktopChange?.(false); }
               } else {
-                for (const f of DESKTOP_ACCESS_FIELDS) setLevel(f.name, lastLevels.current[f.name] ?? 'ask');
+                for (const f of DESKTOP_ACCESS_FIELDS) setLevel(f.name, restoreLevel(lastLevels.current[f.name]));
               }
             }}>
             {desktopAccessStatus === 'error' && <p role="alert" className="text-micro text-destructive">Desktop access settings could not be loaded. Reload the page to edit them.</p>}
