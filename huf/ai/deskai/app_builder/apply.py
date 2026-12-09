@@ -275,7 +275,7 @@ def _home_parts(blueprint: dict[str, Any], created: dict[str, list[str]]) -> dic
 	"""Insert the hero block and Number Cards, returning the names the workspace must reference."""
 	home = blueprint["home"]
 	parts: dict[str, Any] = {"block": None, "cards": [], "lists": home.get("lists", [])}
-	if home.get("primary") or home.get("actions"):
+	if home.get("primary") or home.get("actions") or home.get("lists"):
 		parts["block"] = insert_home_block(blueprint)
 		created["custom_blocks"].append(parts["block"])
 	for item in home.get("counts", []):
@@ -288,17 +288,28 @@ def _home_parts(blueprint: dict[str, Any], created: dict[str, list[str]]) -> dic
 def insert_home_block(blueprint: dict[str, Any]) -> str:
 	home, title, role = blueprint["home"], blueprint["title"], blueprint["role"]
 	name = _unique_name("Custom HTML Block", f"{title} Home", title)
+	lists = [_list_config(item, blueprint) for item in home.get("lists", [])]
 	frappe.get_doc(
 		{
 			"doctype": "Custom HTML Block",
 			"name": name,
-			"html": home_compiler.render_hero(home),
+			"html": home_compiler.render_hero(home, lists),
 			"style": home_compiler.HERO_CSS,
+			"script": home_compiler.HERO_SCRIPT if lists else "",
 			"roles": [{"role": role}],
 			"private": 0,
 		}
 	).insert()
 	return name
+
+
+def _list_config(item: dict[str, Any], blueprint: dict[str, Any]) -> dict[str, Any]:
+	row = next((d for d in blueprint["doctypes"] if d["name"] == item["doctype"]), None)
+	fields = [_plain(f) | {"label": f["label"]} for f in row["fields"]] if row else []
+	title_field = _title_field(row, fields, {d["name"]: d for d in blueprint["doctypes"]}) if row else None
+	primary = blueprint["home"].get("primary")
+	label = primary["label"] if primary and primary["doctype"] == item["doctype"] and primary.get("open") == "new" else f"New {item['doctype']}"
+	return home_compiler.list_config(item, fields, title_field, label)
 
 
 def insert_home_card(blueprint: dict[str, Any], item: dict[str, Any]) -> str:
@@ -369,16 +380,6 @@ def _workspace_values(blueprint: dict[str, Any], parts: dict[str, Any] | None) -
 			# Cards fill their own row so they never stretch to the height of a list beside them.
 			content.append(home_compiler.block("number_card", {"number_card_name": card, "col": 12 // len(parts["cards"])}))
 		extra["number_cards"] = [{"number_card_name": card, "label": card} for card in parts["cards"]]
-		extra["quick_lists"] = []
-		for item in parts["lists"]:
-			content.append(home_compiler.block("quick_list", {"quick_list_name": item["label"], "col": 12 // len(parts["lists"])}))
-			extra["quick_lists"].append(
-				{
-					"document_type": item["doctype"],
-					"label": item["label"],
-					"quick_list_filter": home_compiler.filters_json(item["doctype"], item.get("filters", [])),
-				}
-			)
 		if reports:
 			content += [home_compiler.header_block("Reports"), *reports]
 		if records:
