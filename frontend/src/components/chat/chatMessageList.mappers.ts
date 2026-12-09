@@ -615,8 +615,22 @@ export function mergeConversationItemsIntoMessages(
     return prev;
   }
 
+  // The live-streamed bubble is keyed by the run id and carries the tools; the persisted assistant message
+  // for that run has its own id. When both hold the same text the persisted one must take over the bubble's
+  // tools, otherwise the tool-bearing temp bubble is kept next to it and the reply shows twice.
+  const adoptedRunBubbles = new Set<string>();
+  const runBubbleFor = (item: ChatMessage): MessageType | undefined => {
+    if (!item.isAgent || !item.agentRun || item.kind === 'Tool Result') return undefined;
+    const bubble = prev.find((msg) => msg.key === item.agentRun && msg.from === 'assistant');
+    if (!bubble || adoptedRunBubbles.has(bubble.key)) return undefined;
+    if (messageContent(bubble).trim() !== (item.content ?? '').trim()) return undefined;
+    return bubble;
+  };
+
   const mapped: MessageType[] = conversationItems.map((item) => {
-    const tempMessage = prev.find((msg) => msg.key === item.id);
+    const runBubble = prev.some((msg) => msg.key === item.id) ? undefined : runBubbleFor(item);
+    if (runBubble) adoptedRunBubbles.add(runBubble.key);
+    const tempMessage = prev.find((msg) => msg.key === item.id) ?? runBubble;
     const tempTools = tempMessage?.tools || [];
 
     const baseMessage: MessageType = {
@@ -687,6 +701,7 @@ export function mergeConversationItemsIntoMessages(
 
   const shouldPreserveTempMessage = (msg: MessageType): boolean => {
     if (apiMessageIds.has(msg.key)) return false;
+    if (adoptedRunBubbles.has(msg.key)) return false;
     if (isPendingRunMessage(msg)) return true;
     if (msg.tools && msg.tools.length > 0) return true;
 
@@ -711,7 +726,7 @@ export function mergeConversationItemsIntoMessages(
   // During transition, preserve all messages not in API response
   // Otherwise, preserve pending runs, linked user bubbles, and tool UI state
   const remainingTempMessages = preserveDuringTransition
-    ? prev.filter((msg) => !apiMessageIds.has(msg.key))
+    ? prev.filter((msg) => !apiMessageIds.has(msg.key) && !adoptedRunBubbles.has(msg.key))
     : prev.filter(shouldPreserveTempMessage);
 
   return [...mergeToolCallGroups(mapped), ...remainingTempMessages];

@@ -31,7 +31,12 @@ const STATE_LABEL: Record<string, string> = {
 	denied: 'Denied',
 	expired: 'Expired',
 	failed: 'Approved but failed to run',
+	cancelled: 'Cancelled',
 };
+
+/** An expired request the user cancelled with the run (the server records "Cancelled by user"). */
+export const isCancelledConfirmation = (c: Pick<ToolConfirmation, 'state' | 'error' | 'outcome'>): boolean =>
+	c.state === 'expired' && /cancelled by user/i.test(`${c.error ?? ''} ${c.outcome ?? ''}`);
 
 export interface ToolConfirmationCardProps {
 	confirmation: ToolConfirmation;
@@ -107,7 +112,7 @@ export function ToolConfirmationCard({ confirmation, onUpdated, onDecided, now =
 					</span>
 				)}
 				{state !== 'pending' && (
-					<span className="text-micro text-steel" data-testid="confirmation-state">{STATE_LABEL[state] ?? state}</span>
+					<span className="text-micro text-steel" data-testid="confirmation-state">{STATE_LABEL[state === 'expired' && isCancelledConfirmation(confirmation) ? 'cancelled' : state] ?? state}</span>
 				)}
 				{state !== 'pending' && (confirmation.outcome || confirmation.error) && (
 					<span className="text-micro text-steel whitespace-pre-wrap" data-testid="confirmation-outcome">{confirmation.outcome || confirmation.error}</span>

@@ -126,7 +126,10 @@ def cancel_agent_run(run_id: str):
 	if row.status == "Failed" and _relabel_fresh_disconnect(run_id):
 		return {"run_id": run_id, "status": "Failed", "cancel_requested": True}
 	if row.status in ("Success", "Failed"):
-		return {"run_id": run_id, "status": row.status, "cancel_requested": False}
+		# The run ended while a call was parked for approval: the only thing left to cancel is that
+		# call. Fail its row and expire the pending confirmation so it can never be approved later.
+		settled = cancel_parked_approvals(run_id)
+		return {"run_id": run_id, "status": row.status, "cancel_requested": bool(settled)}
 	from huf.ai.orchestration.cancel import cancel_orchestration_for_run
 	if cancel_orchestration_for_run(run_id):
 		return {"run_id": run_id, "status": "Failed", "cancel_requested": True}
@@ -174,6 +177,7 @@ def cancel_agent_run(run_id: str):
 			if _guarded_fail_started_run(run_id, CANCELLED_BY_USER):
 				finalized = True
 				mark_cancelled_tool_calls(run_id, message=CANCELLED_BY_USER)
+				_expire_pending_confirmations(run_id)
 			row.status = frappe.db.get_value("Agent Run", run_id, "status") or row.status
 		except Exception as exc:
 			frappe.logger("huf").warning(f"cancel_agent_run finalize failed for {run_id}: {exc!r}")
@@ -416,10 +420,59 @@ def resolve_parked_tool_call(confirmation, state):
 			else:
 				values = {"status": "Failed", "error_message": f"Approval {state}"}
 			frappe.db.set_value("Agent Tool Call", row.name, values, update_modified=True)
+		if rows:
+			_publish_parked_resolution(confirmation, state, run_id, call_id, rows[0])
 		return len(rows)
 	except Exception:
 		frappe.logger("huf").warning(f"resolve_parked_tool_call failed for run {run_id}")
 		return 0
+
+
+def _publish_parked_resolution(confirmation, state, run_id, call_id, row):
+	"""Tell the open chat the parked call ended (tool_call_completed / tool_call_failed), keyed by the model's call id.
+
+	Without it the chip stayed "needs approval" until the page was reloaded. Never raises.
+	"""
+	try:
+		from huf.ai.providers.litellm import _publish_stream_tool_outcome
+
+		if state == "executed":
+			result = {"ok": True, "status": "executed"}
+		else:
+			result = {"ok": False, "error": f"Approval {state}"}
+		tool = row.get("tool") if hasattr(row, "get") else getattr(row, "tool", None)
+		ctx = {
+			"agent_run_id": run_id,
+			"conversation_id": getattr(confirmation, "conversation", None)
+			or frappe.db.get_value("Agent Run", run_id, "conversation")
+			or "",
+		}
+		_publish_stream_tool_outcome(
+			ctx, {"id": call_id}, tool or getattr(confirmation, "tool", None), result, None,
+			user=getattr(confirmation, "user", None), checkpoint=False, after_commit=True,
+		)
+	except Exception:
+		frappe.logger("huf").warning(f"resolve_parked_tool_call publish failed for run {run_id}")
+
+
+def _expire_pending_confirmations(run_id) -> int:
+	"""Expire the run's still-pending Tool Confirmations (cancelled by the user); returns how many."""
+	try:
+		from huf.ai.tool_confirmation import cancel_pending_for_run
+
+		return cancel_pending_for_run(run_id, CANCELLED_BY_USER)
+	except Exception:
+		frappe.logger("huf").warning(f"cancel_agent_run: expiring confirmations failed for {run_id}")
+		return 0
+
+
+def cancel_parked_approvals(run_id) -> int:
+	"""Cancel what an ended run left parked: its Awaiting Approval rows and its pending confirmations.
+
+	Returns how many rows plus confirmations were settled (0 when nothing was parked).
+	"""
+	rows = mark_cancelled_tool_calls(run_id, message=CANCELLED_BY_USER)
+	return rows + _expire_pending_confirmations(run_id)
 
 
 def mark_cancelled_tool_calls(run_id, context=None, message=CANCELLED_BY_USER, user=None, checkpoint=True):

@@ -489,6 +489,20 @@ def _sweep_row(name, values, state):
 		return False
 
 
+def cancel_pending_for_run(run_id, reason) -> int:
+	"""Expire every pending confirmation of a run (user cancelled it); it can no longer be approved.
+
+	``decide`` refuses an ``expired`` row, and ``raw_args`` are cleared. The model and the open chat are told
+	like any other expiry. Returns how many rows were expired.
+	"""
+	names = frappe.db.get_all(DOCTYPE, filters={"agent_run": run_id, "state": "pending"}, pluck="name")
+	count = 0
+	for name in names:
+		if _sweep_row(name, {"state": "expired", "raw_args": "", "error": reason}, "expired"):
+			count += 1
+	return count
+
+
 def sweep_expired() -> dict:
 	"""Scheduler job: expire stale pending rows and clear raw_args from every non-pending row."""
 	now = now_datetime()

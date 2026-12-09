@@ -155,11 +155,21 @@ export function ChatMessage({
     const pendingConfirmationTools = new Set(
         Object.values(confirmationOverrides ?? {}).filter((c) => c.state === 'pending').map((c) => c.tool),
     );
+    // A call whose approval was denied did not run: its chip reads "denied", never "done".
+    const deniedConfirmationTools = new Set(
+        Object.values(confirmationOverrides ?? {}).filter((c) => c.state === 'denied').map((c) => c.tool),
+    );
     const parkedCallIds = new Set<string>();
     const rowTools = (message.tools ?? []).map((tool) => {
-        if (tool.status !== 'output-available' || !pendingConfirmationTools.has(tool.name)) return tool;
-        parkedCallIds.add(tool.tool_call_id);
-        return { ...tool, status: 'approval-requested' as const };
+        if (tool.status === 'output-available' && pendingConfirmationTools.has(tool.name)) {
+            parkedCallIds.add(tool.tool_call_id);
+            return { ...tool, status: 'approval-requested' as const };
+        }
+        const settled = tool.status === 'output-available' || tool.status === 'output-error';
+        if (settled && deniedConfirmationTools.has(tool.name) && !pendingConfirmationTools.has(tool.name)) {
+            return { ...tool, status: 'output-denied' as const };
+        }
+        return tool;
     });
     rowTools.forEach((tool) => {
         const procedureRunId = procedureRunByToolCallId[tool.tool_call_id];

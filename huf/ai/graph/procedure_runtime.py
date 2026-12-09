@@ -1507,6 +1507,7 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 		else:
 			run.status = "Failed"
 			run.error = json.dumps({"error": outcome.error, "node_id": outcome.node_id})
+			close_dangling_steps(run, outcome.error, now_datetime())
 			result = _build_fallback_for_run(run, graph, outcome)
 			if result is not None:
 				# Overwrites run.error with the structured form and fills the
@@ -1586,6 +1587,22 @@ def _bounded_intermediate_outputs(outcome: "ProcedureOutcome"):
 		}
 	except Exception:  # noqa: BLE001 -- I9: bounding must never fail the run
 		return {"summary": "intermediate outputs unavailable", "rows": [], "metadata": {}}
+
+
+def close_dangling_steps(run, error, when) -> int:
+	"""Mark every step still ``Running`` as ``Failed`` once the run itself has failed.
+
+	A node that raises (e.g. a foreach over its ``max_iterations`` cap) never reaches ``on_visit``, so its
+	"step started" row would stay ``Running`` on a Failed run. Returns how many rows were closed.
+	"""
+	closed = 0
+	for row in getattr(run, "steps", None) or []:
+		if row.status == "Running":
+			row.status = "Failed"
+			row.completed_at = when
+			row.error = row.error or (str(error)[:500] if error else None)
+			closed += 1
+	return closed
 
 
 def _completed_steps_for_run(run, outcome: "ProcedureOutcome") -> tuple[list[dict], str | None]:

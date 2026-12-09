@@ -373,7 +373,7 @@ describe('ChatMessage — a tool call parked behind an approval card', () => {
 			],
 		});
 
-	const renderWithConfirmation = (state: 'pending' | 'executed') =>
+	const renderWithConfirmation = (state: 'pending' | 'executed' | 'denied') =>
 		render(
 			<MemoryRouter>
 				<ChatMessage
@@ -401,6 +401,13 @@ describe('ChatMessage — a tool call parked behind an approval card', () => {
 		expect(screen.getByText('needs approval')).toBeInTheDocument();
 		expect(screen.queryByText('done')).not.toBeInTheDocument();
 		expect(screen.queryByRole('button', { name: 'Allow' })).not.toBeInTheDocument();
+	});
+
+	it('reads "denied", not "done", once the confirmation has been denied', () => {
+		renderWithConfirmation('denied');
+
+		expect(screen.getByText('denied')).toBeInTheDocument();
+		expect(screen.queryByText('done')).not.toBeInTheDocument();
 	});
 
 	it('reads "done" once the confirmation has been executed', () => {
