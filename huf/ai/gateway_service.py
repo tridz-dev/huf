@@ -49,8 +49,9 @@ def _gateway_fallback_reply_text(gateway) -> str:
     if own:
         return own
     try:
-        if gateway.integration_settings:
-            int_doc = frappe.get_doc("Integration Settings", gateway.integration_settings)
+        settings_name = getattr(gateway, "integration_settings", None)
+        if settings_name:
+            int_doc = frappe.get_doc("Integration Settings", settings_name)
             for row in getattr(int_doc, "credentials", []) or []:
                 if row.key == "fallback_reply_text":
                     value = row.get_password("value") if hasattr(row, "get_password") else row.value

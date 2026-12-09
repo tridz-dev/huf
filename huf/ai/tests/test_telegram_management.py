@@ -130,6 +130,7 @@ class TestStaleWebhookError(unittest.TestCase):
 			patch.object(tm, "_credentials", return_value={"token": "1:a", "webhook_secret": "s"}),
 			patch.object(tm, "_client", return_value=MagicMock()),
 			patch.object(tm, "_site_host", return_value="h"),
+			patch.object(tm, "_webhook_url", return_value="https://h/hook"),
 			patch.object(tm, "drop_stale_webhook_error") as drop,
 			patch("huf.ai.gateway_adapters.telegram_health.probe", return_value=found),
 			patch("huf.ai.gateway_adapters.telegram_health.readiness_from", return_value=checks),
