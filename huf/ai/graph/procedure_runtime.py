@@ -1243,6 +1243,17 @@ def stamp_cache_hit(run, now) -> None:
 	run.started_at = run.started_at or now
 	run.completed_at = now
 	run.intermediate_outputs = json.dumps({"__cache_hit__": True})
+	# One explicit step row, so a reader of ``steps`` sees "answered from cache" rather than an
+	# empty list that looks like lost checkpoints (round 9 finding 8b).
+	append = getattr(run, "append", None)
+	if callable(append):
+		row = append("steps", {})
+		row.node_id = "__cache_hit__"
+		row.node_type = "cache_hit"
+		row.status = "Completed"
+		row.attempt = 1
+		row.started_at = now
+		row.completed_at = now
 
 
 def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutcome":
