@@ -45,6 +45,7 @@
   "signature_header",
   "secret",
   "response_mode",
+  "sync_timeout_seconds",
   "section_break_appevent",
   "app_name",
   "event_name",
@@ -308,6 +309,14 @@
    "fieldtype": "Select",
    "label": "Response Mode",
    "options": "\nSync\nAsync"
+  },
+  {
+   "default": "60",
+   "depends_on": "eval: doc.trigger_type == \"Webhook\" && doc.response_mode == \"Sync\"",
+   "description": "Seconds a Sync webhook waits for the agent run before answering 202 (max 600).",
+   "fieldname": "sync_timeout_seconds",
+   "fieldtype": "Int",
+   "label": "Sync Timeout (seconds)"
   },
   {
    "depends_on": "eval: doc.trigger_type == \"App Event\"",
