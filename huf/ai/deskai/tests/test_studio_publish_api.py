@@ -472,3 +472,47 @@ def test_unverified_publish_offers_restore_only_when_a_previous_revision_was_liv
 	result = api.confirm_studio_publish(propose_and_confirm(boundary))
 	assert result["restore"]["available"] is False
 	boundary.order.save_snapshot.assert_not_called()
+
+
+def test_build_killed_by_host_is_retried_then_verified(boundary, monkeypatch):
+	monkeypatch.setattr(api.time, "sleep", lambda s: None)
+	payload = propose_and_confirm(boundary)
+	boundary.app.build_app_bundle.side_effect = [
+		RuntimeError("error Command failed with exit code 143."),
+		RuntimeError("Terminated"),
+		None,
+	]
+	boundary.order.get.side_effect = lambda url, **kw: served_page(DRAFT)
+
+	result = api.confirm_studio_publish(payload)
+
+	assert boundary.app.build_app_bundle.call_count == 3
+	assert result["status"] == "published_verified"
+
+
+def test_build_killed_every_attempt_says_host_killed_it(boundary, monkeypatch):
+	monkeypatch.setattr(api.time, "sleep", lambda s: None)
+	payload = propose_and_confirm(boundary)
+	boundary.app.build_app_bundle.side_effect = RuntimeError("exit code 143")
+
+	result = api.confirm_studio_publish(payload)
+
+	assert boundary.app.build_app_bundle.call_count == api.BUILD_ATTEMPTS
+	assert result["status"] == "published_unverified"
+	assert "killed by the host" in result["verification_error"]
+
+
+def test_ordinary_build_failure_is_not_retried(boundary, monkeypatch):
+	monkeypatch.setattr(api.time, "sleep", lambda s: None)
+	payload = propose_and_confirm(boundary)
+	boundary.app.build_app_bundle.side_effect = RuntimeError("syntax error in page")
+
+	result = api.confirm_studio_publish(payload)
+
+	assert boundary.app.build_app_bundle.call_count == 1
+	assert "app build failed" in result["verification_error"]
+
+
+@pytest.fixture(autouse=True)
+def _no_backoff_sleep(monkeypatch):
+	monkeypatch.setattr(api.time, "sleep", lambda s: None)
