@@ -21,14 +21,11 @@ with the parsed JSON body whenever ``Content-Type`` is ``application/json``
 response shape (``{"success": bool, "error": str}`` on failure) also mirrors
 ``gateway_webhook.py``.
 
-Trigger settings honoured here: ``allowed_methods`` (blank keeps the legacy
-GET/POST pair), ``auth_mode`` (blank keeps the legacy ``X-Webhook-Key`` header;
-``None``, ``Bearer Token``, ``Basic Auth`` and ``Signature`` are the other
-modes (Bearer and Basic read ``X-Webhook-Authorization``, falling back to ``Authorization``), all checked against the trigger's ``webhook_key`` secret) and
-``response_mode`` (``Sync`` runs the agent in the request and returns its
-answer; blank or ``Async`` keeps the queue-first behaviour). ``payload_mapping``
-is still out of scope. Credentials travel in headers, never the query string or
-body, so the secret never lands in access logs or inside the
+Auth follows the trigger's ``auth_mode`` (see ``is_authenticated``); by
+default the secret stored on the ``webhook_key`` field must be supplied via
+an ``X-Webhook-Key`` request header. ``allowed_methods`` and ``response_mode``
+are honoured too (``payload_mapping`` is still out of scope). Headers, not the query string or body, are the convention
+here specifically so the secret never lands in access logs or inside the
 ``trigger_context`` payload handed to the automation.
 
 Routing safety: the URL's ``slug`` is the *only* input that selects which
@@ -50,12 +47,7 @@ from frappe import _
 
 # Headers never forwarded into trigger_context: credentials that must not be
 # echoed back into automation prompts, logs, or (eventually) chat history.
-_EXCLUDED_HEADERS = frozenset({"authorization", "cookie", "x-webhook-key", "x-webhook-authorization"})
-
-# Blank ``allowed_methods`` keeps the behaviour the endpoint had before the field was honoured.
-_DEFAULT_METHODS = ("GET", "POST")
-_ALL_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
-_DEFAULT_SIGNATURE_HEADER = "X-Signature-256"
+_EXCLUDED_HEADERS = frozenset({"authorization", "cookie", "x-webhook-key", "x-signature", "x-webhook-authorization"})
 
 # Generic messages for the two failure modes that must not leak details:
 # unknown/disabled/wrong-type slugs, and slugs that resolve but whose key
@@ -64,6 +56,11 @@ _DEFAULT_SIGNATURE_HEADER = "X-Signature-256"
 # identical from the outside).
 _NOT_FOUND = {"success": False, "error": "Not found."}
 _INVALID_KEY = {"success": False, "error": "Invalid webhook key."}
+
+
+_ALL_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
+# Blank ``allowed_methods`` keeps the original behaviour (GET and POST).
+_DEFAULT_METHODS = frozenset({"GET", "POST"})
 _METHOD_NOT_ALLOWED = {"success": False, "error": "Method not allowed."}
 
 
@@ -93,16 +90,16 @@ def handle_automation_webhook():
 
 	trigger = frappe.get_doc("Automation Trigger", trigger_name)
 
-	method = (frappe.request.method if frappe.request is not None else "POST").upper()
-	if method not in _methods_for(trigger):
-		frappe.local.response["http_status_code"] = 405
-		return dict(_METHOD_NOT_ALLOWED)
-
 	raw_body = frappe.request.get_data(as_text=False) if frappe.request is not None else b""
-
-	if not _is_authorized(trigger, raw_body):
+	if not is_authenticated(trigger, raw_body):
 		frappe.local.response["http_status_code"] = 401
 		return dict(_INVALID_KEY)
+
+	# Method is checked after auth so an unauthenticated prober cannot tell a valid slug (405) from an unknown one.
+	method = (frappe.request.method if frappe.request is not None else "POST").upper()
+	if method not in allowed_methods(trigger):
+		frappe.local.response["http_status_code"] = 405
+		return dict(_METHOD_NOT_ALLOWED)
 
 	if not trigger.automation:
 		# Configured but incomplete (no Automation linked yet) -- same
@@ -110,113 +107,103 @@ def handle_automation_webhook():
 		frappe.local.response["http_status_code"] = 404
 		return dict(_NOT_FOUND)
 
+	if (trigger.auth_mode or "") == "None" and frappe.db.get_value("Automation", trigger.automation, "run_as_user"):
+		# An open endpoint must never run with a configured (possibly privileged) identity.
+		frappe.local.response["http_status_code"] = 403
+		return {"success": False, "error": _("Auth mode None is not allowed for an Automation with Run As User.")}
+
 	trigger_context = {
 		"type": "webhook",
 		"payload": _parse_payload(raw_body),
 		"headers": _safe_headers(
-			frappe.request.headers if frappe.request is not None else {},
-			(_signature_header_name(trigger),),
+			frappe.request.headers if frappe.request is not None else {}, trigger.signature_header
 		),
 	}
 
-	try:
-		result = run_automation(
-			trigger.automation,
-			trigger.name,
+	if (trigger.response_mode or "") == "Async":
+		# Accepted: run in the background and answer 202 now, so callers never wait on the agent run.
+		frappe.enqueue(
+			"huf.ai.automation.runner.run_automation",
+			queue="default",
+			automation_name=trigger.automation,
+			trigger_name=trigger.name,
 			trigger_context=trigger_context,
-			now=True if (trigger.get("response_mode") or "") == "Sync" else None,
 		)
+		frappe.local.response["http_status_code"] = 202
+		return {"success": True, "accepted": True}
+
+	try:
+		result = run_automation(trigger.automation, trigger.name, trigger_context=trigger_context)
 	except Exception:
 		frappe.log_error(
 			title=f"Automation webhook run failed: {trigger.automation}",
 			message=frappe.get_traceback(),
 		)
-		return _run_failed_response()
+		frappe.local.response["http_status_code"] = 500
+		return {"success": False, "error": _("Automation run failed.")}
 
 	# run_automation() swallows a failed run (it records last_error and returns None, or a dict with
 	# success False), so the caller must be told the run did not happen instead of getting a 200.
-	# Callers must be idempotent: a failure after tool side effects answers 500 and may be retried.
 	if not result or result.get("success") is False:
-		return _run_failed_response()
+		frappe.local.response["http_status_code"] = 500
+		return {"success": False, "error": _("Automation run failed.")}
 
 	return {"success": True, "result": result}
 
 
-def _methods_for(trigger) -> tuple:
-	configured = (trigger.get("allowed_methods") or "").strip().upper()
+def allowed_methods(trigger) -> frozenset:
+	"""HTTP methods the trigger accepts: blank = GET and POST, ANY = every routed method."""
+	configured = (trigger.allowed_methods or "").strip().upper()
 	if not configured:
 		return _DEFAULT_METHODS
 	if configured == "ANY":
-		return _ALL_METHODS
-	return (configured,)
+		return frozenset(_ALL_METHODS)
+	return frozenset({configured})
 
 
-def _is_authorized(trigger, raw_body: bytes) -> bool:
-	"""Check the request credentials against the trigger's ``auth_mode``.
+def is_authenticated(trigger, raw_body: bytes) -> bool:
+	"""Check the request against the trigger's ``auth_mode`` (blank = Webhook Key).
 
-	Every mode except ``None`` compares against the ``webhook_key`` secret and fails closed when
-	no secret is configured. Blank ``auth_mode`` is the legacy ``X-Webhook-Key`` header.
+	* None: no credentials required (the slug alone selects the trigger); refused when the Automation has run_as_user.
+	* Webhook Key: the key in ``X-Webhook-Key``. Bearer Token / Basic Auth compare the webhook key carried in
+	  ``X-Webhook-Authorization`` (falling back to ``Authorization``) as a Bearer token or the Basic password.
+	* Signature: hex HMAC-SHA256 of the raw body, keyed with ``secret``, in ``signature_header``
+	  (default ``X-Signature``; an optional ``sha256=`` prefix is accepted).
 	"""
-	mode = (trigger.get("auth_mode") or "Webhook Key").strip()
+	mode = trigger.auth_mode or "Webhook Key"
 	if mode == "None":
 		return True
-
-	expected = trigger.get_password("webhook_key") or ""
-	if not expected:
-		return False
-
-	if mode == "Bearer Token":
-		header = _authorization_header()
-		scheme, _sep, token = header.partition(" ")
-		supplied = token.strip() if scheme.lower() == "bearer" else ""
-	elif mode == "Basic Auth":
-		supplied = _basic_auth_password(_authorization_header())
-	elif mode == "Signature":
-		return _signature_matches(trigger, expected, raw_body)
-	else:
-		supplied = frappe.get_request_header("X-Webhook-Key") or ""
-
-	return hmac.compare_digest(supplied.encode(), expected.encode())
-
-
-def _authorization_header() -> str:
-	"""The ``Authorization``-style credential. Frappe validates the real ``Authorization`` header itself and
-	answers 401 to any Bearer or Basic value that is not one of its own API tokens, so it never reaches this
-	handler; a sender whose secret is the webhook key sends the same value in ``X-Webhook-Authorization``."""
-	return frappe.get_request_header("X-Webhook-Authorization") or frappe.get_request_header("Authorization") or ""
-
-
-def _basic_auth_password(header: str) -> str:
-	scheme, _sep, encoded = header.partition(" ")
-	if scheme.lower() != "basic":
-		return ""
-	try:
-		decoded = base64.b64decode(encoded.strip(), validate=True).decode("utf-8")
-	except (ValueError, UnicodeDecodeError):
-		return ""
-	return decoded.partition(":")[2]
+	if mode == "Signature":
+		secret = (trigger.get_password("secret") or "").encode()
+		header = (trigger.signature_header or "").strip() or "X-Signature"
+		supplied = (frappe.get_request_header(header) or "").strip()
+		if supplied.lower().startswith("sha256="):
+			supplied = supplied[7:]
+		if not secret or not supplied:
+			return False
+		expected = hmac.new(secret, raw_body or b"", hashlib.sha256).hexdigest()
+		return hmac.compare_digest(supplied.lower(), expected)
+	supplied_key = frappe.get_request_header("X-Webhook-Key") or ""
+	if mode in ("Bearer Token", "Basic Auth"):
+		# Frappe answers 401 to a Bearer/Basic value in ``Authorization`` that is not its own API token, so a
+		# sender whose credential is the webhook key sends it in ``X-Webhook-Authorization`` instead.
+		header = frappe.get_request_header("X-Webhook-Authorization") or frappe.get_request_header("Authorization") or ""
+		scheme, _sep, value = header.partition(" ")
+		value = value.strip()
+		if mode == "Bearer Token":
+			supplied_key = value if scheme.lower() == "bearer" else ""
+		else:
+			try:
+				supplied_key = base64.b64decode(value, validate=True).decode("utf-8").partition(":")[2] if scheme.lower() == "basic" else ""
+			except (ValueError, UnicodeDecodeError):
+				supplied_key = ""
+	expected_key = trigger.get_password("webhook_key") or ""
+	return bool(expected_key) and hmac.compare_digest(supplied_key, expected_key)
 
 
-def _signature_header_name(trigger) -> str:
-	return (trigger.get("signature_header") or "").strip() or _DEFAULT_SIGNATURE_HEADER
-
-
-def _signature_matches(trigger, secret: str, raw_body: bytes) -> bool:
-	"""HMAC-SHA256 of the raw body keyed with the secret, hex, optionally ``sha256=`` prefixed."""
-	supplied = (frappe.get_request_header(_signature_header_name(trigger)) or "").strip()
-	supplied = supplied.removeprefix("sha256=")
-	digest = hmac.new(secret.encode(), raw_body or b"", hashlib.sha256).hexdigest()
-	return hmac.compare_digest(supplied.lower().encode(), digest.encode())
-
-
-def _run_failed_response() -> dict:
-	frappe.local.response["http_status_code"] = 500
-	return {"success": False, "error": _("Automation run failed.")}
-
-
-def _safe_headers(headers, extra_excluded=()) -> dict:
-	"""Drop credential-bearing headers before they become trigger_context data."""
-	excluded = _EXCLUDED_HEADERS | {h.lower() for h in extra_excluded}
+def _safe_headers(headers, signature_header=None) -> dict:
+	"""Drop credential-bearing headers (incl. the custom signature header) before they become trigger_context data."""
+	excluded = _EXCLUDED_HEADERS | {(signature_header or "").strip().lower()} - {""}
 	return {
 		key: value
 		for key, value in dict(headers or {}).items()

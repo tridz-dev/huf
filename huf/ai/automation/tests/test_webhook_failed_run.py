@@ -9,23 +9,20 @@ from huf.ai.automation import webhook
 
 
 class TestWebhookFailedRun(unittest.TestCase):
-	def setUp(self):
-		self._saved_response = getattr(frappe.local, "response", None)
-
-	def tearDown(self):
-		frappe.local.response = self._saved_response
-
 	def _call(self, run_result):
 		trigger = MagicMock()
 		trigger.name = "T1"
 		trigger.automation = "A1"
+		trigger.allowed_methods = ""
+		trigger.auth_mode = ""
+		trigger.response_mode = ""
+		trigger.signature_header = ""
 		trigger.get_password.return_value = "k"
-		trigger.get.return_value = None
 		request = MagicMock()
+		request.method = "POST"
 		request.args = {"slug": "s"}
 		request.get_data.return_value = b"{}"
 		request.headers = {}
-		request.method = "POST"
 		frappe.local.response = frappe._dict()
 		with (
 			patch.object(webhook.frappe, "request", request),
