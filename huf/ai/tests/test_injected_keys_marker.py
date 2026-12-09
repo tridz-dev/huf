@@ -36,3 +36,28 @@ class TestInjectedKeysMarker(unittest.TestCase):
 		args = {"_huf_injected_keys": ["agent_name"]}
 		out = invocation.drop_injected_marker(args, crud.handle_update_document)
 		self.assertIn("_huf_injected_keys", out)
+
+
+class TestMarkerRobustness(unittest.TestCase):
+	def test_wrapped_crud_handler_keeps_marker(self):
+		import functools
+
+		from huf.ai.handlers import crud
+		from huf.ai.tools.invocation import drop_injected_marker
+
+		@functools.wraps(crud.handle_create_document)
+		def wrapper(**kw):
+			return kw
+
+		args = {"_huf_injected_keys": ["agent_name"]}
+		self.assertIn("_huf_injected_keys", drop_injected_marker(dict(args), wrapper))
+
+	def test_invocation_overwrites_model_call_id_and_marks_it(self):
+		from types import SimpleNamespace
+
+		from huf.ai.tools.invocation import _merge_run_context
+
+		ctx = SimpleNamespace(conversation_id=None, agent_run_id=None, agent_name=None, call_id="real")
+		out = _merge_run_context({"call_id": "forged"}, ctx)
+		self.assertEqual(out["call_id"], "real")
+		self.assertIn("call_id", out["_huf_injected_keys"])

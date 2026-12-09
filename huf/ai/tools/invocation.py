@@ -242,7 +242,13 @@ def drop_injected_marker(args_dict: dict, handler) -> dict:
 	Only ``huf.ai.handlers.crud`` reads the marker; every other **kwargs handler
 	(telegram validation, idempotency keys, local MCP forwarding) must never see it.
 	"""
-	if INJECTED_KEYS_MARKER in args_dict and getattr(handler, "__module__", "") != "huf.ai.handlers.crud":
+	import inspect
+
+	try:
+		target = inspect.unwrap(handler)  # follow functools.wraps chains
+	except ValueError:
+		target = handler
+	if INJECTED_KEYS_MARKER in args_dict and getattr(target, "__module__", "") != "huf.ai.handlers.crud":
 		args_dict = {k: v for k, v in args_dict.items() if k != INJECTED_KEYS_MARKER}
 	return args_dict
 
@@ -271,9 +277,9 @@ def _merge_run_context(args_dict: dict, ctx: RunContext) -> dict:
 			injected.append(key)
 
 	if ctx.call_id:
-		if "call_id" not in args_dict:
-			injected.append("call_id")
-		args_dict.setdefault("call_id", ctx.call_id)
+		# Overwrite, as sdk_tools does: the model must not choose the id.
+		args_dict["call_id"] = ctx.call_id
+		injected.append("call_id")
 
 	if injected:
 		# Lets handlers tell harness-injected keys from model-supplied ones.
