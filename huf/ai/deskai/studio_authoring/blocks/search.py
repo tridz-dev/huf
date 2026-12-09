@@ -8,10 +8,12 @@ from typing import Any
 
 from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.studio_authoring.blocks._bound import bind_filter, binding_filter_fields
-from huf.ai.deskai.studio_authoring.blocks._util import _list, _object
+from huf.ai.deskai.studio_authoring.blocks._util import BINDING_ID, FIELD_NAME, _list, _object, array, enum, obj, spec_object, string
 from huf.ai.deskai.studio_authoring.blocks._util import _text as _plain
 
 KIND = "search"
+SPEC = obj({"kind": enum([KIND]), "binding": BINDING_ID, "fields": array(FIELD_NAME, 1, 1, "exactly one text field"), "placeholder": string(60)}, ["kind", "binding", "fields"], "Search box filtering a binding's list.")
+
 _TEXT_FIELDTYPES = {"Data", "Small Text", "Text", "Long Text", "Link", "Select", "Read Only"}
 
 
@@ -28,7 +30,7 @@ def check_page(blocks: list[dict]) -> None:
 
 
 def validate(raw: Any, ctx) -> dict[str, Any]:
-	row = _object(raw, {"kind", "binding", "fields"}, {"placeholder"})
+	row = spec_object(raw, SPEC)
 	binding = ctx.binding_rows.get(row["binding"])
 	if binding is None:
 		raise ContractError("Search references an unknown data source")

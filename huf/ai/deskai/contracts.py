@@ -18,6 +18,23 @@ class ContractError(ValueError):
 	"""Raised when a payload does not match a DeskAI wire contract."""
 
 
+MAX_SHOWN = 24
+
+
+class SchemaError(ContractError):
+	"""Several structural problems, reported together. ``errors`` holds one line per problem."""
+
+	def __init__(self, errors: list[str]):
+		self.errors = list(errors)
+		shown = self.errors[:MAX_SHOWN]
+		more = len(self.errors) - len(shown)
+		lines = [f"{len(self.errors)} problem(s) found; fix all of them and propose again:"]
+		lines += [f"{i}. {line}" for i, line in enumerate(shown, 1)]
+		if more > 0:
+			lines.append(f"...and {more} more")
+		super().__init__("\n".join(lines))
+
+
 _FIELD_LIST = re.compile(r"(unrecognized (?:fields|arguments?))\s*:.*$|(is missing fields)\s*:.*$", re.S)
 _DOTTED = re.compile(r"\b[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_]*)+\b")
 _SNAKE = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
@@ -26,6 +43,8 @@ _LABELS = {"ref_doctype": "source DocType", "report_name": "report name", "page_
 
 def user_message(exc: BaseException | str) -> str:
 	"""Plain wording for a contract error: no field names, dotted paths or module names."""
+	if isinstance(exc, SchemaError):
+		return str(exc)  # already worded for the model: paths, given values and allowed values must survive
 	text = str(exc)
 	if text == "unsupported contract version":
 		return "The assistant version is unsupported. Reload the page and try again."

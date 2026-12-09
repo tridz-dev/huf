@@ -35,3 +35,49 @@ def _text(value: Any, maximum: int) -> str:
 	if not isinstance(value, str) or not 1 <= len(value.strip()) <= maximum or any(c in value for c in "<>{}"):
 		raise ContractError(f"Expected plain text of up to {maximum} characters")
 	return value.strip()
+
+
+def spec_object(value: Any, spec: Mapping[str, Any]) -> dict[str, Any]:
+	"""`_object` driven by a JSON-Schema-style spec, so the validator and the published schema share one source."""
+	required = set(spec.get("required", ()))
+	return _object(value, required, set(spec["properties"]) - required)
+
+
+def string(maximum: int | None = None, description: str = "") -> dict[str, Any]:
+	out: dict[str, Any] = {"type": "string"}
+	if maximum:
+		out["maxLength"] = maximum
+	if description:
+		out["description"] = description
+	return out
+
+
+def obj(properties: dict[str, Any], required: tuple[str, ...] | list[str] = (), description: str = "") -> dict[str, Any]:
+	out: dict[str, Any] = {"type": "object", "properties": properties}
+	if required:
+		out["required"] = list(required)
+	if description:
+		out["description"] = description
+	return out
+
+
+def array(items: dict[str, Any], minimum: int = 0, maximum: int | None = None, description: str = "") -> dict[str, Any]:
+	out: dict[str, Any] = {"type": "array", "items": items}
+	if minimum:
+		out["minItems"] = minimum
+	if maximum is not None:
+		out["maxItems"] = maximum
+	if description:
+		out["description"] = description
+	return out
+
+
+def enum(values, description: str = "") -> dict[str, Any]:
+	out: dict[str, Any] = {"type": "string", "enum": sorted(values) if isinstance(values, set) else list(values)}
+	if description:
+		out["description"] = description
+	return out
+
+
+BINDING_ID = string(None, "id of a binding declared in bindings")
+FIELD_NAME = string(None, "fieldname that is listed in the binding's fields")

@@ -8,12 +8,15 @@ from typing import Any
 
 from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.studio_authoring.blocks._render import _text
-from huf.ai.deskai.studio_authoring.blocks._util import _list, _object
+from huf.ai.deskai.studio_authoring.blocks._util import BINDING_ID, _list, _object, array, enum, obj, spec_object, string
 from huf.ai.deskai.studio_authoring.blocks._util import _text as _plain
 
 KIND = "stat_cards"
 _TONES = {"gray", "blue", "green", "orange", "red"}
 _MAX_STAT_CARDS = 4
+CARD = obj({"label": string(40), "binding": BINDING_ID, "tone": enum(sorted(_TONES))}, ["label", "binding"])
+SPEC = obj({"kind": enum([KIND]), "cards": array(CARD, 1, _MAX_STAT_CARDS)}, ["kind", "cards"], "Row of 1-4 count cards.")
+
 _TONE_INK = {
 	"gray": "var(--ink-gray-9)",
 	"blue": "var(--ink-blue-5)",
@@ -33,10 +36,10 @@ def check_page(blocks: list[dict]) -> None:
 
 
 def validate(raw: Any, ctx) -> dict[str, Any]:
-	row = _object(raw, {"kind", "cards"})
+	row = spec_object(raw, SPEC)
 	cards = []
 	for card in _list(row["cards"], 1, _MAX_STAT_CARDS, "stat cards"):
-		item = _object(card, {"label", "binding"}, {"tone"})
+		item = spec_object(card, CARD)
 		if item["binding"] not in ctx.binding_ids:
 			raise ContractError("Stat card references an unknown data source")
 		tone = item.get("tone", "gray")

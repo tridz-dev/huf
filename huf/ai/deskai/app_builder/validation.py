@@ -73,6 +73,10 @@ RESTRICTED_FIELDS = (
 
 def validate_blueprint(spec: dict) -> dict:
 	"""Return a normalized blueprint after checking names, links and report filters."""
+	from huf.ai.deskai.app_builder import schema
+
+	spec = schema.normalize_blueprint(spec)
+	schema.check_blueprint(spec)  # every structural problem at once; the checks below need the database
 	required = {"title", "role", "doctypes", "reports"}
 	if not isinstance(spec, Mapping) or not required <= set(spec) or set(spec) - required - {"home"}:
 		raise ContractError(
@@ -402,8 +406,12 @@ def _default(value: Any, fieldtype: str, options: str | None) -> Any:
 		value, str
 	):
 		raise ContractError(f"{fieldtype} defaults must be strings")
-	if fieldtype in {"Link", "Date", "Datetime"} and value:
-		raise ContractError(f"{fieldtype} defaults are not supported by this builder")
+	if fieldtype == "Link" and value:
+		raise ContractError("Link defaults are not supported by this builder")
+	if fieldtype == "Date" and value not in {"", "Today"}:
+		raise ContractError("Date defaults must be 'Today' (or omitted)")
+	if fieldtype == "Datetime" and value not in {"", "Now"}:
+		raise ContractError("Datetime defaults must be 'Now' (or omitted)")
 	if fieldtype == "Select" and value not in options.splitlines():
 		raise ContractError("Select default must match an option")
 	return value

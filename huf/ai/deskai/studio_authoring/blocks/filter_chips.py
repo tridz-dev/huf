@@ -8,9 +8,11 @@ from typing import Any
 
 from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.studio_authoring.blocks._bound import bind_filter, binding_filter_fields
-from huf.ai.deskai.studio_authoring.blocks._util import _object
+from huf.ai.deskai.studio_authoring.blocks._util import BINDING_ID, FIELD_NAME, _object, array, enum, obj, spec_object, string
 
 KIND = "filter_chips"
+SPEC = obj({"kind": enum([KIND]), "binding": BINDING_ID, "field": string(None, "Select field of the binding's DocType")}, ["kind", "binding", "field"], "Chips filtering a binding by one Select field.")
+
 _MAX_OPTIONS = 8
 
 
@@ -31,7 +33,7 @@ def check_page(blocks: list[dict]) -> None:
 
 
 def validate(raw: Any, ctx) -> dict[str, Any]:
-	row = _object(raw, {"kind", "binding", "field"})
+	row = spec_object(raw, SPEC)
 	binding = ctx.binding_rows.get(row["binding"])
 	if binding is None:
 		raise ContractError("Chips reference an unknown data source")

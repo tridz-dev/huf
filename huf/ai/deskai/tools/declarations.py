@@ -47,23 +47,12 @@ DESKAI_TOOLS = [
 				"blueprint",
 				"object",
 				required=True,
-				description="Legacy outline: {title, slug, pages}. Typed v2: {version: 2, app, pages, bindings, actions}; "
-				"pages contain {id, title, route, guest_access, layout}, bindings are permission-checked document lists, "
-				"and actions are fixed Loan issue_book/return_book commands with matching IDs. Layout may use "
-				"heading, record_list, and action_button blocks, plus: app.navigation sidebar|header; "
-				"page_header{title, subtitle?, primary_action{action}|{route,label}}; "
-				"stat_cards{cards[1-4]{label, binding, tone?}}; "
-				"data_table{binding, title?, columns[1-6]{field,label,kind?: text|date|badge|link}, row_action?, overdue?{date_field} (red Overdue badge + row tint when the date is past and status open), "
-				"empty?{title, caption?, cta?}}. Instead of layout a page may give pattern{name, slots}, expanded into those blocks "
-				"(slots reference binding/action IDs and binding fields): work_queue{title, binding, columns, primary_action?, stats?, "
-				"row_action?, empty_title?}; browse_detail{title, binding, search_field, columns, detail_fields}; "
-				"overview{title, stats, chart{binding, chart_kind, group_by}, top{binding, columns}}; "
-				"board{title, binding, status_field, title_field, meta_fields?, filter_field?}; "
-				"schedule{title, binding, date_field, title_field, stats?}; entry{title, primary_action, binding, columns}. page_header must be first and at most one per page; one primary "
-				"action per page; column fields must come from the binding. Example: "
-				'{"kind":"page_header","title":"Today","primary_action":{"action":"issue_book"}}, '
-				'{"kind":"data_table","binding":"open_loans","columns":[{"field":"book","label":"Book"}],'
-				'"row_action":"return_book"}. Include the home route "/". Review shows the exact actions. Bindings accept any readable DocType; generic actions {id, kind: create_doc|set_field|transition, doctype, ...} (create_doc: fields[], defaults?; set_field: field, value; transition: field, to, from?[]) work as action_button, header action or table row_action.',
+				description="Typed v2 plan {version: 2, app, pages, bindings, actions}; the parameter schema lists every key, "
+				"enum and limit, so follow it exactly (block key is 'kind', never 'type'). Pages hold either layout blocks "
+				"or a pattern{name, slots}. Bindings are permission-checked document lists referenced by id; actions are "
+				"create_doc|set_field|transition or the fixed Loan issue_book/return_book. Include the home route '/'. "
+				"page_header must be first and at most one per page; column fields must come from the binding. "
+				"A legacy outline {title, slug, pages} is still accepted. Rejections list every problem with its path.",
 			),
 		],
 	},
