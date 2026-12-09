@@ -500,6 +500,11 @@ def _sweep_row(name, values, state, only_if_pending=False, own_transaction=True)
 		_append_followup(doc, state, {"error": doc.error} if doc.error else {})
 		if own_transaction:
 			frappe.db.commit()
+		else:
+			try:
+				frappe.db.release_savepoint(savepoint)
+			except Exception:
+				pass  # releasing is housekeeping; the row is already updated
 		# On the caller's transaction the event must wait for its commit (a later rollback must not show Cancelled).
 		_publish("approval-resolved", doc, after_commit=not own_transaction)
 		return True

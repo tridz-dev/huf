@@ -142,6 +142,20 @@ class TestCancelEndedRunWithParkedApproval(unittest.TestCase):
 		rc.cancel_agent_run("R1")
 		self.assertEqual((st.calls["TC-1"]["status"], st.calls["TC-2"]["status"]), ("Failed", "Failed"))
 
+	def test_legacy_confirmation_with_no_parked_row_expires_without_failing_other_rows(self):
+		st = self.store
+		st.confs["ATC-1"].update(tool_call_id="", tool="other-tool")
+		n = rc.cancel_parked_approvals("R1")
+		self.assertEqual(st.confs["ATC-1"]["state"], "expired")
+		self.assertEqual(st.calls["TC-1"]["status"], "Awaiting Approval")
+		self.assertEqual(n, 1)
+
+	def test_successful_sweep_releases_its_savepoint(self):
+		released = []
+		self.store.release_savepoint = lambda name: released.append(name)
+		tc._sweep_row("ATC-1", {"state": "expired"}, "expired", only_if_pending=True, own_transaction=False)
+		self.assertEqual(len(released), 1)
+
 	def test_successful_sweep_does_not_commit_the_callers_transaction(self):
 		commits = []
 		self.store.commit = lambda: commits.append(1)

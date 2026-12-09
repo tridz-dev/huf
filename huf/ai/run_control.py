@@ -490,7 +490,9 @@ def cancel_parked_approvals(run_id) -> int:
 		return 0
 	if not expired:
 		return 0
-	rows = mark_cancelled_tool_calls(run_id, message=CANCELLED_BY_USER, only_call_ids=set(expired))
+	# A legacy confirmation with no matching parked row yields "": it was expired, but no row can be failed for it.
+	call_ids = {c for c in expired if c}
+	rows = mark_cancelled_tool_calls(run_id, message=CANCELLED_BY_USER, only_call_ids=call_ids) if call_ids else 0
 	return rows + len(expired)
 
 
