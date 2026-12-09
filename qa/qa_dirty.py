@@ -2,7 +2,7 @@
 """Report which features need an e2e re-run, from git diff against each last_e2e commit.
 
 Classes (worst first): never-tested, full-rerun, dirty, smoke, clean.
-Exit: 0 all clean, 1 work needed, 2 with --strict when changed files are uncovered or unowned.
+Exit: 0 when every owned feature is clean, 1 when owned features need work, 2 with --strict when unowned or uncovered files changed.
 """
 import argparse
 import json
@@ -99,12 +99,14 @@ def classify_entries(entries):
 def resolve(reg):
     feats = {f["id"]: dict(f) for f in reg["features"]}
     for f in feats.values():
-        uses = list(f.get("uses") or [])
+        uses, stack, anc = list(f.get("uses") or []), list(f.get("stack") or []), []
         par = feats.get(f.get("parent"))
-        while par:  # children inherit uses only; their own depends_on stays their own
+        while par:  # children inherit uses and stack; the parent's depends_on gives them smoke only
             uses += [u for u in (par.get("uses") or []) if u not in uses]
+            stack += [x for x in (par.get("stack") or []) if x not in stack]
+            anc += list(par.get("depends_on") or [])
             par = feats.get(par.get("parent"))
-        f["uses"] = uses
+        f["uses"], f["stack"], f["parent_depends_on"] = uses, stack, anc
     return feats
 
 
@@ -177,18 +179,48 @@ def spec_changes(a, b):
     return {k for k in set(a) | set(b) if a.get(k) != b.get(k)}
 
 
+HOOK_KEY = re.compile(r"""^\s*["']?([\w .:-]+?)["']?\s*[:=]\s*[\{\[\(]\s*$""")
+
+
+def hook_lines(text):
+    """Multiset of (parent keys, stripped line) for every code line of a hooks file."""
+    from collections import Counter
+    out, stack = Counter(), []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip())
+        while stack and stack[-1][0] >= indent:
+            stack.pop()
+        out[(tuple(k for _, k in stack), line)] += 1
+        m = HOOK_KEY.match(raw)
+        if m:
+            stack.append((indent, m.group(1)))
+    return out
+
+
+def hook_net_changes(repo, base, head):
+    """Net changed hook lines as 'parent / keys :: line'. A line that only moved
+    (same parent keys, possibly in another hooks file) cancels out."""
+    def counter(rev):
+        from collections import Counter
+        c = Counter()
+        for f in HOOKS_FILES:
+            c.update(hook_lines(show(repo, rev, f)))
+        return c
+    a, b = counter(base), counter(head)
+    net = list((b - a).elements()) + list((a - b).elements())
+    return [" / ".join(ctx) + " :: " + line for ctx, line in net]
+
+
 def manifest_changes(repo, base, head):
     """What the shared manifests changed between base and head."""
     def added_lines(path, sign="+"):
-        raw = git(["diff", "-U0", f"{base}..{head}", "--"] + (HOOKS_FILES if path == HOOKS else [path]), repo)
+        raw = git(["diff", "-U0", f"{base}..{head}", "--", path], repo)
         return [ln[1:] for ln in raw.splitlines()
                 if ln.startswith(sign) and not ln.startswith(sign * 3)]
-    removed = lambda p: added_lines(p, "-")  # noqa: E731
-    from collections import Counter
-    plus = Counter(ln.strip() for ln in added_lines(HOOKS) if ln.strip() and not ln.strip().startswith("#"))
-    minus = Counter(ln.strip() for ln in removed(HOOKS) if ln.strip() and not ln.strip().startswith("#"))
-    # moved or reordered blocks cancel out: only the net added and removed lines count
-    hooks = list((plus - minus).elements()) + list((minus - plus).elements())
+    hooks = hook_net_changes(repo, base, head)
     a_py, a_pin = py_specs(show(repo, base, PY_DEPS))
     b_py, b_pin = py_specs(show(repo, head, PY_DEPS))
     py = spec_changes(a_py, b_py)
@@ -206,7 +238,7 @@ def dotted_terms(globs):
         prefix = re.split(r"[*?\[]", g)[0]
         prefix = re.sub(r"\.py$", "", prefix).strip("/").replace("/", ".")
         if prefix.count(".") >= 2:
-            terms.add(prefix)
+            terms.add(prefix.lower())
     return terms
 
 
@@ -218,6 +250,13 @@ def patch_match(line, patch_globs, doctypes):
     return any(norm_doctype(d) in flat for d in doctypes or [])
 
 
+def hook_mentions(line, terms, doctypes):
+    hay = line.lower()
+    flat = norm_doctype(hay)
+    return (any(t in hay for t in terms)
+            or any(d.lower() in hay or norm_doctype(d) in flat for d in doctypes))
+
+
 def manifest_class(feat, shared_edges, ch):
     """-> (class, [reasons]) for the manifest-driven changes (hooks, patches, deps)."""
     own_hit, smoke, full = [], [], []
@@ -225,11 +264,11 @@ def manifest_class(feat, shared_edges, ch):
         full.append(f"{PY_DEPS} (frappe pin)")
     hooks_changed = bool(ch["hooks"])
     if hooks_changed:  # a bulk edit is judged the same way: only mentioned modules make it dirty
-        terms = set(feat.get("hook_terms") or []) | dotted_terms(feat.get("depends_on"))
-        terms |= {norm_doctype(d) for d in feat.get("doctypes") or []} - {""}
-        hit = [ln.strip() for ln in ch["hooks"] if any(t in ln or t in ln.lower() for t in terms)]
+        terms = {t.lower() for t in feat.get("hook_terms") or []} | dotted_terms(feat.get("depends_on"))
+        doctypes = [d for d in feat.get("doctypes") or [] if d.strip()]
+        hit = [ln for ln in ch["hooks"] if hook_mentions(ln, terms, doctypes)]
         if hit:
-            own_hit.append(f"{HOOKS}: {hit[0][:70]}")
+            own_hit.append(f"{HOOKS}: {hit[0][:90]}")
         elif feat.get("uses") or feat.get("hook_consumer"):
             smoke.append(f"{HOOKS} (no mention of this feature; {len(ch['hooks'])} net lines; feature uses hook-registered handlers)")
     for line in ch["patches"]:
@@ -256,7 +295,21 @@ def manifest_class(feat, shared_edges, ch):
     return "clean", []
 
 
-def analyze(reg, repo, head="HEAD"):
+def age_days(date, today):
+    import datetime
+    if not date:
+        return None
+    if isinstance(date, str):
+        date = datetime.date.fromisoformat(date)
+    if isinstance(date, datetime.datetime):
+        date = date.date()
+    return (today - date).days
+
+
+def analyze(reg, repo, head="HEAD", today=None):
+    import datetime
+    today = today or datetime.date.today()
+    default_age = int(reg.get("default_max_age_days", 90))
     ignore = Globs(reg.get("ignore"))
     glob_dirty = Globs(reg.get("global_dirty"))
     unowned = {u["id"]: Globs(u.get("depends_on")) for u in reg.get("unowned") or []}
@@ -272,7 +325,13 @@ def analyze(reg, repo, head="HEAD"):
         base = le.get("commit") if le else None
         r = {"id": fid, "base": base, "class": "clean", "files": [], "smoke_files": [],
              "recipe": f.get("recipe"), "smoke": f.get("smoke"), "cost": f.get("cost"),
-             "attested": bool(le and le.get("attested_by")), "note": None}
+             "attested": bool(le and le.get("attested_by")), "note": None,
+             "level": (le or {}).get("level"), "partial": bool((le or {}).get("partial")), "stale": None}
+        if le and (f.get("max_age_days") or f.get("cost") == "L"):
+            limit = int(f.get("max_age_days") or default_age)
+            days = age_days(le.get("date"), today)
+            if days is not None and days > limit:
+                r["stale"] = f"last e2e {days} days ago (max_age_days {limit})"
         results[fid] = r
         if not base:
             r["class"] = "never-tested"
@@ -300,6 +359,8 @@ def analyze(reg, repo, head="HEAD"):
         for p, k in changed.items():
             if own[fid].match(p):
                 (smoke if k == "rename" else dirty).append(p)
+        pglob = Globs(f.get("parent_depends_on"))
+        smoke += [p for p in changed if pglob.match(p) and p not in dirty]
         edges = edge_closure(shared, f["uses"])
         for p in changed:
             if any(edge[e].match(p) for e in edges) and p not in dirty:
@@ -332,7 +393,7 @@ def analyze(reg, repo, head="HEAD"):
 
     for uid in unowned:
         results[uid] = {"id": uid, "base": None, "class": "never-tested", "files": [], "smoke_files": [],
-                        "recipe": None, "smoke": None, "cost": None, "attested": False,
+                        "recipe": None, "smoke": None, "cost": None, "attested": False, "level": None, "partial": False, "stale": None,
                         "note": "unowned area: no feature owns this code yet"}
     covered = Globs([g for f in feats.values() for g in (f.get("depends_on") or [])]
                     + [g for s in shared.values() for g in (s.get("paths") or [])]
@@ -360,6 +421,32 @@ def print_group(title, paths):
         print(f"  {top + '/':14} {len(ps):4}   e.g. " + ", ".join(f"{k} ({v})" for k, v in top3))
 
 
+def owned(results):
+    return [r for r in results.values() if not r["id"].startswith("unowned.")]
+
+
+def print_row(r):
+    extra = f" level={r['level']}" if r["level"] else ""
+    extra += " PARTIAL" if r["partial"] else ""
+    print(f"{r['id']:28} {r['class']:13} base={r['base'] or '-'}{extra}  cost={r['cost'] or '-'}")
+    for p in r["files"][:5]:
+        print(f"    dirty: {p}")
+    if len(r["files"]) > 5:
+        print(f"    ... {len(r['files']) - 5} more dirty files")
+    for p in r["smoke_files"][:3]:
+        print(f"    smoke: {p}")
+    if len(r["smoke_files"]) > 3:
+        print(f"    ... {len(r['smoke_files']) - 3} more smoke files")
+    if r["note"]:
+        print(f"    note: {r['note']}")
+    if r["stale"]:
+        print(f"    WARNING stale: {r['stale']}")
+    if r["class"] in ("dirty", "never-tested", "full-rerun") and r["recipe"]:
+        print(f"    recipe: {r['recipe']}")
+    elif r["class"] == "smoke" and (r["smoke"] or r["recipe"]):
+        print(f"    smoke recipe: {r['smoke'] or r['recipe']}")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--head", default="HEAD")
@@ -371,37 +458,32 @@ def main(argv=None):
     a = ap.parse_args(argv)
     reg = load_registry(a.registry)
     results, uncovered, unowned_files = analyze(reg, a.repo, a.head)
-    worst = max((r["class"] for r in results.values()), key=ORDER.index)
+    own = owned(results)
+    worst = max((r["class"] for r in own), key=ORDER.index)
     if a.json:
         print(json.dumps({"head": a.head, "features": list(results.values()), "uncovered": uncovered,
                           "unowned_changed": unowned_files}, indent=2))
     else:
-        for r in results.values():
-            if r["id"].startswith("unowned."):
-                continue
-            tag = " (attested)" if r["attested"] and r["base"] else ""
-            print(f"{r['id']:28} {r['class']:13} base={r['base'] or '-'}{tag}  cost={r['cost'] or '-'}")
-            for p in r["files"][:5]:
-                print(f"    dirty: {p}")
-            if len(r["files"]) > 5:
-                print(f"    ... {len(r['files']) - 5} more dirty files")
-            for p in r["smoke_files"][:3]:
-                print(f"    smoke: {p}")
-            if len(r["smoke_files"]) > 3:
-                print(f"    ... {len(r['smoke_files']) - 3} more smoke files")
-            if r["note"]:
-                print(f"    note: {r['note']}")
-            if r["class"] in ("dirty", "never-tested", "full-rerun") and r["recipe"]:
-                print(f"    recipe: {r['recipe']}")
-            elif r["class"] == "smoke" and (r["smoke"] or r["recipe"]):
-                print(f"    smoke recipe: {r['smoke'] or r['recipe']}")
-        nun = sum(1 for r in results if r.startswith("unowned."))
+        evidence = [r for r in own if r["base"] and not r["attested"]]
+        attested = [r for r in own if r["base"] and r["attested"]]
+        never = [r for r in own if not r["base"]]
+        for title, rows in (("EVIDENCE-BACKED (last_e2e has an evidence path)", evidence),
+                            ("ATTESTED (owner says tested; NO evidence)", attested),
+                            ("NEVER TESTED (or base unreachable)", never)):
+            if rows:
+                print(f"== {title}")
+                for r in rows:
+                    print_row(r)
+        nun = len(results) - len(own)
         if nun:
             print(f"\n{nun} unowned areas, all never-tested (area: unowned in the registry).")
         if unowned_files:
             print_group("changed files in UNOWNED (never-tested) areas; no feature owns them", unowned_files)
         if uncovered:
             print_group("changed files matching NO feature, edge or unowned area; registry must grow", uncovered)
+        stale = [r["id"] for r in own if r["stale"]]
+        if stale:
+            print(f"\nWARNING: stale e2e (older than max_age_days): {', '.join(stale)}")
     if (uncovered or unowned_files) and a.strict:
         return 2
     return 0 if worst == "clean" else 1

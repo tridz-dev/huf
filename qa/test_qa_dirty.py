@@ -271,23 +271,186 @@ class ManifestTests(Base):
         self.assertIn("WARNING", out.getvalue())
 
 
-class MarkTests(Base):
-    def test_refuses_missing_and_empty_evidence(self):
-        with self.assertRaises(SystemExit):
-            qa_mark.mark(self.reg, ["feat"], self.base, "r", os.path.join(self.repo, "nope"), [], "d", self.repo)
-        os.makedirs(os.path.join(self.repo, "ev"))
-        with self.assertRaises(SystemExit):
-            qa_mark.mark(self.reg, ["feat"], self.base, "r", os.path.join(self.repo, "ev"), [], "d", self.repo)
-        write(self.repo, "ev/empty.txt", "")
-        with self.assertRaises(SystemExit):
-            qa_mark.mark(self.reg, ["feat"], self.base, "r", os.path.join(self.repo, "ev"), [], "d", self.repo)
+class HooksTests(ManifestTests):
+    NESTED = (
+        'doc_events = {\n    "User": {\n        "on_update": ["huf.ai.zzz.a"],\n    },\n'
+        '    "Role": {\n        "on_update": ["huf.ai.zzz.b"],\n    },\n}\n'
+    )
 
-    def test_records_with_evidence(self):
-        write(self.repo, "ev/log.txt", "ok\n")
-        qa_mark.mark(self.reg, ["fresh"], self.base, "r1", os.path.join(self.repo, "ev"), ["g"], "2026-01-01", self.repo)
-        self.assertEqual(self.reg["features"][2]["last_e2e"]["run"], "r1")
+    def rebase(self):
+        for f in self.reg["features"]:
+            if f.get("last_e2e"):
+                f["last_e2e"] = {"commit": self.rev()}
+
+    def nested(self):
+        write(self.repo, "huf/hooks.py", self.NESTED)
+        self.commit("nested")
+        self.rebase()
+
+    def test_move_under_same_parent_cancels(self):
+        self.nested()
+        write(self.repo, "huf/hooks.py", self.NESTED.replace(
+            '    "User": {\n        "on_update": ["huf.ai.zzz.a"],\n    },\n', '    "User": {\n        "on_update": ["huf.ai.zzz.a"],\n    },\n\n'))
+        self.commit("whitespace")
         c, _ = self.classes()
-        self.assertEqual(c["fresh"], "clean")
+        self.assertEqual((c["feat"], c["lone"]), ("clean", "clean"))
+
+    def test_move_to_other_parent_counts_and_matches_that_doctype(self):
+        self.nested()
+        self.reg["features"][1]["doctypes"] = ["Role"]
+        moved = self.NESTED.replace('        "on_update": ["huf.ai.zzz.a"],\n', "").replace(
+            '"Role": {\n', '"Role": {\n        "on_update": ["huf.ai.zzz.a"],\n')
+        write(self.repo, "huf/hooks.py", moved)
+        self.commit("moved")
+        c, _ = self.classes()
+        self.assertEqual((c["lone"], c["feat"]), ("dirty", "smoke"))
+
+    def test_move_between_hooks_files_under_same_key_cancels(self):
+        self.nested()
+        write(self.repo, "huf/hooks.py", "")
+        write(self.repo, "huf/hooks_permissions.py", self.NESTED)
+        self.commit("split")
+        c, _ = self.classes()
+        self.assertEqual((c["feat"], c["lone"]), ("clean", "clean"))
+
+    def test_doctype_match_is_case_insensitive_with_spaces(self):
+        for text in ('x = {"Feat Doc": {"on_update": ["a.b"]}}', 'x = {"feat doc": {"on_update": ["a.b"]}}',
+                     'x = {"FEAT_DOC": ["a.b"]}'):
+            write(self.repo, "huf/hooks.py", text + "\n")
+            self.commit("t")
+            c, _ = self.classes()
+            self.assertEqual(c["feat"], "dirty", text)
+
+
+class RegistryTests(Base):
+    def test_ignore_rules_keep_shipped_markdown(self):
+        reg = qa_dirty.load_registry(os.path.join(os.path.dirname(__file__), "feature_registry.yaml"))
+        ig = qa_dirty.Globs(reg["ignore"])
+        for p in ("README.md", "docs/a/b.md", "huf/ai/tests/test_x.py"):
+            self.assertTrue(ig.match(p), p)
+        for p in ("huf/ai/skills/x/SKILL.md", "huf/ai/voice/huf-voice.md", "huf/api/v1/BACKEND_CONTRACT.md"):
+            self.assertFalse(ig.match(p), p)
+
+    def test_child_inherits_stack_and_parent_files_give_smoke(self):
+        self.reg["features"].append({"id": "feat.kid", "parent": "feat", "depends_on": ["app/kid/**"],
+                                     "last_e2e": {"commit": self.base}})
+        self.assertEqual(qa_dirty.resolve(self.reg)["feat.kid"]["stack"], ["python"])
+        write(self.repo, "app/feat/a.py", "changed\n")
+        self.commit("parent file")
+        res, _, _ = qa_dirty.analyze(self.reg, self.repo)
+        self.assertEqual(res["feat"]["class"], "dirty")
+        self.assertEqual(res["feat.kid"]["class"], "smoke")
+        self.assertIn("app/feat/a.py", res["feat.kid"]["smoke_files"])
+
+    def test_shallow_clone_missing_base_is_never_tested(self):
+        write(self.repo, "app/feat/a.py", "changed\n")
+        self.commit("tip")
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["git", "clone", "-q", "--depth", "1", "file://" + self.repo, d],
+                           check=True, capture_output=True)
+            res, _, _ = qa_dirty.analyze(self.reg, d)
+        self.assertEqual(res["feat"]["class"], "never-tested")
+        self.assertIn("base-missing", res["feat"]["note"])
+
+    def test_stale_warning_for_cost_l_only(self):
+        import datetime
+        self.reg["features"][0]["cost"] = "L"
+        self.reg["features"][0]["last_e2e"]["date"] = "2026-01-01"
+        self.reg["features"][1]["last_e2e"]["date"] = "2026-01-01"
+        res, _, _ = qa_dirty.analyze(self.reg, self.repo, today=datetime.date(2026, 6, 1))
+        self.assertIn("151 days", res["feat"]["stale"])
+        self.assertIsNone(res["lone"]["stale"])
+        res, _, _ = qa_dirty.analyze(self.reg, self.repo, today=datetime.date(2026, 2, 1))
+        self.assertIsNone(res["feat"]["stale"])
+
+    def test_unowned_changes_do_not_fail_default_exit(self):
+        self.reg["features"] = [f for f in self.reg["features"] if f["id"] != "fresh"]
+        self.reg["unowned"] = [{"id": "unowned.app-new", "depends_on": ["app/new/**"]}]
+        write(self.repo, "app/new/t.py", "n\n")
+        self.commit("new")
+        path = os.path.join(self.repo, "reg.json")
+        with open(path, "w") as fh:
+            json.dump(self.reg, fh)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(qa_dirty.main(["--repo", self.repo, "--registry", path]), 0)
+            self.assertEqual(qa_dirty.main(["--repo", self.repo, "--registry", path, "--strict"]), 2)
+
+
+REG_YAML = """# top comment
+features:
+  # about a
+  - id: a
+    cost: S   # keep me
+    last_e2e: &anch
+      commit: 1111111
+      date: 2026-01-01
+      providers: [g]
+    notes: n
+  - id: b
+    last_e2e: *anch
+  - id: c
+    last_e2e: null
+    notes: c note
+  - id: d
+    last_e2e:
+      <<: *anch
+      level: live
+"""
+
+
+class MarkTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.qa = os.path.join(self.repo, "qaroot")
+        write(self.repo, "qaroot/ev/log.txt", f"run at {self.base}\n")
+        self.reg_path = os.path.join(self.repo, "reg.yaml")
+        write(self.repo, "reg.yaml", REG_YAML)
+
+    def mark(self, ids, evidence="ev", **kw):
+        argv = ids + ["--commit", self.base, "--run", "r1", "--evidence", evidence, "--qa-root", self.qa,
+                      "--registry", self.reg_path, "--repo", self.repo, "--providers", "g,a", "--date", "2026-12-09"]
+        qa_mark.main(argv)
+
+    def test_refuses_missing_empty_and_sha_less_evidence(self):
+        with self.assertRaises(SystemExit):
+            self.mark(["c"], evidence="nope")
+        write(self.repo, "qaroot/empty/e.txt", "")
+        with self.assertRaises(SystemExit):
+            self.mark(["c"], evidence="empty")
+        write(self.repo, "qaroot/other/o.txt", "no sha here\n")
+        with self.assertRaisesRegex(SystemExit, "mentions commit"):
+            self.mark(["c"], evidence="other")
+
+    def test_refuses_unreachable_commit(self):
+        with self.assertRaises(SystemExit):
+            qa_mark.check("deadbeef", "ev", self.qa, self.repo)
+
+    def test_stores_full_sha_and_preserves_comments_and_anchors(self):
+        self.mark(["c"])
+        text = open(self.reg_path).read()
+        for keep in ("# top comment", "# about a", "# keep me", "&anch", "*anch", "notes: c note"):
+            self.assertIn(keep, text)
+        import yaml
+        feats = {f["id"]: f for f in yaml.safe_load(text)["features"]}
+        full = subprocess.run(["git", "-C", self.repo, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        self.assertEqual(feats["c"]["last_e2e"]["commit"], full)
+        self.assertEqual(feats["c"]["last_e2e"]["evidence"], "ev")
+        self.assertEqual(feats["c"]["last_e2e"]["providers"], ["g", "a"])
+        self.assertEqual(feats["a"]["last_e2e"]["commit"], 1111111)
+
+    def test_marking_alias_holder_works_and_anchor_holder_refused(self):
+        with self.assertRaisesRegex(SystemExit, "anchors"):
+            self.mark(["a"])
+        self.assertIn("1111111", open(self.reg_path).read())
+        self.mark(["b", "d"])
+        import yaml
+        feats = {f["id"]: f for f in yaml.safe_load(open(self.reg_path).read())["features"]}
+        self.assertEqual(feats["b"]["last_e2e"]["run"], "r1")
+        self.assertEqual(feats["d"]["last_e2e"]["level"], "live")
+
+    def test_unknown_feature_refused(self):
+        with self.assertRaises(SystemExit):
+            self.mark(["zzz"])
 
 
 if __name__ == "__main__":

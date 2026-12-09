@@ -1,6 +1,10 @@
 # Feature freshness registry. Per-feature manifest fields: stack, deps, doctypes, patch_globs, hook_terms. See qa/README.md. Evidence paths are relative to
 # the QA report folder /home/ubuntu/Code/Huf/agent-settings-qa (not in this repo).
 version: 1
+# Children inherit their parent's `uses` and `stack`. A change to the parent's own depends_on
+# files makes the child smoke (deliberate: safer than ignoring it, cheaper than dirty).
+# default_max_age_days: L-cost features warn when last_e2e is older than this (override per feature).
+default_max_age_days: 90
 # Only truly global files. Everything else that used to be here is now handled per feature:
 #   huf/hooks.py       -> dirty only if changed lines mention the feature's modules or doctypes,
 #                         smoke for features that use hook-registered handlers, else clean. Size
@@ -15,8 +19,7 @@ global_dirty:
   - huf/modules.txt
 ignore:
   - "docs/**"
-  - "**/docs/**"
-  - "**/*.md"
+  - "*.md"                # repo-root markdown only; shipped .md under huf/ (skills, voice, contracts) count
   - "qa/**"
   - "scripts/qa/**"
   - "**/tests/**"
@@ -92,6 +95,7 @@ unowned:   # area: unowned. Seeded from changed files nothing owns yet; all neve
   - {id: unowned.scripts-huf_runner, area: unowned, depends_on: ["scripts/huf_runner/*"]}
   - {id: unowned.scripts-huf_runner-ops, area: unowned, depends_on: ["scripts/huf_runner/ops/**"]}
   - {id: unowned.scripts-spikes-temporal, area: unowned, depends_on: ["scripts/spikes/temporal/**"]}
+  - {id: unowned.frontend-docs, area: unowned, depends_on: ["frontend/docs/**"]}
 features:
   # ---- verified at the 6ff11d0e2 tip (test-level, see evidence) --------------
   - id: approvals
@@ -108,6 +112,7 @@ features:
       run: 20261209-verify6ff1
       evidence: round13/VERIFY_6ff11d0e2.md
       providers: [google]
+      level: real-db
       notes: >-
         Real-DB python modules (160 tests, 0 failures) and frontend vitest/tsc/build only.
         Not a live UI run; the other ~320 LIVE6 bench modules were not rerun.
@@ -124,6 +129,7 @@ features:
       run: 20261209-final6
       evidence: round13/live6/
       providers: [google, anthropic, openai]
+      level: live
       notes: Live approve/deny/cancel in agent chat. r13/x-chip and x-decide landed after this (6ff11d0e2 only test-verified).
     recipe: round13/LIVE6.md#agent-chat-stream-approve-deny-cancel
   - id: agent_form_api
@@ -152,6 +158,7 @@ features:
       run: 20261209-verify6ff1
       evidence: round13/VERIFY_6ff11d0e2.md
       providers: []
+      level: unit
       notes: vitest 515 files / 3705 tests, tsc and build exit 0. Unit level, not browser e2e.
     recipe: round13/VERIFY_6ff11d0e2.md#2-frontend
   # ---- live regression LIVE6 at e054c1b8d -------------------------------------
@@ -168,6 +175,7 @@ features:
       run: 20261209-final6
       evidence: round13/live6/
       providers: [google, anthropic, openai]
+      level: live
       notes: LIVE6 full regression. 10 python modules fail identically at the baseline (pre-existing).
     recipe: round13/LIVE6.md#3-live-results-gemini--g-anthropic--a-openai--o
   - id: knowledge.local_backends
@@ -197,6 +205,10 @@ features:
     last_e2e:
       <<: *live6
       providers: [google]
+      partial: true
+      notes: >-
+        LIVE6 API rows pass (auth modes, methods, sync/async). The UI row (trigger tab shows slug and
+        Sync mode) FAILED and was not investigated; test_webhook_settings fails at the baseline.
   - id: vision_ocr
     stack: [python]
     deps: [litellm]
