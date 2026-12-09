@@ -16,19 +16,39 @@ from pathlib import Path
 SCRIPT = Path(__file__).with_name("render.mjs")
 
 
+def _kill_group(proc) -> None:
+	"""Kill node and the Chrome children it started (own process group)."""
+	import os
+	import signal
+
+	try:
+		os.killpg(proc.pid, signal.SIGKILL)
+	except (ProcessLookupError, PermissionError):
+		proc.kill()
+	proc.communicate()
+
+
 def render_route(site_url: str, route: str, storage_state: str = "", out_dir: str | None = None, timeout: int = 120) -> dict:
 	"""Render `route` at 1440 and 390 for the user whose Playwright storage state is given.
 
 	Returns {"shots": [{"width", "path"}], "console": [...], "http_errors": [...]}.
 	"""
 	out = out_dir or tempfile.mkdtemp(prefix="deskai-render-")
-	done = subprocess.run(  # noqa: S603
+	proc = subprocess.Popen(  # noqa: S603
 		["node", str(SCRIPT), site_url, route, out, storage_state],  # noqa: S607
-		capture_output=True,
+		stdout=subprocess.PIPE,
+		stderr=subprocess.PIPE,
 		text=True,
-		timeout=timeout,
-		check=True,
+		start_new_session=True,
 	)
+	try:
+		stdout, stderr = proc.communicate(timeout=timeout)
+	except BaseException:
+		_kill_group(proc)
+		raise
+	if proc.returncode:
+		raise subprocess.CalledProcessError(proc.returncode, proc.args, stdout, stderr)
+	done = subprocess.CompletedProcess(proc.args, 0, stdout, stderr)
 	return json.loads(done.stdout.strip().splitlines()[-1])
 
 

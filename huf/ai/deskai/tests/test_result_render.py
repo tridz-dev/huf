@@ -65,3 +65,44 @@ def test_signed_args_and_approval_hash_do_not_carry_screenshots():
 	from huf.ai.deskai import action_claims
 
 	assert "screenshot" not in inspect.getsource(action_claims).lower()
+
+
+def test_session_deleted_even_when_render_fails(server, monkeypatch):
+	import frappe.sessions as sessions
+	from huf.ai.deskai.quality import render
+
+	fake, cache = server
+	fake.utils = SimpleNamespace(get_url=lambda: "http://x.test")
+	fake.set_user = Mock()
+	monkeypatch.setattr(job, "_storage_state", lambda u, s, d: (d + "/state.json", "SID1"))
+	monkeypatch.setattr(render, "render_route", Mock(side_effect=RuntimeError("boom")))
+	deleted = Mock()
+	monkeypatch.setattr(sessions, "delete_session", deleted)
+	assert job.run_result_render("appr", "/app/x", "a@example.test")["status"] == "failed"
+	assert deleted.call_args.args[0] == "SID1"
+
+
+def test_timeout_kills_process_group(monkeypatch, tmp_path):
+	import subprocess
+	import sys
+
+	from huf.ai.deskai.quality import render
+
+	script = tmp_path / "s.py"
+	script.write_text("import subprocess,sys,time\nsubprocess.Popen([sys.executable,'-c','import time;time.sleep(60)'])\ntime.sleep(60)\n")
+	monkeypatch.setattr(render, "SCRIPT", script)
+	killed = []
+	orig = render._kill_group
+	monkeypatch.setattr(render, "_kill_group", lambda p: (killed.append(p.pid), orig(p)))
+	real = subprocess.Popen
+	monkeypatch.setattr(
+		render.subprocess, "Popen", lambda argv, **kw: real([sys.executable, *argv[1:]], **kw)
+	)
+	with pytest.raises(subprocess.TimeoutExpired):
+		render.render_route("http://x", "/app/x", "", str(tmp_path), timeout=1)
+	import os
+	import time
+
+	time.sleep(0.3)
+	with pytest.raises(ProcessLookupError):
+		os.killpg(killed[0], 0)

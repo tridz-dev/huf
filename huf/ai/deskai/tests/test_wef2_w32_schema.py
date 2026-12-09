@@ -275,3 +275,16 @@ def test_unreadable_fields_in_several_bindings_are_reported_together(monkeypatch
 	text = str(caught.value)
 	assert "bindings[0]: field 'isbn' is unavailable or not readable on Loan; available: book, due_date, status" in text
 	assert "bindings[1]: field 'email' is unavailable" in text
+
+
+def test_w36_unicode_digits_do_not_crash_normalizers():
+	from huf.ai.deskai.app_builder import schema as app_schema
+	from huf.ai.deskai.studio_authoring import schema as studio_schema
+
+	assert app_schema.normalize_default("Int", "²") == "²"
+	assert app_schema.normalize_default("Int", "٣") == "٣"
+	assert app_schema.normalize_default("Int", " -12 ") == -12
+	for text, want in (("²", "²"), ("٣", "٣"), ("5", 5)):
+		row = {"limit": text}
+		studio_schema._normalize_binding(row)
+		assert row["limit"] == want
