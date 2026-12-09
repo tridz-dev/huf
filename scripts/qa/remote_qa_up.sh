@@ -28,10 +28,11 @@ if [ ! -d "$REPO/huf/public/frontend/assets" ]; then
   (cd "$REPO/frontend" && yarn install --frozen-lockfile && yarn build)
 fi
 # 2a. opt-in: frappe_whatsapp (provides the 'WhatsApp Account' DocType), same pinned commit as CI
-if [ "$WITH_WA" = 1 ] && [ ! -d "$BDIR/apps/frappe_whatsapp" ]; then
+if [ "$WITH_WA" = 1 ] && ! "$BDIR/env/bin/python" -c "import frappe_whatsapp" 2>/dev/null; then
   WAC=$HOME/rts/cache/frappe_whatsapp; mkdir -p "$HOME/rts/cache"
   [ -d "$WAC/.git" ] || git clone -q https://github.com/shridarpatil/frappe_whatsapp.git "$WAC"
   git -C "$WAC" cat-file -e "$WA_REF" 2>/dev/null || git -C "$WAC" fetch -q origin
+  rm -rf "$BDIR/apps/frappe_whatsapp"   # partial clone from an earlier failed attempt
   git clone -q "$WAC" "$BDIR/apps/frappe_whatsapp" && git -C "$BDIR/apps/frappe_whatsapp" checkout -q "$WA_REF"
   uv pip install -q --python "$BDIR/env/bin/python" -e "$BDIR/apps/frappe_whatsapp"
   grep -qx frappe_whatsapp "$BDIR/sites/apps.txt" || echo frappe_whatsapp >> "$BDIR/sites/apps.txt"

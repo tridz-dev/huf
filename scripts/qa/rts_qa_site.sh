@@ -12,14 +12,14 @@
 # Keys come from `use-llm` (~/.config/secrets/huf-ai.env), shipped with `rts secrets push`; values are never printed.
 # Tear down: rts reap  or  rts destroy RUN --yes
 set -euo pipefail
-SLUG=${1:?usage: rts_qa_site.sh SLUG [--providers ...] [--branch B] [--run RUN] [--reset]}; shift
+SLUG=${1:?usage: rts_qa_site.sh SLUG [--providers ...] [--branch B] [--run RUN] [--bench NAME] [--with-whatsapp] [--reset]}; shift
 PROVIDERS=Google; BRANCH=$(git rev-parse --abbrev-ref HEAD); RUN=$(date +%Y%m%d)-qa-$SLUG; RESET=0; BENCH=; WA=0
 while [ $# -gt 0 ]; do case "$1" in
   --providers) PROVIDERS=$2; shift 2;; --branch) BRANCH=$2; shift 2;; --run) RUN=$2; shift 2;; --reset) RESET=1; shift;; --with-whatsapp) WA=1; shift;; --bench) BENCH=$2; shift 2;;
   *) echo "unknown arg $1" >&2; exit 2;; esac; done
 REPO=$(cd "$(git rev-parse --git-common-dir)/.." && pwd)   # main checkout: rts names the remote repo after it
 BENCH=${BENCH:-r-$SLUG}
-WT=/home/ubuntu/rts/wt/$RUN/$(echo "$BRANCH" | tr / -)
+WT=/home/ubuntu/rts/wt/$RUN/$(echo "$BRANCH" | tr / - | tr '[:upper:]' '[:lower:]')   # rts lowercases the synced dir name
 ENVF=$HOME/.config/secrets/huf-ai.env
 rts() { command rts "$@" 2> >(grep -v -E 'distutils|_distutils_hack|frozen|<string>|Remainder|Traceback|^\s*$' >&2); }
 

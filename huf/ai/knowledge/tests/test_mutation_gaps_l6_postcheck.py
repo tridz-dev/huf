@@ -139,6 +139,7 @@ class TestWiring(unittest.TestCase):
 	"""The run paths are too large to execute offline; a lost post-check call is the regression to catch."""
 
 	def test_final_answer_is_post_checked_in_blocking_and_streaming_runs(self):
+		self.assertIn("_execute_agent_run_impl", _calls_in("agent/integration.py", "_execute_agent_run"))
 		self.assertIn("mark_run_citations", _calls_in("agent/integration.py", "_execute_agent_run_impl"))
 		self.assertIn("mark_run_citations", _calls_in("agent/integration.py", "_run_agent_stream_impl"))
 
