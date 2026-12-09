@@ -99,6 +99,7 @@ def _page_header(block: dict, actions: dict, ctx=None) -> dict:
 				"componentId": "page-header-primary",
 				"componentName": "Button",
 				"componentProps": {"label": primary["label"], "route": primary["route"], "variant": "solid"},
+				**({"baseStyles": {"minHeight": "36px", "fontSize": "14px"}, "mobileStyles": {"minHeight": "44px"}} if ctx is not None and ctx.navigation_style else {}),
 			}
 		)
 	return {

@@ -240,7 +240,7 @@ def test_sidebar_shell_with_active_route_and_responsive_collapse():
 		variants = {n["componentProps"]["route"]: n["componentProps"]["variant"] for n in rail["children"] if n["componentName"] == "Button"}
 		assert variants == {"/": "subtle" if active == "today" else "ghost", "/catalog": "subtle" if active == "catalog" else "ghost"}
 		inner = nodes["content-inner"]
-		assert inner["baseStyles"]["maxWidth"] == "1120px" and inner["baseStyles"]["gap"] == "24px"
+		assert inner["baseStyles"]["maxWidth"] == "1240px" and inner["baseStyles"]["gap"] == "24px"
 		assert inner["mobileStyles"]["padding"] == "16px 12px 40px"
 
 

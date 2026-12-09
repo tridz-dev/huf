@@ -175,7 +175,7 @@ def _badge_theme_expression(field: str) -> str:
 	)
 
 
-def _cell(column: dict, index: int, position: int, titles: dict, overdue: str = "") -> dict:
+def _cell(column: dict, index: int, position: int, titles: dict, overdue: str = "", styled: bool = False) -> dict:
 	field, kind = column["field"], column["kind"]
 	cell_id = f"cell-{index}-{position}"
 	lead = position == 1
@@ -193,12 +193,14 @@ def _cell(column: dict, index: int, position: int, titles: dict, overdue: str = 
 				"variant": "subtle",
 				"size": "md",
 			},
+			**({"baseStyles": {"fontSize": "13px", "fontWeight": "600", "minHeight": "24px"}} if styled else {}),
 		}
 	elif kind == "link":
 		inner = {
 			"componentId": f"{cell_id}-link",
 			"componentName": "Button",
 			"componentProps": {"label": f"{{{{ {value} }}}}", "route": column["route"], "variant": "ghost"},
+			**({"baseStyles": {"minHeight": "32px"}, "mobileStyles": {"minHeight": "40px"}} if styled else {}),
 		}
 	else:
 		inner = _text(f"{cell_id}-text", f"{{{{ {value} }}}}", "p", "text-base", {"color": color})
@@ -215,6 +217,7 @@ def _cell(column: dict, index: int, position: int, titles: dict, overdue: str = 
 					"componentName": "Badge",
 					"visibilityCondition": overdue,
 					"componentProps": {"label": "Overdue", "theme": "red", "variant": "subtle", "size": "md"},
+					**({"baseStyles": {"fontSize": "13px", "fontWeight": "600"}} if styled else {}),
 				},
 			],
 		}
@@ -249,7 +252,7 @@ def _row_controls(row_action: str, actions: dict, index: int, ctx) -> dict:
 	}
 
 
-def _meta_line(columns: list[dict], index: int, titles: dict) -> dict | None:
+def _meta_line(columns: list[dict], index: int, titles: dict, styled: bool = False) -> dict | None:
 	parts = []
 	for column in columns[1:]:
 		if column["kind"] == "badge":
@@ -262,7 +265,7 @@ def _meta_line(columns: list[dict], index: int, titles: dict) -> dict | None:
 		f"{{{{ [{', '.join(parts)}].filter(Boolean).join(' \u00b7 ') }}}}",
 		"p",
 		"text-sm",
-		{"color": "var(--ink-gray-5)", "display": "none", "gridColumn": "1", "gridRow": "2"},
+		{"color": "var(--ink-gray-5)", "display": "none", "gridColumn": "1", "gridRow": "2", **({"fontSize": "13px"} if styled else {})},
 	)
 	line["tabletStyles"] = {"display": "block", "gridColumn": "1", "gridRow": "2"}
 	return line
@@ -270,6 +273,7 @@ def _meta_line(columns: list[dict], index: int, titles: dict) -> dict | None:
 
 def _data_table(block: dict, binding: dict, actions: dict, index: int, header_primary: bool, titles: dict, ctx) -> dict:
 	columns = block["columns"]
+	styled = bool(ctx is not None and ctx.navigation_style)
 	name = binding["id"]
 	row_action = block.get("row_action")
 	template = _grid_columns(columns, bool(row_action))
@@ -279,12 +283,12 @@ def _data_table(block: dict, binding: dict, actions: dict, index: int, header_pr
 			"componentId": f"head-{index}-{position}",
 			"componentName": "div",
 			"baseStyles": {"minWidth": "0px"},
-			"children": [_text(f"head-{index}-{position}-text", col["label"], "p", "text-sm", {"color": "var(--ink-gray-5)"})],
+			"children": [_text(f"head-{index}-{position}-text", col["label"], "p", "text-sm", {"color": "var(--ink-gray-5)", **({"fontSize": "13px"} if styled else {})})],
 		}
 		for position, col in enumerate(columns, start=1)
 	]
 	overdue = _overdue_expression(block, binding) if "overdue" in block else ""
-	row_cells = [_cell(col, index, position, titles, overdue) for position, col in enumerate(columns, start=1)]
+	row_cells = [_cell(col, index, position, titles, overdue, styled) for position, col in enumerate(columns, start=1)]
 	if overdue:
 		row_cells.append(
 			{
@@ -304,7 +308,7 @@ def _data_table(block: dict, binding: dict, actions: dict, index: int, header_pr
 				},
 			}
 		)
-	meta = _meta_line(columns, index, titles)
+	meta = _meta_line(columns, index, titles, styled)
 	if meta:
 		row_cells.append(meta)
 	if row_action:
