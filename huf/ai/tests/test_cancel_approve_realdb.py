@@ -183,11 +183,13 @@ class TestCancelApproveRealDB(IntegrationTestCase):
 	def test_sweep_does_not_overwrite_an_approved_row(self):
 		run, conf, call_id = self._parked()
 		frappe.db.set_value(tc.DOCTYPE, conf, "expires_at", add_to_date(now_datetime(), minutes=-1))
-		out = {}
+		out = {}  # the second session runs in its own thread: destroy() would unbind this thread's frappe.local
 		# decide() refuses an overdue row, so approve first, then age it
 		frappe.db.set_value(tc.DOCTYPE, conf, "expires_at", add_to_date(now_datetime(), minutes=5))
 		frappe.db.commit()
-		_in_second_connection(self.site, lambda: tc.decide(conf, True), out)
+		t = threading.Thread(target=_in_second_connection, args=(self.site, lambda: tc.decide(conf, True), out))
+		t.start()
+		t.join(30)
 		self.assertNotIn("error", out, out)
 		frappe.db.set_value(tc.DOCTYPE, conf, "expires_at", add_to_date(now_datetime(), minutes=-1))
 		frappe.db.commit()
