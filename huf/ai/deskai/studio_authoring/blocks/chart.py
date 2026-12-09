@@ -70,7 +70,7 @@ def compile(block: dict, ctx) -> list[dict]:
 			"componentId": f"chart-{i}-plot",
 			"componentName": _CHARTS[block["chart_kind"]],
 			"componentProps": props,
-			"baseStyles": {"width": "100%", "minHeight": "280px"},
+			"baseStyles": {"width": "100%", "height": "280px"},
 		}
 	)
 	return [

@@ -33,7 +33,7 @@ def check_page(blocks: list[dict]) -> None:
 
 
 def validate(raw: Any, ctx) -> dict[str, Any]:
-	row = _object(raw, {"kind", "binding", "columns"}, {"title", "row_action", "empty", "select", "overdue"})
+	row = _object(raw, {"kind", "binding", "columns"}, {"title", "row_action", "empty", "select", "overdue", "nulls_last"})
 	binding = ctx.binding_rows.get(row["binding"])
 	if binding is None:
 		raise ContractError("Table references an unknown data source")
@@ -84,6 +84,11 @@ def validate(raw: Any, ctx) -> dict[str, Any]:
 		if getattr(fields.get(date_field), "fieldtype", None) not in _DATE_FIELDTYPES:
 			raise ContractError("Overdue date_field must be a Date or Datetime field")
 		result["overdue"] = {"date_field": date_field}
+	if "nulls_last" in row:
+		last = row["nulls_last"]
+		if last not in binding["fields"] or getattr(fields.get(last), "fieldtype", None) not in _DATE_FIELDTYPES:
+			raise ContractError("Table nulls_last must be a Date or Datetime field of the table's data source")
+		result["nulls_last"] = last
 	if "empty" in row:
 		result["empty"] = empty_state.validate(row["empty"], ctx)
 	return result
@@ -119,6 +124,13 @@ def _date_value(field: str) -> str:
 
 def _date_expression(field: str) -> str:
 	return f"{{{{ {_date_value(field)} }}}}"
+
+
+def _rows_expression(name: str, nulls_last: str | None) -> str:
+	if not nulls_last:
+		return f"{{{{ {name}.data }}}}"
+	rows = f"({name}.data || [])"
+	return f"{{{{ {rows}.filter((r) => r.{nulls_last}).concat({rows}.filter((r) => !r.{nulls_last})) }}}}"
 
 
 _CLOSED_STATUSES = "['Returned', 'Closed', 'Done', 'Cancelled', 'Completed']"
@@ -329,7 +341,7 @@ def _data_table(block: dict, binding: dict, actions: dict, index: int, header_pr
 			{
 				"componentId": f"rows-{index}",
 				"componentName": "Repeater",
-				"componentProps": {"data": f"{{{{ {name}.data }}}}", "dataKey": "name"},
+				"componentProps": {"data": _rows_expression(name, block.get("nulls_last")), "dataKey": "name"},
 				# Studio's Repeater root is a wrapping flex row; force a single full-width column.
 				"baseStyles": {"display": "flex", "flexDirection": "column", "flexWrap": "nowrap", "gap": "0px", "width": "100%"},
 				"children": [row],

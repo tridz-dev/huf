@@ -47,3 +47,19 @@ test("permission errors surface the server message; unknown kinds and rowless ac
 	assert.throws(() => component.setup({ app: "a", action: "x", kind: "call_api" }))
 	assert.throws(() => component.setup({ app: "a", action: "x", kind: "transition" }))
 })
+
+test("Date fields use the site format and send ISO dates", async () => {
+	const calls = []
+	const component = makeComponent(async (url, options) => (calls.push({ url, body: JSON.parse(options.body) }), ok(url.endsWith("display_settings") ? { date_format: "dd-mm-yyyy" } : {})))
+	const state = component.setup({ app: "t", action: "add", kind: "create_doc", fields: [{ fieldname: "due", label: "Due", fieldtype: "Date" }] })
+	await new Promise((resolve) => setTimeout(resolve, 0))
+	assert.equal(state.placeholderFor({ fieldtype: "Date" }), "dd-mm-yyyy")
+	assert.equal(state.inputType("Date"), "text")
+	state.setValue("due", "09-12-2026")
+	assert.equal(state.fieldText({ fieldname: "due", fieldtype: "Date" }), "09-12-2026")
+	await state.submit()
+	assert.deepEqual(calls.at(-1).body.values, { due: "2026-12-09" })
+	state.setValue("due", "nope")
+	await state.submit()
+	assert.match(state.statusMessage.value, /dd-mm-yyyy/)
+})

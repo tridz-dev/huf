@@ -118,3 +118,13 @@ def test_page_pattern_expands_inside_plan(monkeypatch):
 	plan["pages"][0]["layout"] = []
 	with pytest.raises(ContractError, match="exactly one"):
 		validate_plan(plan)
+
+
+def test_overview_open_filter_replaces_top_binding_and_sorts_undated_last():
+	cols = [*COLS, {"field": "when", "label": "Due", "kind": "date"}]
+	ctx = _ctx("Thing", _fields())
+	slots = {**SLOTS["overview"], "top": {"binding": "all_items", "open_filter": "items", "columns": cols}}
+	blocks = patterns.expand_page({"id": "o", "pattern": {"name": "overview", "slots": slots}}, ctx) if hasattr(patterns, "expand_page") else patterns.REGISTRY["overview"].expand(slots, ctx)
+	table = blocks[-1]
+	assert table["binding"] == "items"
+	assert table["nulls_last"] == "when"
