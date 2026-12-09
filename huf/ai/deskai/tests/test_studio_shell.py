@@ -346,6 +346,10 @@ def test_data_table_overdue_flag_adds_red_badge_and_row_tint():
 	tint = next(n for k, n in nodes.items() if k.startswith("row-tint-"))
 	assert tint["visibilityCondition"] == badge["visibilityCondition"]
 	assert tint["baseStyles"]["pointerEvents"] == "none"
+	# the tint is opaque in the dark theme: it must paint behind the row text, never over it
+	assert tint["baseStyles"]["zIndex"] == "-1"
+	row = next(n for k, n in nodes.items() if any(c is tint for c in n.get("children") or []))
+	assert row["baseStyles"]["isolation"] == "isolate" and row["baseStyles"]["position"] == "relative"
 
 
 def test_data_table_overdue_flag_needs_a_date_field_of_the_source():
