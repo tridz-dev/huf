@@ -1,5 +1,6 @@
 """DB-backed checks for REST idempotency: body hash survives cache eviction, scoped per credential."""
 
+import functools
 import uuid
 
 import frappe
@@ -11,7 +12,8 @@ from huf.api.v1.responses import take_response_headers
 from huf.ai.decision.api import run as run_api
 
 
-def _live_response_keys() -> list[str]:
+@functools.cache
+def _live_response_keys() -> tuple[str, ...]:
 	"""The keys of a live response, taken from the serializer itself so the two cannot drift."""
 	from types import SimpleNamespace as NS
 
@@ -21,12 +23,9 @@ def _live_response_keys() -> list[str]:
 		requested_model=1, requested_model_version=1, resolved_model=1, resolved_model_version=1,
 		usage=NS(input_tokens=1, output_tokens=1, measured_cost=1, cost_source=1), latency_ms=1, error_code=1,
 		policy_fallback_action=1, gate_result=1, deployment_selection_source=1, deployment_fallback_count=1,
-		deployment_fallback_chain=[],
+		deployment_fallback_chain=[], error_detail=None,
 	)
-	return list(run_api._serialize_response(response, include_raw=False))
-
-
-LIVE_RESPONSE_KEYS = _live_response_keys()
+	return tuple(run_api._serialize_response(response, include_raw=False))
 
 
 def _ctx(credential_id=None):
@@ -54,7 +53,7 @@ class TestRestIdempotencyDb(IntegrationTestCase):
 			rest.run_api.stamp_call(call.name, idempotency_key=self.key, api_key=api_key)
 			return {
 				"status": "success", "decision_call": call.name, "fallback_action": None,
-				"response": dict.fromkeys(LIVE_RESPONSE_KEYS),
+				"response": dict.fromkeys(_live_response_keys()),
 			}
 
 		return fn
@@ -79,7 +78,7 @@ class TestRestIdempotencyDb(IntegrationTestCase):
 		self.assertEqual(take_response_headers(), {"Idempotent-Replayed": "true"})
 		self.assertEqual(set(replay), set(first))
 		self.assertIsNotNone(replay["response"])
-		self.assertEqual(set(replay["response"]), set(LIVE_RESPONSE_KEYS))
+		self.assertEqual(set(replay["response"]), set(_live_response_keys()))
 
 	def test_evicted_replay_matches_live_shape_for_a_real_call(self):
 		"""`rebuild_response` yields every key a live response has, with the stored values."""
@@ -90,7 +89,7 @@ class TestRestIdempotencyDb(IntegrationTestCase):
 		}).insert(ignore_permissions=True)
 		rebuilt = run_api.rebuild_response(call.name)
 		self.assertEqual(set(rebuilt), {"status", "decision_call", "fallback_action", "response", "metadata"})
-		self.assertEqual(set(rebuilt["response"]), set(LIVE_RESPONSE_KEYS))
+		self.assertEqual(set(rebuilt["response"]), set(_live_response_keys()))
 		self.assertEqual(rebuilt["response"]["answers"]["q1"]["value"], "yes")
 		self.assertEqual(rebuilt["response"]["usage"]["input_tokens"], 3)
 		self.assertEqual(rebuilt["metadata"], {"origin_ref": "r1-ref"})
@@ -127,7 +126,7 @@ class TestReplayStripsAdminFields(IntegrationTestCase):
 				"status": "success", "surface": "API",
 			}).insert(ignore_permissions=True)
 			rest.run_api.stamp_call(call.name, idempotency_key=self.key, api_key="key-1")
-			response = dict.fromkeys(LIVE_RESPONSE_KEYS)
+			response = dict.fromkeys(_live_response_keys())
 			response["answers"] = {"q": {"question_id": "q", "value": 1, "backend_metadata": {"raw": "x"}}}
 			return {"status": "success", "decision_call": call.name, "fallback_action": None, "response": response}
 
