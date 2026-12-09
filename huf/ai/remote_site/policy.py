@@ -35,7 +35,9 @@ DESIGNER_EXCLUSIONS = (
 EXCLUSION_ESCALATING_PTYPES = {"User": ("create", "delete")}
 
 # Doctypes whose write access marks a credential as a designer (views, pages, reports).
-DESIGNER_DOCTYPES = ("Workspace", "Report", "Dashboard", "Web Page")
+# Workspace is not a signal: on v16 every desk user may create private workspaces, so its write permission
+# cannot tell a designer from a Sales User (seen live, RFS-067).
+DESIGNER_DOCTYPES = ("Report", "Dashboard", "Web Page")
 
 # Business doctypes probed to tell the data tier from read-only (the extra_doctypes of the probe add to them).
 BUSINESS_DOCTYPES = (

@@ -245,7 +245,10 @@ def test_unknown_user_permission_still_fails_closed():
 
 
 def test_tier_split_designer_data_readonly():
-	assert probe_credential(FakeClient(perms={"Workspace": RW}))["tier"] == "designer"
+	assert probe_credential(FakeClient(perms={"Report": RW}))["tier"] == "designer"
+	assert probe_credential(FakeClient(perms={"Dashboard": RW}))["tier"] == "designer"
+	# private workspaces are writable by every desk user
+	assert probe_credential(FakeClient(perms={"Workspace": RW, "Customer": RW}))["tier"] == "data"
 	assert probe_credential(FakeClient(perms={"Web Page": RW}))["tier"] == "designer"
 	assert probe_credential(FakeClient(perms={"Customer": RW}))["tier"] == "data"
 	# self-service doctypes every desk user may write do not make a designer or data credential
