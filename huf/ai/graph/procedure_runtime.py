@@ -1234,6 +1234,17 @@ def _pending_approval_name(tool_result: Any) -> str | None:
 _APPROVAL_PENDING_PREFIX = "approval_pending:"
 
 
+def stamp_cache_hit(run, now) -> None:
+	"""Mark a run answered from the read-only result cache.
+
+	No node executed, so ``steps`` stays empty by design; without a marker that reads like a lost
+	checkpoint. Record that explicitly and give the run real start/completion times."""
+	run.status = "Completed"
+	run.started_at = run.started_at or now
+	run.completed_at = now
+	run.intermediate_outputs = json.dumps({"__cache_hit__": True})
+
+
 def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutcome":
 	"""Advance one ``Agent Procedure Run`` to completion.
 
@@ -1295,7 +1306,7 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 			company=cache_company,
 		)
 		if cached_output is not None:
-			run.status = "Completed"
+			stamp_cache_hit(run, now_datetime())
 			run.output_payload = json.dumps(cached_output, default=str)
 			run.save(ignore_permissions=True)
 			return ProcedureOutcome(status=ProcedureOutcome.SUCCESS, output=cached_output)

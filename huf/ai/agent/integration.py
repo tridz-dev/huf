@@ -901,6 +901,17 @@ def _resolve_mcp_server_for_run(agent_run, tool_name):
         return None
 
 
+def _bound_procedure_run(tool_name, result):
+    """Agent Procedure Run named by a bound-procedure wrapper result, if it exists (never raises)."""
+    try:
+        from huf.ai.graph.procedure_binding import procedure_run_from_tool_result
+
+        run = procedure_run_from_tool_result(tool_name, result)
+        return run if run and frappe.db.exists("Agent Procedure Run", run) else None
+    except Exception:
+        return None
+
+
 def process_tool_call(agent_run, conversation, name=None, args=None, result=None, error=None, is_output=False, tool_call_id=None):
     """Process tool call - handle requests (insert) and outputs (update) separately"""
     try:
@@ -952,6 +963,10 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
                     update_data["error_message"] = str(error)[:140000]
                 else:
                     update_data["status"] = "Completed"
+
+                proc_run = _bound_procedure_run(name or doc.tool, result)
+                if proc_run and not doc.agent_procedure_run:
+                    update_data["agent_procedure_run"] = proc_run
 
                 doc.update(update_data)
                 if not guest_run.may("Agent Tool Call", "write", doc=doc):
@@ -1018,6 +1033,9 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
                     update_data["error_message"] = error
                 if conversation and not doc.conversation:
                     update_data["conversation"] = conversation
+                proc_run = _bound_procedure_run(name or doc.tool, result)
+                if proc_run and not doc.agent_procedure_run:
+                    update_data["agent_procedure_run"] = proc_run
 
                 if update_data:
                     doc.update(update_data)
@@ -1041,6 +1059,7 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
                 "error_message": error,
                 "status": "Queued",
                 "call_id": tool_call_id,
+                "agent_procedure_run": _bound_procedure_run(name, result),
                 **_idempotency_stamp(agent_run, tool_call_id),
                 **_tool_trace_fields(is_mcp_tool),
             })

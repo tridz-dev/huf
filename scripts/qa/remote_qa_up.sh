@@ -25,16 +25,19 @@ mkdir -p "$OUT"
 if [ ! -d "$REPO/huf/public/frontend/assets" ]; then
   (cd "$REPO/frontend" && yarn install --frozen-lockfile && yarn build)
 fi
+# 2b. start the bench BEFORE install-app/migrate: on a fresh bench redis is not running until started,
+#     and install/migrate (cache, queue) fail without it. gunicorn serves /assets and /files (see static_wsgi.py).
 cd "$BDIR"
-apps=$(bench --site "$SITE" list-apps) || true
-case " $(echo $apps | tr "\n" " ") " in *" huf "*|*"huf "*) ;; *) bench --site "$SITE" install-app huf;; esac
-bench --site "$SITE" set-config allow_tests true
-bench --site "$SITE" migrate
-# 3. gunicorn that serves /assets and /files (see static_wsgi.py), then start
 cp "$HERE/static_wsgi.py" "$BDIR/sites/static_wsgi.py"
 sed -i 's#frappe\.app:application#static_wsgi:application#' "$BDIR/Procfile"
 st=$("$FB" status "$BENCH"); case "$st" in *" up "*) "$FB" stop "$BENCH";; esac   # restart so the Procfile change applies
 "$FB" start "$BENCH"
+sleep 20
+apps=$(bench --site "$SITE" list-apps) || true
+case " $(echo $apps | tr "\n" " ") " in *" huf "*|*"huf "*) ;; *) bench --site "$SITE" install-app huf;; esac
+bench --site "$SITE" set-config allow_tests true
+bench --site "$SITE" migrate
+"$FB" stop "$BENCH"; "$FB" start "$BENCH"   # pick up the migrated schema/hooks
 sleep 20
 PORT=$(echo "$("$FB" status "$BENCH")" | sed -n 's/.*web=127\.0\.0\.1:\([0-9]*\).*/\1/p' | head -1)
 # 4. keys, agents, API token, known admin password
