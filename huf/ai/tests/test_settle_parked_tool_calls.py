@@ -27,10 +27,10 @@ class TestSettleParkedToolCalls(unittest.TestCase):
 		self.publish = publish
 		return count, db
 
-	def test_pending_confirmation_payload_is_completed(self):
+	def test_pending_confirmation_payload_stays_awaiting(self):
 		count, db = self._run([_row("TC-1", PENDING)])
 		self.assertEqual(count, 1)
-		db.set_value.assert_called_once_with("Agent Tool Call", "TC-1", "status", "Completed", update_modified=True)
+		db.set_value.assert_called_once_with("Agent Tool Call", "TC-1", "status", "Awaiting Approval", update_modified=True)
 		# the open chat is told the call is done, keyed by the model's call id
 		self.publish.assert_called_once()
 		self.assertEqual(self.publish.call_args.args[1], {"id": "call-TC-1"})

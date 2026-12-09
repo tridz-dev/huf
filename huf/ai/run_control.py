@@ -340,16 +340,38 @@ async def iter_with_cancel_poll(stream, run_id, slice_s: float = CANCEL_POLL_SLI
 			raise outer
 
 
-def settle_parked_tool_calls(run_id):
-	"""Close tool calls parked for a human decision as Completed when their run ends.
-
-	A tool gated by the confirmation layer returns a ``confirmation_request`` and is left ``Started``
-	until the run ends. Failing it as "Run finished before the tool completed" showed a red Failed chip
-	with Retry in Chat while the Approve card was open. The call did return (its payload is what the
-	model saw), so it is Completed, as on the streaming path. Returns how many rows were settled.
-	"""
+def _parked_payload(row):
 	from huf.ai.run_budget import tool_result_pending_approval
 
+	result = row.get("tool_result") if hasattr(row, "get") else getattr(row, "tool_result", None)
+	# tool_result_pending_approval parses JSON strings itself; only unwrap the {"output": "..."} envelope.
+	if isinstance(result, dict) and isinstance(result.get("output"), str):
+		result = result["output"]
+	return result, bool(tool_result_pending_approval(result))
+
+
+def _park_row(row, result, run_id, conversation):
+	"""Keep a parked call pending: stored as Awaiting Approval (never Completed or Failed) until it is decided."""
+	frappe.db.set_value("Agent Tool Call", row.name, "status", "Awaiting Approval", update_modified=True)
+	# Flip the open chat's "running" chip (the row alone is only read on reload); after commit so a rollback cannot leave the chat ahead of the row.
+	from huf.ai.providers.litellm import _publish_stream_tool_outcome
+
+	ctx = {"agent_run_id": run_id, "conversation_id": conversation}
+	_publish_stream_tool_outcome(
+		ctx, {"id": row.get("call_id") or row.name}, row.get("tool"), result, None,
+		checkpoint=False, after_commit=True,
+	)
+
+
+def settle_parked_tool_calls(run_id):
+	"""Keep tool calls parked for a human decision pending when their run ends.
+
+	A tool gated by the confirmation layer returns a ``confirmation_request``. New rows are already stored
+	``Awaiting Approval`` and are left alone; a legacy ``Started`` row carrying that payload is moved to
+	``Awaiting Approval``. Neither may be failed as "Run finished before the tool completed" (red Failed chip
+	with Retry while the Approve card is open): the row ends only through approve, deny, expiry or an explicit
+	cancel (see ``resolve_parked_tool_call``). Returns how many legacy rows were moved.
+	"""
 	try:
 		rows = frappe.get_all(
 			"Agent Tool Call",
@@ -358,42 +380,60 @@ def settle_parked_tool_calls(run_id):
 		)
 	except Exception:
 		return 0
-	if not rows:
-		return 0
 	conversation = None
 	count = 0
-	for row in rows:
-		result = row.get("tool_result")
-		# tool_result_pending_approval parses JSON strings itself; only unwrap the {"output": "..."} envelope.
-		if isinstance(result, dict) and isinstance(result.get("output"), str):
-			result = result["output"]
-		if not tool_result_pending_approval(result):
+	for row in rows or []:
+		result, parked = _parked_payload(row)
+		if not parked:
 			continue
 		try:
-			frappe.db.set_value("Agent Tool Call", row.name, "status", "Completed", update_modified=True)
-			count += 1
 			if conversation is None:
 				conversation = frappe.db.get_value("Agent Run", run_id, "conversation") or ""
-			# Flip the open chat's "running" chip to done (the row alone is only read on reload); after commit so a rollback cannot leave the chat ahead of the row.
-			from huf.ai.providers.litellm import _publish_stream_tool_outcome
-
-			ctx = {"agent_run_id": run_id, "conversation_id": conversation}
-			_publish_stream_tool_outcome(
-				ctx, {"id": row.get("call_id") or row.name}, row.get("tool"), result, None,
-				checkpoint=False, after_commit=True,
-			)
+			_park_row(row, result, run_id, conversation)
+			count += 1
 		except Exception:
 			frappe.logger("huf").warning(f"settle_parked_tool_calls failed for {row.name}")
 	return count
 
 
+def resolve_parked_tool_call(confirmation, state):
+	"""End the Awaiting Approval row of a decided confirmation: executed -> Completed; failed/denied/expired -> Failed.
+
+	Matched by run and the model's tool call id; any other row status is left untouched. Never raises.
+	"""
+	run_id, call_id = getattr(confirmation, "agent_run", None), getattr(confirmation, "tool_call_id", None)
+	if not run_id or not call_id:
+		return 0
+	try:
+		rows = frappe.get_all(
+			"Agent Tool Call",
+			filters={"agent_run": run_id, "call_id": call_id, "status": "Awaiting Approval"},
+			fields=["name"],
+		)
+		for row in rows:
+			if state == "executed":
+				values = {"status": "Completed"}
+			else:
+				values = {"status": "Failed", "error_message": f"Approval {state}"}
+			frappe.db.set_value("Agent Tool Call", row.name, values, update_modified=True)
+		return len(rows)
+	except Exception:
+		frappe.logger("huf").warning(f"resolve_parked_tool_call failed for run {run_id}")
+		return 0
+
+
 def mark_cancelled_tool_calls(run_id, context=None, message=CANCELLED_BY_USER, user=None, checkpoint=True):
-	"""Fail a cancelled run's non-terminal Agent Tool Call rows and publish ``tool_call_failed`` for each."""
+	"""Fail a run's non-terminal Agent Tool Call rows and publish ``tool_call_failed`` for each.
+
+	Calls parked for approval (``Awaiting Approval``, or ``Started`` with a pending confirmation payload) are
+	failed only for an explicit user cancel; any other end of run (finish, stale sweep) leaves them pending.
+	"""
+	fail_parked = message == CANCELLED_BY_USER
 	try:
 		rows = frappe.get_all(
 			"Agent Tool Call",
 			filters={"agent_run": run_id, "status": ["in", ["Started", "Queued", "Awaiting Approval"]]},
-			fields=["name", "tool", "call_id"],
+			fields=["name", "tool", "call_id", "tool_result", "status"],
 		)
 	except Exception:
 		return 0
@@ -408,6 +448,13 @@ def mark_cancelled_tool_calls(run_id, context=None, message=CANCELLED_BY_USER, u
 	count = 0
 	for row in rows:
 		try:
+			if not fail_parked:
+				result, parked = _parked_payload(row)
+				if row.get("status") == "Awaiting Approval":
+					continue
+				if parked:
+					_park_row(row, result, run_id, ctx.get("conversation_id") or "")
+					continue
 			frappe.db.set_value(
 				"Agent Tool Call", row.name,
 				{"status": "Failed", "error_message": message}, update_modified=True,
@@ -554,7 +601,7 @@ def explain_run(run_name, minutes=None, now=None, alive=None) -> str:
 
 
 def sweep_stale_tool_calls(minutes=None, now=None):
-	"""Fail Started/Queued tool calls older than the threshold whose run is TERMINAL (or gone).
+	"""Fail Started/Queued tool calls (never Awaiting Approval or parked ones) older than the threshold whose run is TERMINAL (or gone).
 
 	A killed worker leaves its in-flight tool call 'Queued' forever. Calls of a Started/Queued run are never
 	touched here (a live queue-first run may legitimately own them); the run sweep fails them with the run
@@ -568,7 +615,7 @@ def sweep_stale_tool_calls(minutes=None, now=None):
 		rows = frappe.get_all(
 			"Agent Tool Call",
 			filters={"status": ["in", ["Started", "Queued"]], "modified": ["<", cutoff]},
-			fields=["name", "agent_run"],
+			fields=["name", "agent_run", "tool_result"],
 			limit_page_length=500,
 		)
 	except Exception:
@@ -576,6 +623,8 @@ def sweep_stale_tool_calls(minutes=None, now=None):
 	n = 0
 	for r in rows:
 		try:
+			if _parked_payload(r)[1]:
+				continue  # legacy Started row parked for a human decision: it ends by approve/deny/expiry
 			if r.agent_run:
 				run_status = frappe.db.get_value("Agent Run", r.agent_run, "status")
 				if run_status and run_status not in ("Success", "Failed"):

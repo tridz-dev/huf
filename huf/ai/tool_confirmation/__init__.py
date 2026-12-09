@@ -306,6 +306,12 @@ def _append_followup(doc, state: str, result):
 	With the original ``tool_call_id`` the outcome is stored as the tool result for THAT call (valid history).
 	Without one it is a system note, which the history builder keeps (an id-less tool row would be dropped
 	by repair_message_sequence as an orphan)."""
+	try:  # the chat's tool-call row follows the decision (Awaiting Approval -> Completed/Failed)
+		from huf.ai.run_control import resolve_parked_tool_call
+
+		resolve_parked_tool_call(doc, state)
+	except Exception:
+		frappe.log_error(title="tool_confirmation: tool call row update failed")
 	if not doc.conversation or not frappe.db.exists("Agent Conversation", doc.conversation):
 		return
 	payload = {
