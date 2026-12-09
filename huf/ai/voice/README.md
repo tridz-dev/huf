@@ -87,6 +87,24 @@ out downstream). If a third caller ever wants to thread `conversation_id` throug
 authenticated owner to check against), it needs this same check, at that same call site, before the
 id is ever handed to `_mint_session`.
 
+## Deploying the realtime sidecar
+
+The sidecar (`python -m huf.ai.voice.sidecar.app`, needs `FRAPPE_SITE`) is a separate ASGI process.
+
+- `REALTIME_SIDECAR_HOST` (default `127.0.0.1`) and `REALTIME_SIDECAR_PORT` (default `8091`). The default
+  binds loopback only and logs `binding loopback` at startup; a non-loopback host logs a warning.
+  Never expose the port directly: route `/voice/realtime/` through the site's reverse proxy.
+- `REALTIME_SIDECAR_ALLOWED_ORIGINS` (comma separated, optional): extra hostnames a browser may open the
+  socket from, in addition to the site name and `host_name`. A missing or foreign `Origin` is refused
+  (close code 4401), so a proxy that strips `Origin` breaks voice.
+- The proxy must forward the WebSocket upgrade (`Upgrade`/`Connection` headers, long read timeout) and the
+  `Origin` and `Sec-WebSocket-Protocol` headers unchanged.
+- The one-time connection token travels in `Sec-WebSocket-Protocol: huf-voice, <token>`, which standard
+  access logs do not record. Older clients (the Desk bundle until it is updated) still send `?token=` in
+  the URL: exclude the query string of `/voice/realtime/` from access logs (nginx: a dedicated
+  `access_log off;` or a `log_format` using `$uri` instead of `$request`). The token is single use and
+  expires in minutes, but do not retain it in logs.
+
 ## Known gaps
 
 - `send_to_session` is unimplemented on both shipped engines - always raises/throws today.

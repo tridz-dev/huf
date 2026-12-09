@@ -1,0 +1,1 @@
+"""DeskAI contract tests."""

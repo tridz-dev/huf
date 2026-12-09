@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Tridz Technologies Pvt Ltd and contributors
 # For license information, please see license.txt
 
-"""Every Frappe System User gets Huf Manager + Huf Gateway User by default, without ever escalating."""
+"""Least-privilege defaults: every System User gets Huf Gateway User; only System Managers also get Huf Manager."""
 
 import unittest
 from unittest.mock import patch
@@ -47,6 +47,14 @@ class _DefaultRolesCase(unittest.TestCase):
 		self.users.append(email)
 		return doc
 
+	def _legacy_default_manager(self, user):
+		"""Recreate the old default: Huf Manager (granted_by_default) + gateway role on a non-System-Manager."""
+		record = frappe.get_doc({"doctype": "Huf User Role", "user": user, "huf_role": "Huf Manager",
+			"enabled": 1, "granted_by_default": 1})
+		record.flags.default_grant = True
+		record.insert(ignore_permissions=True)
+		frappe.clear_cache(user=user)
+
 	def _roles(self, user):
 		return set(frappe.get_all("Has Role", {"parent": user, "parenttype": "User"}, pluck="role"))
 
@@ -67,18 +75,54 @@ class TestDefaultHufRoles(_DefaultRolesCase):
 		self.assertEqual(get_user_huf_role(user.name), custom)
 		self.assertTrue(has_capability(user.name, "flows.execute_code"))
 
-	def test_new_system_user_gets_manager_and_gateway_roles(self):
+	def test_new_system_user_gets_only_the_gateway_role(self):
 		user = self._user(DESK_ROLE)
 		self.assertEqual(user.user_type, "System User")
-		self.assertTrue({"Huf Manager", "Huf Gateway User"} <= self._roles(user.name))
-		self.assertEqual(get_user_huf_role(user.name), "Huf Manager")
-		self.assertTrue(has_capability(user.name, "agent.create"))
-		self.assertNotIn("System Manager", self._roles(user.name))
-		# the in-memory doc carries them too, so saving the same form again keeps them
-		self.assertTrue({"Huf Manager", "Huf Gateway User"} <= {r.role for r in user.roles})
-		user.save(ignore_permissions=True)
-		self.assertTrue({"Huf Manager", "Huf Gateway User"} <= self._roles(user.name))
-		self.assertTrue(frappe.db.get_value("Huf User Role", {"user": user.name}, "enabled"))
+		roles = self._roles(user.name)
+		self.assertIn("Huf Gateway User", roles)
+		self.assertNotIn("Huf Manager", roles)
+		self.assertFalse(frappe.db.exists("Huf User Role", {"user": user.name}))
+		self.assertEqual(get_user_huf_role(user.name), "Huf Gateway User")
+		self.assertTrue(has_capability(user.name, "agent.use"))  # all DeskAI chat/inline/voice check
+		self.assertFalse(has_capability(user.name, "agent.create"))
+		frappe.get_doc("User", user.name).save(ignore_permissions=True)
+		self.assertNotIn("Huf Manager", self._roles(user.name))
+
+	def test_system_manager_is_huf_admin_without_a_default_record(self):
+		user = self._user(DESK_ROLE, "System Manager")
+		self.assertEqual(get_user_huf_role(user.name), "Huf Admin")
+		self.assertNotIn("Huf Manager", self._roles(user.name))
+		self.assertFalse(frappe.db.get_value("Huf User Role", {"user": user.name}, "granted_by_default"))
+
+	def test_explicit_record_is_authoritative(self):
+		user = self._user(DESK_ROLE)
+		frappe.get_doc({"doctype": "Huf User Role", "user": user.name, "huf_role": "Huf Manager",
+			"enabled": 1}).insert(ignore_permissions=True)
+		frappe.get_doc("User", user.name).save(ignore_permissions=True)
+		self.assertIn("Huf Manager", self._roles(user.name))
+		self.assertFalse(frappe.db.get_value("Huf User Role", {"user": user.name}, "granted_by_default"))
+
+	def test_patch_revokes_unearned_default_manager_only(self):
+		from huf.huf.doctype.huf_user_role.huf_user_role import revoke_unearned_default_managers
+		legacy = self._user(DESK_ROLE)
+		self._legacy_default_manager(legacy.name)
+		self.assertIn("Huf Manager", self._roles(legacy.name))
+		explicit = self._user(DESK_ROLE)
+		frappe.get_doc({"doctype": "Huf User Role", "user": explicit.name, "huf_role": "Huf Manager",
+			"enabled": 1}).insert(ignore_permissions=True)
+		admin = self._user(DESK_ROLE, "System Manager")
+		frappe.db.set_value("Huf User Role", {"user": admin.name},
+			{"huf_role": "Huf Manager", "granted_by_default": 1})
+		frappe.db.set_value("Has Role", {"parent": admin.name, "role": "Huf Gateway User"}, "role", "Huf Gateway User")
+		frappe.get_doc({"doctype": "Has Role", "parent": admin.name, "parenttype": "User", "parentfield": "roles",
+			"role": "Huf Manager"}).db_insert()
+		self.assertGreaterEqual(revoke_unearned_default_managers(), 1)
+		self.assertNotIn("Huf Manager", self._roles(legacy.name))
+		self.assertIn("Huf Gateway User", self._roles(legacy.name))
+		self.assertFalse(frappe.db.exists("Huf User Role", {"user": legacy.name}))
+		self.assertIn("Huf Manager", self._roles(explicit.name))
+		self.assertIn("Huf Manager", self._roles(admin.name))
+		self.assertEqual(revoke_unearned_default_managers(), 0)  # idempotent
 
 	def test_website_user_gets_nothing(self):
 		user = self._user()
@@ -100,6 +144,7 @@ class TestDefaultHufRoles(_DefaultRolesCase):
 
 	def test_switched_off_access_is_not_restored(self):
 		user = self._user(DESK_ROLE)
+		self._legacy_default_manager(user.name)
 		record = frappe.get_doc("Huf User Role", {"user": user.name})
 		record.enabled = 0
 		record.save(ignore_permissions=True)
@@ -112,6 +157,7 @@ class TestDefaultHufRoles(_DefaultRolesCase):
 
 	def test_changing_the_huf_role_keeps_the_gateway_role(self):
 		user = self._user(DESK_ROLE)
+		self._legacy_default_manager(user.name)
 		record = frappe.get_doc("Huf User Role", {"user": user.name})
 		record.huf_role = "Huf User"
 		record.save(ignore_permissions=True)
@@ -128,7 +174,8 @@ class TestDefaultHufRoles(_DefaultRolesCase):
 			frappe.flags.huf_skip_default_roles = False
 		self.assertFalse(self._roles(user.name) & {"Huf Manager", "Huf Gateway User"})
 		grant_default_roles_to_system_users()
-		self.assertTrue({"Huf Manager", "Huf Gateway User"} <= self._roles(user.name))
+		self.assertIn("Huf Gateway User", self._roles(user.name))
+		self.assertNotIn("Huf Manager", self._roles(user.name))
 		self.assertFalse(ensure_default_huf_roles(user.name))  # nothing left to grant
 
 	def test_administrator_gets_the_gateway_role_only(self):
@@ -177,7 +224,9 @@ class TestAppUsersGetNoDefaultHufRole(_DefaultRolesCase):
 
 	def test_default_is_taken_back_when_the_app_role_comes_later(self):
 		user = self._user(DESK_ROLE)
+		self._legacy_default_manager(user.name)
 		self.assertIn("Huf Manager", self._roles(user.name))
+		user.reload()
 		user.add_roles(APP_ROLE)
 		self._assert_no_huf(user.name)
 		self.assertFalse({r.role for r in user.roles} & ANY_HUF_ROLE)
@@ -187,6 +236,7 @@ class TestAppUsersGetNoDefaultHufRole(_DefaultRolesCase):
 
 	def test_backfill_takes_back_a_default_only(self):
 		user = self._user(DESK_ROLE)
+		self._legacy_default_manager(user.name)
 		frappe.get_doc({"doctype": "Has Role", "parent": user.name, "parenttype": "User", "parentfield": "roles",
 			"role": APP_ROLE}).db_insert()
 		frappe.clear_cache(user=user.name)
@@ -195,6 +245,7 @@ class TestAppUsersGetNoDefaultHufRole(_DefaultRolesCase):
 
 	def test_a_saved_role_record_is_assigned_and_kept(self):
 		user = self._user(DESK_ROLE)
+		self._legacy_default_manager(user.name)
 		frappe.get_doc("Huf User Role", {"user": user.name}).save(ignore_permissions=True)
 		frappe.get_doc("User", user.name).add_roles(APP_ROLE)
 		self.assertTrue({"Huf Manager", "Huf Gateway User"} <= self._roles(user.name))
