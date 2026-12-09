@@ -365,7 +365,12 @@ def handle_create_document(reference_doctype=None, ignore_permissions=False, **k
 
         # Support both flat kwargs and a "doc" wrapper {"doc": {"field": "value"}}
         if "doc" in kwargs and isinstance(kwargs["doc"], dict):
-            doc_fields = kwargs.pop("doc")
+            doc_fields = dict(kwargs.pop("doc"))
+            # the marker is harness-only: a model-nested one must never replace it
+            doc_fields.pop("_huf_injected_keys", None)
+            injected = [k for k in (kwargs.get("_huf_injected_keys") or ()) if k not in doc_fields]
+            if "_huf_injected_keys" in kwargs:
+                kwargs["_huf_injected_keys"] = injected
             kwargs.update(doc_fields)
 
         # the checked doctype goes last: a "doctype" argument must not replace it
@@ -547,6 +552,8 @@ def handle_update_document(document_id=None, data=None, reference_doctype=None, 
     """
     Update a document in the database
     """
+    if data is not None:
+        data = {k: v for k, v in dict(data).items() if k != "_huf_injected_keys"}
     if data is None:
         data = {}
         for key, value in kwargs.items():

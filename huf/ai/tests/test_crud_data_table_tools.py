@@ -115,6 +115,39 @@ class TestDataTableToolHandlers(unittest.TestCase):
 			crud.handle_update_document(**args)
 		doc.set.assert_any_call("agent_name", "Renamed")
 
+	def _create(self, model_args):
+		args = self._merged(model_args)
+		with patch("huf.ai.handlers.crud.frappe.get_meta", return_value=self._agent_meta()), \
+			patch("huf.ai.handlers.crud.frappe.db", MagicMock(**{"exists.return_value": True})), \
+			patch("huf.ai.handlers.crud.frappe.has_permission", return_value=True), \
+			patch("huf.ai.handlers.crud.frappe.get_doc") as gd:
+			gd.return_value = MagicMock(creation="c")
+			crud.handle_create_document(**args)
+		return gd.call_args.args[0]
+
+	def test_create_doc_wrapper_keeps_model_agent_name(self):
+		sent = self._create({"reference_doctype": "Agent", "doc": {"agent_name": "Sales Bot"}})
+		self.assertEqual(sent["agent_name"], "Sales Bot")
+		self.assertNotIn("_huf_injected_keys", sent)
+
+	def test_create_doc_cannot_override_injected_marker(self):
+		sent = self._create({"reference_doctype": "Agent", "doc": {"description": "d", "_huf_injected_keys": []}})
+		self.assertNotIn("agent_name", sent)
+		self.assertNotIn("_huf_injected_keys", sent)
+
+	def test_update_data_cannot_carry_marker(self):
+		doc = MagicMock(modified="m")
+		doc.name = "X"
+		with patch("huf.ai.handlers.crud.frappe.get_meta", return_value=self._agent_meta()), \
+			patch("huf.ai.handlers.crud.frappe.db", MagicMock(**{"exists.return_value": True})), \
+			patch("huf.ai.handlers.crud.frappe.has_permission", return_value=True), \
+			patch("huf.ai.handlers.crud.frappe.get_doc", return_value=doc):
+			crud.handle_update_document(document_id="X", reference_doctype="Agent",
+				data={"description": "d", "agent_name": "N", "_huf_injected_keys": ["description"]})
+		doc.set.assert_any_call("description", "d")
+		for c in doc.set.call_args_list:
+			self.assertNotEqual(c.args[0], "_huf_injected_keys")
+
 	def test_create_does_not_fill_agent_name_from_harness(self):
 		args = self._merged({"reference_doctype": "Agent", "description": "d"})
 		with patch("huf.ai.handlers.crud.frappe.get_meta", return_value=self._agent_meta()), \
