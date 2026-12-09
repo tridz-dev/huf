@@ -20,7 +20,6 @@ QUESTION_ID = "pattern"
 LATENCY_BUDGET_MS = 1500
 MIN_CONFIDENCE = 0.5
 LOG_NAME = "deskai_pattern_jev.jsonl"
-MODEL_KEY = "jev-1-13"  # Decision Model seeded by seed_decision_system_one; the policy's own default_model
 
 _DESCRIPTIONS = {
 	"work_queue": "Items that need action now: a filtered table with row actions and quick-filter chips",
@@ -65,6 +64,12 @@ def policy_definition() -> dict[str, Any]:
 	}
 
 
+def _default_model() -> str | None:
+	from huf.ai.decision.seeds.default_model import seeded_default_model
+
+	return seeded_default_model()
+
+
 def ensure_policy() -> str | None:
 	"""Idempotently create and publish the dedicated policy. Returns its name, or None when unavailable."""
 	try:
@@ -77,7 +82,7 @@ def ensure_policy() -> str | None:
 			if doc.definition_json == definition and doc.current_version:
 				return name
 		else:
-			model = MODEL_KEY if frappe.db.exists("Decision Model", MODEL_KEY) else None
+			model = _default_model()
 			doc = frappe.get_doc(
 				{
 					"doctype": "Decision Policy",
@@ -91,6 +96,9 @@ def ensure_policy() -> str | None:
 				}
 			).insert(ignore_permissions=True)
 		doc.definition_json, doc.enabled = definition, 1
+		if not doc.default_model:
+			# Explicit default_model (never the seeded demo policies' shared one): a policy without it 422s.
+			doc.default_model = _default_model()
 		doc.save(ignore_permissions=True)
 		doc.publish_version()
 		return doc.name
