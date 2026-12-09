@@ -1433,8 +1433,10 @@ def run_agent_sync(
     both cases, otherwise the exception shape becomes an oracle for
     enumerating agent names.
 
-    The ``@compat_rate_limit`` decorator above is IP-scoped and applies to every
-    caller, not only Guests, but its limit (20 calls/60s per IP) is sized to
+    The ``@compat_rate_limit`` decorator above applies to every
+    caller, not only Guests. On Frappe v16 (``user_based=True``) authenticated
+    callers are keyed by user and Guests by IP; on v15 ``user_based`` does not
+    exist and the counter is IP-only. Its limit (20 calls/60s) is sized to
     be a no-op for a normal authenticated browser session while throttling a
     flooding script against an ``allow_guest=1`` agent.
     """

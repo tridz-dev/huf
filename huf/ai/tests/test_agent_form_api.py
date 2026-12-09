@@ -210,8 +210,6 @@ class DraftTest(unittest.TestCase):
         self.assertFalse(hasattr(d, "bogus"))
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class DraftTestSecurity(unittest.TestCase):
@@ -422,3 +420,7 @@ class HardeningF3F4F5(unittest.TestCase):
         with self.assertRaises(_ValErr):
             m._clean_overrides({"model": "x" * (m.MAX_OVERRIDE_NAME_LENGTH + 1)})
         m._clean_overrides({"model": "x" * m.MAX_OVERRIDE_NAME_LENGTH})
+
+
+if __name__ == "__main__":
+    unittest.main()

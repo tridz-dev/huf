@@ -52,6 +52,55 @@ class TestRateLimitCompat(unittest.TestCase):
         mod.compat_rate_limit(key="k", user_based=True)(lambda: 1)
         self.assertIs(seen["user_based"], True)
 
+    def test_v15_hit_counter_uses_cache_not_endpoint(self):
+        calls = []
+
+        def rate_limit(key=None, limit=5, seconds=60, methods="ALL", ip_based=True):
+            calls.append("rate_limit")
+            return lambda f: f
+
+        class Cache:
+            n = 0
+            def make_key(self, k): return "p|" + k
+            def incrby(self, k, v):
+                Cache.n += v
+                return Cache.n
+            def expire(self, k, s): calls.append(("expire", s))
+
+        class Exceeded(Exception):
+            pass
+
+        mod = _load(rate_limit)
+        frappe = types.ModuleType("frappe")
+        frappe.cache = lambda: Cache()
+        frappe.local = types.SimpleNamespace(request_ip="1.2.3.4")
+        frappe.RateLimitExceededError = Exceeded
+        saved = sys.modules.get("frappe")
+        sys.modules["frappe"] = frappe
+        try:
+            mod.hit_counter("c", 2, 60, ip_based=False)
+            mod.hit_counter("c", 2, 60, ip_based=False)
+            with self.assertRaises(Exceeded):
+                mod.hit_counter("c", 2, 60, ip_based=False)
+        finally:
+            if saved is None:
+                sys.modules.pop("frappe", None)
+            else:
+                sys.modules["frappe"] = saved
+        self.assertNotIn("rate_limit", calls)
+        self.assertEqual(calls, [("expire", 60)])
+
+    def test_v16_hit_counter_forwards_endpoint(self):
+        seen = {}
+
+        def rate_limit(key=None, limit=5, seconds=60, methods="ALL", ip_based=True, user_based=False, endpoint=None):
+            seen.update(endpoint=endpoint, user_based=user_based)
+            return lambda f: f
+
+        mod = _load(rate_limit)
+        mod.hit_counter("huf-api-v1-key:x", 5, 60, ip_based=False)
+        self.assertEqual(seen, {"endpoint": "huf-api-v1-key:x", "user_based": True})
+
 
 if __name__ == "__main__":
     unittest.main()

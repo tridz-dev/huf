@@ -74,7 +74,8 @@ def run_agent_sync_chat(
     check entirely and delegates straight to ``run_agent_sync``, which
     performs the identical check itself — so the invariant still holds
     end-to-end, but only because both copies are kept in sync by hand. The
-    ``@compat_rate_limit`` decorator above is applied directly to this entrypoint
+    ``@compat_rate_limit`` decorator above (keyed by user on Frappe v16, IP-only
+    on v15 where ``user_based`` is unavailable) is applied directly to this entrypoint
     (rather than relying solely on the one inside ``run_agent_sync``)
     because the ``create_new=True`` branch does real work (creating a new
     Agent Conversation) before ever calling ``run_agent_sync``, so gating
