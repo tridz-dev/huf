@@ -305,7 +305,7 @@ def _data_table(block: dict, binding: dict, actions: dict, index: int, header_pr
 					"right": "-8px",
 					"bottom": "0px",
 					"left": "-8px",
-					"backgroundColor": "rgba(220, 38, 38, 0.07)",
+					"backgroundColor": "var(--surface-red-1)",
 					"borderRadius": "6px",
 					"pointerEvents": "none",
 					"zIndex": "0",

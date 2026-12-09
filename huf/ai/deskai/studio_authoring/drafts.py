@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import frappe
 
 from huf.ai.deskai.contracts import ContractError
@@ -15,6 +17,9 @@ from huf.ai.deskai.studio_authoring.component_packaging import (
 from huf.ai.deskai.studio_authoring import access, generic_actions
 from huf.ai.deskai.studio_authoring.generic_packaging import package_generic_component, preflight_generic_component
 from huf.ai.deskai.studio_authoring.plan import compile_page, compile_typed_plan, validate_plan
+
+
+THEME_SCRIPT = Path(__file__).with_name("components") / "theme_sync.js"
 
 
 def create_draft(plan: object) -> dict:
@@ -87,6 +92,7 @@ def create_draft(plan: object) -> dict:
 				"allow_guest": 0,
 				"blocks": [],
 				"draft_blocks": page_spec["blocks"],
+				"script": THEME_SCRIPT.read_text(encoding="utf-8"),
 				"resources": page_spec["resources"],
 				**({"variables": page_spec["variables"]} if page_spec.get("variables") else {}),
 			}
