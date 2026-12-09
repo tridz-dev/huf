@@ -622,7 +622,7 @@ def _resolve_tts_config(
         voice = tool_voice or _get_default_voice(provider_name)
         if voice and provider_name == "openai":
             voice = voice.lower()
-        normalized = _normalize_model_name(model_name, provider_link)
+        normalized = _normalize_model_name(model_name, provider_link, brand=provider_doc.get("provider_brand"))
         return {
             "tts_model":     normalized,
             "voice":         voice,
@@ -662,7 +662,7 @@ def _resolve_tts_config(
             voice = voice.lower()
 
         normalized = _normalize_model_name(
-            tts_model_doc.model_name, tts_model_doc.provider
+            tts_model_doc.model_name, tts_model_doc.provider, brand=tts_provider_doc.get("provider_brand")
         )
         return {
             "tts_model":     normalized,
@@ -697,7 +697,7 @@ def _resolve_tts_config(
     voice = tool_voice or _get_default_voice(provider_name)
     if voice and provider_name == "openai":
         voice = voice.lower()
-    normalized = _normalize_model_name(tts_model, agent_doc.provider)
+    normalized = _normalize_model_name(tts_model, agent_doc.provider, brand=provider_doc.get("provider_brand"))
     return {
         "tts_model":     normalized,
         "voice":         voice,
@@ -841,6 +841,12 @@ async def handle_generate_audio(
                 speech_params["speed"] = speed
             if response_format != "mp3":
                 speech_params["response_format"] = response_format
+            # A custom API Base URL / extra headers on the provider (OpenAI-compatible gateways).
+            from huf.ai.providers.litellm import _apply_provider_headers, _resolve_api_base
+            _tts_base = _resolve_api_base(tts_provider_doc)
+            if _tts_base:
+                speech_params["api_base"] = _tts_base
+            _apply_provider_headers(speech_params, tts_provider_doc)
 
             # LiteLLM speech returns HttpxBinaryResponseContent
             response = await asyncio.to_thread(litellm.speech, **speech_params)

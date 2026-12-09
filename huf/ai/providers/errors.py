@@ -72,12 +72,17 @@ def specific_message(kind: str, provider: str | None = None, model: str | None =
 	if kind == "rate_limited":
 		return f"{prov} is rate-limiting requests: wait a moment and run again."
 	if kind == "quota_exceeded":
-		return f"The {prov} account is out of quota or credit: check billing at the provider."
+		return f"The {provider} account is out of quota or credit: check billing at the provider." if provider else "The provider account is out of quota or credit: check billing at the provider."
 	if kind == "timeout":
 		return f"{prov} took too long to respond: run again in a moment."
 	if kind == "server_error":
 		return f"Could not reach {prov} (network or provider outage): run again in a moment."
 	return None
+
+
+_INVALID_MODEL_MARKERS = ("not a valid model", "invalid model id")
+_NO_CREDIT_MARKERS = ("insufficient_quota", "spend cap", "spending cap", "exceeded your current quota",
+	"requires more credits", "can only afford", "insufficient credits")
 
 
 def classify_status(status_code, text: str = "") -> str:
@@ -90,7 +95,7 @@ def classify_status(status_code, text: str = "") -> str:
 	quota = any(m in low for m in ("quota", "spend cap", "spending cap", "billing", "insufficient_quota", "credit"))
 	if status in (401, 403):
 		return "auth"
-	if status == 404:
+	if status == 404 or (status == 400 and any(m in low for m in _INVALID_MODEL_MARKERS)):
 		return "model_not_found"
 	if status == 402:
 		return "quota_exceeded"
@@ -109,9 +114,10 @@ def classify_text(text: str) -> str:
 	low = (text or "").lower()
 	if any(m in low for m in ("api key not configured", "password not found", "invalid api key", "incorrect api key", "unauthorized", "authenticationerror", "permissiondeniederror")):
 		return "auth"
-	if any(m in low for m in ("no longer available", "model not found", "notfounderror", "unsupported model")):
+	if any(m in low for m in ("no longer available", "model not found", "notfounderror", "unsupported model")
+		+ _INVALID_MODEL_MARKERS):
 		return "model_not_found"
-	if any(m in low for m in ("insufficient_quota", "spend cap", "spending cap", "exceeded your current quota")):
+	if any(m in low for m in _NO_CREDIT_MARKERS):
 		return "quota_exceeded"
 	if "ratelimit" in low or "rate limit" in low or "too many requests" in low:
 		return "rate_limited"

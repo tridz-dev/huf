@@ -407,7 +407,7 @@ def resolve_stt_config(agent_name: str = None, model: str = None) -> dict:
             raise ValueError(f"API key is not configured for provider '{provider_doc.provider_name}'.")
 
         provider_name = provider_doc.provider_name.lower()
-        normalized = _normalize_model_name(model, stt_provider_name)
+        normalized = _normalize_model_name(model, stt_provider_name, brand=provider_doc.get("provider_brand"))
         return {
             "stt_model":     normalized,
             "api_key":       api_key,
@@ -432,7 +432,9 @@ def resolve_stt_config(agent_name: str = None, model: str = None) -> dict:
                 raise ValueError(f"API key is not configured for STT provider '{stt_provider_doc.provider_name}'.")
 
             provider_name = stt_provider_doc.provider_name.lower()
-            normalized = _normalize_model_name(stt_model_doc.model_name, stt_model_doc.provider)
+            normalized = _normalize_model_name(
+                stt_model_doc.model_name, stt_model_doc.provider, brand=stt_provider_doc.get("provider_brand")
+            )
             return {
                 "stt_model":     normalized,
                 "api_key":       api_key,
@@ -461,7 +463,7 @@ def resolve_stt_config(agent_name: str = None, model: str = None) -> dict:
             "Set Agent.stt_model or add an AI Model with the Transcription modality."
         )
 
-    normalized = _normalize_model_name(stt_model, agent_doc.provider)
+    normalized = _normalize_model_name(stt_model, agent_doc.provider, brand=provider_doc.get("provider_brand"))
     return {
         "stt_model":     normalized,
         "api_key":       api_key,
@@ -581,6 +583,7 @@ def transcribe_audio_file(
             api_key=api_key,
             file_path=file_path,
             language=language,
+            provider_doc=stt_config.get("provider_doc"),
         )
         if isinstance(transcribed_text, dict):
             # Error payload from the provider call
@@ -641,6 +644,7 @@ def _call_stt_provider(
     api_key: str,
     file_path: str,
     language: str = None,
+    provider_doc=None,
 ):
     """
     Call the STT provider and return the transcript text.
@@ -702,6 +706,14 @@ def _call_stt_provider(
     # Add optional parameters
     if stt_language_hint(language):
         transcription_params["language"] = stt_language_hint(language)
+
+    # A custom API Base URL / extra headers on the provider (OpenAI-compatible gateways).
+    if provider_doc is not None:
+        from huf.ai.providers.litellm import _apply_provider_headers, _resolve_api_base
+        _stt_base = _resolve_api_base(provider_doc)
+        if _stt_base:
+            transcription_params["api_base"] = _stt_base
+        _apply_provider_headers(transcription_params, provider_doc)
 
     with open(file_path, "rb") as audio_file:
         upload_name, upload_mime = _stt_upload_name(file_path)
