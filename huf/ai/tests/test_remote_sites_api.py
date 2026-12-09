@@ -1,0 +1,178 @@
+"""Wizard API: permission, friendly errors, secrets, bind rule. frappe is stubbed; no site, no network."""
+
+import types
+
+import pytest
+
+from huf.api import remote_sites as api
+
+
+class Thrown(Exception):
+	pass
+
+
+class Denied(Exception):
+	pass
+
+
+class FakeDoc(dict):
+	def __getattr__(self, k):
+		return self.get(k)
+
+	def update(self, v):
+		super().update(v)
+
+	def save(self):
+		return self
+
+	def insert(self):
+		return self
+
+
+@pytest.fixture
+def fx(monkeypatch):
+	state = types.SimpleNamespace(allowed=True, sites={}, creds={}, agent=None, saved=[])
+
+	def only_for(roles):
+		if not state.allowed:
+			raise Denied()
+
+	def throw(msg, exc=None, title=None):
+		raise Thrown(msg)
+
+	db = types.SimpleNamespace(
+		exists=lambda dt, name=None: name in state.sites if dt == "Remote Site" else name in state.creds,
+		get_value=lambda dt, flt, fields=None, as_dict=False: _get_value(state, dt, flt, fields, as_dict),
+	)
+	stub = types.SimpleNamespace(
+		only_for=only_for,
+		throw=throw,
+		whitelist=lambda **k: (lambda f: f),
+		db=db,
+		DoesNotExistError=KeyError,
+		PermissionError=PermissionError,
+		has_permission=lambda dt, ptype, name: True,
+		get_doc=lambda *a: _get_doc(state, *a),
+	)
+	monkeypatch.setattr(api, "frappe", stub)
+	monkeypatch.setattr(api, "_", lambda s: s)
+	return state
+
+
+def _get_value(state, dt, flt, fields, as_dict):
+	if dt == "Remote Credential":
+		if isinstance(flt, dict):
+			return next((n for n, c in state.creds.items() if c["site"] == flt["site"] and c["label"] == flt["label"]), None)
+		c = state.creds.get(flt)
+		if c is None:
+			return None
+		if isinstance(fields, str):
+			return c.get(fields)
+		return types.SimpleNamespace(**c) if not as_dict else _AttrDict(c)
+	if dt == "Remote Site":
+		return next((_AttrDict(s) for s in state.sites.values() if s["site_url"] == flt.get("site_url")), None)
+
+
+class _AttrDict(dict):
+	__getattr__ = dict.get
+
+
+def _get_doc(state, *a):
+	if isinstance(a[0], dict):
+		return FakeDoc(a[0])
+	return FakeDoc(state.creds[a[1]]) if a[0] == "Remote Credential" else state.agent
+
+
+def test_every_endpoint_needs_a_manager(fx):
+	fx.allowed = False
+	for fn, args in [
+		(api.add_remote_site, ("https://a.example.com",)),
+		(api.save_credential, ("s", "l", "k", "x")),
+		(api.probe, ("c",)),
+		(api.bind_agent, ("a", "c")),
+		(api.list_remote_sites, ()),
+	]:
+		with pytest.raises(Denied):
+			fn(*args)
+
+
+@pytest.mark.parametrize(
+	"code", ["bad_key", "no_mcp_access", "mcp_disabled", "unreachable", "roles_failed", "builder_blocked"]
+)
+def test_friendly_messages_are_plain(code):
+	text = api.friendly_message(code)
+	assert text and "401" not in text and "JSON" not in text and "Traceback" not in text
+	assert api.friendly_message("zzz") == api.UNKNOWN_MESSAGE
+
+
+def test_probe_error_maps_to_friendly_message():
+	res = api.probe_result({"success": False, "error_code": "mcp_disabled", "error": "raw 404 <html>"})
+	assert res["tier"] == "" and res["bindable"] is False and res["error_code"] == "mcp_disabled"
+	assert "raw" not in res["friendly_message"] and "Enable MCP" in res["friendly_message"]
+
+
+def test_probe_builder_is_blocked_with_reason():
+	res = api.probe_result({"success": True, "tier": "builder", "escalation_capable": True, "reasons": ["has role System Manager"]})
+	assert res["bindable"] is False and res["error_code"] == "builder_blocked"
+	assert res["reasons"] == ["has role System Manager"]
+
+
+@pytest.mark.parametrize("tier", ["read-only", "data", "designer"])
+def test_probe_bindable_tiers(tier):
+	res = api.probe_result({"success": True, "tier": tier, "escalation_capable": False, "reasons": []})
+	assert res["bindable"] is True and res["error_code"] == "" and res["tier_label"]
+
+
+def test_credential_status_never_exposes_secrets():
+	row = {"name": "c", "site": "s", "label": "l", "tier": "data", "api_key": "K", "api_secret": "SECRET", "escalation_capable": 0}
+	out = api._credential_status(row)
+	assert "SECRET" not in str(out) and "api_secret" not in out and "api_key" not in out
+
+
+def test_untested_and_revoked_are_not_bindable():
+	assert api._credential_status({"tier": ""})["error_code"] == "not_tested"
+	assert api._credential_status({"tier": "data", "revoked": 1})["error_code"] == "revoked"
+
+
+def test_save_credential_rejects_blank_and_hides_secret(fx):
+	fx.sites["s"] = {"site_url": "https://a.example.com"}
+	with pytest.raises(Thrown):
+		api.save_credential("s", "l", "k", "  ")
+	out = api.save_credential("s", "sales", "KEY", "SECRET")
+	assert "SECRET" not in str(out)
+
+
+def test_add_remote_site_rejects_http_and_paths(fx):
+	for bad in ("http://example.com", "https://example.com/app/home", "https://u:p@example.com"):
+		with pytest.raises(Thrown):
+			api.add_remote_site(bad)
+
+
+def test_bind_refuses_builder_and_unknown_tool_mode(fx):
+	fx.creds["c"] = {"site": "s", "tier": "builder", "escalation_capable": 1, "revoked": 0}
+	with pytest.raises(Thrown):
+		api.bind_agent("a", "c")
+	with pytest.raises(Thrown):
+		api.bind_agent("a", "c", tool_mode="admin")
+
+
+def test_bind_defaults_read_only_with_approval_and_replaces_site_row(fx):
+	fx.creds["c"] = {"site": "s", "tier": "data", "escalation_capable": 0, "revoked": 0}
+	fx.creds["old"] = {"site": "s", "tier": "data", "escalation_capable": 0, "revoked": 0}
+
+	class Agent(FakeDoc):
+		def set(self, k, v):
+			self[k] = v
+
+		def append(self, k, v):
+			self.setdefault(k, []).append(types.SimpleNamespace(**v))
+
+		def get(self, k, d=None):
+			return dict.get(self, k, d)
+
+	fx.agent = Agent(remote_bindings=[types.SimpleNamespace(credential="old")])
+	out = api.bind_agent("a", "c")
+	rows = fx.agent["remote_bindings"]
+	assert [r.credential for r in rows] == ["c"]
+	assert rows[0].tool_mode == "read_only" and rows[0].require_write_approval == 1
+	assert out["tool_mode"] == "read_only"
