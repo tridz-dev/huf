@@ -110,11 +110,88 @@ def test_prepared_report_refused_without_running():
 	assert all(c[0] != "call_method" for c in calls)
 
 
-def test_report_builder_refused_without_running():
-	rb = _mcp_result({"documents": [{"ref_doctype": "Lead", "report_type": "Report Builder", "prepared_report": 0}]})
-	out, calls = _call({"report_name": "R"}, SimpleNamespace(allowed_doctypes=""), _mcp_result({}), rb)
-	assert out["error_code"] == "report_builder_unsupported" and "list_documents" in out["error"]
-	assert all(c[0] != "call_method" for c in calls)
+def _rb_call(rb_json, arguments=None, rows=None, binding_row=None, ref="Lead"):
+	meta = _mcp_result({"documents": [{"ref_doctype": ref, "report_type": "Report Builder", "prepared_report": 0}]})
+	server = SimpleNamespace(name="S1", managed_by_credential="C1")
+	seen = []
+
+	async def fake_sdk(srv, tool, args, approved=False):
+		seen.append((tool, args))
+		if tool == "get_document":
+			return _mcp_result({"name": "R", "ref_doctype": ref, "json": rb_json})
+		if tool == "list_documents" and args.get("doctype") == "Report":
+			return meta
+		if tool == "list_documents":
+			return _mcp_result({"documents": rows or []})
+		raise AssertionError(tool)
+
+	with patch.object(binding, "get_binding", return_value=binding_row or SimpleNamespace(allowed_doctypes="")), patch.object(
+		mcp_client, "_execute_mcp_tool_via_sdk", new=fake_sdk
+	):
+		out = asyncio.run(mcp_client._run_managed_report(server, "A", arguments or {"report_name": "R"}))
+	return out, seen
+
+
+def test_report_builder_runs_as_list_documents_not_query_report():
+	rb = json.dumps({
+		"fields": [["name", "Lead"], ["lead_name", "Lead"], ["territory", "Lead"]],
+		"filters": [["Lead", "status", "=", "Open", False]],
+		"order_by": "`tabLead`.`modified` desc",
+	})
+	out, seen = _rb_call(rb, rows=[{"name": "L1", "lead_name": "A", "territory": "T"}])
+	assert out["success"] and out["rows"] == [{"name": "L1", "lead_name": "A", "territory": "T"}]
+	assert out["report_type"] == "Report Builder" and not out["truncated"]
+	assert all(t != "call_method" for t, _ in seen)
+	assert seen[-1] == ("list_documents", {
+		"doctype": "Lead", "fields": ["name", "lead_name", "territory"], "limit": 101,
+		"filters": [["status", "=", "Open"]], "order_by": "modified desc",
+	})
+
+
+def test_report_builder_row_cap_and_model_filters():
+	rb = json.dumps({"fields": [["name", "Lead"]]})
+	out, seen = _rb_call(rb, {"report_name": "R", "row_limit": 2, "filters": {"status": "Open"}}, rows=[{"name": i} for i in range(3)])
+	assert out["truncated"] and out["returned_rows"] == 2 and "truncation_note" in out
+	assert seen[-1][1]["limit"] == 3 and seen[-1][1]["filters"] == [["status", "=", "Open"]]
+
+
+def test_report_builder_unsupported_constructs():
+	for bad in (
+		{"fields": [["name", "Lead"]], "group_by": "`tabLead`.`territory`"},
+		{"fields": [["name", "Lead"]], "add_totals_row": 1},
+		{"fields": [["qty", "Item Child"]]},
+		{"fields": [{"fieldname": "x", "aggregate": "Sum"}]},
+		{"fields": [["name", "Lead"]], "filters": [["Lead", "status", "weird", 1, 0]]},
+		{"fields": ["junk"]},
+		{"fields": [["name", "Lead"]], "order_by": "name; drop table x"},
+	):
+		out, seen = _rb_call(json.dumps(bad))
+		assert out["error_code"] == "unsupported_report_definition", bad
+		assert all(t not in ("call_method",) and not (t == "list_documents" and a["doctype"] != "Report") for t, a in seen)
+	out, _ = _rb_call("not json")
+	assert out["error_code"] == "unsupported_report_definition"
+
+
+def test_report_builder_keeps_allowed_doctypes_enforcement():
+	out, seen = _rb_call(json.dumps({"fields": [["name", "Lead"]]}), binding_row=SimpleNamespace(allowed_doctypes="Customer"))
+	assert out["success"] is False and "allowed doctypes" in out["error"]
+	assert all(t != "get_document" for t, _ in seen)
+
+
+def test_report_builder_remote_denial_is_mapped():
+	meta = _mcp_result({"documents": [{"ref_doctype": "Lead", "report_type": "Report Builder", "prepared_report": 0}]})
+	server = SimpleNamespace(name="S1", managed_by_credential="C1")
+
+	async def fake_sdk(srv, tool, args, approved=False):
+		if tool == "list_documents":
+			return meta
+		return {"content": [{"type": "text", "text": "You don't have access to Report: R"}], "isError": True}
+
+	with patch.object(binding, "get_binding", return_value=SimpleNamespace(allowed_doctypes="")), patch.object(
+		mcp_client, "_execute_mcp_tool_via_sdk", new=fake_sdk
+	):
+		out = asyncio.run(mcp_client._run_managed_report(server, "A", {"report_name": "R"}))
+	assert out["error_code"] == "remote_permission_denied"
 
 
 def test_query_report_carries_user_permission_warning():
@@ -154,3 +231,18 @@ def test_execute_mcp_tool_routes_run_report_and_still_refuses_call_method():
 
 def test_report_permission_text_variants_are_mapped():
 	assert policy.map_remote_error("You don't have permission to get a report on: Customer")["error_code"] == "remote_permission_denied"
+
+
+def test_call_method_tools_hidden_from_model_on_managed_bindings():
+	rows = [
+		SimpleNamespace(tool_name=n, enabled=1, description="", parameters="{}", requires_approval=0)
+		for n in ("list_documents", "call_method", "call_document_method", "update_document")
+	]
+	server = SimpleNamespace(name="S1", managed_by_credential="C1", enabled=1, tools=rows, tool_namespace="", server_name="S1")
+	agent = SimpleNamespace(agent_mcp_server=[SimpleNamespace(mcp_server="S1", enabled=1)])
+	with patch.object(mcp_client.frappe, "get_doc", return_value=server), patch.object(
+		binding, "server_allowed_for_agent", return_value=True
+	), patch.object(binding, "get_binding", return_value=SimpleNamespace(tool_mode="read_write", require_write_approval=1)):
+		names = {t.name for t in mcp_client.create_mcp_tools(agent)}
+	assert any("run_report" in n for n in names) and any("list_documents" in n for n in names)
+	assert not any("call_method" in n or "call_document_method" in n for n in names)

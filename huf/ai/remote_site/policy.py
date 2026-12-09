@@ -5,6 +5,8 @@ types it. The bind rule here is the single source of truth, used by the Agent va
 MCP Server row creation and the MCP Server permission path (RFS-054).
 """
 
+import re
+
 TIER_READ_ONLY = "read-only"
 TIER_DATA = "data"
 TIER_DESIGNER = "designer"
@@ -256,9 +258,9 @@ def run_report_tool_def():
 	return {
 		"name": REPORT_TOOL,
 		"description": (
-			"Run a report on the remote site as the connected user (Script and Query reports) "
+			"Run a report on the remote site as the connected user (Script, Query and simple Report Builder reports) "
 			f"and return its columns and rows, capped at {REPORT_ROW_DEFAULT} rows by default. Read only. "
-			"Report Builder and Prepared Reports are not supported. Pass the report's filters, for example company and dates."
+			"Prepared Reports are not supported; Report Builder reports with group by or aggregates are not. Pass the report's filters, for example company and dates."
 		),
 		"parameters": {
 			"type": "object",
@@ -359,6 +361,119 @@ def shape_report_result(report_name, ref_doctype, payload, row_limit, report_typ
 	for key in ("message", "report_summary"):
 		if payload.get(key):
 			out[key] = payload[key]
+	return out
+
+
+REPORT_BUILDER = "Report Builder"
+_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_ORDER = re.compile(r"^\s*(?:`tab[^`]+`\.)?`?([A-Za-z_][A-Za-z0-9_]*)`?\s*(asc|desc)?\s*$", re.I)
+_OPS = {"=", "!=", ">", "<", ">=", "<=", "like", "not like", "in", "not in", "is", "between", "is not"}
+
+
+def _unsupported(reason):
+	return None, {
+		"success": False,
+		"error_code": "unsupported_report_definition",
+		"error": f"This Report Builder report uses something run_report cannot run safely ({reason}). Use list_documents instead.",
+	}
+
+
+def build_report_builder_query(report_json, ref_doctype, model_filters, row_limit):
+	"""Turn a saved Report Builder ``json`` into list_documents arguments: ``(args, error)``.
+
+	Only plain column lists on the report's own doctype with simple filters and one sort are supported.
+	Group by, aggregates, child-table columns and unknown shapes give an ``unsupported_report_definition`` error.
+	"""
+	import json
+
+	if not ref_doctype:
+		return _unsupported("the report doctype is unknown")
+	data = report_json
+	if isinstance(data, str):
+		try:
+			data = json.loads(data) if data.strip() else {}
+		except ValueError:
+			return _unsupported("the saved definition is not valid JSON")
+	if not isinstance(data, dict):
+		return _unsupported("the saved definition has an unknown format")
+	if data.get("group_by"):
+		return _unsupported("group by")
+	if data.get("add_totals_row"):
+		return _unsupported("totals row")
+	fields = []
+	for col in data.get("fields") or data.get("columns") or []:
+		if isinstance(col, dict):
+			if col.get("aggregate") or col.get("aggregate_function"):
+				return _unsupported("aggregate column")
+			name, dt = col.get("fieldname"), col.get("doctype") or ref_doctype
+		elif isinstance(col, (list, tuple)) and len(col) == 2:
+			name, dt = col
+		else:
+			return _unsupported("unknown column format")
+		if dt != ref_doctype:
+			return _unsupported("columns from a child table")
+		if not isinstance(name, str) or not _IDENT.match(name):
+			return _unsupported(f"column {name!r}")
+		if name not in fields:
+			fields.append(name)
+	if not fields:
+		fields = ["name"]
+	filters = []
+	for f in data.get("filters") or []:
+		if not isinstance(f, (list, tuple)) or len(f) < 4:
+			return _unsupported("unknown filter format")
+		dt, field, op, value = f[0], f[1], str(f[2]).lower(), f[3]
+		if dt != ref_doctype:
+			return _unsupported("filters on a child table")
+		if not (isinstance(field, str) and _IDENT.match(field)) or op not in _OPS:
+			return _unsupported(f"filter {field!r} {op!r}")
+		filters.append([field, op, value])
+	for field, value in (model_filters or {}).items():
+		if not _IDENT.match(str(field)) or isinstance(value, (dict, list, tuple)) and not (
+			isinstance(value, (list, tuple)) and len(value) == 2 and str(value[0]).lower() in _OPS
+		):
+			return None, {"success": False, "error": f"Unsupported filter {field!r} for a Report Builder report."}
+		if isinstance(value, (list, tuple)):
+			filters.append([field, str(value[0]).lower(), value[1]])
+		else:
+			filters.append([field, "=", value])
+	order_by = None
+	sort_by = data.get("sort_by")
+	if sort_by:
+		if not (isinstance(sort_by, str) and _IDENT.match(sort_by)):
+			return _unsupported("sort")
+		direction = str(data.get("sort_order") or "desc").lower()
+		order_by = f"{sort_by} {'asc' if direction == 'asc' else 'desc'}"
+	elif data.get("order_by"):
+		m = _ORDER.match(str(data["order_by"]))
+		if not m:
+			return _unsupported("sort")
+		order_by = f"{m.group(1)} {(m.group(2) or 'asc').lower()}"
+	args = {"doctype": ref_doctype, "fields": fields, "limit": row_limit + 1}
+	if filters:
+		args["filters"] = filters
+	if order_by:
+		args["order_by"] = order_by
+	return args, None
+
+
+def shape_report_builder_result(report_name, ref_doctype, args, rows, row_limit):
+	"""Shape list_documents rows (fetched with limit+1) as a run_report result."""
+	rows = rows if isinstance(rows, list) else []
+	truncated = len(rows) > row_limit
+	out = {
+		"success": True,
+		"report": report_name,
+		"ref_doctype": ref_doctype,
+		"report_type": REPORT_BUILDER,
+		"columns": [{"fieldname": f} for f in args["fields"]],
+		"rows": rows[:row_limit],
+		"returned_rows": min(len(rows), row_limit),
+		"truncated": truncated,
+		"note": "Run as a list query with the connected user's permissions and User Permissions.",
+	}
+	if truncated:
+		out["truncation_note"] = f"Showing the first {row_limit} rows; more exist. Narrow the filters to see the rest."
 	return out
 
 

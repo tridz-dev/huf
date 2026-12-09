@@ -147,6 +147,9 @@ def create_mcp_tools(agent_doc, mcp_server_names: list[str] = None) -> list[Func
                         [tool_row.tool_name], remote_binding.tool_mode
                     ):
                         continue
+                    if remote_policy.is_call_method(tool_row.tool_name):
+                        # Never runs directly (RFS-077): hidden from the model; run_report is the managed path.
+                        continue
                     
                 # Reconstruct tool definition from child table
                 try:
@@ -547,15 +550,8 @@ async def _run_managed_report(mcp_server, agent, arguments):
             "error_code": "prepared_report_unsupported",
         }
 
-    if report_type == "Report Builder":
-        return {
-            "error": (
-                "Report Builder reports are not run by frappe.desk.query_report.run (the remote returns no rows), "
-                f"so run_report does not support them. Use list_documents on {ref_doctype or 'the report doctype'} instead."
-            ),
-            "success": False,
-            "error_code": "report_builder_unsupported",
-        }
+    if report_type == policy.REPORT_BUILDER:
+        return await _run_report_builder(mcp_server, name, ref_doctype, filters, row_limit)
 
     raw = await _execute_mcp_tool_via_sdk(
         mcp_server,
@@ -571,6 +567,47 @@ async def _run_managed_report(mcp_server, agent, arguments):
         )
         return policy.map_remote_error(text) or {"error": text or "The report failed.", "success": False}
     return policy.shape_report_result(name, ref_doctype, _readback_document(raw), row_limit, report_type)
+
+
+async def _run_report_builder(mcp_server, name, ref_doctype, filters, row_limit):
+    """Report Builder reports are not run by query_report.run (it returns nothing for them). Read the
+    saved definition with get_document and run it as list_documents through the same pinned path, so the
+    connected user's permissions and User Permissions apply."""
+    from huf.ai.remote_site import policy
+
+    doc_result = await _execute_mcp_tool_via_sdk(
+        mcp_server, "get_document", {"doctype": "Report", "name": name}, approved=True
+    )
+    if isinstance(doc_result, dict) and (doc_result.get("error") or doc_result.get("success") is False):
+        return doc_result
+    if isinstance(doc_result, dict) and doc_result.get("isError"):
+        text = " ".join(
+            p.get("text", "") for p in doc_result.get("content") or [] if isinstance(p, dict) and p.get("type") == "text"
+        )
+        return policy.map_remote_error(text) or {"error": text or "The report could not be read.", "success": False}
+    doc = _readback_document(doc_result)
+    if not doc:
+        return {
+            "success": False,
+            "error_code": "unsupported_report_definition",
+            "error": "The report definition could not be read, so it cannot be run. Use list_documents instead.",
+        }
+    args, err = policy.build_report_builder_query(doc.get("json"), doc.get("ref_doctype") or ref_doctype, filters, row_limit)
+    if err:
+        return err
+    raw = await _execute_mcp_tool_via_sdk(mcp_server, "list_documents", args, approved=True)
+    if isinstance(raw, dict) and (raw.get("error") or raw.get("success") is False):
+        return raw
+    if isinstance(raw, dict) and raw.get("isError"):
+        text = " ".join(
+            p.get("text", "") for p in raw.get("content") or [] if isinstance(p, dict) and p.get("type") == "text"
+        )
+        return policy.map_remote_error(text) or {"error": text or "The report failed.", "success": False}
+    payload = _readback_document(raw) or {}
+    rows = payload.get("documents")
+    if rows is None:
+        rows = payload.get("data")
+    return policy.shape_report_builder_result(name, args["doctype"], args, rows, row_limit)
 
 
 def _readback_document(result) -> dict | None:
