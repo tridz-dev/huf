@@ -9,6 +9,7 @@ on approve the stored call is re-checked against the binding as it is now and ru
 """
 
 import json
+import re
 from types import SimpleNamespace
 
 import frappe
@@ -18,7 +19,20 @@ from huf.ai.remote_site import binding, policy
 is_remote_row = policy.is_remote_approval
 
 
-def park_call(agent_doc, server_name, tool_name, arguments, run_ctx, tool_call_id=None):
+async def prevalidate_call(agent_doc, server_name, tool_name, arguments):
+	"""RFS-087: JSON tool error for a doomed create/update (no confirmation row), else ``(None, note)``."""
+	from huf.ai.remote_site import prevalidate
+
+	if tool_name not in prevalidate.GATED_TOOLS:
+		return None, None
+	_, fingerprint = binding.current_binding_fingerprint(agent_doc, server_name)
+	error, note = await prevalidate.prevalidate(agent_doc, server_name, tool_name, arguments, fingerprint)
+	if error:
+		return json.dumps({"success": False, "error_code": "remote_prevalidation_failed", "error": error}), None
+	return None, note
+
+
+def park_call(agent_doc, server_name, tool_name, arguments, run_ctx, tool_call_id=None, note=None):
 	"""Park one gated write for approval; returns the JSON tool result for the model."""
 	from huf.ai import tool_confirmation
 
@@ -46,6 +60,8 @@ def park_call(agent_doc, server_name, tool_name, arguments, run_ctx, tool_call_i
 		return json.dumps(
 			{"success": False, "error": f"{tool_name} needs approval and could not be requested. It was not run."}
 		)
+	if note and isinstance(request, dict):
+		request = {**request, "prevalidation_note": note}
 	return json.dumps(request, default=str)
 
 
@@ -80,6 +96,36 @@ def recheck(doc, user, stored=None):
 	return agent_doc, stored
 
 
+_SECRET_RE = re.compile(r"(?i)(api[_-]?key|secret|token|password|authorization)(\s*[:=]\s*|\s+)\S+")
+
+
+def remote_error_message(result, limit=300):
+	"""``ExcType: first line`` of a remote failure, secrets masked and truncated (RFS-086); "" if none."""
+	if not isinstance(result, dict):
+		return ""
+	if isinstance(result.get("error"), str) and result["error"].strip():
+		text, exc = result["error"], result.get("exc_type")
+	else:
+		text, exc = "", result.get("exc_type")
+		for part in result.get("content") or []:
+			if isinstance(part, dict) and part.get("type") == "text":
+				text = part.get("text") or ""
+				break
+		try:
+			parsed = json.loads(text)
+		except ValueError:
+			parsed = None
+		if isinstance(parsed, dict):
+			exc = exc or parsed.get("exc_type")
+			text = str(parsed.get("message") or parsed.get("error") or parsed.get("exception") or text)
+		if not (result.get("isError") or exc):
+			return ""
+	first = next((ln.strip() for ln in str(text).splitlines() if ln.strip()), "")
+	if exc and not first.startswith(str(exc)):
+		first = f"{exc}: {first}" if first else str(exc)
+	return _SECRET_RE.sub(r"\1=***", first)[:limit]
+
+
 def execute(doc, args):
 	"""Run the approved stored call once; returns an object with ``success`` and ``as_dict()``."""
 	from huf.ai.mcp_client import execute_mcp_tool, mark_mcp_result_untrusted
@@ -105,8 +151,11 @@ def execute(doc, args):
 		result.get("error") or result.get("success") is False or result.get("isError")
 	)
 	payload = mark_mcp_result_untrusted(result)
+	error = (payload.get("error") if isinstance(payload, dict) else "") or ""
+	if not error and (failed or (isinstance(result, dict) and result.get("exc_type"))):
+		error = remote_error_message(result)
 	return SimpleNamespace(
 		success=not failed,
-		error=(payload.get("error") if isinstance(payload, dict) else "") or "",
+		error=error,
 		as_dict=lambda: payload,
 	)

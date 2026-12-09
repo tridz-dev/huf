@@ -354,6 +354,8 @@ def _create_mcp_function_tool(
 
         if not tool_name:
             return None
+        if getattr(mcp_server, "managed_by_credential", None) and tool_name in ("create_document", "update_document"):
+            description = f"{description} Call get_doctype_schema first to learn the mandatory fields and Link fields.".strip()
         
         # Apply namespace prefix if configured
         display_name = tool_name
@@ -379,9 +381,15 @@ def _create_mcp_function_tool(
                     from huf.ai.remote_site import approval as remote_approval
                     from huf.ai.tools.support.run_context import _frappe_run_context_dict
 
+                    # RFS-087: a doomed create/update goes back to the model; no confirmation is created.
+                    rejected, note = await remote_approval.prevalidate_call(
+                        agent_doc, server_name, original_tool_name, args_dict
+                    )
+                    if rejected is not None:
+                        return rejected
                     return remote_approval.park_call(
                         agent_doc, server_name, original_tool_name, args_dict,
-                        _frappe_run_context_dict(ctx), getattr(ctx, "tool_call_id", None),
+                        _frappe_run_context_dict(ctx), getattr(ctx, "tool_call_id", None), note=note,
                     )
                 if force_approval:
                     # Binding policy: writes and call_method need a human approval (T4.3).
