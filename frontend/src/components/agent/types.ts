@@ -25,6 +25,7 @@ export function toDesktopAccessLevel(value: unknown): DesktopAccessLevel {
     : 'allowed';
 }
 
+/** Min 0 matches the Agent doctype (non_negative); 0 means "use the default" on the server. */
 const limit = (label: string, min: number, max: number) =>
   z.number().int(`${label} must be a whole number`).min(min, `${label} must be at least ${min}`).max(max, `${label} must be at most ${max}`).optional();
 
@@ -82,10 +83,10 @@ export const agentFormSchema = z.object({
   summary_prompt_version_locked: z.boolean().optional(),
   summary_template_version_at_attach: z.number().optional(),
   summary_prompt: z.string().optional(),
-  history_limit: limit('History limit', 1, 1000),
-  max_knowledge_tokens: limit('Knowledge tokens', 1, 100000),
-  max_turns: limit('Max turns', 1, 100),
-  max_context_chars: limit('Context characters', 1, 1000000),
+  history_limit: limit('History limit', 0, 1000),
+  max_knowledge_tokens: limit('Knowledge tokens', 0, 100000),
+  max_turns: limit('Max turns', 0, 1000000),
+  max_context_chars: limit('Context characters', 0, 1000000),
   desktop_access_cli: desktopAccessSchema,
   desktop_access_files: desktopAccessSchema,
   desktop_access_skills: desktopAccessSchema,

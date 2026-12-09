@@ -62,6 +62,8 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
   const [meta, setMeta] = useState({ isSystem: false, owner: null as string | null, lastRun: null as string | null, totalRun: null as number | null });
   const [desktopAccessStatus, setDesktopAccessStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const baselineRef = useRef<AgentFormValues | null>(null);
+  /** Value a field had when the server rejected it; the error stays until that value changes. */
+  const serverErrValuesRef = useRef<Record<string, unknown>>({});
   const revisionsRef = useRef<Revisions>({});
   const loadedRef = useRef<Set<AgentConfigSection>>(new Set());
   const [baselineVersion, setBaselineVersion] = useState(0);
@@ -184,7 +186,12 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
   // A field edit drops the alert rows for fields that now pass validation (no stale banner until the next submit).
   useEffect(() => {
     if (errors.length === 0 || savingRef.current) return;
-    const ids = Array.from(new Set(errors.map((e) => e.fieldId.split('.')[0]))) as (keyof AgentFormValues)[];
+    const ids = (Array.from(new Set(errors.map((e) => e.fieldId.split('.')[0]))) as (keyof AgentFormValues)[]).filter((id) => {
+      const fe = form.formState.errors[id] as { type?: string } | undefined;
+      if (fe?.type !== 'server') return true;
+      return serverErrValuesRef.current[id] !== form.getValues(id);
+    });
+    if (ids.length === 0) return;
     let cancelled = false;
     void form.trigger(ids).then(() => {
       if (cancelled) return;
@@ -297,6 +304,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
       setSaveError(message);
       if (current_section === 'general' && /exists|already|duplicate/i.test(message) && String(form.getValues('agent_name') ?? '').trim() !== target0) {
         const plain = message.replace(/<[^>]*>/g, '');
+        serverErrValuesRef.current.agent_name = form.getValues('agent_name');
         form.setError('agent_name', { type: 'server', message: plain });
         setErrors([{ fieldId: 'agent_name', message: plain }]);
       }

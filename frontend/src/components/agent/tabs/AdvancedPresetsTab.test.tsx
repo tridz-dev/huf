@@ -18,7 +18,15 @@ function mount(values: Partial<AgentFormValues> = {}, props: Partial<AdvancedPre
   return () => form;
 }
 
+vi.mock('../maxTurnsCeiling', () => ({ useMaxTurnsCeiling: () => 20 }));
+
 describe('AdvancedPresetsTab', () => {
+  it('Max turns shows the default placeholder and the site ceiling hint', () => {
+    mount();
+    expect(screen.getAllByPlaceholderText('20').length).toBeGreaterThan(0);
+    expect(screen.getByText(/Capped at 20 by Agent Settings/)).toBeInTheDocument();
+  });
+
   it('Creativity presets write temperature', async () => {
     const f = mount({ temperature: 1 });
     expect(screen.getByRole('radio', { name: /Creative/ })).toHaveAttribute('aria-checked', 'true');

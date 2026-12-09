@@ -67,6 +67,15 @@ describe('AccessTab', () => {
     expect(f().getValues('desktop_access_skills')).toBe('ask');
   });
 
+  it('desktop access: off then on with every level already off falls back to ask', async () => {
+    const f = mount({ desktop_access_cli: 'off', desktop_access_files: 'off', desktop_access_skills: 'off', desktop_access_local_mcp: 'off',
+      desktop_access_browser: 'off', desktop_access_installs: 'off', desktop_access_processes: 'off', allow_remote_desktop: true });
+    const sw = screen.getByRole('switch', { name: 'Use Huf Desktop' });
+    await userEvent.click(sw);
+    await userEvent.click(sw);
+    expect(f().getValues('desktop_access_cli')).toBe('ask');
+  });
+
   it('desktop access: per-capability change and remote control fire callbacks', async () => {
     const onRemote = vi.fn();
     const onChange = vi.fn();

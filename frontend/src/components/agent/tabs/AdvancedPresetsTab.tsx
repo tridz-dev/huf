@@ -24,6 +24,8 @@
  * conversation_data_api_permission lives in AccessTab (needs enable_conversation_data, set here).
  */
 import { useState, type ReactNode } from 'react';
+import { maxTurnsHint } from '../maxTurnsHint';
+import { useMaxTurnsCeiling } from '../maxTurnsCeiling';
 import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
@@ -83,6 +85,7 @@ export function AdvancedPresetsTab({
   form, allModels, summaryPromptOptions, loadingSummaryPrompts = false, memoryPolicyOptions = [],
   loadingMemoryPolicies = false, cacheStatus, onCreateSummaryPrompt, dangerZone, locked = false,
 }: AdvancedPresetsTabProps) {
+  const maxTurnsCeiling = useMaxTurnsCeiling();
   const { get, set, error } = useFormBinding(form);
   const isVoiceOnly = get('agent_modality') === 'Voice';
 
@@ -164,7 +167,7 @@ export function AdvancedPresetsTab({
             options={[{ value: 'Summarize', label: 'Summarize' }, { value: 'FIFO', label: 'FIFO' }, { value: 'None', label: 'None' }]} />
           <div className="grid gap-4 sm:grid-cols-2">
             <NumberField label="History limit" placeholder="50" value={get('history_limit')} onChange={(v) => set('history_limit', v)} error={error('history_limit')} hint="Messages kept in context." />
-            <NumberField label="Max turns" placeholder="10" value={get('max_turns')} onChange={(v) => set('max_turns', v)} error={error('max_turns')} hint="Consecutive actions in one run." />
+            <NumberField label="Max turns" placeholder="20" value={get('max_turns')} onChange={(v) => set('max_turns', v)} error={error('max_turns')} hint={maxTurnsHint(get('max_turns') as number | undefined, maxTurnsCeiling)} />
             <NumberField label="Max knowledge tokens" placeholder="2000" value={get('max_knowledge_tokens')} onChange={(v) => set('max_knowledge_tokens', v)} error={error('max_knowledge_tokens')} hint="Budget for injected knowledge." />
             <NumberField label="Max context characters" placeholder="2000" value={get('max_context_chars')} onChange={(v) => set('max_context_chars', v)} error={error('max_context_chars')} hint="Tool results are truncated beyond this." />
           </div>
