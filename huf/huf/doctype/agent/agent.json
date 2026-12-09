@@ -78,6 +78,8 @@
   "agent_tool",
   "mcp_servers_section",
   "agent_mcp_server",
+  "remote_sites_section",
+  "remote_bindings",
   "knowledge_tab",
   "knowledge_section",
   "agent_knowledge",
@@ -1300,6 +1302,18 @@
    "fieldtype": "Table",
    "label": "Decision Bindings",
    "options": "Agent Decision Binding"
+  },
+  {
+   "fieldname": "remote_sites_section",
+   "fieldtype": "Section Break",
+   "label": "Remote Frappe Sites"
+  },
+  {
+   "fieldname": "remote_bindings",
+   "fieldtype": "Table",
+   "label": "Remote Site Credentials",
+   "options": "Agent Remote Binding",
+   "description": "One credential per remote site. Credentials that can change the site's structure or permissions cannot be bound."
   }
  ],
  "grid_page_length": 50,
