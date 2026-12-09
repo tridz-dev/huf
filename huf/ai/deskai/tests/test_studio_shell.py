@@ -167,7 +167,7 @@ def test_stat_cards_use_native_server_counts():
 	nodes = _by_id(compiled)
 	assert nodes["stat-2-1-value"]["componentProps"]["text"] == "{{ String(open_loans_count.data ?? '-') }}"
 	assert nodes["stat-2-1-value"]["baseStyles"]["color"] == "var(--ink-gray-9)"
-	counts = {r["resource_name"]: r for r in compiled["resources"] if r["resource_type"] == "API Resource"}
+	counts = {r["resource_name"]: r for r in compiled["resources"] if r["resource_type"] == "API Resource" and r["resource_name"] != "app_access"}
 	assert set(counts) == {"open_loans_count", "books_count"}
 	assert counts["open_loans_count"]["url"] == "/api/method/frappe.client.get_count"
 	assert counts["open_loans_count"]["params"] == {"doctype": "Loan", "filters": {"status": ["=", "On Loan"]}}
@@ -356,3 +356,31 @@ def test_data_table_overdue_flag_needs_a_date_field_of_the_source():
 	plan["pages"][0]["layout"][2]["overdue"] = {"date_field": "issued_on"}
 	with pytest.raises(ContractError, match="field of the table"):
 		validate_plan(plan)
+
+
+# ---- access gate (W54) ----
+
+def test_navigation_pages_carry_access_resource_and_panel():
+	for index in (0, 1):
+		compiled = _compile(_plan(), index)
+		nodes = _by_id(compiled)
+		access = [r for r in compiled["resources"] if r["resource_name"] == "app_access"]
+		assert len(access) == 1 and access[0]["url"].endswith("studio_authoring.access.app_access")
+		assert access[0]["params"] == {"app": "library"} and access[0]["resource_type"] == "API Resource"
+		shell = nodes["shell"]
+		assert "app_access.loading" in shell["visibilityCondition"]
+		panel = nodes["access-panel"]
+		assert "can_read === false" in panel["visibilityCondition"]
+		assert "You don't have access to Library." == nodes["access-title"]["componentProps"]["text"]
+		assert nodes["access-home"]["componentProps"]["label"] == "Go to desk home" and nodes["access-home"]["componentProps"]["href"] == "/app"
+		assert "guest" in nodes["access-login"]["visibilityCondition"]
+		# the role is parenthesised so `'text' + a && b` cannot drop the leading text
+		assert "'Ask an administrator for the ' + (app_access.data && app_access.data.missing_role_hint) + ' role.'" in nodes["access-hint"]["componentProps"]["text"]
+
+
+def test_legacy_plan_has_no_access_resource_or_panel():
+	plan = _plan()
+	del plan["app"]["navigation"]
+	compiled = _compile(plan)
+	assert all(r["resource_name"] != "app_access" for r in compiled["resources"])
+	assert "access-panel" not in _by_id(compiled)

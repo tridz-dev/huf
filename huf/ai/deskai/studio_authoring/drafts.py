@@ -12,7 +12,7 @@ from huf.ai.deskai.studio_authoring.component_packaging import (
 	package_lending_component,
 	preflight_lending_component,
 )
-from huf.ai.deskai.studio_authoring import generic_actions
+from huf.ai.deskai.studio_authoring import access, generic_actions
 from huf.ai.deskai.studio_authoring.generic_packaging import package_generic_component, preflight_generic_component
 from huf.ai.deskai.studio_authoring.plan import compile_page, compile_typed_plan, validate_plan
 
@@ -74,6 +74,8 @@ def create_draft(plan: object) -> dict:
 		package_generic_component(app.name)
 	if kinds:
 		generic_actions.store_specs(app.name, review["actions"])
+	if is_typed_plan:
+		access.store_access(app.name, review)
 	pages = []
 	for item, page_spec in zip(review["pages"], compiled, strict=True):
 		page = frappe.get_doc(
