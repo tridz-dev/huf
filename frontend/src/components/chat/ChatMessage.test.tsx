@@ -614,11 +614,10 @@ describe('ChatMessage — a tool call parked behind an approval card', () => {
 			);
 			// Several tools in one message collapse into a group: expand it via its trigger.
 			await userEvent.click(screen.getByText('Ran 4 tools'));
-			const dots = Array.from(container.querySelectorAll('span.rounded-full'));
-			const count = (cls: string) => dots.filter((d) => d.classList.contains(cls)).length;
-			expect(count('bg-muted-foreground/40')).toBe(2); // a and b claimed (cancelled), one each
-			expect(count('bg-destructive')).toBe(1); // c stays failed: only two confirmations
-			expect(count('bg-good')).toBe(1); // d completed, never claimed
+			const count = (state: string) => container.querySelectorAll(`[data-status="${state}"]`).length;
+			expect(count('output-cancelled')).toBe(2); // a and b claimed, one each
+			expect(count('output-error')).toBe(1); // c stays failed: only two confirmations
+			expect(count('output-available')).toBe(1); // d completed, never claimed
 		});
 
 		it('keeps a completed call completed when the id-less cancel has no failed call to claim', () => {
