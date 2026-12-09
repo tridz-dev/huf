@@ -106,16 +106,13 @@ features:
                  huf/huf/doctype/agent_tool_confirmation/**, huf/huf/doctype/agent_tool_call/**,
                  frontend/src/components/ApprovalsBell.tsx, frontend/src/components/ExecutionApprovalsBell.tsx]
     uses: [agent_run]
-    last_e2e: &v6ff
-      commit: 6ff11d0e2
-      date: 2026-12-09
-      run: 20261209-verify6ff1
-      evidence: round13/VERIFY_6ff11d0e2.md
-      providers: [google]
-      level: real-db
-      notes: >-
-        Real-DB python modules (160 tests, 0 failures) and frontend vitest/tsc/build only.
-        Not a live UI run; the other ~320 LIVE6 bench modules were not rerun.
+    last_e2e:
+      commit: "53b68dc233ad4a9432db5fd8d798d4958c044962"
+      date: "2026-12-09"
+      run: "20261209-verify53b6"
+      evidence: "round13/VERIFY_53b68dc23.md"
+      providers: []
+      level: "real-db"
     recipe: round13/VERIFY_6ff11d0e2.md#1-python-real-db-modules
   - id: approvals.chat_live
     parent: approvals
@@ -138,13 +135,25 @@ features:
     area: agent/settings
     cost: S
     depends_on: [huf/ai/agent/agent_form_api.py, frontend/src/services/agentForm/**]
-    last_e2e: *v6ff
+    last_e2e:
+      commit: "53b68dc233ad4a9432db5fd8d798d4958c044962"
+      date: "2026-12-09"
+      run: "20261209-verify53b6"
+      evidence: "round13/VERIFY_53b68dc23.md"
+      providers: []
+      level: "real-db"
     recipe: round13/VERIFY_6ff11d0e2.md
   - id: integration_modules
     area: integrations
     cost: S
     depends_on: [huf/ai/plugins/**, huf/huf/doctype/integration_service/**]
-    last_e2e: *v6ff
+    last_e2e:
+      commit: "53b68dc233ad4a9432db5fd8d798d4958c044962"
+      date: "2026-12-09"
+      run: "20261209-verify53b6"
+      evidence: "round13/VERIFY_53b68dc23.md"
+      providers: []
+      level: "real-db"
     recipe: round13/VERIFY_6ff11d0e2.md
   - id: frontend_suite
     stack: [frontend]
@@ -153,13 +162,12 @@ features:
     cost: S
     depends_on: ["frontend/src/**", "frontend/vitest.config.ts", "frontend/tsconfig*.json", "frontend/vite.config.ts"]
     last_e2e:
-      commit: 6ff11d0e2
-      date: 2026-12-09
-      run: 20261209-verify6ff1
-      evidence: round13/VERIFY_6ff11d0e2.md
+      commit: "53b68dc233ad4a9432db5fd8d798d4958c044962"
+      date: "2026-12-09"
+      run: "20261209-verify53b6"
+      evidence: "round13/VERIFY_53b68dc23.md"
       providers: []
-      level: unit
-      notes: vitest 515 files / 3705 tests, tsc and build exit 0. Unit level, not browser e2e.
+      level: "unit"
     recipe: round13/VERIFY_6ff11d0e2.md#2-frontend
   # ---- live regression LIVE6 at e054c1b8d -------------------------------------
   - id: agent_run_live
