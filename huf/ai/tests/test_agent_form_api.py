@@ -495,6 +495,150 @@ class HardeningF3F4F5(unittest.TestCase):
             with self.assertRaises(_ValErr, msg=str(bad)[:40]):
                 m._clean_overrides(bad)
 
+    def test_more_bad_values_rejected_with_key_name(self):
+        m = _load(_fake_frappe())
+        for bad, key in (
+            ({"temperature": "hot"}, "temperature"),
+            ({"temperature": 3}, "temperature"),
+            ({"top_p": -0.1}, "top_p"),
+            ({"top_p": float("nan")}, "top_p"),
+            ({"agent_tool": "t1"}, "agent_tool"),
+            ({"agent_knowledge": 5}, "agent_knowledge"),
+        ):
+            with self.assertRaises(_ValErr, msg=str(bad)) as cm:
+                m._clean_overrides(bad)
+            self.assertIn(key, str(cm.exception))
+
+    def test_unknown_keys_ignored_and_reported(self):
+        m = _load(_fake_frappe())
+        raw = {"instructions": "x", "max_tokens": "lots", "disabled": 1}
+        self.assertEqual(m._clean_overrides(raw), {"instructions": "x"})
+        self.assertEqual(m._ignored_override_keys(raw), ["disabled", "max_tokens"])
+        self.assertEqual(m._ignored_override_keys('{"zzz": 1, "model": "m"}'), ["zzz"])
+        self.assertEqual(m._ignored_override_keys(None), [])
+        self.assertEqual(m._ignored_override_keys({"model": "m"}), [])
+
+    def test_row_values_validated(self):
+        m = _load(_fake_frappe())
+        ok = m._clean_table_rows(
+            "agent_knowledge",
+            [{"knowledge_source": "k", "max_chunks": "5", "min_score": 0.5, "enabled": True, "mode": "Optional",
+              "search_mode": "Hybrid", "description": "d", "priority": 0, "token_budget": 2000}],
+            "knowledge_source", m.DRAFT_TABLES["agent_knowledge"][2],
+        )
+        self.assertEqual(ok[0]["max_chunks"], 5)
+        self.assertEqual(ok[0]["enabled"], 1)
+        keys = m.DRAFT_TABLES["agent_knowledge"][2]
+        for col, bad in (
+            ("max_chunks", "lots"), ("max_chunks", 1e12), ("max_chunks", -1), ("max_chunks", 1.5),
+            ("max_chunks", [1]), ("token_budget", {"a": 1}), ("priority", True), ("min_score", 1.5),
+            ("min_score", float("nan")), ("min_score", "x"), ("enabled", 2), ("enabled", "yes"),
+            ("auto_filter", [1]), ("mode", 5), ("mode", ["Optional"]), ("search_mode", {"a": 1}),
+            ("description", "x" * 1001), ("mode", "x" * 141),
+        ):
+            with self.assertRaises(_ValErr, msg=f"{col}={bad!r}") as cm:
+                m._clean_table_rows("agent_knowledge", [{"knowledge_source": "k", col: bad}], "knowledge_source", keys)
+            self.assertIn(col, str(cm.exception))
+            self.assertIn("agent_knowledge", str(cm.exception))
+
+    def test_non_finite_numbers_rejected(self):
+        m = _load(_fake_frappe())
+        keys = m.DRAFT_TABLES["agent_knowledge"][2]
+        for col in ("priority", "max_chunks", "token_budget", "min_score"):
+            for bad in ("inf", "-inf", "1e400", "nan", 10**400, float("inf"), float("-inf"), float("nan")):
+                with self.assertRaises(_ValErr, msg=f"{col}={bad!r}"):
+                    m._clean_table_rows("agent_knowledge", [{"knowledge_source": "k", col: bad}],
+                                        "knowledge_source", keys)
+
+    def test_null_cells_dropped_not_rejected(self):
+        m = _load(_fake_frappe())
+        keys = m.DRAFT_TABLES["agent_knowledge"][2]
+        row = {"knowledge_source": "k", **{c: None for c in keys}}
+        self.assertEqual(m._clean_table_rows("agent_knowledge", [row], "knowledge_source", keys),
+                         [{"knowledge_source": "k"}])
+
+    def test_long_link_value_truncated_in_error(self):
+        m = _load(_fake_frappe())
+        keys = m.DRAFT_TABLES["agent_knowledge"][2]
+        with self.assertRaises(_ValErr) as cm:
+            m._clean_table_rows("agent_knowledge", [{"knowledge_source": "L" * 5000, "max_chunks": "x"}],
+                                "knowledge_source", keys)
+        self.assertLess(len(str(cm.exception)), 200)
+
+    def test_list_lengths_capped(self):
+        f = _fake_frappe()
+        m = _load(f)
+        with self.assertRaises(_ValErr):
+            m._clean_overrides({"agent_tool": [f"t{i}" for i in range(101)]})
+        with self.assertRaises(_ValErr):
+            m._clean_overrides({"agent_skill": [f"s{i}" for i in range(101)]})
+        m._clean_overrides({"agent_tool": [f"t{i}" for i in range(100)]})
+
+    def test_blank_temperature_dropped(self):
+        m = _load(_fake_frappe())
+        self.assertEqual(m._clean_overrides({"temperature": "", "top_p": None, "instructions": "x"}),
+                         {"instructions": "x"})
+        self.assertEqual(m._clean_overrides({"temperature": "0.2"}), {"temperature": 0.2})
+
+    def test_ignored_cap(self):
+        m = _load(_fake_frappe())
+        keys = sorted(f"k{i:03d}" + "x" * 100 for i in range(25))
+        shown, more = m._cap_ignored(keys)
+        self.assertEqual(len(shown), 20)
+        self.assertEqual(more, 5)
+        self.assertTrue(all(len(k) == 64 for k in shown))
+        self.assertEqual(m._cap_ignored(["a"]), (["a"], 0))
+
+    def _run_endpoint(self, f, execute, overrides):
+        m = _load(f)
+        f.logger = MagicMock()
+        f.flags = MagicMock()
+        f.flags.get.return_value = []
+        f.has_permission.return_value = True
+        da = types.SimpleNamespace(clean_grants=lambda g: [], set_grants=MagicMock(), clear_grants=MagicMock())
+        huf_ai = types.ModuleType("huf.ai")
+        huf_ai.draft_approvals = da
+        integ = types.ModuleType("huf.ai.agent.integration")
+        integ.ConversationManager = MagicMock()
+        integ._execute_agent_run = execute
+        integ._resolve_effective_model = lambda *a, **k: ("P", "M", "M")
+        integ._next_run_sequence = lambda c: 1
+        m._check_draft_spend_cap = lambda *a: None
+        m._safe_discard_draft_records = lambda *a: None
+        m._draft_tool_calls = lambda *a: []
+        mods = {"huf.ai": huf_ai, "huf.ai.draft_approvals": da, "huf.ai.agent.integration": integ}
+        with patch.dict(sys.modules, mods):
+            return m.run_agent_draft_test("a", "hi", overrides)
+
+    def test_unknown_keys_reported_on_success_and_error_paths(self):
+        many = {f"junk{i:02d}": 1 for i in range(25)}
+        many["max_tokens"] = "lots"
+        f = _fake_frappe()
+        out = self._run_endpoint(f, lambda **k: {"response": "ok"}, many)
+        self.assertEqual(len(out["ignored_overrides"]), 20)
+        self.assertEqual(out["ignored_overrides_more"], 6)
+        f.logger.return_value.warning.assert_called_once()
+
+        def boom(**k):
+            raise RuntimeError("API key not valid")
+
+        out = self._run_endpoint(_fake_frappe(), boom, {"max_tokens": "lots"})
+        self.assertFalse(out["success"])
+        self.assertEqual(out["error_code"], "missing_api_key")
+        self.assertEqual(out["ignored_overrides"], ["max_tokens"])
+        self.assertEqual(out["ignored_overrides_more"], 0)
+
+    def test_rate_limit_hit_before_validation_and_log(self):
+        f = _fake_frappe()
+        f.cache.incrby.return_value = 11
+        f.cache.ttl.return_value = 30
+        f.logger = MagicMock()
+        f.db.exists.return_value = False
+        with self.assertRaises(_ValErr) as cm:
+            self._run_endpoint(f, lambda **k: {}, {"agent_tool": ["nope"], "zzz": 1})
+        self.assertIn("Too many", str(cm.exception))
+        f.logger.assert_not_called()
+
     def test_good_overrides_pass(self):
         m = _load(_fake_frappe())
         out = m._clean_overrides({"instructions": "hi", "temperature": 0.5, "model": "m", "provider": None})
