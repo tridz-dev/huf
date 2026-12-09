@@ -57,6 +57,9 @@ def _merge_run_context(args_dict: dict, ctx) -> dict:
     need in order to correlate a later result back to this call.
     """
     huf_ctx = _frappe_run_context_dict(ctx)
+    # The model must never supply the marker: always discard its value.
+    args_dict.pop("_huf_injected_keys", None)
+    injected = []
     for key in ("conversation_id", "agent_run_id", "agent_name"):
         if key not in huf_ctx:
             continue
@@ -75,11 +78,17 @@ def _merge_run_context(args_dict: dict, ctx) -> dict:
         current = args_dict.get(key)
         if current is None or (isinstance(current, str) and not current.strip()):
             args_dict[key] = huf_ctx[key]
+            injected.append(key)
 
     tool_call_id = getattr(ctx, "tool_call_id", None)
     if tool_call_id:
         # Overwrite: the model must not choose the id that scopes idempotency and audit linkage.
         args_dict["call_id"] = tool_call_id
+        injected.append("call_id")
+
+    if injected:
+        # Lets handlers tell harness-injected keys from model-supplied ones.
+        args_dict["_huf_injected_keys"] = injected
 
     return args_dict
 
@@ -972,6 +981,9 @@ def create_function_tool(
                 if _function.__name__ in ["handle_get_request", "handle_post_request", "invoke_http_operation"]:
                     args_dict["tool_name"] = name
 
+                from huf.ai.tools.invocation import drop_injected_marker
+
+                args_dict = drop_injected_marker(args_dict, _function)
                 sig = inspect.signature(_function)
                 accepts_kwargs = any(
                     p.kind == inspect.Parameter.VAR_KEYWORD
