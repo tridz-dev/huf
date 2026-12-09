@@ -7,7 +7,15 @@ from __future__ import annotations
 
 import unittest
 
-from huf.ai.telegram_management import _safe_text, build_health, build_overview, credential_presence
+from datetime import datetime
+
+from huf.ai.telegram_management import (
+	_safe_text,
+	build_health,
+	build_overview,
+	credential_presence,
+	drop_stale_webhook_error,
+)
 
 GW = {"name": "TG-1", "is_enabled": 1, "last_event_at": "2026-01-01 10:00:00", "last_error": None}
 OK = {"token_present": True, "webhook_secret_present": True}
@@ -66,6 +74,38 @@ class TestTelegramManagement(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class TestStaleWebhookError(unittest.TestCase):
+	NOW = datetime(2026, 12, 9, 14, 20, 0)
+	EPOCH = datetime(2026, 12, 9, 14, 20, 0).timestamp()
+
+	def _checks(self):
+		return [{"id": "webhook_error", "ok": False, "hint": "Telegram reports: 403"}, {"id": "webhook_url", "ok": True, "hint": ""}]
+
+	def _run(self, error_age_s, event_at):
+		checks = self._checks()
+		drop_stale_webhook_error(checks, self.EPOCH - error_age_s, event_at, self.EPOCH, self.NOW)
+		return {c["id"]: c for c in checks}
+
+	def test_event_after_error_clears_it(self):
+		out = self._run(600, "2026-12-09 14:15:00")  # error 10 min ago, message 5 min ago
+		self.assertTrue(out["webhook_error"]["ok"])
+		self.assertEqual(out["webhook_error"]["hint"], "")
+
+	def test_event_before_error_keeps_it(self):
+		out = self._run(300, "2026-12-09 14:10:00")  # error 5 min ago, last message 10 min ago
+		self.assertFalse(out["webhook_error"]["ok"])
+		self.assertIn("403", out["webhook_error"]["hint"])
+
+	def test_no_event_or_no_error_changes_nothing(self):
+		self.assertFalse(self._run(300, None)["webhook_error"]["ok"])
+		checks = self._checks()
+		drop_stale_webhook_error(checks, None, "2026-12-09 14:15:00", self.EPOCH, self.NOW)
+		self.assertFalse(checks[0]["ok"])
+
+	def test_other_checks_untouched(self):
+		self.assertTrue(self._run(600, "2026-12-09 14:15:00")["webhook_url"]["ok"])
 
 
 class TestInlineFeedbackCheck(unittest.TestCase):
