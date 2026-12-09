@@ -104,6 +104,7 @@ def _compile_page(plan: dict, page: dict) -> tuple[list[dict], list[dict], list[
 	if rail_indexes:
 		children.append(_two_column(main_children, rail_children))
 	if navigation_style:
+		resources.append(_access_resource(plan, page))
 		return [_shell_root(plan, page, children, navigation_style)], resources, ctx.variables
 	return [_root(page, children)], resources, ctx.variables
 
@@ -282,6 +283,59 @@ def _count_resource(plan: dict, page: dict, binding: dict, name: str) -> dict:
 	}
 
 
+_ACCESS_URL = "/api/method/huf.ai.deskai.studio_authoring.access.app_access"
+_ACCESS = "app_access"
+_ACCESS_DENIED = f"{{{{ !{_ACCESS}.loading && !!{_ACCESS}.data && {_ACCESS}.data.can_read === false }}}}"
+_ACCESS_OK = f"{{{{ !{_ACCESS}.loading && !({_ACCESS}.data && {_ACCESS}.data.can_read === false) }}}}"
+
+
+def _access_resource(plan: dict, page: dict) -> dict:
+	"""Server-side read check of the DocTypes the approved plan binds (stored at confirm, never client supplied)."""
+	identity = ":".join((plan["app"]["slug"], page["id"], _ACCESS))
+	return {
+		"name": f"deskai-{hashlib.sha256(identity.encode()).hexdigest()}",
+		"resource_type": "API Resource",
+		"resource_name": _ACCESS,
+		"url": _ACCESS_URL,
+		"method": "GET",
+		"params": {"app": plan["app"]["slug"]},
+		"auto": 1,
+	}
+
+
+def _access_panel(plan: dict) -> dict:
+	"""Centered no-access message, shown only when the check says the viewer cannot read the app's data."""
+	title = plan["app"]["title"]
+	role = f"{_ACCESS}.data && {_ACCESS}.data.missing_role_hint"
+	guest = f"{_ACCESS}.data && {_ACCESS}.data.guest"
+	ask = f"{{{{ {guest} ? 'Log in with an account that has access.' : ({role} ? 'Ask an administrator for the ' + {role} + ' role.' : 'Ask an administrator for access.') }}}}"
+	return {
+		"componentId": "access-panel",
+		"componentName": "div",
+		"visibilityCondition": _ACCESS_DENIED,
+		"baseStyles": {
+			"display": "flex", "flexDirection": "column", "alignItems": "center", "justifyContent": "center",
+			"gap": "12px", "minHeight": "100vh", "padding": "24px 16px", "textAlign": "center", "color": "var(--ink-gray-8)",
+		},
+		"children": [
+			_text("access-title", f"You don't have access to {title}.", "h1", "text-xl", {"fontWeight": "600"}),
+			_text("access-hint", ask, "p", "text-p-base", {"color": "var(--ink-gray-6)", "maxWidth": "420px"}),
+			{
+				"componentId": "access-home",
+				"componentName": "Button",
+				"componentProps": {"label": "Go to desk home", "route": "/app", "variant": "subtle", "size": "md"},
+				"visibilityCondition": f"{{{{ !({guest}) }}}}",
+			},
+			{
+				"componentId": "access-login",
+				"componentName": "Button",
+				"componentProps": {"label": "Log in", "route": "/login", "variant": "subtle", "size": "md"},
+				"visibilityCondition": f"{{{{ !!({guest}) }}}}",
+			},
+		],
+	}
+
+
 def _shell_root(plan: dict, page: dict, children: list[dict], style: str) -> dict:
 	"""App shell: left rail (sidebar) or top bar (header); the rail collapses to tabs below 768px."""
 	items = [
@@ -387,8 +441,10 @@ def _shell_root(plan: dict, page: dict, children: list[dict], style: str) -> dic
 				"componentName": "div",
 				"baseStyles": shell_styles,
 				"tabletStyles": {"flexDirection": "column"},
+				"visibilityCondition": _ACCESS_OK,
 				"children": [nav, content],
-			}
+			},
+			_access_panel(plan),
 		],
 	}
 
