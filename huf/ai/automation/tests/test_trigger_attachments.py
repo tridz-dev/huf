@@ -141,9 +141,13 @@ class TestListTriggersWebhookFields(IntegrationTestCase):
 		trigger = api.create_trigger(
 			automation.name, "Webhook", disabled=1, auth_mode="Bearer Token",
 			response_mode="Async", allowed_methods="PUT",
+			webhook_slug="test-slug-" + frappe.generate_hash(length=8).lower(),
+			signature_header="X-Test-Signature",
 		)
 		row = next(r for r in api.list_triggers(automation.name) if r["name"] == trigger["name"])
-		self.assertTrue(row["webhook_slug"])
+		self.assertEqual(row["webhook_slug"], trigger["webhook_slug"])
+		self.assertTrue(row["webhook_slug"].startswith("test-slug-"))
+		self.assertEqual(row["signature_header"], "X-Test-Signature")
 		self.assertEqual(row["auth_mode"], "Bearer Token")
 		self.assertEqual(row["response_mode"], "Async")
 		self.assertEqual(row["allowed_methods"], "PUT")

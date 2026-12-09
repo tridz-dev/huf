@@ -18,7 +18,7 @@ describe('TriggerEditor webhook settings', () => {
           auth_mode: 'Bearer Token',
           response_mode: 'Async',
         }}
-        onChange={vi.fn()} permissions={{ canEdit: true }}
+        onChange={vi.fn()}
         permissions={{ canEdit: true }}
       />
     );
@@ -30,7 +30,7 @@ describe('TriggerEditor webhook settings', () => {
   });
 
   it('shows the save hint when there is no slug yet', () => {
-    render(<TriggerEditor trigger={{ trigger_type: 'Webhook' }} onChange={vi.fn()} permissions={{ canEdit: true }} permissions={{ canEdit: true }} />);
+    render(<TriggerEditor trigger={{ trigger_type: 'Webhook' }} onChange={vi.fn()} permissions={{ canEdit: true }} />);
     expect(screen.getByText(/Save this automation to generate/)).toBeTruthy();
     expect(screen.queryByTestId('webhook-settings')).toBeNull();
   });
