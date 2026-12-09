@@ -215,12 +215,7 @@ def _doctypes(value: Any) -> list[dict[str, Any]]:
 			raise ContractError(
 				f"DocType {name!r} already exists; standard and existing schema is never modified"
 			)
-		prefix = re.sub(r"[^A-Z0-9]", "", name.upper())[:8] or "REC"
-		if prefix in series_prefixes:
-			raise ContractError(
-				f"DocTypes {series_prefixes[prefix]!r} and {name!r} generate the same autoname prefix"
-			)
-		series_prefixes[prefix] = name
+		series_prefixes[series_prefix(name, set(series_prefixes))] = name
 		rows.append({"name": name, "fields": _fields(item["fields"], name)})
 	return rows
 
@@ -445,3 +440,14 @@ def _scalar(value: Any) -> bool:
 	if isinstance(value, float):
 		return math.isfinite(value)
 	return value is None or isinstance(value, int | bool)
+
+
+def series_prefix(name: str, taken: set[str] | frozenset[str] = frozenset()) -> str:
+	"""Naming-series prefix for a generated DocType: letters/digits of the name, at most 8, unique among
+	``taken`` ("Library Book" and "Library Borrower" both start LIBRARYB; the second becomes LIBRARY2)."""
+	base = re.sub(r"[^A-Z0-9]", "", name.upper())[:8] or "REC"
+	prefix, n = base, 2
+	while prefix in taken:
+		prefix = base[: 8 - len(str(n))] + str(n)
+		n += 1
+	return prefix

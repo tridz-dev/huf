@@ -50,3 +50,11 @@ def test_no_duplicates_and_single_doctype():
 def test_list_prefers_primary_doctype():
 	b = bp(["A", "B"], lists=[("x", "A")], primary={"doctype": "B", "label": "New B", "open": "new"})
 	assert apply._fill_home_depth(b)["lists"][1]["doctype"] == "B"
+
+
+def test_colliding_names_get_unique_series_prefixes_instead_of_a_rejection():
+	from huf.ai.deskai.app_builder.apply import _prefixes
+	from huf.ai.deskai.app_builder.validation import series_prefix
+	bp = {"doctypes": [{"name": "Library Book"}, {"name": "Library Borrower"}, {"name": "Library Branch"}]}
+	assert _prefixes(bp) == {"Library Book": "LIBRARYB", "Library Borrower": "LIBRARY2", "Library Branch": "LIBRARY3"}
+	assert series_prefix("Loan") == "LOAN"

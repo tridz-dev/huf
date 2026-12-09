@@ -60,14 +60,13 @@ def test_native_reserved_document_property_is_rejected_before_any_insert(persist
 	get_doc.assert_not_called()
 
 
-def test_duplicate_generated_autoname_prefixes_are_rejected(persistence_boundary):
-	get_doc = persistence_boundary
+def test_colliding_generated_prefixes_are_made_unique_not_rejected():
+	# a live benchmark build failed at apply on "Library Book"/"Library Borrower" (both LIBRARYB)
+	from huf.ai.deskai.app_builder.validation import validate_blueprint
+
 	spec = _blueprint([_doctype("Customer Alpha"), _doctype("Customer Beta")])
-
-	with pytest.raises(contracts.ContractError, match="same autoname prefix"):
-		apply.apply_blueprint(spec)
-
-	get_doc.assert_not_called()
+	blueprint = validate_blueprint(spec)
+	assert apply._prefixes(blueprint) == {"Customer Alpha": "CUSTOMER", "Customer Beta": "CUSTOME2"}
 
 
 @pytest.mark.parametrize(

@@ -24,7 +24,7 @@ from huf.ai.deskai.app_builder.home_parts import (
 	display_label,
 )
 from huf.ai.deskai.app_builder.relative_reports import persist_relative_report
-from huf.ai.deskai.app_builder.validation import validate_blueprint
+from huf.ai.deskai.app_builder.validation import series_prefix, validate_blueprint
 from huf.ai.deskai.contracts import ContractError
 
 
@@ -51,7 +51,7 @@ def apply_blueprint(spec: dict) -> dict[str, Any]:
 			created["modules"].append(module)
 		for row in blueprint["doctypes"]:
 			current = f"DocType {row['name']}"
-			_doc_type(row, blueprint["role"], module, {d["name"]: d for d in blueprint["doctypes"]}).insert()
+			_doc_type(row, blueprint["role"], module, {d["name"]: d for d in blueprint["doctypes"]}, _prefixes(blueprint)).insert()
 			frappe.clear_cache(doctype=row["name"])
 			created["doctypes"].append(row["name"])
 		for row in blueprint["reports"]:
@@ -164,7 +164,15 @@ def _require_builder() -> None:
 		frappe.has_permission(doctype, "create", throw=True)
 
 
-def _doc_type(row: dict[str, Any], role: str, module: str, doctypes: dict[str, Any] | None = None):
+def _prefixes(blueprint: dict[str, Any]) -> dict[str, str]:
+	"""Unique naming-series prefix per blueprint DocType, in blueprint order (same rule as validation)."""
+	out: dict[str, str] = {}
+	for row in blueprint["doctypes"]:
+		out[row["name"]] = series_prefix(row["name"], set(out.values()))
+	return out
+
+
+def _doc_type(row: dict[str, Any], role: str, module: str, doctypes: dict[str, Any] | None = None, prefixes: dict[str, str] | None = None):
 	fields = []
 	for item in row["fields"]:
 		field = {
@@ -181,7 +189,7 @@ def _doc_type(row: dict[str, Any], role: str, module: str, doctypes: dict[str, A
 			field["default"] = str(int(default)) if item["fieldtype"] == "Check" else default
 		fields.append(field)
 	title_field = _title_field(row, fields, doctypes or {})
-	prefix = re.sub(r"[^A-Z0-9]", "", row["name"].upper())[:8] or "REC"
+	prefix = (prefixes or {}).get(row["name"]) or series_prefix(row["name"])
 	return frappe.get_doc(
 		{
 			"doctype": "DocType",
@@ -189,7 +197,7 @@ def _doc_type(row: dict[str, Any], role: str, module: str, doctypes: dict[str, A
 			"custom": 1,
 			"module": module,
 			"engine": "InnoDB",
-			"autoname": f"format:{prefix}-{{####}}",
+			"autoname": f"{prefix}-.####",
 			"title_field": title_field,
 			"show_title_field_in_link": int(bool(title_field)),
 			"sort_field": "modified",
@@ -396,7 +404,7 @@ def run_stage(blueprint: dict, stage: dict, done: dict[str, dict]) -> dict[str, 
 		if frappe.db.exists("DocType", name):
 			return {"skipped": True}
 		row = next(r for r in blueprint["doctypes"] if r["name"] == name)
-		_doc_type(row, blueprint["role"], module).insert()
+		_doc_type(row, blueprint["role"], module, prefixes=_prefixes(blueprint)).insert()
 		frappe.clear_cache(doctype=name)
 		return {"created": name}
 	if kind == "report":
