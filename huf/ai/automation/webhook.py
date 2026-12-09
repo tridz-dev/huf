@@ -156,13 +156,20 @@ def handle_automation_webhook():
 
 	if (trigger.response_mode or "") == "Sync" and result.get("queued") and result.get("agent_run_id"):
 		# The agent run was queued on a worker: hold the response until it finishes (bounded).
-		return _await_run(result, _sync_timeout(trigger))
+		return _await_run_guarded(result, _sync_timeout(trigger))
 
 	return {"success": True, "result": result}
 
 
 SYNC_DEFAULT_TIMEOUT_S = 60
-SYNC_MAX_TIMEOUT_S = 600
+# Frappe's default gunicorn worker timeout is 120s (bench ``http_timeout``); waiting longer gets the
+# worker killed mid-wait and the caller a bare 502/504. Stay well under it.
+SYNC_MAX_TIMEOUT_S = 110
+_SYNC_WORKER_MARGIN_S = 10
+# Each waiting Sync webhook holds a web worker, so only this many may wait at once per site; extra
+# callers get the immediate 202 with agent_run_id instead of tying up the site.
+SYNC_MAX_CONCURRENT = 4
+_SYNC_SLOTS_KEY = "huf_webhook_sync_waiters"
 _SYNC_POLL_S = 0.5
 _RUN_PENDING = ("Queued", "Started")
 
@@ -178,7 +185,34 @@ def _sync_timeout(trigger) -> int:
 		return SYNC_DEFAULT_TIMEOUT_S
 	if configured <= 0:
 		return SYNC_DEFAULT_TIMEOUT_S
-	return min(configured, SYNC_MAX_TIMEOUT_S)
+	cap = SYNC_MAX_TIMEOUT_S
+	http_timeout = frappe.conf.get("http_timeout")
+	if isinstance(http_timeout, (int, float)) and not isinstance(http_timeout, bool):
+		cap = min(cap, max(1, int(http_timeout) - _SYNC_WORKER_MARGIN_S))
+	return min(configured, cap)
+
+
+def _await_run_guarded(result: dict, timeout_s: int) -> dict:
+	"""Wait for the run only while a waiter slot is free; otherwise answer 202 with the run id at once."""
+	cache = frappe.cache
+	try:
+		waiting = cache.incrby(_SYNC_SLOTS_KEY, 1)
+		cache.expire(_SYNC_SLOTS_KEY, timeout_s + 30)  # self-heal if a worker dies before releasing
+	except Exception:
+		waiting = 1  # cache down: fail open rather than break webhooks
+		cache = None
+	try:
+		if waiting > SYNC_MAX_CONCURRENT:
+			frappe.local.response["http_status_code"] = 202
+			return {"success": True, "accepted": True, "busy": True, "agent_run_id": result["agent_run_id"],
+				"status": result.get("status")}
+		return _await_run(result, timeout_s)
+	finally:
+		if cache is not None:
+			try:
+				cache.decrby(_SYNC_SLOTS_KEY, 1)
+			except Exception:
+				pass
 
 
 def _await_run(result: dict, timeout_s: int) -> dict:
@@ -187,7 +221,8 @@ def _await_run(result: dict, timeout_s: int) -> dict:
 	deadline = time.monotonic() + timeout_s
 	row = None
 	while True:
-		# End the read snapshot so the worker's committed status change becomes visible.
+		# End the read snapshot so the worker's committed status change becomes visible. Note this also
+		# commits anything else the request wrote earlier; the run is already enqueued, so that is fine.
 		frappe.db.commit()
 		row = frappe.db.get_value("Agent Run", run_id, ["status", "response", "error_message"], as_dict=True)
 		if not row or row.get("status") not in _RUN_PENDING:

@@ -73,9 +73,33 @@ class TestWebhookSyncWait(unittest.TestCase):
 
 	def test_timeout_is_configurable_and_bounded(self):
 		t = MagicMock()
-		for value, expected in ((30, 30), (0, 60), (None, 60), (99999, 600), ("45", 45)):
+		for value, expected in ((30, 30), (0, 60), (None, 60), (99999, 110), ("45", 45)):
 			t.get.return_value = value
 			self.assertEqual(webhook._sync_timeout(t), expected, value)
+
+	def test_timeout_respects_site_http_timeout(self):
+		t = MagicMock()
+		t.get.return_value = 100
+		with patch.dict(webhook.frappe.conf, {"http_timeout": 60}):
+			self.assertEqual(webhook._sync_timeout(t), 50)
+
+	def test_excess_concurrent_waiters_get_immediate_202(self):
+		cache = MagicMock()
+		cache.incrby.return_value = webhook.SYNC_MAX_CONCURRENT + 1
+		with patch.object(webhook.frappe, "cache", cache):
+			out = self._call([{"status": "Started"}])
+		self.assertEqual(frappe.local.response["http_status_code"], 202)
+		self.assertTrue(out["busy"])
+		self.assertEqual(out["agent_run_id"], "R1")
+		cache.decrby.assert_called_once()
+
+	def test_slot_released_after_wait(self):
+		cache = MagicMock()
+		cache.incrby.return_value = 1
+		with patch.object(webhook.frappe, "cache", cache):
+			out = self._call([{"status": "Success", "response": "x"}])
+		self.assertTrue(out["success"])
+		cache.decrby.assert_called_once()
 
 	def test_none_mode_on_non_guest_agent_gets_a_clear_403(self):
 		out = self._call([{"status": "Success"}], auth_mode="None", user="Guest",
