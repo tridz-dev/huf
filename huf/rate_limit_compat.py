@@ -37,8 +37,6 @@ def hit_counter(counter: str, limit: int, seconds: int, ip_based: bool) -> None:
 	Frappe v15 has neither parameter (and refuses a call with no key and no IP
 	flag), so there a direct redis fixed-window counter keyed on ``counter`` is used.
 	"""
-	import frappe
-
 	if supports_endpoint():
 		rate_limit(
 			limit=limit,
@@ -48,6 +46,8 @@ def hit_counter(counter: str, limit: int, seconds: int, ip_based: bool) -> None:
 			endpoint=counter,
 		)(lambda: None)()
 		return
+
+	import frappe
 
 	key = f"huf-rl:{counter}"
 	if ip_based:
