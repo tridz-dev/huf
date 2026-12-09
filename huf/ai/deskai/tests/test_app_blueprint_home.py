@@ -36,7 +36,7 @@ def boundary(monkeypatch):
 	existing = {("Role", "Staff")}
 	db = SimpleNamespace(
 		exists=lambda doctype, name=None: (doctype, name) in existing,
-		get_value=lambda doctype, name, field: (1, None) if isinstance(field, list) else int(field == "desk_access"),
+		get_value=lambda doctype, name, field: (None,) if isinstance(field, list) else int(field == "desk_access"),
 		set_value=lambda *args: log.append(("set_value", *args)),
 	)
 
@@ -46,7 +46,7 @@ def boundary(monkeypatch):
 		return Doc({"doctype": args[0], "name": args[1]}, log)
 
 	stub = SimpleNamespace(
-		db=db, has_permission=lambda *a, **k: True, get_doc=get_doc, clear_cache=lambda **k: None
+		db=db, has_permission=lambda *a, **k: True, get_doc=get_doc, get_all=lambda *a, **k: [], clear_cache=lambda **k: None
 	)
 	monkeypatch.setattr(validation, "frappe", stub)
 	monkeypatch.setattr(apply, "frappe", stub)
@@ -269,7 +269,7 @@ def test_report_builders_share_the_apply_call_shape():
 		inspect.signature(builder).bind({}, "Librarian", "Book Lending Desk")
 
 
-def _role_stub(monkeypatch, row):
+def _role_stub(monkeypatch, row, standard_perm=False):
 	from types import SimpleNamespace
 
 	from huf.ai.deskai.app_builder import apply as apply_module
@@ -279,18 +279,24 @@ def _role_stub(monkeypatch, row):
 		get_value=lambda *a, **k: row,
 		set_value=lambda *a, **k: calls.append(a),
 	)
-	monkeypatch.setattr(apply_module, "frappe", SimpleNamespace(db=db))
+
+	def get_all(doctype, **kw):
+		if doctype == "DocPerm":
+			return ["Item"] if standard_perm else ["Loan"]
+		return ["Item"] if standard_perm else []
+
+	monkeypatch.setattr(apply_module, "frappe", SimpleNamespace(db=db, get_all=get_all))
 	return apply_module, calls
 
 
 def test_landing_never_repoints_a_standard_role(monkeypatch):
-	apply_module, calls = _role_stub(monkeypatch, (0, None))
+	apply_module, calls = _role_stub(monkeypatch, (None,), standard_perm=True)
 	assert apply_module._set_landing("Stock User", "/desk/x")["status"] == "skipped"
 	assert calls == []
 
 
 def test_landing_keeps_an_existing_home_page(monkeypatch):
-	apply_module, calls = _role_stub(monkeypatch, (1, "/desk/other"))
+	apply_module, calls = _role_stub(monkeypatch, ("/desk/other",))
 	result = apply_module._set_landing("Librarian", "/desk/x")
 	assert result["status"] == "skipped" and result["reason"] == "role already has a home page"
 	assert result["previous"] == "/desk/other" and "/desk/other" in result["message"]
@@ -298,7 +304,7 @@ def test_landing_keeps_an_existing_home_page(monkeypatch):
 
 
 def test_landing_sets_a_site_role_and_records_previous(monkeypatch):
-	apply_module, calls = _role_stub(monkeypatch, (1, None))
+	apply_module, calls = _role_stub(monkeypatch, (None,))
 	assert apply_module._set_landing("Librarian", "/desk/x") == {"status": "set", "route": "/desk/x", "previous": None}
 	assert calls == [("Role", "Librarian", "home_page", "/desk/x")]
 
@@ -325,6 +331,12 @@ def test_link_only_doctype_gets_a_fetched_title(monkeypatch):
 
 
 def test_landing_decision_explains_a_skip(monkeypatch):
-	apply_module, _ = _role_stub(monkeypatch, (0, None))
+	apply_module, _ = _role_stub(monkeypatch, (None,), standard_perm=True)
 	decision = apply_module.landing_decision("Stock User", "/desk/x")
 	assert decision["status"] == "skipped" and "standard role" in decision["message"]
+
+
+def test_ui_created_role_used_only_by_custom_doctypes_is_set(monkeypatch):
+	apply_module, calls = _role_stub(monkeypatch, (None,))
+	assert apply_module._set_landing("Clerk", "/desk/x")["status"] == "set"
+	assert calls == [("Role", "Clerk", "home_page", "/desk/x")]
