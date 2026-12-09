@@ -547,6 +547,8 @@ describe('ChatMessage — a tool call parked behind an approval card', () => {
 							onFeedback={noop}
 							scrollToBottomAfterPaint={noop}
 							confirmationOverrides={overrides}
+							precedingUserMessage="hi"
+							onRegenerate={noop}
 						/>
 					))}
 				</MemoryRouter>
@@ -573,6 +575,50 @@ describe('ChatMessage — a tool call parked behind an approval card', () => {
 			renderCalls([call('a', 'output-available'), call('b', 'output-available')], cancelledConf('b'));
 			expect(screen.getAllByText('cancelled')).toHaveLength(1);
 			expect(screen.getAllByText('done')).toHaveLength(1);
+		});
+
+		it('shows Retry on a failed chip but not on the same chip once its confirmation was cancelled', () => {
+			const failed = call('b', 'output-error');
+			const { unmount } = renderCalls([failed], {} as ReturnType<typeof cancelledConf>);
+			expect(screen.getByText('failed')).toBeInTheDocument();
+			expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+			unmount();
+
+			renderCalls([failed], cancelledConf('b'));
+			expect(screen.getByText('cancelled')).toBeInTheDocument();
+			expect(screen.queryByText('failed')).not.toBeInTheDocument();
+			expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+		});
+
+		it('two id-less cancelled confirmations claim two different failed calls in one grouped message', async () => {
+			const idLess = (id: string) => {
+				const c = cancelledConf('x')['ATC-1'] as { tool_call_id?: string; id: string };
+				return { ...c, id, tool_call_id: undefined };
+			};
+			const overrides = { 'ATC-1': idLess('ATC-1'), 'ATC-2': idLess('ATC-2') } as unknown as ReturnType<typeof cancelledConf>;
+			const { container } = render(
+				<MemoryRouter>
+					<ChatMessage
+						message={baseMessage({
+							key: 'AR-080',
+							from: 'assistant',
+							versions: [{ id: 'v-080', content: '' }],
+							tools: [call('a', 'output-error'), call('b', 'output-error'), call('c', 'output-error'), call('d', 'output-available')],
+						})}
+						status="ready"
+						onFeedback={noop}
+						scrollToBottomAfterPaint={noop}
+						confirmationOverrides={overrides}
+					/>
+				</MemoryRouter>
+			);
+			// Several tools in one message collapse into a group: expand it via its trigger.
+			await userEvent.click(screen.getByText('Ran 4 tools'));
+			const dots = Array.from(container.querySelectorAll('span.rounded-full'));
+			const count = (cls: string) => dots.filter((d) => d.classList.contains(cls)).length;
+			expect(count('bg-muted-foreground/40')).toBe(2); // a and b claimed (cancelled), one each
+			expect(count('bg-destructive')).toBe(1); // c stays failed: only two confirmations
+			expect(count('bg-good')).toBe(1); // d completed, never claimed
 		});
 
 		it('keeps a completed call completed when the id-less cancel has no failed call to claim', () => {
