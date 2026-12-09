@@ -408,7 +408,7 @@ class MarkTests(Base):
 
     def mark(self, ids, evidence="ev", **kw):
         argv = ids + ["--commit", self.base, "--run", "r1", "--evidence", evidence, "--qa-root", self.qa,
-                      "--registry", self.reg_path, "--repo", self.repo, "--providers", "g,a", "--date", "2026-12-09"]
+                      "--registry", self.reg_path, "--repo", self.repo, "--providers", "g,a", "--date", "2026-12-09"] + (["--level", "live"] if "--level" not in ids else [])
         qa_mark.main(argv)
 
     def test_refuses_missing_empty_and_sha_less_evidence(self):
@@ -447,6 +447,24 @@ class MarkTests(Base):
         feats = {f["id"]: f for f in yaml.safe_load(open(self.reg_path).read())["features"]}
         self.assertEqual(feats["b"]["last_e2e"]["run"], "r1")
         self.assertEqual(feats["d"]["last_e2e"]["level"], "live")
+
+    def test_level_required_and_validated(self):
+        base = ["c", "--commit", self.base, "--run", "r", "--evidence", "ev", "--qa-root", self.qa,
+                "--registry", self.reg_path, "--repo", self.repo]
+        for extra in ([], ["--level", "bogus"]):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                qa_mark.main(base + extra)
+        qa_mark.main(base + ["--level", "unit"])
+
+    def test_remark_reports_what_is_dropped(self):
+        write(self.repo, "reg.yaml", REG_YAML.replace("    notes: c note\n", "").replace(
+            "last_e2e: null", "last_e2e:\n      commit: 2222222\n      attested_by: owner\n      partial: true\n      notes: old note"))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.mark(["c"])
+        text = out.getvalue()
+        for want in ("partial: True", "notes: 'old note'", "attested (owner) -> evidence-backed", "2222222"):
+            self.assertIn(want, text)
+        self.assertNotIn("attested_by", open(self.reg_path).read())
 
     def test_unknown_feature_refused(self):
         with self.assertRaises(SystemExit):

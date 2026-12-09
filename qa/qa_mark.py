@@ -16,6 +16,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from qa_dirty import REPO, base_ok, load_registry  # noqa: E402
 
+LEVELS = ["live", "live-api", "real-db", "unit"]
 DEFAULT_QA_ROOT = "/home/ubuntu/Code/Huf/agent-settings-qa"
 
 
@@ -102,6 +103,16 @@ def mark_yaml(text, feature_id, rec):
     return "\n".join(lines)
 
 
+def dropped(old, rec):
+    """Human-readable list of what re-marking discards from the old last_e2e."""
+    if not old:
+        return []
+    out = [f"{k}: {old[k]!r}" for k in old if k not in rec and old[k] not in (None, "", [])]
+    if old.get("attested_by"):
+        out.append(f"attested ({old['attested_by']}) -> evidence-backed")
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("features", nargs="+")
@@ -109,7 +120,8 @@ def main(argv=None):
     ap.add_argument("--run", required=True)
     ap.add_argument("--evidence", required=True)
     ap.add_argument("--providers", default="")
-    ap.add_argument("--level", default="live", help="live, live-api, real-db or unit")
+    ap.add_argument("--level", required=True, choices=LEVELS,
+                    help="what the evidence proves: live e2e, live API only, real-DB tests, or unit tests")
     ap.add_argument("--date", default=datetime.date.today().isoformat())
     ap.add_argument("--qa-root", default=DEFAULT_QA_ROOT)
     ap.add_argument("--registry", default=os.path.join(REPO, "qa", "feature_registry.yaml"))
@@ -120,6 +132,7 @@ def main(argv=None):
     missing = [i for i in a.features if i not in ids]
     if missing:
         raise SystemExit(f"unknown feature ids: {', '.join(missing)}")
+    old = {f["id"]: f.get("last_e2e") for f in reg["features"]}
     full = check(a.commit, a.evidence, a.qa_root, a.repo)
     rec = {"commit": full, "date": a.date, "run": a.run, "evidence": a.evidence,
            "providers": [p for p in a.providers.split(",") if p], "level": a.level}
@@ -134,6 +147,10 @@ def main(argv=None):
             text = mark_yaml(text, fid, rec)
     with open(a.registry, "w", encoding="utf-8") as fh:
         fh.write(text)
+    for fid in a.features:
+        lost = dropped(old.get(fid), rec)
+        if lost:
+            print(f"{fid}: replaced old last_e2e ({(old[fid] or {}).get('commit')}); dropped: " + "; ".join(lost))
     print(f"marked {', '.join(a.features)} at {full}")
 
 
