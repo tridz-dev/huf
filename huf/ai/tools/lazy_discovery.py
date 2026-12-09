@@ -15,6 +15,7 @@ from huf.ai.graph.procedure_binding import (
     get_bound_procedures_for_agent,
     _tool_name_for as _procedure_tool_name,
 )
+from huf.ai.decision.agent_surfaces.tool_selection import _apply_tool_search_decision, _apply_tool_selection_decision
 
 logger = frappe.logger("huf")
 
@@ -110,6 +111,10 @@ def handle_list_tool_groups(**kwargs):
     ``PROCEDURE_GROUP_NAME`` -- only the group name/summary/count, never the individual
     procedures' ``input_schema``, which is the entire point of lazy discovery: the full
     schema loads only via ``describe_tool_group``/``load_tools`` on demand.
+
+    Tool Selection decision (T4.02): after permission filtering, consults any Tool Selection
+    binding on the Agent in Shadow/Advise/Enforce mode. Enforce reranks/narrows the groups;
+    Advise appends a labelled hint; Off/Shadow/errors return the full list unchanged.
     """
     agent = _resolve_agent_doc(kwargs)
     if not agent:
@@ -152,11 +157,21 @@ def handle_list_tool_groups(**kwargs):
             "summary": _flow_description(bound_flows[0]),
         })
 
+    # Tool Selection decision binding (T4.02, PLAN.md §3.6)
+    decision = _apply_tool_selection_decision(agent, result, kwargs)
+    if decision:
+        result = decision
+
     return json.dumps(result)
 
 
 def handle_search_tools(query, limit=10, **kwargs):
-    """Search discoverable tools, filtered to what the calling agent is permitted to use."""
+    """Search discoverable tools, filtered to what the calling agent is permitted to use.
+
+    Tool Selection decision (T4.02): after permission filtering and search, consults any
+    Tool Selection binding on the Agent in Shadow/Advise/Enforce mode. Enforce reranks/narrows
+    the results; Advise appends a labelled hint; Off/Shadow/errors return the full list unchanged.
+    """
     agent = _resolve_agent_doc(kwargs)
     if not agent:
         return json.dumps([])
@@ -201,7 +216,7 @@ def handle_search_tools(query, limit=10, **kwargs):
                 "description": descriptor.get("description") or "",
             })
             if len(matches) >= limit:
-                return json.dumps(matches[:limit])
+                break
 
     if len(matches) < limit:
         query_lower = (query or "").lower()
@@ -230,7 +245,14 @@ def handle_search_tools(query, limit=10, **kwargs):
                 "description": _flow_description(bound),
             })
 
-    return json.dumps(matches[:limit])
+    matches = matches[:limit]
+
+    # Tool Selection decision binding (T4.02, PLAN.md §3.6)
+    decision = _apply_tool_search_decision(agent, matches, kwargs)
+    if decision:
+        matches = decision
+
+    return json.dumps(matches)
 
 
 def handle_describe_tool_group(service, **kwargs):

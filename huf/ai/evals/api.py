@@ -11,7 +11,7 @@ from huf.permissions import has_capability
 _ALLOWED_EXT = {"csv": (".csv",), "json": (".json",)}
 
 
-def _require(capability: str) -> None:
+def require_capability(capability: str) -> None:
 	require_evals_enabled()
 	if not has_capability(frappe.session.user, capability):
 		frappe.throw(_("You do not have the {0} capability.").format(capability), frappe.PermissionError)
@@ -41,7 +41,7 @@ def import_dataset(
 	dry_run: int | str | bool = 1,
 ) -> dict:
 	"""Import cases from inline ``content`` or an uploaded ``file_url``. Dry-run by default."""
-	_require("evals.write")
+	require_capability("evals.write")
 	fmt = (fmt or "").lower()
 	if fmt not in dataset_io.FORMATS:
 		frappe.throw(_("fmt must be csv or json"))
@@ -55,14 +55,14 @@ def import_dataset(
 
 @frappe.whitelist()
 def export_dataset(dataset: str, fmt: str = "json") -> str:
-	_require("evals.read")
+	require_capability("evals.read")
 	return dataset_io.export_cases(dataset, (fmt or "").lower())
 
 
 @frappe.whitelist()
 def validate_case(case: str | dict) -> dict:
 	"""Validate one case payload without saving it."""
-	_require("evals.read")
+	require_capability("evals.read")
 	data = frappe.parse_json(case) if isinstance(case, str) else case
 	if not isinstance(data, dict):
 		frappe.throw(_("case must be an object"))
@@ -80,7 +80,7 @@ def promote_to_case(
 	"""
 	from huf.ai.evals import promote
 
-	_require("evals.write")
+	require_capability("evals.write")
 	flag_tools = bool(frappe.parse_json(include_tools) if isinstance(include_tools, str) else include_tools)
 	flag_redact = bool(frappe.parse_json(redact) if isinstance(redact, str) else redact)
 	if source_doctype == "Agent Message":

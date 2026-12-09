@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://huf.dev/schemas/decision/systemone-request.v1.json",
+  "title": "SystemOneRequest",
+  "type": "object",
+  "required": [
+    "model",
+    "state",
+    "questions"
+  ],
+  "properties": {
+    "model": {
+      "type": "string",
+      "description": "Decision Deployment key."
+    },
+    "state": {},
+    "questions": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "type",
+          "instructions"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "noul",
+              "choice",
+              "score",
+              "box"
+            ]
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "criteria": {
+            "type": [
+              "object",
+              "array"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

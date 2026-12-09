@@ -33,6 +33,7 @@ import { isChatModel } from '@/lib/chatModel';
 import type { AIModel, AIProvider } from '@/types/agent.types';
 import { InstructionsTextarea } from '../InstructionsTextarea';
 import { PromptTemplateSection, type AgentPromptOption } from '../PromptTemplateSection';
+import { AllowedModelsRoutingEditor, type AllowedModelRow } from '@/components/decision/policy/AllowedModelsRoutingEditor';
 import { useFormBinding, type AgentForm } from './fields';
 
 export interface WorkspaceDefaultModel {
@@ -238,6 +239,18 @@ export function SetupTab({
               )}
             </div>
           )}
+        </FormSection>
+      )}
+
+      {!isVoiceOnly && (
+        <FormSection title="Allowed models" description="Models a Model Routing policy may switch this agent to.">
+          <AllowedModelsRoutingEditor
+            models={(form.watch('allowed_models') ?? []) as AllowedModelRow[]}
+            providers={providers}
+            availableModels={models}
+            onModelsChange={(updated) => form.setValue('allowed_models', updated, { shouldDirty: true })}
+            disabled={locked}
+          />
         </FormSection>
       )}
     </div>

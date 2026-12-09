@@ -26,6 +26,28 @@ def version_headers() -> dict:
 	return {API_VERSION_HEADER: API_VERSION}
 
 
+IDEMPOTENT_REPLAYED_HEADER = "Idempotent-Replayed"
+
+
+def add_response_header(name: str, value: str) -> None:
+	"""Queue an extra header for the response the router is about to render."""
+	import frappe
+
+	headers = getattr(frappe.local, "huf_v1_response_headers", None)
+	if headers is None:
+		headers = frappe.local.huf_v1_response_headers = {}
+	headers[name] = value
+
+
+def take_response_headers() -> dict:
+	"""Return and clear the headers queued by `add_response_header` during this request."""
+	import frappe
+
+	headers = getattr(frappe.local, "huf_v1_response_headers", None) or {}
+	frappe.local.huf_v1_response_headers = {}
+	return headers
+
+
 def deprecation_headers(sunset: str, link: Optional[str] = None) -> dict:
 	"""`Deprecation`/`Sunset` (RFC 9745 / RFC 8594) headers for a retiring route.
 

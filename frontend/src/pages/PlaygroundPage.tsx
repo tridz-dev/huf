@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { useSidebar } from '@/components/ui/sidebar';
@@ -9,6 +10,7 @@ import {
   SaveTemplateDialog,
   TemplatePickerDialog,
   emptyPlaygroundConfig,
+  playgroundModeFromSearch,
   loadLedgerEntries,
   saveLedgerEntries,
   usePlaygroundSlot,
@@ -17,6 +19,7 @@ import {
   type PlaygroundMode,
   type RunOutcome,
 } from '@/components/playground';
+import { DecisionPlaygroundPanel } from '@/components/playground/DecisionPlaygroundPanel';
 import { getAgents } from '@/services/agentApi';
 import { getProviders } from '@/services/providerApi';
 import { settleAll } from '@/lib/utils';
@@ -32,7 +35,8 @@ function PlaygroundPage() {
   const [loading, setLoading] = useState(true);
   const [agents, setAgents] = useState<AgentDoc[]>([]);
   const [providers, setProviders] = useState<AIProvider[]>([]);
-  const [mode, setMode] = useState<PlaygroundMode>('playground');
+  const [searchParams] = useSearchParams();
+  const [mode, setMode] = useState<PlaygroundMode>(() => playgroundModeFromSearch(searchParams));
   const [playgroundConfig, setPlaygroundConfig] = useState<PlaygroundConfig>(emptyPlaygroundConfig());
   const [compareConfigA, setCompareConfigA] = useState<PlaygroundConfig>(emptyPlaygroundConfig());
   const [compareConfigB, setCompareConfigB] = useState<PlaygroundConfig>(emptyPlaygroundConfig());
@@ -42,6 +46,9 @@ function PlaygroundPage() {
   const [saveDialogOpen, setSaveDialogOpen] = useState(false);
   const [savePromptOverride, setSavePromptOverride] = useState<string | null>(null);
   const [loadedTemplate, setLoadedTemplate] = useState<AgentPromptDoc | null>(null);
+  const [decisionRunning, setDecisionRunning] = useState(false);
+  // Bumped by the header Run button; the Decision panel owns its run logic and reacts to it.
+  const [decisionRunRequest, setDecisionRunRequest] = useState(0);
 
   // Close the global app sidebar so the playground uses the full viewport width.
   useEffect(() => {
@@ -135,6 +142,8 @@ function PlaygroundPage() {
     if (mode === 'compare') {
       compareSlotA.run();
       compareSlotB.run();
+    } else if (mode === 'decision') {
+      setDecisionRunRequest((n) => n + 1);
     } else {
       playgroundSlot.run();
     }
@@ -143,7 +152,9 @@ function PlaygroundPage() {
   const primaryRunning =
     mode === 'compare'
       ? compareSlotA.state.running || compareSlotB.state.running
-      : playgroundSlot.state.running;
+      : mode === 'decision'
+        ? decisionRunning
+        : playgroundSlot.state.running;
 
   if (loading) {
     return (
@@ -167,7 +178,7 @@ function PlaygroundPage() {
         onModeChange={setMode}
         onRun={handleRunPrimary}
         running={primaryRunning}
-        canSaveTemplate={!!activePromptBody().trim()}
+        canSaveTemplate={mode !== 'decision' && !!activePromptBody().trim()}
         onLoadTemplate={() => setPickerOpen(true)}
         onSaveTemplate={handleSaveCurrent}
       >
@@ -180,6 +191,12 @@ function PlaygroundPage() {
             slot={playgroundSlot.state}
             onDraft={playgroundSlot.draft}
             ledger={ledgerProps}
+          />
+        ) : mode === 'decision' ? (
+          <DecisionPlaygroundPanel
+            runRequest={decisionRunRequest}
+            initialPolicy={searchParams.get('policy') ?? undefined}
+            onRunningChange={setDecisionRunning}
           />
         ) : (
           <CompareView

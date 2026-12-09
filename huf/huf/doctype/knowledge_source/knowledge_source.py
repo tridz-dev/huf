@@ -55,6 +55,7 @@ class KnowledgeSource(Document):
 		self.validate_external_http_settings()
 		self.validate_external_mcp_settings()
 		self.validate_rerank_settings()
+		self.validate_ingestion_decision()
 		self.validate_pipeline_stages()
 		self.validate_metadata_schema()
 		self._warn_if_embedding_changed()
@@ -146,6 +147,11 @@ class KnowledgeSource(Document):
 		from huf.ai.knowledge.library.pinecone_host import check_index_name_in_config
 
 		check_index_name_in_config(self.knowledge_type, self.advanced_config)
+
+	def validate_ingestion_decision(self):
+		mode = self.get("ingestion_decision_mode") or "Off"
+		if mode != "Off" and not self.get("ingestion_decision_policy"):
+			frappe.throw(_("Choose an ingestion Decision Policy, or set the ingestion decision mode to Off."))
 
 	def validate_rerank_settings(self):
 		if not self.get("rerank_enabled"):

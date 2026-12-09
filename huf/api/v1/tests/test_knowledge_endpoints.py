@@ -10,6 +10,7 @@ import frappe
 import pytest
 from frappe.tests import IntegrationTestCase
 
+from huf.ai.decision.tests._helpers import unthrottled_users
 from huf.api.v1 import registry
 from huf.api.v1.context import AuthMode, RequestContext
 from huf.api.v1.endpoints import knowledge as k
@@ -210,13 +211,20 @@ class TestKnowledgeEndpointsLive(IntegrationTestCase):
 		with pytest.raises(NotFoundError):
 			k.handle_get_source(self.ctx, "does-not-exist")
 
+	@staticmethod
+	def _drop_user(email):
+		frappe.set_user("Administrator")
+		frappe.delete_doc("User", email, force=True, ignore_permissions=True, ignore_missing=True)
+
 	def test_unprivileged_user_cannot_see_or_create(self):
 		src = self._create()
 		email = "t07pr3-nobody@example.com"
 		if not frappe.db.exists("User", email):
-			frappe.get_doc(
-				{"doctype": "User", "email": email, "first_name": "N", "send_welcome_email": 0, "roles": []}
-			).insert(ignore_permissions=True)
+			with unthrottled_users():
+				frappe.get_doc(
+					{"doctype": "User", "email": email, "first_name": "N", "send_welcome_email": 0, "roles": []}
+				).insert(ignore_permissions=True)
+			self.addCleanup(self._drop_user, email)
 		frappe.set_user(email)
 		with pytest.raises(NotFoundError):
 			k.handle_get_source(_ctx(user=email), src["id"])

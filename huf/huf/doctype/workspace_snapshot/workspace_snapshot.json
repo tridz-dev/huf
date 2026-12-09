@@ -171,6 +171,14 @@
       "delete": 1
     },
     {
+      "role": "Huf Admin",
+      "read": 1,
+      "select": 1,
+      "create": 1,
+      "write": 1,
+      "delete": 1
+    },
+    {
       "role": "Huf User",
       "read": 1,
       "select": 1

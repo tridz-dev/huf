@@ -173,6 +173,9 @@ class TestToolSetupWarnings(unittest.TestCase):
         )
         manager.effective_model = "gpt-4o-mini"
         manager.conversation_id = None
+        manager.agent_run_id = None
+        manager.request_text = None
+        manager.desktop_ctx = None
         return manager
 
     def test_agent_tools_failure_recorded(self):

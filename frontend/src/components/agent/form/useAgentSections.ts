@@ -18,6 +18,7 @@ import { getMCPServer, type MCPServerRef } from '@/services/mcpApi';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import type { AgentDoc } from '@/types/agent.types';
 import { writeToolDetailsSetting } from '@/components/chat/useChatAgentIdentity';
+import { decisionRows, toDecisionRows } from './decisionRows';
 import type { AgentFormValues } from '../types';
 import {
   ALL_SECTIONS, SAVE_ORDER, SECTION_FIELDS, formValuesToDoc, isDesktopField, knowledgeRows, mapAgentDocToFormValues, mcpRows,
@@ -133,7 +134,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
 
       const knowledge = toKnowledgeRows(data.agent_knowledge as never);
       const skills = toSkillRows(data.agent_skill);
-      abilities.hydrate({ knowledge, skills });
+      abilities.hydrate({ knowledge, skills, decisions: toDecisionRows(data.decision_bindings as never) });
       const toolNames = ((data.agent_tool || []) as AgentToolRow[]).map((t) => t.tool).filter(Boolean) as string[];
       const tools = toolNames.length ? await getToolFunctionsByName(toolNames).catch((e) => { console.error('Error loading tool details:', e); return []; }) : [];
       const refs = toMcpRefs(data.agent_mcp_server as AgentMcpServerRow[] | undefined);
@@ -159,7 +160,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
   const values = form.watch();
   const valuesSig = sig(values);
   const ab = abilities;
-  const abilitiesSig = sig([toolRows(ab.tools), mcpRows(ab.mcp), knowledgeRows(ab.knowledge), skillRows(ab.skills)]);
+  const abilitiesSig = sig([toolRows(ab.tools), mcpRows(ab.mcp), knowledgeRows(ab.knowledge), skillRows(ab.skills), decisionRows(ab.decisionBindings)]);
 
   const fieldsFor = useCallback((section: AgentConfigSection, mode: SaveMode) =>
     SECTION_FIELDS[section].filter((f) => !(isDesktopField(f) && desktopAccessStatus !== 'ready') && !(mode === 'auto' && f === 'agent_name')),
@@ -174,6 +175,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
       if (section === 'tools') return abilitiesRef.current.dirty.tools;
       if (section === 'knowledge') return abilitiesRef.current.dirty.knowledge;
       if (section === 'skills') return abilitiesRef.current.dirty.skills;
+      if (section === 'decisions') return abilitiesRef.current.dirty.decisions;
       const fields = fieldsFor(section, mode);
       return sig(pickFields(current, fields)) !== sig(pickFields(base, fields));
     });
@@ -230,7 +232,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
     const doc = formValuesToDoc(current);
     // The server may fill an empty default_plan without moving the revision: only send it if the user edited it.
     const planUntouched = sig(current.default_plan) === sig(baselineRef.current.default_plan);
-    const snap = { tools: [...ab.tools], mcp: [...ab.mcp], knowledge: [...ab.knowledge], skills: [...ab.skills] };
+    const snap = { tools: [...ab.tools], mcp: [...ab.mcp], knowledge: [...ab.knowledge], skills: [...ab.skills], decisions: [...ab.decisionBindings] };
     let target = target0;
     let revision: string | undefined;
     const outcome: SaveOutcome = { saved: [] };
@@ -246,6 +248,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
         if (section === 'tools') payload = { agent_tool: toolRows(snap.tools), agent_mcp_server: mcpRows(snap.mcp) };
         else if (section === 'knowledge') payload = { agent_knowledge: knowledgeRows(snap.knowledge) };
         else if (section === 'skills') payload = { agent_skill: skillRows(snap.skills) };
+        else if (section === 'decisions') payload = { decision_bindings: decisionRows(snap.decisions) };
         else payload = Object.fromEntries(fields.filter((f) => f in doc).map((f) => [f, doc[f]]));
 
         const result = await updateAgentSection(target, section, payload as Partial<AgentDoc>, expected);
@@ -266,6 +269,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
         if (section === 'tools') abilitiesRef.current.markSaved({ tools: snap.tools, mcp: snap.mcp });
         else if (section === 'knowledge') abilitiesRef.current.markSaved({ knowledge: snap.knowledge });
         else if (section === 'skills') abilitiesRef.current.markSaved({ skills: snap.skills });
+        else if (section === 'decisions') abilitiesRef.current.markSaved({ decisions: snap.decisions });
         else if (section === 'advanced') writeToolDetailsSetting(target, !!current.show_tool_execution_details);
         setBaselineVersion((v) => v + 1);
         outcome.saved.push(section);
@@ -288,7 +292,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
       if (pendingRef.current) { const next = pendingRef.current; pendingRef.current = null; window.setTimeout(() => void saveRef.current(next), 0); }
     }
     return outcome;
-  }, [ab.tools, ab.mcp, ab.knowledge, ab.skills, canSave, desktopAccessStatus, dirtySections, fieldsFor, form, isNew, onRenamed, onTabWithError]);
+  }, [ab.tools, ab.mcp, ab.knowledge, ab.skills, ab.decisionBindings, canSave, desktopAccessStatus, dirtySections, fieldsFor, form, isNew, onRenamed, onTabWithError]);
   const saveRef = useRef(saveAll);
   saveRef.current = saveAll;
   /** Save right now (no debounce) after an attach action: waits out an in-flight save, only validates what is dirty. */

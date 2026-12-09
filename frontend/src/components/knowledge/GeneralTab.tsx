@@ -1,6 +1,7 @@
 import { FormField, FormItem, FormLabel, FormControl, FormDescription, FormMessage } from '@/components/ui/form';
 import { EmbeddingSizeField } from './create/EmbeddingSizeField';
 import { ClearableNumberInput } from './form/ClearableNumberInput';
+import { IngestionDecisionCard } from './IngestionDecisionCard';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -106,6 +107,8 @@ export function GeneralTab({ form, providers = [] }: GeneralTabProps) {
           />
         </CardContent>
       </Card>
+
+      <IngestionDecisionCard form={form} />
 
       <Card>
         <CardHeader>

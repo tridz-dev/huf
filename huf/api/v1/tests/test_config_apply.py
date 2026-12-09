@@ -9,6 +9,7 @@ import frappe
 import pytest
 from frappe.tests import IntegrationTestCase
 
+from huf.ai.decision.tests._helpers import unthrottled_users
 from huf.api.v1 import registry
 from huf.api.v1.config import differ, engine, schemas
 from huf.api.v1.config.appliers import get_applier, supported_kinds
@@ -292,12 +293,19 @@ class TestConfigApplyLive(IntegrationTestCase):
 		assert res["applied"] is False
 		assert not frappe.db.exists("Skill", "cfg-skill")
 
+	@staticmethod
+	def _drop_user(email):
+		frappe.set_user("Administrator")
+		frappe.delete_doc("User", email, force=True, ignore_permissions=True, ignore_missing=True)
+
 	def test_permission_denied_for_unprivileged_user(self):
 		email = "cfg-huf-user@example.com"
 		if not frappe.db.exists("User", email):
-			frappe.get_doc(
-				{"doctype": "User", "email": email, "first_name": "Cfg", "roles": [{"role": "Huf User"}]}
-			).insert(ignore_permissions=True)
+			with unthrottled_users():
+				frappe.get_doc(
+					{"doctype": "User", "email": email, "first_name": "Cfg", "roles": [{"role": "Huf User"}]}
+				).insert(ignore_permissions=True)
+			self.addCleanup(self._drop_user, email)
 		frappe.set_user(email)
 		res = self._apply([_m("Agent", "cfg-agent", {"description": "x"})])
 		assert res["items"][0]["action"] == "error"

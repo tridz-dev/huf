@@ -22,6 +22,7 @@ from typing import Any
 
 from huf.ai.decision.flow_router import resolve_decision_route
 from huf.ai.decision.runtime import DecisionRuntime
+from huf.ai.flow.nodes.routing.router_policy import exec_policy_route, uses_policy
 from huf.ai.decision.types import (
 	CandidateSource,
 	DecisionPolicy,
@@ -46,7 +47,21 @@ def exec_router_decision(flow_run, node: dict, config: dict, settings: dict, con
 		from huf.ai.flow.nodes.routing.switch import exec_switch
 
 		return exec_switch(flow_run, node, config, settings, context)
-	return exec_decision_route(config["decision"], backend=backend)
+	decision = config["decision"]
+	if uses_policy(decision):
+		return _exec_policy(flow_run, node, decision, settings, context)
+	return exec_decision_route(decision, backend=backend)
+
+
+def _exec_policy(flow_run, node: dict, decision: dict, settings: dict, context) -> dict:
+	uncertain_next = decision.get("uncertain_next")
+	candidates = _candidates(decision)
+	if not uncertain_next or len(candidates) < 2:
+		return exec_decision_route(decision)  # same fail-fast messages as the backend mode
+	ctx_dict = context.as_dict() if hasattr(context, "as_dict") else {}
+	return exec_policy_route(
+		flow_run, node, decision, settings, candidates, uncertain_next, _confidence(decision.get("minimum_confidence")), ctx_dict
+	)
 
 
 def exec_decision_route(decision: dict, *, backend: Any = None, runtime: DecisionRuntime | None = None) -> dict:

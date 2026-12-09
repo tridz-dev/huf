@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://huf.dev/schemas/decision/openai-decisions-request.v1.json",
+  "title": "OpenAiDecisionsRequest",
+  "type": "object",
+  "required": [
+    "model",
+    "input",
+    "questions"
+  ],
+  "properties": {
+    "model": {
+      "type": "string",
+      "description": "Decision Deployment key."
+    },
+    "input": {},
+    "questions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "predicate",
+              "choice",
+              "score",
+              "box"
+            ]
+          },
+          "question": {
+            "type": "string"
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "description": {
+                      "type": "string"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "additionalProperties": true
+      }
+    }
+  },
+  "additionalProperties": false,
+  "x-huf-verification": "Field names beyond model/input/questions and the four types are not verified against the vendor docs."
+}

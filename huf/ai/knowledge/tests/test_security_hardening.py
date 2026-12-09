@@ -218,7 +218,7 @@ class TestOnBench(unittest.TestCase):
 		field = next(f for f in meta["fields"] if f["fieldname"] == "advanced_config")
 		self.assertEqual(field.get("permlevel"), 1)
 		level1 = {p["role"] for p in meta["permissions"] if p.get("permlevel") == 1 and p.get("read")}
-		self.assertEqual(level1, {"System Manager", "Huf Manager"})
+		self.assertEqual(level1, {"System Manager", "Huf Manager", "Huf Admin"})
 
 	def test_save_round_trip_on_real_doc(self):
 		frappe.set_user("Administrator")

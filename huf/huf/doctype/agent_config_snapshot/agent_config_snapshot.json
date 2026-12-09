@@ -19,17 +19,82 @@
   "override_reason"
  ],
  "fields": [
-  {"fieldname": "agent", "fieldtype": "Link", "label": "Agent", "options": "Agent", "reqd": 1, "in_list_view": 1, "in_standard_filter": 1, "read_only": 1},
-  {"fieldname": "version", "fieldtype": "Int", "label": "Version", "in_list_view": 1, "read_only": 1},
-  {"default": "draft", "fieldname": "status", "fieldtype": "Select", "label": "Status", "options": "draft\npublished\nsuperseded", "in_list_view": 1, "in_standard_filter": 1, "read_only": 1},
-  {"fieldname": "cb1", "fieldtype": "Column Break"},
-  {"fieldname": "config_hash", "fieldtype": "Data", "label": "Config Hash", "read_only": 1, "search_index": 1},
-  {"fieldname": "created_by", "fieldtype": "Link", "label": "Created By", "options": "User", "read_only": 1},
-  {"fieldname": "published_on", "fieldtype": "Datetime", "label": "Published On", "read_only": 1},
-  {"fieldname": "sec_cfg", "fieldtype": "Section Break", "label": "Configuration"},
-  {"fieldname": "config_json", "fieldtype": "Code", "label": "Config (JSON)", "options": "JSON", "read_only": 1},
-  {"fieldname": "gate_report", "fieldtype": "Code", "label": "Gate Report (JSON)", "options": "JSON", "read_only": 1},
-  {"fieldname": "override_reason", "fieldtype": "Small Text", "label": "Gate Override Reason", "read_only": 1}
+  {
+   "fieldname": "agent",
+   "fieldtype": "Link",
+   "label": "Agent",
+   "options": "Agent",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "version",
+   "fieldtype": "Int",
+   "label": "Version",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "default": "draft",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "draft\npublished\nsuperseded",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "config_hash",
+   "fieldtype": "Data",
+   "label": "Config Hash",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "created_by",
+   "fieldtype": "Link",
+   "label": "Created By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "published_on",
+   "fieldtype": "Datetime",
+   "label": "Published On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sec_cfg",
+   "fieldtype": "Section Break",
+   "label": "Configuration"
+  },
+  {
+   "fieldname": "config_json",
+   "fieldtype": "Code",
+   "label": "Config (JSON)",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "gate_report",
+   "fieldtype": "Code",
+   "label": "Gate Report (JSON)",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "override_reason",
+   "fieldtype": "Small Text",
+   "label": "Gate Override Reason",
+   "read_only": 1
+  }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
@@ -39,8 +104,24 @@
  "name": "Agent Config Snapshot",
  "owner": "Administrator",
  "permissions": [
-  {"role": "System Manager", "read": 1, "report": 1, "export": 1},
-  {"role": "Huf Manager", "read": 1, "report": 1, "export": 1}
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "Huf Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "Huf Admin",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  }
  ],
  "sort_field": "modified",
  "sort_order": "DESC",

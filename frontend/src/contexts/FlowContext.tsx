@@ -142,7 +142,9 @@ export function FlowProvider({ children }: { children: ReactNode }) {
     // Fetch from backend
     try {
       setLoading(true);
+      setError(null);
       const flow = await flowService.getFlow(activeFlowId);
+      if (!flow) setError('Flow not found');
       setActiveFlowState(flow);
       setHasUnsavedChanges(false);
       setSaveState('saved');

@@ -398,7 +398,12 @@ ROUTES = ROUTES + (
 		scope="config:apply", tags=("config",),
 		request_schema="ConfigManifestRequest", response_schema="ConfigApplyResult",
 	),
+
 )
+
+from huf.api.v1.registry_decisions import build_decision_routes  # noqa: E402
+
+ROUTES = ROUTES + build_decision_routes(Route, _ep, _ep_no_params)
 
 # --- MCP: discover and invoke published capabilities (T07-PR11) ---------------------
 

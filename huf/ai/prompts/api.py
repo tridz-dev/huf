@@ -11,7 +11,7 @@ from huf.ai.prompts.versioning import save_prompt_changes
 from huf.permissions import has_capability
 
 
-def _require(capability: str) -> None:
+def require_capability(capability: str) -> None:
 	if not has_capability(frappe.session.user, capability):
 		frappe.throw(_("You don't have permission to perform this action."), frappe.PermissionError)
 
@@ -33,6 +33,6 @@ def save_prompt(prompt_name, values, summary=0):
 
 	Requires: agent.create
 	"""
-	_require("agent.create")
+	require_capability("agent.create")
 	doctype = "Agent Summary Prompt" if cint(summary) else "Agent Prompt"
 	return save_prompt_changes(doctype, prompt_name, frappe.parse_json(values) or {})

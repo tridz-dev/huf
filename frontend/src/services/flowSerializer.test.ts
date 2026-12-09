@@ -258,6 +258,33 @@ describe('flowSerializer: schema-valid output and lossless round trip', () => {
     expect(schemaErrors(g)).toEqual([]);
   });
 
+  it('saves and reloads a policy router with every branch mapped and the binding target intact', () => {
+    const decision = { policy: 'refund-check', state_bindings: [{ name: 'request', path: 'input.body', target: 'request' }] };
+    const flow = flowOf(
+      [
+        trigger('t', { type: 'schedule', cron: '0 * * * *' }),
+        action('d', { type: 'router-decision', decision } as unknown as ActionConfig),
+        end('e1', { value: 1 }),
+        end('e2', { value: 2 }),
+        end('e3', { value: 3 }),
+      ],
+      [
+        edge('t', 'd'),
+        edge('d', 'e1', 'option', { label: 'approve', index: 0 }),
+        edge('d', 'e2', 'option', { label: 'refuse', index: 1 }),
+        edge('d', 'e3', 'default'),
+      ]
+    );
+    const g = serializeFlow(flow);
+    expect(schemaErrors(g)).toEqual([]);
+    const saved = nodeOf(g, 'd').config.decision as Record<string, unknown>;
+    expect(saved.state_bindings).toEqual(decision.state_bindings);
+    expect(saved.candidates).toEqual([{ node_id: 'e1', label: 'approve' }, { node_id: 'e2', label: 'refuse' }]);
+    expect(saved.uncertain_next).toBe('e3');
+    const reloaded = serializeFlow(deserializeFlow('f', 'F', 'Draft', g));
+    expect(nodeOf(reloaded, 'd').config).toEqual(nodeOf(g, 'd').config);
+  });
+
   it('keeps the optional router model through a round trip', () => {
     const flow = flowOf(
       [

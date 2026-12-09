@@ -58,6 +58,8 @@ class _Base(unittest.TestCase):
 		frappe.ValidationError = Invalid
 		patchers = {
 			"exists": patch("frappe.db.exists", return_value=True),
+			# A real bench database lacks the node_id column until the patch runs; the stub reports it present.
+			"has_column": patch("frappe.db.has_column", return_value=True),
 			"tz": patch("frappe.utils.get_system_timezone", return_value="UTC"),
 			"get_value": patch("frappe.db.get_value", return_value=GRAPH),
 			"has_permission": patch("frappe.has_permission", return_value=True),
@@ -125,6 +127,33 @@ class TestListNodeComments(_Base):
 		):
 			out = flow_api.list_node_comments("FLOW-1")
 		self.assertTrue(out[0]["orphaned"])
+
+
+class TestNodeCommentColumn(_Base):
+	def test_missing_column_that_cannot_be_added_lists_nothing(self):
+		with (
+			patch("huf.ai.flow.comments.api.ensure_node_comment_field", return_value=False),
+			patch("frappe.get_all") as get_all,
+		):
+			self.assertEqual(flow_api.list_node_comments("FLOW-1"), [])
+		get_all.assert_not_called()
+
+	def test_ensure_adds_field_only_when_column_is_missing(self):
+		from huf.ai.flow.comments import api as comments_api
+
+		with (
+			patch("frappe.db.has_column", side_effect=[False, True]),
+			patch("frappe.clear_cache"),
+			patch("frappe.custom.doctype.custom_field.custom_field.create_custom_fields") as create,
+		):
+			self.assertTrue(comments_api.ensure_node_comment_field())
+		create.assert_called_once()
+		with (
+			patch("frappe.db.has_column", return_value=True),
+			patch("frappe.custom.doctype.custom_field.custom_field.create_custom_fields") as create,
+		):
+			self.assertTrue(comments_api.ensure_node_comment_field())
+		create.assert_not_called()
 
 
 class TestAddNodeComment(_Base):

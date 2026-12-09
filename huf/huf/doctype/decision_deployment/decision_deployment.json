@@ -14,6 +14,8 @@
   "provider_model_id",
   "wire_protocol",
   "endpoint_path",
+  "base_url_override",
+  "transport_config_json",
   "adapter_override",
   "latency_budget_ms",
   "enabled",
@@ -50,7 +52,7 @@
    "fieldtype": "Data",
    "label": "Deployment Name",
    "reqd": 1,
-   "description": "A human-readable name for this deployment (e.g., 'Jev 1.13 @ OpenCode Zen')."
+   "description": "A human-readable name for this deployment (e.g., 'Jev 1.13'). Bare model name, matching AI Model's convention -- provider is its own field, not appended here."
   },
   {
    "fieldname": "decision_model",
@@ -67,7 +69,14 @@
    "options": "AI Model",
    "reqd": 1,
    "description": "The AI Model row for this provider and model. Must have modality 'Decision'.",
-   "filters": [["AI Model", "modalities", "like", "Decision"]]
+   "filters": [
+    [
+     "AI Model",
+     "modalities",
+     "like",
+     "Decision"
+    ]
+   ]
   },
   {
    "fieldname": "provider",
@@ -88,17 +97,29 @@
   },
   {
    "fieldname": "wire_protocol",
-   "fieldtype": "Select",
+   "fieldtype": "Data",
    "label": "Wire Protocol",
-   "options": "systemone\nopenai_chat_json",
    "default": "systemone",
-   "description": "The transport protocol used to communicate with this deployment. 'systemone' for System One protocol, 'openai_chat_json' for OpenAI-compatible chat format."
+   "description": "Transport id (systemone, openai_decisions, a LiteLLM proxy transport, or one registered by an installed app). Validated against the transport registry."
   },
   {
    "fieldname": "endpoint_path",
    "fieldtype": "Data",
    "label": "Endpoint Path",
    "description": "The API endpoint path relative to the provider's base URL (e.g., '/v1/systemone'). Must start with '/'."
+  },
+  {
+   "fieldname": "base_url_override",
+   "fieldtype": "Data",
+   "label": "Base URL Override",
+   "description": "Optional. Replaces the AI Provider's API Base URL for this deployment."
+  },
+  {
+   "fieldname": "transport_config_json",
+   "fieldtype": "Code",
+   "label": "Transport Options",
+   "options": "JSON",
+   "description": "Optional non-secret options: auth_header, auth_scheme, headers, model_field, require_key, max_retries, litellm_model. API keys stay on the AI Provider."
   },
   {
    "fieldname": "adapter_override",
@@ -247,7 +268,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-09-23 14:30:00.000000",
+ "modified": "2026-12-04 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Decision Deployment",
@@ -267,6 +288,16 @@
   },
   {
    "role": "Huf Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "print": 1,
+   "email": 1,
+   "export": 1,
+   "share": 1
+  },
+  {
+   "role": "Huf Admin",
    "read": 1,
    "write": 1,
    "create": 1,

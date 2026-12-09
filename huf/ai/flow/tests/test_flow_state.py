@@ -222,7 +222,7 @@ class TestFlowStateStore(IntegrationTestCase):
 
 	def test_ordinary_huf_users_have_no_doctype_access(self):
 		roles = {p.role for p in frappe.get_meta("Flow State").permissions if p.read}
-		self.assertEqual(roles, {"System Manager", "Huf Manager"})
+		self.assertEqual(roles, {"System Manager", "Huf Manager", "Huf Admin"})
 
 	def test_nodes_end_to_end_against_db(self):
 		run = _Run(self.flow)

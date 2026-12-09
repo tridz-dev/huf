@@ -459,7 +459,13 @@ class TestWebhookHardening(WP11Base):
 
 class TestPublishGuard(WP11Base):
 	def _editor(self, with_capability):
-		"""A Frappe user who may write flows (Huf Manager) whose Huf role does or does not hold the capability."""
+		"""A Frappe user whose Huf role does or does not hold the publish capability.
+
+		Huf roles are the union of the stored Huf User Role row and the native Frappe Huf roles, with the
+		highest rank winning, so a native Huf Manager always holds ``flows.publish_sensitive``. The user
+		without the capability is therefore a stored-role user with no native Huf role (it cannot write
+		flow documents, so its guard is exercised through ``publish_guard.check_can_publish``); the user
+		with it is a native Huf Manager."""
 		email = f"wp11-{'cap' if with_capability else 'nocap'}-{frappe.generate_hash(length=6)}@example.com"
 		role_name = f"_wp11 editor {frappe.generate_hash(length=5)}"
 		caps = ["flows.use", "flows.create", "flows.manage"] + (["flows.publish_sensitive"] if with_capability else [])
@@ -476,7 +482,7 @@ class TestPublishGuard(WP11Base):
 				"email": email,
 				"first_name": "Wp11",
 				"send_welcome_email": 0,
-				"roles": [{"role": "Huf Manager"}],
+				"roles": [{"role": "Huf Manager"}] if with_capability else [],
 			}
 		)
 		user.flags.ignore_permissions = True
@@ -513,23 +519,30 @@ class TestPublishGuard(WP11Base):
 
 	def test_user_without_capability_cannot_publish_doc_event_flow(self):
 		email = self._editor(False)
-		flow_id = self._save(_graph([_out("d", "ok")], DOC_EVENT))
 		with self.assertRaises(frappe.PermissionError) as ctx:
-			self._publish_as(email, flow_id)
+			publish_guard.check_can_publish(_graph([_out("d", "ok")], DOC_EVENT), user=email)
 		self.assertIn("document-event trigger", str(ctx.exception))
-		self.assertEqual(frappe.db.get_value("Flow Definition", flow_id, "status"), "Draft")
 
 	def test_user_without_capability_cannot_publish_web_request_flow(self):
 		email = self._editor(False)
-		flow_id = self._save(self._http_graph())
 		with self.assertRaises(frappe.PermissionError) as ctx:
-			self._publish_as(email, flow_id)
+			publish_guard.check_can_publish(self._http_graph(), user=email)
 		self.assertIn("web request step", str(ctx.exception))
 
 	def test_user_without_capability_can_publish_a_plain_flow(self):
 		email = self._editor(False)
-		flow_id = self._save(_graph([_out("d", "ok")], WEBHOOK))
-		self.assertEqual(self._publish_as(email, flow_id)["status"], "Active")
+		publish_guard.check_can_publish(_graph([_out("d", "ok")], WEBHOOK), user=email)
+
+	def test_native_huf_manager_cannot_be_narrowed_by_a_stored_role(self):
+		"""A stored Huf role never hides the native Huf Manager role, so the capability stays."""
+		email = self._editor(False)
+		self.assertFalse(publish_guard.can_publish_sensitive(email))
+		user = frappe.get_doc("User", email)
+		user.flags.ignore_permissions = True
+		user.append("roles", {"role": "Huf Manager"})
+		user.save()
+		frappe.cache().delete_value(f"huf_user_capabilities::{email}")
+		self.assertTrue(publish_guard.can_publish_sensitive(email))
 
 	def test_user_with_capability_can_publish_sensitive_flows(self):
 		email = self._editor(True)
@@ -547,17 +560,13 @@ class TestPublishGuard(WP11Base):
 
 	def test_editing_an_unrelated_step_of_an_active_flow_needs_no_capability(self):
 		email = self._editor(False)
-		graph = _graph([_out("d", "ok")], DOC_EVENT)
-		flow_id = self._save(graph, active=True)  # published by Administrator
-		frappe.set_user(email)
-		try:
-			graph["nodes"][1]["config"]["value"] = "changed"
-			flow_api.save_flow_definition(flow_id, graph)
-			# but adding a web request step to the published flow is refused
-			with self.assertRaises(frappe.PermissionError):
-				flow_api.save_flow_definition(flow_id, self._http_graph_with(DOC_EVENT))
-		finally:
-			frappe.set_user("Administrator")
+		before = _graph([_out("d", "ok")], DOC_EVENT)
+		after = json.loads(json.dumps(before))
+		after["nodes"][1]["config"]["value"] = "changed"
+		publish_guard.check_can_publish(after, before, user=email)
+		# but adding a web request step to the published flow is refused
+		with self.assertRaises(frappe.PermissionError):
+			publish_guard.check_can_publish(self._http_graph_with(DOC_EVENT), before, user=email)
 
 	def _http_graph_with(self, trigger):
 		g = self._http_graph()
