@@ -40,7 +40,7 @@ from huf.ai.decision.types import (
 
 DEMO_ROOT = Path(__file__).resolve().parents[4] / "docs" / "extending" / "examples" / "decision_backend_demo"
 SECRET = "sk-demo-secret-" + uuid.uuid4().hex
-OPENAI_PROBE_OK = {"answers": [{"name": "probe", "type": "predicate", "value": 0.9}], "usage": {"prompt_tokens": 3, "completion_tokens": 1}}
+OPENAI_PROBE_OK = {"answers": [{"name": "probe", "type": "predicate", "probability": 0.9}], "usage": {"input_tokens": 3, "output_tokens": 1}}
 S1_PROBE_OK = {"answers": {"probe": {"noul": 0.9}}, "usage": {"input_tokens": 4, "output_tokens": 1}}
 
 
