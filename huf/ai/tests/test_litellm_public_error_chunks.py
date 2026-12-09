@@ -40,6 +40,8 @@ def _patches(api_key="test-key"):
         patch("huf.ai.providers.litellm._resolve_api_base", return_value=None),
         patch("huf.ai.providers.litellm._normalize_model_name", return_value="anthropic/claude-haiku"),
         patch("huf.ai.providers.litellm._resolve_api_key", return_value=api_key),
+        # effective_max_turns reads Agent Settings through frappe.db, which is unbound in a unit test.
+        patch("huf.ai.run_budget.max_turns_ceiling", return_value=20),
     ]
 
 

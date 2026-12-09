@@ -174,7 +174,7 @@ def is_authenticated(trigger, raw_body: bytes) -> bool:
 	if mode == "None":
 		return True
 	if mode == "Signature":
-		secret = (trigger.get_password("secret") or "").encode()
+		secret = (trigger.get_password("secret", raise_exception=False) or "").encode()
 		header = (trigger.signature_header or "").strip() or "X-Signature"
 		supplied = (frappe.get_request_header(header) or "").strip()
 		if supplied.lower().startswith("sha256="):
@@ -182,7 +182,7 @@ def is_authenticated(trigger, raw_body: bytes) -> bool:
 		if not secret or not supplied:
 			return False
 		expected = hmac.new(secret, raw_body or b"", hashlib.sha256).hexdigest()
-		return hmac.compare_digest(supplied.lower(), expected)
+		return hmac.compare_digest(supplied.lower().encode("utf-8"), expected.encode("ascii"))
 	supplied_key = frappe.get_request_header("X-Webhook-Key") or ""
 	if mode in ("Bearer Token", "Basic Auth"):
 		# Frappe answers 401 to a Bearer/Basic value in ``Authorization`` that is not its own API token, so a
@@ -197,8 +197,8 @@ def is_authenticated(trigger, raw_body: bytes) -> bool:
 				supplied_key = base64.b64decode(value, validate=True).decode("utf-8").partition(":")[2] if scheme.lower() == "basic" else ""
 			except (ValueError, UnicodeDecodeError):
 				supplied_key = ""
-	expected_key = trigger.get_password("webhook_key") or ""
-	return bool(expected_key) and hmac.compare_digest(supplied_key, expected_key)
+	expected_key = trigger.get_password("webhook_key", raise_exception=False) or ""
+	return bool(expected_key) and hmac.compare_digest(supplied_key.encode("utf-8"), expected_key.encode("utf-8"))
 
 
 def _safe_headers(headers, signature_header=None) -> dict:

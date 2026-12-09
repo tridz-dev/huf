@@ -492,6 +492,9 @@ class TestRedisDimensionAndDrops(TestRedisBackend):
 			"num_docs": 7,
 			"attributes": [["identifier", "vector", "type", "VECTOR", "dim", 768]],
 		}
+		# 3 of the 7 documents are this source's own; the other 4 belong to other sites/sources.
+		# (_initialize defaults the own-document count to 10**6, which would hide the foreign ones.)
+		self.backend.redis_client.ft.return_value.search.return_value = MagicMock(total=3)
 		with patch.object(rb, "redis_delete_scoped"), patch.object(self.backend, "_create_index") as create:
 			with self.assertRaises(frappe.ValidationError):
 				self.backend.clear()
@@ -505,6 +508,7 @@ class TestRedisDimensionAndDrops(TestRedisBackend):
 			"num_docs": 0,
 			"attributes": [["identifier", "vector", "type", "VECTOR", "dim", 768]],
 		}
+		self.backend.redis_client.ft.return_value.search.return_value = MagicMock(total=0)
 		with patch.object(rb, "redis_delete_scoped"), patch.object(self.backend, "_create_index", return_value="n"):
 			self.backend.clear()
 		old_index.delete.assert_called_once_with(drop=False)
