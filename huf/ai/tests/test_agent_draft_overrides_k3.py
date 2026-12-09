@@ -197,8 +197,15 @@ class TestDraftOverridesK3(IntegrationTestCase):
 			seen["resolved"] = asyncio.run(outer())
 			return {}
 
-		with patch("frappe.init"), patch("frappe.connect"), patch("frappe.destroy"), patch("frappe.set_user"), \
-			patch.object(integration, "_execute_agent_run_impl", fake_impl):
+		# The bridge worker gets its own frappe.local (no db until connect()). The test stubs connect(),
+		# so hand the worker the test's connection, as a real connect() would hand it one of its own.
+		test_db = frappe.local.db
+
+		def fake_connect(*a, **kw):
+			frappe.local.db = test_db
+
+		with patch("frappe.init"), patch("frappe.connect", fake_connect), patch("frappe.destroy"), \
+			patch("frappe.set_user"), patch.object(integration, "_execute_agent_run_impl", fake_impl):
 			integration._execute_agent_run(
 				agent_name=self.agent.name, run_id="x", conversation_id="y", draft_overrides=cleaned
 			)
