@@ -1101,8 +1101,6 @@ def _run_async_safely(coro):
     """
     import asyncio
     import concurrent.futures
-    import contextvars
-
     import frappe
 
     try:
@@ -1130,8 +1128,7 @@ def _run_async_safely(coro):
                 frappe.destroy()
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-            # copy_context: the draft Agent doc lives in a ContextVar the worker thread must inherit.
-            return executor.submit(contextvars.copy_context().run, _thread_worker).result()
+            return executor.submit(_thread_worker).result()
     else:
         return asyncio.run(coro)
 
@@ -2428,9 +2425,9 @@ def _execute_agent_run_impl(
                     # Get tool call doc to check status
                     tool_call_doc = frappe.get_doc("Agent Tool Call", updated_tool_call_id)
                     tool_status = tool_call_doc.status or "Completed"
-                    # A parked call is stored as Pending but clients still render its confirmation card from the
+                    # A parked call is stored as Awaiting Approval but clients still render its confirmation card from the
                     # result, so the realtime event reports it like a completed call.
-                    event_status = "Completed" if tool_status == "Pending" else tool_status
+                    event_status = "Completed" if tool_status in ("Awaiting Approval", "Pending") else tool_status
                     tool_name = tool_call_doc.tool or "Unknown Tool"
                     call_id = tool_call_doc.call_id
 
