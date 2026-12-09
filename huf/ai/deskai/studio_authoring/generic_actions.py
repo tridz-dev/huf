@@ -38,7 +38,8 @@ def normalize(row: dict[str, Any], doctype: str, available: dict[str, Any], perm
 	def writable(name: Any) -> Any:
 		field = available.get(name) if isinstance(name, str) else None
 		if field is None or name not in permitted or getattr(field, "read_only", 0) or name in {"docstatus", "name", "owner"} or field.fieldtype not in SCALAR_FIELDTYPES:
-			raise ContractError(f"Field {name!r} is unavailable or not writable on {doctype}")
+			ok = sorted(n for n, f in available.items() if n in permitted and not getattr(f, "read_only", 0) and f.fieldtype in SCALAR_FIELDTYPES and n not in {"docstatus", "name", "owner"})
+			raise ContractError(f"Field {name!r} is unavailable or not writable on {doctype}; writable fields: {', '.join(ok)}")
 		return field
 
 	out: dict[str, Any] = {"id": _id(row["id"]), "kind": kind, "doctype": doctype, "label": _text(row.get("label") or _label(kind), 40)}
