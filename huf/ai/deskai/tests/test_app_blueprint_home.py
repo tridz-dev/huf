@@ -398,3 +398,19 @@ def test_list_titles_use_linked_titles_overdue_and_readable_dates():
 	assert cfg["link_aliases"] == ["huf_t0", "huf_t1"]
 	assert "str_to_user" not in home.HERO_SCRIPT and "MONTHS" in home.HERO_SCRIPT and "Overdue" in home.HERO_SCRIPT
 	assert "\\d" in home.HERO_SCRIPT
+
+
+def test_link_only_doctype_gets_fetched_title_in_list_config(boundary):
+	value = _home()
+	spec = _spec(value)
+	spec["reports"][0]["columns"] = ["book"]
+	spec["doctypes"][0]["fields"] = [
+		{"label": "Book", "fieldname": "book", "fieldtype": "Link", "options": "Book"},
+		{"label": "Status", "fieldname": "status", "fieldtype": "Select", "options": "Issued\nReturned"},
+	]
+	apply.apply_blueprint(spec)
+	block = _inserted(boundary.log, "Custom HTML Block")[0]
+	attr = block["html"].split('data-huf-lists="')[1].split('"')[0]
+	config = json.loads(__import__("html").unescape(attr))[0]
+	assert config["title"] == "title"
+	assert "book.title as huf_t0" in json.loads(config["fields"])
