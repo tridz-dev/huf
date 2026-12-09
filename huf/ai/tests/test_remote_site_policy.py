@@ -24,7 +24,7 @@ class FakeClient:
 	def permissions(self, doctype):
 		if doctype in self._fail:
 			raise RuntimeError("boom")
-		return self._perms.get(doctype, {})
+		return self._perms.get(doctype, R)
 
 
 # -- tier derivation (T4.2 / T4.5) -------------------------------------------------------------------
@@ -45,7 +45,7 @@ def test_designer_tier():
 	assert (out["tier"], out["escalation_capable"]) == ("designer", False)
 
 
-@pytest.mark.parametrize("doctype", policy.DESIGNER_EXCLUSIONS)
+@pytest.mark.parametrize("doctype", [d for d in policy.DESIGNER_EXCLUSIONS if d != "User"])
 def test_write_on_any_exclusion_is_builder(doctype):
 	out = probe_credential(FakeClient(perms={"Report": RW, doctype: {"write": True}}))
 	assert (out["tier"], out["escalation_capable"]) == ("builder", True)
@@ -225,3 +225,85 @@ class _UnknownPermsClient:
 
 	def permissions(self, doctype):
 		return None
+
+
+# -- T5.2: RFS-065/066/067/069 ----------------------------------------------------------------------
+
+
+def test_self_edit_of_user_is_not_escalation():
+	out = probe_credential(FakeClient(perms={"User": {"read": True, "write": True, "create": False}, "Customer": RW}))
+	assert (out["tier"], out["escalation_capable"]) == ("data", False)
+
+
+@pytest.mark.parametrize("ptype", ["create", "delete"])
+def test_creating_or_deleting_users_is_builder(ptype):
+	assert probe_credential(FakeClient(perms={"User": {ptype: True}}))["tier"] == "builder"
+
+
+def test_unknown_user_permission_still_fails_closed():
+	assert probe_credential(FakeClient(fail_on={"User"}))["tier"] == "builder"
+
+
+def test_tier_split_designer_data_readonly():
+	assert probe_credential(FakeClient(perms={"Workspace": RW}))["tier"] == "designer"
+	assert probe_credential(FakeClient(perms={"Web Page": RW}))["tier"] == "designer"
+	assert probe_credential(FakeClient(perms={"Customer": RW}))["tier"] == "data"
+	# self-service doctypes every desk user may write do not make a designer or data credential
+	assert probe_credential(FakeClient(perms={"Dashboard Chart": RW, "Number Card": RW}))["tier"] == "read-only"
+	assert probe_credential(FakeClient(perms={"Customer": R}))["tier"] == "read-only"
+
+
+def _client(results, rest=None):
+	from huf.ai.remote_site.probe import RemoteProbeClient
+
+	return RemoteProbeClient(rest or (lambda path: {"message": "u@x"}), lambda name, args: results)
+
+
+def test_mcp_access_denied_raises_no_mcp_access():
+	err = {"error": "Users with role X do not allow MCP access", "success": False}
+	with pytest.raises(ProbeError) as exc:
+		_client(err).permissions("User")
+	assert exc.value.code == "no_mcp_access"
+
+
+def test_mcp_disabled_html_404_raises_mcp_disabled():
+	err = {"error": "Client error '404 NOT FOUND' for url ... <!DOCTYPE html>", "success": False}
+	with pytest.raises(ProbeError) as exc:
+		_client(err).permissions("User")
+	assert exc.value.code == "mcp_disabled"
+
+
+def test_probe_propagates_mcp_disabled():
+	class Off(FakeClient):
+		def permissions(self, doctype):
+			raise ProbeError("mcp_disabled", "off")
+
+	with pytest.raises(ProbeError) as exc:
+		probe_credential(Off())
+	assert exc.value.code == "mcp_disabled"
+
+
+def test_roles_come_from_user_record_and_error_body_fails():
+	body = {"message": {"roles": [{"role": "Sales User"}, {"role": "System Manager"}]}}
+	seen = []
+
+	def rest(path):
+		seen.append(path)
+		return {"message": "u@x"} if "get_logged_user" in path else body
+
+	client = _client({}, rest)
+	assert client.roles() == ["Sales User", "System Manager"]
+	assert "frappe.client.get?doctype=User&name=u%40x" in seen[-1]
+	with pytest.raises(ProbeError) as exc:
+		_client({}, lambda p: {"message": "u@x"} if "logged" in p else {"exc_type": "ValidationError", "exception": "x"}).roles()
+	assert exc.value.code == "roles_failed"
+
+
+def test_unreachable_error_has_no_transport_text():
+	class Boom(FakeClient):
+		def whoami(self):
+			raise RuntimeError("_HTTPPool(host='127.0.0.1', port=1)")
+
+	with pytest.raises(ProbeError) as exc:
+		probe_credential(Boom())
+	assert exc.value.code == "unreachable" and "127.0.0.1" not in str(exc.value)
