@@ -1293,17 +1293,30 @@ def run_background_summarization(conversation_name, agent_name):
             "Agent Background Summarization Error"
         )
 
-def _set_conversation_title_with_retry(conversation_name, title, max_retries=2):
-    """Set the conversation title, retrying once on a transient MariaDB deadlock."""
+def _set_conversation_title_with_retry(conversation_name, title, current_title, max_retries=2):
+    """Lock, check and save a generated title; returns True if it was saved.
+
+    A MariaDB deadlock rolls back the whole transaction (row lock and check
+    included), so on deadlock we roll back, pause briefly outside any open
+    transaction, and redo the whole lock -> compare -> set -> commit sequence.
+    A rename made in the meantime is never overwritten. Exhausted retries
+    re-raise to the caller.
+    """
     for attempt in range(max_retries):
         try:
+            latest = frappe.db.get_value("Agent Conversation", conversation_name, "title", for_update=True)
+            if latest != current_title:
+                return False  # renamed while the title was being generated
             frappe.db.set_value("Agent Conversation", conversation_name, "title", title)
-            return
+            frappe.db.commit()  # nosemgrep: justified background-job commit
+            return True
         except frappe.QueryDeadlockError:
+            frappe.db.rollback()
             if attempt < max_retries - 1:
                 time.sleep(0.2 * (attempt + 1))
                 continue
             raise
+    return False
 
 
 @frappe.whitelist()
@@ -1341,11 +1354,8 @@ def generate_conversation_title(conversation_name, agent_name):
         if title:
             title = title.strip().strip('"').strip("'")
             safe_commit()  # new snapshot: the row may have changed during the call (1020)
-            latest = frappe.db.get_value("Agent Conversation", conversation_name, "title", for_update=True)
-            if latest != current_title:
-                return  # renamed while the title was being generated
-            _set_conversation_title_with_retry(conversation_name, title)
-            frappe.db.commit()  # nosemgrep: justified background-job commit
+            if not _set_conversation_title_with_retry(conversation_name, title, current_title):
+                return
             _emit_conversation_title_updated(conversation_name, title)
     except Exception as e:
         # Background job entry point: log full traceback for observability.

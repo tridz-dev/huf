@@ -463,10 +463,15 @@ class Agent(Document):
         if not raw_config:
             return
         try:
-            json.loads(raw_config)
+            parsed = json.loads(raw_config)
         except (TypeError, ValueError):
+            parsed = None
+            valid = False
+        else:
+            valid = isinstance(parsed, dict)
+        if not valid:
             frappe.throw(
-                _("Voice Configuration must be valid JSON."),
+                _("Voice Configuration must be a valid JSON object."),
                 title=_("Invalid Voice Configuration"),
             )
 
