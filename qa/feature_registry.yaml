@@ -1,0 +1,210 @@
+# Feature freshness registry. See qa/README.md. Evidence paths are relative to
+# the QA report folder /home/ubuntu/Code/Huf/agent-settings-qa (not in this repo).
+version: 1
+global_dirty:
+  - huf/hooks.py
+  - huf/patches.txt
+  - pyproject.toml
+  - frontend/package.json
+  - frontend/package-lock.json
+  - yarn.lock
+ignore:
+  - "docs/**"
+  - "**/docs/**"
+  - "**/*.md"
+  - "qa/**"
+  - "scripts/qa/**"
+  - "**/tests/**"
+  - "**/test_*.py"
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "frontend/e2e/**"      # test code and snapshots
+  - ".github/**"          # CI plumbing
+  - "docker/**"
+  - ".gitignore"
+  - ".mailmap"
+shared:
+  agent_run:
+    paths: [huf/ai/agent/integration.py, huf/ai/agent/integration_parts/**, huf/ai/run_budget.py,
+            huf/ai/guest_run.py, huf/ai/conversation_manager.py, huf/ai/conversation/**,
+            huf/ai/agent/agent_form_api.py]
+  model_call:
+    paths: [huf/ai/providers/**, huf/huf/doctype/ai_provider/**, huf/ai/model_catalogue*.py]
+  tool_runtime:
+    paths: [huf/ai/sdk_tools.py, huf/ai/tools/**, huf/ai/runtime/**, huf/huf/doctype/agent_tool_call/**]
+    uses: [approvals]
+  approvals:
+    paths: [huf/ai/tool_confirmation/**, huf/ai/run_control.py, huf/ai/draft_approvals.py,
+            huf/ai/gateways/tool_policy.py, huf/huf/doctype/agent_tool_confirmation/**]
+  stt:
+    paths: [huf/ai/audio_service.py, huf/ai/media_prep.py, huf/ai/handlers/media.py]
+  gateway_core:
+    paths: [huf/ai/gateway_service.py, huf/ai/gateway_webhook.py, huf/ai/gateway_core/**,
+            huf/ai/gateway_parts/**, huf/ai/gateway_delivery/**, huf/ai/gateways/**,
+            huf/huf/doctype/gateway/**, huf/huf/doctype/gateway_event/**]
+  chat_ui:
+    paths: [frontend/src/components/chat/**, frontend/src/components/ai-elements/**,
+            frontend/src/hooks/useChatSocket.tsx, frontend/src/services/chatApi.ts]
+features:
+  # ---- verified at the 6ff11d0e2 tip (test-level, see evidence) --------------
+  - id: approvals
+    area: agent/approvals
+    cost: M
+    depends_on: [huf/ai/tool_confirmation/**, huf/ai/run_control.py, huf/ai/draft_approvals.py,
+                 huf/huf/doctype/agent_tool_confirmation/**, huf/huf/doctype/agent_tool_call/**,
+                 frontend/src/components/ApprovalsBell.tsx, frontend/src/components/ExecutionApprovalsBell.tsx]
+    uses: [agent_run]
+    last_e2e: &v6ff
+      commit: 6ff11d0e2
+      date: 2026-12-09
+      run: 20261209-verify6ff1
+      evidence: round13/VERIFY_6ff11d0e2.md
+      providers: [google]
+      notes: >-
+        Real-DB python modules (160 tests, 0 failures) and frontend vitest/tsc/build only.
+        Not a live UI run; the other ~320 LIVE6 bench modules were not rerun.
+    recipe: round13/VERIFY_6ff11d0e2.md#1-python-real-db-modules
+  - id: approvals.chat_live
+    parent: approvals
+    area: agent/approvals
+    cost: M
+    depends_on: [frontend/src/components/chat/ChatMessage.tsx, frontend/src/components/chat/**]
+    uses: [chat_ui]
+    last_e2e:
+      commit: e054c1b8d
+      date: 2026-12-09
+      run: 20261209-final6
+      evidence: round13/live6/
+      providers: [google, anthropic, openai]
+      notes: Live approve/deny/cancel in agent chat. r13/x-chip and x-decide landed after this (6ff11d0e2 only test-verified).
+    recipe: round13/LIVE6.md#agent-chat-stream-approve-deny-cancel
+  - id: agent_form_api
+    area: agent/settings
+    cost: S
+    depends_on: [huf/ai/agent/agent_form_api.py, frontend/src/services/agentForm/**]
+    last_e2e: *v6ff
+    recipe: round13/VERIFY_6ff11d0e2.md
+  - id: integration_modules
+    area: integrations
+    cost: S
+    depends_on: [huf/ai/plugins/**, huf/huf/doctype/integration_service/**]
+    last_e2e: *v6ff
+    recipe: round13/VERIFY_6ff11d0e2.md
+  - id: frontend_suite
+    area: frontend
+    cost: S
+    depends_on: ["frontend/src/**", "frontend/vitest.config.ts", "frontend/tsconfig*.json", "frontend/vite.config.ts"]
+    last_e2e:
+      commit: 6ff11d0e2
+      date: 2026-12-09
+      run: 20261209-verify6ff1
+      evidence: round13/VERIFY_6ff11d0e2.md
+      providers: []
+      notes: vitest 515 files / 3705 tests, tsc and build exit 0. Unit level, not browser e2e.
+    recipe: round13/VERIFY_6ff11d0e2.md#2-frontend
+  # ---- live regression LIVE6 at e054c1b8d -------------------------------------
+  - id: agent_run_live
+    area: agent/core
+    cost: M
+    depends_on: [huf/ai/agent/**, huf/ai/chat_api.py, huf/ai/run.py, huf/ai/session_api.py, huf/ai/execution_api.py]
+    uses: [agent_run, model_call, tool_runtime]
+    last_e2e: &live6
+      commit: e054c1b8d
+      date: 2026-12-09
+      run: 20261209-final6
+      evidence: round13/live6/
+      providers: [google, anthropic, openai]
+      notes: LIVE6 full regression. 10 python modules fail identically at the baseline (pre-existing).
+    recipe: round13/LIVE6.md#3-live-results-gemini--g-anthropic--a-openai--o
+  - id: knowledge.local_backends
+    area: knowledge
+    cost: M
+    depends_on: [huf/ai/knowledge/**, huf/huf/doctype/knowledge_*/**]
+    uses: [model_call]
+    last_e2e:
+      <<: *live6
+      notes: sqlite fts, sqlite_vec, pgvector, redis. Python backend tests are mocked; the live rows used the emulators.
+    recipe: round13/LIVE6.md
+  - id: knowledge.remote_backends
+    parent: knowledge.local_backends
+    area: knowledge
+    cost: M
+    depends_on: [huf/ai/knowledge/backends/**]
+    last_e2e: null
+    notes: Weaviate, Chroma, Pinecone, S3, SFTP never tested live.
+  - id: webhooks
+    area: automation
+    cost: S
+    depends_on: [huf/ai/automation/**, huf/ai/http_handler.py]
+    uses: [agent_run]
+    last_e2e:
+      <<: *live6
+      providers: [google]
+  - id: vision_ocr
+    area: media
+    cost: M
+    depends_on: [huf/ai/ocr_engine.py, huf/ai/media_prep.py, huf/ai/handlers/**, huf/ai/document_api.py]
+    uses: [agent_run, model_call]
+    last_e2e: *live6
+    recipe: round13/LIVE6.md#vision-ocr-audio
+  - id: stt_tts
+    area: media
+    cost: M
+    depends_on: [huf/ai/audio_api.py, huf/ai/audio_service.py, huf/ai/transcription_handler.py]
+    uses: [stt, model_call]
+    last_e2e: *live6
+    notes: Anthropic voice row WER figure was cut from the harness output.
+  - id: live_call
+    area: voice
+    cost: M
+    depends_on: [huf/ai/voice/**, huf/huf/doctype/huf_voice_session/**]
+    uses: [agent_run]
+    last_e2e:
+      <<: *live6
+      providers: [openai]
+  - id: procedures
+    area: agent/procedures
+    cost: M
+    depends_on: [huf/ai/procedure/**, huf/huf/doctype/agent_procedure*/**]
+    uses: [agent_run, tool_runtime]
+    last_e2e: *live6
+    recipe: round13/LIVE6.md#procedures-proc_graphsout
+  - id: security_probes
+    area: agent/security
+    cost: S
+    depends_on: [huf/ai/guest_run.py, huf/ai/rate_limit*.py, huf/permissions.py, huf/permission.py]
+    uses: [agent_run]
+    last_e2e:
+      <<: *live6
+      providers: []
+  # ---- channels (owner attestations, no evidence in agent-settings-qa) ---------
+  - id: whatsapp
+    area: channels/whatsapp
+    cost: L
+    depends_on: [huf/ai/whatsapp/**, huf/ai/channels/**, huf/ai/gateway_adapters/whatsapp*, huf/ai/gateway_adapters/whatsapp_*/**,
+                 frontend/src/components/whatsapp/**, frontend/src/components/channels/**]
+    uses: [gateway_core, agent_run, model_call]
+    last_e2e:
+      commit: 76bb52c34
+      date: 2026-12-04
+      run: null
+      evidence: null
+      providers: []
+      attested_by: owner
+      notes: owner says tested e2e; no evidence in agent-settings-qa
+  - id: telegram
+    area: channels/telegram
+    cost: L
+    depends_on: [huf/ai/telegram*, huf/ai/telegram_session/**, huf/ai/gateway_adapters/telegram*,
+                 huf/ai/gateway_adapters/telegram_*/**, frontend/src/components/telegram*/**]
+    uses: [gateway_core, agent_run, model_call]
+    last_e2e:
+      commit: 8f7746f91
+      date: 2026-12-04
+      run: null
+      evidence: null
+      providers: []
+      attested_by: owner
+      notes: >-
+        Last tested e2e at the PR #839 merge, per owner; no evidence in agent-settings-qa.
+        A live Telegram run exists at e2924a78e (round13/telegram-channel.md, unmerged branch r13/telegram-channel) and is not used as the base.
