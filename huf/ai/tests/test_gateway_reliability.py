@@ -306,6 +306,17 @@ class TestModule(SupportCase):
 		assert reliability.on_run_failure(blank, ev("GE-D"), "agent", RuntimeError("x")) is True
 		assert "GE-D" in env.public[1] and "Sorry" in env.public[1]
 
+	def test_failure_notice_is_localised_for_a_non_english_contact(self):
+		env = self.use(_fx_env)
+		tg = SimpleNamespace(provider="Telegram", error_reply_text="", fallback_template_language="")
+		fr = ev("GE-FR", raw_payload={"language": "fr"})
+		assert reliability.on_run_failure(tg, fr, "agent", RuntimeError("x")) is True
+		assert "Désolé" in env.public[0] and "GE-FR" in env.public[0] and "Sorry" not in env.public[0]
+		# Gateway default language applies when the contact has none.
+		de = SimpleNamespace(provider="Telegram", error_reply_text="", fallback_template_language="de_DE")
+		assert reliability.on_run_failure(de, ev("GE-DE"), "agent", RuntimeError("x")) is True
+		assert "Entschuldigung" in env.public[1]
+
 	def test_failure_notice_custom_text_and_empty_value_apply_to_whatsapp_too(self):
 		env = self.use(_fx_env)
 		wa = SimpleNamespace(provider="WhatsApp", error_reply_text="We will be right back.")

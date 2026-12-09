@@ -124,7 +124,19 @@ def _failure_text(gateway, event) -> str:
 		custom = str(_gateway_fallback_reply_text(gateway) or "").strip()
 	except Exception:
 		custom = str(getattr(gateway, "error_reply_text", "") or "").strip()
-	return custom or FAILURE_TEXT.format(ref=getattr(event, "name", ""))
+	ref = getattr(event, "name", "")
+	if custom:
+		return custom
+	try:
+		from huf.ai.gateway_core.fallback_texts import _FALLBACK_TEXTS
+		from huf.ai.gateway_service import _default_fallback_text
+
+		localized = _default_fallback_text(gateway, event, "error")
+		if localized and localized != _FALLBACK_TEXTS["en"]["error"]:
+			return f"{localized} ({ref})"
+	except Exception:
+		pass
+	return FAILURE_TEXT.format(ref=ref)
 
 
 def _sender_opted_out(gateway, event) -> bool:
