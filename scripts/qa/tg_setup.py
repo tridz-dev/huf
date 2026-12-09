@@ -70,3 +70,11 @@ def sql(query):
 	import json
 
 	print("TG_SQL::", json.dumps(frappe.db.sql(query, as_dict=True), default=str)[:6000])
+
+
+def set_value(doctype, name, field, value):
+	"""Save one field through the document (runs validate, like the desk would)."""
+	doc = frappe.get_doc(doctype, name)
+	doc.set(field, value)
+	doc.save(ignore_permissions=True)
+	print("TG_SET::", doctype, name, field, "=", value)
