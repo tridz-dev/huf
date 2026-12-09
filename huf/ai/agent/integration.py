@@ -1130,7 +1130,8 @@ def _run_async_safely(coro):
                 frappe.destroy()
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-            return executor.submit(_thread_worker).result()
+            # copy_context: the draft Agent doc lives in a ContextVar the worker thread must inherit.
+            return executor.submit(contextvars.copy_context().run, _thread_worker).result()
     else:
         return asyncio.run(coro)
 

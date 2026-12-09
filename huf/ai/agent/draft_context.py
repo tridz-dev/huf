@@ -26,7 +26,8 @@ def draft_agent_context(agent_doc):
 
 
 def current_draft_agent(agent_name: str):
-	"""The active draft for ``agent_name``; None for any other agent (and for a missing name)."""
+	"""The active draft only when it belongs to ``agent_name``. A falsy name matches nothing, so a
+	sub-agent or handoff lookup can never pick up another agent's draft by accident."""
 	doc = _DRAFT_AGENT.get()
 	if doc is None or not agent_name:
 		return None

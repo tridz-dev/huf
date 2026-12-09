@@ -262,6 +262,13 @@ def rebuild_knowledge_index(knowledge_source: str) -> dict:
 			frappe.throw(_("Another indexing operation is in progress"))
 
 		try:
+			from .ingestion.rebuild_preflight import dimension_refusal, record_refusal
+
+			refusal = dimension_refusal(source)
+			if refusal:
+				record_refusal(source.name, refusal)
+				return {"status": "error", "error": refusal, "refused": True}
+
 			source.status = "Rebuilding"
 			source.save(ignore_permissions=True)
 			frappe.db.commit()

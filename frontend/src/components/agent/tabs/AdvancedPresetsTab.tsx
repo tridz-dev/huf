@@ -41,8 +41,6 @@ import { MODEL_MODALITY_IMAGE, IMAGE_MODEL_LABEL, IMAGE_MODEL_PLACEHOLDER, IMAGE
 import type { AIModel } from '@/types/agent.types';
 import type { AgentPromptOption } from '../PromptTemplateSection';
 import type { MemoryPolicyOption } from '../AdvancedTab';
-import { useMaxTurnsCeiling } from '../maxTurnsCeiling';
-import { maxTurnsHint } from '../maxTurnsHint';
 import {
   CREATIVITY_PRESETS, presetToReasoning, presetToTemperature, reasoningToPreset, temperatureToPreset,
   type CreativityPreset, type ThinkingPreset,
