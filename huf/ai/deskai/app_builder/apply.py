@@ -319,9 +319,14 @@ def _workspace(blueprint: dict[str, Any], parts: dict[str, Any] | None = None):
 def _workspace_values(blueprint: dict[str, Any], parts: dict[str, Any] | None) -> dict[str, Any]:
 	links, shortcuts = [], []
 	records, reports = [], []
+	seen_labels, seen_hrefs = _home_destinations(blueprint.get("home") if parts is not None else None)
 	for doctype in blueprint["doctypes"]:
+		if _slug_href(doctype["name"]) in seen_hrefs:
+			continue
 		_add_link(links, shortcuts, records, doctype["name"], doctype["name"], "DocType")
 	for report in blueprint["reports"]:
+		if report["name"].strip().lower() in seen_labels:
+			continue
 		if _is_relative_report(report):
 			query = urlencode({"report_id": report["name"]})
 			shortcuts.append(
@@ -374,6 +379,26 @@ def _workspace_values(blueprint: dict[str, Any], parts: dict[str, Any] | None) -
 		"links": links,
 		**extra,
 	}
+
+
+def _slug_href(doctype: str) -> str:
+	return f"/desk/{home_compiler.slug(doctype)}"
+
+
+def _home_destinations(home: dict[str, Any] | None) -> tuple[set[str], set[str]]:
+	"""Labels and plain list routes the home already offers, so shortcuts never repeat them."""
+	labels: set[str] = set()
+	hrefs: set[str] = set()
+	if not home:
+		return labels, hrefs
+	items = [*home.get("lists", []), *home.get("counts", []), *home.get("actions", [])]
+	if home.get("primary"):
+		items.append(home["primary"])
+	for item in items:
+		labels.add(item["label"].strip().lower())
+		if item.get("open") != "new" and not item.get("filters"):
+			hrefs.add(home_compiler.href(item))
+	return labels, hrefs
 
 
 def _add_link(links: list, shortcuts: list, content: list, label: str, target: str, kind: str) -> None:

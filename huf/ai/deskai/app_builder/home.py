@@ -12,16 +12,17 @@ from typing import Any
 from urllib.parse import urlencode
 
 HERO_CSS = """
-.huf-home{display:flex;flex-direction:column;gap:16px;padding:8px 0;color:var(--text-color)}
+.huf-home{display:flex;flex-direction:column;gap:16px;padding:8px 0;color:var(--text-color);font-size:14px}
 .huf-home a{text-decoration:none}
-.huf-home__primary{display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:0 32px;font-size:18px;font-weight:600;border-radius:var(--border-radius-md);background:var(--text-color);color:var(--bg-color);width:fit-content}
+.huf-home__primary,.huf-home__peer,.huf-home__link{box-sizing:border-box;border-radius:var(--border-radius-md)}
+.huf-home__primary{display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:0 32px;font-size:18px;font-weight:600;border:1px solid var(--text-color);background:var(--text-color);color:var(--bg-color);width:fit-content}
 .huf-home__main{display:flex;flex-wrap:wrap;gap:12px}
-.huf-home__peer{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;font-size:14px;font-weight:500;border:1px solid var(--border-color);border-radius:var(--border-radius-md);background:var(--btn-default-bg);color:var(--text-color)}
-.huf-home__setup{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;font-size:12px}
-.huf-home__setup-label{color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em}
-.huf-home__link{color:var(--text-muted)}
-.huf-home__link:hover{color:var(--text-color)}
-@media (max-width:480px){.huf-home__primary,.huf-home__peer{width:100%;box-sizing:border-box}.huf-home__main{flex-direction:column}}
+.huf-home__peer{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;font-size:14px;font-weight:500;border:1px solid var(--border-color);background:var(--btn-default-bg);color:var(--text-color)}
+.huf-home__setup{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:13px}
+.huf-home__setup-label{font-size:13px;font-weight:500;color:var(--text-color)}
+.huf-home__link{display:inline-flex;align-items:center;min-height:32px;padding:0 12px;font-size:13px;border:1px solid var(--border-color);background:transparent;color:var(--text-color)}
+.huf-home__link:hover{background:var(--btn-default-bg)}
+@media (max-width:480px){.huf-home__primary,.huf-home__peer{width:100%;box-sizing:border-box;min-height:48px}.huf-home__main{flex-direction:column}.huf-home__link{min-height:40px;font-size:14px}.huf-home__setup{font-size:14px}.huf-home__setup-label{width:100%}}
 """.strip()
 
 
