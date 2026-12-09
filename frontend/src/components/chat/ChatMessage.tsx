@@ -1,5 +1,5 @@
-import { isCancelledConfirmation } from './confirmation/ToolConfirmationCard';
 import { Fragment } from 'react';
+import { isCancelledConfirmation } from './confirmation/ToolConfirmationCard';
 import { KNOWLEDGE_SEARCH_TOOL, toolTitle } from './stream/streamTools';
 import { useNavigate } from 'react-router-dom';
 import { BrainIcon, ChevronDownIcon } from 'lucide-react';
@@ -158,6 +158,18 @@ export function ChatMessage({
     const confirmations = Object.values(confirmationOverrides ?? {});
     const hasConfirmation = (tool: { name: string; tool_call_id: string }, state: string) =>
         confirmations.some((c) => c.state === state && (c.tool_call_id ? c.tool_call_id === tool.tool_call_id : c.tool === tool.name));
+    // Cancelled confirmations match by tool_call_id. A legacy one without an id claims at most one call of its
+    // tool, and only a failed one (cancel fails the parked call), never a call that completed.
+    const cancelledConfirmations = confirmations.filter(isCancelledConfirmation);
+    const cancelledCallIds = new Set(cancelledConfirmations.map((c) => c.tool_call_id).filter(Boolean));
+    const nameOnlyCancelledCallIds = new Set<string>();
+    cancelledConfirmations.forEach((c) => {
+        if (c.tool_call_id) return;
+        const match = (message.tools ?? []).find(
+            (t) => t.name === c.tool && t.status === 'output-error' && !cancelledCallIds.has(t.tool_call_id) && !nameOnlyCancelledCallIds.has(t.tool_call_id)
+        );
+        if (match) nameOnlyCancelledCallIds.add(match.tool_call_id);
+    });
     const parkedCallIds = new Set<string>();
     const rowTools = (message.tools ?? []).map((tool) => {
         if (tool.status === 'output-available' && hasConfirmation(tool, 'pending')) {
@@ -166,9 +178,7 @@ export function ChatMessage({
         }
         const settled = tool.status === 'output-available' || tool.status === 'output-error';
         // Cancel fails the parked call server-side (chip would read failed + Retry): show cancelled, no Retry.
-        const cancelled = confirmations.some(
-            (c) => isCancelledConfirmation(c) && (c.tool_call_id ? c.tool_call_id === tool.tool_call_id : c.tool === tool.name)
-        );
+        const cancelled = cancelledCallIds.has(tool.tool_call_id) || nameOnlyCancelledCallIds.has(tool.tool_call_id);
         if (settled && cancelled) {
             return { ...tool, status: 'output-cancelled' as const };
         }
