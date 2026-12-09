@@ -1127,7 +1127,8 @@ def _assert_helper_job_caller(conversation_name, agent_name):
     """The summarize/title helpers are whitelisted so jobs can import them by path, but a direct
     HTTP call must be the conversation's owner (or a System Manager) on the conversation's own agent.
     Without this any logged-in user could rewrite another user's conversation title or summary
-    and spend any agent's model key. Queued jobs have no request and are unaffected."""
+    and spend any agent's model key. Queued jobs have no request and are unaffected. A call made inline during an HTTP request
+    is checked as a request, not as a queued job."""
     if getattr(frappe.local, "request", None) is None:
         return
     row = frappe.db.get_value("Agent Conversation", conversation_name, ["agent", "owner"], as_dict=True)

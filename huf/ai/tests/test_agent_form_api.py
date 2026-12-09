@@ -273,6 +273,68 @@ class DraftTestSecurity(unittest.TestCase):
                     ns["create_conversation"]("A", channel=ch)
             ns["ConversationManager"].assert_not_called()
 
+    def _exec_fn(self, relpath, name, f, extra=None):
+        import ast
+        path = os.path.join(os.path.dirname(__file__), "..", relpath)
+        tree = ast.parse(open(path).read())
+        fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name)
+        fn.decorator_list = []
+        agent_form = _load(f)
+        mod = types.ModuleType("huf.ai.agent.agent_form_api")
+        mod.reject_reserved_run_markers = agent_form.reject_reserved_run_markers
+        ns = {"frappe": f, "_": lambda s: s, "ConversationManager": MagicMock(), "json": __import__("json"), "logger": MagicMock()}
+        ns.update(extra or {})
+        exec(compile(ast.Module([fn], []), path, "exec"), ns)
+        return ns, mod
+
+    def test_run_agent_sync_rejects_reserved_markers(self):
+        f = _fake_frappe()
+        f.get_doc.side_effect = AssertionError("must reject before touching the agent")
+        ns, mod = self._exec_fn("agent/integration.py", "run_agent_sync", f, {"_as_bool": bool})
+        with patch.dict(sys.modules, {"huf.ai.agent.agent_form_api": mod}):
+            for kw in ({"run_kind": "draft_test"}, {"run_kind": "eval"}, {"channel_id": "draft_test"}, {"channel_id": "eval"}):
+                with self.assertRaises(_ValErr):
+                    ns["run_agent_sync"]("A", "hi", **kw)
+
+    def test_run_agent_sync_chat_rejects_reserved_markers(self):
+        f = _fake_frappe()
+        f.get_doc.side_effect = AssertionError("must reject before touching the agent")
+        ns, mod = self._exec_fn("chat_api.py", "run_agent_sync_chat", f, {"_as_bool": bool})
+        with patch.dict(sys.modules, {"huf.ai.agent.agent_form_api": mod}):
+            for kw in ({"run_kind": "draft_test"}, {"run_kind": "eval"}, {"channel_id": "draft_test"}, {"channel_id": "eval"}):
+                with self.assertRaises(_ValErr):
+                    ns["run_agent_sync_chat"]("A", "hi", **kw)
+
+    def test_helpers_run_for_owner_and_jobs_and_reject_foreign(self):
+        for name in ("generate_conversation_title", "run_background_summarization"):
+            for request, row, perm, runs, denied in (
+                (None, None, False, True, False),  # queued job
+                (object(), types.SimpleNamespace(agent="A", owner="me"), True, True, False),  # owner
+                (object(), types.SimpleNamespace(agent="A", owner="v"), False, False, True),  # foreign
+            ):
+                f = _fake_frappe()
+                f.local = types.SimpleNamespace(request=request)
+                f.db.get_value.return_value = row
+                f.has_permission.return_value = perm
+                f.get_doc.side_effect = RuntimeError("body reached")
+                f.log_error = MagicMock()
+                f.get_traceback = MagicMock(return_value="")
+                ns, _m = self._exec_fn("agent/integration.py", name, f)
+                src = os.path.join(os.path.dirname(__file__), "..", "agent", "integration.py")
+                import ast
+                tree = ast.parse(open(src).read())
+                h = next(n for n in tree.body if getattr(n, "name", "") == "_assert_helper_job_caller")
+                exec(compile(ast.Module([h], []), src, "exec"), ns)
+                try:
+                    ns[name]("CONV", "A")
+                except _PermErr:
+                    self.assertTrue(denied, name)
+                    continue
+                except RuntimeError:
+                    pass  # helper body reached and hit the stubbed get_doc
+                self.assertFalse(denied, name)
+                self.assertTrue(f.get_doc.called or f.log_error.called or f.db.get_value.called, name)
+
     def test_rate_limit_sets_ttl_on_first_hit(self):
         f = _fake_frappe()
         f.cache.incrby.return_value = 1
