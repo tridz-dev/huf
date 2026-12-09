@@ -502,7 +502,8 @@
                 "flexDirection": "column",
                 "gap": "24px",
                 "flex": "2 1 560px",
-                "minWidth": "0px"
+                "minWidth": "0px",
+                "minHeight": "0px"
                },
                "tabletStyles": {
                 "flex": "1 1 100%",
@@ -936,7 +937,11 @@
                 "flexDirection": "column",
                 "gap": "24px",
                 "flex": "1 1 280px",
-                "minWidth": "0px"
+                "minWidth": "0px",
+                "minHeight": "0px",
+                "position": "sticky",
+                "top": "16px",
+                "alignSelf": "flex-start"
                },
                "tabletStyles": {
                 "display": "contents"

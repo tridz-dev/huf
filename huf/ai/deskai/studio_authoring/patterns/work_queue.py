@@ -15,7 +15,11 @@ def expand(raw, ctx) -> list[dict]:
 	blocks = [s.header(row, ctx)]
 	if "stats" in row:
 		blocks.append({"kind": "stat_cards", "cards": s.stats(row["stats"], ctx)})
-	blocks.append(s.table(row, source, ctx))
+	main = s.table(row, source, ctx)
+	if "secondary" not in row:
+		# Compiler adds a compact "Recently updated" list to the desktop rail so wide screens have purpose.
+		main["recent_rail"] = True
+	blocks.append(main)
 	if "secondary" in row:
 		# A second, compact list shown in the right rail on wide screens, below the table otherwise.
 		sec = s.spec_slots(row["secondary"], s.SECONDARY)

@@ -13,7 +13,7 @@ PREFIX = (
 	"Quality bar: design like a careful product designer for the people who will use this daily. Pick the "
 	"pattern from the job: work_queue when someone must act on items, browse_detail to find a record and read "
 	"it, overview for counts and trends, board for status flow, schedule for dated work, entry for capture. "
-	"Build for phone first: at most 3 table columns, one control row. Name pages after the task, not the DocType."
+	"Build for phone first: at most 3 table columns, one control row. With a work_queue, fill the desktop rail with a secondary list of the next useful records (due soon, recently changed). Name pages after the task, not the DocType."
 )
 SUFFIX = (
 	"Before proposing, check: every page has a page_header and one primary action; no more than 4 stat cards; "

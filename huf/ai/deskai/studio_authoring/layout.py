@@ -38,7 +38,7 @@ def compile_page(plan: dict, page: dict) -> tuple[list[dict], list[dict]]:
 def _compile_page(plan: dict, page: dict) -> tuple[list[dict], list[dict], list[dict]]:
 	bindings = {item["id"]: item for item in plan["bindings"]}
 	actions = {item["id"]: item for item in plan["actions"]}
-	layout = page["layout"]
+	layout = _with_recent_rail(page["layout"], bindings) if plan["app"].get("navigation") else page["layout"]
 	has_header = bool(layout) and layout[0]["kind"] == "page_header"
 	header_primary = has_header and "primary_action" in layout[0]
 	navigation_style = plan["app"].get("navigation")
@@ -108,6 +108,26 @@ def _compile_page(plan: dict, page: dict) -> tuple[list[dict], list[dict], list[
 	return [_root(page, children)], resources, ctx.variables
 
 
+def _with_recent_rail(layout: list[dict], bindings: dict) -> list[dict]:
+	"""Append a compact "Recently updated" list (same binding, modified desc, 5 rows) for a work_queue without a secondary list.
+
+	The page's blocks keep their positions; the added table is the last block, so ids and the phone order of
+	the existing blocks do not change. Skipped when the page would not use the desktop rail.
+	"""
+	marked = next((b for b in layout if b["kind"] == "data_table" and b.get("recent_rail")), None)
+	if marked is None:
+		return layout
+	source = bindings[marked["binding"]]
+	rid = f"{source['id']}_recent"
+	derived = {**source, "id": rid, "sort": {"field": "modified", "order": "DESC"}, "limit": 5}
+	extra = {"kind": "data_table", "binding": rid, "title": "Recently updated", "columns": marked["columns"][:2]}
+	candidate = [*layout, extra]
+	if not _rail_indexes(candidate):
+		return layout
+	bindings[rid] = derived
+	return candidate
+
+
 _RAIL_KINDS = {"page_header", "stat_cards", "data_table", "chart"}
 
 
@@ -140,14 +160,14 @@ def _two_column(main: list[dict], rail: list[dict]) -> dict:
 			{
 				"componentId": "content-main",
 				"componentName": "div",
-				"baseStyles": {"display": "flex", "flexDirection": "column", "gap": "24px", "flex": "2 1 560px", "minWidth": "0px"},
+				"baseStyles": {"display": "flex", "flexDirection": "column", "gap": "24px", "flex": "2 1 560px", "minWidth": "0px", "minHeight": "0px"},
 				"tabletStyles": {"flex": "1 1 100%", "order": "2", "width": "100%"},
 				"children": main,
 			},
 			{
 				"componentId": "content-rail",
 				"componentName": "div",
-				"baseStyles": {"display": "flex", "flexDirection": "column", "gap": "24px", "flex": "1 1 280px", "minWidth": "0px"},
+				"baseStyles": {"display": "flex", "flexDirection": "column", "gap": "24px", "flex": "1 1 280px", "minWidth": "0px", "minHeight": "0px", "position": "sticky", "top": "16px", "alignSelf": "flex-start"},
 				"tabletStyles": {"display": "contents"},
 				"children": rail,
 			},
