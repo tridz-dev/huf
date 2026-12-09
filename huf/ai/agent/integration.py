@@ -1118,7 +1118,20 @@ def _isolate_frappe_local():
         from frappe.utils.local import _contextvar
     except ImportError:
         return
-    _contextvar.set({})
+    parent = _contextvar.get(None) or {}
+    fresh = {}
+    # frappe.init() rebuilds these for the worker. Seed independent copies so a worker whose init is
+    # stubbed (tests) or deferred still finds `session` and `flags` bound, while set_user() and flag
+    # writes mutate the copies, never the parent's dicts. Everything else (db, site, initialised)
+    # stays unset so a real init() does not early-return and never reuses the parent's connection.
+    for key in ("session", "flags"):
+        value = parent.get(key) if hasattr(parent, "get") else None
+        if value is not None:
+            try:
+                fresh[key] = value.copy()
+            except AttributeError:
+                pass
+    _contextvar.set(fresh)
 
 
 def _run_async_safely(coro):
