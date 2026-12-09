@@ -59,3 +59,47 @@ class TestAsyncBridgeContext(unittest.TestCase):
 				self.assertEqual(asyncio.run(outer()), "draft-doc")
 		finally:
 			_DRAFT_AGENT.reset(token)
+
+
+class TestAsyncBridgeKeepsParentFrappeLocal(unittest.TestCase):
+	"""Real frappe.local (no site, no DB): ContextVars reach the worker AND the parent's frappe.local survives."""
+
+	def test_contextvars_carried_and_parent_local_untouched(self):
+		from frappe.utils.local import _contextvar
+
+		from huf.ai.agent.integration import _run_async_safely
+
+		seen = {}
+
+		def fake_set_user(user):
+			frappe.local.session = frappe._dict(user="worker-" + str(user))
+			seen["worker_user"] = frappe.local.session.user
+
+		async def inner():
+			return _PROBE.get()
+
+		async def outer():
+			return _run_async_safely(inner())
+
+		def run():
+			_contextvar.set(frappe._dict())
+			frappe.local.site = "test.site"
+			frappe.local.session = frappe._dict(user="Administrator", sid="parent-sid")
+			parent_dict = _contextvar.get()
+			token = _PROBE.set("carried")
+			try:
+				with patch.object(frappe, "init"), patch.object(frappe, "connect"), \
+					patch.object(frappe, "set_user", fake_set_user):
+					# destroy is the real one: it must clear only the worker's local
+					with patch.object(frappe, "db", None):
+						carried = asyncio.run(outer())
+			finally:
+				_PROBE.reset(token)
+			self.assertEqual(carried, "carried")
+			self.assertTrue(seen["worker_user"].startswith("worker-"))
+			self.assertEqual(frappe.local.session.user, "Administrator")
+			self.assertEqual(frappe.local.session.sid, "parent-sid")
+			self.assertIs(_contextvar.get(), parent_dict)
+
+		# Isolated context: the test never touches the process's real frappe.local.
+		contextvars.copy_context().run(run)

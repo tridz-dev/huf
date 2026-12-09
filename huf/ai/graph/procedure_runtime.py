@@ -436,6 +436,9 @@ class _Runner:
 		inline_parallel: bool = False,
 		needs_confirmation: Callable[[str], bool] | None = None,
 	):
+		# inline_parallel=True means a `parallel` node runs its branches SEQUENTIALLY, in branch
+		# order, on the calling thread (wall time = sum of the branches, not the max). The
+		# production entry point always sets it, so in production there is no concurrency.
 		self.inline_parallel = inline_parallel
 		self.needs_confirmation = needs_confirmation
 		self.version = version
@@ -1425,6 +1428,8 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 			on_node_start=on_node_start,
 			classify_tool=_permissions.default_tool_classifier,
 			procedure_name=run.procedure_id or run.procedure,
+			# Production runs `parallel` nodes sequentially (see _Runner.__init__); the node
+			# keeps its merge and join semantics but gives no speed-up.
 			inline_parallel=True,
 			needs_confirmation=_tool_needs_confirmation,
 		)
