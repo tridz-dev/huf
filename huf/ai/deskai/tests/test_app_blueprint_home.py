@@ -148,31 +148,20 @@ def test_apply_builds_native_home(boundary):
 	workspace = _inserted(log, "Workspace")[0]
 	assert workspace["module"] == TITLE
 	blocks = json.loads(workspace["content"])
-	assert [(b["type"], b["data"]["col"]) for b in blocks] == [
-		("custom_block", 12),
-		("number_card", 12),
-		("header", 12),
-		("shortcut", 4),
-		("header", 12),
-		("shortcut", 4),
-		("shortcut", 4),
-	]
-	assert blocks[2]["data"]["text"] == '<span class="h4"><b>Reports</b></span>'
-	assert blocks[4]["data"]["text"] == '<span class="h4"><b>Records</b></span>'
+	assert [(b["type"], b["data"]["col"]) for b in blocks] == [("custom_block", 12)]
 	assert not workspace.get("quick_lists")
 	assert workspace["roles"] == [{"role": "Staff"}]
 	block = _inserted(log, "Custom HTML Block")[0]
 	assert block["roles"] == [{"role": "Staff"}]
 	assert block["private"] == 0
 	assert workspace["custom_blocks"][0]["custom_block_name"] == block["name"]
-	card = _inserted(log, "Number Card")[0]
-	assert card["type"] == "Document Type"
-	assert card["function"] == "Count"
-	assert card["is_public"] == 1
-	assert card["module"] == TITLE
-	assert json.loads(card["filters_json"]) == [["Loan", "status", "=", "Issued"]]
+	assert not _inserted(log, "Number Card")
+	hero = block["html"]
+	assert 'data-huf-counts="' in hero and "Books on loan" in hero
+	assert 'class="huf-home__label">Reports<' in hero and 'class="huf-home__label">Records<' in hero
+	assert "/desk/query-report/" in hero or "huf_relative_report" in hero
 	assert ("set_value", "Role", "Staff", "home_page", "/desk/library-desk") in log
-	assert result["custom_blocks"] and result["number_cards"]
+	assert result["custom_blocks"] and not result["number_cards"]
 
 
 def test_no_landing_leaves_role_alone_and_no_sidebar_call(boundary):
@@ -217,7 +206,7 @@ def test_hero_html_escapes_and_has_no_script():
 	}
 	html = home.render_hero(hostile)
 	assert "<script" not in html.lower()
-	assert "Tom &amp; &quot;Jerry&quot;" in html
+	assert "Tom &amp; &quot;jerry&quot;" in html
 	assert "It&#x27;s &lt;ok&gt;" in html
 	assert 'href="/desk/loan?title=a%22b%26c"' in html
 	assert "Setup" not in html
@@ -242,17 +231,18 @@ def test_hrefs():
 
 def test_hero_groups_primary_main_and_setup():
 	html = home.render_hero(_home())
-	assert html.index("huf-home__primary") < html.index("huf-home__peer") < html.index("huf-home__setup")
+	assert html.index("huf-home__primary") < html.index("huf-home__peer") < html.index("huf-home__group")
 	assert "Setup" in html
 	assert "<script" not in home.HERO_CSS.lower()
 	assert "max-width:480px" in home.HERO_CSS
 	assert "var(--btn-default-bg)" in home.HERO_CSS
 
 
-def test_number_card_name_collision_is_prefixed(boundary):
-	boundary.existing.add(("Number Card", "Books on loan"))
+def test_counts_render_in_hero_not_as_native_cards(boundary):
 	apply.apply_blueprint(_spec(_home()))
-	assert _inserted(boundary.log, "Number Card")[0]["label"] == f"{TITLE} Books on loan"
+	assert not _inserted(boundary.log, "Number Card")
+	assert home.sentence("Active Book Loans") == "Active book loans"
+	assert home.sentence("ISBN Lookup") == "ISBN lookup"
 
 
 def test_report_builders_share_the_apply_call_shape():
@@ -358,12 +348,13 @@ def test_lists_render_inside_hero_with_fixed_script_and_no_model_strings(boundar
 	assert config["status"] == "status" and config["title"] == "title"
 	assert json.loads(config["filters"]) == [["Loan", "status", "=", "Issued"]]
 	assert json.loads(config["fields"])[:3] == ["name", "title", "status"]
-	assert config["new_label"] == "Issue Book"
+	assert config["new_label"] == "Issue book"
 
 
 def test_hero_without_lists_has_no_script(boundary):
 	value = _home()
 	value["lists"] = []
+	value["counts"] = []
 	apply.apply_blueprint(_spec(value))
 	assert _inserted(boundary.log, "Custom HTML Block")[0]["script"] == ""
 
