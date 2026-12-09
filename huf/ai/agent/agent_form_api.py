@@ -442,6 +442,25 @@ def _draft_tool_calls(run_name) -> list:
 		return []
 
 
+def _check_draft_spend_cap(agent_doc, provider, model) -> None:
+    """Refuse a Try panel run the Agent Settings spend cap would block anywhere else (nothing is written)."""
+    from huf.ai.run_budget import RunBudget, RunBudgetExceeded, estimate_run_cost
+
+    budget = RunBudget.from_agent(agent_doc)
+    if not budget.spend_cap_usd:
+        return
+    estimate = estimate_run_cost(agent_doc, model=model, provider=provider)
+    try:
+        budget.check_spend(estimate)
+    except RunBudgetExceeded:
+        frappe.throw(
+            _("Spend cap reached: the estimated cost of this test (${0}) exceeds the Agent Settings spend cap (${1}). "
+              "Raise or clear the cap in Agent Settings to run it.").format(
+                f"{estimate:.6f}", f"{budget.spend_cap_usd:g}"),
+            RunBudgetExceeded,
+        )
+
+
 @frappe.whitelist(methods=["POST"])
 def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None, approved_calls=None) -> dict:
     """Run a saved agent once with unsaved draft values applied in memory (never saved).
@@ -480,6 +499,8 @@ def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None, app
     provider, model, _model_name = _resolve_effective_model(
         draft_doc, model=overrides.get("model"), provider=overrides.get("provider")
     )
+
+    _check_draft_spend_cap(draft_doc, provider, model)
 
     frappe.flags.huf_tool_trace = []
     channel = "draft_test"

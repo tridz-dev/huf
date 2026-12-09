@@ -45,6 +45,7 @@
   "signature_header",
   "secret",
   "response_mode",
+  "sync_timeout_seconds",
   "section_break_appevent",
   "app_name",
   "event_name",
@@ -310,6 +311,14 @@
    "options": "\nSync\nAsync"
   },
   {
+   "default": "60",
+   "depends_on": "eval: doc.trigger_type == \"Webhook\" && doc.response_mode == \"Sync\"",
+   "description": "Seconds a Sync webhook waits for the agent run before answering 202 (capped at 110 seconds, or the site http_timeout minus 10 seconds, whichever is lower).",
+   "fieldname": "sync_timeout_seconds",
+   "fieldtype": "Int",
+   "label": "Sync Timeout (seconds)"
+  },
+  {
    "depends_on": "eval: doc.trigger_type == \"App Event\"",
    "fieldname": "section_break_appevent",
    "fieldtype": "Section Break",
@@ -372,7 +381,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-08-08 00:00:00.000000",
+ "modified": "2026-12-09 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Automation Trigger",

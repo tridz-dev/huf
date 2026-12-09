@@ -41,6 +41,7 @@ import base64
 import hashlib
 import hmac
 import json
+import time
 
 import frappe
 from frappe import _
@@ -112,6 +113,11 @@ def handle_automation_webhook():
 		frappe.local.response["http_status_code"] = 403
 		return {"success": False, "error": _("Auth mode None is not allowed for an Automation with Run As User.")}
 
+	guest_error = _guest_agent_error(trigger)
+	if guest_error:
+		frappe.local.response["http_status_code"] = 403
+		return {"success": False, "error": guest_error}
+
 	trigger_context = {
 		"type": "webhook",
 		"payload": _parse_payload(raw_body),
@@ -148,7 +154,108 @@ def handle_automation_webhook():
 		frappe.local.response["http_status_code"] = 500
 		return {"success": False, "error": _("Automation run failed.")}
 
+	if (trigger.response_mode or "") == "Sync" and result.get("queued") and result.get("agent_run_id"):
+		# The agent run was queued on a worker: hold the response until it finishes (bounded).
+		return _await_run_guarded(result, _sync_timeout(trigger))
+
 	return {"success": True, "result": result}
+
+
+SYNC_DEFAULT_TIMEOUT_S = 60
+# Frappe's default gunicorn worker timeout is 120s (bench ``http_timeout``); waiting longer gets the
+# worker killed mid-wait and the caller a bare 502/504. Stay well under it.
+SYNC_MAX_TIMEOUT_S = 110
+_SYNC_WORKER_MARGIN_S = 10
+# Each waiting Sync webhook holds a web worker, so only this many may wait at once per site; extra
+# callers get the immediate 202 with agent_run_id instead of tying up the site.
+SYNC_MAX_CONCURRENT = 4
+_SYNC_SLOTS_KEY = "huf_webhook_sync_waiters"
+_SYNC_POLL_S = 0.5
+_RUN_PENDING = ("Queued", "Started")
+
+
+def _sync_timeout(trigger) -> int:
+	"""Seconds a Sync webhook waits for its run: the trigger's ``sync_timeout_seconds``, default 60, capped at 110s or the site http_timeout minus 10s, whichever is lower."""
+	configured = trigger.get("sync_timeout_seconds")
+	if isinstance(configured, bool) or not isinstance(configured, (int, float, str)):
+		return SYNC_DEFAULT_TIMEOUT_S
+	try:
+		configured = int(configured)
+	except ValueError:
+		return SYNC_DEFAULT_TIMEOUT_S
+	if configured <= 0:
+		return SYNC_DEFAULT_TIMEOUT_S
+	cap = SYNC_MAX_TIMEOUT_S
+	http_timeout = frappe.conf.get("http_timeout")
+	if isinstance(http_timeout, (int, float)) and not isinstance(http_timeout, bool):
+		cap = min(cap, max(1, int(http_timeout) - _SYNC_WORKER_MARGIN_S))
+	return min(configured, cap)
+
+
+def _await_run_guarded(result: dict, timeout_s: int) -> dict:
+	"""Wait for the run only while a waiter slot is free; otherwise answer 202 with the run id at once."""
+	cache = frappe.cache
+	try:
+		waiting = cache.incrby(_SYNC_SLOTS_KEY, 1)
+		cache.expire(_SYNC_SLOTS_KEY, timeout_s + 30)  # self-heal if a worker dies before releasing
+	except Exception:
+		waiting = 1  # cache down: fail open rather than break webhooks
+		cache = None
+	try:
+		if waiting > SYNC_MAX_CONCURRENT:
+			frappe.local.response["http_status_code"] = 202
+			return {"success": True, "accepted": True, "busy": True, "agent_run_id": result["agent_run_id"],
+				"status": result.get("status")}
+		return _await_run(result, timeout_s)
+	finally:
+		if cache is not None:
+			try:
+				cache.decrby(_SYNC_SLOTS_KEY, 1)
+			except Exception:
+				pass
+
+
+def _await_run(result: dict, timeout_s: int) -> dict:
+	"""Poll the queued Agent Run until it finishes; answer its response, 500 on failure, 202 on timeout."""
+	run_id = result["agent_run_id"]
+	deadline = time.monotonic() + timeout_s
+	row = None
+	# Persist earlier request writes once (the run is already enqueued), so per-poll rollbacks lose nothing.
+	frappe.db.commit()
+	while True:
+		# Rollback only ends the read snapshot so the worker's committed status change becomes visible.
+		frappe.db.rollback()
+		row = frappe.db.get_value("Agent Run", run_id, ["status", "response", "error_message"], as_dict=True)
+		if not row or row.get("status") not in _RUN_PENDING:
+			break
+		if time.monotonic() >= deadline:
+			frappe.local.response["http_status_code"] = 202
+			return {"success": True, "accepted": True, "timed_out": True, "agent_run_id": run_id,
+				"status": row.get("status")}
+		time.sleep(_SYNC_POLL_S)
+	if not row or row.get("status") != "Success":
+		frappe.log_error(
+			title=f"Automation webhook run failed: {run_id}",
+			message=(row or {}).get("error_message") or "Agent Run missing or not successful",
+		)
+		frappe.local.response["http_status_code"] = 500
+		return {"success": False, "error": _("Automation run failed."), "agent_run_id": run_id}
+	return {"success": True, "result": {**result, "queued": False, "status": "Success", "response": row.get("response")}}
+
+
+def _guest_agent_error(trigger):
+	"""Auth mode None runs as Guest: say so clearly when the Automation's agent is not guest-enabled."""
+	if (trigger.auth_mode or "") != "None" or frappe.session.user != "Guest":
+		return None
+	auto = frappe.db.get_value("Automation", trigger.automation, ["target_type", "agent"], as_dict=True)
+	if not isinstance(auto, dict) or auto.get("target_type") == "Agent Procedure" or not auto.get("agent"):
+		return None
+	if frappe.db.get_value("Agent", auto["agent"], "allow_guest"):
+		return None
+	return _(
+		"Auth mode None runs as a guest, but this Automation's agent does not have Allow Guest enabled. "
+		"Enable Allow Guest on the agent, or use another auth mode with Run As User."
+	)
 
 
 def allowed_methods(trigger) -> frozenset:
