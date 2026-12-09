@@ -1,6 +1,8 @@
 """Run budget primitives for deadline, depth, and spend cap enforcement."""
 
 from datetime import datetime, timedelta
+import json
+
 import frappe
 from frappe.utils import get_datetime, cint, flt
 from huf.ai.cost_calculator import get_model_pricing, _calculate_from_custom_pricing
@@ -407,6 +409,13 @@ def tool_result_pending_approval(result) -> bool:
 
 def tool_result_error(result):
     """Return an error message when a tool_result dict signals failure, else None."""
+    if isinstance(result, str) and result.lstrip().startswith("{"):
+        # The procedure/flow binding wrappers hand the model a JSON string.
+        try:
+            parsed = json.loads(result)
+        except ValueError:
+            parsed = None
+        result = parsed if isinstance(parsed, dict) else result
     if not isinstance(result, dict):
         return None
     msg = result.get("error") or result.get("message")
@@ -414,4 +423,7 @@ def tool_result_error(result):
         return None
     if result.get("isError") or result.get("success") is False:
         return str(msg or "Tool reported failure.")
+    # Bound-procedure wrapper envelope: {"ok": false, "status": ..., "error": ...}
+    if result.get("ok") is False and "status" in result:
+        return str(msg or f"Procedure ended with status {result.get('status')}.")
     return None
