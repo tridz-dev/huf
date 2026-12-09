@@ -410,6 +410,50 @@ describe('ChatMessage — a tool call parked behind an approval card', () => {
 		expect(screen.queryByText('done')).not.toBeInTheDocument();
 	});
 
+	it('reads "cancelled" with no Retry once the user cancelled the parked approval (call is failed server-side)', () => {
+		render(
+			<MemoryRouter>
+				<ChatMessage
+					message={baseMessage({
+						key: 'AR-0099',
+						from: 'assistant',
+						versions: [{ id: 'v-99', content: '' }],
+						tools: [
+							{
+								tool_call_id: 'call-c',
+								name: 'send_whatsapp_template',
+								description: 'send_whatsapp_template',
+								status: 'output-error' as const,
+								parameters: {},
+								result: undefined,
+								error: 'Approval expired',
+							},
+						],
+					})}
+					status="ready"
+					onFeedback={noop}
+					scrollToBottomAfterPaint={noop}
+					confirmationOverrides={{
+						'ATC-9': {
+							type: 'confirmation_request',
+							id: 'ATC-9',
+							tool: 'send_whatsapp_template',
+							tool_call_id: 'call-c',
+							state: 'expired',
+							reason: 'cancelled',
+							summary: { action: null, recipient_count: null, template: null, channel: null, sample: null },
+							expires_at: null,
+						},
+					}}
+				/>
+			</MemoryRouter>
+		);
+
+		expect(screen.getByText('cancelled')).toBeInTheDocument();
+		expect(screen.queryByText('failed')).not.toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+	});
+
 	it('reads "done" once the confirmation has been executed', () => {
 		renderWithConfirmation('executed');
 

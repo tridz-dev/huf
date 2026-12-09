@@ -1,3 +1,4 @@
+import { isCancelledConfirmation } from './confirmation/ToolConfirmationCard';
 import { Fragment } from 'react';
 import { KNOWLEDGE_SEARCH_TOOL, toolTitle } from './stream/streamTools';
 import { useNavigate } from 'react-router-dom';
@@ -164,6 +165,13 @@ export function ChatMessage({
             return { ...tool, status: 'approval-requested' as const };
         }
         const settled = tool.status === 'output-available' || tool.status === 'output-error';
+        // Cancel fails the parked call server-side (chip would read failed + Retry): show cancelled, no Retry.
+        const cancelled = confirmations.some(
+            (c) => isCancelledConfirmation(c) && (c.tool_call_id ? c.tool_call_id === tool.tool_call_id : c.tool === tool.name)
+        );
+        if (settled && cancelled) {
+            return { ...tool, status: 'output-cancelled' as const };
+        }
         if (settled && hasConfirmation(tool, 'denied') && !hasConfirmation(tool, 'pending')) {
             return { ...tool, status: 'output-denied' as const };
         }
