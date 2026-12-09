@@ -31,18 +31,29 @@ DESIGNER_EXCLUSIONS = (
 	"User",
 )
 
+# On these, only these permission types are escalation (self-edit of the own User record is plain ``write``).
+EXCLUSION_ESCALATING_PTYPES = {"User": ("create", "delete")}
+
 # Doctypes whose write access marks a credential as a designer (views, pages, reports).
-DESIGNER_DOCTYPES = (
-	"Report",
-	"Dashboard",
-	"Dashboard Chart",
-	"Number Card",
-	"Workspace",
-	"Page",
-	"Print Format",
-	"Web Page",
-	"Web Form",
-	"Kanban Board",
+DESIGNER_DOCTYPES = ("Workspace", "Report", "Dashboard", "Web Page")
+
+# Business doctypes probed to tell the data tier from read-only (the extra_doctypes of the probe add to them).
+BUSINESS_DOCTYPES = (
+	"Customer",
+	"Supplier",
+	"Item",
+	"Lead",
+	"Contact",
+	"Address",
+	"Quotation",
+	"Sales Order",
+	"Sales Invoice",
+	"Purchase Order",
+	"Purchase Invoice",
+	"Payment Entry",
+	"Journal Entry",
+	"Project",
+	"Task",
 )
 
 WRITE_PTYPES = ("write", "create", "delete", "submit", "cancel", "amend")
@@ -88,7 +99,11 @@ def derive_tier(snapshot):
 		granted = perms.get(doctype)
 		if granted is None:
 			reasons.append(f"{doctype} permission unknown")
-		elif any(v is None or v for p, v in granted.items() if p in WRITE_PTYPES):
+		elif any(
+			v is None or v
+			for p, v in granted.items()
+			if p in EXCLUSION_ESCALATING_PTYPES.get(doctype, WRITE_PTYPES)
+		):
 			reasons.append(f"can change {doctype}")
 
 	if reasons:
@@ -198,8 +213,8 @@ MCP_PATH = "/api/v2/mcp"
 ALLOWED_PORTS = (80, 443) + tuple(range(8000, 9000))
 
 
-def normalise_site_url(url):
-	"""Return ``(root_url, error)``. https root only, no credentials in the URL, no path, sane port."""
+def normalise_site_url(url, resolver=None):
+	"""Return ``(root_url, error)``. https root only (http only for dev loopback names/literals, RFS-064), no credentials in the URL, no path, sane port."""
 	from urllib.parse import urlparse
 
 	try:
@@ -209,7 +224,14 @@ def normalise_site_url(url):
 		return None, "Enter the site address, for example https://example.com"
 	from huf.ai.outbound import ssrf
 
-	private_ok = ssrf.private_hosts_enabled() and ssrf.is_dev_private_host_literal(parsed.hostname or "")
+	private_ok = (
+		parsed.scheme == "http"
+		and ssrf.private_hosts_enabled()
+		and (
+			ssrf.is_dev_private_host_literal(parsed.hostname or "")
+			or ssrf.resolves_only_to_loopback(parsed.hostname or "", resolver)
+		)
+	)
 	if parsed.scheme == "http" and private_ok:
 		ssrf._log.warning("huf_remote_allow_private_hosts: accepting http site address %s", parsed.hostname)
 	elif parsed.scheme != "https" or not parsed.hostname:

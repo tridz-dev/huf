@@ -117,3 +117,33 @@ def test_normalise_site_url_http_only_for_private_hosts_with_flag(url, ok):
 def test_normalise_site_url_rejects_http_without_dev_flag(kw):
 	with _conf(**kw):
 		assert policy.normalise_site_url("http://127.0.0.1:8000")[1]
+
+
+# -- RFS-064: name-based loopback hosts --------------------------------------------------------------
+
+
+def _norm(url, ip, **conf):
+	resolver = lambda host, port: [(2, 1, 6, "", (ip, 0))]  # noqa: E731
+	with _conf(**conf):
+		return policy.normalise_site_url(url, resolver=resolver)
+
+
+def test_name_resolving_only_to_loopback_accepts_http():
+	root, error = _norm("http://erp.rfs.localhost:8430", "127.0.0.1")
+	assert error is None and root == "http://erp.rfs.localhost:8430"
+
+
+@pytest.mark.parametrize("ip", ["10.0.0.5", "8.8.8.8", "169.254.169.254"])
+def test_name_resolving_elsewhere_still_needs_https(ip):
+	assert _norm("http://erp.example.test:8000", ip)[1]
+
+
+def test_name_loopback_needs_dev_flag():
+	assert _norm("http://erp.rfs.localhost:8430", "127.0.0.1", flag=False)[1]
+	assert _norm("http://erp.rfs.localhost:8430", "127.0.0.1", dev=False)[1]
+
+
+def test_mixed_resolution_is_refused():
+	resolver = lambda host, port: [(2, 1, 6, "", ("127.0.0.1", 0)), (2, 1, 6, "", ("10.0.0.1", 0))]  # noqa: E731
+	with _conf():
+		assert policy.normalise_site_url("http://a.localhost:8000", resolver=resolver)[1]

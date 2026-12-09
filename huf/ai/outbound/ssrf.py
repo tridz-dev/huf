@@ -59,6 +59,39 @@ def is_dev_private_host_literal(hostname: str) -> bool:
     return host == "localhost" or _is_dev_private_ip(host)
 
 
+def resolves_only_to_loopback(hostname: str, resolver=None) -> bool:
+    """RFS-064: True for a name (e.g. ``erp.rfs.localhost``) whose every address is loopback. Dev flag only.
+
+    Uses the same resolver as :func:`resolve_public_ips`; the connection is still pinned to these
+    addresses at request time. IP literals and unresolvable names are False.
+    """
+    host = (hostname or "").strip("[]").lower().rstrip(".")
+    if not host or not private_hosts_enabled():
+        return False
+    try:
+        ipaddress.ip_address(host)
+        return False
+    except ValueError:
+        pass
+    try:
+        info = (resolver or socket.getaddrinfo)(host, None)
+    except (socket.gaierror, OSError):
+        return False
+    ips = {i[4][0] for i in info}
+    if not ips:
+        return False
+    return all(_is_loopback_ip(ip) for ip in ips)
+
+
+def _is_loopback_ip(ip_str: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return False
+    mapped = getattr(addr, "ipv4_mapped", None)
+    return (mapped or addr).is_loopback
+
+
 def _is_public_ip(ip_str: str) -> bool:
 	"""Return True only if ip_str is a routable public address.
 
