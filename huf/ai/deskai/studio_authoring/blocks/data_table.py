@@ -11,6 +11,7 @@ from huf.ai.deskai.studio_authoring.blocks import empty_state
 from huf.ai.deskai.studio_authoring.blocks.empty_state import SPEC as EMPTY
 from huf.ai.deskai.studio_authoring.blocks._render import _HAIRLINE, _text
 from huf.ai.deskai.studio_authoring.blocks._util import BINDING_ID, FIELD_NAME, _list, _object, array, enum, obj, spec_object, string
+from huf.ai.deskai.studio_authoring.blocks._util import _label
 from huf.ai.deskai.studio_authoring.blocks._util import _text as _plain
 from huf.ai.deskai.studio_authoring import generic_actions
 from huf.ai.deskai.studio_authoring.component_packaging import COMPONENT_ID
@@ -62,7 +63,7 @@ def validate(raw: Any, ctx) -> dict[str, Any]:
 		raise ContractError("Table references an unknown data source")
 	result: dict[str, Any] = {"kind": "data_table", "binding": binding["id"]}
 	if "title" in row:
-		result["title"] = _plain(row["title"], 80)
+		result["title"] = _label(row["title"], 80)
 	fields = ctx.field_map(binding["doctype"])
 	columns = []
 	for column in _list(row["columns"], 1, _MAX_COLUMNS, "table columns"):
@@ -79,7 +80,7 @@ def validate(raw: Any, ctx) -> dict[str, Any]:
 				raise ContractError("Link columns need the route of a page in this app")
 		elif "route" in item:
 			raise ContractError("Only link columns take a route")
-		normal = {"field": item["field"], "label": _plain(item["label"], 40), "kind": kind}
+		normal = {"field": item["field"], "label": _label(item["label"], 40), "kind": kind}
 		if kind == "link":
 			normal["route"] = item["route"]
 		columns.append(normal)
@@ -220,7 +221,7 @@ def _cell(column: dict, index: int, position: int, titles: dict, overdue: str = 
 					"componentName": "Badge",
 					"visibilityCondition": overdue,
 					"componentProps": {"label": "Overdue", "theme": "red", "variant": "subtle", "size": "md"},
-					**({"baseStyles": {"fontSize": "13px", "fontWeight": "600"}} if styled else {}),
+					"baseStyles": {"fontSize": "13px", "fontWeight": "600"},
 				},
 			],
 		}
@@ -268,7 +269,7 @@ def _meta_line(columns: list[dict], index: int, titles: dict, styled: bool = Fal
 		f"{{{{ [{', '.join(parts)}].filter(Boolean).join(' \u00b7 ') }}}}",
 		"p",
 		"text-sm",
-		{"color": "var(--ink-gray-5)", "display": "none", "gridColumn": "1", "gridRow": "2", **({"fontSize": "13px"} if styled else {})},
+		{"color": "var(--ink-gray-7)", "display": "none", "gridColumn": "1", "gridRow": "2", **({"fontSize": "13px"} if styled else {})},
 	)
 	line["tabletStyles"] = {"display": "block", "gridColumn": "1", "gridRow": "2"}
 	return line
@@ -286,7 +287,7 @@ def _data_table(block: dict, binding: dict, actions: dict, index: int, header_pr
 			"componentId": f"head-{index}-{position}",
 			"componentName": "div",
 			"baseStyles": {"minWidth": "0px"},
-			"children": [_text(f"head-{index}-{position}-text", col["label"], "p", "text-sm", {"color": "var(--ink-gray-5)", **({"fontSize": "13px"} if styled else {})})],
+			"children": [_text(f"head-{index}-{position}-text", col["label"], "p", "text-sm", {"color": "var(--ink-gray-7)", **({"fontSize": "13px"} if styled else {})})],
 		}
 		for position, col in enumerate(columns, start=1)
 	]

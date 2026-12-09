@@ -9,6 +9,7 @@ from typing import Any
 from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.studio_authoring.blocks._render import _text
 from huf.ai.deskai.studio_authoring.blocks._util import BINDING_ID, _list, _object, array, enum, obj, spec_object, string
+from huf.ai.deskai.studio_authoring.blocks._util import _label
 from huf.ai.deskai.studio_authoring.blocks._util import _text as _plain
 
 KIND = "stat_cards"
@@ -47,13 +48,21 @@ def validate(raw: Any, ctx) -> dict[str, Any]:
 			raise ContractError("Stat card tone must be gray, blue, green, orange or red")
 		if f"{item['binding']}_count" in ctx.binding_ids:
 			raise ContractError("A data source ID collides with a generated stat count")
-		cards.append({"label": _plain(item["label"], 40), "binding": item["binding"], "tone": tone})
+		cards.append({"label": _label(item["label"], 40), "binding": item["binding"], "tone": tone})
 	return {"kind": "stat_cards", "cards": cards}
 
 
 def compile(block: dict, ctx) -> list[dict]:
 	names = [ctx.add_count_resource(ctx.bindings[card["binding"]]) for card in block["cards"]]
 	return [_stat_cards(block, names, ctx.index, bool(ctx.navigation_style), getattr(ctx, "rail", False))]
+
+
+def _label_row(index: int, position: int, card: dict, styled: bool) -> dict:
+	label = _text(f"stat-{index}-{position}-label", card["label"], "p", "text-sm", {"color": "var(--ink-gray-7)"})
+	if card["tone"] == "gray":
+		return label
+	dot = {"componentId": f"stat-{index}-{position}-dot", "componentName": "div", "baseStyles": {"width": "8px", "height": "8px", "borderRadius": "9999px", "flex": "none", "backgroundColor": _TONE_INK[card["tone"]]}}
+	return {"componentId": f"stat-{index}-{position}-head", "componentName": "div", "baseStyles": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": "6px"}, "children": [dot, label]}
 
 
 def _stat_cards(block: dict, resource_names: list[str], index: int, styled: bool = False, rail: bool = False) -> dict:
@@ -77,13 +86,13 @@ def _stat_cards(block: dict, resource_names: list[str], index: int, styled: bool
 				},
 				"mobileStyles": {"flex": "1 1 40%", "padding": "0px 12px 0px 0px", "borderWidth": "0px"},
 				"children": [
-					_text(f"stat-{index}-{position}-label", card["label"], "p", "text-sm", {"color": "var(--ink-gray-5)", **({"fontSize": "13px"} if styled else {})}),
+					_label_row(index, position, card, styled),
 					_text(
 						f"stat-{index}-{position}-value",
 						f"{{{{ String({name}.data ?? '-') }}}}",
 						"p",
 						"text-3xl",
-						{"fontWeight": "600", "color": _TONE_INK[card["tone"]]},
+						{"fontWeight": "600", "color": "var(--ink-gray-9)"},
 					),
 				],
 			}

@@ -37,6 +37,20 @@ def _text(value: Any, maximum: int) -> str:
 	return value.strip()
 
 
+def sentence_case(label: str) -> str:
+	"""Case only: first letter upper, rest lower unless a word is an acronym or has inner capitals."""
+	words = label.split(" ")
+	out = []
+	for n, w in enumerate(words):
+		keep = w.isupper() and len(w) > 1 or any(c.isupper() for c in w[1:]) or any(c.isdigit() for c in w)
+		out.append(w if keep else (w[:1].upper() + w[1:].lower() if n == 0 else w.lower()))
+	return " ".join(out)
+
+
+def _label(value: Any, maximum: int) -> str:
+	return sentence_case(_text(value, maximum))
+
+
 def spec_object(value: Any, spec: Mapping[str, Any]) -> dict[str, Any]:
 	"""`_object` driven by a JSON-Schema-style spec, so the validator and the published schema share one source."""
 	required = set(spec.get("required", ()))

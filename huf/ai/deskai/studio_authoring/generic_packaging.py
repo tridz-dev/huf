@@ -69,7 +69,7 @@ def _component_block() -> dict[str, Any]:
 		"componentId": "generic-field-input",
 		"componentName": "TextInput",
 		"visibilityCondition": "{{ dataItem.fieldtype !== 'Select' }}",
-		"componentProps": {"label": "{{ dataItem.label }}", "type": "{{ inputType(dataItem.fieldtype) }}", "placeholder": "{{ placeholderFor(dataItem) }}", "modelValue": "{{ fieldText(dataItem) }}"},
+		"componentProps": {"size": "lg", "label": "{{ dataItem.label }}", "type": "{{ inputType(dataItem.fieldtype) }}", "placeholder": "{{ placeholderFor(dataItem) }}", "modelValue": "{{ fieldText(dataItem) }}"},
 		"componentEvents": {"update:modelValue": {"event": "update:modelValue", "action": "Run Script", "script": "function handleEvent(value) { setValue(dataItem.fieldname, value) }"}},
 	}
 	field_select = {

@@ -9,6 +9,7 @@ from typing import Any
 from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.studio_authoring.blocks._render import _text
 from huf.ai.deskai.studio_authoring.blocks._util import BINDING_ID, FIELD_NAME, _object, array, enum, obj, spec_object, string
+from huf.ai.deskai.studio_authoring.blocks._util import _label
 from huf.ai.deskai.studio_authoring.blocks._util import _text as _plain
 from huf.ai.deskai.studio_authoring.blocks._viz import api_resource, field_def, known_binding
 
@@ -49,7 +50,7 @@ def validate(raw: Any, ctx) -> dict[str, Any]:
 		raise ContractError("A data source ID collides with a generated chart resource")
 	block = {"kind": KIND, "binding": row["binding"], "chart_kind": row["chart_kind"], "group_by": group, "aggregate": "count"}
 	if "title" in row:
-		block["title"] = _plain(row["title"], 80)
+		block["title"] = _label(row["title"], 80)
 	return block
 
 
