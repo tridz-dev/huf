@@ -10,6 +10,7 @@ capability or owner) and ``delete_agent_cascade`` (System Manager only).
 """
 
 import json
+import math
 import time
 
 import frappe
@@ -170,11 +171,13 @@ _TEXT_COLUMNS = ("mode", "search_mode", "rerank_enabled", "expand_parents")
 
 def _check_row_value(fieldname, link_value, column, value):
     """Validate one child-table cell; the error names the table, row and column."""
-    where = (fieldname, link_value, column)
+    where = (fieldname, str(link_value)[:MAX_IGNORED_KEY_LENGTH], column)
 
     def bad(what):
         frappe.throw(_("{0}: row {1}: {2} {3}.").format(*where, what), frappe.ValidationError)
 
+    if value is None:
+        return None  # cleared input / NULL column: the caller drops it so the saved value stays
     if column in _FLAG_COLUMNS:
         if isinstance(value, bool) or value in (0, 1):
             return int(value)
@@ -184,9 +187,9 @@ def _check_row_value(fieldname, link_value, column, value):
             bad(_("must be a whole number"))
         try:
             number = float(value)
-        except ValueError:
+        except (ValueError, OverflowError):
             bad(_("must be a whole number"))
-        if number != number or number != int(number) or not 0 <= number <= MAX_INT_COLUMN:
+        if not math.isfinite(number) or number != int(number) or not 0 <= number <= MAX_INT_COLUMN:
             bad(_("must be a whole number between 0 and {0}").format(MAX_INT_COLUMN))
         return int(number)
     if column == "min_score":
@@ -194,9 +197,9 @@ def _check_row_value(fieldname, link_value, column, value):
             bad(_("must be a number"))
         try:
             number = float(value)
-        except ValueError:
+        except (ValueError, OverflowError):
             bad(_("must be a number"))
-        if not 0 <= number <= 1:  # NaN fails this too
+        if not math.isfinite(number) or not 0 <= number <= 1:
             bad(_("must be between 0 and 1"))
         return number
     limit = MAX_DESCRIPTION if column == "description" else MAX_SHORT_TEXT
@@ -317,7 +320,8 @@ def _clean_table_rows(fieldname, rows, link, keys):
         seen.add(row[link])
         cleaned.append({
             link: row[link],
-            **{k: _check_row_value(fieldname, row[link], k, row[k]) for k in keys if k in row},
+            **{k: v for k, v in ((k, _check_row_value(fieldname, row[link], k, row[k]))
+                                 for k in keys if k in row) if v is not None},
         })
     return cleaned
 

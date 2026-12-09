@@ -541,6 +541,30 @@ class HardeningF3F4F5(unittest.TestCase):
             self.assertIn(col, str(cm.exception))
             self.assertIn("agent_knowledge", str(cm.exception))
 
+    def test_non_finite_numbers_rejected(self):
+        m = _load(_fake_frappe())
+        keys = m.DRAFT_TABLES["agent_knowledge"][2]
+        for col in ("priority", "max_chunks", "token_budget", "min_score"):
+            for bad in ("inf", "-inf", "1e400", "nan", 10**400, float("inf"), float("-inf"), float("nan")):
+                with self.assertRaises(_ValErr, msg=f"{col}={bad!r}"):
+                    m._clean_table_rows("agent_knowledge", [{"knowledge_source": "k", col: bad}],
+                                        "knowledge_source", keys)
+
+    def test_null_cells_dropped_not_rejected(self):
+        m = _load(_fake_frappe())
+        keys = m.DRAFT_TABLES["agent_knowledge"][2]
+        row = {"knowledge_source": "k", **{c: None for c in keys}}
+        self.assertEqual(m._clean_table_rows("agent_knowledge", [row], "knowledge_source", keys),
+                         [{"knowledge_source": "k"}])
+
+    def test_long_link_value_truncated_in_error(self):
+        m = _load(_fake_frappe())
+        keys = m.DRAFT_TABLES["agent_knowledge"][2]
+        with self.assertRaises(_ValErr) as cm:
+            m._clean_table_rows("agent_knowledge", [{"knowledge_source": "L" * 5000, "max_chunks": "x"}],
+                                "knowledge_source", keys)
+        self.assertLess(len(str(cm.exception)), 200)
+
     def test_list_lengths_capped(self):
         f = _fake_frappe()
         m = _load(f)
