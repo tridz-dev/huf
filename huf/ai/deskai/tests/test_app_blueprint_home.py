@@ -38,6 +38,8 @@ def boundary(monkeypatch):
 		exists=lambda doctype, name=None: (doctype, name) in existing,
 		get_value=lambda doctype, name, field: (None,) if isinstance(field, list) else int(field == "desk_access"),
 		set_value=lambda *args: log.append(("set_value", *args)),
+		get_default=lambda key: None,
+		set_default=lambda *args: log.append(("set_default", *args)),
 	)
 
 	def get_doc(*args):
@@ -405,3 +407,10 @@ def test_link_only_doctype_gets_fetched_title_in_list_config(boundary):
 	config = json.loads(__import__("html").unescape(attr))[0]
 	assert config["title"] == "title"
 	assert "book.title as huf_t0" in json.loads(config["fields"])
+
+
+def test_display_labels_are_sentence_case_with_plural_collections():
+	assert apply.display_label("Book Loan", "DocType") == "Book loans"
+	assert apply.display_label("Library Category", "DocType") == "Library categories"
+	assert apply.display_label("Overdue Loans") == "Overdue loans"
+	assert apply.display_label("ISBN Lookup") == "ISBN lookup"

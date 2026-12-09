@@ -55,6 +55,7 @@ def apply_blueprint(spec: dict) -> dict[str, Any]:
 			parts = _home_parts(blueprint, created)
 		current = f"Workspace {blueprint['title']}"
 		_save_workspace(blueprint, parts)
+		register_generated_workspace(blueprint["title"])
 		created["workspaces"].append(blueprint["title"])
 		landing = None
 		if blueprint.get("home", {}).get("landing"):
@@ -294,7 +295,7 @@ def _hero_links(blueprint: dict[str, Any]) -> tuple[list[dict[str, str]], list[d
 			target = "/desk/huf_relative_report?" + urlencode({"report_id": report["name"]})
 		else:
 			target = "/desk/query-report/" + quote(report["name"])
-		reports.append({"label": report["name"], "href": target})
+		reports.append({"label": display_label(report["name"]), "href": target})
 	return reports, records
 
 
@@ -333,6 +334,23 @@ def _list_config(item: dict[str, Any], blueprint: dict[str, Any]) -> dict[str, A
 	return home_compiler.list_config(item, fields, title_field, label, links)
 
 
+GENERATED_KEY = "huf_generated_workspaces"
+
+
+def generated_workspaces() -> list[str]:
+	"""Names of workspaces written by the app builder (site default, no schema; read by Desk boot)."""
+	try:
+		return json.loads(frappe.db.get_default(GENERATED_KEY) or "[]")
+	except ValueError:
+		return []
+
+
+def register_generated_workspace(name: str) -> None:
+	names = generated_workspaces()
+	if name not in names:
+		frappe.db.set_default(GENERATED_KEY, json.dumps([*names, name]))
+
+
 def _save_workspace(blueprint: dict[str, Any], parts: dict[str, Any] | None) -> None:
 	# A new custom Module Def brings its own empty workspace of the same name; adopt it.
 	if frappe.db.exists("Workspace", blueprint["title"]):
@@ -362,10 +380,9 @@ def _workspace_values(blueprint: dict[str, Any], parts: dict[str, Any] | None) -
 			continue
 		if _is_relative_report(report):
 			query = urlencode({"report_id": report["name"]})
-			shortcuts.append(
-				{"label": report["name"], "type": "URL", "url": f"/desk/huf_relative_report?{query}"}
-			)
-			_add_shortcut_block(reports, report["name"])
+			shown = display_label(report["name"])
+			shortcuts.append({"label": shown, "type": "URL", "url": f"/desk/huf_relative_report?{query}"})
+			_add_shortcut_block(reports, shown)
 		else:
 			_add_link(links, shortcuts, reports, report["name"], report["name"], "Report")
 	extra: dict[str, Any] = {}
@@ -416,7 +433,26 @@ def _home_destinations(home: dict[str, Any] | None) -> tuple[set[str], set[str]]
 	return labels, hrefs
 
 
+def _plural(word: str) -> str:
+	low = word.lower()
+	if low.endswith(("s", "x", "z", "ch", "sh")):
+		return word + "es" if not low.endswith("s") else word
+	if low.endswith("y") and low[-2:-1] not in "aeiou":
+		return word[:-1] + "ies"
+	return word + "s"
+
+
+def display_label(label: str, kind: str = "Report") -> str:
+	"""Sentence-case display label; DocType shortcuts name a collection, so the last word is plural."""
+	text = home_compiler.sentence(label)
+	if kind == "DocType" and text:
+		head, _, tail = text.rpartition(" ")
+		text = f"{head} {_plural(tail)}".strip()
+	return text
+
+
 def _add_link(links: list, shortcuts: list, content: list, label: str, target: str, kind: str) -> None:
+	label = display_label(label, kind)
 	links.append(
 		{
 			"label": label,

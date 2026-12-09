@@ -38,6 +38,7 @@ def add_boot_info(bootinfo):
 	"""Let Desk skip bootstrap requests on an unavailable site."""
 	bootinfo.huf_deskai_available = False
 	bootinfo.huf_deskai_takeover = False
+	bootinfo.huf_generated_workspaces = _generated_workspaces()
 	if not frappe.db.exists("DocType", SETTINGS_DOCTYPE):
 		return
 	settings = frappe.get_single(SETTINGS_DOCTYPE)
@@ -45,6 +46,15 @@ def add_boot_info(bootinfo):
 	bootinfo.huf_deskai_takeover = (
 		bool(settings.enabled) and settings.cutover_status == "Suppression Verified"
 	)
+
+
+def _generated_workspaces():
+	try:
+		from huf.ai.deskai.app_builder.apply import generated_workspaces
+
+		return generated_workspaces()
+	except Exception:
+		return []
 
 
 def _cutover_ready(settings):
