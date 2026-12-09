@@ -257,3 +257,22 @@ def deskai_propose_desk_page(
 		artifact_kind="record",
 		artifact_fields=lambda r: {"doctype": "Page", "operation": "create", **r},
 	)
+
+
+# --------------------------------------------------------------------------- published argument schemas
+# Huf builds the provider function schema from `tool_params_schema` (see Agent Tool Function.prepare_function_params),
+# so the model sees typed keys, enums and limits instead of a prose-only object. Both are generated from the
+# live block/pattern registries and validation constants; nothing here is hand-copied.
+def _wrap(schema: dict) -> dict:
+	return {"type": "object", "properties": {"blueprint": schema}, "required": ["blueprint"]}
+
+
+def _publish_schemas() -> None:
+	from huf.ai.deskai.app_builder.schema import published_blueprint_schema
+	from huf.ai.deskai.studio_authoring.schema import published_plan_schema
+
+	deskai_propose_app_blueprint.tool_params_schema = _wrap(published_blueprint_schema())
+	deskai_propose_studio_app_draft.tool_params_schema = _wrap(published_plan_schema())
+
+
+_publish_schemas()

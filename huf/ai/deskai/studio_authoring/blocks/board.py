@@ -8,11 +8,24 @@ from typing import Any
 
 from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.studio_authoring.blocks._render import _text
-from huf.ai.deskai.studio_authoring.blocks._util import _list, _object
+from huf.ai.deskai.studio_authoring.blocks._util import BINDING_ID, FIELD_NAME, _list, _object, array, enum, obj, spec_object, string
 from huf.ai.deskai.studio_authoring.blocks._viz import binding_field, field_def, known_binding, select_options
 
 KIND = "board"
 _MAX_META = 3
+SPEC = obj(
+	{
+		"kind": enum([KIND]),
+		"binding": BINDING_ID,
+		"group_by": string(None, "Select field of the binding; one column per option"),
+		"title_field": FIELD_NAME,
+		"meta_fields": array(FIELD_NAME, 0, _MAX_META),
+		"badge_field": FIELD_NAME,
+	},
+	["kind", "binding", "group_by", "title_field"],
+	"Kanban board grouped by a Select field.",
+)
+
 
 
 def guest_blocked(block: dict) -> bool:
@@ -20,7 +33,7 @@ def guest_blocked(block: dict) -> bool:
 
 
 def validate(raw: Any, ctx) -> dict[str, Any]:
-	row = _object(raw, {"kind", "binding", "group_by", "title_field"}, {"meta_fields", "badge_field"})
+	row = spec_object(raw, SPEC)
 	binding = known_binding(ctx, row["binding"])
 	group = binding_field(ctx, row, row["group_by"], "Board group field")
 	columns = select_options(field_def(ctx, binding, group, {"Select"}, "Board group field"))

@@ -83,7 +83,7 @@ def test_denylisted_doctype_binding_refused():
 	(lambda a: a[1].update(to="Archived"), "options"),
 	(lambda a: a[1].update(field="description"), "Select"),
 	(lambda a: a[0].update(id="issue_book"), "not allowed"),
-	(lambda a: a[0].update(method="frappe.client.delete"), "exactly these fields"),
+	(lambda a: a[0].update(method="frappe.client.delete"), "actions\\[0\\]: unknown key 'method'|unknown key 'method'"),
 ])
 def test_generic_action_validation_refusals(mutate, message):
 	actions = [dict(ADD), dict(CLOSE)]

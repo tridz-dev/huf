@@ -7,12 +7,14 @@ from __future__ import annotations
 from typing import Any
 
 from huf.ai.deskai.contracts import ContractError
-from huf.ai.deskai.studio_authoring.blocks._util import _object
+from huf.ai.deskai.studio_authoring.blocks._util import _object, enum, obj, spec_object, string
 from huf.ai.deskai.studio_authoring import generic_actions
 from huf.ai.deskai.studio_authoring.component_packaging import COMPONENT_ID
 from huf.ai.deskai.studio_authoring.generic_packaging import generic_component
 
 KIND = "action_button"
+SPEC = obj({"kind": enum([KIND]), "action": string(None, "id of an action declared in actions")}, ["kind", "action"], "Button that runs a declared action.")
+
 
 
 def guest_blocked(block: dict) -> bool:
@@ -25,7 +27,7 @@ def check_page(blocks: list[dict]) -> None:
 
 
 def validate(raw: Any, ctx) -> dict[str, Any]:
-	row = _object(raw, {"kind", "action"})
+	row = spec_object(raw, SPEC)
 	if row["action"] not in ctx.action_ids:
 		raise ContractError("Page button references an unknown typed action")
 	return {"kind": KIND, "action": row["action"]}

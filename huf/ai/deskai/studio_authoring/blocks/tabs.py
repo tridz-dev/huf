@@ -7,13 +7,19 @@ from __future__ import annotations
 from typing import Any
 
 from huf.ai.deskai.contracts import ContractError
-from huf.ai.deskai.studio_authoring.blocks._util import _list, _object
+from huf.ai.deskai.studio_authoring.blocks._util import BINDING_ID, FIELD_NAME, _list, _object, array, enum, obj, spec_object, string
 from huf.ai.deskai.studio_authoring.blocks._util import _text as _plain
 
 KIND = "tabs"
 _MAX_TABS = 5
 _MAX_BLOCKS = 6
 _NOT_NESTABLE = {KIND, "page_header"}
+TAB = obj(
+	{"label": string(30), "blocks": array({"type": "object", "x-hook": "nested_block", "description": "A block (not tabs or page_header)."}, 1, _MAX_BLOCKS)},
+	["label", "blocks"],
+)
+SPEC = obj({"kind": enum([KIND]), "tabs": array(TAB, 1, _MAX_TABS)}, ["kind", "tabs"], "Tabbed container of other blocks.")
+
 
 
 def nested(block: dict) -> list[dict]:
@@ -41,10 +47,10 @@ def check_page(blocks: list[dict]) -> None:
 def validate(raw: Any, ctx) -> dict[str, Any]:
 	from huf.ai.deskai.studio_authoring.blocks import top_level
 
-	row = _object(raw, {"kind", "tabs"})
+	row = spec_object(raw, SPEC)
 	tabs = []
 	for tab in _list(row["tabs"], 1, _MAX_TABS, "tabs"):
-		tab = _object(tab, {"label", "blocks"})
+		tab = spec_object(tab, TAB)
 		blocks = []
 		for inner in _list(tab["blocks"], 1, _MAX_BLOCKS, "tab blocks"):
 			kind = inner.get("kind") if isinstance(inner, dict) else None

@@ -11,15 +11,17 @@ from typing import Any
 
 from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.studio_authoring.blocks._render import _text, _trigger
-from huf.ai.deskai.studio_authoring.blocks._util import _object
+from huf.ai.deskai.studio_authoring.blocks._util import _object, obj, spec_object, string
 from huf.ai.deskai.studio_authoring.blocks._util import _text as _plain
 
 KIND = "empty_state"
 TOP_LEVEL = False
+SPEC = obj({"title": string(80), "caption": string(160), "cta": string(None, "id of a declared action")}, ["title"], "Shown when a table has no rows.")
+
 
 
 def validate(raw: Any, ctx) -> dict[str, Any]:
-	empty = _object(raw, {"title"}, {"caption", "cta"})
+	empty = spec_object(raw, SPEC)
 	normal_empty = {"title": _plain(empty["title"], 80)}
 	if "caption" in empty:
 		normal_empty["caption"] = _plain(empty["caption"], 160)
