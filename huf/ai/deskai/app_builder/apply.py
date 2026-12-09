@@ -79,8 +79,9 @@ def apply_blueprint(spec: dict) -> dict[str, Any]:
 
 def landing_decision(role: str, route: str) -> dict[str, Any]:
 	"""Decide (without writing) whether the role can land on the app, with a plain-language reason."""
-	is_custom, previous = frappe.db.get_value("Role", role, ["is_custom", "home_page"]) or (0, None)
-	if not is_custom:
+	previous = (frappe.db.get_value("Role", role, ["home_page"]) or (None,))
+	previous = previous[0] if isinstance(previous, (tuple, list)) else previous
+	if _is_app_owned_role(role):
 		return {
 			"status": "skipped",
 			"reason": "standard role",
@@ -95,6 +96,25 @@ def landing_decision(role: str, route: str) -> dict[str, Any]:
 			"previous": previous,
 		}
 	return {"status": "set", "route": route, "previous": previous}
+
+
+_BUILTIN_ROLES = frozenset(
+	{"Administrator", "Guest", "All", "System Manager", "Desk User", "Website Manager", "Report Manager"}
+)
+
+
+def _is_app_owned_role(role: str) -> bool:
+	"""True for roles shipped by Frappe or an installed app (never repointed).
+
+	Site-created roles are usually is_custom=0 too, so ownership is decided by use: built-in roles,
+	or roles granted by a DocPerm on any standard (non-custom) DocType.
+	"""
+	if role in _BUILTIN_ROLES:
+		return True
+	parents = frappe.get_all("DocPerm", filters={"role": role}, pluck="parent", limit_page_length=0)
+	if not parents:
+		return False
+	return bool(frappe.get_all("DocType", filters={"name": ["in", parents], "custom": 0}, limit=1, pluck="name"))
 
 
 def preflight(blueprint: dict) -> None:
