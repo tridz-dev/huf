@@ -24,7 +24,7 @@ def _as_bool(value) -> bool:
 
 
 @frappe.whitelist(allow_guest=True)
-@rate_limit(key="agent_name", limit=20, seconds=60, ip_based=True)
+@rate_limit(key="agent_name", limit=20, seconds=60, ip_based=True, user_based=True)
 def run_agent_sync_chat(
     agent_name: str,
     prompt: str = None,
