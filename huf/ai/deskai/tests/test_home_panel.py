@@ -31,3 +31,11 @@ def test_panel_wraps_primary_and_peers():
 
 def test_responsive_grids_in_css():
 	assert "repeat(4,minmax(0,1fr))" in HERO_CSS and "min-width:1024px" in HERO_CSS
+
+
+def test_judge2_nits_equal_cards_no_wrap_and_no_duplicate_nav_links():
+	from huf.ai.deskai.app_builder import home as h
+	html = h.render_hero({"actions": []}, reports=[{"label": "Overdue", "href": "/desk/query-report/Overdue"}], records=[{"label": "Loan", "href": "/desk/loan"}])
+	assert html.count("huf-home__group--nav") == 2
+	assert "@media (min-width:992px){.huf-home__group--nav{display:none}}" in h.HERO_CSS
+	assert "align-items:stretch" in h.HERO_CSS and "text-overflow:ellipsis" in h.HERO_CSS

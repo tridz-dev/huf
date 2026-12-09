@@ -55,7 +55,9 @@ HERO_CSS = """
 .huf-list__badge--late{border-color:var(--huf-late);color:var(--huf-late)}
 .huf-list__empty{font-size:14px;color:var(--text-color);padding:8px 0;margin:0}
 .huf-list__empty a{font-weight:600;color:var(--text-color);text-decoration:underline}
-@media (min-width:1024px){.huf-home__stats{grid-template-columns:repeat(4,minmax(0,1fr))}.huf-home__lists{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.huf-list__slot:last-child:nth-child(odd){grid-column:1/-1}}
+@media (min-width:1024px){.huf-home__stats{grid-template-columns:repeat(4,minmax(0,1fr))}.huf-home__lists{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}.huf-list__slot{display:flex;flex-direction:column}.huf-list__slot>*{flex:1 1 auto}.huf-list__slot:last-child:nth-child(odd){grid-column:1/-1}}
+@media (min-width:992px){.huf-home__group--nav{display:none}}
+@media (min-width:481px){.huf-list__meta{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 @media (max-width:480px){.huf-home__panel{padding:16px}.huf-home__actions{flex-direction:column;align-items:stretch}.huf-home__primary,.huf-home__peer{width:100%;box-sizing:border-box;min-height:48px}.huf-home__main{flex-direction:column}.huf-home__link{min-height:40px}.huf-home__label{width:100%}.huf-list__cols{display:none}.huf-list__link{grid-template-columns:minmax(0,1fr) auto}.huf-list__date{grid-column:1/-1;order:3}.huf-list__k{display:inline}}
 """.strip()
 
@@ -272,11 +274,11 @@ def count_config(item: dict[str, Any]) -> dict[str, Any]:
 	}
 
 
-def _group(label: str, items: list[dict[str, str]], css: str = "huf-home__link") -> str:
+def _group(label: str, items: list[dict[str, str]], css: str = "huf-home__link", extra: str = "") -> str:
 	chips = "".join(
 		f'<a class="{css}" href="{escape(i["href"], quote=True)}">{escape(sentence(i["label"]), quote=True)}</a>' for i in items
 	)
-	return f'<div class="huf-home__group"><span class="huf-home__label">{escape(label)}</span>{chips}</div>'
+	return f'<div class="huf-home__group{extra}"><span class="huf-home__label">{escape(label)}</span>{chips}</div>'
 
 
 def render_hero(
@@ -317,9 +319,9 @@ def render_hero(
 	if setup:
 		parts.append(_group("Setup", [{"label": a["label"], "href": href(a)} for a in setup]))
 	if reports:
-		parts.append(_group("Reports", reports))
+		parts.append(_group("Reports", reports, extra=" huf-home__group--nav"))
 	if records:
-		parts.append(_group("Records", records))
+		parts.append(_group("Records", records, extra=" huf-home__group--nav"))
 	parts.append("</div>")
 	return "".join(parts)
 
