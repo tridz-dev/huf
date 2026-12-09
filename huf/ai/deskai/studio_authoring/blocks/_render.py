@@ -13,6 +13,17 @@ _HAIRLINE = {"borderWidth": "0px 0px 1px 0px", "borderColor": "var(--outline-gra
 _ACTION_LABELS = {"issue_book": "Issue a book", "return_book": "Return a book"}
 
 
+_MONTHS = "['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']"
+
+
+def date_or_text(expr: str) -> str:
+	"""JS expression: an ISO date/datetime value as `9 Dec 2026` (same as table dates), anything else as-is."""
+	s = f"String({expr})"
+	iso = f"({expr} != null && {s}.length >= 10 && {s}[4] === '-' && {s}[7] === '-' && !isNaN(+{s}.slice(0, 4)))"
+	pretty = f"(+{s}.slice(8, 10)) + ' ' + {_MONTHS}[+{s}.slice(5, 7) - 1] + ' ' + {s}.slice(0, 4)"
+	return f"({iso} ? {pretty} : ({expr} ?? ''))"
+
+
 def _text(block_id: str, text: str, tag: str, size: str, styles: dict | None = None) -> dict:
 	block = {
 		"componentId": block_id,

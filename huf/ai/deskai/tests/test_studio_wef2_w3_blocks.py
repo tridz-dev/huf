@@ -75,11 +75,14 @@ def test_detail_panel_validates_and_compiles_responsive_fields():
 	blocks, resources = compiled([block])
 	assert resources[0]["resource_name"] == "books"
 	panel = blocks[0]["children"][0]["children"][-1]
-	assert panel["visibilityCondition"] == "{{ (books.data || []).length > 0 }}"
-	row = panel["children"][1]
+	assert panel["visibilityCondition"].startswith("{{ (books.data || []).length > 0 && ")
+	assert panel["tabletStyles"]["position"] == "fixed" and panel["children"][0]["componentName"] == "Button"
+	scrim = blocks[0]["children"][0]["children"][-2]
+	assert scrim["visibilityCondition"] == "{{ !!selected_books }}" and scrim["baseStyles"]["display"] == "none"
+	row = panel["children"][2]
 	assert row["tabletStyles"]["gridTemplateColumns"] == "minmax(0, 1fr)"
 	assert "selected_books ||" in row["children"][1]["componentProps"]["text"]
-	assert panel["children"][3]["children"][1]["componentName"] == "Badge"
+	assert panel["children"][4]["children"][1]["componentName"] == "Badge"
 
 
 @pytest.mark.parametrize(

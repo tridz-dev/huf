@@ -70,14 +70,14 @@ def _component_block() -> dict[str, Any]:
 		"componentName": "TextInput",
 		"visibilityCondition": "{{ dataItem.fieldtype !== 'Select' }}",
 		"componentProps": {"label": "{{ dataItem.label }}", "type": "{{ inputType(dataItem.fieldtype) }}", "modelValue": "{{ values[dataItem.fieldname] }}"},
-		"componentEvents": {"update:modelValue": {"event": "update:modelValue", "action": "Run Script", "script": "setValue(dataItem.fieldname, $event)"}},
+		"componentEvents": {"update:modelValue": {"event": "update:modelValue", "action": "Run Script", "script": "function handleEvent(value) { setValue(dataItem.fieldname, value) }"}},
 	}
 	field_select = {
 		"componentId": "generic-field-select",
 		"componentName": "Select",
 		"visibilityCondition": "{{ dataItem.fieldtype === 'Select' }}",
 		"componentProps": {"label": "{{ dataItem.label }}", "options": "{{ selectOptions(dataItem.options) }}", "modelValue": "{{ values[dataItem.fieldname] }}"},
-		"componentEvents": {"update:modelValue": {"event": "update:modelValue", "action": "Run Script", "script": "setValue(dataItem.fieldname, $event)"}},
+		"componentEvents": {"update:modelValue": {"event": "update:modelValue", "action": "Run Script", "script": "function handleEvent(value) { setValue(dataItem.fieldname, value) }"}},
 	}
 	scrim = {
 		"componentId": "generic-scrim",

@@ -94,12 +94,37 @@ def compile(block: dict, ctx) -> list[dict]:
 				"children": [_text(f"{cell_id}-label", item["label"], "p", "text-sm", {"color": "var(--ink-gray-5)"}), inner],
 			}
 		)
+	sheet = f"selected_{name}"
+	# Phones (<768px): the panel is a bottom sheet over a scrim, shown only once a row is selected.
+	children.insert(
+		0,
+		{
+			"componentId": f"detail-{index}-close",
+			"componentName": "Button",
+			"componentProps": {"label": "Close", "variant": "ghost", "size": "sm"},
+			"baseStyles": {"display": "none", "alignSelf": "flex-end"},
+			"tabletStyles": {"display": "flex"},
+			"componentEvents": {"click": {"event": "click", "action": "Run Script", "script": f"{sheet}.value = null"}},
+		},
+	)
 	return [
+		{
+			"componentId": f"detail-{index}-scrim",
+			"componentName": "div",
+			"visibilityCondition": f"{{{{ !!{sheet} }}}}",
+			"baseStyles": {"display": "none"},
+			"tabletStyles": {"display": "block", "position": "fixed", "top": "0px", "right": "0px", "bottom": "0px", "left": "0px", "zIndex": "49", "backgroundColor": "rgba(0, 0, 0, 0.4)"},
+			"componentEvents": {"click": {"event": "click", "action": "Run Script", "script": f"{sheet}.value = null"}},
+		},
 		{
 			"componentId": f"detail-panel-{index}",
 			"componentName": "div",
-			"visibilityCondition": f"{{{{ ({name}.data || []).length > 0 }}}}",
+			"visibilityCondition": f"{{{{ ({name}.data || []).length > 0 && ((typeof window !== 'undefined' && window.innerWidth >= 768) || !!{sheet}) }}}}",
 			"baseStyles": {"display": "flex", "flexDirection": "column", "gap": "8px", "width": "100%"},
+			"tabletStyles": {
+				"position": "fixed", "left": "0px", "right": "0px", "bottom": "0px", "width": "100%", "maxHeight": "70vh", "overflowY": "auto", "zIndex": "50",
+				"padding": "16px", "backgroundColor": "var(--surface-base)", "borderRadius": "16px 16px 0px 0px", "boxShadow": "0 -8px 24px rgba(0, 0, 0, 0.18)",
+			},
 			"children": children,
-		}
+		},
 	]

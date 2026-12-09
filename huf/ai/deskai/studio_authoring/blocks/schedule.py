@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from huf.ai.deskai.studio_authoring.blocks._render import _HAIRLINE, _text
+from huf.ai.deskai.studio_authoring.blocks._render import _HAIRLINE, _text, date_or_text
 from huf.ai.deskai.studio_authoring.blocks._util import _object
 from huf.ai.deskai.studio_authoring.blocks._viz import binding_field, field_def, known_binding
 
@@ -35,7 +35,7 @@ def _groups(binding_id: str, date: str) -> str:
 		"{{ Object.values((" + binding_id + ".data || []).filter(r => r." + date + ")"
 		".sort((a, b) => String(a." + date + ").localeCompare(String(b." + date + ")))"
 		".reduce((g, r) => { const d = String(r." + date + ").slice(0, 10); (g[d] = g[d] || { day: d, "
-		"label: d === " + _TODAY + " ? 'Today' : d === " + _TOMORROW + " ? 'Tomorrow' : d, "
+		"label: d === " + _TODAY + " ? 'Today' : d === " + _TOMORROW + " ? 'Tomorrow' : " + date_or_text("d") + ", "
 		"overdue: d < " + _TODAY + ", items: [] }).items.push(r); return g; }, {})) }}"
 	)
 

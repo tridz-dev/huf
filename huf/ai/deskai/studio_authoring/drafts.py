@@ -23,15 +23,16 @@ def create_draft(plan: object) -> dict:
 	compiled = _compile_draft_pages(review)
 	requires_resources = any(page["resources"] for page in compiled)
 	kinds = {a["id"]: a["kind"] for a in review.get("actions", [])} if review.get("version") == 2 else {}
-	uses = [
-		(_uses_lending_component(block), _action_ids(block))
+	used_ids = [
+		i
 		for page in review.get("pages", [])
-		for block in page.get("layout", [])
+		for top in page.get("layout", [])
+		for block in flatten([top])
+		for i in _action_ids(block)
 	] if kinds else []
-	requires_generic_component = any(kinds[i] in generic_actions.GENERIC_KINDS for _, ids in uses for i in ids)
-	requires_lending_component = any(
-		used and (not ids or any(kinds[i] not in generic_actions.GENERIC_KINDS for i in ids)) for used, ids in uses
-	)
+	requires_generic_component = any(kinds[i] in generic_actions.GENERIC_KINDS for i in used_ids)
+	# The lending component is packaged only when a lending action is actually referenced.
+	requires_lending_component = any(kinds[i] not in generic_actions.GENERIC_KINDS for i in used_ids)
 	doctypes = ["Studio App", "Studio Page"]
 	if requires_resources:
 		doctypes.append("Studio Page Resource")

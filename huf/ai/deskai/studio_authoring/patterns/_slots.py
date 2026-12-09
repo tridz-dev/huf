@@ -120,8 +120,13 @@ def table(row: dict, source: dict, ctx, *, select: bool = False) -> dict:
 		block["title"] = text(row["list_title"], 80, "list_title")
 	if "row_action" in row:
 		block["row_action"] = action(row["row_action"], ctx, "row_action")
-	if select:
+	if select or row.get("select") is True:
 		block["select"] = True
+	elif "select" in row:
+		raise ContractError("Pattern slot select must be true")
+	if "overdue" in row:
+		flag = slots_object(row["overdue"], {"date_field"}, set())
+		block["overdue"] = {"date_field": field(flag["date_field"], source, "overdue date_field")}
 	empty_row = empty(row, ctx)
 	if empty_row:
 		block["empty"] = empty_row
