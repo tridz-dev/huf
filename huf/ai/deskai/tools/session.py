@@ -202,7 +202,8 @@ def _tool(params: tuple[str, ...]):
 
 
 def _plain(text: str) -> str:
-	return html.unescape(_TAGS.sub("", text or ""))[:500]
+	# Long enough for a full aggregated schema rejection (see contracts.SchemaError).
+	return html.unescape(_TAGS.sub("", text or ""))[:3500]
 
 
 def _require_capability(capability: str) -> None:

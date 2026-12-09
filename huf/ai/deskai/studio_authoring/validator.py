@@ -10,8 +10,8 @@ from typing import Any
 
 import frappe
 
-from huf.ai.deskai.contracts import ContractError
-from huf.ai.deskai.studio_authoring import generic_actions
+from huf.ai.deskai.contracts import ContractError, SchemaError
+from huf.ai.deskai.studio_authoring import generic_actions, schema
 from huf.ai.deskai.studio_authoring.blocks import REGISTRY, top_level
 from huf.ai.deskai.studio_authoring.blocks._util import _id, _list, _object, _text
 from huf.ai.deskai.studio_authoring.blocks.context import BlockValidationContext
@@ -30,6 +30,8 @@ _NAVIGATION = {"sidebar", "header"}
 
 def validate_typed_plan(value: Any) -> dict[str, Any]:
 	"""Return a normalized plan after resolving every local reference and field."""
+	value = schema.normalize_plan(value)
+	schema.check_plan(value)  # every structural problem at once, with paths and allowed values
 	plan = _object(value, {"version", "app", "pages", "bindings", "actions"})
 	if type(plan["version"]) is not int or plan["version"] != 2:
 		raise ContractError("unsupported Studio plan version")
@@ -45,10 +47,10 @@ def validate_typed_plan(value: Any) -> dict[str, Any]:
 		raise ContractError("show_on_desktop must be a boolean")
 
 	bindings = _unique_rows(plan["bindings"], _MAX_BINDINGS, "binding", {"id", "kind", "doctype", "fields", "filters", "sort", "limit"})
-	normal_bindings = [_binding(row) for row in bindings]
+	normal_bindings = _each("bindings", bindings, _binding)
 	binding_ids = {row["id"] for row in normal_bindings}
 	actions = _unique_rows(plan["actions"], _MAX_ACTIONS, "action", {"id", "kind", "doctype"}, {"fields", *generic_actions._OPTIONAL})
-	normal_actions = [_action(row) for row in actions]
+	normal_actions = _each("actions", actions, _action)
 	action_ids = {row["id"] for row in normal_actions}
 
 	pages = _unique_rows(plan["pages"], _MAX_PAGES, "page", {"id", "title", "route", "guest_access"}, {"layout", "pattern"})
@@ -69,13 +71,12 @@ def validate_typed_plan(value: Any) -> dict[str, Any]:
 		if ("layout" in page) == ("pattern" in page):
 			raise ContractError("A page needs exactly one of layout or pattern")
 		layout = _list(expand_pattern(page["pattern"], vctx) if "pattern" in page else page["layout"], 1, 20, "page layout")
-		blocks = []
-		for block in layout:
-			kind = block.get("kind") if isinstance(block, Mapping) else None
-			module = top_level(kind)
-			if module is None:
-				raise ContractError("Unsupported page component")
-			blocks.append(module.validate(block, vctx))
+		page_index = len(normal_pages)
+		blocks = _each(
+			f"pages[{page_index}].layout",
+			layout,
+			lambda block: _block_module(block).validate(block, vctx),
+		)
 		_check_page_shape(blocks)
 		if page["guest_access"] and any(getattr(top_level(block["kind"]), "guest_blocked", lambda _b: False)(block) for block in blocks):
 			raise ContractError("Guest pages cannot contain book lending controls")
@@ -89,6 +90,28 @@ def validate_typed_plan(value: Any) -> dict[str, Any]:
 	if navigation:
 		normal_app["navigation"] = navigation
 	return {"version": 2, "app": normal_app, "pages": sorted(normal_pages, key=lambda p: p["route"] != "/"), "bindings": normal_bindings, "actions": normal_actions}
+
+
+def _block_module(block: Any):
+	module = top_level(block.get("kind") if isinstance(block, Mapping) else None)
+	if module is None:
+		raise ContractError("Unsupported page component")
+	return module
+
+
+def _each(path: str, rows: list, validate) -> list:
+	"""Validate every row, then raise all failures together, each prefixed with its path."""
+	out, errors = [], []
+	for index, row in enumerate(rows):
+		try:
+			out.append(validate(row))
+		except SchemaError:
+			raise
+		except ContractError as exc:
+			errors.append(f"{path}[{index}]: {exc}")
+	if errors:
+		raise SchemaError(errors)
+	return out
 
 
 def _check_page_shape(blocks: list[dict[str, Any]]) -> None:
@@ -166,7 +189,7 @@ def _fields(doctype: str, value: Any, *, require_read: bool) -> list[str]:
 	permitted = _permitted_fields(doctype) if require_read else set(available)
 	for field in value:
 		if not isinstance(field, str) or field not in available or field in _SYSTEM_FIELDS or (require_read and field not in permitted):
-			raise ContractError(f"Field {field!r} is unavailable or not readable on {doctype}")
+			raise ContractError(f"field {field!r} is unavailable or not readable on {doctype}; available: {', '.join(sorted(permitted - _SYSTEM_FIELDS))}")
 	return list(value)
 
 

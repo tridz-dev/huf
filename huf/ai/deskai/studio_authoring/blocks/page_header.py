@@ -9,10 +9,27 @@ from typing import Any
 
 from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.studio_authoring.blocks._render import _text, _trigger
-from huf.ai.deskai.studio_authoring.blocks._util import _object
+from huf.ai.deskai.studio_authoring.blocks._util import _object, enum, obj, spec_object, string
 from huf.ai.deskai.studio_authoring.blocks._util import _text as _plain
 
 KIND = "page_header"
+PRIMARY_ACTION = obj({"action": string(None, "id of a declared action")}, ["action"])
+PRIMARY_LINK = obj({"route": string(None, "route of a page in this app"), "label": string(40)}, ["route", "label"])
+SPEC = obj(
+	{
+		"kind": enum([KIND]),
+		"title": string(80),
+		"subtitle": string(160),
+		"primary_action": obj(
+			{"action": string(None, "id of a declared action (use this OR route+label)"), "route": string(None, "page route"), "label": string(40)},
+			[],
+			"Either {action} or {route, label}.",
+		),
+	},
+	["kind", "title"],
+	"Page title with an optional single primary action. Must be the first block and at most one per page.",
+)
+
 
 
 def guest_blocked(block: dict) -> bool:
@@ -28,19 +45,19 @@ def check_page(blocks: list[dict]) -> None:
 
 
 def validate(raw: Any, ctx) -> dict[str, Any]:
-	row = _object(raw, {"kind", "title"}, {"subtitle", "primary_action"})
+	row = spec_object(raw, SPEC)
 	result: dict[str, Any] = {"kind": "page_header", "title": _plain(row["title"], 80)}
 	if "subtitle" in row:
 		result["subtitle"] = _plain(row["subtitle"], 160)
 	if "primary_action" in row:
 		primary = row["primary_action"]
 		if isinstance(primary, Mapping) and "action" in primary:
-			primary = _object(primary, {"action"})
+			primary = spec_object(primary, PRIMARY_ACTION)
 			if primary["action"] not in ctx.action_ids:
 				raise ContractError("Page header action references an unknown typed action")
 			result["primary_action"] = {"action": primary["action"]}
 		else:
-			primary = _object(primary, {"route", "label"})
+			primary = spec_object(primary, PRIMARY_LINK)
 			if primary["route"] not in ctx.routes:
 				raise ContractError("Page header link must point at a page in this app")
 			result["primary_action"] = {"route": primary["route"], "label": _plain(primary["label"], 40)}

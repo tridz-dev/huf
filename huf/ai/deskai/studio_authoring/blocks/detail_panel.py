@@ -8,7 +8,7 @@ from typing import Any
 
 from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.studio_authoring.blocks._render import _HAIRLINE, _text
-from huf.ai.deskai.studio_authoring.blocks._util import _list, _object
+from huf.ai.deskai.studio_authoring.blocks._util import BINDING_ID, FIELD_NAME, _list, _object, array, enum, obj, spec_object, string
 from huf.ai.deskai.studio_authoring.blocks._util import _text as _plain
 from huf.ai.deskai.studio_authoring.blocks.data_table import _MONTHS
 
@@ -16,6 +16,9 @@ KIND = "detail_panel"
 _KINDS = {"text", "date", "badge"}
 _DATE_FIELDTYPES = {"Date", "Datetime"}
 _MAX_FIELDS = 8
+FIELD = obj({"field": FIELD_NAME, "label": string(40), "kind": enum(sorted(_KINDS))}, ["field", "label"])
+SPEC = obj({"kind": enum([KIND]), "binding": BINDING_ID, "fields": array(FIELD, 1, _MAX_FIELDS), "title": string(80)}, ["kind", "binding", "fields"], "Detail of the row selected in a table with select:true.")
+
 
 
 def guest_blocked(block: dict) -> bool:
@@ -30,14 +33,14 @@ def check_page(blocks: list[dict]) -> None:
 
 
 def validate(raw: Any, ctx) -> dict[str, Any]:
-	row = _object(raw, {"kind", "binding", "fields"}, {"title"})
+	row = spec_object(raw, SPEC)
 	binding = ctx.binding_rows.get(row["binding"])
 	if binding is None:
 		raise ContractError("Detail panel references an unknown data source")
 	meta = ctx.field_map(binding["doctype"])
 	fields = []
 	for item in _list(row["fields"], 1, _MAX_FIELDS, "detail fields"):
-		item = _object(item, {"field", "label"}, {"kind"})
+		item = spec_object(item, FIELD)
 		kind = item.get("kind", "text")
 		if kind not in _KINDS:
 			raise ContractError("Detail field kind must be text, date or badge")
