@@ -159,7 +159,7 @@ def _serialize(doc) -> dict:
 	}
 
 
-def _publish(event_type: str, doc, agent_run=None):
+def _publish(event_type: str, doc, agent_run=None, after_commit=False):
 	if not doc.conversation:
 		return
 	try:
@@ -172,6 +172,7 @@ def _publish(event_type: str, doc, agent_run=None):
 				"confirmation": _serialize(doc),
 			},
 			user=doc.user,
+			after_commit=after_commit,
 		)
 	except Exception:
 		frappe.log_error(title="tool_confirmation: realtime publish failed")
@@ -486,21 +487,30 @@ def _sweep_row(name, values, state, only_if_pending=False, own_transaction=True)
 	``own_transaction=False`` leaves commit and rollback to the caller (the cancel path runs inside the
 	request that just failed the run), so neither is issued here.
 	"""
+	savepoint = f"sweep_row_{abs(hash(name))}"
 	try:
 		if only_if_pending:
 			if frappe.db.get_value(DOCTYPE, name, "state", for_update=True) != "pending":
 				# No rollback: that would discard the caller's uncommitted work (e.g. a run just failed).
 				return False
+		if not own_transaction:
+			frappe.db.savepoint(savepoint)
 		frappe.db.set_value(DOCTYPE, name, values, update_modified=False)
 		doc = frappe.get_doc(DOCTYPE, name)
 		_append_followup(doc, state, {"error": doc.error} if doc.error else {})
 		if own_transaction:
 			frappe.db.commit()
-		_publish("approval-resolved", doc)
+		# On the caller's transaction the event must wait for its commit (a later rollback must not show Cancelled).
+		_publish("approval-resolved", doc, after_commit=not own_transaction)
 		return True
 	except Exception:
 		if own_transaction:
 			frappe.db.rollback()
+		else:
+			try:
+				frappe.db.rollback(save_point=savepoint)
+			except Exception:
+				frappe.log_error(title="tool_confirmation: sweep savepoint rollback failed")
 		frappe.log_error(title="tool_confirmation: sweep row failed")
 		return False
 

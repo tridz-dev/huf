@@ -53,7 +53,18 @@ class FakeStore:
 	def commit(self):
 		pass
 
-	def rollback(self):
+	def savepoint(self, name):
+		self.savepoints = getattr(self, "savepoints", []) + [(name, {k: dict(v) for k, v in self.confs.items()})]
+
+	def release_savepoint(self, name):
+		pass
+
+	def rollback(self, save_point=None):
+		if save_point:
+			snap = dict(self.savepoints)[save_point]
+			self.confs = {k: dict(v) for k, v in snap.items()}
+			self.sp_rollbacks = getattr(self, "sp_rollbacks", 0) + 1
+			return
 		self.rollbacks = getattr(self, "rollbacks", 0) + 1
 
 
@@ -67,7 +78,7 @@ class TestCancelEndedRunWithParkedApproval(unittest.TestCase):
 			patch.object(rc.frappe, "get_all", store.get_all),
 			patch.object(rc.frappe, "db", store, create=True),
 			patch.object(tc, "_append_followup", lambda doc, state, result: None),
-			patch.object(tc, "_publish", lambda event, doc, agent_run=None: store.published.append((event, doc.state))),
+			patch.object(tc, "_publish", lambda event, doc, agent_run=None, after_commit=False: store.published.append((event, doc.state, after_commit))),
 			patch.object(tc.frappe, "get_doc", lambda dt, name: SimpleNamespace(**store.confs[name])),
 			patch("huf.ai.providers.litellm._publish_stream_tool_outcome", lambda ctx, call, tool, result, *a, **kw: store.published.append(("tool", call["id"], result))),
 		]
@@ -136,6 +147,26 @@ class TestCancelEndedRunWithParkedApproval(unittest.TestCase):
 		self.store.commit = lambda: commits.append(1)
 		rc.cancel_agent_run("R1")
 		self.assertEqual(commits, [])
+
+	def test_failure_after_set_value_rolls_back_to_the_savepoint(self):
+		# set_value succeeded, then the follow-up raised: the row must not stay expired in the caller's transaction.
+		with patch.object(tc, "_append_followup", side_effect=RuntimeError("boom")), \
+				patch.object(tc.frappe, "log_error", lambda *a, **k: None, create=True):
+			ok = tc._sweep_row("ATC-1", {"state": "expired"}, "expired", only_if_pending=True, own_transaction=False)
+		self.assertFalse(ok)
+		self.assertEqual(self.store.confs["ATC-1"]["state"], "pending")
+		self.assertEqual(self.store.sp_rollbacks, 1)
+		self.assertEqual(getattr(self.store, "rollbacks", 0), 0)
+
+	def test_cancel_path_publishes_after_commit(self):
+		rc.cancel_agent_run("R1")
+		resolved = [e for e in self.store.published if e[0] == "approval-resolved"]
+		self.assertEqual([e[2] for e in resolved], [True])
+
+	def test_own_transaction_sweep_publishes_immediately(self):
+		tc._sweep_row("ATC-1", {"state": "expired"}, "expired")
+		resolved = [e for e in self.store.published if e[0] == "approval-resolved"]
+		self.assertEqual([e[2] for e in resolved], [False])
 
 	def test_cancel_is_a_noop_when_nothing_is_parked(self):
 		self.store.calls.clear()
