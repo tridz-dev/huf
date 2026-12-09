@@ -44,10 +44,14 @@ add_to_apps_screen = [
 # Includes in <head>
 # ------------------
 
-app_include_css = "/assets/huf/css/huf_deskai.bundle.css"
+app_include_css = [
+	"/assets/huf/css/huf_deskai.bundle.css",
+	"/assets/huf/css/huf_generated_workspace.css",
+]
 app_include_js = [
 	"/assets/huf/js/huf_deskai.bundle.js",
 	"/assets/huf/js/huf_primary_action_guard.js",
+	"/assets/huf/js/huf_generated_workspace.js",
 ]
 boot_session = "huf.ai.deskai.runtime_api.add_boot_info"
 

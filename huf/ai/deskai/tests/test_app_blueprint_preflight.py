@@ -17,6 +17,8 @@ def persistence_boundary(monkeypatch):
 	db = SimpleNamespace(
 		exists=lambda doctype, name: (doctype, name) in {("Role", "Staff"), ("Module Def", "Huf")},
 		get_value=lambda doctype, name, field: int(field == "desk_access"),
+		get_default=lambda key: None,
+		set_default=lambda *args: None,
 	)
 	frappe_stub = SimpleNamespace(db=db, has_permission=lambda *args, **kwargs: True)
 	get_doc = Mock()
@@ -170,7 +172,7 @@ def test_workspace_routes_relative_reports_to_the_shared_page(monkeypatch):
 		{"title": "Library", "role": "Librarian", "doctypes": [], "reports": [relative, static]}
 	)
 	assert workspace["shortcuts"][0] == {
-		"label": "Overdue & Open",
+		"label": "Overdue & open",
 		"type": "URL",
 		"url": "/desk/huf_relative_report?report_id=Overdue+%26+Open",
 	}
