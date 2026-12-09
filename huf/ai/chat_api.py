@@ -82,6 +82,9 @@ def run_agent_sync_chat(
     only the inner call would let a flooding Guest caller spam conversation
     creation without ever tripping the limiter.
     """
+    from huf.ai.agent.agent_form_api import reject_reserved_run_markers
+    reject_reserved_run_markers(run_kind, channel_id)
+
     if not agent_name:
         frappe.throw(_("Agent Name is required"))
 
