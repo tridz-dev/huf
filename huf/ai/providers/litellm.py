@@ -921,6 +921,8 @@ def _tool_result_failed(result_content):
             return _tool_result_failed(parsed) if isinstance(parsed, dict) else False
         return text.startswith("Error executing tool ")
     if isinstance(result_content, dict):
+        if str(result_content.get("status") or "").lower() == "not_applicable":
+            return False
         if result_content.get("ok") is False or result_content.get("success") is False:
             return True
         if str(result_content.get("status") or "").lower() in ("error", "failed"):
