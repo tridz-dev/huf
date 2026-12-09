@@ -54,7 +54,7 @@ class FakeStore:
 		pass
 
 	def rollback(self):
-		pass
+		self.rollbacks = getattr(self, "rollbacks", 0) + 1
 
 
 class TestCancelEndedRunWithParkedApproval(unittest.TestCase):
@@ -107,6 +107,18 @@ class TestCancelEndedRunWithParkedApproval(unittest.TestCase):
 		self.assertEqual(self.store.confs["ATC-1"]["state"], "executed")
 		self.assertIsNone(self.store.confs["ATC-1"]["error"])
 		self.assertEqual(self.store.calls["TC-1"]["status"], "Awaiting Approval")
+
+	def test_skipped_row_does_not_roll_back_the_callers_transaction(self):
+		self.store.confs["ATC-1"]["state"] = "executed"
+		self.assertFalse(tc._sweep_row("ATC-1", {"state": "expired"}, "expired", only_if_pending=True))
+		self.assertEqual(getattr(self.store, "rollbacks", 0), 0)
+
+	def test_legacy_confirmation_without_call_id_still_fails_its_parked_row(self):
+		self.store.confs["ATC-1"]["tool_call_id"] = ""
+		self.store.confs["ATC-1"]["tool"] = "t"
+		self.store.calls["TC-1"]["call_id"] = None
+		rc.cancel_agent_run("R1")
+		self.assertEqual(self.store.calls["TC-1"]["status"], "Failed")
 
 	def test_cancel_is_a_noop_when_nothing_is_parked(self):
 		self.store.calls.clear()

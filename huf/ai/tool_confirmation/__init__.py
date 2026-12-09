@@ -484,7 +484,7 @@ def _sweep_row(name, values, state, only_if_pending=False):
 	try:
 		if only_if_pending:
 			if frappe.db.get_value(DOCTYPE, name, "state", for_update=True) != "pending":
-				frappe.db.rollback()
+				# No rollback: that would discard the caller's uncommitted work (e.g. a run just failed).
 				return False
 		frappe.db.set_value(DOCTYPE, name, values, update_modified=False)
 		doc = frappe.get_doc(DOCTYPE, name)
@@ -498,6 +498,20 @@ def _sweep_row(name, values, state, only_if_pending=False):
 		return False
 
 
+def _legacy_call_id(run_id, name) -> str:
+	"""A confirmation without a tool_call_id: match its parked tool call row by tool name (as the UI does)."""
+	tool = frappe.db.get_value(DOCTYPE, name, "tool")
+	if not tool:
+		return ""
+	rows = frappe.get_all(
+		"Agent Tool Call",
+		filters={"agent_run": run_id, "tool": tool, "status": "Awaiting Approval"},
+		fields=["name", "call_id"],
+		limit=1,
+	)
+	return (rows[0].get("call_id") or rows[0].name) if rows else ""
+
+
 def cancel_pending_ids_for_run(run_id, reason) -> list:
 	"""Expire every pending confirmation of a run; returns the model call ids of the rows actually expired.
 
@@ -506,7 +520,7 @@ def cancel_pending_ids_for_run(run_id, reason) -> list:
 	names = frappe.db.get_all(DOCTYPE, filters={"agent_run": run_id, "state": "pending"}, pluck="name")
 	settled = []
 	for name in names:
-		call_id = frappe.db.get_value(DOCTYPE, name, "tool_call_id")
+		call_id = frappe.db.get_value(DOCTYPE, name, "tool_call_id") or _legacy_call_id(run_id, name)
 		if _sweep_row(name, {"state": "expired", "raw_args": "", "error": reason}, "expired", only_if_pending=True):
 			settled.append(call_id or "")
 	return settled
