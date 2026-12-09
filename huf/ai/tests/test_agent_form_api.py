@@ -20,6 +20,10 @@ class _PermErr(Exception):
     pass
 
 
+class _DneErr(Exception):
+    pass
+
+
 class _ValErr(Exception):
     pass
 
@@ -29,6 +33,7 @@ def _fake_frappe(roles=("System Manager",), user="u@x.com"):
     f._ = lambda s, *a, **k: s
     f.PermissionError = _PermErr
     f.ValidationError = _ValErr
+    f.DoesNotExistError = _DneErr
 
     def _throw(msg, exc=Exception, *a, **k):
         raise exc(msg)
@@ -205,8 +210,6 @@ class DraftTest(unittest.TestCase):
         self.assertFalse(hasattr(d, "bogus"))
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class DraftTestSecurity(unittest.TestCase):
@@ -469,3 +472,62 @@ class DraftHardening(unittest.TestCase):
         src = open(os.path.join(ROOT, "ai", "agent", "agent_form_api.py")).read()
         self.assertNotIn("@rate_limit", src)
 
+
+class HardeningF3F4F5(unittest.TestCase):
+    def test_missing_agent_same_error_as_no_permission(self):
+        f = _fake_frappe()
+        f.get_doc.side_effect = _DneErr("Agent x not found")
+        with self.assertRaises(_PermErr) as cm:
+            _load(f).run_agent_draft_test("nope", "hi")
+        self.assertIn("edit access", str(cm.exception))
+
+    def test_bad_override_types_are_validation_errors(self):
+        m = _load(_fake_frappe())
+        for bad in (
+            {"model": {"a": 1}},
+            {"model": ["in", ["x"]]},
+            {"provider": {"x": 1}},
+            {"instructions": {"a": 1}},
+            {"instructions": 5},
+            {"temperature": True},
+            {"instructions": "x" * (m.MAX_OVERRIDE_INSTRUCTIONS + 1)},
+        ):
+            with self.assertRaises(_ValErr, msg=str(bad)[:40]):
+                m._clean_overrides(bad)
+
+    def test_good_overrides_pass(self):
+        m = _load(_fake_frappe())
+        out = m._clean_overrides({"instructions": "hi", "temperature": 0.5, "model": "m", "provider": None})
+        self.assertEqual(out, {"instructions": "hi", "temperature": 0.5, "model": "m"})
+
+    def test_public_endpoints_rate_limit_user_keyed(self):
+        import ast
+
+        for rel in (("ai", "chat_api.py"), ("ai", "agent", "integration.py")):
+            tree = ast.parse(open(os.path.join(ROOT, *rel)).read())
+            found = False
+            for node in ast.walk(tree):
+                if isinstance(node, ast.FunctionDef):
+                    for d in node.decorator_list:
+                        if isinstance(d, ast.Call) and getattr(d.func, "id", "") == "compat_rate_limit":
+                            kw = {k.arg: getattr(k.value, "value", None) for k in d.keywords}
+                            if kw.get("key") == "agent_name":
+                                found = True
+                                self.assertIs(kw.get("user_based"), True, node.name)
+                                self.assertIs(kw.get("ip_based"), True, node.name)
+            self.assertTrue(found, rel)
+
+    def test_redis_index_name_keeps_legacy_form(self):
+        src = open(os.path.join(ROOT, "ai", "knowledge", "backends", "redis_backend.py")).read()
+        line = [l for l in src.split("def _create_index")[1].splitlines() if "self.index_name =" in l][0]
+        self.assertEqual(line.strip(), 'self.index_name = f"{self.index_prefix}_{frappe.scrub(self.knowledge_source)}"')
+
+    def test_name_length_cap_uses_constant(self):
+        m = _load(_fake_frappe())
+        with self.assertRaises(_ValErr):
+            m._clean_overrides({"model": "x" * (m.MAX_OVERRIDE_NAME_LENGTH + 1)})
+        m._clean_overrides({"model": "x" * m.MAX_OVERRIDE_NAME_LENGTH})
+
+
+if __name__ == "__main__":
+    unittest.main()
