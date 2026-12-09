@@ -50,7 +50,10 @@ class PinnedNetworkBackend:
 def build_pinned_transport(httpx_module, pins, verify=True):
 	"""An ``AsyncHTTPTransport`` whose pool only dials ``pins`` ({host: [ip, ...]})."""
 	transport = httpx_module.AsyncHTTPTransport(verify=verify, trust_env=False)
-	pool = transport._pool
+	pool = getattr(transport, "_pool", None)
+	if pool is None or not hasattr(pool, "_network_backend"):
+		# httpcore internals changed: without the hook the pin would silently not apply (RFS-057).
+		raise PinnedHostError("Cannot pin the connection: httpcore pool internals are not as expected")
 	pool._network_backend = PinnedNetworkBackend(pins, pool._network_backend)
 	return transport
 

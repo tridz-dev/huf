@@ -85,3 +85,25 @@ def test_unpinned_host_is_never_dialled():
 def test_transport_keeps_hostname_for_sni():
 	transport = build_pinned_transport(httpx, {"remote.example": ["93.184.216.34"]})
 	assert isinstance(transport._pool._network_backend, PinnedNetworkBackend)
+
+
+def test_missing_httpcore_network_backend_fails_closed():
+	"""RFS-057: if httpcore renames ``_pool._network_backend`` the pin must refuse, not silently skip."""
+
+	class _Pool:  # no _network_backend attribute
+		pass
+
+	class _Transport:
+		def __init__(self, **kwargs):
+			self._pool = _Pool()
+
+	class _NoBackendHttpx:
+		AsyncHTTPTransport = _Transport
+
+	with pytest.raises(PinnedHostError):
+		build_pinned_transport(_NoBackendHttpx, {"remote.example": ["93.184.216.34"]})
+
+
+def test_installed_httpcore_still_exposes_network_backend():
+	transport = httpx.AsyncHTTPTransport(trust_env=False)
+	assert hasattr(transport._pool, "_network_backend")
