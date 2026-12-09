@@ -28,6 +28,7 @@ import hashlib
 import html
 import json
 import re
+import time
 import uuid
 from collections.abc import Mapping
 from typing import Any
@@ -173,21 +174,47 @@ MAX_AUTHORING_PROPOSALS = 8
 _ROUNDS_TTL = 3600
 
 
-def _authoring_round(conversation_id: Any, name: str) -> int:
-	"""Count authoring proposals in this conversation (best effort) and log the round."""
-	key = f"huf_deskai_rounds:{conversation_id}"
+def _rounds_key(conversation_id: Any) -> str:
+	return f"huf_deskai_rounds:{conversation_id}"
+
+
+def _rejections(conversation_id: Any) -> int:
+	"""Rejected proposals so far in the current window (best effort, fails open)."""
 	try:
-		count = int(frappe.cache().get_value(key) or 0) + 1
-		frappe.cache().set_value(key, count, expires_in_sec=_ROUNDS_TTL)
+		state = frappe.cache().get_value(_rounds_key(conversation_id))
+		if isinstance(state, Mapping) and time.time() - float(state.get("start", 0)) < _ROUNDS_TTL:
+			return int(state.get("count", 0))
 	except Exception:  # noqa: BLE001 - never block a proposal on bookkeeping
+		pass
+	return 0
+
+
+def _record_rejection(conversation_id: Any, name: str) -> int:
+	"""Count one rejected proposal; the window is fixed from the first rejection."""
+	try:
+		state = frappe.cache().get_value(_rounds_key(conversation_id))
+		now = time.time()
+		if not (isinstance(state, Mapping) and now - float(state.get("start", 0)) < _ROUNDS_TTL):
+			state = {"count": 0, "start": now}
+		count = int(state.get("count", 0)) + 1
+		remaining = max(1, int(_ROUNDS_TTL - (now - float(state["start"]))))
+		frappe.cache().set_value(_rounds_key(conversation_id), {"count": count, "start": state["start"]}, expires_in_sec=remaining)
+	except Exception:  # noqa: BLE001
 		return 0
-	frappe.logger().info(f"deskai authoring round {count}/{MAX_AUTHORING_PROPOSALS} tool={name} conversation={conversation_id}")
+	frappe.logger().info(f"deskai rejected authoring proposal {count}/{MAX_AUTHORING_PROPOSALS} tool={name} conversation={conversation_id}")
 	return count
+
+
+def _reset_rejections(conversation_id: Any) -> None:
+	try:
+		frappe.cache().set_value(_rounds_key(conversation_id), {"count": 0, "start": 0}, expires_in_sec=1)
+	except Exception:  # noqa: BLE001
+		pass
 
 
 def _stop_message(message: str) -> str:
 	return (
-		f"{message} Stop here: {MAX_AUTHORING_PROPOSALS} proposals have been used. Do not call this tool again. "
+		f"{message} Stop here: {MAX_AUTHORING_PROPOSALS} rejected proposals have been used. Do not call this tool again. "
 		"Tell the user plainly that the draft could not be validated, quote the remaining error above, and ask "
 		"how they want to proceed (simplify the request, or fix that point)."
 	)
@@ -209,12 +236,16 @@ def _tool(params: tuple[str, ...]):
 					)
 				context = _active_context(kwargs.get("conversation_id"))
 				args = {name: kwargs[name] for name in params if name in kwargs}
-				rounds = _authoring_round(kwargs.get("conversation_id"), fn.__name__) if fn.__name__ in AUTHORING_TOOLS else 0
-				if rounds > MAX_AUTHORING_PROPOSALS:
-					return _error(_stop_message("Too many proposals in this conversation."))
+				authoring = fn.__name__ in AUTHORING_TOOLS
+				if authoring and _rejections(kwargs.get("conversation_id")) >= MAX_AUTHORING_PROPOSALS:
+					return _error(_stop_message("Too many rejected proposals in this conversation."))
 				try:
-					return fn(context, kwargs["conversation_id"], **args)
+					result = fn(context, kwargs["conversation_id"], **args)
+					if authoring:
+						_reset_rejections(kwargs.get("conversation_id"))
+					return result
 				except (ToolError, ContractError, frappe.ValidationError) as exc:
+					rounds = _record_rejection(kwargs.get("conversation_id"), fn.__name__) if authoring else 0
 					if rounds >= MAX_AUTHORING_PROPOSALS:
 						text = _plain(user_message(exc) if isinstance(exc, ContractError) else str(exc))
 						return _error(_stop_message(text))

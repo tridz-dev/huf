@@ -400,4 +400,49 @@ def test_w33_authoring_rounds_bounded():
 		out = [wrapped(conversation_id="C-9", blueprint={}) for _ in range(10)]
 	assert "Stop here" not in out[session.MAX_AUTHORING_PROPOSALS - 2]["error"]
 	assert "Stop here" in out[session.MAX_AUTHORING_PROPOSALS - 1]["error"] and "bad shape" in out[7]["error"]
-	assert "Too many proposals" in out[9]["error"]
+	assert "Too many rejected proposals" in out[9]["error"]
+
+
+def _rounds_env(session):
+	store = {}
+	cache = SimpleNamespace(
+		get_value=lambda k: store.get(k), set_value=lambda k, v, expires_in_sec=None: store.__setitem__(k, v)
+	)
+	return store, cache
+
+
+def test_w36_successes_do_not_count_and_success_resets():
+	from huf.ai.deskai.tools import session
+
+	_, cache = _rounds_env(session)
+	calls = {"n": 0}
+
+	def deskai_propose_studio_app_draft(context, conversation_id, blueprint=None):
+		calls["n"] += 1
+		if blueprint == "bad":
+			raise session.ToolError("bad shape")
+		return {"status": "ok"}
+
+	wrapped = session._tool(("blueprint",))(deskai_propose_studio_app_draft)
+	with patch.object(session.frappe, "cache", return_value=cache), patch.object(
+		session, "_active_context", return_value={}
+	):
+		assert all(wrapped(conversation_id="C", blueprint="ok")["status"] == "ok" for _ in range(20))
+		for _ in range(7):
+			assert "Stop here" not in wrapped(conversation_id="C", blueprint="bad")["error"]
+		assert wrapped(conversation_id="C", blueprint="ok")["status"] == "ok"
+		for _ in range(7):
+			assert "Stop here" not in wrapped(conversation_id="C", blueprint="bad")["error"]
+
+
+def test_w36_window_is_fixed_from_first_rejection():
+	from huf.ai.deskai.tools import session
+
+	_, cache = _rounds_env(session)
+	with patch.object(session.frappe, "cache", return_value=cache), patch.object(session.time, "time") as clock:
+		clock.return_value = 1000.0
+		session._record_rejection("C", "t")
+		clock.return_value = 1000.0 + session._ROUNDS_TTL - 10
+		assert session._record_rejection("C", "t") == 2
+		clock.return_value = 1000.0 + session._ROUNDS_TTL + 1
+		assert session._rejections("C") == 0
