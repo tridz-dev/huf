@@ -520,6 +520,9 @@ describe('mergeConversationItemsIntoMessages: streamed bubble and persisted repl
     name: 'r8_confirm_todo',
     description: 'r8_confirm_todo',
     status: 'output-available' as const,
+    parameters: {},
+    result: '',
+    error: undefined,
   };
 
   it('shows the assistant text once when the run-keyed bubble (with tools) meets the persisted message', () => {
