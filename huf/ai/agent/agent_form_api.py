@@ -214,6 +214,18 @@ def _clean_overrides(draft_overrides) -> dict:
     return cleaned
 
 
+def _ignored_override_keys(draft_overrides) -> list:
+    """Keys in the raw draft_overrides that are not editable draft fields (sorted, as text)."""
+    if isinstance(draft_overrides, str):
+        try:
+            draft_overrides = json.loads(draft_overrides) if draft_overrides.strip() else {}
+        except ValueError:
+            return []
+    if not isinstance(draft_overrides, dict):
+        return []
+    return sorted(str(k) for k in draft_overrides if k not in DRAFT_OVERRIDE_FIELDS)
+
+
 def _clean_table_rows(fieldname, rows, link, keys):
     """Rows as a list of objects naming a linked record; only whitelisted columns survive."""
     if isinstance(rows, str):
@@ -480,6 +492,13 @@ def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None, app
         # Same answer for a missing agent and one the caller cannot edit (no name oracle).
         frappe.throw(_("You need edit access to this agent to run a draft test."), frappe.PermissionError)
     overrides = _clean_overrides(draft_overrides)
+    # Unknown keys never apply (permissions, budgets, max_tokens...). Not an error, so older
+    # callers keep working, but the caller is told and it is logged.
+    ignored_overrides = _ignored_override_keys(draft_overrides)
+    if ignored_overrides:
+        frappe.logger("huf").warning(
+            "run_agent_draft_test ignored unknown overrides %s for agent %s", ignored_overrides, agent_name
+        )
     _validate_draft_overrides(overrides)
     from huf.ai import draft_approvals
 
@@ -555,6 +574,7 @@ def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None, app
                 or list(frappe.flags.get("huf_tool_trace") or []),
                 "latency_ms": int((time.monotonic() - started) * 1000),
                 "tokens": {"input": None, "output": None, "total": None},
+                "ignored_overrides": ignored_overrides,
             }
         raise
     finally:
@@ -583,6 +603,7 @@ def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None, app
             "output": run.get("output_tokens"),
             "total": run.get("total_tokens"),
         },
+        "ignored_overrides": ignored_overrides,
     }
 
 

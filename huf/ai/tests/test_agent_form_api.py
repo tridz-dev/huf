@@ -495,6 +495,29 @@ class HardeningF3F4F5(unittest.TestCase):
             with self.assertRaises(_ValErr, msg=str(bad)[:40]):
                 m._clean_overrides(bad)
 
+    def test_more_bad_values_rejected_with_key_name(self):
+        m = _load(_fake_frappe())
+        for bad, key in (
+            ({"temperature": "hot"}, "temperature"),
+            ({"temperature": 3}, "temperature"),
+            ({"top_p": -0.1}, "top_p"),
+            ({"top_p": float("nan")}, "top_p"),
+            ({"agent_tool": "t1"}, "agent_tool"),
+            ({"agent_knowledge": 5}, "agent_knowledge"),
+        ):
+            with self.assertRaises(_ValErr, msg=str(bad)) as cm:
+                m._clean_overrides(bad)
+            self.assertIn(key, str(cm.exception))
+
+    def test_unknown_keys_ignored_and_reported(self):
+        m = _load(_fake_frappe())
+        raw = {"instructions": "x", "max_tokens": "lots", "disabled": 1}
+        self.assertEqual(m._clean_overrides(raw), {"instructions": "x"})
+        self.assertEqual(m._ignored_override_keys(raw), ["disabled", "max_tokens"])
+        self.assertEqual(m._ignored_override_keys('{"zzz": 1, "model": "m"}'), ["zzz"])
+        self.assertEqual(m._ignored_override_keys(None), [])
+        self.assertEqual(m._ignored_override_keys({"model": "m"}), [])
+
     def test_good_overrides_pass(self):
         m = _load(_fake_frappe())
         out = m._clean_overrides({"instructions": "hi", "temperature": 0.5, "model": "m", "provider": None})

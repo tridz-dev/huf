@@ -67,6 +67,7 @@ export interface DraftTestResult {
   conversation_id?: string;
   tool_calls: DraftToolCall[];
   latency_ms: number;
+  ignored_overrides?: string[];
   tokens: { input?: number | null; output?: number | null; total?: number | null };
 }
 
