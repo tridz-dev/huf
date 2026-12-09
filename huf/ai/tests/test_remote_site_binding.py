@@ -160,3 +160,40 @@ def test_permission_non_manager_needs_binding_and_is_read_only(monkeypatch, worl
 def test_permission_ignores_plain_servers(monkeypatch, world):
 	_perm(monkeypatch, world, ["Huf User"], False)
 	assert binding.has_permission_mcp_server(types.SimpleNamespace(managed_by_credential=None), "read") is None
+
+
+# -- T5.2 RFS-068/070: probe outcome recording and derived server state --------------------------------
+
+
+def _state_stub(monkeypatch, server_enabled=0, site_enabled=1):
+	calls = []
+
+	def get_value(doctype, name, field=None, *a, **k):
+		return {"Remote Credential": "SRV", "Remote Site": site_enabled}[doctype]
+
+	stub = types.SimpleNamespace(
+		db=types.SimpleNamespace(
+			exists=lambda *a, **k: True,
+			get_value=get_value,
+			set_value=lambda dt, name, field, value=None, **k: calls.append((dt, field, value)),
+		)
+	)
+	monkeypatch.setattr(binding, "frappe", stub)
+	return calls
+
+
+def _cred(tier, esc=0):
+	return types.SimpleNamespace(name="C", mcp_server="SRV", site="S", tier=tier, escalation_capable=esc, revoked=0)
+
+
+@pytest.mark.parametrize("tier,esc,expected", [("data", 0, 1), ("designer", 0, 1), ("builder", 1, 0), ("", 1, 0)])
+def test_server_enabled_state_follows_bindability(monkeypatch, tier, esc, expected):
+	calls = _state_stub(monkeypatch)
+	binding.sync_derived_server_state(_cred(tier, esc))
+	assert calls == [("MCP Server", "enabled", expected)]
+
+
+def test_server_stays_disabled_when_site_disabled(monkeypatch):
+	calls = _state_stub(monkeypatch, site_enabled=0)
+	binding.sync_derived_server_state(_cred("data"))
+	assert calls == [("MCP Server", "enabled", 0)]

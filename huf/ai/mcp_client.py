@@ -451,6 +451,8 @@ async def execute_mcp_tool(
         if getattr(mcp_server, "managed_by_credential", None):
             from huf.ai.remote_site import binding as remote_binding_mod
 
+            if not getattr(mcp_server, "enabled", 1):
+                return {"error": "This remote site server is disabled.", "success": False}
             refusal = remote_binding_mod.check_call(
                 agent, server_name, tool_name, _is_tool_read_only(server_name, tool_name), approved
             )

@@ -32,7 +32,7 @@
    "fieldname": "status",
    "fieldtype": "Select",
    "label": "Status",
-   "options": "Draft\nConnected\nUnreachable\nDisabled",
+   "options": "Draft\nConnected\nUnreachable\nError\nDisabled",
    "default": "Draft",
    "read_only": 1,
    "in_list_view": 1

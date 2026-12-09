@@ -77,3 +77,13 @@ def test_managed_read_with_valid_binding_runs():
 		out, sdk = _run(object())
 	assert out == {"ok": 1}
 	sdk.assert_awaited_once()
+
+
+def test_disabled_managed_server_is_refused():
+	server = SimpleNamespace(name="S1", managed_by_credential="C1", enabled=0)
+	with patch.object(mcp_client.frappe, "has_permission", return_value=True), patch.object(
+		mcp_client.frappe, "get_doc", return_value=server
+	), patch.object(mcp_client, "_execute_mcp_tool_via_sdk", new=AsyncMock(return_value={"ok": 1})) as sdk:
+		out = asyncio.run(mcp_client.execute_mcp_tool("S1", "get_document", {}, agent=object()))
+	assert out["success"] is False
+	sdk.assert_not_awaited()

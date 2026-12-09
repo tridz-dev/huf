@@ -87,8 +87,34 @@ def apply_probe(credential, result):
 	credential.probe_reasons = "\n".join(result["reasons"])
 	credential.probed_at = now_datetime()
 	credential.save(ignore_permissions=True)
-	if policy.check_bindable(credential.tier, credential.escalation_capable, credential.revoked):
-		retire_derived_server(credential)
+	sync_derived_server_state(credential)
+	_record_site_status(credential.site, "Connected", "")
+
+
+def apply_probe_error(credential, code):
+	"""A failed probe leaves the credential unclassified (never bindable), retires its row and marks the site Error."""
+	credential.flags.from_probe = True
+	credential.tier = ""
+	credential.escalation_capable = 1
+	credential.probe_reasons = code
+	credential.probed_at = now_datetime()
+	credential.save(ignore_permissions=True)
+	sync_derived_server_state(credential)
+	_record_site_status(credential.site, "Error", code)
+
+
+def sync_derived_server_state(credential):
+	"""The derived row follows bindability on every probe: enabled when bindable (and the site is on), else disabled (RFS-070)."""
+	name = credential.mcp_server or frappe.db.get_value("Remote Credential", credential.name, "mcp_server")
+	if not name or not frappe.db.exists("MCP Server", name):
+		return
+	bindable = not policy.check_bindable(credential.tier, credential.escalation_capable, credential.revoked)
+	site_enabled = frappe.db.get_value("Remote Site", credential.site, "enabled")
+	frappe.db.set_value("MCP Server", name, "enabled", 1 if bindable and site_enabled else 0, update_modified=False)
+
+
+def _record_site_status(site, status, code):
+	frappe.db.set_value("Remote Site", site, {"status": status, "last_error_code": code}, update_modified=False)
 
 
 def _auth_header(credential):
@@ -151,6 +177,7 @@ def run_probe_for(credential, extra_doctypes=()):
 	try:
 		result = probe_credential(_build_probe_client(credential), extra_doctypes)
 	except ProbeError as exc:
+		apply_probe_error(credential, exc.code)
 		return {"success": False, "error_code": exc.code, "error": str(exc)}
 	apply_probe(credential, result)
 	return {"success": True, **result}
