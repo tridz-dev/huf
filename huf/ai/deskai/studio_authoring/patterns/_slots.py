@@ -24,7 +24,7 @@ DETAIL = obj({"field": string(None, "field of the binding"), "label": string(40)
 STAT = obj({"label": string(40), "binding": string(None, "binding id"), "tone": enum(["blue", "gray", "green", "orange", "red"])}, ["label", "binding"])
 CHART = obj({"binding": string(None, "binding id"), "chart_kind": enum(["bar", "line", "donut"]), "group_by": string(None, "field of the binding"), "title": string(80)}, ["binding", "chart_kind", "group_by"])
 TOP = obj({"binding": string(None, "binding id"), "columns": array(COLUMN, 1, 6), "title": string(80), "row_action": string(None, "action id"), "open_filter": string(None, "binding id already limited to open records; replaces the top binding")}, ["binding", "columns"])
-SECONDARY = obj({"binding": string(None, "binding id"), "columns": array(COLUMN, 1, 3), "title": string(80)}, ["binding", "columns"])
+SECONDARY = obj({"binding": string(None, "binding id"), "columns": array(COLUMN, 1, 3), "title": string(80), "empty_title": string(80)}, ["binding", "columns"])
 _ACTION_ID = string(None, "action id declared in the plan")
 _FIELD = string(None, "field of the binding")
 # Every slot any pattern accepts. tests/test_schema.py fails when a pattern declares a slot missing here.

@@ -23,5 +23,9 @@ def expand(raw, ctx) -> list[dict]:
 		sec_row = {"columns": sec["columns"]}
 		if "title" in sec:
 			sec_row["list_title"] = sec["title"]
+		# A rail list always has an empty state; its next action is the page's primary action when that is an action.
+		sec_row["empty_title"] = sec.get("empty_title") or "Nothing here yet"
+		if isinstance(row.get("primary_action"), str):
+			sec_row["empty_cta"] = row["primary_action"]
 		blocks.append(s.table(sec_row, sec_source, ctx))
 	return blocks
