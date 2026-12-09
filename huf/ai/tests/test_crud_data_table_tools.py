@@ -80,6 +80,53 @@ class TestDataTableToolHandlers(unittest.TestCase):
 		self.assertEqual(sent["agent_name"], "Sales Bot")
 		self.assertNotIn("call_id", sent)
 
+	def _agent_meta(self):
+		fields = {"agent_name": SimpleNamespace(fieldtype="Data"), "description": SimpleNamespace(fieldtype="Data")}
+		meta = MagicMock()
+		meta.get_field.side_effect = fields.get
+		return meta
+
+	def _merged(self, model_args):
+		from huf.ai import sdk_tools
+
+		ctx = {"agent_name": "Runner", "conversation_id": "c1", "agent_run_id": "r1"}
+		return sdk_tools._merge_run_context(dict(model_args), ctx)
+
+	def test_update_strips_harness_injected_agent_name_on_agent_doctype(self):
+		doc = MagicMock(modified="m")
+		doc.name = "Sales Bot"
+		args = self._merged({"document_id": "Sales Bot", "reference_doctype": "Agent", "description": "d"})
+		self.assertEqual(args["agent_name"], "Runner")
+		with patch("huf.ai.handlers.crud.frappe.get_meta", return_value=self._agent_meta()), \
+			patch("huf.ai.handlers.crud.frappe.db", MagicMock(**{"exists.return_value": True})), \
+			patch("huf.ai.handlers.crud.frappe.has_permission", return_value=True), \
+			patch("huf.ai.handlers.crud.frappe.get_doc", return_value=doc):
+			crud.handle_update_document(**args)
+		self.assertEqual([c.args[0] for c in doc.set.call_args_list], ["description"])
+
+	def test_update_keeps_model_sent_agent_name(self):
+		doc = MagicMock(modified="m")
+		doc.name = "Sales Bot"
+		args = self._merged({"document_id": "Sales Bot", "reference_doctype": "Agent", "agent_name": "Renamed"})
+		with patch("huf.ai.handlers.crud.frappe.get_meta", return_value=self._agent_meta()), \
+			patch("huf.ai.handlers.crud.frappe.db", MagicMock(**{"exists.return_value": True})), \
+			patch("huf.ai.handlers.crud.frappe.has_permission", return_value=True), \
+			patch("huf.ai.handlers.crud.frappe.get_doc", return_value=doc):
+			crud.handle_update_document(**args)
+		doc.set.assert_any_call("agent_name", "Renamed")
+
+	def test_create_does_not_fill_agent_name_from_harness(self):
+		args = self._merged({"reference_doctype": "Agent", "description": "d"})
+		with patch("huf.ai.handlers.crud.frappe.get_meta", return_value=self._agent_meta()), \
+			patch("huf.ai.handlers.crud.frappe.db", MagicMock(**{"exists.return_value": True})), \
+			patch("huf.ai.handlers.crud.frappe.has_permission", return_value=True), \
+			patch("huf.ai.handlers.crud.frappe.get_doc") as gd:
+			gd.return_value = MagicMock(creation="c")
+			crud.handle_create_document(**args)
+		sent = gd.call_args.args[0]
+		self.assertNotIn("agent_name", sent)
+		self.assertNotIn("_huf_injected_keys", sent)
+
 class TestNumericCoercion(unittest.TestCase):
 	def setUp(self):
 		p = patch("huf.ai.tools.numeric_fields.frappe.get_meta", return_value=_meta())

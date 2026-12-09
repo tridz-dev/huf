@@ -57,6 +57,7 @@ def _merge_run_context(args_dict: dict, ctx) -> dict:
     need in order to correlate a later result back to this call.
     """
     huf_ctx = _frappe_run_context_dict(ctx)
+    injected = []
     for key in ("conversation_id", "agent_run_id", "agent_name"):
         if key not in huf_ctx:
             continue
@@ -75,11 +76,17 @@ def _merge_run_context(args_dict: dict, ctx) -> dict:
         current = args_dict.get(key)
         if current is None or (isinstance(current, str) and not current.strip()):
             args_dict[key] = huf_ctx[key]
+            injected.append(key)
 
     tool_call_id = getattr(ctx, "tool_call_id", None)
     if tool_call_id:
         # Overwrite: the model must not choose the id that scopes idempotency and audit linkage.
         args_dict["call_id"] = tool_call_id
+        injected.append("call_id")
+
+    if injected:
+        # Lets handlers tell harness-injected keys from model-supplied ones.
+        args_dict["_huf_injected_keys"] = injected
 
     return args_dict
 

@@ -245,15 +245,23 @@ def _merge_run_context(args_dict: dict, ctx: RunContext) -> dict:
 		"agent_run_id": ctx.agent_run_id,
 		"agent_name": ctx.agent_name,
 	}
+	injected = []
 	for key, value in huf_ctx.items():
 		if value is None:
 			continue
 		current = args_dict.get(key)
 		if current is None or (isinstance(current, str) and not current.strip()):
 			args_dict[key] = value
+			injected.append(key)
 
 	if ctx.call_id:
+		if "call_id" not in args_dict:
+			injected.append("call_id")
 		args_dict.setdefault("call_id", ctx.call_id)
+
+	if injected:
+		# Lets handlers tell harness-injected keys from model-supplied ones.
+		args_dict["_huf_injected_keys"] = injected
 
 	return args_dict
 

@@ -37,16 +37,24 @@ hard_cap = 500
 _INTERNAL_CONTEXT_KEYS = frozenset({"conversation_id", "agent_run_id", "agent_name", "call_id"})
 
 
-def _strip_internal_keys(values: dict, doctype: str | None = None) -> dict:
+def _strip_internal_keys(values: dict, doctype: str | None = None, meta=None) -> dict:
     """Drop harness-injected context keys so they are never saved or echoed to the LLM.
 
-    A key that is a real field of the target doctype (e.g. Agent.agent_name) is kept.
+    Only keys the harness recorded in ``_huf_injected_keys`` are dropped as injected.
+    A context-named key the model sent itself is kept when it is a real field of the
+    target doctype (e.g. Agent.agent_name) and dropped otherwise.
     """
-    meta = frappe.get_meta(doctype) if doctype else None
-    return {
-        k: v for k, v in values.items()
-        if k not in _INTERNAL_CONTEXT_KEYS or (meta is not None and meta.get_field(k))
-    }
+    injected = set(values.get("_huf_injected_keys") or ())
+    if meta is None and doctype:
+        meta = frappe.get_meta(doctype)
+    out = {}
+    for k, v in values.items():
+        if k == "_huf_injected_keys" or k in injected:
+            continue
+        if k in _INTERNAL_CONTEXT_KEYS and not (meta is not None and meta.get_field(k)):
+            continue
+        out[k] = v
+    return out
 
 
 def _numeric_field_error(doctype: str, values: dict) -> str | None:
@@ -361,7 +369,7 @@ def handle_create_document(reference_doctype=None, ignore_permissions=False, **k
             kwargs.update(doc_fields)
 
         # the checked doctype goes last: a "doctype" argument must not replace it
-        kwargs = _strip_internal_keys(kwargs, reference_doctype)
+        kwargs = _strip_internal_keys(kwargs, reference_doctype, _meta)
         _num_err = _numeric_field_error(reference_doctype, kwargs)
         if _num_err:
             return {"success": False, "error": _num_err}
