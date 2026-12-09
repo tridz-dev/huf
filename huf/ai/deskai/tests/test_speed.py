@@ -247,7 +247,7 @@ def test_build_agent_is_none_when_not_applicable():
 
 def test_studio_guidance_is_scoped_to_studio_authoring_tools():
 	studio = SimpleNamespace(name="deskai_propose_studio_app_draft")
-	assert speed._tool_scoped_instructions([studio], "Build a Studio app").strip().startswith(speed.STUDIO_AUTHORING_GUIDANCE)
+	assert speed._tool_scoped_instructions([studio], "Build a Studio app").count(speed.STUDIO_AUTHORING_GUIDANCE) == 1
 	assert speed._tool_scoped_instructions([SimpleNamespace(name="deskai_propose_app_blueprint")], "Propose an app blueprint")
 	assert not speed._tool_scoped_instructions([studio], "What can I do here?")
 	assert speed._tool_scoped_instructions([SimpleNamespace(name="deskai_navigate")], "Build a Studio app") == ""
@@ -361,3 +361,43 @@ def test_native_home_guidance_states_operators_and_landing_limits():
 
 	assert "EXCEPT before_today" in speed.NATIVE_HOME_GUIDANCE
 	assert "custom" in speed.NATIVE_HOME_GUIDANCE
+
+
+def test_w33_studio_routing_for_bench_prompts():
+	from pathlib import Path
+
+	studio = SimpleNamespace(name="deskai_propose_studio_app_draft")
+	bp = SimpleNamespace(name="deskai_propose_app_blueprint")
+	base = Path("/home/ubuntu/Code/Huf/workspace/deskai-evidence/worldef-sprint/bench/prompts")
+	for name in ("brief-studio.txt", "brief-studio-explicit.txt"):
+		path = base / name
+		prompt = path.read_text() if path.exists() else "Build a lending desk as a web app in Studio."
+		text = speed._tool_scoped_instructions([bp, studio], prompt)
+		assert speed.STUDIO_ROUTING_GUIDANCE in text and speed.SEMANTIC_GUIDANCE in text
+	frozen = base / "brief-frozen.txt"
+	prompt = frozen.read_text() if frozen.exists() else "Build a book lending desk for a small library."
+	assert speed.STUDIO_ROUTING_GUIDANCE not in speed._tool_scoped_instructions([bp, studio], prompt)
+	assert speed._requests_studio("I want an app for phone to build a portal")
+	assert not speed._requests_studio("Build a native Desk app blueprint")
+	assert speed.STUDIO_ROUTING_GUIDANCE not in speed._tool_scoped_instructions([bp], "Build a web app in Studio")
+
+
+def test_w33_authoring_rounds_bounded():
+	from huf.ai.deskai.tools import session
+
+	store = {}
+	cache = SimpleNamespace(
+		get_value=lambda k: store.get(k), set_value=lambda k, v, expires_in_sec=None: store.__setitem__(k, v)
+	)
+
+	def deskai_propose_studio_app_draft(context, conversation_id, blueprint=None):
+		raise session.ToolError("bad shape")
+
+	wrapped = session._tool(("blueprint",))(deskai_propose_studio_app_draft)
+	with patch.object(session.frappe, "cache", return_value=cache), patch.object(
+		session, "_active_context", return_value={}
+	):
+		out = [wrapped(conversation_id="C-9", blueprint={}) for _ in range(10)]
+	assert "Stop here" not in out[session.MAX_AUTHORING_PROPOSALS - 2]["error"]
+	assert "Stop here" in out[session.MAX_AUTHORING_PROPOSALS - 1]["error"] and "bad shape" in out[7]["error"]
+	assert "Too many proposals" in out[9]["error"]

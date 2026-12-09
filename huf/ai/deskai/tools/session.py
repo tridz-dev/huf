@@ -168,6 +168,31 @@ def _error(message: str) -> dict[str, Any]:
 	return {"version": VERSION, "status": "error", "applied": False, "error": message}
 
 
+AUTHORING_TOOLS = frozenset({"deskai_propose_app_blueprint", "deskai_propose_studio_app_draft"})
+MAX_AUTHORING_PROPOSALS = 8
+_ROUNDS_TTL = 3600
+
+
+def _authoring_round(conversation_id: Any, name: str) -> int:
+	"""Count authoring proposals in this conversation (best effort) and log the round."""
+	key = f"huf_deskai_rounds:{conversation_id}"
+	try:
+		count = int(frappe.cache().get_value(key) or 0) + 1
+		frappe.cache().set_value(key, count, expires_in_sec=_ROUNDS_TTL)
+	except Exception:  # noqa: BLE001 - never block a proposal on bookkeeping
+		return 0
+	frappe.logger().info(f"deskai authoring round {count}/{MAX_AUTHORING_PROPOSALS} tool={name} conversation={conversation_id}")
+	return count
+
+
+def _stop_message(message: str) -> str:
+	return (
+		f"{message} Stop here: {MAX_AUTHORING_PROPOSALS} proposals have been used. Do not call this tool again. "
+		"Tell the user plainly that the draft could not be validated, quote the remaining error above, and ask "
+		"how they want to proceed (simplify the request, or fix that point)."
+	)
+
+
 def _tool(params: tuple[str, ...]):
 	"""Wrap a tool: strict argument set, stamped context, errors returned as data."""
 
@@ -184,7 +209,16 @@ def _tool(params: tuple[str, ...]):
 					)
 				context = _active_context(kwargs.get("conversation_id"))
 				args = {name: kwargs[name] for name in params if name in kwargs}
-				return fn(context, kwargs["conversation_id"], **args)
+				rounds = _authoring_round(kwargs.get("conversation_id"), fn.__name__) if fn.__name__ in AUTHORING_TOOLS else 0
+				if rounds > MAX_AUTHORING_PROPOSALS:
+					return _error(_stop_message("Too many proposals in this conversation."))
+				try:
+					return fn(context, kwargs["conversation_id"], **args)
+				except (ToolError, ContractError, frappe.ValidationError) as exc:
+					if rounds >= MAX_AUTHORING_PROPOSALS:
+						text = _plain(user_message(exc) if isinstance(exc, ContractError) else str(exc))
+						return _error(_stop_message(text))
+					raise
 			except ToolError as exc:
 				return _error(str(exc))
 			except (
