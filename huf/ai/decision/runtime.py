@@ -226,6 +226,7 @@ class DecisionRuntime:
 				requested_identity=request.identity,
 				backend_adapter=_safe_label(adapter or response.backend_adapter),
 				error_code=error_code.value,
+				error_detail=_safe_detail(response.error_detail),
 				requested_model=request.identity.canonical_model,
 				requested_model_version=request.identity.canonical_version,
 				resolved_model=_safe_label(response.identity.canonical_model or request.identity.canonical_model),
@@ -303,6 +304,7 @@ class DecisionRuntime:
 			requested_model=request.identity.canonical_model,
 			requested_model_version=request.identity.canonical_version,
 			error_code=error.code.value,
+			error_detail=_safe_detail(error.details),
 		)
 
 	def _emit(
@@ -326,6 +328,13 @@ class DecisionRuntime:
 		except Exception:
 			# Audit sink failure must not rewrite the decision result; caller can monitor sink health.
 			return
+
+
+def _safe_detail(value: object) -> str | None:
+	"""A provider error summary, bounded; the transport already masked credentials."""
+	from huf.ai.decision.transports.error_summary import MAX_SUMMARY_CHARS
+
+	return value[:MAX_SUMMARY_CHARS] if isinstance(value, str) and value else None
 
 
 def _resolved_identity(requested: DecisionIdentity, resolved: DecisionIdentity) -> DecisionIdentity:

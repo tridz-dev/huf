@@ -48,7 +48,8 @@ def _e(key, label, vendor, family, wire, model_id, *, base=None, path=None, need
 BUILTIN_ENTRIES: list[dict[str, Any]] = [
 	_e("typesafe/jev-latest", "TypeSafe Jev (latest)", "TypeSafe", "Jev", _S1, "jev-latest", litellm_model="typesafe/jev-latest"),
 	_e("opencode-zen/jev-1.13", "Jev 1.13 (OpenCode Zen)", "OpenCode Zen", "Jev", _S1, "jev-1.13",
-		base="https://opencode.ai/zen", needs=("api_key",), verification="documented", docs=None),
+		base="https://opencode.ai/zen", needs=("api_key",), verification="documented", docs=None,
+		notes="Live-checked 2026-12-09 on jev-1.13-free: POST /v1/systemone (also served under https://opencode.ai/inference/v1) takes the System One body and returns answers with probabilities and confidence on choice questions, noul on judge questions, and usage.input_tokens/output_tokens plus usage.cost (0 on the free tier). Box questions were not exercised."),
 	_e("perplexity/pplx-decider-v1-27b", "Perplexity Decider v1 27B", "Perplexity", "Pplx Decider", _S1,
 		"pplx-decider-v1-27b", litellm_model="perplexity/pplx-decider-v1-27b",
 		notes="Perplexity's own API takes the System One body at POST /v1/decisions (docs.perplexity.ai); behind LiteLLM the path is /v1/systemone. No box questions."),

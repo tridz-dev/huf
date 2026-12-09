@@ -343,7 +343,7 @@ def rebuild_response(call_name: str) -> dict:
 
 	Used when an idempotent replay finds the call but not the cached response. Every key a live
 	response carries is present; values the row does not keep (model class and family, the
-	requested identity, raw backend metadata, run metadata other than ``origin_ref``) are null.
+	requested identity, the provider error detail, raw backend metadata, run metadata other than ``origin_ref``) are null.
 	"""
 	import json
 
@@ -396,6 +396,7 @@ def rebuild_response(call_name: str) -> dict:
 		},
 		"latency_ms": round_latency(row.latency_ms),
 		"error_code": row.error_code,
+		"error_detail": None,
 		"policy_fallback_action": row.fallback_action,
 		"gate_result": row.gate_result,
 		"deployment_selection_source": row.deployment_selection_source,
@@ -439,6 +440,7 @@ def _serialize_response(response: Any, *, include_raw: bool) -> dict | None:
 		"usage": _serialize_usage(response.usage),
 		"latency_ms": round_latency(response.latency_ms),
 		"error_code": response.error_code,
+		"error_detail": response.error_detail,
 		"policy_fallback_action": response.policy_fallback_action,
 		"gate_result": response.gate_result,
 		"deployment_selection_source": response.deployment_selection_source,

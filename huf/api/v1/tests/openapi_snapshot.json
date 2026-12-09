@@ -1160,6 +1160,11 @@
               "code": {
                 "type": "string"
               },
+              "details": {
+                "additionalProperties": true,
+                "description": "Optional context, e.g. decision_call and a sanitised provider_error for a failed run.",
+                "type": "object"
+              },
               "message": {
                 "type": "string"
               },
@@ -2062,7 +2067,7 @@
     ]
   },
   "info": {
-    "description": "Public developer API for Huf. Responses use a `{data, request_id, meta}` envelope; errors use `{error: {code, message, request_id}}`.",
+    "description": "Public developer API for Huf. Responses use a `{data, request_id, meta}` envelope; errors use `{error: {code, message, request_id, details?}}`.",
     "title": "Huf Developer API",
     "version": "v1"
   },
@@ -2925,7 +2930,7 @@
                 }
               }
             },
-            "description": "deployment_unavailable: the decision deployment failed."
+            "description": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error."
           },
           "503": {
             "content": {
@@ -3081,7 +3086,7 @@
                 }
               }
             },
-            "description": "deployment_unavailable: the decision deployment failed."
+            "description": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error."
           },
           "503": {
             "content": {
@@ -3873,7 +3878,7 @@
                 }
               }
             },
-            "description": "deployment_unavailable: the decision deployment failed."
+            "description": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error."
           },
           "503": {
             "content": {
@@ -4038,7 +4043,7 @@
                 }
               }
             },
-            "description": "deployment_unavailable: the decision deployment failed."
+            "description": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error."
           },
           "503": {
             "content": {
@@ -4203,7 +4208,7 @@
                 }
               }
             },
-            "description": "deployment_unavailable: the decision deployment failed."
+            "description": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error."
           },
           "503": {
             "content": {
@@ -4378,7 +4383,7 @@
                 }
               }
             },
-            "description": "deployment_unavailable: the decision deployment failed."
+            "description": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error."
           },
           "503": {
             "content": {
@@ -4523,7 +4528,7 @@
                 }
               }
             },
-            "description": "deployment_unavailable: the decision deployment failed."
+            "description": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error."
           },
           "503": {
             "content": {
@@ -4686,7 +4691,7 @@
                 }
               }
             },
-            "description": "deployment_unavailable: the decision deployment failed."
+            "description": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error."
           },
           "503": {
             "content": {
@@ -4851,7 +4856,7 @@
                 }
               }
             },
-            "description": "deployment_unavailable: the decision deployment failed."
+            "description": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error."
           },
           "503": {
             "content": {
@@ -5016,7 +5021,7 @@
                 }
               }
             },
-            "description": "deployment_unavailable: the decision deployment failed."
+            "description": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error."
           },
           "503": {
             "content": {
@@ -5182,7 +5187,7 @@
                 }
               }
             },
-            "description": "deployment_unavailable: the decision deployment failed."
+            "description": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error."
           },
           "503": {
             "content": {
@@ -5369,7 +5374,7 @@
                 }
               }
             },
-            "description": "deployment_unavailable: the decision deployment failed."
+            "description": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error."
           },
           "503": {
             "content": {

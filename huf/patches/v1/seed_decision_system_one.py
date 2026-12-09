@@ -49,6 +49,11 @@ FAMILIES = [
 	("structured_llm", "Structured LLM", "structured_llm", "structured_llm"),
 ]
 
+# Verified live against OpenCode Zen (jev-1.13-free): System One answers carry `confidence`
+# and per-option `probabilities` for choice questions. The runtime rejects answers carrying
+# either unless the family and the deployment both declare the capability.
+JEV_FAMILY_CAPABILITIES = {"parallel_questions": True, "probabilities": True, "confidence": True}
+
 DECISION_MODEL_KEY = "jev-1-13"
 DECISION_MODEL_NAME = "Jev 1.13"
 
@@ -144,6 +149,11 @@ def _seed_families(class_names: dict) -> dict:
 				"model_class": class_names[class_key],
 				"description": f"{family_name} decision model family (adapter '{adapter_id}').",
 				"enabled": 1,
+				**(
+					{"default_capabilities_json": json.dumps(JEV_FAMILY_CAPABILITIES)}
+					if family_key == "jev"
+					else {}
+				),
 			},
 		)
 	return names
@@ -202,6 +212,8 @@ def _seed_deployment(decision_model_name: str, ai_model_name: str, provider_name
 			"endpoint_path": endpoint_path,
 			"priority": 10,
 			"is_default_for_model": 1,
+			"supports_probabilities": 1,
+			"supports_confidence": 1,
 			"enabled": 0,
 		},
 	)
@@ -324,7 +336,9 @@ SAMPLE_POLICIES = [
 
 def _seed_sample_policies() -> list:
 	from huf.ai.decision.policy import validate_policy_data
+	from huf.ai.decision.seeds.default_model import SEEDED_POLICY_NAMES, seeded_default_model
 
+	default_model = seeded_default_model()
 	created = []
 	for policy in SAMPLE_POLICIES:
 		# Validate before insert so a bad definition never lands on disk half-seeded.
@@ -339,6 +353,7 @@ def _seed_sample_policies() -> list:
 				"definition_json": policy["definition"],
 				"schema_version": "1.0",
 				"enabled": 0,
+				**({"default_model": default_model} if default_model and policy["policy_name"] in SEEDED_POLICY_NAMES else {}),
 			},
 		)
 		created.append(name)
