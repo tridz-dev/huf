@@ -9,6 +9,7 @@ existing checks that need Frappe (roles, existing DocTypes, Link targets, Select
 from __future__ import annotations
 
 import copy
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -109,6 +110,9 @@ def _flag(value: Any) -> Any:
 	return value
 
 
+_INT_TEXT = re.compile(r"-?[0-9]+")
+
+
 def normalize_default(fieldtype: Any, value: Any) -> Any:
 	"""Harmless spellings of a default: Check '0'/'1'/'true'/bool become 0/1, Date 'today' becomes 'Today'."""
 	if fieldtype == "Check":
@@ -118,7 +122,7 @@ def normalize_default(fieldtype: Any, value: Any) -> Any:
 		return "Today"
 	if fieldtype == "Datetime" and isinstance(value, str) and value.strip().lower() == "now":
 		return "Now"
-	if fieldtype == "Int" and isinstance(value, str) and value.strip().lstrip("-").isdigit():
+	if fieldtype == "Int" and isinstance(value, str) and _INT_TEXT.fullmatch(value.strip()):
 		return int(value)
 	return value
 

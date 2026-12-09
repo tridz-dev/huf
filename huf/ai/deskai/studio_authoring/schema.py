@@ -207,7 +207,7 @@ def _normalize_binding(row: dict) -> None:
 		sort = {**sort, "order": sort["order"].upper()}
 	row["sort"] = sort
 	limit = row.get("limit", 20)
-	if isinstance(limit, str) and limit.strip().isdigit():
+	if isinstance(limit, str) and limit.strip().isascii() and limit.strip().isdecimal():
 		limit = int(limit)
 	row["limit"] = limit
 

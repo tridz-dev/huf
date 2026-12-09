@@ -78,7 +78,7 @@ def validate_typed_plan(value: Any) -> dict[str, Any]:
 			lambda block: _block_module(block).validate(block, vctx),
 		)
 		_check_page_shape(blocks)
-		if page["guest_access"] and any(getattr(top_level(block["kind"]), "guest_blocked", lambda _b: False)(block) for block in blocks):
+		if page["guest_access"] and any(getattr(top_level(block["kind"]), "guest_blocked", lambda _b: True)(block) for block in blocks):
 			raise ContractError("Guest pages cannot contain book lending controls")
 		# Store only validated component properties; arbitrary props/scripts are rejected.
 		normal_pages.append({"id": _id(page["id"]), "title": _text(page["title"], 80), "route": page["route"], "guest_access": page["guest_access"], "layout": blocks})

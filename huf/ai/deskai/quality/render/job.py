@@ -71,7 +71,7 @@ def _finding(check, where, message, fix):
 	return {"check": check, "severity": "warn", "where": where, "message": message, "fix": fix}
 
 
-def _storage_state(user: str, site_url: str, out_dir: str) -> str:
+def _storage_state(user: str, site_url: str, out_dir: str) -> tuple[str, str]:
 	from urllib.parse import urlparse
 
 	from frappe.sessions import Session
@@ -82,17 +82,32 @@ def _storage_state(user: str, site_url: str, out_dir: str) -> str:
 	path = os.path.join(out_dir, "state.json")
 	with open(path, "w") as handle:
 		json.dump({"cookies": [cookie], "origins": []}, handle)
-	return path
+	return path, session.sid
+
+
+def _drop_session(sid) -> None:
+	if not sid:
+		return
+	try:
+		from frappe.sessions import delete_session
+
+		delete_session(sid, reason="Render finished")
+	except Exception:  # noqa: BLE001 - cleanup must not mask the render outcome
+		pass
 
 
 def run_result_render(approval_id: str, route: str, user: str) -> dict:
 	from huf.ai.deskai.quality.render import attach_screenshots, render_route
 
+	sid = None
 	try:
 		site_url = frappe.utils.get_url()
 		with tempfile.TemporaryDirectory(prefix="deskai-render-") as tmp:
-			state = _storage_state(user, site_url, tmp)
-			rendered = render_route(site_url, route, state, tmp)
+			state, sid = _storage_state(user, site_url, tmp)
+			try:
+				rendered = render_route(site_url, route, state, tmp)
+			finally:
+				_drop_session(sid)
 			frappe.set_user("Administrator")
 			urls = attach_screenshots(rendered, (APPROVAL_DOCTYPE, approval_id))
 		summary = {
