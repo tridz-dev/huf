@@ -94,8 +94,9 @@ def confirm_app_blueprint(payload=None):
 		reviewed_expires_at = data.get("reviewed_expires_at")
 		if type(reviewed_expires_at) is not int:
 			raise ContractError("approval deadline is missing; review the blueprint again")
-		cache = frappe.cache()
-		with cache.lock(cache.make_key("huf-deskai-app-blueprint"), timeout=180, blocking_timeout=5):
+		from huf.ai.deskai.app_builder.build_runs import held_lock
+
+		with held_lock("huf-deskai-app-blueprint", timeout=180):
 			generation = _require_policy()
 			blueprint = _review(action)
 			approval_id = data["approval_id"]
