@@ -37,6 +37,7 @@ from typing import Any
 import frappe
 
 from huf.ai.deskai.settings_api import SETTINGS_DOCTYPE
+from huf.ai.deskai.tools.session import MAX_AUTHORING_PROPOSALS
 
 FLAG = "huf_deskai_fast_turn"
 PREFIX = "deskai_"
@@ -57,7 +58,7 @@ STUDIO_ROUTING_GUIDANCE = (
 	"(deskai_propose_studio_app_draft) is the primary tool. Explicit Studio wording wins over the native "
 	"blueprint tool. If the DocTypes do not exist yet, create the data model natively first "
 	"(deskai_propose_app_blueprint) and then propose the Studio plan; if they exist, go straight to the Studio "
-	"plan and never re-propose them natively. Use at most about 8 proposals: fix every error each time and, "
+	f"plan and never re-propose them natively. Use at most about {MAX_AUTHORING_PROPOSALS} proposals: fix every error each time and, "
 	"if still rejected, stop and tell the user what remains."
 )
 SEMANTIC_GUIDANCE = (
@@ -65,7 +66,6 @@ SEMANTIC_GUIDANCE = (
 	"default). Never filter on a status such as Overdue that no action sets. For overdue use date mechanisms: "
 	"a report with before_today on Desk, the data_table overdue flag or a schedule overdue in Studio."
 )
-MAX_AUTHORING_PROPOSALS = 8
 NATIVE_HOME_GUIDANCE = (
 	"For a native app blueprint, always include `home` for operational apps. primary is the most frequent daily "
 	"task; actions are the next most frequent peers with explicit labels. Put registration and setup actions in "
