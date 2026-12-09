@@ -32,6 +32,7 @@ const STATUS_LABELS: Record<ExtendedToolState, string> = {
   "output-available": "done",
   "output-error": "failed",
   "output-denied": "denied",
+  "output-cancelled": "cancelled",
 };
 
 const STATUS_DOT_CLASSES: Record<ExtendedToolState, string> = {
@@ -42,6 +43,7 @@ const STATUS_DOT_CLASSES: Record<ExtendedToolState, string> = {
   "output-available": "bg-good",
   "output-error": "bg-destructive",
   "output-denied": "bg-destructive",
+  "output-cancelled": "bg-muted-foreground/40",
 };
 
 function formatDuration(ms: number): string {

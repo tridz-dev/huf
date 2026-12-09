@@ -35,7 +35,7 @@ export type MessageType = {
     tool_call_id: string;
     name: string;
     description: string;
-    status: ToolUIPart['state'];
+    status: ToolUIPart['state'] | 'output-cancelled';
     parameters: Record<string, unknown>;
     result: string | undefined;
     error: string | undefined;

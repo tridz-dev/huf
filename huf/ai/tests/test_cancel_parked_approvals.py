@@ -260,3 +260,29 @@ class TestIsolateFrappeLocalDeepCopy(unittest.TestCase):
 			_contextvar.reset(token)
 		self.assertEqual(parent["session"]["data"]["k"], [1])
 		self.assertEqual(parent["flags"]["nested"]["a"], 1)
+
+
+class TestIsolateFrappeLocalFallback(unittest.TestCase):
+	def test_uncopyable_leaf_does_not_re_share_the_surrounding_containers(self):
+		import threading
+
+		from frappe.utils.local import _contextvar
+
+		from huf.ai.agent import integration
+
+		lock = threading.Lock()  # deepcopy raises TypeError on a lock
+		parent = {"session": {"user": "u", "data": {"k": [1]}}, "flags": {"nested": {"a": 1}, "lock": lock}}
+		token = _contextvar.set(parent)
+		try:
+			integration._isolate_frappe_local()
+			child = _contextvar.get()
+			child["session"]["data"]["k"].append(2)
+			child["flags"]["nested"]["a"] = 99
+			child["flags"]["extra"] = True
+		finally:
+			_contextvar.reset(token)
+		self.assertIsNot(child["flags"], parent["flags"])
+		self.assertEqual(parent["session"]["data"]["k"], [1])
+		self.assertEqual(parent["flags"]["nested"]["a"], 1)
+		self.assertNotIn("extra", parent["flags"])
+		self.assertIs(child["flags"]["lock"], lock)

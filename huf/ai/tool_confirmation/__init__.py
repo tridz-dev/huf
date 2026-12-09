@@ -365,7 +365,14 @@ def decide(id, approve):
 	user = frappe.session.user
 	if not frappe.db.exists(DOCTYPE, id):
 		raise NotFound(str(id))
-	doc = frappe.get_doc(DOCTYPE, id, for_update=True)
+	try:
+		doc = frappe.get_doc(DOCTYPE, id, for_update=True)
+	except frappe.QueryDeadlockError:
+		# A concurrent cancel/decide committed after this request's snapshot (MariaDB 1020 "record has changed
+		# since last read"). Nothing was written: start a fresh transaction and re-read the committed row, so the
+		# loser gets Expired/AlreadyDecided instead of a database error.
+		frappe.db.rollback()
+		doc = frappe.get_doc(DOCTYPE, id, for_update=True)
 	if doc.user != user:
 		raise Forbidden("only the requesting user may decide")
 	if doc.state != "pending":
