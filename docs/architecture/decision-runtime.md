@@ -96,3 +96,42 @@ All major design decisions for the activation are captured in the Activation Pla
 | D18 | Advise mode: hint only | Inline, under latency budget; clearly labelled data (scores); LLM keeps full choice. Applies to Tool/Skill/Procedure/Agent/RAG selection only. |
 | D19 | Help text mandatory | Every field, screen, control, empty state, error has description or inline help. |
 | D20 | Fit existing IA; one nav entry | "Decisions" sidebar entry in Build. Models on Providers page. Calls in Executions. Bindings in Agent tabs. Switch in Settings. |
+
+---
+
+## Extension seams (catalog, backends, transports)
+
+Vendors never appear in code outside `huf/ai/decision/catalog/`. A user adds a
+model through the setup wizard. Three registries make that possible:
+
+| Seam | Hook | Owns | Guide |
+|---|---|---|---|
+| Backend (semantic adapter) | `huf_decision_backends` | How a decision is computed for one model family. | [decision-backends.md](../extending/decision-backends.md) |
+| Transport (wire) | `huf_decision_transports` | How bytes reach a provider. Built-ins: `systemone`, `openai_decisions`; `openai_chat_json` is reserved. `litellm_proxy` and `litellm_sdk` are optional. | [decision-transports.md](../extending/decision-transports.md) |
+| Catalog (data) | `huf_decision_catalog` | Presets: key, label, vendor, adapter id, wire protocol, capabilities, pricing, the inputs they need. Presets are data, not code. | Contract section 2.3 |
+
+Rules that hold for every seam:
+
+- **The canonical payload is System One.** Backends never see a foreign wire
+  format. A transport translates inside itself.
+- **Built-in ids cannot be overridden** by an installed app. A broken
+  third-party entry is reported as unavailable and does not break the registry.
+- **Adapters and transports are resolved only from hook declarations.** A
+  database row stores an id, never an import path.
+- **Keys live in AI Provider password fields** and never reach responses, logs,
+  call payloads, traces or screenshots.
+
+### Seed presets and demo content
+
+`huf/ai/decision/seeds/` ships six disabled catalog presets (Jev, Clef, Clef
+Flash, GPT-6 Luna, Perplexity, Laya). They carry no keys and create no
+deployments. Several of their endpoints and capability flags are unverified and
+are marked as such in the fixture. A Draft demo policy and a demo eval set are
+loaded by `seeds/loader.py`. Loaders check for existing rows, so running
+`bench migrate` twice creates nothing new.
+
+### Unverified
+
+- The `huf_decision_catalog` loader and its merge into `list_catalog()` land with
+  the catalog lane. Until then, seed presets are fixtures only.
+- The `openai_chat_json` transport is reserved and not implemented.

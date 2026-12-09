@@ -77,8 +77,15 @@ class HufUserRole(Document):
 		# held alongside the user's Huf role (it lets them be a channel's Run as user), so it stays.
 		all_huf_frappe_roles = set(HUF_ROLE_FRAPPE_ROLE_MAP.values()) - {GATEWAY_FRAPPE_ROLE}
 		stale = all_huf_frappe_roles & current_roles - {target_frappe_role}
-		for role in stale:
-			user_doc.remove_roles(role)
+		if stale:
+			# Removing a role re-saves the User; without the flag that save would run sync_from_frappe_user
+			# against a half-updated role set and overwrite this very assignment with a lower Huf role.
+			frappe.flags.syncing_huf_roles = True
+			try:
+				for role in stale:
+					user_doc.remove_roles(role)
+			finally:
+				frappe.flags.syncing_huf_roles = False
 
 		# Grant the target Frappe role if not already present.
 		if self.enabled and target_frappe_role not in current_roles:

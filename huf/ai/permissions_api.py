@@ -24,7 +24,7 @@ from huf.permissions import (
 # ---------------------------------------------------------------------------
 
 
-def _require(capability: str) -> None:
+def require_capability(capability: str) -> None:
 	"""Throw a PermissionError if the current user lacks *capability*."""
 	if not has_capability(frappe.session.user, capability):
 		frappe.throw(
@@ -71,7 +71,7 @@ def get_users() -> list[dict]:
 
 	Requires: users.manage
 	"""
-	_require("users.manage")
+	require_capability("users.manage")
 
 	rows = frappe.get_all(
 		"Huf User Role",
@@ -101,7 +101,7 @@ def invite_user(email: str, full_name: str, huf_role: str) -> dict:
 	Returns the created Huf User Role document.
 	Requires: users.invite
 	"""
-	_require("users.invite")
+	require_capability("users.invite")
 
 	email = email.strip().lower()
 
@@ -159,7 +159,7 @@ def update_user_role(user: str, huf_role: str) -> dict:
 
 	Requires: users.manage
 	"""
-	_require("users.manage")
+	require_capability("users.manage")
 
 	_guard_self_targeting(user)
 
@@ -188,7 +188,7 @@ def set_user_enabled(user: str, enabled: int) -> dict:
 
 	Requires: users.manage
 	"""
-	_require("users.manage")
+	require_capability("users.manage")
 
 	if not frappe.db.exists("Huf User Role", {"user": user}):
 		frappe.throw(_("User '{0}' has no Huf User Role record.").format(user))
@@ -216,7 +216,7 @@ def get_huf_roles() -> list[dict]:
 	"""
 	if not (has_capability(frappe.session.user, "users.manage") or
 	        has_capability(frappe.session.user, "roles.manage")):
-		_require("users.manage")  # will throw with a clear message
+		require_capability("users.manage")  # will throw with a clear message
 
 	roles = frappe.get_all(
 		"Huf Role",
@@ -243,7 +243,7 @@ def get_capabilities_catalogue() -> dict:
 	Used by the Roles editor to present all available options.
 	Requires: roles.manage
 	"""
-	_require("roles.manage")
+	require_capability("roles.manage")
 	return CAPABILITIES
 
 
@@ -254,7 +254,7 @@ def create_huf_role(role_name: str, description: str, capabilities: list) -> dic
 
 	Requires: roles.manage
 	"""
-	_require("roles.manage")
+	require_capability("roles.manage")
 
 	if frappe.db.exists("Huf Role", role_name):
 		frappe.throw(_("A Huf Role named '{0}' already exists.").format(role_name))
@@ -284,7 +284,7 @@ def update_huf_role(role_name: str, capabilities: list, description: str = None)
 
 	Requires: roles.manage
 	"""
-	_require("roles.manage")
+	require_capability("roles.manage")
 
 	if not frappe.db.exists("Huf Role", role_name):
 		frappe.throw(_("Huf Role '{0}' does not exist.").format(role_name))

@@ -1,103 +1,95 @@
-"""Decision model catalog: provider-hosted canonical models and their deployment metadata.
+"""Decision model catalog (contract 2.3).
 
-Entries are immutable and keyed by (provider_brand, model_name).
-Metadata includes canonical model/family, default wire_protocol, endpoint_path, and base URL defaults.
+``list_catalog()`` merges built-in entries, entries from the ``huf_decision_catalog`` hook of
+installed apps and optional seed entries. Entries are data: vendors appear nowhere else in
+code. The older ``(provider_brand, model_name)`` view is re-exported for existing consumers.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Mapping
+from huf.ai.decision.catalog.entry import CatalogEntry, entry_from_dict
+from huf.ai.decision.catalog.legacy import (
+	_CATALOG,
+	LegacyCatalogEntry,
+	brand_default_base_url,
+	get_entries,
+	get_entry,
+)
+
+__all__ = ["CatalogEntry", "entry_from_dict", "get_catalog_entry", "list_catalog"]
 
 
-@dataclass(frozen=True)
-class CatalogEntry:
-	"""Immutable decision model catalog entry."""
+def _log(message: str) -> None:
+	try:
+		import frappe
 
-	provider_brand: str
-	model_name: str
-	canonical_model: str
-	model_family: str
-	model_class: str
-	wire_protocol: str
-	endpoint_path: str
-	base_url: str | None = None
+		frappe.log_error(message=message, title="Decision catalog entry skipped")
+	except Exception:
+		pass
 
 
-# Catalog keyed by (provider_brand, model_name).
-# Entries are immutable.
-_CATALOG = {
-	# OpenCode Zen — Jev System One
-	("opencode-zen", "jev-1.13-free"): CatalogEntry(
-		provider_brand="opencode-zen",
-		model_name="jev-1.13-free",
-		canonical_model="Jev 1.13",
-		model_family="Jev",
-		model_class="System One",
-		wire_protocol="systemone",
-		endpoint_path="/v1/systemone",
-		base_url="https://opencode.ai/zen",
-	),
-	("opencode-zen", "jev-1.13"): CatalogEntry(
-		provider_brand="opencode-zen",
-		model_name="jev-1.13",
-		canonical_model="Jev 1.13",
-		model_family="Jev",
-		model_class="System One",
-		wire_protocol="systemone",
-		endpoint_path="/v1/systemone",
-		base_url="https://opencode.ai/zen",
-	),
-	# OpenRouter — Jev System One
-	("openrouter", "typesafe/jev-1.13"): CatalogEntry(
-		provider_brand="openrouter",
-		model_name="typesafe/jev-1.13",
-		canonical_model="Jev 1.13",
-		model_family="Jev",
-		model_class="System One",
-		wire_protocol="systemone",
-		endpoint_path="/api/v1/systemone",
-		base_url="https://openrouter.ai",
-	),
-}
+def _hook_dicts() -> list[dict]:
+	try:
+		import frappe
+		from frappe.utils import cstr
+
+		apps = frappe.get_installed_apps()
+	except Exception:
+		return []
+	import importlib
+
+	seen: list[str] = []
+	out: list[dict] = []
+	for app in apps:
+		try:
+			paths = frappe.get_hooks("huf_decision_catalog", app_name=app) or []
+		except Exception:
+			continue
+		for path in [paths] if isinstance(paths, str) else paths:
+			if not isinstance(path, str) or path in seen:
+				continue
+			seen.append(path)
+			try:
+				module_path, attribute = path.rsplit(".", 1)
+				out.extend(getattr(importlib.import_module(module_path), attribute)() or [])
+			except Exception as exc:
+				_log(f"hook {path}: {type(exc).__name__}")
+	return out
 
 
-def get_entries(brand: str) -> tuple[CatalogEntry, ...]:
-	"""Return all catalog entries for a provider brand.
-
-	Args:
-		brand: provider_brand (e.g. "opencode-zen", "openrouter")
-
-	Returns:
-		Tuple of immutable CatalogEntry objects, empty if brand not found.
-	"""
-	return tuple(entry for entry in _CATALOG.values() if entry.provider_brand == brand)
-
-
-def brand_default_base_url(brand: str) -> str | None:
-	"""Return the canonical base URL default for a provider brand, if any.
-
-	Args:
-		brand: provider_brand
-
-	Returns:
-		Base URL string, or None if the brand uses its provider's standard base.
-	"""
-	entries = get_entries(brand)
-	if not entries:
-		return None
-	# All entries for a brand share the same base_url (by design).
-	return entries[0].base_url
+def _seed_dicts() -> list[dict]:
+	try:
+		from huf.ai.decision.seeds import seed_catalog_entries
+	except ImportError:
+		return []
+	try:
+		return list(seed_catalog_entries() or [])
+	except Exception as exc:
+		_log(f"seed catalog: {type(exc).__name__}")
+		return []
 
 
-def get_entry(provider_brand: str, model_name: str) -> CatalogEntry | None:
-	"""Look up a catalog entry by provider brand and model name.
+def list_catalog() -> list[CatalogEntry]:
+	"""Built-in, then hook, then seed entries. Later sources never override an existing key. Never raises."""
+	from huf.ai.decision.catalog.builtin import BUILTIN_ENTRIES
 
-	Args:
-		provider_brand: The provider's brand (e.g. "opencode-zen")
-		model_name: The model identifier (e.g. "jev-1.13-free")
+	result: dict[str, CatalogEntry] = {}
+	sources = (("builtin", lambda: BUILTIN_ENTRIES), ("hook", _hook_dicts), ("seed", _seed_dicts))
+	for source, load in sources:
+		try:
+			rows = load()
+		except Exception as exc:
+			_log(f"{source}: {type(exc).__name__}")
+			continue
+		for row in rows:
+			try:
+				entry = entry_from_dict(row, source=source)
+			except Exception as exc:
+				_log(f"{source} entry: {exc}")
+				continue
+			result.setdefault(entry.key, entry)
+	return list(result.values())
 
-	Returns:
-		CatalogEntry if found, None otherwise.
-	"""
-	return _CATALOG.get((provider_brand, model_name))
+
+def get_catalog_entry(key: str) -> CatalogEntry | None:
+	return next((entry for entry in list_catalog() if entry.key == key), None)

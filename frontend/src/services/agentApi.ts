@@ -14,6 +14,7 @@ export type AgentConfigSection =
   | 'tools'
   | 'knowledge'
   | 'skills'
+  | 'decisions'
   | 'permissions'
   | 'voice'
   | 'embed'

@@ -10,6 +10,8 @@ export interface AgentSettingsDoc {
   default_model?: string | null;
   skill_destinations?: string | null;
   last_skill_scans?: string | null;
+  decision_runtime_enabled?: number;
+  decision_shadow_rate_per_minute?: number;
   /** 1 when Flows may run Python code in a sandbox (System Manager only; off by default). */
   allow_code_in_flows?: 0 | 1;
   /** 1 when Flows may run steps in parallel (same switch the server checks; off by default). */
