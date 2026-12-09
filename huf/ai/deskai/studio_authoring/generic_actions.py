@@ -57,7 +57,10 @@ def normalize(row: dict[str, Any], doctype: str, available: dict[str, Any], perm
 		for name, value in defaults.items():
 			if name in fields or not typed_value(writable(name), "=", value) or not _clean(value):
 				raise ContractError(f"Default for {name!r} is not a valid value")
-		return {**out, "fields": list(fields), "defaults": dict(defaults)}
+		fields = list(fields) + _missing_required(doctype, available, permitted, set(fields) | set(defaults))
+		if len(fields) > 20:
+			raise ContractError(f"create_doc needs too many fields once required fields are added: {', '.join(fields)}")
+		return {**out, "fields": fields, "defaults": dict(defaults)}
 	if set(row) & {"fields", "defaults"}:
 		raise ContractError(f"{kind} takes a single field, not fields or defaults")
 	field = writable(row.get("field"))
@@ -75,6 +78,27 @@ def normalize(row: dict[str, Any], doctype: str, available: dict[str, Any], perm
 	if any(not isinstance(s, str) or not _in_options(field, s) for s in sources):
 		raise ContractError("transition from values must be options of the field")
 	return {**out, "to": row["to"], "from": list(sources)}
+
+
+def _missing_required(doctype: str, available: dict[str, Any], permitted: set[str], given: set[str]) -> list[str]:
+	"""Mandatory fields the form must collect: auto-added when scalar, refused otherwise."""
+	try:
+		autoname = str(getattr(frappe.get_meta(doctype), "autoname", "") or "")
+	except Exception:  # noqa: BLE001
+		autoname = ""
+	naming = autoname[6:] if autoname.startswith("field:") else ""
+	add: list[str] = []
+	blocked: list[str] = []
+	for name, f in available.items():
+		if not getattr(f, "reqd", 0) or name in given or name == naming or getattr(f, "default", None) not in (None, ""):
+			continue
+		if getattr(f, "read_only", 0) or getattr(f, "fetch_from", None) or name in {"docstatus", "name", "owner"} or f.fieldtype in {"Table", "Table MultiSelect"}:
+			continue
+		(add if name in permitted and f.fieldtype in SCALAR_FIELDTYPES else blocked).append(name)
+	if blocked:
+		ok = sorted(n for n, f in available.items() if n in permitted and not getattr(f, "read_only", 0) and f.fieldtype in SCALAR_FIELDTYPES)
+		raise ContractError(f"create_doc on {doctype} cannot satisfy required non-scalar or unavailable fields: {', '.join(blocked)}; writable fields: {', '.join(ok)}")
+	return add
 
 
 def _clean(value: Any) -> bool:

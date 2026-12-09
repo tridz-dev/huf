@@ -271,3 +271,17 @@ def test_field_defs_labels_sanitised(monkeypatch):
 	monkeypatch.setattr(generic_actions, "frappe", SimpleNamespace(get_meta=lambda d: SimpleNamespace(get_field=lambda n: f)))
 	d = generic_actions.field_defs("ToDo", ["status"])[0]
 	assert "{" not in d["label"] and "<" not in d["label"] and d["options"] == "Open\nDone"
+
+
+def test_create_doc_auto_adds_required_scalar_fields(monkeypatch):
+	monkeypatch.setitem(FIELDS, "ToDo", FIELDS["ToDo"] + [_field("accession", "Data", reqd=1), _field("kind", "Data", reqd=1, default="x")])
+	row = {"id": "add_task", "kind": "create_doc", "doctype": "ToDo", "fields": ["description"]}
+	out = generic_actions.normalize(row, "ToDo", {f.fieldname: f for f in FIELDS["ToDo"]}, {f.fieldname for f in FIELDS["ToDo"]}, lambda *a: True)
+	assert out["fields"] == ["description", "accession"]
+
+
+def test_create_doc_refuses_required_non_scalar(monkeypatch):
+	monkeypatch.setitem(FIELDS, "ToDo", FIELDS["ToDo"] + [_field("blob", "Attach", reqd=1)])
+	row = {"id": "add_task", "kind": "create_doc", "doctype": "ToDo", "fields": ["description"]}
+	with pytest.raises(ContractError, match="blob"):
+		generic_actions.normalize(row, "ToDo", {f.fieldname: f for f in FIELDS["ToDo"]}, {f.fieldname for f in FIELDS["ToDo"]}, lambda *a: True)
