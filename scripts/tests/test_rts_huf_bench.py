@@ -17,7 +17,7 @@ class RtsHufBenchPlan(unittest.TestCase):
         self.out = plan("20261208-r7-x", "bx", "qa/some-branch")
 
     def test_links_app_before_creating_site(self):
-        self.assertLess(self.out.index("link-app 'bx'"), self.out.index("new-site 'bx'"))
+        self.assertLess(self.out.index("link-app bx"), self.out.index("new-site bx"))
 
     def test_links_the_synced_worktree(self):
         self.assertIn("/wt/20261208-r7-x/qa-some-branch", self.out)
@@ -30,7 +30,28 @@ class RtsHufBenchPlan(unittest.TestCase):
         self.assertIn("rts_wsgi:application", self.out)
 
     def test_restarts_bench_so_socketio_runs(self):
-        self.assertIn("start 'bx'", self.out)
+        self.assertIn("start bx", self.out)
+
+    def test_checks_socketio_health(self):
+        self.assertIn("socket.io/", self.out)
+        self.assertIn("exit 1", self.out)
+
+    def test_branch_is_required(self):
+        env = dict(os.environ, RTS_HUF_BENCH_PRINT="1")
+        r = subprocess.run(["bash", SCRIPT, "r", "b"], env=env, capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("branch", r.stderr)
+
+    def test_values_are_shell_quoted(self):
+        out = plan("r", "b'; touch /tmp/pwn; '", "br")
+        self.assertNotIn("'b'; touch", out)
+        self.assertIn("b\\'", out)
+
+    def test_frontend_rebuilds_when_sources_newer(self):
+        self.assertIn("-newer", self.out)
+
+    def test_prints_tunnel_hint(self):
+        self.assertIn("ssh -N -L", open(SCRIPT).read())
 
     def test_script_is_syntactically_valid(self):
         subprocess.run(["bash", "-n", SCRIPT], check=True)
