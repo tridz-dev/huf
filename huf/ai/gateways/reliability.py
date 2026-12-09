@@ -87,11 +87,10 @@ def _send_private_slack(gateway, event, text: str) -> None:
 		pass
 
 
-def _send_notice(gateway, event, text: str) -> bool:
-	"""Send the notice; True only when it went out as a public reply in the conversation (not Slack's private notice)."""
+def _send_notice(gateway, event, text: str) -> None:
 	if str(getattr(gateway, "provider", "") or "").lower() == "slack":
 		_send_private_slack(gateway, event, text)
-		return False
+		return
 	from huf.ai.gateway_webhook import send_gateway_reply
 
 	target = SimpleNamespace(
@@ -99,26 +98,23 @@ def _send_notice(gateway, event, text: str) -> bool:
 		thread_id=getattr(event, "thread_id", None),
 	)
 	if not target.conversation_id:
-		return False
+		return
 	send_gateway_reply(gateway, target, text)
-	return True
 
 
-def _notify(kind: str, gateway, event, text: str) -> bool:
+def _notify(kind: str, gateway, event, text: str) -> None:
 	try:
 		name = str(getattr(event, "name", "") or "")
 		if not name or not _claim(kind, name):
-			return False
-		return bool(_send_notice(gateway, event, text))
+			return
+		_send_notice(gateway, event, text)
 	except Exception:
-		return False
+		pass
 
 
-def on_run_failure(gateway, event, kind, error) -> bool:
-	"""Tell the sender the run failed. Returns True when that notice was delivered as a reply, so the caller
-	does not add the generic fallback reply on top of it (the sender would get two error messages)."""
+def on_run_failure(gateway, event, kind, error) -> None:
 	# ``error`` is deliberately ignored: no internal error text reaches the user.
-	return _notify("failure", gateway, event, FAILURE_TEXT.format(ref=getattr(event, "name", "")))
+	_notify("failure", gateway, event, FAILURE_TEXT.format(ref=getattr(event, "name", "")))
 
 
 def on_event_rejected(gateway, event, status, reason) -> None:
