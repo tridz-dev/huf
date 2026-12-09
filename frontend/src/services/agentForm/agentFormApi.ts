@@ -68,6 +68,7 @@ export interface DraftTestResult {
   tool_calls: DraftToolCall[];
   latency_ms: number;
   ignored_overrides?: string[];
+  ignored_overrides_more?: number;
   tokens: { input?: number | null; output?: number | null; total?: number | null };
 }
 
