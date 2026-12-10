@@ -4,7 +4,6 @@
 
 import hashlib
 import json
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -12,8 +11,6 @@ import pytest
 from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.studio_authoring import component_packaging, drafts, validator
 from huf.ai.deskai.studio_authoring.plan import compile_typed_plan, validate_plan
-
-SAMPLE = Path("/home/ubuntu/Code/Huf/workspace/deskai-evidence/worldef-sprint/studio-sample-plan.json")
 
 TYPES = {
 	"Book": {"title": "Data", "author": "Data", "accession_number": "Data", "active": "Check"},
@@ -90,10 +87,6 @@ def test_accepts_full_plan_and_normalizes_new_blocks():
 	assert stats["cards"][1] == {"label": "Books", "binding": "books", "tone": "gray"}
 	assert table["columns"][1]["kind"] == "date"
 	assert table["row_action"] == "return_book"
-
-
-def test_sample_plan_passes_the_validator():
-	assert validate_plan(json.loads(SAMPLE.read_text()))["app"]["navigation"] == "sidebar"
 
 
 @pytest.mark.parametrize("mutate, message", [

@@ -227,7 +227,7 @@ def test_blueprint_lenient_forms_are_normalized_in_the_output(boundary):
 	assert validation.validate_blueprint(_spec()) == out  # deterministic, so the hash is stable
 
 
-def test_blueprint_reports_all_native_failures_from_the_baseline_run_at_once(boundary):
+def test_blueprint_reports_all_native_failures_at_once(boundary):
 	spec = _spec()
 	spec["doctypes"][0]["fields"][1]["default"] = "maybe"
 	spec["doctypes"][0]["fields"][2]["default"] = "2026-01-01"

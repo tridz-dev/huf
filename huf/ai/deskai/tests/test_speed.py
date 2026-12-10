@@ -363,19 +363,13 @@ def test_native_home_guidance_states_operators_and_landing_limits():
 	assert "custom" in speed.NATIVE_HOME_GUIDANCE
 
 
-def test_w33_studio_routing_for_bench_prompts():
-	from pathlib import Path
-
+def test_w33_studio_routing_for_studio_prompts():
 	studio = SimpleNamespace(name="deskai_propose_studio_app_draft")
 	bp = SimpleNamespace(name="deskai_propose_app_blueprint")
-	base = Path("/home/ubuntu/Code/Huf/workspace/deskai-evidence/worldef-sprint/bench/prompts")
-	for name in ("brief-studio.txt", "brief-studio-explicit.txt"):
-		path = base / name
-		prompt = path.read_text() if path.exists() else "Build a lending desk as a web app in Studio."
+	for prompt in ("Build a lending desk as a web app in Studio.",):
 		text = speed._tool_scoped_instructions([bp, studio], prompt)
 		assert speed.STUDIO_ROUTING_GUIDANCE in text and speed.SEMANTIC_GUIDANCE in text
-	frozen = base / "brief-frozen.txt"
-	prompt = frozen.read_text() if frozen.exists() else "Build a book lending desk for a small library."
+	prompt = "Build a book lending desk for a small library."
 	assert speed.STUDIO_ROUTING_GUIDANCE not in speed._tool_scoped_instructions([bp, studio], prompt)
 	assert speed._requests_studio("I want an app for phone to build a portal")
 	assert not speed._requests_studio("Build a native Desk app blueprint")
