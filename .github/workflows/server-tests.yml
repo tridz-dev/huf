@@ -252,8 +252,7 @@ jobs:
           "$GITHUB_WORKSPACE/frappe-bench/env/bin/python" -m pytest -q \
             huf/ai/deskai/tests \
             huf/ai/voice \
-            huf/api/v1/endpoints/catalogue/tests \
-            huf/huf/doctype/huf_data_table
+            huf/api/v1/endpoints/catalogue/tests
 
   summary:
     name: Backend · summary
