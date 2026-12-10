@@ -188,8 +188,19 @@ export function ChatMessage({
         if (match) nameOnlyCancelledCallIds.add(match.tool_call_id);
     });
     const parkedCallIds = new Set<string>();
+    // The history row of a parked call stays "Awaiting Approval" for good (only the follow-up row records the
+    // outcome), so after a reload the recorded outcome - keyed by the model's call id - decides the chip.
+    const outcomeByCall: Record<string, ConfirmationResolution> = {};
+    Object.values(confirmationResolutions ?? {}).forEach((r) => { if (r.toolCallId) outcomeByCall[r.toolCallId] = r; });
     const rowTools = (message.tools ?? []).map((tool) => {
-        if (tool.status === 'output-available' && hasConfirmation(tool, 'pending')) {
+        const outcome = outcomeByCall[tool.tool_call_id];
+        if (outcome && tool.status !== 'output-denied' && tool.status !== 'output-cancelled') {
+            if (isCancelledConfirmation(outcome)) return { ...tool, status: 'output-cancelled' as const };
+            if (outcome.state === 'denied') return { ...tool, status: 'output-denied' as const };
+            if (outcome.state === 'executed') return { ...tool, status: 'output-available' as const };
+            if (outcome.state === 'failed') return { ...tool, status: 'output-error' as const };
+        }
+        if ((tool.status === 'output-available' || tool.status === 'input-available') && hasConfirmation(tool, 'pending')) {
             parkedCallIds.add(tool.tool_call_id);
             return { ...tool, status: 'approval-requested' as const };
         }

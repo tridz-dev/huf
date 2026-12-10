@@ -558,6 +558,32 @@ describe('ChatMessage — a tool call parked behind an approval card', () => {
 			renderRow(row(id, undefined), { overrides: conf('denied', 'call_1') });
 			expect(screen.getByText('denied')).toBeInTheDocument();
 		});
+		describe('Awaiting Approval history row (never updated server-side)', () => {
+			const awaiting = () => ({ ...row('call_1', undefined), status: 'input-available' as never });
+			const res = (state: string, extra: Record<string, unknown> = {}) => ({ 'ATC-9': { id: 'ATC-9', state, outcome: null, toolCallId: 'call_1', ...extra } });
+			it('cancelled outcome keyed by call id reads cancelled, no Retry', () => {
+				renderRow(awaiting(), { resolutions: res('expired', { reason: 'cancelled' }) });
+				expect(screen.getByText('cancelled')).toBeInTheDocument();
+				expect(screen.queryByText('Retry')).toBeNull();
+			});
+			it('denied outcome reads denied', () => {
+				renderRow(awaiting(), { resolutions: res('denied') });
+				expect(screen.getByText('denied')).toBeInTheDocument();
+			});
+			it('executed outcome reads done', () => {
+				renderRow(awaiting(), { resolutions: res('executed') });
+				expect(screen.getByText('done')).toBeInTheDocument();
+			});
+			it('an outcome for another call id leaves the row alone', () => {
+				renderRow({ ...awaiting(), tool_call_id: 'call_2' }, { resolutions: res('denied') });
+				expect(screen.queryByText('denied')).toBeNull();
+			});
+			it('a pending confirmation keeps it at needs approval', () => {
+				renderRow(awaiting(), { overrides: conf('pending', 'call_1') });
+				expect(screen.getByText('needs approval')).toBeInTheDocument();
+			});
+		});
+
 		it('a confirmation for a different real call id does not relabel this call', () => {
 			renderRow(row('call_2', undefined), { overrides: conf('denied', 'call_1') });
 			expect(screen.queryByText('denied')).toBeNull();
