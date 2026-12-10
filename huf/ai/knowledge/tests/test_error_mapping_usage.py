@@ -153,6 +153,13 @@ class TestOcrStageReasons(unittest.TestCase):
 		out = self._ocr("API key is not configured for OCR provider 'Google'")
 		self.assertEqual(out, friendly_reason.__globals__["OCR_NO_API_KEY"])
 
+	def test_ocr_size_wording_only_for_size_words(self):
+		g = friendly_reason.__globals__
+		self.assertEqual(self._ocr("image exceeds 5 MB"), g["OCR_IMAGE_SIZE"])
+		self.assertEqual(self._ocr("image dimensions too large"), g["OCR_IMAGE_SIZE"])
+		self.assertEqual(self._ocr("AssertionError"), g["OCR_MODEL_UNUSABLE"])
+		self.assertEqual(self._ocr("model expects 768 dims"), g["OCR_MODEL_UNUSABLE"])
+
 	def test_ocr_shared_rules_reworded(self):
 		g = friendly_reason.__globals__
 		self.assertEqual(self._ocr("image input not supported for this model"), g["OCR_MODEL_UNUSABLE"])
