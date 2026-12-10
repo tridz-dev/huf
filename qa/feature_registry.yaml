@@ -121,13 +121,12 @@ features:
     depends_on: [frontend/src/components/chat/ChatMessage.tsx, frontend/src/components/chat/**]
     uses: [chat_ui]
     last_e2e:
-      commit: e054c1b8d
-      date: 2026-12-09
-      run: 20261209-final6
-      evidence: round13/live6/
+      commit: "cfb7f46e7f08f420d6ca848fede453601185bd34"
+      date: "2026-12-10"
+      run: "20261209-livecfb7"
+      evidence: "round13/LIVE8.md"
       providers: [google, anthropic, openai]
-      level: live
-      notes: Live approve/deny/cancel in agent chat. r13/x-chip and x-decide landed after this (6ff11d0e2 only test-verified).
+      level: "live"
     recipe: round13/LIVE6.md#agent-chat-stream-approve-deny-cancel
   - id: agent_form_api
     stack: [python, frontend]
@@ -178,13 +177,12 @@ features:
     depends_on: [huf/ai/agent/**, huf/ai/chat_api.py, huf/ai/run.py, huf/ai/session_api.py, huf/ai/execution_api.py]
     uses: [agent_run, model_call, tool_runtime]
     last_e2e:
-      commit: e054c1b8d
-      date: 2026-12-09
-      run: 20261209-final6
-      evidence: round13/live6/
+      commit: "cfb7f46e7f08f420d6ca848fede453601185bd34"
+      date: "2026-12-10"
+      run: "20261209-livecfb7"
+      evidence: "round13/LIVE8.md"
       providers: [google, anthropic, openai]
-      level: live
-      notes: LIVE6 full regression. 10 python modules fail identically at the baseline (pre-existing).
+      level: "live"
     recipe: round13/LIVE6.md#3-live-results-gemini--g-anthropic--a-openai--o
   - id: knowledge.local_backends
     stack: [python]
@@ -216,16 +214,12 @@ features:
     depends_on: [huf/ai/automation/**, huf/ai/http_handler.py]
     uses: [agent_run]
     last_e2e:
-      commit: e054c1b8d
-      date: 2026-12-09
-      run: 20261209-final6
-      evidence: round13/live6/
-      level: live
+      commit: "cfb7f46e7f08f420d6ca848fede453601185bd34"
+      date: "2026-12-10"
+      run: "20261209-livecfb7"
+      evidence: "round13/LIVE8.md"
       providers: [google]
-      partial: true
-      notes: >-
-        LIVE6 API rows pass (auth modes, methods, sync/async). The UI row (trigger tab shows slug and
-        Sync mode) FAILED and was not investigated; test_webhook_settings fails at the baseline.
+      level: "live"
   - id: vision_ocr
     stack: [python]
     deps: [litellm]
@@ -280,13 +274,12 @@ features:
     depends_on: [huf/ai/procedure/**, huf/huf/doctype/agent_procedure*/**]
     uses: [agent_run, tool_runtime]
     last_e2e:
-      commit: e054c1b8d
-      date: 2026-12-09
-      run: 20261209-final6
-      evidence: round13/live6/
+      commit: "cfb7f46e7f08f420d6ca848fede453601185bd34"
+      date: "2026-12-10"
+      run: "20261209-livecfb7"
+      evidence: "round13/LIVE8.md"
       providers: [google, anthropic, openai]
-      level: live
-      notes: "LIVE6 full regression. 10 python modules fail identically at the baseline (pre-existing)."
+      level: "live"
     recipe: round13/LIVE6.md#procedures-proc_graphsout
   - id: security_probes
     area: agent/security
