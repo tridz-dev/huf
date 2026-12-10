@@ -103,7 +103,10 @@ def validate_blueprint(spec: dict) -> dict:
 			if target in by_name:
 				dependencies[row["name"]].append(target)
 			elif is_denylisted(target) or not frappe.db.exists("DocType", target):
-				raise ContractError(f"Link target {target!r} is not available")
+				raise ContractError(
+					f"Link target {target!r} is not available; Link only to DocTypes in this blueprint or ordinary "
+					"existing DocTypes (not User, Role or other system DocTypes); use a Data field for a person's name"
+				)
 			elif not frappe.has_permission(target, "read"):
 				raise ContractError(f"You do not have read access to Link target {target!r}")
 	try:
@@ -219,7 +222,8 @@ def _doctypes(value: Any) -> list[dict[str, Any]]:
 		seen.add(name.casefold())
 		if frappe.db.exists("DocType", name):
 			raise ContractError(
-				f"DocType {name!r} already exists; standard and existing schema is never modified"
+				f"DocType {name!r} already exists; standard and existing schema is never modified. "
+				f"Choose a distinct name for the new DocType (e.g. prefix it with the app's subject, like 'Facility {name}')"
 			)
 		series_prefixes[series_prefix(name, set(series_prefixes))] = name
 		rows.append({"name": name, "fields": _fields(item["fields"], name)})
