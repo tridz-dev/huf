@@ -26,6 +26,7 @@ from huf.ai.knowledge.backends.external_http_backend import (
 	jsonpath_get,
 )
 from huf.ai.knowledge.filters import UnsupportedFilterError
+from huf.testing.series_retry import delete_doc_retrying_1020
 
 RESULTS = {
 	"data": {
@@ -386,4 +387,4 @@ class TestExternalHTTPReadOnlyInputs(_ServerCase):
 					}
 				).insert(ignore_permissions=True)
 		finally:
-			frappe.delete_doc("Knowledge Source", src.name, force=True, ignore_permissions=True)
+			delete_doc_retrying_1020("Knowledge Source", src.name)
