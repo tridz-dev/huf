@@ -66,12 +66,14 @@ function TextField({
   label,
   placeholder,
   help,
+  readOnly,
 }: {
   form: AnyForm;
   name: TextKey;
   label: string;
   placeholder?: string;
   help?: string;
+  readOnly?: boolean;
 }) {
   return (
     <FormField
@@ -81,7 +83,7 @@ function TextField({
         <FormItem>
           <FormLabel>{label}</FormLabel>
           <FormControl>
-            <Input placeholder={placeholder} {...field} />
+            <Input placeholder={placeholder} readOnly={readOnly} {...field} />
           </FormControl>
           {help && <FormDescription>{help}</FormDescription>}
           <FormMessage />
@@ -96,11 +98,13 @@ function SelectField({
   name,
   label,
   options,
+  disabled,
 }: {
   form: AnyForm;
   name: TextKey;
   label: string;
   options: string[];
+  disabled?: boolean;
 }) {
   return (
     <FormField
@@ -109,7 +113,7 @@ function SelectField({
       render={({ field }) => (
         <FormItem>
           <FormLabel>{label}</FormLabel>
-          <Select onValueChange={field.onChange} value={field.value}>
+          <Select onValueChange={field.onChange} value={field.value} disabled={disabled}>
             <FormControl>
               <SelectTrigger>
                 <SelectValue placeholder={`Select ${label.toLowerCase()}`} />
@@ -372,6 +376,8 @@ export function SkillGeneralTab({
   const advancedHasError = SKILL_ADVANCED_FIELDS.some((f) => !!errors[f]);
 
   const isMcp = form.watch('source_type') === 'MCP';
+  // Lock the source fields only for a skill that was saved as MCP, so a new skill can still pick a type.
+  const mcpLocked = form.formState.defaultValues?.source_type === 'MCP';
 
   return (
     <div className="space-y-4">
@@ -434,6 +440,7 @@ export function SkillGeneralTab({
                 name="source_type"
                 label="Source type"
                 options={['Local', 'Git', 'Common Destination', 'App Provided', 'MCP']}
+                disabled={mcpLocked}
               />
               <TextField
                 form={form}
@@ -447,7 +454,12 @@ export function SkillGeneralTab({
                 name="source_url"
                 label="Source URL"
                 placeholder="https://github.com/org/repo"
-                help="Records where this skill came from (provenance). It is not fetched or synced."
+                help={
+                  mcpLocked
+                    ? 'Where this skill was imported from. It is fetched again when you refresh the skill.'
+                    : 'Records where this skill came from (provenance). It is not fetched or synced.'
+                }
+                readOnly={mcpLocked}
               />
               <TextField form={form} name="source_path" label="Source path" placeholder="skills" />
               <TextField form={form} name="source_ref" label="Source ref" placeholder="main" />

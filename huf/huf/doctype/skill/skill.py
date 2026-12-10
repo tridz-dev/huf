@@ -77,7 +77,26 @@ class Skill(Document):
 			frappe.throw(_("Provider App is required for App Provided skills."))
 		if self.source_type == "MCP" and not self.source_mcp_server:
 			frappe.throw(_("Source MCP Server is required for MCP skills."))
+		self.validate_source_type_change()
 		self.validate_skill_files()
+
+	def validate_source_type_change(self):
+		"""Keep MCP skills labelled as MCP while they still carry remote content.
+
+		Switching the type away would drop the untrusted-content treatment of the remote
+		instructions and files. To convert a skill to a local one, clear the source MCP
+		server and the supporting files in the same save.
+		"""
+		before = self.get_doc_before_save()
+		if before is None or before.source_type != "MCP" or self.source_type == "MCP":
+			return
+		if self.source_mcp_server or self.get("skill_files"):
+			frappe.throw(
+				_(
+					"This skill was imported from an MCP server. Clear the source MCP server and the "
+					"supporting files before changing its source type."
+				)
+			)
 
 	def validate_skill_files(self):
 		rows = self.get("skill_files") or []
