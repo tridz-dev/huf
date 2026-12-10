@@ -7,6 +7,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from huf.ai.gateway_core import agent_connect
+from huf.testing.series_retry import insert_retrying_series_1020
 from huf.testing.factories import make_agent, make_ai_provider_and_model
 
 
@@ -19,7 +20,7 @@ class TestConnectAgentToChannel(IntegrationTestCase):
 			make_agent(agent_name=f"_Test Connect {label} {suffix}", provider=self.provider, model=self.model)
 			for label in ("A", "B")
 		]
-		self.settings = frappe.get_doc(
+		self.settings = insert_retrying_series_1020(frappe.get_doc(
 			{
 				"doctype": "Integration Settings",
 				"service": "whatsapp",
@@ -31,7 +32,7 @@ class TestConnectAgentToChannel(IntegrationTestCase):
 					{"key": "app_secret", "value": "s"},
 				],
 			}
-		).insert(ignore_permissions=True)
+		))
 
 	def tearDown(self):
 		frappe.set_user("Administrator")

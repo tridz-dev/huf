@@ -473,7 +473,7 @@ We generally recommend altering this or temperature but not both.`}
                       When enabled, agent runs execute synchronously and return a direct response.
                       When disabled (default), runs are queued to avoid holding web workers during
                       long LLM and tool calls. Enable only for trusted calls that require an
-                      immediate response.
+                      immediate response. Also enables token streaming in chat for this agent.
                     </FormDescription>
                   </div>
                   <FormControl>

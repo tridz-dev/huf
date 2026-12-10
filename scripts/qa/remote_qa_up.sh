@@ -1,11 +1,11 @@
 #!/bin/bash
 # Runs ON the remote test server (as an rts job). Builds a QA bench+site for this repo checkout and seeds it.
-# Usage: remote_qa_up.sh RUN BENCH [PROVIDERS] [WITH_WHATSAPP=0|1]
+# Usage: remote_qa_up.sh RUN BENCH [PROVIDERS] [WITH_WHATSAPP=1|0]  (default 1; pass 0 to skip)
 # Idempotent: re-running reuses the bench, site, and agents. Needs USE_LLM_SECRETS_DIR (rts sets it) for real keys.
 set -euo pipefail
 [ -z "${QA_TRACE:-}" ] || set -x
 RUN=${1:?run}; BENCH=${2:?bench}; PROVIDERS=${3:-Google}
-WITH_WA=${4:-0}
+WITH_WA=${4:-1}
 WA_REF=08bc1f6af2e36022d7a5f77641c8ba2ef8c16aaa   # same pin as .github/workflows/server-tests.yml
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
@@ -27,7 +27,7 @@ mkdir -p "$OUT"
 if [ ! -d "$REPO/huf/public/frontend/assets" ]; then
   (cd "$REPO/frontend" && yarn install --frozen-lockfile && yarn build)
 fi
-# 2a. opt-in: frappe_whatsapp (provides the 'WhatsApp Account' DocType), same pinned commit as CI
+# 2a. default on (rts_qa_site.sh --without-whatsapp opts out): frappe_whatsapp (provides the 'WhatsApp Account' DocType), same pinned commit as CI
 if [ "$WITH_WA" = 1 ] && ! "$BDIR/env/bin/python" -c "import frappe_whatsapp" 2>/dev/null; then
   WAC=$HOME/rts/cache/frappe_whatsapp; mkdir -p "$HOME/rts/cache"
   [ -d "$WAC/.git" ] || git clone -q https://github.com/shridarpatil/frappe_whatsapp.git "$WAC"

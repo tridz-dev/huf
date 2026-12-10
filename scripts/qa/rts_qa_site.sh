@@ -1,21 +1,22 @@
 #!/bin/bash
 # One command: a QA Huf site on the remote test server with real LLM keys and the QA agents.
 #
-#   scripts/qa/rts_qa_site.sh SLUG [--providers Google,Anthropic,OpenAI] [--branch BRANCH] [--run RUN] [--bench NAME] [--reset]
+#   scripts/qa/rts_qa_site.sh SLUG [--providers Google,Anthropic,OpenAI] [--branch BRANCH] [--run RUN] [--bench NAME] [--without-whatsapp] [--reset]
 #
 # --bench    reuse/choose the bench name (default r-SLUG)
 # SLUG        short id; bench is r-SLUG, site r-SLUG.localhost, rts run YYYYMMDD-qa-SLUG (override with --run)
 # --branch    branch of THIS repo to test (default: the checked-out branch; commit first, rts syncs commits)
 # --providers first one owns qa-prompt/qa-tables/qa-tools/qa-knowledge, others get -anthropic/-openai copies
-# --with-whatsapp  also install frappe_whatsapp (pinned CI ref) so the 'WhatsApp Account' DocType exists (needed by ~25 test modules)
+# --without-whatsapp  skip frappe_whatsapp. Default is to install it (pinned CI ref) so the 'WhatsApp Account'
+#                     DocType exists (needed by ~25 test modules); --with-whatsapp is accepted as a no-op
 # --reset     only delete test-data leftovers (runs, conversations, approvals, ToDos, QA Items) on an existing site
 # Keys come from `use-llm` (~/.config/secrets/huf-ai.env), shipped with `rts secrets push`; values are never printed.
 # Tear down: rts reap  or  rts destroy RUN --yes
 set -euo pipefail
-SLUG=${1:?usage: rts_qa_site.sh SLUG [--providers ...] [--branch B] [--run RUN] [--bench NAME] [--with-whatsapp] [--reset]}; shift
-PROVIDERS=Google; BRANCH=$(git rev-parse --abbrev-ref HEAD); RUN=$(date +%Y%m%d)-qa-$SLUG; RESET=0; BENCH=; WA=0
+SLUG=${1:?usage: rts_qa_site.sh SLUG [--providers ...] [--branch B] [--run RUN] [--bench NAME] [--without-whatsapp] [--reset]}; shift
+PROVIDERS=Google; BRANCH=$(git rev-parse --abbrev-ref HEAD); RUN=$(date +%Y%m%d)-qa-$SLUG; RESET=0; BENCH=; WA=1
 while [ $# -gt 0 ]; do case "$1" in
-  --providers) PROVIDERS=$2; shift 2;; --branch) BRANCH=$2; shift 2;; --run) RUN=$2; shift 2;; --reset) RESET=1; shift;; --with-whatsapp) WA=1; shift;; --bench) BENCH=$2; shift 2;;
+  --providers) PROVIDERS=$2; shift 2;; --branch) BRANCH=$2; shift 2;; --run) RUN=$2; shift 2;; --reset) RESET=1; shift;; --with-whatsapp) WA=1; shift;; --without-whatsapp) WA=0; shift;; --bench) BENCH=$2; shift 2;;
   *) echo "unknown arg $1" >&2; exit 2;; esac; done
 REPO=$(cd "$(git rev-parse --git-common-dir)/.." && pwd)   # main checkout: rts names the remote repo after it
 BENCH=${BENCH:-r-$SLUG}

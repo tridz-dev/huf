@@ -21,6 +21,7 @@ from frappe.tests import IntegrationTestCase
 
 from huf.ai import gateway_webhook
 from huf.testing.factories import make_agent, make_ai_provider_and_model
+from huf.testing.series_retry import insert_retrying_series_1020
 
 APP_SECRET = "fake-app-secret-for-tests"
 WRONG_APP_SECRET = "fake-wrong-app-secret-for-tests"
@@ -125,14 +126,14 @@ class TestWhatsAppWebhookSecurity(IntegrationTestCase):
 		]
 		if with_app_secret:
 			credentials.append({"key": "app_secret", "value": APP_SECRET})
-		return frappe.get_doc(
+		return insert_retrying_series_1020(frappe.get_doc(
 			{
 				"doctype": "Integration Settings",
 				"service": "whatsapp",
 				"is_active": 1,
 				"credentials": credentials,
 			}
-		).insert(ignore_permissions=True)
+		))
 
 	def _make_gateway(self, settings_name: str, gateway_name: str):
 		return frappe.get_doc(
