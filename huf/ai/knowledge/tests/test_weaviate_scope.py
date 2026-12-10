@@ -57,7 +57,9 @@ class _Collection:
 		self.data = SimpleNamespace(delete_many=self._delete_many)
 		self.aggregate = SimpleNamespace(over_all=self._count)
 		props = [SimpleNamespace(name=n, tokenization=tokenization) for n in wb.SCOPE_PROPS]
-		self.config = SimpleNamespace(get=lambda: SimpleNamespace(properties=props))
+		self.config = SimpleNamespace(
+			get=lambda: SimpleNamespace(properties=props, vector_config={"default": object()}, vector_index_config=None)
+		)
 
 	def add(self, uuid, source, input_id, text="t", site=SITE):
 		props = {"site_name": site, "knowledge_source": source, "input_id": input_id, "text": text}
@@ -225,6 +227,69 @@ class TestNewCollectionCreation(unittest.TestCase):
 		for name in wb.SCOPE_PROPS:
 			self.assertEqual(tokens[name], "field")
 		self.assertEqual(schema["class"], "Huf_new")
+
+	def test_new_collection_has_explicit_vector_index(self):
+		backend, client = self._backend(False)
+		with patch.object(frappe, "logger", MagicMock()):
+			backend._ensure_exact_collection()
+		schema = client.collections.create_from_dict.call_args.args[0]
+		self.assertEqual(schema["vectorizer"], "none")
+		self.assertEqual(schema["vectorIndexType"], "hnsw")
+
+	def _add(self, backend, before, after):
+		with patch.object(wb.LlamaIndexBackend, "add_chunks", return_value=2), patch.object(
+			backend, "_count_or_none", side_effect=[before, after]
+		), patch.object(frappe, "throw", side_effect=frappe.ValidationError):
+			return backend.add_chunks([{"input_id": "I1", "text": "a"}, {"input_id": "I1", "text": "b"}])
+
+	def test_zero_stored_chunks_is_an_error(self):
+		backend, _client = self._backend(True)
+		with self.assertRaises(frappe.ValidationError):
+			self._add(backend, 0, 0)
+
+	def test_rejected_later_batch_is_an_error(self):
+		backend, _client = self._backend(True)
+		with self.assertRaises(frappe.ValidationError):
+			self._add(backend, 5, 5)
+
+	def test_stored_batch_passes(self):
+		backend, _client = self._backend(True)
+		self.assertEqual(self._add(backend, 5, 7), 2)
+
+	def test_failed_count_does_not_fail_insert(self):
+		backend, _client = self._backend(True)
+		self.assertEqual(self._add(backend, None, None), 2)
+		backend, _client = self._backend(True)
+		self.assertEqual(self._add(backend, 0, None), 2)
+
+	def test_count_or_none_distinguishes_failure_from_zero(self):
+		backend, client = self._backend(True)
+		backend._exact_scope = True
+		with patch.object(frappe, "logger", MagicMock()), patch.object(wb, "WeaviateFilter", MagicMock()):
+			client.collections.get.return_value.aggregate.over_all.side_effect = RuntimeError("boom")
+			self.assertIsNone(backend._count_or_none("I1"))
+			client.collections.get.return_value.aggregate.over_all.side_effect = None
+			client.collections.get.return_value.aggregate.over_all.return_value.total_count = 0
+			self.assertEqual(backend._count_or_none("I1"), 0)
+		backend.client = None
+		self.assertIsNone(backend._count_or_none("I1"))
+
+	def test_existing_collection_without_vector_index_raises(self):
+		backend, client = self._backend(True)
+		cfg = client.collections.get.return_value.config.get.return_value
+		cfg.vector_config, cfg.vector_index_config = None, None
+		with patch.object(frappe, "throw", side_effect=frappe.ValidationError):
+			with self.assertRaises(frappe.ValidationError):
+				backend._ensure_exact_collection()
+
+	def test_create_failure_is_not_silent(self):
+		backend, client = self._backend(False)
+		client.collections.create_from_dict.side_effect = RuntimeError("no")
+		with patch.object(frappe, "logger", MagicMock()), patch.object(
+			frappe, "throw", side_effect=frappe.ValidationError
+		):
+			with self.assertRaises(frappe.ValidationError):
+				backend._ensure_exact_collection()
 
 	def test_existing_collection_is_left_alone(self):
 		backend, client = self._backend(True)
