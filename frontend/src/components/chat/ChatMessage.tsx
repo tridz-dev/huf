@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { isCancelledConfirmation } from './confirmation/ToolConfirmationCard';
 import { KNOWLEDGE_SEARCH_TOOL, toolTitle } from './stream/streamTools';
 import { useNavigate } from 'react-router-dom';
@@ -163,21 +163,27 @@ export function ChatMessage({
         const req = parseConfirmationRequest(t.result);
         const base = req ?? (res ? { type: 'confirmation_request' as const, id: res.id, tool: t.name, state: res.state, reason: res.reason, summary: { action: null, recipient_count: null, template: null, channel: null, sample: null }, expires_at: null } : null);
         if (!base) return;
-        const c = applyResolution({ ...base, tool_call_id: base.tool_call_id || t.tool_call_id }, res ?? confirmationResolutions?.[base.id]);
+        const c = applyResolution({ ...base, tool_call_id: t.tool_call_id || base.tool_call_id }, res ?? confirmationResolutions?.[base.id]);
         if (isCancelledConfirmation(c) && !(confirmationOverrides && confirmationOverrides[c.id])) persistedCancelled.push(c);
     });
     const confirmations = [...Object.values(confirmationOverrides ?? {}), ...persistedCancelled];
+    // History rows of older reloads carry a made-up `temp-` id: a confirmation's real id can never equal it, so
+    // those rows match by tool name like legacy id-less confirmations.
+    const isTempId = (id: string) => id.startsWith('temp-');
+    const matchesCall = (c: ToolConfirmation, tool: { name: string; tool_call_id: string }) =>
+        c.tool_call_id && !isTempId(tool.tool_call_id) ? c.tool_call_id === tool.tool_call_id : c.tool === tool.name || c.tool_call_id === tool.tool_call_id;
     const hasConfirmation = (tool: { name: string; tool_call_id: string }, state: string) =>
-        confirmations.some((c) => c.state === state && (c.tool_call_id ? c.tool_call_id === tool.tool_call_id : c.tool === tool.name));
+        confirmations.some((c) => c.state === state && matchesCall(c, tool));
     // Cancelled confirmations match by tool_call_id. A legacy one without an id claims at most one call of its
     // tool, and only a failed one (cancel fails the parked call), never a call that completed.
     const cancelledConfirmations = confirmations.filter(isCancelledConfirmation);
     const cancelledCallIds = new Set(cancelledConfirmations.map((c) => c.tool_call_id).filter(Boolean));
     const nameOnlyCancelledCallIds = new Set<string>();
     cancelledConfirmations.forEach((c) => {
-        if (c.tool_call_id) return;
+        const claimsTemp = !!c.tool_call_id && !(message.tools ?? []).some((t) => t.tool_call_id === c.tool_call_id);
+        if (c.tool_call_id && !claimsTemp) return;
         const match = (message.tools ?? []).find(
-            (t) => t.name === c.tool && t.status === 'output-error' && !cancelledCallIds.has(t.tool_call_id) && !nameOnlyCancelledCallIds.has(t.tool_call_id)
+            (t) => t.name === c.tool && (claimsTemp ? isTempId(t.tool_call_id) : t.status === 'output-error') && !cancelledCallIds.has(t.tool_call_id) && !nameOnlyCancelledCallIds.has(t.tool_call_id)
         );
         if (match) nameOnlyCancelledCallIds.add(match.tool_call_id);
     });
@@ -239,7 +245,7 @@ export function ChatMessage({
     // Flow-builder diff/validation/test-run cards ride in tool results (`render` envelope); show them
     // for every tool of a live run, whether or not the collapsed tool rows are expanded.
     const cardOptions = { confirmationOverrides, resolutions: confirmationResolutions, onUpdated: onConfirmationUpdated, onDecided: onConfirmationDecided };
-    const toolCards = message.kind === 'Tool Result' ? [] : (message.tools ?? [])
+    let toolCards: ReactNode[] = message.kind === 'Tool Result' ? [] : (message.tools ?? [])
         .map((tool, i) => { const card = renderFlowBuilderResult(tool.result, cardOptions); return card ? <div key={`card-${tool.tool_call_id || i}`} className="flex w-full flex-col">{card}</div> : null; })
         .filter(Boolean);
 
@@ -255,7 +261,11 @@ export function ChatMessage({
         const cards = visible
             .map((raw) => renderToolResultCard(raw, cardOptions))
             .filter(Boolean);
-        if (cards.length) return <div className="flex w-full flex-col gap-2">{cards.map((card, i) => <Fragment key={i}>{card}</Fragment>)}</div>;
+        // A reloaded run is one Tool Result message: with tool details on, keep its chips (status labels) and show
+        // the approval cards under them instead of returning the cards alone.
+        if (cards.length && showToolExecutionDetails && (message.tools?.length ?? 0) > 0) {
+            toolCards = cards.map((card, i) => <Fragment key={`persisted-card-${i}`}>{card}</Fragment>);
+        } else if (cards.length) return <div className="flex w-full flex-col gap-2">{cards.map((card, i) => <Fragment key={i}>{card}</Fragment>)}</div>;
     }
 
     // Skip rendering ALL tool-related messages when tool execution details are hidden

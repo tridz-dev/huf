@@ -509,6 +509,61 @@ describe('ChatMessage — a tool call parked behind an approval card', () => {
 		expect(screen.getAllByText('done')).toHaveLength(1);
 	});
 
+	describe('chips after a reload (real persisted shape)', () => {
+		const requestJson = (state: string, callId: string | null, extra: Record<string, unknown> = {}) =>
+			JSON.stringify({ type: 'confirmation_request', id: 'ATC-9', tool: 'send_whatsapp_template', tool_call_id: callId, state, summary: { action: 'Send' }, expires_at: '2099-01-01T00:00:00Z', ...extra });
+		const row = (id: string, result: string | undefined, status: 'output-available' | 'output-error' = 'output-available') => ({
+			tool_call_id: id, name: 'send_whatsapp_template', description: 'send_whatsapp_template', status, parameters: {}, result,
+			error: status === 'output-error' ? 'Approval expired' : undefined,
+		});
+		const renderRow = (tool: ReturnType<typeof row>, opts: { overrides?: Record<string, unknown>; resolutions?: Record<string, unknown> } = {}) =>
+			render(
+				<MemoryRouter>
+					<ChatMessage
+						message={baseMessage({ key: 'AR-R1', from: 'assistant', kind: 'Tool Result', versions: [{ id: 'v-r1', content: '' }], tools: [tool] })}
+						status="ready"
+						onFeedback={noop}
+						scrollToBottomAfterPaint={noop}
+						confirmationOverrides={opts.overrides as never}
+						confirmationResolutions={opts.resolutions as never}
+						precedingUserMessage="hi"
+						onRegenerate={noop}
+					/>
+				</MemoryRouter>
+			);
+		const cancelledResolution = { 'ATC-9': { id: 'ATC-9', state: 'expired', outcome: null, reason: 'cancelled' } };
+		const conf = (state: string, callId: string | null, extra: Record<string, unknown> = {}) => ({
+			'ATC-9': { type: 'confirmation_request', id: 'ATC-9', tool: 'send_whatsapp_template', tool_call_id: callId, state, summary: { action: null, recipient_count: null, template: null, channel: null, sample: null }, expires_at: null, ...extra },
+		});
+
+		it('parked request row (Completed, real id) + cancelled confirmation_result reads cancelled', () => {
+			renderRow(row('call_1', requestJson('pending', 'call_1')), { resolutions: cancelledResolution });
+			expect(screen.getByText('cancelled')).toBeInTheDocument();
+			expect(screen.queryByText('Retry')).toBeNull();
+		});
+		it('same shape on a legacy temp-id row (request has the real id) still reads cancelled', () => {
+			renderRow(row('temp-AM-1-send_whatsapp_template', requestJson('pending', 'call_1')), { resolutions: cancelledResolution });
+			expect(screen.getByText('cancelled')).toBeInTheDocument();
+		});
+		it('a cancelled request whose call is Failed reads cancelled, no Retry', () => {
+			renderRow(row('call_1', requestJson('pending', 'call_1'), 'output-error'), { resolutions: cancelledResolution });
+			expect(screen.getByText('cancelled')).toBeInTheDocument();
+			expect(screen.queryByText('Retry')).toBeNull();
+		});
+		it.each([['real id', 'call_1'], ['legacy temp id', 'temp-AM-1-send_whatsapp_template']])('pending approval after reload keeps "needs approval" (%s)', (_n, id) => {
+			renderRow(row(id, undefined), { overrides: conf('pending', 'call_1') });
+			expect(screen.getByText('needs approval')).toBeInTheDocument();
+		});
+		it.each([['real id', 'call_1'], ['legacy temp id', 'temp-AM-1-send_whatsapp_template']])('denied approval after reload reads denied (%s)', (_n, id) => {
+			renderRow(row(id, undefined), { overrides: conf('denied', 'call_1') });
+			expect(screen.getByText('denied')).toBeInTheDocument();
+		});
+		it('a confirmation for a different real call id does not relabel this call', () => {
+			renderRow(row('call_2', undefined), { overrides: conf('denied', 'call_1') });
+			expect(screen.queryByText('denied')).toBeNull();
+		});
+	});
+
 	describe('cancelled chip matching', () => {
 		const call = (id: string, status: 'output-available' | 'output-error'): { tool_call_id: string; name: string; description: string; status: 'output-available' | 'output-error'; parameters: Record<string, never>; result: string | undefined; error: string | undefined } => ({
 			tool_call_id: id,

@@ -418,6 +418,21 @@ describe('mergeConversationItemsIntoMessages', () => {
   });
 });
 
+describe('mergeConversationItemsIntoMessages tool_call_id', () => {
+  const item = (toolCallId?: string) => ({
+    id: 'AM-9', conversation: 'CONV-1', content: '{}', isAgent: true, agentRun: 'AR-9', kind: 'Tool Result',
+    toolName: 'send_whatsapp_template', toolStatus: 'Completed', toolCallId,
+  });
+  it('uses the persisted model call id when the history row has one', () => {
+    const next = mergeConversationItemsIntoMessages([], [item('call_abc')], false);
+    expect(next[0].tools?.[0].tool_call_id).toBe('call_abc');
+  });
+  it('falls back to a temp id for older rows without one', () => {
+    const next = mergeConversationItemsIntoMessages([], [item(undefined)], false);
+    expect(next[0].tools?.[0].tool_call_id).toBe('temp-AM-9-send_whatsapp_template');
+  });
+});
+
 describe('applyPolledRunStatus', () => {
   it('transitions a pending run to Started', () => {
     const prev: MessageType[] = [pendingRun('AR-1')];

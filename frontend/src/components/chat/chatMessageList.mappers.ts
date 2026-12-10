@@ -670,7 +670,7 @@ export function mergeConversationItemsIntoMessages(
       const parsedArgs = safeParseJsonRecord(item.toolArgs);
 
       const tempTool = tempTools.find((tool) => tool.name === item.toolName);
-      const tool_call_id = tempTool?.tool_call_id || `temp-${item.id}-${item.toolName}`;
+      const tool_call_id = item.toolCallId || tempTool?.tool_call_id || `temp-${item.id}-${item.toolName}`;
 
       const apiTool = {
         tool_call_id,
