@@ -155,6 +155,7 @@ def build_huf_archive(skill_name: str) -> bytes:
 		frappe.throw(_("Skill '{0}' does not exist.").format(skill_name), SkillExportError)
 
 	skill_doc = frappe.get_doc(SKILL_DOCTYPE, {"skill_name": skill_name})
+	frappe.has_permission(SKILL_DOCTYPE, "read", doc=skill_doc, throw=True)
 	skill_md = build_skill_md(skill_doc)
 
 	buffer = io.BytesIO()
