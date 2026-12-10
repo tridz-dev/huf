@@ -216,12 +216,30 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 				{
 					"class": self.index_name,
 					"description": f"Class for {self.index_name}",
+					# Embeddings are supplied by Huf. Without an explicit vectorizer and index the
+					# client leaves the collection with no vector index (Weaviate 1.41), which
+					# rejects every vector; "none" + hnsw is accepted by old and new servers.
+					"vectorizer": "none",
+					"vectorIndexType": "hnsw",
 					"properties": [*NODE_SCHEMA, *extra],
 				}
 			)
 		except Exception as exc:  # noqa: BLE001
 			# The adapter creates a default collection; searches then use the exact post-filter path.
 			frappe.logger().warning(f"Weaviate exact-scope collection not created: {exc!s}")
+
+	def add_chunks(self, chunks: list[dict[str, Any]]) -> int:
+		"""Insert chunks, then confirm they are stored; the adapter only prints batch errors."""
+		added = super().add_chunks(chunks)
+		if not chunks:
+			return added
+		input_id = chunks[0].get("input_id")
+		stored = self._count_scoped(input_id)
+		if stored < 1:
+			frappe.throw(
+				_("Weaviate stored 0 of {0} chunks for this input. The collection may reject vectors or the server refused the batch.").format(len(chunks))
+			)
+		return min(added, stored) if stored < added else added
 
 	def _is_exact_scope(self) -> bool:
 		"""True when every scope property uses field tokenization (filters match exactly)."""

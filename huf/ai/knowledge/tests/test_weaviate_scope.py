@@ -226,6 +226,30 @@ class TestNewCollectionCreation(unittest.TestCase):
 			self.assertEqual(tokens[name], "field")
 		self.assertEqual(schema["class"], "Huf_new")
 
+	def test_new_collection_has_explicit_vector_index(self):
+		backend, client = self._backend(False)
+		with patch.object(frappe, "logger", MagicMock()):
+			backend._ensure_exact_collection()
+		schema = client.collections.create_from_dict.call_args.args[0]
+		self.assertEqual(schema["vectorizer"], "none")
+		self.assertEqual(schema["vectorIndexType"], "hnsw")
+
+	def test_zero_stored_chunks_is_an_error(self):
+		backend, _client = self._backend(True)
+		chunks = [{"input_id": "I1", "text": "a"}]
+		with patch.object(wb.LlamaIndexBackend, "add_chunks", return_value=1), patch.object(
+			backend, "_count_scoped", return_value=0
+		), patch.object(frappe, "throw", side_effect=frappe.ValidationError):
+			with self.assertRaises(frappe.ValidationError):
+				backend.add_chunks(chunks)
+
+	def test_stored_chunks_pass(self):
+		backend, _client = self._backend(True)
+		with patch.object(wb.LlamaIndexBackend, "add_chunks", return_value=1), patch.object(
+			backend, "_count_scoped", return_value=1
+		):
+			self.assertEqual(backend.add_chunks([{"input_id": "I1", "text": "a"}]), 1)
+
 	def test_existing_collection_is_left_alone(self):
 		backend, client = self._backend(True)
 		backend._ensure_exact_collection()
