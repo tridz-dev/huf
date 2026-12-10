@@ -29,6 +29,13 @@ def _dimension_reason(text: str) -> str | None:
 	)
 
 
+OCR_MODEL_UNUSABLE = (
+	"The OCR model could not read this file. Pick a model that supports OCR or vision under AI Models, "
+	"or set the stage to skip on error."
+)
+OCR_MODEL_MISSING = "The OCR model was not found under AI Models. Choose an existing model for the OCR stage."
+_OCR_STAGE = re.compile(r"ocr failed|stage extract_(ocr|vision)")
+
 _PATTERNS: list[tuple[str, str]] = [
 	# First: a missing key must not fall through to a later rule that matches words in the wrapper text.
 	(r"missing (credentials|[\w .-]{0,40}api[ _-]?key)|no [\w .-]{0,40}api[ _-]?key|api[ _-]?key [^.]{0,20}(missing|required|not set|not configured)", NO_API_KEY),
@@ -110,6 +117,13 @@ def friendly_reason(raw: str | None, *, source: bool = False) -> str:
 	text = (raw or "").lower()
 	if dims := _dimension_reason(text):
 		return dims
+	if _OCR_STAGE.search(text):
+		# A failed OCR/vision stage: never blame the embedding model.
+		if re.search(r"was not found under ai models|does not exist", text):
+			return OCR_MODEL_MISSING
+		if re.search(r"api key|credentials|401|unauthori[sz]ed", text):
+			return "The OCR provider has no valid API key. Check it under AI Providers."
+		return OCR_MODEL_UNUSABLE
 	for pattern, reason in _PATTERNS:
 		if re.search(pattern, text):
 			return reason

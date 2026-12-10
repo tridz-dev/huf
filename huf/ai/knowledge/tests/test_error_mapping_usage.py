@@ -110,3 +110,46 @@ class TestMissingApiKeyReason(unittest.TestCase):
 			"`MISTRAL_API_KEY` environment variable.",
 		):
 			self.assertEqual(friendly_reason(raw), NO_API_KEY, raw)
+
+
+class TestOcrStageReasons(unittest.TestCase):
+	STAGE = "Stage extract_ocr failed: OCR failed: Vision model error: litellm.NotFoundError: NotFoundError: OpenAIException - This is not a chat model"
+
+	def test_failed_ocr_stage_never_blames_embedding_model(self):
+		from huf.ai.knowledge.library.reasons import OCR_MODEL_UNUSABLE
+
+		for src in (False, True):
+			self.assertEqual(friendly_reason(self.STAGE, source=src), OCR_MODEL_UNUSABLE)
+		self.assertNotIn("embedding", OCR_MODEL_UNUSABLE)
+
+	def test_missing_ocr_model_names_models_not_embedding(self):
+		from huf.ai.knowledge.library.reasons import OCR_MODEL_MISSING
+
+		raw = "Stage extract_ocr failed: OCR failed: OCR model 'nope' was not found under AI Models, and no AI Provider is set for it."
+		self.assertEqual(friendly_reason(raw), OCR_MODEL_MISSING)
+
+	def test_embedding_errors_unchanged(self):
+		self.assertEqual(friendly_reason("litellm.NotFoundError: 404 model_not_found"), MODEL_NOT_FOUND)
+
+
+class TestResolveModelProviderNames(unittest.TestCase):
+	def test_unknown_model_without_provider_names_model(self):
+		from huf.ai.handlers import media
+
+		with mock.patch.object(media, "_lookup_ai_model", return_value=None):
+			with self.assertRaises(ValueError) as cm:
+				media._resolve_model_provider("nope-ocr", "", "OCR")
+		self.assertIn("'nope-ocr'", str(cm.exception))
+		self.assertNotIn("AI Provider  not found", str(cm.exception))
+
+	def test_missing_provider_doc_names_both(self):
+		from huf.ai.handlers import media
+
+		model = SimpleNamespace(provider="Ghost", model_name="m")
+		with mock.patch.object(media, "_lookup_ai_model", return_value=model), mock.patch.object(
+			media.frappe, "get_doc", side_effect=frappe.DoesNotExistError("x")
+		):
+			with self.assertRaises(ValueError) as cm:
+				media._resolve_model_provider("m1", "", "OCR")
+		self.assertIn("'Ghost'", str(cm.exception))
+		self.assertIn("'m1'", str(cm.exception))
