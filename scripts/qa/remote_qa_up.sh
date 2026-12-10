@@ -54,6 +54,14 @@ bench --site "$SITE" set-config allow_tests true
 bench --site "$SITE" migrate
 "$FB" stop "$BENCH"; "$FB" start "$BENCH"   # pick up the migrated schema/hooks
 sleep 20
+# 3b. migrate seeds ~270 ERPNext docs Knowledge Inputs that the site worker indexes for several minutes. While it does,
+#     any test that writes Knowledge Input / tabSeries rows (external http backend, delete safety, channel and gateway
+#     fixtures) fails with QueryDeadlockError 1020, so report the site ready only after the worker has drained them (max 20 min).
+for _ in $(seq 1 120); do
+  pending=$(bench --site "$SITE" mariadb -N -e "select count(*) from \`tabKnowledge Input\` where status in ('Pending','Processing') and knowledge_source like 'erpnext-%'" 2>/dev/null | tail -1 || true)
+  [ "${pending:-0}" = 0 ] && break
+  sleep 10
+done
 PORT=$(echo "$("$FB" status "$BENCH")" | sed -n 's/.*web=127\.0\.0\.1:\([0-9]*\).*/\1/p' | head -1)
 # 4. keys, agents, API token, known admin password
 mkdir -p "$HOME/rts/secrets/$RUN"; chmod 700 "$HOME/rts/secrets/$RUN"
