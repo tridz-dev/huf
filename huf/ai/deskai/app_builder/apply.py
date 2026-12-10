@@ -211,15 +211,20 @@ def _doc_type(row: dict[str, Any], role: str, module: str, doctypes: dict[str, A
 
 def _report(row: dict[str, Any], role: str, module: str):
 	settings = {
-		"fields": [[field, row["doctype"]] for field in row["columns"]],
+		# Report View always puts name and docstatus first and saves them with the rest.
+		"fields": [[field, row["doctype"]] for field in ("name", "docstatus", *row["columns"])],
 		# The native filter widget matches "Timespan" case-sensitively.
 		"filters": [
 			[row["doctype"], field, "Timespan" if operator == "timespan" else operator, value]
 			for field, operator, value in row["filters"]
 		],
+		# Report View compares these keys with its own state on load and shows "Not Saved"
+		# on any difference, so every key it reads is spelled the way it would save it.
+		"order_by": f"`tab{row['doctype']}`.`creation` desc",
 		"add_totals_row": 0,
 		"page_length": 100,
 		"column_widths": {},
+		"group_by": None,
 	}
 	return frappe.get_doc(
 		{
