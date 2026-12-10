@@ -11,6 +11,9 @@ copies), creates an Administrator API token and a known admin password, and star
 working `/assets`. Connection details land in `~/rts/runs/RUN/qa-site.json` on the remote and the API
 token in `~/rts/secrets/RUN/qa-api.env`. Reach it with `rts tunnel RUN <svc>` or an ssh `-L` to the web port.
 
+`frappe_whatsapp` (pinned to the CI ref, provides the `WhatsApp Account` DocType that ~25 test modules need)
+is installed by default; pass `--without-whatsapp` to skip it. `--with-whatsapp` is still accepted (no-op).
+
 Clean leftovers (runs, conversations, approvals, ToDos, QA Items rows) between passes:
 
     scripts/qa/rts_qa_site.sh SLUG --branch B --reset
