@@ -220,3 +220,13 @@ def test_title_equal_to_a_doctype_name_is_rejected_before_any_insert(persistence
 	with pytest.raises(contracts.ContractError, match="must differ from every DocType name"):
 		apply.apply_blueprint(spec)
 	get_doc.assert_not_called()
+
+
+@pytest.mark.parametrize("operand", ["", "null", " None ", [], None])
+def test_before_today_blank_operand_is_normalized_to_null(operand):
+	from huf.ai.deskai.app_builder.schema import normalize_blueprint
+
+	spec = {"reports": [{"filters": [["due_date", "before_today", operand], ["status", "=", "Open"]]}]}
+	assert normalize_blueprint(spec)["reports"][0]["filters"] == [["due_date", "before_today", None], ["status", "=", "Open"]]
+	missing = {"reports": [{"filters": [["due_date", "before_today"]]}]}
+	assert normalize_blueprint(missing)["reports"][0]["filters"] == [["due_date", "before_today", None]]
