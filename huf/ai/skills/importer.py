@@ -30,7 +30,7 @@ import requests
 import yaml
 from frappe import _
 
-from huf.ai.skills.import_guards import (  # noqa: F401  (re-exported for existing importers)
+from huf.ai.skills.import_support.guards import (  # noqa: F401  (re-exported for existing importers)
 	SKILL_DOCTYPE,
 	SkillImportError,
 	_check_overwrite_allowed,
@@ -38,7 +38,7 @@ from huf.ai.skills.import_guards import (  # noqa: F401  (re-exported for existi
 	_require_skill_permission,
 	check_update_permission,
 )
-from huf.ai.skills.import_links import (  # noqa: F401  (re-exported for existing importers)
+from huf.ai.skills.import_support.links import (  # noqa: F401  (re-exported for existing importers)
 	CATEGORY_DOCTYPE,
 	KNOWLEDGE_DOCTYPE,
 	MCP_DOCTYPE,
