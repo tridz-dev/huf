@@ -149,8 +149,8 @@ export function SkillImportMcpTab({ mcp }: SkillImportMcpTabProps) {
                               Not stored: {outcome.result.files_skipped.map((f) => f.file_path).join(', ')}
                             </div>
                           )}
-                          {outcome.result.warnings.map((w) => (
-                            <div key={w} className="text-warning">
+                          {outcome.result.warnings.map((w, i) => (
+                            <div key={`${i}:${w}`} className="text-warning">
                               {w}
                             </div>
                           ))}

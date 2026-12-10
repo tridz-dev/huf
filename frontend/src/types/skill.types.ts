@@ -148,6 +148,10 @@ export interface McpSkillRefreshResult {
   diff?: McpSkillDiff;
   status?: SkillStatus;
   reset_to_draft?: boolean;
+  /** True when the skill has no recorded import baseline, so local edits cannot be ruled out. */
+  baseline_unknown?: boolean;
+  /** Server-provided explanation to show with `baseline_unknown`. */
+  notice?: string;
 }
 
 export interface McpServerOption {
