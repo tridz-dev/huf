@@ -144,6 +144,7 @@ export function normalize(o: Record<string, any>): ToolConfirmation { // eslint-
     type: 'confirmation_request',
     id: String(o.id),
     tool: String(o.tool ?? ''),
+    tool_call_id: o.tool_call_id ?? null,
     state: (o.state ?? 'pending') as ToolConfirmationState,
     summary: {
       action: s.action ?? null,

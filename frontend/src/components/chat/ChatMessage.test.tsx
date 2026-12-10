@@ -510,7 +510,7 @@ describe('ChatMessage — a tool call parked behind an approval card', () => {
 	});
 
 	describe('cancelled chip matching', () => {
-		const call = (id: string, status: 'output-available' | 'output-error') => ({
+		const call = (id: string, status: 'output-available' | 'output-error'): { tool_call_id: string; name: string; description: string; status: 'output-available' | 'output-error'; parameters: Record<string, never>; result: string | undefined; error: string | undefined } => ({
 			tool_call_id: id,
 			name: 'send_whatsapp_template',
 			description: 'send_whatsapp_template',
@@ -553,6 +553,21 @@ describe('ChatMessage — a tool call parked behind an approval card', () => {
 					))}
 				</MemoryRouter>
 			);
+
+		it('after a reload (no live overrides) the chip derives cancelled from the persisted cancelled result', () => {
+			const payload = JSON.stringify({ type: 'confirmation_result', id: 'ATC-1', tool: 'send_whatsapp_template', state: 'expired', reason: 'cancelled', result: null });
+			const failed = { ...call('b', 'output-error'), result: payload };
+			const other = call('a', 'output-available');
+			renderCalls([other, failed], {} as ReturnType<typeof cancelledConf>);
+			expect(screen.getAllByText('cancelled')).toHaveLength(1);
+			expect(screen.queryByText('Retry')).toBeNull();
+		});
+
+		it('a persisted timeout expiry (no cancelled reason) does not draw a cancelled chip', () => {
+			const payload = JSON.stringify({ type: 'confirmation_result', id: 'ATC-1', tool: 'send_whatsapp_template', state: 'expired', result: null });
+			renderCalls([{ ...call('b', 'output-error'), result: payload }], {} as ReturnType<typeof cancelledConf>);
+			expect(screen.queryByText('cancelled')).toBeNull();
+		});
 
 		it('marks only the cancelled call among several calls of the same tool', () => {
 			renderCalls([call('a', 'output-available'), call('b', 'output-error'), call('c', 'output-available')], cancelledConf('b'));

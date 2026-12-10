@@ -26,8 +26,8 @@ import { Video } from '@/components/ai-elements/video';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { MessageType } from './types';
 import { renderFlowBuilderResult, renderToolResultCard } from './flow-builder-cards';
-import { type ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
-import { isConfirmationResult, type ConfirmationResolution } from './confirmation/confirmationResult';
+import { parseConfirmationRequest, type ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
+import { isConfirmationResult, parseConfirmationResult, applyResolution, type ConfirmationResolution } from './confirmation/confirmationResult';
 import { MessageContentWithArtifacts } from './MessageContentWithArtifacts';
 import { ChatAttachmentCard } from './ChatAttachmentCard';
 import {
@@ -155,7 +155,18 @@ export function ChatMessage({
     // because the card below carries Allow/Deny.
     // A confirmation belongs to one call: match on its tool_call_id (legacy rows without one fall back to the
     // tool name), so a denied call never relabels other successful calls of the same tool.
-    const confirmations = Object.values(confirmationOverrides ?? {});
+    // After a reload only pending approvals are fetched, so also derive cancelled ones from the persisted rows:
+    // a cancelled `confirmation_result` (or a request whose recorded outcome is cancelled) names its call.
+    const persistedCancelled: ToolConfirmation[] = [];
+    (message.tools ?? []).forEach((t) => {
+        const res = parseConfirmationResult(t.result);
+        const req = parseConfirmationRequest(t.result);
+        const base = req ?? (res ? { type: 'confirmation_request' as const, id: res.id, tool: t.name, state: res.state, reason: res.reason, summary: { action: null, recipient_count: null, template: null, channel: null, sample: null }, expires_at: null } : null);
+        if (!base) return;
+        const c = applyResolution({ ...base, tool_call_id: base.tool_call_id || t.tool_call_id }, res ?? confirmationResolutions?.[base.id]);
+        if (isCancelledConfirmation(c) && !(confirmationOverrides && confirmationOverrides[c.id])) persistedCancelled.push(c);
+    });
+    const confirmations = [...Object.values(confirmationOverrides ?? {}), ...persistedCancelled];
     const hasConfirmation = (tool: { name: string; tool_call_id: string }, state: string) =>
         confirmations.some((c) => c.state === state && (c.tool_call_id ? c.tool_call_id === tool.tool_call_id : c.tool === tool.name));
     // Cancelled confirmations match by tool_call_id. A legacy one without an id claims at most one call of its
