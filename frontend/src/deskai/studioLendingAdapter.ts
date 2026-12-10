@@ -1,4 +1,4 @@
-/** Fixed browser adapter for the registered benchmark lending actions in Studio. */
+/** Fixed browser adapter for the registered lending actions in Studio. */
 
 import { apiCall } from "../lib/api"
 

@@ -418,3 +418,11 @@ def test_unregistered_endpoint_is_rejected_before_role_or_database_checks(server
 		lending.issue_book("BOOK-1", "BORROWER-1", "2026-12-01", "2026-12-10")
 	frappe_mock.get_roles.assert_not_called()
 	frappe_mock.db.get_value.assert_not_called()
+
+
+def test_legacy_registration_value_is_still_accepted(lifecycle):
+	frappe_mock, _, _ = lifecycle
+	frappe_mock.db.get_default.return_value = "benchmark_lending_v1"
+	assert lending_lifecycle.is_fixture_registered() is True
+	frappe_mock.db.get_default.return_value = "unknown_value"
+	assert lending_lifecycle.is_fixture_registered() is False

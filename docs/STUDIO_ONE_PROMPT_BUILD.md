@@ -1,6 +1,6 @@
 # One-prompt Studio build: expected behaviour
 
-Root causes of the final benchmark arm B failure (8 rejections, no proposal), from the recorded tool results:
+Root causes of a failed one-prompt Studio build (8 rejections, no proposal), from the recorded tool results:
 
 1. Not a missing data model. Book, Borrower and Loan existed. Every rejection came from the `issue_book` / `return_book` preset action contract.
 2. Opaque preset rules: `issue_book` required exactly `book, borrower, issued_on, due_date`; the error said only "unsupported Loan fields" and never listed them. The model tried `[due_date]`, `[issued_on]`, `[issued_on, due_date]`, then `title`.
