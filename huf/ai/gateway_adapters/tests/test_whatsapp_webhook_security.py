@@ -98,7 +98,8 @@ class TestWhatsAppWebhookSecurity(IntegrationTestCase):
 		for name in frappe.get_all("Gateway Event", filters={"gateway": self.gateway.name}, pluck="name"):
 			frappe.delete_doc("Gateway Event", name, ignore_permissions=True, force=True)
 		frappe.db.delete("Gateway", {"name": self.gateway.name})
-		frappe.db.delete("Integration Settings", {"name": ["in", [self.settings.name, *self._extra_settings]]})
+		for name in (self.settings.name, *self._extra_settings):
+			frappe.delete_doc("Integration Settings", name, ignore_permissions=True, force=True, ignore_missing=True)
 		frappe.delete_doc("Agent", self.agent.name, ignore_permissions=True, force=True)
 		frappe.db.delete("AI Model", {"name": self.model})
 		frappe.db.delete("AI Provider", {"name": self.provider})
