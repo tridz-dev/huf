@@ -10,10 +10,13 @@ BENCH=$1; SITE=$2; N=${3:-1}
 case $N in ''|*[!0-9]*) echo "N must be a positive integer" >&2; exit 2;; esac
 HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../.." && pwd)
 MODS=$(grep -v -E '^\s*(#|$)' "$HERE/pytest_style_modules.txt")
+PY=$BENCH/env/bin/python
+# the bench env ships without pytest (lane.sh installs it for CI); install it once when missing
+"$PY" -c 'import pytest' 2>/dev/null || uv pip install -q --python "$PY" pytest || { echo "pytest missing and not installable" >&2; exit 2; }
 rc=0
 for i in $(seq "$N"); do
   echo "== pass $i/$N"
   # shellcheck disable=SC2086
-  env -C "$BENCH/sites" HUF_TEST_SITE="$SITE" "$BENCH/env/bin/python" -m pytest -q --rootdir "$REPO" -c "$REPO/pyproject.toml" $(for m in $MODS; do echo "$REPO/$m"; done) || rc=1
+  env -C "$BENCH/sites" HUF_TEST_SITE="$SITE" "$PY" -m pytest -q --rootdir "$REPO" -c "$REPO/pyproject.toml" $(for m in $MODS; do echo "$REPO/$m"; done) || rc=1
 done
 exit $rc
