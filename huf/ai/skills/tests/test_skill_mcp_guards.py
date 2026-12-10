@@ -152,7 +152,7 @@ class TestMcpOriginGuards(IntegrationTestCase):
 			zip_path = self.tmp / "fx.zip"
 			shutil.make_archive(str(zip_path.with_suffix("")), "zip", str(archive_dir))
 			Path(file_doc.get_full_path()).write_bytes(zip_path.read_bytes())
-			with self.assertRaises(SkillImportError):
+			with self.assertRaisesRegex(SkillImportError, "MCP server"):
 				import_skill_from_huf(file_doc.file_url)
 		finally:
 			frappe.delete_doc("File", file_doc.name, force=True, ignore_permissions=True)
