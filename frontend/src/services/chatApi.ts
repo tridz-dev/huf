@@ -83,6 +83,7 @@ export interface AgentMessageDoc {
   status?: string;
   tool_name?: string;
   tool_status?: string;
+  tool_call_id?: string;
   tool_args?: string | Record<string, unknown>;
   creation?: string;
   modified?: string;
@@ -103,6 +104,7 @@ export interface ChatMessage {
   status?: string;
   toolName?: string;
   toolStatus?: string;
+  toolCallId?: string;
   toolArgs?: string | Record<string, unknown>;
   injectedMemories?: string[];
   attachments?: MessageAttachment[];
@@ -174,6 +176,7 @@ function mapAgentMessage(doc: AgentMessageDoc): ChatMessage {
     status: doc.status,
     toolName: doc.tool_name,
     toolStatus: doc.tool_status,
+    toolCallId: doc.tool_call_id || undefined,
     toolArgs: doc.tool_args,
     createdAt: doc.creation,
     updatedAt: doc.modified,
@@ -387,7 +390,7 @@ export async function getConversationMessages(
 
   try {
     const messages = await db.getDocList(doctype['Agent Message'], {
-      fields: ['name', 'conversation', 'content', 'is_agent_message', 'agent_run', 'kind', 'generated_image', 'generated_audio', 'generated_video', 'voice_message', 'stt_model', 'status', 'tool_name', 'tool_status', 'tool_args', 'creation', 'modified'],
+      fields: ['name', 'conversation', 'content', 'is_agent_message', 'agent_run', 'kind', 'generated_image', 'generated_audio', 'generated_video', 'voice_message', 'stt_model', 'status', 'tool_name', 'tool_status', 'tool_call_id', 'tool_args', 'creation', 'modified'],
       filters: [['conversation', '=', conversation]],
       orderBy: { field: 'creation', order: 'desc' },
       limit,

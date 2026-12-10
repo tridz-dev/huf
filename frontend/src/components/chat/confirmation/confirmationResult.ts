@@ -9,6 +9,8 @@ export interface ConfirmationResolution {
   state: ToolConfirmationState;
   outcome: string | null;
   reason?: string | null;
+  /** The parked call this outcome belongs to: the follow-up row's own `tool_call_id` (history rows only). */
+  toolCallId?: string;
 }
 
 const FINAL_STATES: readonly string[] = ['executed', 'denied', 'expired', 'failed'];
@@ -60,8 +62,12 @@ export function applyResolution(c: ToolConfirmation, resolution?: ConfirmationRe
 
 /** Outcomes recorded in history (also after a reload): the matching approval card renders resolved. */
 export function useConfirmationResolutions(messages: MessageType[]): Record<string, ConfirmationResolution> {
-  return useMemo(
-    () => collectResolutions(messages.flatMap((m) => [m.versions[0]?.content, ...(m.tools ?? []).map((t) => t.result)])),
-    [messages],
-  );
+  return useMemo(() => {
+    const out = collectResolutions(messages.flatMap((m) => [m.versions[0]?.content, ...(m.tools ?? []).map((t) => t.result)]));
+    messages.forEach((m) => {
+      const r = m.toolCallId ? parseConfirmationResult(m.versions[0]?.content) : null;
+      if (r && m.toolCallId && out[r.id]) out[r.id] = { ...out[r.id], toolCallId: m.toolCallId };
+    });
+    return out;
+  }, [messages]);
 }
