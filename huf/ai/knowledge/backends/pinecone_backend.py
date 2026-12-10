@@ -5,6 +5,7 @@
 
 import os
 import re
+import time
 from typing import Any
 
 import frappe
@@ -289,7 +290,14 @@ class PineconeBackend(LlamaIndexBackend, KnowledgeBackend):
 			if not chunk_count:
 				return 0
 			self.vector_store.delete_nodes(filters=filters)
-			remaining = len(filtered_nodes(self.vector_store, filters, COUNT_QUERY_LIMIT, self.dimension))
+			# Serverless deletes are eventually consistent: recount with a short backoff (~3s in total)
+			# and only fail if the vectors are still there, since re-indexing would then append duplicates.
+			remaining = chunk_count
+			for delay in (0.5, 1.0, 1.5):
+				time.sleep(delay)
+				remaining = len(filtered_nodes(self.vector_store, filters, COUNT_QUERY_LIMIT, self.dimension))
+				if not remaining:
+					break
 			if remaining:
 				raise RuntimeError(f"Pinecone still holds {remaining} of {chunk_count} chunks after delete")
 			return chunk_count
