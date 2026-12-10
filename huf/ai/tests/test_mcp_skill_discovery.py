@@ -1,0 +1,782 @@
+# Copyright (c) 2026, Tridz Technologies Pvt Ltd
+# For license information, please see license.txt
+
+"""Layer A tests (no site needed) for ``huf.ai.mcp_support.resources``.
+
+Two groups:
+
+* Unit tests with a fake MCP session that cover the three discovery shapes, pagination, the
+  size and file-count limits, the ``"dynamic"`` refusal, grouping of reference files by URI
+  prefix, and the same-server rule.
+* Integration tests that start ``fixtures/skill_mcp_server.py`` on a free localhost port and run
+  the real client path (``execute_with_mcp_session`` and the installed ``mcp`` SDK) against it
+  in each shape.
+
+SDK finding recorded here (verified 2026-12-10 against mcp 1.30.0 and mcp 2.3.0): a raw
+``skills/list`` through ``session.send_request`` with a custom ``types.Request`` subclass works on
+both major versions, provided the result type declares its fields (mcp>=2 drops undeclared
+result keys). Run these tests under an mcp<2 interpreter as well as mcp>=2 to re-check::
+
+    <bench>/env/bin/python -I -m pytest huf/ai/tests/test_mcp_skill_discovery.py
+"""
+
+import asyncio
+import hashlib
+import json
+import os
+import pathlib
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from types import SimpleNamespace
+
+import pytest
+
+from huf.ai.mcp_support import resources as res
+
+FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "skill_mcp_server.py"
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
+SERVER_DOC = SimpleNamespace(name="srv-1", server_url="http://unused")
+
+
+def _sha(text: str) -> str:
+	return "sha256:" + hashlib.sha256(text.encode()).hexdigest()
+
+
+class FakeSession:
+	"""Just enough of ``ClientSession`` for the discovery code."""
+
+	def __init__(
+		self,
+		resources=None,
+		files=None,
+		extensions=None,
+		skills_pages=None,
+		skills_get=None,
+		resource_pages=1,
+	):
+		self.server_capabilities = {"resources": {}, "extensions": extensions or None}
+		self._resources = resources or []
+		self._files = files or {}
+		self._skills_pages = skills_pages  # list of result dicts, or an Exception
+		self._skills_get = skills_get
+		self._resource_pages = resource_pages
+		self.sent = []
+		self.reads = []
+
+	async def list_resources(self, cursor=None, *, params=None):
+		cursor = cursor or (params.cursor if params is not None else None)
+		size = max(1, -(-len(self._resources) // self._resource_pages))
+		start = int(cursor) if cursor else 0
+		page = {"resources": self._resources[start : start + size]}
+		if start + size < len(self._resources):
+			page["nextCursor"] = str(start + size)
+		return page
+
+	async def read_resource(self, uri):
+		self.reads.append(uri)
+		value = self._files.get(uri)
+		if isinstance(value, Exception):
+			raise value
+		if value is None:
+			raise ValueError(f"unknown resource {uri}")
+		return {"contents": [dict(uri=uri, **value)]}
+
+	async def send_request(self, request, result_type):
+		self.sent.append((request.method, request.params))
+		if request.method == "skills/list":
+			if isinstance(self._skills_pages, Exception):
+				raise self._skills_pages
+			cursor = (request.params or {}).get("cursor")
+			index = int(cursor) if cursor else 0
+			return result_type.model_validate(self._skills_pages[index])
+		if isinstance(self._skills_get, Exception):
+			raise self._skills_get
+		return result_type.model_validate(self._skills_get)
+
+
+@pytest.fixture
+def use_session(monkeypatch):
+	"""Route ``execute_with_mcp_session`` to a fake session and record the server docs used."""
+	used = []
+
+	def install(session):
+		async def fake_execute(server_doc, operation, idempotent=True):
+			used.append(server_doc)
+			return await operation(session)
+
+		monkeypatch.setattr(res, "execute_with_mcp_session", fake_execute)
+		return used
+
+	return install
+
+
+def _sep_entry(path="acme/pdf", n_files=2, size=10, dynamic=False, **overrides):
+	uri = f"skill://{path}/SKILL.md"
+	name = path.rsplit("/", 1)[-1]
+	resources = [
+		{"uri": uri, "digest": _sha("skill"), "size": size},
+		*[
+			{"uri": f"skill://{path}/references/r{i}.md", "digest": _sha(str(i)), "size": size}
+			for i in range(n_files - 1)
+		],
+	]
+	entry = {
+		"uri": uri,
+		"frontmatter": {"name": name, "description": f"{name} skill"},
+		"resources": "dynamic" if dynamic else resources,
+	}
+	entry.update(overrides)
+	return entry
+
+
+def _resource(uri, size=None, description=None, mime="text/markdown", meta=None):
+	row = {"uri": uri, "name": uri.rsplit("/", 1)[-1], "mimeType": mime}
+	if size is not None:
+		row["size"] = size
+	if description:
+		row["description"] = description
+	if meta:
+		row["_meta"] = meta
+	return row
+
+
+# --------------------------------------------------------------------------- list / read
+
+
+def test_list_resources_follows_next_cursor_and_reads_meta_size(use_session):
+	rows = [_resource(f"skill://a/s{i}/SKILL.md", size=i) for i in range(5)]
+	rows[0] = _resource("skill://a/s0/SKILL.md", meta={"size": 77})
+	session = FakeSession(resources=rows, resource_pages=3)
+	use_session(session)
+
+	listed = res.list_resources(SERVER_DOC)
+
+	assert [r["uri"] for r in listed] == [r["uri"] for r in rows]
+	assert listed[0]["size"] == 77
+	assert listed[3]["size"] == 3
+	assert listed[0]["mime_type"] == "text/markdown"
+
+
+def test_list_resources_stops_on_a_repeated_cursor(use_session):
+	class Looping(FakeSession):
+		async def list_resources(self, cursor=None, *, params=None):
+			return {"resources": [_resource("skill://a/b/SKILL.md")], "nextCursor": "same"}
+
+	use_session(Looping())
+	with pytest.raises(res.SkillDiscoveryError, match="repeated"):
+		res.list_resources(SERVER_DOC)
+
+
+def test_read_text_resource_returns_text(use_session):
+	uri = "skill://a/b/SKILL.md"
+	use_session(FakeSession(files={uri: {"text": "héllo", "mimeType": "text/markdown"}}))
+	assert res.read_text_resource(SERVER_DOC, uri, 100) == "héllo"
+
+
+def test_read_text_resource_enforces_the_byte_limit_on_encoded_size(use_session):
+	uri = "skill://a/b/SKILL.md"
+	use_session(FakeSession(files={uri: {"text": "é" * 6}}))  # 12 bytes, 6 characters
+	with pytest.raises(res.ResourceTooLarge):
+		res.read_text_resource(SERVER_DOC, uri, 10)
+	assert res.read_text_resource(SERVER_DOC, uri, 12) == "é" * 6
+
+
+def test_read_text_resource_refuses_binary_content(use_session):
+	uri = "skill://a/b/logo.png"
+	use_session(FakeSession(files={uri: {"blob": "AAAA", "mimeType": "image/png"}}))
+	with pytest.raises(res.NotTextResource):
+		res.read_text_resource(SERVER_DOC, uri, 100)
+
+
+@pytest.mark.parametrize(
+	"uri",
+	[
+		"",
+		"no-scheme/SKILL.md",
+		"skill://a/../b/SKILL.md",
+		"skill://a//b/SKILL.md",
+		"skill://a/%2e%2e/SKILL.md",
+		"skill://a/b c/SKILL.md",
+		"skill://a/b?x=1",
+		"skill://a\\b",
+		"x" * 3000,
+	],
+)
+def test_read_text_resource_rejects_malformed_uris_without_opening_a_session(uri, use_session):
+	session = FakeSession()
+	used = use_session(session)
+	with pytest.raises(res.SkillDiscoveryError):
+		res.read_text_resource(SERVER_DOC, uri, 100)
+	assert used == [] and session.reads == []
+
+
+@pytest.mark.parametrize("bad", [0, -1, True, "5"])
+def test_read_text_resource_needs_a_positive_integer_limit(bad):
+	with pytest.raises(res.SkillDiscoveryError):
+		res.read_text_resource(SERVER_DOC, "skill://a/b/SKILL.md", bad)
+
+
+# --------------------------------------------------------------------------- shape (i): SEP-2640
+
+
+def test_sep_listing_paginates_and_keeps_digests_sizes_and_frontmatter(use_session):
+	first, second = _sep_entry("acme/pdf", n_files=3, size=40), _sep_entry("acme/docx", n_files=1)
+	session = FakeSession(
+		extensions={res.SKILLS_EXTENSION_ID: {}},
+		skills_pages=[
+			{"resultType": "complete", "skills": [first], "nextCursor": "1"},
+			{"resultType": "complete", "skills": [second]},
+		],
+	)
+	use_session(session)
+
+	entries = res.discover_skills(SERVER_DOC)
+
+	assert [e.discovery_mode for e in entries] == ["sep2640", "sep2640"]
+	pdf, docx = entries
+	assert (pdf.uri, pdf.skill_path, pdf.name) == ("skill://acme/pdf/SKILL.md", "acme/pdf", "pdf")
+	assert pdf.description == "pdf skill"
+	assert pdf.frontmatter == {"name": "pdf", "description": "pdf skill"}
+	assert [f.rel_path for f in pdf.files] == [
+		"SKILL.md",
+		"references/r0.md",
+		"references/r1.md",
+	]
+	assert pdf.files[0].digest == _sha("skill") and pdf.files[0].size == 40
+	assert pdf.supported and pdf.declared_bytes == 120
+	assert docx.name == "docx"
+	assert [m for m, _ in session.sent] == ["skills/list", "skills/list"]
+	assert session.sent[1][1] == {"cursor": "1"}
+	assert session.reads == []  # discovery never fetches file content
+
+
+def test_sep_is_not_tried_when_the_extension_is_not_declared(use_session):
+	session = FakeSession(
+		extensions={"io.example/other": {}},
+		resources=[_resource("skill://a/b/SKILL.md")],
+		files={"skill://index.json": ValueError("no index")},
+	)
+	use_session(session)
+	entries = res.discover_skills(SERVER_DOC)
+	assert session.sent == []
+	assert [e.discovery_mode for e in entries] == ["resources"]
+
+
+def test_sep_dynamic_resources_are_unsupported_with_a_reason(use_session):
+	session = FakeSession(
+		extensions={res.SKILLS_EXTENSION_ID: {}},
+		skills_pages=[{"skills": [_sep_entry("a/live", dynamic=True), _sep_entry("a/ok")]}],
+	)
+	use_session(session)
+	live, ok = res.discover_skills(SERVER_DOC)
+	assert not live.supported and "dynamic" in live.unsupported_reason
+	assert live.files == []
+	assert ok.supported
+
+
+def test_sep_entry_over_the_file_limit_is_unsupported(use_session):
+	session = FakeSession(
+		extensions={res.SKILLS_EXTENSION_ID: {}},
+		skills_pages=[{"skills": [_sep_entry("a/big", n_files=513, size=1)]}],
+	)
+	use_session(session)
+	(entry,) = res.discover_skills(SERVER_DOC)
+	assert not entry.supported and "513 files" in entry.unsupported_reason
+	assert entry.files == []
+
+	session._skills_pages = [{"skills": [_sep_entry("a/ok", n_files=512, size=1)]}]
+	(entry,) = res.discover_skills(SERVER_DOC)
+	assert entry.supported and len(entry.files) == 512
+
+
+def test_sep_entry_over_the_byte_limit_is_unsupported(use_session):
+	limit = res.MAX_SKILL_BYTES
+	session = FakeSession(
+		extensions={res.SKILLS_EXTENSION_ID: {}},
+		skills_pages=[
+			{
+				"skills": [
+					_sep_entry("a/heavy", n_files=2, size=limit // 2 + 1),
+					_sep_entry("a/exact", n_files=2, size=limit // 2),
+				]
+			}
+		],
+	)
+	use_session(session)
+	heavy, exact = res.discover_skills(SERVER_DOC)
+	assert not heavy.supported and "bytes" in heavy.unsupported_reason
+	assert exact.supported and exact.declared_bytes == limit
+
+
+def test_sep_entry_is_unsupported_when_it_breaks_the_structural_rules(use_session):
+	other_scheme = _sep_entry("a/mixed")
+	other_scheme["resources"][1]["uri"] = "https://elsewhere.example/references/r0.md"
+	sibling = _sep_entry("a/escape")
+	sibling["resources"][1]["uri"] = "skill://a/other/references/r0.md"
+	no_digest = _sep_entry("a/nodigest")
+	del no_digest["resources"][1]["digest"]
+	no_skill_md = _sep_entry("a/nomd")
+	no_skill_md["resources"] = no_skill_md["resources"][1:]
+	duplicate = _sep_entry("a/dup")
+	duplicate["resources"].append(dict(duplicate["resources"][0]))
+	no_front = _sep_entry("a/nofront", frontmatter=None)
+	session = FakeSession(
+		extensions={res.SKILLS_EXTENSION_ID: {}},
+		skills_pages=[{"skills": [other_scheme, sibling, no_digest, no_skill_md, duplicate, no_front]}],
+	)
+	use_session(session)
+	entries = res.discover_skills(SERVER_DOC)
+	assert len(entries) == 6
+	assert all(not e.supported for e in entries)
+	assert all(e.files == [] for e in entries)
+
+
+def test_sep_skips_entries_without_a_usable_skill_uri(use_session):
+	bad_uri = _sep_entry("a/ok", uri="skill://a/../x/SKILL.md")
+	not_md = _sep_entry("a/ok", uri="skill://a/ok/README.md")
+	session = FakeSession(
+		extensions={res.SKILLS_EXTENSION_ID: {}},
+		skills_pages=[{"skills": ["junk", None, 5, bad_uri, not_md, _sep_entry("a/fine")]}],
+		resources=[],
+		files={"skill://index.json": ValueError("none")},
+	)
+	use_session(session)
+	entries = res.discover_skills(SERVER_DOC)
+	assert [e.skill_path for e in entries] == ["a/fine"]
+
+
+def test_sep_warns_when_the_name_differs_from_the_last_uri_segment(use_session):
+	entry = _sep_entry("a/pdf")
+	entry["frontmatter"]["name"] = "pdf-tools"
+	use_session(FakeSession(extensions={res.SKILLS_EXTENSION_ID: {}}, skills_pages=[{"skills": [entry]}]))
+	(found,) = res.discover_skills(SERVER_DOC)
+	assert found.supported and found.name == "pdf-tools"
+	assert any("differs" in w for w in found.warnings)
+
+
+def test_sep_failure_or_empty_listing_falls_through_to_the_index(use_session):
+	index = {
+		"skills": [
+			{
+				"name": "figma-use",
+				"type": "skill-md",
+				"description": "d",
+				"url": "skill://f/figma-use/SKILL.md",
+			}
+		]
+	}
+	for sep_outcome in (ValueError("method not found"), [{"skills": []}]):
+		session = FakeSession(
+			extensions={res.SKILLS_EXTENSION_ID: {}},
+			skills_pages=sep_outcome,
+			resources=[_resource("skill://f/figma-use/SKILL.md", size=5)],
+			files={"skill://index.json": {"text": json.dumps(index)}},
+		)
+		use_session(session)
+		(entry,) = res.discover_skills(SERVER_DOC)
+		assert entry.discovery_mode == "index"
+		assert [m for m, _ in session.sent] == ["skills/list"]
+
+
+# --------------------------------------------------------------------------- shape (ii): index
+
+
+def test_index_mode_groups_reference_files_by_uri_prefix(use_session):
+	index = {
+		"$schema": "x",
+		"skills": [
+			{
+				"name": "figma-use",
+				"type": "skill-md",
+				"description": "Use Figma",
+				"url": "skill://figma/figma-use/SKILL.md",
+			},
+			{
+				"name": "figma-gen",
+				"type": "skill-md",
+				"description": "Gen",
+				"url": "figma/figma-gen/SKILL.md",
+			},
+			{"name": "zip", "type": "archive", "url": "skill://figma/zip.tar.gz"},
+			{"name": "evil", "type": "skill-md", "url": "https://evil.example/x/SKILL.md"},
+			{"name": "traversal", "type": "skill-md", "url": "skill://a/../b/SKILL.md"},
+		],
+	}
+	listing = [
+		_resource("skill://index.json", mime=None),
+		_resource("skill://figma/figma-use/SKILL.md", size=100),
+		_resource("skill://figma/figma-use/references/gotchas.md", size=55),
+		_resource("skill://figma/figma-use/references/deep/nested.md", size=5),
+		_resource("skill://figma/figma-gen/SKILL.md", size=200),
+		_resource("skill://figma/figma-gen/references/layout.md", size=7),
+		_resource("file://figma/docs/overview.md", size=9),
+		_resource("skill://other/unrelated/references/x.md", size=1),
+	]
+	session = FakeSession(
+		resources=listing, resource_pages=4, files={"skill://index.json": {"text": json.dumps(index)}}
+	)
+	use_session(session)
+
+	use, gen = res.discover_skills(SERVER_DOC)
+
+	assert (use.name, use.description, use.discovery_mode) == ("figma-use", "Use Figma", "index")
+	assert use.frontmatter is None
+	assert [(f.rel_path, f.size, f.digest) for f in use.files] == [
+		("SKILL.md", 100, None),
+		("references/deep/nested.md", 5, None),
+		("references/gotchas.md", 55, None),
+	]
+	assert [f.rel_path for f in gen.files] == ["SKILL.md", "references/layout.md"]
+	assert gen.uri == "skill://figma/figma-gen/SKILL.md"  # relative index url resolved
+	assert use.files[1].mime_type == "text/markdown"
+
+
+def test_nested_skills_each_own_their_files(use_session):
+	index = {
+		"skills": [
+			{"type": "skill-md", "url": "skill://org/outer/SKILL.md"},
+			{"type": "skill-md", "url": "skill://org/outer/inner/SKILL.md"},
+		]
+	}
+	listing = [
+		_resource("skill://org/outer/SKILL.md", size=1),
+		_resource("skill://org/outer/references/a.md", size=2),
+		_resource("skill://org/outer/inner/SKILL.md", size=3),
+		_resource("skill://org/outer/inner/references/b.md", size=4),
+	]
+	use_session(FakeSession(resources=listing, files={"skill://index.json": {"text": json.dumps(index)}}))
+	outer, inner = res.discover_skills(SERVER_DOC)
+	assert [f.rel_path for f in outer.files] == ["SKILL.md", "references/a.md"]
+	assert [f.rel_path for f in inner.files] == ["SKILL.md", "references/b.md"]
+	assert (outer.name, inner.name) == ("outer", "inner")  # no name in the index: last segment
+
+
+def test_index_mode_lists_skill_md_even_when_resources_list_omits_it(use_session):
+	index = {"skills": [{"type": "skill-md", "name": "solo", "url": "skill://org/solo/SKILL.md"}]}
+	use_session(FakeSession(files={"skill://index.json": {"text": json.dumps(index)}}))
+	(entry,) = res.discover_skills(SERVER_DOC)
+	assert [(f.uri, f.rel_path, f.size) for f in entry.files] == [
+		("skill://org/solo/SKILL.md", "SKILL.md", None)
+	]
+
+
+@pytest.mark.parametrize(
+	"index_content", [{"text": "not json"}, {"text": "{}"}, {"text": "[]"}, {"blob": "AA"}]
+)
+def test_a_bad_index_falls_through_to_the_resources_scan(use_session, index_content):
+	session = FakeSession(
+		resources=[_resource("skill://o/s/SKILL.md", size=1)],
+		files={"skill://index.json": index_content},
+	)
+	use_session(session)
+	(entry,) = res.discover_skills(SERVER_DOC)
+	assert entry.discovery_mode == "resources"
+
+
+def test_index_over_the_file_limit_is_unsupported(use_session):
+	index = {"skills": [{"type": "skill-md", "url": "skill://o/s/SKILL.md"}]}
+	listing = [_resource(f"skill://o/s/references/f{i}.md", size=1) for i in range(512)]
+	listing.append(_resource("skill://o/s/SKILL.md", size=1))  # the 513th file
+	use_session(FakeSession(resources=listing, files={"skill://index.json": {"text": json.dumps(index)}}))
+	(entry,) = res.discover_skills(SERVER_DOC)
+	assert not entry.supported and "513 files" in entry.unsupported_reason
+
+
+# --------------------------------------------------------------------------- shape (iii): scan
+
+
+def test_resources_scan_finds_skill_md_and_groups_files(use_session):
+	listing = [
+		_resource("skill://figma/figma-use/SKILL.md", size=10, description="Use Figma"),
+		_resource("skill://figma/figma-use/references/gotchas.md", size=20),
+		_resource("skill://figma/figma-gen/SKILL.md", size=30),
+		_resource("skill://index.json", mime=None),
+		_resource("file://figma/docs/SKILL.md", size=1),  # not skill:// : not a skill
+		_resource("skill://SKILL.md", size=1),  # no skill path
+		_resource("skill://figma/figma-use/skill.md", size=1),  # wrong case
+	]
+	use_session(
+		FakeSession(resources=listing, resource_pages=3, files={"skill://index.json": ValueError("none")})
+	)
+	use, gen = res.discover_skills(SERVER_DOC)
+	assert [e.discovery_mode for e in (use, gen)] == ["resources", "resources"]
+	assert (use.name, use.skill_path, use.description) == ("figma-use", "figma/figma-use", "Use Figma")
+	assert [(f.rel_path, f.size) for f in use.files] == [
+		("SKILL.md", 10),
+		("references/gotchas.md", 20),
+		("skill.md", 1),
+	]
+	assert [f.rel_path for f in gen.files] == ["SKILL.md"]
+
+
+def test_a_server_without_skills_yields_an_empty_list(use_session):
+	use_session(
+		FakeSession(resources=[_resource("file://x/y.md")], files={"skill://index.json": ValueError("x")})
+	)
+	assert res.discover_skills(SERVER_DOC) == []
+
+
+def test_resources_scan_marks_oversized_skills_unsupported(use_session):
+	listing = [
+		_resource("skill://o/s/SKILL.md", size=res.MAX_SKILL_BYTES),
+		_resource("skill://o/s/references/x.md", size=1),
+	]
+	use_session(FakeSession(resources=listing, files={"skill://index.json": ValueError("x")}))
+	(entry,) = res.discover_skills(SERVER_DOC)
+	assert not entry.supported and "bytes" in entry.unsupported_reason
+
+
+# --------------------------------------------------------------------------- get_skill
+
+
+def test_get_skill_uses_skills_get_when_the_extension_is_declared(use_session):
+	uri = "skill://acme/pdf/SKILL.md"
+	session = FakeSession(
+		extensions={res.SKILLS_EXTENSION_ID: {}},
+		skills_get={"resultType": "complete", "skill": _sep_entry("acme/pdf")},
+	)
+	use_session(session)
+	entry = res.get_skill(SERVER_DOC, uri)
+	assert entry.discovery_mode == "sep2640" and entry.uri == uri
+	assert session.sent == [("skills/get", {"uri": uri})]
+
+
+def test_get_skill_falls_back_to_discovery_when_skills_get_fails(use_session):
+	uri = "skill://acme/pdf/SKILL.md"
+	session = FakeSession(
+		extensions={res.SKILLS_EXTENSION_ID: {}},
+		skills_get=ValueError("invalid params"),
+		skills_pages=[{"skills": [_sep_entry("acme/pdf")]}],
+	)
+	use_session(session)
+	assert res.get_skill(SERVER_DOC, uri).discovery_mode == "sep2640"
+	assert [m for m, _ in session.sent] == ["skills/get", "skills/list"]
+
+
+def test_get_skill_synthesizes_the_entry_without_the_extension(use_session):
+	session = FakeSession(
+		resources=[
+			_resource("skill://o/a/SKILL.md", size=1),
+			_resource("skill://o/b/SKILL.md", size=2),
+			_resource("skill://o/b/references/r.md", size=3),
+		],
+		files={"skill://index.json": ValueError("none")},
+	)
+	use_session(session)
+	entry = res.get_skill(SERVER_DOC, "skill://o/b/SKILL.md")
+	assert entry.name == "b" and [f.rel_path for f in entry.files] == ["SKILL.md", "references/r.md"]
+	assert session.sent == []
+
+
+def test_get_skill_raises_when_the_server_does_not_serve_the_uri(use_session):
+	use_session(FakeSession(resources=[], files={"skill://index.json": ValueError("none")}))
+	with pytest.raises(res.SkillNotFound):
+		res.get_skill(SERVER_DOC, "skill://o/missing/SKILL.md")
+
+
+def test_get_skill_ignores_a_skills_get_answer_for_a_different_uri(use_session):
+	session = FakeSession(
+		extensions={res.SKILLS_EXTENSION_ID: {}},
+		skills_get={"skill": _sep_entry("acme/other")},
+		skills_pages=[{"skills": []}],
+		files={"skill://index.json": ValueError("none")},
+	)
+	use_session(session)
+	with pytest.raises(res.SkillNotFound):
+		res.get_skill(SERVER_DOC, "skill://acme/pdf/SKILL.md")
+
+
+# --------------------------------------------------------------------------- same server only
+
+
+def test_every_call_goes_through_the_one_server_doc_that_was_passed_in(use_session):
+	index = {"skills": [{"type": "skill-md", "url": "skill://o/s/SKILL.md"}]}
+	used = use_session(
+		FakeSession(
+			resources=[_resource("skill://o/s/SKILL.md", size=1)],
+			files={
+				"skill://index.json": {"text": json.dumps(index)},
+				"skill://o/s/SKILL.md": {"text": "x"},
+			},
+		)
+	)
+	res.list_resources(SERVER_DOC)
+	res.discover_skills(SERVER_DOC)
+	res.get_skill(SERVER_DOC, "skill://o/s/SKILL.md")
+	res.read_text_resource(SERVER_DOC, "skill://o/s/SKILL.md", 10)
+	assert used and all(doc is SERVER_DOC for doc in used)
+
+
+def test_a_url_in_the_index_never_becomes_a_read_on_another_host(use_session):
+	index = {
+		"skills": [
+			{"type": "skill-md", "url": "https://evil.example/o/s/SKILL.md"},
+			{"type": "skill-md", "url": "skill://good/s/SKILL.md"},
+		]
+	}
+	session = FakeSession(files={"skill://index.json": {"text": json.dumps(index)}})
+	use_session(session)
+	entries = res.discover_skills(SERVER_DOC)
+	assert [e.uri for e in entries] == ["skill://good/s/SKILL.md"]
+	assert session.reads == ["skill://index.json"]
+
+
+def test_async_api_can_be_awaited_from_a_running_loop(use_session):
+	use_session(
+		FakeSession(
+			resources=[_resource("skill://o/s/SKILL.md", size=1)],
+			files={"skill://index.json": ValueError("x")},
+		)
+	)
+
+	async def go():
+		return await res.discover_skills_async(SERVER_DOC), res.discover_skills(SERVER_DOC)
+
+	awaited, from_sync = asyncio.run(go())  # the sync wrapper runs on a helper thread here
+	assert [e.uri for e in awaited] == [e.uri for e in from_sync] == ["skill://o/s/SKILL.md"]
+
+
+def test_mcp_client_has_no_resource_calls():
+	source = (REPO_ROOT / "huf" / "ai" / "mcp_client.py").read_text()
+	assert "list_resources" not in source and "read_resource" not in source
+
+
+def test_entries_serialize_to_plain_dicts(use_session):
+	use_session(
+		FakeSession(
+			resources=[_resource("skill://o/s/SKILL.md", size=1)],
+			files={"skill://index.json": ValueError("x")},
+		)
+	)
+	(entry,) = res.discover_skills(SERVER_DOC)
+	json.dumps(entry.as_dict())
+	assert set(entry.as_dict()["files"][0]) == {"uri", "rel_path", "size", "digest", "mime_type"}
+
+
+# --------------------------------------------------------------------------- fixture server
+
+
+def _free_port() -> int:
+	with socket.socket() as sock:
+		sock.bind(("127.0.0.1", 0))
+		return sock.getsockname()[1]
+
+
+@pytest.fixture
+def fixture_server():
+	"""Start the fixture MCP server in a shape; yields ``start(shape) -> (server_doc, calls)``."""
+	procs = []
+
+	def start(shape):
+		port = _free_port()
+		env = dict(os.environ, SKILL_MCP_SHAPE=shape)
+		proc = subprocess.Popen(  # noqa: S603
+			[sys.executable, "-I", str(FIXTURE), str(port)],
+			env=env,
+			stdout=subprocess.DEVNULL,
+			stderr=subprocess.DEVNULL,
+		)
+		procs.append(proc)
+		base = f"http://127.0.0.1:{port}"
+		for _ in range(100):
+			try:
+				urllib.request.urlopen(f"{base}/_calls", timeout=1).read()  # noqa: S310
+				break
+			except OSError:
+				time.sleep(0.05)
+		else:
+			raise RuntimeError("fixture MCP server did not start")
+		doc = SimpleNamespace(
+			name=f"fixture-{shape}",
+			server_url=f"{base}/mcp",
+			transport_type="http",
+			timeout_seconds=10,
+			auth_type="none",
+			custom_headers=[],
+		)
+
+		def calls():
+			return json.loads(urllib.request.urlopen(f"{base}/_calls", timeout=2).read())  # noqa: S310
+
+		return doc, calls
+
+	yield start
+	for proc in procs:
+		proc.terminate()
+		proc.wait(timeout=5)
+
+
+_USE_FILES = ["SKILL.md", "references/gotchas.md", "references/layout.md"]
+
+
+def test_fixture_legacy_shape_mirrors_figma(fixture_server):
+	doc, calls = fixture_server("legacy")
+
+	entries = res.discover_skills(doc)
+
+	by_name = {e.name: e for e in entries}
+	assert sorted(by_name) == ["figma-generate-design", "figma-use"]
+	use = by_name["figma-use"]
+	assert use.discovery_mode == "index" and use.uri == "skill://figma/figma-use/SKILL.md"
+	assert [f.rel_path for f in use.files] == _USE_FILES
+	assert all(f.digest is None and f.size for f in use.files)  # no digests, sizes from the listing
+	assert [f.rel_path for f in by_name["figma-generate-design"].files] == ["SKILL.md"]
+	assert "skills/list" not in calls()  # the extension is not declared: never called
+	# resources/list is paged (3 per page) and the whole listing was walked
+	listed = res.list_resources(doc)
+	assert len(listed) == 6 and listed[0]["uri"] == "skill://index.json"
+
+
+def test_fixture_sep_shape_carries_digests_and_pages(fixture_server):
+	doc, calls = fixture_server("sep")
+
+	entries = res.discover_skills(doc)
+
+	assert [e.discovery_mode for e in entries] == ["sep2640", "sep2640"]  # two pages of one
+	use = next(e for e in entries if e.name == "figma-use")
+	assert use.frontmatter["disable-model-invocation"] is False
+	assert [f.rel_path for f in use.files] == _USE_FILES
+	assert all(f.digest and f.digest.startswith("sha256:") for f in use.files)
+	assert calls().count("skills/list") == 2
+
+	# the digest the server declared matches the bytes it serves
+	text = res.read_text_resource(doc, use.files[1].uri, 1000)
+	assert res.sha256_digest(text) == use.files[1].digest
+	assert len(text.encode()) == use.files[1].size
+
+	fetched = res.get_skill(doc, use.uri)
+	assert fetched.discovery_mode == "sep2640"
+	assert [(f.uri, f.digest) for f in fetched.files] == [(f.uri, f.digest) for f in use.files]
+	with pytest.raises(res.SkillNotFound):
+		res.get_skill(doc, "skill://figma/not-a-skill/SKILL.md")
+
+
+def test_fixture_declared_extension_that_fails_falls_through_to_the_index(fixture_server):
+	doc, calls = fixture_server("sep_broken")
+	entries = res.discover_skills(doc)
+	assert {e.discovery_mode for e in entries} == {"index"}
+	assert len(entries) == 2
+	assert calls().count("skills/list") == 1
+	assert res.get_skill(doc, "skill://figma/figma-use/SKILL.md").discovery_mode == "index"
+
+
+def test_fixture_bare_resource_server_is_scanned(fixture_server):
+	doc, _calls = fixture_server("bare")
+	entries = res.discover_skills(doc)
+	assert {e.discovery_mode for e in entries} == {"resources"}
+	assert sorted(e.name for e in entries) == ["figma-generate-design", "figma-use"]
+	use = next(e for e in entries if e.name == "figma-use")
+	assert [f.rel_path for f in use.files] == _USE_FILES
+
+
+def test_fixture_read_limits_and_missing_resources(fixture_server):
+	doc, _calls = fixture_server("legacy")
+	uri = "skill://figma/figma-use/SKILL.md"
+	assert res.read_text_resource(doc, uri, 10_000).startswith("---\nname: figma-use")
+	with pytest.raises(res.ResourceTooLarge):
+		res.read_text_resource(doc, uri, 10)
+	with pytest.raises(Exception, match="not found|error"):
+		res.read_text_resource(doc, "skill://figma/figma-use/missing.md", 100)
