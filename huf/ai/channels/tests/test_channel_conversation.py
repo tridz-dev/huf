@@ -46,6 +46,15 @@ class TestChannelConversation(IntegrationTestCase):
 				"direct_policy": "Allow list",
 			}
 		).insert(ignore_permissions=True)
+		self.addCleanup(self._purge_fixtures, settings.name)
+
+	@staticmethod
+	def _purge_fixtures(settings_name):
+		"""insert_retrying_series_1020 commits, so a rollback alone no longer removes the fixtures: delete them explicitly."""
+		frappe.db.rollback()
+		frappe.db.delete("Gateway", {"integration_settings": settings_name})
+		frappe.db.delete("Integration Settings", {"name": settings_name})
+		frappe.db.commit()  # nosemgrep -- test cleanup
 
 	def test_create_then_reuse(self):
 		a = conv.get_or_create_conversation(self.gw.name, "15550001111", contact_name="Ann")

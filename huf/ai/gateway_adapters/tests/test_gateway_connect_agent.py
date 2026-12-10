@@ -42,6 +42,7 @@ class TestConnectAgentToChannel(IntegrationTestCase):
 			frappe.delete_doc("Agent", agent.name, ignore_permissions=True, force=True)
 		frappe.db.delete("AI Model", {"name": self.model})
 		frappe.db.delete("AI Provider", {"name": self.provider})
+		frappe.db.commit()  # nosemgrep -- the insert helper committed the fixtures, so their removal must be committed too
 
 	def _tools(self, agent):
 		return {row.tool for row in frappe.get_doc("Agent", agent).agent_tool or []}
