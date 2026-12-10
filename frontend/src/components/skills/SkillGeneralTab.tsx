@@ -35,6 +35,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { CategoryTab } from '@/components/category/CategoryTab';
+import { McpLocalEditsAlert } from './McpLocalEditsAlert';
 import { AdvancedSettings } from '@/components/forms/AdvancedSettings';
 import {
   SKILL_ADVANCED_FIELDS,
@@ -297,13 +298,7 @@ function McpSourceCard({ form }: { form: AnyForm }) {
           <p className="text-xs text-muted-foreground">Save or discard your changes before applying an update.</p>
         )}
 
-        {check?.changed && check.local_edits && (
-          <Alert variant="warning">
-            <AlertDescription>
-              This skill was edited here after it was imported. Applying the update would replace those edits.
-            </AlertDescription>
-          </Alert>
-        )}
+        {check?.changed && check.local_edits && <McpLocalEditsAlert check={check} />}
 
         {check?.changed && diff && (
           <div className="space-y-3">
