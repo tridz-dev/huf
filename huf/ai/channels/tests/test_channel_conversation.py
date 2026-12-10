@@ -35,6 +35,7 @@ class TestChannelConversation(IntegrationTestCase):
 				],
 			}
 		))
+		self.addCleanup(self._purge_fixtures, settings.name)  # right after the committed insert: a failing Gateway insert leaks nothing
 		self.gw = frappe.get_doc(
 			{
 				"doctype": "Gateway",
@@ -46,6 +47,14 @@ class TestChannelConversation(IntegrationTestCase):
 				"direct_policy": "Allow list",
 			}
 		).insert(ignore_permissions=True)
+
+	@staticmethod
+	def _purge_fixtures(settings_name):
+		"""insert_retrying_series_1020 commits, so a rollback alone no longer removes the fixtures: delete them explicitly."""
+		frappe.db.rollback()
+		frappe.db.delete("Gateway", {"integration_settings": settings_name})
+		frappe.delete_doc("Integration Settings", settings_name, ignore_permissions=True, force=True, ignore_missing=True)
+		frappe.db.commit()  # nosemgrep -- test cleanup
 
 	def test_create_then_reuse(self):
 		a = conv.get_or_create_conversation(self.gw.name, "15550001111", contact_name="Ann")

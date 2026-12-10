@@ -68,6 +68,7 @@ class TestWhatsAppWebhookSecurity(IntegrationTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
 		self._suffix = frappe.generate_hash(length=8)
+		self._extra_settings = []
 		self.provider, self.model = make_ai_provider_and_model()
 		self.exec_user = self._make_gateway_user()
 		self.agent = make_agent(
@@ -97,7 +98,8 @@ class TestWhatsAppWebhookSecurity(IntegrationTestCase):
 		for name in frappe.get_all("Gateway Event", filters={"gateway": self.gateway.name}, pluck="name"):
 			frappe.delete_doc("Gateway Event", name, ignore_permissions=True, force=True)
 		frappe.db.delete("Gateway", {"name": self.gateway.name})
-		frappe.db.delete("Integration Settings", {"name": self.settings.name})
+		for name in (self.settings.name, *self._extra_settings):
+			frappe.delete_doc("Integration Settings", name, ignore_permissions=True, force=True, ignore_missing=True)
 		frappe.delete_doc("Agent", self.agent.name, ignore_permissions=True, force=True)
 		frappe.db.delete("AI Model", {"name": self.model})
 		frappe.db.delete("AI Provider", {"name": self.provider})
@@ -238,7 +240,7 @@ class TestWhatsAppWebhookSecurity(IntegrationTestCase):
 	# ------------------------------------------------------ save-time enforcement
 	def test_enabling_whatsapp_gateway_without_app_secret_is_rejected(self):
 		settings = self._make_settings(with_app_secret=False, phone_tag="x")
-		self.addCleanup(frappe.db.delete, "Integration Settings", {"name": settings.name})
+		self._extra_settings.append(settings.name)  # deleted and committed in tearDown
 
 		with self.assertRaisesRegex(frappe.ValidationError, "App Secret|app_secret"):
 			self._make_gateway(settings.name, f"_Test WA No Secret {self._suffix}")
