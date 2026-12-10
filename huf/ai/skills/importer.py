@@ -339,6 +339,10 @@ def _create_or_update_skill(
 			skill_mcp_servers.append(row)
 
 	existing_name = frappe.db.get_value(SKILL_DOCTYPE, {"skill_name": skill_name}, "name")
+	if not existing_name and "-" in skill_name:
+		# Records created before names were normalized may still use underscores.
+		legacy_name = skill_name.replace("-", "_")
+		existing_name = frappe.db.get_value(SKILL_DOCTYPE, {"skill_name": legacy_name}, "name")
 
 	if existing_name:
 		doc = frappe.get_doc(SKILL_DOCTYPE, existing_name)
