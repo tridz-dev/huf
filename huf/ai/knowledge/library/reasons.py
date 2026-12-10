@@ -36,6 +36,10 @@ OCR_MODEL_UNUSABLE = (
 OCR_MODEL_MISSING = "The OCR model was not found under AI Models. Choose an existing model for the OCR stage."
 OCR_PROVIDER_MISSING = "The AI Provider for the OCR model does not exist. Fix the provider on the AI Model."
 OCR_NO_API_KEY = "The OCR provider has no valid API key. Check it under AI Providers."
+OCR_IMAGE_SIZE = "The file or its pages are too large for the OCR model. Use a smaller file or fewer pages."
+OCR_UNREACHABLE = "Could not reach the OCR provider. Try again in a few minutes."
+_FILE_TYPE_UNSUPPORTED = "This file type is not supported."
+_STORE_UNREACHABLE = "Could not connect to the search store."
 OCR_PAGE_CAP = "The OCR page or cost limit leaves no pages to read. Raise the limit on the OCR stage."
 _OCR_STAGE = re.compile(r"ocr failed|stage extract_(ocr|vision)")
 
@@ -127,6 +131,12 @@ def _ocr_reason(text: str) -> str:
 				return OCR_MODEL_UNUSABLE
 			if reason in (NO_API_KEY, NO_PROVIDER):
 				return OCR_NO_API_KEY
+			if reason == _FILE_TYPE_UNSUPPORTED:
+				return OCR_MODEL_UNUSABLE  # e.g. "image input not supported for this model"
+			if reason == DIMENSION_MISMATCH:
+				return OCR_IMAGE_SIZE
+			if reason == _STORE_UNREACHABLE:
+				return OCR_UNREACHABLE
 			return reason
 	return OCR_MODEL_UNUSABLE
 

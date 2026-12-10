@@ -151,7 +151,17 @@ class TestOcrStageReasons(unittest.TestCase):
 
 	def test_ocr_missing_key_uses_ocr_wording(self):
 		out = self._ocr("API key is not configured for OCR provider 'Google'")
-		self.assertNotIn("embedding", out)
+		self.assertEqual(out, friendly_reason.__globals__["OCR_NO_API_KEY"])
+
+	def test_ocr_shared_rules_reworded(self):
+		g = friendly_reason.__globals__
+		self.assertEqual(self._ocr("image input not supported for this model"), g["OCR_MODEL_UNUSABLE"])
+		self.assertEqual(self._ocr("image dimensions too large"), g["OCR_IMAGE_SIZE"])
+		self.assertEqual(self._ocr("could not resolve host api.example.com"), g["OCR_UNREACHABLE"])
+		self.assertEqual(self._ocr("Connection refused"), g["OCR_UNREACHABLE"])
+		for k in ("OCR_IMAGE_SIZE", "OCR_UNREACHABLE"):
+			self.assertNotIn("embedding", g[k])
+			self.assertNotIn("search store", g[k])
 
 	def test_embedding_errors_unchanged(self):
 		self.assertEqual(friendly_reason("litellm.NotFoundError: 404 model_not_found"), MODEL_NOT_FOUND)
