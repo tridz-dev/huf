@@ -16,7 +16,16 @@ import frappe
 from agents import FunctionTool
 
 from huf.ai.prompts.lineage import latest_row
-from huf.ai.skills.auto_load import format_skill_content, is_injected_up_front
+from huf.ai.skills.auto_load import (
+    format_skill_content,
+    format_skill_file,
+    format_supporting_files_hint,
+    is_injected_up_front,
+    is_mcp_origin,
+    mcp_origin_header,
+    mcp_origin_label,
+    skill_file_paths,
+)
 from huf.ai.skills.selection import _DEFAULT_LATENCY_BUDGET_MS, _decide_skill_selection, skill_selection_extra_args  # noqa: F401  (re-exported)
 from huf.ai.tools.types import _GUEST_DOCTYPE_PINNED_TYPES
 
@@ -93,10 +102,14 @@ def get_agent_skills(agent_name: str, mode: Optional[str] = None):
 
 
 def get_deferred_skills(agent_name: str):
-    """Return Active skills attached as Optional that are not injected up front."""
+    """Return Active skills attached to the agent that are not injected up front.
+
+    That is Optional skills that stay deferred, plus every MCP-origin skill (also when
+    Mandatory), since those only reach the model through ``load_skill``.
+    """
     return [
         skill
-        for skill, row in get_agent_skill_entries(agent_name, "Optional")
+        for skill, row in get_agent_skill_entries(agent_name)
         if not is_injected_up_front(skill, row)
     ]
 
@@ -351,27 +364,53 @@ def _skill_prompts(skill) -> list[dict[str, str]]:
     return prompts
 
 
+def _preamble_description(skill) -> str:
+    """Return the description for the preamble; MCP text is flattened to one short line."""
+    description = getattr(skill, "description", None) or ""
+    if is_mcp_origin(skill):
+        description = " ".join(description.split())[:300]
+    return description
+
+
 def get_optional_skills_preamble(agent_name: str) -> str:
-    """Return a system prompt section listing optional skills."""
+    """Return a system prompt section listing optional and required deferred skills."""
     optional_skills = []
+    required_skills = []
     has_deferred = False
 
-    for skill, row in get_agent_skill_entries(agent_name, mode="Optional"):
-        description = getattr(skill, "description", None) or ""
-        line = f"- {skill.skill_name}: {description}".strip()
-        if not is_injected_up_front(skill, row):
+    for skill, row in get_agent_skill_entries(agent_name):
+        injected = is_injected_up_front(skill, row)
+        mcp = is_mcp_origin(skill)
+        mandatory = (getattr(row, "mode", None) or "Mandatory") == "Mandatory"
+        if mandatory and not mcp:
+            continue
+        line = f"- {skill.skill_name}: {_preamble_description(skill)}".strip()
+        if mcp:
+            line += f" (from MCP server '{mcp_origin_label(skill)}')"
+        if mandatory:
+            required_skills.append(line)
+            continue
+        if not injected:
             has_deferred = True
             line += " (not loaded yet)"
         optional_skills.append(line)
 
-    if not optional_skills:
+    if not optional_skills and not required_skills:
         return ""
 
-    preamble = (
-        "\n\nOptional skills available. "
-        "Only use an optional skill when the user's request clearly matches its description:\n"
-        + "\n".join(optional_skills)
-    )
+    preamble = ""
+    if required_skills:
+        preamble += (
+            "\n\nRequired skills: load before use. "
+            "Call load_skill with the skill name before using the matching tools:\n"
+            + "\n".join(required_skills)
+        )
+    if optional_skills:
+        preamble += (
+            "\n\nOptional skills available. "
+            "Only use an optional skill when the user's request clearly matches its description:\n"
+            + "\n".join(optional_skills)
+        )
     if has_deferred:
         preamble += (
             "\nSkills marked (not loaded yet) are not in your instructions. "
@@ -380,13 +419,29 @@ def get_optional_skills_preamble(agent_name: str) -> str:
     return preamble
 
 
-def handle_load_skill(agent_name: str, skill_name: str = "", **kwargs) -> str:
-    """Handler for the runtime load_skill tool."""
+def handle_load_skill(agent_name: str, skill_name: str = "", file: Optional[str] = None, **kwargs) -> str:
+    """Handler for the runtime load_skill tool.
+
+    Without ``file`` it returns the skill's instructions and prompts plus a hint listing
+    its supporting files. With ``file`` it returns that supporting file. Output for an
+    MCP-origin skill opens with a provenance header and the untrusted-content note.
+    """
     wanted = (skill_name or "").strip()
+    file = "" if file is None else str(file)
     for skill in get_agent_skills(agent_name):
-        if wanted in (skill.skill_name, skill.name):
+        if wanted not in (skill.skill_name, skill.name):
+            continue
+        if file.strip():
+            body = format_skill_file(skill, file)
+        else:
             bodies = [p["body"] for p in _skill_prompts(skill)]
-            return format_skill_content(skill, bodies)
+            body = format_skill_content(skill, bodies)
+            hint = format_supporting_files_hint(skill_file_paths(skill))
+            if hint:
+                body += "\n\n" + hint
+        if is_mcp_origin(skill):
+            return mcp_origin_header(skill) + "\n\n" + body
+        return body
     return f"Skill '{wanted}' is not attached to this agent. Use list_skills to see available skills."
 
 
@@ -401,13 +456,20 @@ def create_load_skill_tool(agent_name: str) -> FunctionTool | None:
     return create_function_tool(
         name="load_skill",
         description=(
-            "Load the instructions of an optional skill that is not already "
-            "in your instructions, by skill name."
+            "Load the instructions of a skill that is not already in your instructions, by "
+            "skill name. A skill may list supporting files; pass file with one of those paths "
+            "to read it, or a folder path to list the files under it."
         ),
         tool_name="huf.ai.skills.loader.handle_load_skill",
         parameters={
             "type": "object",
-            "properties": {"skill_name": {"type": "string", "description": "Name of the skill to load."}},
+            "properties": {
+                "skill_name": {"type": "string", "description": "Name of the skill to load."},
+                "file": {
+                    "type": "string",
+                    "description": "Optional path of a supporting file listed by the skill.",
+                },
+            },
             "required": ["skill_name"],
         },
         extra_args={"agent_name": agent_name},
