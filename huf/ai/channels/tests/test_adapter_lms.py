@@ -137,6 +137,7 @@ class TestLmsToolsLogic(unittest.TestCase):
 		get_doc.assert_not_called()
 
 	def test_send_certificate_goes_through_send_file_and_gates(self):
+		order = []
 		resolved = {"row": {"name": "F-1"}, "filename": "cert.pdf", "mime": "application/pdf", "size": 10}
 		prepared = {"content": b"%PDF", "mime": "application/pdf", "filename": "cert.pdf", "kind": "document", "voice": False}
 		with patch.object(tools_lms, "_conversation", return_value=_conv()), patch.object(
@@ -151,18 +152,15 @@ class TestLmsToolsLogic(unittest.TestCase):
 			# The hook gate runs frappe.get_hooks, which with get_installed_apps patched to include "lms" imports
 			# lms.hooks whenever the app_hooks cache is cold (ModuleNotFoundError when lms is absent). The gate has
 			# its own tests (whatsapp/tests/test_pre_send_*); here it only has to be consulted before the upload.
-			tools_lms, "_pre_send_refusal", return_value=None
-		) as gate, patch.object(tools_lms.bridge, "upload_media", return_value={"media_id": "M1"}) as up, patch.object(
+			tools_lms, "_pre_send_refusal", side_effect=lambda *a, **k: order.append("gate")
+		) as gate, patch.object(tools_lms.bridge, "upload_media", side_effect=lambda *a, **k: order.append("upload") or {"media_id": "M1"}) as up, patch.object(
 			tools_lms.bridge, "send_media", return_value={"success": True}
 		) as send:
 			res = _loads(tools_lms.lms_send_certificate(course="Python 101"))
 		self.assertTrue(res["success"])
 		prep.assert_called_once_with(resolved, "document", False)
 		gate.assert_called_once_with({"gateway_name": "gw-1"}, "15550102030", "media", "document")
-		order = MagicMock()
-		order.attach_mock(gate, "gate")
-		order.attach_mock(up, "upload")
-		self.assertEqual([c[0] for c in order.mock_calls], ["gate", "upload"])  # gate runs before the upload
+		self.assertEqual(order, ["gate", "upload"])  # the gate runs before the upload
 		up.assert_called_once()
 		self.assertEqual(send.call_args.args[2], "document")
 		self.assertEqual(send.call_args.kwargs["media_id"], "M1")
