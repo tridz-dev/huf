@@ -61,7 +61,7 @@ def test_native_reserved_document_property_is_rejected_before_any_insert(persist
 
 
 def test_colliding_generated_prefixes_are_made_unique_not_rejected(persistence_boundary):
-	# a live benchmark build failed at apply on "Library Book"/"Library Borrower" (both LIBRARYB)
+	# a live build failed at apply on "Library Book"/"Library Borrower" (both LIBRARYB)
 	from huf.ai.deskai.app_builder.validation import validate_blueprint
 
 	spec = _blueprint([_doctype("Customer Alpha"), _doctype("Customer Beta")])
@@ -213,7 +213,7 @@ def test_native_report_uses_the_timespan_selector(persistence_boundary):
 
 
 def test_title_equal_to_a_doctype_name_is_rejected_before_any_insert(persistence_boundary):
-	# live benchmark: "Workshop Equipment" app with a "Workshop Equipment" DocType failed half-applied
+	# "Workshop Equipment" app with a "Workshop Equipment" DocType failed half-applied
 	get_doc = persistence_boundary
 	spec = _blueprint([_doctype("Workshop Equipment")])
 	(spec["args"]["blueprint"] if "args" in spec else spec)["title"] = "Workshop Equipment"

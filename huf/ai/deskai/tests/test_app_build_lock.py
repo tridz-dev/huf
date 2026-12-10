@@ -1,4 +1,4 @@
-"""The app-build lock must survive the site cache being cleared mid-build (live benchmark: HTTP 500
+"""The app-build lock must survive the site cache being cleared mid-build (seen live: HTTP 500
 LockNotOwnedError after a successful apply on ERPNext sites)."""
 
 from unittest import mock

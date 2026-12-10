@@ -93,7 +93,7 @@ def test_guest_page_cannot_render_lending_actions(monkeypatch):
 
 
 @pytest.mark.parametrize("fields", [None, ["due_date"], ["issued_on", "due_date"], ["borrower", "book", "issued_on", "due_date"]])
-def test_issue_book_preset_normalizes_fields_seen_in_benchmark_arm_b(monkeypatch, fields):
+def test_issue_book_preset_normalizes_fields_seen_in_live_builds(monkeypatch, fields):
 	monkeypatch.setattr(validator, "frappe", _frappe_mock())
 	monkeypatch.setattr(validator, "_permitted_fields", lambda doctype: set(FIELDS[doctype]))
 	plan = _plan()
