@@ -128,6 +128,31 @@ class TestOcrStageReasons(unittest.TestCase):
 		raw = "Stage extract_ocr failed: OCR failed: OCR model 'nope' was not found under AI Models, and no AI Provider is set for it."
 		self.assertEqual(friendly_reason(raw), OCR_MODEL_MISSING)
 
+	def _ocr(self, detail):
+		return friendly_reason(f"Stage extract_ocr failed: OCR failed: {detail}")
+
+	def test_other_ocr_failures_keep_their_own_reasons(self):
+		self.assertEqual(self._ocr("litellm.RateLimitError: 429 quota exceeded"), "Rate limited by the provider. Try again in a few minutes.")
+		self.assertEqual(self._ocr("Request timed out"), "Processing was interrupted. Try again.")
+		self.assertEqual(self._ocr("file is password-protected"), "This file is protected with a password.")
+		self.assertEqual(self._ocr("no text found"), "No readable text was found in this file.")
+		self.assertEqual(friendly_reason("Stage extract_ocr failed: OCR page/cost cap leaves no pages to process"), friendly_reason.__globals__["OCR_PAGE_CAP"])
+
+	def test_no_model_configured_and_provider_missing(self):
+		g = friendly_reason.__globals__
+		self.assertEqual(self._ocr("No AI Model configured for ocr: add an AI Model with the OCR or Vision modality"), g["OCR_MODEL_MISSING"])
+		raw = self._ocr("OCR model 'm1' points to the AI Provider 'Ghost', which does not exist.")
+		self.assertEqual(raw, g["OCR_PROVIDER_MISSING"])
+		self.assertNotEqual(raw, g["OCR_MODEL_MISSING"])
+
+	def test_provider_404_model_does_not_exist_is_unusable_not_missing_record(self):
+		g = friendly_reason.__globals__
+		self.assertEqual(self._ocr("OpenAIException - The model `x` does not exist"), g["OCR_MODEL_UNUSABLE"])
+
+	def test_ocr_missing_key_uses_ocr_wording(self):
+		out = self._ocr("API key is not configured for OCR provider 'Google'")
+		self.assertNotIn("embedding", out)
+
 	def test_embedding_errors_unchanged(self):
 		self.assertEqual(friendly_reason("litellm.NotFoundError: 404 model_not_found"), MODEL_NOT_FOUND)
 

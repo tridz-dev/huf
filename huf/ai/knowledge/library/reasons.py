@@ -34,6 +34,9 @@ OCR_MODEL_UNUSABLE = (
 	"or set the stage to skip on error."
 )
 OCR_MODEL_MISSING = "The OCR model was not found under AI Models. Choose an existing model for the OCR stage."
+OCR_PROVIDER_MISSING = "The AI Provider for the OCR model does not exist. Fix the provider on the AI Model."
+OCR_NO_API_KEY = "The OCR provider has no valid API key. Check it under AI Providers."
+OCR_PAGE_CAP = "The OCR page or cost limit leaves no pages to read. Raise the limit on the OCR stage."
 _OCR_STAGE = re.compile(r"ocr failed|stage extract_(ocr|vision)")
 
 _PATTERNS: list[tuple[str, str]] = [
@@ -110,6 +113,24 @@ def search_reason(exc: BaseException | str) -> str:
 	return SEARCH_FAILED
 
 
+def _ocr_reason(text: str) -> str:
+	"""Reason for a failed OCR/vision stage: shared rules, but model/key wording is about OCR, not embeddings."""
+	if re.search(r"was not found under ai models|no ai model configured", text):
+		return OCR_MODEL_MISSING
+	if re.search(r"points to the ai provider[^.]{0,120}does not exist", text):
+		return OCR_PROVIDER_MISSING
+	if re.search(r"page/cost cap", text):
+		return OCR_PAGE_CAP
+	for pattern, reason in _PATTERNS:
+		if re.search(pattern, text):
+			if reason == MODEL_NOT_FOUND:
+				return OCR_MODEL_UNUSABLE
+			if reason in (NO_API_KEY, NO_PROVIDER):
+				return OCR_NO_API_KEY
+			return reason
+	return OCR_MODEL_UNUSABLE
+
+
 def friendly_reason(raw: str | None, *, source: bool = False) -> str:
 	"""Map a raw error message to a short sentence a person can act on."""
 	if raw in SEARCH_REASONS:
@@ -118,12 +139,7 @@ def friendly_reason(raw: str | None, *, source: bool = False) -> str:
 	if dims := _dimension_reason(text):
 		return dims
 	if _OCR_STAGE.search(text):
-		# A failed OCR/vision stage: never blame the embedding model.
-		if re.search(r"was not found under ai models|does not exist", text):
-			return OCR_MODEL_MISSING
-		if re.search(r"api key|credentials|401|unauthori[sz]ed", text):
-			return "The OCR provider has no valid API key. Check it under AI Providers."
-		return OCR_MODEL_UNUSABLE
+		return _ocr_reason(text)
 	for pattern, reason in _PATTERNS:
 		if re.search(pattern, text):
 			return reason
