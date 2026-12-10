@@ -7,6 +7,8 @@ from frappe.utils import getdate, nowdate
 
 REGISTRATION_KEY = "huf_lending_schema_registration"
 REGISTRATION_VALUE = "lending_v1"
+# Sites registered before the rename may still store the older value.
+_LEGACY_KINDS = {"lending_v1", "benchmark_lending_v1"}
 FIELDS = {
 	"Book": {
 		"title": ("Data", None, 1),
@@ -66,7 +68,7 @@ def lock_book(book_name):
 
 def is_fixture_registered():
 	"""Return whether this site registered the fixture, failing closed on schema drift."""
-	if frappe.db.get_default(REGISTRATION_KEY) != REGISTRATION_VALUE:
+	if frappe.db.get_default(REGISTRATION_KEY) not in _LEGACY_KINDS:
 		return False
 
 	validate_registered_schema()
@@ -103,7 +105,7 @@ def validate_registered_schema():
 
 def provision_active_book_constraint():
 	"""Install the active-loan uniqueness constraint for an explicitly provisioned fixture."""
-	if frappe.db.get_default(REGISTRATION_KEY) != REGISTRATION_VALUE:
+	if frappe.db.get_default(REGISTRATION_KEY) not in _LEGACY_KINDS:
 		_throw("Cannot provision lending constraint without the exact fixture registration")
 	_validate_registered_fields()
 	duplicates = frappe.db.sql(
