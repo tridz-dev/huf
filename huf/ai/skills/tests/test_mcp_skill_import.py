@@ -171,7 +171,7 @@ class McpSkillTestCase(IntegrationTestCase):
 					"tool_namespace": namespace,
 				}
 			).insert(ignore_permissions=True)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: test fixtures must survive the importer's own rollback
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
@@ -191,7 +191,7 @@ class McpSkillTestCase(IntegrationTestCase):
 			if frappe.db.exists("MCP Server", server_name):
 				frappe.delete_doc("MCP Server", server_name, force=True, ignore_permissions=True)
 		frappe.db.delete("Skill Import Log", {"source_url": ["like", "h3-mcp-%"]})
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: test fixtures must survive the importer's own rollback
 
 	def make_user(self, email, roles=()):
 		if not frappe.db.exists("User", email):
@@ -208,7 +208,7 @@ class McpSkillTestCase(IntegrationTestCase):
 		for role in roles:
 			if frappe.db.exists("Role", role):
 				user.add_roles(role)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: test fixtures must survive the importer's own rollback
 
 	def import_it(self, fake, server=SERVER, **kwargs):
 		with fake.patch():
@@ -217,7 +217,7 @@ class McpSkillTestCase(IntegrationTestCase):
 	def _delete_figma(self):
 		for name in frappe.get_all("Skill", filters={"source_mcp_server": FIXTURE_SERVER}, pluck="name"):
 			frappe.delete_doc("Skill", name, force=True, ignore_permissions=True)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: test fixtures must survive the importer's own rollback
 
 	def fixture_calls(self) -> list[str]:
 		"""The JSON-RPC methods the fixture server has answered so far."""
@@ -253,7 +253,7 @@ class McpSkillTestCase(IntegrationTestCase):
 				"timeout_seconds": 10,
 			}
 		).insert(ignore_permissions=True)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: test fixtures must survive the importer's own rollback
 
 
 class TestMcpSkillImport(McpSkillTestCase):
@@ -466,7 +466,7 @@ class TestMcpSkillImport(McpSkillTestCase):
 				"provider_app": "huf",
 			}
 		).insert(ignore_permissions=True)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: test fixtures must survive the importer's own rollback
 		before = (str(app_skill.modified), app_skill.instructions, len(app_skill.skill_files))
 
 		result = self.import_it(FakeServer())
@@ -493,7 +493,7 @@ class TestMcpSkillImport(McpSkillTestCase):
 				"source_url": "https://github.com/example/skills",
 			}
 		).insert(ignore_permissions=True)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: test fixtures must survive the importer's own rollback
 		modified = str(git_skill.modified)
 
 		result = self.import_it(FakeServer())
@@ -533,7 +533,7 @@ class TestMcpSkillImport(McpSkillTestCase):
 				"source_type": "Git",
 			}
 		).insert(ignore_permissions=True)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: test fixtures must survive the importer's own rollback
 		with self.assertRaises(SkillImportError):
 			self.import_it(FakeServer())
 		self.assertEqual(_skill("h3-mcp-test-h3-docs").instructions, "LOCAL")
@@ -624,7 +624,7 @@ class TestMcpSkillImport(McpSkillTestCase):
 		fake, doc = self._imported()
 		doc.status = "Active"
 		doc.save(ignore_permissions=True)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: test fixtures must survive the importer's own rollback
 		fake.files = {
 			"references/api.md": ("# API\nv2\n", "text/markdown"),
 			"references/new.md": ("# New\n", "text/markdown"),
@@ -684,7 +684,7 @@ class TestMcpSkillImport(McpSkillTestCase):
 		self.assertFalse(mcp_source._local_edits(doc))
 		doc.instructions = doc.instructions + "\nLOCAL NOTE"
 		doc.save(ignore_permissions=True)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: test fixtures must survive the importer's own rollback
 		fake.files = {"references/api.md": ("# API\nv2\n", "text/markdown")}
 
 		with fake.patch():
@@ -707,7 +707,7 @@ class TestMcpSkillImport(McpSkillTestCase):
 		fake, doc = self._imported()
 		doc.skill_files[0].content = "# API\nedited by hand\n"
 		doc.save(ignore_permissions=True)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: test fixtures must survive the importer's own rollback
 		fake.skill_md = _skill_md(body="# Docs\nChanged.\n")
 		with fake.patch():
 			with self.assertRaises(SkillImportError):
@@ -735,7 +735,7 @@ class TestMcpSkillImport(McpSkillTestCase):
 				"source_type": "Local",
 			}
 		).insert(ignore_permissions=True)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: test fixtures must survive the importer's own rollback
 		with self.assertRaises(SkillImportError):
 			mcp_source.refresh_mcp_skill("h3-collide", apply=1, force=1)
 

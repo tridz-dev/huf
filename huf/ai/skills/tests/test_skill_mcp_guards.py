@@ -21,6 +21,7 @@ from huf.ai.skills.importer import (
 	import_skill_from_huf,
 	import_skill_from_path,
 )
+from huf.ai.skills.mcp_skills import source as mcp_source
 
 MCP_SKILL = "fx-guard-mcp-skill"
 LOCAL_SKILL = "fx-guard-local-skill"
@@ -74,7 +75,7 @@ class TestMcpOriginGuards(IntegrationTestCase):
 					"send_welcome_email": 0,
 				}
 			).insert(ignore_permissions=True)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: test fixtures must survive the importer's own rollback
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
@@ -88,7 +89,7 @@ class TestMcpOriginGuards(IntegrationTestCase):
 				frappe.delete_doc("Skill", name, force=True, ignore_permissions=True)
 		if frappe.db.exists("MCP Server", SERVER):
 			frappe.delete_doc("MCP Server", SERVER, force=True, ignore_permissions=True)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: test fixtures must survive the importer's own rollback
 
 	def _make_mcp_skill(self):
 		doc = frappe.get_doc(
@@ -105,7 +106,7 @@ class TestMcpOriginGuards(IntegrationTestCase):
 			}
 		)
 		doc.insert(ignore_permissions=True)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: test fixtures must survive the importer's own rollback
 		return doc
 
 	def _assert_untouched(self):
@@ -173,6 +174,30 @@ class TestMcpOriginGuards(IntegrationTestCase):
 		self.assertIn("skipped", result["errors"][0])
 		self._assert_untouched()
 
+	def test_a_skipped_app_skill_is_not_marked_as_scanned_and_the_log_says_it_was_not_installed(self):
+		self._make_mcp_skill()
+		hook_entry = {
+			"skill_name": MCP_SKILL,
+			"function_path": "huf.ai.skills.tests.test_skill_mcp_guards.app_manifest",
+		}
+		hooks._update_cached_scans([TEST_APP, "fx-guard-other-app"])
+		self.addCleanup(lambda: hooks._drop_cached_scans([TEST_APP, "fx-guard-other-app"]))
+		self.assertIn(TEST_APP, hooks._get_cached_scans())
+
+		with (
+			mock.patch.object(hooks, "get_skills_by_app", return_value={TEST_APP: [hook_entry]}),
+			mock.patch.object(hooks.frappe, "log_error") as log_error,
+		):
+			hooks.sync_app_skills(apps_to_scan=[TEST_APP])
+
+		scans = hooks._get_cached_scans()
+		self.assertNotIn(TEST_APP, scans)  # the next cached sync scans the app again
+		self.assertIn("fx-guard-other-app", scans)  # other apps keep their cache entry
+		messages = " ".join(str(call.kwargs.get("message", "")) for call in log_error.call_args_list)
+		self.assertIn(f"App skill '{MCP_SKILL}' (app '{TEST_APP}') was not installed", messages)
+		self.assertIn("Rename or delete it, then run Sync app skills", messages)
+		self._assert_untouched()
+
 	def test_mcp_type_may_overwrite_mcp_and_unrelated_types_still_update(self):
 		self._make_mcp_skill()
 		existing = _skill(MCP_SKILL)
@@ -199,6 +224,9 @@ class TestMcpOriginGuards(IntegrationTestCase):
 			api.import_mcp_skill,
 			api.refresh_mcp_skill,
 			api.discover_mcp_skills,
+			mcp_source.discover_mcp_skills,
+			mcp_source.import_mcp_skill,
+			mcp_source.refresh_mcp_skill,
 		]
 		original = getattr(frappe.local, "request", None)
 		try:

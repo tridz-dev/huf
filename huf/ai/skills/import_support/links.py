@@ -67,7 +67,7 @@ def _ensure_category(category_name: str | None) -> str | None:
 			}
 		)
 		doc.insert(ignore_permissions=True)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: new category must persist with the import
 	except Exception as e:
 		frappe.log_error(
 			title="Skill Import",

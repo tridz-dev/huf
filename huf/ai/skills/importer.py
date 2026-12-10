@@ -290,7 +290,7 @@ def _create_or_update_skill(
 		)
 		doc.insert(ignore_permissions=True)
 
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: import is one atomic unit: commit once skill, files and links are saved
 	return skill_name, warnings
 
 
@@ -318,7 +318,7 @@ def _write_import_log(
 			}
 		)
 		doc.insert(ignore_permissions=True)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: the Import Log row is an audit trail that must survive the caller's rollback
 
 		if warnings:
 			for warning in warnings[:20]:

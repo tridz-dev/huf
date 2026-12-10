@@ -41,16 +41,17 @@
   },
   {
    "fieldname": "content",
-   "fieldtype": "Long Text",
-   "ignore_xss_filter": 1,
-   "label": "Content"
+   "fieldtype": "Code",
+   "label": "Content",
+   "options": "Markdown",
+   "print_hide": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-10 21:00:00.000000",
+ "modified": "2026-12-10 22:30:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Skill File",

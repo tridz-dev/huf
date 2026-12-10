@@ -90,7 +90,7 @@ def _build_sep_entry(raw: Any) -> SkillEntry | None:
 		file_uri = res.get("uri")
 		size = _int_or_none(res.get("size"))
 		digest = res.get("digest")
-		if _split_uri(file_uri) is None or not str(file_uri).startswith(prefix):
+		if _split_uri(file_uri, allow_markup=True) is None or not str(file_uri).startswith(prefix):
 			return bad(f"A file ({str(file_uri)[:120]!r}) is outside the skill directory.")
 		if file_uri in seen:
 			return bad(f"The file {file_uri} is listed twice.")
@@ -148,7 +148,7 @@ def _group_files(skill_uris: dict[str, str], resources: list[dict]) -> dict[str,
 	files: dict[str, dict[str, SkillFile]] = {p: {} for p in paths}
 	for res in resources:
 		uri = res["uri"]
-		if _split_uri(uri) is None or uri == INDEX_URI:
+		if _split_uri(uri, allow_markup=True) is None or uri == INDEX_URI:
 			continue
 		for path in paths:
 			prefix = f"{skill_uris[path].rsplit('/', 1)[0]}/"

@@ -79,7 +79,11 @@ def mcp_origin_header(skill) -> str:
 	from huf.ai.mcp_client import MCP_UNTRUSTED_NOTE
 
 	uri = (getattr(skill, "source_url", None) or "").strip() or "unknown uri"
-	return f"[Skill from external MCP server '{mcp_origin_label(skill)}' ({uri}). {MCP_UNTRUSTED_NOTE}]"
+	# The URI is server-chosen text: quote it so it cannot close the parenthesis or fake header wording.
+	return (
+		f"[Skill from external MCP server '{mcp_origin_label(skill)}' ({json.dumps(uri)}). "
+		f"{MCP_UNTRUSTED_NOTE}]"
+	)
 
 
 def is_injected_up_front(skill, row) -> bool:

@@ -77,6 +77,26 @@ def _update_cached_scans(apps_scanned: list[str]) -> None:
         pass
 
 
+def _drop_cached_scans(apps: list[str]) -> None:
+    """Forget the scan time of ``apps`` so the next cached sync scans them again."""
+    try:
+        if not frappe.db.exists("DocType", CACHE_DOCTYPE):
+            return
+
+        settings = frappe.get_single(CACHE_DOCTYPE)
+        if not hasattr(settings, "last_skill_scans"):
+            return
+
+        cache = _get_cached_scans()
+        if not any(cache.pop(app, None) for app in list(apps)):
+            return
+
+        settings.last_skill_scans = json.dumps(cache)
+        settings.save(ignore_permissions=True)
+    except Exception:
+        pass
+
+
 def _get_apps_to_scan() -> list[str]:
     """Determine which installed apps need scanning based on cache/modified times."""
     installed_apps = frappe.get_installed_apps()
@@ -193,6 +213,7 @@ def sync_app_skills(apps_to_scan=None, use_cache=True) -> dict[str, Any]:
     errors: list[str] = []
     synced_count = 0
     valid_skill_names: set[str] = set()
+    skipped_apps: set[str] = set()
 
     try:
         skills_by_app = get_skills_by_app(apps_to_scan, use_cache=cache_enabled)
@@ -251,12 +272,17 @@ def sync_app_skills(apps_to_scan=None, use_cache=True) -> dict[str, Any]:
                         frappe.log_error(title="Skill Sync Warning", message=warning)
             except SkillImportError as e:
                 # The name is taken by a skill of another origin (e.g. imported from an MCP
-                # server). Skip it so migrate keeps going, and leave a warning behind.
+                # server). Skip it so migrate keeps going, and leave a warning behind. Forget the
+                # app's scan time too: once the conflict is gone, the next sync installs the skill.
                 skill_name = skill_def.get("skill_name", "unknown") if isinstance(skill_def, dict) else "unknown"
+                skipped_apps.add(app)
                 errors.append(f"App '{app}': Skill '{skill_name}' skipped: {e}")
                 frappe.log_error(
                     title="Skill Sync Warning",
-                    message=f"Skipped skill '{skill_name}' from app '{app}': {e}",
+                    message=(
+                        f"App skill '{skill_name}' (app '{app}') was not installed: an MCP-imported skill "
+                        f"uses that name. Rename or delete it, then run Sync app skills. ({e})"
+                    ),
                 )
                 continue
             except Exception as e:
@@ -268,6 +294,9 @@ def sync_app_skills(apps_to_scan=None, use_cache=True) -> dict[str, Any]:
                     message=f"Error syncing skill '{skill_name}' from app '{app}': {error_msg}",
                 )
                 continue
+
+    if skipped_apps:
+        _drop_cached_scans(sorted(skipped_apps))
 
     # Cleanup orphaned app-provided skills.
     # During a full scan, remove any app-provided skill no longer declared.

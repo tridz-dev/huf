@@ -202,6 +202,9 @@ def test_read_text_resource_refuses_binary_content(use_session):
 		"skill://a/b c/SKILL.md",
 		"skill://a/b?x=1",
 		"skill://a\\b",
+		"skill://a<b>/demo/SKILL.md",
+		'skill://a"b/SKILL.md',
+		"skill://a'b/SKILL.md",
 		"x" * 3000,
 	],
 )
@@ -580,14 +583,14 @@ def test_get_skill_raises_when_the_server_does_not_serve_the_uri(use_session):
 # --------------------------------------------------------------------------- one-session snapshot
 
 
-def _snapshot_session(count=20, text="body"):
+def _snapshot_session(count=20, text="body", sized=True):
 	prefix = "skill://acme/pdf/"
 	files = {prefix + "SKILL.md": {"text": "# skill"}}
 	rows = [_resource(prefix + "SKILL.md")]
 	for i in range(count):
 		uri = f"{prefix}references/r{i:02d}.md"
 		files[uri] = {"text": text}
-		rows.append(_resource(uri))
+		rows.append(_resource(uri, size=len(text) if sized else None))
 	return FakeSession(resources=rows, files=files), prefix + "SKILL.md"
 
 
@@ -606,6 +609,46 @@ def test_snapshot_reads_skill_md_and_every_file_in_one_session(monkeypatch):
 	assert data.skill_md == "# skill"
 	assert sorted(data.texts) == sorted(f.uri for f in data.entry.files if f.uri != uri)
 	assert len(data.texts) == 20 and data.skipped == {}
+
+
+def _peak_reads_in_flight(monkeypatch, session, uri, **kwargs):
+	state = {"now": 0, "peak": 0}
+	real = session.read_resource
+
+	async def slow_read(read_uri):
+		state["now"] += 1
+		state["peak"] = max(state["peak"], state["now"])
+		await asyncio.sleep(0.005)
+		try:
+			return await real(read_uri)
+		finally:
+			state["now"] -= 1
+
+	session.read_resource = slow_read
+
+	async def fake_execute(server_doc, operation, idempotent=True):
+		return await operation(session)
+
+	monkeypatch.setattr(res, "execute_with_mcp_session", fake_execute)
+	data = res.read_skill_snapshot(SERVER_DOC, uri, **kwargs)
+	return data, state["peak"]
+
+
+def test_snapshot_reads_files_of_unknown_size_one_at_a_time(monkeypatch):
+	# The SDK buffers a whole response before the cap is checked: no parallel reads of unknown size.
+	session, uri = _snapshot_session(12, sized=False)
+	data, peak = _peak_reads_in_flight(monkeypatch, session, uri, concurrency=8)
+	assert len(data.texts) == 12
+	assert peak == 1
+
+
+def test_snapshot_parallelises_declared_sizes_only(monkeypatch):
+	session, uri = _snapshot_session(12, sized=True)
+	for row in session._resources[7:]:  # six files without a declared size
+		row.pop("size", None)
+	data, peak = _peak_reads_in_flight(monkeypatch, session, uri, concurrency=4)
+	assert len(data.texts) == 12
+	assert 1 < peak <= 5  # declared files four at a time (SKILL.md is read first), the rest singly
 
 
 def test_snapshot_bounds_the_reads_in_flight(monkeypatch):

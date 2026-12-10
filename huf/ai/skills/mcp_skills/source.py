@@ -105,7 +105,7 @@ def _write_log(
 				"warnings": truncate("\n".join(warnings), LOG_TEXT_LIMIT),
 			}
 		).insert(ignore_permissions=True)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: the Import Log row is an audit trail that must survive the caller's rollback
 	except Exception:
 		frappe.log_error(title="Skill Import", message=f"Failed to write skill import log for {uri}")
 
@@ -170,7 +170,7 @@ def _origin_guard(server_name: str, uri: str):
 # --------------------------------------------------------------------------- whitelisted API
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def discover_mcp_skills(server_name: str) -> dict[str, Any]:
 	"""List the skills an MCP server publishes, and which of them are already imported."""
 	server = _require_access(server_name)
@@ -270,7 +270,7 @@ def import_mcp_skill(server_name: str, uri: str, link_server: int | str = 1) -> 
 		except Exception:
 			frappe.db.rollback(save_point=savepoint)
 			raise
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: import/refresh is one atomic unit: commit once the savepoint block succeeded
 		warnings.extend(_rewritten_warning(rewritten))
 	except Exception as exc:
 		_write_log(None, server_name, uri, "Error", str(exc), [])
@@ -363,7 +363,7 @@ def refresh_mcp_skill(skill: str, apply: int | str = 0, force: int | str = 0) ->
 	except Exception:
 		frappe.db.rollback(save_point=savepoint)
 		raise
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: import/refresh is one atomic unit: commit once the savepoint block succeeded
 	warnings = [*snapshot.warnings, *_rewritten_warning(rewritten)]
 	_write_log(doc.name, server.name, doc.source_url, "Success", None, ["Refreshed.", *warnings])
 	result.update(

@@ -161,9 +161,9 @@
   {
    "description": "Guidelines injected into the agent system prompt when this skill is loaded.",
    "fieldname": "instructions",
-   "fieldtype": "Long Text",
-   "ignore_xss_filter": 1,
-   "label": "Instructions"
+   "fieldtype": "Code",
+   "label": "Instructions",
+   "options": "Markdown"
   },
   {
    "fieldname": "tools_section",
@@ -279,12 +279,13 @@
    "fieldname": "skill_files",
    "fieldtype": "Table",
    "label": "Supporting Files",
-   "options": "Skill File"
+   "options": "Skill File",
+   "print_hide": 1
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-10 21:00:00.000000",
+ "modified": "2026-12-10 22:30:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Skill",

@@ -5,7 +5,8 @@
 
 The whole snapshot (entry, SKILL.md and every wanted text file) comes in ONE MCP session with a
 bounded number of reads in flight and an overall deadline (site config
-``huf_mcp_skill_fetch_deadline``, default 120 seconds), so import and refresh cannot hold a web
+``huf_mcp_skill_fetch_deadline``, default 60 seconds, always kept below the web server's
+``http_timeout``), so import and refresh cannot hold a web
 worker for the length of ``n`` handshakes. The byte caps are applied while the files arrive; one
 response that is already on the wire is still buffered whole by the MCP SDK (see
 ``huf.ai.mcp_support.resources`` for the limit and why).
@@ -23,6 +24,7 @@ from typing import Any
 
 import frappe
 from frappe import _
+from frappe.utils import cint
 
 from huf.ai.mcp_support import resources
 from huf.ai.skills.importer import SkillImportError, _parse_frontmatter
@@ -48,7 +50,9 @@ DROPPED_KEYS = ("huf", "allowed-tools", "allowed_tools")
 
 DATA_FIELD_MAX = 140  # Frappe Data fields
 FETCH_DEADLINE_CONF_KEY = "huf_mcp_skill_fetch_deadline"
-DEFAULT_FETCH_DEADLINE_SECONDS = 120.0
+DEFAULT_FETCH_DEADLINE_SECONDS = 60.0
+DEFAULT_HTTP_TIMEOUT_SECONDS = 120  # bench's gunicorn ``-t`` / nginx ``proxy_read_timeout`` default
+HTTP_TIMEOUT_MARGIN_SECONDS = 15  # time left for access checks, the insert and the response
 
 
 def is_text_candidate(rel_path: str, mime_type: str | None) -> bool:
@@ -60,12 +64,20 @@ def is_text_candidate(rel_path: str, mime_type: str | None) -> bool:
 
 
 def get_fetch_deadline() -> float:
-	"""Seconds one import or refresh may spend fetching (site config, default 120)."""
+	"""Seconds one import or refresh may spend fetching.
+
+	Site config ``huf_mcp_skill_fetch_deadline`` (default 60), clamped to ``http_timeout - 15`` so the
+	clear timeout error always arrives before gunicorn or nginx gives up on the request.
+	"""
 	try:
 		value = float(frappe.conf.get(FETCH_DEADLINE_CONF_KEY))
 	except (TypeError, ValueError):
-		return DEFAULT_FETCH_DEADLINE_SECONDS
-	return value if value > 0 else DEFAULT_FETCH_DEADLINE_SECONDS
+		value = DEFAULT_FETCH_DEADLINE_SECONDS
+	if not value > 0:
+		value = DEFAULT_FETCH_DEADLINE_SECONDS
+	http_timeout = cint(frappe.conf.get("http_timeout")) or DEFAULT_HTTP_TIMEOUT_SECONDS
+	ceiling = max(1, http_timeout - HTTP_TIMEOUT_MARGIN_SECONDS)
+	return float(min(value, ceiling))
 
 
 def discovery_failure(exc: Exception) -> SkillImportError:
@@ -146,7 +158,10 @@ class _Planner:
 		self.description = ""
 
 	def __call__(self, entry, skill_md: str):
+		# The session may retry the whole operation; start from a clean slate each time.
 		self.warnings = list(entry.warnings or [])
+		self.skipped = []
+		self.wanted = {}
 		self.skill_md_digest = sha256_text(skill_md)
 		files = list(entry.files or [])
 		if len(files) > MAX_SKILL_FILES:
@@ -268,8 +283,9 @@ def fetch_snapshot(server_doc, uri: str) -> Snapshot:
 		raise SkillImportError(
 			_(
 				"The MCP server did not deliver the skill within {0} seconds; nothing was imported. "
-				"Try again, or raise {1} in the site config."
-			).format(f"{deadline:g}", FETCH_DEADLINE_CONF_KEY)
+				"The server may be slow: try again later, or ask an administrator to raise the web "
+				"server's http_timeout."
+			).format(f"{deadline:g}")
 		) from exc
 	except resources.SnapshotTooLarge as exc:
 		raise SkillImportError(

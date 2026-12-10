@@ -60,7 +60,7 @@ class TestSkillImportGuards(IntegrationTestCase):
 					"send_welcome_email": 0,
 				}
 			).insert(ignore_permissions=True)
-			frappe.db.commit()
+			frappe.db.commit()  # nosemgrep: test fixtures must survive the importer's own rollback
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
@@ -72,7 +72,7 @@ class TestSkillImportGuards(IntegrationTestCase):
 			name = frappe.db.get_value("Skill", {"skill_name": skill_name}, "name")
 			if name:
 				frappe.delete_doc("Skill", name, force=True, ignore_permissions=True)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: test fixtures must survive the importer's own rollback
 
 	# ---- permission guard -------------------------------------------------
 
@@ -196,7 +196,7 @@ class TestSkillImportGuards(IntegrationTestCase):
 		self.assertEqual(doc.source_type, "App Provided")
 		self.assertNotIn("Hijacked", doc.instructions)
 		frappe.delete_doc("Skill", doc.name, force=True, ignore_permissions=True)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: test fixtures must survive the importer's own rollback
 
 	def test_app_provided_resync_still_updates_itself(self):
 		first = _write_skill(self.tmp / "v1", APP_SKILL, "Version one.")
