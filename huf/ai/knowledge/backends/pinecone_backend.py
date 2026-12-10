@@ -289,6 +289,9 @@ class PineconeBackend(LlamaIndexBackend, KnowledgeBackend):
 			if not chunk_count:
 				return 0
 			self.vector_store.delete_nodes(filters=filters)
+			remaining = len(filtered_nodes(self.vector_store, filters, COUNT_QUERY_LIMIT, self.dimension))
+			if remaining:
+				raise RuntimeError(f"Pinecone still holds {remaining} of {chunk_count} chunks after delete")
 			return chunk_count
 		except Exception as exc:
 			frappe.logger().warning(f"Pinecone delete_chunks error for {input_id}: {exc!s}")

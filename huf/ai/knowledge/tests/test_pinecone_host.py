@@ -90,6 +90,8 @@ class TestNormalize(unittest.TestCase):
 	def test_index_host_gets_scheme(self):
 		self.assertEqual(index_host_for("http://localhost:5080", "localhost:5081"), "http://localhost:5081")
 		self.assertEqual(index_host_for("http://l:1", "https://x.io"), "http://x.io")
+		self.assertEqual(index_host_for("HTTP://l:1", "https://x.io"), "http://x.io")
+		self.assertEqual(index_host_for("HTTP://l:1", "x.io"), "http://x.io")
 		self.assertEqual(index_host_for("https://l:1", "https://x.io"), "https://x.io")
 		self.assertEqual(index_host_for("http://l:1", "http://x.io"), "http://x.io")
 		self.assertEqual(index_host_for(None, "x.pinecone.io"), "x.pinecone.io")

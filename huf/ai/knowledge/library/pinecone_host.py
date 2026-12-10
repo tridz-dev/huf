@@ -49,12 +49,12 @@ def index_host_for(control_host: str | None, described_host: str | None) -> str 
 	"""
 	if not described_host or not control_host:
 		return described_host
-	control_scheme = control_host.split("://", 1)[0]
+	control_scheme = control_host.split("://", 1)[0].lower()
 	if "://" in described_host:
-		if control_scheme == "http" and described_host.startswith("https://"):
+		if control_scheme == "http" and described_host.lower().startswith("https://"):
 			return "http://" + described_host[len("https://"):]
 		return described_host
-	return f"{control_host.split('://', 1)[0]}://{described_host}"
+	return f"{control_scheme}://{described_host}"
 
 
 def check_index_name_in_config(knowledge_type, config) -> None:

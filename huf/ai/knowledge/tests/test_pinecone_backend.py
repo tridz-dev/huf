@@ -386,7 +386,7 @@ class TestPineconeBackend(unittest.TestCase):
 	def test_delete_chunks(self):
 		"""Deletion counts matching vectors first, then deletes by metadata filter."""
 		self._initialize()
-		with patch.object(pb, "filtered_nodes", return_value=[MagicMock(), MagicMock()]) as listing:
+		with patch.object(pb, "filtered_nodes", side_effect=[[MagicMock(), MagicMock()], []]) as listing:
 			deleted = self.backend.delete_chunks("input_1")
 
 		self.assertEqual(deleted, 2)
@@ -395,6 +395,13 @@ class TestPineconeBackend(unittest.TestCase):
 		filter_keys = [f.key for f in count_filters.filters]
 		self.assertIn("input_id", filter_keys)
 		self.mock_store.delete_nodes.assert_called_once()
+
+	def test_delete_chunks_reports_remaining(self):
+		"""Vectors still present after the delete raise instead of reporting a clean delete."""
+		self._initialize()
+		with patch.object(pb, "filtered_nodes", return_value=[MagicMock()]):
+			with self.assertRaises(RuntimeError):
+				self.backend.delete_chunks("input_1")
 
 	def test_delete_chunks_none_matching(self):
 		"""No matching vectors means no delete call and a zero count."""
