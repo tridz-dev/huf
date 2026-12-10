@@ -383,52 +383,88 @@ class TestPineconeBackend(unittest.TestCase):
 		with self.assertRaises(RuntimeError):
 			PineconeBackend().search("test query")
 
-	def test_delete_chunks(self):
-		"""Deletion counts matching vectors first, then deletes by metadata filter."""
+	def _delete(self, listings, sleep=None):
+		"""Run delete_chunks with filtered_ids returning ``listings`` in order; returns (count, index mock)."""
 		self._initialize()
-		with patch.object(pb.time, "sleep"), patch.object(pb, "filtered_nodes", side_effect=[[MagicMock(), MagicMock()], []]) as listing:
-			deleted = self.backend.delete_chunks("input_1")
+		with patch.object(pb.time, "sleep", sleep or MagicMock()), patch.object(pb, "filtered_ids", side_effect=listings) as fi:
+			count = self.backend.delete_chunks("input_1")
+		self.listing = fi
+		return count, self.mock_store._pinecone_index
 
-		self.assertEqual(deleted, 2)
-		_store, count_filters, count_limit, _dim = listing.call_args.args
-		self.assertEqual(count_limit, pb.COUNT_QUERY_LIMIT)
-		filter_keys = [f.key for f in count_filters.filters]
-		self.assertIn("input_id", filter_keys)
-		self.mock_store.delete_nodes.assert_called_once()
+	def test_delete_chunks(self):
+		"""Deletion lists the matching ids by metadata filter, deletes by id (never by filter), then re-lists until empty."""
+		count, index = self._delete([["v1", "v2"], []])
+		self.assertEqual(count, 2)
+		_store, list_filters, list_limit, _dim = self.listing.call_args.args
+		self.assertEqual(list_limit, pb.COUNT_QUERY_LIMIT)
+		self.assertIn("input_id", [f.key for f in list_filters.filters])
+		index.delete.assert_called_once_with(ids=["v1", "v2"], namespace=self.mock_store.namespace)
+		self.mock_store.delete_nodes.assert_not_called()
+
+	def test_delete_chunks_never_sends_a_metadata_filter(self):
+		"""Serverless indexes answer delete(filter=...) with HTTP 400, so no delete call may carry a filter."""
+		_count, index = self._delete([["v1"], []])
+		for call in index.delete.call_args_list:
+			self.assertNotIn("filter", call.kwargs)
+
+	def test_delete_chunks_batches_ids(self):
+		ids = [f"v{i}" for i in range(pb.DELETE_BATCH_SIZE + 5)]
+		count, index = self._delete([ids, []])
+		self.assertEqual(count, len(ids))
+		self.assertEqual([len(c.kwargs["ids"]) for c in index.delete.call_args_list], [pb.DELETE_BATCH_SIZE, 5])
+
+	def test_delete_chunks_pages_past_the_query_cap(self):
+		"""A full page may hide more: keep listing and deleting until the listing is empty."""
+		first = [f"a{i}" for i in range(pb.COUNT_QUERY_LIMIT)]
+		count, _index = self._delete([first, ["b1", "b2"], []])
+		self.assertEqual(count, pb.COUNT_QUERY_LIMIT + 2)
+
+	def test_delete_chunks_stale_read_is_not_done(self):
+		"""A re-query that returns only already-deleted ids (serverless lag) must not end the loop early:
+		vectors beyond the first 10000 are still deleted once the listing catches up."""
+		first = [f"a{i}" for i in range(pb.COUNT_QUERY_LIMIT)]
+		sleep = MagicMock()
+		count, index = self._delete([first, first, first, ["b1", "b2"], []], sleep=sleep)
+		self.assertEqual(count, pb.COUNT_QUERY_LIMIT + 2)
+		self.assertEqual(sleep.call_count, 2)
+		deleted = [i for c in index.delete.call_args_list for i in c.kwargs["ids"]]
+		self.assertIn("b2", deleted)
+		self.assertEqual(len(deleted), len(set(deleted)))
 
 	def test_delete_chunks_waits_for_eventual_consistency(self):
-		"""Vectors that vanish on a later recount are a successful delete."""
-		self._initialize()
-		nodes = [MagicMock()]
-		with patch.object(pb.time, "sleep") as sleep, patch.object(
-			pb, "filtered_nodes", side_effect=[nodes, nodes, []]
-		):
-			self.assertEqual(self.backend.delete_chunks("input_1"), 1)
+		"""Vectors that vanish on a later re-query are a successful delete."""
+		sleep = MagicMock()
+		count, _index = self._delete([["v1"], ["v1"], ["v1"], []], sleep=sleep)
+		self.assertEqual(count, 1)
 		self.assertEqual(sleep.call_count, 2)
 
 	def test_delete_chunks_reports_remaining(self):
-		"""Vectors still present after every retry raise instead of reporting a clean delete."""
-		self._initialize()
-		with patch.object(pb.time, "sleep") as sleep, patch.object(
-			pb, "filtered_nodes", return_value=[MagicMock()]
-		):
-			with self.assertRaises(RuntimeError):
-				self.backend.delete_chunks("input_1")
-		self.assertEqual(sleep.call_count, 3)
+		"""Ids still listed after every backoff raise instead of reporting a clean delete."""
+		sleep = MagicMock()
+		with self.assertRaises(RuntimeError):
+			self._delete([["v1"]] + [["v1"]] * (len(pb.DELETE_RECHECK_DELAYS) + 1), sleep=sleep)
+		self.assertEqual(sleep.call_count, len(pb.DELETE_RECHECK_DELAYS))
 
 	def test_delete_chunks_none_matching(self):
 		"""No matching vectors means no delete call and a zero count."""
 		self._initialize()
-		with patch.object(pb, "filtered_nodes", return_value=[]):
+		with patch.object(pb, "filtered_ids", return_value=[]):
 			deleted = self.backend.delete_chunks("input_1")
 
 		self.assertEqual(deleted, 0)
+		self.mock_store._pinecone_index.delete.assert_not_called()
 		self.mock_store.delete_nodes.assert_not_called()
 
 	def test_delete_chunks_error_propagates(self):
 		"""A Pinecone failure during delete propagates so re-index never appends duplicates."""
 		self._initialize()
-		with patch.object(pb, "filtered_nodes", side_effect=RuntimeError("boom")):
+		with patch.object(pb, "filtered_ids", side_effect=RuntimeError("boom")):
+			with self.assertRaises(RuntimeError):
+				self.backend.delete_chunks("input_1")
+
+		self._initialize()
+		self.mock_store._pinecone_index.delete.side_effect = RuntimeError("400")
+		with patch.object(pb, "filtered_ids", return_value=["v1"]):
 			with self.assertRaises(RuntimeError):
 				self.backend.delete_chunks("input_1")
 
