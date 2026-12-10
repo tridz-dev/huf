@@ -159,6 +159,10 @@ class TestLmsToolsLogic(unittest.TestCase):
 		self.assertTrue(res["success"])
 		prep.assert_called_once_with(resolved, "document", False)
 		gate.assert_called_once_with({"gateway_name": "gw-1"}, "15550102030", "media", "document")
+		order = MagicMock()
+		order.attach_mock(gate, "gate")
+		order.attach_mock(up, "upload")
+		self.assertEqual([c[0] for c in order.mock_calls], ["gate", "upload"])  # gate runs before the upload
 		up.assert_called_once()
 		self.assertEqual(send.call_args.args[2], "document")
 		self.assertEqual(send.call_args.kwargs["media_id"], "M1")

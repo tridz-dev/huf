@@ -1,6 +1,9 @@
-# Pytest-style test modules (plain test functions / classes without unittest.TestCase): bench run-tests collects zero
-# tests from them, so the unittest-based sweep silently skips them. Run with scripts/qa/run_pytest_style.sh.
-# One path per line, relative to the repo root. test_http_contract_* need a web server on 8089 and skip without one.
+# Pytest-style tests (plain test functions / classes without unittest.TestCase): bench run-tests collects none of
+# them, so the unittest-based sweep silently skips them. Run with scripts/qa/run_pytest_style.sh.
+# One path or path::Node id per line, relative to the repo root. The mixed modules at the end (unittest classes that
+# bench already runs next to plain pytest tests) are listed by node id so only the pytest part is run here.
+# test_http_contract_* are unittest.TestCase (bench runs them; they skip without a web server on 8089) and are
+# kept here only because the LIVE8 pytest sweep listed them.
 huf/ai/decision/tests/test_persistence.py
 huf/ai/knowledge/tests/test_bulk_busy.py
 huf/ai/knowledge/tests/test_bulk_ingestion.py
@@ -25,3 +28,11 @@ huf/api/v1/tests/test_registry.py
 huf/api/v1/tests/test_responses_and_ratelimit.py
 huf/huf/doctype/huf_data_table/test_import_export_unit.py
 huf/huf/doctype/huf_data_table/test_rows_unit.py
+huf/api/v1/tests/test_config_apply.py::TestRoutes
+huf/api/v1/tests/test_config_apply.py::TestParsing
+huf/api/v1/tests/test_config_apply.py::TestValidation
+huf/api/v1/tests/test_config_apply.py::TestDiffer
+huf/api/v1/tests/test_knowledge_endpoints.py::TestRoutesAndScopes
+huf/api/v1/tests/test_knowledge_endpoints.py::TestValidationAndMapping
+huf/ai/tests/test_slack_events.py::test_normalize_slack_text_keeps_links_and_labels
+huf/ai/knowledge/tests/test_pages.py::test_chunk_spanning_pages_records_page_end
