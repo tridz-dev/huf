@@ -49,6 +49,12 @@ for _name in _STUBS:
 _had_gs = "huf.ai.gateway_service" in sys.modules
 _orig_whitelist = frappe.whitelist
 frappe.whitelist = lambda *a, **k: (lambda fn: fn)
+# Real frappe's rate_limit wrapper throws "Either key, IP flag, or User flag is required" without a live request
+# context; this suite drives the handler directly, so load it with a pass-through limiter (restored below).
+import frappe.rate_limiter as _rate_limiter  # noqa: E402
+
+_orig_rate_limit = _rate_limiter.rate_limit
+_rate_limiter.rate_limit = lambda *a, **k: (lambda fn: fn)
 _saved_slack_events = sys.modules.pop("huf.ai.gateways.slack_events", None)
 try:
 	gs = importlib.import_module("huf.ai.gateway_service")
@@ -60,6 +66,7 @@ try:
 	_spec.loader.exec_module(slack_events)
 finally:
 	frappe.whitelist = _orig_whitelist
+	_rate_limiter.rate_limit = _orig_rate_limit
 	for _name in _added:
 		sys.modules.pop(_name, None)
 	if not _had_gs:
