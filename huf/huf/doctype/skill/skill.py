@@ -9,6 +9,13 @@ from frappe.model.document import Document
 
 _SLUG_MAX = 100
 
+# Supporting-file limits. The per-file cap and row cap match the MCP skills
+# spec and Frappe Flow; the total is a site-level safety cap.
+MAX_SKILL_FILE_BYTES = 256 * 1024
+MAX_SKILL_FILE_ROWS = 512
+DEFAULT_MAX_SKILL_TOTAL_BYTES = 4 * 1024 * 1024
+SKILL_MAX_BYTES_CONF_KEY = "huf_mcp_skill_max_bytes"
+
 
 def slugify_skill_title(title: str | None) -> str:
 	"""Lower-case snake_case slug of a title; falls back to ``skill``."""
@@ -28,6 +35,36 @@ def make_unique_skill_name(title: str | None, exists) -> str:
 	return candidate
 
 
+def skill_file_path_error(path: str) -> str | None:
+	"""Return why ``path`` is not a valid supporting-file path, or None if it is."""
+	if not path or path != path.strip():
+		return _("path is empty or has surrounding whitespace")
+	if "\\" in path:
+		return _("use forward slashes (POSIX paths)")
+	if any(ord(ch) < 32 or ord(ch) == 127 for ch in path):
+		return _("path contains control characters")
+	if path.startswith("/") or re.match(r"^[A-Za-z]:", path):
+		return _("path must be relative")
+	parts = path.split("/")
+	if any(part == "" for part in parts):
+		return _("path has an empty segment")
+	if any(part in (".", "..") for part in parts):
+		return _("path must not contain '.' or '..' segments")
+	if path.lower() == "skill.md":
+		return _("SKILL.md is stored in Instructions, not as a supporting file")
+	return None
+
+
+def get_skill_files_total_limit() -> int:
+	"""Total supporting-file bytes allowed per skill (site config, default 4 MiB)."""
+	raw = frappe.conf.get(SKILL_MAX_BYTES_CONF_KEY)
+	try:
+		value = int(raw)
+	except (TypeError, ValueError):
+		return DEFAULT_MAX_SKILL_TOTAL_BYTES
+	return value if value > 0 else DEFAULT_MAX_SKILL_TOTAL_BYTES
+
+
 class Skill(Document):
 	def before_insert(self):
 		# Runs before autoname (field:skill_name). Explicit names from import,
@@ -38,6 +75,50 @@ class Skill(Document):
 	def validate(self):
 		if self.source_type == "App Provided" and not self.provider_app:
 			frappe.throw(_("Provider App is required for App Provided skills."))
+		if self.source_type == "MCP" and not self.source_mcp_server:
+			frappe.throw(_("Source MCP Server is required for MCP skills."))
+		self.validate_skill_files()
+
+	def validate_skill_files(self):
+		rows = self.get("skill_files") or []
+		if len(rows) > MAX_SKILL_FILE_ROWS:
+			frappe.throw(
+				_("A skill can have at most {0} supporting files ({1} given).").format(
+					MAX_SKILL_FILE_ROWS, len(rows)
+				)
+			)
+
+		seen: set[str] = set()
+		total = 0
+		for row in rows:
+			path = row.file_path or ""
+			error = skill_file_path_error(path)
+			if error:
+				frappe.throw(
+					_("Row #{0}: invalid file path {1}: {2}").format(row.idx, frappe.bold(path), error)
+				)
+			if path in seen:
+				frappe.throw(_("Row #{0}: duplicate file path {1}.").format(row.idx, frappe.bold(path)))
+			seen.add(path)
+
+			# Measure the stored text rather than trusting a caller-supplied size.
+			size = len((row.content or "").encode("utf-8"))
+			if size > MAX_SKILL_FILE_BYTES:
+				frappe.throw(
+					_("Row #{0}: {1} is {2} bytes, over the {3} byte per-file limit.").format(
+						row.idx, frappe.bold(path), size, MAX_SKILL_FILE_BYTES
+					)
+				)
+			row.size = size
+			total += size
+
+		limit = get_skill_files_total_limit()
+		if total > limit:
+			frappe.throw(
+				_("Supporting files total {0} bytes, over the {1} byte limit ({2} in site config).").format(
+					total, limit, SKILL_MAX_BYTES_CONF_KEY
+				)
+			)
 
 	def on_trash(self):
 		attached_agents = frappe.get_all(
