@@ -196,6 +196,63 @@ class TestUnstorablePaths(FidelityTestCase):
 		self.assertNotIn(fake.prefix + long_path, fetched)
 
 
+class TestPlannerIsReusableAcrossRetries(FidelityTestCase):
+	def test_running_the_planner_again_does_not_double_up_what_it_collected(self):
+		from huf.ai.mcp_support.resource_types import SkillEntry, SkillFile
+
+		prefix = "skill://acme/h3-docs/"
+		skill_md = _skill_md()
+		files = [
+			SkillFile(prefix + "SKILL.md", "SKILL.md"),
+			SkillFile(prefix + "references/ok.md", "references/ok.md", size=10, mime_type="text/markdown"),
+			SkillFile(prefix + "scripts/run.py", "scripts/run.py", size=10, mime_type="text/x-python"),
+		]
+		entry = SkillEntry(
+			uri=prefix + "SKILL.md",
+			skill_path="acme/h3-docs",
+			name="h3-docs",
+			description=None,
+			frontmatter=None,
+			files=files,
+			discovery_mode="index",
+		)
+		planner = mcp_snapshot._Planner(1_000_000)
+
+		first = planner(entry, skill_md)
+		snapshot_of_first = (list(planner.skipped), dict(planner.wanted), list(planner.warnings))
+		# execute_with_mcp_session re-runs the whole operation on a transient failure.
+		second = planner(entry, skill_md)
+
+		self.assertEqual([f.uri for f in first], [prefix + "references/ok.md"])
+		self.assertEqual([f.uri for f in second], [f.uri for f in first])
+		self.assertEqual([row["file_path"] for row in planner.skipped], ["scripts/run.py"])
+		self.assertEqual((planner.skipped, planner.wanted, planner.warnings), snapshot_of_first)
+
+	def test_a_retry_that_sees_different_files_forgets_the_first_attempt(self):
+		from huf.ai.mcp_support.resource_types import SkillEntry, SkillFile
+
+		prefix = "skill://acme/h3-docs/"
+
+		def entry(paths):
+			return SkillEntry(
+				uri=prefix + "SKILL.md",
+				skill_path="acme/h3-docs",
+				name="h3-docs",
+				description=None,
+				frontmatter=None,
+				files=[SkillFile(prefix + "SKILL.md", "SKILL.md")]
+				+ [SkillFile(prefix + p, p, size=1, mime_type="text/markdown") for p in paths],
+				discovery_mode="index",
+			)
+
+		planner = mcp_snapshot._Planner(1_000_000)
+		planner(entry(["references/a.md", "references/<x>.md"]), _skill_md())
+		self.assertEqual(len(planner.skipped), 1)
+		planner(entry(["references/b.md"]), _skill_md())
+		self.assertEqual(planner.skipped, [])
+		self.assertEqual(list(planner.wanted), [prefix + "references/b.md"])
+
+
 class TestLocalBaseline(FidelityTestCase):
 	def test_the_baseline_has_its_own_hidden_read_only_field_and_source_ref_stays_free(self):
 		field = frappe.get_meta("Skill").get_field("local_baseline")
@@ -265,8 +322,9 @@ class TestLocalBaseline(FidelityTestCase):
 class CountingSession:
 	"""A fake ``ClientSession`` over a dict of resources. Counts reads and reads in flight."""
 
-	def __init__(self, files: dict[str, str], read_delay: float = 0.0):
+	def __init__(self, files: dict[str, str], read_delay: float = 0.0, declare_sizes: bool = True):
 		self.server_capabilities = {"resources": {}}
+		self.declare_sizes = declare_sizes
 		self.files = files
 		self.read_delay = read_delay
 		self.reads: list[str] = []
@@ -276,8 +334,13 @@ class CountingSession:
 	async def list_resources(self, cursor=None, *, params=None):
 		return {
 			"resources": [
-				{"uri": uri, "name": uri.rsplit("/", 1)[-1], "mimeType": "text/markdown"}
-				for uri in self.files
+				{
+					"uri": uri,
+					"name": uri.rsplit("/", 1)[-1],
+					"mimeType": "text/markdown",
+					**({"size": len(text.encode())} if self.declare_sizes else {}),
+				}
+				for uri, text in self.files.items()
 			]
 		}
 
@@ -343,6 +406,14 @@ class TestOneSessionPerSnapshot(FidelityTestCase):
 			self.assertEqual(refreshed["changed"], False)
 			self.assertEqual(patch.sessions, 2)
 
+	def test_files_of_unknown_size_are_read_one_at_a_time(self):
+		session = CountingSession(_bulk_files(40), read_delay=0.001, declare_sizes=False)
+		with SessionPatch(session) as patch:
+			result = mcp_source.import_mcp_skill(SERVER, self.URI)
+		self.assertEqual(len(result["files_stored"]), 40)
+		self.assertEqual(patch.sessions, 1)
+		self.assertEqual(session.max_in_flight, 1)
+
 	def test_the_fetch_stops_once_the_total_cap_is_crossed(self):
 		session = CountingSession(_bulk_files(60, size=100_000), read_delay=0.001)
 		with SessionPatch(session):
@@ -362,7 +433,8 @@ class TestOneSessionPerSnapshot(FidelityTestCase):
 		self.assertLess(time.monotonic() - started, 4)
 		message = str(raised.exception)
 		self.assertIn("did not deliver the skill within 0.3 seconds", message)
-		self.assertIn(mcp_snapshot.FETCH_DEADLINE_CONF_KEY, message)
+		self.assertIn("http_timeout", message)
+		self.assertNotIn("raise huf_mcp_skill_fetch_deadline", message)
 		self.assertIsNone(_skill("h3-docs"))
 		self.assertFalse(frappe.db.exists("Skill", {"source_mcp_server": SERVER}))
 		log = frappe.get_all(
@@ -384,11 +456,22 @@ class TestOneSessionPerSnapshot(FidelityTestCase):
 					mcp_source.refresh_mcp_skill(doc.name, apply=1, force=1)
 		self.assertEqual(_skill("h3-docs").modified, doc.modified)
 
-	def test_the_deadline_defaults_to_120_seconds_and_reads_site_config(self):
-		self.assertEqual(mcp_snapshot.get_fetch_deadline(), 120.0)
-		for raw, expected in ((45, 45.0), ("7.5", 7.5), (0, 120.0), (-1, 120.0), ("soon", 120.0)):
+	def test_the_deadline_defaults_to_60_seconds_and_reads_site_config(self):
+		self.assertEqual(mcp_snapshot.get_fetch_deadline(), 60.0)
+		for raw, expected in ((45, 45.0), ("7.5", 7.5), (0, 60.0), (-1, 60.0), ("soon", 60.0)):
 			with mock.patch.dict(frappe.conf, {mcp_snapshot.FETCH_DEADLINE_CONF_KEY: raw}):
 				self.assertEqual(mcp_snapshot.get_fetch_deadline(), expected, raw)
+
+	def test_the_deadline_stays_15_seconds_below_the_web_servers_http_timeout(self):
+		# Default http_timeout is 120 (gunicorn -t, nginx proxy_read_timeout).
+		with mock.patch.dict(frappe.conf, {mcp_snapshot.FETCH_DEADLINE_CONF_KEY: 600}):
+			self.assertEqual(mcp_snapshot.get_fetch_deadline(), 105.0)
+		with mock.patch.dict(frappe.conf, {"http_timeout": 40}):
+			self.assertEqual(mcp_snapshot.get_fetch_deadline(), 25.0)  # 60 clamped to 40 - 15
+		with mock.patch.dict(frappe.conf, {"http_timeout": 300, mcp_snapshot.FETCH_DEADLINE_CONF_KEY: 200}):
+			self.assertEqual(mcp_snapshot.get_fetch_deadline(), 200.0)
+		with mock.patch.dict(frappe.conf, {"http_timeout": 10}):
+			self.assertEqual(mcp_snapshot.get_fetch_deadline(), 1.0)
 
 
 class TestAgainstTheFixtureServer(FidelityTestCase):

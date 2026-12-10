@@ -197,14 +197,19 @@ async def _call(server_doc, operation):
 
 
 async def _read_many(session, items: list[SkillFile], max_file_bytes, max_total_bytes, concurrency):
-	"""Read ``items`` with at most ``concurrency`` reads in flight; stop at the first hard failure."""
-	gate = asyncio.Semaphore(max(1, int(concurrency)))
+	"""Read ``items`` with at most ``concurrency`` reads in flight; stop at the first hard failure.
+
+	The SDK buffers a whole response before the per-file cap is checked, so only files whose size the
+	server declared (and that fit the cap) are read in parallel. Files of unknown size are read one
+	at a time, after the others, so a hostile server cannot make ``concurrency`` huge bodies
+	arrive at once.
+	"""
 	texts: dict[str, str] = {}
 	skipped: dict[str, str] = {}
 	total = 0
 	stop = False
 
-	async def one(item: SkillFile):
+	async def one(item: SkillFile, gate):
 		nonlocal total, stop
 		async with gate:
 			if stop:  # another read already crossed a cap: do not start more
@@ -223,15 +228,27 @@ async def _read_many(session, items: list[SkillFile], max_file_bytes, max_total_
 			raise SnapshotTooLarge(f"The files read so far are over the {max_total_bytes} byte limit.")
 		texts[item.uri] = text
 
-	tasks = [asyncio.ensure_future(one(item)) for item in items]
-	try:
-		await asyncio.gather(*tasks)
-	except BaseException:
-		for task in tasks:
-			task.cancel()
-		await asyncio.gather(*tasks, return_exceptions=True)
-		raise
+	async def run(batch: list[SkillFile], width: int):
+		gate = asyncio.Semaphore(max(1, int(width)))
+		tasks = [asyncio.ensure_future(one(item, gate)) for item in batch]
+		try:
+			await asyncio.gather(*tasks)
+		except BaseException:
+			for task in tasks:
+				task.cancel()
+			await asyncio.gather(*tasks, return_exceptions=True)
+			raise
+
+	sized = [f for f in items if _declared_size(f) is not None]
+	unsized = [f for f in items if _declared_size(f) is None]
+	await run(sized, concurrency)
+	await run(unsized, 1)
 	return texts, skipped
+
+
+def _declared_size(item: SkillFile) -> int | None:
+	size = getattr(item, "size", None)
+	return size if isinstance(size, int) and not isinstance(size, bool) and size >= 0 else None
 
 
 async def _snapshot_op(session, uri, plan, max_file_bytes, max_total_bytes, concurrency):

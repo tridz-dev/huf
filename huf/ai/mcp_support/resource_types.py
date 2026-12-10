@@ -34,6 +34,9 @@ _DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _SCHEME_RE = re.compile(r"^([A-Za-z][A-Za-z0-9+.\-]*)://(.*)$", re.DOTALL)
 _ENCODED_SEPARATOR_RE = re.compile(r"%(2e|2f|5c)", re.IGNORECASE)
 _CONTROL_RE = re.compile(r"[\x00-\x20\x7f\\?#]")
+# Frappe's sanitiser rewrites these in stored text (``a<b>`` gains a ``</b>``), so a URI holding them
+# could not be matched against the one the server published.
+_MARKUP_RE = re.compile(r"[<>\"']")
 
 
 class SkillDiscoveryError(Exception):
@@ -114,15 +117,20 @@ class SkillEntry:
 # --------------------------------------------------------------------------- URI helpers
 
 
-def _split_uri(uri: Any) -> tuple[str, str] | None:
-	"""(scheme, rest) for a well-formed URI string, else None. Rejects traversal and controls."""
+def _split_uri(uri: Any, *, allow_markup: bool = False) -> tuple[str, str] | None:
+	"""(scheme, rest) for a well-formed URI string, else None. Rejects traversal and controls, and
+	``<>"'`` unless ``allow_markup`` (supporting-file URIs are never stored: the import skips files
+	whose path holds ``<`` or ``>`` with a warning instead of refusing the whole skill)."""
 	if not isinstance(uri, str) or not uri or len(uri) > MAX_URI_LENGTH:
 		return None
 	match = _SCHEME_RE.match(uri)
 	if not match:
 		return None
 	scheme, rest = match.group(1).lower(), match.group(2)
-	if not rest or _CONTROL_RE.search(rest) or _ENCODED_SEPARATOR_RE.search(rest):
+	patterns = [_CONTROL_RE, _ENCODED_SEPARATOR_RE]
+	if not allow_markup:
+		patterns.append(_MARKUP_RE)
+	if not rest or any(rx.search(rest) for rx in patterns):
 		return None
 	if any(seg in ("", ".", "..") for seg in rest.split("/")):
 		return None
