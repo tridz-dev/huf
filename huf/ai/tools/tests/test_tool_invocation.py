@@ -494,10 +494,14 @@ class MergeRunContextTests(unittest.TestCase):
 		ti._merge_run_context(args, ctx)
 		self.assertEqual(args["conversation_id"], "CONV-caller-chosen")
 
-	def test_call_id_only_setdefault(self):
+	def test_call_id_overwrites_model_value_only_when_context_has_one(self):
+		# The model must not choose the id (ae4d8ebe0): a context call_id wins...
+		args = {"call_id": "model-chosen"}
+		ti._merge_run_context(args, ti.RunContext(call_id="from-ctx"))
+		self.assertEqual(args["call_id"], "from-ctx")
+		# ...and without a context call_id the caller's value is left alone.
 		args = {"call_id": "already-set"}
-		ctx = ti.RunContext(call_id="from-ctx")
-		ti._merge_run_context(args, ctx)
+		ti._merge_run_context(args, ti.RunContext())
 		self.assertEqual(args["call_id"], "already-set")
 
 
