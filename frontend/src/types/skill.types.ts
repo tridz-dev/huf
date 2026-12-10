@@ -97,3 +97,61 @@ export interface SkillOption {
   label: string;
   description?: string;
 }
+
+export interface McpSkillEntry {
+  uri: string;
+  skill_path?: string;
+  name: string;
+  description?: string;
+  discovery_mode: SkillDiscoveryMode;
+  file_count: number;
+  declared_bytes?: number | null;
+  text_file_count?: number;
+  supported: boolean;
+  unsupported_reason?: string | null;
+  warnings?: string[];
+}
+
+export interface McpSkillDiscovery {
+  server: string;
+  skills: McpSkillEntry[];
+  /** skill:// URI -> name of the Skill already imported from it */
+  already_imported: Record<string, string>;
+}
+
+export interface McpSkillImportResult {
+  skill: string;
+  status: SkillStatus;
+  source_digest?: string;
+  discovery_mode?: SkillDiscoveryMode;
+  files_stored: string[];
+  files_skipped: Array<{ file_path: string; reason: string }>;
+  warnings: string[];
+}
+
+export interface McpSkillDiff {
+  added: string[];
+  removed: string[];
+  changed: string[];
+  instructions_changed: boolean;
+  description_changed: boolean;
+  /** path -> unified diff text (SKILL.md plus each changed file) */
+  diffs: Record<string, string>;
+}
+
+export interface McpSkillRefreshResult {
+  skill: string;
+  changed: boolean;
+  applied: boolean;
+  local_edits: boolean;
+  warnings?: string[];
+  diff?: McpSkillDiff;
+  status?: SkillStatus;
+  reset_to_draft?: boolean;
+}
+
+export interface McpServerOption {
+  name: string;
+  server_name: string;
+  description?: string | null;
+}
