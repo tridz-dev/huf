@@ -30,6 +30,7 @@ def boundary(monkeypatch):
 	issue = Mock(return_value="approval")
 	monkeypatch.setattr(api.action_claims, "issue_approval", issue)
 	monkeypatch.setattr(api.action_claims, "approval_expires_at", lambda _id: 1300)
+	monkeypatch.setattr(api.action_claims, "approval_remaining_seconds", lambda _id: 240)
 	payload = {
 		"version": 1,
 		"context": {
@@ -61,6 +62,7 @@ def test_proposal_binds_normalized_blueprint(boundary):
 	approved = issue.call_args.args[0]
 	assert result["blueprint"] == approved["args"]["blueprint"] == {"title": "Library Desk", "reports": []}
 	assert result["expires_at"] == 1300
+	assert result["remaining_seconds"] == 240
 	assert issue.call_args.kwargs == {"policy_generation": 3}
 
 
