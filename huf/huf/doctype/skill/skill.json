@@ -24,6 +24,13 @@
   "provider_app",
   "author",
   "version",
+  "origin_section",
+  "source_mcp_server",
+  "source_digest",
+  "column_break_origin",
+  "discovery_mode",
+  "last_refreshed",
+  "publish_over_mcp",
   "instructions_section",
   "instructions",
   "tools_section",
@@ -33,7 +40,9 @@
   "prompts_section",
   "skill_prompts",
   "mcp_servers_section",
-  "skill_mcp_servers"
+  "skill_mcp_servers",
+  "files_section",
+  "skill_files"
  ],
  "fields": [
   {
@@ -85,7 +94,7 @@
    "fieldname": "source_type",
    "fieldtype": "Select",
    "label": "Source Type",
-   "options": "Local\nGit\nCommon Destination\nApp Provided",
+   "options": "Local\nGit\nCommon Destination\nApp Provided\nMCP",
    "reqd": 1
   },
   {
@@ -197,11 +206,74 @@
    "fieldtype": "Table",
    "label": "MCP Servers",
    "options": "Skill MCP Server"
+  },
+  {
+   "collapsible": 1,
+   "depends_on": "eval:doc.source_type=='MCP' || doc.publish_over_mcp",
+   "fieldname": "origin_section",
+   "fieldtype": "Section Break",
+   "label": "MCP Origin"
+  },
+  {
+   "depends_on": "eval:doc.source_type=='MCP'",
+   "description": "MCP server this skill was imported from. Required when Source Type is MCP.",
+   "fieldname": "source_mcp_server",
+   "fieldtype": "Link",
+   "label": "Source MCP Server",
+   "mandatory_depends_on": "eval:doc.source_type=='MCP'",
+   "options": "MCP Server",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:doc.source_type=='MCP'",
+   "description": "Digest over the stored file set, for change detection only.",
+   "fieldname": "source_digest",
+   "fieldtype": "Data",
+   "label": "Source Digest",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_origin",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "eval:doc.source_type=='MCP'",
+   "description": "How the skill was discovered on the MCP server.",
+   "fieldname": "discovery_mode",
+   "fieldtype": "Data",
+   "label": "Discovery Mode",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:doc.source_type=='MCP'",
+   "fieldname": "last_refreshed",
+   "fieldtype": "Datetime",
+   "label": "Last Refreshed",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "description": "Offer this skill to MCP clients as a skill:// resource.",
+   "fieldname": "publish_over_mcp",
+   "fieldtype": "Check",
+   "label": "Publish over MCP"
+  },
+  {
+   "fieldname": "files_section",
+   "fieldtype": "Section Break",
+   "label": "Supporting Files"
+  },
+  {
+   "description": "Text files that accompany SKILL.md (references, templates). SKILL.md itself is stored in Instructions.",
+   "fieldname": "skill_files",
+   "fieldtype": "Table",
+   "label": "Supporting Files",
+   "options": "Skill File"
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-06-12 09:17:14.000000",
+ "modified": "2026-12-10 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Skill",

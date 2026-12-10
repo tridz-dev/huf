@@ -8,7 +8,7 @@ export const skillFormSchema = z.object({
   skill_category: z.string().optional(),
   version: z.string().optional(),
   author: z.string().optional(),
-  source_type: z.enum(['Local', 'Git', 'Common Destination', 'App Provided']).default('Local'),
+  source_type: z.enum(['Local', 'Git', 'Common Destination', 'App Provided', 'MCP']).default('Local'),
   source_url: z.string().optional(),
   source_path: z.string().optional(),
   source_ref: z.string().optional(),
