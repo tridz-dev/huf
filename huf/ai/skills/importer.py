@@ -29,18 +29,28 @@ import frappe
 import requests
 import yaml
 from frappe import _
-from frappe.exceptions import ValidationError
 
-from huf.ai.prompts.lineage import resolve_prompt_link
+from huf.ai.skills.import_guards import (  # noqa: F401  (re-exported for existing importers)
+	SKILL_DOCTYPE,
+	SkillImportError,
+	_check_overwrite_allowed,
+	_find_existing_skill,
+	_require_skill_permission,
+	check_update_permission,
+)
+from huf.ai.skills.import_links import (  # noqa: F401  (re-exported for existing importers)
+	CATEGORY_DOCTYPE,
+	KNOWLEDGE_DOCTYPE,
+	MCP_DOCTYPE,
+	PROMPT_DOCTYPE,
+	TOOL_DOCTYPE,
+	_ensure_category,
+	_resolve_link,
+	build_link_rows,
+)
 from huf.ai.skills.validation import MAX_SKILL_FILES, scan_skill_tree, validate_frontmatter
 
-SKILL_DOCTYPE = "Skill"
-CATEGORY_DOCTYPE = "Skill Category"
 IMPORT_LOG_DOCTYPE = "Skill Import Log"
-TOOL_DOCTYPE = "Agent Tool Function"
-KNOWLEDGE_DOCTYPE = "Knowledge Source"
-PROMPT_DOCTYPE = "Agent Prompt"
-MCP_DOCTYPE = "MCP Server"
 
 DEFAULT_DESTINATIONS = {
 	"huf-skills": {
@@ -56,21 +66,6 @@ ALLOWED_GIT_DOMAINS = {
 	"bitbucket.org",
 	"raw.githubusercontent.com",
 }
-
-
-class SkillImportError(ValidationError):
-	"""Raised when a skill import fails."""
-
-
-def _require_skill_permission(ptype: str = "create") -> None:
-	"""Raise ``frappe.PermissionError`` unless the session user holds ``ptype`` on Skill.
-
-	Import writes Skill records with ``ignore_permissions``, so the whitelisted
-	entry points must check up front. Hook callers (app skill sync, the builtin
-	knowledge skill) reach ``import_skill_from_path`` / ``_create_or_update_skill``
-	directly and are deliberately not guarded.
-	"""
-	frappe.has_permission(SKILL_DOCTYPE, ptype, throw=True)
 
 
 def _get_allowed_domains() -> set[str]:
@@ -217,102 +212,6 @@ def _parse_skill_manifest(path: str, check_folder_name: bool = True) -> dict[str
 	)
 
 
-def _resolve_link(
-	doctype: str,
-	fieldname: str,
-	value: str | dict[str, Any] | None,
-	warnings: list[str],
-) -> str | None:
-	"""Resolve a manifest reference to an existing DocType record name."""
-	if not value:
-		return None
-
-	if isinstance(value, dict):
-		lookup = value.get(fieldname) or value.get("name")
-	else:
-		lookup = str(value)
-
-	if not lookup:
-		return None
-
-	if frappe.db.exists(doctype, {fieldname: lookup}):
-		return lookup
-
-	# Fallback: try by name (for doctypes where name == field value)
-	if frappe.db.exists(doctype, lookup):
-		return lookup
-
-	warnings.append(
-		_("Referenced {0} '{1}' does not exist; skipping.").format(doctype, lookup)
-	)
-	return None
-
-
-def _ensure_category(category_name: str | None) -> str | None:
-	"""Ensure the Skill Category exists, creating it if necessary."""
-	if not category_name:
-		return None
-
-	category_name = str(category_name).strip()
-	if frappe.db.exists(CATEGORY_DOCTYPE, category_name):
-		return category_name
-
-	try:
-		doc = frappe.get_doc(
-			{
-				"doctype": CATEGORY_DOCTYPE,
-				"category_name": category_name,
-			}
-		)
-		doc.insert(ignore_permissions=True)
-		frappe.db.commit()
-	except Exception as e:
-		frappe.log_error(
-			title="Skill Import",
-			message=_("Failed to create Skill Category '{0}': {1}").format(category_name, str(e)),
-		)
-		return None
-
-	return category_name
-
-
-def _find_existing_skill(skill_name: str) -> str | None:
-	"""Return the name of the Skill record for ``skill_name``, if any."""
-	existing_name = frappe.db.get_value(SKILL_DOCTYPE, {"skill_name": skill_name}, "name")
-	if not existing_name and "-" in skill_name:
-		# Records created before names were normalized may still use underscores.
-		legacy_name = skill_name.replace("-", "_")
-		existing_name = frappe.db.get_value(SKILL_DOCTYPE, {"skill_name": legacy_name}, "name")
-	return existing_name
-
-
-def _check_overwrite_allowed(
-	existing_doc: Any,
-	source_meta: dict[str, Any],
-	origin_guard: Callable[[Any], bool] | None,
-) -> None:
-	"""Refuse to overwrite a skill that belongs to a different origin.
-
-	An App Provided skill is owned by its app and resynced on migrate, so an import
-	from any other source type must not replace it. ``origin_guard`` lets a caller add
-	its own rule: it receives the existing Skill document and returns True when the
-	record may be overwritten.
-	"""
-	incoming_type = source_meta.get("source_type", "Git")
-	if existing_doc.source_type == "App Provided" and incoming_type != "App Provided":
-		raise SkillImportError(
-			_("Skill '{0}' belongs to app {1}; rename the imported skill.").format(
-				existing_doc.skill_name, existing_doc.provider_app or _("(unknown)")
-			)
-		)
-	if origin_guard is not None and not origin_guard(existing_doc):
-		raise SkillImportError(
-			_("Skill '{0}' comes from a different origin and cannot be overwritten; rename the imported skill.").format(
-				existing_doc.skill_name
-			)
-		)
-
-
 def _create_or_update_skill(
 	manifest: dict[str, Any],
 	source_meta: dict[str, Any],
@@ -321,7 +220,7 @@ def _create_or_update_skill(
 	"""Create or update a Skill document from a parsed manifest.
 
 	An existing record from a different origin is not overwritten: an App Provided
-	skill is never replaced by a non-App import, and ``origin_guard(existing_doc)``
+	or MCP skill is never replaced by an import of another type, and ``origin_guard(existing_doc)``
 	(when given) must return True for any existing record that is about to be updated.
 
 	Returns a tuple of (skill_name, warnings).
@@ -337,6 +236,7 @@ def _create_or_update_skill(
 	existing_doc = frappe.get_doc(SKILL_DOCTYPE, existing_name) if existing_name else None
 	if existing_doc is not None:
 		_check_overwrite_allowed(existing_doc, source_meta, origin_guard)
+		check_update_permission(existing_doc)
 
 	title = manifest.get("title") or skill_name.replace("-", " ").replace("_", " ").title()
 	description = manifest.get("description", "")
@@ -346,57 +246,7 @@ def _create_or_update_skill(
 	instructions = manifest.get("instructions", "")
 	icon = manifest.get("icon") or manifest.get("skill_icon", "")
 
-	# Build child table rows with validation
-	skill_tools = []
-	for item in manifest.get("tools", []):
-		tool_name = _resolve_link(TOOL_DOCTYPE, "tool_name", item, warnings)
-		if tool_name:
-			row = {"tool": tool_name}
-			if isinstance(item, dict):
-				row["description"] = item.get("description", "")
-				row["required"] = int(item.get("required", 0))
-			skill_tools.append(row)
-
-	skill_knowledge = []
-	for item in manifest.get("knowledge", []):
-		if isinstance(item, dict) and "source" in item and "source_name" not in item:
-			item = {**item, "source_name": item.pop("source")}
-		source_name = _resolve_link(KNOWLEDGE_DOCTYPE, "source_name", item, warnings)
-		if source_name:
-			row = {"knowledge_source": source_name}
-			if isinstance(item, dict):
-				row["mode"] = item.get("mode", "Mandatory")
-				row["max_chunks"] = item.get("max_chunks", 5)
-				row["token_budget"] = item.get("token_budget", 2000)
-			else:
-				row["mode"] = "Mandatory"
-				row["max_chunks"] = 5
-				row["token_budget"] = 2000
-			skill_knowledge.append(row)
-
-	skill_prompts = []
-	for item in manifest.get("prompts", []):
-		prompt_slug = resolve_prompt_link(item, warnings, PROMPT_DOCTYPE)
-		if prompt_slug:
-			row = {"prompt": prompt_slug}
-			if isinstance(item, dict):
-				row["usage"] = item.get("usage", "System")
-			else:
-				row["usage"] = "System"
-			skill_prompts.append(row)
-
-	skill_mcp_servers = []
-	for item in manifest.get("mcp_servers", []):
-		if isinstance(item, dict) and "server" in item and "server_name" not in item:
-			item = {**item, "server_name": item.pop("server")}
-		server_name = _resolve_link(MCP_DOCTYPE, "server_name", item, warnings)
-		if server_name:
-			row = {"mcp_server": server_name}
-			if isinstance(item, dict):
-				row["enabled"] = int(item.get("enabled", 1))
-			else:
-				row["enabled"] = 1
-			skill_mcp_servers.append(row)
+	link_rows = build_link_rows(manifest, warnings)
 
 	if existing_doc is not None:
 		doc = existing_doc
@@ -414,10 +264,8 @@ def _create_or_update_skill(
 		doc.source_ref = source_meta.get("source_ref", "")
 		doc.provider_app = source_meta.get("provider_app", "")
 		doc.status = "Active"
-		doc.set("skill_tools", skill_tools)
-		doc.set("skill_knowledge", skill_knowledge)
-		doc.set("skill_prompts", skill_prompts)
-		doc.set("skill_mcp_servers", skill_mcp_servers)
+		for fieldname, rows in link_rows.items():
+			doc.set(fieldname, rows)
 		doc.save(ignore_permissions=True)
 	else:
 		doc = frappe.get_doc(
@@ -437,10 +285,7 @@ def _create_or_update_skill(
 				"source_ref": source_meta.get("source_ref", ""),
 				"provider_app": source_meta.get("provider_app", ""),
 				"status": "Active",
-				"skill_tools": skill_tools,
-				"skill_knowledge": skill_knowledge,
-				"skill_prompts": skill_prompts,
-				"skill_mcp_servers": skill_mcp_servers,
+				**link_rows,
 			}
 		)
 		doc.insert(ignore_permissions=True)
@@ -543,7 +388,7 @@ def _extract_huf_archive(file_path: str, target_dir: str) -> Path:
 	raise SkillImportError(_("The .huf archive does not contain a SKILL.md file."))
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def import_skill_from_huf(file_url: str) -> dict[str, Any]:
 	"""Import a skill from an uploaded ``.huf`` archive.
 
@@ -604,7 +449,7 @@ def _get_common_destinations() -> dict[str, dict[str, str]]:
 	return destinations
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def import_skill_from_git(
 	repo_url: str,
 	path: str = "skills",
@@ -729,7 +574,7 @@ def import_skill_from_git(
 				pass
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def import_skill_from_common_destination(destination_name: str) -> dict[str, Any]:
 	"""Import skills from a configured common destination.
 
@@ -790,7 +635,7 @@ def fetch_skill_registry(
 	return legacy_skill_registry(repo_url, ref=ref, path=path)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def import_skill_from_registry(
 	repo_url: str,
 	skill_name: str | None = None,
