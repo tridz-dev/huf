@@ -110,3 +110,81 @@ class TestMissingApiKeyReason(unittest.TestCase):
 			"`MISTRAL_API_KEY` environment variable.",
 		):
 			self.assertEqual(friendly_reason(raw), NO_API_KEY, raw)
+
+
+class TestOcrStageReasons(unittest.TestCase):
+	STAGE = "Stage extract_ocr failed: OCR failed: Vision model error: litellm.NotFoundError: NotFoundError: OpenAIException - This is not a chat model"
+
+	def test_failed_ocr_stage_never_blames_embedding_model(self):
+		from huf.ai.knowledge.library.reasons import OCR_MODEL_UNUSABLE
+
+		for src in (False, True):
+			self.assertEqual(friendly_reason(self.STAGE, source=src), OCR_MODEL_UNUSABLE)
+		self.assertNotIn("embedding", OCR_MODEL_UNUSABLE)
+
+	def test_missing_ocr_model_names_models_not_embedding(self):
+		from huf.ai.knowledge.library.reasons import OCR_MODEL_MISSING
+
+		raw = "Stage extract_ocr failed: OCR failed: OCR model 'nope' was not found under AI Models, and no AI Provider is set for it."
+		self.assertEqual(friendly_reason(raw), OCR_MODEL_MISSING)
+
+	def _ocr(self, detail):
+		return friendly_reason(f"Stage extract_ocr failed: OCR failed: {detail}")
+
+	def test_other_ocr_failures_keep_their_own_reasons(self):
+		self.assertEqual(self._ocr("litellm.RateLimitError: 429 quota exceeded"), "Rate limited by the provider. Try again in a few minutes.")
+		self.assertEqual(self._ocr("Request timed out"), "Processing was interrupted. Try again.")
+		self.assertEqual(self._ocr("file is password-protected"), "This file is protected with a password.")
+		self.assertEqual(self._ocr("no text found"), "No readable text was found in this file.")
+		self.assertEqual(friendly_reason("Stage extract_ocr failed: OCR page/cost cap leaves no pages to process"), friendly_reason.__globals__["OCR_PAGE_CAP"])
+
+	def test_no_model_configured_and_provider_missing(self):
+		g = friendly_reason.__globals__
+		self.assertEqual(self._ocr("No AI Model configured for ocr: add an AI Model with the OCR or Vision modality"), g["OCR_MODEL_MISSING"])
+		raw = self._ocr("OCR model 'm1' points to the AI Provider 'Ghost', which does not exist.")
+		self.assertEqual(raw, g["OCR_PROVIDER_MISSING"])
+		self.assertNotEqual(raw, g["OCR_MODEL_MISSING"])
+
+	def test_provider_404_model_does_not_exist_is_unusable_not_missing_record(self):
+		g = friendly_reason.__globals__
+		self.assertEqual(self._ocr("OpenAIException - The model `x` does not exist"), g["OCR_MODEL_UNUSABLE"])
+
+	def test_ocr_missing_key_uses_ocr_wording(self):
+		out = self._ocr("API key is not configured for OCR provider 'Google'")
+		self.assertEqual(out, friendly_reason.__globals__["OCR_NO_API_KEY"])
+
+	def test_ocr_shared_rules_reworded(self):
+		g = friendly_reason.__globals__
+		self.assertEqual(self._ocr("image input not supported for this model"), g["OCR_MODEL_UNUSABLE"])
+		self.assertEqual(self._ocr("image dimensions too large"), g["OCR_IMAGE_SIZE"])
+		self.assertEqual(self._ocr("could not resolve host api.example.com"), g["OCR_UNREACHABLE"])
+		self.assertEqual(self._ocr("Connection refused"), g["OCR_UNREACHABLE"])
+		for k in ("OCR_IMAGE_SIZE", "OCR_UNREACHABLE"):
+			self.assertNotIn("embedding", g[k])
+			self.assertNotIn("search store", g[k])
+
+	def test_embedding_errors_unchanged(self):
+		self.assertEqual(friendly_reason("litellm.NotFoundError: 404 model_not_found"), MODEL_NOT_FOUND)
+
+
+class TestResolveModelProviderNames(unittest.TestCase):
+	def test_unknown_model_without_provider_names_model(self):
+		from huf.ai.handlers import media
+
+		with mock.patch.object(media, "_lookup_ai_model", return_value=None):
+			with self.assertRaises(ValueError) as cm:
+				media._resolve_model_provider("nope-ocr", "", "OCR")
+		self.assertIn("'nope-ocr'", str(cm.exception))
+		self.assertNotIn("AI Provider  not found", str(cm.exception))
+
+	def test_missing_provider_doc_names_both(self):
+		from huf.ai.handlers import media
+
+		model = SimpleNamespace(provider="Ghost", model_name="m")
+		with mock.patch.object(media, "_lookup_ai_model", return_value=model), mock.patch.object(
+			media.frappe, "get_doc", side_effect=frappe.DoesNotExistError("x")
+		):
+			with self.assertRaises(ValueError) as cm:
+				media._resolve_model_provider("m1", "", "OCR")
+		self.assertIn("'Ghost'", str(cm.exception))
+		self.assertIn("'m1'", str(cm.exception))

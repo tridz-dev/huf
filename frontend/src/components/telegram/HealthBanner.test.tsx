@@ -44,7 +44,8 @@ describe('Telegram HealthBanner', () => {
 	it('blocked: rejected token pill', () => {
 		const checks = [{ id: 'bot_reachable', label: 'x', ok: false, state: 'fail' as const, hint: '' }];
 		render(<HealthBanner health={h({ health: 'blocked', checks })} onCheck={vi.fn()} />);
-		expect(screen.getByRole('alert')).toHaveTextContent('Telegram accepts the bot token.');
+		expect(screen.getByRole('alert')).toHaveTextContent('Telegram rejected the bot token. Paste a fresh token from BotFather.');
+		expect(screen.getByRole('alert')).not.toHaveTextContent('accepts');
 		expect(screen.getByText('Token rejected')).toBeInTheDocument();
 	});
 
