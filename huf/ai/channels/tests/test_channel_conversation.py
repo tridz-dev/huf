@@ -11,6 +11,7 @@ from frappe.utils import add_to_date, now_datetime
 
 from huf.ai import gateway_service
 from huf.ai.channels import api, conversation as conv
+from huf.testing.series_retry import insert_retrying_series_1020
 
 USER = "chan-conv-plain@example.com"
 
@@ -22,7 +23,7 @@ class TestChannelConversation(IntegrationTestCase):
 		self.addCleanup(frappe.set_user, "Administrator")
 		sfx = frappe.generate_hash(length=6)
 		phone = "555" + str(int(frappe.generate_hash(length=7), 16) % 10**8).zfill(8)
-		settings = frappe.get_doc(
+		settings = insert_retrying_series_1020(frappe.get_doc(
 			{
 				"doctype": "Integration Settings",
 				"service": "whatsapp",
@@ -33,7 +34,7 @@ class TestChannelConversation(IntegrationTestCase):
 					{"key": "app_secret", "value": "sec"},
 				],
 			}
-		).insert(ignore_permissions=True)
+		))
 		self.gw = frappe.get_doc(
 			{
 				"doctype": "Gateway",
