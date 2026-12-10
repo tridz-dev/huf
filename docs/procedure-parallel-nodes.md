@@ -1,0 +1,32 @@
+# Procedure `parallel` nodes: sequential today
+
+Status: decision record. A Procedure `parallel` node runs its branches one after another. Real concurrency is a feature with a defined cost, not a quick fix, and is not scheduled.
+
+## Current behaviour
+
+- `huf/ai/graph/procedure_runtime.py`: `execute_procedure` is called by the production entry point with `inline_parallel=True`. In `_Runner._handle_parallel` that flag makes the node run `[fn() for fn in branch_fns]` on the run's own thread, in branch order, instead of calling `run_parallel_branches` (the thread-pool scheduler in `huf/ai/graph/scheduler.py`).
+- Everything else about the node is unchanged: the `max_parallel_calls` limit is checked before any branch starts and fails closed, every branch works on a private copy of the context, visits are replayed and context diffs merged in ascending branch order, two branches writing different values under one context key fail the node, and the join policy (`all` / `any` / `first_n`) and `on_branch_error` are evaluated over the results.
+- Consequences users can see: the node's wall time is the sum of its branches, not the longest; `max_concurrency` has no effect on timing; with `join: any` or `first_n` the remaining branches are still executed (sequentially) before the join is evaluated, because nothing can be cancelled mid-branch. The user guide (`docs/flow/USER_GUIDE.md`), the node's schema descriptions (`graph_ir.schema.json`) and the code comments all say this.
+- This applies to Procedures only. The Flow engine's "Run in parallel" step and parallel loops use a separate executor (`huf/ai/flow/parallel/`) that is gated by the Flow parallel setting and only allows simple steps inside a path.
+
+## Why it is sequential
+
+Commit 72522eb31 introduced `inline_parallel`. Worker threads have no `frappe.local`, so tool classification raised there and every `tool.call` in a branch was treated as an unclassifiable write and failed on a missing idempotency key. The scheduler module is explicit that its worker threads may run only frappe-free code, and `invoke_tool_sync` (the real `tool_invoker`) uses `frappe.db`, the session user, Agent Tool Call history and telemetry. Rather than ship a thread-unsafe tool path, the production run keeps its own thread. The pure thread-pool executor is kept and unit-tested for pure callables.
+
+## What true concurrency would take
+
+1. **Execution model.** Threads inside the run cannot share `frappe.local` or the DB connection. The viable design is one background job per branch (`frappe.enqueue`), each with its own `frappe.local`, DB connection and the run's user, plus a join barrier owned by the parent run.
+2. **Join barrier.** The parent step is persisted as waiting (the `Agent Procedure Step` rows already model a frontier with several rows Ready/Running, `parent_step` marks branch membership). Each branch job writes its result (node outputs, context diff, visit records, error) to its own step rows and then runs a small "branch finished" check under a row lock on the parent: when the join policy is decided (`all` complete, `any`/`first_n` quorum, or a fail-closed failure) exactly one finisher resumes the parent, merges diffs in branch order, and the rest are cancelled or marked Skipped. Needs idempotent resume (the recovery scheduler can re-fire it), a timeout sweeper for lost branches, and a cap tied to worker capacity so a fan-out cannot starve the queue.
+3. **`frappe.local` isolation.** Each job must reconstruct the run context (user, site, run id, pinned version, limits) from persisted data, never from the parent's memory. The async bridge already rebinds `frappe.local` per worker thread (commit 4b0b38502), which helps for in-process threads but does not solve DB-connection ownership. The graph-wide semaphore and the per-tool semaphores in `_Runner` (a `threading` construct) must become DB- or Redis-backed counters. External-call and write counters (`external_call_count`, `write_count`) are per-run limits and must become atomic in the DB.
+4. **Approval semantics.** Today a tool needing confirmation pauses the run with the approval linked (`approval_pending:` outcome). With concurrent branches several branches can reach approvals at once; the run must stay Paused until all pending approvals for the node are decided, and a rejected approval must follow the node's `on_branch_error` and join rules. Resume must continue only the branches that were waiting.
+5. **Error semantics.** Define what happens to running siblings when the join is satisfied or a branch fails (cancel flag checked between nodes; a tool call already in flight cannot be aborted), how a branch timeout is recorded (the pure scheduler already has `timed_out` and `skipped` result shapes), and keep determinism: merge strictly in branch-index order and keep the conflicting-write failure.
+6. **Idempotency and recovery.** Branch jobs need stable operation keys per (run, node, branch, attempt) so a retried job does not repeat an external write. The existing T-40 idempotency and recovery annotations would extend to per-branch rows.
+7. **Tests.** Real-DB concurrency tests (two branches writing different docs, both hitting approvals, one failing, join `any`, a lost worker), plus a live pass; the current tests mostly use the pure executor with a fake invoker.
+
+## Estimate
+
+About 2 to 3 weeks for one engineer: roughly 1 week for the enqueue and join-barrier design with persistence and recovery, 3 to 4 days for approval and error semantics, 3 to 4 days for counters and semaphores moved off in-process primitives, and the rest for tests and a live verification on a multi-worker bench. A thread-based shortcut (a thread-safe invoker with per-thread `frappe.init`/`connect`) is smaller, about 1 week, but keeps Procedures bound to a single worker process, shares the 1020-style DB conflict surface, and still needs the approval work, so it is not recommended.
+
+## Recommendation
+
+Keep sequential execution. State it plainly in the product (done: the node help in the graph schema and the user guide say the branches run one after another, in order, with no speed-up) and do not offer parallel nodes as a performance feature. Revisit only if a concrete procedure needs overlapping external latency; in that case schedule the enqueue-per-branch design above as a feature with its own review, not as a patch to `inline_parallel`. Until then the node remains useful for its merge and join semantics (all/any/first_n quorum, branch error tolerance), which work identically sequentially.
