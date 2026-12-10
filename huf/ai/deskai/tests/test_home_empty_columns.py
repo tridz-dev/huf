@@ -16,3 +16,10 @@ def test_hero_script_omits_all_empty_optional_columns():
 
 def test_empty_column_css_only_on_wide_screens():
 	assert "@media (min-width:481px){.huf-list--nodate" in home.HERO_CSS
+
+
+def test_empty_state_drops_link_that_repeats_the_primary_action():
+	script = home.HERO_SCRIPT
+	assert 'root_element.querySelector(".huf-home__primary")' in script
+	assert 'same ? "Nothing here yet." : "Nothing here yet. "' in script
+	assert "if (!same) { empty.appendChild(link(" in script

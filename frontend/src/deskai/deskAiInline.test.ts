@@ -543,6 +543,17 @@ describe('DeskAI inline conversation cards', () => {
     expect(root().textContent).not.toContain('Done');
   });
 
+  it('keeps the Studio next-step note beside the proposal line', async () => {
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(proposal) }]);
+    const note = 'You asked for a web app in Studio. The Studio app is the next step: apply this data model first.';
+    const base = handlers['frappe.client.get_list'];
+    handlers['frappe.client.get_list'] = (b) => (b.doctype === 'Agent Tool Call'
+      ? base(b)
+      : [{ name: 'r1', status: 'Success', response: `Proposed a blueprint. ${note}` }]);
+    await say('build a web app');
+    await vi.waitFor(() => expect(root().textContent).toContain('Proposal ready: review and apply below. ' + note));
+  });
+
   it('marks earlier cards stale while a new turn runs and restores them after', async () => {
     let rows: any[] = [{ name: 't1', tool: 'x', tool_result: JSON.stringify(proposal) }];
     setup(() => rows);

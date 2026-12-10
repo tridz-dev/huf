@@ -165,3 +165,24 @@ def test_confirmation_requires_the_reviewed_deadline_as_an_integer(deadline):
 	with pytest.raises(ContractError, match="deadline is missing"):
 		api._reviewed_deadline({"reviewed_expires_at": deadline})
 	assert api._reviewed_deadline({"reviewed_expires_at": 1700}) == 1700
+
+
+@pytest.mark.parametrize(
+	("kind", "phrase"),
+	[
+		("studio_app_draft_create", "Studio app drafts are not enabled on this site"),
+		("app_blueprint_create", "App blueprint creation is not enabled on this site"),
+	],
+)
+def test_policy_error_names_the_disabled_action(monkeypatch, kind, phrase):
+	from huf.ai.deskai.app_builder import api as builder
+
+	settings = SimpleNamespace(cutover_status="Suppression Verified", policy_generation=1)
+	monkeypatch.setattr(builder.frappe.db, "get_value", lambda *a, **k: None)
+	monkeypatch.setattr(builder.frappe, "get_doc", lambda *a, **k: settings)
+	monkeypatch.setattr(builder, "_settings_payload", lambda s: {"enabled": True, "allowed_actions": []})
+	with pytest.raises(frappe.PermissionError) as raised:
+		builder._require_policy(kind)
+	message = str(raised.value)
+	assert phrase in message and "Huf DeskAI Settings" in message
+	assert "blueprint creation is disabled" not in message or kind == "app_blueprint_create"

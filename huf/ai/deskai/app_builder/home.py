@@ -143,8 +143,10 @@ HERO_SCRIPT = r"""
 		head.appendChild(all);
 		box.appendChild(head);
 		if (!rows.length) {
-			var empty = el("p", "huf-list__empty", "Nothing here yet. ");
-			empty.appendChild(link("", cfg.new_href, cfg.new_label));
+			var primary = root_element.querySelector(".huf-home__primary");
+			var same = primary && String(primary.textContent).trim().toLowerCase() === String(cfg.new_label).trim().toLowerCase();
+			var empty = el("p", "huf-list__empty", same ? "Nothing here yet." : "Nothing here yet. ");
+			if (!same) { empty.appendChild(link("", cfg.new_href, cfg.new_label)); }
 			box.appendChild(empty);
 			return box;
 		}

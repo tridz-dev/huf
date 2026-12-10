@@ -2298,6 +2298,13 @@
 		return row;
 	}
 
+	// The one-line proposal text, plus the Studio next-step note when the reply carries it.
+	function proposalLine(response) {
+		const base = 'Proposal ready: review and apply below.';
+		const note = /You asked for a web app in Studio\.[\s\S]*$/.exec(String(response || '').replace(/\*\*/g, ''));
+		return note ? `${base} ${note[0].trim()}` : base;
+	}
+
 	async function chatFinishRun(runId, token, turnContext, waiting, softTimeoutMs) {
 		try {
 			const outcome = await chatPoll(runId, token, turnContext, softTimeoutMs);
@@ -2305,7 +2312,7 @@
 			stopWorking(waiting);
 			if (outcome.timedOut) addEntry(chatResumeButton(runId, token, turnContext));
 			else if (outcome.run?.status === 'Failed') addEntry(element('p', 'huf-deskai-publish-error', 'The assistant could not finish this request.'));
-			else if (outcome.run && chat.cardThisTurn) addEntry(element('p', 'huf-deskai-voice-turn assistant', 'Proposal ready: review and apply below.')).prepend(element('strong', '', 'Assistant: '));
+			else if (outcome.run && chat.cardThisTurn) addEntry(element('p', 'huf-deskai-voice-turn assistant', proposalLine(outcome.run.response))).prepend(element('strong', '', 'Assistant: '));
 			else if (outcome.run?.response) addEntry(element('p', 'huf-deskai-voice-turn assistant', String(outcome.run.response).replace(/\*\*/g, ''))).prepend(element('strong', '', 'Assistant: '));
 		} catch {
 			if (chatTurnIsCurrent(token, turnContext)) {
