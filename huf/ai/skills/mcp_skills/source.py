@@ -22,8 +22,8 @@ Trust model (SEP-2640: skills are data, never a higher authority than the host's
 Only text files are stored. Scripts and binaries are skipped with a warning (Huf has no host-side
 execution for skills, and a stored script invites "run this" instructions).
 
-The fetch is one MCP session with an overall deadline (``mcp_snapshot``); the diff and the
-local-edit baseline live in ``mcp_diff``. This module holds the whitelisted entry points, the
+The fetch is one MCP session with an overall deadline (``snapshot``); the diff and the
+local-edit baseline live in ``diff``. This module holds the whitelisted entry points, the
 access checks and the naming and origin rules.
 """
 
@@ -44,7 +44,7 @@ from huf.ai.skills.importer import (
 	_check_overwrite_allowed,
 	_find_existing_skill,
 )
-from huf.ai.skills.mcp_diff import (
+from huf.ai.skills.mcp_skills.diff import (
 	BASELINE_MATCH,
 	BASELINE_UNKNOWN,
 	baseline_state,
@@ -53,7 +53,7 @@ from huf.ai.skills.mcp_diff import (
 	reconcile_stored,
 	truncate,
 )
-from huf.ai.skills.mcp_snapshot import (
+from huf.ai.skills.mcp_skills.snapshot import (
 	DATA_FIELD_MAX,
 	discovery_failure,
 	fetch_snapshot,

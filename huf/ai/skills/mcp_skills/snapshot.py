@@ -26,7 +26,7 @@ from frappe import _
 
 from huf.ai.mcp_support import resources
 from huf.ai.skills.importer import SkillImportError, _parse_frontmatter
-from huf.ai.skills.mcp_diff import canonical_json, compute_baseline, sha256_text, truncate
+from huf.ai.skills.mcp_skills.diff import canonical_json, compute_baseline, sha256_text, truncate
 from huf.ai.skills.validation import MAX_SKILL_BYTES, MAX_SKILL_FILES, validate_frontmatter
 from huf.huf.doctype.skill.skill import (
 	MAX_SKILL_FILE_BYTES,
