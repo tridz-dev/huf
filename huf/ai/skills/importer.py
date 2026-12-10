@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import tempfile
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -59,6 +60,17 @@ ALLOWED_GIT_DOMAINS = {
 
 class SkillImportError(ValidationError):
 	"""Raised when a skill import fails."""
+
+
+def _require_skill_permission(ptype: str = "create") -> None:
+	"""Raise ``frappe.PermissionError`` unless the session user holds ``ptype`` on Skill.
+
+	Import writes Skill records with ``ignore_permissions``, so the whitelisted
+	entry points must check up front. Hook callers (app skill sync, the builtin
+	knowledge skill) reach ``import_skill_from_path`` / ``_create_or_update_skill``
+	directly and are deliberately not guarded.
+	"""
+	frappe.has_permission(SKILL_DOCTYPE, ptype, throw=True)
 
 
 def _get_allowed_domains() -> set[str]:
@@ -264,11 +276,53 @@ def _ensure_category(category_name: str | None) -> str | None:
 	return category_name
 
 
+def _find_existing_skill(skill_name: str) -> str | None:
+	"""Return the name of the Skill record for ``skill_name``, if any."""
+	existing_name = frappe.db.get_value(SKILL_DOCTYPE, {"skill_name": skill_name}, "name")
+	if not existing_name and "-" in skill_name:
+		# Records created before names were normalized may still use underscores.
+		legacy_name = skill_name.replace("-", "_")
+		existing_name = frappe.db.get_value(SKILL_DOCTYPE, {"skill_name": legacy_name}, "name")
+	return existing_name
+
+
+def _check_overwrite_allowed(
+	existing_doc: Any,
+	source_meta: dict[str, Any],
+	origin_guard: Callable[[Any], bool] | None,
+) -> None:
+	"""Refuse to overwrite a skill that belongs to a different origin.
+
+	An App Provided skill is owned by its app and resynced on migrate, so an import
+	from any other source type must not replace it. ``origin_guard`` lets a caller add
+	its own rule: it receives the existing Skill document and returns True when the
+	record may be overwritten.
+	"""
+	incoming_type = source_meta.get("source_type", "Git")
+	if existing_doc.source_type == "App Provided" and incoming_type != "App Provided":
+		raise SkillImportError(
+			_("Skill '{0}' belongs to app {1}; rename the imported skill.").format(
+				existing_doc.skill_name, existing_doc.provider_app or _("(unknown)")
+			)
+		)
+	if origin_guard is not None and not origin_guard(existing_doc):
+		raise SkillImportError(
+			_("Skill '{0}' comes from a different origin and cannot be overwritten; rename the imported skill.").format(
+				existing_doc.skill_name
+			)
+		)
+
+
 def _create_or_update_skill(
 	manifest: dict[str, Any],
 	source_meta: dict[str, Any],
+	origin_guard: Callable[[Any], bool] | None = None,
 ) -> tuple[str, list[str]]:
 	"""Create or update a Skill document from a parsed manifest.
+
+	An existing record from a different origin is not overwritten: an App Provided
+	skill is never replaced by a non-App import, and ``origin_guard(existing_doc)``
+	(when given) must return True for any existing record that is about to be updated.
 
 	Returns a tuple of (skill_name, warnings).
 	"""
@@ -277,6 +331,12 @@ def _create_or_update_skill(
 	skill_name = manifest.get("name") or manifest.get("skill_name")
 	if not skill_name:
 		raise SkillImportError(_("Skill manifest is missing 'name' or 'skill_name'."))
+
+	# Check the target before any side effects (categories, child rows).
+	existing_name = _find_existing_skill(skill_name)
+	existing_doc = frappe.get_doc(SKILL_DOCTYPE, existing_name) if existing_name else None
+	if existing_doc is not None:
+		_check_overwrite_allowed(existing_doc, source_meta, origin_guard)
 
 	title = manifest.get("title") or skill_name.replace("-", " ").replace("_", " ").title()
 	description = manifest.get("description", "")
@@ -338,14 +398,8 @@ def _create_or_update_skill(
 				row["enabled"] = 1
 			skill_mcp_servers.append(row)
 
-	existing_name = frappe.db.get_value(SKILL_DOCTYPE, {"skill_name": skill_name}, "name")
-	if not existing_name and "-" in skill_name:
-		# Records created before names were normalized may still use underscores.
-		legacy_name = skill_name.replace("-", "_")
-		existing_name = frappe.db.get_value(SKILL_DOCTYPE, {"skill_name": legacy_name}, "name")
-
-	if existing_name:
-		doc = frappe.get_doc(SKILL_DOCTYPE, existing_name)
+	if existing_doc is not None:
+		doc = existing_doc
 		doc.title = title
 		doc.description = description
 		if category:
@@ -499,6 +553,7 @@ def import_skill_from_huf(file_url: str) -> dict[str, Any]:
 	Returns:
 		dict: {"skill": skill_name, "warnings": [...]}
 	"""
+	_require_skill_permission("create")
 	file_name = frappe.db.get_value("File", {"file_url": file_url}, "name")
 	if not file_name:
 		frappe.throw(_("Uploaded file not found."), SkillImportError)
@@ -569,6 +624,7 @@ def import_skill_from_git(
 	Returns:
 		dict: Summary of imported skills and any warnings/errors.
 	"""
+	_require_skill_permission("create")
 	_validate_git_url(repo_url, require_allowlist=True)
 
 	temp_dir = tempfile.mkdtemp(prefix="huf_skill_import_")
@@ -686,6 +742,7 @@ def import_skill_from_common_destination(destination_name: str) -> dict[str, Any
 	Returns:
 		dict: Result from ``import_skill_from_git`` or an error summary.
 	"""
+	_require_skill_permission("create")
 	destinations = _get_common_destinations()
 
 	if destination_name not in destinations:
@@ -727,6 +784,7 @@ def fetch_skill_registry(
 
 	Thin wrapper over ``huf.ai.plugins.catalogue`` (SSRF-safe fetch, size cap).
 	"""
+	_require_skill_permission("read")
 	from huf.ai.plugins.catalogue import legacy_skill_registry
 
 	return legacy_skill_registry(repo_url, ref=ref, path=path)
@@ -744,6 +802,7 @@ def import_skill_from_registry(
 	If ``skill_name`` is provided, only that skill is imported using the path
 	declared in the registry. Otherwise all skills under ``path`` are imported.
 	"""
+	_require_skill_permission("create")
 	if not skill_name:
 		return import_skill_from_git(repo_url=repo_url, path=path, ref=ref)
 
