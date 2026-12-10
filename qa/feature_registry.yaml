@@ -280,6 +280,8 @@ features:
       evidence: "round13/LIVE8.md"
       providers: [google, anthropic, openai]
       level: "live"
+      partial: true
+      notes: "LIVE8 B14-B16 only: foreach/cap/parallel completes, approval inside a procedure fails closed, agent-bound procedure tool on G/A/O. Procedures list/detail UI pages and parallel timing were not rerun."
     recipe: round13/LIVE6.md#procedures-proc_graphsout
   - id: security_probes
     area: agent/security
