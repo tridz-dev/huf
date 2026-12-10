@@ -38,8 +38,11 @@ OCR_PROVIDER_MISSING = "The AI Provider for the OCR model does not exist. Fix th
 OCR_NO_API_KEY = "The OCR provider has no valid API key. Check it under AI Providers."
 OCR_IMAGE_SIZE = "The file or its pages are too large for the OCR model. Use a smaller file or fewer pages."
 OCR_UNREACHABLE = "Could not reach the OCR provider. Try again in a few minutes."
-_OCR_SIZE_WORDS = re.compile(r"too large|too big|exceeds?|dimensions?\b[^.]{0,40}(large|big|limit|max)|maximum")
-_OCR_BYTES_LIMIT = re.compile(r"too large|exceeds?\b[^.]{0,30}\d+(\.\d+)?\s*(kb|mb|gb)\b")
+_OCR_SIZE_WORDS = re.compile(r"too (large|big)|dimensions?\b[^.]{0,40}(large|big|limit|max)|maximum")
+_OCR_BYTES_LIMIT = re.compile(
+	r"\b(image|file|page|payload|document)s?\b[^.]{0,30}too (large|big)|"
+	r"\bexceeds?\b[^.]{0,30}\d+(\.\d+)?\s*(kb|mb|gb)\b"
+)
 _FILE_TYPE_UNSUPPORTED = "This file type is not supported."
 _STORE_UNREACHABLE = "Could not connect to the search store."
 OCR_PAGE_CAP = "The OCR page or cost limit leaves no pages to read. Raise the limit on the OCR stage."
