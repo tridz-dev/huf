@@ -193,13 +193,13 @@ features:
     depends_on: [huf/ai/knowledge/**, huf/huf/doctype/knowledge_*/**]
     uses: [model_call]
     last_e2e:
-      commit: "1407b065ff6d1913d73b48a7899e77f56153dbbb"
+      commit: "f8867487d1b605b7cac104c5265b553f113ebd07"
       date: "2026-12-10"
-      run: "20261209-live1407"
-      evidence: "round13/LIVE9.md"
-      providers: [google, anthropic, openai]
+      run: "20261210-livef886"
+      evidence: "round13/LIVE11.md"
+      providers: [google]
       level: "live"
-      notes: "LIVE9 K1-K3: sqlite_fts, sqlite_vec, pgvector, redis-stack ingest + retrieval on G/A/O and a 3072->768 dimension change with rebuild on Gemini (psql shows vector(768)). Python backend tests are mocked and were not rerun; two-site Redis isolation and the remote backends were not run."
+      notes: "LIVE11 L1-L4 at f8867487d on Gemini only: sqlite_fts, sqlite_vec, pgvector, redis-stack ingest + agent retrieval, and a 3072->768 dimension change with rebuild on the three vector backends (psql shows vector(768)). Anthropic and OpenAI were not repeated (LIVE9 had them at 1407b065f). Python backend tests are mocked and were not rerun."
     recipe: round13/LIVE6.md
   - id: knowledge.remote_backends
     parent: knowledge.local_backends
@@ -207,14 +207,14 @@ features:
     cost: M
     depends_on: [huf/ai/knowledge/backends/**]
     last_e2e:
-      commit: "6cb28144780e1147a03378fbbd4a45452f2ae52a"
+      commit: "f8867487d1b605b7cac104c5265b553f113ebd07"
       date: "2026-12-10"
-      run: "20261210-live6cb2"
-      evidence: "round13/LIVE10.md"
+      run: "20261210-livef886"
+      evidence: "round13/LIVE11.md"
       providers: [google]
       level: "live"
       partial: true
-      notes: "LIVE10 at 6cb281447: Chroma (server), S3 (rustfs) and SFTP bulk imports proven live on Gemini embeddings (ingest, retrieval through an agent, input delete, source delete). NOT proven: Weaviate (product-created collection has no vector index on Weaviate 1.41.2, ingest ends Indexed with 0 chunks; works only with a pre-created vectorizer-none collection) and Pinecone Local (https scheme on the described index host). Redis two-site isolation and the mocked backend modules pass."
+      notes: "LIVE11 at f8867487d: Chroma, Weaviate (product default path) and S3 and SFTP bulk imports proven live on Gemini (ingest, retrieval, input delete; the S3 and SFTP agent-answer step was not run because the Gemini monthly spend cap was hit, retrieval shown by direct keyword search on FTS sources). Pinecone Local: ingest and retrieval pass, deleting an input FAILS at this commit (delete by metadata filter is rejected by serverless-style indexes, vectors stay); fix on r13/laneX 49890798c, proven live on Pinecone Local. Redis two-site isolation and the mocked backend modules were not rerun."
   - id: webhooks
     stack: [python]
     area: automation
