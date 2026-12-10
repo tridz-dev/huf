@@ -56,11 +56,13 @@ STUDIO_AUTHORING_GUIDANCE = (
 STUDIO_ROUTING_GUIDANCE = (
 	"The request asks for a web app, Studio app, portal or phone app: the Studio authoring tool "
 	"(deskai_propose_studio_app_draft) is the primary tool. Explicit Studio wording wins over the native "
-	"blueprint tool. If the DocTypes do not exist yet, create the data model natively first "
-	"(deskai_propose_app_blueprint) and then propose the Studio plan; if they exist, go straight to the Studio "
-	"plan and never re-propose them natively. Lending presets: an action with kind issue_book or return_book "
+	"blueprint tool. A Studio plan can only bind DocTypes that already exist, and a native blueprint exists "
+	"only after the user applies it. If the DocTypes do not exist yet, create the data model natively first "
+	"(deskai_propose_app_blueprint), only that in this turn, and tell the user plainly that the Studio app is the next step "
+	"once they apply it; never drop the Studio request and never call it done. If the DocTypes exist, go straight "
+	"to the Studio plan and never re-propose them natively. Lending presets: an action with kind issue_book or return_book "
 	"must use id equal to the kind and doctype Loan, and omit fields (they are fixed); create_doc actions "
-	"need a non-empty fields list of writable fields (never read-only title/name). Use at most about {MAX_AUTHORING_PROPOSALS} proposals: fix every error each time and, "
+	f"need a non-empty fields list of writable fields (never read-only title/name). Use at most about {MAX_AUTHORING_PROPOSALS} proposals: fix every error each time and, "
 	"if still rejected, stop and tell the user what remains."
 )
 SEMANTIC_GUIDANCE = (
@@ -300,6 +302,31 @@ def tool_final(items, count: int | None = None, call_ids=None) -> str | None:
 	return " ".join(lines)
 
 
+STUDIO_NEXT_STEP = (
+	"You asked for a web app in Studio. The Studio app is the next step: it builds on these DocTypes, so apply "
+	"this data model first, then ask me to build the Studio app on it."
+)
+
+
+def with_studio_next_step(final):
+	"""Wrap ``tool_final`` so a Studio request answered only by a native blueprint says what comes next."""
+
+	def wrapper(items, count=None, call_ids=None):
+		text = final(items, count, call_ids)
+		if not text:
+			return text
+		names = {
+			str(i.raw_item.get("name"))
+			for i in items
+			if getattr(i, "type", None) == "tool_call_output_item" and isinstance(i.raw_item, dict)
+		}
+		if "deskai_propose_app_blueprint" in names and "deskai_propose_studio_app_draft" not in names:
+			return f"{text} {STUDIO_NEXT_STEP}"
+		return text
+
+	return wrapper
+
+
 # --------------------------------------------------------------------------- agent assembly
 @dataclass
 class Turn:
@@ -397,6 +424,10 @@ def build_agent(manager, instructions: str, prompt: str, conversation_id: str):
 	agent.max_turns = manager.agent_doc.max_turns or 20
 	agent.huf_max_authoring_proposals = MAX_AUTHORING_PROPOSALS
 	agent.huf_prompt_context = turn.prompt_context
-	agent.huf_tool_final = tool_final
+	agent.huf_tool_final = (
+		with_studio_next_step(tool_final)
+		if _requests_app(prompt) and _requests_studio(prompt)
+		else tool_final
+	)
 	agent.huf_fast_plan = turn.plan
 	return agent
