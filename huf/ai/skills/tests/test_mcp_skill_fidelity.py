@@ -155,9 +155,13 @@ class TestStoredTextEqualsFetchedText(FidelityTestCase):
 		self.assertEqual(_skill("h3-docs").status, "Active")
 
 	def test_the_other_importers_no_longer_lose_generics_either(self):
+		# Code fields are skipped by Frappe's sanitiser (so text is kept) and are escaped when rendered
+		# (print view, report view); Long Text with ignore_xss_filter was a stored-XSS sink.
 		meta = frappe.get_meta("Skill")
-		self.assertTrue(meta.get_field("instructions").ignore_xss_filter)
-		self.assertTrue(frappe.get_meta("Skill File").get_field("content").ignore_xss_filter)
+		self.assertEqual(meta.get_field("instructions").fieldtype, "Code")
+		self.assertFalse(meta.get_field("instructions").ignore_xss_filter)
+		content = frappe.get_meta("Skill File").get_field("content")
+		self.assertEqual((content.fieldtype, content.print_hide, content.ignore_xss_filter), ("Code", 1, 0))
 		for fieldname in ("title", "description", "version", "author"):
 			self.assertFalse(meta.get_field(fieldname).ignore_xss_filter)
 		self.assertFalse(frappe.get_meta("Skill File").get_field("file_path").ignore_xss_filter)
