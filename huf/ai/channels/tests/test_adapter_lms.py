@@ -147,12 +147,18 @@ class TestLmsToolsLogic(unittest.TestCase):
 			tools_lms.send_file, "prepare_upload", return_value=prepared
 		) as prep, patch.object(tools_lms, "_free_form_refusal", return_value=None), patch.object(
 			tools_lms, "_account_for_gateway", return_value="acct-1"
-		), patch.object(tools_lms.bridge, "upload_media", return_value={"media_id": "M1"}) as up, patch.object(
+		), patch.object(
+			# The hook gate runs frappe.get_hooks, which with get_installed_apps patched to include "lms" imports
+			# lms.hooks whenever the app_hooks cache is cold (ModuleNotFoundError when lms is absent). The gate has
+			# its own tests (whatsapp/tests/test_pre_send_*); here it only has to be consulted before the upload.
+			tools_lms, "_pre_send_refusal", return_value=None
+		) as gate, patch.object(tools_lms.bridge, "upload_media", return_value={"media_id": "M1"}) as up, patch.object(
 			tools_lms.bridge, "send_media", return_value={"success": True}
 		) as send:
 			res = _loads(tools_lms.lms_send_certificate(course="Python 101"))
 		self.assertTrue(res["success"])
 		prep.assert_called_once_with(resolved, "document", False)
+		gate.assert_called_once_with({"gateway_name": "gw-1"}, "15550102030", "media", "document")
 		up.assert_called_once()
 		self.assertEqual(send.call_args.args[2], "document")
 		self.assertEqual(send.call_args.kwargs["media_id"], "M1")

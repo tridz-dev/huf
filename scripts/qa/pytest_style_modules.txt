@@ -1,0 +1,27 @@
+# Pytest-style test modules (plain test functions / classes without unittest.TestCase): bench run-tests collects zero
+# tests from them, so the unittest-based sweep silently skips them. Run with scripts/qa/run_pytest_style.sh.
+# One path per line, relative to the repo root. test_http_contract_* need a web server on 8089 and skip without one.
+huf/ai/decision/tests/test_persistence.py
+huf/ai/knowledge/tests/test_bulk_busy.py
+huf/ai/knowledge/tests/test_bulk_ingestion.py
+huf/ai/knowledge/tests/test_bulk_sources.py
+huf/ai/knowledge/tests/test_ingestion_origin.py
+huf/ai/knowledge/tests/test_missed_queries.py
+huf/ai/knowledge/tests/test_playground_overview.py
+huf/ai/knowledge/tests/test_test_search.py
+huf/ai/tests/test_http_contract_agent_p0.py
+huf/ai/tests/test_http_contract_automation_tool_p0.py
+huf/ai/tests/test_slack_describe_attachments.py
+huf/ai/tests/test_slack_ingest_integration.py
+huf/ai/tests/test_vendor_wire_contracts_mock.py
+huf/ai/voice/test_public_session.py
+huf/ai/voice/test_realtime_default_model.py
+huf/ai/voice/test_sidecar_frames.py
+huf/api/v1/endpoints/catalogue/tests/test_catalogue_unit.py
+huf/api/v1/tests/test_auth_device_unit.py
+huf/api/v1/tests/test_identity_handshake.py
+huf/api/v1/tests/test_openapi.py
+huf/api/v1/tests/test_registry.py
+huf/api/v1/tests/test_responses_and_ratelimit.py
+huf/huf/doctype/huf_data_table/test_import_export_unit.py
+huf/huf/doctype/huf_data_table/test_rows_unit.py
