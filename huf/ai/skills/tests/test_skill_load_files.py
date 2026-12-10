@@ -114,7 +114,7 @@ class TestMcpNeverInjected(unittest.TestCase):
 			)
 			preamble = loader.get_optional_skills_preamble("a")
 		self.assertIn("Required skills: load before use", preamble)
-		self.assertIn("- figma-use: figma-use desc (from MCP server 'Figma Host')", preamble)
+		self.assertIn("""- figma-use [MCP server 'Figma Host']: "figma-use desc\"""", preamble)
 		required, _, optional = preamble.partition("Optional skills available")
 		self.assertNotIn("local desc", required)
 		self.assertIn("- lazy: lazy desc (not loaded yet)", optional)

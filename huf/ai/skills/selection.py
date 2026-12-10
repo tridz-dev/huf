@@ -29,6 +29,8 @@ from typing import Optional
 
 import frappe
 
+from huf.ai.skills.auto_load import is_mcp_origin
+
 
 SKILL_SELECTION_SURFACE = "Skill Selection"
 
@@ -100,7 +102,8 @@ def _shortlist_skill_option(skill):
     from huf.ai.decision.types import Option
 
     description = (getattr(skill, "description", None) or "").strip()
-    instructions = (getattr(skill, "instructions", None) or "").strip()
+    # MCP-origin instructions are remote text: never preview them to the selector LLM.
+    instructions = "" if is_mcp_origin(skill) else (getattr(skill, "instructions", None) or "").strip()
     preview = instructions[:_SHORTLIST_INSTRUCTIONS_PREVIEW_CHARS]
     body = f"{description}\n{preview}" if description and preview else (description or preview)
     return Option(id=skill.skill_name, description=body)
