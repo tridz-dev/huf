@@ -161,12 +161,13 @@ features:
     cost: S
     depends_on: ["frontend/src/**", "frontend/vitest.config.ts", "frontend/tsconfig*.json", "frontend/vite.config.ts"]
     last_e2e:
-      commit: "f0fa3f1665c607ca455e6686c70cb06c621ee833"
+      commit: "1407b065ff6d1913d73b48a7899e77f56153dbbb"
       date: "2026-12-10"
-      run: "20261209-verifyf0fa"
-      evidence: "round13/VERIFY_f0fa3f166.md"
+      run: "20261209-live1407"
+      evidence: "round13/LIVE9.md"
       providers: []
       level: "unit"
+      notes: "LIVE9 F1 at 1407b065f: vitest 516 files / 3727 tests, tsc and build exit 0 (rts job fe9a-fe9d)."
     recipe: round13/VERIFY_6ff11d0e2.md#2-frontend
   # ---- live regression LIVE6 at e054c1b8d -------------------------------------
   - id: agent_run_live
@@ -192,13 +193,13 @@ features:
     depends_on: [huf/ai/knowledge/**, huf/huf/doctype/knowledge_*/**]
     uses: [model_call]
     last_e2e:
-      commit: e054c1b8d
-      date: 2026-12-09
-      run: 20261209-final6
-      evidence: round13/live6/
+      commit: "1407b065ff6d1913d73b48a7899e77f56153dbbb"
+      date: "2026-12-10"
+      run: "20261209-live1407"
+      evidence: "round13/LIVE9.md"
       providers: [google, anthropic, openai]
-      level: live
-      notes: sqlite fts, sqlite_vec, pgvector, redis. Python backend tests are mocked; the live rows used the emulators.
+      level: "live"
+      notes: "LIVE9 K1-K3: sqlite_fts, sqlite_vec, pgvector, redis-stack ingest + retrieval on G/A/O and a 3072->768 dimension change with rebuild on Gemini (psql shows vector(768)). Python backend tests are mocked and were not rerun; two-site Redis isolation and the remote backends were not run."
     recipe: round13/LIVE6.md
   - id: knowledge.remote_backends
     parent: knowledge.local_backends
@@ -228,13 +229,14 @@ features:
     depends_on: [huf/ai/ocr_engine.py, huf/ai/media_prep.py, huf/ai/handlers/**, huf/ai/document_api.py]
     uses: [agent_run, model_call]
     last_e2e:
-      commit: e054c1b8d
-      date: 2026-12-09
-      run: 20261209-final6
-      evidence: round13/live6/
+      commit: "1407b065ff6d1913d73b48a7899e77f56153dbbb"
+      date: "2026-12-10"
+      run: "20261209-live1407"
+      evidence: "round13/LIVE9.md"
       providers: [google, anthropic, openai]
-      level: live
-      notes: "LIVE6 full regression. 10 python modules fail identically at the baseline (pre-existing)."
+      level: "live"
+      partial: true
+      notes: "LIVE9 V1-V2: vision on G/A/O and scanned-PDF OCR (strategy always/auto) pass. The OCR fallback was NOT proven: an unusable OCR model surfaces an error (or Skipped with on_error skip) and a text-layer PDF does not fall back to local extraction in the knowledge stage."
     recipe: round13/LIVE6.md#vision-ocr-audio
   - id: stt_tts
     stack: [python]
@@ -244,13 +246,13 @@ features:
     depends_on: [huf/ai/audio_api.py, huf/ai/audio_service.py, huf/ai/transcription_handler.py]
     uses: [stt, model_call]
     last_e2e:
-      commit: e054c1b8d
-      date: 2026-12-09
-      run: 20261209-final6
-      evidence: round13/live6/
-      providers: [google, anthropic, openai]
-      level: live
-      notes: "LIVE6 full regression. 10 python modules fail identically at the baseline (pre-existing)."
+      commit: "1407b065ff6d1913d73b48a7899e77f56153dbbb"
+      date: "2026-12-10"
+      run: "20261209-live1407"
+      evidence: "round13/LIVE9.md"
+      providers: [google, openai]
+      level: "live"
+      notes: "LIVE9 T1-T2: STT on G/A/O; one TTS to STT round trip passed on Google and on Anthropic chat with OpenAI TTS/STT. The OpenAI chat leg row is a harness FAIL (WER on truncated text) with audio verified by transcript."
     notes: Anthropic voice row WER figure was cut from the harness output.
   - id: live_call
     stack: [python]
@@ -260,13 +262,13 @@ features:
     depends_on: [huf/ai/voice/**, huf/huf/doctype/huf_voice_session/**]
     uses: [agent_run]
     last_e2e:
-      commit: e054c1b8d
-      date: 2026-12-09
-      run: 20261209-final6
-      evidence: round13/live6/
-      level: live
-      notes: "LIVE6 full regression. 10 python modules fail identically at the baseline (pre-existing)."
+      commit: "1407b065ff6d1913d73b48a7899e77f56153dbbb"
+      date: "2026-12-10"
+      run: "20261209-live1407"
+      evidence: "round13/LIVE9.md"
       providers: [openai]
+      level: "live"
+      notes: "LIVE9 L1: OpenAI realtime, fake mic (looped file), one short call: transcript and 22 playback buffers. ElevenLabs engine and barge-in not run."
   - id: procedures
     stack: [python]
     area: agent/procedures
@@ -289,13 +291,13 @@ features:
     depends_on: [huf/ai/guest_run.py, huf/ai/rate_limit*.py, huf/permissions.py, huf/permission.py]
     uses: [agent_run]
     last_e2e:
-      commit: e054c1b8d
-      date: 2026-12-09
-      run: 20261209-final6
-      evidence: round13/live6/
-      level: live
-      notes: "LIVE6 full regression. 10 python modules fail identically at the baseline (pre-existing)."
-      providers: []
+      commit: "1407b065ff6d1913d73b48a7899e77f56153dbbb"
+      date: "2026-12-10"
+      run: "20261209-live1407"
+      evidence: "round13/LIVE9.md"
+      providers: [google]
+      level: "live"
+      notes: "LIVE9 S1-S8: reserved markers, conversation authz, override validation (max_tokens/unknown keys are accepted and reported in ignored_overrides), rate limit with rotating forwarded headers. No python module sweep."
   # ---- channels (owner attestations, no evidence in agent-settings-qa) ---------
   - id: whatsapp
     stack: [python, frontend]
@@ -328,12 +330,11 @@ features:
                  huf/ai/gateway_adapters/telegram_*/**, frontend/src/components/telegram*/**]
     uses: [gateway_core, agent_run, model_call]
     last_e2e:
-      commit: 8f7746f91
-      date: 2026-12-04
-      run: null
-      evidence: null
+      commit: "1407b065ff6d1913d73b48a7899e77f56153dbbb"
+      date: "2026-12-10"
+      run: "20261209-live1407"
+      evidence: "round13/LIVE9.md"
       providers: []
-      attested_by: owner
-      notes: >-
-        Last tested e2e at the PR #839 merge, per owner; no evidence in agent-settings-qa.
-        A live Telegram run exists at e2924a78e (round13/telegram-channel.md, unmerged branch r13/telegram-channel) and is not used as the base.
+      level: "real-db"
+      partial: true
+      notes: "LIVE9 TG1-TG3 without any Telegram account: all 9 dirty files exercised (frontend telegram vitest 23 files / 124 tests; 76 python telegram modules / 1607 tests on a real DB, excluding test_telegram_w10_live; all 10 settings tabs rendered in a browser against a fake-token gateway). No live Telegram traffic; the gateway smoke files were not exercised against a real bot."
