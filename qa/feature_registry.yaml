@@ -206,8 +206,15 @@ features:
     area: knowledge
     cost: M
     depends_on: [huf/ai/knowledge/backends/**]
-    last_e2e: null
-    notes: Weaviate, Chroma, Pinecone, S3, SFTP never tested live.
+    last_e2e:
+      commit: "6cb28144780e1147a03378fbbd4a45452f2ae52a"
+      date: "2026-12-10"
+      run: "20261210-live6cb2"
+      evidence: "round13/LIVE10.md"
+      providers: [google]
+      level: "live"
+      partial: true
+      notes: "LIVE10 at 6cb281447: Chroma (server), S3 (rustfs) and SFTP bulk imports proven live on Gemini embeddings (ingest, retrieval through an agent, input delete, source delete). NOT proven: Weaviate (product-created collection has no vector index on Weaviate 1.41.2, ingest ends Indexed with 0 chunks; works only with a pre-created vectorizer-none collection) and Pinecone Local (https scheme on the described index host). Redis two-site isolation and the mocked backend modules pass."
   - id: webhooks
     stack: [python]
     area: automation
