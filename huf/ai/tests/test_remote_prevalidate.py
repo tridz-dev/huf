@@ -152,3 +152,16 @@ def test_permission_denied_mapping_is_kept():
 	with patches[0], patches[1], patches[2], patches[3], patch("huf.ai.mcp_client.execute_mcp_tool", new=AsyncMock(return_value=res)):
 		out = approval.execute(doc, stored)
 	assert out.success is False and "denied" in out.error
+
+
+def test_count_documents_real_remote_shape_result_key():
+	"""The live remote answers count_documents with {"result": N} (text and structuredContent)."""
+	real = lambda n: {
+		"content": [{"type": "text", "text": json.dumps({"result": n})}],
+		"structuredContent": {"result": n},
+		"isError": False,
+	}
+	assert prevalidate._count(real(0)) == 0
+	assert prevalidate._count(real(3)) == 3
+	text_only = {"content": [{"type": "text", "text": json.dumps({"result": 0})}], "isError": False}
+	assert prevalidate._count(text_only) == 0

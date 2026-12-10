@@ -77,7 +77,7 @@ def find_problems(fields, data, is_create):
 def _count(result):
 	payload = _payload(result)
 	if isinstance(payload, dict):
-		payload = payload.get("count", payload.get("total"))
+		payload = next((payload[k] for k in ("count", "total", "result") if k in payload), None)
 	if isinstance(payload, bool) or not isinstance(payload, (int, float)):
 		return None
 	return int(payload)
