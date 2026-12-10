@@ -1,0 +1,62 @@
+{
+ "actions": [],
+ "creation": "2026-12-10 12:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "file_path",
+  "mime_type",
+  "size",
+  "digest",
+  "content"
+ ],
+ "fields": [
+  {
+   "description": "Relative POSIX path inside the skill, for example references/api.md. SKILL.md itself is stored in the skill's instructions.",
+   "fieldname": "file_path",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "File Path",
+   "reqd": 1
+  },
+  {
+   "fieldname": "mime_type",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "MIME Type"
+  },
+  {
+   "description": "Size of the content in bytes.",
+   "fieldname": "size",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Size"
+  },
+  {
+   "description": "Digest of the content, used for change detection.",
+   "fieldname": "digest",
+   "fieldtype": "Data",
+   "label": "Digest"
+  },
+  {
+   "fieldname": "content",
+   "fieldtype": "Long Text",
+   "label": "Content"
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-10 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "Skill File",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}
