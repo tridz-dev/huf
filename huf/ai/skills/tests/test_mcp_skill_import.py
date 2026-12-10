@@ -502,6 +502,16 @@ class TestMcpSkillImport(McpSkillTestCase):
 		self.assertEqual(_skill("h3-docs").status, "Draft")
 		self.assertEqual(len(fake.reads), reads_before)  # refused before any read
 
+	def test_mutating_endpoints_accept_post_only(self):
+		"""Import and refresh write records, so a GET request must not reach them."""
+		for fn in (
+			api.import_mcp_skill,
+			api.refresh_mcp_skill,
+			mcp_source.import_mcp_skill,
+			mcp_source.refresh_mcp_skill,
+		):
+			self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[fn], ["POST"], fn.__name__)
+
 	def test_disabled_or_missing_server_is_refused(self):
 		frappe.db.set_value("MCP Server", SERVER, "enabled", 0)
 		with self.assertRaises(SkillImportError):

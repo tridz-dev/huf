@@ -131,20 +131,23 @@ def discover_mcp_skills(server_name: str) -> dict[str, Any]:
 	"""Whitelisted wrapper around ``huf.ai.skills.mcp_source.discover_mcp_skills``."""
 	from huf.ai.skills.mcp_source import discover_mcp_skills as _discover_mcp_skills
 
+	frappe.has_permission("Skill", "create", throw=True)
 	return _discover_mcp_skills(server_name=server_name)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def import_mcp_skill(server_name: str, uri: str, link_server: int = 1) -> dict[str, Any]:
 	"""Whitelisted wrapper around ``huf.ai.skills.mcp_source.import_mcp_skill`` (imports as Draft)."""
 	from huf.ai.skills.mcp_source import import_mcp_skill as _import_mcp_skill
 
+	frappe.has_permission("Skill", "create", throw=True)
 	return _import_mcp_skill(server_name=server_name, uri=uri, link_server=link_server)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def refresh_mcp_skill(skill: str, apply: int = 0, force: int = 0) -> dict[str, Any]:
 	"""Whitelisted wrapper around ``huf.ai.skills.mcp_source.refresh_mcp_skill``."""
 	from huf.ai.skills.mcp_source import refresh_mcp_skill as _refresh_mcp_skill
 
+	frappe.has_permission("Skill", "write", throw=True)
 	return _refresh_mcp_skill(skill=skill, apply=apply, force=force)

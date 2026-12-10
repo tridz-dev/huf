@@ -478,7 +478,7 @@ def discover_mcp_skills(server_name: str) -> dict[str, Any]:
 	return {"server": server.name, "skills": rows, "already_imported": already}
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def import_mcp_skill(server_name: str, uri: str, link_server: int | str = 1) -> dict[str, Any]:
 	"""Import one skill from an MCP server as a Draft. An admin reviews and activates it."""
 	server = _require_access(server_name)
@@ -595,7 +595,7 @@ def _local_edits(doc) -> bool:
 	return current != (doc.source_ref or "")
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def refresh_mcp_skill(skill: str, apply: int | str = 0, force: int | str = 0) -> dict[str, Any]:
 	"""Compare an imported skill with its server. Writes nothing unless ``apply`` is set.
 
