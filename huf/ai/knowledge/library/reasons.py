@@ -38,6 +38,11 @@ OCR_PROVIDER_MISSING = "The AI Provider for the OCR model does not exist. Fix th
 OCR_NO_API_KEY = "The OCR provider has no valid API key. Check it under AI Providers."
 OCR_IMAGE_SIZE = "The file or its pages are too large for the OCR model. Use a smaller file or fewer pages."
 OCR_UNREACHABLE = "Could not reach the OCR provider. Try again in a few minutes."
+_OCR_SIZE_WORDS = re.compile(r"too (large|big)|dimensions?\b[^.]{0,40}(large|big|limit|max)|maximum")
+_OCR_BYTES_LIMIT = re.compile(
+	r"\b(image|file|page|payload|document)s?\b[^.]{0,30}too (large|big)|"
+	r"\bexceeds?\b[^.]{0,30}\d+(\.\d+)?\s*(kb|mb|gb)\b"
+)
 _FILE_TYPE_UNSUPPORTED = "This file type is not supported."
 _STORE_UNREACHABLE = "Could not connect to the search store."
 OCR_PAGE_CAP = "The OCR page or cost limit leaves no pages to read. Raise the limit on the OCR stage."
@@ -125,6 +130,8 @@ def _ocr_reason(text: str) -> str:
 		return OCR_PROVIDER_MISSING
 	if re.search(r"page/cost cap", text):
 		return OCR_PAGE_CAP
+	if _OCR_BYTES_LIMIT.search(text):
+		return OCR_IMAGE_SIZE
 	for pattern, reason in _PATTERNS:
 		if re.search(pattern, text):
 			if reason == MODEL_NOT_FOUND:
@@ -134,7 +141,8 @@ def _ocr_reason(text: str) -> str:
 			if reason == _FILE_TYPE_UNSUPPORTED:
 				return OCR_MODEL_UNUSABLE  # e.g. "image input not supported for this model"
 			if reason == DIMENSION_MISMATCH:
-				return OCR_IMAGE_SIZE
+				# The shared rule also matches "expects N" / AssertionError: only explicit size words mean "too large".
+				return OCR_IMAGE_SIZE if _OCR_SIZE_WORDS.search(text) else OCR_MODEL_UNUSABLE
 			if reason == _STORE_UNREACHABLE:
 				return OCR_UNREACHABLE
 			return reason
