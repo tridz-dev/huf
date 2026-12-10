@@ -16,7 +16,7 @@ import frappe
 from agents import FunctionTool
 
 from huf.ai.prompts.lineage import latest_row
-from huf.ai.skills.auto_load import is_injected_up_front, is_mcp_origin, mcp_preamble_line
+from huf.ai.skills.auto_load import is_injected_up_front, is_mcp_origin, mcp_preamble_line, mcp_preamble_note
 from huf.ai.skills.selection import _DEFAULT_LATENCY_BUDGET_MS, _decide_skill_selection, skill_selection_extra_args  # noqa: F401  (re-exported)
 from huf.ai.skills.skill_files import create_load_skill_tool, handle_load_skill  # noqa: F401  (re-exported)
 from huf.ai.skills.skill_preamble import get_optional_skills_preamble  # noqa: F401  (re-exported)
@@ -380,9 +380,11 @@ def handle_list_skills(
         # falls back to the full list rather than reporting "no skills" (escape hatch).
 
     skills = []
+    has_mcp = False
     for skill in selected:
         if is_mcp_origin(skill):
             skills.append(mcp_preamble_line(skill))
+            has_mcp = True
             continue
         description = getattr(skill, "description", None) or ""
         skills.append(f"- {skill.skill_name}: {description}".strip())
@@ -391,6 +393,8 @@ def handle_list_skills(
         return "No skills are attached to this agent."
 
     output = "Skills available to this agent:\n" + "\n".join(skills)
+    if has_mcp:
+        output += "\n\n" + mcp_preamble_note()
     if skill_selection_hint:
         output += "\n\n" + skill_selection_hint
     return output

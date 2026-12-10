@@ -51,7 +51,7 @@ def validate_frontmatter(
 		name = fixed
 	if len(name) > MAX_NAME_LENGTH:
 		raise _error(_("Skill name must be at most {0} characters.").format(MAX_NAME_LENGTH))
-	if not NAME_PATTERN.match(name):
+	if not NAME_PATTERN.fullmatch(name):
 		raise _error(
 			_("Skill name '{0}' is invalid: use lowercase letters, digits and single hyphens.").format(name)
 		)
