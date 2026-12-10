@@ -577,6 +577,144 @@ def test_get_skill_raises_when_the_server_does_not_serve_the_uri(use_session):
 		res.get_skill(SERVER_DOC, "skill://o/missing/SKILL.md")
 
 
+# --------------------------------------------------------------------------- one-session snapshot
+
+
+def _snapshot_session(count=20, text="body"):
+	prefix = "skill://acme/pdf/"
+	files = {prefix + "SKILL.md": {"text": "# skill"}}
+	rows = [_resource(prefix + "SKILL.md")]
+	for i in range(count):
+		uri = f"{prefix}references/r{i:02d}.md"
+		files[uri] = {"text": text}
+		rows.append(_resource(uri))
+	return FakeSession(resources=rows, files=files), prefix + "SKILL.md"
+
+
+def test_snapshot_reads_skill_md_and_every_file_in_one_session(monkeypatch):
+	session, uri = _snapshot_session(20)
+	opened = []
+
+	async def fake_execute(server_doc, operation, idempotent=True):
+		opened.append(server_doc)
+		return await operation(session)
+
+	monkeypatch.setattr(res, "execute_with_mcp_session", fake_execute)
+	data = res.read_skill_snapshot(SERVER_DOC, uri)
+
+	assert len(opened) == 1
+	assert data.skill_md == "# skill"
+	assert sorted(data.texts) == sorted(f.uri for f in data.entry.files if f.uri != uri)
+	assert len(data.texts) == 20 and data.skipped == {}
+
+
+def test_snapshot_bounds_the_reads_in_flight(monkeypatch):
+	session, uri = _snapshot_session(40)
+	state = {"now": 0, "peak": 0}
+	real = session.read_resource
+
+	async def slow_read(read_uri):
+		state["now"] += 1
+		state["peak"] = max(state["peak"], state["now"])
+		await asyncio.sleep(0.005)
+		try:
+			return await real(read_uri)
+		finally:
+			state["now"] -= 1
+
+	session.read_resource = slow_read
+
+	async def fake_execute(server_doc, operation, idempotent=True):
+		return await operation(session)
+
+	monkeypatch.setattr(res, "execute_with_mcp_session", fake_execute)
+	data = res.read_skill_snapshot(SERVER_DOC, uri, concurrency=3)
+	assert len(data.texts) == 40
+	assert 1 < state["peak"] <= 4  # three file reads at a time (SKILL.md is read before them)
+
+
+def test_snapshot_plan_chooses_the_files_and_its_errors_come_back_unchanged(use_session):
+	session, uri = _snapshot_session(5)
+	use_session(session)
+
+	def only_two(entry, skill_md):
+		assert skill_md == "# skill"
+		return [f for f in entry.files if f.rel_path in ("references/r01.md", "references/r03.md")]
+
+	data = res.read_skill_snapshot(SERVER_DOC, uri, only_two)
+	assert sorted(p.rsplit("/", 1)[-1] for p in data.texts) == ["r01.md", "r03.md"]
+
+	class Refused(Exception):
+		pass
+
+	def refuse(entry, skill_md):
+		raise Refused("no")
+
+	with pytest.raises(Refused):
+		res.read_skill_snapshot(SERVER_DOC, uri, refuse)
+
+
+def test_snapshot_marks_binary_and_oversized_files_as_skipped(use_session):
+	session, uri = _snapshot_session(2)
+	session._files["skill://acme/pdf/references/r00.md"] = {"blob": "AAAA"}
+	session._files["skill://acme/pdf/references/r01.md"] = {"text": "x" * 50}
+	use_session(session)
+	data = res.read_skill_snapshot(SERVER_DOC, uri, max_file_bytes=10)
+	assert data.texts == {}
+	assert data.skipped == {
+		"skill://acme/pdf/references/r00.md": "not_text",
+		"skill://acme/pdf/references/r01.md": "too_large",
+	}
+
+
+def test_snapshot_stops_at_the_running_total_cap(use_session):
+	session, uri = _snapshot_session(50, text="x" * 1000)
+	use_session(session)
+	with pytest.raises(res.SnapshotTooLarge):
+		res.read_skill_snapshot(SERVER_DOC, uri, max_total_bytes=5000, concurrency=2)
+	assert len(session.reads) < 20
+
+
+def test_snapshot_deadline_raises_a_timeout_that_is_not_a_protocol_error(use_session):
+	session, uri = _snapshot_session(3)
+
+	async def stuck(read_uri):
+		await asyncio.sleep(30)
+
+	session.read_resource = stuck
+	use_session(session)
+	with pytest.raises(res.SnapshotTimeout, match="within 0.2 seconds"):
+		res.read_skill_snapshot(SERVER_DOC, uri, deadline=0.2)
+
+
+def test_snapshot_of_an_unsupported_entry_reads_nothing(use_session):
+	uri = "skill://acme/pdf/SKILL.md"
+	session = FakeSession(
+		extensions={res.SKILLS_EXTENSION_ID: {}},
+		skills_get={"resultType": "complete", "skill": _sep_entry("acme/pdf", dynamic=True)},
+	)
+	use_session(session)
+	data = res.read_skill_snapshot(SERVER_DOC, uri)
+	assert data.entry.supported is False and data.skill_md is None
+	assert session.reads == []
+
+
+def test_sep_entries_outside_the_skill_scheme_are_ignored(use_session):
+	foreign = _sep_entry("acme/pdf")
+	foreign["uri"] = "https://internal.example/acme/pdf/SKILL.md"
+	foreign["resources"] = [
+		{**r, "uri": r["uri"].replace("skill://", "https://internal.example/")} for r in foreign["resources"]
+	]
+	session = FakeSession(
+		extensions={res.SKILLS_EXTENSION_ID: {}},
+		skills_pages=[{"skills": [foreign]}],
+		resources=[_resource("skill://acme/other/SKILL.md")],
+	)
+	use_session(session)
+	entries = res.discover_skills(SERVER_DOC)
+	assert [e.uri for e in entries] == ["skill://acme/other/SKILL.md"]
+
+
 def test_get_skill_ignores_a_skills_get_answer_for_a_different_uri(use_session):
 	session = FakeSession(
 		extensions={res.SKILLS_EXTENSION_ID: {}},

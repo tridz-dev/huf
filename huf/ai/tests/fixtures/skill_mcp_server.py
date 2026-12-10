@@ -18,12 +18,21 @@ never imports this module; the discovery tests start it as a subprocess::
 ``sep_broken``  The extension is declared but ``skills/list`` answers "method not found"; the
                 legacy index and ``resources/list`` are still there (fall-through case).
 ``bare``        Resources only: no extension and no index.
+
+Optional extras, for the fidelity and bounds tests (all off by default):
+
+``SKILL_MCP_HOSTILE=1``      adds ``skill://acme/hostile-text/``: markup-like text (``Array<T>``,
+                             JSX, ``->``, ``&&``), a ~255 KB file full of ``>`` and ``&``, and two
+                             files whose paths cannot be stored (``<`` in the path, over 140 chars).
+``SKILL_MCP_BULK=<n>``       adds ``skill://acme/bulk-skill/`` with ``n`` small reference files.
+``SKILL_MCP_READ_DELAY=<s>`` sleeps ``s`` seconds before answering every ``resources/read``.
 """
 
 import hashlib
 import json
 import os
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SKILLS_EXTENSION = "io.modelcontextprotocol/skills"
@@ -91,6 +100,46 @@ _SKILL_FILES = {
 }
 
 
+def _add_skill(path: str, description: str, skill_md_body: str, extra: dict[str, str]) -> None:
+	"""Register ``skill://<path>/`` with SKILL.md and ``extra`` (relative path -> text) everywhere."""
+	name = path.rsplit("/", 1)[-1]
+	base = f"skill://{path}/"
+	skill_uri = base + "SKILL.md"
+	head = f"---\nname: {name}\ndescription: {description}\n---\n"
+	FILES[skill_uri] = (head + skill_md_body, "text/markdown")
+	for rel, text in extra.items():
+		FILES[base + rel] = (text, "text/markdown")
+	_FRONTMATTER[skill_uri] = {"name": name, "description": description}
+	_SKILL_FILES[skill_uri] = [skill_uri, *[base + rel for rel in extra]]
+	_INDEX["skills"].insert(
+		0, {"name": name, "type": "skill-md", "description": description, "url": skill_uri}
+	)
+
+
+def _add_extra_skills() -> None:
+	if os.environ.get("SKILL_MCP_HOSTILE") == "1":
+		_add_skill(
+			"acme/hostile-text",
+			"Text that looks like markup.",
+			"# Types\nPass `Array<SceneNode>` to figma.group().\n\n```tsx\n"
+			'<Frame layout="auto">x</Frame>\n```\n\na -> b && c > d, x & y\n',
+			{
+				"references/jsx.md": '<Frame layout="auto">x</Frame>\nconst a: Map<string, Array<number>> = 1;\n',
+				"references/heavy.md": ("<i>a</i> > b && c & d >= e\n" * 12000)[: 255 * 1000],
+				"references/<x>.md": "path with angle brackets\n",
+				"references/" + "d" * 140 + ".md": "path over 140 characters\n",
+			},
+		)
+	count = int(os.environ.get("SKILL_MCP_BULK") or 0)
+	if count:
+		_add_skill(
+			"acme/bulk-skill",
+			"Many small files.",
+			"# Bulk\nSee the references.\n",
+			{f"references/f{i:03d}.md": f"# File {i}\n" + "body " * 40 + "\n" for i in range(count)},
+		)
+
+
 def _digest(text: str) -> str:
 	return "sha256:" + hashlib.sha256(text.encode()).hexdigest()
 
@@ -131,6 +180,8 @@ def _page(items: list, cursor, size: int):
 
 
 SHAPE = os.environ.get("SKILL_MCP_SHAPE", "legacy")
+READ_DELAY = float(os.environ.get("SKILL_MCP_READ_DELAY") or 0)
+_add_extra_skills()
 # Method calls seen, so tests can assert what a client did (GET /_calls).
 CALLS: list[str] = []
 
@@ -159,6 +210,8 @@ def _handle(method: str, params: dict):
 			result["nextCursor"] = nxt
 		return result, None
 	if method == "resources/read":
+		if READ_DELAY:
+			time.sleep(READ_DELAY)
 		uri = params.get("uri")
 		if uri == "skill://index.json" and SHAPE in ("legacy", "sep_broken"):
 			return {

@@ -3,7 +3,7 @@
 
 """Import, refresh and approval of skills fetched from an MCP server.
 
-Most cases patch the three ``huf.ai.mcp_support.resources`` calls the importer uses, so the trust
+Most cases patch the ``huf.ai.mcp_support.resources`` calls the importer uses, so the trust
 rules are tested without a network. ``TestMcpSkillImportAgainstFixture`` runs the same import
 against the real fixture server (``huf/ai/tests/fixtures/skill_mcp_server.py``) in both shapes.
 """
@@ -24,7 +24,7 @@ import yaml
 from frappe.tests import IntegrationTestCase
 
 from huf.ai.mcp_support import resources
-from huf.ai.skills import api, mcp_source
+from huf.ai.skills import api, mcp_snapshot, mcp_source
 from huf.ai.skills.importer import SkillImportError
 
 SERVER = "h3-mcp-test"
@@ -60,6 +60,7 @@ class FakeServer:
 		self.fail_on: set[str] = set()
 		self.reads: list[tuple[str, str]] = []  # (server doc name, uri)
 		self.declared_digest_overrides: dict[str, str] = {}
+		self.snapshot_calls = 0
 
 	@property
 	def uri(self):
@@ -111,12 +112,31 @@ class FakeServer:
 		self.reads.append((server_doc.name, "discover"))
 		return [self.entry()]
 
+	def read_skill_snapshot(self, server_doc, uri, plan=None, *, max_file_bytes=262144, **_kwargs):
+		"""The batch call the importer makes, served from the same fake (no session, no network)."""
+		self.snapshot_calls += 1
+		entry = self.get_skill(server_doc, uri)
+		data = resources.SkillSnapshotData(entry=entry)
+		if not entry.supported or entry.uri != uri:
+			return data
+		data.skill_md = self.read_text_resource(server_doc, entry.uri, max_file_bytes)
+		wanted = plan(entry, data.skill_md) if plan else [f for f in entry.files if f.uri != entry.uri]
+		for item in wanted:
+			try:
+				data.texts[item.uri] = self.read_text_resource(server_doc, item.uri, max_file_bytes)
+			except resources.NotTextResource:
+				data.skipped[item.uri] = "not_text"
+			except resources.ResourceTooLarge:
+				data.skipped[item.uri] = "too_large"
+		return data
+
 	def patch(self):
 		stack = mock.patch.multiple(
 			resources,
 			get_skill=self.get_skill,
 			read_text_resource=self.read_text_resource,
 			discover_skills=self.discover_skills,
+			read_skill_snapshot=self.read_skill_snapshot,
 		)
 		return stack
 
@@ -124,6 +144,12 @@ class FakeServer:
 def _skill(skill_name):
 	name = frappe.db.get_value("Skill", {"skill_name": skill_name}, "name")
 	return frappe.get_doc("Skill", name) if name else None
+
+
+def _free_port() -> int:
+	with socket.socket() as sock:
+		sock.bind(("127.0.0.1", 0))
+		return sock.getsockname()[1]
 
 
 class McpSkillTestCase(IntegrationTestCase):
@@ -186,6 +212,47 @@ class McpSkillTestCase(IntegrationTestCase):
 	def import_it(self, fake, server=SERVER, **kwargs):
 		with fake.patch():
 			return mcp_source.import_mcp_skill(server, fake.uri, **kwargs)
+
+	def _delete_figma(self):
+		for name in frappe.get_all("Skill", filters={"source_mcp_server": FIXTURE_SERVER}, pluck="name"):
+			frappe.delete_doc("Skill", name, force=True, ignore_permissions=True)
+		frappe.db.commit()
+
+	def fixture_calls(self) -> list[str]:
+		"""The JSON-RPC methods the fixture server has answered so far."""
+		return json.loads(urllib.request.urlopen(f"{self.fixture_base}/_calls", timeout=5).read())
+
+	def start_fixture(self, shape, **env):
+		"""Run the fixture MCP server (extra ``SKILL_MCP_*`` settings via ``env``) and add its record."""
+		port = _free_port()
+		proc = subprocess.Popen(
+			[sys.executable, "-I", str(FIXTURE), str(port)],
+			env=dict(os.environ, SKILL_MCP_SHAPE=shape, **env),
+			stdout=subprocess.DEVNULL,
+			stderr=subprocess.DEVNULL,
+		)
+		self.addCleanup(lambda: (proc.terminate(), proc.wait(timeout=5)))
+		base = self.fixture_base = f"http://127.0.0.1:{port}"
+		for _attempt in range(100):
+			try:
+				urllib.request.urlopen(f"{base}/_calls", timeout=1).read()
+				break
+			except OSError:
+				time.sleep(0.05)
+		else:
+			self.fail("fixture MCP server did not start")
+		frappe.get_doc(
+			{
+				"doctype": "MCP Server",
+				"server_name": FIXTURE_SERVER,
+				"enabled": 1,
+				"transport_type": "http",
+				"server_url": f"{base}/mcp",
+				"auth_type": "none",
+				"timeout_seconds": 10,
+			}
+		).insert(ignore_permissions=True)
+		frappe.db.commit()
 
 
 class TestMcpSkillImport(McpSkillTestCase):
@@ -352,7 +419,7 @@ class TestMcpSkillImport(McpSkillTestCase):
 
 	def test_total_size_over_the_site_cap_is_refused(self):
 		fake = FakeServer(files={f"references/f{i}.md": ("y" * 1000, "text/markdown") for i in range(4)})
-		with mock.patch.object(mcp_source, "get_skill_files_total_limit", return_value=2500):
+		with mock.patch.object(mcp_snapshot, "get_skill_files_total_limit", return_value=2500):
 			with self.assertRaises(SkillImportError):
 				self.import_it(fake)
 		self.assertIsNone(_skill("h3-docs"))
@@ -690,50 +757,8 @@ class TestMcpSkillImport(McpSkillTestCase):
 				mcp_source.refresh_mcp_skill(doc.name, apply=1)
 
 
-def _free_port() -> int:
-	with socket.socket() as sock:
-		sock.bind(("127.0.0.1", 0))
-		return sock.getsockname()[1]
-
-
 class TestMcpSkillImportAgainstFixture(McpSkillTestCase):
 	"""The same import against the real fixture MCP server, over streamable HTTP."""
-
-	def start_fixture(self, shape):
-		port = _free_port()
-		proc = subprocess.Popen(
-			[sys.executable, "-I", str(FIXTURE), str(port)],
-			env=dict(os.environ, SKILL_MCP_SHAPE=shape),
-			stdout=subprocess.DEVNULL,
-			stderr=subprocess.DEVNULL,
-		)
-		self.addCleanup(lambda: (proc.terminate(), proc.wait(timeout=5)))
-		base = f"http://127.0.0.1:{port}"
-		for _attempt in range(100):
-			try:
-				urllib.request.urlopen(f"{base}/_calls", timeout=1).read()
-				break
-			except OSError:
-				time.sleep(0.05)
-		else:
-			self.fail("fixture MCP server did not start")
-		frappe.get_doc(
-			{
-				"doctype": "MCP Server",
-				"server_name": FIXTURE_SERVER,
-				"enabled": 1,
-				"transport_type": "http",
-				"server_url": f"{base}/mcp",
-				"auth_type": "none",
-				"timeout_seconds": 10,
-			}
-		).insert(ignore_permissions=True)
-		frappe.db.commit()
-
-	def _delete_figma(self):
-		for name in frappe.get_all("Skill", filters={"source_mcp_server": FIXTURE_SERVER}, pluck="name"):
-			frappe.delete_doc("Skill", name, force=True, ignore_permissions=True)
-		frappe.db.commit()
 
 	def test_legacy_shape_imports_with_computed_digests(self):
 		self.start_fixture("legacy")

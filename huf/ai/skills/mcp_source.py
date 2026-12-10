@@ -21,15 +21,15 @@ Trust model (SEP-2640: skills are data, never a higher authority than the host's
 
 Only text files are stored. Scripts and binaries are skipped with a warning (Huf has no host-side
 execution for skills, and a stored script invites "run this" instructions).
+
+The fetch is one MCP session with an overall deadline (``mcp_snapshot``); the diff and the
+local-edit baseline live in ``mcp_diff``. This module holds the whitelisted entry points, the
+access checks and the naming and origin rules.
 """
 
 from __future__ import annotations
 
-import difflib
-import hashlib
-import json
 import re
-from dataclasses import dataclass, field
 from typing import Any
 
 import frappe
@@ -43,51 +43,29 @@ from huf.ai.skills.importer import (
 	SkillImportError,
 	_check_overwrite_allowed,
 	_find_existing_skill,
-	_parse_frontmatter,
 )
-from huf.ai.skills.validation import (
-	MAX_NAME_LENGTH,
-	MAX_SKILL_BYTES,
-	MAX_SKILL_FILES,
-	NAME_PATTERN,
-	validate_frontmatter,
+from huf.ai.skills.mcp_diff import (
+	BASELINE_MATCH,
+	BASELINE_UNKNOWN,
+	baseline_state,
+	diff,
+	local_edits,
+	reconcile_stored,
+	truncate,
 )
-from huf.huf.doctype.skill.skill import (
-	MAX_SKILL_FILE_BYTES,
-	get_skill_files_total_limit,
-	skill_file_path_error,
+from huf.ai.skills.mcp_snapshot import (
+	DATA_FIELD_MAX,
+	discovery_failure,
+	fetch_snapshot,
+	is_text_candidate,
 )
+from huf.ai.skills.validation import MAX_NAME_LENGTH, NAME_PATTERN
 
 MCP_SERVER_DOCTYPE = "MCP Server"
 SOURCE_TYPE = "MCP"
-SKILL_FILE_NAME = "SKILL.md"
-
-# Text files are stored. ``text/*`` is accepted only for non-script extensions.
-TEXT_EXTENSIONS = {".md", ".txt", ".json", ".yaml", ".yml", ".csv"}
-TEXT_MIME_TYPES = {"application/json", "application/yaml", "application/x-yaml"}
-SCRIPT_EXTENSIONS = {
-	".py", ".sh", ".bash", ".zsh", ".fish", ".ps1", ".bat", ".cmd", ".js", ".mjs", ".cjs", ".ts",
-	".rb", ".pl", ".php", ".lua", ".exe", ".dll", ".so", ".jar", ".wasm",
-}  # fmt: skip
-
-# Frontmatter keys that are never read (see the module docstring).
-DROPPED_KEYS = ("huf", "allowed-tools", "allowed_tools")
-
-DATA_FIELD_MAX = 140  # Frappe Data fields
-DIFF_TEXT_LIMIT = 4000
 LOG_TEXT_LIMIT = 5000
 
-
-# --------------------------------------------------------------------------- helpers
-
-
-def _sha256(data: str | bytes) -> str:
-	raw = data.encode("utf-8") if isinstance(data, str) else data
-	return "sha256:" + hashlib.sha256(raw).hexdigest()
-
-
-def _truncate(value: Any, limit: int = DATA_FIELD_MAX) -> str:
-	return str(value or "")[:limit]
+_local_edits = local_edits  # the name callers and tests have always used
 
 
 def _slug(value: str | None) -> str:
@@ -109,262 +87,6 @@ def _require_access(server_name: str):
 	return server
 
 
-def _discovery_failure(exc: Exception) -> SkillImportError:
-	return SkillImportError(_("Could not read skills from the MCP server: {0}").format(_truncate(exc, 300)))
-
-
-def _is_text_candidate(rel_path: str, mime_type: str | None) -> bool:
-	ext = ("." + rel_path.rsplit(".", 1)[-1].lower()) if "." in rel_path.rsplit("/", 1)[-1] else ""
-	if ext in SCRIPT_EXTENSIONS:
-		return False
-	mime = (mime_type or "").split(";")[0].strip().lower()
-	return ext in TEXT_EXTENSIONS or mime.startswith("text/") or mime in TEXT_MIME_TYPES
-
-
-def _canonical_json(value: Any) -> str:
-	return json.dumps(value, sort_keys=True, default=str, separators=(",", ":"))
-
-
-def _source_digest(files: list[dict], skill_md_uri: str, skill_md_digest: str) -> str:
-	"""sha256 over the sorted ``uri:digest`` lines of the stored set (SKILL.md included)."""
-	lines = sorted([f"{skill_md_uri}:{skill_md_digest}", *[f"{f['uri']}:{f['digest']}" for f in files]])
-	return _sha256("\n".join(lines))
-
-
-def _local_baseline(instructions: str, title: str, description: str, files: list[dict]) -> str:
-	"""Digest of the content as stored. A mismatch with the stored baseline means local edits.
-
-	Kept in ``Skill.source_ref``, which is otherwise unused for an MCP skill.
-	"""
-	return _sha256(
-		_canonical_json(
-			{
-				"instructions": instructions or "",
-				"title": title or "",
-				"description": description or "",
-				"files": sorted((f["file_path"], _sha256(f.get("content") or "")) for f in files),
-			}
-		)
-	)
-
-
-@dataclass
-class Snapshot:
-	"""A skill fetched and validated in memory. Nothing in here has touched the database."""
-
-	server: str
-	uri: str
-	discovery_mode: str
-	name: str
-	title: str
-	description: str
-	version: str
-	author: str
-	instructions: str
-	files: list[dict]  # file_path, uri, content, size, digest, mime_type
-	skill_md_digest: str
-	source_digest: str
-	warnings: list[str] = field(default_factory=list)
-	skipped: list[dict] = field(default_factory=list)  # {file_path, reason}
-
-	def baseline(self) -> str:
-		return _local_baseline(self.instructions, self.title, self.description, self.files)
-
-	def file_rows(self) -> list[dict]:
-		return [
-			{
-				"file_path": f["file_path"],
-				"content": f["content"],
-				"size": f["size"],
-				"digest": f["digest"],
-				"mime_type": f["mime_type"],
-			}
-			for f in self.files
-		]
-
-
-def _fetch_snapshot(server_doc, uri: str) -> Snapshot:
-	"""Fetch SKILL.md and its text files and validate everything. Writes nothing."""
-	try:
-		entry = resources.get_skill(server_doc, uri)
-	except Exception as exc:
-		raise _discovery_failure(exc) from exc
-
-	if not entry.supported:
-		frappe.throw(
-			_("This skill cannot be imported: {0}").format(entry.unsupported_reason), SkillImportError
-		)
-	if entry.uri != uri:
-		frappe.throw(_("The server answered with a different skill than requested."), SkillImportError)
-
-	warnings: list[str] = list(entry.warnings or [])
-	skipped: list[dict] = []
-	files = list(entry.files or [])
-	if len(files) > MAX_SKILL_FILES:
-		frappe.throw(_("The skill has more than {0} files.").format(MAX_SKILL_FILES), SkillImportError)
-
-	# Decide what to fetch before any read, so unwanted files cost nothing.
-	wanted = []
-	for item in files:
-		if item.uri == entry.uri:
-			continue
-		rel = item.rel_path or ""
-		error = skill_file_path_error(rel)
-		if error or any(part.startswith(".") for part in rel.split("/")):
-			skipped.append({"file_path": rel, "reason": _("unsafe or hidden path")})
-		elif not _is_text_candidate(rel, item.mime_type):
-			skipped.append({"file_path": rel, "reason": _("not a text file")})
-		elif item.size is not None and item.size > MAX_SKILL_FILE_BYTES:
-			skipped.append(
-				{
-					"file_path": rel,
-					"reason": _("over the {0} byte per-file limit").format(MAX_SKILL_FILE_BYTES),
-				}
-			)
-		else:
-			wanted.append(item)
-
-	total_limit = get_skill_files_total_limit()
-	declared = sum(item.size or 0 for item in wanted)
-	if declared > total_limit:
-		frappe.throw(
-			_("The skill's supporting files declare {0} bytes; the limit is {1}.").format(
-				declared, total_limit
-			),
-			SkillImportError,
-		)
-
-	# SKILL.md first. It is the one file that must arrive intact.
-	try:
-		skill_md = resources.read_text_resource(server_doc, entry.uri, MAX_SKILL_FILE_BYTES)
-	except Exception as exc:
-		raise _discovery_failure(exc) from exc
-	skill_md_item = next((f for f in files if f.uri == entry.uri), None)
-	skill_md_digest = _sha256(skill_md)
-	if skill_md_item is not None and skill_md_item.digest and skill_md_item.digest != skill_md_digest:
-		frappe.throw(
-			_("SKILL.md does not match the digest the server declared; nothing was imported."),
-			SkillImportError,
-		)
-
-	parsed = _parse_frontmatter(skill_md)
-	if parsed is None:
-		frappe.throw(_("SKILL.md does not contain a valid frontmatter block."), SkillImportError)
-	frontmatter, body = parsed
-
-	# The fetched frontmatter must say what the server's entry said (SEP-2640).
-	if entry.frontmatter is not None:
-		differing = sorted(
-			key
-			for key in set(frontmatter) | set(entry.frontmatter)
-			if _canonical_json(frontmatter.get(key)) != _canonical_json(entry.frontmatter.get(key))
-		)
-		if differing:
-			frappe.throw(
-				_("SKILL.md frontmatter differs from the server's entry ({0}); nothing was imported.").format(
-					", ".join(str(k) for k in differing)
-				),
-				SkillImportError,
-			)
-
-	for key in DROPPED_KEYS:
-		if key in frontmatter:
-			warnings.append(
-				_("Frontmatter '{0}' was ignored: remote skills cannot grant tools or wiring.").format(key)
-			)
-	disable_model_invocation = frontmatter.get("disable-model-invocation") is True
-	if disable_model_invocation:
-		warnings.append(
-			_("The server marks this skill disable-model-invocation; it is imported with auto load off.")
-		)
-	for key in DROPPED_KEYS:
-		frontmatter.pop(key, None)
-
-	last_segment = entry.skill_path.rsplit("/", 1)[-1]
-	frontmatter, name_warnings = validate_frontmatter(frontmatter, last_segment)
-	warnings.extend(name_warnings)
-	if not body.strip():
-		warnings.append(_("SKILL.md has no instructions after the frontmatter."))
-
-	metadata = frontmatter.get("metadata") if isinstance(frontmatter.get("metadata"), dict) else {}
-	name = frontmatter["name"]
-	title = frontmatter.get("title") if isinstance(frontmatter.get("title"), str) else None
-	title = title or metadata.get("title") or name.replace("-", " ").title()
-	version = metadata.get("version") or (
-		frontmatter.get("version") if isinstance(frontmatter.get("version"), str) else ""
-	)
-	author = metadata.get("author") or (
-		frontmatter.get("author") if isinstance(frontmatter.get("author"), str) else ""
-	)
-
-	stored: list[dict] = []
-	total = 0
-	for item in wanted:
-		rel = item.rel_path
-		try:
-			text = resources.read_text_resource(server_doc, item.uri, MAX_SKILL_FILE_BYTES)
-		except resources.NotTextResource:
-			skipped.append({"file_path": rel, "reason": _("not a text file")})
-			continue
-		except resources.ResourceTooLarge:
-			skipped.append(
-				{
-					"file_path": rel,
-					"reason": _("over the {0} byte per-file limit").format(MAX_SKILL_FILE_BYTES),
-				}
-			)
-			continue
-		except Exception as exc:
-			raise _discovery_failure(exc) from exc
-
-		size = len(text.encode("utf-8"))
-		total += size
-		if size > MAX_SKILL_FILE_BYTES or total > total_limit or total > MAX_SKILL_BYTES:
-			frappe.throw(
-				_("The skill's supporting files are larger than the {0} byte limit.").format(total_limit),
-				SkillImportError,
-			)
-		digest = _sha256(text)
-		if item.digest and item.digest != digest:
-			frappe.throw(
-				_("File {0} does not match the digest the server declared; nothing was imported.").format(
-					rel
-				),
-				SkillImportError,
-			)
-		stored.append(
-			{
-				"file_path": rel,
-				"uri": item.uri,
-				"content": text,
-				"size": size,
-				"digest": digest,
-				"mime_type": _truncate(item.mime_type),
-			}
-		)
-
-	stored.sort(key=lambda f: f["file_path"])
-	for row in skipped:
-		warnings.append(_("Skipped {0}: {1}.").format(row["file_path"], row["reason"]))
-
-	return Snapshot(
-		server=server_doc.name,
-		uri=uri,
-		discovery_mode=entry.discovery_mode,
-		name=name,
-		title=_truncate(title),
-		description=frontmatter["description"],
-		version=_truncate(version),
-		author=_truncate(author),
-		instructions=body,
-		files=stored,
-		skill_md_digest=skill_md_digest,
-		source_digest=_source_digest(stored, uri, skill_md_digest),
-		warnings=warnings,
-		skipped=skipped,
-	)
-
-
 def _write_log(
 	skill: str | None, server_name: str, uri: str, status: str, error: str | None, warnings: list[str]
 ) -> None:
@@ -376,11 +98,11 @@ def _write_log(
 			{
 				"doctype": IMPORT_LOG_DOCTYPE,
 				"skill": skill,
-				"source_url": _truncate(f"{server_name}: {uri}"),
+				"source_url": truncate(f"{server_name}: {uri}"),
 				"source_ref": "mcp",
 				"status": status,
-				"error_message": _truncate(error, LOG_TEXT_LIMIT),
-				"warnings": _truncate("\n".join(warnings), LOG_TEXT_LIMIT),
+				"error_message": truncate(error, LOG_TEXT_LIMIT),
+				"warnings": truncate("\n".join(warnings), LOG_TEXT_LIMIT),
 			}
 		).insert(ignore_permissions=True)
 		frappe.db.commit()
@@ -416,7 +138,7 @@ def _choose_name(server_doc, snapshot_name: str, uri: str) -> str:
 
 	if not namespace and collides(candidate):
 		candidate = f"{prefix}-{snapshot_name}"
-	if len(candidate) > MAX_NAME_LENGTH or not NAME_PATTERN.match(candidate):
+	if len(candidate) > MAX_NAME_LENGTH or not NAME_PATTERN.fullmatch(candidate):
 		frappe.throw(
 			_(
 				"The skill name '{0}' is not valid once namespaced; give the MCP Server a shorter tool namespace."
@@ -431,6 +153,13 @@ def _choose_name(server_doc, snapshot_name: str, uri: str) -> str:
 			SkillImportError,
 		)
 	return candidate
+
+
+def _rewritten_warning(fields: list[str]) -> list[str]:
+	"""Frappe rewrites ``<``/``>`` in the short text fields; say so rather than hide it."""
+	if not fields:
+		return []
+	return [_("Markup was removed from these fields when saving: {0}.").format(", ".join(fields))]
 
 
 def _origin_guard(server_name: str, uri: str):
@@ -448,7 +177,7 @@ def discover_mcp_skills(server_name: str) -> dict[str, Any]:
 	try:
 		entries = resources.discover_skills(server)
 	except Exception as exc:
-		raise _discovery_failure(exc) from exc
+		raise discovery_failure(exc) from exc
 
 	rows = []
 	already: dict[str, str] = {}
@@ -458,14 +187,14 @@ def discover_mcp_skills(server_name: str) -> dict[str, Any]:
 			already[entry.uri] = imported
 		files = entry.files or []
 		importable = [
-			f for f in files if f.uri != entry.uri and _is_text_candidate(f.rel_path or "", f.mime_type)
+			f for f in files if f.uri != entry.uri and is_text_candidate(f.rel_path or "", f.mime_type)
 		]
 		rows.append(
 			{
 				"uri": entry.uri,
 				"skill_path": entry.skill_path,
 				"name": entry.name,
-				"description": _truncate(entry.description, 1024),
+				"description": truncate(entry.description, 1024),
 				"discovery_mode": entry.discovery_mode,
 				"file_count": len(files),
 				"declared_bytes": entry.declared_bytes,
@@ -496,7 +225,7 @@ def import_mcp_skill(server_name: str, uri: str, link_server: int | str = 1) -> 
 				SkillImportError,
 			)
 
-		snapshot = _fetch_snapshot(server, uri)
+		snapshot = fetch_snapshot(server, uri)
 		skill_name = _choose_name(server, snapshot.name, uri)
 		warnings = list(snapshot.warnings)
 		if skill_name != snapshot.name:
@@ -525,7 +254,7 @@ def import_mcp_skill(server_name: str, uri: str, link_server: int | str = 1) -> 
 				"source_type": SOURCE_TYPE,
 				"source_mcp_server": server.name,
 				"source_url": uri,
-				"source_ref": snapshot.baseline(),
+				"local_baseline": snapshot.baseline(),
 				"source_digest": snapshot.source_digest,
 				"discovery_mode": snapshot.discovery_mode,
 				"last_refreshed": now_datetime(),
@@ -537,10 +266,12 @@ def import_mcp_skill(server_name: str, uri: str, link_server: int | str = 1) -> 
 		frappe.db.savepoint(savepoint)
 		try:
 			doc.insert(ignore_permissions=True)
+			rewritten = reconcile_stored(doc, snapshot.fields())
 		except Exception:
 			frappe.db.rollback(save_point=savepoint)
 			raise
 		frappe.db.commit()
+		warnings.extend(_rewritten_warning(rewritten))
 	except Exception as exc:
 		_write_log(None, server_name, uri, "Error", str(exc), [])
 		raise
@@ -555,44 +286,6 @@ def import_mcp_skill(server_name: str, uri: str, link_server: int | str = 1) -> 
 		"files_skipped": snapshot.skipped,
 		"warnings": warnings,
 	}
-
-
-def _unified(old: str, new: str, label: str) -> str:
-	lines = difflib.unified_diff(
-		(old or "").splitlines(),
-		(new or "").splitlines(),
-		f"{label} (stored)",
-		f"{label} (server)",
-		lineterm="",
-	)
-	return _truncate("\n".join(lines), DIFF_TEXT_LIMIT)
-
-
-def _diff(doc, snapshot: Snapshot) -> dict[str, Any]:
-	stored = {row.file_path: row for row in doc.get("skill_files") or []}
-	fresh = {f["file_path"]: f for f in snapshot.files}
-	added = sorted(set(fresh) - set(stored))
-	removed = sorted(set(stored) - set(fresh))
-	changed = sorted(
-		p for p in set(stored) & set(fresh) if _sha256(stored[p].content or "") != fresh[p]["digest"]
-	)
-	return {
-		"added": added,
-		"removed": removed,
-		"changed": changed,
-		"instructions_changed": (doc.instructions or "") != snapshot.instructions,
-		"description_changed": (doc.description or "") != snapshot.description,
-		"diffs": {
-			"SKILL.md": _unified(doc.instructions, snapshot.instructions, SKILL_FILE_NAME),
-			**{p: _unified(stored[p].content, fresh[p]["content"], p) for p in changed},
-		},
-	}
-
-
-def _local_edits(doc) -> bool:
-	files = [{"file_path": r.file_path, "content": r.content or ""} for r in doc.get("skill_files") or []]
-	current = _local_baseline(doc.instructions, doc.title, doc.description, files)
-	return current != (doc.source_ref or "")
 
 
 @frappe.whitelist(methods=["POST"])
@@ -615,44 +308,40 @@ def refresh_mcp_skill(skill: str, apply: int | str = 0, force: int | str = 0) ->
 
 	# Only the stored origin is ever read; the caller cannot name another server or URI.
 	server = _require_access(doc.source_mcp_server)
-	snapshot = _fetch_snapshot(server, doc.source_url)
-	local_edits = _local_edits(doc)
-
-	if snapshot.source_digest == doc.source_digest:
-		return {
-			"skill": doc.name,
-			"changed": False,
-			"applied": False,
-			"local_edits": local_edits,
-			"warnings": snapshot.warnings,
-		}
-
-	result: dict[str, Any] = {
-		"skill": doc.name,
-		"changed": True,
-		"applied": False,
-		"local_edits": local_edits,
-		"diff": _diff(doc, snapshot),
-		"warnings": snapshot.warnings,
-	}
-	if not apply:
-		return result
-	if local_edits and not force:
-		frappe.throw(
-			_(
-				"Skill {0} was edited locally; refresh would overwrite those edits. Use force to apply anyway."
-			).format(doc.name),
-			SkillImportError,
+	snapshot = fetch_snapshot(server, doc.source_url)
+	state = baseline_state(doc)
+	edited = state != BASELINE_MATCH
+	base: dict[str, Any] = {"skill": doc.name, "local_edits": edited, "warnings": snapshot.warnings}
+	if state == BASELINE_UNKNOWN:
+		base["baseline_unknown"] = True
+		base["notice"] = _(
+			"This skill has no recorded import baseline, so local edits cannot be ruled out. "
+			"Applying a refresh needs force and replaces what is stored."
 		)
 
+	if snapshot.source_digest == doc.source_digest:
+		return {**base, "changed": False, "applied": False}
+
+	result: dict[str, Any] = {**base, "changed": True, "applied": False, "diff": diff(doc, snapshot)}
+	if not apply:
+		return result
+	if edited and not force:
+		if state == BASELINE_UNKNOWN:
+			message = _(
+				"Skill {0} has no recorded import baseline, so local edits cannot be ruled out. "
+				"Use force to replace its content anyway."
+			)
+		else:
+			message = _(
+				"Skill {0} was edited locally; refresh would overwrite those edits. Use force to apply anyway."
+			)
+		frappe.throw(message.format(doc.name), SkillImportError)
+
 	reset_to_draft = doc.status in ("Active", "Error")
-	doc.title = snapshot.title
-	doc.description = snapshot.description
-	doc.version = snapshot.version
-	doc.author = snapshot.author
-	doc.instructions = snapshot.instructions
+	for key, value in snapshot.fields().items():
+		doc.set(key, value)
 	doc.source_digest = snapshot.source_digest
-	doc.source_ref = snapshot.baseline()
+	doc.local_baseline = snapshot.baseline()
 	doc.discovery_mode = snapshot.discovery_mode
 	doc.last_refreshed = now_datetime()
 	doc.set("skill_files", snapshot.file_rows())
@@ -662,18 +351,22 @@ def refresh_mcp_skill(skill: str, apply: int | str = 0, force: int | str = 0) ->
 	frappe.db.savepoint(savepoint)
 	try:
 		doc.save(ignore_permissions=True)
+		rewritten = reconcile_stored(doc, snapshot.fields())
 		doc.add_comment(
 			"Info",
 			_("Refreshed from MCP server {0} by {1}{2}.").format(
 				doc.source_mcp_server,
 				frappe.session.user,
-				_(" (forced over local edits)") if local_edits else "",
+				_(" (forced over local edits)") if edited else "",
 			),
 		)
 	except Exception:
 		frappe.db.rollback(save_point=savepoint)
 		raise
 	frappe.db.commit()
-	_write_log(doc.name, server.name, doc.source_url, "Success", None, ["Refreshed.", *snapshot.warnings])
-	result.update({"applied": True, "status": doc.status, "reset_to_draft": reset_to_draft})
+	warnings = [*snapshot.warnings, *_rewritten_warning(rewritten)]
+	_write_log(doc.name, server.name, doc.source_url, "Success", None, ["Refreshed.", *warnings])
+	result.update(
+		{"applied": True, "status": doc.status, "reset_to_draft": reset_to_draft, "warnings": warnings}
+	)
 	return result
