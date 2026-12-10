@@ -14,6 +14,10 @@ def _deny(*_args, **_kwargs):
 	raise frappe.PermissionError("denied")
 
 
+def _throw(message, exc=frappe.ValidationError, *_args, **_kwargs):
+	raise exc(message)
+
+
 def test_unauthorized_user_gets_bare_unavailable():
 	stack, authorize_agent = _authorized_runtime()
 	authorize_agent.side_effect = _deny
@@ -25,7 +29,12 @@ def test_disabled_deskai_gets_bare_unavailable():
 	settings = _settings()
 	settings.enabled = 0
 	stack, _ = _authorized_runtime()
-	with stack, patch.object(runtime_api.frappe, "get_single", return_value=settings):
+	# frappe.local is a stub in this fixture, so the real throw (which translates its message) cannot run.
+	with (
+		stack,
+		patch.object(runtime_api.frappe, "get_single", return_value=settings),
+		patch.object(runtime_api.frappe, "throw", side_effect=_throw),
+	):
 		assert runtime_api.bootstrap(_context()) == {"available": False}
 
 

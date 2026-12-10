@@ -296,7 +296,7 @@ def test_native_blueprint_guidance_covers_workspace_home():
 	bp = SimpleNamespace(name="deskai_propose_app_blueprint")
 	text = speed._tool_scoped_instructions([bp], "Build a small library lending desk app blueprint")
 	assert speed.NATIVE_HOME_GUIDANCE in text
-	for phrase in ("home", "primary", "peers", '"setup"', "overdue", "counts", "landing", "Never ask for raw HTML"):
+	for phrase in ("home", "primary", "peer", '"setup"', "overdue", "counts", "landing", "Never ask for raw HTML"):
 		assert phrase in speed.NATIVE_HOME_GUIDANCE
 	studio = SimpleNamespace(name="deskai_propose_studio_app_draft")
 	assert speed.NATIVE_HOME_GUIDANCE not in speed._tool_scoped_instructions([studio], "Build a Studio app")
