@@ -1,4 +1,5 @@
-export type SkillSourceType = 'Local' | 'Git' | 'Common Destination' | 'App Provided';
+export type SkillSourceType = 'Local' | 'Git' | 'Common Destination' | 'App Provided' | 'MCP';
+export type SkillDiscoveryMode = 'sep2640' | 'index' | 'resources';
 export type SkillStatus = 'Draft' | 'Active' | 'Error' | 'Disabled';
 export type SkillKnowledgeMode = 'Mandatory' | 'Optional';
 export type SkillPromptUsage = 'System' | 'User';
@@ -34,6 +35,15 @@ export interface SkillMcpServer {
   enabled?: 0 | 1 | boolean;
 }
 
+export interface SkillFile {
+  name?: string;
+  file_path: string;
+  content?: string | null;
+  size?: number;
+  digest?: string | null;
+  mime_type?: string | null;
+}
+
 export interface SkillDoc {
   name: string;
   owner: string;
@@ -55,6 +65,11 @@ export interface SkillDoc {
   source_path?: string | null;
   source_ref?: string | null;
   provider_app?: string | null;
+  source_mcp_server?: string | null;
+  source_digest?: string | null;
+  discovery_mode?: SkillDiscoveryMode | null;
+  last_refreshed?: string | null;
+  publish_over_mcp?: 0 | 1;
   status: SkillStatus;
   skill_icon?: string | null;
   instructions?: string | null;
@@ -64,6 +79,7 @@ export interface SkillDoc {
   skill_knowledge?: SkillKnowledge[];
   skill_prompts?: SkillPrompt[];
   skill_mcp_servers?: SkillMcpServer[];
+  skill_files?: SkillFile[];
 }
 
 export interface AgentSkillRow {
