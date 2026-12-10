@@ -27,6 +27,7 @@
   "origin_section",
   "source_mcp_server",
   "source_digest",
+  "local_baseline",
   "column_break_origin",
   "discovery_mode",
   "last_refreshed",
@@ -161,6 +162,7 @@
    "description": "Guidelines injected into the agent system prompt when this skill is loaded.",
    "fieldname": "instructions",
    "fieldtype": "Long Text",
+   "ignore_xss_filter": 1,
    "label": "Instructions"
   },
   {
@@ -233,6 +235,15 @@
    "read_only": 1
   },
   {
+   "description": "Digest of the imported content as stored, used to detect local edits before a refresh.",
+   "fieldname": "local_baseline",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Local Baseline",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
    "fieldname": "column_break_origin",
    "fieldtype": "Column Break"
   },
@@ -273,7 +284,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-10 12:00:00.000000",
+ "modified": "2026-12-10 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Skill",
