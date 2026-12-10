@@ -23,6 +23,7 @@ from frappe.utils import now_datetime
 
 from huf.ai.skills.importer import (
     SKILL_DOCTYPE,
+    SkillImportError,
     _create_or_update_skill,
 )
 
@@ -248,6 +249,16 @@ def sync_app_skills(apps_to_scan=None, use_cache=True) -> dict[str, Any]:
                 if warnings:
                     for warning in warnings:
                         frappe.log_error(title="Skill Sync Warning", message=warning)
+            except SkillImportError as e:
+                # The name is taken by a skill of another origin (e.g. imported from an MCP
+                # server). Skip it so migrate keeps going, and leave a warning behind.
+                skill_name = skill_def.get("skill_name", "unknown") if isinstance(skill_def, dict) else "unknown"
+                errors.append(f"App '{app}': Skill '{skill_name}' skipped: {e}")
+                frappe.log_error(
+                    title="Skill Sync Warning",
+                    message=f"Skipped skill '{skill_name}' from app '{app}': {e}",
+                )
+                continue
             except Exception as e:
                 error_msg = str(e)
                 skill_name = skill_def.get("skill_name", "unknown") if isinstance(skill_def, dict) else "unknown"

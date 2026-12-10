@@ -27,25 +27,25 @@ from huf.ai.skills.importer import (
 )
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def import_skill_from_git(repo_url: str, path: str = "skills", ref: str = "main") -> dict[str, Any]:
 	"""Whitelisted wrapper around ``huf.ai.skills.importer.import_skill_from_git``."""
 	return _import_skill_from_git(repo_url=repo_url, path=path, ref=ref)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def import_skill_from_common_destination(destination_name: str) -> dict[str, Any]:
 	"""Whitelisted wrapper around ``huf.ai.skills.importer.import_skill_from_common_destination``."""
 	return _import_skill_from_common_destination(destination_name=destination_name)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def import_skill_from_huf(file_url: str) -> dict[str, Any]:
 	"""Whitelisted wrapper around ``huf.ai.skills.importer.import_skill_from_huf``."""
 	return _import_skill_from_huf(file_url=file_url)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def import_skill_from_registry(
 	repo_url: str,
 	skill_name: str | None = None,
@@ -64,7 +64,7 @@ def fetch_skill_registry(repo_url: str, ref: str = "main", path: str = "_index.j
 	return _fetch_skill_registry(repo_url=repo_url, ref=ref, path=path)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def sync_app_skills(apps_to_scan=None, use_cache: bool = True) -> dict[str, Any]:
 	"""Whitelisted wrapper around ``huf.ai.skills.hooks.sync_app_skills``.
 
@@ -126,7 +126,7 @@ def download_skill_huf(skill_name: str):
 	return _download_skill_huf(skill_name=skill_name)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def discover_mcp_skills(server_name: str) -> dict[str, Any]:
 	"""Whitelisted wrapper around ``huf.ai.skills.mcp_source.discover_mcp_skills``."""
 	from huf.ai.skills.mcp_source import discover_mcp_skills as _discover_mcp_skills
