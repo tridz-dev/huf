@@ -214,7 +214,7 @@ features:
       providers: [google]
       level: "live"
       partial: true
-      notes: "LIVE11 at f8867487d: Chroma, Weaviate (product default path) and S3 and SFTP bulk imports proven live on Gemini (ingest, retrieval, input delete; the S3 and SFTP agent-answer step was not run because the Gemini monthly spend cap was hit, retrieval shown by direct keyword search on FTS sources). Pinecone Local: ingest and retrieval pass, deleting an input FAILS at this commit (delete by metadata filter is rejected by serverless-style indexes, vectors stay); fix on r13/laneX 49890798c, proven live on Pinecone Local. Redis two-site isolation and the mocked backend modules were not rerun."
+      notes: "LIVE11 at f8867487d: Chroma, Weaviate (product default path) and S3 and SFTP bulk imports proven live on Gemini (ingest, retrieval, input delete; the S3 and SFTP agent-answer step was not run because the Gemini monthly spend cap was hit, retrieval shown by direct keyword search on FTS sources). Pinecone Local: ingest and retrieval pass, deleting an input FAILS at this commit (delete by metadata filter is rejected by serverless-style indexes, vectors stay); fixed since (delete by id, merged as c17bb9cb3) and proven live on Pinecone Local with direct vectors, 2500 and 10500 chunks (LIVE11 section 9), not rerun through the full product flow or on Pinecone cloud. Redis two-site isolation and the mocked backend modules were not rerun."
   - id: webhooks
     stack: [python]
     area: automation
