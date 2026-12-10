@@ -57,7 +57,9 @@ class _Collection:
 		self.data = SimpleNamespace(delete_many=self._delete_many)
 		self.aggregate = SimpleNamespace(over_all=self._count)
 		props = [SimpleNamespace(name=n, tokenization=tokenization) for n in wb.SCOPE_PROPS]
-		self.config = SimpleNamespace(get=lambda: SimpleNamespace(properties=props))
+		self.config = SimpleNamespace(
+			get=lambda: SimpleNamespace(properties=props, vector_config={"default": object()}, vector_index_config=None)
+		)
 
 	def add(self, uuid, source, input_id, text="t", site=SITE):
 		props = {"site_name": site, "knowledge_source": source, "input_id": input_id, "text": text}
