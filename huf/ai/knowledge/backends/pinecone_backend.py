@@ -13,7 +13,7 @@ from frappe import _
 
 from huf.ai.knowledge.filters import FilterCapabilities
 from huf.ai.knowledge.library.pinecone_host import index_host_for, normalize_pinecone_host
-from huf.ai.knowledge.library.pinecone_listing import filtered_nodes
+from huf.ai.knowledge.library.pinecone_listing import filtered_ids, filtered_nodes
 
 from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
 from .llamaindex_base import COMPARISON_OPERATORS, LLAMAINDEX_AVAILABLE, LlamaIndexBackend
@@ -46,6 +46,9 @@ PINECONE_CLOUDS = ("aws", "gcp", "azure")
 # Upper bound for the metadata-filter count query run before delete_chunks;
 # Pinecone caps query top_k at 10000 on serverless indexes.
 COUNT_QUERY_LIMIT = 10000
+
+# Pinecone allows at most 1000 ids per delete request.
+DELETE_BATCH_SIZE = 1000
 
 
 def _stat_get(obj: Any, key: str, default: Any = 0) -> Any:
@@ -284,12 +287,23 @@ class PineconeBackend(LlamaIndexBackend, KnowledgeBackend):
 			]
 		)
 		try:
-			# Pinecone deletes do not report a count, so count the matching
-			# vectors first via a metadata-filter query.
-			chunk_count = len(filtered_nodes(self.vector_store, filters, COUNT_QUERY_LIMIT, self.dimension))
+			# Serverless and starter indexes reject delete-by-metadata-filter (HTTP 400), so list the matching
+			# ids with a metadata-filter query and delete them by id. Deletes report no count either.
+			index = self.vector_store._pinecone_index
+			namespace = self.vector_store.namespace
+			seen: set[str] = set()
+			while True:
+				ids = [i for i in filtered_ids(self.vector_store, filters, COUNT_QUERY_LIMIT, self.dimension) if i not in seen]
+				if not ids:
+					break
+				for start in range(0, len(ids), DELETE_BATCH_SIZE):
+					index.delete(ids=ids[start : start + DELETE_BATCH_SIZE], namespace=namespace)
+				seen.update(ids)
+				if len(ids) < COUNT_QUERY_LIMIT:
+					break
+			chunk_count = len(seen)
 			if not chunk_count:
 				return 0
-			self.vector_store.delete_nodes(filters=filters)
 			# Serverless deletes are eventually consistent: recount with a short backoff (~3s in total)
 			# and only fail if the vectors are still there, since re-indexing would then append duplicates.
 			remaining = chunk_count
