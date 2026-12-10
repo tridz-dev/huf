@@ -24,7 +24,8 @@ import yaml
 from frappe.tests import IntegrationTestCase
 
 from huf.ai.mcp_support import resources
-from huf.ai.skills import api, mcp_snapshot, mcp_source
+from huf.ai.skills import api
+from huf.ai.skills.mcp_skills import snapshot as mcp_snapshot, source as mcp_source
 from huf.ai.skills.importer import SkillImportError
 
 SERVER = "h3-mcp-test"

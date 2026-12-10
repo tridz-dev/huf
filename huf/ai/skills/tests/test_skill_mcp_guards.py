@@ -12,7 +12,8 @@ from unittest import mock
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from huf.ai.skills import api, exporter, hooks, import_guards, importer
+from huf.ai.skills import api, exporter, hooks, importer
+from huf.ai.skills.import_support import guards as import_guards
 from huf.ai.skills.importer import (
 	SkillImportError,
 	_create_or_update_skill,

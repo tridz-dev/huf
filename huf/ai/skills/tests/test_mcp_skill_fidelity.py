@@ -22,7 +22,7 @@ from unittest import mock
 import frappe
 
 from huf.ai.mcp_support import resources
-from huf.ai.skills import mcp_diff, mcp_snapshot, mcp_source
+from huf.ai.skills.mcp_skills import diff as mcp_diff, snapshot as mcp_snapshot, source as mcp_source
 from huf.ai.skills.importer import SkillImportError, _parse_frontmatter
 from huf.ai.skills.tests.test_mcp_skill_import import (
 	FIXTURE,
