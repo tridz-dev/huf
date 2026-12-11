@@ -793,3 +793,63 @@ class TestMcpSkillImportAgainstFixture(McpSkillTestCase):
 		self.assertEqual(doc.discovery_mode, "sep2640")
 		self.assertEqual(len(doc.skill_files), 2)
 		self.assertEqual(mcp_source.refresh_mcp_skill(doc.name)["changed"], False)
+
+	# ----------------------------------------------------------------- the shape Frappe v16.64 serves
+
+	def test_frappe_shape_discovery_walks_every_page_and_skips_the_invalid_skill(self):
+		self.start_fixture("frappe")
+
+		found = mcp_source.discover_mcp_skills(FIXTURE_SERVER)
+
+		rows = found["skills"]
+		self.assertEqual(len(rows), 65)  # totals across pages; a page can be short
+		self.assertTrue(all(row["supported"] and row["discovery_mode"] == "sep2640" for row in rows))
+		self.assertNotIn("fx-invalid", {row["name"] for row in rows})
+		self.assertEqual(self.fixture_calls().count("skills/list"), 2)
+
+	def test_frappe_shape_stores_decoded_file_names_and_reports_what_it_skipped(self):
+		self.start_fixture("frappe")
+		self.addCleanup(self._delete_figma)
+
+		notes = mcp_source.import_mcp_skill(FIXTURE_SERVER, "skill://fxapp/fx-notes/SKILL.md")
+		binary = mcp_source.import_mcp_skill(FIXTURE_SERVER, "skill://fxapp/fx-binary/SKILL.md")
+
+		self.assertEqual(sorted(notes["files_stored"]), ["references/café.md", "references/my notes.md"])
+		self.assertEqual(binary["files_stored"], ["references/ok.md"])
+		self.assertEqual(
+			{row["file_path"]: row["reason"] for row in binary["files_skipped"]},
+			{"assets/logo.png": "not a text file", "references/latin1.md": "not a text file"},
+		)
+		doc = frappe.get_doc("Skill", notes["skill"])
+		self.assertEqual(doc.discovery_mode, "sep2640")
+		self.assertEqual(mcp_source.refresh_mcp_skill(doc.name)["changed"], False)  # a no-op refresh
+
+	def test_frappe_shape_declared_size_that_does_not_match_stops_the_import(self):
+		self.start_fixture("frappe", SKILL_MCP_LIE_SIZE="1")
+		self.addCleanup(self._delete_figma)
+
+		with self.assertRaises(SkillImportError) as caught:
+			mcp_source.import_mcp_skill(FIXTURE_SERVER, "skill://fxapp/fx-notes/SKILL.md")
+
+		self.assertIn("is 11 bytes, but the server declared 12", str(caught.exception))
+		self.assertIn("Nothing was imported", str(caught.exception))
+		self.assertFalse(frappe.db.exists("Skill", {"source_mcp_server": FIXTURE_SERVER}))
+
+	def test_frappe_shape_server_that_refuses_the_user_gives_a_readable_error(self):
+		self.start_fixture("frappe", SKILL_MCP_FAIL="403")
+
+		with self.assertRaises(SkillImportError) as caught:
+			mcp_source.discover_mcp_skills(FIXTURE_SERVER)
+
+		self.assertIn("HTTP 403", str(caught.exception))
+		self.assertIn("System User", str(caught.exception))
+
+	def test_a_server_record_that_points_at_this_site_is_refused(self):
+		self.start_fixture("frappe")
+		frappe.db.set_value("MCP Server", FIXTURE_SERVER, "server_url", f"http://{frappe.local.site}/api/v2/mcp")
+		frappe.db.commit()  # nosemgrep: the guard runs in the importer's own session
+
+		with self.assertRaises(SkillImportError) as caught:
+			mcp_source.discover_mcp_skills(FIXTURE_SERVER)
+
+		self.assertIn("own MCP endpoint", str(caught.exception))
