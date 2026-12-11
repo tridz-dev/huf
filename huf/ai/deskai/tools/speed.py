@@ -79,7 +79,9 @@ NATIVE_HOME_GUIDANCE = (
 	"Home filters support the same operators as reports EXCEPT before_today (use status or "
 	"timespan filters for open or overdue work). Set landing true when the role exists mainly for this app; it "
 	"only applies to site-created (custom) roles. Don't repeat one destination "
-	"across primary, actions and lists. Never ask for raw HTML."
+	"across primary, actions and lists. Never ask for raw HTML. Set `icon` on the blueprint (and on each DocType) to a "
+	"Lucide icon that fits the domain, e.g. book-open for a library, wrench for equipment, receipt for expenses, "
+	"calendar-check for maintenance; lowercase names only, otherwise the desk shows a generic icon."
 )
 
 

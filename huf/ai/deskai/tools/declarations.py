@@ -77,8 +77,9 @@ DESKAI_TOOLS = [
 				"object",
 				required=True,
 				description=(
-					"{title, role, doctypes, reports, home?}. role is an existing staff Role. Each DocType is "
-					"{name, fields}; each field is {label, fieldname, fieldtype, required?, in_list_view?, "
+					"{title, role, icon?, doctypes, reports, home?}. role is an existing staff Role. icon is a lowercase Lucide icon name "
+					"for the app (e.g. book-open, wrench, receipt, calendar-check); omit it to get one picked from the domain. Each DocType is "
+					"{name, icon?, fields}; each field is {label, fieldname, fieldtype, required?, in_list_view?, "
 					"options?, default?}. Use semantic fields in task order (Data, Link, Date, Check, Int, "
 					"Select, Small Text). Link options name a DocType in this blueprint or an ordinary existing one (never User or Role); "
 					"new DocType names must not already exist on the site (e.g. not Task, Project or Maintenance Visit), so use a specific name. "
