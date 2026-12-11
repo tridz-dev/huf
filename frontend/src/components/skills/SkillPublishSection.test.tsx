@@ -105,6 +105,14 @@ describe('SkillPublishSection allowlist', () => {
     expect(screen.getByText(/not visible to anyone/)).toBeInTheDocument();
   });
 
+  it('offers only the client types that can match a caller', async () => {
+    setup({ publish_over_mcp: 1 });
+    const options = Array.from((screen.getByLabelText('Client type') as HTMLSelectElement).options).map(
+      (o) => o.value
+    );
+    expect(options).toEqual(['Huf API Key', 'OAuth Client']);
+  });
+
   it('keeps the client type with the entry', async () => {
     setup({ publish_over_mcp: 1 });
     await userEvent.selectOptions(screen.getByLabelText('Client type'), 'OAuth Client');
@@ -128,6 +136,24 @@ describe('SkillPublishSection preview', () => {
     expect(pre.querySelector('img, script')).toBeNull();
     expect(screen.getByText('A description is required.')).toBeInTheDocument();
     expect(api.previewSkillMd).toHaveBeenCalledWith('demo');
+  });
+
+  it('shows blockers as plain text, so < and & appear literally', async () => {
+    const blockers = [
+      'Metadata key io.modelcontextprotocol/<img src=x onerror=1> & more is reserved.',
+      'Another published skill already uses the name foo-bar & baz.',
+    ];
+    api.previewSkillMd.mockResolvedValue({ name: 'demo', skill_md: 'x', frontmatter: {}, blockers });
+    setup({});
+    await userEvent.click(screen.getByRole('button', { name: 'Preview SKILL.md' }));
+    for (const blocker of blockers) {
+      const item = await screen.findByText(blocker);
+      expect(item.tagName).toBe('LI');
+      expect(item.textContent).toBe(blocker);
+    }
+    const items = screen.getAllByRole('listitem');
+    expect(items.some((li) => li.querySelector('img, strong'))).toBe(false);
+    expect(screen.queryByText(/&lt;|&amp;/)).not.toBeInTheDocument();
   });
 
   it('shows the error when the preview fails', async () => {
@@ -156,14 +182,27 @@ describe('SkillPublishSection read-only badge', () => {
     published_clients: [{ client_type: 'Huf API Key' as const, client_ref: 'key-9' }],
   };
 
-  it('marks a file-backed skill read-only and disables the inputs', async () => {
+  it('marks a file-backed skill but keeps the publish switch and the client list editable', async () => {
     setup(FILE_BACKED);
     expect(await screen.findByText('From app folder (read-only)')).toBeInTheDocument();
-    expect(toggle()).toBeDisabled();
-    expect(screen.getByLabelText('Client')).toBeDisabled();
-    expect(screen.getByLabelText('Client type')).toBeDisabled();
-    expect(screen.getByRole('button', { name: /Add client/ })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Remove key-9' })).toBeDisabled();
+    expect(toggle()).toBeEnabled();
+    expect(screen.getByLabelText('Client')).toBeEnabled();
+    expect(screen.getByLabelText('Client type')).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Remove key-9' })).toBeEnabled();
+    await userEvent.click(toggle());
+    expect(toggle()).not.toBeChecked();
+    await userEvent.click(toggle());
+    await userEvent.type(screen.getByLabelText('Client'), 'key-10');
+    await userEvent.click(screen.getByRole('button', { name: /Add client/ }));
+    expect(screen.getByText('key-10')).toBeInTheDocument();
+  });
+
+  it('can publish an unpublished file-backed skill', async () => {
+    setup({ ...FILE_BACKED, publish_over_mcp: 0, published_clients: [] });
+    await screen.findByText('From app folder (read-only)');
+    expect(toggle()).toBeEnabled();
+    await userEvent.click(toggle());
+    expect(toggle()).toBeChecked();
   });
 
   it('does not mark an App Provided skill whose source path is not a skills folder', async () => {

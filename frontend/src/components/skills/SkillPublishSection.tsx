@@ -17,11 +17,13 @@ import type { SkillDoc, SkillMdPreview, SkillPublishedClient } from '@/types/ski
 type Form = UseFormReturn<SkillFormValues>;
 type ClientType = SkillPublishedClient['client_type'];
 
-const CLIENT_TYPES: ClientType[] = ['Huf API Key', 'OAuth Client', 'External Agent Connection'];
-const CLIENT_REF_HELP: Record<ClientType, string> = {
+// Only these can ever be matched: the endpoint knows a caller as a Huf API key or as an OAuth client.
+// ('External Agent Connection' exists on the record but never matches, so it is not offered.)
+type OfferedClientType = Exclude<ClientType, 'External Agent Connection'>;
+const CLIENT_TYPES: OfferedClientType[] = ['Huf API Key', 'OAuth Client'];
+const CLIENT_REF_HELP: Record<OfferedClientType, string> = {
   'Huf API Key': 'The API key id',
   'OAuth Client': 'The OAuth client id',
-  'External Agent Connection': 'The connection name',
 };
 
 /** A skill read from an app's skills/ folder: its content comes from files, not from this form. */
@@ -50,9 +52,9 @@ function publishDisabledReason(
   return null;
 }
 
-function ClientAllowlist({ form, locked }: { form: Form; locked: boolean }) {
+function ClientAllowlist({ form }: { form: Form }) {
   const clients = form.watch('published_clients');
-  const [clientType, setClientType] = useState<ClientType>(CLIENT_TYPES[0]);
+  const [clientType, setClientType] = useState<OfferedClientType>(CLIENT_TYPES[0]);
   const [clientRef, setClientRef] = useState('');
   const ref = clientRef.trim();
   const duplicate = clients.some((c) => c.client_type === clientType && c.client_ref.trim() === ref);
@@ -90,7 +92,6 @@ function ClientAllowlist({ form, locked }: { form: Form; locked: boolean }) {
                 type="button"
                 variant="ghost"
                 size="sm"
-                disabled={locked}
                 aria-label={`Remove ${c.client_ref}`}
                 onClick={() => set(clients.filter((_, j) => j !== i))}
               >
@@ -106,8 +107,7 @@ function ClientAllowlist({ form, locked }: { form: Form; locked: boolean }) {
           <NativeSelect
             id="skill-client-type"
             value={clientType}
-            disabled={locked}
-            onChange={(e) => setClientType(e.target.value as ClientType)}
+            onChange={(e) => setClientType(e.target.value as OfferedClientType)}
           >
             {CLIENT_TYPES.map((t) => (
               <option key={t} value={t}>
@@ -121,7 +121,6 @@ function ClientAllowlist({ form, locked }: { form: Form; locked: boolean }) {
           <Input
             id="skill-client-ref"
             value={clientRef}
-            disabled={locked}
             placeholder={CLIENT_REF_HELP[clientType]}
             onChange={(e) => setClientRef(e.target.value)}
             onKeyDown={(e) => {
@@ -132,7 +131,7 @@ function ClientAllowlist({ form, locked }: { form: Form; locked: boolean }) {
             }}
           />
         </div>
-        <Button type="button" variant="outline" disabled={locked || !ref || duplicate} onClick={add}>
+        <Button type="button" variant="outline" disabled={!ref || duplicate} onClick={add}>
           <Plus className="mr-2 h-4 w-4" />
           Add client
         </Button>
@@ -214,17 +213,19 @@ export function SkillPublishSection({ form }: { form: Form }) {
     load().catch(() => setDoc(null));
   }, [load]);
 
-  const readOnly = isFileBacked(doc?.source_type, doc?.source_path);
+  // Content comes from the app's files, but publishing is an admin setting the server accepts for these
+  // skills too, so only the badge and the note change; the switch and the client list stay editable.
+  const fileBacked = isFileBacked(doc?.source_type, doc?.source_path);
   const reason = publishDisabledReason(doc, sourceType, status);
   // A skill that is already published can always be switched off, whatever blocks publishing it now.
-  const toggleDisabled = readOnly || (!!reason && !published);
+  const toggleDisabled = !!reason && !published;
 
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2">
           Publish over MCP
-          {readOnly && (
+          {fileBacked && (
             <Badge variant="pill-neutral" className="gap-1">
               <Lock className="h-3 w-3" />
               From app folder (read-only)
@@ -236,9 +237,10 @@ export function SkillPublishSection({ form }: { form: Form }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        {readOnly && (
+        {fileBacked && (
           <p className="text-sm text-muted-foreground">
-            This skill is read from an app's skills folder. Change it by editing the files in that app.
+            This skill's content is read from an app's skills folder. Change it by editing the files in that
+            app; publishing and the allowed clients can still be changed here.
           </p>
         )}
         <div className="flex items-center justify-between gap-4 rounded-lg border p-4">
@@ -255,7 +257,7 @@ export function SkillPublishSection({ form }: { form: Form }) {
             onCheckedChange={(v) => form.setValue('publish_over_mcp', v, { shouldDirty: true })}
           />
         </div>
-        {published && <ClientAllowlist form={form} locked={readOnly} />}
+        {published && <ClientAllowlist form={form} />}
         {skillName ? (
           <SkillMdPreviewPanel key={skillName} skillName={skillName} />
         ) : (
