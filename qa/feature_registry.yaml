@@ -207,14 +207,14 @@ features:
     cost: M
     depends_on: [huf/ai/knowledge/backends/**]
     last_e2e:
-      commit: "729038ed366330907480f74b5bbb564e44a47d83"
+      commit: "0ac91ec7e4c8d4fac9e2bbc47be1b06292f7fe1f"
       date: "2026-12-11"
-      run: "20261210-live12"
-      evidence: "round13/LIVE12.md"
+      run: "20261211-live13"
+      evidence: "round13/LIVE13.md"
       providers: [google]
       level: "live"
       partial: true
-      notes: "LIVE12 at 729038ed3: S3 (rustfs) and SFTP bulk imports into Gemini sqlite_vec sources and live agent answers grounded in them proven (agent cites the unique codeword and city from the S3 object and the SFTP file). Earlier, LIVE11 at f8867487d: Chroma and Weaviate (product default path) proven live (ingest, retrieval, input delete). Pinecone Local: ingest and retrieval pass, deleting an input FAILED at f8867487d (delete by metadata filter is rejected by serverless-style indexes, vectors stay); fixed since (delete by id, merged as c17bb9cb3) and proven live on Pinecone Local with direct vectors, 2500 and 10500 chunks (LIVE11 section 9), not rerun through the full product flow or on Pinecone cloud. Redis two-site isolation and the mocked backend modules were not rerun."
+      notes: "LIVE13 at 0ac91ec7e: Qdrant (v1.14.1), Elasticsearch (8.17.4) and Couchbase (Enterprise 8.0.0 default config; 7.6.2 with dot_product) proven live: test connection, source, text ingest, search, agent answer citing the unique codeword, input delete leaves 0 chunks and the agent answers no knowledge found, source delete (Couchbase drops the collection, Qdrant and Elasticsearch keep an empty shared collection by design). Couchbase Community lacks vector search; default cosine needs Server 8.0 (finding C1); backend ingest errors surface as a misleading file error (C2). Before that, LIVE12 at 729038ed3: S3 (rustfs) and SFTP bulk imports into Gemini sqlite_vec sources and live agent answers proven. LIVE11 at f8867487d: Chroma and Weaviate (product default path) proven live (ingest, retrieval, input delete). Pinecone Local: ingest and retrieval pass, deleting an input FAILED at f8867487d (delete by metadata filter is rejected by serverless-style indexes, vectors stay); fixed since (delete by id, merged as c17bb9cb3) and proven live on Pinecone Local with direct vectors, 2500 and 10500 chunks (LIVE11 section 9), not rerun through the full product flow or on Pinecone cloud. Redis two-site isolation and the mocked backend modules were not rerun. Not covered: API-key/TLS auth, Qdrant/Elastic cloud, OpenSearch."
   - id: webhooks
     stack: [python]
     area: automation
