@@ -56,7 +56,7 @@ Methods supported, on protocol versions 2025-11-25 and 2025-06-18 (the version t
 
 Digests are `sha256:<hex>` over the exact UTF-8 bytes `resources/read` returns, and `size` is that byte length. A malformed URI, including a percent escape that is not valid UTF-8 (`%FF`), answers `-32602` like any other unknown resource. Skills over 512 files (SKILL.md included) or 16 MiB are not served. Results carry no `ttlMs` or `cacheScope` (those exist only in newer protocol versions).
 
-Each list and read, directory reads included, is written to the `huf.mcp_capabilities` audit log as `skills_list` or `skill_read`, with counts and URIs but never file content. A published skill that cannot be served is written once per saved version per hour as `skill_skipped`, with the reason, not once per request.
+Each list and read, directory reads included, is written to the `huf.mcp_capabilities` audit log as `skills_list` or `skill_read`, with counts and URIs but never file content. A published skill that cannot be served is written once per saved version per hour as `skill_skipped`, with the reason, not once per request. A refused request (unknown or hidden skill, malformed URI or cursor, missing scope or client, no API key or token) is written as `deny` with the method, the JSON-RPC code, a reason code (`unknown_or_invisible`, `no_client`, `invalid_uri`, `bad_cursor`, `not_skill_md`, `unknown_directory`, `scope_missing`, `session_refused`, `skills_disabled`) and the requested URI cut to 200 characters. The answer to the caller stays the same for an unknown and a hidden skill, so probing reveals nothing, but the log tells them apart.
 
 ## Frappe also serves skills
 

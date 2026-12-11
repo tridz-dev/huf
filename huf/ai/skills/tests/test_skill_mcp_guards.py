@@ -282,7 +282,21 @@ class TestMcpOriginGuards(IntegrationTestCase):
 			api.download_skill_huf(MCP_SKILL)
 
 		frappe.set_user("Administrator")
-		self.assertTrue(exporter.build_huf_archive(MCP_SKILL))
+		import_skill_from_path(str(_write_skill(self.tmp, LOCAL_SKILL, "Local body.")), source_type="Local")
+		self.assertTrue(exporter.build_huf_archive(LOCAL_SKILL))
+
+	def test_an_mcp_skill_is_not_exported_as_a_huf_file(self):
+		"""An exported MCP skill would import elsewhere as an Active, unlabelled Local skill."""
+		self._make_mcp_skill()
+		with self.assertRaisesRegex(exporter.SkillExportError, "MCP server"):
+			exporter.build_huf_archive(MCP_SKILL)
+		with self.assertRaises(exporter.SkillExportError):
+			api.download_skill_huf(MCP_SKILL)
+
+	def test_a_local_skill_still_exports_and_round_trips_to_a_local_skill(self):
+		import_skill_from_path(str(_write_skill(self.tmp, LOCAL_SKILL, "Local body.")), source_type="Local")
+		archive = exporter.build_huf_archive(LOCAL_SKILL)
+		self.assertTrue(archive.startswith(b"PK"))
 
 	# ---- m8: overwriting needs write on the existing record ------------------
 

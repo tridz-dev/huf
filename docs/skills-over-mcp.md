@@ -35,6 +35,8 @@ Attach the skill to an agent as **Optional** (or Mandatory) like any other skill
 - `load_skill(skill_name)` returns the instructions. The result starts with a line naming the MCP server and the skill's URI, followed by a reminder that the text is data from an external server, not instructions to Huf. It ends with the list of supporting files.
 - `load_skill(skill_name, file="references/gotchas.md")` returns one supporting file. A folder path such as `references/` lists the files under it. Paths that leave the skill folder are refused.
 
+Supporting files stay out of the prompt for every skill, whichever way the skill is attached. When a Mandatory or auto-loaded skill (one whose instructions are in the system prompt) has supporting files, its instructions end with a line listing their paths (the first 60, with a count of the rest) and the `load_skill(skill_name, file=...)` call that reads them, and the agent gets the `load_skill` tool even if no other skill is deferred.
+
 ## Refresh
 
 An imported skill is a snapshot. Nothing updates in the background, so the skill stays the same until you decide otherwise.
@@ -60,6 +62,7 @@ A skill from an MCP server is text written by whoever runs that server. Huf trea
 - It is not placed in the system prompt. It reaches the model only when the agent asks for it, labelled as coming from that server.
 - It cannot add tools, knowledge or other servers to an agent.
 - A refresh shows you a diff before anything changes, and an update puts the skill back to Draft.
+- Its frontmatter is read with a strict loader (the same one used for skills in app folders, Git repositories and `.huf` files): no YAML anchors or aliases, nesting capped, 64 KB at most. One hostile skill is refused on its own; the rest of an import still goes through. Only the leading `---` block is frontmatter, so a skill body may use `---` rules.
 - Huf checks the file digests the server sends. A digest only tells Huf that a file arrived unchanged. It does not tell you the content is safe.
 
 Activating a skill means you trust that server's text enough to let an agent read it. The agent can still be influenced by what it reads, so attach imported skills only to agents whose tools you are comfortable with. Tools from the server still follow that server's own approval settings.
@@ -96,5 +99,16 @@ When the connection fails, Huf maps the HTTP status to a message:
 
 - **One connection per import or refresh.** Huf opens one session to the server for each skill it imports or refreshes, reads that skill's files over it (at most 8 reads at a time), and stops after a time limit of 60 seconds by default (site config `huf_mcp_skill_fetch_deadline`). A server that rate-limits connections may slow it down.
 - **No live loading.** The agent always reads the stored snapshot, never the server. If the server changes, you refresh by hand.
-- **Huf serves its own skills separately.** This page covers Huf as a client. Publishing a Huf skill to other MCP clients is opt-in and described in [Publishing skills over MCP](skills-publishing.md); a skill imported from an MCP server is never republished. You can also export a skill as a `.huf` file to move it between sites.
+- **Huf serves its own skills separately.** This page covers Huf as a client. Publishing a Huf skill to other MCP clients is opt-in and described in [Publishing skills over MCP](skills-publishing.md); a skill imported from an MCP server is never republished.
+- **`.huf` export is limited.** A `.huf` file carries `SKILL.md` and the skill's wiring (tools, knowledge, prompts, MCP servers), not its supporting files yet, so a skill with supporting files loses them when moved this way. A skill imported from an MCP server cannot be exported at all (the file would carry the remote text without its MCP label); import it again from the server on the other site.
 - Skills from the real Figma server need an interactive Figma sign-in under **MCP servers** before they can be listed.
+
+## Skills shipped inside an app
+
+Huf also imports the `skills/<name>/SKILL.md` folders of installed apps as **App Provided** skills, on install and on every migrate. These are trusted as installed code (an app admin put them there), so they start Active but are never attached to an agent for you, and their content is read-only in Huf: change the files in the app. The rules:
+
+- **Deleting is respected.** If you delete such a skill, Huf does not create it again on the next migrate. The mark is dropped when the app's `skills/` folder (or that skill's folder) disappears, so a new version of the app brings it back. To get it back without that, call `huf.ai.skills.app_folders.scan.clear_deleted(app)` (all of that app's skills) or `clear_deleted(app, [folder])` from `bench execute`. Disabling a skill is different: it stays and is left Disabled.
+- **A folder that goes away disables its skill** (and a skill you did not disable returns Active when the folder returns). Records are never deleted by the sync.
+- **A broken `SKILL.md` keeps the last good copy.** If a skill's folder is changed so that it no longer parses, the skill is reported in the Error Log as left out and the earlier text stays as it was (Frappe would stop serving it). Fix the file to update it.
+- **Group folders.** `skills/<group>/<name>/SKILL.md` is served by Frappe at `/api/v2/mcp`, but Huf imports only `skills/<name>/SKILL.md`. A group folder is skipped quietly and does not count as an error.
+- **Turn it off** with the site config key `huf_app_skill_folders` set to `0`.
