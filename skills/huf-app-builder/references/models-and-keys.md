@@ -53,7 +53,7 @@ Source: huf/ai/model_catalogue.py; huf/ai/audio_service.py; MODEL_REFRESH_NOTES.
 
 ## 4. How the catalogue is seeded and refreshed
 
-- `huf/ai/model_catalogue.py` (generated, 254 models, do not hand-edit; generator `scripts/gen_model_catalogue.py`) holds `MODELS` and `RETIRED`.
+- `huf/ai/model_catalogue.py` (generated, 254 models, do not hand-edit; maintainers regenerate it in the Huf repository) holds `MODELS` and `RETIRED`.
 - Every `after_migrate` calls `model_catalogue_sync.upsert_models`: adds missing models, fills blank metadata, adds missing modalities,
   syncs `is_latest_alias`. It never deletes or repoints.
 - Patch `huf.patches.v1.refresh_model_catalogue` applies `RETIRED` (`model_name -> (provider, replacement)`, confirmed shutdowns only): repoints
