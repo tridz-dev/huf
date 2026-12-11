@@ -24,6 +24,8 @@ MAX_TOTAL_BYTES = 16 * 1024 * 1024
 MAX_PATH_CHARS = 140  # Skill File.file_path is a Data field
 MAX_DEPTH = 12
 MAX_FINGERPRINT_ENTRIES = 50000
+MAX_SKILL_DIRS = 1000  # skill folders read from one app
+MAX_BUNDLE_ENTRIES = 5000  # entries (files, folders, hidden, links) looked at in one skill folder
 
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 _FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
@@ -65,6 +67,9 @@ def list_skill_dirs(root_fd: int) -> tuple[list[str], list[str]]:
 	for name in sorted(os.listdir(root_fd)):
 		if name.startswith("."):
 			continue
+		if len(names) >= MAX_SKILL_DIRS:
+			notes.append(f"{name}: more than {MAX_SKILL_DIRS} skill folders, the rest are not read")
+			break
 		try:
 			mode = os.stat(name, dir_fd=root_fd, follow_symlinks=False).st_mode
 		except OSError:
@@ -102,11 +107,16 @@ class _Walk:
 		self.total_limit = total_limit
 		self.count = 0
 		self.total = 0
+		self.entries = 0
 
 	def run(self, dir_fd: int, parts: tuple[str, ...], depth: int) -> None:
 		bundle = self.bundle
 		for entry in sorted(os.listdir(dir_fd)):
 			if bundle.error:
+				return
+			self.entries += 1
+			if self.entries > MAX_BUNDLE_ENTRIES:
+				bundle.error = f"it has more than {MAX_BUNDLE_ENTRIES} entries"
 				return
 			rel = "/".join((*parts, entry))
 			if entry.startswith("."):
@@ -184,18 +194,21 @@ def read_bundle(root_fd: int, name: str, total_limit: int = MAX_TOTAL_BYTES) -> 
 	return bundle
 
 
-def tree_fingerprint(root_fd: int) -> str:
+def tree_fingerprint(root_fd: int) -> str | None:
 	"""Digest of every entry's (relative path, kind, size, mtime_ns); symlinks are never followed.
 
 	Hidden and unreadable entries count too, so any change under the folder triggers a rescan.
+	Returns None when the tree is too big to cover completely: a digest that is blind to the
+	entries past the budget would let their edits go unseen, so such a tree is never cached.
 	"""
 	digest = hashlib.sha256()
 	budget = [MAX_FINGERPRINT_ENTRIES]
+	truncated: list[bool] = []
 
 	def visit(dir_fd: int, prefix: str, depth: int) -> None:
 		for entry in sorted(os.listdir(dir_fd)):
 			if budget[0] <= 0:
-				digest.update(b"[truncated]")
+				truncated.append(True)
 				return
 			budget[0] -= 1
 			rel = f"{prefix}{entry}"
@@ -217,4 +230,4 @@ def tree_fingerprint(root_fd: int) -> str:
 					os.close(child)
 
 	visit(root_fd, "", 0)
-	return digest.hexdigest()
+	return None if truncated else digest.hexdigest()

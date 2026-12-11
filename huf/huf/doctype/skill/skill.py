@@ -8,7 +8,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import escape_html
 
-from huf.ai.skills.app_folders.guard import enforce_read_only
+from huf.ai.skills.app_folders.guard import enforce_read_only, sync_scan_mark
 from huf.ai.skills.publishing.validate import sync_conversion_flags, validate_publish
 
 _SLUG_MAX = 100
@@ -85,6 +85,7 @@ class Skill(Document):
 			frappe.throw(_("Source MCP Server is required for MCP skills."))
 		self.validate_source_type_change()
 		sync_conversion_flags(self)
+		sync_scan_mark(self)
 		enforce_read_only(self)
 		self.validate_skill_files()
 		validate_publish(self)

@@ -38,6 +38,22 @@ def is_file_backed(doc) -> bool:
 	)
 
 
+def sync_scan_mark(doc) -> None:
+	"""Keep ``disabled_by_folder_scan`` true to what the scan did.
+
+	Only the scan sets it (with ``db.set_value`` when a folder vanishes). A save from anyone else
+	cannot set it, and changing the status by hand clears it, so the scan never overrides an
+	administrator's own decision to disable or enable a skill.
+	"""
+	if doc.flags.get("app_folder_scan"):
+		return
+	before = doc.get_doc_before_save()
+	if before is None or doc.get("status") != before.get("status"):
+		doc.disabled_by_folder_scan = 0
+	else:
+		doc.disabled_by_folder_scan = before.get("disabled_by_folder_scan") or 0
+
+
 def _file_rows(doc) -> list[tuple[str, str]]:
 	return sorted((row.file_path or "", row.content or "") for row in doc.get("skill_files") or [])
 
