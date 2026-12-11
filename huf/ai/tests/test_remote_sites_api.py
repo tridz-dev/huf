@@ -253,3 +253,34 @@ def test_probe_result_carries_doctype_lists_capped():
 	)
 	assert len(res["readable_doctypes"]) == 50 and res["writable_doctypes"] == ["Customer"]
 	assert api.probe_result({"success": True, "tier": "data"})["readable_doctypes"] == []
+
+
+def test_ensure_tools_synced_only_when_server_has_no_tools(monkeypatch):
+	"""RFS-098: a freshly derived server is synced once; a server that already has tools is left alone."""
+	from huf.ai import mcp_client
+
+	synced = []
+	monkeypatch.setattr(mcp_client, "sync_mcp_server_tools", lambda name: synced.append(name))
+	counts = {"empty-srv": 0, "full-srv": 13}
+	db = types.SimpleNamespace(
+		get_value=lambda dt, name, field=None: {"c1": "empty-srv", "c2": "full-srv"}.get(name),
+		count=lambda dt, flt: counts[flt["parent"]],
+	)
+	monkeypatch.setattr(api, "frappe", types.SimpleNamespace(db=db, log_error=lambda **k: None, get_traceback=lambda: ""))
+	api._ensure_tools_synced("c1")
+	api._ensure_tools_synced("c2")
+	assert synced == ["empty-srv"]
+
+
+def test_ensure_tools_synced_failure_does_not_break_binding(monkeypatch):
+	from huf.ai import mcp_client
+
+	def boom(name):
+		raise RuntimeError("remote down")
+
+	logged = []
+	monkeypatch.setattr(mcp_client, "sync_mcp_server_tools", boom)
+	db = types.SimpleNamespace(get_value=lambda *a, **k: "srv", count=lambda *a, **k: 0)
+	monkeypatch.setattr(api, "frappe", types.SimpleNamespace(db=db, log_error=lambda **k: logged.append(k), get_traceback=lambda: "tb"))
+	api._ensure_tools_synced("c1")
+	assert logged

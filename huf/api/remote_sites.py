@@ -259,8 +259,22 @@ def bind_agent(
 		},
 	)
 	doc.save()
+	_ensure_tools_synced(credential)
 	return {"agent": agent, "credential": credential, "site": cred.site, "tool_mode": tool_mode,
 		"allow_code_reports": allow_code}
+
+
+def _ensure_tools_synced(credential):
+	"""A freshly derived MCP Server has no tool rows, so the bound agent would see no remote tools (RFS-098).
+	Sync them once; a failure is logged and leaves the binding in place (the owner can sync from the MCP Server form)."""
+	try:
+		server = frappe.db.get_value("Remote Credential", credential, "mcp_server")
+		if server and not frappe.db.count("MCP Server Tool", {"parent": server}):
+			from huf.ai.mcp_client import sync_mcp_server_tools
+
+			sync_mcp_server_tools(server)
+	except Exception:
+		frappe.log_error(title="Remote site tool sync failed", message=frappe.get_traceback())
 
 
 @frappe.whitelist()
