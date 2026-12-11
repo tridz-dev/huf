@@ -279,6 +279,8 @@ scheduler_events = {
         "huf.ai.secrets.purge_expired",
         "huf.ai.channels.commerce.catalog.sync_all_catalogs",
         "huf.ai.channels.tools.lms.send_lesson_reminders",
+        # Step 3: mark expired Agent Execution Results and delete payload files.
+        "huf.ai.results.policy.expire_stale_results",
     ],
     "cron": {
         "*/1 * * * *": [
