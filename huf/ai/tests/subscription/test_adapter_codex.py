@@ -42,7 +42,7 @@ CANONICAL_AUTH_STATES = {"ready", "required", "waiting_user", "verifying", "fail
 # Fixtures live at the repo-root-relative path
 # ai/tests/subscription/fixtures/real/codex/ — a top-level directory distinct
 # from the huf.ai package tree this test file lives under.
-FIXTURES_DIR = Path(__file__).resolve().parents[4] / "ai" / "tests" / "subscription" / "fixtures" / "real" / "codex"
+FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures" / "real" / "codex"
 
 
 def _read_fixture(name: str) -> str:

@@ -40,7 +40,7 @@ CANONICAL_AUTH_STATES = {"ready", "required", "waiting_user", "verifying", "fail
 # Fixtures live in a sibling top-level directory outside the `huf` app
 # package (ai/tests/subscription/fixtures/, at the worktree root), not
 # alongside this test file -- mirrors test_adapter_codex.py's convention.
-FIXTURES_DIR = Path(__file__).resolve().parents[4] / "ai" / "tests" / "subscription" / "fixtures"
+FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
 REAL_CLAUDE_DIR = FIXTURES_DIR / "real" / "claude"
 FAKE_CLI_PATH = FIXTURES_DIR / "fake_cli.py"
 
