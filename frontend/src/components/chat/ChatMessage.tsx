@@ -333,9 +333,7 @@ export function ChatMessage({
                                     toolName={showToolExecutionDetails ? message.tools?.[0]?.name : undefined}
                                 />
                             )}
-                            {message.runStatus === 'Waiting Authentication' ? (
-                                <SubscriptionAuthCard runtimeName={message.runtimeName} authReason={message.error} />
-                            ) : message.error ? (
+                            {message.runStatus === 'Waiting Authentication' ? <SubscriptionAuthCard runtimeName={message.runtimeName} authReason={message.error} /> : message.error ? (
                                 <ChatErrorCard
                                     error={message.error}
                                     onRetry={handleRegenerate}
