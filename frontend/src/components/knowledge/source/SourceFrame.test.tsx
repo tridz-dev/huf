@@ -41,7 +41,7 @@ describe('SourceFrame status sentence', () => {
   it('shows ready with agents', () => {
     render(<Host agents={['A', 'B']} />);
     expect(text()).toContain('Ready');
-    expect(text()).toContain('5 documents');
+    expect(text()).toContain('5 ready');
     expect(text()).toContain('used by 2 agents');
     expect(screen.getByTestId('add-content')).toBeTruthy();
   });

@@ -37,6 +37,16 @@
     ]
   },
   {
+    "name": "core-boundary",
+    "script": "scripts/check_core_boundary.py",
+    "args": [],
+    "paths": [
+      "frontend/src/**",
+      "huf/**/*.py",
+      "scripts/baselines/core_boundary.json"
+    ]
+  },
+  {
     "name": "ui-parity",
     "script": "scripts/check_ui_parity.py",
     "args": [],
@@ -45,6 +55,14 @@
       "huf/huf/doctype/**",
       "huf/ai/gateways/**",
       "scripts/baselines/ui_parity_exemptions.json"
+    ]
+  },
+  {
+    "name": "undefined-names",
+    "script": "scripts/check_undefined_names.py",
+    "args": [],
+    "paths": [
+      "huf/**/*.py"
     ]
   }
 ]

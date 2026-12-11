@@ -1,4 +1,5 @@
 import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
+import { documentCountLabel } from '@/lib/knowledge/documentCount';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -111,7 +112,7 @@ function StatusLine({
         tone={'ready' as Tone}
         parts={[
           'Ready',
-          `${n(counts.total)} ${counts.total === 1 ? 'document' : 'documents'}`,
+          documentCountLabel(counts),
           agents.length > 0 && <UsedBy key="used" agents={agents} onConnect={onConnectAgent} />,
         ]}
         action={agents.length === 0 ? { label: 'Connect to an agent', onClick: onConnectAgent } : undefined}

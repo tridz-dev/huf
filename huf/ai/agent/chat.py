@@ -14,6 +14,7 @@ from huf.ai import conversation_fork
 from huf.ai import media_prep
 from huf.ai import sdk_tools
 from huf.ai.agent.access import assert_agent_access
+from huf.ai.conversation.message_guards import require_conversation_writer, require_public_message_role
 from huf.ai.agent.integration import _is_truthy, _resolve_effective_model, _run_async_safely, run_agent_sync
 from huf.ai.conversation_manager import ConversationManager
 
@@ -727,11 +728,13 @@ def upload_file_and_process_web(
         modalities = (frappe.db.get_value("AI Model", model_name, "modalities") or "") if model_name else ""
         supported = {m.strip() for m in modalities.split(",") if m.strip()}
 
+        LOCAL_EXTRACTABLE_EXTS = (".docx", ".xlsx", ".pptx", ".txt", ".md", ".html", ".htm", ".csv", ".json", ".xml", ".log")
         is_image_or_pdf = filename.lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf"))
+        is_local_extractable = filename.lower().endswith(LOCAL_EXTRACTABLE_EXTS)
         use_ocr = bool(agent_doc.get("enable_ocr")) and "OCR" in supported
         use_vision = is_image_or_pdf and _vision_allowed(model_name, supported)
 
-        if not use_ocr and not use_vision:
+        if not use_ocr and not use_vision and not is_local_extractable:
             return {"success": False, "error": _("This model does not support file analysis.")}
 
     # Ensure conversation exists (or create a new one)
@@ -866,11 +869,13 @@ def _validate_web_file_upload(agent: str, filename: str, file_bytes: bytes, mode
     modalities = frappe.db.get_value("AI Model", effective_model, "modalities") or ""
     supported = {m.strip() for m in modalities.split(",") if m.strip()}
 
+    LOCAL_EXTRACTABLE_EXTS = (".docx", ".xlsx", ".pptx", ".txt", ".md", ".html", ".htm", ".csv", ".json", ".xml", ".log")
     is_image_or_pdf = filename.lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf"))
+    is_local_extractable = filename.lower().endswith(LOCAL_EXTRACTABLE_EXTS)
     use_ocr = bool(agent_doc.get("enable_ocr")) and "OCR" in supported
     use_vision = is_image_or_pdf and _vision_allowed(effective_model, supported)
 
-    if not use_ocr and not use_vision:
+    if not use_ocr and not use_vision and not is_local_extractable:
         return None, {"success": False, "error": _("This model does not support file analysis.")}
 
     return agent_doc, None
@@ -1219,12 +1224,17 @@ def add_message(
     """
     Exposes ConversationManager.add_message as a public API.
     Used for creating context artifacts, tool results, and out-of-band context.
+    Guards: see huf.ai.conversation.message_guards.
     """
     if not conversation_id or not role:
         frappe.throw(_("conversation_id and role are required"))
 
+    require_public_message_role(role)
+
     try:
         conv_doc = frappe.get_doc("Agent Conversation", conversation_id)
+
+        require_conversation_writer(conv_doc)
         agent_name = conv_doc.agent
 
         if conv_doc.owner != frappe.session.user and "System Manager" not in frappe.get_roles():

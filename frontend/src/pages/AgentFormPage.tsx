@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { friendlyModelName } from '@/lib/display/modelName';
 import { useBlocker, useLocation, useNavigate, useParams, type Location } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodFormResolver } from '@/lib/forms/zodFormResolver';
@@ -184,7 +185,7 @@ export function AgentFormPage() {
     return <div className="flex h-full items-center justify-center"><div className="font-body text-steel-soft">Loading agent...</div></div>;
   }
 
-  const modelName = options.allModels.find((m) => m.name === values.model)?.model_name || values.model;
+  const modelName = friendlyModelName(options.allModels.find((m) => m.name === values.model)?.model_name || values.model);
   const starters = (values.starter_prompts ?? []).map((s) => s.prompt_text?.trim()).filter(Boolean) as string[];
   // Draft tests use the saved run mode until the Channels changes are saved.
   const canTryDraft = !isVoiceOnly && !values.enable_multi_run && !sections.persistedMultiRun;
@@ -258,6 +259,7 @@ export function AgentFormPage() {
                 <TabsContent value="setup" className="mt-5">
                   <SetupTab form={form} providers={options.providers} models={options.allModels} workspaceDefaultModel={workspaceDefaultModel}
                     promptOptions={options.promptOptions} loadingPrompts={options.loadingPrompts} locked={systemLocked}
+                    onPromptCreated={(o) => options.setPromptOptions((prev) => (prev.some((p) => p.value === o.value) ? prev : [o, ...prev]))}
                     onAddProvider={() => setDialog('provider')} onAddModel={() => setDialog('model')} />
                 </TabsContent>
 

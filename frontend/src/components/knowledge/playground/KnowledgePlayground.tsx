@@ -62,7 +62,7 @@ export function KnowledgePlayground({ knowledgeSource, sourceLabel, initialQuery
         <div className="flex items-center gap-2.5 border-b border-line bg-panel px-5 py-3.5">
           <div className="flex h-8 min-w-0 flex-1 items-center rounded-full border border-line bg-paper px-4 text-ui-text text-steel" aria-live="polite">
             {s.runA && summary
-              ? `${ranAgo} · ${summary.count} ${summary.count === 1 ? 'chunk' : 'chunks'} returned · ${s.runA.excluded.length} below threshold`
+              ? `${ranAgo} · ${summary.count} ${summary.count === 1 ? 'passage' : 'passages'} returned · ${s.runA.excluded.length} below the minimum score`
               : 'No test run yet'}
           </div>
           {s.compare && s.runB && <Badge variant="pill-info">Comparing A and B</Badge>}
@@ -100,7 +100,7 @@ export function KnowledgePlayground({ knowledgeSource, sourceLabel, initialQuery
             )}
           </div>
           <aside className="w-full flex-none overflow-y-auto border-t border-line bg-panel lg:w-[290px] lg:border-l lg:border-t-0">
-            <PlaygroundRail knowledgeSource={knowledgeSource} runA={s.runA} runB={s.runB} a={s.a} b={s.b} canWrite={canWrite} />
+            <PlaygroundRail knowledgeSource={knowledgeSource} runA={s.runA} runB={s.runB} a={s.a} b={s.b} canWrite={canWrite} compare={s.compare} />
           </aside>
         </div>
       </section>

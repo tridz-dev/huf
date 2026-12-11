@@ -41,7 +41,7 @@ validator, and this module simply has no handler registered for any Flow-only ty
 ``Unknown node type`` failure, not a silent skip, if one ever reached here).
 
 Synchronous fast path (GOAL.md section 10): this module never routes a run through RQ or
-Flow Run persistence. ``execute_procedure`` runs to completion (or a fail-closed error) in
+Agent Flow Run persistence. ``execute_procedure`` runs to completion (or a fail-closed error) in
 one call, in memory, using ``InMemoryStateStore`` -- the default T-22 gives any caller that
 doesn't opt into a persisting store.
 """
@@ -78,6 +78,7 @@ from huf.ai.graph.idempotency import (
 	reserve_idempotency_key,
 )
 from huf.ai.graph.parallel.helpers import evaluate_join, policy_from_config
+from huf.ai.graph.replay import FenceFn, GuardDecision, ReplayGuardHooks, StatusCheckFn
 from huf.ai.graph.scheduler import (
 	DEFAULT_MAX_GRAPH_CONCURRENCY,
 	DEFAULT_MAX_TOOL_CONCURRENCY,
@@ -416,7 +417,7 @@ class _VisitRecorder:
 # ---------------------------------------------------------------------------
 
 
-class _Runner:
+class _Runner(ReplayGuardHooks):
 	"""Holds the per-run state a set of node handlers close over. Not part of the public
 	API -- :func:`execute_procedure` is. Kept as a class only so the seven handlers can share
 	counters/limits/the tool invoker without a dozen module-level globals.
@@ -435,6 +436,9 @@ class _Runner:
 		dedup_window_seconds: int = DEDUP_WINDOW_SECONDS,
 		inline_parallel: bool = False,
 		needs_confirmation: Callable[[str], bool] | None = None,
+		replay_guard_enabled: bool = False,
+		status_check_fn: StatusCheckFn | None = None,
+		fence_fn: FenceFn | None = None,
 	):
 		# inline_parallel=True means a `parallel` node runs its branches SEQUENTIALLY, in branch
 		# order, on the calling thread (wall time = sum of the branches, not the max). The
@@ -461,6 +465,7 @@ class _Runner:
 		self.procedure_name = procedure_name
 		self.dedup_window_seconds = dedup_window_seconds
 
+		self._init_replay_guard(replay_guard_enabled, status_check_fn, fence_fn)
 		# -- T-30 concurrency bounds -------------------------------------------------
 		# One graph-wide semaphore for the whole run (shared by every parallel node,
 		# including nested ones inside a branch running on a worker thread -- see
@@ -672,47 +677,34 @@ class _Runner:
 		if invocation.soft_failure and node.config.get("fail_on_tool_error", True) is False:
 			invocation.success = True
 
+		guard_extra: dict[str, Any] = {}
 		if is_write and not invocation.success and recovery == RECOVERY_RETRY:
-			# Bounded: exactly one extra attempt, never a loop. Safe only because the
-			# reservation above already guarantees a genuinely-committed first attempt
-			# cannot be duplicated by this retry (the tool's own idempotency_key arg is the
-			# same value both times).
-			try:
-				invocation = self._invoke_tool_once(tool_id, args)
-			except ProcedureLimitExceeded:
-				raise
-			except Exception as exc:  # noqa: BLE001
-				invocation = ToolInvocation(
-					tool_id=tool_id,
-					args=args,
-					success=False,
-					result=None,
-					error=f"tool.call '{tool_id}' raised on retry: {exc}",
-				)
-			if invocation.soft_failure and node.config.get("fail_on_tool_error", True) is False:
-				invocation.success = True
+			decision = self._replay_precheck(tool_id, str(operation_key))
+			if decision is not None and not decision.allowed:
+				# Do NOT retry: keep the failed invocation; the reservation is held below.
+				guard_extra = {"guard_rejected": True, "guard_rejection_reason": decision.reason}
+			else:
+				try:
+					invocation = self._invoke_tool_once(tool_id, args)
+				except ProcedureLimitExceeded:
+					raise
+				except Exception as exc:  # noqa: BLE001
+					invocation = ToolInvocation(
+						tool_id=tool_id,
+						args=args,
+						success=False,
+						result=None,
+						error=f"tool.call '{tool_id}' raised on retry: {exc}",
+					)
+				if invocation.soft_failure and node.config.get("fail_on_tool_error", True) is False:
+					invocation.success = True
 
 		if is_write:
 			if not invocation.success and recovery == RECOVERY_COMPENSATE:
 				self._run_compensation(node, context, args)
-			# Release the reservation on EVERY path -- success, failure, or compensated --
-			# not just failure. The reservation's job is narrower than "block this key for
-			# the rest of the dedup window": it exists to close the race between two
-			# attempts that are truly CONCURRENT (both pass ``reserve``'s ``nx`` check
-			# before either has finished), which is the one gap the graph's own
-			# read-before-write (``existing_check`` in benchmark-3's shape) cannot close by
-			# itself. Holding it for the full window on a SUCCESSFUL write would also block
-			# every legitimate SEQUENTIAL replay within that window from ever reaching the
-			# tool again -- and a sequential replay is exactly what a checkpoint-resume or
-			# a duplicate-invocation-after-full-success needs to be able to do (the graph's
-			# own existing_check is what turns that replay into a correct idempotent no-op,
-			# but only if it is actually allowed to run). ``window_seconds`` (D5's
-			# proposed 24h) is therefore best understood as an orphan-reservation TTL, not
-			# a hold duration this module normally waits out: it only ever matters if a
-			# worker crashes between ``reserve`` and this release, leaving a stuck
-			# reservation that must still self-heal eventually rather than block that key
-			# forever.
-			release_idempotency_key(str(idempotency_key))
+			# A guard-rejected retry keeps its reservation; every other path releases it.
+			if not guard_extra:
+				release_idempotency_key(str(idempotency_key))
 
 		self._record_invocation(
 			node.id,
@@ -722,6 +714,7 @@ class _Runner:
 			operation_key=operation_key,
 			idempotency_key=idempotency_key,
 			recovery=recovery,
+			**guard_extra,
 		)
 
 		if not invocation.success:
@@ -1017,6 +1010,9 @@ def execute_procedure(
 	dedup_window_seconds: int = DEDUP_WINDOW_SECONDS,
 	inline_parallel: bool = False,
 	needs_confirmation: Callable[[str], bool] | None = None,
+	replay_guard_enabled: bool = False,
+	status_check_fn: StatusCheckFn | None = None,
+	fence_fn: FenceFn | None = None,
 ) -> ProcedureOutcome:
 	"""Execute a pinned Procedure graph to completion, frappe-free.
 
@@ -1036,10 +1032,15 @@ def execute_procedure(
 	(``classify_tool=None``), every ``tool.call`` is treated as non-write and this function's
 	behaviour is byte-for-byte unchanged from before T-40 -- callers must opt in explicitly
 	by passing a real classifier (see :func:`run_agent_procedure_run`).
+
+	``replay_guard_enabled`` (or ``contract.limits.replay_guard_enabled``) opts in to the
+	replay guard on the ``RECOVERY_RETRY`` retry; ``status_check_fn`` / ``fence_fn`` are its
+	optional hooks (see ``huf.ai.graph.replay.hooks``). All default off.
 	"""
 	graph = version.graph
 	contract = graph.get("contract") or {}
 	limits = contract.get("limits") or {}
+	replay_guard_enabled = bool(replay_guard_enabled) or bool(limits.get("replay_guard_enabled", False))
 
 	# GraphContext's own "input" reference root is its whole ``data`` namespace (see
 	# GraphContext.reference_roots), not a nested "input" key inside it -- so the payload
@@ -1063,6 +1064,9 @@ def execute_procedure(
 		dedup_window_seconds=dedup_window_seconds,
 		inline_parallel=inline_parallel,
 		needs_confirmation=needs_confirmation,
+		replay_guard_enabled=replay_guard_enabled,
+		status_check_fn=status_check_fn,
+		fence_fn=fence_fn,
 	)
 
 	program = build_program(version)

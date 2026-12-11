@@ -8,6 +8,7 @@ import { SelectToolsModal, SelectMCPServersModal } from '@/components/tools';
 import { ToolFormModal } from '@/components/tools/ToolFormModal';
 import type { ToolFormData } from '@/types/toolTemplate.types';
 import { AgentKnowledgeModal } from '../AgentKnowledgeModal';
+import { CreateSourceDialog } from '@/components/knowledge/create/CreateSourceDialog';
 import { getToolFunction, updateToolFunction } from '@/services/toolApi';
 import { syncMCPTools, type MCPServerDoc, type MCPServerRef } from '@/services/mcpApi';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
@@ -42,6 +43,7 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
   const [showTools, setShowTools] = useState(false);
   const [showMcp, setShowMcp] = useState(false);
   const [showKnowledge, setShowKnowledge] = useState(false);
+  const [showCreateKnowledge, setShowCreateKnowledge] = useState(false);
   const [knowledgeIndex, setKnowledgeIndex] = useState<number | null>(null);
   const [editingToolId, setEditingToolId] = useState<string | null>(null);
   const [toolForm, setToolForm] = useState<Partial<ToolFormData> | null>(null);
@@ -82,6 +84,13 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
   const requireAgent = (what: string, path: string) => {
     if (!agentId) { toast.error(`Please save the agent first before creating ${what}`); return; }
     navigate(`${path}?agent=${encodeURIComponent(agentId)}`);
+  };
+
+  /** Opens the create-source wizard over the editor (no page change) once the agent exists. */
+  const createKnowledgeInline = () => {
+    if (!agentId) { toast.error('Please save the agent first before creating knowledge'); return; }
+    setShowKnowledge(false);
+    setShowCreateKnowledge(true);
   };
 
   const editTool = async (toolId: string) => {
@@ -195,7 +204,7 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
     onEditKnowledge: (i: number) => { setKnowledgeIndex(i); setShowKnowledge(true); },
     onRemoveKnowledge: removeKnowledge,
     onToggleKnowledge: toggleKnowledge,
-    onCreateKnowledge: () => requireAgent('knowledge', '/knowledge/new'),
+    onCreateKnowledge: createKnowledgeInline,
     onKnowledgeModeChange: changeKnowledgeMode,
     selectedTools: tools,
     onAddTools: () => setShowTools(true),
@@ -226,7 +235,8 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
         onCreateNew={() => requireAgent('MCP servers', '/mcp/new')} />
       <AgentKnowledgeModal open={showKnowledge} onOpenChange={setShowKnowledge} onSave={saveKnowledge} agentName={agentId} attached={knowledge.map((k) => k.knowledge_source)}
         initialData={knowledgeIndex !== null ? knowledge[knowledgeIndex] : null}
-        onCreateNew={() => requireAgent('knowledge', '/knowledge/new')} />
+        onCreateNew={createKnowledgeInline} />
+      <CreateSourceDialog open={showCreateKnowledge} onOpenChange={setShowCreateKnowledge} agent={agentId} />
       <ToolFormModal open={showToolForm} onOpenChange={(o) => { setShowToolForm(o); if (!o) { setEditingToolId(null); setToolForm(null); } }}
         mode="edit" initialData={toolForm} onSubmit={submitToolForm} loading={loadingTool}
         toolName={editingToolId || undefined} currentAgentName={agentId} />

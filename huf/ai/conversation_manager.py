@@ -1,6 +1,5 @@
 import json
 from collections import defaultdict
-from typing import Any
 
 import frappe
 from frappe import _
@@ -15,95 +14,8 @@ from huf.ai.conversation.history import (  # noqa: F401
 )
 from huf.ai.conversation.tool_results import _synthesize_assistant_tool_call, supersede_duplicate_tool_results
 from huf.ai import guest_run
+from huf.ai.conversation.tool_call_messages import sync_tool_status_to_message, update_tool_call_message  # noqa: F401
 from huf.permissions import has_capability
-
-
-def update_tool_call_message(
-    message_name: str,
-    tool_call_id: str,
-    tool_call: dict | list,
-    result_content: Any,
-    agent_doc=None,
-) -> bool:
-    """
-    Update an existing 'Tool Call' Agent Message with the tool result so the
-    request and result live in a single message row.
-
-    Args:
-        message_name: Name of the Agent Message to update.
-        tool_call_id: LLM-generated tool call id.
-        tool_call: Tool call payload (dict or list) to persist in tool_calls.
-        result_content: Raw result returned by the tool.
-        agent_doc: Agent DocType (used for max_context_chars threshold).
-
-    Returns:
-        True if the message was updated, False otherwise.
-    """
-    if not message_name:
-        return False
-
-    try:
-        msg_doc = frappe.get_doc("Agent Message", message_name)
-    except (frappe.DoesNotExistError, frappe.DataError) as e:
-        frappe.log_error(
-            title="Tool Call Message Update",
-            message=f"Could not load Agent Message '{message_name}' for tool result update: {e}",
-        )
-        return False
-
-    try:
-        if isinstance(result_content, str):
-            result_str = result_content
-        else:
-            result_str = json.dumps(result_content, default=str)
-
-        result_summary = (result_str[:200] + "...") if len(result_str) > 200 else result_str
-
-        max_context_chars = 2000
-        if agent_doc:
-            try:
-                max_context_chars = int(getattr(agent_doc, "max_context_chars", 2000) or 2000)
-            except (ValueError, TypeError):
-                max_context_chars = 2000
-        max_context_chars = max(max_context_chars, 500)
-
-        use_reference = len(result_str) > max_context_chars
-
-        existing_content = msg_doc.content or ""
-        if "**Tool Result:**" not in existing_content:
-            msg_doc.content = existing_content + f"\n\n**Tool Result:**\n{result_str}"
-
-        msg_doc.kind = "Tool Result"
-        msg_doc.record_kind = "tool_result"
-        msg_doc.context_policy = "include_reference" if use_reference else "include_full"
-        msg_doc.context_summary = result_summary
-        msg_doc.reference_doctype = "Agent Tool Call"
-        if msg_doc.tool_call:
-            msg_doc.reference_name = msg_doc.tool_call
-        msg_doc.tool_call_id = tool_call_id
-        if tool_call is not None:
-            msg_doc.tool_calls = (
-                json.dumps(tool_call, default=str)
-                if not isinstance(tool_call, str)
-                else tool_call
-            )
-
-        # Only users who can write Agent Messages should be able to mutate a
-        # persisted tool-call row. Standard permissions cover authenticated
-        # Huf users; system callers must run as a user with this permission.
-        if not guest_run.may("Agent Message", "write", doc=msg_doc):
-            frappe.throw(
-                _("Not permitted to update Agent Message {0}").format(msg_doc.name),
-                frappe.PermissionError,
-            )
-        guest_run.allow_write(msg_doc).save()
-        return True
-    except (frappe.ValidationError, frappe.PermissionError, frappe.TimestampMismatchError) as e:
-        frappe.log_error(
-            title="Tool Call Message Update",
-            message=f"Error updating tool call message '{message_name}': {e}",
-        )
-        return False
 
 
 def repair_message_sequence(messages: list, conversation_name: str | None = None) -> list:
@@ -383,14 +295,6 @@ class ConversationManager:
     ):
         """Add message to conversation with optional context policy."""
         try:
-            last_index = frappe.db.sql("""
-                SELECT MAX(conversation_index) as last_index
-                FROM `tabAgent Message`
-                WHERE conversation = %s
-            """, (conversation.name,), as_dict=1)
-
-            last_index = last_index[0].last_index if last_index and last_index[0].last_index is not None else 0
-
             # Backward compatibility: older callers passed the Agent Tool Call link
             # name via the ``tool_call_id`` argument. New callers should use
             # ``tool_call`` for the link and ``tool_call_id`` for the LLM call id.
@@ -411,7 +315,6 @@ class ConversationManager:
                 "agent": agent,
                 "provider": provider,
                 "model": model,
-                "conversation_index": last_index + 1,
                 "is_agent_message": 1 if role == "agent" else 0,
                 "tool_call": tool_call_link,
                 "tool_call_id": tool_call_id,
@@ -449,7 +352,29 @@ class ConversationManager:
                     _("Not permitted to create Agent Message"),
                     frappe.PermissionError,
                 )
-            guest_run.allow_write(message).insert()
+
+            # MA-11: allocate conversation_index with a retry loop so concurrent
+            # inserts cannot read the same MAX and create duplicate indices.
+            max_retries = 3
+            message = None
+            last_index = 0
+            for attempt in range(max_retries):
+                last_index = frappe.db.sql("""
+                    SELECT MAX(conversation_index) as last_index
+                    FROM `tabAgent Message`
+                    WHERE conversation = %s
+                """, (conversation.name,), as_dict=1)
+                last_index = last_index[0].last_index if last_index and last_index[0].last_index is not None else 0
+
+                doc_data["conversation_index"] = last_index + 1
+                message = frappe.get_doc(doc_data)
+                try:
+                    guest_run.allow_write(message).insert()
+                    break
+                except (frappe.DuplicateEntryError, frappe.UniqueValidationError):
+                    if attempt == max_retries - 1:
+                        raise
+                    continue
 
             frappe.db.set_value("Agent Conversation", conversation.name, {
                 "total_messages": last_index + 1,
@@ -571,9 +496,24 @@ class ConversationManager:
             content = msg.get("context_summary") or msg.get("content")
         elif policy == "include_reference":
             record_kind = msg.get("record_kind") or "record"
-            summary = msg.get("context_summary") or record_kind
+            summary = msg.get("context_summary") or ""
             ref_doctype = msg.get("reference_doctype") or ""
             ref_name = msg.get("reference_name") or ""
+
+            # If the message points to an Agent Execution Result but has no
+            # summary, load the summary from the canonical result record rather
+            # than falling back to the full envelope content.
+            if not summary and ref_doctype == "Agent Execution Result" and ref_name:
+                try:
+                    summary = frappe.db.get_value(
+                        "Agent Execution Result", ref_name, "summary"
+                    ) or ""
+                except Exception:
+                    summary = ""
+
+            if not summary:
+                summary = record_kind
+
             if ref_doctype and ref_name:
                 content = f"[{record_kind}: {summary} · handle={ref_doctype}/{ref_name}]"
             else:

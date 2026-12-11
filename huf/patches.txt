@@ -20,6 +20,7 @@ huf.patches.v1.repair_tool_call_messages
 huf.patches.v1.fix_agent_message_status
 huf.patches.v1.sync_data_table_permissions
 huf.patches.v1.add_frappe_cloud_service
+huf.patches.add_ocr_custom_fields_to_file
 huf.patches.v1.backfill_tool_service_links
 huf.patches.v1.backfill_conversation_lifecycle_defaults
 
@@ -56,6 +57,7 @@ huf.patches.v1.backfill_huf_plugin_rows
 huf.patches.v1.wrap_runner_token_verifiers
 huf.patches.v1.knowledge_source_move_secrets
 huf.patches.v1.knowledge_source_scrub_error_log
+huf.patches.v1.add_agent_message_conversation_index_unique
 huf.patches.v1.seed_decision_system_one
 huf.patches.v1.retire_decision_provider
 huf.patches.v1.retire_decision_provider_retry
@@ -69,3 +71,4 @@ huf.patches.v1.deskai_approval_outcomes
 huf.patches.v1.least_privilege_default_huf_roles
 huf.patches.v1.studio_theme_script_huf_pages
 huf.patches.v1.retire_openai_gpt_oss
+huf.patches.v1.add_project_management_integration_services

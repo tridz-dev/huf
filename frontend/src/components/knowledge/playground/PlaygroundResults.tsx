@@ -4,16 +4,17 @@ import { ThumbsDown, ThumbsUp } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { displaySnippet } from '@/lib/knowledge/displaySnippet';
 import { cn } from '@/lib/utils';
 import type { PlaygroundChunk, PlaygroundResponse } from '@/services/knowledge/insightsApi';
-import { LEVEL_PILL, MODE_LABEL, scoreLevel } from './playgroundLogic';
+import { MODE_LABEL, scorePill } from './playgroundLogic';
 import { fmtScore, fmtThreshold } from './scoreScale';
 import type { Mark } from './usePlayground';
 
 function ChunkRow({
   chunk, rank, all, excluded, mark, onMark, showSource,
 }: { chunk: PlaygroundChunk; rank: number; all: number[]; excluded: boolean; mark?: Mark; onMark: (m: Mark) => void; showSource: boolean }) {
-  const level = scoreLevel(chunk.score, all);
+  const openEnded = Math.max(0, ...all) > 1;
   const pct = Math.max(0, Math.min(100, (all[0] > 1 ? chunk.score / all[0] : chunk.score) * 100));
   const section = (chunk.metadata?.section ?? chunk.metadata?.heading) as string | undefined;
   return (
@@ -24,16 +25,16 @@ function ChunkRow({
       <div className="flex items-center gap-2.5">
         <span className="flex h-5 w-5 flex-none items-center justify-center rounded-full bg-paper-deep font-mono text-meta text-steel">{rank}</span>
         <span className="min-w-0 flex-1 truncate text-ui-text font-semibold text-ink">{chunk.input_title || chunk.title || 'Untitled'}</span>
-        <Badge variant={LEVEL_PILL[level]} className="font-mono" title={`Raw score ${chunk.score}`}>
+        <Badge variant={scorePill(chunk.score, all, !excluded)} className="font-mono" title={openEnded ? `Keyword score ${chunk.score} (open-ended scale, not 0 to 1)` : `Raw score ${chunk.score}`}>
           {showSource && <span className="mr-1 font-sans text-steel">{chunk.source}</span>}
-          {fmtScore(chunk.score)}
+          {chunk.score <= 0 ? 'no match' : fmtScore(chunk.score)}
         </Badge>
       </div>
       <svg className="my-2 block h-[3px] w-full" preserveAspectRatio="none" aria-hidden="true">
         <rect width="100%" height="100%" rx="1.5" className="fill-line" />
         <rect width={`${pct}%`} height="100%" rx="1.5" className="fill-signal" />
       </svg>
-      <p className="line-clamp-2 text-micro text-steel">{chunk.text}</p>
+      <p className="line-clamp-2 text-micro text-steel">{displaySnippet(chunk.text)}</p>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         {chunk.also_in && chunk.also_in.length > 0 && <span className="rounded-md bg-paper-deep px-1.5 py-0.5 font-mono text-meta text-steel" data-testid="also-in">also in: {chunk.also_in.join(', ')}</span>}
         {section && <span className="rounded-md bg-paper-deep px-1.5 py-0.5 font-mono text-meta text-steel">{section}</span>}
@@ -84,7 +85,7 @@ export function PlaygroundResults({ run, running, error, minScore, mode, marks, 
     <div>
       <div className="mb-2.5 flex items-center gap-2 text-micro text-steel">
         <b className="font-semibold text-ink">{label ?? 'Results'}</b>
-        <span>{mixed ? '' : applied ? `${MODE_LABEL[applied]} ` : mode ? 'Backend default ' : ''}{mixed ? 'ranked across sources · scores differ by source' : '· ranked by score'}</span>
+        <span>{mixed ? '' : applied ? `${MODE_LABEL[applied]} ` : mode ? 'Backend default ' : ''}{mixed ? 'ranked across sources · scores differ by source' : rows.some((r) => r.score > 1) ? '· ranked by best word match' : '· ranked by score'}</span>
       </div>
       {run.errors?.map((e) => (
         <p key={e.source} role="alert" className="mb-2 text-ui-text text-destructive" data-testid="search-error">
@@ -103,7 +104,7 @@ export function PlaygroundResults({ run, running, error, minScore, mode, marks, 
               <span className="whitespace-nowrap">MIN SCORE {fmtThreshold(minScore)}</span>
               <span className="flex-1 border-t border-dashed border-destructive/50" aria-hidden="true" />
               <span className="font-sans text-micro text-steel">
-                {run.excluded.length} below threshold, left out of agent context
+                {run.excluded.length} below the minimum score, left out of agent context
               </span>
             </li>
           )}

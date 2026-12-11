@@ -21,7 +21,7 @@ describe('PlaygroundResults', () => {
     expect(screen.getAllByTestId('chunk')).toHaveLength(2);
     expect(screen.getAllByTestId('chunk-excluded')).toHaveLength(1);
     expect(screen.getByTestId('threshold-line')).toHaveTextContent('MIN SCORE 0.65');
-    expect(screen.getByText(/1 below threshold/)).toBeInTheDocument();
+    expect(screen.getByText(/1 below the minimum score/)).toBeInTheDocument();
   });
 
   it('labels the ordering honestly for one source versus several', () => {
@@ -29,6 +29,20 @@ describe('PlaygroundResults', () => {
     expect(screen.getByText(/ranked by score/)).toBeInTheDocument();
     rerender(<PlaygroundResults {...base} showSource minScore={null} run={response([chunk('a', 0.9)], [])} />);
     expect(screen.getByText(/ranked across sources/)).toBeInTheDocument();
+  });
+
+  it('words keyword ranking plainly and shows no match for a zero score', () => {
+    render(<PlaygroundResults {...base} minScore={null} run={response([chunk('a', 4.2), chunk('b', 0)], [])} />);
+    expect(screen.getByText(/ranked by best word match/)).toBeInTheDocument();
+    expect(screen.queryByText(/open-ended/)).toBeNull();
+    expect(screen.getByText('no match')).toBeInTheDocument();
+    expect(screen.queryByText('0.000')).toBeNull();
+  });
+
+  it('shows snippets without markdown markers', () => {
+    const c = { ...chunk('a', 0.9), text: '# Returns Policy\nItems can be returned.' };
+    render(<PlaygroundResults {...base} minScore={null} run={response([c], [])} />);
+    expect(screen.getByText('Returns Policy Items can be returned.')).toBeInTheDocument();
   });
 
   it('shows no line without a threshold', () => {
