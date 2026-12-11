@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import unquote
 
 from huf.ai.skills.validation import MAX_SKILL_BYTES, MAX_SKILL_FILES
 
@@ -53,6 +54,23 @@ class ResourceTooLarge(SkillDiscoveryError):
 
 class NotTextResource(SkillDiscoveryError):
 	"""A resource came back as binary content (``blob``) or with no text."""
+
+
+class SessionLost(SkillDiscoveryError):
+	"""A request ended the MCP session without a readable answer.
+
+	mcp<2 does not read the body of an HTTP 400, which is how Frappe answers ``-32602`` for a URI it does
+	not serve (and any other JSON-RPC error), so the session just dies. A caller that has another way to
+	ask may open a new session and try it.
+	"""
+
+
+class SkillsGetFailed(SessionLost):
+	"""``skills/get`` itself broke the session; ask again with ``skills/list``."""
+
+
+class SizeMismatch(SkillDiscoveryError):
+	"""A read returned a different number of bytes than the entry declared (SEP-2640 verification failure)."""
 
 
 @dataclass
@@ -153,6 +171,19 @@ def _skill_path_from_uri(uri: Any) -> tuple[str, str] | None:
 	if not rest.endswith(suffix) or len(rest) == len(suffix):
 		return None
 	return scheme, rest[: -len(suffix)]
+
+
+def _decode_rel_path(raw: str) -> str | None:
+	"""The percent-decoded file path (``my%20notes.md`` -> ``my notes.md``), or None when it is not UTF-8.
+
+	Frappe percent-encodes every file URI (``quote(path, safe="/")``). The URI itself is kept as the
+	server wrote it, because that is what ``resources/read`` expects. Only the name Huf stores is
+	decoded. ``%2e``, ``%2f`` and ``%5c`` never get here: ``_split_uri`` refuses them.
+	"""
+	try:
+		return unquote(raw, errors="strict")
+	except UnicodeDecodeError:
+		return None
 
 
 def _prefix(uri: str, skill_path: str) -> str:

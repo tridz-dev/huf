@@ -287,6 +287,8 @@ def fetch_snapshot(server_doc, uri: str) -> Snapshot:
 				"server's http_timeout."
 			).format(f"{deadline:g}")
 		) from exc
+	except resources.SizeMismatch as exc:
+		raise SkillImportError(_("{0} Nothing was imported.").format(exc)) from exc
 	except resources.SnapshotTooLarge as exc:
 		raise SkillImportError(
 			_("The skill's supporting files are larger than the {0} byte limit.").format(total_limit)
