@@ -543,6 +543,17 @@ describe('DeskAI inline conversation cards', () => {
     expect(root().textContent).not.toContain('Done');
   });
 
+  it('keeps the Studio next-step note beside the proposal line', async () => {
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(proposal) }]);
+    const note = 'You asked for a web app in Studio. The Studio app is the next step: apply this data model first.';
+    const base = handlers['frappe.client.get_list'];
+    handlers['frappe.client.get_list'] = (b) => (b.doctype === 'Agent Tool Call'
+      ? base(b)
+      : [{ name: 'r1', status: 'Success', response: `Proposed a blueprint. ${note}` }]);
+    await say('build a web app');
+    await vi.waitFor(() => expect(root().textContent).toContain('Proposal ready: review and apply below. ' + note));
+  });
+
   it('marks earlier cards stale while a new turn runs and restores them after', async () => {
     let rows: any[] = [{ name: 't1', tool: 'x', tool_result: JSON.stringify(proposal) }];
     setup(() => rows);
@@ -571,5 +582,26 @@ describe('DeskAI inline conversation cards', () => {
     chips[0].click();
     expect((root().querySelector('textarea') as HTMLTextAreaElement).value).toBe(chips[0].textContent);
     expect(calls.some((c) => c.method === 'run_agent_sync_chat')).toBe(false);
+  });
+});
+
+describe('DeskAI failed run message', () => {
+  async function failedRun(errorMessage: string) {
+    setup(() => []);
+    const base = handlers['frappe.client.get_list'];
+    handlers['frappe.client.get_list'] = (b) => (b.doctype === 'Agent Run'
+      ? [{ name: 'r1', status: 'Failed', response: '', error_message: errorMessage }]
+      : base(b));
+    await say('hello');
+    await vi.waitFor(() => expect(root().querySelector('.huf-deskai-publish-error')).toBeTruthy());
+    return root().querySelector('.huf-deskai-publish-error')!.textContent;
+  }
+
+  it('shows the run user-safe error message', async () => {
+    expect(await failedRun('Google took too long to respond: run again in a moment.')).toBe('Google took too long to respond: run again in a moment.');
+  });
+
+  it('falls back to the generic text for tracebacks', async () => {
+    expect(await failedRun('Traceback (most recent call last):\n  File "x.py", line 1')).toBe('The assistant could not finish this request.');
   });
 });

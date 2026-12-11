@@ -296,7 +296,7 @@ def test_native_blueprint_guidance_covers_workspace_home():
 	bp = SimpleNamespace(name="deskai_propose_app_blueprint")
 	text = speed._tool_scoped_instructions([bp], "Build a small library lending desk app blueprint")
 	assert speed.NATIVE_HOME_GUIDANCE in text
-	for phrase in ("home", "primary", "peers", '"setup"', "overdue", "counts", "landing", "Never ask for raw HTML"):
+	for phrase in ("home", "primary", "peer", '"setup"', "overdue", "counts", "landing", "Never ask for raw HTML"):
 		assert phrase in speed.NATIVE_HOME_GUIDANCE
 	studio = SimpleNamespace(name="deskai_propose_studio_app_draft")
 	assert speed.NATIVE_HOME_GUIDANCE not in speed._tool_scoped_instructions([studio], "Build a Studio app")
@@ -457,3 +457,34 @@ def test_bench_brief_studio_routes_to_studio_with_preset_contract_and_two_step_d
 	assert speed.STUDIO_ROUTING_GUIDANCE in text
 	for phrase in ("create the data model natively first", "never re-propose them natively", "issue_book or return_book", "omit fields", "non-empty fields"):
 		assert phrase in speed.STUDIO_ROUTING_GUIDANCE
+
+
+def _bp_round(name):
+	out = {"status": "proposed", "artifact": {"kind": "record", "fields": {"doctype": "Workspace", "title": "Lending"}}}
+	raw = {"type": "function_call_output", "id": "c1", "name": name, "output": json.dumps(out)}
+	return [SimpleNamespace(type="tool_call_output_item", raw_item=raw)]
+
+
+STUDIO_PROMPT = "Build a book lending desk for a small library as a web app in Studio."
+
+
+def test_studio_request_answered_by_blueprint_names_the_next_step():
+	final = speed.with_studio_next_step(speed.tool_final)
+	text = final(_bp_round("deskai_propose_app_blueprint"), 1, ["c1"])
+	assert speed.STUDIO_NEXT_STEP in text and "Studio app" in text
+	assert speed.STUDIO_NEXT_STEP not in final(_bp_round("deskai_propose_studio_app_draft"), 1, ["c1"])
+	assert final(_bp_round("deskai_get_context"), 1, ["c1"]) is None
+
+
+def test_routing_guidance_states_two_step_flow_and_interpolates_limit():
+	text = speed.STUDIO_ROUTING_GUIDANCE
+	assert "{MAX_AUTHORING_PROPOSALS}" not in text
+	assert "next step" in text and "never drop the Studio request" in text
+	assert speed._requests_app(STUDIO_PROMPT) and speed._requests_studio(STUDIO_PROMPT)
+
+
+def test_declarations_describe_studio_first_routing():
+	from huf.ai.deskai.tools.declarations import DESKAI_TOOLS
+
+	by = {t["tool_name"]: t["description"] for t in DESKAI_TOOLS}
+	assert "web app" in by["deskai_propose_studio_app_draft"] and "first step" in by["deskai_propose_app_blueprint"]

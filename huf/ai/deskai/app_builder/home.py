@@ -58,7 +58,7 @@ HERO_CSS = """
 @media (min-width:1024px){.huf-home__stats{grid-template-columns:repeat(4,minmax(0,1fr))}.huf-home__lists{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}.huf-list__slot{display:flex;flex-direction:column}.huf-list__slot>*{flex:1 1 auto}.huf-list__slot:last-child:nth-child(odd){grid-column:1/-1}}
 @media (min-width:992px){.huf-home__group--nav{display:none}}
 @media (min-width:481px){.huf-list__meta{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
-@media (max-width:480px){.huf-home__panel{padding:16px}.huf-home__actions{flex-direction:column;align-items:stretch}.huf-home__primary,.huf-home__peer{width:100%;box-sizing:border-box;min-height:48px}.huf-home__main{flex-direction:column}.huf-home__link{min-height:40px}.huf-home__label{width:100%}.huf-list__cols{display:none}.huf-list__link{grid-template-columns:minmax(0,1fr) auto}.huf-list__date{grid-column:1/-1;order:3}.huf-list__k{display:inline}}
+@media (max-width:480px){.huf-home__panel{padding:16px}.huf-home__actions{flex-direction:column;align-items:stretch}.huf-home__primary,.huf-home__peer{width:100%;box-sizing:border-box;min-height:48px}.huf-home__main{flex-direction:column}.huf-home__main .huf-home__peer:nth-child(n+3){display:none}.huf-home__link{min-height:40px}.huf-home__label{width:100%}.huf-list__cols{display:none}.huf-list__link{grid-template-columns:minmax(0,1fr) auto}.huf-list__date{grid-column:1/-1;order:3}.huf-list__k{display:inline}}
 """.strip()
 
 
@@ -143,8 +143,10 @@ HERO_SCRIPT = r"""
 		head.appendChild(all);
 		box.appendChild(head);
 		if (!rows.length) {
-			var empty = el("p", "huf-list__empty", "Nothing here yet. ");
-			empty.appendChild(link("", cfg.new_href, cfg.new_label));
+			var primary = root_element.querySelector(".huf-home__primary");
+			var same = primary && String(primary.textContent).trim().toLowerCase() === String(cfg.new_label).trim().toLowerCase();
+			var empty = el("p", "huf-list__empty", same ? "Nothing here yet." : "Nothing here yet. ");
+			if (!same) { empty.appendChild(link("", cfg.new_href, cfg.new_label)); }
 			box.appendChild(empty);
 			return box;
 		}
@@ -281,6 +283,30 @@ def _group(label: str, items: list[dict[str, str]], css: str = "huf-home__link",
 	return f'<div class="huf-home__group{extra}"><span class="huf-home__label">{escape(label)}</span>{chips}</div>'
 
 
+def _target(item: dict[str, Any]) -> str:
+	"""Canonical destination of an action: doctype, new-or-list and filters, whatever its label says."""
+	filters = json.dumps(sorted(item.get("filters") or [], key=str), default=str)
+	return f"{item.get('doctype')}|{'new' if item.get('open') == 'new' else 'list'}|{filters}"
+
+
+def dedupe_actions(
+	home: dict[str, Any], nav_hrefs: set[str] | None = None
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+	"""Main and setup actions without repeats of the primary, an earlier action or a nav-group link."""
+	seen = {_target(primary)} if (primary := home.get("primary")) else set()
+	taken = {href(primary)} if primary else set()
+	taken |= nav_hrefs or set()
+	out: dict[str, list[dict[str, Any]]] = {"main": [], "setup": []}
+	for action in home.get("actions", []):
+		key = _target(action)
+		if key in seen or href(action) in taken:
+			continue
+		seen.add(key)
+		taken.add(href(action))
+		out.setdefault(action["group"], []).append(action)
+	return out["main"], out["setup"]
+
+
 def render_hero(
 	home: dict[str, Any],
 	lists: list[dict[str, Any]] | None = None,
@@ -291,9 +317,7 @@ def render_hero(
 	title: str = "",
 ) -> str:
 	parts = ['<div class="huf-home">']
-	actions = home.get("actions", [])
-	main = [a for a in actions if a["group"] == "main"]
-	setup = [a for a in actions if a["group"] == "setup"]
+	main, setup = dedupe_actions(home, {r["href"] for r in [*(reports or []), *(records or [])] if r.get("href")})
 	panel = []
 	if title:
 		panel.append(f'<h2 class="huf-home__title">{escape(str(title), quote=True)}</h2>')

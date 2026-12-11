@@ -160,6 +160,18 @@ def _request(payload, *, confirming, kind=ACTION_KIND, target=TARGET_DOCTYPE):
 	return payload, action
 
 
+_DISABLED_LABELS = {
+	"app_blueprint_create": "App blueprint creation",
+	"studio_app_draft_create": "Studio app drafts",
+}
+
+
+def _disabled_message(kind):
+	label = _DISABLED_LABELS.get(kind) or f"The {kind} action"
+	verb = "are" if label.endswith("drafts") else "is"
+	return f"{label} {verb} not enabled on this site. An administrator can enable {'them' if verb == 'are' else 'it'} in Huf DeskAI Settings."
+
+
 def _require_policy(kind=ACTION_KIND):
 	frappe.db.get_value("DocType", SETTINGS_DOCTYPE, "name", for_update=True)
 	settings = frappe.get_doc(SETTINGS_DOCTYPE, SETTINGS_DOCTYPE, for_update=True)
@@ -169,7 +181,7 @@ def _require_policy(kind=ACTION_KIND):
 	policy = _settings_payload(settings)
 	allowed = policy["allowed_actions"]
 	if not ready or not policy["enabled"] or not isinstance(allowed, list) or kind not in allowed:
-		frappe.throw("DeskAI app blueprint creation is disabled", frappe.PermissionError)
+		frappe.throw(_disabled_message(kind), frappe.PermissionError)
 	return int(settings.policy_generation or 0)
 
 

@@ -260,6 +260,16 @@ def _tool(params: tuple[str, ...]):
 				frappe.AuthenticationError,
 			) as exc:
 				return _error(_plain(user_message(exc) if isinstance(exc, ContractError) else str(exc)))
+			except Exception:
+				# Never hand a raw exception repr to the model: log it and name the tool.
+				try:
+					frappe.log_error(title=f"DeskAI tool failed: {fn.__name__}")
+				except Exception:
+					pass
+				return _error(
+					f"{fn.__name__} failed because of an internal error and nothing was applied. "
+					"The error was logged; adjust the request or try a different approach."
+				)
 
 		return wrapper
 

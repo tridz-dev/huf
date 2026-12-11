@@ -24,6 +24,16 @@ def date_or_text(expr: str) -> str:
 	return f"({iso} ? {pretty} : ({expr} ?? ''))"
 
 
+def linked_value(field: str, titles: dict) -> str:
+	"""JS expression for a row field; a Link field shows its target title, falling back to the stored ID.
+
+	Frappe drops joined columns the viewer cannot read, hence the fallback.
+	"""
+	if field in titles:
+		return f"(dataItem.{titles[field][0]} || dataItem.{field})"
+	return f"dataItem.{field}"
+
+
 def _text(block_id: str, text: str, tag: str, size: str, styles: dict | None = None) -> dict:
 	block = {
 		"componentId": block_id,

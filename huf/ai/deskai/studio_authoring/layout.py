@@ -53,7 +53,8 @@ def _compile_page(plan: dict, page: dict) -> tuple[list[dict], list[dict], list[
 	resources = []
 	resource_ids = set()
 	table_bindings = {b["binding"] for b in flatten(layout) if b["kind"] == "data_table"}
-	titles = {bid: _link_titles(bindings[bid]) for bid in table_bindings}
+	title_bindings = {b["binding"] for b in flatten(layout) if b["kind"] in _TITLED_KINDS}
+	titles = {bid: _link_titles(bindings[bid]) for bid in title_bindings}
 
 	def add_list_resource(binding: dict) -> None:
 		if binding["id"] not in resource_ids:
@@ -456,6 +457,9 @@ def _shell_root(plan: dict, page: dict, children: list[dict], style: str) -> dic
 			_access_panel(plan),
 		],
 	}
+
+
+_TITLED_KINDS = frozenset({"data_table", "schedule", "board", "record_list"})
 
 
 def _link_titles(binding: dict) -> dict[str, tuple[str, str]]:

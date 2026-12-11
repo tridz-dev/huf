@@ -27,8 +27,7 @@ import frappe
 import litellm
 from litellm import APIError, BadRequestError, ContextWindowExceededError, InternalServerError, RateLimitError
 from litellm.utils import trim_messages
-from huf.ai.providers.stream_usage import drain_trailing_usage
-
+from huf.ai.providers.stream_usage import completion_retrying_timeout, drain_trailing_usage
 from huf.ai import run_delivery
 from huf.ai.conversation_manager import repair_message_sequence
 from huf.ai.cost_calculator import calculate_cost
@@ -222,7 +221,7 @@ async def _litellm_completion_with_retry(**completion_kwargs):
     last_exc = None
     for attempt in range(max_retries + 1):
         try:
-            return await asyncio.to_thread(litellm.completion, **completion_kwargs)
+            return await completion_retrying_timeout(**completion_kwargs)
         except BadRequestError as exc:
             # Safety net: model rejects thinking.type=enabled -> retry once with adaptive.
             thinking = completion_kwargs.get("thinking")

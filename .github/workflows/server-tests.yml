@@ -172,6 +172,88 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
+  # The shards above run `bench run-tests`, which only collects unittest cases. The pytest-style tests below
+  # (top-level `def test_` functions and plain classes) are never collected there, so they run here, in one
+  # job with a single site. scripts/pytest_frappe_site.py binds the site named by HUF_TEST_SITE.
+  deskai-pytest:
+    name: DeskAI pytest
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install bench
+        run: pip install frappe-bench
+
+      - name: Init bench
+        run: |
+          bench init --skip-redis-config-generation --skip-assets --frappe-branch version-16 --python "$(which python)" frappe-bench
+          cd frappe-bench
+          bench set-mariadb-host 127.0.0.1
+          bench set-config -g db_password root
+          bench set-config -g redis_cache "redis://127.0.0.1:6379/0"
+          bench set-config -g redis_queue "redis://127.0.0.1:6379/1"
+          bench set-config -g redis_socketio "redis://127.0.0.1:6379/2"
+
+      - name: Get huf app
+        working-directory: frappe-bench
+        run: bench get-app --skip-assets huf "${{ github.workspace }}"
+
+      - name: Install pytest
+        working-directory: frappe-bench
+        run: ./env/bin/python -m pip install pytest
+
+      - name: New site
+        working-directory: frappe-bench
+        run: |
+          bench new-site test_site --mariadb-root-password root --admin-password admin --no-mariadb-socket
+          bench --site test_site install-app huf
+          bench --site test_site set-config allow_tests true
+
+      - name: Run pytest suites
+        working-directory: ${{ github.workspace }}
+        env:
+          HUF_TEST_SITE: test_site
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          "$GITHUB_WORKSPACE/frappe-bench/env/bin/python" -m pytest -q \
+            huf/ai/deskai/tests \
+            huf/ai/voice \
+            huf/api/v1/endpoints/catalogue/tests
+
   summary:
     name: Backend · summary
     needs: backend

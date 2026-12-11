@@ -6,7 +6,26 @@ round in ``run_stream`` stops reading the stream at the finish chunk, so without
 that trailer every tool-calling round reported zero usage and cost.
 """
 
+import asyncio
+import logging
+
+import litellm
+
 MAX_TRAILER_CHUNKS = 8
+logger = logging.getLogger(__name__)
+
+
+async def completion_retrying_timeout(**completion_kwargs):
+	"""One model request, repeated once after a provider read timeout.
+
+	Safe: tools for a round run only after a response arrives, so a request that timed out has
+	executed nothing and a repeat cannot duplicate side effects.
+	"""
+	try:
+		return await asyncio.to_thread(litellm.completion, **completion_kwargs)
+	except litellm.Timeout as exc:
+		logger.warning(f"LiteLLM read timeout: {exc}. Retrying once")
+		return await asyncio.to_thread(litellm.completion, **completion_kwargs)
 
 
 def chunk_usage(chunk):

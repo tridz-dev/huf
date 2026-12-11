@@ -33,7 +33,9 @@ DESKAI_TOOLS = [
 	{
 		"tool_name": "deskai_propose_studio_app_draft",
 		"description": "Propose a new editable Studio app with responsive, unpublished layout pages. "
-		"Use Studio for a custom page experience. Use the Desk app blueprint for staff forms, lists, "
+		"Use Studio for a web app, portal, phone app or custom page experience, and whenever the user asks "
+		"for Studio. Its record lists bind DocTypes that already exist: if they do not, propose the native "
+		"blueprint first and the Studio app after it is applied. Use the Desk app blueprint for staff forms, lists, "
 		"and reports. Organize Studio pages around the audience's main tasks, with clear page names, "
 		"a short purpose-led introduction, and distinct sections ordered by priority. "
 		"Approval creates an unpublished draft. A typed v2 plan can include native record lists and fixed "
@@ -61,7 +63,9 @@ DESKAI_TOOLS = [
 		"description": (
 			"Propose a new native Frappe app in one review: ordered custom DocType forms, list columns, "
 			"Reports and a workspace. Administrator only. The app is created only on Apply. "
-			"Use this for open-ended requests to build a business workflow. Never claim the app is created "
+			"Use this for open-ended requests to build a business workflow, and as the first step when a Studio or "
+			"web app is requested but its DocTypes do not exist yet (the Studio app follows once this is applied). "
+			"Never claim the app is created "
 			"until the approval card has been applied."
 		),
 		"function_path": f"{PROPOSE}.deskai_propose_app_blueprint",
@@ -76,7 +80,9 @@ DESKAI_TOOLS = [
 					"{title, role, doctypes, reports, home?}. role is an existing staff Role. Each DocType is "
 					"{name, fields}; each field is {label, fieldname, fieldtype, required?, in_list_view?, "
 					"options?, default?}. Use semantic fields in task order (Data, Link, Date, Check, Int, "
-					"Select, Small Text). Link options name a DocType; Select options are newline-separated. "
+					"Select, Small Text). Link options name a DocType in this blueprint or an ordinary existing one (never User or Role); "
+					"new DocType names must not already exist on the site (e.g. not Task, Project or Maintenance Visit), so use a specific name. "
+					"Select options are newline-separated. "
 					"Reports are {name, doctype, columns, filters} with fieldnames for columns and "
 					"a list of [fieldname, operator, value] filters. Date fields support the timespan "
 					"operator with relative periods such as 'this week'. For every date earlier than today, use "

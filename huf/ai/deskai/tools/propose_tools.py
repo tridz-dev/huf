@@ -40,6 +40,14 @@ def deskai_propose_app_blueprint(context, conversation_id, blueprint=None):
 	)
 
 
+def _action_fields(action: Mapping) -> list[str]:
+	"""Fields an action touches: create actions list them, row actions name one field."""
+	fields = action.get("fields")
+	if isinstance(fields, list | tuple):
+		return [str(f) for f in fields]
+	return [str(action["field"])] if action.get("field") else []
+
+
 @_tool(("blueprint",))
 def deskai_propose_studio_app_draft(context, conversation_id, blueprint=None):
 	"""Propose an editable Studio app with unpublished pages."""
@@ -61,7 +69,7 @@ def deskai_propose_studio_app_draft(context, conversation_id, blueprint=None):
 			"doctype": "Studio App",
 			"title": review["blueprint"].get("app", review["blueprint"])["title"],
 			**{
-				f"Action {index}": f"{action['id']} ({action['kind']}) on {action['doctype']}: {', '.join(action['fields'])}"
+				f"Action {index}": f"{action['id']} ({action['kind']}) on {action['doctype']}: {', '.join(_action_fields(action))}"
 				for index, action in enumerate(review["blueprint"].get("actions", []), start=1)
 			},
 		},

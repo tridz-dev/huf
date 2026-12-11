@@ -128,6 +128,24 @@ def normalize_default(fieldtype: Any, value: Any) -> Any:
 	return value
 
 
+_NULLISH = {"", "null", "none", "nil", "n/a"}
+
+
+def _normalize_before_today(filters: Any) -> Any:
+	"""before_today takes no operand: '', 'null', [] or a missing third item all mean null."""
+	if not isinstance(filters, list):
+		return filters
+	out = []
+	for row in filters:
+		if isinstance(row, list) and len(row) in (2, 3) and row[1:2] == ["before_today"]:
+			operand = row[2] if len(row) == 3 else None
+			if operand == [] or (isinstance(operand, str) and operand.strip().lower() in _NULLISH):
+				operand = None
+			row = [row[0], "before_today", operand]
+		out.append(row)
+	return out
+
+
 def normalize_blueprint(value: Any) -> Any:
 	if not isinstance(value, Mapping):
 		return value
@@ -143,7 +161,7 @@ def normalize_blueprint(value: Any) -> Any:
 				field["default"] = normalize_default(field.get("fieldtype"), field["default"])
 	for report in spec.get("reports") if isinstance(spec.get("reports"), list) else []:
 		if isinstance(report, dict):
-			report["filters"] = filters_to_triples(report["filters"]) if "filters" in report else []
+			report["filters"] = _normalize_before_today(filters_to_triples(report["filters"])) if "filters" in report else []
 	home = spec.get("home")
 	if isinstance(home, dict):
 		items = [home.get("primary")] + [row for key in ("actions", "lists", "counts") for row in (home.get(key) if isinstance(home.get(key), list) else [])]

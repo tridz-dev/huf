@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from huf.ai.deskai.studio_authoring.blocks._render import _HAIRLINE, _text, date_or_text
+from huf.ai.deskai.studio_authoring.blocks._render import _HAIRLINE, _text, date_or_text, linked_value
 from huf.ai.deskai.studio_authoring.blocks._util import BINDING_ID, FIELD_NAME, _object, array, enum, obj, spec_object, string
 from huf.ai.deskai.studio_authoring.blocks.data._viz import binding_field, field_def, known_binding
 
@@ -55,7 +55,7 @@ def compile(block: dict, ctx) -> list[dict]:
 		"componentName": "div",
 		"baseStyles": {"display": "flex", "flexDirection": "row", "alignItems": "center", "justifyContent": "space-between", "gap": "8px", "minHeight": "44px", "padding": "8px 0px", **_HAIRLINE},
 		"children": [
-			_text(f"schedule-{i}-title", f"{{{{ dataItem.{block['title_field']} }}}}", "p", "text-base", {"color": "var(--ink-gray-8)"}),
+			_text(f"schedule-{i}-title", f"{{{{ {linked_value(block['title_field'], getattr(ctx, 'titles', {}).get(binding['id'], {}))} }}}}", "p", "text-base", {"color": "var(--ink-gray-8)"}),
 		],
 	}
 	day = {

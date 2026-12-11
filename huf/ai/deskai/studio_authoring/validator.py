@@ -20,6 +20,8 @@ from huf.ai.deskai.studio_authoring.patterns import expand_pattern
 
 _SLUG = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 _OPERATORS = {"=", "!=", "in", "not in", ">", ">=", "<", "<=", "like"}
+# Standard columns every DocType has; readable by anyone with read permission, so bindings may use them.
+_STANDARD_COLUMNS = ("name", "owner", "creation", "modified")
 _SYSTEM_FIELDS = {"name", "owner", "creation", "modified", "modified_by", "docstatus", "idx"}
 _MAX_PAGES = 8
 _MAX_BINDINGS = 12
@@ -195,9 +197,13 @@ def _fields(doctype: str, value: Any, *, require_read: bool) -> list[str]:
 		raise ContractError("Fields must be a non-empty list without duplicates")
 	available = _field_map(doctype)
 	permitted = _permitted_fields(doctype) if require_read else set(available)
+	standard = set(_STANDARD_COLUMNS) if require_read else set()
 	for field in value:
+		if isinstance(field, str) and field in standard:
+			continue
 		if not isinstance(field, str) or field not in available or field in _SYSTEM_FIELDS or (require_read and field not in permitted):
-			raise ContractError(f"field {field!r} is unavailable or not readable on {doctype}; available: {', '.join(sorted(permitted - _SYSTEM_FIELDS))}")
+			valid = sorted((permitted & set(available)) - _SYSTEM_FIELDS) + sorted(standard)
+			raise ContractError(f"field {field!r} is unavailable or not readable on {doctype}; available: {', '.join(valid)}")
 	return list(value)
 
 
