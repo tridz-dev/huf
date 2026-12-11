@@ -438,7 +438,8 @@ class TestAddMessageApiPermissions(IntegrationTestCase):
         return provider.name
 
     def _get_or_create_model(self, provider):
-        existing = frappe.db.get_value("AI Model", {"provider": provider}, "name")
+        model_filters = {"provider": provider, "modalities": ["!=", "Decision"]}
+        existing = frappe.db.get_value("AI Model", model_filters, "name")
         if existing:
             return existing
         model = frappe.get_doc({
@@ -457,6 +458,7 @@ class TestAddMessageApiPermissions(IntegrationTestCase):
             "provider": provider,
             "model": model,
             "instructions": "You are a test agent for automated security tests.",
+            "allow_all_users": 1,
         })
         agent.insert(ignore_permissions=True)
         self._cleanup.append(("Agent", agent.name))

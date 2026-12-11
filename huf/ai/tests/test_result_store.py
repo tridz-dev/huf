@@ -52,7 +52,8 @@ class _ResultStoreTestCase(IntegrationTestCase):
         return provider.name
 
     def _get_or_create_model(self, provider):
-        existing = frappe.db.get_value("AI Model", {"provider": provider}, "name")
+        model_filters = {"provider": provider, "modalities": ["!=", "Decision"]}
+        existing = frappe.db.get_value("AI Model", model_filters, "name")
         if existing:
             return existing
         model = frappe.get_doc({
