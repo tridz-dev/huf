@@ -466,6 +466,12 @@ class MarkTests(Base):
             self.assertIn(want, text)
         self.assertNotIn("attested_by", open(self.reg_path).read())
 
+    def test_partial_and_notes_are_stamped(self):
+        self.mark(["c", "--partial", "--notes", "smoke only"])
+        text = open(self.reg_path).read()
+        self.assertIn("partial: True", text)
+        self.assertIn('notes: "smoke only"', text)
+
     def test_unknown_feature_refused(self):
         with self.assertRaises(SystemExit):
             self.mark(["zzz"])

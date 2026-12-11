@@ -122,6 +122,8 @@ def main(argv=None):
     ap.add_argument("--providers", default="")
     ap.add_argument("--level", required=True, choices=LEVELS,
                     help="what the evidence proves: live e2e, live API only, real-DB tests, or unit tests")
+    ap.add_argument("--partial", action="store_true", help="stamp as partial: the evidence covers only part of the feature")
+    ap.add_argument("--notes", default="", help="scope note stored with the stamp (use with --partial)")
     ap.add_argument("--date", default=datetime.date.today().isoformat())
     ap.add_argument("--qa-root", default=DEFAULT_QA_ROOT)
     ap.add_argument("--registry", default=os.path.join(REPO, "qa", "feature_registry.yaml"))
@@ -136,6 +138,10 @@ def main(argv=None):
     full = check(a.commit, a.evidence, a.qa_root, a.repo)
     rec = {"commit": full, "date": a.date, "run": a.run, "evidence": a.evidence,
            "providers": [p for p in a.providers.split(",") if p], "level": a.level}
+    if a.partial:
+        rec["partial"] = True
+    if a.notes:
+        rec["notes"] = a.notes
     if a.registry.endswith(".json"):
         for f in reg["features"]:
             if f["id"] in a.features:

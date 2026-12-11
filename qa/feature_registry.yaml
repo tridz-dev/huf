@@ -318,13 +318,14 @@ features:
                  frontend/src/components/whatsapp/**, frontend/src/components/channels/**]
     uses: [gateway_core, agent_run, model_call]
     last_e2e:
-      commit: 76bb52c34
-      date: 2026-12-04
-      run: null
-      evidence: null
-      providers: []
-      attested_by: owner
-      notes: owner says tested e2e; no evidence in agent-settings-qa
+      commit: "0bd6686eb2d49e5dd3cdc716909507024164ea28"
+      date: "2026-12-11"
+      run: "live14-smoke"
+      evidence: "round13/live14"
+      providers: [Google]
+      level: "live"
+      partial: True
+      notes: "Smoke of shared integration points only (gateway_service, reliability, agent integration, litellm): one real inbound -> gateway -> Gemini agent run -> outbound reply, status sent. Retry/failure-notice/templates/media not run live. Prior full e2e was owner-attested at 76bb52c34 (2026-12-04) with no evidence; this run re-proves only the shared paths."
   - id: telegram
     stack: [python, frontend]
     deps: []
