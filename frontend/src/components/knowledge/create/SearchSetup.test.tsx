@@ -61,10 +61,11 @@ describe('SearchSetup', () => {
     fireEvent.click(screen.getByTestId('search-mode-smart'));
     expect(formRef!.getValues('knowledge_type')).toBe('zvec');
     fireEvent.click(await screen.findByRole('combobox'));
-    fireEvent.click(await screen.findByText('Google · gemini-embedding-001'));
+    fireEvent.click(await screen.findByText('Google embeddings'));
     expect(formRef!.getValues('embedding_model')).toBe('gemini/gemini-embedding-001');
     expect(formRef!.getValues('vector_dimension')).toBe(3072);
-    expect(await screen.findByTestId('dimension-note')).toHaveTextContent('3072 dimensions detected automatically');
+    expect(await screen.findByTestId('dimension-note')).toHaveTextContent('Size set automatically for this model');
+    expect(screen.getByTestId('dimension-note')).toHaveAttribute('title', '3072 dimensions');
   });
 
   it('warns inline when no provider is set up', async () => {

@@ -1,4 +1,4 @@
-/** Left pane of the retrieval playground: query, sources, mode, Top K, min score, document filter, compare. */
+/** Left pane of the retrieval playground: query, sources, mode, results to return, min score, document filter, compare. */
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label as FieldLabel } from '@/components/ui/label';
@@ -60,8 +60,8 @@ export function VariantFields({ v, onChange, idPrefix, supported, scoreMax, appl
             const off = !multiSource && !!modes?.length && !modes.includes(m);
             const tip = off ? `This source only supports ${modes!.map((x) => MODE_LABEL[x]).join(', ')}` : undefined;
             return (
-              <span key={m} className="flex flex-1" title={tip}>
-                <ToggleGroupItem value={m} disabled={off} className="flex-1 border border-line data-[state=on]:border-ink data-[state=on]:bg-ink data-[state=on]:text-paper" data-testid={`${idPrefix}-mode-${m}`}>
+              <span key={m} className={m === 'hybrid' ? 'flex flex-[2]' : 'flex flex-1'} title={tip}>
+                <ToggleGroupItem value={m} disabled={off} className="flex-1 whitespace-nowrap border border-line px-2 data-[state=on]:border-ink data-[state=on]:bg-ink data-[state=on]:text-paper" data-testid={`${idPrefix}-mode-${m}`}>
                   {MODE_LABEL[m]}
                 </ToggleGroupItem>
               </span>
@@ -69,13 +69,13 @@ export function VariantFields({ v, onChange, idPrefix, supported, scoreMax, appl
           })}
         </ToggleGroup>
         {!multiSource && modes && v.mode && !modes.includes(v.mode) && (
-          <p className="mt-1 text-micro text-steel">Not available for this backend. It runs {modes.length ? modes.map((s) => MODE_LABEL[s]).join(', ') : 'its default mode'}.</p>
+          <p className="mt-1 text-micro text-steel">This source runs {modes.length ? modes.map((s) => MODE_LABEL[s]).join(', ') : 'its default mode'} only.</p>
         )}
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <Label value={String(v.topK)}>Top K</Label>
-          <Slider min={1} max={20} step={1} value={[v.topK]} onValueChange={([k]) => onChange({ ...v, topK: k })} aria-label="Top K" />
+          <Label value={String(v.topK)}>Results to return</Label>
+          <Slider min={1} max={20} step={1} value={[v.topK]} onValueChange={([k]) => onChange({ ...v, topK: k })} aria-label="Results to return" />
         </div>
         <div>
           <Label value={v.minScore == null ? 'Off' : (scale.decimals === 3 ? v.minScore.toFixed(3) : fmtThreshold(v.minScore))}>Min score</Label>
@@ -89,8 +89,8 @@ export function VariantFields({ v, onChange, idPrefix, supported, scoreMax, appl
             valueText={(x) => (x === 0 ? 'Off' : x.toFixed(scoreMax > 1 ? 1 : 2))}
           />
           {suggested != null && v.minScore !== suggested && (
-            <p className="mt-1.5 flex items-center gap-1.5 text-micro text-steel" data-testid={`${idPrefix}-suggested-min`}>
-              <span>Suggested minimum: <span className="font-mono text-ink">{fmtThreshold(suggested)}</span></span>
+            <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-micro text-steel" data-testid={`${idPrefix}-suggested-min`}>
+              <span className="whitespace-nowrap">Suggested minimum: <span className="font-mono text-ink">{fmtThreshold(suggested)}</span></span>
               <Button type="button" size="sm" variant="outline" className="px-2 text-micro" onClick={() => onChange({ ...v, minScore: suggested })}>
                 Apply
               </Button>
@@ -147,6 +147,7 @@ export function PlaygroundControls({ state: s, sourceOptions, supportedModes, sc
           aria-label="Sources"
           placeholder="Choose sources"
           searchPlaceholder="Find a source"
+          wrapLabels
         />
       </div>
       <VariantFields v={s.a} onChange={s.setA} idPrefix="a" supported={supportedModes} appliedMode={appliedModeA} scoreMax={scoreMax} meta={metaA} multiSource={multiSource} />
@@ -161,7 +162,7 @@ export function PlaygroundControls({ state: s, sourceOptions, supportedModes, sc
       </div>
       <div className="rounded-lg border border-line bg-paper-deep p-3">
         <div className="flex items-center justify-between">
-          <FieldLabel htmlFor="compare-b" className="text-ui-text font-medium text-ink">Compare variant B</FieldLabel>
+          <FieldLabel htmlFor="compare-b" className="text-ui-text font-medium text-ink">Compare with a second setup</FieldLabel>
           <Switch id="compare-b" checked={s.compare} onCheckedChange={s.setCompare} />
         </div>
         {s.compare && (

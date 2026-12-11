@@ -29,7 +29,7 @@ export default function KnowledgePlaygroundPage() {
 
   const label = source?.source_name || id;
   return (
-    <UnifiedLayout breadcrumbs={[{ label: 'Knowledge', href: '/knowledge' }, { label, href: `/knowledge/${encodeURIComponent(id)}` }, { label: 'Test' }]}>
+    <UnifiedLayout breadcrumbs={[{ label: 'Knowledge', href: '/knowledge' }, { label: 'Test' }]}>
       <PageFrame title={label} tabs={<SourceTabs knowledgeSource={id} active="test" />}>
         {failed ? (
           <p role="alert" className="text-ui-text text-steel">

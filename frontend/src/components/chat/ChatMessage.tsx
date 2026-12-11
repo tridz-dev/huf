@@ -16,6 +16,7 @@ import { HubAskUser, splitAskUserBlocks } from '../hub/HubAskUser';
 import { MessageActions } from './MessageActions';
 import { SourcesFooter } from '@/components/knowledge/run/SourcesFooter';
 import { useRunKnowledge } from '@/lib/knowledge/useRunKnowledge';
+import { isInternalKnowledgeTool } from '@/lib/knowledge/toolGroupSummary';
 import { ProposeProcedureAction } from './ProposeProcedureAction';
 import { MessageLoadingState } from './MessageLoadingState';
 import { StoppingIndicator } from './composer/StoppingIndicator';
@@ -167,7 +168,7 @@ export function ChatMessage({
 
     const toToolGroupCall = (tool: NonNullable<MessageType['tools']>[number]): ToolGroupCall => ({
         callId: tool.tool_call_id,
-        name: toolTitle(tool.name, tool.status),
+        name: tool.name,
         state: tool.status,
         input: tool.parameters,
         output: tool.result,
@@ -275,7 +276,7 @@ export function ChatMessage({
                         </Tool>
                     ) : null}
                     {toolCards.length > 0 && <div className="mt-1.5 flex w-full flex-col gap-2">{toolCards}</div>}
-                    {isAssistant && message.runStatus !== 'Started' && message.runStatus !== 'Queued' && runId && (
+                    {isAssistant && message.runStatus !== 'Started' && message.runStatus !== 'Queued' && runId && (message.tools ?? []).some((t) => !isInternalKnowledgeTool(t.name)) && (
                         <div className="mt-1.5 flex items-center">
                             <ProposeProcedureAction agentRunName={runId} />
                         </div>

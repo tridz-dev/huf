@@ -406,7 +406,18 @@ def list_ingestions(knowledge_source=None, limit: int = 20):
 	if "source_config" in origin_fields:
 		for r in rows:
 			r["source_config"] = sanitize_source_config(r.get("source_config"))
-	return {"ingestions": rows}
+	return {"ingestions": _with_submitter_names(rows)}
+
+
+def _with_submitter_names(rows):
+	"""Add ``submitted_by_name``: the submitter's full name when the user has one (id otherwise)."""
+	ids = sorted({r.get("submitted_by") for r in rows if r.get("submitted_by")})
+	names = {}
+	if ids:
+		names = dict(frappe.get_all("User", filters={"name": ["in", ids]}, fields=["name", "full_name"], as_list=True))
+	for r in rows:
+		r["submitted_by_name"] = names.get(r.get("submitted_by")) or r.get("submitted_by")
+	return rows
 
 
 def _check_source_perm(knowledge_source: str, ptype: str) -> None:
