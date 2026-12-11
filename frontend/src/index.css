@@ -43,6 +43,16 @@
     /* Signal */
     --signal:     #7A5AF0;
     --signal-ink: #5B3FC4;
+
+    /* Chart series (generative UI charts) */
+    --chart-1: #8884d8;
+    --chart-2: #82ca9d;
+    --chart-3: #ffc658;
+    --chart-4: #ff7300;
+    --chart-5: #00C49F;
+    --chart-6: #FF8042;
+    --chart-7: #0088FE;
+    --chart-8: #FFBB28;
     --good:       #1C7C54;
     --good-tint:  #E8F5EE;
     --destructive-tint: #FDECEA;
