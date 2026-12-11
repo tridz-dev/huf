@@ -59,7 +59,7 @@ describe('AgentFormPage draft overrides', () => {
     api.getAgentSection.mockImplementation(async (_id: string, section: string) => ({ name: 'support', section, modified: doc.modified, values: section === 'general' ? doc : {} }));
   });
 
-  it('hands the Try panel the in-form knowledge, MCP and skill rows (not the saved ones)', async () => {
+  it('hands the Try panel the in-form knowledge, MCP and skill rows', async () => {
     render(<RouterProvider router={createMemoryRouter([{ path: '/agents/:id', element: <AgentFormPage /> }], { initialEntries: ['/agents/support'] })} />);
     const o = JSON.parse((await screen.findByTestId('overrides')).textContent ?? '{}');
     expect(o.agent_knowledge).toEqual([expect.objectContaining({ knowledge_source: 'KS-1', enabled: 0, mode: 'Mandatory' })]);
