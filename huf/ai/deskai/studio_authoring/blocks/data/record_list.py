@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 from huf.ai.deskai.contracts import ContractError
-from huf.ai.deskai.studio_authoring.blocks._render import _text
+from huf.ai.deskai.studio_authoring.blocks._render import _text, linked_value
 from huf.ai.deskai.studio_authoring.blocks._util import BINDING_ID, _object, enum, obj, spec_object
 
 KIND = "record_list"
@@ -29,10 +29,10 @@ def validate(raw: Any, ctx) -> dict[str, Any]:
 def compile(block: dict, ctx) -> list[dict]:
 	binding = ctx.bindings[block["binding"]]
 	ctx.add_list_resource(binding)
-	return [_record_list(binding, ctx.index)]
+	return [_record_list(binding, ctx.index, getattr(ctx, "titles", {}).get(binding["id"], {}))]
 
 
-def _record_list(binding: dict, index: int) -> dict:
+def _record_list(binding: dict, index: int, titles: dict | None = None) -> dict:
 	data_key = "name" if "name" in binding["fields"] else binding["fields"][0]
 	return {
 		"componentId": f"records-{index}",
@@ -60,7 +60,7 @@ def _record_list(binding: dict, index: int) -> dict:
 				"children": [
 					_text(
 						f"record-{index}-{field_index}",
-						f"{{{{ dataItem.{field} }}}}",
+						f"{{{{ {linked_value(field, titles or {})} }}}}",
 						"p",
 						"text-p-base",
 					)
