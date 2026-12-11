@@ -44,6 +44,7 @@
   "converted_from_mcp",
   "converted_instructions_digest",
   "files_incomplete",
+  "disabled_by_folder_scan",
   "instructions_section",
   "instructions",
   "tools_section",
@@ -252,7 +253,6 @@
    "fieldtype": "Data",
    "hidden": 1,
    "label": "Local Baseline",
-   "no_copy": 1,
    "read_only": 1
   },
   {
@@ -279,7 +279,8 @@
    "description": "Offer this skill to MCP clients as a skill:// resource.",
    "fieldname": "publish_over_mcp",
    "fieldtype": "Check",
-   "label": "Publish over MCP"
+   "label": "Publish over MCP",
+   "no_copy": 1
   },
   {
    "fieldname": "spec_section",
@@ -290,8 +291,9 @@
   },
   {
    "fieldname": "license",
-   "fieldtype": "Data",
-   "label": "License"
+   "fieldtype": "Code",
+   "label": "License",
+   "description": "A license name or a reference to a bundled license file."
   },
   {
    "fieldname": "compatibility",
@@ -301,7 +303,7 @@
   },
   {
    "fieldname": "allowed_tools",
-   "fieldtype": "Data",
+   "fieldtype": "Code",
    "label": "Allowed Tools",
    "description": "Stored for round-trip only. Never honoured for skills that came from an MCP server."
   },
@@ -343,16 +345,14 @@
    "fieldtype": "Check",
    "label": "Converted From MCP",
    "hidden": 1,
-   "read_only": 1,
-   "no_copy": 1
+   "read_only": 1
   },
   {
    "fieldname": "converted_instructions_digest",
    "fieldtype": "Data",
    "label": "Converted Instructions Digest",
    "hidden": 1,
-   "read_only": 1,
-   "no_copy": 1
+   "read_only": 1
   },
   {
    "fieldname": "files_incomplete",
@@ -362,6 +362,15 @@
    "read_only": 1,
    "no_copy": 1,
    "description": "Set when a file in the app folder could not be stored (binary, too large or path too long). Such a skill cannot be published."
+  },
+  {
+   "fieldname": "disabled_by_folder_scan",
+   "fieldtype": "Check",
+   "label": "Disabled By Folder Scan",
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "Set when the app folder scan disabled this skill because its folder is gone; the scan re-enables it when the folder returns."
   },
   {
    "fieldname": "files_section",
@@ -379,7 +388,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-11 09:00:00.000000",
+ "modified": "2026-12-11 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Skill",
