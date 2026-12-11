@@ -131,13 +131,16 @@ def test_one_credential_per_site(world):
 # -- MCP Server permission path ----------------------------------------------------------------------
 
 
-def _perm(monkeypatch, world, roles, bound):
-	import frappe  # noqa: F401  (stubbed below)
-
+def _perm(monkeypatch, world, roles, bound, readable=None):
+	"""``bound``: truthy means the credential has an enabled binding on agent A1; ``readable``: agents the user can read."""
+	readable = ["A1"] if readable is None else readable
 	stub = types.SimpleNamespace(
 		session=types.SimpleNamespace(user="u@x"),
 		get_roles=lambda user=None: roles,
-		db=types.SimpleNamespace(exists=lambda *a, **k: bound),
+		get_all=lambda *a, **k: ["A1"] if bound else [],
+		has_permission=lambda dt, ptype, doc, user=None: doc in readable,
+		get_list=lambda *a, **k: list(readable),
+		db=types.SimpleNamespace(escape=lambda v: f"'{v}'"),
 	)
 	monkeypatch.setattr(binding, "frappe", stub)
 
@@ -155,6 +158,24 @@ def test_permission_non_manager_needs_binding_and_is_read_only(monkeypatch, worl
 	_perm(monkeypatch, world, ["Huf User"], True)
 	assert binding.has_permission_mcp_server(doc, "read") is None
 	assert binding.has_permission_mcp_server(doc, "write") is False
+
+
+def test_permission_requires_readable_bound_agent(monkeypatch, world):
+	doc = types.SimpleNamespace(managed_by_credential="C-SALES")
+	_perm(monkeypatch, world, ["Huf User"], True, readable=[])
+	assert binding.has_permission_mcp_server(doc, "read") is False
+	_perm(monkeypatch, world, ["Huf User"], True, readable=["A1"])
+	assert binding.has_permission_mcp_server(doc, "read") is None
+
+
+def test_query_conditions_scoped_to_readable_agents(monkeypatch, world):
+	_perm(monkeypatch, world, ["Huf User"], True, readable=[])
+	assert "tabAgent Remote Binding" not in binding.get_permission_query_conditions("u@x")
+	_perm(monkeypatch, world, ["Huf User"], True, readable=["A1"])
+	cond = binding.get_permission_query_conditions("u@x")
+	assert "tabAgent Remote Binding" in cond and "'A1'" in cond
+	_perm(monkeypatch, world, ["Huf Manager"], True)
+	assert binding.get_permission_query_conditions("u@x") is None
 
 
 def test_permission_ignores_plain_servers(monkeypatch, world):

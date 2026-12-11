@@ -907,7 +907,11 @@ def _remote_site_verify(mcp_server) -> bool:
     """TLS verification follows the Remote Site behind a managed server (default on)."""
     credential = getattr(mcp_server, "managed_by_credential", None)
     site = frappe.db.get_value("Remote Credential", credential, "site") if credential else None
-    return bool(frappe.db.get_value("Remote Site", site, "tls_verify")) if site else True
+    if not site:
+        return True
+    from huf.ai.outbound.ssrf import effective_tls_verify
+
+    return effective_tls_verify(frappe.db.get_value("Remote Site", site, "tls_verify"))
 
 
 async def _do_execute_mcp_session(mcp_server, headers, operation):

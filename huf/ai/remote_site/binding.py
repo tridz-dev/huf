@@ -141,7 +141,7 @@ def _build_probe_client(credential):
 	"""Probe client over the pinned transport. Uses an unsaved MCP Server doc, so no row exists before the tier is known."""
 	import json
 
-	from huf.ai.outbound.ssrf import _close_response, _send, resolve_public_ips
+	from huf.ai.outbound.ssrf import _close_response, _send, effective_tls_verify, resolve_public_ips
 
 	site = frappe.get_doc("Remote Site", credential.site)
 	headers = {"Authorization": _auth_header(credential), "Accept": "application/json"}
@@ -152,7 +152,8 @@ def _build_probe_client(credential):
 		if error:
 			raise ProbeError("ssrf_blocked", error)
 		response = _send(
-			"GET", url, ips, headers=headers, timeout=15, allow_redirects=False, verify=bool(site.tls_verify)
+			"GET", url, ips, trust_env=False, headers=headers, timeout=15, allow_redirects=False,
+			verify=effective_tls_verify(site.tls_verify),
 		)
 		try:
 			if response.status_code in (401, 403):
@@ -316,17 +317,36 @@ def has_permission_mcp_server(doc, ptype=None, user=None):
 		return None
 	if ptype not in (None, "read"):
 		return False
-	bound = frappe.db.exists(
-		"Agent Remote Binding", {"credential": managed, "enabled": 1, "parenttype": "Agent"}
+	for agent in _bound_agents(managed):
+		if frappe.has_permission("Agent", "read", agent, user=user):
+			return None
+	return False
+
+
+def _bound_agents(credential, limit=200):
+	"""Names of agents with an enabled binding for ``credential`` (indexed on parent/credential, capped)."""
+	return frappe.get_all(
+		"Agent Remote Binding",
+		filters={"credential": credential, "enabled": 1, "parenttype": "Agent"},
+		pluck="parent",
+		limit_page_length=limit,
 	)
-	return None if bound else False
 
 
 def get_permission_query_conditions(user=None):
 	"""Hide managed rows from the generic MCP Server list for everyone except managers."""
 	if set(frappe.get_roles(user or frappe.session.user)) & set(MANAGER_ROLES):
 		return None
-	return "ifnull(`tabMCP Server`.`managed_by_credential`, '') = ''"
+	user = user or frappe.session.user
+	unmanaged = "ifnull(`tabMCP Server`.`managed_by_credential`, '') = ''"
+	readable = frappe.get_list("Agent", pluck="name", user=user, limit_page_length=1000)
+	if not readable:
+		return unmanaged
+	names = ", ".join(frappe.db.escape(n) for n in readable)
+	return (
+		f"({unmanaged} or `tabMCP Server`.`managed_by_credential` in (select `credential` from "
+		f"`tabAgent Remote Binding` where `enabled` = 1 and `parenttype` = 'Agent' and `parent` in ({names})))"
+	)
 
 
 # -- approved-write resume (RFS-082) -------------------------------------------------------------------

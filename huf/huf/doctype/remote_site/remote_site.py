@@ -14,6 +14,13 @@ class RemoteSite(Document):
 		if error:
 			frappe.throw(_(error))
 		self.site_url = root
+		if not self.tls_verify:
+			from huf.ai.outbound.ssrf import insecure_tls_allowed
+
+			if not insecure_tls_allowed():
+				frappe.throw(
+					_("Turning off TLS verification needs developer mode or the site_config flag huf_remote_allow_insecure_tls.")
+				)
 
 	def on_update(self):
 		"""A new address may be a different site: credentials tested against the old one are no longer classified."""

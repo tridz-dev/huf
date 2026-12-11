@@ -16,9 +16,112 @@ def test_send_ignores_proxy_environment(monkeypatch):
 		return requests.Response()
 
 	monkeypatch.setattr(requests.Session, "request", fake_request)
-	ssrf._send("GET", "https://remote.example/x", ["93.184.216.34"])
+	ssrf._send("GET", "https://remote.example/x", ["93.184.216.34"], trust_env=False)
 	assert seen["trust_env"] is False
 	assert not seen["proxies"]
+
+
+def test_send_default_keeps_requests_trust_env(monkeypatch):
+	seen = {}
+
+	def fake_request(self, method, url, **kwargs):
+		seen["trust_env"] = self.trust_env
+		return requests.Response()
+
+	monkeypatch.setattr(requests.Session, "request", fake_request)
+	ssrf._send("GET", "https://other.example/x", ["93.184.216.34"])
+	assert seen["trust_env"] is True
+
+
+def test_probe_client_passes_trust_env_false(monkeypatch):
+	import types
+
+	from huf.ai.remote_site import binding
+
+	seen = {}
+
+	class Resp:
+		status_code = 200
+		headers = {"content-type": "application/json"}
+		content = b"{}"
+
+	def fake_send(method, url, ips, **kw):
+		seen.update(kw)
+		return Resp()
+
+	site = types.SimpleNamespace(site_url="https://r.example", tls_verify=1)
+	cred = types.SimpleNamespace(site="s", name="C", get_password=lambda f: "x")
+	monkeypatch.setattr(binding, "frappe", types.SimpleNamespace(get_doc=lambda *a: site))
+	monkeypatch.setattr(ssrf, "resolve_public_ips", lambda url, **k: (["93.184.216.34"], None))
+	monkeypatch.setattr(ssrf, "_send", fake_send)
+	client = binding._build_probe_client(cred)
+	assert client._rest_get("/x") == {}
+	assert seen["trust_env"] is False
+
+
+# -- tls_verify gating ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+	"conf,requested,expected",
+	[
+		({}, 1, True),
+		({}, 0, True),
+		({"developer_mode": 1}, 0, False),
+		({"huf_remote_allow_insecure_tls": 1}, 0, False),
+		({"developer_mode": 0, "huf_remote_allow_insecure_tls": 0}, 0, True),
+	],
+)
+def test_effective_tls_verify(monkeypatch, conf, requested, expected):
+	monkeypatch.setattr(ssrf, "_site_conf", lambda: conf)
+	assert ssrf.effective_tls_verify(requested) is expected
+
+
+def test_insecure_tls_logs_warning(monkeypatch, caplog):
+	monkeypatch.setattr(ssrf, "_site_conf", lambda: {"huf_remote_allow_insecure_tls": 1})
+	with caplog.at_level("WARNING", logger="huf.remote_private_hosts"):
+		assert ssrf.effective_tls_verify(0) is False
+	assert "Insecure TLS" in caplog.text
+
+
+def test_mcp_client_verify_forced_without_flag(monkeypatch):
+	import types
+
+	from huf.ai import mcp_client
+
+	vals = {"Remote Credential": "S", "Remote Site": 0}
+	fake = types.SimpleNamespace(db=types.SimpleNamespace(get_value=lambda dt, n, f: vals[dt]))
+	monkeypatch.setattr(mcp_client, "frappe", fake)
+	server = types.SimpleNamespace(managed_by_credential="C")
+	monkeypatch.setattr(ssrf, "_site_conf", lambda: {})
+	assert mcp_client._remote_site_verify(server) is True
+	monkeypatch.setattr(ssrf, "_site_conf", lambda: {"huf_remote_allow_insecure_tls": 1})
+	assert mcp_client._remote_site_verify(server) is False
+
+
+def test_remote_site_validate_rejects_insecure_without_flag(monkeypatch):
+	import types
+
+	from huf.huf.doctype.remote_site import remote_site as mod
+
+	class Thrown(Exception):
+		pass
+
+	def throw(msg):
+		raise Thrown(msg)
+
+	monkeypatch.setattr(mod, "frappe", types.SimpleNamespace(throw=throw))
+	monkeypatch.setattr(mod, "_", lambda s: s)
+	monkeypatch.setattr(mod.policy, "normalise_site_url", lambda u: (u, None))
+	doc = types.SimpleNamespace(site_url="https://r.example", tls_verify=0)
+	monkeypatch.setattr(ssrf, "_site_conf", lambda: {})
+	with pytest.raises(Thrown):
+		mod.RemoteSite.validate(doc)
+	monkeypatch.setattr(ssrf, "_site_conf", lambda: {"huf_remote_allow_insecure_tls": 1})
+	mod.RemoteSite.validate(doc)
+	doc.tls_verify = 1
+	monkeypatch.setattr(ssrf, "_site_conf", lambda: {})
+	mod.RemoteSite.validate(doc)
 
 
 # -- RFS-060: huf_remote_allow_private_hosts ---------------------------------------------------------

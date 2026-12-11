@@ -241,16 +241,35 @@ class PinnedDNSAdapter(HTTPAdapter):
         self.poolmanager.pool_classes_by_scheme = {"http": _HTTPPool, "https": _HTTPSPool}
 
 
-def _send(method, url, ips, **kwargs):
+def insecure_tls_allowed():
+    """Turning TLS verification off is honoured only in developer mode or with ``huf_remote_allow_insecure_tls``."""
+    conf = _site_conf()
+    return bool(conf.get("developer_mode") or conf.get("huf_remote_allow_insecure_tls"))
+
+
+def effective_tls_verify(requested) -> bool:
+    """``requested`` (the Remote Site's tls_verify) unless it asks for no verification and the site does not permit it."""
+    if requested:
+        return True
+    if not insecure_tls_allowed():
+        _log.warning("Remote Site has tls_verify off but insecure TLS is not permitted on this site; verifying anyway")
+        return True
+    _log.warning("Insecure TLS in use: certificate verification is disabled for a remote site call")
+    return False
+
+
+def _send(method, url, ips, trust_env=True, **kwargs):
     """One HTTP request whose connection goes to ``ips`` (already validated), not to a fresh DNS answer.
 
     Returns the response; the session that owns its connection is on ``response._huf_session`` so the
-    caller can close it once the body is read. Environment proxies are ignored (``trust_env`` off), because a
-    proxy would resolve the name itself and pinning would not apply.
+    caller can close it once the body is read. Remote-site callers pass ``trust_env=False`` so environment
+    proxies are ignored (a proxy would resolve the name itself and pinning would not apply); other callers keep
+    the requests default.
     """
     host = urlparse(url).hostname
     session = requests.Session()
-    session.trust_env = False  # HTTPS_PROXY/NO_PROXY must not route around the pinned connection
+    if not trust_env:
+        session.trust_env = False  # HTTPS_PROXY/NO_PROXY must not route around the pinned connection
     adapter = PinnedDNSAdapter({host: ips})
     session.mount("http://", adapter)
     session.mount("https://", adapter)
