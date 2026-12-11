@@ -154,29 +154,35 @@ export function buildCredentialsPayload(
 ): IntegrationCredentialRow[] {
   const existingMap = credentialsToMap(existingCredentials);
 
-  return schema
-    .map((item): IntegrationCredentialRow => {
-      const formValue = formValues[item.key]?.trim() ?? '';
-      const existingRow = existingCredentials?.find((c) => c.key === item.key);
+  return schema.flatMap((item): IntegrationCredentialRow[] => {
+    const formValue = formValues[item.key]?.trim() ?? '';
+    const existingRow = existingCredentials?.find((c) => c.key === item.key);
+    const isRequired = item.required !== false;
 
-      if (isNew) {
-        return {
-          key: item.key,
-          value: formValue,
-          description: item.label,
-          is_mandatory: item.required ? 1 : 0,
-        };
+    if (isNew) {
+      if (!isRequired && !formValue) {
+        return [];
       }
-
-      // On edit: blank field keeps existing value
-      const value = formValue || existingMap[item.key] || '';
-      return {
-        ...(existingRow?.name ? { name: existingRow.name } : {}),
+      return [{
         key: item.key,
-        value,
+        value: formValue,
         description: item.label,
-        is_mandatory: item.required ? 1 : 0,
-      };
-    })
-    .filter((row) => row.value !== undefined && row.value !== '');
+        is_mandatory: isRequired ? 1 : 0,
+      }];
+    }
+
+    // On edit: blank field keeps existing value
+    const value = formValue || existingMap[item.key] || '';
+    if (!isRequired && !value) {
+      return [];
+    }
+
+    return [{
+      ...(existingRow?.name ? { name: existingRow.name } : {}),
+      key: item.key,
+      value,
+      description: item.label,
+      is_mandatory: isRequired ? 1 : 0,
+    }];
+  });
 }
