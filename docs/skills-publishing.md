@@ -66,7 +66,7 @@ A client connected to both endpoints may see the same skill twice under two diff
 
 ## Trust model
 
-The System Manager confirmation is the control for a converted skill; the text comparison only catches an unedited copy. A user who can write a Skill can still copy text from an MCP server into a Local skill with a change that is not whitespace, case or a zero-width character, and publish it; Huf does not detect this and its behaviour is unchanged.
+Importing text from an MCP server is guarded by the System Manager confirmation, because the text comparison only catches an unedited copy (differences of case, spacing, blank lines, indentation, zero-width characters or a byte-order mark do not count as edits). A user who can write Skills can still copy MCP text, change it in a real way and publish it as a Local skill; Huf accepts that as a decision and does not try to detect it.
 
 ## Limits
 
