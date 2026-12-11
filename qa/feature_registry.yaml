@@ -193,13 +193,14 @@ features:
     depends_on: [huf/ai/knowledge/**, huf/huf/doctype/knowledge_*/**]
     uses: [model_call]
     last_e2e:
-      commit: "f8867487d1b605b7cac104c5265b553f113ebd07"
-      date: "2026-12-10"
-      run: "20261210-livef886"
-      evidence: "round13/LIVE11.md"
+      commit: "ba32f43272321fc95a0242a98bbcb95c838db859"
+      date: "2026-12-11"
+      run: "20261211-live15"
+      evidence: "round13/LIVE15.md"
       providers: [google]
       level: "live"
-      notes: "LIVE11 L1-L4 at f8867487d on Gemini only: sqlite_fts, sqlite_vec, pgvector, redis-stack ingest + agent retrieval, and a 3072->768 dimension change with rebuild on the three vector backends (psql shows vector(768)). Anthropic and OpenAI were not repeated (LIVE9 had them at 1407b065f). Python backend tests are mocked and were not rerun."
+      partial: true
+      notes: "LIVE15 at ba32f4327: pgvector dimension change proven on a real pgvector container (768 -> 3072: save, rebuild_index drops and recreates the table as halfvec(3072) per pg_attribute, re-ingest, search and agent answer cite the unique codewords; a mismatched insert shows the plain 'embedding size does not match' message, not 'Rate limited'). Only pgvector was rerun; the earlier scope follows. LIVE11 L1-L4 at f8867487d on Gemini only: sqlite_fts, sqlite_vec, pgvector, redis-stack ingest + agent retrieval, and a 3072->768 dimension change with rebuild on the three vector backends (psql shows vector(768)). Anthropic and OpenAI were not repeated (LIVE9 had them at 1407b065f). Python backend tests are mocked and were not rerun."
     recipe: round13/LIVE6.md
   - id: knowledge.remote_backends
     parent: knowledge.local_backends
