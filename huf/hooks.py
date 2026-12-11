@@ -286,6 +286,7 @@ scheduler_events = {
         "*/1 * * * *": [
             "huf.ai.orchestration.scheduler.process_orchestrations",
             "huf.ai.agent.integration.recover_stalled_agent_runs",
+            "huf.ai.subscription.auth_service.sweep_expired_auth_challenges",
             "huf.ai.gateways.teams.outbox.retry_due",
             "huf.ai.channels.outbound.outbox.retry_due",  # flow sends: backoff passed, or a worker died mid-delivery
             "huf.ai.flow.triggers.run_due_schedule_flows",
