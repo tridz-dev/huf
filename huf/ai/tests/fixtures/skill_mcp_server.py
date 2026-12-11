@@ -18,6 +18,14 @@ never imports this module; the discovery tests start it as a subprocess::
 ``sep_broken``  The extension is declared but ``skills/list`` answers "method not found"; the
                 legacy index and ``resources/list`` are still there (fall-through case).
 ``bare``        Resources only: no extension and no index.
+``frappe``      What Frappe v16.64+ serves at ``/api/v2/mcp`` (see ``frappe/mcp/skills.py``): the
+                extension is declared with ``directoryRead``, ``resources/list`` is empty, and
+                ``skills/list`` pages at 50 with a base64 cursor over every ``SKILL.md`` URI sorted
+                (a skill that fails validation takes up a slot and is then dropped, so a page can be
+                short). Entries carry no ``mimeType``. URIs are ``skill://<app>/<skill>/...`` with
+                percent-encoded paths. A request without ``MCP-Protocol-Version`` is legacy
+                (2025-11-25) and has ``ttlMs`` and ``cacheScope`` stripped; ``2026-07-28`` keeps them;
+                any other value is HTTP 400 with JSON-RPC ``-32022``. Unknown URIs are ``-32602``.
 
 Optional extras, for the fidelity and bounds tests (all off by default):
 
@@ -26,14 +34,24 @@ Optional extras, for the fidelity and bounds tests (all off by default):
                              files whose paths cannot be stored (``<`` in the path, over 140 chars).
 ``SKILL_MCP_BULK=<n>``       adds ``skill://acme/bulk-skill/`` with ``n`` small reference files.
 ``SKILL_MCP_READ_DELAY=<s>`` sleeps ``s`` seconds before answering every ``resources/read``.
+
+Extras for the ``frappe`` shape only:
+
+``SKILL_MCP_FAIL=<401|403|404|406|version>``  every request but ``initialize`` is refused the way
+                Frappe's gates refuse it (``version``: HTTP 400, ``-32022``; the others answer the
+                request itself, ``initialize`` included).
+``SKILL_MCP_BREAK_LIST=1``   ``skills/list`` fails with an internal error.
+``SKILL_MCP_LIE_SIZE=1``     one file is declared one byte larger than it is.
 """
 
+import base64
 import hashlib
 import json
 import os
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import quote, unquote
 
 SKILLS_EXTENSION = "io.modelcontextprotocol/skills"
 RESOURCES_PAGE_SIZE = 3
@@ -193,8 +211,174 @@ def _capabilities() -> dict:
 	return caps
 
 
-def _handle(method: str, params: dict):
+# --------------------------------------------------------------------------- the ``frappe`` shape
+
+LEGACY_VERSION = "2025-11-25"
+LATEST_VERSION = "2026-07-28"
+FRAPPE_PAGE_SIZE = 50
+FRAPPE_FILES: dict[str, bytes] = {}  # "app/skill/path" -> content
+FRAPPE_FRONT: dict[str, dict] = {}  # "app/skill/SKILL.md" -> frontmatter (the object the entry carries)
+_FAIL = os.environ.get("SKILL_MCP_FAIL", "")
+
+
+def _frappe_skill(path: str, name: str, description: str, body: str, extra: dict | None = None) -> None:
+	"""Add ``path`` (``app/skill``) with a SKILL.md whose frontmatter is ``name`` and ``description``."""
+	front = {"name": name, "description": description}
+	text = f"---\nname: {name}\ndescription: {description}\n---\n{body}"
+	FRAPPE_FILES[f"{path}/SKILL.md"] = text.encode()
+	FRAPPE_FRONT[f"{path}/SKILL.md"] = front
+	for rel, content in (extra or {}).items():
+		FRAPPE_FILES[f"{path}/{rel}"] = content if isinstance(content, bytes) else content.encode()
+
+
+def _build_frappe_catalog() -> None:
+	_frappe_skill(
+		"frappe/studio-app-building", "studio-app-building", "Build Studio apps.", "# Studio\n",
+		{"DESIGN.md": "# Design\n", "RULES.md": "# Rules\n"},
+	)  # fmt: skip
+	for i in range(60):
+		name = f"fx-skill-{i:03d}"
+		_frappe_skill(
+			f"fxapp/{name}", name, f"Generated skill {i}.", f"# {name}\n",
+			{"references/ref.md": f"# Reference {i}\n"},
+		)  # fmt: skip
+	_frappe_skill(
+		"fxapp/fx-notes", "fx-notes", "File names that need percent-encoding.", "# Notes\n",
+		{"references/my notes.md": "# My notes\n", "references/caf\u00e9.md": "# Caf\u00e9\n"},
+	)  # fmt: skip
+	_frappe_skill(
+		"fxapp/fx-parent", "fx-parent", "Holds a nested skill.", "# Parent\n", {"references/p.md": "# P\n"}
+	)
+	_frappe_skill("fxapp/fx-parent/skills/fx-nested", "fx-nested", "Nested in another skill.", "# Nested\n")
+	_frappe_skill(
+		"fxapp/fx-binary", "fx-binary", "A binary file next to text.", "# Binary\n",
+		{"assets/logo.png": bytes(range(256)), "references/latin1.md": b"caf\xe9", "references/ok.md": "# Ok\n"},
+	)  # fmt: skip
+	# Frappe drops a skill whose frontmatter name is not its folder name, after counting it in the page.
+	_frappe_skill("fxapp/fx-invalid", "not-the-folder", "Name does not match the folder.", "# Invalid\n")
+
+
+def _frappe_uri(path: str) -> str:
+	return "skill://" + quote(path, safe="/")
+
+
+def _frappe_path(uri) -> str | None:
+	"""The catalog path of a canonical ``skill://`` URI, else None."""
+	if not isinstance(uri, str) or not uri.startswith("skill://"):
+		return None
+	path = unquote(uri[len("skill://") :])
+	return path if _frappe_uri(path) == uri else None
+
+
+def _frappe_cache(version: str) -> dict:
+	return {"ttlMs": 300000, "cacheScope": "private"} if version == LATEST_VERSION else {}
+
+
+def _frappe_entry(skill_md_path: str) -> dict | None:
+	"""The ``skills/list`` entry, or None for a skill Frappe would drop."""
+	front = FRAPPE_FRONT[skill_md_path]
+	folder = skill_md_path.rsplit("/", 2)[-2]
+	if front["name"] != folder:
+		return None
+	root = skill_md_path.rsplit("/", 1)[0] + "/"
+	lie = os.environ.get("SKILL_MCP_LIE_SIZE") == "1" and skill_md_path == "fxapp/fx-notes/SKILL.md"
+	resources = []
+	for path in sorted(p for p in FRAPPE_FILES if p.startswith(root)):
+		content = FRAPPE_FILES[path]
+		size = len(content) + (1 if lie and path.endswith("my notes.md") else 0)
+		resources.append(
+			{
+				"uri": _frappe_uri(path),
+				"digest": "sha256:" + hashlib.sha256(content).hexdigest(),
+				"size": size,
+			}
+		)
+	return {"uri": _frappe_uri(skill_md_path), "frontmatter": front, "resources": resources}
+
+
+def _cursor_start(items: list[str], cursor, scope: str) -> int | None:
+	"""Index just after the item a cursor names, or None for a cursor that is not ours."""
+	if cursor is None:
+		return 0
+	try:
+		prefix, after = base64.b64decode(cursor, validate=True).decode().split("\n", 1)
+		return items.index(after) + 1 if prefix == scope else None
+	except Exception:  # noqa: BLE001
+		return None
+
+
+def _frappe_page(items: list[str], cursor, scope: str):
+	start = _cursor_start(items, cursor, scope)
+	if start is None:
+		return None, None, {"code": -32602, "message": "Invalid pagination cursor"}
+	chunk = items[start : start + FRAPPE_PAGE_SIZE]
+	nxt = None
+	if start + FRAPPE_PAGE_SIZE < len(items):
+		nxt = base64.b64encode(f"{scope}\n{chunk[-1]}".encode()).decode()
+	return chunk, nxt, None
+
+
+def _frappe_handle(method: str, params: dict, version: str):
+	cache = _frappe_cache(version)
+	unknown = {"code": -32602, "message": "Unknown skill resource"}
+	if method == "initialize":
+		return {
+			"protocolVersion": LEGACY_VERSION,  # Frappe answers initialize only for the legacy revision
+			"capabilities": {
+				"tools": {"listChanged": False},
+				"resources": {},
+				"extensions": {SKILLS_EXTENSION: {"directoryRead": True}},
+			},
+			"serverInfo": {"name": "frappe_fixture", "version": "16.64.0"},
+		}, None
+	if method == "ping":
+		return {}, None
+	if method == "resources/list":
+		return {"resources": []}, None
+	if method == "skills/list":
+		if os.environ.get("SKILL_MCP_BREAK_LIST") == "1":
+			return None, {"code": -32603, "message": "Internal error"}
+		uris = sorted(_frappe_uri(p) for p in FRAPPE_FILES if p.endswith("/SKILL.md"))
+		chunk, nxt, error = _frappe_page(uris, params.get("cursor"), "skills")
+		if error:
+			return None, error
+		skills = [e for e in (_frappe_entry(_frappe_path(u)) for u in chunk) if e is not None]
+		result = {"skills": skills, **cache}
+		if nxt:
+			result["nextCursor"] = nxt
+		return result, None
+	path = _frappe_path(params.get("uri"))
+	if method == "skills/get":
+		if path is None or path not in FRAPPE_FRONT or _frappe_entry(path) is None:
+			return None, unknown
+		return {"skill": _frappe_entry(path), **cache}, None
+	if method == "resources/read":
+		if path is None or path not in FRAPPE_FILES:
+			return None, unknown
+		raw = FRAPPE_FILES[path]
+		row = {"uri": params["uri"], "mimeType": "text/markdown" if path.endswith(".md") else "image/png"}
+		try:
+			row["text"] = raw.decode()
+		except UnicodeDecodeError:
+			row["blob"] = base64.b64encode(raw).decode()
+		return {"contents": [row], **cache}, None
+	if method == "resources/directory/read":
+		prefix = (path or "") + "/"
+		names = sorted({p[len(prefix) :].split("/", 1)[0] for p in FRAPPE_FILES if p.startswith(prefix)})
+		if path is None or not names:
+			return None, unknown
+		return {"resources": [{"uri": _frappe_uri(prefix + n), "name": n} for n in names], **cache}, None
+	return None, {"code": -32601, "message": f"Method not found: {method}"}
+
+
+if os.environ.get("SKILL_MCP_SHAPE") == "frappe":
+	_build_frappe_catalog()
+
+
+def _handle(method: str, params: dict, version: str = LEGACY_VERSION):
 	"""Return (result, None) or (None, error)."""
+	if SHAPE == "frappe":
+		return _frappe_handle(method, params, version)
 	if method == "initialize":
 		return {
 			"protocolVersion": params.get("protocolVersion"),
@@ -257,12 +441,38 @@ class _Handler(BaseHTTPRequestHandler):
 	def do_DELETE(self):
 		self._send(200)
 
+	def _frappe_gate(self, message: dict) -> bool:
+		"""Frappe's HTTP gates, in its order. True when it already answered."""
+		fail = _FAIL
+		if fail in ("401", "403", "404", "406"):
+			status = int(fail)
+			text = {401: "Authentication required", 403: "Your roles do not allow MCP access"}.get(status)
+			body = (
+				{"jsonrpc": "2.0", "error": {"code": -32600, "message": text}, "id": None} if text else None
+			)
+			self._send(status, body)  # a 404 or 406 here has no JSON-RPC body worth parsing
+			return True
+		header = self.headers.get("MCP-Protocol-Version")
+		unsupported = header is not None and header not in (LEGACY_VERSION, LATEST_VERSION)
+		if unsupported or (fail == "version" and message.get("method") != "initialize"):
+			error = {
+				"code": -32022,
+				"message": "Unsupported MCP protocol version",
+				"data": {"supported": [LATEST_VERSION, LEGACY_VERSION], "requested": header},
+			}
+			self._send(400, {"jsonrpc": "2.0", "error": error, "id": message.get("id")})
+			return True
+		return False
+
 	def do_POST(self):
 		message = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+		if SHAPE == "frappe" and self._frappe_gate(message):
+			return
 		if "id" not in message:  # a notification
 			return self._send(202)
 		CALLS.append(message["method"])
-		result, error = _handle(message["method"], message.get("params") or {})
+		version = self.headers.get("MCP-Protocol-Version") or LEGACY_VERSION
+		result, error = _handle(message["method"], message.get("params") or {}, version)
 		reply = {"jsonrpc": "2.0", "id": message["id"]}
 		reply.update({"error": error} if error else {"result": result})
 		self._send(200, reply)
