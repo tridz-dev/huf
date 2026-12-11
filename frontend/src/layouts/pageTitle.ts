@@ -29,6 +29,7 @@ export function getPageTitle(path: string): string {
   if (path.startsWith('/models')) return 'AI providers & models';
   if (path.startsWith('/execution-profiles')) return 'Code execution';
   if (path.startsWith('/ssh-connections')) return 'SSH connections';
+  if (path.startsWith('/subscription-runtimes')) return 'Subscription runtimes';
   if (path.startsWith('/apps')) return 'Apps';
   if (path.startsWith('/memory')) return 'Intelligence';
   if (path.startsWith('/skills')) return 'Skills';

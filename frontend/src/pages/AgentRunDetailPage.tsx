@@ -25,10 +25,11 @@ import { ColumnDef, flexRender, getCoreRowModel, getSortedRowModel, SortingState
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { getFlowStepLabels } from '@/services/flowApi';
 import { ContextStat, CopyableTextPanel, DefinitionColumn, DefinitionRow } from '@/components/executions/RunDetailParts';
+import { RunUsageRows, type SubscriptionRunFields } from '@/components/executions/RunUsageRows';
 import { RunTraceSection } from '@/components/trace/RunTraceSection';
 import { humanizeToolPrompt } from '@/lib/flow/flowIntegrations';
 import { linkRoutes } from '@/lib/link-routes';
-interface AgentRunDetail extends AgentRunDoc {
+interface AgentRunDetail extends AgentRunDoc, SubscriptionRunFields {
   flow_id?: string | null;
   prompt?: string;
   response?: string;
@@ -42,7 +43,7 @@ interface AgentRunDetail extends AgentRunDoc {
   cost_source?: string | null;
   round_count?: number | null;
   execution_mode?: 'sync' | 'stream' | null;
-  provider_path?: 'litellm' | 'legacy_fallback' | null;
+  provider_path?: 'litellm' | 'legacy_fallback' | 'subscription_cli' | null;
 }
 
 async function fetchAgentRunDetail(name: string): Promise<AgentRunDetail | null> {
@@ -325,10 +326,11 @@ function AgentRunDetailPage() {
         <div className="rounded-lg border border-line bg-panel p-5">
           <div className="flex flex-wrap items-center gap-3 pb-4">
             <h2 className="text-[17px] font-[600] text-ink">{isFlowStep ? 'Flow step run' : 'Agent run'}</h2>
-            <Badge variant={getAgentRunStatusVariant(run.status)}>{status}</Badge>
+            <Badge variant={status.toLowerCase() === 'waiting authentication' ? 'pill-warning' : getAgentRunStatusVariant(run.status)}>{status}</Badge>
             <span className="text-ui-text text-steel" data-testid="agent-run-source">
               {isFlowStep ? flowLabel || 'Flow step' : run.agent || 'Unknown agent'}
             </span>
+            {run.runtime && <Badge variant="chip">Runtime: {run.runtime}</Badge>}
           </div>
 
           <div className="grid gap-x-10 gap-y-4 md:grid-cols-2">
@@ -382,6 +384,8 @@ function AgentRunDetailPage() {
                 value={
                   run.provider_path === 'legacy_fallback' ? (
                     <span className="text-warning">Fallback provider (cache and cost not recorded)</span>
+                  ) : run.provider_path === 'subscription_cli' ? (
+                    'Subscription CLI'
                   ) : run.provider_path === 'litellm' ? (
                     'Standard'
                   ) : (
@@ -392,22 +396,7 @@ function AgentRunDetailPage() {
             </DefinitionColumn>
 
             <DefinitionColumn heading="Tokens & Cost">
-              <DefinitionRow
-                label="Input"
-                value={typeof run.input_tokens === 'number' ? run.input_tokens.toLocaleString() : 'Not available'}
-              />
-              <DefinitionRow
-                label="Output"
-                value={typeof run.output_tokens === 'number' ? run.output_tokens.toLocaleString() : 'Not available'}
-              />
-              <DefinitionRow
-                label="Cached"
-                value={typeof run.cached_tokens === 'number' ? run.cached_tokens.toLocaleString() : 'Not available'}
-              />
-              <DefinitionRow
-                label="Cost"
-                value={typeof run.cost === 'number' ? `$${run.cost.toFixed(6)}` : 'Not available'}
-              />
+              <RunUsageRows run={run} />
               <DefinitionRow label="Cost source" value={run.cost_source || 'Not available'} />
               <DecisionCostRows run={run} />
             </DefinitionColumn>
