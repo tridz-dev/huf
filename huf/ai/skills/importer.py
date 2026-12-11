@@ -27,7 +27,6 @@ from urllib.parse import urlparse
 
 import frappe
 import requests
-import yaml
 from frappe import _
 
 from huf.ai.skills.import_support.guards import (  # noqa: F401  (re-exported for existing importers)
@@ -48,6 +47,7 @@ from huf.ai.skills.import_support.links import (  # noqa: F401  (re-exported for
 	_resolve_link,
 	build_link_rows,
 )
+from huf.ai.skills.publishing.frontmatter import FRONTMATTER, load_frontmatter_yaml
 from huf.ai.skills.validation import MAX_SKILL_FILES, scan_skill_tree, validate_frontmatter
 
 IMPORT_LOG_DOCTYPE = "Skill Import Log"
@@ -128,30 +128,26 @@ def _run_git_clone(repo_url: str, target_dir: str, ref: str = "main") -> None:
 
 
 def _parse_frontmatter(text: str) -> tuple[dict[str, Any], str] | None:
-	"""Parse YAML frontmatter and return (frontmatter_dict, body)."""
-	if not text.startswith("---"):
-		return None
+	"""Parse the leading YAML frontmatter block and return (frontmatter_dict, body).
 
-	parts = text.split("---", 2)
-	if len(parts) < 3:
-		return None
-
-	frontmatter_text = parts[1].strip()
-	body = parts[2].strip()
-	if not frontmatter_text:
+	Only the first line ``---`` up to the next line that is exactly ``---`` is frontmatter, so a body
+	with horizontal rules stays whole. The text is untrusted (Git, ``.huf``, MCP servers), so it goes
+	through the hardened loader: no anchors or aliases, bounded depth and size. Returns None when the
+	text has no frontmatter block.
+	"""
+	match = FRONTMATTER.match(text)
+	if match is None or not match.group(1).strip():
 		return None
 
 	try:
-		data = yaml.safe_load(frontmatter_text)
-	except yaml.YAMLError as e:
-		raise SkillImportError(
-			_("Invalid YAML frontmatter in SKILL.md: {0}").format(str(e))
-		) from e
+		data = load_frontmatter_yaml(match.group(1))
+	except ValueError as e:
+		raise SkillImportError(_("Invalid YAML frontmatter in SKILL.md: {0}").format(str(e))) from e
 
 	if not isinstance(data, dict):
 		raise SkillImportError(_("SKILL.md frontmatter must be a YAML mapping."))
 
-	return data, body
+	return data, text[match.end() :].strip()
 
 
 def _merge_huf_block(manifest: dict[str, Any]) -> dict[str, Any]:

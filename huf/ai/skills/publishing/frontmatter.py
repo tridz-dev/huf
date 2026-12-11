@@ -10,6 +10,7 @@ would also serve.
 
 from __future__ import annotations
 
+import json
 import re
 
 import yaml
@@ -17,6 +18,9 @@ import yaml
 # A SKILL.md frontmatter block is a few hundred bytes (description 1024 and compatibility 500
 # characters at most), so anything past this is refused before YAML sees it.
 MAX_FRONTMATTER_BYTES = 64 * 1024
+# Belt and braces: whatever the parser returns must also serialise to this much or less (json.dumps
+# and canonical_json run on it later). With aliases refused the tree cannot outgrow its source.
+MAX_FRONTMATTER_SERIALISED = 64 * 1024
 # Real frontmatter nests two levels (``metadata`` maps strings to strings).
 MAX_FRONTMATTER_DEPTH = 16
 
@@ -104,11 +108,24 @@ def load_frontmatter_yaml(block: str):
 	if len(block.encode("utf-8", "replace")) > MAX_FRONTMATTER_BYTES:
 		raise ValueError(f"frontmatter is over {MAX_FRONTMATTER_BYTES // 1024} KB")
 	try:
-		return yaml.load(block, Loader=FrontmatterLoader)  # noqa: S506 - restricted SafeLoader subclass
+		data = yaml.load(block, Loader=FrontmatterLoader)  # noqa: S506 - restricted SafeLoader subclass
 	except yaml.YAMLError as error:
 		raise ValueError(f"invalid YAML frontmatter: {error}") from None
 	except RecursionError:
 		raise ValueError("frontmatter is nested too deeply") from None
+	_check_serialised_size(data)
+	return data
+
+
+def _check_serialised_size(data) -> None:
+	try:
+		size = len(json.dumps(data, default=str, ensure_ascii=False))
+	except (TypeError, ValueError):
+		return  # not JSON at all: the callers' own checks refuse it
+	except RecursionError:
+		raise ValueError("frontmatter is nested too deeply") from None
+	if size > MAX_FRONTMATTER_SERIALISED:
+		raise ValueError(f"frontmatter is too large once parsed (over {MAX_FRONTMATTER_SERIALISED // 1024} KB)")
 
 
 def split_skill_md(text: str) -> tuple[dict, str]:
