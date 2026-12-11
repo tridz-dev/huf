@@ -27,7 +27,7 @@ MAX_FINGERPRINT_ENTRIES = 50000
 
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 _FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
-_GONE = (errno.ENOENT, errno.ENOTDIR)
+_GONE = (errno.ENOENT, errno.ENOTDIR)  # also what O_DIRECTORY|O_NOFOLLOW says for a symlink
 
 
 @dataclass
@@ -47,10 +47,15 @@ def open_root(path: str) -> tuple[int | None, str | None]:
 	try:
 		return os.open(path, _DIR_FLAGS), None
 	except OSError as error:
-		if error.errno in _GONE:
-			return None, None
-		if error.errno == errno.ELOOP:
-			return None, "the skills folder is a symlink"
+		if error.errno in _GONE or error.errno == errno.ELOOP:
+			# O_DIRECTORY|O_NOFOLLOW reports a symlink as ENOTDIR, so look at what is really there.
+			try:
+				mode = os.lstat(path).st_mode
+			except OSError:
+				return None, None  # nothing there
+			if stat.S_ISLNK(mode):
+				return None, "the skills folder is a symlink"
+			return None, "the skills path is not a folder"
 		return None, f"the skills folder cannot be opened ({error.strerror})"
 
 

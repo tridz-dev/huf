@@ -53,6 +53,10 @@ def folders_enabled() -> bool:
 	return True if value is None else bool(cint(value))
 
 
+def _installed_apps() -> list[str]:
+	return list(frappe.get_installed_apps())
+
+
 def _same_name(left: str, right: str) -> bool:
 	return (left or "").replace("_", "-") == (right or "").replace("_", "-")
 
@@ -301,8 +305,9 @@ def sync_app_skill_folders(
 	if not summary["enabled"] or not frappe.db.exists("DocType", SKILL_DOCTYPE):
 		return summary
 
-	installed = set(frappe.get_installed_apps())
-	targets = apps if apps is not None else frappe.get_installed_apps()
+	installed_apps = _installed_apps()
+	installed = set(installed_apps)
+	targets = apps if apps is not None else installed_apps
 	declared = set(hook_names)
 	if apps is None:
 		summary["disabled"] += _disable_uninstalled(installed)
