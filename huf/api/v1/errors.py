@@ -18,9 +18,13 @@ class ApiError(Exception):
 	status_code = 500
 	code = "internal_error"
 	default_message = "An unexpected error occurred."
+	#: Optional machine-readable context rendered as `error.details` (never credentials).
+	details: Optional[dict] = None
 
-	def __init__(self, message: Optional[str] = None):
+	def __init__(self, message: Optional[str] = None, details: Optional[dict] = None):
 		self.message = message or self.default_message
+		if details:
+			self.details = details
 		super().__init__(self.message)
 
 
@@ -64,15 +68,35 @@ class ConflictError(ApiError):
 	default_message = "The request could not be completed due to a conflict with the current state."
 
 
+class MethodNotAllowedError(ApiError):
+	status_code = 405
+	code = "method_not_allowed"
+	default_message = "This method is not allowed for the requested resource."
+
+
+class PayloadTooLargeError(ApiError):
+	status_code = 413
+	code = "payload_too_large"
+	default_message = "The request body is too large."
+
+
+class UnsupportedMediaTypeError(ApiError):
+	status_code = 415
+	code = "unsupported_media_type"
+	default_message = "The request body must be sent as application/json."
+
+
 def error_response(exc: ApiError, request_id: Optional[str] = None) -> dict:
 	"""Build the stable JSON error envelope for an `ApiError`.
 
-	Shape: `{"error": {"code": ..., "message": ..., "request_id": ...}}`
+	Shape: `{"error": {"code": ..., "message": ..., "request_id": ...}}`, plus an optional
+	`details` object when the error carries context.
 	"""
-	return {
-		"error": {
-			"code": exc.code,
-			"message": exc.message,
-			"request_id": request_id,
-		}
+	error = {
+		"code": exc.code,
+		"message": exc.message,
+		"request_id": request_id,
 	}
+	if exc.details:
+		error["details"] = exc.details
+	return {"error": error}

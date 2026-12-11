@@ -66,6 +66,19 @@ def test_api_key_limit_falls_back_to_default(configured):
 	assert hit.call_args.args[1] == router.DEFAULT_KEY_RATE_LIMIT_PER_MINUTE
 
 
+@pytest.mark.parametrize("configured,expected", [(None, None), (0, None), ("x", None), (9, 9)])
+def test_oauth_request_is_limited_per_token(configured, expected):
+	ctx = _ctx(auth_mode=AuthMode.OAUTH, credential_id="tok1")
+	with (
+		patch.object(router.frappe, "conf", {"huf_api_v1_oauth_rate_limit_per_minute": configured}),
+		patch.object(router, "_hit_rate_limit") as hit,
+	):
+		router._enforce_rate_limit(ctx, True)
+	hit.assert_called_once_with(
+		"huf-api-v1-oauth:tok1", expected or router.DEFAULT_KEY_RATE_LIMIT_PER_MINUTE, ip_based=False
+	)
+
+
 def test_unauthenticated_route_limited_per_ip():
 	ctx = RequestContext(user="Guest", auth_mode=AuthMode.SESSION)
 	with patch.object(router, "_hit_rate_limit") as hit:

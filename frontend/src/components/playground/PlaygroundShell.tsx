@@ -10,6 +10,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
 import { WorkSurfaceFrame, type WorkSurfaceTab } from '@/layouts/WorkSurfaceFrame';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { usePermissions } from '@/contexts/PermissionsContext';
 import type { PlaygroundMode } from './types';
 
 interface PlaygroundShellProps {
@@ -24,8 +26,9 @@ interface PlaygroundShellProps {
 }
 
 const tabs: WorkSurfaceTab[] = [
-  { value: 'playground', label: 'Single' },
+  { value: 'playground', label: 'Playground' },
   { value: 'compare', label: 'Compare' },
+  { value: 'decision', label: 'Decision' },
 ];
 
 export function PlaygroundShell({
@@ -38,6 +41,8 @@ export function PlaygroundShell({
   onSaveTemplate,
   children,
 }: PlaygroundShellProps) {
+  const { hasCapability } = usePermissions();
+  const visibleTabs = hasCapability('decision.run') ? tabs : tabs.filter((t) => t.value !== 'decision');
   const actions = (
     <>
       <DropdownMenu>
@@ -71,16 +76,32 @@ export function PlaygroundShell({
   );
 
   return (
-    <WorkSurfaceFrame
-      title="Playground"
-      actions={actions}
-      tabs={{
-        value: mode,
-        onValueChange: (value) => onModeChange(value as PlaygroundMode),
-        items: tabs,
-      }}
-    >
-      {children}
+    <WorkSurfaceFrame title="Playground" actions={actions}>
+      {/* The tab row lives here (not in the frame) so every trigger has a real
+          panel to point at: aria-controls must resolve to an element. */}
+      <Tabs
+        value={mode}
+        onValueChange={(value) => onModeChange(value as PlaygroundMode)}
+        className="flex h-full min-h-0 flex-col"
+      >
+        <TabsList className="bg-paper px-5">
+          {visibleTabs.map((tab) => (
+            <TabsTrigger key={tab.value} value={tab.value} className="pb-3 pt-3">
+              {tab.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        {visibleTabs.map((tab) => (
+          <TabsContent
+            key={tab.value}
+            value={tab.value}
+            forceMount
+            className="mt-0 min-h-0 flex-1 overflow-hidden data-[state=inactive]:hidden"
+          >
+            {tab.value === mode ? children : null}
+          </TabsContent>
+        ))}
+      </Tabs>
     </WorkSurfaceFrame>
   );
 }

@@ -14,13 +14,16 @@
   "current_version",
   "definition_json",
   "schema_version",
-  "fingerprint"
+  "fingerprint",
+  "allow_api_access",
+  "max_candidates"
  ],
  "fields": [
   {
    "fieldname": "policy_name",
    "fieldtype": "Data",
    "label": "Policy Name",
+   "description": "Unique identifier for this policy. Used to reference the policy in bindings, flows, and API calls.",
    "reqd": 1,
    "unique": 1
   },
@@ -28,6 +31,7 @@
    "fieldname": "purpose",
    "fieldtype": "Select",
    "label": "Purpose",
+   "description": "The primary use case for this policy (e.g., Flow Routing, Model Routing, Tool Selection). Used for filtering in UI surfaces.",
    "options": "Generic\nFlow Routing\nModel Routing\nAgent Routing\nTool Selection\nSkill Selection\nProcedure Selection\nRAG Filtering\nContext Relevance\nInput Guardrail\nOutput Guardrail\nOutput Verification",
    "reqd": 1
   },
@@ -35,46 +39,66 @@
    "fieldname": "default_model",
    "fieldtype": "Link",
    "label": "Default Model",
+   "description": "Default Decision Model to use when running this policy. Can be overridden at runtime or in specific policy versions.",
    "options": "Decision Model"
   },
   {
    "fieldname": "description",
    "fieldtype": "Small Text",
-   "label": "Description"
+   "label": "Description",
+   "description": "Brief description of what this policy does and when to use it."
   },
   {
    "fieldname": "enabled",
    "fieldtype": "Check",
    "label": "Enabled",
+   "description": "When disabled, this policy and all its versions are hidden from UI surfaces and cannot be invoked.",
    "default": "1"
   },
   {
    "fieldname": "current_version",
    "fieldtype": "Link",
    "label": "Current Version",
+   "description": "The currently active (Published) version of this policy. Set automatically on publish. Read-only.",
    "options": "Decision Policy Version"
   },
   {
    "fieldname": "definition_json",
    "fieldtype": "Code",
    "label": "Definition",
+   "description": "The policy definition (questions, rules, fallback logic) as JSON. Validated on save. Create a new version to publish changes.",
    "options": "JSON"
   },
   {
    "fieldname": "schema_version",
    "fieldtype": "Data",
-   "label": "Schema Version"
+   "label": "Schema Version",
+   "description": "Schema version of the policy definition (e.g., '1.0'). Used for forward/backward compatibility."
   },
   {
    "fieldname": "fingerprint",
    "fieldtype": "Data",
-   "label": "Fingerprint"
+   "label": "Fingerprint",
+   "description": "SHA256 fingerprint of the current published version. Auto-computed server-side. Read-only."
+  },
+  {
+   "fieldname": "allow_api_access",
+   "fieldtype": "Check",
+   "label": "Allow API Access",
+   "description": "When enabled, this policy can be called via the public API (run_decision method) by non-desk sessions with an API key. When disabled (default), the policy is only accessible within the HUF interface (Playground, Automations, Agent bindings, Flow nodes).",
+   "default": 0
+  },
+  {
+   "fieldname": "max_candidates",
+   "fieldtype": "Int",
+   "label": "Max Candidates",
+   "description": "Maximum number of candidates the model can receive for choice questions (select, judge). When a decision tool or surface passes a candidate list larger than this limit, the oldest/lowest-priority candidates are dropped. Set to 0 for no limit. Used by the decide tool and surfaces like Tool Selection, Skill Selection, and Agent Routing."
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-09-23 00:00:00.000000",
+ "modified": "2026-12-04 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Decision Policy",
@@ -94,6 +118,16 @@
   },
   {
    "role": "Huf Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "print": 1,
+   "email": 1,
+   "export": 1,
+   "share": 1
+  },
+  {
+   "role": "Huf Admin",
    "read": 1,
    "write": 1,
    "create": 1,

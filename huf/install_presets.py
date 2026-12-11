@@ -103,3 +103,25 @@ def create_default_execution_profiles():
 			)
 
 	frappe.db.commit()
+
+
+def seed_decision_defaults():
+	"""Seed the disabled Decision Runtime defaults; a failure is logged, never fatal."""
+	try:
+		from huf.patches.v1.seed_decision_system_one import seed_decision_system_one
+
+		seed_decision_system_one()
+	except Exception:
+		frappe.log_error(
+			title="seed_decision_system_one failed during after_install",
+			message=frappe.get_traceback(),
+		)
+	try:
+		from huf.ai.decision.seeds.loader import seed_demo_content
+
+		seed_demo_content()
+	except Exception:
+		frappe.log_error(
+			title="seed_demo_content failed during after_install",
+			message=frappe.get_traceback(),
+		)

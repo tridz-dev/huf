@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://huf.dev/schemas/decision/openai-decisions-response.v1.json",
+  "title": "OpenAiDecisionsResponse",
+  "type": "object",
+  "required": [
+    "model",
+    "answers"
+  ],
+  "properties": {
+    "model": {
+      "type": "string"
+    },
+    "answers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "type"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "value": {},
+          "confidence": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "probabilities": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "usage": {
+      "type": "object"
+    },
+    "decision_call": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

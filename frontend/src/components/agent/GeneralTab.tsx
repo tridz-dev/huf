@@ -35,6 +35,7 @@ interface GeneralTabProps {
   showAddNewPrompt?: boolean;
   /** True when protected fields must be read-only (system agent + non-admin). */
   locked?: boolean;
+  onPromptCreated?: (option: AgentPromptOption) => void;
 }
 
 export function GeneralTab({
@@ -48,6 +49,7 @@ export function GeneralTab({
   loadingPrompts,
   showAddNewPrompt = true,
   locked = false,
+  onPromptCreated,
 }: GeneralTabProps) {
   const watchEnablePromptCaching = form.watch('enable_prompt_caching');
   const watchPromptCacheMode = form.watch('prompt_cache_mode');
@@ -105,6 +107,7 @@ export function GeneralTab({
         provider: watchProvider,
         search: modelSearch,
         limit: 50,
+        modality: 'Text',
       })
         .then((res) => {
           const items = Array.isArray(res) ? res : res.items;
@@ -194,6 +197,7 @@ export function GeneralTab({
         provider: watchProvider,
         search: '',
         limit: 50,
+        modality: 'Text',
       });
 
       const items = Array.isArray(refreshed) ? refreshed : refreshed.items;
@@ -558,6 +562,7 @@ We generally recommend altering this or temperature but not both.`}
           loadingPrompts={loadingPrompts}
           showAddNew={showAddNewPrompt}
           locked={locked}
+          onPromptCreated={onPromptCreated}
         />
       )}
 

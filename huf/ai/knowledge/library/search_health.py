@@ -24,6 +24,42 @@ def is_search_flagged(source) -> bool:
 	return source.status == "Error" and (source.get("error_message") or "") in SEARCH_REASONS
 
 
+def partial_sqlite_input_ids(source) -> list[str]:
+	"""Restrict incremental SQLite FTS searches to successfully indexed inputs."""
+	if source.status not in ("Error", "Indexing") or source.get("knowledge_type") != "sqlite_fts":
+		return []
+	return frappe.get_all(
+		"Knowledge Input",
+		filters={"knowledge_source": source.name, "status": "Indexed", "chunks_created": (">", 0)},
+		pluck="name",
+	)
+
+
+def has_unsettled_inputs(source_name: str) -> bool:
+	"""A successful search must not clear an overlapping ingestion failure."""
+	return bool(frappe.db.exists(
+		"Knowledge Input",
+		{"knowledge_source": source_name, "status": ("in", ("Error", "Pending", "Processing"))},
+	))
+
+
+def source_search_scope(source) -> tuple[bool, list[str] | None, bool]:
+	"""Return eligibility, optional SQLite input scope, and search-outage state."""
+	flagged = is_search_flagged(source)
+	if source.status == "Ready" or (flagged and source.knowledge_type != "sqlite_fts"):
+		return True, None, flagged
+	input_ids = partial_sqlite_input_ids(source)
+	can_probe = flagged and not has_unsettled_inputs(source.name)
+	return bool(input_ids) or can_probe, input_ids, flagged
+
+
+def record_source_success(source, flagged: bool, partial_inputs: list[str] | None) -> None:
+	clear_search_error = flagged and not (
+		partial_inputs is not None and has_unsettled_inputs(source.name)
+	)
+	record_success(source.name, clear_search_error)
+
+
 def record_failure(source: str, reason: str | None = None) -> bool:
 	"""Count a failed search; mark the source Error after FAIL_LIMIT within WINDOW_SECONDS, or at once for a rejected key.
 

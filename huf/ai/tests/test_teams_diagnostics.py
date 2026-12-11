@@ -359,7 +359,9 @@ class TestModule(SupportCase):
 	def test_outbox_failed_warns(self):
 		env = self.use(_fx_env)
 		env.tables["Teams Outbound Message"] = [{"status": "Failed", "n": 2}]
-		assert by_id(run(env))["outbox"]["status"] == "warn"
+		check = by_id(run(env))["outbox"]
+		assert check["status"] == "warn"
+		assert check["how_to_fix"] == "Failed messages are not retried automatically. Check the last error."
 
 	def test_outbox_dead_fails_with_names_and_trimmed_error(self):
 		env = self.use(_fx_env)

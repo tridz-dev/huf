@@ -23,6 +23,7 @@ import frappe
 
 from huf.ai.flow.catalog.links import LINK_KEY, linked_values
 from huf.ai.flow.support.pii import log_flow_error
+from huf.ai.flow.catalog.trigger_cron import cron_is_due, latest_due_minute  # noqa: F401
 
 WEBHOOK_TYPE = "trigger.webhook"
 SCHEDULE_TYPE = "trigger.schedule"
@@ -124,33 +125,6 @@ def match_webhook_trigger(defn: dict, presented_secret: str | None, method: str 
 	return matched, "ok"
 
 
-def cron_is_due(cron: str, minute: datetime) -> bool:
-	"""True when the 5-part ``cron`` fires exactly at ``minute`` (seconds are ignored)."""
-	from croniter import croniter
-
-	if not isinstance(cron, str) or len(cron.split()) != 5 or not croniter.is_valid(cron):
-		return False
-	minute = minute.replace(second=0, microsecond=0)
-	# Previous fire time strictly before (minute + 1s) is `minute` iff the cron matches `minute`.
-	return croniter(cron, minute + timedelta(seconds=1)).get_prev(datetime) == minute
-
-
-def latest_due_minute(cron: str, now: datetime, window_seconds: int = 60) -> datetime | None:
-	"""The most recent minute at or before ``now`` (and after ``now - window_seconds``) on which ``cron`` fires.
-
-	The scheduler only ticks every ``scheduler_tick_interval`` seconds (Frappe default: 240; Huf sets 60), so asking
-	"does the cron match this exact minute" would miss most runs (a daily 09:00 flow would fire on one
-	tick in four). Looking back over one tick window fires each due minute exactly once.
-	"""
-	from croniter import croniter
-
-	if not isinstance(cron, str) or len(cron.split()) != 5 or not croniter.is_valid(cron):
-		return None
-	now = now.replace(second=0, microsecond=0)
-	latest = croniter(cron, now + timedelta(seconds=1)).get_prev(datetime)
-	return latest if latest > now - timedelta(seconds=max(window_seconds, 60)) else None
-
-
 def build_doc_event_index(rows) -> dict:
 	"""``rows`` = iterable of ``(flow_id, owner, definition)`` -> ``{doctype: {frappe_event: [entry]}}``.
 
@@ -198,8 +172,25 @@ def start_flow_run(
 	from huf.ai.flow import engine
 	from huf.ai.flow.runs import entry
 
+	prev_user = frappe.session.user
+	prev_origin = getattr(frappe.flags, "huf_flow_run_origin", False)
 	if user:
 		frappe.set_user(user)
+	try:
+		return _start_flow_run_as_current_user(
+			flow_id, payload, trigger_type, trigger_node_id, enqueue, commit_first, entry, engine
+		)
+	finally:
+		# A queued run keeps the identity captured at enqueue time; an inline run must hand the
+		# calling process back to whoever called it.
+		if user and not enqueue:
+			frappe.set_user(prev_user)
+			frappe.flags.huf_flow_run_origin = prev_origin
+
+
+def _start_flow_run_as_current_user(
+	flow_id, payload, trigger_type, trigger_node_id, enqueue, commit_first, entry, engine
+):
 	if trigger_node_id:
 		early = entry.apply_entry_policy(flow_id, trigger_node_id, trigger_type, payload)
 		if early == "skip":
@@ -229,9 +220,20 @@ def run_trigger_job(flow_id: str, payload: dict, trigger_type: str, trigger_node
 	"""
 	if frappe.db.get_value("Flow Definition", flow_id, "status") != "Active":
 		return
+	if frappe.db.get_value("User", run_as, "enabled") in (0, None) or run_as == "Guest":
+		frappe.logger("huf").warning(
+			"Flow trigger skipped: %s cannot run %s (disabled or Guest user)", run_as, flow_id
+		)
+		return
+	prev_user = frappe.session.user
+	prev_origin = getattr(frappe.flags, "huf_flow_run_origin", False)
 	frappe.set_user(run_as)
 	frappe.flags.huf_flow_run_origin = True  # docs written by this run must not re-trigger flows
-	start_flow_run(flow_id, payload, trigger_type, trigger_node_id, user=run_as, enqueue=False)
+	try:
+		start_flow_run(flow_id, payload, trigger_type, trigger_node_id, user=run_as, enqueue=False)
+	finally:
+		frappe.set_user(prev_user)
+		frappe.flags.huf_flow_run_origin = prev_origin
 
 
 # ---------------------------------------------------------------------------

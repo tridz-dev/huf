@@ -63,10 +63,14 @@ class TestCancelCleanup(SandboxCase):
 		import glob
 		import tempfile
 
-		before = set(glob.glob(f"{tempfile.gettempdir()}/huf-exec-meta-*"))
-		self.run_guarded(SPIN, default_limits(max_wall_time_s=2, max_cpu_seconds=0))
-		after = set(glob.glob(f"{tempfile.gettempdir()}/huf-exec-meta-*"))
-		self.assertFalse(after - before)
+		# Point tempfile at a private directory: the shared system temp dir also receives
+		# bookkeeping dirs from other sandbox runs in parallel processes (CI shards, benches
+		# on one host), which made a global before/after diff flaky.
+		with tempfile.TemporaryDirectory(prefix="huf-cancel-test-") as private_tmp:
+			with mock.patch.object(tempfile, "tempdir", private_tmp):
+				self.run_guarded(SPIN, default_limits(max_wall_time_s=2, max_cpu_seconds=0))
+			leftover = glob.glob(f"{private_tmp}/huf-exec-meta-*")
+		self.assertEqual(leftover, [])
 
 	def test_broker_thread_stops_after_timeout(self):
 		import threading

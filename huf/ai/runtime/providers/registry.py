@@ -12,6 +12,7 @@ def _factories() -> dict:
 	from huf.ai.runtime.providers.docker_remote import DockerRemoteProvider
 	from huf.ai.runtime.providers.e2b import E2BProvider
 	from huf.ai.runtime.providers.local_python import LocalPythonProvider
+	from huf.ai.runtime.providers.microvm import MicroVMProvider
 	from huf.ai.runtime.providers.ssh import SSHProvider
 
 	return {
@@ -20,6 +21,7 @@ def _factories() -> dict:
 		"docker_local": DockerLocalProvider,
 		"docker_remote": DockerRemoteProvider,
 		"e2b": E2BProvider,
+		"microvm": MicroVMProvider,
 	}
 
 

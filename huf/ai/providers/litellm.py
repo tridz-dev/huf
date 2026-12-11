@@ -27,8 +27,7 @@ import frappe
 import litellm
 from litellm import APIError, BadRequestError, ContextWindowExceededError, InternalServerError, RateLimitError
 from litellm.utils import trim_messages
-from huf.ai.providers.stream_usage import drain_trailing_usage
-
+from huf.ai.providers.stream_usage import completion_retrying_timeout, drain_trailing_usage
 from huf.ai import run_delivery
 from huf.ai.conversation_manager import repair_message_sequence
 from huf.ai.cost_calculator import calculate_cost
@@ -41,6 +40,7 @@ from huf.ai.providers.unavailable import (  # noqa: F401
     _sanitize_provider_error_message,
 )
 from huf.ai.run_budget import RunBudgetExceeded, get_current_budget
+from huf.huf.doctype.ai_model.ai_model import reject_decision_only_model
 from huf.ai.providers.round_span import record_round_span as _record_round_span
 from huf.ai.providers.tool_context_cap import cap_for_tool
 from huf.ai.tools.serializer import serialize_tools
@@ -221,7 +221,7 @@ async def _litellm_completion_with_retry(**completion_kwargs):
     last_exc = None
     for attempt in range(max_retries + 1):
         try:
-            return await asyncio.to_thread(litellm.completion, **completion_kwargs)
+            return await completion_retrying_timeout(**completion_kwargs)
         except BadRequestError as exc:
             # Safety net: model rejects thinking.type=enabled -> retry once with adaptive.
             thinking = completion_kwargs.get("thinking")
@@ -1432,7 +1432,6 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                     ),
                 }
             )
-        
         if agent.instructions:
             system_cache_enabled = (
                 enable_prompt_caching and model_supports_caching and cache_system_message
@@ -1675,6 +1674,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                 except Exception:
                     pass
 
+            reject_decision_only_model(ai_model_doc, model, "litellm.run")
             r_policy = ReasoningPolicy.from_dict(reasoning_policy_data)
             r_caps = detect_model_capabilities(normalized_model, provider, ai_model_doc=ai_model_doc)
             r_res = resolve_reasoning(r_policy, r_caps, provider=provider, model_name=normalized_model)
@@ -2039,13 +2039,16 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                 )
 
             messages.extend(tool_results)
-
             # Accumulate just this round's growth (the assistant tool-call
             # request plus its results) — never re-tokenise the whole
             # `messages` list, which would make this O(rounds^2).
             _accumulate_tool_exchange_tokens(
                 total_usage, pricing_model, [assistant_message] + tool_results
             )
+
+            _final = getattr(agent, "huf_tool_final", None)
+            if _final and (_text := _final(all_new_items, len(tool_results), [r["tool_call_id"] for r in tool_results])):
+                return SimpleResult(_text, _finalize_usage_totals(total_usage), all_new_items, cost=total_cost)
 
         return SimpleResult(
             "Agent stopped after max rounds of tool calls.",
@@ -2069,7 +2072,6 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
             raise e
 
         _raise_provider_unavailable(msg, locals().get("normalized_model"), provider, getattr(e, "status_code", None))
-
 
 async def get_simple_completion(model: str, messages: list, provider: str) -> str:
     """
@@ -2115,7 +2117,6 @@ async def get_simple_completion(model: str, messages: list, provider: str) -> st
     except Exception as e:  # boundary exception handler: external provider/tool boundary
         logger.warning(f"LiteLLM simple completion failed: {e!s}\n{frappe.get_traceback()}")
         return ""
-
 
 async def get_simple_completion_with_usage(
     model: str,
@@ -2518,6 +2519,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
             except Exception:
                 pass
 
+        reject_decision_only_model(ai_model_doc, model, "litellm.run_stream")
         r_policy = ReasoningPolicy.from_dict(reasoning_policy_data)
         r_caps = detect_model_capabilities(normalized_model, provider, ai_model_doc=ai_model_doc)
         r_res = resolve_reasoning(r_policy, r_caps, provider=provider, model_name=normalized_model)
@@ -2913,6 +2915,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                                                         tool_call=[tool_call],
                                                         result_content=result_content,
                                                         agent_doc=agent_doc,
+                                                        status="Failed" if _tool_result_failed(result_content) else "Completed",
                                                     )
                                                     if not updated:
                                                         message_name = None
