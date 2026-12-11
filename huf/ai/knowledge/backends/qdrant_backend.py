@@ -182,6 +182,7 @@ class QdrantBackend(LlamaIndexBackend, KnowledgeBackend):
 				collection_name=self.collection_name,
 				vectors_config=qmodels.VectorParams(size=self.dimension, distance=qmodels.Distance.COSINE),
 			)
+			self._created_collection = True
 		else:
 			existing = self._existing_dimension()
 			if existing and existing != self.dimension:
@@ -354,6 +355,16 @@ class QdrantBackend(LlamaIndexBackend, KnowledgeBackend):
 			return (True, "Connected")
 		except Exception as exc:
 			return (False, _mask(str(exc), self.api_key))
+
+	def discard_created_collection(self) -> None:
+		"""Best-effort: drop the collection only if this instance created it (used by Test connection)."""
+		if not getattr(self, "_created_collection", False):
+			return
+		try:
+			self.client.delete_collection(self.collection_name)
+			self._created_collection = False
+		except Exception as exc:  # noqa: BLE001 - never mask the real result
+			frappe.logger().debug(f"Qdrant probe collection cleanup skipped: {exc!s}")
 
 	def health_check(self) -> tuple[bool, str]:
 		if not self._initialized:
