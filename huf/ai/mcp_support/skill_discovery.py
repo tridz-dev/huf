@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -31,6 +32,7 @@ from huf.ai.mcp_support.resource_types import (
 	SkillEntry,
 	SkillFile,
 	SkillNotFound,
+	SkillsGetFailed,
 	_apply_caps,
 	_decode_rel_path,
 	_int_or_none,
@@ -294,9 +296,14 @@ async def _discover_op(session: Any) -> list[SkillEntry]:
 	return entries
 
 
-async def _get_skill_op(session: Any, uri: str) -> SkillEntry:
+async def _get_skill_op(session: Any, uri: str, use_get: bool = True) -> SkillEntry:
+	"""One skill by URI: ``skills/get`` when declared (and ``use_get``), else the discovery walk.
+
+	``SkillsGetFailed`` means ``skills/get`` broke the session rather than answering. The caller opens
+	a new session and calls again with ``use_get=False``.
+	"""
 	protocol_errors = _protocol_errors()
-	if _server_declares_skills(session):
+	if use_get and _server_declares_skills(session):
 		_list_request, get_request, _list_result, get_result = _request_types()
 		try:
 			result = await session.send_request(get_request(params={"uri": uri}), get_result)
@@ -305,6 +312,10 @@ async def _get_skill_op(session: Any, uri: str) -> SkillEntry:
 				return entry
 		except protocol_errors:
 			pass  # unknown to skills/get, or not implemented: try the other shapes
+		except (asyncio.TimeoutError, TimeoutError):
+			raise
+		except Exception as exc:
+			raise SkillsGetFailed(f"skills/get failed: {exc}") from exc
 	for entry in await _discover_op(session):
 		if entry.uri == uri:
 			return entry

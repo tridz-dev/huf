@@ -35,6 +35,7 @@ FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "skill_mcp_server.py"
 # fx-invalid is listed by the server's walk but dropped, so 66 URIs are paged and 65 entries arrive.
 VALID_SKILLS = 65
 NOTES = "skill://fxapp/fx-notes/SKILL.md"
+MCP_MAJOR = int(metadata.version("mcp").split(".")[0])
 
 
 def _free_port() -> int:
@@ -189,7 +190,7 @@ def test_get_skill_answers_for_a_listed_skill_and_refuses_an_unknown_one(frappe_
 	with pytest.raises(res.SkillNotFound):
 		res.get_skill(doc, "skill://fxapp/no-such-skill/SKILL.md")
 	status, _headers, body = _rpc(base, "skills/get", {"uri": "skill://fxapp/no-such-skill/SKILL.md"})
-	assert status == 200 and body["error"]["code"] == -32602
+	assert status == 400 and body["error"]["code"] == -32602  # Frappe puts JSON-RPC errors on HTTP 400
 	# not the canonical encoding of an existing file: also -32602
 	_status, _h, body = _rpc(base, "resources/read", {"uri": "skill://fxapp/fx-notes/references/my notes.md"})
 	assert body["error"]["code"] == -32602
@@ -250,15 +251,18 @@ def test_a_declared_size_the_read_does_not_match_is_a_verification_failure(frapp
 
 
 def test_a_failing_skills_list_is_reported_when_nothing_else_finds_skills(frappe_server):
+	"""mcp>=2 hands over the JSON-RPC error and discovery names it. mcp<2 loses the session on the
+	HTTP 400 (see SESSION_ENDED_MESSAGE); the admin still gets an error, never an empty list."""
 	doc, _base, _calls = frappe_server(SKILL_MCP_BREAK_LIST="1")
 
-	with pytest.raises(
-		res.SkillDiscoveryError, match="declares the skills extension, but skills/list failed"
-	):
+	with pytest.raises(res.SkillDiscoveryError) as caught:
 		res.discover_skills(doc)
 
-
-MCP_MAJOR = int(metadata.version("mcp").split(".")[0])
+	if MCP_MAJOR >= 2:
+		assert "declares the skills extension, but skills/list failed" in str(caught.value)
+		assert "Method not found" in str(caught.value)
+	else:
+		assert "HTTP 400" in str(caught.value) or str(caught.value) == res.SESSION_ENDED_MESSAGE
 
 
 @pytest.mark.parametrize(
@@ -287,7 +291,7 @@ def test_a_refused_protocol_version_is_named_when_the_sdk_shows_the_error(frappe
 			res.discover_skills(doc)
 
 
-def test_a_400_is_checked_for_an_unsupported_protocol_version(frappe_server):
+def test_a_400_without_a_body_gets_a_generic_hint_that_does_not_guess_the_cause(frappe_server):
 	"""What mcp<2 reports for a refused request is an HTTPStatusError without its body."""
 	doc, _base, _calls = frappe_server()
 	error = Exception("Client error '400 Bad Request'")
@@ -295,7 +299,25 @@ def test_a_400_is_checked_for_an_unsupported_protocol_version(frappe_server):
 
 	hint = asyncio.run(failure_hints.explain_failure(doc, error))
 
-	assert "error -32022" in hint and "2026-07-28, 2025-11-25" in hint
+	assert "HTTP 400" in hint and "update the mcp package" in hint
+
+
+def test_a_server_that_loses_the_session_on_skills_get_is_asked_again_with_skills_list(frappe_server):
+	"""Frappe answers -32602 with HTTP 400. mcp>=2 reads the JSON-RPC body; mcp<2 loses the session.
+	Either way an unknown URI is "not found", never a crash, and a known one is still found."""
+	doc, _base, calls = frappe_server()
+
+	with pytest.raises(res.SkillNotFound):
+		res.get_skill(doc, "skill://fxapp/gone/SKILL.md")
+	assert res.get_skill(doc, NOTES).name == "fx-notes"
+	assert "skills/get" in calls()
+
+
+def test_a_snapshot_of_an_unknown_skill_is_not_found_too(frappe_server):
+	doc, _base, _calls = frappe_server()
+
+	with pytest.raises(res.SkillNotFound):
+		res.read_skill_snapshot(doc, "skill://fxapp/gone/SKILL.md")
 
 
 def test_an_error_the_server_does_not_explain_is_left_alone(frappe_server):

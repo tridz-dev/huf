@@ -40,7 +40,7 @@ Extras for the ``frappe`` shape only:
 ``SKILL_MCP_FAIL=<401|403|404|406|version>``  every request but ``initialize`` is refused the way
                 Frappe's gates refuse it (``version``: HTTP 400, ``-32022``; the others answer the
                 request itself, ``initialize`` included).
-``SKILL_MCP_BREAK_LIST=1``   ``skills/list`` fails with an internal error.
+``SKILL_MCP_BREAK_LIST=1``   ``skills/list`` answers "method not found" although the extension is declared.
 ``SKILL_MCP_LIE_SIZE=1``     one file is declared one byte larger than it is.
 """
 
@@ -337,7 +337,7 @@ def _frappe_handle(method: str, params: dict, version: str):
 		return {"resources": []}, None
 	if method == "skills/list":
 		if os.environ.get("SKILL_MCP_BREAK_LIST") == "1":
-			return None, {"code": -32603, "message": "Internal error"}
+			return None, {"code": -32601, "message": "Method not found: skills/list"}
 		uris = sorted(_frappe_uri(p) for p in FRAPPE_FILES if p.endswith("/SKILL.md"))
 		chunk, nxt, error = _frappe_page(uris, params.get("cursor"), "skills")
 		if error:
@@ -475,7 +475,9 @@ class _Handler(BaseHTTPRequestHandler):
 		result, error = _handle(message["method"], message.get("params") or {}, version)
 		reply = {"jsonrpc": "2.0", "id": message["id"]}
 		reply.update({"error": error} if error else {"result": result})
-		self._send(200, reply)
+		# Frappe's McpError carries an HTTP status (400 by default): a JSON-RPC error is not a 200.
+		failed_status = 500 if error and error["code"] == -32603 else 400
+		self._send(failed_status if error and SHAPE == "frappe" else 200, reply)
 
 
 def main(port: int) -> None:

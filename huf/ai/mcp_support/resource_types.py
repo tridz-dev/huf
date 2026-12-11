@@ -56,6 +56,19 @@ class NotTextResource(SkillDiscoveryError):
 	"""A resource came back as binary content (``blob``) or with no text."""
 
 
+class SessionLost(SkillDiscoveryError):
+	"""A request ended the MCP session without a readable answer.
+
+	mcp<2 does not read the body of an HTTP 400, which is how Frappe answers ``-32602`` for a URI it does
+	not serve (and any other JSON-RPC error), so the session just dies. A caller that has another way to
+	ask may open a new session and try it.
+	"""
+
+
+class SkillsGetFailed(SessionLost):
+	"""``skills/get`` itself broke the session; ask again with ``skills/list``."""
+
+
 class SizeMismatch(SkillDiscoveryError):
 	"""A read returned a different number of bytes than the entry declared (SEP-2640 verification failure)."""
 

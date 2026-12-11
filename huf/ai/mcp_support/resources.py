@@ -64,7 +64,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from huf.ai.mcp_client import MCP_UNTRUSTED_NOTE, execute_with_mcp_session
-from huf.ai.mcp_support.failure_hints import explain_failure
+from huf.ai.mcp_support.failure_hints import explain_failure, http_status
 from huf.ai.mcp_support.loop_guard import check_not_own_endpoint
 from huf.ai.mcp_support.resource_io import (
 	_list_resources_op,
@@ -82,6 +82,7 @@ from huf.ai.mcp_support.resource_types import (
 	SKILLS_EXTENSION_ID,
 	NotTextResource,
 	ResourceTooLarge,
+	SessionLost,
 	SizeMismatch,
 	SkillDiscoveryError,
 	SkillEntry,
@@ -119,6 +120,11 @@ __all__ = [
 	"read_text_resource",
 ]
 
+SESSION_ENDED_MESSAGE = (
+	"The connection to the MCP server ended without an error message. The server probably refused a "
+	"request; update the mcp package that Huf uses to see why."
+)
+HTTP_BAD_REQUEST = 400
 SNAPSHOT_CONCURRENCY = 8
 DEFAULT_SNAPSHOT_DEADLINE_SECONDS = 120.0
 
@@ -198,12 +204,23 @@ async def _call(server_doc, operation):
 		raise
 	except Exception as exc:
 		hint = await explain_failure(server_doc, exc)
-		if hint:
-			raise SkillDiscoveryError(hint) from exc
+		silent = not str(exc).strip()  # mcp<2 closes the session on an HTTP error and says nothing
+		lost = http_status(exc) == HTTP_BAD_REQUEST or silent
+		if hint or silent:
+			raise (SessionLost if lost else SkillDiscoveryError)(hint or SESSION_ENDED_MESSAGE) from exc
 		raise
 	if isinstance(outcome, _Failed):
 		raise outcome.error
 	return outcome
+
+
+async def _with_get_fallback(server_doc, operation):
+	"""``_call`` an operation built by ``operation(use_get)``; if ``skills/get`` kills the session, once
+	more in a new session without it."""
+	try:
+		return await _call(server_doc, operation(True))
+	except SessionLost:
+		return await _call(server_doc, operation(False))
 
 
 # --------------------------------------------------------------------------- snapshot
@@ -272,8 +289,8 @@ def _declared_size(item: SkillFile) -> int | None:
 	return size if isinstance(size, int) and not isinstance(size, bool) and size >= 0 else None
 
 
-async def _snapshot_op(session, uri, plan, max_file_bytes, max_total_bytes, concurrency):
-	entry = await _get_skill_op(session, uri)
+async def _snapshot_op(session, uri, plan, max_file_bytes, max_total_bytes, concurrency, use_get=True):
+	entry = await _get_skill_op(session, uri, use_get)
 	data = SkillSnapshotData(entry=entry)
 	if not entry.supported or entry.uri != uri:
 		return data
@@ -311,12 +328,17 @@ async def read_skill_snapshot_async(
 	"""
 	_check_uri(uri)
 
-	async def operation(session):
-		return await _snapshot_op(session, uri, plan, max_file_bytes, max_total_bytes, concurrency)
+	def operation(use_get):
+		async def run(session):
+			return await _snapshot_op(
+				session, uri, plan, max_file_bytes, max_total_bytes, concurrency, use_get
+			)
+
+		return run
 
 	started = time.monotonic()
 	try:
-		return await asyncio.wait_for(_call(server_doc, operation), timeout=deadline)
+		return await asyncio.wait_for(_with_get_fallback(server_doc, operation), timeout=deadline)
 	except (asyncio.TimeoutError, TimeoutError) as exc:
 		if deadline and time.monotonic() - started >= deadline * 0.99:
 			raise SnapshotTimeout(
@@ -361,10 +383,13 @@ async def get_skill_async(server_doc, uri: str) -> SkillEntry:
 	server knows the URI), else found through the other shapes. Raises ``SkillNotFound``."""
 	_check_uri(uri)
 
-	async def operation(session):
-		return await _get_skill_op(session, uri)
+	def operation(use_get):
+		async def run(session):
+			return await _get_skill_op(session, uri, use_get)
 
-	return await _call(server_doc, operation)
+		return run
+
+	return await _with_get_fallback(server_doc, operation)
 
 
 def list_resources(server_doc) -> list[dict]:

@@ -26,7 +26,6 @@ from typing import Any
 from huf.ai.mcp_support.errors import _is_generic_mcp_error
 
 PROBE_TIMEOUT_SECONDS = 10
-HTTP_BAD_REQUEST = 400
 UNSUPPORTED_VERSION = -32022
 HEADER_MISMATCH = -32020
 
@@ -44,6 +43,11 @@ _HINTS = {
 	404: (
 		"The server has no MCP endpoint at this URL (HTTP 404). On a Frappe site, turn on Enable MCP "
 		"in System Settings and use the path /api/v2/mcp."
+	),
+	400: (
+		"The server refused the request as invalid (HTTP 400). A Frappe site answers that way for an MCP "
+		"protocol version it does not support (error -32022) or a URI it does not serve; mcp<2 hides "
+		"the detail, so update the mcp package that Huf uses."
 	),
 	405: "The URL does not accept the MCP request (HTTP 405). Check that it is the server's MCP endpoint.",
 	406: "The server does not accept this client's Accept header (HTTP 406).",
@@ -64,7 +68,8 @@ def _walk(exc: BaseException | None, seen: set[int] | None = None):
 	yield from _walk(exc.__context__, seen)
 
 
-def _status_of(exc: BaseException) -> int | None:
+def http_status(exc: BaseException) -> int | None:
+	"""The HTTP status an SDK exception carries, or None (mcp>=2 keeps none)."""
 	for item in _walk(exc):
 		status = getattr(getattr(item, "response", None), "status_code", None)
 		if isinstance(status, int) and not isinstance(status, bool):
@@ -101,14 +106,9 @@ def _version_hint(code: int, message: str, data: Any) -> str:
 def _probe(
 	server_doc, headers: dict, protocol_version: str | None = None
 ) -> tuple[int, int | None, str, Any]:
-	"""One bare ``initialize`` to the same URL: (HTTP status, JSON-RPC code, message, error data).
-
-	``protocol_version`` is sent as the ``MCP-Protocol-Version`` header when given.
-	"""
+	"""One bare ``initialize`` to the same URL: (HTTP status, JSON-RPC code, message, error data)."""
 	import requests
 
-	if protocol_version:
-		headers = {**headers, "MCP-Protocol-Version": protocol_version}
 	response = requests.post(
 		server_doc.server_url,
 		headers=headers,
@@ -148,28 +148,6 @@ def describe_rpc_error(exc: BaseException) -> str | None:
 	return None
 
 
-async def _probe_status(
-	server_doc, status: int | None, server_text: str
-) -> tuple[int | None, str, str | None]:
-	"""(status, server text, version hint) after the probes this failure calls for.
-
-	The first probe runs only when the SDK did not report a status. A 400 then gets a second one with a
-	protocol version nobody supports: a server that negotiates by header (Frappe v16.64+) answers
-	``-32022`` and lists what it supports, which mcp<2 hides inside the 400.
-	"""
-	from huf.ai.mcp_client import _build_mcp_headers
-
-	headers = _build_mcp_headers(server_doc)
-	if status is None:
-		status, _code, probed_text, _data = await asyncio.to_thread(_probe, server_doc, headers)
-		server_text = server_text or probed_text
-	if status == HTTP_BAD_REQUEST:
-		_status, code, message, data = await asyncio.to_thread(_probe, server_doc, headers, "1999-01-01")
-		if code == UNSUPPORTED_VERSION:
-			return status, server_text, _version_hint(code, message, data)
-	return status, server_text, None
-
-
 async def explain_failure(server_doc, exc: BaseException) -> str | None:
 	"""A readable sentence for ``exc``, or None when it is not a failure this module knows."""
 	if hint := describe_rpc_error(exc):
@@ -178,14 +156,15 @@ async def explain_failure(server_doc, exc: BaseException) -> str | None:
 	if _is_generic_mcp_error(exc):  # mcp>=2's stand-in for "an HTTP error": it says nothing
 		message = ""
 
-	status = _status_of(exc)
-	can_probe = str(getattr(server_doc, "transport_type", "http") or "http").lower() != "sse"
-	if can_probe and (status is None or status == HTTP_BAD_REQUEST):
+	status = http_status(exc)
+	if status is None and str(getattr(server_doc, "transport_type", "http") or "http").lower() != "sse":
 		try:
-			status, message, version_hint = await _probe_status(server_doc, status, message)
-		except Exception:  # noqa: BLE001 - the probes are a nicety; keep the original error
+			from huf.ai.mcp_client import _build_mcp_headers
+
+			headers = _build_mcp_headers(server_doc)
+			status, _code, probed_text, _data = await asyncio.to_thread(_probe, server_doc, headers)
+			message = message or probed_text
+		except Exception:  # noqa: BLE001 - the probe is a nicety; keep the original error
 			return None
-		if version_hint:
-			return version_hint
 	hint = _HINTS.get(status or 0)
 	return _with_server_text(hint, message) if hint else None
