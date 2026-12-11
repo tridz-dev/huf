@@ -1,0 +1,78 @@
+{
+ "actions": [],
+ "creation": "2026-12-04 00:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "state_json",
+  "candidates_json",
+  "expected_json",
+  "tags",
+  "weight",
+  "label_source_ref",
+  "note"
+ ],
+ "fields": [
+  {
+   "fieldname": "state_json",
+   "fieldtype": "Code",
+   "label": "State JSON",
+   "options": "JSON",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "Provider-visible state for this case, a JSON object."
+  },
+  {
+   "fieldname": "candidates_json",
+   "fieldtype": "Code",
+   "label": "Candidates JSON",
+   "options": "JSON",
+   "description": "Optional JSON list of {id, description} candidates for select and score questions."
+  },
+  {
+   "fieldname": "expected_json",
+   "fieldtype": "Code",
+   "label": "Expected JSON",
+   "options": "JSON",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "Expected labels as a JSON object keyed by question id."
+  },
+  {
+   "fieldname": "tags",
+   "fieldtype": "Data",
+   "label": "Tags",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "weight",
+   "fieldtype": "Float",
+   "label": "Weight",
+   "default": "1",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "label_source_ref",
+   "fieldtype": "Data",
+   "label": "Label Source",
+   "read_only": 1,
+   "description": "Decision Call this case was built from, when any."
+  },
+  {
+   "fieldname": "note",
+   "fieldtype": "Small Text",
+   "label": "Note"
+  }
+ ],
+ "istable": 1,
+ "modified": "2026-12-04 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "Decision Eval Case",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

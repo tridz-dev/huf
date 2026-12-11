@@ -48,9 +48,8 @@ Every factory function:
   - inserts with `ignore_permissions=True` (matching the repo's existing
     test convention — see `test_agent.py`'s `insert(ignore_permissions=True)`
     calls throughout) and returns the inserted `Document`,
-  - does NOT attempt cleanup — callers own their own `tearDown`/`frappe.db.delete`,
-    exactly as every existing test file in this repo does today (there is no
-    shared teardown registry to hook into).
+  - registers each inserted row for removal when the test module ends
+    (`huf.testing.fixture_registry`); callers may still clean up earlier.
 
 No bench is available in this environment to execute these against a real
 DB. Field names/required-ness below were verified by reading the actual
@@ -60,6 +59,8 @@ edits, so citations reference field names within the file instead).
 """
 
 import frappe
+
+from huf.testing.fixture_registry import insert_tracked
 
 
 def _hash(n=8):
@@ -88,7 +89,7 @@ def make_role(role_name=None, **overrides):
     }
     fields.update(overrides)
     doc = frappe.get_doc(fields)
-    doc.insert(ignore_permissions=True)
+    insert_tracked(doc)
     return doc
 
 
@@ -114,7 +115,7 @@ def make_user(email=None, roles=("Huf User",), first_name="Test", **overrides):
     doc = frappe.get_doc(fields)
     for role in roles or ():
         doc.append("roles", {"role": role})
-    doc.insert(ignore_permissions=True)
+    insert_tracked(doc)
     return doc
 
 
@@ -144,7 +145,7 @@ def make_ai_provider(provider_name=None, provider_brand="openai", **overrides):
     }
     fields.update(overrides)
     doc = frappe.get_doc(fields)
-    doc.insert(ignore_permissions=True)
+    insert_tracked(doc)
     return doc
 
 
@@ -187,7 +188,7 @@ def make_ai_model(provider=None, model_name=None, **overrides):
     }
     fields.update(overrides)
     doc = frappe.get_doc(fields)
-    doc.insert(ignore_permissions=True)
+    insert_tracked(doc)
     return doc
 
 
@@ -231,7 +232,7 @@ def make_agent_prompt(title=None, prompt_body=None, **overrides):
     }
     fields.update(overrides)
     doc = frappe.get_doc(fields)
-    doc.insert(ignore_permissions=True)
+    insert_tracked(doc)
     return doc
 
 
@@ -272,7 +273,7 @@ def make_agent_tool_function(tool_name=None, tool_type=None, **overrides):
                     "name1": f"test-tool-type-{_hash()}",
                 }
             )
-            tt.insert(ignore_permissions=True)
+            insert_tracked(tt)
             tool_type = tt.name
 
     fields = {
@@ -283,7 +284,7 @@ def make_agent_tool_function(tool_name=None, tool_type=None, **overrides):
     }
     fields.update(overrides)
     doc = frappe.get_doc(fields)
-    doc.insert(ignore_permissions=True)
+    insert_tracked(doc)
     return doc
 
 
@@ -474,7 +475,7 @@ def make_mcp_server(server_name=None, **overrides):
     }
     fields.update(overrides)
     doc = frappe.get_doc(fields)
-    doc.insert(ignore_permissions=True)
+    insert_tracked(doc)
     return doc
 
 
@@ -515,7 +516,7 @@ def make_agent(agent_name=None, provider=None, model=None, instructions=None, **
     }
     fields.update(overrides)
     doc = frappe.get_doc(fields)
-    doc.insert(ignore_permissions=True)
+    insert_tracked(doc)
     return doc
 
 
@@ -578,7 +579,7 @@ def make_agent_with_tools_and_prompt(
     for mcp_name in mcp_servers:
         doc.append("agent_mcp_server", {"mcp_server": mcp_name})
 
-    doc.insert(ignore_permissions=True)
+    insert_tracked(doc)
     return doc
 
 
@@ -609,7 +610,7 @@ def make_agent_conversation(agent=None, session_id=None, **overrides):
     }
     fields.update(overrides)
     doc = frappe.get_doc(fields)
-    doc.insert(ignore_permissions=True)
+    insert_tracked(doc)
     return doc
 
 
@@ -656,7 +657,7 @@ def make_agent_run(conversation=None, agent=None, provider=None, model=None, **o
         fields["model"] = model
     fields.update(overrides)
     doc = frappe.get_doc(fields)
-    doc.insert(ignore_permissions=True)
+    insert_tracked(doc)
     return doc
 
 
@@ -691,7 +692,7 @@ def make_automation(automation_name=None, agent=None, instruction=None, **overri
     }
     fields.update(overrides)
     doc = frappe.get_doc(fields)
-    doc.insert(ignore_permissions=True)
+    insert_tracked(doc)
     return doc
 
 
@@ -720,7 +721,7 @@ def make_automation_trigger(automation=None, trigger_name=None, trigger_type="Ma
     }
     fields.update(overrides)
     doc = frappe.get_doc(fields)
-    doc.insert(ignore_permissions=True)
+    insert_tracked(doc)
     return doc
 
 
@@ -747,7 +748,7 @@ def make_agent_trigger(agent=None, trigger_name=None, trigger_type="Manual", **o
     }
     fields.update(overrides)
     doc = frappe.get_doc(fields)
-    doc.insert(ignore_permissions=True)
+    insert_tracked(doc)
     return doc
 
 
@@ -775,5 +776,8 @@ def make_knowledge_source(source_name=None, knowledge_type="sqlite_fts", **overr
     }
     fields.update(overrides)
     doc = frappe.get_doc(fields)
-    doc.insert(ignore_permissions=True)
+    insert_tracked(doc)
     return doc
+
+
+from huf.testing.model_fixtures import ensure_non_decision_ai_model  # noqa: E402,F401

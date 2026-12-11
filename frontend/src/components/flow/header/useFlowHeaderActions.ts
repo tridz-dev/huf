@@ -58,7 +58,10 @@ export function useFlowHeaderActions() {
       await reportFlowRun(started, mode, activeFlow.name);
       return { flowRunId: started.flow_run_id };
     } catch (err) {
-      toast.error('Could not run the flow', { description: humanizeFlowError(err) });
+      const reason = humanizeFlowError(err);
+      toast.error('Could not run the flow', { description: reason });
+      // Rethrow so the Run dialog stays open and shows why, instead of treating this as "started, nothing to report".
+      throw new Error(reason);
     }
   };
 

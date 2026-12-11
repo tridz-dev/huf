@@ -19,9 +19,11 @@ import { ExecutionProfilesHeaderActions } from './components/ExecutionProfilesHe
 import { SSHConnectionsHeaderActions } from './components/SSHConnectionsHeaderActions';
 import { PageLoader } from './components/PageLoader';
 import { GuardedPage } from './components/routing/GuardedPage';
+import { decisionRoutes } from './pages/decision/routes';
 import { KnowledgeOverviewRoute, KnowledgePlaygroundRoute, KnowledgeProblemsRoute } from './components/knowledge/KnowledgeInsightsRoutes';
 import { LinkAccountRoute } from './components/gateway/gatewayRoutes';
 import { DataHeaderActions } from './components/DataHeaderActions';
+import { MeetingStartProvider } from '@/components/meetings/MeetingStartProvider';
 import { MeetingsHeaderActions } from './components/meetings/MeetingsHeaderActions';
 import { DataTableBuilderWrapper } from './pages/DataTableBuilderWrapper';
 import { DataTableViewWrapper } from './pages/DataTableViewWrapper';
@@ -117,6 +119,7 @@ const ChannelsRoutes = lazy(() => import('./components/channels/routes'));
 import { WhatsAppRedirect } from './components/channels/WhatsAppRedirect';
 const TelegramManagePage = lazy(() => import('./pages/TelegramManagePage'));
 const AgentSettingsPage = lazy(() => import('./pages/AgentSettingsPage'));
+const DeskAiSettingsPage = lazy(() => import('./pages/SettingsPage'));
 const GeneralSettingsPage = lazy(() => import('./pages/GeneralSettingsPage'));
 const DeveloperSettingsPage = lazy(() => import('./pages/DeveloperSettingsPage'));
 const ExtensionsPage = lazy(() => import('./pages/extensions/ExtensionsPage'));
@@ -594,11 +597,62 @@ function AppShell() {
             }
           />
           <Route path="/procedures/*" element={<Navigate to="/procedures" replace />} />
+          {decisionRoutes}
+          <Route
+            path="/batch-jobs"
+            element={
+              <ProtectedRoute>
+                <UnifiedLayout>
+                  <Suspense fallback={<PageLoader />}>
+                    <BatchJobsPage />
+                  </Suspense>
+                </UnifiedLayout>
+              </ProtectedRoute>
+            }
+          />
+          <Route path="/channels/*" element={<Navigate to="/gateways" replace />} />
+          <Route
+            path="/settings"
+            element={
+              <ProtectedRoute>
+                <UnifiedLayout>
+                  <Suspense fallback={<PageLoader />}>
+                    <AgentSettingsPage />
+                  </Suspense>
+                </UnifiedLayout>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/settings/general"
+            element={
+              <ProtectedRoute>
+                <UnifiedLayout>
+                  <Suspense fallback={<PageLoader />}>
+                    <GeneralSettingsPage />
+                  </Suspense>
+                </UnifiedLayout>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/settings/developer"
+            element={
+              <ProtectedRoute>
+                <UnifiedLayout>
+                  <Suspense fallback={<PageLoader />}>
+                    <DeveloperSettingsPage />
+                  </Suspense>
+                </UnifiedLayout>
+              </ProtectedRoute>
+            }
+          />
           <Route path="/batch-jobs" element={<GuardedPage><BatchJobsPage /></GuardedPage>} />
           <Route path="/settings" element={<GuardedPage requiredCapability={PAGE_ACCESS.settings} pageName="Settings"><AgentSettingsPage /></GuardedPage>} />
           <Route path="/settings/general" element={<GuardedPage requiredCapability={PAGE_ACCESS_ANY} pageName="Settings"><GeneralSettingsPage /></GuardedPage>} />
           <Route path="/cli-login" element={<GuardedPage requiredCapability="developer.keys.manage" pageName="CLI login"><DeviceApprovalPage /></GuardedPage>} />
           <Route path="/settings/extensions" element={<GuardedPage requiredCapability={PAGE_ACCESS_ANY} pageName="Settings"><ExtensionsPage /></GuardedPage>} />
+          <Route path="/settings/deskai" element={<GuardedPage requiredCapability={PAGE_ACCESS_ANY} pageName="DeskAI"><DeskAiSettingsPage /></GuardedPage>} />
           <Route path="/settings/developer" element={<GuardedPage requiredCapability={PAGE_ACCESS_ANY} pageName="Settings"><DeveloperSettingsPage /></GuardedPage>} />
           <Route
             path="/knowledge"
@@ -731,11 +785,13 @@ function AppShell() {
             path="/meetings"
             element={
               <ProtectedRoute>
-                <UnifiedLayout headerActions={<MeetingsHeaderActions />}>
-                  <Suspense fallback={<PageLoader />}>
-                    <MeetingsPage />
-                  </Suspense>
-                </UnifiedLayout>
+                <MeetingStartProvider>
+                  <UnifiedLayout headerActions={<MeetingsHeaderActions />}>
+                    <Suspense fallback={<PageLoader />}>
+                      <MeetingsPage />
+                    </Suspense>
+                  </UnifiedLayout>
+                </MeetingStartProvider>
               </ProtectedRoute>
             }
           />

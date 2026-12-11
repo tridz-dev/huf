@@ -89,7 +89,7 @@ describe('embed flow route', () => {
     arrange();
     await open();
     expect(screen.getByTestId(testId)).toBeTruthy();
-    expect(errors()).toEqual([{ code, flow_id: 'f1' }]);
+    await waitFor(() => expect(errors()).toEqual([{ code, flow_id: 'f1' }]));
   });
 
   it('rejects a URL without a usable app', async () => {

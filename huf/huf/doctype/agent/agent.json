@@ -84,6 +84,9 @@
   "skills_tab",
   "skills_section",
   "agent_skill",
+  "decisions_tab",
+  "decisions_section",
+  "decision_bindings",
   "advance_settings_tab",
   "context_settings_section",
   "context_strategy",
@@ -1280,6 +1283,23 @@
    "options": "Agent Config Snapshot",
    "read_only": 1,
    "no_copy": 1
+  },
+  {
+   "fieldname": "decisions_tab",
+   "fieldtype": "Tab Break",
+   "label": "Decisions"
+  },
+  {
+   "fieldname": "decisions_section",
+   "fieldtype": "Section Break",
+   "label": "Decision Bindings"
+  },
+  {
+   "description": "Policies binding decisions to this agent across different surfaces (Tool Selection, Routing, Filtering, etc.). Each binding controls when and how a policy advises or enforces a decision.",
+   "fieldname": "decision_bindings",
+   "fieldtype": "Table",
+   "label": "Decision Bindings",
+   "options": "Agent Decision Binding"
   }
  ],
  "grid_page_length": 50,
@@ -1314,6 +1334,19 @@
    "read": 1,
    "report": 1,
    "role": "Huf Manager",
+   "select": 1,
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Huf Admin",
    "select": 1,
    "share": 1,
    "write": 1

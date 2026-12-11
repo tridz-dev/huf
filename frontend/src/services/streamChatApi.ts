@@ -26,7 +26,7 @@ export function setStreamingAvailable(value: boolean): void {
 }
 
 export interface StreamChunk {
-  type: 'delta' | 'reasoning' | 'tool_call' | 'complete' | 'error' | 'run_started';
+  type: 'delta' | 'reasoning' | 'tool_call' | 'complete' | 'error' | 'run_started' | 'decision.trace';
   content?: string;
   full_response?: string;
   full_reasoning?: string;
@@ -39,6 +39,9 @@ export interface StreamChunk {
   session_id?: string;
   provider?: string;
   error?: string;
+  /** Payload of a `decision.trace` chunk (server key `decision_trace`; `trace` accepted too). */
+  decision_trace?: unknown;
+  trace?: unknown;
   tool_call?: { id?: string; function?: { name?: string; arguments?: unknown } };
   /** Set on a synthesized error chunk when the gateway answered 502/503/504. */
   gateway_status?: number;
@@ -215,6 +218,10 @@ export interface SendMessageOptions {
   /** A tool was announced (it runs next); `onToolsSettled` fires when the model moves on or completes. */
   onToolCall?: (call: NonNullable<StreamChunk['tool_call']>) => void;
   onToolsSettled?: () => void;
+  /** A decide tool produced its decision trace (stream chunk `decision.trace`). */
+  onDecisionTrace?: (trace: unknown) => void;
+  /** The run exists on the server (first stream frame): its id and conversation id are known. */
+  onRunStarted?: (info: { runId?: string; conversationId?: string }) => void;
   skipUserMessage?: boolean;
   files?: StreamAgentFile[];
   /** User-triggered cancellation signal for the streaming path (SSE only). */
@@ -237,7 +244,7 @@ export async function sendMessage(
   },
   options: SendMessageOptions
 ): Promise<ChatResult> {
-  const { useStreaming, onDelta, onReasoningDelta, onToolCall, onToolsSettled, skipUserMessage, files, signal } = options;
+  const { useStreaming, onDelta, onReasoningDelta, onToolCall, onToolsSettled, onDecisionTrace, onRunStarted, skipUserMessage, files, signal } = options;
   const streamSkip = params.skipUserMessage ?? skipUserMessage;
   const streamFiles = params.files ?? files;
 
@@ -267,6 +274,12 @@ export async function sendMessage(
         if (chunk.type === 'run_started') {
           runId = chunk.agent_run_id ?? null;
           setStreamRunId(runId);
+          onRunStarted?.({ runId: runId ?? undefined, conversationId: chunk.conversation_id });
+          continue;
+        }
+        if (chunk.type === 'decision.trace') {
+          const trace = chunk.decision_trace ?? chunk.trace;
+          if (trace) onDecisionTrace?.(trace);
           continue;
         }
         if (chunk.type === 'tool_call' && chunk.tool_call) onToolCall?.(chunk.tool_call);

@@ -20,6 +20,9 @@
   "skills_section",
   "skill_destinations",
   "last_skill_scans",
+  "decision_runtime_section",
+  "decision_runtime_enabled",
+  "decision_shadow_rate_per_minute",
   "evals_section",
   "huf_evals_enabled",
   "observability_section",
@@ -31,7 +34,9 @@
   "otel_endpoint",
   "otel_headers",
   "otel_sample_rate",
-  "otel_capture_content"
+  "otel_capture_content",
+  "decision_compat_api_enabled",
+  "decision_api_rate_limit_per_min"
  ],
  "fields": [
   {
@@ -204,13 +209,46 @@
    "fieldname": "otel_capture_content",
    "fieldtype": "Check",
    "label": "Capture Content in Export"
+  },
+  {
+   "fieldname": "decision_runtime_section",
+   "fieldtype": "Section Break",
+   "label": "Decision Runtime"
+  },
+  {
+   "default": "0",
+   "description": "Enable or disable the Decision Runtime globally. When off, all Decision policies are bypassed and no Decision calls will be made.",
+   "fieldname": "decision_runtime_enabled",
+   "fieldtype": "Check",
+   "label": "Decision Runtime Enabled"
+  },
+  {
+   "default": "120",
+   "description": "Maximum number of shadow Decision calls per minute site-wide. Shadow calls measure policy impact without affecting production behavior.",
+   "fieldname": "decision_shadow_rate_per_minute",
+   "fieldtype": "Int",
+   "label": "Shadow Rate Per Minute"
+  },
+  {
+   "default": "0",
+   "description": "Expose the OpenAI-compatible decisions endpoints (decisions_compat). Off by default.",
+   "fieldname": "decision_compat_api_enabled",
+   "fieldtype": "Check",
+   "label": "Decision Compat API Enabled"
+  },
+  {
+   "default": "60",
+   "description": "Maximum Decision REST API requests per minute per API key.",
+   "fieldname": "decision_api_rate_limit_per_min",
+   "fieldtype": "Int",
+   "label": "Decision API Rate Limit Per Minute"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-01 00:00:00.000000",
+ "modified": "2026-12-04 12:40:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Agent Settings",

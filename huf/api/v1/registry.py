@@ -398,6 +398,23 @@ ROUTES = ROUTES + (
 		scope="config:apply", tags=("config",),
 		request_schema="ConfigManifestRequest", response_schema="ConfigApplyResult",
 	),
+
+)
+
+from huf.api.v1.registry_decisions import build_decision_routes  # noqa: E402
+
+ROUTES = ROUTES + build_decision_routes(Route, _ep, _ep_no_params)
+
+# --- MCP: discover and invoke published capabilities (T07-PR11) ---------------------
+
+ROUTES = ROUTES + (
+	Route(
+		"POST", "/mcp", "mcpJsonRpc",
+		"MCP JSON-RPC endpoint: discover and invoke published capabilities (API key or OAuth only)",
+		"huf.ai.external.dispatch:handle_mcp_request",
+		scope="mcp:read", tags=("mcp",), raw_response=True,
+		request_schema="McpRequest", response_schema="McpResponse",
+	),
 )
 
 # Extra action -> scope pairs that are not backed by a route in this PR.

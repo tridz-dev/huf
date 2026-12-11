@@ -40,8 +40,10 @@ _PRIVILEGE = {Tier.UNTRUSTED: 0, Tier.RESTRICTED: 1, Tier.TRUSTED: 2}
 TIER_VALUES = tuple(t.value for t in Tier)
 DEFAULT_TIER = Tier.RESTRICTED
 
-PROVIDERS = ("local_python", "ssh", "docker_local", "docker_remote", "e2b", "desktop")
-IMPLEMENTED_PROVIDERS = ("local_python", "ssh", "docker_local", "docker_remote", "e2b")
+PROVIDERS = ("local_python", "ssh", "docker_local", "docker_remote", "e2b", "microvm", "desktop")
+IMPLEMENTED_PROVIDERS = ("local_python", "ssh", "docker_local", "docker_remote", "e2b", "microvm")
+# Providers that only ever run hostile-code profiles.
+UNTRUSTED_ONLY_PROVIDERS = ("microvm",)
 DEFAULT_PROVIDER = "local_python"
 
 KIND_PYTHON = "python"
@@ -62,6 +64,7 @@ _PROVIDER_CEILING = {
 	"docker_local": Tier.TRUSTED,
 	"docker_remote": Tier.TRUSTED,
 	"e2b": Tier.TRUSTED,
+	"microvm": Tier.TRUSTED,
 	"desktop": Tier.TRUSTED,
 }
 
@@ -96,8 +99,10 @@ def max_tier_for_provider(provider: str | None) -> Tier:
 
 
 def tier_allowed_for_provider(tier: Any, provider: str | None) -> bool:
-	"""``local_python`` may not be Untrusted: Untrusted needs a hardened provider."""
+	"""``local_python`` may not be Untrusted; ``microvm`` may only be Untrusted."""
 	t = coerce_tier(tier)
+	if (provider or DEFAULT_PROVIDER) in UNTRUSTED_ONLY_PROVIDERS:
+		return t is Tier.UNTRUSTED
 	if t is Tier.UNTRUSTED and (provider or DEFAULT_PROVIDER) in ("local_python", "ssh", "desktop"):
 		return False
 	return True

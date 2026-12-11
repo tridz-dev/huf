@@ -15,7 +15,12 @@ from huf.ai.agent.config_api import (
 class TestAgentConfigAPI(IntegrationTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
-		model = frappe.get_all("AI Model", fields=["name", "provider"], limit=1)
+		model = frappe.get_all(
+			"AI Model",
+			fields=["name", "provider"],
+			filters={"modalities": ["not in", ["Decision"]]},
+			limit=1,
+		)
 		if not model:
 			self.skipTest("no AI Model records on this site")
 		self.agent = frappe.get_doc(
@@ -136,7 +141,12 @@ class TestAgentEditVsExecutionAccessAreSeparateAxes(IntegrationTestCase):
 
 	def setUp(self):
 		frappe.set_user("Administrator")
-		model = frappe.get_all("AI Model", fields=["name", "provider"], limit=1)
+		model = frappe.get_all(
+			"AI Model",
+			fields=["name", "provider"],
+			filters={"modalities": ["not in", ["Decision"]]},
+			limit=1,
+		)
 		if not model:
 			self.skipTest("no AI Model records on this site")
 

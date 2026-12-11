@@ -7,9 +7,8 @@ runner API (`huf.api.runner.*`, PR7/PR8). It has no database or Redis access and
 
 ## Run it
 
-1. On the site: `huf_runner_api_enabled=1`, `huf_runner_pools=["<pool>"]`, and for provider keys
-   `huf_runner_credential_lease=1` and tick **Allow Raw Provider Key Lease** on the Runtime Pool
-   (off by default; see the limitation below).
+1. On the site: `huf_runner_api_enabled=1` and `huf_runner_pools=["<pool>"]`. Model calls go through
+   the HUF model proxy (on by default, see below), so the runner never needs a provider key.
 2. Create a runner (admin): `huf.api.runner.create_runner(runner_name, pool)`; the token
    (`<token_id>.<secret>`) is shown once.
 3. Start it:
@@ -17,8 +16,11 @@ runner API (`huf.api.runner.*`, PR7/PR8). It has no database or Redis access and
 ```
 export HUF_URL=https://huf.example.com
 export HUF_RUNNER_TOKEN=<token_id>.<secret>
-cd scripts && python -m huf_runner [--concurrency 2] [--model-prefix openai/] [--api-base URL]
+cd scripts && python -m huf_runner [--concurrency 2] [--stream]
 ```
+
+`--stream` (or `HUF_RUNNER_STREAM=1`) makes each model turn use `model_stream` instead of
+`model_completion`. Both go through the model proxy; neither needs a provider key on the runner.
 
 Container: `docker build -f scripts/huf_runner/Dockerfile -t huf-runner .` (non-root, uid 10001).
 
@@ -33,8 +35,11 @@ development only.
 - Per job: a lease thread calls `renew_lease` at about a third of the TTL, rotates the lease token
   and watches `cancel_requested`; `LeaseFenced` (409) makes the runner abandon the run without
   calling `complete` (HUF requeues it).
-- Loop: `lease_credential` is requested every model turn (the key is short-lived and never
-  stored or logged), litellm is called, tool calls are proxied to HUF with `request_tool`
+- Loop: each model turn calls the HUF model proxy (`model_completion`, or `model_stream` with
+  `--stream`) by default, sending the run's own model (no `model` field) and only the sampling
+  params the proxy accepts. The runner does not request a provider key lease unless
+  `--raw-key-lease` is passed. A proxy refusal (403 model, 429 rate, budget, 502 provider) fails the
+  run with the server's message; a 409 abandons the run. Tool calls are proxied to HUF with `request_tool`
   (deterministic `call_id` = the model's tool-call id, so a replay after a crash returns the stored
   result and does not repeat the side effect). `approval_required` is polled until a reviewer decides.
 - Events (`run.started`, `assistant.message`, `tool.requested`, `tool.result`, `run.error`) are posted
@@ -48,26 +53,68 @@ development only.
 - No UI token streaming; prompt-cache options (`local_only`) are ignored; memory extraction runs in
   HUF after `complete`.
 - Every manifest tool is proxied to HUF. Local-only tools (shell, fs) are not shipped yet.
-- Runner-local provider keys are not supported; only the leased credential is used.
+- Runner-local provider keys are not supported; the runner uses the model proxy (or, only with
+  `--raw-key-lease` / `HUF_RUNNER_RAW_KEY_LEASE=1`, the leased key).
 
-## Limitation: the leased credential is the provider's permanent key
+## Model proxy (default path)
 
-`lease_credential` does not mint a scoped or expiring token. It returns the provider's permanent
-API key; only the *right to ask* expires with the lease. A compromised or malicious runner can keep
-the key after the lease ends. For that reason releasing it is an explicit per-pool opt-in
-(`Runtime Pool.allow_raw_provider_key_lease`, default off) on top of `huf_runner_credential_lease`.
-When off, `lease_credential` fails with a PermissionError that tells the runner to use the HUF model
-proxy path. That proxy (HUF makes the model call on the runner's behalf, so the key never leaves
-the server) is the intended safe design but is not implemented in this release; until it is, a pool
-that needs the reference runner's model loop must opt in and should only contain runners you fully
-trust. Every lease and every denial is audited.
+HUF makes the provider call on the runner's behalf, so the provider key never leaves the server.
+
+- `huf.api.runner.model_completion(run_id, lease_token, request)` returns
+  `{model, message: {role, content, tool_calls}, finish_reason, usage: {input_tokens, output_tokens,
+  cached_tokens, cost}}`.
+- `huf.api.runner.model_stream(run_id, lease_token, request)` answers `text/event-stream` with
+  `data:` frames: `{"type": "delta", "content"?, "tool_calls"?}` while tokens arrive, then one
+  `{"type": "done", ...same fields as model_completion}` or `{"type": "error", "error"}`.
+- `request` is `{"model"?, "messages", "tools"?, "params"?}`. `model` defaults to the run's model and
+  may name another AI Model only when it is in the agent's Allowed Models (by AI Model name or model
+  name). `params` accepts sampling and output controls only (`temperature`, `top_p`, `max_tokens`,
+  `stop`, `seed`, `tool_choice`, `response_format`, `presence_penalty`, `frequency_penalty`,
+  `parallel_tool_calls`, `reasoning_effort`); any other key, including endpoint or key overrides,
+  is rejected with 422. The provider, its key and base URL always come from HUF.
+
+Checks, in order, before the provider is called: the signed runner request (signature, nonce replay,
+token, rate limit), the lease token and live lease (same run, attempt, runner and pool; not expired,
+not cancelled; a lease from another pool's runner is fenced with 409), request shape and size, model
+allow-list (403), run budget (AI kill switch, run deadline and spend cap, the same gates the in-worker
+loop applies) and a per-run call rate (429). Streaming runs all of them before the response starts,
+so these failures are ordinary HTTP errors.
+
+Accounting: every call adds its tokens and `cost_calculator` cost to the `Agent Run` (input, output,
+cached and total tokens, `cost`, `budget_spend_usd`), also for a stream the client abandons and for
+a call that finishes after the lease was lost. Once a run has used the proxy, `complete` keeps these
+server-side numbers and ignores the runner's reported usage.
+
+Secrets: responses carry only the fields above, never the raw provider response. Provider errors are
+reduced to the sanitised user message, with the key and anything shaped like a key or bearer token
+redacted, and are raised without their cause (502). Logs record run, model, token counts and cost,
+never prompts or keys.
+
+Site config: `huf_runner_model_proxy` (default 1), `huf_runner_model_max_request_bytes` (2 MiB),
+`huf_runner_model_max_messages` (500), `huf_runner_model_max_output_tokens` (16384, `max_tokens` is
+clamped to it), `huf_runner_model_calls_per_min` (60 per run).
+
+## Raw provider key lease (discouraged, compatibility only)
+
+`lease_credential` returns the provider's permanent API key, not a scoped token; only the *right
+to ask* expires with the lease, so a compromised runner can keep and reuse the key. It stays for
+runners that cannot use the proxy yet, behind two switches: site config `huf_runner_credential_lease`
+and the per-pool **Allow Raw Provider Key Lease** (`Runtime Pool.allow_raw_provider_key_lease`,
+default off). When either is off, `lease_credential` fails with a PermissionError pointing at the
+model proxy. Do not turn it on for new deployments. Every lease and every denial is audited.
+
+The reference runner never calls `lease_credential` by default. `--raw-key-lease` (or
+`HUF_RUNNER_RAW_KEY_LEASE=1`) switches it to the old path: it leases the key each turn and calls
+the provider through litellm; only then do `--model-prefix` and `--api-base` apply. The key is held
+in memory for the call, never logged and never put in events or results.
 
 Runner request signing keys are stored masked with the site encryption key (pepper), so a database
 read alone no longer yields a usable signing key.
 - The manifest signature is not verified by the runner: the signing key is the site secret, which a
   runner must not hold. Authenticity comes from TLS plus the signed, pool-scoped runner request.
-- Model name: the runner passes the manifest `model` to litellm unchanged; use `--model-prefix`
-  (e.g. `openai/`) when the provider needs a litellm prefix.
+- Model name: on the proxy path HUF resolves the run's model itself. With the raw key lease the
+  runner passes the manifest `model` to litellm; use `--model-prefix` (e.g. `openai/`) when the
+  provider needs a litellm prefix.
 
 ## Known gap in the plan (needs a server follow-up)
 
@@ -80,4 +127,15 @@ runner can serve real agents end to end; the bench test injects them. Tracked fo
 ## Tests
 
 - `python -m pytest scripts/huf_runner/tests -q` (fake API, no bench).
-- Bench: `bench --site <site> run-tests --module huf.ai.runtime.tests.test_runner_reference_e2e`.
+- Bench: `bench --site <site> run-tests --module huf.ai.runtime.tests.test_runner_reference_e2e`
+  (drives the runner through the model proxy, blocking and streaming, with the provider call scripted).
+- Model proxy: `huf.ai.runtime.dispatcher.tests.test_model_request` (no site) and
+  `huf.ai.runtime.dispatcher.tests.test_model_proxy` (bench).
+
+## Isolation of sandboxed code
+
+Untrusted execution profiles can run under gVisor (`huf_docker_untrusted_runtime`)
+or the opt-in `microvm` provider (Kata). Both fail closed when the runtime is
+missing. See "Untrusted hardening: gVisor and microVM" in
+`docs/adr/0002-distributed-runtime.md` for configuration, what is verified and
+what is not.

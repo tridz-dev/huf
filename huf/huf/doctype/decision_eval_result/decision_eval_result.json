@@ -1,0 +1,96 @@
+{
+ "actions": [],
+ "creation": "2026-12-04 00:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "case_idx",
+  "deployment",
+  "outcome",
+  "correct",
+  "score",
+  "latency_ms",
+  "cost",
+  "decision_call",
+  "error_code",
+  "answer_json",
+  "per_question_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "case_idx",
+   "fieldtype": "Int",
+   "label": "Case Index",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "deployment",
+   "fieldtype": "Link",
+   "label": "Deployment",
+   "options": "Decision Deployment",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "outcome",
+   "fieldtype": "Data",
+   "label": "Outcome",
+   "description": "answered, abstained or error."
+  },
+  {
+   "fieldname": "correct",
+   "fieldtype": "Check",
+   "label": "Correct",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "score",
+   "fieldtype": "Float",
+   "label": "Score"
+  },
+  {
+   "fieldname": "latency_ms",
+   "fieldtype": "Int",
+   "label": "Latency (ms)"
+  },
+  {
+   "fieldname": "cost",
+   "fieldtype": "Currency",
+   "label": "Cost",
+   "precision": "9"
+  },
+  {
+   "fieldname": "decision_call",
+   "fieldtype": "Link",
+   "label": "Decision Call",
+   "options": "Decision Call"
+  },
+  {
+   "fieldname": "error_code",
+   "fieldtype": "Data",
+   "label": "Error Code"
+  },
+  {
+   "fieldname": "answer_json",
+   "fieldtype": "Code",
+   "label": "Answer JSON",
+   "options": "JSON"
+  },
+  {
+   "fieldname": "per_question_json",
+   "fieldtype": "Code",
+   "label": "Per Question JSON",
+   "options": "JSON"
+  }
+ ],
+ "istable": 1,
+ "modified": "2026-12-04 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "Decision Eval Result",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}
