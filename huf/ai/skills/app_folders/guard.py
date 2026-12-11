@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import frappe
 from frappe import _
+from frappe.utils import escape_html
 
 SOURCE_PREFIX = "skills/"
 
@@ -70,5 +71,5 @@ def enforce_read_only(doc) -> None:
 			_(
 				"This skill comes from the {0} app's skills folder, so {1} cannot be edited here. "
 				"Edit the file in the app instead."
-			).format(frappe.bold(before.provider_app or "?"), ", ".join(changed))
+			).format(frappe.bold(escape_html(before.provider_app or "?")), ", ".join(changed))
 		)

@@ -252,7 +252,6 @@
    "fieldtype": "Data",
    "hidden": 1,
    "label": "Local Baseline",
-   "no_copy": 1,
    "read_only": 1
   },
   {
@@ -279,7 +278,8 @@
    "description": "Offer this skill to MCP clients as a skill:// resource.",
    "fieldname": "publish_over_mcp",
    "fieldtype": "Check",
-   "label": "Publish over MCP"
+   "label": "Publish over MCP",
+   "no_copy": 1
   },
   {
    "fieldname": "spec_section",
@@ -343,16 +343,14 @@
    "fieldtype": "Check",
    "label": "Converted From MCP",
    "hidden": 1,
-   "read_only": 1,
-   "no_copy": 1
+   "read_only": 1
   },
   {
    "fieldname": "converted_instructions_digest",
    "fieldtype": "Data",
    "label": "Converted Instructions Digest",
    "hidden": 1,
-   "read_only": 1,
-   "no_copy": 1
+   "read_only": 1
   },
   {
    "fieldname": "files_incomplete",
@@ -379,7 +377,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-11 09:00:00.000000",
+ "modified": "2026-12-11 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Skill",

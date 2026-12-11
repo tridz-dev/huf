@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import frappe
 from frappe import _
+from frappe.utils import escape_html
 
-from huf.ai.skills.mcp_skills.diff import sha256_text
+from huf.ai.skills.mcp_skills.diff import sha256_normalized, sha256_text
 from huf.ai.skills.publishing.frontmatter import (
 	MAX_COMPATIBILITY,
 	MAX_DESCRIPTION,
@@ -55,7 +56,10 @@ def _converted_blockers(doc) -> list[str]:
 				"as a new skill and publish that."
 			)
 		]
-	if sha256_text(doc.get("instructions") or "") == recorded:
+	# The digest is of the normalised text (a record converted by an earlier version holds the raw
+	# digest), so a change of line endings, trailing blanks or a BOM does not count as a rewrite.
+	text = doc.get("instructions") or ""
+	if recorded in (sha256_normalized(text), sha256_text(text)):
 		return [
 			_(
 				"The instructions are still the text imported from the MCP server. Rewrite them before publishing."
@@ -70,12 +74,14 @@ def _metadata_blockers(doc) -> list[str]:
 		return [_("Invalid metadata: {0}.").format(error)]
 	blockers = []
 	for key in metadata:
+		# Keys come from a SKILL.md or a form and blockers are shown as HTML (the desk dialog) and
+		# returned by ``preview_skill_md``, so they are escaped here, once, for both.
 		if key.startswith(RESERVED_METADATA_PREFIX):
-			blockers.append(_("Metadata key {0} is reserved.").format(frappe.bold(key)))
+			blockers.append(_("Metadata key {0} is reserved.").format(escape_html(key)))
 		elif key in DERIVED_METADATA_KEYS:
 			blockers.append(
 				_("Metadata key {0} is set from the skill's own field of that name; remove it here.").format(
-					frappe.bold(key)
+					escape_html(key)
 				)
 			)
 	return blockers
@@ -142,27 +148,72 @@ def validate_publish(doc) -> None:
 		frappe.throw("<br>".join(blockers), title=_("Cannot publish over MCP"))
 
 
+def _known_imported_digests() -> set[str]:
+	"""Digests of text that came from an MCP server: current MCP skills and converted records."""
+	digests = {
+		digest
+		for digest in frappe.get_all(
+			SKILL_DOCTYPE,
+			filters={"converted_from_mcp": 1},
+			pluck="converted_instructions_digest",
+			limit_page_length=0,
+		)
+		if digest
+	}
+	for text in frappe.get_all(
+		SKILL_DOCTYPE, filters={"source_type": "MCP"}, pluck="instructions", limit_page_length=0
+	):
+		digests.add(sha256_normalized(text))
+		digests.add(sha256_text(text or ""))
+	return digests
+
+
+def _flags_for_new_skill(doc) -> None:
+	"""Conversion fields of a skill being inserted (a new record, a Duplicate or an API insert).
+
+	Nothing a client sends is trusted: a record is marked converted only when the digest it carries,
+	or the digest of its own text, is one the site already holds for MCP text. A Duplicate of a
+	converted skill therefore stays converted (the hidden fields are copied), while a forged flag
+	or digest is dropped. The confirmation is never carried over.
+	"""
+	sent = (doc.get("converted_instructions_digest") or "").strip()
+	doc.confirm_publish_converted = 0
+	doc.converted_from_mcp = 0
+	doc.converted_instructions_digest = ""
+	if doc.source_type == "MCP" or doc.flags.get("app_folder_scan"):
+		return
+	own = sha256_normalized(doc.get("instructions"))
+	known = _known_imported_digests() if (sent or (doc.get("instructions") or "").strip()) else set()
+	if sent in known:
+		doc.converted_from_mcp = 1
+		doc.converted_instructions_digest = sent
+	elif own in known:
+		doc.converted_from_mcp = 1
+		doc.converted_instructions_digest = own
+
+
 def sync_conversion_flags(doc) -> None:
 	"""Keep the server-controlled conversion fields true to the stored record.
 
 	A client may send any value for these, so each save re-derives them from the previous version.
-	Only a System Manager may change the confirmation, and a conversion clears it.
+	Only a System Manager may change the confirmation, and a conversion clears it. The import
+	baseline is only ever written by the MCP importer, so a client cannot clear it to make a
+	converted record look like an ordinary local skill.
 	"""
 	before = doc.get_doc_before_save()
 	if before is None:
-		doc.converted_from_mcp = 0
-		doc.converted_instructions_digest = ""
+		_flags_for_new_skill(doc)
 		doc.files_incomplete = 0 if not doc.flags.get("app_folder_scan") else doc.files_incomplete
-		doc.confirm_publish_converted = 0
 		return
 	doc.converted_from_mcp = before.converted_from_mcp
 	doc.converted_instructions_digest = before.converted_instructions_digest
+	doc.local_baseline = before.local_baseline
 	if not doc.flags.get("app_folder_scan"):
 		doc.files_incomplete = before.files_incomplete
 	converting = before.source_type == "MCP" and doc.source_type != "MCP"
 	if converting:
 		doc.converted_from_mcp = 1
-		doc.converted_instructions_digest = sha256_text(before.instructions or "")
+		doc.converted_instructions_digest = sha256_normalized(before.instructions)
 		doc.confirm_publish_converted = 0
 	elif bool(doc.confirm_publish_converted) != bool(before.confirm_publish_converted):
 		if "System Manager" not in frappe.get_roles():

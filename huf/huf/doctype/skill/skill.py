@@ -6,6 +6,7 @@ import re
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from frappe.utils import escape_html
 
 from huf.ai.skills.app_folders.guard import enforce_read_only
 from huf.ai.skills.publishing.validate import sync_conversion_flags, validate_publish
@@ -122,7 +123,9 @@ class Skill(Document):
 			error = skill_file_path_error(path)
 			if error:
 				frappe.throw(
-					_("Row #{0}: invalid file path {1}: {2}").format(row.idx, frappe.bold(path), error)
+					_("Row #{0}: invalid file path {1}: {2}").format(
+						row.idx, frappe.bold(escape_html(path)), error
+					)
 				)
 			if path in seen:
 				frappe.throw(_("Row #{0}: duplicate file path {1}.").format(row.idx, frappe.bold(path)))
