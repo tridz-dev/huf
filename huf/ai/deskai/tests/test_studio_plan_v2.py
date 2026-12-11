@@ -113,3 +113,32 @@ def test_preset_errors_name_the_fixed_fields(monkeypatch):
 	plan["actions"][0].pop("fields"); plan["actions"][0]["id"] = "issue_loan"
 	with pytest.raises(ContractError, match="needs id 'issue_book'"):
 		validate_plan(plan)
+
+
+def test_binding_allows_standard_columns(monkeypatch):
+	monkeypatch.setattr(validator, "frappe", _frappe_mock())
+	monkeypatch.setattr(validator, "_permitted_fields", lambda doctype: set(FIELDS[doctype]))
+	plan = _plan()
+	plan["bindings"][0]["fields"] = ["name", "owner", "creation", "modified", "book"]
+	result = validate_plan(plan)
+	assert result["bindings"][0]["fields"] == ["name", "owner", "creation", "modified", "book"]
+
+
+def test_unknown_field_error_lists_valid_fields_including_standard_columns(monkeypatch):
+	monkeypatch.setattr(validator, "frappe", _frappe_mock())
+	monkeypatch.setattr(validator, "_permitted_fields", lambda doctype: set(FIELDS[doctype]))
+	plan = _plan()
+	plan["bindings"][0]["fields"] = ["issue_date"]
+	with pytest.raises(ContractError) as exc:
+		validate_plan(plan)
+	text = str(exc.value)
+	assert "available: book, borrower, due_date, issued_on, returned_on, status, creation, modified, name, owner" in text
+
+
+def test_standard_columns_not_allowed_in_action_presets(monkeypatch):
+	monkeypatch.setattr(validator, "frappe", _frappe_mock())
+	monkeypatch.setattr(validator, "_permitted_fields", lambda doctype: set(FIELDS[doctype]))
+	plan = _plan()
+	plan["actions"][0]["fields"] = ["name"]
+	with pytest.raises(ContractError):
+		validate_plan(plan)
