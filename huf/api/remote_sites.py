@@ -117,15 +117,61 @@ def add_remote_site(url: str, site_name: str | None = None) -> dict:
 	return {"name": doc.name, "site_name": doc.site_name, "site_url": doc.site_url, "created": 1}
 
 
+class _UnsavedCredential:
+	"""Just enough of a Remote Credential for the probe client, held in memory so nothing is stored yet."""
+
+	def __init__(self, site, key, secret):
+		self.site, self.name = site, "unsaved"
+		self._pw = {"api_key": key, "api_secret": secret}
+
+	def get_password(self, fieldname=None, *a, **k):
+		return self._pw[fieldname]
+
+
+def _preflight(site, key, secret):
+	"""Probe an unsaved key. Returns ``(result, error_dict)``; exactly one is None."""
+	from huf.ai.remote_site import adapters
+	from huf.ai.remote_site.probe import ProbeError
+
+	cred = _UnsavedCredential(site, key, secret)
+	try:
+		adapter = adapters.get_adapter(frappe.db.get_value("Remote Site", site, "adapter"))
+		result = adapter.probe(binding._build_probe_client(cred), ())
+	except adapters.UnknownAdapter:
+		return None, {"error_code": "unknown_adapter"}
+	except ProbeError as exc:
+		return None, {"error_code": exc.code}
+	problem = policy.check_bindable(result.get("tier"), result.get("escalation_capable"))
+	if problem:
+		return None, {"error_code": "builder_blocked", "reasons": list(result.get("reasons") or [])}
+	return result, None
+
+
 @frappe.whitelist(methods=["POST"])
 def save_credential(site: str, label: str, key: str, secret: str) -> dict:
-	"""Store a key and secret for a site (step 3). The secret is never returned. Re-saving a label replaces the key."""
+	"""Check a key, then store it (step 3). The key is stored only if it is bindable: a builder, escalation-capable,
+	rejected or MCP-less key is NOT stored (``stored: 0`` plus the friendly error). The secret is never returned.
+	Re-saving a label replaces the key only when the new key passes; a failed re-save leaves the old key untouched.
+	"""
 	_require_manager()
 	key, secret, label = (key or "").strip(), (secret or "").strip(), (label or "").strip()
 	if not (key and secret and label):
 		frappe.throw(_("Enter a label, the API key and the API secret."))
 	if not frappe.db.exists("Remote Site", site):
 		frappe.throw(_("Site not found."), frappe.DoesNotExistError)
+	result, failure = _preflight(site, key, secret)
+	if failure:
+		code = failure["error_code"]
+		return {
+			"stored": 0,
+			"site": site,
+			"label": label,
+			"tier": "",
+			"bindable": False,
+			"error_code": code,
+			"friendly_message": friendly_message(code),
+			"reasons": failure.get("reasons", []),
+		}
 	name = frappe.db.get_value("Remote Credential", {"site": site, "label": label})
 	if name:
 		doc = frappe.get_doc("Remote Credential", name)
@@ -135,7 +181,8 @@ def save_credential(site: str, label: str, key: str, secret: str) -> dict:
 		doc = frappe.get_doc(
 			{"doctype": "Remote Credential", "site": site, "label": label, "api_key": key, "api_secret": secret}
 		).insert()
-	return _credential_status(doc)
+	binding.apply_probe(doc, result)
+	return {**_credential_status(doc), "stored": 1, "reasons": list(result.get("reasons") or [])}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -156,6 +203,7 @@ def bind_agent(
 	require_write_approval: int | bool = 1,
 	allowed_doctypes: str = "",
 	allow_code_reports: int | bool = 0,
+	code_reports_ack: int | bool = 0,
 ) -> dict:
 	"""Bind one credential to an agent (step 5). Read-only and approval on by default; builder keys are refused."""
 	_require_manager()
@@ -169,6 +217,14 @@ def bind_agent(
 	status = _credential_status({**cred, "name": credential})
 	if not status["bindable"]:
 		frappe.throw(_(status["friendly_message"]), title=_("Choose a limited key for agents"))
+	allow_code = 1 if _truthy(allow_code_reports) else 0
+	ack = 1 if _truthy(code_reports_ack) else 0
+	if allow_code:
+		from huf.huf.doctype.agent_remote_binding.agent_remote_binding import check_code_report_flags
+
+		error = check_code_report_flags(allow_code, ack, 0, frappe.get_roles())
+		if error:
+			frappe.throw(error, title=_("Code reports"))
 	if not frappe.has_permission("Agent", "write", agent):
 		frappe.throw(_("You are not allowed to change this agent."), frappe.PermissionError)
 
@@ -190,12 +246,21 @@ def bind_agent(
 			"tool_mode": tool_mode,
 			"require_write_approval": 1 if _truthy(require_write_approval) else 0,
 			"allowed_doctypes": (allowed_doctypes or "").strip(),
-			"allow_code_reports": 1 if _truthy(allow_code_reports) else 0,
+			"allow_code_reports": allow_code,
+			"code_reports_ack": ack if allow_code else 0,
 		},
 	)
 	doc.save()
 	return {"agent": agent, "credential": credential, "site": cred.site, "tool_mode": tool_mode,
-		"allow_code_reports": 1 if _truthy(allow_code_reports) else 0}
+		"allow_code_reports": allow_code}
+
+
+@frappe.whitelist()
+def get_code_reports_notice() -> dict:
+	"""Text the wizard shows beside the code-reports toggle; ``code_reports_ack`` must be sent as 1 to enable."""
+	from huf.huf.doctype.agent_remote_binding.agent_remote_binding import CODE_REPORTS_ACK_TEXT
+
+	return {"text": CODE_REPORTS_ACK_TEXT}
 
 
 def _truthy(value):

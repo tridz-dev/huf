@@ -587,7 +587,23 @@ async def _run_managed_report(mcp_server, agent, arguments):
             p.get("text", "") for p in raw.get("content") or [] if isinstance(p, dict) and p.get("type") == "text"
         )
         return policy.map_remote_error(text) or {"error": text or "The report failed.", "success": False}
-    return policy.shape_report_result(name, ref_doctype, _readback_document(raw), row_limit, report_type)
+    shaped = policy.shape_report_result(name, ref_doctype, _readback_document(raw), row_limit, report_type)
+    if isinstance(shaped, dict) and shaped.get("success"):
+        _audit_code_report(mcp_server, agent, name, report_type, shaped)
+    return shaped
+
+
+def _audit_code_report(mcp_server, agent, report_name, report_type, shaped):
+    """Audit line for a code report run: report, binding, row count. Never the data."""
+    try:
+        count = shaped.get("total_rows") if isinstance(shaped, dict) else None
+        frappe.logger("huf.remote_site.audit").info(
+            "code_report_run report=%s type=%s agent=%s server=%s credential=%s rows=%s user=%s",
+            report_name, report_type, agent, mcp_server.name,
+            getattr(mcp_server, "managed_by_credential", None), count, frappe.session.user,
+        )
+    except Exception:
+        pass
 
 
 async def _run_report_builder(mcp_server, name, ref_doctype, filters, row_limit):

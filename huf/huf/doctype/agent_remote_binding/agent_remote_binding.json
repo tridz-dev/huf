@@ -11,7 +11,8 @@
   "tool_mode",
   "require_write_approval",
   "allowed_doctypes",
-  "allow_code_reports"
+  "allow_code_reports",
+  "code_reports_ack"
  ],
  "fields": [
   {
@@ -70,7 +71,17 @@
    "fieldtype": "Check",
    "label": "Allow Query And Script Reports",
    "default": "0",
-   "description": "Reports can run code or raw queries on the remote and may show rows the connected user's permissions would normally hide. Report Builder reports are always allowed."
+   "description": "Admin only. Reports can run raw SQL or Python on the remote site and ignore User Permissions.",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "code_reports_ack",
+   "fieldtype": "Check",
+   "label": "I understand code reports ignore User Permissions",
+   "default": "0",
+   "permlevel": 1,
+   "depends_on": "eval:doc.allow_code_reports",
+   "description": "Required when code reports are allowed."
   }
  ],
  "index_web_pages_for_search": 1,
@@ -84,5 +95,6 @@
  "sort_field": "modified",
  "sort_order": "DESC",
  "states": [],
- "istable": 1
+ "istable": 1,
+ "track_changes": 1
 }

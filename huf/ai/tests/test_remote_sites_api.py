@@ -31,7 +31,7 @@ class FakeDoc(dict):
 
 @pytest.fixture
 def fx(monkeypatch):
-	state = types.SimpleNamespace(allowed=True, sites={}, creds={}, agent=None, saved=[])
+	state = types.SimpleNamespace(allowed=True, sites={}, creds={}, agent=None, saved=[], roles=["System Manager"], probe=None, applied=[])
 
 	def only_for(roles):
 		if not state.allowed:
@@ -53,9 +53,12 @@ def fx(monkeypatch):
 		PermissionError=PermissionError,
 		has_permission=lambda dt, ptype, name: True,
 		get_doc=lambda *a: _get_doc(state, *a),
+		get_roles=lambda: state.roles,
 	)
 	monkeypatch.setattr(api, "frappe", stub)
 	monkeypatch.setattr(api, "_", lambda s: s)
+	monkeypatch.setattr(api, "_preflight", lambda site, key, secret: state.probe)
+	monkeypatch.setattr(api.binding, "apply_probe", lambda doc, result: state.applied.append(result))
 	return state
 
 
@@ -138,8 +141,9 @@ def test_save_credential_rejects_blank_and_hides_secret(fx):
 	fx.sites["s"] = {"site_url": "https://a.example.com"}
 	with pytest.raises(Thrown):
 		api.save_credential("s", "l", "k", "  ")
+	fx.probe = ({"tier": "data", "escalation_capable": False, "reasons": []}, None)
 	out = api.save_credential("s", "sales", "KEY", "SECRET")
-	assert "SECRET" not in str(out)
+	assert "SECRET" not in str(out) and out["stored"] == 1 and fx.applied
 
 
 def test_add_remote_site_rejects_http_and_paths(fx):
@@ -176,3 +180,62 @@ def test_bind_defaults_read_only_with_approval_and_replaces_site_row(fx):
 	assert [r.credential for r in rows] == ["c"]
 	assert rows[0].tool_mode == "read_only" and rows[0].require_write_approval == 1
 	assert out["tool_mode"] == "read_only"
+
+
+@pytest.mark.parametrize("code", ["builder_blocked", "bad_key", "mcp_disabled", "no_mcp_access"])
+def test_unbindable_key_is_not_stored(fx, code):
+	fx.sites["s"] = {"site_url": "https://a.example.com"}
+	fx.probe = (None, {"error_code": code})
+	inserted = []
+	FakeDoc.insert = lambda self: inserted.append(self) or self
+	out = api.save_credential("s", "sales", "KEY", "SECRET")
+	assert out["stored"] == 0 and out["error_code"] == code and out["friendly_message"]
+	assert not inserted and not fx.applied and "SECRET" not in str(out)
+
+
+def test_failed_resave_leaves_existing_credential_alone(fx):
+	fx.sites["s"] = {"site_url": "https://a.example.com"}
+	fx.creds["c"] = {"site": "s", "label": "sales", "tier": "data"}
+	fx.probe = (None, {"error_code": "bad_key"})
+	saved = []
+	FakeDoc.save = lambda self: saved.append(self) or self
+	assert api.save_credential("s", "sales", "NEW", "NEW")["stored"] == 0
+	assert not saved
+
+
+def _agent_fx(fx):
+	fx.creds["c"] = {"site": "s", "tier": "data", "escalation_capable": 0, "revoked": 0}
+
+	class Agent(FakeDoc):
+		def set(self, k, v):
+			self[k] = v
+
+		def append(self, k, v):
+			self.setdefault(k, []).append(types.SimpleNamespace(**v))
+
+		def get(self, k, d=None):
+			return dict.get(self, k, d)
+
+	fx.agent = Agent(remote_bindings=[])
+
+
+def test_code_reports_need_ack(fx):
+	_agent_fx(fx)
+	with pytest.raises(Thrown):
+		api.bind_agent("a", "c", allow_code_reports=1)
+	api.bind_agent("a", "c", allow_code_reports=1, code_reports_ack=1)
+	row = fx.agent["remote_bindings"][0]
+	assert row.allow_code_reports == 1 and row.code_reports_ack == 1
+
+
+def test_code_reports_refused_for_non_admin(fx):
+	_agent_fx(fx)
+	fx.roles = ["Agent User"]
+	with pytest.raises(Thrown):
+		api.bind_agent("a", "c", allow_code_reports=1, code_reports_ack=1)
+
+
+def test_ack_dropped_when_code_reports_off(fx):
+	_agent_fx(fx)
+	api.bind_agent("a", "c", code_reports_ack=1)
+	assert fx.agent["remote_bindings"][0].code_reports_ack == 0

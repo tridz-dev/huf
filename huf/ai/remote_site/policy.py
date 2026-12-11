@@ -32,6 +32,8 @@ DESIGNER_EXCLUSIONS = (
 	"System Settings",
 	"User",
 )
+# User and System Settings are on this list by owner decision (RFS-062, confirmed): write access to either
+# is treated as escalation. Workspace write is intentionally NOT excluded (see DESIGNER_DOCTYPES below).
 
 # On these, only these permission types are escalation (self-edit of the own User record is plain ``write``).
 EXCLUSION_ESCALATING_PTYPES = {"User": ("create", "delete")}
@@ -392,7 +394,7 @@ def run_report_tool_def():
 		"name": REPORT_TOOL,
 		"description": (
 			"Run a report on the remote site as the connected user (Script, Query and simple Report Builder reports) "
-			f"and return its columns and rows, capped at {REPORT_ROW_DEFAULT} rows by default. Read only. Query and Script reports run only when the binding allows code reports. "
+			f"and return its columns and rows, capped at {REPORT_ROW_DEFAULT} rows by default. Report Builder reports run as list queries under the user's permissions. Query and Script reports run raw SQL or Python on the remote site, ignore User Permissions, and run only when the binding enables code reports. "
 			"Prepared Reports are not supported; Report Builder reports with group by or aggregates are not. Pass the report's filters, for example company and dates."
 		),
 		"parameters": {
