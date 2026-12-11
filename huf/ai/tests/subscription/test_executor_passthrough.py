@@ -290,6 +290,7 @@ class TestGenerateConversationTitleSkipsLiteLLM(unittest.TestCase):
 			mock_conv_mgr_cls.return_value.get_conversation_history.return_value = history
 			mock_frappe_in_module.get_doc.return_value = _fake_agent_doc(provider="P", model="M")
 			mock_frappe_in_module.db = mock_db
+			mock_frappe_in_module.local.request = None  # queued job: the owner check only guards HTTP calls
 
 			agent_integration.generate_conversation_title("CONV-1", "AGENT-1")
 

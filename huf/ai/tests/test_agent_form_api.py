@@ -322,7 +322,7 @@ class DraftTestSecurity(unittest.TestCase):
                 f.get_doc.side_effect = RuntimeError("body reached")
                 f.log_error = MagicMock()
                 f.get_traceback = MagicMock(return_value="")
-                ns, _m = self._exec_fn("agent/integration.py", name, f)
+                ns, _m = self._exec_fn("agent/integration.py", name, f, {"skip_summarization": lambda _conversation: False})
                 src = os.path.join(os.path.dirname(__file__), "..", "agent", "integration.py")
                 import ast
                 tree = ast.parse(open(src).read())
