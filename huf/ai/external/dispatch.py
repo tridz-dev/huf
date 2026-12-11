@@ -196,25 +196,33 @@ def _read_body():
 	return form, None
 
 
+def _audit_skill_refusal(context, method, reason: str) -> None:
+	"""A skills or resources request refused before dispatch (no session, no ``mcp:read``)."""
+	if isinstance(method, str) and method in skill_methods.METHODS:
+		audit.emit("deny", context, method=method, code=UNAUTHORIZED, reason=reason)
+
+
 def handle_mcp_request(context) -> dict:
 	"""v1 route handler for ``POST /mcp`` (raw JSON-RPC response, no v1 envelope)."""
 	from werkzeug.wrappers import Response
 
 	mode = getattr(context.auth_mode, "value", context.auth_mode)
 	message, error = _read_body()
+	method = message.get("method") if isinstance(message, dict) else None
 	if error is None and mode not in ("api_key", "oauth"):
 		error = _error(
 			None,
 			UNAUTHORIZED,
 			"Use an API key (X-Huf-Api-Key) or OAuth token; browser sessions are not accepted.",
 		)
+		_audit_skill_refusal(context, method, "session_refused")
 	scopes = context.credential_scopes
 	if error is None and scopes is not None and "mcp:read" not in scopes:
 		error = _error(None, UNAUTHORIZED, "This credential lacks the 'mcp:read' scope.")
+		_audit_skill_refusal(context, method, "scope_missing")
 	tools_on = frappe.conf.get("huf_mcp_published_capabilities")
 	if error is None and not (tools_on or skills_enabled()):
 		error = _error(None, METHOD_NOT_FOUND, "Published capabilities are not enabled on this site.")
-	method = message.get("method") if isinstance(message, dict) else None
 	if error is None and not tools_on and method in ("tools/list", "tools/call"):
 		error = _error(
 			message.get("id"), METHOD_NOT_FOUND, "Published capabilities are not enabled on this site."

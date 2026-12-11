@@ -17,6 +17,7 @@ import json
 from posixpath import basename, dirname
 
 from huf.ai.external import audit
+from huf.ai.external.capabilities import caller_client
 from huf.ai.skills.publishing import catalog
 from huf.ai.skills.publishing.catalog import UnknownSkillResource
 
@@ -55,20 +56,53 @@ def _rpc_error(rpc_id, code: int, message: str) -> dict:
 	return {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": code, "message": message}}
 
 
+REFUSAL_REASONS = {
+	"Invalid skill URI": "invalid_uri",
+	"Expected a skill's SKILL.md URI": "not_skill_md",
+	"Invalid pagination cursor": "bad_cursor",
+	"Unknown skill directory": "unknown_directory",
+	UNKNOWN: "unknown_or_invisible",
+}
+URI_LOG_CHARS = 200
+
+
+def _deny(context, method: str, code: int, reason: str, params: dict) -> None:
+	"""Audit one refused request: method, JSON-RPC code, a reason code and the requested URI cut short
+	(a probe is worth seeing); never any skill content. Unlike the response, the reason tells a missing
+	client apart from an unknown skill."""
+	uri = params.get("uri") if isinstance(params, dict) else None
+	audit.emit(
+		"deny",
+		context,
+		method=method,
+		code=code,
+		reason=reason,
+		uri=uri[:URI_LOG_CHARS] if isinstance(uri, str) else None,
+	)
+
+
 def reply(context, rpc_id, method: str, params: dict) -> dict:
 	"""JSON-RPC response for one skills or resources method."""
 	if not catalog.skills_enabled():
+		_deny(context, method, METHOD_NOT_FOUND, "skills_disabled", params)
 		return _rpc_error(rpc_id, METHOD_NOT_FOUND, "Method not found.")
 	scopes = context.credential_scopes
 	# ``None`` (a session-style or ``all`` OAuth credential) is unrestricted, as in invoke.require_run_scope.
 	if scopes is not None and not all(scope in scopes for scope in REQUIRED_SCOPES):
+		_deny(context, method, UNAUTHORIZED, "scope_missing", params)
 		return _rpc_error(
 			rpc_id, UNAUTHORIZED, "This credential lacks the 'mcp:read' and 'skills:read' scopes."
 		)
 	try:
 		return {"jsonrpc": "2.0", "id": rpc_id, "result": HANDLERS[method](context, params)}
 	except (SkillRpcError, UnknownSkillResource) as err:
-		return _rpc_error(rpc_id, getattr(err, "code", INVALID_PARAMS), getattr(err, "message", str(err)))
+		code = getattr(err, "code", INVALID_PARAMS)
+		message = getattr(err, "message", str(err))
+		reason = REFUSAL_REASONS.get(message, "refused")
+		if reason == "unknown_or_invisible" and not caller_client(context):
+			reason = "no_client"
+		_deny(context, method, code, reason, params)
+		return _rpc_error(rpc_id, code, message)
 
 
 # ---------------------------------------------------------------------------- paging

@@ -292,14 +292,33 @@ def entry(skill: PublishedSkill) -> dict | None:
 	}
 
 
+def _row_text(doc_name: str, rel: str) -> str | None:
+	"""Text of one Skill File row (a single query, no rendering), or None when there is no such row."""
+	return frappe.db.get_value(
+		"Skill File", {"parent": doc_name, "parenttype": "Skill", "file_path": rel}, "content"
+	)
+
+
 def read_text(skill: PublishedSkill, rel: str) -> str:
 	"""Exact text of one file of ``skill``; raises ``UnknownSkillResource`` when there is none.
 
-	A digest that no longer matches the cached table drops the table so the next listing is correct."""
+	The cached table (per skill and ``modified``, site scoped) says what the skill serves, so reading
+	a supporting file takes one row, not a rebuild of the whole skill. A row whose digest no longer
+	matches the table, or any SKILL.md read, is built from the document; a mismatch also drops the
+	table so the next listing is correct."""
+	table = resource_table(skill)
+	if rel not in table:
+		raise UnknownSkillResource("Unknown skill resource")
+	if rel != SKILL_MD:
+		text = _row_text(skill.doc_name, rel)
+		if text is not None:
+			data = text.encode("utf-8")
+			if table[rel] == (sha256_digest(data), len(data)):
+				return text
 	files, problem = build_files(frappe.get_doc("Skill", skill.doc_name))
 	if problem or rel not in files:
+		frappe.cache.delete_value(_cache_key(skill))
 		raise UnknownSkillResource("Unknown skill resource")
-	cached = frappe.cache.get_value(_cache_key(skill), expires=True)
-	if cached is not None and cached.get(rel) != [sha256_digest(files[rel]), len(files[rel])]:
+	if table[rel] != (sha256_digest(files[rel]), len(files[rel])):
 		frappe.cache.delete_value(_cache_key(skill))
 	return files[rel].decode("utf-8")
