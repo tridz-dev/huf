@@ -1,4 +1,5 @@
 /** Right rail: diagnostics, token preview of what the agent sees, A vs B, Apply to agent. */
+import { displaySnippet } from '@/lib/knowledge/displaySnippet';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -11,7 +12,7 @@ import {
   type PlaygroundResponse,
   type SearchMode,
 } from '@/services/knowledge/insightsApi';
-import { compareRuns, summarizeRun, MODE_LABEL, type Variant } from './playgroundLogic';
+import { clipAtWord, compareRuns, plural, summarizeRun, MODE_LABEL, type Variant } from './playgroundLogic';
 
 const n = (v: number) => v.toLocaleString();
 
@@ -43,7 +44,6 @@ export function Diagnostics({ run }: { run: PlaygroundResponse | null }) {
       <Kv k="Returned to agent" v={n(run.results.length)} />
       <Kv k="Dropped by min score" v={n(stats.dropped_by_min_score)} warn={stats.dropped_by_min_score > 0} />
       <Kv k="Dropped by filter" v={n(stats.dropped_by_filter)} />
-      <Kv k="Hits per method" v="Not available for this backend" />
       {note && <Kv k="Mode" v={note} warn />}
       {stats.per_source.filter((s) => s.skipped).map((s) => (
         <p key={s.source} className="mt-1 text-micro text-warning">
@@ -64,7 +64,14 @@ export function TokenPreview({ run }: { run: PlaygroundResponse | null }) {
   const shades = ['fill-ink', 'fill-signal', 'fill-signal/60', 'fill-signal/30'];
   return (
     <div data-testid="token-preview">
-      <Heading value={`${n(tp.used)} / ${n(tp.budget)}`}>Token preview</Heading>
+      <Heading>Sent to the agent</Heading>
+      <pre className="max-h-24 overflow-hidden whitespace-pre-wrap break-words rounded-lg bg-paper-deep p-2 font-mono text-meta text-steel [mask-image:linear-gradient(to_bottom,black_70%,transparent)]">
+        {tp.segments.filter((s) => s.included).slice(0, 3).map((s) => `[${s.rank}] ${clipAtWord(displaySnippet(s.text), 120)}`).join('\n') || 'Nothing would be sent.'}
+      </pre>
+      <details className="mt-1.5 text-micro text-steel" data-testid="token-details">
+        <summary className="cursor-pointer select-none">Technical details</summary>
+        <div className="mt-1">
+          <div className="flex justify-between"><span>Tokens sent</span><b className="font-mono font-medium text-ink">{`${n(tp.used)} / ${n(tp.budget)}`}</b></div>
       <svg className="my-1.5 block h-2.5 w-full" preserveAspectRatio="none" role="img" aria-label={`${tp.used} of ${tp.budget} tokens used`}>
         <rect width="100%" height="100%" rx="5" className="fill-line" />
         {tp.segments.filter((s) => s.included).map((s, i, all) => (
@@ -77,10 +84,9 @@ export function TokenPreview({ run }: { run: PlaygroundResponse | null }) {
           />
         ))}
       </svg>
-      <pre className="max-h-24 overflow-hidden whitespace-pre-wrap rounded-lg bg-paper-deep p-2 font-mono text-meta text-steel">
-        {tp.segments.filter((s) => s.included).slice(0, 3).map((s) => `[${s.rank}] ${s.text.slice(0, 120)}`).join('\n') || 'Nothing would be sent.'}
-      </pre>
-      <p className="mt-1 text-micro text-steel">Estimated at 4 characters per token.</p>
+          <p className="mt-1">Estimated at 4 characters per token.</p>
+        </div>
+      </details>
     </div>
   );
 }
@@ -95,20 +101,25 @@ export function CompareAB({ a, b, va, vb }: { a: PlaygroundResponse; b: Playgrou
       <Heading>A vs B</Heading>
       <div className="flex items-center gap-2 py-0.5 text-micro">
         <span className="flex h-4 w-4 items-center justify-center rounded-full bg-ink font-mono text-meta text-panel">A</span>
-        {label(va)} · {sa.count} chunks{sa.avg != null && ` · avg ${sa.avg.toFixed(2)}`}
+        {label(va)} · {plural(sa.count, 'passage')}{sa.avg != null && ` · avg ${sa.avg.toFixed(2)}`}
       </div>
       <div className="flex items-center gap-2 py-0.5 text-micro">
         <span className="flex h-4 w-4 items-center justify-center rounded-full bg-signal font-mono text-meta text-panel">B</span>
-        {label(vb)} · {sb.count} chunks{sb.avg != null && ` · avg ${sb.avg.toFixed(2)}`}
+        {label(vb)} · {plural(sb.count, 'passage')}{sb.avg != null && ` · avg ${sb.avg.toFixed(2)}`}
       </div>
-      <Kv k="Shared chunks" v={n(cmp.shared)} />
+      <Kv k="Shared passages" v={n(cmp.shared)} />
       <Kv k="Only in B" v={cmp.onlyB.length ? `${cmp.onlyB.length} (${cmp.onlyB.map((c) => c.score.toFixed(2)).join(', ')})` : '0'} />
       <Kv k="Only in A" v={n(cmp.onlyA.length)} />
     </div>
   );
 }
 
-export function ApplyToAgent({ knowledgeSource, variant, canApply }: { knowledgeSource: string; variant: Variant; canApply: boolean }) {
+/** The button names setup A only when a second setup is on screen. */
+export function applyLabel(comparing: boolean): string {
+  return comparing ? 'Use setup A for the agent' : 'Use these settings for the agent';
+}
+
+export function ApplyToAgent({ knowledgeSource, variant, canApply, comparing = false }: { knowledgeSource: string; variant: Variant; canApply: boolean; comparing?: boolean }) {
   const [agents, setAgents] = useState<AttachedAgent[] | null>(null);
   const [agent, setAgent] = useState('');
   const [saving, setSaving] = useState(false);
@@ -149,9 +160,9 @@ export function ApplyToAgent({ knowledgeSource, variant, canApply }: { knowledge
         </Select>
       )}
       <Button type="button" onClick={apply} disabled={!canApply || saving}>
-        {saving ? 'Applying' : 'Apply A to agent'}
+        {saving ? 'Applying' : applyLabel(comparing)}
       </Button>
-      <p className="text-center text-micro text-steel">{current?.label} · updates Top K, min score, mode</p>
+      <p className="text-center text-micro text-steel">{current?.label} · updates results to return, minimum score and search mode</p>
     </div>
   );
 }
@@ -163,9 +174,10 @@ export interface PlaygroundRailProps {
   a: Variant;
   b: Variant;
   canWrite: boolean;
+  compare?: boolean;
 }
 
-export function PlaygroundRail({ knowledgeSource, runA, runB, a, b, canWrite }: PlaygroundRailProps) {
+export function PlaygroundRail({ knowledgeSource, runA, runB, a, b, canWrite, compare = false }: PlaygroundRailProps) {
   return (
     <div className="flex h-full flex-col gap-4 p-4">
       <div>
@@ -175,7 +187,7 @@ export function PlaygroundRail({ knowledgeSource, runA, runB, a, b, canWrite }: 
       <TokenPreview run={runA} />
       {runA && runB && <CompareAB a={runA} b={runB} va={a} vb={b} />}
       <div className="mt-auto">
-        <ApplyToAgent knowledgeSource={knowledgeSource} variant={a} canApply={canWrite} />
+        <ApplyToAgent knowledgeSource={knowledgeSource} variant={a} canApply={canWrite} comparing={compare && !!runB} />
       </div>
     </div>
   );

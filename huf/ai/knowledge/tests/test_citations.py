@@ -14,9 +14,17 @@ class TestCitations(TestCase):
 			[{"text": "x" * 500, "source": "Docs", "title": "A", "ref": "r1", "score": 0.91234}]
 		)
 		self.assertEqual(out[0]["n"], 1)
-		self.assertEqual(len(out[0]["snippet"]), 240)
+		self.assertEqual(len(out[0]["snippet"]), 241)
+		self.assertTrue(out[0]["snippet"].endswith("…"))
 		self.assertEqual(out[0]["score"], 0.912)
 		self.assertEqual(out[0]["source"], "Docs")
+
+	def test_snippet_cuts_at_word_boundary(self):
+		text = "alpha " * 60
+		snippet = build_citations([{"text": text}])[0]["snippet"]
+		self.assertTrue(snippet.endswith("alpha…"))
+		self.assertLessEqual(len(snippet), 241)
+		self.assertEqual(build_citations([{"text": "short text"}])[0]["snippet"], "short text")
 
 	def test_missing_fields_get_defaults(self):
 		out = build_citations([{"text": None}])

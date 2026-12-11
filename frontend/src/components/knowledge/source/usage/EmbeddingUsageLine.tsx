@@ -18,8 +18,11 @@ export function EmbeddingUsageLine({ knowledgeSource, refreshKey }: { knowledgeS
 
   if (!text) return null;
   return (
-    <p className="mb-4 text-xs text-steel" data-testid="embedding-usage">
-      {text}
-    </p>
+    <details className="mb-4 text-xs text-steel" data-testid="embedding-usage-details">
+      <summary className="cursor-pointer select-none">Technical details</summary>
+      <p className="mt-1" data-testid="embedding-usage">
+        {text}
+      </p>
+    </details>
   );
 }

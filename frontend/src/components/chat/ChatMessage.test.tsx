@@ -181,7 +181,9 @@ describe('ChatMessage — live answer after tool calls', () => {
 				tools: [tool],
 			})
 		);
-		expect(screen.getByText('knowledge_search_tool')).toBeInTheDocument();
+		expect(screen.getByText('Searched knowledge')).toBeInTheDocument();
+		expect(screen.queryByText('knowledge_search_tool')).not.toBeInTheDocument();
+		expect(screen.queryByText('Check for a procedure')).not.toBeInTheDocument();
 		expect(screen.getByText(/Refunds take 5 to 10 business days/)).toBeInTheDocument();
 	});
 

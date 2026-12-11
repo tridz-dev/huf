@@ -11,7 +11,7 @@
  * Capability map (every capability of the old tabs stays reachable):
  *  Add tool modal / create tool (inside the modal) -> "Add tool" -> onAddTools
  *  Edit tool -> row menu "Edit" -> onEditTool;  Remove -> menu/switch
- *  Connect / create MCP -> "Connect MCP server" -> onAddMCP;  Sync -> row menu -> onSyncMCP
+ *  Connect / create MCP -> "Connect a tool server" -> onAddMCP;  Sync -> row menu -> onSyncMCP
  *  Add / edit / remove knowledge -> onAddKnowledge / onEditKnowledge / onRemoveKnowledge
  *  Create knowledge source -> "Create a new source" -> onCreateKnowledge
  *  Knowledge mode (Mandatory = Always include, Optional = Search when relevant)
@@ -94,7 +94,7 @@ export function AbilitiesTab(p: AbilitiesTabProps) {
         actions={
           <div className="flex items-center gap-2">
             <Button asChild size="sm" variant="ghost"><Link to="/integrations"><ExternalLink className="mr-1.5 h-3.5 w-3.5" />Browse integrations</Link></Button>
-            {p.onAddMCP && <Button type="button" size="sm" variant="outline" onClick={p.onAddMCP} disabled={p.mcpLoading}><Plug className="mr-1.5 h-4 w-4" />Connect MCP server</Button>}
+            {p.onAddMCP && <Button type="button" size="sm" variant="outline" onClick={p.onAddMCP} disabled={p.mcpLoading}><Plug className="mr-1.5 h-4 w-4" />Connect a tool server</Button>}
             <Button type="button" size="sm" variant="outline" onClick={p.onAddTools} disabled={p.locked}><Plus className="mr-1.5 h-4 w-4" />Add tool</Button>
           </div>
         }

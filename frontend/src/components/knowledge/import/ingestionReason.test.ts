@@ -12,4 +12,8 @@ describe('itemReason', () => {
     expect(itemReason({ status: 'Skipped', skip_reason: 'Damaged' })).toBe('This file looks damaged or is not a real document, so it was skipped.');
     expect(itemReason({ status: 'Skipped', skip_reason: 'Duplicate' })).toBe('Already added: this content is already in this source.');
   });
+  it('says page, not file, for a web address', () => {
+    expect(itemReason({ status: 'Error', error_message: 'KeyError: foo', external_key: 'https://site.test/a' })).toBe('We could not read this page.');
+    expect(itemReason({ status: 'Skipped', external_key: 'https://site.test/a' })).toBe('This page was skipped.');
+  });
 });

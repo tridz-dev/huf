@@ -12,6 +12,7 @@ from huf.ai.tools import telegram_admin_spec, telegram_tool_spec
 from huf.ai.tools.integration.registry_entries import with_service as _with_service
 from huf.ai.tools.s3.registry import S3_TOOLS
 from huf.ai.tools.registry_defs.params import p as _p
+from huf.ai.tools.project_management.registry import PROJECT_MANAGEMENT_TOOLS
 from huf.ai.tools.registry_defs.flow_builder_tools import (  # noqa: F401 (re-exported)
 	FLOW_BUILDER_DIAGNOSIS_TOOLS, FLOW_BUILDER_PUBLISH_TOOLS, FLOW_BUILDER_READ_TOOLS, FLOW_BUILDER_TEST_TOOLS,
 	FLOW_BUILDER_TOOLS, FLOW_BUILDER_WRITE_TOOLS, SOLUTION_ASSET_TOOLS, SOLUTION_MANIFEST_TOOLS,
@@ -2843,6 +2844,7 @@ ALL_INTEGRATION_TOOLS = (
 	+ _with_service(SERP_HOTEL_TOOLS, "serpapi")
 	+ _with_service(SERP_REVIEW_TOOLS, "serpapi")
 	+ _with_service(SERP_YOUTUBE_TOOLS, "serpapi")
+	+ PROJECT_MANAGEMENT_TOOLS
 	+ FRAPPE_CLOUD_TOOLS  # entries already declare service="frappe_cloud"
 )
 ALL_INTEGRATION_TOOLS = _flag_outbound((*ALL_INTEGRATION_TOOLS, *CHANNEL_TOOLS))

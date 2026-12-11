@@ -51,9 +51,10 @@ def apply_blueprint(spec: dict) -> dict[str, Any]:
 			# placed into (or removed with) any installed app's dock.
 			frappe.get_doc({"doctype": "Module Def", "module_name": module, "custom": 1}).insert()
 			created["modules"].append(module)
+		picked = icons.blueprint_icons(blueprint)["doctypes"]
 		for row in blueprint["doctypes"]:
 			current = f"DocType {row['name']}"
-			_doc_type(row, blueprint["role"], module, {d["name"]: d for d in blueprint["doctypes"]}, _prefixes(blueprint)).insert()
+			_doc_type(row, blueprint["role"], module, {d["name"]: d for d in blueprint["doctypes"]}, _prefixes(blueprint), picked[row["name"]]).insert()
 			frappe.clear_cache(doctype=row["name"])
 			created["doctypes"].append(row["name"])
 		for row in blueprint["reports"]:
@@ -174,7 +175,7 @@ def _prefixes(blueprint: dict[str, Any]) -> dict[str, str]:
 	return out
 
 
-def _doc_type(row: dict[str, Any], role: str, module: str, doctypes: dict[str, Any] | None = None, prefixes: dict[str, str] | None = None):
+def _doc_type(row: dict[str, Any], role: str, module: str, doctypes: dict[str, Any] | None = None, prefixes: dict[str, str] | None = None, icon: str | None = None):
 	fields = []
 	for item in row["fields"]:
 		field = {
@@ -197,7 +198,7 @@ def _doc_type(row: dict[str, Any], role: str, module: str, doctypes: dict[str, A
 			"doctype": "DocType",
 			"name": row["name"],
 			"custom": 1,
-			"icon": icons.doctype_icon(row),
+			"icon": icon or icons.doctype_icon(row),
 			"module": module,
 			"engine": "InnoDB",
 			"autoname": f"{prefix}-.####",
@@ -320,20 +321,21 @@ def _workspace_values(blueprint: dict[str, Any], parts: dict[str, Any] | None) -
 	links, shortcuts = [], []
 	records, reports = [], []
 	seen_labels, seen_hrefs = _home_destinations(blueprint.get("home") if parts is not None else None)
+	picked = icons.blueprint_icons(blueprint)
 	for doctype in blueprint["doctypes"]:
 		if _slug_href(doctype["name"]) in seen_hrefs:
 			continue
-		_add_link(links, shortcuts, records, doctype["name"], doctype["name"], "DocType")
+		_add_link(links, shortcuts, records, doctype["name"], doctype["name"], "DocType", picked["doctypes"][doctype["name"]])
 	for report in blueprint["reports"]:
 		if report["name"].strip().lower() in seen_labels:
 			continue
 		if _is_relative_report(report):
 			query = urlencode({"report_id": report["name"]})
 			shown = display_label(report["name"])
-			shortcuts.append({"label": shown, "type": "URL", "url": f"/desk/huf_relative_report?{query}"})
+			shortcuts.append({"label": shown, "type": "URL", "url": f"/desk/huf_relative_report?{query}", "icon": picked["reports"][report["name"]]})
 			_add_shortcut_block(reports, shown)
 		else:
-			_add_link(links, shortcuts, reports, report["name"], report["name"], "Report")
+			_add_link(links, shortcuts, reports, report["name"], report["name"], "Report", picked["reports"][report["name"]])
 	extra: dict[str, Any] = {}
 	if parts is None:
 		content = records + reports
@@ -350,7 +352,7 @@ def _workspace_values(blueprint: dict[str, Any], parts: dict[str, Any] | None) -
 		"title": blueprint["title"],
 		"module": blueprint["title"],
 		"type": "Workspace",
-		"icon": icons.app_icon(blueprint),
+		"icon": picked["header"],
 		"indicator_color": icons.COLOR,
 		"public": 1,
 		"standard": 0,
@@ -363,7 +365,7 @@ def _workspace_values(blueprint: dict[str, Any], parts: dict[str, Any] | None) -
 	}
 
 
-def _add_link(links: list, shortcuts: list, content: list, label: str, target: str, kind: str) -> None:
+def _add_link(links: list, shortcuts: list, content: list, label: str, target: str, kind: str, icon: str = "") -> None:
 	label = display_label(label, kind)
 	links.append(
 		{
@@ -373,10 +375,11 @@ def _add_link(links: list, shortcuts: list, content: list, label: str, target: s
 			"type": "Link",
 			"hidden": 0,
 			"is_query_report": 0,
+			"icon": icon,
 		}
 	)
 	shortcuts.append(
-		{"label": label, "link_to": target, "type": kind, "doc_view": "List" if kind == "DocType" else ""}
+		{"label": label, "link_to": target, "type": kind, "doc_view": "List" if kind == "DocType" else "", "icon": icon}
 	)
 	_add_shortcut_block(content, label)
 
@@ -414,7 +417,7 @@ def run_stage(blueprint: dict, stage: dict, done: dict[str, dict]) -> dict[str, 
 		if frappe.db.exists("DocType", name):
 			return {"skipped": True}
 		row = next(r for r in blueprint["doctypes"] if r["name"] == name)
-		_doc_type(row, blueprint["role"], module, prefixes=_prefixes(blueprint)).insert()
+		_doc_type(row, blueprint["role"], module, prefixes=_prefixes(blueprint), icon=icons.blueprint_icons(blueprint)["doctypes"][name]).insert()
 		frappe.clear_cache(doctype=name)
 		return {"created": name}
 	if kind == "report":

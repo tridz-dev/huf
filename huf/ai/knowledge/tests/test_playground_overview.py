@@ -155,7 +155,8 @@ def test_summarize_and_p95_and_missed():
 			"knowledge_source": "KS",
 		},
 	]
-	s = overview.summarize(rows)
+	types = {"KS": "faiss"}
+	s = overview.summarize(rows, types)
 	assert (
 		s["searches"] == 4
 		and s["zero_result_rate"] == 0.5
@@ -163,8 +164,10 @@ def test_summarize_and_p95_and_missed():
 		and s["avg_top_score"] == 0.6
 	)
 	assert overview.summarize([])["searches"] == 0 and overview.summarize([])["avg_top_score"] is None
-	missed = overview.top_missed(rows)
+	missed = overview.top_missed(rows, types)
 	assert missed[0]["query"] == "b" and missed[0]["count"] == 2 and missed[0]["top_score"] is None
+	# Every listed miss is counted by the rates: 3 missed searches = 0.5 no-answer + 0.25 weak.
+	assert sum(m["count"] for m in missed) == round((s["zero_result_rate"] + s["low_score_rate"]) * s["searches"])
 
 
 @patch.object(overview, "_", new=lambda text, *a: text)
@@ -177,7 +180,7 @@ def test_compute_health_counts_and_problem_reasons():
 		{"name": "E", "status": "Ready", "disabled": 0},
 	]
 	h = overview.compute_health(sources, {"E": {"count": 2, "error": "No text"}})
-	assert (h["sources"], h["working"], h["not_working"], h["indexing"], h["paused"]) == (5, 2, 1, 1, 1)
+	assert (h["sources"], h["working"], h["not_working"], h["indexing"], h["paused"]) == (5, 1, 2, 1, 1)
 	assert [p["source"] for p in h["problems"]] == ["B", "E"]
 	assert h["problems"][0]["reason"] == "Invalid API key or credentials." and h["problems"][1]["pill"] == "Needs attention"
 
@@ -198,7 +201,7 @@ def test_compute_health_never_shows_raw_nltk_text():
 	assert h["problems"][0]["reason"] == friendly_reason(NLTK_RAW, source=True)
 	for p in h["problems"]:
 		assert "nltk" not in p["reason"].lower() and "Downloader" not in p["reason"]
-	assert h["problems"][1]["reason"] == "1 document(s) could not be read. We could not read this file."
+	assert h["problems"][1]["reason"] == "This document could not be read."
 
 
 def test_daily_series_covers_every_day_including_today():
@@ -248,3 +251,29 @@ def test_apply_to_agent_empty_string_clears_explicitly():
 	with patch.object(playground.frappe, "get_doc", return_value=doc):
 		playground.apply_to_agent("A", "KS", min_score="", mode="")
 	assert (row.max_chunks, row.min_score, row.search_mode) == (5, 0, "")
+
+
+@patch.object(overview, "_", new=lambda text, *a: text)
+def test_unreadable_documents_use_singular_and_skip_repeated_generic_sentence():
+	sources = [{"name": "E", "status": "Ready", "disabled": 0}]
+	h = overview.compute_health(sources, {"E": {"count": 1, "error": "something odd"}})
+	assert h["problems"][0]["reason"] == "This document could not be read."
+	h = overview.compute_health(sources, {"E": {"count": 3, "error": "No text"}})
+	assert h["problems"][0]["reason"].startswith("3 documents could not be read. No readable text")
+
+
+@patch.object(overview, "_", new=lambda text, *a: text)
+def test_source_error_explained_by_failed_documents_is_needs_attention():
+	sources = [{"name": "B", "status": "Error", "disabled": 0, "error_message": "No text"}]
+	h = overview.compute_health(sources, {"B": {"count": 2, "error": "No text"}})
+	assert h["not_working"] == 1
+	assert [p["pill"] for p in h["problems"]] == ["Needs attention"]
+
+
+@patch.object(overview, "_", new=lambda text, *a: text)
+def test_failed_web_pages_are_called_pages_everywhere():
+	sources = [{"name": "E", "status": "Ready", "disabled": 0}]
+	h = overview.compute_health(sources, {"E": {"count": 1, "error": "something odd", "pages": True}})
+	assert h["problems"][0]["reason"] == "This page could not be read."
+	h = overview.compute_health(sources, {"E": {"count": 2, "error": "No text", "pages": True}})
+	assert h["problems"][0]["reason"] == "2 pages could not be read. No readable text was found in this page."

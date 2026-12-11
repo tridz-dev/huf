@@ -1,6 +1,7 @@
 import type { IngestionItem, IngestionStatus, SourceKind } from '@/services/knowledgeApi';
 import type { KnowledgeInputDoc, KnowledgeSourceDoc } from '@/types/knowledge.types';
 import { HEALTH_HINT, HEALTH_LABEL, evaluateHealth } from '@/components/agent/knowledge/sourceHealth';
+import { failedCountSentence, failedItemSentence } from './failedItem';
 
 export const INGESTION_STATUS_LABELS: Record<string, string> = {
   Scanning: 'Looking for files',
@@ -51,7 +52,12 @@ const ERROR_REASONS: Array<[RegExp, string]> = [
 ];
 
 /** Plain-language reason for a raw error message (file row, readiness panel). Never raw text. */
-export function errorReason(message?: string | null): string {
+export function errorReason(message?: string | null, noun: 'file' | 'page' = 'file'): string {
+  const text = errorReasonText(message);
+  return noun === 'file' ? text : text.replace(/\bfile\b/g, noun);
+}
+
+function errorReasonText(message?: string | null): string {
   const raw = (message || '').toLowerCase();
   const sizes = SIZE_MISMATCH.exec(raw);
   if (sizes) {
@@ -71,16 +77,22 @@ export function errorReason(message?: string | null): string {
     return 'We could not reach that address.';
   }
   for (const [pattern, reason] of ERROR_REASONS) if (pattern.test(raw)) return reason;
-  return 'We could not read this file.';
+  return failedItemSentence('file');
+}
+
+/** True when the item came from a web address rather than a file. */
+export function isPageItem(item: { external_key?: string | null; url?: string | null }): boolean {
+  return !!item.url || /^https?:\/\//i.test(item.external_key ?? '');
 }
 
 /** Plain-language reason for a skipped or failed item. Never shows raw internals. */
-export function itemReason(item: Pick<IngestionItem, 'status' | 'skip_reason' | 'error_message'>): string {
+export function itemReason(item: Pick<IngestionItem, 'status' | 'skip_reason' | 'error_message'> & { external_key?: string | null; url?: string | null }): string {
+  const noun = isPageItem(item) ? 'page' : 'file';
   if (item.status === 'Skipped') {
-    return (item.skip_reason && SKIP_REASON_TEXT[item.skip_reason]) || 'This file was skipped.';
+    return (item.skip_reason && SKIP_REASON_TEXT[item.skip_reason]) || `This ${noun} was skipped.`;
   }
   if (item.status === 'Error') {
-    return errorReason(item.error_message);
+    return errorReason(item.error_message, noun);
   }
   return '';
 }
@@ -162,7 +174,7 @@ export function computeHealth(
   });
   const hint =
     key === 'attention'
-      ? `${counts.failed} ${counts.failed === 1 ? 'document' : 'documents'} could not be read.`
+      ? failedCountSentence(counts.failed)
       : HEALTH_HINT_OVERRIDE[key] ?? HEALTH_HINT[key];
   return { key, label: HEALTH_LABEL[key], hint };
 }

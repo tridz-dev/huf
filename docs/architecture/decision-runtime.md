@@ -38,7 +38,7 @@ For models, automatic candidates come only from `huf.ai.model_eligibility.get_ro
 
 ### Procedure boundary
 
-Procedures remain deterministic. No Decision Runtime call belongs inside ProcedureRuntime. `ProcedureRuntime` explicitly guarantees `NO LLM ANYWHERE IN THIS PATH`. Flow `router.decision`, when introduced, will remain distinct from `router.llm` and will block Flow-to-Procedure conversion.
+Procedures remain deterministic; no Decision Runtime call belongs inside ProcedureRuntime. `ProcedureRuntime` explicitly guarantees `NO LLM ANYWHERE IN THIS PATH`. The Flow-only `router.decision` node can invoke DecisionRuntime when its `config.decision` block is set. Without that block it uses deterministic rule routing. This is distinct from generative `router.llm` and is unavailable in the Procedure profile.
 
 ### Decision models are not chat models
 

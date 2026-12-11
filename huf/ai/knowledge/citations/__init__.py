@@ -20,6 +20,19 @@ SNIPPET_CHARS = 240
 MAX_PERSISTED = 50
 
 
+def clip_snippet(text: str, limit: int = SNIPPET_CHARS) -> str:
+	"""Cut at a word boundary and add an ellipsis, so a passage never ends mid-word."""
+	if len(text) <= limit:
+		return text
+	cut = text[:limit]
+	if text[limit].isspace():
+		return cut.rstrip() + "…"
+	space = cut.rfind(" ")
+	if space > limit // 2:
+		cut = cut[:space]
+	return cut.rstrip() + "…"
+
+
 def build_citations(results: list[dict], start: int = 1) -> list[dict]:
 	"""Map retriever results to the citation contract."""
 	citations = []
@@ -32,7 +45,7 @@ def build_citations(results: list[dict], start: int = 1) -> list[dict]:
 				"title": result.get("title") or "Untitled",
 				"ref": result.get("ref"),
 				"score": round(float(result.get("score") or 0), 3),
-				"snippet": text[:SNIPPET_CHARS],
+				"snippet": clip_snippet(text),
 			}
 		)
 	return citations

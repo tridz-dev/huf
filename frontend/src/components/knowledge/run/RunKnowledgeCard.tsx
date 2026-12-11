@@ -88,7 +88,7 @@ export function RunKnowledgeCard({ knowledge }: { knowledge: RunKnowledge }) {
                     <td className="py-2 pr-3">
                       <span className="inline-flex items-center gap-2">
                         <span aria-hidden="true" className="h-1.5 w-12 overflow-hidden rounded-full bg-paper-deep"><span className={`block h-full bg-signal ${BAR_W[Math.round(Math.min(1, Math.max(0, c.score)) * 10)]}`} /></span>
-                        <span className="font-mono text-xs text-ink">{c.score.toFixed(2)}</span>
+                        <span className="font-mono text-xs text-ink" title={c.score > 1 ? 'Keyword relevance: open-ended scale, not 0 to 1' : undefined}>{c.score > 1 ? `keyword relevance ${c.score.toFixed(2)}` : c.score.toFixed(2)}</span>
                       </span>
                     </td>
                     <td className="py-2 text-right">

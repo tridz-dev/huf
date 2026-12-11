@@ -18,6 +18,7 @@ from huf.ai import run_delivery
 from huf.ai.agent.access import (
 	TRIGGER_DIRECT_API,
 	assert_agent_access,
+	assert_native_execution,
 	resolve_run_identity_and_authorize,
 )
 from huf.ai.agent.access import (
@@ -152,7 +153,9 @@ class AgentManager:
     desktop_ctx = None
 
     def __init__(self, agent_name, file_handler=None, provider_override=None, model_override=None, conversation_id=None, desktop_ctx=None, draft_overrides=None, agent_run_id=None, request_text=None):
-        self.agent_doc = apply_draft_overrides(frappe.get_doc("Agent", agent_name), draft_overrides) if draft_overrides else frappe.get_cached_doc("Agent", agent_name)
+        self.agent_doc = assert_native_execution(
+            apply_draft_overrides(frappe.get_doc("Agent", agent_name), draft_overrides) if draft_overrides else frappe.get_cached_doc("Agent", agent_name)
+        )
         self.conversation_id = conversation_id
         # Pinned Huf Desktop executor context (None for every non-desktop run).
         self.desktop_ctx = desktop_ctx
@@ -954,6 +957,12 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
                         frappe.PermissionError,
                     )
                 doc.save()
+
+                # MA-10: keep the linked Agent Message's fetch_from tool fields
+                # in sync when the tool call reaches a terminal state.
+                from huf.ai.conversation_manager import sync_tool_status_to_message
+                sync_tool_status_to_message(doc.name)
+
                 return doc.name
             else:
                 return None
@@ -1076,6 +1085,13 @@ def log_tool_call(run_doc, conversation, raw_call, tool_result=None, error=None,
     name = raw_call.get("name") if isinstance(raw_call, dict) else getattr(raw_call, "name", None)
     args = raw_call.get("arguments") if isinstance(raw_call, dict) and not is_output else (getattr(raw_call, "arguments", None) if not is_output else None)
     call_id = raw_call.get("id") if isinstance(raw_call, dict) else getattr(raw_call, "id", None)
+
+    # MA-08: propagate failure markers produced by provider modules so the
+    # Agent Tool Call is recorded as Failed rather than Completed.
+    if error is None and isinstance(raw_call, dict):
+        if raw_call.get("failed"):
+            error = raw_call.get("error_message") or "Tool execution failed"
+
     return process_tool_call(
         agent_run=run_doc.name,
         conversation=conversation.name,
@@ -2341,34 +2357,16 @@ def _execute_agent_run(
                         tool_call=[tool_call_dict],
                         result_content=tool_result,
                         agent_doc=agent_doc,
+                        status=tool_status,
                     )
 
                     if not updated:
-                        # Fallback: create a separate Tool Result message if the
-                        # original Tool Call message could not be updated.
-                        tool_result_str = str(tool_result) if tool_result is not None else ""
-                        tool_result_summary = (tool_result_str[:200] + "...") if len(tool_result_str) > 200 else tool_result_str
-                        max_context_chars = int(getattr(agent_doc, "max_context_chars", 2000))
-                        use_reference = len(tool_result_str) > max_context_chars
-
-                        result_message = conv_manager.add_message(
-                            conversation,
-                            role="tool",
-                            content=tool_result_str,
-                            provider=resolved_provider,
-                            model=resolved_model,
-                            agent=agent_name,
-                            run_name=run_doc.name,
-                            kind="Tool Result",
-                            tool_call=updated_tool_call_id,
-                            tool_call_id=call_id,
-                            record_kind="tool_result",
-                            context_policy="include_reference" if use_reference else "include_full",
-                            context_summary=tool_result_summary,
-                            reference_doctype="Agent Tool Call",
-                            reference_name=updated_tool_call_id
+                        # Fallback: separate Tool Result message routed through the Result Store.
+                        from huf.ai.results.messages import add_tool_result_message
+                        message_name = add_tool_result_message(
+                            conv_manager, conversation, run_doc.name, tool_result, tool_name, tool_status,
+                            updated_tool_call_id, call_id, agent_doc, resolved_provider, resolved_model, agent_name,
                         )
-                        message_name = result_message.name
 
                     # Emit socket event for tool call completed/failed
                     # Always emit, even if message not found (e.g., for image generation which creates its own message)

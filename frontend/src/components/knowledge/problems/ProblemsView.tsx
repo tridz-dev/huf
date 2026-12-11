@@ -49,10 +49,10 @@ export function ProblemsView({ onChanged }: { onChanged?: () => void }) {
   const retryable = t.failed_documents + t.stalled;
   const groups = data.groups.filter((g) => kind === 'all' || g.kind === kind);
   const stats = [
-    [t.failed_documents, 'failed documents'],
+    [t.failed_documents, t.failed_documents === 1 ? 'failed document' : 'failed documents'],
     [t.stalled, 'stalled'],
-    [t.misconfigured, 'misconfigured sources'],
-    [t.agents_affected, 'agents affected'],
+    [t.misconfigured, t.misconfigured === 1 ? 'misconfigured source' : 'misconfigured sources'],
+    [t.agents_affected, t.agents_affected === 1 ? 'agent affected' : 'agents affected'],
   ] as const;
 
   return (
