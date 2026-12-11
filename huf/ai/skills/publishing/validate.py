@@ -37,7 +37,7 @@ def is_converted(doc) -> bool:
 	return bool(doc.get("converted_from_mcp")) or bool((doc.get("local_baseline") or "").strip())
 
 
-def _converted_blockers(doc) -> list[str]:
+def converted_blockers(doc) -> list[str]:
 	if not is_converted(doc):
 		return []
 	if not doc.get("confirm_publish_converted"):
@@ -125,7 +125,7 @@ def publish_blockers(doc, *, check_unique: bool = True) -> list[str]:
 		blockers.append(
 			_("Some files in this app skill could not be stored (binary, too large or path too long).")
 		)
-	blockers.extend(_converted_blockers(doc))
+	blockers.extend(converted_blockers(doc))
 	if check_unique and not error:
 		blockers.extend(_duplicate_name_blockers(doc, name))
 	return blockers
