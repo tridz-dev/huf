@@ -221,4 +221,6 @@ class TestPreviewApi(IntegrationTestCase):
 
 	def test_preview_is_get_only(self):
 		methods = frappe.allowed_http_methods_for_whitelisted_func[api.preview_skill_md]
-		self.assertEqual(list(methods), ["GET"])
+		# Frappe 16.64+ adds the safe QUERY method next to GET; no method that writes may be allowed.
+		self.assertIn("GET", methods)
+		self.assertEqual(set(methods) - {"GET", "QUERY"}, set())
