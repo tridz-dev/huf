@@ -1,6 +1,14 @@
 import { db, call, file } from '@/lib/frappe-sdk';
 import { doctype } from '@/data/doctypes';
-import type { SkillDoc, SkillOption } from '@/types/skill.types';
+import type {
+  McpServerOption,
+  McpSkillDiscovery,
+  McpSkillImportResult,
+  McpSkillRefreshResult,
+  SkillDoc,
+  SkillMdPreview,
+  SkillOption,
+} from '@/types/skill.types';
 import { handleFrappeError } from '@/lib/frappe-error';
 import { fetchPaginatedCount } from './utilsApi';
 
@@ -267,5 +275,72 @@ export async function importSkillFromRegistry(
     return message as { success: boolean; message?: string; skills?: string[] };
   } catch (error) {
     handleFrappeError(error, 'Error importing skill from registry');
+  }
+}
+
+export async function getEnabledMcpServers(): Promise<McpServerOption[]> {
+  try {
+    const servers = await db.getDocList(doctype['MCP Server'], {
+      fields: ['name', 'server_name', 'description'],
+      filters: [['enabled', '=', 1]],
+      orderBy: { field: 'server_name', order: 'asc' },
+      limit: 100,
+    });
+    return servers as McpServerOption[];
+  } catch (error) {
+    handleFrappeError(error, 'Error fetching MCP servers');
+  }
+}
+
+export async function discoverMcpSkills(server_name: string): Promise<McpSkillDiscovery> {
+  try {
+    const result = await call.post('huf.ai.skills.api.discover_mcp_skills', { server_name });
+    const message = (result as { message?: unknown }).message ?? result;
+    return message as McpSkillDiscovery;
+  } catch (error) {
+    handleFrappeError(error, 'Error discovering skills on the MCP server');
+  }
+}
+
+export async function importMcpSkill(
+  server_name: string,
+  uri: string,
+  link_server = 1
+): Promise<McpSkillImportResult> {
+  try {
+    const result = await call.post('huf.ai.skills.api.import_mcp_skill', {
+      server_name,
+      uri,
+      link_server,
+    });
+    const message = (result as { message?: unknown }).message ?? result;
+    return message as McpSkillImportResult;
+  } catch (error) {
+    handleFrappeError(error, 'Error importing skill from MCP server');
+  }
+}
+
+export async function refreshMcpSkill(
+  skill: string,
+  apply = 0,
+  force = 0
+): Promise<McpSkillRefreshResult> {
+  try {
+    const result = await call.post('huf.ai.skills.api.refresh_mcp_skill', { skill, apply, force });
+    const message = (result as { message?: unknown }).message ?? result;
+    return message as McpSkillRefreshResult;
+  } catch (error) {
+    handleFrappeError(error, 'Error refreshing skill from MCP server');
+  }
+}
+
+/** The SKILL.md a saved skill renders to, with what still blocks publishing it. */
+export async function previewSkillMd(skill: string): Promise<SkillMdPreview> {
+  try {
+    const result = await call.get('huf.ai.skills.publishing.api.preview_skill_md', { skill });
+    const message = (result as { message?: unknown }).message ?? result;
+    return message as SkillMdPreview;
+  } catch (error) {
+    handleFrappeError(error, 'Error previewing SKILL.md');
   }
 }

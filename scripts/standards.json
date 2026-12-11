@@ -58,6 +58,15 @@
     ]
   },
   {
+    "name": "app-skills",
+    "script": "scripts/check_app_skills.py",
+    "args": [],
+    "paths": [
+      "skills/**",
+      "scripts/check_app_skills.py"
+    ]
+  },
+  {
     "name": "undefined-names",
     "script": "scripts/check_undefined_names.py",
     "args": [],

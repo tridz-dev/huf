@@ -128,7 +128,7 @@ class TestSkillImportAndExport(IntegrationTestCase):
 			frappe.delete_doc("Skill", name, force=True)
 		# test_huf_export_import_roundtrip commits mid-test, so the deletion
 		# must be committed too or the re-imported skill leaks into the site DB.
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: test fixtures must survive the importer's own rollback
 
 	def test_build_skill_md(self):
 		skill_doc = frappe.get_doc("Skill", {"skill_name": self.skill_name})
@@ -154,7 +154,7 @@ class TestSkillImportAndExport(IntegrationTestCase):
 			# Delete the original skill so re-import is not just an update
 			name = frappe.db.get_value("Skill", {"skill_name": self.skill_name}, "name")
 			frappe.delete_doc("Skill", name, force=True)
-			frappe.db.commit()
+			frappe.db.commit()  # nosemgrep: test fixtures must survive the importer's own rollback
 
 			# Create a File doc for the uploaded archive
 			with open(huf_path, "rb") as f:
@@ -287,7 +287,7 @@ class TestLegacyUnderscoreSkillReimport(IntegrationTestCase):
 
 	def tearDown(self):
 		self._cleanup()
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: test fixtures must survive the importer's own rollback
 
 	def _cleanup(self):
 		for skill_name in ("my_skill", "my-skill"):

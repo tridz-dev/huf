@@ -71,4 +71,5 @@ huf.patches.v1.migrate_deskai_settings
 huf.patches.v1.deskai_approval_outcomes
 huf.patches.v1.least_privilege_default_huf_roles
 huf.patches.v1.studio_theme_script_huf_pages
+huf.patches.v1.unpublish_unconfirmed_mcp_skills
 huf.patches.v1.add_project_management_integration_services

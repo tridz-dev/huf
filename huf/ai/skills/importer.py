@@ -12,36 +12,45 @@ format. ``skill.json`` is supported only as a legacy fallback.
 
 from __future__ import annotations
 
+import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
 import frappe
-import yaml
+import requests
 from frappe import _
 
-from huf.ai.prompts.lineage import resolve_prompt_link
-from huf.ai.skills.import_guards import (
+from huf.ai.skills.import_support.guards import (  # noqa: F401  (re-exported for existing importers)
+	SKILL_DOCTYPE,
 	SkillImportError,
 	_check_overwrite_allowed,
 	_find_existing_skill,
 	_require_skill_permission,
+	check_update_permission,
 )
+from huf.ai.skills.import_support.links import (  # noqa: F401  (re-exported for existing importers)
+	CATEGORY_DOCTYPE,
+	KNOWLEDGE_DOCTYPE,
+	MCP_DOCTYPE,
+	PROMPT_DOCTYPE,
+	TOOL_DOCTYPE,
+	_ensure_category,
+	_resolve_link,
+	build_link_rows,
+)
+from huf.ai.skills.publishing.frontmatter import FRONTMATTER, load_frontmatter_yaml
 from huf.ai.skills.validation import MAX_SKILL_FILES, scan_skill_tree, validate_frontmatter
 
-SKILL_DOCTYPE = "Skill"
-CATEGORY_DOCTYPE = "Skill Category"
 IMPORT_LOG_DOCTYPE = "Skill Import Log"
-TOOL_DOCTYPE = "Agent Tool Function"
-KNOWLEDGE_DOCTYPE = "Knowledge Source"
-PROMPT_DOCTYPE = "Agent Prompt"
-MCP_DOCTYPE = "MCP Server"
 
 DEFAULT_DESTINATIONS = {
 	"huf-skills": {
@@ -119,30 +128,26 @@ def _run_git_clone(repo_url: str, target_dir: str, ref: str = "main") -> None:
 
 
 def _parse_frontmatter(text: str) -> tuple[dict[str, Any], str] | None:
-	"""Parse YAML frontmatter and return (frontmatter_dict, body)."""
-	if not text.startswith("---"):
-		return None
+	"""Parse the leading YAML frontmatter block and return (frontmatter_dict, body).
 
-	parts = text.split("---", 2)
-	if len(parts) < 3:
-		return None
-
-	frontmatter_text = parts[1].strip()
-	body = parts[2].strip()
-	if not frontmatter_text:
+	Only the first line ``---`` up to the next line that is exactly ``---`` is frontmatter, so a body
+	with horizontal rules stays whole. The text is untrusted (Git, ``.huf``, MCP servers), so it goes
+	through the hardened loader: no anchors or aliases, bounded depth and size. Returns None when the
+	text has no frontmatter block.
+	"""
+	match = FRONTMATTER.match(text)
+	if match is None or not match.group(1).strip():
 		return None
 
 	try:
-		data = yaml.safe_load(frontmatter_text)
-	except yaml.YAMLError as e:
-		raise SkillImportError(
-			_("Invalid YAML frontmatter in SKILL.md: {0}").format(str(e))
-		) from e
+		data = load_frontmatter_yaml(match.group(1))
+	except ValueError as e:
+		raise SkillImportError(_("Invalid YAML frontmatter in SKILL.md: {0}").format(str(e))) from e
 
 	if not isinstance(data, dict):
 		raise SkillImportError(_("SKILL.md frontmatter must be a YAML mapping."))
 
-	return data, body
+	return data, text[match.end() :].strip()
 
 
 def _merge_huf_block(manifest: dict[str, Any]) -> dict[str, Any]:
@@ -203,65 +208,6 @@ def _parse_skill_manifest(path: str, check_folder_name: bool = True) -> dict[str
 	)
 
 
-def _resolve_link(
-	doctype: str,
-	fieldname: str,
-	value: str | dict[str, Any] | None,
-	warnings: list[str],
-) -> str | None:
-	"""Resolve a manifest reference to an existing DocType record name."""
-	if not value:
-		return None
-
-	if isinstance(value, dict):
-		lookup = value.get(fieldname) or value.get("name")
-	else:
-		lookup = str(value)
-
-	if not lookup:
-		return None
-
-	if frappe.db.exists(doctype, {fieldname: lookup}):
-		return lookup
-
-	# Fallback: try by name (for doctypes where name == field value)
-	if frappe.db.exists(doctype, lookup):
-		return lookup
-
-	warnings.append(
-		_("Referenced {0} '{1}' does not exist; skipping.").format(doctype, lookup)
-	)
-	return None
-
-
-def _ensure_category(category_name: str | None) -> str | None:
-	"""Ensure the Skill Category exists, creating it if necessary."""
-	if not category_name:
-		return None
-
-	category_name = str(category_name).strip()
-	if frappe.db.exists(CATEGORY_DOCTYPE, category_name):
-		return category_name
-
-	try:
-		doc = frappe.get_doc(
-			{
-				"doctype": CATEGORY_DOCTYPE,
-				"category_name": category_name,
-			}
-		)
-		doc.insert(ignore_permissions=True)
-		frappe.db.commit()
-	except Exception as e:
-		frappe.log_error(
-			title="Skill Import",
-			message=_("Failed to create Skill Category '{0}': {1}").format(category_name, str(e)),
-		)
-		return None
-
-	return category_name
-
-
 def _create_or_update_skill(
 	manifest: dict[str, Any],
 	source_meta: dict[str, Any],
@@ -269,7 +215,9 @@ def _create_or_update_skill(
 ) -> tuple[str, list[str]]:
 	"""Create or update a Skill document from a parsed manifest.
 
-	Existing records of another origin are not overwritten (see ``_check_overwrite_allowed``).
+	An existing record from a different origin is not overwritten: an App Provided
+	or MCP skill is never replaced by an import of another type, and ``origin_guard(existing_doc)``
+	(when given) must return True for any existing record that is about to be updated.
 
 	Returns a tuple of (skill_name, warnings).
 	"""
@@ -284,6 +232,7 @@ def _create_or_update_skill(
 	existing_doc = frappe.get_doc(SKILL_DOCTYPE, existing_name) if existing_name else None
 	if existing_doc is not None:
 		_check_overwrite_allowed(existing_doc, source_meta, origin_guard)
+		check_update_permission(existing_doc)
 
 	title = manifest.get("title") or skill_name.replace("-", " ").replace("_", " ").title()
 	description = manifest.get("description", "")
@@ -293,57 +242,7 @@ def _create_or_update_skill(
 	instructions = manifest.get("instructions", "")
 	icon = manifest.get("icon") or manifest.get("skill_icon", "")
 
-	# Build child table rows with validation
-	skill_tools = []
-	for item in manifest.get("tools", []):
-		tool_name = _resolve_link(TOOL_DOCTYPE, "tool_name", item, warnings)
-		if tool_name:
-			row = {"tool": tool_name}
-			if isinstance(item, dict):
-				row["description"] = item.get("description", "")
-				row["required"] = int(item.get("required", 0))
-			skill_tools.append(row)
-
-	skill_knowledge = []
-	for item in manifest.get("knowledge", []):
-		if isinstance(item, dict) and "source" in item and "source_name" not in item:
-			item = {**item, "source_name": item.pop("source")}
-		source_name = _resolve_link(KNOWLEDGE_DOCTYPE, "source_name", item, warnings)
-		if source_name:
-			row = {"knowledge_source": source_name}
-			if isinstance(item, dict):
-				row["mode"] = item.get("mode", "Mandatory")
-				row["max_chunks"] = item.get("max_chunks", 5)
-				row["token_budget"] = item.get("token_budget", 2000)
-			else:
-				row["mode"] = "Mandatory"
-				row["max_chunks"] = 5
-				row["token_budget"] = 2000
-			skill_knowledge.append(row)
-
-	skill_prompts = []
-	for item in manifest.get("prompts", []):
-		prompt_slug = resolve_prompt_link(item, warnings, PROMPT_DOCTYPE)
-		if prompt_slug:
-			row = {"prompt": prompt_slug}
-			if isinstance(item, dict):
-				row["usage"] = item.get("usage", "System")
-			else:
-				row["usage"] = "System"
-			skill_prompts.append(row)
-
-	skill_mcp_servers = []
-	for item in manifest.get("mcp_servers", []):
-		if isinstance(item, dict) and "server" in item and "server_name" not in item:
-			item = {**item, "server_name": item.pop("server")}
-		server_name = _resolve_link(MCP_DOCTYPE, "server_name", item, warnings)
-		if server_name:
-			row = {"mcp_server": server_name}
-			if isinstance(item, dict):
-				row["enabled"] = int(item.get("enabled", 1))
-			else:
-				row["enabled"] = 1
-			skill_mcp_servers.append(row)
+	link_rows = build_link_rows(manifest, warnings)
 
 	if existing_doc is not None:
 		doc = existing_doc
@@ -361,10 +260,8 @@ def _create_or_update_skill(
 		doc.source_ref = source_meta.get("source_ref", "")
 		doc.provider_app = source_meta.get("provider_app", "")
 		doc.status = "Active"
-		doc.set("skill_tools", skill_tools)
-		doc.set("skill_knowledge", skill_knowledge)
-		doc.set("skill_prompts", skill_prompts)
-		doc.set("skill_mcp_servers", skill_mcp_servers)
+		for fieldname, rows in link_rows.items():
+			doc.set(fieldname, rows)
 		doc.save(ignore_permissions=True)
 	else:
 		doc = frappe.get_doc(
@@ -384,15 +281,12 @@ def _create_or_update_skill(
 				"source_ref": source_meta.get("source_ref", ""),
 				"provider_app": source_meta.get("provider_app", ""),
 				"status": "Active",
-				"skill_tools": skill_tools,
-				"skill_knowledge": skill_knowledge,
-				"skill_prompts": skill_prompts,
-				"skill_mcp_servers": skill_mcp_servers,
+				**link_rows,
 			}
 		)
 		doc.insert(ignore_permissions=True)
 
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep: import is one atomic unit: commit once skill, files and links are saved
 	return skill_name, warnings
 
 
@@ -420,7 +314,7 @@ def _write_import_log(
 			}
 		)
 		doc.insert(ignore_permissions=True)
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: the Import Log row is an audit trail that must survive the caller's rollback
 
 		if warnings:
 			for warning in warnings[:20]:
@@ -490,7 +384,7 @@ def _extract_huf_archive(file_path: str, target_dir: str) -> Path:
 	raise SkillImportError(_("The .huf archive does not contain a SKILL.md file."))
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def import_skill_from_huf(file_url: str) -> dict[str, Any]:
 	"""Import a skill from an uploaded ``.huf`` archive.
 
@@ -551,7 +445,7 @@ def _get_common_destinations() -> dict[str, dict[str, str]]:
 	return destinations
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def import_skill_from_git(
 	repo_url: str,
 	path: str = "skills",
@@ -676,7 +570,7 @@ def import_skill_from_git(
 				pass
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def import_skill_from_common_destination(destination_name: str) -> dict[str, Any]:
 	"""Import skills from a configured common destination.
 
@@ -737,7 +631,7 @@ def fetch_skill_registry(
 	return legacy_skill_registry(repo_url, ref=ref, path=path)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def import_skill_from_registry(
 	repo_url: str,
 	skill_name: str | None = None,

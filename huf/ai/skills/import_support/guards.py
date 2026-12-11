@@ -1,7 +1,11 @@
-# Copyright (c) 2026, Tridz Technologies Pvt Ltd
+# Copyright (c) 2025, Tridz Technologies Pvt Ltd
 # For license information, please see license.txt
 
-"""Permission and overwrite guards for the skill importer."""
+"""Permission and origin guards shared by every skill import path.
+
+``importer`` re-exports these names, so ``from huf.ai.skills.importer import
+SkillImportError, _check_overwrite_allowed, ...`` keeps working.
+"""
 
 from __future__ import annotations
 
@@ -47,10 +51,11 @@ def _check_overwrite_allowed(
 ) -> None:
 	"""Refuse to overwrite a skill that belongs to a different origin.
 
-	An App Provided skill is owned by its app and resynced on migrate, so an import
-	from any other source type must not replace it. ``origin_guard`` lets a caller add
-	its own rule: it receives the existing Skill document and returns True when the
-	record may be overwritten.
+	An App Provided skill is owned by its app and resynced on migrate, and an MCP
+	skill carries remote files that were imported as a Draft for review, so an import
+	from any other source type must not replace either. ``origin_guard`` lets a caller
+	add its own rule: it receives the existing Skill document and returns True when
+	the record may be overwritten.
 	"""
 	incoming_type = source_meta.get("source_type", "Git")
 	if existing_doc.source_type == "App Provided" and incoming_type != "App Provided":
@@ -59,9 +64,24 @@ def _check_overwrite_allowed(
 				existing_doc.skill_name, existing_doc.provider_app or _("(unknown)")
 			)
 		)
+	if existing_doc.source_type == "MCP" and incoming_type != "MCP":
+		raise SkillImportError(
+			_("Skill '{0}' was imported from an MCP server; refresh it from there or rename the imported skill.").format(
+				existing_doc.skill_name
+			)
+		)
 	if origin_guard is not None and not origin_guard(existing_doc):
 		raise SkillImportError(
 			_("Skill '{0}' comes from a different origin and cannot be overwritten; rename the imported skill.").format(
 				existing_doc.skill_name
 			)
 		)
+
+
+def check_update_permission(existing_doc: Any) -> None:
+	"""Raise ``frappe.PermissionError`` unless the session user may write ``existing_doc``.
+
+	Import saves with ``ignore_permissions``, so an import that overwrites a record
+	needs the same ``write`` right as editing it (a create-only role must not overwrite).
+	"""
+	frappe.has_permission(existing_doc, "write", throw=True)
