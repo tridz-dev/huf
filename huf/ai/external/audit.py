@@ -19,7 +19,19 @@ import frappe
 
 LOGGER = "huf.mcp_capabilities"
 EVENTS = frozenset(
-	{"discover", "invoke", "deny", "approval_requested", "approval_rejected", "executed", "failed", "replay"}
+	{
+		"discover",
+		"invoke",
+		"deny",
+		"approval_requested",
+		"approval_rejected",
+		"executed",
+		"failed",
+		"replay",
+		"skills_list",
+		"skill_read",
+		"skill_skipped",
+	}
 )
 
 

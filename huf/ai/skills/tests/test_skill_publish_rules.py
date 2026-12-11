@@ -9,7 +9,7 @@ from unittest import mock
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from huf.ai.skills.mcp_skills.diff import sha256_text
+from huf.ai.skills.mcp_skills.diff import sha256_normalized
 from huf.ai.skills.publishing import validate
 from huf.huf.doctype.skill.skill import skill_file_path_error
 
@@ -168,7 +168,7 @@ class TestMcpOriginAndConversion(RulesCase):
 		doc.reload()
 		self.assertEqual(doc.source_type, "Local")
 		self.assertTrue(doc.converted_from_mcp)
-		self.assertEqual(doc.converted_instructions_digest, sha256_text(REMOTE_TEXT))
+		self.assertEqual(doc.converted_instructions_digest, sha256_normalized(REMOTE_TEXT))
 
 	def test_a_converted_skill_needs_a_confirmation_and_new_instructions(self):
 		doc = self._mcp_skill()
@@ -208,7 +208,7 @@ class TestMcpOriginAndConversion(RulesCase):
 		doc.save(ignore_permissions=True)
 		doc.reload()
 		self.assertTrue(doc.converted_from_mcp)
-		self.assertEqual(doc.converted_instructions_digest, sha256_text(REMOTE_TEXT))
+		self.assertEqual(doc.converted_instructions_digest, sha256_normalized(REMOTE_TEXT))
 
 	def test_only_a_system_manager_changes_the_confirmation(self):
 		doc = self._mcp_skill()
