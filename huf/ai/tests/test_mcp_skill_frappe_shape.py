@@ -369,9 +369,17 @@ def test_a_latest_revision_read_must_name_its_uri_in_a_header_and_declare_client
 	status, _h, body = _rpc(base, "resources/read", read, version=LATEST, headers={"Mcp-Name": "skill://x"})
 	assert status == 400 and body["error"] == {"code": -32020, "message": "Mcp-Name header must match uri"}
 	no_caps = {"_meta": {META_VERSION: LATEST}}
-	status, _h, body = _rpc(base, "skills/list", no_caps, version=LATEST, meta=False, headers={
-		"MCP-Protocol-Version": LATEST, "Mcp-Method": "skills/list",
-	})
+	status, _h, body = _rpc(
+		base,
+		"skills/list",
+		no_caps,
+		version=LATEST,
+		meta=False,
+		headers={
+			"MCP-Protocol-Version": LATEST,
+			"Mcp-Method": "skills/list",
+		},
+	)
 	assert status == 400 and body["error"]["code"] == -32602
 
 
@@ -409,7 +417,11 @@ def test_initialize_answers_with_server_instructions_and_checks_its_parameters(f
 	("method", "uri", "message"),
 	[
 		("skills/get", "skill://fxapp/fx-notes/references/ref.md", "Expected a skill's SKILL.md URI"),
-		("skills/get", "skill://fxapp/fx-invalid/SKILL.md", "Invalid app skill: skill name must match its directory"),
+		(
+			"skills/get",
+			"skill://fxapp/fx-invalid/SKILL.md",
+			"Invalid app skill: skill name must match its directory",
+		),
 		("skills/get", "skill://fxapp/gone/SKILL.md", "Unknown skill resource"),
 		("skills/get", "skill://nope/x/SKILL.md", "Invalid skill URI"),
 		("skills/get", "skill://fxapp/a/../SKILL.md", "Invalid skill URI"),
@@ -541,7 +553,9 @@ def _retry_probe(monkeypatch, outcomes):
 		return outcome
 
 	monkeypatch.setattr(res, "_call", fake_call)
-	return uses, lambda: asyncio.run(res._with_get_fallback(SimpleNamespace(name="s"), lambda use_get: use_get))
+	return uses, lambda: asyncio.run(
+		res._with_get_fallback(SimpleNamespace(name="s"), lambda use_get: use_get)
+	)
 
 
 def test_a_lost_session_is_retried_once_in_a_new_session_without_skills_get(monkeypatch):
@@ -688,7 +702,12 @@ def test_the_guard_does_nothing_outside_a_site(monkeypatch):
 def test_every_name_the_site_answers_to_is_own(monkeypatch):
 	monkeypatch.setattr(loop_guard, "_own_hosts", lambda: {"mysite.example.com", "xn--bcher-kva.example"})
 
-	for host in ("mysite.example.com.", "MySite.Example.com:8443", "b\u00fccher.example", "XN--BCHER-KVA.example"):
+	for host in (
+		"mysite.example.com.",
+		"MySite.Example.com:8443",
+		"b\u00fccher.example",
+		"XN--BCHER-KVA.example",
+	):
 		assert loop_guard.is_own_mcp_endpoint(f"https://{host}/api/v2/mcp"), host
 	assert not loop_guard.is_own_mcp_endpoint("https://mysite.example.org/api/v2/mcp")
 

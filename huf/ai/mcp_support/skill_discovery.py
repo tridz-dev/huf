@@ -179,7 +179,9 @@ def _group_files(
 			if uri.startswith(prefix):
 				rel = _decode_rel_path(uri[len(prefix) :])
 				if rel is None:
-					problems.setdefault(path, f"The file {uri} has a path that is not valid UTF-8 once decoded.")
+					problems.setdefault(
+						path, f"The file {uri} has a path that is not valid UTF-8 once decoded."
+					)
 					break
 				if uri not in files[path]:
 					if any(f.rel_path == rel for f in files[path].values()):
@@ -229,7 +231,9 @@ async def _index_op(session: Any, resources: list[dict]) -> list[SkillEntry]:
 		name = row.get("name") if isinstance(row.get("name"), str) else path.rsplit("/", 1)[-1]
 		description = row.get("description") if isinstance(row.get("description"), str) else None
 		if path in problems:
-			entries.append(_unsupported(info["uri"], path, name, MODE_INDEX, problems[path], description=description))
+			entries.append(
+				_unsupported(info["uri"], path, name, MODE_INDEX, problems[path], description=description)
+			)
 			continue
 		entry = SkillEntry(
 			uri=info["uri"],
@@ -259,7 +263,9 @@ def _scan_entries(resources: list[dict]) -> list[SkillEntry]:
 		if path in problems:
 			name = path.rsplit("/", 1)[-1]
 			entries.append(
-				_unsupported(res["uri"], path, name, MODE_RESOURCES, problems[path], description=res.get("description"))
+				_unsupported(
+					res["uri"], path, name, MODE_RESOURCES, problems[path], description=res.get("description")
+				)
 			)
 			continue
 		entry = SkillEntry(

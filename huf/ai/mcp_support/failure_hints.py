@@ -137,6 +137,8 @@ def _probe(
 
 
 def _with_server_text(hint: str, server_text: str) -> str:
+	"""Append what the server said. That text is untrusted: it is for the admin who reads the error and
+	must not be passed on to a model."""
 	return f"{hint} The server said: {server_text[:200]}" if server_text else hint
 
 

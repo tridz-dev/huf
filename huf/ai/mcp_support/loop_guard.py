@@ -28,6 +28,10 @@ Nothing else is refused. In particular another site on the same bench and port
 shares a prefix with this one is a different host. A site that is reached by yet another name (a
 proxy in front of it, a second bench) is not recognised; that is the limit of a host-name check.
 Outside a site (no ``frappe.local.site``) there is no own site, so nothing is refused.
+
+Only the configured URL is checked. Redirects cannot lead back here: the MCP SDK clients (mcp 1.30 and
+2.3) and the failure probe do not follow them. The SSE transport is not a way around it either: the
+guard runs before any transport is chosen, and Frappe's endpoint answers only POST.
 """
 
 from __future__ import annotations

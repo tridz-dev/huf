@@ -980,7 +980,9 @@ def _sep_with_files(*names, path="a/pdf"):
 	"""A SEP entry for ``path`` whose files are SKILL.md plus ``references/<name>`` for each name, as written."""
 	entry = _sep_entry(path, n_files=1)
 	for name in names:
-		entry["resources"].append({"uri": f"skill://{path}/references/{name}", "digest": _sha(name), "size": 5})
+		entry["resources"].append(
+			{"uri": f"skill://{path}/references/{name}", "digest": _sha(name), "size": 5}
+		)
 	return entry
 
 
@@ -1057,7 +1059,10 @@ def test_sep_control_characters_decode_into_the_path_for_the_importer_to_refuse(
 
 
 def _legacy_listing(*names, skill="skill://a/pdf"):
-	return [_resource(f"{skill}/SKILL.md", size=3), *[_resource(f"{skill}/references/{n}", size=1) for n in names]]
+	return [
+		_resource(f"{skill}/SKILL.md", size=3),
+		*[_resource(f"{skill}/references/{n}", size=1) for n in names],
+	]
 
 
 @pytest.mark.parametrize("shape", ["index", "scan"])

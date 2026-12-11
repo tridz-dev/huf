@@ -397,10 +397,14 @@ def _frappe_metadata(path: str, is_directory: bool) -> dict:
 
 
 def _frappe_list(params: dict) -> dict:
-	if os.environ.get("SKILL_MCP_BREAK_LIST") == "1":  # a server without skills/list: its unknown-method answer
+	if (
+		os.environ.get("SKILL_MCP_BREAK_LIST") == "1"
+	):  # a server without skills/list: its unknown-method answer
 		raise McpError(-32601, "Unknown MCP method: skills/list", status=404)
 	paths = [p for p in _visible_files() if p.endswith("/SKILL.md") and p.count("/") >= 2]
-	result = _frappe_page([{"uri": _frappe_uri(p)} for p in paths], "skills", params.get("cursor"), "skills/list")
+	result = _frappe_page(
+		[{"uri": _frappe_uri(p)} for p in paths], "skills", params.get("cursor"), "skills/list"
+	)
 	by_uri = {_frappe_uri(p): p for p in paths}
 	skills = []
 	for item in result["skills"]:
@@ -458,7 +462,9 @@ def _frappe_initialize(params: dict) -> dict:
 	if (
 		not isinstance(params.get("protocolVersion"), str)
 		or not isinstance(params.get("capabilities"), dict)
-		or not (isinstance(identity, dict) and all(isinstance(identity.get(k), str) for k in ("name", "version")))
+		or not (
+			isinstance(identity, dict) and all(isinstance(identity.get(k), str) for k in ("name", "version"))
+		)
 	):
 		raise McpError(-32602, "initialize requires protocolVersion, capabilities and clientInfo")
 	return {
@@ -650,9 +656,14 @@ class _Handler(BaseHTTPRequestHandler):
 			request_id, params = payload.get("id"), payload.get("params", {})
 			version = _frappe_version(self.headers, params)
 			if _FAIL == "version" and payload["method"] != "initialize":
-				raise McpError(-32022, "Unsupported MCP protocol version", data={
-					"supported": [LATEST_VERSION, LEGACY_VERSION], "requested": self.headers.get("MCP-Protocol-Version")
-				})
+				raise McpError(
+					-32022,
+					"Unsupported MCP protocol version",
+					data={
+						"supported": [LATEST_VERSION, LEGACY_VERSION],
+						"requested": self.headers.get("MCP-Protocol-Version"),
+					},
+				)
 			if version == LATEST_VERSION:
 				_frappe_check_latest(self.headers, payload, params)
 			if "id" not in payload:  # a notification never gets a JSON-RPC response
