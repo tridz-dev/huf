@@ -135,12 +135,14 @@ features:
     cost: S
     depends_on: [huf/ai/agent/agent_form_api.py, frontend/src/services/agentForm/**]
     last_e2e:
-      commit: "f0fa3f1665c607ca455e6686c70cb06c621ee833"
-      date: "2026-12-10"
-      run: "20261209-verifyf0fa"
-      evidence: "round13/VERIFY_f0fa3f166.md"
-      providers: []
-      level: "real-db"
+      commit: "ba32f43272321fc95a0242a98bbcb95c838db859"
+      date: "2026-12-11"
+      run: "20261211-live16"
+      evidence: "round13/LIVE16.md"
+      providers: [g]
+      level: "live-api"
+      partial: true
+      notes: "LIVE16 (Gemini, local bench): unsaved knowledge/skill/MCP rows reach Try runs; approve-once and deny leave no records. Settings save/UI paths unchanged here; no multi-provider matrix, no browser click path (vitest only)."
     recipe: round13/VERIFY_6ff11d0e2.md
   - id: integration_modules
     area: integrations
