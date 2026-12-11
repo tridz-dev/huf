@@ -13,6 +13,7 @@ a real Frappe is ``test_mcp_skill_frappe_live.py``. Run under mcp<2 as well as m
 """
 
 import asyncio
+import base64
 import json
 import os
 import pathlib
@@ -95,19 +96,45 @@ def frappe_server():
 		proc.wait(timeout=5)
 
 
-def _rpc(base, method, params=None, version=None):
-	"""One raw JSON-RPC POST. Returns (HTTP status, response headers, parsed body or None)."""
-	headers = {"Content-Type": "application/json", "Accept": "application/json"}
-	if version:
-		headers["MCP-Protocol-Version"] = version
-	body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}).encode()
-	request = urllib.request.Request(f"{base}/api/v2/mcp", data=body, headers=headers, method="POST")  # noqa: S310
+LATEST = "2026-07-28"
+META_VERSION = "io.modelcontextprotocol/protocolVersion"
+META_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"
+META_SERVER = "io.modelcontextprotocol/serverInfo"
+CLIENT = {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}
+
+
+def _call(base, request):
 	try:
 		with urllib.request.urlopen(request, timeout=5) as response:  # noqa: S310
-			return response.status, response.headers, json.loads(response.read())
+			return response.status, response.headers, json.loads(response.read() or b"null")
 	except urllib.error.HTTPError as exc:
 		raw = exc.read()
 		return exc.code, exc.headers, (json.loads(raw) if raw else None)
+
+
+def _rpc(base, method, params=None, version=None, headers=None, meta=True):
+	"""One raw JSON-RPC POST. Returns (HTTP status, response headers, parsed body or None).
+
+	For ``2026-07-28`` the request carries what ``transport.py`` demands (``_meta`` with the version and
+	the client capabilities, ``Mcp-Method``, ``Mcp-Name``) unless ``meta=False``; ``headers`` are added last.
+	"""
+	params = dict(params or {})
+	sent = {"Content-Type": "application/json", "Accept": "application/json"}
+	if version:
+		sent["MCP-Protocol-Version"] = version
+	if version == LATEST and meta:
+		params["_meta"] = {META_VERSION: LATEST, META_CAPABILITIES: {}}
+		sent["Mcp-Method"] = method
+		if method == "resources/read":
+			sent["Mcp-Name"] = params["uri"]
+	sent.update(headers or {})
+	body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
+	return _call(base, urllib.request.Request(f"{base}/api/v2/mcp", data=body, headers=sent, method="POST"))  # noqa: S310
+
+
+def _post_raw(base, raw: bytes):
+	headers = {"Content-Type": "application/json", "Accept": "application/json"}
+	return _call(base, urllib.request.Request(f"{base}/api/v2/mcp", data=raw, headers=headers, method="POST"))  # noqa: S310
 
 
 # --------------------------------------------------------------------------- catalog
@@ -206,12 +233,13 @@ def test_get_skill_answers_for_a_listed_skill_and_refuses_an_unknown_one(frappe_
 def test_the_extension_is_declared_with_directory_read_and_resources_list_is_empty(frappe_server):
 	_doc, base, _calls = frappe_server()
 
-	caps = _rpc(base, "initialize", {"protocolVersion": "2025-11-25"})[2]["result"]["capabilities"]
+	caps = _rpc(base, "initialize", CLIENT)[2]["result"]["capabilities"]
 	assert caps["extensions"] == {res.SKILLS_EXTENSION_ID: {"directoryRead": True}}
 	assert caps["resources"] == {} and caps["tools"] == {"listChanged": False}
 	assert _rpc(base, "resources/list")[2]["result"]["resources"] == []
 	listing = _rpc(base, "resources/directory/read", {"uri": "skill://fxapp/fx-notes/references"})[2]
 	assert [r["name"] for r in listing["result"]["resources"]] == ["café.md", "my notes.md"]
+	assert {r["mimeType"] for r in listing["result"]["resources"]} == {"text/markdown"}
 
 
 # --------------------------------------------------------------------------- protocol revisions
@@ -239,12 +267,183 @@ def test_an_unsupported_protocol_version_is_http_400_with_code_32022(frappe_serv
 	assert body["error"]["data"] == {"supported": ["2026-07-28", "2025-11-25"], "requested": "2024-11-05"}
 
 
-def test_get_is_method_not_allowed(frappe_server):
+def test_get_is_method_not_allowed_with_an_allow_header_and_a_json_rpc_body(frappe_server):
 	_doc, base, _calls = frappe_server()
 
 	with pytest.raises(urllib.error.HTTPError) as caught:
 		urllib.request.urlopen(f"{base}/api/v2/mcp", timeout=5)  # noqa: S310
-	assert caught.value.code == 405
+	assert caught.value.code == 405 and caught.value.headers["Allow"] == "POST"
+	assert json.loads(caught.value.read()) == {
+		"jsonrpc": "2.0",
+		"error": {"code": -32600, "message": "Only POST is supported"},
+		"id": None,
+	}
+
+
+def test_an_unknown_method_is_http_404(frappe_server):
+	"""Frappe: ``McpError(METHOD_NOT_FOUND, "Unknown MCP method: ...", status=404)``. mcp<2 reads any 404 as
+	a lost session and Huf's hint for a 404 is "turn on Enable MCP", so the status matters."""
+	_doc, base, _calls = frappe_server()
+
+	status, _h, body = _rpc(base, "tools/nope")
+
+	assert status == 404
+	assert body["error"] == {"code": -32601, "message": "Unknown MCP method: tools/nope"}
+
+
+@pytest.mark.parametrize("fail", ["401", "403", "406"])
+def test_the_http_gates_answer_with_a_json_rpc_body(frappe_server, fail):
+	_doc, base, _calls = frappe_server(SKILL_MCP_FAIL=fail)
+	messages = {
+		"401": "Authentication required",
+		"403": "Your roles do not allow MCP access",
+		"406": "Accept must allow application/json",
+	}
+
+	status, _h, body = _rpc(base, "skills/list")
+
+	assert status == int(fail)
+	assert body["error"] == {"code": -32600, "message": messages[fail]} and body["id"] is None
+
+
+def test_a_disabled_mcp_endpoint_is_a_plain_404_without_a_json_rpc_body(frappe_server):
+	_doc, base, _calls = frappe_server(SKILL_MCP_FAIL="404")
+
+	assert _rpc(base, "skills/list")[::2] == (404, None)
+
+
+def test_an_empty_protocol_version_header_is_the_legacy_revision(frappe_server):
+	"""``if not version`` in ``request_version``: empty counts as absent, not as an unsupported version."""
+	_doc, base, _calls = frappe_server()
+
+	status, _h, body = _rpc(base, "skills/list", headers={"MCP-Protocol-Version": ""})
+
+	assert status == 200 and "ttlMs" not in body["result"] and "resultType" not in body["result"]
+
+
+def test_the_pagination_cursor_is_scoped_to_skills_list(frappe_server):
+	_doc, base, _calls = frappe_server()
+	first = _rpc(base, "skills/list")[2]["result"]
+
+	scope, after = base64.b64decode(first["nextCursor"]).decode().split("\n", 1)
+
+	assert scope == "skills/list" and after.startswith("skill://")
+	wrong = base64.b64encode(f"skills\n{after}".encode()).decode()
+	status, _h, body = _rpc(base, "skills/list", {"cursor": wrong})
+	assert status == 400 and body["error"] == {"code": -32602, "message": "Invalid pagination cursor"}
+	assert _rpc(base, "skills/list", {"cursor": first["nextCursor"]})[0] == 200
+
+
+def test_the_latest_revision_adds_result_type_and_server_info(frappe_server):
+	_doc, base, _calls = frappe_server()
+
+	latest = _rpc(base, "skills/list", version=LATEST)[2]["result"]
+	legacy = _rpc(base, "skills/list", version="2025-11-25")[2]["result"]
+
+	assert latest["resultType"] == "complete"
+	assert latest["_meta"][META_SERVER] == {"name": "frappe_fixture", "version": "16.64.0"}
+	assert "resultType" not in legacy and "_meta" not in legacy
+
+
+@pytest.mark.parametrize(
+	("kwargs", "code"),
+	[
+		({"meta": False}, -32020),  # no _meta: the header cannot be matched against it
+		({"headers": {"Mcp-Method": "skills/get"}}, -32020),
+	],
+)
+def test_a_latest_revision_request_is_validated_like_frappe_does(frappe_server, kwargs, code):
+	_doc, base, _calls = frappe_server()
+
+	status, _h, body = _rpc(base, "skills/list", version=LATEST, **kwargs)
+
+	assert status == 400 and body["error"]["code"] == code
+	assert "id" in body  # the request had one
+
+
+def test_a_latest_revision_read_must_name_its_uri_in_a_header_and_declare_client_capabilities(frappe_server):
+	_doc, base, _calls = frappe_server()
+	read = {"uri": NOTES}
+
+	assert _rpc(base, "resources/read", read, version=LATEST)[0] == 200
+	status, _h, body = _rpc(base, "resources/read", read, version=LATEST, headers={"Mcp-Name": "skill://x"})
+	assert status == 400 and body["error"] == {"code": -32020, "message": "Mcp-Name header must match uri"}
+	no_caps = {"_meta": {META_VERSION: LATEST}}
+	status, _h, body = _rpc(base, "skills/list", no_caps, version=LATEST, meta=False, headers={
+		"MCP-Protocol-Version": LATEST, "Mcp-Method": "skills/list",
+	})
+	assert status == 400 and body["error"]["code"] == -32602
+
+
+def test_a_latest_meta_without_the_header_is_refused_with_32020(frappe_server):
+	_doc, base, _calls = frappe_server()
+	params = {"_meta": {META_VERSION: LATEST, META_CAPABILITIES: {}}}
+
+	status, _h, body = _rpc(base, "skills/list", params)
+
+	assert status == 400
+	assert body["error"] == {"code": -32020, "message": "MCP-Protocol-Version header is required"}
+
+
+def test_a_body_that_is_not_json_rpc_is_refused(frappe_server):
+	_doc, base, _calls = frappe_server()
+
+	assert _post_raw(base, b"{nope")[2]["error"]["code"] == -32700
+	status, _h, body = _post_raw(base, b'{"jsonrpc": "1.0", "method": "ping", "id": 1}')
+	assert status == 400 and body["error"]["code"] == -32600
+
+
+def test_initialize_answers_with_server_instructions_and_checks_its_parameters(frappe_server):
+	_doc, base, _calls = frappe_server()
+
+	result = _rpc(base, "initialize", CLIENT)[2]["result"]
+
+	assert result["protocolVersion"] == "2025-11-25" and result["instructions"].startswith("This is a Frappe")
+	assert result["serverInfo"] == {"name": "frappe_fixture", "version": "16.64.0"}
+	status, _h, body = _rpc(base, "initialize", {"protocolVersion": "2025-11-25"})
+	assert status == 400 and body["error"]["code"] == -32602
+	assert _rpc(base, "initialize", CLIENT, version=LATEST)[0] == 404  # not available on the latest revision
+
+
+@pytest.mark.parametrize(
+	("method", "uri", "message"),
+	[
+		("skills/get", "skill://fxapp/fx-notes/references/ref.md", "Expected a skill's SKILL.md URI"),
+		("skills/get", "skill://fxapp/fx-invalid/SKILL.md", "Invalid app skill: skill name must match its directory"),
+		("skills/get", "skill://fxapp/gone/SKILL.md", "Unknown skill resource"),
+		("skills/get", "skill://nope/x/SKILL.md", "Invalid skill URI"),
+		("skills/get", "skill://fxapp/a/../SKILL.md", "Invalid skill URI"),
+		("skills/get", "skill://fxapp/fx-notes/SKILL.md?x=1", "Invalid skill URI"),
+		("skills/get", "skill://fxapp/fx%2Dnotes/SKILL.md", "Skill URI must use its canonical encoding"),
+		("resources/read", "skill://fxapp/fx-notes/references/.secret.md", "Unknown skill resource"),
+		("resources/read", "skill://fxapp/fx-notes/nope.md", "Unknown skill resource"),
+		("resources/directory/read", "skill://fxapp/fx-notes/nope", "Unknown skill directory"),
+	],
+)
+def test_the_errors_for_a_bad_skill_uri_carry_the_texts_frappe_uses(frappe_server, method, uri, message):
+	_doc, base, _calls = frappe_server()
+
+	status, _h, body = _rpc(base, method, {"uri": uri})
+
+	assert status == 400 and body["error"] == {"code": -32602, "message": message}
+	assert _rpc(base, method, {})[2]["error"]["message"] == "A skill URI is required"
+
+
+def test_mime_types_come_from_the_file_name_and_directories_are_listed_with_inode_directory(frappe_server):
+	_doc, base, _calls = frappe_server()
+	png = "skill://fxapp/fx-binary/assets/logo.png"
+
+	row = _rpc(base, "resources/read", {"uri": png})[2]["result"]["contents"][0]
+	assert row["mimeType"] == "image/png" and row["blob"]
+	row = _rpc(base, "resources/read", {"uri": "skill://fxapp/fx-binary/references/ok.md"})[2]["result"]
+	assert row["contents"][0]["mimeType"] == "text/markdown"
+	listing = _rpc(base, "resources/directory/read", {"uri": "skill://fxapp/fx-binary"})[2]["result"]
+	assert {(r["name"], r["mimeType"]) for r in listing["resources"]} == {
+		("fx-binary", "text/markdown"),  # a SKILL.md is named after the skill, as Frappe does
+		("assets", "inode/directory"),
+		("references", "inode/directory"),
+	}
+	assert next(r for r in listing["resources"] if r["name"] == "fx-binary")["uri"].endswith("/SKILL.md")
 
 
 # --------------------------------------------------------------------------- client behaviour
@@ -267,7 +466,7 @@ def test_a_failing_skills_list_is_reported_when_nothing_else_finds_skills(frappe
 
 	if MCP_MAJOR >= 2:
 		assert "declares the skills extension, but skills/list failed" in str(caught.value)
-		assert "Method not found" in str(caught.value)
+		assert "Unknown MCP method: skills/list" in str(caught.value)
 	else:
 		assert "HTTP 400" in str(caught.value) or str(caught.value) == res.SESSION_ENDED_MESSAGE
 
