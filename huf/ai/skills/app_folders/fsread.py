@@ -42,6 +42,11 @@ class Bundle:
 	skipped: list[str] = field(default_factory=list)  # files left out that the app does ship
 	ignored: list[str] = field(default_factory=list)  # symlinks, hidden and special entries
 	error: str | None = None  # a problem that makes the whole skill unusable
+	# A folder with no SKILL.md of its own that holds skills in sub-folders (Frappe serves
+	# ``skills/<group>/<name>/SKILL.md``). It is a container, not a broken skill.
+	container: bool = False
+	nested_skill: bool = False
+	root_entry: bool = False
 
 
 def open_root(path: str) -> tuple[int | None, str | None]:
@@ -119,6 +124,8 @@ class _Walk:
 				bundle.error = f"it has more than {MAX_BUNDLE_ENTRIES} entries"
 				return
 			rel = "/".join((*parts, entry))
+			if entry == "SKILL.md" and not parts:
+				bundle.root_entry = True
 			if entry.startswith("."):
 				bundle.ignored.append(f"{rel}: hidden")
 				continue
@@ -152,6 +159,8 @@ class _Walk:
 
 	def _file(self, dir_fd: int, entry: str, rel: str, size: int) -> None:
 		bundle = self.bundle
+		if entry == "SKILL.md" and rel != "SKILL.md":
+			self.bundle.nested_skill = True
 		self.count += 1
 		self.total += size
 		if self.count > MAX_FILES:
@@ -190,7 +199,10 @@ def read_bundle(root_fd: int, name: str, total_limit: int = MAX_TOTAL_BYTES) -> 
 	finally:
 		os.close(skill_fd)
 	if not bundle.error and bundle.skill_md is None:
-		bundle.error = "it has no readable SKILL.md"
+		if bundle.nested_skill and not bundle.root_entry:
+			bundle.container = True
+		else:
+			bundle.error = "it has no readable SKILL.md"
 	return bundle
 
 

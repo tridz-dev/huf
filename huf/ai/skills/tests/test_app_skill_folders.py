@@ -78,6 +78,8 @@ class FolderCase(IntegrationTestCase):
 	def _cleanup(self):
 		for name in frappe.get_all("Skill", filters={"skill_name": ["like", f"{PREFIX}%"]}, pluck="name"):
 			frappe.delete_doc("Skill", name, force=True, ignore_permissions=True)
+		for app in (APP, OTHER_APP):
+			scan.clear_deleted(app)  # test cleanup deletes records; those are not administrator decisions
 		scan.forget_folder_scans([APP, OTHER_APP])
 
 	def sync(self, **kwargs):

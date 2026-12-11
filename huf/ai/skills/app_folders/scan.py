@@ -10,6 +10,10 @@ Rules:
 * A record of another origin (Local, Git, MCP, another app) is never overwritten.
 * A skill whose folder disappeared becomes Disabled, and Active again when the folder returns (an
   administrator's own Disabled is left alone). Records are never deleted here.
+* A folder skill an administrator deleted stays deleted: the scan leaves that folder alone until the
+  app's folder goes away (or ``clear_deleted`` is called). A folder that only holds skills in
+  sub-folders (``skills/<group>/<name>/``) is a container: Frappe serves those, Huf does not import
+  them, and it is not an error.
 * Imported records start with ``auto_load=0`` and ``publish_over_mcp=0``; later saves keep whatever
   an administrator set. The files own the content: see ``guard.enforce_read_only``.
 * Nothing is executed or imported from the app. Everything skipped is logged with its reason, and an
@@ -48,6 +52,7 @@ KILL_SWITCH = "huf_app_skill_folders"
 CACHE_PREFIX = "skills_dir:"
 CACHE_DOCTYPE = "Agent Settings"
 LOG_TITLE = "Skill Folder Sync"
+DELETED_PREFIX = "deleted:"
 
 
 def folders_enabled() -> bool:
@@ -99,6 +104,28 @@ def _write_cache(updates: dict[str, str | None]) -> None:
 		pass
 
 
+def _deleted_key(app: str, directory: str) -> str:
+	return f"{DELETED_PREFIX}{app}:{directory}"
+
+
+def deleted_dirs(app: str) -> set[str]:
+	"""Folders of ``app`` whose skill an administrator deleted."""
+	prefix = f"{DELETED_PREFIX}{app}:"
+	return {key[len(prefix) :] for key in _read_cache() if key.startswith(prefix)}
+
+
+def remember_deleted(app: str, directory: str) -> None:
+	"""Record that the skill of ``app``'s folder ``directory`` was deleted on purpose (best effort)."""
+	_write_cache({_deleted_key(app, directory): "1"})
+
+
+def clear_deleted(app: str, directories: Iterable[str] | None = None) -> None:
+	"""Forget deleted marks (all of ``app``'s, or just ``directories``) so the next scan creates them."""
+	names = set(directories) if directories is not None else deleted_dirs(app)
+	_write_cache({_deleted_key(app, name): None for name in names})
+	forget_folder_scans([app])
+
+
 def _cache_value(app: str, fingerprint: str | None, declared: Iterable[str]) -> str | None:
 	"""What the scan cache stores for ``app``, or None when the result must not be cached.
 
@@ -117,7 +144,7 @@ def _cache_value(app: str, fingerprint: str | None, declared: Iterable[str]) -> 
 			"source_path": ["like", f"{SOURCE_PREFIX}%"],
 		},
 	)
-	return f"{fingerprint}|hooks:{hooks}|rows:{rows}"
+	return f"{fingerprint}|hooks:{hooks}|rows:{rows}|gone:{len(deleted_dirs(app))}"
 
 
 # ---------------------------------------------------------------- parsing
@@ -309,6 +336,8 @@ def _scan_app(app: str, hook_names: set[str], cache: dict[str, str], use_cache: 
 		"disabled": 0,
 		"skipped": [],
 		"hook_wins": [],
+		"deleted": [],
+		"containers": [],
 		"cache": None,
 	}
 	try:
@@ -322,6 +351,7 @@ def _scan_app(app: str, hook_names: set[str], cache: dict[str, str], use_cache: 
 	if root_fd is None:
 		# No folder: anything this app's folder created before is now disabled.
 		report["disabled"] = _disable_vanished(app, set())
+		clear_deleted(app)
 		report["cache"] = f"{CACHE_PREFIX}{app}"
 		report["cache_value"] = None
 		return report
@@ -338,8 +368,17 @@ def _scan_app(app: str, hook_names: set[str], cache: dict[str, str], use_cache: 
 		names, notes = fsread.list_skill_dirs(root_fd)
 		report["skipped"].extend((name, why) for name, why in (n.split(": ", 1) for n in notes))
 		limit = get_skill_files_total_limit()
+		deleted = deleted_dirs(app)
 		for name in names:
+			if name in deleted:
+				report["deleted"].append(name)
+				_logger().info("App %s: skills/%s was deleted by an administrator and is not recreated.", app, name)
+				continue
 			bundle = fsread.read_bundle(root_fd, name, limit)
+			if bundle.container:
+				report["containers"].append(name)
+				_logger().info("App %s: skills/%s only holds skills in sub-folders; not imported.", app, name)
+				continue
 			if bundle.error:
 				report["skipped"].append((name, bundle.error))
 				continue
@@ -372,6 +411,9 @@ def _scan_app(app: str, hook_names: set[str], cache: dict[str, str], use_cache: 
 			for item in bundle.skipped:
 				report["skipped"].append((name, f"file not stored: {item}"))
 		report["disabled"] = _disable_vanished(app, set(names))
+		gone = {name for name in deleted if name not in names}  # the folder went away: forget the mark
+		if gone:
+			_write_cache({_deleted_key(app, name): None for name in gone})
 		if not report["skipped"]:
 			report["cache"] = f"{CACHE_PREFIX}{app}"
 			report["cache_value"] = _cache_value(app, tree, hook_names)
@@ -397,6 +439,8 @@ def sync_app_skill_folders(
 		"disabled": 0,
 		"skipped": [],
 		"hook_wins": [],
+		"deleted_kept": [],
+		"containers": [],
 	}
 	if not summary["enabled"] or not frappe.db.exists("DocType", SKILL_DOCTYPE):
 		return summary
@@ -424,6 +468,8 @@ def sync_app_skill_folders(
 		for skill, reason in report["skipped"]:
 			summary["skipped"].append({"app": app, "skill": skill, "reason": reason})
 		summary["hook_wins"].extend({"app": app, "skill": skill} for skill in report["hook_wins"])
+		summary["deleted_kept"].extend({"app": app, "skill": skill} for skill in report["deleted"])
+		summary["containers"].extend({"app": app, "skill": skill} for skill in report["containers"])
 		if report["skipped"]:
 			lines = "\n".join(f"- {skill}: {reason}" for skill, reason in report["skipped"][:50])
 			frappe.log_error(title=LOG_TITLE, message=f"App {app}: skills left out of the import:\n{lines}")

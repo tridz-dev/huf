@@ -4,6 +4,7 @@
 """Review fixes for the folder scan: cache key, hook takeover, disabled skills, limits."""
 
 import json
+import os
 import shutil
 from unittest import mock
 
@@ -43,11 +44,20 @@ class TestCacheKey(FolderCase):
 		again = self.sync(use_cache=True, hook_names={f"{PREFIX}-elsewhere"})
 		self.assertEqual(again["unchanged"], 1)  # looked at again, not served from the cache
 
-	def test_a_folder_record_deleted_by_hand_comes_back(self):
+	def test_a_folder_record_deleted_by_hand_stays_deleted(self):
 		write_skill(self.skills, f"{PREFIX}-deleted")
+		write_skill(self.skills, f"{PREFIX}-kept")
 		self.sync(use_cache=True)
 		frappe.delete_doc("Skill", self.skill(f"{PREFIX}-deleted").name, force=True, ignore_permissions=True)
-		self.assertEqual(self.sync(use_cache=True)["created"], 1)
+		again = self.sync(use_cache=True)  # what the next migrate does
+		self.assertEqual((again["created"], again["skipped"]), (0, []))
+		self.assertEqual(again["deleted_kept"], [{"app": APP, "skill": f"{PREFIX}-deleted"}])
+		self.assertIsNone(self.skill(f"{PREFIX}-deleted"))
+		self.assertEqual(self.skill(f"{PREFIX}-kept").status, "Active")
+		self.sync(use_cache=False)
+		self.assertIsNone(self.skill(f"{PREFIX}-deleted"))
+		# and the scan is cached again, so it is not redone on every migrate
+		self.assertIsNotNone(self.cache_value())
 
 	def test_a_tree_too_big_to_fingerprint_is_never_cached(self):
 		write_skill(self.skills, f"{PREFIX}-big-a")
@@ -205,3 +215,78 @@ class TestUpsertDetails(FolderCase):
 	def tearDown(self):
 		frappe.db.delete("Skill Category", {"name": CATEGORY})
 		super().tearDown()
+
+
+class TestDeletedAndNestedFolders(FolderCase):
+	def test_the_mark_goes_when_the_folder_goes_and_the_skill_returns_with_the_folder(self):
+		directory = write_skill(self.skills, f"{PREFIX}-gone")
+		self.sync()
+		frappe.delete_doc("Skill", self.skill(f"{PREFIX}-gone").name, force=True, ignore_permissions=True)
+		self.assertEqual(scan.deleted_dirs(APP), {f"{PREFIX}-gone"})
+		shutil.rmtree(directory)
+		self.sync()
+		self.assertEqual(scan.deleted_dirs(APP), set())
+		write_skill(self.skills, f"{PREFIX}-gone")
+		self.assertEqual(self.sync()["created"], 1)
+		self.assertEqual(self.skill(f"{PREFIX}-gone").status, "Active")
+
+	def test_clear_deleted_brings_the_skill_back(self):
+		write_skill(self.skills, f"{PREFIX}-again")
+		self.sync()
+		frappe.delete_doc("Skill", self.skill(f"{PREFIX}-again").name, force=True, ignore_permissions=True)
+		self.assertEqual(self.sync(use_cache=True)["created"], 0)
+		scan.clear_deleted(APP)
+		self.assertEqual(self.sync(use_cache=True)["created"], 1)
+
+	def test_disabling_is_not_deleting(self):
+		write_skill(self.skills, f"{PREFIX}-off")
+		self.sync()
+		doc = self.skill(f"{PREFIX}-off")
+		doc.status = "Disabled"
+		doc.save(ignore_permissions=True)
+		self.assertEqual(scan.deleted_dirs(APP), set())
+		self.assertEqual(self.sync()["unchanged"], 1)
+		self.assertEqual(self.skill(f"{PREFIX}-off").status, "Disabled")
+
+	def test_a_hook_skill_delete_leaves_no_mark(self):
+		frappe.get_doc(
+			{
+				"doctype": "Skill",
+				"skill_name": f"{PREFIX}-hooked-del",
+				"title": "Hooked",
+				"description": "d",
+				"instructions": "i",
+				"source_type": "App Provided",
+				"provider_app": APP,
+			}
+		).insert(ignore_permissions=True)
+		frappe.delete_doc("Skill", f"{PREFIX}-hooked-del", force=True, ignore_permissions=True)
+		self.assertEqual(scan.deleted_dirs(APP), set())
+
+	def test_a_group_folder_is_a_container_not_an_error_and_the_scan_is_cached(self):
+		write_skill(self.skills, f"{PREFIX}-top")
+		write_skill(self.skills / f"{PREFIX}-group", f"{PREFIX}-inner")
+		with mock.patch.object(scan.frappe, "log_error") as log:
+			first = self.sync(use_cache=True)
+			second = self.sync(use_cache=True)
+		self.assertEqual((first["created"], first["skipped"]), (1, []))
+		self.assertEqual(first["containers"], [{"app": APP, "skill": f"{PREFIX}-group"}])
+		self.assertIsNone(self.skill(f"{PREFIX}-inner"))
+		log.assert_not_called()
+		self.assertEqual((second["created"], second["updated"], second["unchanged"]), (0, 0, 0))  # cache hit
+
+	def test_a_folder_with_no_skill_inside_is_still_reported(self):
+		(self.skills / f"{PREFIX}-empty").mkdir()
+		(self.skills / f"{PREFIX}-empty" / "notes.md").write_text("x", encoding="utf-8")
+		summary = self.sync()
+		self.assertIn("no readable SKILL.md", self.reasons(summary)[f"{PREFIX}-empty"])
+
+	def test_a_group_folder_with_an_unreadable_top_skill_md_is_not_a_container(self):
+		directory = self.skills / f"{PREFIX}-mixed"
+		write_skill(directory, f"{PREFIX}-inner")
+		outside = self.tmp / "outside.md"
+		outside.write_text("x", encoding="utf-8")
+		os.symlink(outside, directory / "SKILL.md")
+		summary = self.sync()
+		self.assertEqual(summary["containers"], [])
+		self.assertIn(f"{PREFIX}-mixed", self.reasons(summary))

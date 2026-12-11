@@ -8,7 +8,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import escape_html
 
-from huf.ai.skills.app_folders.guard import enforce_read_only, sync_scan_mark
+from huf.ai.skills.app_folders.guard import enforce_read_only, remember_deletion, sync_scan_mark
 from huf.ai.skills.publishing.validate import sync_conversion_flags, validate_publish
 
 _SLUG_MAX = 100
@@ -169,3 +169,4 @@ class Skill(Document):
 		# Skill Import Log is a historical audit trail, not a real dependency —
 		# safe to unlink so it never blocks deleting the skill it logged.
 		frappe.db.delete("Skill Import Log", {"skill": self.name})
+		remember_deletion(self)

@@ -89,3 +89,19 @@ def enforce_read_only(doc) -> None:
 				"Edit the file in the app instead."
 			).format(frappe.bold(escape_html(before.provider_app or "?")), ", ".join(changed))
 		)
+
+
+def remember_deletion(doc) -> None:
+	"""Called when a Skill is deleted: an administrator's delete of a folder skill is respected.
+
+	The scan then leaves that folder alone (it would otherwise insert the record again, Active, on the
+	next migrate). The mark is dropped when the app's folder disappears, or by ``scan.clear_deleted``.
+	The scan's own writes never delete, so any delete of a file-backed record is a decision.
+	"""
+	if not is_file_backed(doc) or not doc.get("provider_app"):
+		return
+	from huf.ai.skills.app_folders import scan
+
+	directory = (doc.get("source_path") or "")[len(SOURCE_PREFIX) :].split("/", 1)[0]
+	if directory:
+		scan.remember_deleted(doc.provider_app, directory)
