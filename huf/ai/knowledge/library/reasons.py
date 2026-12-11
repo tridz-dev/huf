@@ -29,6 +29,39 @@ def _dimension_reason(text: str) -> str | None:
 	)
 
 
+OCR_MODEL_UNUSABLE = (
+	"The OCR model could not read this file. Pick a model that supports OCR or vision under AI Models, "
+	"or set the stage to skip on error."
+)
+OCR_MODEL_MISSING = "The OCR model was not found under AI Models. Choose an existing model for the OCR stage."
+OCR_PROVIDER_MISSING = "The AI Provider for the OCR model does not exist. Fix the provider on the AI Model."
+OCR_NO_API_KEY = "The OCR provider has no valid API key. Check it under AI Providers."
+OCR_IMAGE_SIZE = "The file or its pages are too large for the OCR model. Use a smaller file or fewer pages."
+OCR_UNREACHABLE = "Could not reach the OCR provider. Try again in a few minutes."
+_OCR_SIZE_WORDS = re.compile(r"too (large|big)|dimensions?\b[^.]{0,40}(large|big|limit|max)|maximum")
+_OCR_BYTES_LIMIT = re.compile(
+	r"\b(image|file|page|payload|document)s?\b[^.]{0,30}too (large|big)|"
+	r"\bexceeds?\b[^.]{0,30}\d+(\.\d+)?\s*(kb|mb|gb)\b"
+)
+_FILE_TYPE_UNSUPPORTED = "This file type is not supported."
+_STORE_UNREACHABLE = "Could not connect to the search store."
+OCR_PAGE_CAP = "The OCR page or cost limit leaves no pages to read. Raise the limit on the OCR stage."
+BACKEND_COUCHBASE_SIMILARITY = (
+	"Couchbase rejected the Similarity setting. Cosine needs Couchbase Server 8.0 or newer; "
+	"choose dot_product or l2_norm in Settings."
+)
+BACKEND_SETUP_FAILED = (
+	"The search store rejected the request while setting up the index. "
+	"Check the backend settings and the search store logs."
+)
+BACKEND_REASONS = frozenset({BACKEND_COUCHBASE_SIMILARITY, BACKEND_SETUP_FAILED})
+# The Couchbase backend wraps its failures with this prefix; the text after it
+# can carry hosts and server detail, so it is mapped, never echoed.
+_BACKEND_FAILURE = re.compile(r"\bcouchbase connection failed\b")
+_COUCHBASE_SIMILARITY = re.compile(r"invalid similarity metric")
+_FILE_ONLY_REASONS = frozenset({_FILE_TYPE_UNSUPPORTED, "No readable text was found in this file.", "This file is protected with a password."})
+_OCR_STAGE = re.compile(r"ocr failed|stage extract_(ocr|vision)")
+
 _PATTERNS: list[tuple[str, str]] = [
 	# First: a missing key must not fall through to a later rule that matches words in the wrapper text.
 	(r"missing (credentials|[\w .-]{0,40}api[ _-]?key)|no [\w .-]{0,40}api[ _-]?key|api[ _-]?key [^.]{0,20}(missing|required|not set|not configured)", NO_API_KEY),
@@ -103,13 +136,56 @@ def search_reason(exc: BaseException | str) -> str:
 	return SEARCH_FAILED
 
 
+def _ocr_reason(text: str) -> str:
+	"""Reason for a failed OCR/vision stage: shared rules, but model/key wording is about OCR, not embeddings."""
+	if re.search(r"was not found under ai models|no ai model configured", text):
+		return OCR_MODEL_MISSING
+	if re.search(r"points to the ai provider[^.]{0,120}does not exist", text):
+		return OCR_PROVIDER_MISSING
+	if re.search(r"page/cost cap", text):
+		return OCR_PAGE_CAP
+	if _OCR_BYTES_LIMIT.search(text):
+		return OCR_IMAGE_SIZE
+	for pattern, reason in _PATTERNS:
+		if re.search(pattern, text):
+			if reason == MODEL_NOT_FOUND:
+				return OCR_MODEL_UNUSABLE
+			if reason in (NO_API_KEY, NO_PROVIDER):
+				return OCR_NO_API_KEY
+			if reason == _FILE_TYPE_UNSUPPORTED:
+				return OCR_MODEL_UNUSABLE  # e.g. "image input not supported for this model"
+			if reason == DIMENSION_MISMATCH:
+				# The shared rule also matches "expects N" / AssertionError: only explicit size words mean "too large".
+				return OCR_IMAGE_SIZE if _OCR_SIZE_WORDS.search(text) else OCR_MODEL_UNUSABLE
+			if reason == _STORE_UNREACHABLE:
+				return OCR_UNREACHABLE
+			return reason
+	return OCR_MODEL_UNUSABLE
+
+
+def _backend_reason(text: str) -> str | None:
+	"""Masked reason for a failure raised by the vector backend, ahead of the file-type rules."""
+	if not _BACKEND_FAILURE.search(text):
+		return None
+	if _COUCHBASE_SIMILARITY.search(text):
+		return BACKEND_COUCHBASE_SIMILARITY
+	for pattern, reason in _PATTERNS:  # auth, quota, timeout, size, missing index keep their own sentence
+		if reason not in _FILE_ONLY_REASONS and re.search(pattern, text):
+			return reason
+	return BACKEND_SETUP_FAILED
+
+
 def friendly_reason(raw: str | None, *, source: bool = False) -> str:
 	"""Map a raw error message to a short sentence a person can act on."""
-	if raw in SEARCH_REASONS:
+	if raw in SEARCH_REASONS or raw in BACKEND_REASONS:
 		return raw
 	text = (raw or "").lower()
 	if dims := _dimension_reason(text):
 		return dims
+	if backend := _backend_reason(text):
+		return backend
+	if _OCR_STAGE.search(text):
+		return _ocr_reason(text)
 	for pattern, reason in _PATTERNS:
 		if re.search(pattern, text):
 			return reason

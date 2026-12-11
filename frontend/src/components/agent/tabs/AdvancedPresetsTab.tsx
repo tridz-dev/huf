@@ -183,7 +183,7 @@ export function AdvancedPresetsTab({
               </Field>
               <div className="rounded-lg border border-line">
                 <BoolRow form={form} name="run_immediately" title="Run immediately"
-                  description="Replies synchronously instead of queueing. Use only for trusted calls that need an instant response." />
+                  description="Replies synchronously instead of queueing. Use only for trusted calls that need an instant response. Also enables token streaming in chat for this agent." />
                 <BoolRow form={form} name="autonaming_of_conversation_title" title="Name conversations automatically" description="Generate a title for each new conversation." />
               </div>
 

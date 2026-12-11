@@ -1422,6 +1422,7 @@ def _safe_trim_messages(messages, model):
     if not has_list:
         return trim_messages(messages=messages, model=model)
     flat = []
+    originals = {}  # (role, flattened text) -> original list-content message, to restore cache_control after a trim
     for m in messages:
         c = m.get("content") if isinstance(m, dict) else None
         if isinstance(c, list) and m.get("role") in ("system", "user"):
@@ -1431,11 +1432,21 @@ def _safe_trim_messages(messages, model):
             if len(text) == 0 or any(isinstance(p, dict) and p.get("type") != "text" for p in c):
                 flat.append(m)
                 continue
+            originals[(m.get("role"), text)] = m
             m = {**m, "content": text}
         flat.append(m)
     if any(isinstance(m, dict) and isinstance(m.get("content"), list) for m in flat):
         return messages  # non-text parts present; skip trimming rather than raise
-    return trim_messages(messages=flat, model=model)
+    trimmed = trim_messages(messages=flat, model=model)
+    # The flattened copy has lost its cache_control blocks. Nothing trimmed: return the originals. Something
+    # trimmed: put each surviving flattened message back to its original (marked) form when its text is unchanged.
+    # A message whose text trim_messages itself shortened stays plain text (no marker) - a harmless loss.
+    if trimmed == flat:
+        return messages
+    return [
+        originals.get((m.get("role"), m.get("content")), m) if isinstance(m, dict) else m
+        for m in trimmed
+    ]
 
 
 async def run(agent, enhanced_prompt, provider, model, context=None):

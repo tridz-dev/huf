@@ -200,28 +200,88 @@ class WeaviateBackend(LlamaIndexBackend, KnowledgeBackend):
 	def _ensure_exact_collection(self) -> None:
 		"""Create a NEW collection with exact-match (field) scope properties.
 
-		An existing collection is left alone: it may be word-tokenized, which the
-		search/delete paths detect and handle with exact post-filtering.
+		An existing collection is left alone (it may be word-tokenized, which the search/delete
+		paths handle with exact post-filtering) unless it has no vector index, which cannot hold
+		Huf's embeddings: that raises a clear error.
 		"""
-		try:
-			from llama_index.vector_stores.weaviate.utils import NODE_SCHEMA
+		from llama_index.vector_stores.weaviate.utils import NODE_SCHEMA
 
-			if self.client.collections.exists(self.index_name):
-				return
-			extra = [
-				{"name": name, "dataType": ["text"], "tokenization": "field", "description": "Exact-match scope"}
-				for name in SCOPE_PROPS
-			]
+		if self.client.collections.exists(self.index_name):
+			self._check_has_vector_index()
+			return
+		extra = [
+			{"name": name, "dataType": ["text"], "tokenization": "field", "description": "Exact-match scope"}
+			for name in SCOPE_PROPS
+		]
+		try:
 			self.client.collections.create_from_dict(
 				{
 					"class": self.index_name,
 					"description": f"Class for {self.index_name}",
+					# Embeddings are supplied by Huf. Without an explicit vectorizer and index the
+					# client leaves the collection with no vector index (seen on Weaviate 1.41.2 with
+					# weaviate-client 4.25.1), which rejects every vector. Verified live only on 1.41.2;
+					# servers >= 1.32 with this client are the supported range.
+					"vectorizer": "none",
+					"vectorIndexType": "hnsw",
 					"properties": [*NODE_SCHEMA, *extra],
 				}
 			)
 		except Exception as exc:  # noqa: BLE001
-			# The adapter creates a default collection; searches then use the exact post-filter path.
-			frappe.logger().warning(f"Weaviate exact-scope collection not created: {exc!s}")
+			frappe.logger().error(f"Weaviate collection {self.index_name} could not be created: {exc!s}")
+			frappe.throw(
+				_("Could not create the Weaviate collection {0}: {1}").format(self.index_name, str(exc)[:300])
+			)
+
+	def _check_has_vector_index(self) -> None:
+		"""Throw when an existing collection has no vector index (created by older Huf code)."""
+		try:
+			config = self.client.collections.get(self.index_name).config.get()
+		except Exception as exc:  # noqa: BLE001
+			frappe.logger().warning(f"Weaviate config unreadable for {self.index_name}: {exc!s}")
+			return
+		vector_config = getattr(config, "vector_config", None)
+		legacy = getattr(config, "vector_index_config", None)
+		if not vector_config and not legacy:
+			frappe.throw(
+				_(
+					"The Weaviate collection {0} has no vector index (it was created by an older version). "
+					"Delete the collection or recreate this knowledge source."
+				).format(self.index_name)
+			)
+
+	def add_chunks(self, chunks: list[dict[str, Any]]) -> int:
+		"""Insert chunks, then confirm this batch is stored; the adapter only prints batch errors."""
+		if not chunks:
+			return super().add_chunks(chunks)
+		input_id = chunks[0].get("input_id")
+		before = self._count_or_none(input_id)
+		added = super().add_chunks(chunks)
+		after = self._count_or_none(input_id)
+		if before is None or after is None:
+			frappe.logger().warning(f"Weaviate could not verify stored chunks for {self.knowledge_source}")
+			return added
+		if after - before < len(chunks):
+			frappe.throw(
+				_("Weaviate stored {0} of {1} chunks for this input. The collection may reject vectors or the server refused the batch.").format(
+					max(after - before, 0), len(chunks)
+				)
+			)
+		return added
+
+	def _count_or_none(self, input_id: str | None) -> int | None:
+		"""Scoped chunk count, or None when it cannot be read (never confused with zero)."""
+		if not self.client:
+			return None
+		try:
+			if not self._is_exact_scope():
+				return len(self._scoped_ids(input_id))
+			collection = self.client.collections.get(self.index_name)
+			result = collection.aggregate.over_all(filters=self._scope_filter(input_id), total_count=True)
+			return int(getattr(result, "total_count", 0) or 0)
+		except Exception as exc:  # noqa: BLE001
+			frappe.logger().warning(f"Weaviate count failed for {self.knowledge_source}: {exc!s}")
+			return None
 
 	def _is_exact_scope(self) -> bool:
 		"""True when every scope property uses field tokenization (filters match exactly)."""

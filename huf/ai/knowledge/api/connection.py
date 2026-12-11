@@ -102,6 +102,18 @@ def _readonly_probe(ktype: str, config: dict) -> tuple[bool, str] | None:
 	return None
 
 
+def _discard_probe_artifacts(backend) -> None:
+	"""Remove the collection/index the probe itself created (Qdrant, Elasticsearch). Never raises."""
+	for name in ("discard_created_collection", "discard_created_index"):
+		fn = getattr(type(backend), name, None)
+		if fn is None:
+			continue
+		try:
+			fn(backend)
+		except Exception:  # noqa: BLE001 - cleanup must not change the test result
+			pass
+
+
 def _allowed_hosts() -> set[str]:
 	"""Hosts an administrator trusts even if they are private (site_config ``huf_knowledge_allowed_hosts``)."""
 	raw = frappe.conf.get("huf_knowledge_allowed_hosts") or []
@@ -193,8 +205,11 @@ def test_connection(values) -> dict:
 			if probed is not None:
 				return probed
 			backend = get_backend(ktype)()
-			backend.initialize(PROBE_SOURCE, config)
-			return backend.health_check() if hasattr(backend, "health_check") else (True, "")
+			try:
+				backend.initialize(PROBE_SOURCE, config)
+				return backend.health_check() if hasattr(backend, "health_check") else (True, "")
+			finally:
+				_discard_probe_artifacts(backend)
 
 		ok, _detail = run_with_deadline(probe)
 		message = "" if ok else _plain(_detail)

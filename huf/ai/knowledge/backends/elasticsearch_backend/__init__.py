@@ -132,7 +132,7 @@ class SearchEngineBackend(SearchEngineConfigMixin, SearchEngineOpsMixin, Knowled
 	def _index_exists(self) -> bool:
 		raise NotImplementedError
 
-	def _create_index(self) -> None:
+	def _create_index(self) -> bool:
 		raise NotImplementedError
 
 	def _ping(self) -> None:
@@ -152,7 +152,7 @@ class SearchEngineBackend(SearchEngineConfigMixin, SearchEngineOpsMixin, Knowled
 
 	def _ensure_index(self) -> None:
 		if not self._index_exists():
-			self._create_index()
+			self._created_index = bool(self._create_index())
 			return
 		existing = self._existing_dimension()
 		if existing and existing != self.dimension:
@@ -276,6 +276,16 @@ class SearchEngineBackend(SearchEngineConfigMixin, SearchEngineOpsMixin, Knowled
 		except Exception as exc:
 			return (False, _mask(str(exc), *self._secrets()))
 
+	def discard_created_index(self) -> None:
+		"""Best-effort: drop the index only if this instance created it (used by Test connection)."""
+		if not getattr(self, "_created_index", False):
+			return
+		try:
+			self.client.indices.delete(index=self.index_name)
+			self._created_index = False
+		except Exception as exc:  # noqa: BLE001 - never mask the real result
+			frappe.logger().debug(f"{self._label} probe index cleanup skipped: {exc!s}")
+
 	def health_check(self) -> tuple[bool, str]:
 		if not self._initialized:
 			return (False, "Backend not initialized")
@@ -346,13 +356,16 @@ class ElasticsearchBackend(SearchEngineBackend):
 	def _index_exists(self) -> bool:
 		return bool(self.client.indices.exists(index=self.index_name))
 
-	def _create_index(self) -> None:
+	def _create_index(self) -> bool:
+		"""True only if this call created the index (False when another worker won the race)."""
 		body = self._index_body()
 		try:
 			self.client.indices.create(index=self.index_name, mappings=body["mappings"])
 		except elasticsearch.BadRequestError as exc:  # lost a creation race with another worker
 			if "resource_already_exists" not in str(exc):
 				raise
+			return False
+		return True
 
 	def _existing_dimension(self) -> int:
 		try:

@@ -510,7 +510,17 @@ def _resolve_model_provider(model_ref: str, fallback_provider: str, kind: str):
     else:
         provider_link = fallback_provider
         model_name = model_ref
-    provider_doc = frappe.get_doc("AI Provider", provider_link)
+        if not provider_link:
+            raise ValueError(
+                f"{kind} model '{model_ref}' was not found under AI Models, and no AI Provider is set for it. "
+                "Pick an existing AI Model."
+            )
+    try:
+        provider_doc = frappe.get_doc("AI Provider", provider_link)
+    except frappe.DoesNotExistError:
+        raise ValueError(
+            f"{kind} model '{model_ref}' points to the AI Provider '{provider_link}', which does not exist."
+        ) from None
     api_key = provider_doc.get_password("api_key")
     if not api_key:
         raise ValueError(

@@ -108,12 +108,15 @@ class OpenSearchBackend(SearchEngineBackend):
 	def _index_exists(self) -> bool:
 		return bool(self.client.indices.exists(index=self.index_name))
 
-	def _create_index(self) -> None:
+	def _create_index(self) -> bool:
+		"""True only if this call created the index (False when another worker won the race)."""
 		try:
 			self.client.indices.create(index=self.index_name, body=self._index_body())
 		except opensearchpy.RequestError as exc:  # lost a creation race with another worker
 			if "resource_already_exists" not in str(exc):
 				raise
+			return False
+		return True
 
 	def _existing_dimension(self) -> int:
 		try:

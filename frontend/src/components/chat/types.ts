@@ -8,6 +8,8 @@ export type MessageType = {
     content: string;
   }[];
   kind?: string;
+  /** The model's call id this persisted row answers (set on rows like a `confirmation_result` follow-up). */
+  toolCallId?: string;
   generatedImage?: string;
   generatedAudio?: string;
   generatedVideo?: string;

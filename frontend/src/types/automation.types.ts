@@ -174,6 +174,11 @@ export interface AutomationTriggerSummary {
   execution_mode?: AutomationExecutionMode | '';
   reference_doctype?: string;
   doc_event?: AutomationDocEvent | '';
+  webhook_slug?: string;
+  allowed_methods?: AutomationAllowedMethod | '';
+  auth_mode?: AutomationAuthMode | '';
+  signature_header?: string;
+  response_mode?: AutomationResponseMode | '';
   condition?: string;
   prompt_field?: string;
   prompt_field_mode?: AutomationPromptFieldMode | '';

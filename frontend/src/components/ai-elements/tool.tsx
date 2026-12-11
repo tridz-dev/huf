@@ -508,7 +508,7 @@ function ToolGroupCallRows({
             {isApprovalNeeded ? (
               <ShieldAlertIcon className="size-[11px] shrink-0 text-warning" />
             ) : (
-              <span className={cn("size-[5px] shrink-0 rounded-full", STATUS_DOT_CLASSES[call.state])} />
+              <span data-status={call.state} className={cn("size-[5px] shrink-0 rounded-full", STATUS_DOT_CLASSES[call.state])} />
             )}
             <span className="max-w-[40%] shrink-0 truncate font-mono text-[12px] text-foreground">
               {call.name}

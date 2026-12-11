@@ -6,7 +6,8 @@ import { ChatMessage } from '../ChatMessage';
 import { renderToolResultCard } from '../flow-builder-cards';
 import type { MessageType } from '../types';
 import { HubConversationView } from '../../hub/HubConversationView';
-import { collectResolutions, parseConfirmationResult } from './confirmationResult';
+import { renderHook } from '@testing-library/react';
+import { collectResolutions, parseConfirmationResult, useConfirmationResolutions } from './confirmationResult';
 
 vi.mock('sonner', () => ({ toast: { info: vi.fn(), success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/lib/frappe-sdk', () => ({
@@ -111,5 +112,13 @@ describe('Hub reload path', () => {
 		expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
 		expect(screen.queryByTestId('confirmation-countdown')).toBeNull();
 		expect(container.textContent).not.toContain('confirmation_result');
+	});
+});
+
+describe('useConfirmationResolutions', () => {
+	it('attaches the follow-up row\'s own tool_call_id', () => {
+		const msg = { key: 'AM-5', from: 'assistant', kind: 'Tool Result', toolCallId: 'call_1', versions: [{ id: 'AM-5', content: JSON.stringify(result('expired', { reason: 'cancelled' })) }] } as MessageType;
+		const { result: r } = renderHook(() => useConfirmationResolutions([msg]));
+		expect(r.current['ATC-1']).toMatchObject({ state: 'expired', reason: 'cancelled', toolCallId: 'call_1' });
 	});
 });

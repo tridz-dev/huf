@@ -238,6 +238,23 @@ export function TriggerEditor({ trigger, onChange, permissions, automationStatus
           </div>
 
           {trigger.webhook_slug && (
+            <dl className="grid grid-cols-3 gap-2 text-sm" data-testid="webhook-settings">
+              <div>
+                <dt className="text-xs text-steel-soft">Methods</dt>
+                <dd>{trigger.allowed_methods || 'Not set'}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-steel-soft">Auth mode</dt>
+                <dd>{trigger.auth_mode || 'Not set'}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-steel-soft">Response mode</dt>
+                <dd>{trigger.response_mode || 'Not set'}</dd>
+              </div>
+            </dl>
+          )}
+
+          {trigger.webhook_slug && (
             <div className="space-y-1.5">
               <Label>Webhook key</Label>
               {trigger.webhook_key ? (

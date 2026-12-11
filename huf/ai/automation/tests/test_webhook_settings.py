@@ -22,7 +22,7 @@ class TestWebhookSettings(unittest.TestCase):
 		trigger.auth_mode = fields.get("auth_mode", "")
 		trigger.response_mode = fields.get("response_mode", "")
 		trigger.signature_header = fields.get("signature_header", "")
-		trigger.get_password.side_effect = lambda f: {"webhook_key": KEY, "secret": SECRET}[f]
+		trigger.get_password.side_effect = lambda f, **kw: {"webhook_key": KEY, "secret": SECRET}[f]
 		request = MagicMock()
 		request.method = method
 		request.args = {"slug": "s"}

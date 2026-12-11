@@ -1,10 +1,12 @@
 #!/bin/bash
 # Runs ON the remote test server (as an rts job). Builds a QA bench+site for this repo checkout and seeds it.
-# Usage: remote_qa_up.sh RUN BENCH [PROVIDERS]
+# Usage: remote_qa_up.sh RUN BENCH [PROVIDERS] [WITH_WHATSAPP=1|0]  (default 1; pass 0 to skip)
 # Idempotent: re-running reuses the bench, site, and agents. Needs USE_LLM_SECRETS_DIR (rts sets it) for real keys.
 set -euo pipefail
 [ -z "${QA_TRACE:-}" ] || set -x
 RUN=${1:?run}; BENCH=${2:?bench}; PROVIDERS=${3:-Google}
+WITH_WA=${4:-1}
+WA_REF=08bc1f6af2e36022d7a5f77641c8ba2ef8c16aaa   # same pin as .github/workflows/server-tests.yml
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
 SITE=$BENCH.localhost
@@ -25,6 +27,16 @@ mkdir -p "$OUT"
 if [ ! -d "$REPO/huf/public/frontend/assets" ]; then
   (cd "$REPO/frontend" && yarn install --frozen-lockfile && yarn build)
 fi
+# 2a. default on (rts_qa_site.sh --without-whatsapp opts out): frappe_whatsapp (provides the 'WhatsApp Account' DocType), same pinned commit as CI
+if [ "$WITH_WA" = 1 ] && ! "$BDIR/env/bin/python" -c "import frappe_whatsapp" 2>/dev/null; then
+  WAC=$HOME/rts/cache/frappe_whatsapp; mkdir -p "$HOME/rts/cache"
+  [ -d "$WAC/.git" ] || git clone -q https://github.com/shridarpatil/frappe_whatsapp.git "$WAC"
+  git -C "$WAC" cat-file -e "$WA_REF" 2>/dev/null || git -C "$WAC" fetch -q origin
+  rm -rf "$BDIR/apps/frappe_whatsapp"   # partial clone from an earlier failed attempt
+  git clone -q "$WAC" "$BDIR/apps/frappe_whatsapp" && git -C "$BDIR/apps/frappe_whatsapp" checkout -q "$WA_REF"
+  uv pip install -q --python "$BDIR/env/bin/python" -e "$BDIR/apps/frappe_whatsapp"
+  grep -qx frappe_whatsapp "$BDIR/sites/apps.txt" || echo frappe_whatsapp >> "$BDIR/sites/apps.txt"
+fi
 # 2b. start the bench BEFORE install-app/migrate: on a fresh bench redis is not running until started,
 #     and install/migrate (cache, queue) fail without it. gunicorn serves /assets and /files (see static_wsgi.py).
 cd "$BDIR"
@@ -35,10 +47,29 @@ st=$("$FB" status "$BENCH"); case "$st" in *" up "*) "$FB" stop "$BENCH";; esac 
 sleep 20
 apps=$(bench --site "$SITE" list-apps) || true
 case " $(echo $apps | tr "\n" " ") " in *" huf "*|*"huf "*) ;; *) bench --site "$SITE" install-app huf;; esac
+if [ "$WITH_WA" = 1 ]; then
+  case " $(bench --site "$SITE" list-apps | tr '\n' ' ') " in *" frappe_whatsapp"*) ;; *) bench --site "$SITE" install-app frappe_whatsapp;; esac
+fi
 bench --site "$SITE" set-config allow_tests true
 bench --site "$SITE" migrate
 "$FB" stop "$BENCH"; "$FB" start "$BENCH"   # pick up the migrated schema/hooks
 sleep 20
+# 3b. migrate seeds ~270 ERPNext docs Knowledge Inputs that the site worker indexes for several minutes. While it does,
+#     any test that writes Knowledge Input / tabSeries rows (external http backend, delete safety, channel and gateway
+#     fixtures) fails with QueryDeadlockError 1020, so report the site ready only after the worker has drained them (max 20 min).
+drained=0; query_failures=0
+for _ in $(seq 1 120); do
+  if pending=$(bench --site "$SITE" mariadb -N -e "select count(*) from \`tabKnowledge Input\` where status in ('Pending','Processing') and knowledge_source like 'erpnext-%'" 2>/dev/null | tail -1) && [[ "$pending" =~ ^[0-9]+$ ]]; then
+    [ "$pending" = 0 ] && { drained=1; break; }
+  else
+    query_failures=$((query_failures + 1))   # a failed or empty answer is NOT "drained": warn and look again
+    echo "WARNING: could not read the pending Knowledge Input count on $SITE (failure $query_failures); retrying" >&2
+  fi
+  sleep 10
+done
+if [ "$drained" != 1 ]; then
+  echo "WARNING: $SITE not drained after 20 min (last pending count: ${pending:-unknown}, query failures: $query_failures); the site worker is still indexing the seeded ERPNext docs, so Knowledge Input/tabSeries tests may fail with QueryDeadlockError 1020" >&2
+fi
 PORT=$(echo "$("$FB" status "$BENCH")" | sed -n 's/.*web=127\.0\.0\.1:\([0-9]*\).*/\1/p' | head -1)
 # 4. keys, agents, API token, known admin password
 mkdir -p "$HOME/rts/secrets/$RUN"; chmod 700 "$HOME/rts/secrets/$RUN"

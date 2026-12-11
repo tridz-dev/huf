@@ -1168,5 +1168,34 @@ class TestDynamicMarkerRoundGate(unittest.TestCase):
         )
 
 
+class TestSafeTrimKeepsCacheMarkers(unittest.TestCase):
+    def test_untrimmed_messages_keep_cache_control_blocks(self):
+        from huf.ai.providers import litellm as prov
+
+        msgs = [
+            {"role": "system", "content": [{"type": "text", "text": "sys", "cache_control": {"type": "ephemeral"}}]},
+            {"role": "user", "content": "hi"},
+        ]
+        with patch.object(prov, "trim_messages", side_effect=lambda messages, model: messages):
+            out = prov._safe_trim_messages(msgs, "anthropic/claude-haiku")
+        self.assertIn("cache_control", out[0]["content"][0])
+
+    def test_trim_that_drops_messages_restores_markers_on_survivors(self):
+        from huf.ai.providers import litellm as prov
+
+        sys_msg = {"role": "system", "content": [{"type": "text", "text": "sys", "cache_control": {"type": "ephemeral"}}]}
+        msgs = [
+            sys_msg,
+            {"role": "user", "content": "old"},
+            {"role": "user", "content": [{"type": "text", "text": "new", "cache_control": {"type": "ephemeral"}}]},
+        ]
+        with patch.object(prov, "trim_messages", side_effect=lambda messages, model: [messages[0], messages[2]]):
+            out = prov._safe_trim_messages(msgs, "anthropic/claude-haiku")
+        self.assertEqual(len(out), 2)
+        for m in out:
+            self.assertIn("cache_control", m["content"][0])
+
+
+
 if __name__ == "__main__":
     unittest.main()

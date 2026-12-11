@@ -83,7 +83,7 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
 				name: 'error_reply_text',
 				label: 'Message when the agent fails',
 				kind: 'text',
-				help: 'Sent to the person if the agent cannot answer. Leave empty to stay silent.',
+				help: 'Sent to the person if the agent cannot answer. Leave empty to send the standard apology with a reference.',
 			},
 		],
 	},
