@@ -275,6 +275,13 @@ def _scan_app(app: str, hook_names: set[str], cache: dict[str, str], use_cache: 
 				frappe.clear_messages()
 				report["skipped"].append((name, f"invalid skill: {error}"))
 				continue
+			except Exception as error:
+				# One hostile or broken skill must not stop the rest of the app's skills.
+				frappe.clear_messages()
+				reason = f"could not be imported ({type(error).__name__}: {str(error)[:200]})"
+				frappe.log_error(title=LOG_TITLE, message=f"App {app}: skill {name} {reason}")
+				report["skipped"].append((name, reason))
+				continue
 			report[outcome] += 1
 			for item in bundle.skipped:
 				report["skipped"].append((name, f"file not stored: {item}"))
