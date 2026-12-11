@@ -1118,9 +1118,7 @@ def add_message(
     """
     Exposes ConversationManager.add_message as a public API.
     Used for creating context artifacts, tool results, and out-of-band context.
-
-    Guards (see ``huf.ai.conversation.message_guards``): the caller must own the conversation, and only
-    ``user``, ``tool`` and ``system`` roles are accepted here.
+    Guards: see huf.ai.conversation.message_guards.
     """
     if not conversation_id or not role:
         frappe.throw(_("conversation_id and role are required"))
@@ -1131,7 +1129,6 @@ def add_message(
         conv_doc = frappe.get_doc("Agent Conversation", conversation_id)
 
         require_conversation_writer(conv_doc)
-
         agent_name = conv_doc.agent
 
         if conv_doc.owner != frappe.session.user and "System Manager" not in frappe.get_roles():
