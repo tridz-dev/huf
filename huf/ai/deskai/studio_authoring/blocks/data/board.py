@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 from huf.ai.deskai.contracts import ContractError
-from huf.ai.deskai.studio_authoring.blocks._render import _text, date_or_text
+from huf.ai.deskai.studio_authoring.blocks._render import _text, date_or_text, linked_value
 from huf.ai.deskai.studio_authoring.blocks._util import BINDING_ID, FIELD_NAME, _list, _object, array, enum, obj, spec_object, string
 from huf.ai.deskai.studio_authoring.blocks.data._viz import binding_field, field_def, known_binding, select_options
 
@@ -56,7 +56,7 @@ def compile(block: dict, ctx) -> list[dict]:
 	columns = []
 	for n, option in enumerate(block["columns"], start=1):
 		rows = f"{{{{ ({binding['id']}.data || []).filter(r => r.{block['group_by']} === '{option}') }}}}"
-		columns.append(_column(block, binding, option, rows, i, n, len(block["columns"]) <= _FIT_COLUMNS))
+		columns.append(_column(block, binding, option, rows, i, n, len(block["columns"]) <= _FIT_COLUMNS, getattr(ctx, "titles", {}).get(binding["id"], {})))
 	many = len(columns) > _FIT_COLUMNS
 	strip = {
 		"componentId": f"board-{i}",
@@ -85,8 +85,8 @@ def compile(block: dict, ctx) -> list[dict]:
 	]
 
 
-def _column(block: dict, binding: dict, option: str, rows: str, i: int, n: int, fit: bool = False) -> dict:
-	card_children = [_text(f"board-{i}-{n}-title", f"{{{{ dataItem.{block['title_field']} }}}}", "p", "text-base", {"color": "var(--ink-gray-8)"})]
+def _column(block: dict, binding: dict, option: str, rows: str, i: int, n: int, fit: bool = False, titles: dict | None = None) -> dict:
+	card_children = [_text(f"board-{i}-{n}-title", f"{{{{ {linked_value(block['title_field'], titles or {})} }}}}", "p", "text-base", {"color": "var(--ink-gray-8)"})]
 	card_children += [
 		_text(f"board-{i}-{n}-meta-{m}", f"{{{{ {date_or_text('dataItem.' + f)} }}}}", "p", "text-sm", {"color": "var(--ink-gray-7)"})
 		for m, f in enumerate(block["meta_fields"], start=1)
