@@ -11,6 +11,7 @@ to the conversation. The row doubles as the audit record (who / what / when / ha
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import frappe
 
@@ -77,6 +78,10 @@ def build_summary(tool: str, args: dict, user: str | None = None, meta: dict | N
 	arg-key heuristic. An outbound tool whose recipient_count stays unresolved raises SummaryUnresolved."""
 	if mcp_capability.is_mcp_tool(tool):  # published capability: card built from the bound arguments
 		return mcp_capability.build_card(args)
+	if mcp_capability.is_remote_site_row(SimpleNamespace(tool=tool)):  # managed remote site write
+		from huf.ai.remote_site import approval
+
+		return approval.card(args)
 	meta = _tool_meta(tool) if meta is None else meta
 	path = (meta or {}).get("confirmation_summary_path")
 	summary = None
@@ -277,6 +282,10 @@ def assert_agent_scope(doc, user: str) -> None:
 
 
 def _execute(doc, args: dict):
+	if mcp_capability.is_remote_site_row(doc):  # re-checked and run through the managed policy path
+		from huf.ai.remote_site import approval
+
+		return approval.execute(doc, args)
 	from huf.ai.tools.invocation import RunContext, invoke_tool_sync
 
 	ctx = RunContext(

@@ -24,6 +24,12 @@ def is_mcp_row(doc) -> bool:
 	return is_capability_approval(getattr(doc, "tool", None))
 
 
+def is_remote_site_row(doc) -> bool:
+	from huf.ai.remote_site.policy import is_remote_approval
+
+	return is_remote_approval(getattr(doc, "tool", None))
+
+
 def is_mcp_tool(tool) -> bool:
 	from huf.ai.external.invoke import is_capability_approval
 
@@ -52,6 +58,11 @@ def assert_decision_allowed(doc, user: str, mcp_row: bool) -> None:
 	"""Approve-time permission re-check for either kind of row (raises ``RoleDenied``)."""
 	from huf.ai.tool_confirmation import RoleDenied, assert_agent_scope, assert_user_may_run
 
+	if not mcp_row and is_remote_site_row(doc):
+		from huf.ai.remote_site import approval
+
+		approval.recheck(doc, user)
+		return
 	if not mcp_row:
 		assert_agent_scope(doc, user)
 		assert_user_may_run(doc.tool, user)

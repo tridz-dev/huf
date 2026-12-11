@@ -1,0 +1,324 @@
+"""Whitelisted API behind the "Connect a Frappe site" wizard (T4.4).
+
+Thin and permission-checked: the decisions live in ``huf.ai.remote_site.policy`` and the document work in
+``huf.ai.remote_site.binding``. The API never returns a stored secret, and the tier is only ever set by
+``probe`` (the user cannot type it).
+"""
+
+import frappe
+from frappe import _
+
+from huf.ai.remote_site import binding, policy
+
+MANAGER_ROLES = ("System Manager", "Huf Manager")
+TOOL_MODES = ("read_only", "read_write")
+
+# Plain-language text per probe/binding error code (UX.md section 4). No jargon, always a next step.
+FRIENDLY_MESSAGES = {
+	"bad_key": "The site did not accept this key and secret. Check for extra spaces. If you regenerated the keys, the old secret stops working: generate new keys and paste both.",
+	"whoami_failed": "The site did not accept this key and secret. Check for extra spaces, or generate new keys and paste both.",
+	"no_mcp_access": "This user is not allowed to use MCP. On your site, give the user the 'Desk User' role (or an MCP role your admin allowed), then check again.",
+	"mcp_disabled": "Your site is there, but MCP seems to be switched off (or the site is older than version 16). Open System Settings on your site, tick 'Enable MCP', save, then check again.",
+	"unreachable": "We cannot reach this site. Check the address for typos and that the site is running, then try again.",
+	"roles_failed": "We could not read this user's roles from your site, so we cannot tell what the key can do. Make sure the user can open its own User record, then check again.",
+	"not_frappe": "We reached a server but could not find the connection point. Use only the site address, without anything after .com.",
+	"ssrf_blocked": "Huf is not allowed to connect to that address. Use the public https address of your site.",
+	"mcp_failed": "Your site's MCP connection did not answer correctly. Check that MCP is enabled and the site is on version 16 or later.",
+	"builder_blocked": "This key can change your site's structure or permissions (for example it belongs to an administrator or can edit DocTypes, roles or scripts). Agents cannot use it. Create a limited user on your site and use that key instead.",
+	"not_tested": "This key has not been checked yet. Run the check first.",
+	"revoked": "This key was revoked. Add a new key.",
+}
+UNKNOWN_MESSAGE = "Something unexpected happened. Check your site address and key, then try again."
+
+TIER_LABELS = {
+	policy.TIER_READ_ONLY: "Read only: can look at data, cannot change anything.",
+	policy.TIER_DATA: "Data: can read and change documents the user's roles allow.",
+	policy.TIER_DESIGNER: "Designer: can also build reports, dashboards and pages, but not change the site's structure.",
+	policy.TIER_BUILDER: "Builder: can change the site's structure or permissions. Blocked for agents.",
+}
+
+
+def friendly_message(code):
+	"""Plain-language text for an error code (never the raw remote text)."""
+	return FRIENDLY_MESSAGES.get(code, UNKNOWN_MESSAGE)
+
+
+def _require_manager():
+	frappe.only_for(MANAGER_ROLES)
+
+
+def _credential_status(row):
+	"""Public view of a credential row: tier badge and bindability, no key or secret."""
+	problem = policy.check_bindable(row.get("tier"), row.get("escalation_capable"), row.get("revoked"))
+	if not row.get("tier"):
+		code = "not_tested"
+	elif row.get("revoked"):
+		code = "revoked"
+	elif problem:
+		code = "builder_blocked"
+	else:
+		code = ""
+	return {
+		"name": row.get("name"),
+		"site": row.get("site"),
+		"label": row.get("label"),
+		"tier": row.get("tier") or "",
+		"tier_label": TIER_LABELS.get(row.get("tier") or "", ""),
+		"bindable": not problem,
+		"error_code": code,
+		"friendly_message": friendly_message(code) if code else "",
+		"remote_user": row.get("remote_user") or "",
+		"remote_roles": [r for r in (row.get("remote_roles") or "").split("\n") if r],
+		"probed_at": str(row.get("probed_at") or ""),
+		"revoked": 1 if row.get("revoked") else 0,
+	}
+
+
+def probe_result(probe):
+	"""Map a ``binding.run_probe_for`` result to the wizard's ``{tier, bindable, error_code, friendly_message, ...}``."""
+	if not probe.get("success"):
+		code = probe.get("error_code") or "unknown"
+		return {
+			"tier": "",
+			"bindable": False,
+			"error_code": code,
+			"friendly_message": friendly_message(code),
+			"reasons": [],
+		}
+	tier = probe.get("tier") or ""
+	problem = policy.check_bindable(tier, probe.get("escalation_capable"))
+	code = "builder_blocked" if problem else ""
+	return {
+		"tier": tier,
+		"tier_label": TIER_LABELS.get(tier, ""),
+		"bindable": not problem,
+		"error_code": code,
+		"friendly_message": friendly_message(code) if code else "",
+		"remote_user": probe.get("remote_user") or "",
+		"remote_roles": list(probe.get("remote_roles") or []),
+		"reasons": list(probe.get("reasons") or []),
+		"readable_doctypes": list(probe.get("readable_doctypes") or [])[:50],
+		"writable_doctypes": list(probe.get("writable_doctypes") or [])[:50],
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def add_remote_site(url: str, site_name: str | None = None) -> dict:
+	"""Normalise and save a site address (step 1). Returns the existing site when the address is already known."""
+	_require_manager()
+	root, error = policy.normalise_site_url(url)
+	if error:
+		frappe.throw(_(error), title=_("Site address"))
+	existing = frappe.db.get_value("Remote Site", {"site_url": root}, ["name", "site_name", "site_url"], as_dict=True)
+	if existing:
+		return {"name": existing.name, "site_name": existing.site_name, "site_url": existing.site_url, "created": 0}
+	name = (site_name or "").strip() or root.split("://", 1)[1].split(":", 1)[0]
+	if frappe.db.exists("Remote Site", name):
+		frappe.throw(_("A site named {0} already exists. Choose another friendly name.").format(name))
+	doc = frappe.get_doc({"doctype": "Remote Site", "site_name": name, "site_url": root, "enabled": 1}).insert()
+	return {"name": doc.name, "site_name": doc.site_name, "site_url": doc.site_url, "created": 1}
+
+
+class _UnsavedCredential:
+	"""Just enough of a Remote Credential for the probe client, held in memory so nothing is stored yet."""
+
+	def __init__(self, site, key, secret):
+		self.site, self.name = site, "unsaved"
+		self._pw = {"api_key": key, "api_secret": secret}
+
+	def get_password(self, fieldname=None, *a, **k):
+		return self._pw[fieldname]
+
+
+def _preflight(site, key, secret):
+	"""Probe an unsaved key. Returns ``(result, error_dict)``; exactly one is None."""
+	from huf.ai.remote_site import adapters
+	from huf.ai.remote_site.probe import ProbeError
+
+	cred = _UnsavedCredential(site, key, secret)
+	try:
+		adapter = adapters.get_adapter(frappe.db.get_value("Remote Site", site, "adapter"))
+		result = adapter.probe(binding._build_probe_client(cred), ())
+	except adapters.UnknownAdapter:
+		return None, {"error_code": "unknown_adapter"}
+	except ProbeError as exc:
+		return None, {"error_code": exc.code}
+	problem = policy.check_bindable(result.get("tier"), result.get("escalation_capable"))
+	if problem:
+		return None, {"error_code": "builder_blocked", "reasons": list(result.get("reasons") or [])}
+	return result, None
+
+
+@frappe.whitelist(methods=["POST"])
+def save_credential(site: str, label: str, key: str, secret: str) -> dict:
+	"""Check a key, then store it (step 3). The key is stored only if it is bindable: a builder, escalation-capable,
+	rejected or MCP-less key is NOT stored (``stored: 0`` plus the friendly error). The secret is never returned.
+	Re-saving a label replaces the key only when the new key passes; a failed re-save leaves the old key untouched.
+	"""
+	_require_manager()
+	key, secret, label = (key or "").strip(), (secret or "").strip(), (label or "").strip()
+	if not (key and secret and label):
+		frappe.throw(_("Enter a label, the API key and the API secret."))
+	if not frappe.db.exists("Remote Site", site):
+		frappe.throw(_("Site not found."), frappe.DoesNotExistError)
+	result, failure = _preflight(site, key, secret)
+	if failure:
+		code = failure["error_code"]
+		return {
+			"stored": 0,
+			"site": site,
+			"label": label,
+			"tier": "",
+			"bindable": False,
+			"error_code": code,
+			"friendly_message": friendly_message(code),
+			"reasons": failure.get("reasons", []),
+		}
+	name = frappe.db.get_value("Remote Credential", {"site": site, "label": label})
+	if name:
+		doc = frappe.get_doc("Remote Credential", name)
+		doc.update({"api_key": key, "api_secret": secret, "revoked": 0})
+		doc.save()
+	else:
+		doc = frappe.get_doc(
+			{"doctype": "Remote Credential", "site": site, "label": label, "api_key": key, "api_secret": secret}
+		).insert()
+	binding.apply_probe(doc, result)
+	return {
+		**_credential_status(doc),
+		"stored": 1,
+		"reasons": list(result.get("reasons") or []),
+		"readable_doctypes": list(result.get("readable_doctypes") or [])[:50],
+		"writable_doctypes": list(result.get("writable_doctypes") or [])[:50],
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def probe(credential: str) -> dict:
+	"""Ask the remote site what this key can do (step 4). The tier is derived here, never typed."""
+	_require_manager()
+	if not frappe.db.exists("Remote Credential", credential):
+		frappe.throw(_("Credential not found."), frappe.DoesNotExistError)
+	doc = frappe.get_doc("Remote Credential", credential)
+	return probe_result(binding.run_probe_for(doc))
+
+
+@frappe.whitelist(methods=["POST"])
+def bind_agent(
+	agent: str,
+	credential: str,
+	tool_mode: str = "read_only",
+	require_write_approval: int | bool = 1,
+	allowed_doctypes: str = "",
+	allow_code_reports: int | bool = 0,
+	code_reports_ack: int | bool = 0,
+) -> dict:
+	"""Bind one credential to an agent (step 5). Read-only and approval on by default; builder keys are refused."""
+	_require_manager()
+	if tool_mode not in TOOL_MODES:
+		frappe.throw(_("Choose read only or read and write."))
+	cred = frappe.db.get_value(
+		"Remote Credential", credential, ["site", "tier", "escalation_capable", "revoked"], as_dict=True
+	)
+	if not cred:
+		frappe.throw(_("Credential not found."), frappe.DoesNotExistError)
+	status = _credential_status({**cred, "name": credential})
+	if not status["bindable"]:
+		frappe.throw(_(status["friendly_message"]), title=_("Choose a limited key for agents"))
+	allow_code = 1 if _truthy(allow_code_reports) else 0
+	ack = 1 if _truthy(code_reports_ack) else 0
+	if allow_code:
+		from huf.huf.doctype.agent_remote_binding.agent_remote_binding import check_code_report_flags
+
+		error = check_code_report_flags(allow_code, ack, 0, frappe.get_roles())
+		if error:
+			frappe.throw(error, title=_("Code reports"))
+	if not frappe.has_permission("Agent", "write", agent):
+		frappe.throw(_("You are not allowed to change this agent."), frappe.PermissionError)
+
+	doc = frappe.get_doc("Agent", agent)
+	# Exactly one credential per agent per site: replace any existing row for this site.
+	doc.set(
+		"remote_bindings",
+		[
+			r
+			for r in (doc.get("remote_bindings") or [])
+			if frappe.db.get_value("Remote Credential", r.credential, "site") != cred.site
+		],
+	)
+	doc.append(
+		"remote_bindings",
+		{
+			"credential": credential,
+			"enabled": 1,
+			"tool_mode": tool_mode,
+			"require_write_approval": 1 if _truthy(require_write_approval) else 0,
+			"allowed_doctypes": (allowed_doctypes or "").strip(),
+			"allow_code_reports": allow_code,
+			"code_reports_ack": ack if allow_code else 0,
+		},
+	)
+	doc.save()
+	_ensure_tools_synced(credential)
+	return {"agent": agent, "credential": credential, "site": cred.site, "tool_mode": tool_mode,
+		"allow_code_reports": allow_code}
+
+
+def _ensure_tools_synced(credential):
+	"""A freshly derived MCP Server has no tool rows, so the bound agent would see no remote tools (RFS-098).
+	Sync them once; a failure is logged and leaves the binding in place (the owner can sync from the MCP Server form)."""
+	try:
+		server = frappe.db.get_value("Remote Credential", credential, "mcp_server")
+		if server and not frappe.db.count("MCP Server Tool", {"parent": server}):
+			from huf.ai.mcp_client import sync_mcp_server_tools
+
+			sync_mcp_server_tools(server)
+	except Exception:
+		frappe.log_error(title="Remote site tool sync failed", message=frappe.get_traceback())
+
+
+@frappe.whitelist()
+def get_code_reports_notice() -> dict:
+	"""Text the wizard shows beside the code-reports toggle; ``code_reports_ack`` must be sent as 1 to enable."""
+	from huf.huf.doctype.agent_remote_binding.agent_remote_binding import CODE_REPORTS_ACK_TEXT
+
+	return {"text": CODE_REPORTS_ACK_TEXT}
+
+
+def _truthy(value):
+	return str(value).lower() not in ("0", "false", "", "none")
+
+
+@frappe.whitelist()
+def list_remote_sites() -> list[dict]:
+	"""Every site with its credentials (tier badge, bindability, no secrets)."""
+	_require_manager()
+	sites = frappe.get_all(
+		"Remote Site",
+		fields=["name", "site_name", "site_url", "status", "enabled", "last_error_code"],
+		order_by="site_name asc",
+		limit_page_length=0,
+	)
+	creds = frappe.get_all(
+		"Remote Credential",
+		fields=["name", "site", "label", "tier", "escalation_capable", "revoked", "remote_user", "remote_roles", "probed_at"],
+		order_by="label asc",
+		limit_page_length=0,
+	)
+	by_site = {}
+	for row in creds:
+		by_site.setdefault(row["site"], []).append(_credential_status(row))
+	return [{**s, "credentials": by_site.get(s["name"], [])} for s in sites]
+
+
+@frappe.whitelist()
+def list_credentials(site: str) -> list[dict]:
+	_require_manager()
+	rows = frappe.get_all(
+		"Remote Credential",
+		filters={"site": site},
+		fields=["name", "site", "label", "tier", "escalation_capable", "revoked", "remote_user", "remote_roles", "probed_at"],
+		order_by="label asc",
+		limit_page_length=0,
+	)
+	return [_credential_status(r) for r in rows]

@@ -78,6 +78,8 @@
   "agent_tool",
   "mcp_servers_section",
   "agent_mcp_server",
+  "remote_sites_section",
+  "remote_bindings",
   "knowledge_tab",
   "knowledge_section",
   "agent_knowledge",
@@ -1301,12 +1303,24 @@
    "fieldtype": "Table",
    "label": "Decision Bindings",
    "options": "Agent Decision Binding"
+  },
+  {
+   "fieldname": "remote_sites_section",
+   "fieldtype": "Section Break",
+   "label": "Remote Frappe Sites"
+  },
+  {
+   "fieldname": "remote_bindings",
+   "fieldtype": "Table",
+   "label": "Remote Site Credentials",
+   "options": "Agent Remote Binding",
+   "description": "One credential per remote site. Credentials that can change the site's structure or permissions cannot be bound."
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-26 12:00:00.000000",
+ "modified": "2026-12-11 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Agent",
@@ -1363,10 +1377,23 @@
    "read": 1,
    "role": "Huf Gateway User",
    "select": 1
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "write": 1,
+   "role": "System Manager"
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "write": 1,
+   "role": "Huf Manager"
   }
  ],
  "row_format": "Dynamic",
  "sort_field": "modified",
  "sort_order": "DESC",
- "states": []
+ "states": [],
+ "track_changes": 1
 }

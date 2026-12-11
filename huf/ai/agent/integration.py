@@ -285,7 +285,10 @@ class AgentManager:
 
             merged_server_names = []
             seen_servers = set()
-            for name in agent_mcp_servers + skill_mcp_servers:
+            from huf.ai.remote_site.binding import filter_server_names
+
+            # Managed remote-site servers only load through a valid binding, also when a skill names one.
+            for name in filter_server_names(self.agent_doc, agent_mcp_servers + skill_mcp_servers):
                 if name and name not in seen_servers:
                     seen_servers.add(name)
                     merged_server_names.append(name)
