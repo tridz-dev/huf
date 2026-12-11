@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deltaLabel, formatMoney, formatPct, sparkPoints } from './overviewFormat';
+import { deltaLabel, formatMoney, formatPct, sparkPoints, sumDisplayedMoney } from './overviewFormat';
 
 describe('overviewFormat', () => {
   it('formats rates and never invents a zero for missing data', () => {
@@ -23,5 +23,14 @@ describe('overviewFormat', () => {
     expect(sparkPoints([0, null, 1], 100, 10)).toBe('0,10 100,0');
     expect(sparkPoints([], 100, 10)).toBe('');
     expect(sparkPoints([0.5, 0.5], 100, 10)).toBe('0,5 100,5');
+  });
+});
+
+describe('sumDisplayedMoney', () => {
+  it('equals the sum of the rows as displayed', () => {
+    const rows = [0.004, 0.004, 0.004];
+    expect(formatMoney(sumDisplayedMoney(rows))).toBe('$0.00');
+    const r2 = [0.006, 0.006, 0.006];
+    expect(formatMoney(sumDisplayedMoney(r2))).toBe('$0.03');
   });
 });

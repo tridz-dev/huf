@@ -63,6 +63,7 @@ export function NavUser() {
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton
               size="lg"
+              title={displayEmail || displayName}
               className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground group-data-[collapsible=icon]:justify-center"
             >
               <div className="flex h-[30px] w-[30px] flex-none items-center justify-center rounded-full bg-line text-ink overflow-hidden">
@@ -78,15 +79,10 @@ export function NavUser() {
                   </span>
                 )}
               </div>
-              <div className="grid flex-1 text-left leading-tight group-data-[collapsible=icon]:hidden">
-                <span className="truncate font-body text-[13px] font-semibold text-ink">
+              <div className="grid min-w-0 flex-1 text-left leading-tight group-data-[collapsible=icon]:hidden">
+                <span className="truncate font-body text-[13px] font-semibold text-ink" title={displayEmail || displayName}>
                   {displayName}
                 </span>
-                {displayEmail && (
-                  <span className="truncate font-mono text-[10.5px] text-steel">
-                    {displayEmail}
-                  </span>
-                )}
               </div>
               <ChevronsUpDown className="ml-auto size-4 text-steel-soft group-data-[collapsible=icon]:hidden" />
             </SidebarMenuButton>
@@ -100,10 +96,10 @@ export function NavUser() {
             <DropdownMenuLabel className="p-0 font-normal">
               <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
                 <UserAvatar />
-                <div className="grid flex-1 text-left text-sm leading-tight">
+                <div className="grid min-w-0 flex-1 text-left text-sm leading-tight">
                   <span className="truncate font-semibold">{displayName}</span>
                   {displayEmail && (
-                    <span className="truncate text-xs">{displayEmail}</span>
+                    <span className="truncate text-xs" title={displayEmail}>{displayEmail}</span>
                   )}
                 </div>
               </div>

@@ -27,6 +27,11 @@ def normalize_query(query: str) -> str:
 	return re.sub(r"\s+", " ", (query or "").strip().lower())
 
 
+def display_query(query: str) -> str:
+	"""The query as typed (whitespace collapsed), so the missed list shows its original casing."""
+	return re.sub(r"\s+", " ", (query or "").strip())
+
+
 def group_key(query: str) -> str:
 	"""Case, punctuation and whitespace insensitive form: 'Refund timing?' == 'refund timing'."""
 	return " ".join(re.sub(r"[\W_]+", " ", (query or "").lower()).split())
@@ -75,7 +80,7 @@ def write_log(
 				"run_id": run_id,
 				"channel": channel if channel in CHANNELS else "agent",
 				"query_hash": query_hash(query),
-				"query_text": normalize_query(query)[:QUERY_TEXT_LEN],
+				"query_text": display_query(query)[:QUERY_TEXT_LEN],
 				"result_count": int(result_count),
 				"top_score": top_score,
 				"below_threshold": int(below_threshold),
