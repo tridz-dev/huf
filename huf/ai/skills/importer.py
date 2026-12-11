@@ -12,26 +12,27 @@ format. ``skill.json`` is supported only as a legacy fallback.
 
 from __future__ import annotations
 
-import io
 import json
 import os
-import re
 import shutil
 import subprocess
 import tempfile
-import zipfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
 import frappe
-import requests
 import yaml
 from frappe import _
-from frappe.exceptions import ValidationError
 
 from huf.ai.prompts.lineage import resolve_prompt_link
+from huf.ai.skills.import_guards import (
+	SkillImportError,
+	_check_overwrite_allowed,
+	_find_existing_skill,
+	_require_skill_permission,
+)
 from huf.ai.skills.validation import MAX_SKILL_FILES, scan_skill_tree, validate_frontmatter
 
 SKILL_DOCTYPE = "Skill"
@@ -56,21 +57,6 @@ ALLOWED_GIT_DOMAINS = {
 	"bitbucket.org",
 	"raw.githubusercontent.com",
 }
-
-
-class SkillImportError(ValidationError):
-	"""Raised when a skill import fails."""
-
-
-def _require_skill_permission(ptype: str = "create") -> None:
-	"""Raise ``frappe.PermissionError`` unless the session user holds ``ptype`` on Skill.
-
-	Import writes Skill records with ``ignore_permissions``, so the whitelisted
-	entry points must check up front. Hook callers (app skill sync, the builtin
-	knowledge skill) reach ``import_skill_from_path`` / ``_create_or_update_skill``
-	directly and are deliberately not guarded.
-	"""
-	frappe.has_permission(SKILL_DOCTYPE, ptype, throw=True)
 
 
 def _get_allowed_domains() -> set[str]:
@@ -276,43 +262,6 @@ def _ensure_category(category_name: str | None) -> str | None:
 	return category_name
 
 
-def _find_existing_skill(skill_name: str) -> str | None:
-	"""Return the name of the Skill record for ``skill_name``, if any."""
-	existing_name = frappe.db.get_value(SKILL_DOCTYPE, {"skill_name": skill_name}, "name")
-	if not existing_name and "-" in skill_name:
-		# Records created before names were normalized may still use underscores.
-		legacy_name = skill_name.replace("-", "_")
-		existing_name = frappe.db.get_value(SKILL_DOCTYPE, {"skill_name": legacy_name}, "name")
-	return existing_name
-
-
-def _check_overwrite_allowed(
-	existing_doc: Any,
-	source_meta: dict[str, Any],
-	origin_guard: Callable[[Any], bool] | None,
-) -> None:
-	"""Refuse to overwrite a skill that belongs to a different origin.
-
-	An App Provided skill is owned by its app and resynced on migrate, so an import
-	from any other source type must not replace it. ``origin_guard`` lets a caller add
-	its own rule: it receives the existing Skill document and returns True when the
-	record may be overwritten.
-	"""
-	incoming_type = source_meta.get("source_type", "Git")
-	if existing_doc.source_type == "App Provided" and incoming_type != "App Provided":
-		raise SkillImportError(
-			_("Skill '{0}' belongs to app {1}; rename the imported skill.").format(
-				existing_doc.skill_name, existing_doc.provider_app or _("(unknown)")
-			)
-		)
-	if origin_guard is not None and not origin_guard(existing_doc):
-		raise SkillImportError(
-			_("Skill '{0}' comes from a different origin and cannot be overwritten; rename the imported skill.").format(
-				existing_doc.skill_name
-			)
-		)
-
-
 def _create_or_update_skill(
 	manifest: dict[str, Any],
 	source_meta: dict[str, Any],
@@ -320,9 +269,7 @@ def _create_or_update_skill(
 ) -> tuple[str, list[str]]:
 	"""Create or update a Skill document from a parsed manifest.
 
-	An existing record from a different origin is not overwritten: an App Provided
-	skill is never replaced by a non-App import, and ``origin_guard(existing_doc)``
-	(when given) must return True for any existing record that is about to be updated.
+	Existing records of another origin are not overwritten (see ``_check_overwrite_allowed``).
 
 	Returns a tuple of (skill_name, warnings).
 	"""
