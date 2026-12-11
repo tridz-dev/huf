@@ -163,7 +163,7 @@ async def explain_failure(server_doc, exc: BaseException) -> str | None:
 
 			headers = _build_mcp_headers(server_doc)
 			status, _code, probed_text, _data = await asyncio.to_thread(_probe, server_doc, headers)
-			message = message or probed_text
+			message = probed_text  # the SDK's own text ("Session terminated") is not the server's
 		except Exception:  # noqa: BLE001 - the probe is a nicety; keep the original error
 			return None
 	hint = _HINTS.get(status or 0)
