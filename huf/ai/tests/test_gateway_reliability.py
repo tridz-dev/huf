@@ -376,6 +376,27 @@ class TestModule(SupportCase):
 		assert reliability.on_run_failure(tg, ev("GE-M"), "agent", RuntimeError("x")) is True
 		assert recorded == [("GE-M", "m-9")]
 
+	def test_suppress_error_reply_sends_nothing_even_with_custom_text(self):
+		env = self.use(_fx_env)
+		tg = SimpleNamespace(provider="Telegram", error_reply_text="Custom", suppress_error_reply=1)
+		assert reliability.on_run_failure(tg, ev("GE-S1"), "agent", RuntimeError("x")) is False
+		wa = SimpleNamespace(provider="WhatsApp", error_reply_text="", suppress_error_reply=1)
+		assert reliability.on_run_failure(wa, ev("GE-S2"), "agent", RuntimeError("x")) is False
+		assert env.public == []
+
+	def test_resolve_failure_notice_order_and_translated_default(self):
+		from huf.ai.gateway_core.failure_notice import resolve_failure_notice
+
+		self.monkeypatch.setattr(
+			"huf.ai.gateway_core.failure_notice._", lambda s: "TR:" + s, raising=False
+		)
+		off = SimpleNamespace(provider="Telegram", error_reply_text="", suppress_error_reply=0, fallback_template_language="")
+		assert resolve_failure_notice(off, ev())[0] == "TR:Sorry, something went wrong. Please try again."
+		own = SimpleNamespace(provider="Telegram", error_reply_text=" Mine ", suppress_error_reply=0)
+		assert resolve_failure_notice(own, ev()) == ("Mine", True)
+		muted = SimpleNamespace(provider="Telegram", error_reply_text="Mine", suppress_error_reply=1)
+		assert resolve_failure_notice(muted, ev()) == (None, False)
+
 	def test_telegram_welcome_never_sends_inbound_message_id_as_topic(self):
 		monkeypatch = self.monkeypatch
 		if gateway_service is None:

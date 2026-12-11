@@ -80,9 +80,10 @@ def _contact_language(event) -> str:
 def _default_fallback_text(gateway, event, kind: str) -> str:
     """Plain, localized text: contact language > gateway default language > English."""
     if kind == "error":
-        custom = _gateway_fallback_reply_text(gateway)
-        if custom:
-            return custom
+        from huf.ai.gateway_core.failure_notice import resolve_failure_notice
+
+        text, _is_custom = resolve_failure_notice(gateway, event)
+        return text or ""
     for code in (_contact_language(event), _lang_code(getattr(gateway, "fallback_template_language", ""))):
         if code in _FALLBACK_TEXTS:
             return _FALLBACK_TEXTS[code][kind]
@@ -95,6 +96,11 @@ def _send_fallback_once(event, gateway, kind: str = "error") -> bool:
     try:
         if event.sender_id and is_opted_out(gateway, event.sender_id):
             return False
+        if kind == "error":
+            from huf.ai.gateway_core.failure_notice import error_reply_suppressed
+
+            if error_reply_suppressed(gateway):
+                return False
         key = f"huf_gw_fallback_reply:{event.name}:{kind}"
         if not frappe.cache().set(key, 1, ex=86400, nx=True):
             return False

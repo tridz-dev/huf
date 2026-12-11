@@ -135,12 +135,14 @@ features:
     cost: S
     depends_on: [huf/ai/agent/agent_form_api.py, frontend/src/services/agentForm/**]
     last_e2e:
-      commit: "f0fa3f1665c607ca455e6686c70cb06c621ee833"
-      date: "2026-12-10"
-      run: "20261209-verifyf0fa"
-      evidence: "round13/VERIFY_f0fa3f166.md"
-      providers: []
-      level: "real-db"
+      commit: "ba32f43272321fc95a0242a98bbcb95c838db859"
+      date: "2026-12-11"
+      run: "20261211-live16"
+      evidence: "round13/LIVE16.md"
+      providers: [g]
+      level: "live-api"
+      partial: true
+      notes: "LIVE16 (Gemini, local bench): unsaved knowledge/skill/MCP rows reach Try runs; approve-once and deny leave no records. Settings save/UI paths unchanged here; no multi-provider matrix, no browser click path (vitest only). Settings save/UI last verified real-db at f0fa3f166 (round13/VERIFY_f0fa3f166.md)."
     recipe: round13/VERIFY_6ff11d0e2.md
   - id: integration_modules
     area: integrations
@@ -193,13 +195,14 @@ features:
     depends_on: [huf/ai/knowledge/**, huf/huf/doctype/knowledge_*/**]
     uses: [model_call]
     last_e2e:
-      commit: "f8867487d1b605b7cac104c5265b553f113ebd07"
-      date: "2026-12-10"
-      run: "20261210-livef886"
-      evidence: "round13/LIVE11.md"
+      commit: "ba32f43272321fc95a0242a98bbcb95c838db859"
+      date: "2026-12-11"
+      run: "20261211-live15"
+      evidence: "round13/LIVE15.md"
       providers: [google]
       level: "live"
-      notes: "LIVE11 L1-L4 at f8867487d on Gemini only: sqlite_fts, sqlite_vec, pgvector, redis-stack ingest + agent retrieval, and a 3072->768 dimension change with rebuild on the three vector backends (psql shows vector(768)). Anthropic and OpenAI were not repeated (LIVE9 had them at 1407b065f). Python backend tests are mocked and were not rerun."
+      partial: true
+      notes: "LIVE15 at ba32f4327: pgvector dimension change proven on a real pgvector container (768 -> 3072: save, rebuild_index drops and recreates the table as halfvec(3072) per pg_attribute, re-ingest, search and agent answer cite the unique codewords; a mismatched insert shows the plain 'embedding size does not match' message, not 'Rate limited'). Only pgvector was rerun; the earlier scope follows. LIVE11 L1-L4 at f8867487d on Gemini only: sqlite_fts, sqlite_vec, pgvector, redis-stack ingest + agent retrieval, and a 3072->768 dimension change with rebuild on the three vector backends (psql shows vector(768)). Anthropic and OpenAI were not repeated (LIVE9 had them at 1407b065f). Python backend tests are mocked and were not rerun."
     recipe: round13/LIVE6.md
   - id: knowledge.remote_backends
     parent: knowledge.local_backends
@@ -338,11 +341,11 @@ features:
                  huf/ai/gateway_adapters/telegram_*/**, frontend/src/components/telegram*/**]
     uses: [gateway_core, agent_run, model_call]
     last_e2e:
-      commit: "1407b065ff6d1913d73b48a7899e77f56153dbbb"
-      date: "2026-12-10"
-      run: "20261209-live1407"
-      evidence: "round13/LIVE9.md"
-      providers: []
-      level: "real-db"
-      partial: true
-      notes: "LIVE9 TG1-TG3 without any Telegram account: all 9 dirty files exercised (frontend telegram vitest 23 files / 124 tests; 76 python telegram modules / 1607 tests on a real DB, excluding test_telegram_w10_live; all 10 settings tabs rendered in a browser against a fake-token gateway). No live Telegram traffic; the gateway smoke files were not exercised against a real bot."
+      commit: "9f24279e3eb61e2d2a5b91929f16c376712fab88"
+      date: "2026-12-11"
+      run: "live17-telegram-failure-notice"
+      evidence: "round13/live17"
+      providers: [Google]
+      level: "live"
+      partial: True
+      notes: "Failure-notice path only, live on the test bot: default translated apology, suppress_error_reply silence, custom error_reply_text after a forced provider_auth error; pairing and welcome seen. Other Telegram features (media, groups, streaming, inline, business, polling) not re-run in this stamp. Broader earlier evidence: real-db sweep of the Telegram modules and settings UI at 1407b065f (round13/LIVE9.md), no live traffic."

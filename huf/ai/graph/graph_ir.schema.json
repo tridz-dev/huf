@@ -680,7 +680,7 @@
                 "max_concurrency": {
                   "type": "integer",
                   "minimum": 1,
-                  "description": "Optional cap on branches running at once (default: all branches at once, within max_parallel_calls). Procedures currently run branches sequentially, so this does not change the wall time."
+                  "description": "Flow profile: cap on branches running at once. Procedure profile: reserved, no effect today; a Procedure parallel node runs its branches one after another, in order, with no speed-up, so this does not change the wall time."
                 },
                 "on_branch_error": {
                   "enum": [

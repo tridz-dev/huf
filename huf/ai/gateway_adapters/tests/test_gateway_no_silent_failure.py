@@ -91,6 +91,16 @@ class TestSendFallback(unittest.TestCase):
 		self.assertFalse(ok)
 		send.assert_not_called()
 
+	def test_suppress_error_reply_sends_nothing(self):
+		ok, send = self._send(gateway=_gw(suppress_error_reply=1, error_reply_text="Custom"))
+		self.assertFalse(ok)
+		send.assert_not_called()
+
+	def test_empty_error_text_sends_translated_default(self):
+		ok, send = self._send(gateway=_gw(fallback_template_language=""))
+		self.assertTrue(ok)
+		self.assertEqual(send.call_args.args[2], "Sorry, something went wrong. Please try again.")
+
 	def test_never_twice_for_same_event(self):
 		ok, send = self._send(first=False)
 		self.assertFalse(ok)

@@ -17,7 +17,6 @@ NOTICE_TTL_SEC = 24 * 3600
 ACK_REACTION = "hourglass_flowing_sand"
 _TS_RE = re.compile(r"^\d+\.\d+$")
 
-FAILURE_TEXT = "Sorry, something went wrong while handling your message. Reference: {ref}"
 ROOM_NOT_APPROVED_REASON = "Room or sender is not approved for this gateway"
 ROOM_NOT_APPROVED_TEXT = (
 	"I'm not enabled in this channel yet. Ask a Huf admin to approve this channel (and you) for this gateway."
@@ -115,28 +114,14 @@ def _record_public_reply(event, delivery) -> None:
 		pass
 
 
-def _failure_text(gateway, event) -> str:
-	"""Gateway.error_reply_text, then the ``fallback_reply_text`` credential row, then the generic notice."""
-	custom = ""
-	try:
-		from huf.ai.gateway_service import _gateway_fallback_reply_text
+def _failure_text(gateway, event):
+	"""Shared notice resolution (``gateway_core.failure_notice``); None when the gateway opted out."""
+	from huf.ai.gateway_core.failure_notice import resolve_failure_notice
 
-		custom = str(_gateway_fallback_reply_text(gateway) or "").strip()
-	except Exception:
-		custom = str(getattr(gateway, "error_reply_text", "") or "").strip()
-	ref = getattr(event, "name", "")
-	if custom:
-		return custom
-	try:
-		from huf.ai.gateway_core.fallback_texts import _FALLBACK_TEXTS
-		from huf.ai.gateway_service import _default_fallback_text
-
-		localized = _default_fallback_text(gateway, event, "error")
-		if localized and localized != _FALLBACK_TEXTS["en"]["error"]:
-			return f"{localized} ({ref})"
-	except Exception:
-		pass
-	return FAILURE_TEXT.format(ref=ref)
+	text, is_custom = resolve_failure_notice(gateway, event)
+	if text is None or is_custom:
+		return text
+	return f"{text} ({getattr(event, 'name', '')})"
 
 
 def _sender_opted_out(gateway, event) -> bool:
@@ -167,7 +152,10 @@ def on_run_failure(gateway, event, kind, error) -> bool:
 	# ``error`` is deliberately ignored: no internal error text reaches the user.
 	if _sender_opted_out(gateway, event):
 		return False
-	return _notify("failure", gateway, event, _failure_text(gateway, event))
+	text = _failure_text(gateway, event)
+	if text is None:
+		return False
+	return _notify("failure", gateway, event, text)
 
 
 def on_event_rejected(gateway, event, status, reason) -> None:

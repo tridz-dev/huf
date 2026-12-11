@@ -914,7 +914,9 @@ class _Runner(ReplayGuardHooks):
 	def _handle_parallel(self, node: NodeSpec, context: GraphContext, state: ExecutionState) -> Outcome:
 		"""Bounded, deterministic concurrent fan-out over ``config.branches`` (T-30).
 
-		Branches run on real OS threads, bounded by ``config.max_parallel_calls`` (falling
+		Note: the production path passes ``inline_parallel=True``, so branches actually run
+		one after another, in order, with no speed-up (see docs/procedure-parallel-nodes.md).
+		When threaded, branches run on real OS threads, bounded by ``config.max_parallel_calls`` (falling
 		back to ``contract.limits.max_parallel_calls``) and this run's graph-wide
 		concurrency semaphore. Results are always reassembled and merged back into
 		``context`` in ascending branch-index (declaration) order regardless of which
