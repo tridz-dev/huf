@@ -70,7 +70,7 @@ def test_sidebar_items_all_have_valid_icons():
 	items = shell_icons.sidebar_items(bp())
 	assert [i["label"] for i in items] == ["Home", "Book loans", "Borrowers", "Loans due"]
 	assert all(icons.is_valid(i["icon"]) for i in items)
-	assert items[1]["icon"] == "book-open" and items[2]["icon"] == "users"
+	assert items[1]["icon"] == "book-open" and items[2]["icon"] == "users" and items[3]["icon"] == icons.REPORT_ICON
 
 
 def test_build_writes_sidebar_and_desktop_icon():

@@ -31,7 +31,7 @@ def sidebar_items(blueprint: dict[str, Any]) -> list[dict[str, Any]]:
 			}
 		)
 	for report in blueprint["reports"]:
-		item = {"type": "Link", "label": display_label(report["name"]), "icon": icons.pick_icon(None, report["name"], default=icons.REPORT_ICON)}
+		item = {"type": "Link", "label": display_label(report["name"]), "icon": icons.REPORT_ICON}
 		if _is_relative_report(report):
 			item |= {"link_type": "URL", "url": "/desk/huf_relative_report?" + urlencode({"report_id": report["name"]})}
 		else:

@@ -30,7 +30,7 @@ KEYWORD_ICONS: tuple[tuple[str, str], ...] = (
 	("inspection", "clipboard-check"), ("checklist", "list-checks"),
 	("expense", "receipt"), ("claim", "receipt"), ("reimbursement", "receipt"), ("invoice", "receipt"), ("bill", "receipt"),
 	("payment", "credit-card"), ("budget", "wallet"), ("finance", "banknote"), ("payroll", "banknote"), ("salary", "banknote"),
-	("approval", "circle-check"), ("task", "list-checks"), ("ticket", "ticket"), ("issue", "bug"), ("support", "message-square"),
+	("task", "list-checks"), ("ticket", "ticket"), ("issue", "bug"), ("support", "message-square"),
 	("inventory", "boxes"), ("stock", "boxes"), ("warehouse", "warehouse"), ("asset", "laptop"), ("device", "monitor"),
 	("order", "shopping-cart"), ("sale", "shopping-cart"), ("purchase", "shopping-cart"), ("shop", "store"), ("store", "store"),
 	("delivery", "truck"), ("shipment", "truck"), ("vehicle", "car"), ("fleet", "car"), ("travel", "plane"), ("trip", "plane"),
@@ -72,13 +72,13 @@ def icon_problem(value: Any) -> str | None:
 
 
 def keyword_icon(*texts: str) -> str | None:
-	words: list[str] = []
+	"""First text with a known word wins; inside a text the last word (the noun) is tried first."""
+	table = dict(reversed(KEYWORD_ICONS))
 	for text in texts:
-		words += _WORDS.findall(str(text).lower())
-	stems = {w[:-3] + "y" if w.endswith("ies") else w[:-1] if w.endswith("s") else w for w in words} | set(words)
-	for key, icon in KEYWORD_ICONS:
-		if key in stems and is_valid(icon):
-			return icon
+		for word in reversed(_WORDS.findall(str(text).lower())):
+			for stem in (word, word[:-3] + "y" if word.endswith("ies") else word[:-1] if word.endswith("s") else word):
+				if (icon := table.get(stem)) and is_valid(icon):
+					return icon
 	return None
 
 
