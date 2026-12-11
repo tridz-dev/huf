@@ -207,14 +207,14 @@ features:
     cost: M
     depends_on: [huf/ai/knowledge/backends/**]
     last_e2e:
-      commit: "f8867487d1b605b7cac104c5265b553f113ebd07"
-      date: "2026-12-10"
-      run: "20261210-livef886"
-      evidence: "round13/LIVE11.md"
+      commit: "729038ed366330907480f74b5bbb564e44a47d83"
+      date: "2026-12-11"
+      run: "20261210-live12"
+      evidence: "round13/LIVE12.md"
       providers: [google]
       level: "live"
       partial: true
-      notes: "LIVE11 at f8867487d: Chroma, Weaviate (product default path) and S3 and SFTP bulk imports proven live on Gemini (ingest, retrieval, input delete; the S3 and SFTP agent-answer step was not run because the Gemini monthly spend cap was hit, retrieval shown by direct keyword search on FTS sources). Pinecone Local: ingest and retrieval pass, deleting an input FAILS at this commit (delete by metadata filter is rejected by serverless-style indexes, vectors stay); fixed since (delete by id, merged as c17bb9cb3) and proven live on Pinecone Local with direct vectors, 2500 and 10500 chunks (LIVE11 section 9), not rerun through the full product flow or on Pinecone cloud. Redis two-site isolation and the mocked backend modules were not rerun."
+      notes: "LIVE12 at 729038ed3: S3 (rustfs) and SFTP bulk imports into Gemini sqlite_vec sources and live agent answers grounded in them proven (agent cites the unique codeword and city from the S3 object and the SFTP file). Earlier, LIVE11 at f8867487d: Chroma and Weaviate (product default path) proven live (ingest, retrieval, input delete). Pinecone Local: ingest and retrieval pass, deleting an input FAILED at f8867487d (delete by metadata filter is rejected by serverless-style indexes, vectors stay); fixed since (delete by id, merged as c17bb9cb3) and proven live on Pinecone Local with direct vectors, 2500 and 10500 chunks (LIVE11 section 9), not rerun through the full product flow or on Pinecone cloud. Redis two-site isolation and the mocked backend modules were not rerun."
   - id: webhooks
     stack: [python]
     area: automation
