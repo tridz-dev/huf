@@ -14,6 +14,20 @@ from huf.ai.remote_site.probe import ProbeError, RemoteProbeClient, probe_creden
 
 MANAGER_ROLES = ("System Manager", "Huf Manager")
 
+# Optional tenancy hook: ``hook(agent_tenant, cred) -> error message | None``. None (the default) means no
+# tenant restriction, which is correct while v1 assumes one site per tenant. See EXTENDING.md, "Tenancy hooks".
+tenant_scope_hook = None
+
+
+def resolve_tenant_scope():
+	"""The tenant-scope hook to pass to ``policy``, or None for no restriction."""
+	return tenant_scope_hook
+
+
+def agent_tenant_of(agent_doc):
+	"""The Agent's tenant, read from a ``tenant`` field when the doctype has one, else None."""
+	return agent_doc.get("tenant") if agent_doc is not None else None
+
 
 def _cred_info(name):
 	row = frappe.db.get_value(
@@ -203,6 +217,8 @@ def validate_agent_bindings(agent_doc):
 	errors = policy.check_agent_bindings(
 		[{"credential": r.credential, "enabled": r.enabled} for r in bindings],
 		{k: v for k, v in creds.items() if v},
+		tenant_scope=resolve_tenant_scope(),
+		agent_tenant=agent_tenant_of(agent_doc),
 	)
 	# Manually added Agent MCP Server rows pointing at a managed server must match an enabled, bindable binding.
 	bound = enabled_bound_credentials(agent_doc)
@@ -210,7 +226,13 @@ def validate_agent_bindings(agent_doc):
 		if row.get("managed_by_binding"):
 			continue
 		managed = managed_credential_of(row.mcp_server)
-		error = policy.check_server_access(managed, bound, _cred_info(managed) if managed else None)
+		error = policy.check_server_access(
+			managed,
+			bound,
+			_cred_info(managed) if managed else None,
+			tenant_scope=resolve_tenant_scope(),
+			agent_tenant=agent_tenant_of(agent_doc),
+		)
 		if error:
 			errors.append(f"{row.mcp_server}: {error}")
 	if errors:
@@ -262,7 +284,11 @@ def server_allowed_for_agent(agent_doc, server_name):
 	"""True for ordinary servers; for managed ones only when an enabled, bindable binding exists (run time)."""
 	managed = managed_credential_of(server_name)
 	return not policy.check_server_access(
-		managed, enabled_bound_credentials(agent_doc), _cred_info(managed) if managed else None
+		managed,
+		enabled_bound_credentials(agent_doc),
+		_cred_info(managed) if managed else None,
+		tenant_scope=resolve_tenant_scope(),
+		agent_tenant=agent_tenant_of(agent_doc),
 	)
 
 
