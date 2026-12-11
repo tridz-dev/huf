@@ -291,8 +291,9 @@
   },
   {
    "fieldname": "license",
-   "fieldtype": "Data",
-   "label": "License"
+   "fieldtype": "Code",
+   "label": "License",
+   "description": "A license name or a reference to a bundled license file."
   },
   {
    "fieldname": "compatibility",
@@ -302,7 +303,7 @@
   },
   {
    "fieldname": "allowed_tools",
-   "fieldtype": "Data",
+   "fieldtype": "Code",
    "label": "Allowed Tools",
    "description": "Stored for round-trip only. Never honoured for skills that came from an MCP server."
   },
@@ -387,7 +388,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-11 13:00:00.000000",
+ "modified": "2026-12-11 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Skill",

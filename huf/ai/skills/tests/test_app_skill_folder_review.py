@@ -3,6 +3,7 @@
 
 """Review fixes for the folder scan: cache key, hook takeover, disabled skills, limits."""
 
+import json
 import shutil
 from unittest import mock
 
@@ -172,6 +173,22 @@ class TestUpsertDetails(FolderCase):
 		summary = self.sync()
 		self.assertIn(f"{PREFIX}-local", self.reasons(summary))
 		self.assertFalse(frappe.db.exists("Skill Category", CATEGORY))
+
+	def test_long_license_and_allowed_tools_are_imported(self):
+		tools = " ".join(f"Bash(git subcommand{i}:*)" for i in range(40))
+		license_text = "Proprietary. Complete terms are in LICENSE.txt. " * 6
+		self.assertGreater(len(tools), 600)
+		self.assertGreater(len(license_text), 140)
+		write_skill(
+			self.skills,
+			f"{PREFIX}-long",
+			frontmatter={"allowed-tools": json.dumps(tools), "license": json.dumps(license_text)},
+		)
+		summary = self.sync()
+		self.assertEqual((summary["created"], summary["skipped"]), (1, []))
+		doc = self.skill(f"{PREFIX}-long")
+		self.assertEqual((doc.allowed_tools, doc.license), (tools, license_text))
+		self.assertEqual(self.sync()["unchanged"], 1)
 
 	def test_limits_on_skills_and_entries(self):
 		for index in range(3):
