@@ -9,7 +9,10 @@
   "status",
   "tls_verify",
   "enabled",
-  "last_error_code"
+  "last_error_code",
+  "adapter",
+  "remote_version",
+  "tenant"
  ],
  "fields": [
   {
@@ -54,6 +57,28 @@
    "fieldtype": "Data",
    "label": "Last Error",
    "read_only": 1
+  },
+  {
+   "fieldname": "adapter",
+   "fieldtype": "Select",
+   "label": "Adapter",
+   "options": "frappe_v16_mcp",
+   "default": "frappe_v16_mcp",
+   "set_only_once": 1,
+   "description": "How Huf talks to this remote. Fixed at creation."
+  },
+  {
+   "fieldname": "remote_version",
+   "fieldtype": "Data",
+   "label": "Remote Version",
+   "read_only": 1
+  },
+  {
+   "fieldname": "tenant",
+   "fieldtype": "Data",
+   "label": "Tenant",
+   "search_index": 1,
+   "description": "Optional. Reserved for per-tenant isolation; no restriction is applied today."
   }
  ],
  "index_web_pages_for_search": 1,

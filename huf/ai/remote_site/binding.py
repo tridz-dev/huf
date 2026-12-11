@@ -9,7 +9,7 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 
-from huf.ai.remote_site import policy
+from huf.ai.remote_site import adapters, policy
 from huf.ai.remote_site.probe import ProbeError, RemoteProbeClient, probe_credential
 
 MANAGER_ROLES = ("System Manager", "Huf Manager")
@@ -43,14 +43,14 @@ def ensure_derived_server(credential):
 		frappe.throw(_(problem), title=_("Credential cannot be used by agents"))
 
 	site = frappe.get_doc("Remote Site", cred.site)
+	try:
+		config = adapters.get_adapter(getattr(site, "adapter", None)).server_config(site, cred)
+	except adapters.UnknownAdapter as exc:
+		frappe.throw(_(str(exc)), title=_("Credential cannot be used by agents"))
 	values = {
 		"server_name": f"{site.site_name}:{cred.label}",
 		"enabled": 1 if site.enabled else 0,
-		"transport_type": "http",
-		"server_url": policy.mcp_url(site.site_url),
-		"auth_type": "custom_header",
-		"auth_header_name": "Authorization",
-		"auth_header_value": f"token {cred.get_password('api_key')}:{cred.get_password('api_secret')}",
+		**config,
 		"managed_by_credential": cred.name,
 	}
 	if cred.mcp_server and frappe.db.exists("MCP Server", cred.mcp_server):
@@ -177,11 +177,19 @@ def _build_probe_client(credential):
 def run_probe_for(credential, extra_doctypes=()):
 	"""Probe, store and return ``{tier, escalation_capable, reasons, remote_user}`` or a visible error."""
 	try:
-		result = probe_credential(_build_probe_client(credential), extra_doctypes)
+		site_adapter = frappe.db.get_value("Remote Site", credential.site, "adapter")
+		adapter = adapters.get_adapter(site_adapter)
+		result = adapter.probe(_build_probe_client(credential), extra_doctypes)
+	except adapters.UnknownAdapter:
+		apply_probe_error(credential, "unknown_adapter")
+		return {"success": False, "error_code": "unknown_adapter", "error": "This site uses an unsupported adapter."}
 	except ProbeError as exc:
 		apply_probe_error(credential, exc.code)
 		return {"success": False, "error_code": exc.code, "error": str(exc)}
 	apply_probe(credential, result)
+	version = adapter.remote_version(result)
+	if version:
+		frappe.db.set_value("Remote Site", credential.site, "remote_version", version, update_modified=False)
 	return {"success": True, **result}
 
 

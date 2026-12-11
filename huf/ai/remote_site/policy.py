@@ -669,12 +669,13 @@ def mcp_url(site_url):
 	return site_url.rstrip("/") + MCP_PATH
 
 
-def check_agent_bindings(bindings, credentials):
+def check_agent_bindings(bindings, credentials, tenant_scope=None, agent_tenant=None):
 	"""Validate an agent's remote bindings; returns a list of error messages (empty means valid).
 
 	``bindings``: dicts with ``credential`` and ``enabled``. ``credentials``: ``{name: {"site", "tier",
 	"escalation_capable", "revoked"}}``. One enabled credential per site per agent, and each must pass the
-	bind rule.
+	bind rule. ``tenant_scope(agent_tenant, cred)`` is an optional hook returning an error message or None
+	(default: no tenant restriction; v1 assumes one site per tenant).
 	"""
 	errors = []
 	seen_sites = {}
@@ -689,6 +690,10 @@ def check_agent_bindings(bindings, credentials):
 		problem = check_bindable(cred.get("tier"), cred.get("escalation_capable"), cred.get("revoked"))
 		if problem:
 			errors.append(f"{name}: {problem}")
+		if tenant_scope:
+			tenant_problem = tenant_scope(agent_tenant, cred)
+			if tenant_problem:
+				errors.append(f"{name}: {tenant_problem}")
 		site = cred.get("site")
 		if site in seen_sites and seen_sites[site] != name:
 			errors.append(f"Only one credential per remote site can be bound to an agent ({site}).")
@@ -696,7 +701,7 @@ def check_agent_bindings(bindings, credentials):
 	return errors
 
 
-def check_server_access(managed_credential, enabled_bound_credentials, cred):
+def check_server_access(managed_credential, enabled_bound_credentials, cred, tenant_scope=None, agent_tenant=None):
 	"""Gate for a managed MCP Server row, used by agent tool loading, skills and the permission hook.
 
 	``managed_credential`` is the credential the server row belongs to (None for ordinary servers, which
@@ -711,4 +716,6 @@ def check_server_access(managed_credential, enabled_bound_credentials, cred):
 		return problem
 	if managed_credential not in (enabled_bound_credentials or ()):
 		return "This server belongs to a remote site credential that is not bound to this agent."
+	if tenant_scope:
+		return tenant_scope(agent_tenant, cred)
 	return None
