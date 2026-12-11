@@ -48,3 +48,45 @@ def test_a_numeric_response_status_wins_over_digits_in_the_text():
 	error = _http_error(404, reason="Not Found 500")
 
 	assert _has_status_code(error, "404") and not _has_status_code(error, "500")
+
+
+@pytest.mark.parametrize(
+	"text",
+	[
+		"timed out after 500 ms",
+		"parse error at line 404 of config",
+		"retried 503 times",
+		"waited 5.03 seconds and 500.5 more",
+		"item 429 of 1000 failed",
+	],
+)
+def test_a_bare_number_in_prose_is_not_a_status(text):
+	"""``Exception("timed out after 500 ms")`` was retried as a server error."""
+	error = Exception(text)
+
+	assert not _is_retryable_status(error)
+	assert not any(_has_status_code(error, code) for code in ("404", "429", "500", "503"))
+
+
+@pytest.mark.parametrize(
+	("text", "code"),
+	[
+		("Server returned HTTP 503.", "503"),  # the full stop ends the sentence
+		("The upstream said HTTP 502, giving up", "502"),
+		("HTTP/1.1 504 Gateway Timeout", "504"),
+		("request failed with status 500.", "500"),
+		("status_code=502", "502"),
+		("Error code: 503 - upstream failure", "503"),
+		("Server error '500 Internal Server Error' for url 'http://127.0.0.1:50041/api/v2/mcp'", "500"),
+		("429 Too Many Requests", "429"),
+		("first line\n503 Service Unavailable", "503"),
+	],
+)
+def test_a_status_named_as_one_is_found_wherever_it_stands_in_the_text(text, code):
+	assert _has_status_code(Exception(text), code)
+	assert _is_retryable_status(Exception(text)) is (code in {"429"} or code.startswith("5"))
+
+
+@pytest.mark.parametrize("text", ["HTTP 5031", "HTTP 5.03", "status 1503", "HTTP 503x"])
+def test_a_longer_number_after_a_status_word_is_not_that_status(text):
+	assert not _has_status_code(Exception(text), "503")
