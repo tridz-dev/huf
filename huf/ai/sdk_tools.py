@@ -46,9 +46,12 @@ logger = frappe.logger("huf")
 def _merge_run_context(args_dict: dict, ctx) -> dict:
     """Inject run-context values into tool args without clobbering the LLM's.
 
-    conversation_id / agent_run_id / agent_name from the huf run context are
+    conversation_id / agent_run_id / agent_name / request_text from the huf run context are
     only injected when the key is NOT already present in args_dict — the
     LLM's explicit arguments always win (setdefault semantics).
+
+    ``request_text`` (T4.13) is the current turn's prompt, set by ``huf.ai.agent.integration``'s run
+    functions; handlers get it in ``**kwargs`` (read by ``build_surface_state``).
 
     ``call_id`` is the Agents SDK's own tool_call_id (``ctx.tool_call_id``,
     e.g. ``call_xyz``) rather than anything from the huf run context dict —
@@ -57,7 +60,7 @@ def _merge_run_context(args_dict: dict, ctx) -> dict:
     need in order to correlate a later result back to this call.
     """
     huf_ctx = _frappe_run_context_dict(ctx)
-    for key in ("conversation_id", "agent_run_id", "agent_name"):
+    for key in ("conversation_id", "agent_run_id", "agent_name", "request_text"):
         if key not in huf_ctx:
             continue
 
@@ -899,8 +902,8 @@ def create_function_tool(
                     # whatever the model sent for it is discarded.
                     _pin_code_execution_identity(args_dict, ctx)
 
-                if tool_type in MEMORY_TOOL_TYPES:
-                    pin_memory_run_context(args_dict, ctx)  # the model cannot pick conversation/run/agent
+                if tool_type in MEMORY_TOOL_TYPES or tool_name.startswith("huf.ai.deskai.tools."):
+                    pin_memory_run_context(args_dict, ctx)  # server-pinned: model cannot pick conversation/run/agent
 
                 if pin_run_context:
                     # N8: only this path can mint the token the Desktop handlers require, so

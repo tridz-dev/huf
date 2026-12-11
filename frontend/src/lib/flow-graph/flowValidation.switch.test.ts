@@ -43,3 +43,14 @@ describe('Remember for this person', () => {
     expect(validateNode(node({ plan: 'gold' }), [{ source: 'm', target: 'e', sourceHandle: null, data: { route: 'next' } }])).toEqual([]);
   });
 });
+
+describe('Choose by rules with a policy', () => {
+  const ai = (decision: Record<string, unknown>) => ({ ...sw, data: { ...sw.data, actionConfig: { type: 'router-decision', decision } } });
+  const edges = [opt('a', 'A', ''), opt('b', 'B', ''), dflt];
+  it('needs instructions without a policy', () => {
+    expect(validateNode(ai({}), edges).map((i) => i.message)).toContain('Describe how the AI should choose a path.');
+  });
+  it('skips the instructions check when a policy is set', () => {
+    expect(validateNode(ai({ policy: 'route-ticket' }), edges).map((i) => i.message)).not.toContain('Describe how the AI should choose a path.');
+  });
+});

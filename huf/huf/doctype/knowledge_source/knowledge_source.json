@@ -12,6 +12,10 @@
 		"column_break_1",
 		"knowledge_type",
 		"scope",
+		"decision_section",
+		"ingestion_decision_policy",
+		"ingestion_decision_mode",
+		"ingestion_tag_field",
 		"vector_settings_section",
 		"embedding_model",
 		"vector_dimension",
@@ -115,7 +119,7 @@
 			"fieldname": "knowledge_type",
 			"fieldtype": "Select",
 			"label": "Knowledge Type",
-			"options": "sqlite_fts\nsqlite_vec\nsqlite_hybrid\nchroma\npgvector\nredis\nzvec\nweaviate\nfaiss\npinecone\nqdrant\nelasticsearch\nopensearch\nexternal_http\nexternal_mcp",
+			"options": "sqlite_fts\nsqlite_vec\nsqlite_hybrid\nchroma\npgvector\nredis\nzvec\nweaviate\nfaiss\npinecone\nqdrant\ncouchbase\nelasticsearch\nopensearch\nexternal_http\nexternal_mcp",
 			"reqd": 1
 		},
 		{
@@ -127,18 +131,46 @@
 			"fieldname": "scope"
 		},
 		{
+			"fieldname": "decision_section",
+			"fieldtype": "Section Break",
+			"label": "Knowledge Ingestion Decision"
+		},
+		{
+			"fieldname": "ingestion_decision_policy",
+			"fieldtype": "Link",
+			"label": "Ingestion Decision Policy",
+			"options": "Decision Policy",
+			"description": "Decision Policy used to tag chunks during ingestion. Leave empty to disable tagging."
+		},
+		{
+			"fieldname": "ingestion_decision_mode",
+			"fieldtype": "Select",
+			"label": "Ingestion Decision Mode",
+			"options": "Off\nShadow\nEnforce",
+			"default": "Off",
+			"description": "Off: no decision evaluation. Shadow: log decisions only, do not tag chunks. Enforce: evaluate and tag chunks with decision results.",
+			"depends_on": "eval:doc.ingestion_decision_policy"
+		},
+		{
+			"fieldname": "ingestion_tag_field",
+			"fieldtype": "Data",
+			"label": "Ingestion Tag Field",
+			"description": "Metadata field name where decision tags are stored in chunk metadata. Example: decision_classification",
+			"depends_on": "eval:doc.ingestion_decision_policy && doc.ingestion_decision_mode === 'Enforce'"
+		},
+		{
 			"fieldname": "vector_settings_section",
 			"fieldtype": "Section Break",
 			"label": "Vector Settings",
-			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
+			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'couchbase', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
 		},
 		{
 			"fieldname": "embedding_model",
 			"fieldtype": "Data",
 			"label": "Embedding Model",
 			"description": "LiteLLM model identifier, e.g. openai/text-embedding-3-small",
-			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)",
-			"mandatory_depends_on": "eval:['sqlite_vec', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
+			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'couchbase', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)",
+			"mandatory_depends_on": "eval:['sqlite_vec', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'couchbase', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
 		},
 		{
 			"fieldname": "vector_dimension",
@@ -147,8 +179,8 @@
 			"default": 1536,
 			"non_negative": 1,
 			"description": "Must match the embedding model output dimensionality",
-			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)",
-			"mandatory_depends_on": "eval:['sqlite_vec', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
+			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'couchbase', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)",
+			"mandatory_depends_on": "eval:['sqlite_vec', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'couchbase', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
 		},
 		{
 			"fieldname": "embedding_dimensions",
@@ -168,7 +200,7 @@
 			"label": "Embedding Provider",
 			"options": "AI Provider",
 			"description": "AI Provider for API key resolution",
-			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
+			"depends_on": "eval:['sqlite_vec', 'sqlite_hybrid', 'chroma', 'pgvector', 'redis', 'zvec', 'weaviate', 'faiss', 'pinecone', 'qdrant', 'couchbase', 'elasticsearch', 'opensearch'].includes(doc.knowledge_type)"
 		},
 		{
 			"fieldname": "embedding_tokens",
@@ -333,7 +365,7 @@
 			"label": "Advanced Config",
 			"default": "{}",
 			"description": "Backend-specific tuning parameters (e.g. HNSW settings). Controlled by the backend schema.",
-			"depends_on": "eval:['pgvector', 'pinecone', 'external_http', 'external_mcp'].includes(doc.knowledge_type)",
+			"depends_on": "eval:['pgvector', 'pinecone', 'couchbase', 'external_http', 'external_mcp'].includes(doc.knowledge_type)",
 			"permlevel": 1
 		},
 		{
@@ -658,7 +690,7 @@
 	],
 	"index_web_pages_for_search": 1,
 	"links": [],
-	"modified": "2026-12-02 00:00:00.000000",
+	"modified": "2026-12-03 00:00:00.000000",
 	"modified_by": "Administrator",
 	"module": "Huf",
 	"name": "Knowledge Source",
@@ -711,6 +743,24 @@
 			"read": 1,
 			"permlevel": 1,
 			"role": "Huf Manager",
+			"write": 1
+		},
+		{
+			"create": 1,
+			"delete": 1,
+			"email": 1,
+			"export": 1,
+			"print": 1,
+			"read": 1,
+			"report": 1,
+			"role": "Huf Admin",
+			"share": 1,
+			"write": 1
+		},
+		{
+			"read": 1,
+			"permlevel": 1,
+			"role": "Huf Admin",
 			"write": 1
 		}
 	],

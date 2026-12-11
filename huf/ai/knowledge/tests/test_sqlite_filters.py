@@ -61,6 +61,18 @@ class TestSQLiteFTSFilters(unittest.TestCase):
 			"apple", 10, {"field": "year", "op": "gt", "value": 2000}, scope={"knowledge_source": "KS2"}))
 		self.assertEqual(got, ["c4"])
 
+	def test_partial_search_restricts_input_ids_before_limit(self):
+		self.b.add_chunks([{
+			"chunk_id": "stale", "text": "apple apple apple", "input_id": "FAILED",
+			"input_type": "Text", "source_title": "apple", "chunk_index": 0,
+			"metadata": {"input_id": "IN1"},
+		}])
+		self.assertEqual(self.b.search("apple", top_k=1)[0].chunk_id, "stale")
+		hits = self.b.search_indexed_inputs("apple", ["IN1"], top_k=1, filters={"dept": "hr"})
+		self.assertEqual([hit.chunk_id for hit in hits], ["c1"])
+		self.assertEqual(self.b.search_indexed_inputs("apple", []), [])
+
+
 	def test_capabilities(self):
 		caps = self.b.filter_capabilities()
 		self.assertTrue(caps.supports_or and caps.supports_not and "between" in caps.operators)

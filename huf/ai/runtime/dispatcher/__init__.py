@@ -92,6 +92,9 @@ from .broker import (  # noqa: F401  (re-exported: the public module path is unc
 	request_tool,
 )
 
+from .model_call import ProviderCallFailed, model_completion, model_stream  # noqa: F401
+from .model_proxy import ModelNotAllowed, proxy_used  # noqa: F401
+
 
 
 # --------------------------------------------------------------------------
@@ -124,7 +127,7 @@ def lease_credential(ctx: runners.AuthContext, run_id: str, lease_token: str) ->
 		_audit("credential_lease_denied", ctx, run_id, attempt=int(row.attempt))
 		raise frappe.PermissionError(
 			"Raw provider key lease is disabled for this runner pool. Use the HUF model proxy "
-			"path instead, or have an administrator enable 'Allow Raw Provider Key Lease' on the pool."
+			"(huf.api.runner.model_completion / model_stream) instead."
 		)
 	provider = frappe.db.get_value("Agent Run", run_id, "provider") or frappe.db.get_value(
 		"Agent", row.agent, "provider"
@@ -180,7 +183,15 @@ def complete(ctx: runners.AuthContext, run_id: str, lease_token: str, result, us
 	else:
 		error = None if ok else str(result.get("error") or "Runner reported failure")[:2000]
 	model = row.model or frappe.db.get_value("Agent", row.agent, "model") or ""
-	cost, source = calculate_cost(model, u["input_tokens"], u["output_tokens"], u["cached_tokens"])
+	if proxy_used(run_id):
+		# HUF made (and already charged) the model calls: keep its own counters, ignore the report.
+		cur = frappe.db.get_value(
+			"Agent Run", run_id, ["input_tokens", "output_tokens", "cached_tokens", "cost", "cost_source"], as_dict=True
+		)
+		u = {k: int(cur.get(k) or 0) for k in ("input_tokens", "output_tokens", "cached_tokens")}
+		cost, source = float(cur.cost or 0), cur.cost_source or "unknown"
+	else:
+		cost, source = calculate_cost(model, u["input_tokens"], u["output_tokens"], u["cached_tokens"])
 	now = now_datetime()
 	frappe.db.sql(
 		"""update `tabAgent Run` set status=%s, response=%s, error_message=%s, end_time=%s,

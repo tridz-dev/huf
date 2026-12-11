@@ -15,6 +15,7 @@ from huf.ai.prompt_cache_capabilities import model_supports_prompt_caching
 
 from huf.ai.orchestration.planning import run_planning
 from huf.ai.orchestration.orchestrator import create_orchestration
+from huf.huf.doctype.agent.decision_validation import reject_decision_only_models, validate_decision_bindings
 
 def get_permission_query_conditions(user):
     if not user:
@@ -183,6 +184,7 @@ class Agent(Document):
             self._validate_prompt_caching()
 
         self._validate_advanced_models()
+        validate_decision_bindings(self)
         self._validate_skills()
         self._validate_starter_prompts()
         self._validate_allowed_users_and_roles()
@@ -416,6 +418,8 @@ class Agent(Document):
             # MultiSelect is stored as CSV
             items = {m.strip() for m in modalities.split(",") if m and m.strip()}
             return required in items
+
+        reject_decision_only_models(self)
 
         # Image generation model
         if getattr(self, "image_generation_model", None):

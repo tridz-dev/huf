@@ -267,3 +267,41 @@ class TestSkillDestinations(IntegrationTestCase):
 		destinations = _get_common_destinations()
 		self.assertIn("huf-skills", destinations)
 		self.assertEqual(destinations["huf-skills"]["repo_url"], "https://github.com/tridz-dev/huf-skills")
+
+
+class TestLegacyUnderscoreSkillReimport(IntegrationTestCase):
+	def setUp(self):
+		self.legacy = "my_skill"
+		self._cleanup()
+		doc = frappe.get_doc(
+			{
+				"doctype": "Skill",
+				"skill_name": self.legacy,
+				"title": "My Skill",
+				"description": "Old description.",
+				"status": "Active",
+			}
+		)
+		doc.insert(ignore_permissions=True)
+		self.doc_name = doc.name
+
+	def tearDown(self):
+		self._cleanup()
+		frappe.db.commit()
+
+	def _cleanup(self):
+		for skill_name in ("my_skill", "my-skill"):
+			for name in frappe.get_all("Skill", filters={"skill_name": skill_name}, pluck="name"):
+				frappe.delete_doc("Skill", name, force=True)
+
+	def test_reimport_updates_underscore_record(self):
+		from huf.ai.skills.importer import _create_or_update_skill
+		from huf.ai.skills.validation import validate_frontmatter
+
+		data, warnings = validate_frontmatter({"name": "my_skill", "description": "New description."})
+		manifest = {**data, "_import_warnings": warnings}
+		_create_or_update_skill(manifest, {"source_type": "Git"})
+
+		self.assertEqual(frappe.db.count("Skill", {"skill_name": ["in", ["my_skill", "my-skill"]]}), 1)
+		self.assertFalse(frappe.db.exists("Skill", {"skill_name": "my-skill"}))
+		self.assertEqual(frappe.db.get_value("Skill", self.doc_name, "description"), "New description.")

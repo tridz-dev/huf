@@ -6,6 +6,7 @@ import { useFlowContext } from '../contexts/FlowContext';
 import { EdgeConnectionPanel } from './flow/canvas/EdgeConnectionPanel';
 import { StepFrame } from './flow/frame/StepFrame';
 import { resetFrame } from './flow/frame/frameStore';
+import { RemovedStepComments } from './flow/annotations/RemovedStepComments';
 import { NodeCommentsPanel } from './flow/annotations/NodeCommentsPanel';
 import { useFlowPermissions } from '@/hooks/flow/useFlowPermissions';
 
@@ -44,7 +45,7 @@ export function RightSidebar({ onToggle, variant = 'panel' }: RightSidebarProps)
         </div>
       )}
       {selectedNode && !selectedEdge ? (
-        <StepFrame key={selectedNode.id} node={selectedNode} onClose={isSheet ? undefined : onToggle} onDelete={() => setShowDeleteConfirm(true)} />
+        <StepFrame key={`step-${selectedNode.id}`} node={selectedNode} onClose={isSheet ? undefined : onToggle} onDelete={() => setShowDeleteConfirm(true)} />
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
           {selectedEdge ? (
@@ -56,11 +57,12 @@ export function RightSidebar({ onToggle, variant = 'panel' }: RightSidebarProps)
               <p className="mt-2 max-w-[240px] text-xs text-muted-foreground" data-testid="flow-sidebar-empty-hint">
                 Click a step on the canvas to set it up. A step marked "Needs setup" still has something missing. Click a line to see what it means.
               </p>
+              <div className="mt-4 w-full"><RemovedStepComments /></div>
             </div>
           )}
         </div>
       )}
-      {selectedNode && !selectedEdge && <NodeCommentsPanel key={selectedNode.id} nodeId={selectedNode.id} />}
+      {selectedNode && !selectedEdge && <NodeCommentsPanel key={`comments-${selectedNode.id}`} nodeId={selectedNode.id} />}
       <DeleteStepDialog nodeId={showDeleteConfirm ? selectedNodeId : null} onOpenChange={setShowDeleteConfirm} />
     </div>
   );
