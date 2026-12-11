@@ -69,12 +69,14 @@ class TestProviderModeMigration(IntegrationTestCase):
 		}
 		updates = _build_updates(row_data)
 		self.assertIsNotNone(updates)
-		self.assertEqual(updates.get("provider_mode"), "API")
+		# A non-local row already sits on the default "API" mode, so the patch
+		# leaves provider_mode untouched and only backfills billing_mode.
+		self.assertEqual(updates.get("provider_mode", row_data["provider_mode"]), "API")
 		self.assertEqual(updates.get("billing_mode"), "API")
 
 	def test_migration_is_local_llm_1_to_local_endpoint_mode(self):
 		"""Test that is_local_llm=1 migrates to provider_mode='Local Endpoint'."""
-		provider = self._create_provider(is_local_llm=1)
+		provider = self._create_provider(is_local_llm=1, api_base_url="http://localhost:11434/v1")
 		provider.insert()
 
 		# Verify initial state

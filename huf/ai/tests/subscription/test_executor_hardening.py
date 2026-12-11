@@ -28,6 +28,7 @@ Relies on the repo-root ``conftest.py`` to stub ``frappe``/``litellm``/
 
 from __future__ import annotations
 
+import json
 import types
 import unittest
 from unittest import mock
@@ -440,9 +441,12 @@ class TestStatelessCleanupStatusUsesRealField(unittest.TestCase):
 		)
 		run_fields = run_call.args[2]
 		self.assertNotIn("subscription_cleanup_status", run_fields)
-		self.assertEqual(
-			run_fields["usage_snapshot"]["subscription_cleanup_status"], "deleted"
-		)
+		snapshot = run_fields["usage_snapshot"]
+		# Real Frappe serializes the JSON column with frappe.as_json (a str);
+		# the sandbox stub returns the dict untouched.
+		if isinstance(snapshot, str):
+			snapshot = json.loads(snapshot)
+		self.assertEqual(snapshot["subscription_cleanup_status"], "deleted")
 
 
 if __name__ == "__main__":

@@ -80,7 +80,7 @@ class TestGetOrCreateActiveChallengeDedup(unittest.TestCase):
 
 	def test_creates_new_challenge_when_none_active(self):
 		new_doc = _fake_challenge_doc(name="SAC-NEW", status="Pending")
-		frappe.session = types.SimpleNamespace(user="bob@example.com")
+		self.enterContext(mock.patch.object(frappe, "session", types.SimpleNamespace(user="bob@example.com")))
 
 		with mock.patch.object(frappe, "get_all", return_value=[]), \
 			mock.patch.object(frappe, "get_doc", return_value=new_doc) as mock_get_doc:
@@ -100,11 +100,13 @@ class TestGetOrCreateActiveChallengeDedup(unittest.TestCase):
 class TestCheckChallengeExpiry(unittest.TestCase):
 	def test_true_when_expired(self):
 		challenge = _fake_challenge_doc(expires_at=datetime.now() - timedelta(minutes=5))
-		self.assertTrue(auth_service.check_challenge_expiry(challenge))
+		with mock.patch.object(auth_service, "now_datetime", return_value=datetime.now()):
+			self.assertTrue(auth_service.check_challenge_expiry(challenge))
 
 	def test_false_when_not_expired(self):
 		challenge = _fake_challenge_doc(expires_at=datetime.now() + timedelta(minutes=5))
-		self.assertFalse(auth_service.check_challenge_expiry(challenge))
+		with mock.patch.object(auth_service, "now_datetime", return_value=datetime.now()):
+			self.assertFalse(auth_service.check_challenge_expiry(challenge))
 
 	def test_false_when_no_expiry_set(self):
 		challenge = _fake_challenge_doc(expires_at=None)
@@ -113,19 +115,20 @@ class TestCheckChallengeExpiry(unittest.TestCase):
 	def test_accepts_plain_dict(self):
 		expired = {"expires_at": datetime.now() - timedelta(minutes=1)}
 		not_expired = {"expires_at": datetime.now() + timedelta(minutes=1)}
-		self.assertTrue(auth_service.check_challenge_expiry(expired))
-		self.assertFalse(auth_service.check_challenge_expiry(not_expired))
+		with mock.patch.object(auth_service, "now_datetime", return_value=datetime.now()):
+			self.assertTrue(auth_service.check_challenge_expiry(expired))
+			self.assertFalse(auth_service.check_challenge_expiry(not_expired))
 
 	def test_does_not_write_to_db(self):
 		challenge = _fake_challenge_doc(expires_at=datetime.now() - timedelta(minutes=5))
-		with mock.patch.object(frappe, "db", create=True) as mock_db:
+		with mock.patch.object(frappe, "db", mock.MagicMock(), create=True) as mock_db:
 			auth_service.check_challenge_expiry(challenge)
 			mock_db.set_value.assert_not_called()
 
 
 class TestParkRun(unittest.TestCase):
 	def test_sets_status_and_auth_challenge(self):
-		with mock.patch.object(frappe, "db", create=True) as mock_db:
+		with mock.patch.object(frappe, "db", mock.MagicMock(), create=True) as mock_db:
 			auth_service.park_run("AR-0001", "SAC-0001")
 
 		mock_db.set_value.assert_called_once_with(
@@ -141,7 +144,7 @@ class TestParkRun(unittest.TestCase):
 
 class TestMarkRuntimeAuthState(unittest.TestCase):
 	def test_ready_sets_success_timestamp(self):
-		with mock.patch.object(frappe, "db", create=True) as mock_db:
+		with mock.patch.object(frappe, "db", mock.MagicMock(), create=True) as mock_db:
 			auth_service.mark_runtime_auth_state("my-runtime", "ready")
 
 		(args, kwargs) = mock_db.set_value.call_args
@@ -155,7 +158,7 @@ class TestMarkRuntimeAuthState(unittest.TestCase):
 		self.assertTrue(kwargs.get("update_modified"))
 
 	def test_required_sets_failure_timestamp(self):
-		with mock.patch.object(frappe, "db", create=True) as mock_db:
+		with mock.patch.object(frappe, "db", mock.MagicMock(), create=True) as mock_db:
 			auth_service.mark_runtime_auth_state("my-runtime", "required")
 
 		values = mock_db.set_value.call_args.args[2]
@@ -164,7 +167,7 @@ class TestMarkRuntimeAuthState(unittest.TestCase):
 		self.assertNotIn("last_auth_success_at", values)
 
 	def test_failed_sets_failure_timestamp(self):
-		with mock.patch.object(frappe, "db", create=True) as mock_db:
+		with mock.patch.object(frappe, "db", mock.MagicMock(), create=True) as mock_db:
 			auth_service.mark_runtime_auth_state("my-runtime", "failed")
 
 		values = mock_db.set_value.call_args.args[2]
@@ -172,7 +175,7 @@ class TestMarkRuntimeAuthState(unittest.TestCase):
 		self.assertIn("last_auth_failure_at", values)
 
 	def test_waiting_user_sets_neither_success_nor_failure(self):
-		with mock.patch.object(frappe, "db", create=True) as mock_db:
+		with mock.patch.object(frappe, "db", mock.MagicMock(), create=True) as mock_db:
 			auth_service.mark_runtime_auth_state("my-runtime", "waiting_user")
 
 		values = mock_db.set_value.call_args.args[2]
@@ -180,7 +183,7 @@ class TestMarkRuntimeAuthState(unittest.TestCase):
 		self.assertNotIn("last_auth_failure_at", values)
 
 	def test_optional_kwargs_are_forwarded(self):
-		with mock.patch.object(frappe, "db", create=True) as mock_db:
+		with mock.patch.object(frappe, "db", mock.MagicMock(), create=True) as mock_db:
 			auth_service.mark_runtime_auth_state(
 				"my-runtime",
 				"failed",
@@ -196,7 +199,7 @@ class TestMarkRuntimeAuthState(unittest.TestCase):
 
 	def test_accepts_runtime_doc_with_name_attribute(self):
 		runtime_doc = types.SimpleNamespace(name="my-runtime")
-		with mock.patch.object(frappe, "db", create=True) as mock_db:
+		with mock.patch.object(frappe, "db", mock.MagicMock(), create=True) as mock_db:
 			auth_service.mark_runtime_auth_state(runtime_doc, "ready")
 
 		self.assertEqual(mock_db.set_value.call_args.args[1], "my-runtime")
@@ -228,7 +231,7 @@ class TestResolveParkedRunsForRuntime(unittest.TestCase):
 
 	def test_does_not_mutate_state(self):
 		with mock.patch.object(frappe, "get_all", return_value=[]), \
-			mock.patch.object(frappe, "db", create=True) as mock_db:
+			mock.patch.object(frappe, "db", mock.MagicMock(), create=True) as mock_db:
 			auth_service.resolve_parked_runs_for_runtime("my-runtime")
 			mock_db.set_value.assert_not_called()
 

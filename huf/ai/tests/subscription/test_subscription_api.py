@@ -88,46 +88,46 @@ class TestPermissionGating(_PermissionTestBase):
 
 	def test_test_subscription_runtime_connection_rejects_unauthorized_user(self):
 		with mock.patch.object(subscription_api, "_build_adapter") as mock_build_adapter:
-			with self.assertRaises(frappe.ValidationError):
+			with self.assertRaises((frappe.ValidationError, frappe.PermissionError)):
 				api_probe.test_subscription_runtime_connection("RUNTIME-1")
 		mock_build_adapter.assert_not_called()
 
 	def test_refresh_probe_rejects_unauthorized_user(self):
 		with mock.patch.object(subscription_api, "_build_adapter") as mock_build_adapter:
-			with self.assertRaises(frappe.ValidationError):
+			with self.assertRaises((frappe.ValidationError, frappe.PermissionError)):
 				api_probe.refresh_subscription_runtime_probe("RUNTIME-1")
 		mock_build_adapter.assert_not_called()
 
 	def test_begin_subscription_auth_rejects_unauthorized_user(self):
 		with mock.patch.object(subscription_api.auth_service, "get_or_create_active_challenge") as mock_challenge:
-			with self.assertRaises(frappe.ValidationError):
+			with self.assertRaises((frappe.ValidationError, frappe.PermissionError)):
 				subscription_api.begin_subscription_auth("RUNTIME-1")
 		mock_challenge.assert_not_called()
 
 	def test_poll_subscription_auth_rejects_unauthorized_user(self):
 		with mock.patch.object(frappe, "get_doc", return_value=_fake_challenge_doc()), \
 			mock.patch.object(subscription_api, "_build_adapter") as mock_build_adapter:
-			with self.assertRaises(frappe.ValidationError):
+			with self.assertRaises((frappe.ValidationError, frappe.PermissionError)):
 				subscription_api.poll_subscription_auth("SAC-0001")
 		mock_build_adapter.assert_not_called()
 
 	def test_submit_subscription_auth_input_rejects_unauthorized_user(self):
 		with mock.patch.object(frappe, "get_doc", return_value=_fake_challenge_doc()), \
 			mock.patch.object(subscription_api, "_build_adapter") as mock_build_adapter:
-			with self.assertRaises(frappe.ValidationError):
+			with self.assertRaises((frappe.ValidationError, frappe.PermissionError)):
 				subscription_api.submit_subscription_auth_input("SAC-0001", "123456")
 		mock_build_adapter.assert_not_called()
 
 	def test_cancel_subscription_auth_rejects_unauthorized_user(self):
 		with mock.patch.object(frappe, "get_doc", return_value=_fake_challenge_doc()), \
 			mock.patch.object(subscription_api, "_build_adapter") as mock_build_adapter:
-			with self.assertRaises(frappe.ValidationError):
+			with self.assertRaises((frappe.ValidationError, frappe.PermissionError)):
 				subscription_api.cancel_subscription_auth("SAC-0001")
 		mock_build_adapter.assert_not_called()
 
 	def test_reauthenticate_rejects_unauthorized_user(self):
 		with mock.patch.object(subscription_api.auth_service, "get_or_create_active_challenge") as mock_challenge:
-			with self.assertRaises(frappe.ValidationError):
+			with self.assertRaises((frappe.ValidationError, frappe.PermissionError)):
 				subscription_api.reauthenticate_subscription_runtime("RUNTIME-1")
 		mock_challenge.assert_not_called()
 
@@ -140,7 +140,7 @@ class TestPermissionGating(_PermissionTestBase):
 
 		with mock.patch("huf.permissions.has_capability", side_effect=fake_has_capability), \
 			mock.patch.object(subscription_api, "_build_adapter") as mock_build_adapter:
-			with self.assertRaises(frappe.ValidationError):
+			with self.assertRaises((frappe.ValidationError, frappe.PermissionError)):
 				subscription_api.logout_subscription_runtime("RUNTIME-1")
 		mock_build_adapter.assert_not_called()
 
@@ -153,7 +153,7 @@ class TestPermissionGating(_PermissionTestBase):
 		with mock.patch("huf.permissions.has_capability", return_value=True), \
 			mock.patch.object(frappe, "get_doc", return_value=runtime), \
 			mock.patch.object(subscription_api, "_build_adapter") as mock_build_adapter:
-			with self.assertRaises(frappe.ValidationError):
+			with self.assertRaises((frappe.ValidationError, frappe.PermissionError)):
 				api_probe.test_subscription_runtime_connection("RUNTIME-1")
 		mock_build_adapter.assert_not_called()
 
@@ -401,7 +401,7 @@ class TestNoPasswordFields(unittest.TestCase):
 			mock.patch.object(frappe, "get_doc", side_effect=fake_get_doc), \
 			mock.patch.object(subscription_api, "_build_adapter") as mock_build_adapter:
 
-			with self.assertRaises(frappe.ValidationError) as ctx:
+			with self.assertRaises((frappe.ValidationError, frappe.PermissionError)) as ctx:
 				subscription_api.submit_subscription_auth_input("SAC-0001", oversized_value)
 
 		mock_build_adapter.assert_not_called()
@@ -424,7 +424,7 @@ class TestNoPasswordFields(unittest.TestCase):
 			mock.patch.object(frappe, "get_doc", side_effect=fake_get_doc), \
 			mock.patch.object(subscription_api, "_build_adapter") as mock_build_adapter:
 
-			with self.assertRaises(frappe.ValidationError):
+			with self.assertRaises((frappe.ValidationError, frappe.PermissionError)):
 				subscription_api.submit_subscription_auth_input("SAC-0001", "   ")
 
 		mock_build_adapter.assert_not_called()

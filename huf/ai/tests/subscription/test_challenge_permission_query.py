@@ -73,8 +73,9 @@ class TestChallengePermissionQueryConditions(unittest.TestCase):
 	def setUp(self):
 		# frappe.db is a MagicMock by default (from the conftest stub / real
 		# frappe); pin `.escape` to our deterministic stand-in either way.
-		frappe.db = mock.MagicMock()
-		frappe.db.escape.side_effect = _escape
+		mock_db = mock.MagicMock()
+		mock_db.escape.side_effect = _escape
+		self.enterContext(mock.patch.object(frappe, "db", mock_db, create=True))
 
 	def test_system_manager_gets_no_condition(self):
 		with mock.patch.object(frappe, "get_roles", return_value=["System Manager"]):
@@ -109,7 +110,7 @@ class TestChallengePermissionQueryConditions(unittest.TestCase):
 		self.assertIn("`tabSubscription Auth Challenge`.`runtime` IN", condition)
 
 	def test_defaults_to_session_user_when_user_not_passed(self):
-		frappe.session = types.SimpleNamespace(user="carol@example.com")
+		self.enterContext(mock.patch.object(frappe, "session", types.SimpleNamespace(user="carol@example.com")))
 		with mock.patch.object(frappe, "get_roles", return_value=["Huf User"]):
 			with mock.patch(
 				"huf.permissions.has_capability", return_value=False, create=True

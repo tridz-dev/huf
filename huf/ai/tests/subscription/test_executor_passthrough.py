@@ -332,6 +332,7 @@ class TestSyncPathNeverBuildsAgentManagerForPassthrough(unittest.TestCase):
 			mock.patch.object(executor_module, "is_subscription_cli_provider", return_value=True), \
 			mock.patch.object(agent_integration.frappe, "get_doc", side_effect=fake_get_doc), \
 			mock.patch.object(agent_integration.frappe, "db", mock.MagicMock()), \
+			mock.patch.object(agent_integration.frappe, "get_cached_value", return_value=None), \
 			mock.patch.object(agent_integration, "RunBudget") as mock_budget_cls, \
 			mock.patch.object(agent_integration, "set_current_budget"), \
 			mock.patch.object(agent_integration, "safe_commit"), \

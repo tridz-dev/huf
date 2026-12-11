@@ -83,7 +83,7 @@ class TestForkBindingWiring(unittest.TestCase):
 			subscription_provider_session_last_verified_at=None,
 		)
 
-		frappe.session = types.SimpleNamespace(user="alice@example.com")
+		self.enterContext(mock.patch.object(frappe, "session", types.SimpleNamespace(user="alice@example.com")))
 
 		def fake_get_doc(*args, **kwargs):
 			if args and args[0] == "Agent Conversation":

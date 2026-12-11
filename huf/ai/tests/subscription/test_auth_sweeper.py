@@ -85,7 +85,7 @@ class TestSweepExpiredAuthChallenges(unittest.TestCase):
 		with mock.patch.object(frappe, "get_all", side_effect=fake_get_all), \
 			mock.patch.object(frappe, "get_doc", return_value=expired_challenge), \
 			mock.patch.object(auth_service, "now_datetime", return_value=datetime.now()), \
-			mock.patch.object(frappe, "db", create=True) as mock_db:
+			mock.patch.object(frappe, "db", mock.MagicMock(), create=True) as mock_db:
 			mock_db.set_value.side_effect = fake_set_value
 			mock_db.commit = mock.MagicMock()
 			auth_service.sweep_expired_auth_challenges()
@@ -125,7 +125,7 @@ class TestSweepExpiredAuthChallenges(unittest.TestCase):
 		with mock.patch.object(frappe, "get_all", side_effect=fake_get_all), \
 			mock.patch.object(frappe, "get_doc", return_value=active_challenge), \
 			mock.patch.object(auth_service, "now_datetime", return_value=datetime.now()), \
-			mock.patch.object(frappe, "db", create=True) as mock_db:
+			mock.patch.object(frappe, "db", mock.MagicMock(), create=True) as mock_db:
 			auth_service.sweep_expired_auth_challenges()
 
 		mock_db.set_value.assert_not_called()
@@ -134,7 +134,7 @@ class TestSweepExpiredAuthChallenges(unittest.TestCase):
 	def test_no_candidate_challenges_is_a_noop(self):
 		with mock.patch.object(frappe, "get_all", return_value=[]), \
 			mock.patch.object(frappe, "get_doc") as mock_get_doc, \
-			mock.patch.object(frappe, "db", create=True) as mock_db:
+			mock.patch.object(frappe, "db", mock.MagicMock(), create=True) as mock_db:
 			auth_service.sweep_expired_auth_challenges()
 
 		mock_get_doc.assert_not_called()
@@ -143,7 +143,7 @@ class TestSweepExpiredAuthChallenges(unittest.TestCase):
 
 class TestRateLimiting(unittest.TestCase):
 	def test_blocks_new_challenge_after_threshold_recent_failures(self):
-		frappe.session = types.SimpleNamespace(user="bob@example.com")
+		self.enterContext(mock.patch.object(frappe, "session", types.SimpleNamespace(user="bob@example.com")))
 
 		def fake_get_all(doctype, filters=None, pluck=None, **kwargs):
 			if doctype == "Subscription Auth Challenge":
@@ -161,7 +161,7 @@ class TestRateLimiting(unittest.TestCase):
 		self.assertEqual(ctx.exception.code, SubscriptionErrorCode.AUTH_REQUIRED_TIMEOUT)
 
 	def test_allows_new_challenge_when_under_threshold(self):
-		frappe.session = types.SimpleNamespace(user="bob@example.com")
+		self.enterContext(mock.patch.object(frappe, "session", types.SimpleNamespace(user="bob@example.com")))
 		new_doc = _fake_challenge_doc(name="SAC-NEW", status="Pending")
 		new_doc.insert = mock.MagicMock()
 

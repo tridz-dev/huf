@@ -479,15 +479,9 @@ class TestCrossUserAccessUnchangedForSubscriptionConversations(unittest.TestCase
 			mock.patch.object(conversation_manager_module, "has_capability", return_value=False):
 			mock_session.user = "attacker@example.com"
 
-			# NOTE: the shared Layer-A `frappe.throw` stub
-			# (huf/ai/tests/subscription/_stub_bootstrap.py) always raises
-			# ValidationError regardless of the exception class passed to it
-			# (a pre-existing stub limitation also visible on
-			# test_conversation_manager_access.py when run standalone under
-			# this stub) -- so this asserts against the stub's actual
-			# behavior (a thrown exception at all) rather than the specific
-			# frappe.PermissionError subclass the real Frappe runtime raises.
-			with self.assertRaises(frappe.ValidationError):
+			# Real Frappe raises PermissionError; the sandbox `frappe.throw` stub
+			# always raises ValidationError. Accept either so the test holds on both.
+			with self.assertRaises((frappe.ValidationError, frappe.PermissionError)):
 				cm.get_or_create_conversation(conversation_id="CONV-SUB-1")
 
 	def test_owner_still_allowed_with_active_subscription_binding(self):
