@@ -16,6 +16,17 @@ export const skillFormSchema = z.object({
   status: z.enum(['Draft', 'Active', 'Error', 'Disabled']).default('Active'),
   instructions: z.string().optional(),
   auto_load: z.boolean().default(true),
+  publish_over_mcp: z.boolean().default(false),
+  published_clients: z
+    .array(
+      z.object({
+        name: z.string().optional(),
+        client_type: z.enum(['Huf API Key', 'OAuth Client', 'External Agent Connection']),
+        client_ref: z.string(),
+        notes: z.string().nullish(),
+      })
+    )
+    .default([]),
 }).superRefine((v, ctx) => {
   if (v.source_type === 'App Provided' && !v.provider_app?.trim()) {
     ctx.addIssue({ code: 'custom', path: ['provider_app'], message: 'Provider app is required for App Provided skills' });
@@ -44,6 +55,8 @@ export function mapDocToFormValues(doc: Partial<SkillDoc>): SkillFormValues {
     status: doc.status || 'Active',
     instructions: doc.instructions || '',
     auto_load: doc.auto_load === 1,
+    publish_over_mcp: doc.publish_over_mcp === 1,
+    published_clients: doc.published_clients || [],
   };
 }
 
@@ -69,6 +82,13 @@ export function mapFormToPayload(
     status: values.status,
     instructions: values.instructions || undefined,
     auto_load: normalizeFlag(values.auto_load),
+    publish_over_mcp: normalizeFlag(values.publish_over_mcp),
+    published_clients: values.published_clients.map((c) => ({
+      ...(c.name ? { name: c.name } : {}),
+      client_type: c.client_type,
+      client_ref: c.client_ref,
+      notes: c.notes || undefined,
+    })),
     skill_tools: tools.map((t) => ({
       ...(t.name ? { name: t.name } : {}),
       tool: t.tool,

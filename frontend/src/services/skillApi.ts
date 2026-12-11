@@ -6,6 +6,7 @@ import type {
   McpSkillImportResult,
   McpSkillRefreshResult,
   SkillDoc,
+  SkillMdPreview,
   SkillOption,
 } from '@/types/skill.types';
 import { handleFrappeError } from '@/lib/frappe-error';
@@ -330,5 +331,16 @@ export async function refreshMcpSkill(
     return message as McpSkillRefreshResult;
   } catch (error) {
     handleFrappeError(error, 'Error refreshing skill from MCP server');
+  }
+}
+
+/** The SKILL.md a saved skill renders to, with what still blocks publishing it. */
+export async function previewSkillMd(skill: string): Promise<SkillMdPreview> {
+  try {
+    const result = await call.get('huf.ai.skills.publishing.api.preview_skill_md', { skill });
+    const message = (result as { message?: unknown }).message ?? result;
+    return message as SkillMdPreview;
+  } catch (error) {
+    handleFrappeError(error, 'Error previewing SKILL.md');
   }
 }

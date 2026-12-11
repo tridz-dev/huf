@@ -36,6 +36,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { CategoryTab } from '@/components/category/CategoryTab';
 import { McpLocalEditsAlert } from './McpLocalEditsAlert';
+import { SkillPublishSection } from './SkillPublishSection';
 import { AdvancedSettings } from '@/components/forms/AdvancedSettings';
 import {
   SKILL_ADVANCED_FIELDS,
@@ -50,7 +51,7 @@ import { cn } from '@/lib/utils';
 import type { McpSkillRefreshResult, SkillDoc } from '@/types/skill.types';
 
 
-type TextKey = Exclude<keyof SkillFormValues, 'auto_load'>;
+type TextKey = Exclude<keyof SkillFormValues, 'auto_load' | 'publish_over_mcp' | 'published_clients'>;
 type AnyForm = UseFormReturn<SkillFormValues>;
 
 interface SkillGeneralTabProps {
@@ -477,6 +478,7 @@ export function SkillGeneralTab({
           </AdvancedSettings>
         </CardContent>
       </Card>
+      <SkillPublishSection form={form} />
     </div>
   );
 }
