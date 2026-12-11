@@ -67,6 +67,43 @@ class TestAgentDraftTestBench(IntegrationTestCase):
 		self.assertFalse(frappe.db.exists("Agent Run", {"agent": self.agent.name}))
 		self.assertFalse(frappe.db.exists("Agent Conversation", {"agent": self.agent.name}))
 
+	def test_unsaved_table_edits_and_grants_reach_the_run_and_leave_nothing(self):
+		"""Unsaved knowledge/MCP/skill rows are handed to the run; an approved grant is cleared and nothing is left."""
+		from huf.ai import draft_approvals
+		from huf.testing.factories import make_knowledge_source, make_mcp_server
+
+		ks, mcp = make_knowledge_source(), make_mcp_server()
+		skill = frappe.get_doc({"doctype": "Skill", "title": f"R14 {frappe.generate_hash(length=6)}",
+			"status": "Active", "source_type": "Local"}).insert(ignore_permissions=True)
+		overrides = {
+			"agent_knowledge": [{"knowledge_source": ks.name}],
+			"agent_mcp_server": [{"mcp_server": mcp.name}],
+			"agent_skill": [{"skill": skill.name, "mode": "Mandatory"}],
+		}
+		seen = {}
+		from huf.ai.agent import integration
+
+		def spy(**kw):
+			seen.update(kw)
+			seen["grants_during"] = bool(getattr(frappe.local, "huf_draft_approvals", None))
+			return {"response": REPLY}
+
+		with patch.object(integration, "_execute_agent_run", side_effect=spy):
+			res = agent_form_api.run_agent_draft_test(
+				self.agent.name, "hello", overrides, [{"tool": "t", "grant_key": "h"}]
+			)
+		sent = seen["draft_overrides"]
+		self.assertEqual([r["knowledge_source"] for r in sent["agent_knowledge"]], [ks.name])
+		self.assertEqual([r["mcp_server"] for r in sent["agent_mcp_server"]], [mcp.name])
+		self.assertEqual([r["skill"] for r in sent["agent_skill"]], [skill.name])
+		self.assertTrue(seen["grants_during"])
+		self.assertIsNone(getattr(frappe.local, "huf_draft_approvals", None))  # grant cleared after the run
+		self.assertEqual(res["ignored_overrides"], [])
+		self.assertEqual(_draft_counts(), self.before)
+		saved = frappe.get_doc("Agent", self.agent.name)
+		self.assertEqual(len(saved.agent_knowledge) + len(saved.agent_mcp_server) + len(saved.agent_skill), 0)
+		draft_approvals.clear_grants()
+
 	def test_failure_inside_run_leaves_nothing(self):
 		with patch("huf.ai.run.RunProvider.run", new=AsyncMock(side_effect=RuntimeError("boom"))):
 			try:
