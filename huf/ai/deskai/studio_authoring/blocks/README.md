@@ -23,7 +23,7 @@ and `_render.py` (`_text`, `_trigger`, `_HAIRLINE`).
 ## ctx.compile (BlockCompileContext)
 
 `plan`, `page`, `bindings`, `actions` (id -> normalized), `navigation_style` (None, "sidebar", "header"),
-`has_header`, `header_primary`, `titles` (binding id -> link title map, tables only), `resources` (list being built),
+`has_header`, `header_primary`, `titles` (binding id -> link title map, for tables, schedules, boards and record lists), `resources` (list being built),
 `add_list_resource(binding)` (Document List resource, deduped), `add_count_resource(binding) -> name`
 (server-side count), `legacy_navigation()` (link bar or None), `index` (1-based block position, use it for
 unique component IDs), `binding` (set by data_table for nested blocks).

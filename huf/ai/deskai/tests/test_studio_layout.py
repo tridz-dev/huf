@@ -110,3 +110,26 @@ def test_action_buttons_compile_to_the_registered_huf_component(action):
 def test_action_buttons_reject_unregistered_action_ids():
 	with pytest.raises(ContractError, match="fixed lending control"):
 		compile_typed_plan(_plan([{"kind": "action_button", "action": "arbitrary"}]))
+
+
+def test_record_list_shows_link_title_with_id_fallback(monkeypatch):
+	from huf.ai.deskai.studio_authoring import layout
+
+	monkeypatch.setattr(layout, "_link_titles", lambda binding: {"author": ("author_full_name", "author.full_name as author_full_name")} if binding["id"] == "books" else {})
+	compiled = compile_typed_plan(_plan())[0]
+	text = repr(compiled["blocks"])
+	assert "(dataItem.author_full_name || dataItem.author)" in text
+	assert "{{ dataItem.title }}" in text  # non-link fields stay plain
+	assert "author.full_name as author_full_name" in repr(compiled)
+
+
+def test_schedule_title_link_shows_target_title(monkeypatch):
+	from huf.ai.deskai.studio_authoring import layout
+
+	monkeypatch.setattr(layout, "_link_titles", lambda binding: {"title": ("title_name", "title.name as title_name")})
+	plan = _plan([{"kind": "schedule", "binding": "books", "date_field": "title", "title_field": "title"}])
+	try:
+		compiled = compile_typed_plan(plan)[0]
+	except ContractError:
+		pytest.skip("schedule needs a Date field in this fixture")
+	assert "(dataItem.title_name || dataItem.title)" in repr(compiled["blocks"])

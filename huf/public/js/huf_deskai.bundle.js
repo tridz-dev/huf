@@ -2305,13 +2305,20 @@
 		return note ? `${base} ${note[0].trim()}` : base;
 	}
 
+	// The run's own error text, only when it reads like a short user-facing sentence (never a traceback or markup).
+	function runFailureText(run) {
+		const text = String(run?.error_message || '').replace(/\s+/g, ' ').trim();
+		if (!text || text.length > 300 || /Traceback|File "|<[^>]+>|\bat \S+:\d+/.test(text)) return 'The assistant could not finish this request.';
+		return text;
+	}
+
 	async function chatFinishRun(runId, token, turnContext, waiting, softTimeoutMs) {
 		try {
 			const outcome = await chatPoll(runId, token, turnContext, softTimeoutMs);
 			if (!chatTurnIsCurrent(token, turnContext)) return;
 			stopWorking(waiting);
 			if (outcome.timedOut) addEntry(chatResumeButton(runId, token, turnContext));
-			else if (outcome.run?.status === 'Failed') addEntry(element('p', 'huf-deskai-publish-error', 'The assistant could not finish this request.'));
+			else if (outcome.run?.status === 'Failed') addEntry(element('p', 'huf-deskai-publish-error', runFailureText(outcome.run)));
 			else if (outcome.run && chat.cardThisTurn) addEntry(element('p', 'huf-deskai-voice-turn assistant', proposalLine(outcome.run.response))).prepend(element('strong', '', 'Assistant: '));
 			else if (outcome.run?.response) addEntry(element('p', 'huf-deskai-voice-turn assistant', String(outcome.run.response).replace(/\*\*/g, ''))).prepend(element('strong', '', 'Assistant: '));
 		} catch {
