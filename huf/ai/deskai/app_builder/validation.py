@@ -127,6 +127,9 @@ def validate_blueprint(spec: dict) -> dict:
 	normalized = {"title": title, "role": role, "doctypes": doctype_rows, "reports": reports}
 	if "icon" in spec:
 		normalized["icon"] = spec["icon"]
+	from huf.ai.deskai.app_builder import icons
+
+	icons.dedupe_explicit(normalized)  # an icon repeated inside one app is replaced, never accepted silently
 	if "home" in spec:
 		normalized["home"] = _home(spec["home"], by_name)
 	return normalized

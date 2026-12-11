@@ -34,7 +34,7 @@ def propose_app_blueprint(payload=None):
 		_, action = _request(payload, confirming=False)
 		generation = _require_policy()
 		blueprint = _review(action)
-		notes = _review_notes(blueprint)
+		notes = _review_notes(blueprint, action["args"]["blueprint"])
 		approval_id = action_claims.issue_approval(
 			{**action, "args": {"blueprint": blueprint}}, policy_generation=generation
 		)
@@ -194,8 +194,10 @@ def _review(action):
 	return blueprint
 
 
-def _review_notes(blueprint):
+def _review_notes(blueprint, submitted=None):
 	"""Plain-language caveats shown before approval; never part of the signed blueprint."""
+	from huf.ai.deskai.app_builder import icons
+
 	from huf.ai.deskai.app_builder import home as home_compiler
 	from huf.ai.deskai.app_builder.apply import landing_decision
 
@@ -204,4 +206,6 @@ def _review_notes(blueprint):
 		decision = landing_decision(blueprint["role"], f"/desk/{home_compiler.slug(blueprint['title'])}")
 		if decision["status"] == "skipped":
 			notes.append(decision["message"])
+	if isinstance(submitted, dict):
+		notes += icons.icon_change_notes(submitted, blueprint)
 	return notes
