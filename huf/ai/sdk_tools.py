@@ -823,8 +823,6 @@ def create_agent_tools(agent, model_name: str = None, desktop_ctx: dict | None =
         )
         if tool:
             tools.append(tool)
-
-    # Result/Context Foundation V1 tools: bounded reads of stored tool/API results.
     add_result_tools(tools, create_function_tool)
 
     return tools

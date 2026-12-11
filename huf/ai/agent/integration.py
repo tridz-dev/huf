@@ -2365,46 +2365,12 @@ def _execute_agent_run(
                     )
 
                     if not updated:
-                        # Fallback: create a separate Tool Result message if the
-                        # original Tool Call message could not be updated.  Route
-                        # the raw result through the Result Store so the message
-                        # only contains a bounded envelope/reference.
-                        from huf.ai.results import policy as result_policy
-                        from huf.ai.results.store import persist_result
-
-                        result_doc, envelope = persist_result(
-                            result_content=tool_result,
-                            run=run_doc.name,
-                            tool_call=updated_tool_call_id,
-                            conversation=conversation.name,
-                            source_tool=tool_name,
-                            visibility="model_visible",
-                            agent_doc=agent_doc,
-                            status=tool_status,
+                        # Fallback: separate Tool Result message routed through the Result Store.
+                        from huf.ai.results.messages import add_tool_result_message
+                        message_name = add_tool_result_message(
+                            conv_manager, conversation, run_doc.name, tool_result, tool_name, tool_status,
+                            updated_tool_call_id, call_id, agent_doc, resolved_provider, resolved_model, agent_name,
                         )
-
-                        size_bytes = result_doc.size_bytes or 0
-                        use_reference = size_bytes > result_policy.INLINE_THRESHOLD_BYTES
-                        envelope_text = json.dumps(envelope, default=str)
-
-                        result_message = conv_manager.add_message(
-                            conversation,
-                            role="tool",
-                            content=envelope_text,
-                            provider=resolved_provider,
-                            model=resolved_model,
-                            agent=agent_name,
-                            run_name=run_doc.name,
-                            kind="Tool Result",
-                            tool_call=updated_tool_call_id,
-                            tool_call_id=call_id,
-                            record_kind="result_snapshot",
-                            context_policy="include_reference" if use_reference else "include_full",
-                            context_summary=result_doc.summary or envelope.get("summary", ""),
-                            reference_doctype="Agent Execution Result",
-                            reference_name=result_doc.name
-                        )
-                        message_name = result_message.name
 
                     # Emit socket event for tool call completed/failed
                     # Always emit, even if message not found (e.g., for image generation which creates its own message)
