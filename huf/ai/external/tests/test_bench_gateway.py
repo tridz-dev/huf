@@ -96,7 +96,7 @@ class TestBenchGateway(_Base):
 
 	def setUp(self):
 		frappe.set_user(USER)
-		from huf.ai.external import sessions
+		from huf.ai.external.bridge import sessions
 
 		created = sessions.create_session(self.connection)
 		self.session_name = created["session"]
@@ -112,7 +112,7 @@ class TestBenchGateway(_Base):
 		self.assertTrue(frappe.db.exists("Agent Run", self.session.agent_run))
 
 	def test_mailbox_post_fetch_ack(self):
-		from huf.ai.external import mailbox
+		from huf.ai.external.bridge import mailbox
 
 		first = mailbox.post_event(self.session_name, "to_agent", "user_message", {"text": "hi"})
 		second = mailbox.post_event(self.session_name, "to_agent", "user_message", {"text": "again"})
@@ -131,7 +131,7 @@ class TestBenchGateway(_Base):
 		self.assertEqual([e["seq"] for e in mailbox.fetch_pending(self.session_name)], [3])
 
 	def test_approval_request_decide_consume(self):
-		from huf.ai.external import approvals
+		from huf.ai.external.bridge import approvals
 
 		args = {"description": "approve me"}
 		self.assertFalse(approvals.consume_approval(self.session_name, WRITE_TOOL, args))
@@ -153,7 +153,7 @@ class TestBenchGateway(_Base):
 		self.assertFalse(approvals.consume_approval(self.session_name, WRITE_TOOL, args))
 
 	def test_invoke_read_tool_returns_rows(self):
-		from huf.ai.external.invoke import external_invoke
+		from huf.ai.external.bridge.invoke import external_invoke
 
 		todo = frappe.get_doc({"doctype": "ToDo", "description": "bench read row"}).insert(
 			ignore_permissions=True
@@ -165,8 +165,8 @@ class TestBenchGateway(_Base):
 		self.assertIn(todo.name, names)
 
 	def test_invoke_write_needs_approval_then_runs_once(self):
-		from huf.ai.external import approvals
-		from huf.ai.external.invoke import external_invoke
+		from huf.ai.external.bridge import approvals
+		from huf.ai.external.bridge.invoke import external_invoke
 
 		args = {"description": "bench write row"}
 		first = external_invoke(self.session, WRITE_TOOL, args, "call-1")
@@ -185,7 +185,7 @@ class TestBenchGateway(_Base):
 
 
 	def test_dispatch_tools_list_and_discover(self):
-		from huf.ai.external import dispatch
+		from huf.ai.external.bridge import dispatch
 
 		listed = dispatch.handle_rpc({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, self.session)
 		self.assertEqual(len(listed["result"]["tools"]), 7)

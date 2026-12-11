@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Copy } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -10,10 +10,18 @@ export function OrderDrawer({ name, onClose, onChanged }: { name: string | null;
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const selection = useRef(0);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setOrder(null);
     setError('');
+    setBusy(false);
+    return () => {
+      selection.current += 1;
+    };
+  }, [name]);
+
+  useEffect(() => {
     if (!name) return;
     let live = true;
     void getOrder(name).then((res) => {
@@ -25,15 +33,22 @@ export function OrderDrawer({ name, onClose, onChanged }: { name: string | null;
   }, [name]);
 
   const makeLink = async () => {
-    if (!name) return;
+    if (!name || order?.name !== name || busy) return;
+    const requestSelection = selection.current;
     setBusy(true);
     setError('');
-    const res = await createPaymentLink(name);
-    setBusy(false);
-    if (!res.ok) return setError(res.error);
-    if (!res.data.success || !res.data.url) return setError(res.data.error || 'Could not create the payment link.');
-    setOrder((o) => (o ? { ...o, payment_link: res.data.url } : o));
-    onChanged?.();
+    try {
+      const res = await createPaymentLink(name);
+      if (requestSelection !== selection.current) return;
+      if (!res.ok) return setError(res.error);
+      if (!res.data.success || !res.data.url) return setError(res.data.error || 'Could not create the payment link.');
+      setOrder((current) => current?.name === name ? { ...current, payment_link: res.data.url } : current);
+      onChanged?.();
+    } catch {
+      if (requestSelection === selection.current) setError('Could not create the payment link.');
+    } finally {
+      if (requestSelection === selection.current) setBusy(false);
+    }
   };
 
   const copy = async (url: string) => {

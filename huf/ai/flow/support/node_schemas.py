@@ -73,6 +73,8 @@ _DECISION_PROPERTY = {
 		"uncertain_next": {**_NODE_ID, "description": "Step taken on any doubt or failure."},
 		"backend": {"type": "string", "description": "Registered Decision backend id."},
 		"policy_id": {"type": "string"},
+		"policy": {"type": "string", "description": "Decision Policy to ask (needs the Decision Runtime switched on)."},
+		"state_bindings": {"type": "array", "items": {"type": "object", "required": ["name", "path"], "properties": {"name": {"type": "string"}, "path": {"type": "string", "description": "Where the value is read from in the run."}, "target": {"type": "string", "description": "Where the policy reads it (its own binding path). Filled in from the policy; when empty the value is also placed at its run path."}}}},
 		"state": {"type": "object"},
 	},
 }

@@ -1,198 +1,317 @@
-"""Server-side invocation of agent tools for external agent sessions.
+# Copyright (c) 2026, Tridz Technologies Pvt Ltd and contributors
+# For license information, please see license.txt
+# ruff: noqa: TRY003
 
-Identity and policy are decided server-side; nothing here accepts user, agent or run identity
-from the model. The acting user comes from the authenticated session, the agent and its tool
-list come from the session row and the Agent doctype, and the access policy comes from the
-External Agent Connection. Model-supplied args are passed through only after identity keys are
-pinned by ``pin_external_identity``.
+"""Invoke one published capability for an authenticated MCP caller (T07-PR11).
 
-Standard-alias tools (create_document etc.) are intentionally not usable by external agents;
-only tools listed on the agent are allowed.
+Order on every call: feature flag -> capability enabled and visible to this client, user and
+role -> target permission as the caller -> credential scope -> reserved arguments stripped ->
+JSON-Schema validation -> rate limit -> idempotency replay -> approval -> execute through the
+existing runner -> output shaped by the output schema -> audit.
+
+Approvals reuse ``Agent Tool Confirmation`` (``huf.ai.tool_confirmation``): the request is
+parked bound to an HMAC of the exact arguments, expires after 15 minutes, can be decided only
+by the requesting user from an interactive Huf session (never by an MCP tool), and is consumed
+once by a later invoke that passes ``approval_id`` with the same arguments.
 """
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 
 import frappe
+from frappe.utils import add_to_date, get_datetime, now_datetime
 
-from huf.ai.external.core.idempotency import make_idempotency_key
-from huf.ai.external.core.identity import pin_external_identity
-from huf.ai.external.core.policy import classify_tool, decide
-from huf.ai.tools.invocation import (
-	RunContext,
-	check_tool_permission,
-	invoke_tool_sync,
-	resolve_function_path,
-	resolve_tool_doc,
+from huf.ai.external import audit
+from huf.ai.external.capabilities import (
+	CapabilityError,
+	caller_client,
+	load_for_caller,
+	strip_reserved,
+	validate_args,
 )
+from huf.ai.external.limits import enforce_capability_quota
+from huf.ai.external.shaping import shape_output
+from huf.ai.external.targets import RUN_SCOPES, execute
 
-CONNECTION_DOCTYPE = "External Agent Connection"
-SESSION_DOCTYPE = "External Agent Session"
-EVENT_DOCTYPE = "External Agent Event"
-AGENT_TOOL_CHILD_DOCTYPE = "Agent Tool"
-
-DENIED_ERROR = "Not permitted"
-UNKNOWN_TOOL_ERROR = "Unknown tool"
-POLICY_ERROR = "Blocked by access policy"
-EXECUTION_ERROR = "Tool execution failed"
-
-BLOCKED_TOOL_TYPES = frozenset({"Code Execution", "Run Agent"})
-DESKTOP_FUNCTION_PATH_PREFIX = "huf.ai.tools.desktop_"
+APPROVAL_TOOL_PREFIX = "mcp_capability:"
+APPROVED_USE_WINDOW_MINUTES = 30
+IDEMPOTENCY_TTL_SECONDS = 24 * 3600
+MAX_IDEMPOTENCY_KEY_LEN = 128
+_EXECUTING = "__executing__"
+_IN_PROGRESS = "__in_progress__"
 
 
-def _denied() -> dict:
-	return {"status": "denied", "error": DENIED_ERROR}
+def approval_tool_name(capability_key: str) -> str:
+	return f"{APPROVAL_TOOL_PREFIX}{capability_key}"
 
 
-def _authorize_session(session_doc) -> bool:
-	"""Re-check the connection and agent access for the authenticated user."""
-	from huf.ai.agent.access import assert_agent_access
-
-	user = frappe.session.user
-	try:
-		connection = frappe.get_doc(CONNECTION_DOCTYPE, session_doc.connection)
-		if not connection.enabled or connection.user != session_doc.user or session_doc.user != user:
-			return False
-		assert_agent_access(frappe.get_doc("Agent", session_doc.agent), user)
-	except Exception:  # noqa: BLE001 - any failure is a denial, never a leak
-		return False
-	return True
+def is_capability_approval(tool: str | None) -> bool:
+	return str(tool or "").startswith(APPROVAL_TOOL_PREFIX)
 
 
-def _agent_has_tool(agent_name: str, tool_docname: str) -> bool:
-	return bool(
-		frappe.db.exists(
-			AGENT_TOOL_CHILD_DOCTYPE,
-			{
-				"parent": agent_name,
-				"parenttype": "Agent",
-				"parentfield": "agent_tool",
-				"tool": tool_docname,
-			},
-		)
-	)
-
-
-def _stored_replay(session_name: str, idempotency_key: str) -> dict | None:
-	"""Return the stored tool_result payload for this key, if one was already recorded."""
-	filters = {
-		"session": session_name,
-		"idempotency_key": idempotency_key,
-		"event_type": "tool_result",
-		"direction": "from_agent",
+def _bound_args(doc, args: dict, context) -> dict:
+	"""What an approval is bound to: capability, schema version, the target it points at, the
+	client credential that asked, and the exact arguments. Repointing the capability, or using
+	another key/token of the same user, therefore never matches an earlier approval."""
+	client = caller_client(context)
+	return {
+		"capability": doc.capability_key,
+		"schema_version": doc.schema_version,
+		"target": [doc.target_type, doc.target_name],
+		"client": list(client) if client else None,
+		"credential": getattr(context, "credential_id", None),
+		"arguments": args,
 	}
-	if not frappe.db.exists(EVENT_DOCTYPE, filters):
+
+
+# ------------------------------------------------------------------ scope
+def require_run_scope(doc, context) -> None:
+	scope = RUN_SCOPES.get(doc.target_type)
+	scopes = context.credential_scopes
+	if scopes is not None and (scope not in scopes or "mcp:read" not in scopes):
+		raise CapabilityError("scope_missing", f"This credential lacks the 'mcp:read' and '{scope}' scopes.")
+
+
+# ------------------------------------------------------------------ idempotency
+def _idem_key(context, doc, key: str) -> str:
+	digest = hashlib.sha256(
+		f"{context.user}|{context.credential_id}|{doc.capability_key}|{key}".encode()
+	).hexdigest()
+	return frappe.cache.make_key(f"huf:mcp-cap:idem:{digest}")
+
+
+def _args_digest(args: dict) -> str:
+	from huf.ai.tool_confirmation.hashing import args_hash
+
+	return args_hash(args)
+
+
+def _idem_get(slot: str) -> dict | None:
+	raw = frappe.cache.get(slot)
+	if not raw:
 		return None
-	raw = frappe.db.get_value(EVENT_DOCTYPE, filters, "payload")
 	try:
-		payload = json.loads(raw) if raw else {}
-	except (TypeError, ValueError):
-		payload = {}
-	if not isinstance(payload, dict):
-		payload = {}
-	return {**payload, "replayed": True}
+		return json.loads(raw)
+	except ValueError:
+		return None
 
 
-def external_invoke(
-	session_doc, tool_name: str, args: dict | None, client_call_id: str | None = None
-) -> dict:
-	"""Run ``tool_name`` for an external agent session, subject to server-side policy.
-
-	``session_doc`` is the External Agent Session already resolved from the caller's token.
-	Returns a dict with a ``status`` of "ok", "error", "denied", "approval_required" or
-	"replayed" results (replays carry ``replayed: True`` on the stored payload).
-	"""
-	from huf.ai.external.approvals import consume_approval, request_approval
-	from huf.ai.external.mailbox import post_event
-
-	if not _authorize_session(session_doc):
-		return _denied()
-
-	tool_doc = resolve_tool_doc(tool_name)
-	if not tool_doc:
-		return {"status": "error", "error": UNKNOWN_TOOL_ERROR}
-
-	if not _agent_has_tool(session_doc.agent, tool_doc["name"]):
-		return _denied()
-
-	tool_type = tool_doc.get("types")
-	function_path = resolve_function_path(tool_doc)
-	if tool_type in BLOCKED_TOOL_TYPES or (
-		function_path and function_path.startswith(DESKTOP_FUNCTION_PATH_PREFIX)
-	):
-		return _denied()
-
-	if not check_tool_permission(tool_type, allowed_for_guest=False)["allowed"]:
-		return _denied()
-
-	connection = frappe.get_doc(CONNECTION_DOCTYPE, session_doc.connection)
-	action_class = classify_tool(tool_type, function_path)
-	decision = decide(
-		{
-			"read_policy": connection.read_policy,
-			"write_policy": connection.write_policy,
-			"communicate_policy": connection.communicate_policy,
-		},
-		action_class,
+def _idem_put(slot: str, value: dict, *, only_new: bool = False) -> bool:
+	return bool(
+		frappe.cache.set(slot, json.dumps(value, default=str), ex=IDEMPOTENCY_TTL_SECONDS, nx=only_new)
 	)
-	if decision == "deny":
-		return {"status": "denied", "error": POLICY_ERROR, "action_class": action_class}
 
-	key = make_idempotency_key(session_doc.name, tool_name, args, client_call_id)
-	# Lock the session row and keep the transaction open through policy, approval, execution and
-	# post_event. A concurrent call with the same key blocks here, then hits the stored replay
-	# instead of running the tool a second time.
-	frappe.db.get_value(SESSION_DOCTYPE, session_doc.name, "state", for_update=True)
-	replay = _stored_replay(session_doc.name, key)
-	if replay is not None:
-		return replay
 
-	if decision == "approve" and not consume_approval(session_doc.name, tool_name, args):
-		approval = request_approval(session_doc.name, tool_name, action_class, args)
-		return {
-			"status": "approval_required",
-			"approval": approval["approval"],
-			"action_class": action_class,
-		}
-	approval_consumed = decision == "approve"
+# ------------------------------------------------------------------ approvals
+def _park(doc, bound: dict) -> dict:
+	from huf.ai.external.approval_card import notify_owner
+	from huf.ai.tool_confirmation import park
 
-	call_id = key[:40]
+	request = park(approval_tool_name(doc.capability_key), bound)
+	notify_owner(request, frappe.session.user)
+	return request
+
+
+def _consume_approval(doc, bound: dict, approval_id: str, context) -> None:
+	"""Claim an approved confirmation for exactly these arguments (single use)."""
+	from huf.ai.tool_confirmation import DOCTYPE
+	from huf.ai.tool_confirmation.hashing import args_hash
+
+	row = frappe.db.get_value(
+		DOCTYPE,
+		str(approval_id or ""),
+		["name", "user", "tool", "state", "args_hash", "result", "decided_at", "expires_at"],
+		as_dict=True,
+	)
+	if not row or row.user != context.user or row.tool != approval_tool_name(doc.capability_key):
+		raise CapabilityError("approval_not_found", "Approval was not found.")
+	if row.state == "pending":
+		if get_datetime(row.expires_at) <= now_datetime():
+			raise CapabilityError(
+				"approval_expired", "The approval request expired. Invoke again to request a new one."
+			)
+		raise CapabilityError("approval_pending", "The approval has not been decided yet. Approve it in Huf.")
+	if row.state != "approved" or row.result:
+		raise CapabilityError(
+			"approval_not_usable", f"The approval is {row.state if not row.result else 'already used'}."
+		)
+	if (
+		not row.decided_at
+		or add_to_date(get_datetime(row.decided_at), minutes=APPROVED_USE_WINDOW_MINUTES) <= now_datetime()
+	):
+		raise CapabilityError(
+			"approval_expired", "The approval was not used in time. Invoke again to request a new one."
+		)
+	if not hmac.compare_digest(args_hash(bound), str(row.args_hash or "")):
+		raise CapabilityError(
+			"approval_args_mismatch",
+			"The arguments, target or credential differ from the approved request.",
+		)
+	# Lock the row so two concurrent invokes cannot both claim it; the loser sees result set.
+	locked = frappe.db.get_value(DOCTYPE, row.name, ["state", "result"], as_dict=True, for_update=True)
+	if not locked or locked.state != "approved" or locked.result:
+		raise CapabilityError("approval_not_usable", "The approval is already used.")
+	frappe.db.set_value(DOCTYPE, row.name, "result", _EXECUTING, update_modified=False)
+
+
+def _close_approval(approval_id: str, ok: bool, output, error: str | None) -> None:
+	from huf.ai.tool_confirmation import DOCTYPE, _redact
+
+	frappe.db.set_value(
+		DOCTYPE,
+		approval_id,
+		{
+			"state": "executed" if ok else "failed",
+			"raw_args": "",
+			"result": json.dumps(_redact(output), default=str)[:10000] if ok else "",
+			"error": (error or "")[:500] if not ok else None,
+		},
+		update_modified=False,
+	)
+
+
+def recheck_for_decision(confirmation, user: str) -> None:
+	"""Called by ``tool_confirmation.decide`` before an approve: the capability must still be
+	published, enabled and readable by the requester. Raises ``PermissionError`` otherwise."""
+	if user != confirmation.user:
+		raise frappe.PermissionError("only the requesting user may decide")
+	key = str(confirmation.tool)[len(APPROVAL_TOOL_PREFIX) :]
+	name = frappe.db.get_value("MCP Published Capability", {"capability_key": key}, "name")
+	if not name:
+		raise frappe.PermissionError("capability no longer published")
+	cap = frappe.get_doc("MCP Published Capability", name)
+	from huf.ai.external.capabilities import _schema_current, _target_readable
+
+	if not cap.enabled or not _schema_current(cap) or not _target_readable(cap):
+		raise frappe.PermissionError("capability no longer available to this user")
 	try:
-		pinned = pin_external_identity(
-			args,
-			conversation_id=session_doc.conversation,
-			agent_run_id=session_doc.agent_run,
-			agent_name=session_doc.agent,
-			call_id=call_id,
-		)
-		ctx = RunContext(
-			conversation_id=session_doc.conversation,
-			agent_run_id=session_doc.agent_run,
-			agent_name=session_doc.agent,
-			call_id=call_id,
-			user=frappe.session.user,
-		)
-		result = invoke_tool_sync(tool_name, pinned, ctx=ctx, telemetry=True)
-	except Exception:  # noqa: BLE001 - never leak tracebacks to the caller
-		if approval_consumed:
-			try:
-				from huf.ai.external import approvals
+		bound = json.loads(confirmation.raw_args or "{}")
+	except ValueError:
+		bound = {}
+	if bound.get("target") != [cap.target_type, cap.target_name]:
+		raise frappe.PermissionError("capability target changed since the request")
 
-				approvals.consume_restore(session_doc.name, tool_name, args)
-			except Exception:  # noqa: BLE001, S110 - restoring is best effort
-				pass
-		frappe.log_error(title="External agent tool invocation failed")
-		return {"status": "error", "error": EXECUTION_ERROR}
 
-	# A handler can report its own failure inside a successful call ({"success": False, ...}).
-	result_dict = result.as_dict()
-	inner = result_dict.get("result")
-	inner_failed = isinstance(inner, dict) and inner.get("success") is False
-	payload = {
-		"status": "ok" if result.success and not inner_failed else "error",
-		**result_dict,
-		"action_class": action_class,
-	}
-	post_event(session_doc.name, "from_agent", "tool_result", payload, idempotency_key=key)
-	return payload
+# ------------------------------------------------------------------ invoke
+def _response(doc, status: str, **extra) -> dict:
+	return {"capability": doc.capability_key, "status": status, **extra}
+
+
+def invoke(context, capability: str, arguments=None, *, approval_id=None, idempotency_key=None) -> dict:
+	"""Run one capability for ``context.user``. Raises ``CapabilityError`` on refusal."""
+	try:
+		doc = load_for_caller(capability, context)
+		require_run_scope(doc, context)
+		args, stripped = strip_reserved(arguments)
+		validate_args(doc, args)
+		enforce_capability_quota(doc, context.user)
+	except CapabilityError as err:
+		audit.emit(
+			"deny",
+			context,
+			capability=str(capability)[:140],
+			code=err.code,
+			reason=getattr(err, "reason", None),
+		)
+		raise
+
+	bound = _bound_args(doc, args, context)
+	digest = _args_digest(bound)
+	meta = {"stripped_arguments": stripped} if stripped else {}
+	slot = None
+	if idempotency_key:
+		key = str(idempotency_key)[:MAX_IDEMPOTENCY_KEY_LEN]
+		slot = _idem_key(context, doc, key)
+		seen = _idem_get(slot)
+		if seen and seen.get("args_hash") != digest:
+			raise CapabilityError(
+				"idempotency_conflict", "This idempotency key was used with different arguments."
+			)
+		if seen and seen.get("response"):
+			audit.emit("replay", context, capability=doc.capability_key, args_hash=digest)
+			return {**seen["response"], "idempotent_replay": True}
+		if seen and seen.get("approval_id") and not approval_id:
+			approval_id_pending = seen["approval_id"]
+			return _response(
+				doc, "approval_required", approval_id=approval_id_pending, idempotent_replay=True, **meta
+			)
+		if seen and seen.get("state") == _IN_PROGRESS:
+			raise CapabilityError(
+				"idempotency_in_progress", "A call with this idempotency key is still running."
+			)
+
+	if doc.requires_approval != "Never" and not approval_id:
+		request = _park(doc, bound)
+		if slot:
+			_idem_put(slot, {"args_hash": digest, "approval_id": request["id"]})
+		audit.emit(
+			"approval_requested",
+			context,
+			capability=doc.capability_key,
+			approval=request["id"],
+			args_hash=digest,
+		)
+		return _response(
+			doc,
+			"approval_required",
+			approval_id=request["id"],
+			expires_at=request.get("expires_at"),
+			message="Approve this request in Huf (Approvals), then call huf_invoke again with the same "
+			"arguments and this approval_id.",
+			**meta,
+		)
+
+	if doc.requires_approval != "Never":
+		try:
+			_consume_approval(doc, bound, approval_id, context)
+		except CapabilityError as err:
+			audit.emit(
+				"approval_rejected",
+				context,
+				capability=doc.capability_key,
+				code=err.code,
+				approval=str(approval_id)[:64],
+			)
+			raise
+	elif approval_id:
+		raise CapabilityError("approval_not_found", "This capability does not use approvals.")
+
+	if slot and not _idem_put(slot, {"args_hash": digest, "state": _IN_PROGRESS}, only_new=True):
+		if not approval_id:
+			raise CapabilityError(
+				"idempotency_in_progress", "A call with this idempotency key is still running."
+			)
+		_idem_put(slot, {"args_hash": digest, "state": _IN_PROGRESS})
+
+	audit.emit("invoke", context, capability=doc.capability_key, args_hash=digest, approval=approval_id)
+	try:
+		result = shape_output(doc, execute(doc, args, context))
+	except Exception as exc:
+		if slot:
+			frappe.cache.delete(slot)
+		if approval_id:
+			_close_approval(approval_id, False, None, getattr(exc, "code", None) or type(exc).__name__)
+		audit.emit(
+			"failed", context, capability=doc.capability_key, error=getattr(exc, "code", type(exc).__name__)
+		)
+		if isinstance(exc, CapabilityError):
+			raise
+		if isinstance(exc, frappe.PermissionError):
+			raise CapabilityError(
+				"permission_denied", "You do not have permission to run this capability."
+			) from None
+		frappe.log_error(title="mcp capability invoke failed")
+		raise CapabilityError("execution_failed", "The capability failed to run.") from None
+
+	if approval_id:
+		_close_approval(approval_id, True, result, None)
+	response = _response(
+		doc, "completed", result=result, **({"approval_id": approval_id} if approval_id else {}), **meta
+	)
+	if slot:
+		_idem_put(slot, {"args_hash": digest, "response": response})
+	audit.emit("executed", context, capability=doc.capability_key, args_hash=digest)
+	return response

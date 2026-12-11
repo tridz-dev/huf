@@ -6,7 +6,7 @@ from datetime import timedelta
 
 import pytest
 
-from huf.ai.external import mailbox, sessions
+from huf.ai.external.bridge import mailbox, sessions
 from huf.ai.external.core import states
 from huf.ai.external.tests.fake_frappe import FakeFrappe, patch_modules
 

@@ -38,6 +38,8 @@ class SandboxRequest:
 	provider_config: dict | None = None
 	# Persistent workspace mount (T01-PR13): {"volume": "huf-ws-<id>", "mode": "rw"|"ro"}.
 	workspace: dict | None = None
+	# Tier of the profile that asked for this run (Trusted / Restricted / Untrusted).
+	isolation_tier: str | None = None
 
 
 @dataclass(frozen=True)

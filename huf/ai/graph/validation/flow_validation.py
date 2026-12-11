@@ -129,7 +129,7 @@ def _issue_field(err: ValidationError) -> str | None:
 	return err.field
 
 
-def _unset_and_blank_issues(defn: dict, check_people: bool = True, flow_id: str | None = None) -> list[FlowIssue]:
+def _unset_and_blank_issues(defn: dict, check_people: bool = True, flow_id: str | None = None, check_triggers: bool = False) -> list[FlowIssue]:
 	"""Things the schema cannot see: no trigger, a trigger nobody chose, a required text that is only spaces."""
 	from huf.huf.doctype.flow_definition.activation_rules import REQUIRED_CONFIG_KEYS, UNSET_TRIGGER_TYPE, _is_blank
 
@@ -138,6 +138,10 @@ def _unset_and_blank_issues(defn: dict, check_people: bool = True, flow_id: str 
 	if not any(str(n.get("type", "")).startswith("trigger.") for n in nodes):
 		issues.append(FlowIssue(None, "trigger", "NO_TRIGGER", _("Add a trigger so the flow knows when to start.")))
 	issues.extend(_loop_body_issues(nodes))
+	if check_triggers:  # the Hub builder's own rule; never applied to a flow that is being run
+		from huf.ai.graph.validation.trigger_checks import unconnected_trigger_issues
+
+		issues.extend(unconnected_trigger_issues(nodes, FlowIssue))
 	for n in nodes:
 		if n.get("type") == UNSET_TRIGGER_TYPE:
 			issues.append(FlowIssue(n.get("id"), "type", "UNSET_TRIGGER", _("Choose what starts this flow.")))
@@ -269,7 +273,7 @@ def _app_errors(defn: dict) -> tuple[ValidationError, ...]:
 	return tuple(errors)
 
 
-def validate_flow(defn, mode: str = MODE_PUBLISH, *, classify_tool=None, check_people: bool = True, flow_id: str | None = None) -> FlowValidation:
+def validate_flow(defn, mode: str = MODE_PUBLISH, *, classify_tool=None, check_people: bool = True, flow_id: str | None = None, check_triggers: bool = False) -> FlowValidation:
 	"""Check ``defn`` (a parsed flow definition) in ``mode`` (``"draft"`` or ``"publish"``).
 
 	Always returns a result; read ``result.ok`` for "passes in this mode", ``result.errors`` for the structural
@@ -297,7 +301,7 @@ def validate_flow(defn, mode: str = MODE_PUBLISH, *, classify_tool=None, check_p
 
 	for err in full.errors:
 		add(FlowIssue(err.node_id, _issue_field(err), err.code, describe_error(defn, err)))
-	for issue in _unset_and_blank_issues(defn, check_people, flow_id):
+	for issue in _unset_and_blank_issues(defn, check_people, flow_id, check_triggers):
 		# The schema already reports an empty required setting; do not list it twice.
 		if issue.code == "BLANK" and (issue.node_id, _leaf(issue.field)) in seen:
 			continue

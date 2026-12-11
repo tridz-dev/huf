@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NodeAnnotationsProvider } from './NodeAnnotationsContext';
 import { NodeCommentsPanel } from './NodeCommentsPanel';
 import { NodeMarkers } from './NodeMarkers';
+import { RemovedStepComments } from './RemovedStepComments';
 import { commentText } from './commentText';
 
 const perms = vi.hoisted(() => ({ canManage: true }));
@@ -224,5 +225,44 @@ describe('NodeMarkers: badge click reveals the thread', () => {
     fireEvent.keyDown(badge, { key: 'Enter' });
     fireEvent.click(badge);
     expect(sel).toHaveBeenCalledWith('n1');
+  });
+});
+
+describe('RemovedStepComments', () => {
+  const orphans = () => [
+    row('o1', 'gone1', { orphaned: true }), row('o2', 'gone1', { orphaned: true }), row('o3', 'gone2', { orphaned: true }),
+    row('l1', 'n1'),
+  ];
+
+  it('lists orphaned threads grouped by removed step, read-only, with count', async () => {
+    comments.listNodeComments.mockResolvedValue(orphans());
+    mount(<RemovedStepComments />);
+    const count = await screen.findByTestId('removed-step-comments-count');
+    expect(count.textContent).toBe('3');
+    fireEvent.click(screen.getByTestId('removed-step-comments-toggle'));
+    expect(screen.getByTestId('removed-step-group-gone1').querySelectorAll('li')).toHaveLength(2);
+    expect(screen.getByTestId('removed-step-group-gone2').querySelectorAll('li')).toHaveLength(1);
+    expect(screen.queryByTestId('removed-comment-l1')).toBeNull();
+    expect(screen.getAllByText('This step was removed from the flow.')).toHaveLength(3);
+    expect(screen.queryByTestId('node-comment-input')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('is hidden without orphaned comments or when comments cannot be read', async () => {
+    comments.listNodeComments.mockResolvedValue([row('l1', 'n1')]);
+    const { unmount } = mount(<RemovedStepComments />);
+    await waitFor(() => expect(comments.listNodeComments).toHaveBeenCalled());
+    expect(screen.queryByTestId('removed-step-comments')).toBeNull();
+    unmount();
+    comments.listNodeComments.mockRejectedValue(new Error('No permission'));
+    mount(<RemovedStepComments />);
+    await waitFor(() => expect(comments.listNodeComments).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId('removed-step-comments')).toBeNull();
+  });
+
+  it('does not count orphaned comments on the canvas badge', async () => {
+    comments.listNodeComments.mockResolvedValue([row('a', 'n1'), row('b', 'n1', { orphaned: true })]);
+    mount(<NodeMarkers id="n1" />);
+    expect((await screen.findByTestId('flow-node-comments-n1')).textContent).toBe('1');
   });
 });

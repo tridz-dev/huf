@@ -136,7 +136,7 @@ def test_throw_uses_requested_exception_class_and_hierarchy_holds(fake):
 
 
 def test_mailbox_round_trip_runs_against_the_fake(fake, monkeypatch):
-	from huf.ai.external import mailbox
+	from huf.ai.external.bridge import mailbox
 
 	patch_modules(monkeypatch, fake)
 	assert mailbox.frappe is fake

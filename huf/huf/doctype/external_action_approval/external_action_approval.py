@@ -39,7 +39,7 @@ class ExternalActionApproval(Document):
 		return False
 
 	def validate(self):
-		# Decisions are made through huf.ai.external.approvals.decide_approval, which checks
+		# Decisions are made through huf.ai.external.bridge.approvals.decide_approval, which checks
 		# authority. The agent has no capability that reaches it, so the connected user
 		# approving from Huf is the intended flow.
 		if self.status in _DECIDED_STATUSES and not self.decided_by:

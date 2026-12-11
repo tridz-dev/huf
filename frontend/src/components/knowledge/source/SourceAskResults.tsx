@@ -4,7 +4,7 @@ import { AlertCircle } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ResultCard, ResultsNote } from '@/components/patterns';
-import { testSearch } from '@/services/knowledgeApi';
+import { playgroundSearch } from '@/services/knowledge/insightsApi';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import type { KnowledgeSourceDoc } from '@/types/knowledge.types';
 import { ImageThumbs } from './ImageThumbs';
@@ -16,20 +16,24 @@ export function useSourceAsk(source: KnowledgeSourceDoc) {
   const [asked, setAsked] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  const blocked =
-    source.status === 'Error'
-      ? 'Search is not working for this source. Open Settings or rebuild the search index.'
-      : null;
-
   const run = useCallback(
     async (q: string) => {
       const text = q.trim();
-      if (!text || blocked) return;
+      if (!text) return;
       setSearching(true);
       setError(null);
       setAsked(text);
       try {
-        setResults(normalizeResults(await testSearch(source.name, text, 5)));
+        const response = await playgroundSearch({ knowledgeSource: source.name, query: text, topK: 5 });
+        const skipped = response.stats.per_source.find((entry) => entry.source === source.name)?.skipped;
+        if (skipped) {
+          setResults(null);
+          setError(response.errors?.find((entry) => entry.source === source.name)?.reason
+            ?? response.diagnostics.find((entry) => entry.source === source.name)?.reason
+            ?? 'Search is unavailable for this source.');
+          return;
+        }
+        setResults(normalizeResults(response.results));
       } catch (e) {
         setResults(null);
         setError(getFrappeErrorMessage(e) || 'We could not run that search. Try again.');
@@ -37,7 +41,7 @@ export function useSourceAsk(source: KnowledgeSourceDoc) {
         setSearching(false);
       }
     },
-    [source.name, blocked],
+    [source.name],
   );
 
   const clear = useCallback(() => {
@@ -46,7 +50,7 @@ export function useSourceAsk(source: KnowledgeSourceDoc) {
     setError(null);
   }, []);
 
-  return { run, clear, searching, results, asked, error, blocked };
+  return { run, clear, searching, results, asked, error };
 }
 
 export interface SourceAskResultsProps {
@@ -54,7 +58,6 @@ export interface SourceAskResultsProps {
   searching: boolean;
   results: TestResult[] | null;
   error: string | null;
-  blocked: string | null;
   onClear: () => void;
   onOpenDocument: (r: TestResult) => void;
 }
@@ -64,8 +67,7 @@ function typeOf(name: string): string | undefined {
   return m ? m[1].toUpperCase() : undefined;
 }
 
-export function SourceAskResults({ asked, searching, results, error, blocked, onClear, onOpenDocument }: SourceAskResultsProps) {
-  if (blocked) return <p className="text-ui-text text-steel">{blocked}</p>;
+export function SourceAskResults({ asked, searching, results, error, onClear, onOpenDocument }: SourceAskResultsProps) {
   if (searching) {
     return (
       <div className="space-y-3" aria-busy="true" data-testid="ask-loading">

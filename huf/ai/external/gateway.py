@@ -27,7 +27,7 @@ import frappe
 from frappe import _
 from frappe.rate_limiter import rate_limit
 
-from huf.ai.external import dispatch, sessions
+from huf.ai.external.bridge import dispatch, sessions
 from huf.ai.external.core import jsonrpc
 from huf.ai.external.core.states import TERMINAL_STATES
 

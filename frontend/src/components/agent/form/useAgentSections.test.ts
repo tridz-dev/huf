@@ -24,8 +24,8 @@ import { mapAgentDocToFormValues } from './agentFormModel';
 import type { AgentFormValues } from '../types';
 
 const abilities = {
-  tools: [], mcp: [], knowledge: [], skills: [],
-  dirty: { tools: false, knowledge: false, skills: false },
+  tools: [], mcp: [], knowledge: [], skills: [], decisionBindings: [],
+  dirty: { tools: false, knowledge: false, skills: false, decisions: false },
   hydrate: vi.fn(), markSaved: vi.fn(),
 } as never;
 

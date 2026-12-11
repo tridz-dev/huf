@@ -488,7 +488,7 @@ def patch_modules(monkeypatch: Any, fake: FakeFrappe) -> None:
 
 	Imports happen here, not at test-module import time, so the modules load under the conftest stub.
 	"""
-	from huf.ai.external import approvals, dispatch, invoke, mailbox, sessions
+	from huf.ai.external.bridge import approvals, dispatch, invoke, mailbox, sessions
 
 	replacements = {
 		"now_datetime": fake.utils.now_datetime,

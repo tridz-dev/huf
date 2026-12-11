@@ -102,3 +102,17 @@ describe('sendMessage on a new chat', () => {
     expect(res.message).toMatchObject({ conversation_id: 'NEW', run: { response: 'late answer', agent_run_id: 'R' } });
   });
 });
+
+describe('sendMessage decision.trace', () => {
+  it('hands the trace payload to onDecisionTrace', async () => {
+    const trace = { policy: 'p', outcome: 'answered' };
+    stubFetch(sseResponse([
+      { type: 'run_started', agent_run_id: 'R', conversation_id: 'C' },
+      { type: 'decision.trace', decision_trace: trace },
+      { type: 'complete', success: true, response: 'ok', agent_run_id: 'R', conversation_id: 'C' },
+    ]));
+    const onDecisionTrace = vi.fn();
+    await sendMessage({ agent: 'a', message: 'hi', conversationId: 'C' }, { useStreaming: true, onDecisionTrace });
+    expect(onDecisionTrace).toHaveBeenCalledWith(trace);
+  });
+});

@@ -240,7 +240,7 @@ huf_knowledge_backends = {
 
 * The class must be importable.
 * The class must subclass `KnowledgeBackend`.
-* Hook-provided type keys **cannot override built-in backends** (`sqlite_fts`, `sqlite_vec`, `sqlite_hybrid`, `chroma`, `pgvector`, `zvec`, `weaviate`, `faiss`, `pinecone`, `qdrant`, `elasticsearch`, `opensearch`; the same check as `_BUILTIN_BACKENDS` in `backends/__init__.py`). `redis` is shipped via `huf/hooks.py` and is not a built-in key. Collisions are skipped and logged as a warning.
+* Hook-provided type keys **cannot override built-in backends** (`sqlite_fts`, `sqlite_vec`, `sqlite_hybrid`, `chroma`, `pgvector`, `zvec`, `weaviate`, `faiss`, `pinecone`, `qdrant`, `couchbase`, `elasticsearch`, `opensearch`; the same check as `_BUILTIN_BACKENDS` in `backends/__init__.py`). `redis` is shipped via `huf/hooks.py` and is not a built-in key. Collisions are skipped and logged as a warning.
 
 * Duplicate type keys across apps keep the first registration encountered and warn on subsequent ones.
 * Malformed hook entries (non-dict values) are skipped with a warning.
@@ -286,6 +286,7 @@ Before a new backend is considered production-ready, it must pass:
 | zvec | same | yes | no | only `input_id`, `input_type`, `source_title`, `chunk_index`; ranges on `chunk_index` |
 | redis | eq ne in nin | yes | no | only tag fields `input_id`, `input_type`, `chunk_id`, `source_title` |
 | qdrant | same | yes | no | range values must be numeric; site+source payload filters always AND-ed (shared collection safe) |
+| couchbase | eq ne in nin gt gte lt lte between | yes | yes | range values must be numeric; needs `pip install 'huf[couchbase]'`; site+source filters are AND-ed into every search and each hit is re-checked client-side (shared collection safe); `score_kind` unknown |
 | elasticsearch | same + or/not | yes | yes (`elasticsearch_search_mode=hybrid`, client-side RRF) | range values must be numeric; site+source term filters pre-filter the kNN (shared index safe); `score_kind` cosine/bm25/rrf |
 | opensearch | same as elasticsearch | yes | yes (`opensearch_search_mode=hybrid`, client-side RRF) | same dialect; Lucene or Faiss k-NN engine |
 | faiss | none | no | no | any filter raises `UnsupportedFilterError` |
@@ -377,3 +378,28 @@ wraps them in `Document`s, and filters through `VectorStoreQuery` + `MetadataFil
 
 Both client libraries are optional (`pip install 'huf[search-engines]'`); initialising either
 backend without its client raises an error carrying the install hint.
+
+## Couchbase (`couchbase`)
+
+`backends/couchbase_backend/` builds on `LlamaIndexBackend` with the LlamaIndex Couchbase search
+vector store. The client libraries are an optional extra: `pip install 'huf[couchbase]'`.
+Without them the backend raises an error that names the install command.
+
+Settings live in `advanced_config` (schema from `get_advanced_config_schema()`): `couchbase_connection_string`,
+`couchbase_username`, `couchbase_password`, `couchbase_bucket`, `couchbase_scope`,
+`couchbase_collection` (optional override), `couchbase_index_name` (optional), `couchbase_similarity`,
+`couchbase_auto_create`, `couchbase_timeout_s`. The password is a secret key: the Knowledge Source keeps it
+encrypted in the password store, `advanced_config` (a permlevel 1 field) only holds the masked text, and
+API responses never carry it. `COUCHBASE_PASSWORD` is used when the field is empty. Plain `couchbase://`
+is refused for remote hosts when a password is set.
+
+* Isolation: one collection per source by default (`huf_<site>_<source>`). With a collection override
+  every write carries `site_name` and `knowledge_source`, and search, delete, count and listing are pinned
+  to them. Document keys are derived per tenant.
+* Index: `create_index()` / `delete_index()` on the backend; the collection, a primary query index and the
+  vector search index are created on initialise when `couchbase_auto_create` is on. `destroy()` drops the
+  index and collection only when the collection is the source's own.
+* Connection test: `test_connection()` connects and pings the bucket and creates nothing.
+* Filters: the typed contract is compiled to a Couchbase Search query (`couchbase_backend/filters.py`);
+  hits are evaluated against the same spec, so a server that ignores part of the query cannot return rows
+  that break the filter. `exists` and `contains` raise `UnsupportedFilterError`.

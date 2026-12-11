@@ -219,9 +219,13 @@ class TestCatalogueApi(IntegrationTestCase):
 
 	def test_monitoring_health_shape(self):
 		data = _call(api.handle_health, "Administrator", window_hours="48")
-		self.assertEqual(set(data["runs"]), {"queued", "running", "completed", "failed"})
+		counts = data["runs"]
+		# The window can also include older runs with blank or legacy statuses.
+		self.assertLessEqual({"queued", "running", "completed", "failed"}, counts.keys())
+		self.assertEqual(data["total_runs"], sum(counts.values()))
+		expected_rate = round(counts["failed"] / data["total_runs"], 4) if data["total_runs"] else 0.0
+		self.assertEqual(data["failure_rate"], expected_rate)
 		self.assertEqual(data["window_hours"], 48)
-		self.assertGreaterEqual(data["failure_rate"], 0)
 
 	def test_monitoring_rejects_bad_window(self):
 		with self.assertRaises(ValidationError):

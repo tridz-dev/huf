@@ -15,7 +15,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, get_url, now_datetime
 
-from huf.ai.external import approvals, mailbox, sessions
+from huf.ai.external.bridge import approvals, mailbox, sessions
 from huf.ai.external.core.states import (
 	ACTIVE,
 	RUNTIME_OFFLINE,
@@ -403,7 +403,7 @@ def _count_runnable_tools(agent: str, blocked_types) -> int:
 def test_connection(connection: str) -> dict:
 	"""Check whether a connection is ready to use, without opening a session or running a tool."""
 	from huf.ai.agent.access import check_agent_access
-	from huf.ai.external.invoke import BLOCKED_TOOL_TYPES
+	from huf.ai.external.bridge.invoke import BLOCKED_TOOL_TYPES
 
 	_require_user()
 	_owned_connection(connection)

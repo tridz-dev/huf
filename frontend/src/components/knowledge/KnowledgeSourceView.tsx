@@ -160,7 +160,6 @@ export function KnowledgeSourceView(props: KnowledgeSourceViewProps) {
               searching={ask.searching}
               results={ask.results}
               error={ask.error}
-              blocked={ask.blocked}
               onClear={() => changeQuery('')}
               onOpenDocument={() => changeQuery('')}
             />
