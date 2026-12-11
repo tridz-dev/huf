@@ -44,6 +44,22 @@ export interface SkillFile {
   mime_type?: string | null;
 }
 
+/** A client allowed to see a published skill (MCP Capability Client row). */
+export interface SkillPublishedClient {
+  name?: string;
+  client_type: 'Huf API Key' | 'OAuth Client' | 'External Agent Connection';
+  client_ref: string;
+  notes?: string | null;
+}
+
+/** What `preview_skill_md` returns: the SKILL.md a skill renders to and what still blocks publishing it. */
+export interface SkillMdPreview {
+  name: string;
+  skill_md: string;
+  frontmatter: Record<string, unknown>;
+  blockers: string[];
+}
+
 export interface SkillDoc {
   name: string;
   owner: string;
@@ -70,6 +86,18 @@ export interface SkillDoc {
   discovery_mode?: SkillDiscoveryMode | null;
   last_refreshed?: string | null;
   publish_over_mcp?: 0 | 1;
+  /** Agent Skills frontmatter fields. */
+  license?: string | null;
+  compatibility?: string | null;
+  allowed_tools?: string | null;
+  /** JSON object text mapping strings to strings. */
+  skill_metadata?: string | null;
+  published_clients?: SkillPublishedClient[];
+  /** Set by the server when an MCP-imported skill was converted to a local one. */
+  converted_from_mcp?: 0 | 1;
+  confirm_publish_converted?: 0 | 1;
+  /** Set by the server when a file in the app folder could not be stored. */
+  files_incomplete?: 0 | 1;
   status: SkillStatus;
   skill_icon?: string | null;
   instructions?: string | null;
