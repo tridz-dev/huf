@@ -148,4 +148,5 @@ Additions (read when building flows after sync):
 Offline validators (read-only; both live in `scripts/`):
 
 - `scripts/validate_agent_seed.py [--huf-repo <huf checkout>] <seed dir or files>` — read-only check of agent/prompt/tool/knowledge/trigger seeds: keys vs doctype JSON, linked seed names, key-like strings, `allow_guest`
+- `scripts/check_icons.py [--sprite <icons.svg>] <json files>` — fail on missing, duplicate or unknown icons in sidebar/workspace/DocType JSON
 - `scripts/validate_flow_examples.py --huf-repo <huf checkout> <file>` — validate any flow JSON offline against the Huf schema and validator before saving
