@@ -240,6 +240,9 @@ doc_events = {
     "Knowledge Input": {
         "on_trash": "huf.ai.knowledge.hooks.on_knowledge_input_deleted",
     },
+    "File": {
+        "after_insert": "huf.ai.handlers.ocr_local.process_file_upload",
+    },
     "Agent Message": {
         "after_insert": "huf.ai.artifact_extraction.on_agent_message_change",
         "on_update": "huf.ai.artifact_extraction.on_agent_message_change",
@@ -302,6 +305,8 @@ scheduler_events = {
             "huf.ai.whatsapp.broadcast.stale.resume_stale",
             # Flow Runs whose worker stopped (Queued/Running with no change for 30 min) -> Failed.
             "huf.ai.flow.engine.sweep_stale_runs",
+            "huf.ai.external.bridge.sessions.expire_stale_leases",
+            "huf.ai.external.bridge.approvals.expire_pending_approvals",
             "huf.ai.whatsapp.broadcast.schedule.start_due",
             "huf.ai.whatsapp.broadcast.status.sweep_pending",
         ],
@@ -345,7 +350,7 @@ ignore_links_on_delete = ["Knowledge Input", "Knowledge Ingestion", "Knowledge R
 # Request Events
 # ----------------
 before_request = ["huf.ai.telegram_web_access_enforce.enforce"]
-after_request = ["huf.api.v1.framework_errors.envelope_framework_errors"]
+after_request = ["huf.api.v1.framework_errors.envelope_framework_errors", "huf.ai.external.oauth.add_auth_challenge"]
 
 # User Data Protection
 # --------------------

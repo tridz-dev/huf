@@ -78,7 +78,7 @@ def validate_blueprint(spec: dict) -> dict:
 	spec = schema.normalize_blueprint(spec)
 	schema.check_blueprint(spec)  # every structural problem at once; the checks below need the database
 	required = {"title", "role", "doctypes", "reports"}
-	if not isinstance(spec, Mapping) or not required <= set(spec) or set(spec) - required - {"home"}:
+	if not isinstance(spec, Mapping) or not required <= set(spec) or set(spec) - required - {"home", "icon"}:
 		raise ContractError(
 			"blueprint must contain exactly title, role, doctypes and reports (and optionally home)"
 		)
@@ -125,6 +125,11 @@ def validate_blueprint(spec: dict) -> dict:
 			f"Module {title!r} already exists and belongs to an installed app; choose another title"
 		)
 	normalized = {"title": title, "role": role, "doctypes": doctype_rows, "reports": reports}
+	if "icon" in spec:
+		normalized["icon"] = spec["icon"]
+	from huf.ai.deskai.app_builder import icons
+
+	icons.dedupe_explicit(normalized)  # an icon repeated inside one app is replaced, never accepted silently
 	if "home" in spec:
 		normalized["home"] = _home(spec["home"], by_name)
 	return normalized
@@ -214,7 +219,7 @@ def _doctypes(value: Any) -> list[dict[str, Any]]:
 	seen = set()
 	series_prefixes = {}
 	for item in value:
-		if not isinstance(item, Mapping) or set(item) != {"name", "fields"}:
+		if not isinstance(item, Mapping) or not {"name", "fields"} <= set(item) <= {"name", "fields", "icon"}:
 			raise ContractError("each doctype must contain exactly name and fields")
 		name = _text(item["name"], "doctype name", 2, 60)
 		if not DOCTYPE_NAME.fullmatch(name) or name.casefold() in seen:
@@ -226,7 +231,7 @@ def _doctypes(value: Any) -> list[dict[str, Any]]:
 				f"Choose a distinct name for the new DocType (e.g. prefix it with the app's subject, like 'Facility {name}')"
 			)
 		series_prefixes[series_prefix(name, set(series_prefixes))] = name
-		rows.append({"name": name, "fields": _fields(item["fields"], name)})
+		rows.append({"name": name, "fields": _fields(item["fields"], name), **({"icon": item["icon"]} if "icon" in item else {})})
 	return rows
 
 
