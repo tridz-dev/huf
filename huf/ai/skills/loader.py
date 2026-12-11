@@ -16,7 +16,15 @@ import frappe
 from agents import FunctionTool
 
 from huf.ai.prompts.lineage import latest_row
-from huf.ai.skills.auto_load import is_injected_up_front, is_mcp_origin, mcp_preamble_line, mcp_preamble_note
+from huf.ai.skills.auto_load import (
+    INJECTED_FILE_HINT_LIMIT,
+    format_supporting_files_hint,
+    is_injected_up_front,
+    is_mcp_origin,
+    mcp_preamble_line,
+    mcp_preamble_note,
+    skill_file_paths,
+)
 from huf.ai.skills.selection import _DEFAULT_LATENCY_BUDGET_MS, _decide_skill_selection, skill_selection_extra_args  # noqa: F401  (re-exported)
 from huf.ai.skills.skill_files import create_load_skill_tool, handle_load_skill  # noqa: F401  (re-exported)
 from huf.ai.skills.skill_preamble import get_optional_skills_preamble  # noqa: F401  (re-exported)
@@ -307,8 +315,15 @@ def get_skill_instructions(agent_name: str) -> str:
         if not is_injected_up_front(skill, row):
             continue
         instructions = getattr(skill, "instructions", None)
-        if instructions and instructions.strip():
-            parts.append(instructions.strip())
+        text = instructions.strip() if instructions and instructions.strip() else ""
+        # The files stay out of the prompt; tell the model they exist and how to read them.
+        hint = format_supporting_files_hint(
+            skill_file_paths(skill), skill_name=skill.skill_name, limit=INJECTED_FILE_HINT_LIMIT
+        )
+        if hint:
+            text = f"{text}\n\n{hint}" if text else hint
+        if text:
+            parts.append(text)
 
     if not parts:
         return ""

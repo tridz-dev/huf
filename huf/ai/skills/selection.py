@@ -93,6 +93,9 @@ def _wide_skill_option(skill):
     from huf.ai.decision.types import Option
 
     description = (getattr(skill, "description", None) or "").strip()
+    if description and is_mcp_origin(skill):
+        # Remote text: labelled and quoted exactly like the shortlist option, cut to the budget first.
+        return Option(id=skill.skill_name, description=mcp_preamble_line(skill, _WIDE_DESCRIPTION_CHARS))
     if len(description) > _WIDE_DESCRIPTION_CHARS:
         description = description[:_WIDE_DESCRIPTION_CHARS].rstrip()
     return Option(id=skill.skill_name, description=description)

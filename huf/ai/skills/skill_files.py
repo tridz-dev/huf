@@ -14,6 +14,7 @@ from huf.ai.skills.auto_load import (
 	format_skill_content,
 	format_skill_file,
 	format_supporting_files_hint,
+	is_injected_up_front,
 	is_mcp_origin,
 	mcp_origin_header,
 	skill_file_paths,
@@ -49,10 +50,18 @@ def handle_load_skill(agent_name: str, skill_name: str = "", file: Optional[str]
 
 
 def create_load_skill_tool(agent_name: str) -> FunctionTool | None:
-	"""Build a runtime load_skill tool when the agent has skills not injected up front."""
+	"""Build a runtime load_skill tool when an attached skill is deferred or has supporting files.
+
+	A skill injected up front (Mandatory or auto-loaded) still keeps its supporting files out of the
+	prompt, so the tool is needed to read them whatever way the skill itself was injected.
+	"""
 	from huf.ai.skills import loader
 
-	if not loader.get_deferred_skills(agent_name):
+	needed = any(
+		not is_injected_up_front(skill, row) or skill_file_paths(skill)
+		for skill, row in loader.get_agent_skill_entries(agent_name)
+	)
+	if not needed:
 		return None
 
 	# Lazy import to avoid circular dependency.

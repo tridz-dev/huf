@@ -246,6 +246,76 @@ class TestToolSchema(unittest.TestCase):
 		self.assertEqual(params["required"], ["skill_name"])
 		self.assertEqual(captured["tool_name"], "huf.ai.skills.loader.handle_load_skill")
 
-	def test_no_tool_when_nothing_deferred(self):
+	def test_no_tool_when_nothing_is_deferred_and_no_skill_has_files(self):
 		with _Attached(_entry(_skill("local"), "Mandatory")):
 			self.assertIsNone(loader.create_load_skill_tool("a"))
+
+	def _tool_for(self, *entries):
+		fake_module = types.SimpleNamespace(create_function_tool=lambda **kw: kw)
+		with _Attached(*entries), mock.patch.dict(sys.modules, {"huf.ai.sdk_tools": fake_module}):
+			return loader.create_load_skill_tool("a")
+
+	def test_tool_exists_for_a_skill_injected_up_front_that_has_files(self):
+		for entry in (
+			_entry(_skill("local", files={"a.md": "A"}), "Mandatory"),
+			_entry(_skill("local", files={"a.md": "A"}), "Optional", row_auto=1),
+		):
+			tool = self._tool_for(entry)
+			self.assertIsNotNone(tool, entry[1].mode)
+			self.assertEqual(tool["name"], "load_skill")
+
+	def test_no_tool_for_an_injected_skill_without_files(self):
+		self.assertIsNone(self._tool_for(_entry(_skill("local"), "Optional", row_auto=1)))
+
+
+class TestInjectedSkillsNameTheirFiles(unittest.TestCase):
+	"""Supporting files stay out of the prompt, but a skill injected up front says they exist."""
+
+	def test_mandatory_skill_with_files_gets_a_hint_after_its_instructions(self):
+		skill = _skill("local", files={"references/a.md": "A", "b.md": "B"})
+		with _Attached(_entry(skill, "Mandatory")):
+			text = loader.get_skill_instructions("a")
+		self.assertTrue(text.startswith("local instructions\n\nSupporting files: references/a.md, b.md;"))
+		self.assertIn('call load_skill with skill_name="local", file=<path>', text)
+		self.assertNotIn("A\n", text.split("Supporting files:")[1])  # paths only, never contents
+
+	def test_auto_loaded_optional_skill_gets_the_hint_too(self):
+		with _Attached(_entry(_skill("local", files={"a.md": "A"}), "Optional", row_auto=1)):
+			self.assertIn("Supporting files: a.md;", loader.get_skill_instructions("a"))
+
+	def test_skill_without_files_is_unchanged(self):
+		with _Attached(_entry(_skill("plain"), "Mandatory")):
+			self.assertEqual(loader.get_skill_instructions("a"), "plain instructions")
+
+	def test_a_skill_with_files_and_no_instructions_still_names_them(self):
+		skill = _skill("quiet", files={"a.md": "A"}, instructions="")
+		with _Attached(_entry(skill, "Mandatory")):
+			self.assertTrue(loader.get_skill_instructions("a").startswith("Supporting files: a.md;"))
+
+	def test_a_long_list_is_capped_and_counted(self):
+		files = {f"references/f{i:03}.md": "x" for i in range(100)}
+		with _Attached(_entry(_skill("big", files=files), "Mandatory")):
+			text = loader.get_skill_instructions("a")
+		self.assertIn("references/f059.md", text)
+		self.assertNotIn("references/f060.md", text)
+		self.assertIn("and 40 more (pass a folder path to list them)", text)
+
+	def test_the_hint_is_read_back_through_load_skill(self):
+		skill = _skill("local", files={"references/a.md": "A BODY"})
+		with _Attached(_entry(skill, "Mandatory")):
+			out = loader.handle_load_skill("a", "local", file="references/a.md")
+		self.assertIn("A BODY", out)
+		self.assertNotIn("external MCP server", out)
+
+	def test_an_mcp_skill_is_still_never_injected_and_stays_labelled_on_load(self):
+		mcp = _skill("figma-use", mcp=True, files={"references/a.md": "REMOTE BODY"})
+		local = _skill("local", files={"b.md": "B"})
+		with _Attached(_entry(mcp, "Mandatory"), _entry(local, "Mandatory")):
+			text = loader.get_skill_instructions("a")
+			self.assertIn("Supporting files: b.md;", text)
+			self.assertNotIn("references/a.md", text)
+			self.assertNotIn("figma-use", text)
+			out = loader.handle_load_skill("a", "figma-use", file="references/a.md")
+		self.assertTrue(out.startswith("[Skill from external MCP server 'Figma Host'"))
+		self.assertIn(MCP_UNTRUSTED_NOTE, out)
+		self.assertIn("REMOTE BODY", out)

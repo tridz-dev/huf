@@ -20,6 +20,8 @@ import unicodedata
 # Longest MCP-supplied description (after cleaning) that may enter a prompt line.
 MCP_PREAMBLE_DESCRIPTION_CHARS = 300
 MCP_PREAMBLE_LABEL_CHARS = 80
+# Most supporting file paths named in the system prompt for a skill injected up front.
+INJECTED_FILE_HINT_LIMIT = 60
 
 
 def _flag_on(value) -> bool:
@@ -51,15 +53,18 @@ def _one_line(text: str, limit: int) -> str:
 	return flat[:limit].rstrip()
 
 
-def mcp_preamble_line(skill) -> str:
+def mcp_preamble_line(skill, description_chars: int = MCP_PREAMBLE_DESCRIPTION_CHARS) -> str:
 	"""Return the system-prompt list line for an MCP-origin skill.
+
+	``description_chars`` cuts the description before it is quoted, so a short budget (the wide
+	selector option) still gets a closed, escaped string.
 
 	The host-side origin label comes first and the server-supplied description follows as a
 	quoted JSON string, so the text is data and cannot close the quote or fake a label.
 	The skill's instructions never appear here.
 	"""
 	label = _one_line(mcp_origin_label(skill), MCP_PREAMBLE_LABEL_CHARS).replace("'", "")
-	description = _one_line(getattr(skill, "description", None) or "", MCP_PREAMBLE_DESCRIPTION_CHARS)
+	description = _one_line(getattr(skill, "description", None) or "", description_chars)
 	name = _one_line(getattr(skill, "skill_name", None) or "", MCP_PREAMBLE_LABEL_CHARS)
 	return f"- {name} [MCP server '{label}']: {json.dumps(description, ensure_ascii=False)}"
 
@@ -136,11 +141,18 @@ def skill_file_paths(skill) -> list[str]:
 	return paths
 
 
-def format_supporting_files_hint(paths: list[str]) -> str:
-	"""Render the hint that tells the model which supporting files it can load."""
+def format_supporting_files_hint(paths: list[str], skill_name: str | None = None, limit: int | None = None) -> str:
+	"""Render the hint that tells the model which supporting files it can load.
+
+	``skill_name`` names the skill in the call (for a skill whose instructions sit in the system
+	prompt and so carry no other pointer); ``limit`` caps the listed paths, the rest are counted.
+	"""
 	if not paths:
 		return ""
-	return f"Supporting files: {', '.join(paths)}; call load_skill with file=<path>"
+	listed = paths if limit is None or len(paths) <= limit else paths[:limit]
+	more = f" and {len(paths) - len(listed)} more (pass a folder path to list them)" if len(listed) < len(paths) else ""
+	call = f"skill_name={json.dumps(skill_name)}, file=<path>" if skill_name else "file=<path>"
+	return f"Supporting files: {', '.join(listed)}{more}; call load_skill with {call}"
 
 
 def format_skill_file(skill, file: str) -> str:
