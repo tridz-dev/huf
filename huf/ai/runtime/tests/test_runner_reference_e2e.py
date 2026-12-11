@@ -178,11 +178,29 @@ class TestReferenceRunnerE2E(unittest.TestCase):
 		provider = frappe.db.get_value("Agent", self.fx.agent, "provider")
 		doc = frappe.get_doc("AI Provider", provider)
 		self._orig_key = doc.get_password("api_key", raise_exception=False)
+		# Saving a keyed provider re-provisions the Hub Orchestrator onto it (on_ai_provider_update); put the
+		# agent back afterwards so it is not left pointing at the fixture model deleted in tearDown.
+		self._snapshot_hub_orchestrator()
 		doc.api_key = PROVIDER_KEY
 		doc.save(ignore_permissions=True)
 		self.addCleanup(self._restore_key, provider)
 		# The pool does not allow the raw key lease (the default): the proxy is the only model path.
 		self.assertFalse(frappe.db.get_value("Runtime Pool", self.fx.pool, "allow_raw_provider_key_lease"))
+
+	def _snapshot_hub_orchestrator(self):
+		from huf.ai.app_seeding.hub_orchestrator import HUB_AGENT_NAME
+
+		fields = ("provider", "model", "disabled")
+		before = frappe.db.get_value("Agent", HUB_AGENT_NAME, fields, as_dict=True)
+		if not before:
+			return
+
+		def restore():
+			if frappe.db.exists("Agent", HUB_AGENT_NAME):
+				frappe.db.set_value("Agent", HUB_AGENT_NAME, dict(before), update_modified=False)
+				frappe.db.commit()
+
+		self.addCleanup(restore)
 
 	def _restore_key(self, provider):
 		if self._orig_key and frappe.db.exists("AI Provider", provider):
