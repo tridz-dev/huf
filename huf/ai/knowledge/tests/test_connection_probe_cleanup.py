@@ -68,7 +68,10 @@ class TestDiscard(unittest.TestCase):
 		self.assertTrue(b._created_index)
 
 	def test_es_lost_creation_race_never_deletes_the_other_index(self):
-		import elasticsearch
+		try:
+			import elasticsearch
+		except ImportError:
+			self.skipTest("elasticsearch (search-engines extra) is not installed")
 
 		client = MagicMock()
 		client.indices.exists.return_value = False
