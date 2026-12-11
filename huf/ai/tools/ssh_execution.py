@@ -535,3 +535,7 @@ def _apply_result(call, result: SSHExecutionResult, limits: dict | None = None) 
 		"remote_kill": result.remote_kill,
 	}
 	call.save(ignore_permissions=True)
+
+	# MA-10: keep the linked Agent Message's fetch_from tool fields in sync.
+	from huf.ai.conversation_manager import sync_tool_status_to_message
+	sync_tool_status_to_message(call.name)
