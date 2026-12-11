@@ -23,6 +23,7 @@ import asyncio
 import contextlib
 import contextvars
 import json
+import logging
 from contextlib import AsyncExitStack
 from typing import TYPE_CHECKING, Any
 
@@ -597,9 +598,13 @@ def _audit_code_report(mcp_server, agent, report_name, report_type, shaped):
     """Audit line for a code report run: report, binding, row count. Never the data."""
     try:
         count = shaped.get("total_rows") if isinstance(shaped, dict) else None
-        frappe.logger("huf.remote_site.audit").info(
+        logger = frappe.logger("huf.remote_site.audit")
+        # Frappe loggers default to WARNING/ERROR, which would silently drop this INFO audit line (RFS-097).
+        if hasattr(logger, "isEnabledFor") and not logger.isEnabledFor(logging.INFO):
+            logger.setLevel(logging.INFO)
+        logger.info(
             "code_report_run report=%s type=%s agent=%s server=%s credential=%s rows=%s user=%s",
-            report_name, report_type, agent, mcp_server.name,
+            report_name, report_type, getattr(agent, "name", agent), mcp_server.name,
             getattr(mcp_server, "managed_by_credential", None), count, frappe.session.user,
         )
     except Exception:

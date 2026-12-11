@@ -34,3 +34,25 @@ def test_audit_logs_counts_not_data(monkeypatch):
 	server = types.SimpleNamespace(name="srv", managed_by_credential="cred")
 	mcp_client._audit_code_report(server, "agent1", "Sales", "Script Report", {"total_rows": 3, "rows": [["SECRETROW"]]})
 	assert "rows=3" in lines[0] and "SECRETROW" not in lines[0]
+
+
+def test_audit_line_emitted_when_logger_defaults_to_error(monkeypatch):
+	"""RFS-097: frappe loggers default to ERROR/WARNING, so the INFO audit line must raise the level itself."""
+	import logging
+
+	from huf.ai import mcp_client
+
+	records = []
+
+	class _Capture(logging.Handler):
+		def emit(self, record):
+			records.append(record.getMessage())
+
+	logger = logging.getLogger("huf.remote_site.audit.test")
+	logger.handlers = [_Capture()]
+	logger.setLevel(logging.ERROR)
+	monkeypatch.setattr(mcp_client.frappe, "logger", lambda name: logger)
+	monkeypatch.setattr(mcp_client.frappe, "session", __import__("types").SimpleNamespace(user="u@x.com"), raising=False)
+	server = __import__("types").SimpleNamespace(name="srv", managed_by_credential="cred")
+	mcp_client._audit_code_report(server, "agent1", "Sales", "Query Report", {"total_rows": 2, "rows": [["SECRETROW"]]})
+	assert len(records) == 1 and "rows=2" in records[0] and "SECRETROW" not in records[0]
