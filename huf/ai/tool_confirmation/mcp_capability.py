@@ -30,6 +30,12 @@ def is_remote_site_row(doc) -> bool:
 	return is_remote_approval(getattr(doc, "tool", None))
 
 
+def is_plain_mcp_row(doc) -> bool:
+	from huf.ai.mcp_support.tool_approval import is_approval
+
+	return is_approval(getattr(doc, "tool", None))
+
+
 def is_mcp_tool(tool) -> bool:
 	from huf.ai.external.invoke import is_capability_approval
 
@@ -62,6 +68,11 @@ def assert_decision_allowed(doc, user: str, mcp_row: bool) -> None:
 		from huf.ai.remote_site import approval
 
 		approval.recheck(doc, user)
+		return
+	if not mcp_row and is_plain_mcp_row(doc):
+		from huf.ai.mcp_support import tool_approval
+
+		tool_approval.recheck(doc, user)
 		return
 	if not mcp_row:
 		assert_agent_scope(doc, user)

@@ -82,6 +82,10 @@ def build_summary(tool: str, args: dict, user: str | None = None, meta: dict | N
 		from huf.ai.remote_site import approval
 
 		return approval.card(args)
+	if mcp_capability.is_plain_mcp_row(SimpleNamespace(tool=tool)):  # gated tool on an ordinary MCP server
+		from huf.ai.mcp_support import tool_approval
+
+		return tool_approval.card(args)
 	meta = _tool_meta(tool) if meta is None else meta
 	path = (meta or {}).get("confirmation_summary_path")
 	summary = None
@@ -286,6 +290,10 @@ def _execute(doc, args: dict):
 		from huf.ai.remote_site import approval
 
 		return approval.execute(doc, args)
+	if mcp_capability.is_plain_mcp_row(doc):  # re-checked and run through execute_mcp_tool(approved=True)
+		from huf.ai.mcp_support import tool_approval
+
+		return tool_approval.execute(doc, args)
 	from huf.ai.tools.invocation import RunContext, invoke_tool_sync
 
 	ctx = RunContext(

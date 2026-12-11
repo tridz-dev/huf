@@ -262,9 +262,10 @@ def mark_mcp_result_untrusted(result: Any) -> Any:
 
 
 MCP_APPROVAL_REQUIRED_MESSAGE = (
-    "Tool '{tool}' on MCP server '{server}' is marked 'Requires Approval' and was not run. "
-    "Either turn off 'Requires Approval' for this tool on the MCP Server, or call it from a "
-    "flow tool.call node with 'approved' set, placed after a human.approval step."
+    "Tool '{tool}' on MCP server '{server}' is marked 'Requires Approval' and was not run. A flow or "
+    "background call has no chat user to ask. In a flow, put a human.approval step before this tool.call "
+    "node and turn on the node's 'approved' option; otherwise turn off 'Requires Approval' for this tool "
+    "on the MCP Server. (Inside an agent chat or API run the call is parked for approval instead.)"
 )
 
 
@@ -391,6 +392,19 @@ def _create_mcp_function_tool(
                     return remote_approval.park_call(
                         agent_doc, server_name, original_tool_name, args_dict,
                         _frappe_run_context_dict(ctx), getattr(ctx, "tool_call_id", None), note=note,
+                    )
+                if (
+                    not getattr(mcp_server, "managed_by_credential", None)
+                    and agent_doc is not None
+                    and _tool_requires_approval(server_name, original_tool_name)
+                ):
+                    # Gated tool on an ordinary MCP server inside an agent run: park it as a real approval (RFS-085).
+                    from huf.ai.mcp_support import tool_approval
+                    from huf.ai.tools.support.run_context import _frappe_run_context_dict
+
+                    return tool_approval.park_call(
+                        agent_doc, mcp_server, original_tool_name, args_dict,
+                        _frappe_run_context_dict(ctx), getattr(ctx, "tool_call_id", None),
                     )
                 if force_approval:
                     # Binding policy: writes and call_method need a human approval (T4.3).
