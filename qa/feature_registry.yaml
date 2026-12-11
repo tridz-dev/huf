@@ -339,11 +339,11 @@ features:
                  huf/ai/gateway_adapters/telegram_*/**, frontend/src/components/telegram*/**]
     uses: [gateway_core, agent_run, model_call]
     last_e2e:
-      commit: "1407b065ff6d1913d73b48a7899e77f56153dbbb"
-      date: "2026-12-10"
-      run: "20261209-live1407"
-      evidence: "round13/LIVE9.md"
-      providers: []
-      level: "real-db"
-      partial: true
-      notes: "LIVE9 TG1-TG3 without any Telegram account: all 9 dirty files exercised (frontend telegram vitest 23 files / 124 tests; 76 python telegram modules / 1607 tests on a real DB, excluding test_telegram_w10_live; all 10 settings tabs rendered in a browser against a fake-token gateway). No live Telegram traffic; the gateway smoke files were not exercised against a real bot."
+      commit: "9f24279e3eb61e2d2a5b91929f16c376712fab88"
+      date: "2026-12-11"
+      run: "live17-telegram-failure-notice"
+      evidence: "round13/live17"
+      providers: [Google]
+      level: "live"
+      partial: True
+      notes: "Failure-notice path only, live on the test bot: default translated apology, suppress_error_reply silence, custom error_reply_text after a forced provider_auth error; pairing and welcome seen. Other Telegram features (media, groups, streaming, inline, business, polling) not re-run in this stamp. Broader earlier evidence: real-db sweep of the Telegram modules and settings UI at 1407b065f (round13/LIVE9.md), no live traffic."
