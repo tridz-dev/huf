@@ -9,6 +9,11 @@ export function formatMoney(v: number): string {
   return `$${v.toFixed(2)}`;
 }
 
+/** Sum of the amounts as displayed (each rounded to cents), so a total always equals the rows above it. */
+export function sumDisplayedMoney(values: number[]): number {
+  return values.reduce((acc, v) => acc + Math.round(v * 100), 0) / 100;
+}
+
 export type DeltaKind = 'count' | 'score' | 'rate-bad';
 export interface Delta {
   text: string;

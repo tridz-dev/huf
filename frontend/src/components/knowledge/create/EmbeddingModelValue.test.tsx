@@ -42,7 +42,7 @@ describe('embedding model value', () => {
     render(<Harness />);
     fireEvent.click(screen.getByTestId('search-mode-smart'));
     fireEvent.click(await screen.findByRole('combobox'));
-    fireEvent.click(await screen.findByText('Google · gemini-embedding-001'));
+    fireEvent.click(await screen.findByText('Google embeddings'));
     expect(formRef!.getValues('embedding_model')).toBe('gemini-embedding-001');
   });
 });

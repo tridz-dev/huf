@@ -302,7 +302,7 @@ class TestProfileIntegration(unittest.TestCase):
 		self.assertEqual(snap["provider_config"], {"template": "t1"})
 
 	def test_cost_recorded_in_resource_usage(self):
-		from unittest.mock import MagicMock
+		from unittest.mock import MagicMock, patch
 
 		from huf.ai.tools import code_execution as ce
 		from huf.ai.tools.execution_sandbox import ExecutionResult
@@ -313,5 +313,6 @@ class TestProfileIntegration(unittest.TestCase):
 		)
 		res.cost_usd = 0.0123
 		call = MagicMock()
-		ce._apply_result(call, res, 1000)
+		with patch("huf.ai.conversation_manager.sync_tool_status_to_message"):
+			ce._apply_result(call, res, 1000)
 		self.assertEqual(call.resource_usage["cost_usd"], 0.0123)

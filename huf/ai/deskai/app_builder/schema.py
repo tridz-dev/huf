@@ -46,6 +46,9 @@ def _home_item(extra: dict[str, Any], required: list[str], home_filters: bool = 
 	return obj(props, required)
 
 
+_ICON = string(None, "optional Lucide icon name that fits the domain, e.g. book-open, wrench, receipt, calendar-check; omitted or unknown names get a sensible default")
+
+
 def blueprint_schema() -> dict[str, Any]:
 	field = obj(
 		{
@@ -59,7 +62,7 @@ def blueprint_schema() -> dict[str, Any]:
 		},
 		["label", "fieldname", "fieldtype"],
 	)
-	doctype = obj({"name": string(60), "fields": array(field, 1, v.MAX_FIELDS)}, ["name", "fields"])
+	doctype = obj({"name": string(60), "icon": _ICON, "fields": array(field, 1, v.MAX_FIELDS)}, ["name", "fields"])
 	report = obj(
 		{
 			"name": string(140),
@@ -89,6 +92,7 @@ def blueprint_schema() -> dict[str, Any]:
 		{
 			"title": {**string(80, "workspace title: letters, numbers, spaces, hyphens"), "pattern": v.WORKSPACE_TITLE.pattern},
 			"role": string(140, "existing enabled staff Role"),
+			"icon": _ICON,
 			"doctypes": array(doctype, 1, v.MAX_DOCTYPES),
 			"reports": array(report, 0, v.MAX_REPORTS),
 			"home": home,
@@ -205,6 +209,7 @@ def _rows(value: Any) -> list:
 
 def _semantic(spec: Mapping, checker: Checker) -> None:
 	"""Database-free meaning checks, so one response lists them all. Malformed parts are skipped (already reported)."""
+	_check_icons(spec, checker)
 	fields_by_doctype: dict[str, dict[str, Mapping]] = {}
 	for i, doctype in enumerate(_rows(spec.get("doctypes"))):
 		if not isinstance(doctype, Mapping) or not isinstance(doctype.get("name"), str):
@@ -286,3 +291,13 @@ def _check_field(field: Mapping, path: str, checker: Checker) -> None:
 	}.get(fieldtype, "text")
 	if not good():
 		checker.add(f"{path}.default", f"got {value!r}; a {fieldtype} default must be {hint}")
+
+
+def _check_icons(spec: Mapping, checker: Checker) -> None:
+	"""An icon, when given, must be one the desk can draw (see ``icons``)."""
+	from huf.ai.deskai.app_builder import icons
+
+	places = [("icon", spec)] + [(f"doctypes[{i}].icon", d) for i, d in enumerate(_rows(spec.get("doctypes"))) if isinstance(d, Mapping)]
+	for path, holder in places:
+		if "icon" in holder and (problem := icons.icon_problem(holder["icon"])):
+			checker.add(path, problem)

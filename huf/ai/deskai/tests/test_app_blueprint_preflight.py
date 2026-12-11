@@ -174,6 +174,7 @@ def test_workspace_routes_relative_reports_to_the_shared_page(monkeypatch):
 		"label": "Overdue & open",
 		"type": "URL",
 		"url": "/desk/huf_relative_report?report_id=Overdue+%26+Open",
+		"icon": "alarm-clock",
 	}
 	assert workspace["shortcuts"][1]["type"] == "Report"
 	assert [link["link_to"] for link in workspace["links"]] == ["Open Loans"]

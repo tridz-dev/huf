@@ -1,4 +1,5 @@
 import { MoreVertical, Pause, Pencil, Play, Plus, Search, Trash2 } from 'lucide-react';
+import { documentCountLabel } from '@/lib/knowledge/documentCount';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -44,7 +45,7 @@ export function SourceCard(props: SourceCardProps) {
     e.stopPropagation();
     fn();
   };
-  const docs = `${counts.total.toLocaleString()} ${counts.total === 1 ? 'document' : 'documents'}`;
+  const docs = documentCountLabel(counts);
   const reason = source.reason || HEALTH_HINT[health];
   const isProblem = health === 'broken' || health === 'attention';
   const action = primaryAction(health, props);

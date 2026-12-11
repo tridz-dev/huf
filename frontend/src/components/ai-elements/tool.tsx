@@ -1,5 +1,6 @@
 "use client";
 
+import { isPlainToolTitle, plainToolName, summarizeToolGroup } from "@/lib/knowledge/toolGroupSummary";
 import {
   Collapsible,
   CollapsibleContent,
@@ -134,7 +135,7 @@ export const ToolHeader = ({
         ) : (
           <span className={cn("size-[5px] shrink-0 rounded-full", STATUS_DOT_CLASSES[state])} />
         )}
-        <span className="truncate font-mono text-[11.5px] text-foreground">
+        <span className={cn("truncate text-[11.5px] text-foreground", !isPlainToolTitle(title) && "font-mono")}>
           {title ?? type.split("-").slice(1).join("-")}
         </span>
         <span className="shrink-0 text-muted-foreground/50">&middot;</span>
@@ -395,7 +396,7 @@ export type ToolGroupProps = Omit<ComponentProps<typeof Collapsible>, "open" | "
   /** Called with the call's `callId` when its inline "Deny" button is clicked. */
   onDeny?: (callId: string) => void;
   /** Drives auto-expand-while-running / auto-collapse-when-done below. Omit for a plain uncontrolled group. */
-  runStatus?: "Queued" | "Started" | "Success" | "Failed";
+  runStatus?: "Queued" | "Started" | "Success" | "Failed" | "Waiting Authentication";
   /** Groups rehydrated from persisted history have no in-flight signal — render collapsed, not auto-open. */
   isHistorical?: boolean;
 };
@@ -425,13 +426,7 @@ export const ToolGroup = ({ calls, onApprove, onDeny, runStatus, isHistorical, c
     if (!isRunning && !userToggled) setOpen(false);
   }, [isRunning, userToggled]);
 
-  const counts = new Map<string, number>();
-  for (const call of calls) {
-    counts.set(call.name, (counts.get(call.name) ?? 0) + 1);
-  }
-  const nameSummary = Array.from(counts.entries())
-    .map(([name, count]) => `${name} ×${count}`)
-    .join(", ");
+  const { title, detail: nameSummary } = summarizeToolGroup(calls.map((call) => call.name));
 
   const durations = calls.map((call) => call.durationMs).filter((ms): ms is number => ms !== undefined);
   const totalDurationMs = durations.length > 0 ? durations.reduce((sum, ms) => sum + ms, 0) : undefined;
@@ -449,7 +444,7 @@ export const ToolGroup = ({ calls, onApprove, onDeny, runStatus, isHistorical, c
       <CollapsibleTrigger className="group flex w-full min-w-0 items-center gap-1.5 rounded-[5px] px-[7px] py-0 -ml-[7px] text-left leading-[22px] transition-colors hover:bg-muted/60">
         <Layers2Icon className="size-[13px] shrink-0 text-muted-foreground" />
         <span className="shrink-0 text-[12.5px] font-medium text-foreground">
-          Ran {calls.length} tools
+          {title}
         </span>
         <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground">
           {nameSummary}
@@ -507,7 +502,7 @@ function ToolGroupCallRows({
               <span className={cn("size-[5px] shrink-0 rounded-full", STATUS_DOT_CLASSES[call.state])} />
             )}
             <span className="max-w-[40%] shrink-0 truncate font-mono text-[12px] text-foreground">
-              {call.name}
+              {plainToolName(call.name)}
             </span>
             <span
               className={cn(
@@ -549,7 +544,7 @@ export type ProcedureRunRowProps = Omit<ComponentProps<typeof Collapsible>, "ope
   onOpenGraph?: () => void;
   onApprove?: (callId: string) => void;
   onDeny?: (callId: string) => void;
-  runStatus?: "Queued" | "Started" | "Success" | "Failed";
+  runStatus?: "Queued" | "Started" | "Success" | "Failed" | "Waiting Authentication";
   isHistorical?: boolean;
 };
 

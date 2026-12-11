@@ -192,6 +192,7 @@ export const settingsNavGroups: Array<{ label?: string; items: Array<{ title: st
       { title: "Integrations", url: "/integrations", icon: Link2, capability: "system.integrations.manage" },
       { title: "Code execution", url: "/execution-profiles", icon: SquareChevronRight, capability: "agent.use" },
       { title: "SSH connections", url: "/ssh-connections", icon: ChevronsLeftRightEllipsis, capability: "agent.use" },
+      { title: "Subscription runtimes", url: "/subscription-runtimes", icon: Cpu, capability: "agent.use" },
       {
         title: "Members",
         url: "/members",

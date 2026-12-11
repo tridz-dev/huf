@@ -61,4 +61,31 @@ describe('Overview panels', () => {
     expect(screen.getByText('Not working')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Fix' })).toHaveAttribute('href', '/knowledge/A');
   });
+
+  const stat = (day: string, score: number | null) => ({ day, searches: 1, avg_top_score: score, zero_result_rate: 0 });
+  const retrieval = (series: ReturnType<typeof stat>[]) => ({
+    available: true as const,
+    low_score_threshold: 0.5,
+    current: { searches: 4, avg_top_score: 0.6, zero_result_rate: 0, low_score_rate: 0.25, p95_latency_ms: 1510 },
+    prior: { searches: 0, avg_top_score: null, zero_result_rate: null, low_score_rate: null, p95_latency_ms: null },
+    series,
+  });
+
+  it('uses plain words and hides the trend chart when there are too few days', () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { container } = render(<RetrievalPanel retrieval={retrieval([stat('d1', 0.5), stat('d2', 0.7)]) as any} />);
+    expect(container.querySelector('svg')).toBeNull();
+    expect(screen.getByText('average match score')).toBeInTheDocument();
+    expect(screen.getByText('weak matches')).toBeInTheDocument();
+    expect(screen.queryByText(/p95/)).toBeNull();
+    expect(screen.getByText('no-answer rate')).toBeInTheDocument();
+    expect(screen.getByText('Most searches finish within 1,510 ms')).toBeInTheDocument();
+    expect(screen.queryByText(/zero-result|95%/)).toBeNull();
+  });
+
+  it('draws the trend chart once there are enough days', () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { container } = render(<RetrievalPanel retrieval={retrieval([stat('d1', 0.5), stat('d2', 0.7), stat('d3', 0.6)]) as any} />);
+    expect(container.querySelector('svg')).not.toBeNull();
+  });
 });
