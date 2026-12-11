@@ -17,7 +17,6 @@ NOTICE_TTL_SEC = 24 * 3600
 ACK_REACTION = "hourglass_flowing_sand"
 _TS_RE = re.compile(r"^\d+\.\d+$")
 
-FAILURE_TEXT = "Sorry, something went wrong while handling your message. Reference: {ref}"
 ROOM_NOT_APPROVED_REASON = "Room or sender is not approved for this gateway"
 ROOM_NOT_APPROVED_TEXT = (
 	"I'm not enabled in this channel yet. Ask a Huf admin to approve this channel (and you) for this gateway."
