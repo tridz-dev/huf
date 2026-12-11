@@ -10,6 +10,8 @@ the same managed policy path as any other read.
 import json
 import time
 
+from huf.ai.remote_site import policy
+
 SCHEMA_TTL_SECONDS = 120
 MAX_LINK_CHECKS = 10
 GATED_TOOLS = ("create_document", "update_document")
@@ -83,7 +85,9 @@ def _count(result):
 	return int(payload)
 
 
-async def prevalidate(agent_doc, server_name, tool_name, arguments, fingerprint, execute=None, now=time.monotonic):
+async def prevalidate(
+	agent_doc, server_name, tool_name, arguments, fingerprint, execute=None, now=time.monotonic, allowed_doctypes=""
+):
 	"""Returns ``(error, note)``: ``error`` is a message for the model (do not park), ``note`` a fail-open remark."""
 	if tool_name not in GATED_TOOLS or not isinstance(arguments, dict):
 		return None, None
@@ -109,6 +113,13 @@ async def prevalidate(agent_doc, server_name, tool_name, arguments, fingerprint,
 	problems, links = find_problems(fields, arguments.get("data"), tool_name == "create_document")
 	unchecked = 0
 	for fieldname, target, value in links[:MAX_LINK_CHECKS]:
+		if not policy.doctype_allowed(target, allowed_doctypes):
+			# RFS-090: the count read would be refused by the binding, so the value cannot be verified: refuse it.
+			problems.append(
+				f'{fieldname} "{value}" links to {target}, which is outside this binding\'s allowed doctypes, '
+				"so it cannot be verified; leave the field out or use a doctype the binding allows"
+			)
+			continue
 		try:
 			res = await execute(
 				server_name, "count_documents", {"doctype": target, "filters": {"name": value}}, agent=agent_doc

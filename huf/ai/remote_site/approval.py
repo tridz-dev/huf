@@ -26,7 +26,11 @@ async def prevalidate_call(agent_doc, server_name, tool_name, arguments):
 	if tool_name not in prevalidate.GATED_TOOLS:
 		return None, None
 	_, fingerprint = binding.current_binding_fingerprint(agent_doc, server_name)
-	error, note = await prevalidate.prevalidate(agent_doc, server_name, tool_name, arguments, fingerprint)
+	row = binding.get_binding(agent_doc, server_name)
+	error, note = await prevalidate.prevalidate(
+		agent_doc, server_name, tool_name, arguments, fingerprint,
+		allowed_doctypes=getattr(row, "allowed_doctypes", "") or "",
+	)
 	if error:
 		return json.dumps({"success": False, "error_code": "remote_prevalidation_failed", "error": error}), None
 	return None, note
@@ -99,8 +103,11 @@ def recheck(doc, user, stored=None):
 _SECRET_RE = re.compile(r"(?i)(api[_-]?key|secret|token|password|authorization)(\s*[:=]\s*|\s+)\S+")
 
 
-def remote_error_message(result, limit=300):
+def remote_error_message(result, limit=None):
 	"""``ExcType: first line`` of a remote failure, secrets masked and truncated (RFS-086); "" if none."""
+	from huf.ai.tool_confirmation import ERROR_CAP
+
+	limit = limit or ERROR_CAP
 	if not isinstance(result, dict):
 		return ""
 	if isinstance(result.get("error"), str) and result["error"].strip():

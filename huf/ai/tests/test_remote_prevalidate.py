@@ -136,7 +136,7 @@ def test_remote_mandatory_error_after_approval_fills_error_column():
 
 def test_error_message_masks_secrets_and_truncates():
 	msg = approval.remote_error_message({"isError": True, "content": [{"type": "text", "text": "Bad api_key: abc123 " + "x" * 500}]})
-	assert "abc123" not in msg and len(msg) <= 300
+	assert "abc123" not in msg and len(msg) <= 500
 
 
 def test_permission_denied_mapping_is_kept():
@@ -165,3 +165,34 @@ def test_count_documents_real_remote_shape_result_key():
 	assert prevalidate._count(real(3)) == 3
 	text_only = {"content": [{"type": "text", "text": json.dumps({"result": 0})}], "isError": False}
 	assert prevalidate._count(text_only) == 0
+
+
+def test_link_to_doctype_outside_allowed_is_refused_not_skipped():
+	prevalidate.clear_cache()
+	remote = _remote(counts={"Nowhere": 1})
+	args = {"doctype": "Customer", "data": {"customer_name": "X", "territory": "Anywhere"}}
+	error, note = asyncio.run(
+		prevalidate.prevalidate(object(), SERVER, "create_document", args, FP, execute=remote, allowed_doctypes="Customer")
+	)
+	assert 'territory "Anywhere"' in error and "outside this binding's allowed doctypes" in error
+	assert note is None
+	assert not any(c.args[1] == "count_documents" for c in getattr(remote, "call_args_list", []))
+
+
+def test_link_to_allowed_doctype_still_verified():
+	prevalidate.clear_cache()
+	args = {"doctype": "Customer", "data": {"customer_name": "X", "territory": "Nowhere"}}
+	error, _ = asyncio.run(
+		prevalidate.prevalidate(object(), SERVER, "create_document", args, FP,
+			execute=_remote(counts={"Nowhere": 0}), allowed_doctypes="Customer, Territory")
+	)
+	assert 'territory "Nowhere" not found' in error
+
+
+def test_error_cap_is_single_500_constant():
+	from huf.ai import tool_confirmation
+	from huf.ai.remote_site import approval
+
+	assert tool_confirmation.ERROR_CAP == 500
+	out = approval.remote_error_message({"error": "x" * 900, "exc_type": None})
+	assert len(out) == 500

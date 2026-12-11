@@ -30,6 +30,7 @@ DOCTYPE = "Agent Tool Confirmation"
 EXPIRY_MINUTES = 15
 APPROVED_STALE_MINUTES = 45  # must exceed the run_approved job timeout (1800s = 30 min)
 _EXECUTING = "__executing__"
+ERROR_CAP = 500  # one cap for every stored or surfaced error text, incl. remote_site.approval (RFS-091)
 _SAMPLE_LEN = 200
 CANCELLED_REASON = "cancelled"  # Agent Tool Confirmation.reason of a request expired by cancelling its run
 
@@ -482,9 +483,9 @@ def run_approved(id, user):
 			doc.state = "executed" if ok else "failed"
 			doc.result = json.dumps(_redact(result), default=str)
 			if not ok:
-				doc.error = str(getattr(res, "error", "") or "")[:500]
+				doc.error = str(getattr(res, "error", "") or "")[:ERROR_CAP]
 		except Exception as e:
-			doc.state, doc.error = "failed", str(e)[:500]
+			doc.state, doc.error = "failed", str(e)[:ERROR_CAP]
 			doc.result = ""
 			frappe.log_error(title="tool_confirmation: execution failed")
 		# Commit the outcome BEFORE any follow-up/publish so a later failure can never lose the executed fact.
