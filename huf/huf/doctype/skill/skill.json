@@ -32,6 +32,18 @@
   "discovery_mode",
   "last_refreshed",
   "publish_over_mcp",
+  "spec_section",
+  "license",
+  "compatibility",
+  "allowed_tools",
+  "column_break_spec",
+  "skill_metadata",
+  "publishing_section",
+  "published_clients",
+  "confirm_publish_converted",
+  "converted_from_mcp",
+  "converted_instructions_digest",
+  "files_incomplete",
   "instructions_section",
   "instructions",
   "tools_section",
@@ -270,6 +282,88 @@
    "label": "Publish over MCP"
   },
   {
+   "fieldname": "spec_section",
+   "fieldtype": "Section Break",
+   "label": "Agent Skills Metadata",
+   "collapsible": 1,
+   "description": "Optional SKILL.md frontmatter fields (agentskills.io). Rendered into the published SKILL.md."
+  },
+  {
+   "fieldname": "license",
+   "fieldtype": "Data",
+   "label": "License"
+  },
+  {
+   "fieldname": "compatibility",
+   "fieldtype": "Code",
+   "label": "Compatibility",
+   "description": "Environment requirements, at most 500 characters."
+  },
+  {
+   "fieldname": "allowed_tools",
+   "fieldtype": "Data",
+   "label": "Allowed Tools",
+   "description": "Stored for round-trip only. Never honoured for skills that came from an MCP server."
+  },
+  {
+   "fieldname": "column_break_spec",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "skill_metadata",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "label": "Metadata",
+   "description": "JSON object mapping strings to strings. Keys starting with io.modelcontextprotocol/ and the keys title, category, version and author are reserved."
+  },
+  {
+   "fieldname": "publishing_section",
+   "fieldtype": "Section Break",
+   "label": "MCP Publishing Access",
+   "depends_on": "eval:doc.publish_over_mcp"
+  },
+  {
+   "fieldname": "published_clients",
+   "fieldtype": "Table",
+   "options": "MCP Capability Client",
+   "label": "Allowed Clients",
+   "depends_on": "eval:doc.publish_over_mcp",
+   "description": "MCP clients that may see this skill. Empty means no client can."
+  },
+  {
+   "fieldname": "confirm_publish_converted",
+   "fieldtype": "Check",
+   "label": "Confirm Publishing Converted Skill",
+   "depends_on": "eval:doc.converted_from_mcp",
+   "no_copy": 1,
+   "description": "Skills converted from an MCP import carry remote text. A System Manager must confirm before publishing and the instructions must differ from the imported text."
+  },
+  {
+   "fieldname": "converted_from_mcp",
+   "fieldtype": "Check",
+   "label": "Converted From MCP",
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "converted_instructions_digest",
+   "fieldtype": "Data",
+   "label": "Converted Instructions Digest",
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "files_incomplete",
+   "fieldtype": "Check",
+   "label": "Files Incomplete",
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "Set when a file in the app folder could not be stored (binary, too large or path too long). Such a skill cannot be published."
+  },
+  {
    "fieldname": "files_section",
    "fieldtype": "Section Break",
    "label": "Supporting Files"
@@ -285,7 +379,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-10 22:30:00.000000",
+ "modified": "2026-12-11 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Skill",

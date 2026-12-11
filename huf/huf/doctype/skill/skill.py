@@ -7,6 +7,9 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
+from huf.ai.skills.app_folders.guard import enforce_read_only
+from huf.ai.skills.publishing.validate import sync_conversion_flags, validate_publish
+
 _SLUG_MAX = 100
 
 # Supporting-file limits. The per-file cap and row cap match the MCP skills
@@ -50,6 +53,8 @@ def skill_file_path_error(path: str) -> str | None:
 		return _("path has an empty segment")
 	if any(part in (".", "..") for part in parts):
 		return _("path must not contain '.' or '..' segments")
+	if any(part.startswith(".") for part in parts):
+		return _("path must not have hidden segments (names starting with '.')")
 	if path.lower() == "skill.md":
 		return _("SKILL.md is stored in Instructions, not as a supporting file")
 	return None
@@ -78,7 +83,10 @@ class Skill(Document):
 		if self.source_type == "MCP" and not self.source_mcp_server:
 			frappe.throw(_("Source MCP Server is required for MCP skills."))
 		self.validate_source_type_change()
+		sync_conversion_flags(self)
+		enforce_read_only(self)
 		self.validate_skill_files()
+		validate_publish(self)
 
 	def validate_source_type_change(self):
 		"""Keep MCP skills labelled as MCP while they still carry remote content.
