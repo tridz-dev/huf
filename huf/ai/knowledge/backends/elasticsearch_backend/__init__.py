@@ -132,7 +132,7 @@ class SearchEngineBackend(SearchEngineConfigMixin, SearchEngineOpsMixin, Knowled
 	def _index_exists(self) -> bool:
 		raise NotImplementedError
 
-	def _create_index(self) -> None:
+	def _create_index(self) -> bool:
 		raise NotImplementedError
 
 	def _ping(self) -> None:
