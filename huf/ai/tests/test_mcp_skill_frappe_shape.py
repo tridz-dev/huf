@@ -35,6 +35,7 @@ FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "skill_mcp_server.py"
 # fx-invalid is listed by the server's walk but dropped, so 66 URIs are paged and 65 entries arrive.
 VALID_SKILLS = 65
 NOTES = "skill://fxapp/fx-notes/SKILL.md"
+REAL_OWN_HOSTS = loop_guard._own_hosts  # the autouse fixture below replaces the module attribute
 MCP_MAJOR = int(metadata.version("mcp").split(".")[0])
 
 
@@ -42,6 +43,12 @@ def _free_port() -> int:
 	with socket.socket() as sock:
 		sock.bind(("127.0.0.1", 0))
 		return sock.getsockname()[1]
+
+
+@pytest.fixture(autouse=True)
+def _outside_any_site(monkeypatch):
+	"""The fixture servers listen on 127.0.0.1/api/v2/mcp; the loop guard only judges inside a site."""
+	monkeypatch.setattr(loop_guard, "_own_hosts", lambda: set())
 
 
 @pytest.fixture
@@ -329,22 +336,133 @@ def test_an_error_the_server_does_not_explain_is_left_alone(frappe_server):
 # --------------------------------------------------------------------------- loop guard
 
 
+OWN = "skillsrv.localhost"  # this site; the guard compares names, ignoring the port
+
+
+@pytest.fixture
+def own_site(monkeypatch):
+	monkeypatch.setattr(loop_guard, "_own_hosts", lambda: {OWN})
+
+
+@pytest.mark.usefixtures("own_site")
 @pytest.mark.parametrize(
-	("url", "own"),
+	"url",
 	[
-		("https://mysite.example.com/api/v2/mcp", True),
-		("https://MySite.example.com:8443/api/v2/mcp/", True),
-		("https://mysite.example.com/huf/api/v1/mcp", True),
-		("https://other.example.com/api/v2/mcp", False),
-		("https://mysite.example.com/mcp", False),
-		("https://mysite.example.com/api/v2/mcp/extra", False),
-		("", False),
+		f"http://{OWN}:8570/api/v2/mcp",
+		f"http://{OWN}:8570/api/v2/mcp/",
+		f"http://{OWN}:8570/huf/api/v1/mcp",
+		f"https://{OWN.upper()}:8443/API/V2/MCP/",  # host and path case
+		"HTTP://SkillSrv.Localhost:80/Huf/Api/V1/Mcp/",
+		f"http://user:pw@{OWN}/api/v2/mcp?x=1#frag",  # userinfo, query, fragment
+		f"http://{OWN}//api/v2/mcp",  # duplicate slashes
+		f"http://{OWN}/api//v2///mcp",
+		f"http://{OWN}./api/v2/mcp",  # trailing dot on the host
+		f"http://{OWN}.:8570/huf/api/v1/mcp/",
+		f"http://{OWN}/api/v2/./mcp",  # dot-segments, which httpx folds before sending
+		f"http://{OWN}/api/./v2/./mcp",
+		f"http://{OWN}/api/v2/x/../mcp",
+		f"http://{OWN}/api/v2/x/y/../../mcp",
+		f"http://{OWN}/huf/../api/v2/mcp",
+		f"http://{OWN}/api/v2/%6dcp",  # percent-encoded letters, which the server decodes
+		f"http://{OWN}/%61pi/v2/mcp",
+		f"http://{OWN}/api/v2/%4D%43%50",
+		f"http://{OWN}/api/v2/%2e/mcp",  # encoded dot-segments
+		f"http://{OWN}/api/v2/%2E%2E/v2/mcp",
+		f"http://{OWN}/api%2Fv2%2Fmcp",
+		f"http://{OWN}/api/v2/mcp;a=b",  # path parameters
+		f"http://{OWN}/api;x=1/v2/mcp",
+		"http://127.0.0.1:8570/api/v2/mcp",  # a literal loopback address cannot be told from this site
+		"http://127.0.0.1/huf/api/v1/mcp",
+		"http://127.1.2.3:9/api/v2/mcp",
+		"http://localhost:8570/api/v2/mcp",
+		"http://LOCALHOST./api/v2/mcp",
+		"http://[::1]:8570/api/v2/mcp",
+		"http://[0:0:0:0:0:0:0:1]/api/v2/mcp",
+		"http://[::ffff:127.0.0.1]:8570/api/v2/mcp",
+		"http://0.0.0.0:8570/api/v2/mcp",
+		"http://2130706433:8570/api/v2/mcp",  # 127.0.0.1 as one number
+		"http://0x7f.1/api/v2/mcp",
+		"http://127.1/api/v2/mcp",
+		"http://127.0.0.1:8570/api/v2/./%6dcp",  # an alias and a path trick together
 	],
 )
-def test_the_loop_guard_matches_this_sites_own_mcp_endpoints(monkeypatch, url, own):
-	monkeypatch.setattr(loop_guard, "_own_hosts", lambda: {"mysite.example.com"})
+def test_the_loop_guard_catches_every_spelling_of_this_sites_own_endpoint(url):
+	assert loop_guard.is_own_mcp_endpoint(url) is True
 
-	assert loop_guard.is_own_mcp_endpoint(url) is own
+
+@pytest.mark.usefixtures("own_site")
+@pytest.mark.parametrize(
+	"url",
+	[
+		"http://skillsfx.localhost:8570/api/v2/mcp",  # another site on the same bench and port
+		"http://other.localhost/huf/api/v1/mcp",
+		f"http://{OWN}.evil.com/api/v2/mcp",  # shares a prefix, is another host
+		f"http://evil-{OWN}/api/v2/mcp",
+		f"http://sub.{OWN}/api/v2/mcp",
+		f"http://{OWN[:-1]}/api/v2/mcp",
+		"http://other.example.com:8570/api/v2/mcp",  # another host on this site's port
+		"http://10.0.0.5:8570/api/v2/mcp",  # a private address is not a loopback address
+		"http://192.168.1.10/api/v2/mcp",
+		"http://[2001:db8::1]/api/v2/mcp",
+		"http://128.0.0.1/api/v2/mcp",  # just outside 127.0.0.0/8
+		"http://1270.0.0.1/api/v2/mcp",
+		"http://localhost.example.com/api/v2/mcp",
+		"http://notlocalhost/api/v2/mcp",
+		f"http://{OWN}/mcp",  # other paths on this host
+		f"http://{OWN}/api/v2/mcp/extra",
+		f"http://{OWN}/api/v2/mcpx",
+		f"http://{OWN}/api/v2/mcp%2Fextra",
+		f"http://{OWN}/api/v2/x/../../mcp",
+		f"http://{OWN}/api/v1/mcp",
+		f"http://{OWN}/%2e%2e/api/v2/mcp/..",
+		"http://127.0.0.1:8570/api/v2/tools",
+		f"http://{OWN}/x?next=/api/v2/mcp",  # the endpoint only in the query
+		f"http://{OWN}/x#/api/v2/mcp",
+		"",
+		"not a url",
+		"http://[::1/api/v2/mcp",  # unparsable: the connection fails on its own
+		"http://host:notaport/api/v2/mcp",
+	],
+)
+def test_the_loop_guard_leaves_other_sites_hosts_and_paths_alone(url):
+	"""Another ``*.localhost`` site on the same bench and port is a legitimate source of skills."""
+	assert loop_guard.is_own_mcp_endpoint(url) is False
+
+
+def test_the_guard_does_nothing_outside_a_site(monkeypatch):
+	"""No site, no own endpoint: the fixture tests start their servers on 127.0.0.1/api/v2/mcp."""
+	monkeypatch.setattr(loop_guard, "_own_hosts", lambda: set())
+
+	assert not loop_guard.is_own_mcp_endpoint("http://127.0.0.1:8570/api/v2/mcp")
+	assert not loop_guard.is_own_mcp_endpoint("http://localhost/api/v2/mcp")
+
+
+def test_every_name_the_site_answers_to_is_own(monkeypatch):
+	monkeypatch.setattr(loop_guard, "_own_hosts", lambda: {"mysite.example.com", "xn--bcher-kva.example"})
+
+	for host in ("mysite.example.com.", "MySite.Example.com:8443", "b\u00fccher.example", "XN--BCHER-KVA.example"):
+		assert loop_guard.is_own_mcp_endpoint(f"https://{host}/api/v2/mcp"), host
+	assert not loop_guard.is_own_mcp_endpoint("https://mysite.example.org/api/v2/mcp")
+
+
+def test_the_own_hosts_come_from_the_site_the_config_and_the_request(monkeypatch):
+	import frappe
+
+	monkeypatch.setattr(frappe, "local", SimpleNamespace(site="Site.Localhost"), raising=False)
+	monkeypatch.setattr(frappe, "conf", {"host_name": "https://Public.Example.com:8443"}, raising=False)
+	monkeypatch.setattr(frappe, "request", SimpleNamespace(host="proxy.example.net:80"), raising=False)
+
+	assert REAL_OWN_HOSTS() == {"site.localhost", "public.example.com", "proxy.example.net"}
+
+
+def test_a_loopback_refusal_tells_the_admin_to_use_the_other_servers_host_name(monkeypatch):
+	monkeypatch.setattr(loop_guard, "_own_hosts", lambda: {OWN})
+
+	with pytest.raises(res.SkillDiscoveryError, match=r"loopback address.*other server's own host name"):
+		loop_guard.check_not_own_endpoint(SimpleNamespace(server_url="http://127.0.0.1:8001/api/v2/mcp"))
+	with pytest.raises(res.SkillDiscoveryError) as caught:
+		loop_guard.check_not_own_endpoint(SimpleNamespace(server_url=f"http://{OWN}/api/v2/mcp"))
+	assert "loopback" not in str(caught.value)
 
 
 def test_discovery_refuses_this_sites_own_endpoint_without_opening_a_session(monkeypatch):
