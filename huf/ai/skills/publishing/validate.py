@@ -56,7 +56,11 @@ def _converted_blockers(doc) -> list[str]:
 			)
 		]
 	if sha256_text(doc.get("instructions") or "") == recorded:
-		return [_("The instructions are still the text imported from the MCP server. Rewrite them before publishing.")]
+		return [
+			_(
+				"The instructions are still the text imported from the MCP server. Rewrite them before publishing."
+			)
+		]
 	return []
 
 
@@ -162,4 +166,6 @@ def sync_conversion_flags(doc) -> None:
 		doc.confirm_publish_converted = 0
 	elif bool(doc.confirm_publish_converted) != bool(before.confirm_publish_converted):
 		if "System Manager" not in frappe.get_roles():
-			frappe.throw(_("Only a System Manager can confirm publishing a converted skill."), frappe.PermissionError)
+			frappe.throw(
+				_("Only a System Manager can confirm publishing a converted skill."), frappe.PermissionError
+			)

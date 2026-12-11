@@ -30,7 +30,7 @@ CASES = [
 	},
 	{
 		"skill_name": "snake_case_skill",
-		"title": "Snake: case & \"quotes\"",
+		"title": 'Snake: case & "quotes"',
 		"skill_category": "Developer Tools",
 		"description": "Line one\nline two: with a colon, a # sign and 'quotes'",
 		"version": "1.0",

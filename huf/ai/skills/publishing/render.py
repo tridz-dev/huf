@@ -19,7 +19,12 @@ from huf.ai.skills.publishing.frontmatter import published_name, split_skill_md
 # Frontmatter key order is fixed so the same record always renders the same bytes.
 FRONTMATTER_KEYS = ("name", "description", "license", "compatibility", "allowed-tools", "metadata")
 # Skill fields carried inside ``metadata`` (the spec has no top-level keys for them).
-DERIVED_METADATA = (("title", "title"), ("category", "skill_category"), ("version", "version"), ("author", "author"))
+DERIVED_METADATA = (
+	("title", "title"),
+	("category", "skill_category"),
+	("version", "version"),
+	("author", "author"),
+)
 DERIVED_METADATA_KEYS = tuple(key for key, _field in DERIVED_METADATA)
 RENDERED_FIELDS = (
 	"skill_name",
@@ -65,7 +70,11 @@ def frontmatter_of(doc) -> dict[str, Any]:
 		"name": published_name(get("skill_name")),
 		"description": _text(get("description")),
 	}
-	for key, field in (("license", "license"), ("compatibility", "compatibility"), ("allowed-tools", "allowed_tools")):
+	for key, field in (
+		("license", "license"),
+		("compatibility", "compatibility"),
+		("allowed-tools", "allowed_tools"),
+	):
 		value = _text(get(field))
 		if value.strip():
 			frontmatter[key] = value

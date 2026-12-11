@@ -216,8 +216,9 @@ class TestMcpOriginAndConversion(RulesCase):
 		doc.save(ignore_permissions=True)
 		doc.reload()
 		doc.confirm_publish_converted = 1
-		with mock.patch("frappe.get_roles", return_value=["Desk User"]), self.assertRaises(
-			frappe.PermissionError
+		with (
+			mock.patch("frappe.get_roles", return_value=["Desk User"]),
+			self.assertRaises(frappe.PermissionError),
 		):
 			doc.save(ignore_permissions=True)
 

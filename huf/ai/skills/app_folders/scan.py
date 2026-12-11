@@ -188,7 +188,11 @@ def _disable_vanished(app: str, present: set[str]) -> int:
 	disabled = 0
 	rows = frappe.get_all(
 		SKILL_DOCTYPE,
-		filters={"source_type": "App Provided", "provider_app": app, "source_path": ["like", f"{SOURCE_PREFIX}%"]},
+		filters={
+			"source_type": "App Provided",
+			"provider_app": app,
+			"source_path": ["like", f"{SOURCE_PREFIX}%"],
+		},
 		fields=["name", "source_path", "status"],
 		limit_page_length=0,
 	)
@@ -214,9 +218,7 @@ def _disable_uninstalled(installed: set[str]) -> int:
 
 def release_to_hook(skill: str) -> None:
 	"""Hand a folder-backed record to the ``huf_skills`` hook that now declares it."""
-	row = frappe.db.get_value(
-		SKILL_DOCTYPE, skill, ["source_type", "source_path"], as_dict=True
-	)
+	row = frappe.db.get_value(SKILL_DOCTYPE, skill, ["source_type", "source_path"], as_dict=True)
 	if row and row.source_type == "App Provided" and (row.source_path or "").startswith(SOURCE_PREFIX):
 		frappe.db.set_value(SKILL_DOCTYPE, skill, "source_path", "")
 
@@ -340,4 +342,3 @@ def sync_app_skill_folders(
 def forget_folder_scans(apps: Iterable[str]) -> None:
 	"""Drop the folder fingerprint of ``apps`` so the next cached sync reads them again."""
 	_write_cache({f"{CACHE_PREFIX}{app}": None for app in apps})
-

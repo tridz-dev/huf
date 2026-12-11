@@ -23,7 +23,9 @@ OTHER_APP = "l4a-other-app"
 PREFIX = "l4a-fold"
 
 
-def write_skill(skills: Path, name: str, *, frontmatter: dict | None = None, body="Do the thing.\n", files=None):
+def write_skill(
+	skills: Path, name: str, *, frontmatter: dict | None = None, body="Do the thing.\n", files=None
+):
 	directory = skills / name
 	directory.mkdir(parents=True, exist_ok=True)
 	fields = {"name": name, "description": f"The {name} skill.", **(frontmatter or {})}
@@ -99,7 +101,13 @@ class TestImport(FolderCase):
 				"license": "MIT",
 				"compatibility": "Needs git",
 				"allowed-tools": "Read",
-				"metadata": {"title": "One", "category": "Developer Tools", "version": "2.0", "author": "Acme", "team": "x"},
+				"metadata": {
+					"title": "One",
+					"category": "Developer Tools",
+					"version": "2.0",
+					"author": "Acme",
+					"team": "x",
+				},
 			},
 			files={"references/a.md": "# A\n", "scripts/run.py": "print('x')\n"},
 		)
@@ -110,7 +118,10 @@ class TestImport(FolderCase):
 		self.assertEqual(doc.provider_app, APP)
 		self.assertEqual(doc.source_path, f"skills/{PREFIX}-one")
 		self.assertEqual((doc.status, doc.auto_load, doc.publish_over_mcp), ("Active", 0, 0))
-		self.assertEqual((doc.title, doc.version, doc.author, doc.skill_category), ("One", "2.0", "Acme", "Developer Tools"))
+		self.assertEqual(
+			(doc.title, doc.version, doc.author, doc.skill_category),
+			("One", "2.0", "Acme", "Developer Tools"),
+		)
 		self.assertEqual((doc.license, doc.compatibility, doc.allowed_tools), ("MIT", "Needs git", "Read"))
 		self.assertEqual(frappe.parse_json(doc.skill_metadata), {"team": "x"})
 		self.assertEqual(
@@ -158,7 +169,9 @@ class TestSafety(FolderCase):
 	def test_symlinked_and_hidden_files_inside_a_skill_are_ignored(self):
 		secret = self.tmp / "secret.txt"
 		secret.write_text("TOP-SECRET", encoding="utf-8")
-		directory = write_skill(self.skills, f"{PREFIX}-inside", files={".hidden/x.md": "h", ".env": "e", "ok.md": "ok"})
+		directory = write_skill(
+			self.skills, f"{PREFIX}-inside", files={".hidden/x.md": "h", ".env": "e", "ok.md": "ok"}
+		)
 		os.symlink(secret, directory / "leak.md")
 		os.symlink(self.tmp, directory / "linkdir")
 		summary = self.sync()
@@ -249,7 +262,14 @@ class TestValidation(FolderCase):
 class TestOriginGuards(FolderCase):
 	def _record(self, name, **fields):
 		return frappe.get_doc(
-			{"doctype": "Skill", "skill_name": name, "title": name, "description": "d", "instructions": "KEEP", **fields}
+			{
+				"doctype": "Skill",
+				"skill_name": name,
+				"title": name,
+				"description": "d",
+				"instructions": "KEEP",
+				**fields,
+			}
 		).insert(ignore_permissions=True)
 
 	def test_a_local_record_is_never_overwritten(self):
@@ -272,7 +292,9 @@ class TestOriginGuards(FolderCase):
 			}
 		).insert(ignore_permissions=True)
 		try:
-			self._record(f"{PREFIX}-mcp", source_type="MCP", source_mcp_server="l4a-fold-server", status="Draft")
+			self._record(
+				f"{PREFIX}-mcp", source_type="MCP", source_mcp_server="l4a-fold-server", status="Draft"
+			)
 			write_skill(self.skills, f"{PREFIX}-mcp", body="REPLACED")
 			summary = self.sync()
 			doc = self.skill(f"{PREFIX}-mcp")
