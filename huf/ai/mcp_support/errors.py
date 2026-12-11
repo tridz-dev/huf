@@ -4,11 +4,27 @@
 """
 
 import asyncio
+import re
+
+
+_URL_RE = re.compile(r"\w+://\S+")
 
 
 def _has_status_code(exc, code: str) -> bool:
-    if code in str(exc):
-        return True
+    """True when `exc` (or a sub-exception) carries HTTP status `code`.
+
+    An exception with a numeric ``response.status_code`` is judged by that alone. Otherwise the code
+    must appear in the message as a whole number outside any URL, so a port such as ``:50041`` or a
+    path such as ``/v500/`` is never read as a 500.
+    """
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    if isinstance(status, int) and not isinstance(status, bool):
+        if str(status) == code:
+            return True
+    else:
+        text = _URL_RE.sub(" ", str(exc))
+        if re.search(rf"(?<![\w.]){re.escape(code)}(?![\w.])", text):
+            return True
     if hasattr(exc, "exceptions"):
         for sub_exc in exc.exceptions:
             if _has_status_code(sub_exc, code):
