@@ -13,6 +13,8 @@ from urllib.parse import urlencode
 import frappe
 
 from huf.ai.deskai.app_builder import home as home_compiler
+from huf.ai.deskai.app_builder import icons
+from huf.ai.deskai.app_builder.shell_icons import apply_shell_icons
 from huf.ai.deskai.app_builder.home_parts import (
 	_fill_home_depth,
 	_hero_links,
@@ -195,6 +197,7 @@ def _doc_type(row: dict[str, Any], role: str, module: str, doctypes: dict[str, A
 			"doctype": "DocType",
 			"name": row["name"],
 			"custom": 1,
+			"icon": icons.doctype_icon(row),
 			"module": module,
 			"engine": "InnoDB",
 			"autoname": f"{prefix}-.####",
@@ -306,6 +309,7 @@ def _save_workspace(blueprint: dict[str, Any], parts: dict[str, Any] | None) -> 
 		existing.save()
 	else:
 		_workspace(blueprint, parts).insert()
+	apply_shell_icons(blueprint)
 
 
 def _workspace(blueprint: dict[str, Any], parts: dict[str, Any] | None = None):
@@ -346,7 +350,8 @@ def _workspace_values(blueprint: dict[str, Any], parts: dict[str, Any] | None) -
 		"title": blueprint["title"],
 		"module": blueprint["title"],
 		"type": "Workspace",
-		"icon": "folder",
+		"icon": icons.app_icon(blueprint),
+		"indicator_color": icons.COLOR,
 		"public": 1,
 		"standard": 0,
 		"roles": [{"role": blueprint["role"]}],
