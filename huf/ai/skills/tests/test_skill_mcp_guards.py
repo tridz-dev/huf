@@ -232,7 +232,7 @@ class TestMcpOriginGuards(IntegrationTestCase):
 		try:
 			for fn in endpoints:
 				self.assertEqual(
-					frappe.allowed_http_methods_for_whitelisted_func[fn], ["POST"], fn.__qualname__
+					list(frappe.allowed_http_methods_for_whitelisted_func[fn]), ["POST"], fn.__qualname__
 				)
 				frappe.local.request = SimpleNamespace(method="GET")
 				with self.assertRaises(frappe.PermissionError, msg=fn.__qualname__):

@@ -578,7 +578,7 @@ class TestMcpSkillImport(McpSkillTestCase):
 			mcp_source.import_mcp_skill,
 			mcp_source.refresh_mcp_skill,
 		):
-			self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[fn], ["POST"], fn.__name__)
+			self.assertEqual(list(frappe.allowed_http_methods_for_whitelisted_func[fn]), ["POST"], fn.__name__)
 
 	def test_disabled_or_missing_server_is_refused(self):
 		frappe.db.set_value("MCP Server", SERVER, "enabled", 0)
