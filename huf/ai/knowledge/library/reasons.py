@@ -46,6 +46,20 @@ _OCR_BYTES_LIMIT = re.compile(
 _FILE_TYPE_UNSUPPORTED = "This file type is not supported."
 _STORE_UNREACHABLE = "Could not connect to the search store."
 OCR_PAGE_CAP = "The OCR page or cost limit leaves no pages to read. Raise the limit on the OCR stage."
+BACKEND_COUCHBASE_SIMILARITY = (
+	"Couchbase rejected the Similarity setting. Cosine needs Couchbase Server 8.0 or newer; "
+	"choose dot_product or l2_norm in Settings."
+)
+BACKEND_SETUP_FAILED = (
+	"The search store rejected the request while setting up the index. "
+	"Check the backend settings and the search store logs."
+)
+BACKEND_REASONS = frozenset({BACKEND_COUCHBASE_SIMILARITY, BACKEND_SETUP_FAILED})
+# The Couchbase backend wraps its failures with this prefix; the text after it
+# can carry hosts and server detail, so it is mapped, never echoed.
+_BACKEND_FAILURE = re.compile(r"\bcouchbase connection failed\b")
+_COUCHBASE_SIMILARITY = re.compile(r"invalid similarity metric")
+_FILE_ONLY_REASONS = frozenset({_FILE_TYPE_UNSUPPORTED, "No readable text was found in this file.", "This file is protected with a password."})
 _OCR_STAGE = re.compile(r"ocr failed|stage extract_(ocr|vision)")
 
 _PATTERNS: list[tuple[str, str]] = [
@@ -149,13 +163,27 @@ def _ocr_reason(text: str) -> str:
 	return OCR_MODEL_UNUSABLE
 
 
+def _backend_reason(text: str) -> str | None:
+	"""Masked reason for a failure raised by the vector backend, ahead of the file-type rules."""
+	if not _BACKEND_FAILURE.search(text):
+		return None
+	if _COUCHBASE_SIMILARITY.search(text):
+		return BACKEND_COUCHBASE_SIMILARITY
+	for pattern, reason in _PATTERNS:  # auth, quota, timeout, size, missing index keep their own sentence
+		if reason not in _FILE_ONLY_REASONS and re.search(pattern, text):
+			return reason
+	return BACKEND_SETUP_FAILED
+
+
 def friendly_reason(raw: str | None, *, source: bool = False) -> str:
 	"""Map a raw error message to a short sentence a person can act on."""
-	if raw in SEARCH_REASONS:
+	if raw in SEARCH_REASONS or raw in BACKEND_REASONS:
 		return raw
 	text = (raw or "").lower()
 	if dims := _dimension_reason(text):
 		return dims
+	if backend := _backend_reason(text):
+		return backend
 	if _OCR_STAGE.search(text):
 		return _ocr_reason(text)
 	for pattern, reason in _PATTERNS:

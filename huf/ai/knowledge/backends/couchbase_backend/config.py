@@ -122,7 +122,10 @@ def advanced_config_schema() -> list[dict[str, Any]]:
 			"type": "select",
 			"default": "cosine",
 			"options": list(SIMILARITIES),
-			"help_text": "Vector similarity used when HUF creates the search index.",
+			"help_text": (
+				"Vector similarity used when HUF creates the search index. cosine needs Couchbase Server 8.0 "
+				"or newer; on older servers choose dot_product or l2_norm."
+			),
 		},
 		{
 			"key": "couchbase_auto_create",

@@ -7,7 +7,12 @@ from unittest import mock
 import frappe
 
 from huf.ai.knowledge.ingestion import embedding_usage as eu
-from huf.ai.knowledge.library.reasons import MODEL_NOT_FOUND, friendly_reason
+from huf.ai.knowledge.library.reasons import (
+	BACKEND_COUCHBASE_SIMILARITY,
+	BACKEND_SETUP_FAILED,
+	MODEL_NOT_FOUND,
+	friendly_reason,
+)
 
 SIZE = "The embedding size (3072) does not match this source (1536). Change the dimension in Settings and rebuild."
 GEMINI_404 = (
@@ -39,6 +44,49 @@ class TestReasons(unittest.TestCase):
 		for raw in (GEMINI_404, "AssertionError", "litellm.APIConnectionError: boom"):
 			self.assertNotIn("litellm", friendly_reason(raw).lower())
 			self.assertNotIn("Gemini", friendly_reason(raw))
+
+
+CB_SIMILARITY = (
+	"RuntimeError: Couchbase connection failed: InvalidArgumentException(<ec=3, context=HTTPErrorContext("
+	"{'path': '/api/bucket/huf/scope/_default/index/x_idx', 'http_body': '{\"error\":\"Mapping err: field: "
+	"'embedding', invalid similarity metric: 'cosine', valid metrics are: [l2_norm dot_product]\"}'}))"
+)
+
+
+class TestBackendFailure(unittest.TestCase):
+	def test_similarity_is_not_a_file_error(self):
+		for src in (False, True):
+			reason = friendly_reason(CB_SIMILARITY, source=src)
+			self.assertEqual(reason, BACKEND_COUCHBASE_SIMILARITY)
+		self.assertNotIn("file", reason.lower())
+
+	def test_other_backend_failure_is_masked(self):
+		raw = "Couchbase connection failed: unsupported thing at cb.internal.example:18091 password=***"
+		reason = friendly_reason(raw)
+		self.assertEqual(reason, BACKEND_SETUP_FAILED)
+		for leaked in ("example", "18091", "password", "cb.internal"):
+			self.assertNotIn(leaked, reason)
+
+	def test_auth_and_timeout_keep_their_reason(self):
+		auth = friendly_reason("Couchbase connection failed: AuthenticationException(invalid credentials)")
+		self.assertEqual(auth, "Invalid API key or credentials.")
+		self.assertIn("interrupted", friendly_reason("Couchbase connection failed: timed out"))
+
+	def test_unreachable_backend(self):
+		self.assertIn("connect", friendly_reason("Couchbase connection failed: connection refused"))
+
+	def test_reason_is_idempotent_and_file_rules_unchanged(self):
+		self.assertEqual(friendly_reason(BACKEND_COUCHBASE_SIMILARITY), BACKEND_COUCHBASE_SIMILARITY)
+		self.assertEqual(friendly_reason(BACKEND_SETUP_FAILED), BACKEND_SETUP_FAILED)
+		self.assertEqual(friendly_reason("unsupported format"), "This file type is not supported.")
+
+	def test_similarity_help_text_mentions_server_version(self):
+		from huf.ai.knowledge.backends.couchbase_backend.config import advanced_config_schema
+
+		field = next(f for f in advanced_config_schema() if f["key"] == "couchbase_similarity")
+		self.assertEqual(field["default"], "cosine")
+		self.assertIn("8.0", field["help_text"])
+		self.assertIn("dot_product", field["help_text"])
 
 
 class TestStoredError(unittest.TestCase):
