@@ -15,12 +15,15 @@ from __future__ import annotations
 import difflib
 import hashlib
 import json
+import re
+import unicodedata
 from typing import Any
 
 import frappe
 from frappe.utils import sanitize_html
 
 DIFF_TEXT_LIMIT = 4000
+_WHITESPACE = re.compile(r"\s+")
 
 BASELINE_MATCH = "match"
 BASELINE_EDITED = "edited"
@@ -35,18 +38,36 @@ def sha256_text(data: str | bytes) -> str:
 	return "sha256:" + hashlib.sha256(raw).hexdigest()
 
 
-def normalize_text(text: str | None) -> str:
-	"""``text`` with the edits that do not change its meaning removed.
-
-	A BOM, the line-ending style, trailing whitespace on each line and blank space around the text
-	are all ignored, so a skill cannot be made to "differ" from imported text by touching those.
-	"""
+def legacy_normalize_text(text: str | None) -> str:
+	"""The comparison form written by earlier versions: BOM, line endings, trailing blanks and the
+	blank space around the text are ignored. Kept so a digest recorded then still matches."""
 	lines = (text or "").lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n").split("\n")
 	return "\n".join(line.rstrip() for line in lines).strip()
 
 
+def normalize_text(text: str | None) -> str:
+	"""``text`` reduced to what a reader sees, for deciding whether two instruction texts differ.
+
+	Format characters (zero-width space and joiners, BOM, bidi marks, soft hyphen) are dropped, the
+	text is NFKC-normalised and case-folded, and every run of whitespace, line breaks and indentation
+	included, becomes one space. Two texts that differ only in those ways compare equal."""
+	text = "".join(ch for ch in (text or "") if unicodedata.category(ch) != "Cf")
+	text = unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", text).casefold())
+	return _WHITESPACE.sub(" ", text).strip()
+
+
 def sha256_normalized(text: str | None) -> str:
 	return sha256_text(normalize_text(text))
+
+
+def digest_variants(text: str | None) -> tuple[str, str, str]:
+	"""Digests of ``text`` under the current normalisation, the earlier one and unnormalised, newest
+	first. A digest recorded by any version of the code matches one of them."""
+	return (
+		sha256_normalized(text),
+		sha256_text(legacy_normalize_text(text)),
+		sha256_text(text or ""),
+	)
 
 
 def truncate(value: Any, limit: int = 140) -> str:

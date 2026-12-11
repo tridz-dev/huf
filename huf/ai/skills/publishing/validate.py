@@ -10,10 +10,12 @@ hook and the MCP catalog use the same rules.
 from __future__ import annotations
 
 import frappe
+import yaml
 from frappe import _
 from frappe.utils import escape_html
 
-from huf.ai.skills.mcp_skills.diff import sha256_normalized, sha256_text
+from huf.ai.skills.mcp_skills.diff import digest_variants, sha256_normalized
+from huf.ai.skills.publishing import limits
 from huf.ai.skills.publishing.frontmatter import (
 	MAX_COMPATIBILITY,
 	MAX_DESCRIPTION,
@@ -21,7 +23,7 @@ from huf.ai.skills.publishing.frontmatter import (
 	name_error,
 	published_name,
 )
-from huf.ai.skills.publishing.render import DERIVED_METADATA_KEYS, load_skill_metadata
+from huf.ai.skills.publishing.render import DERIVED_METADATA_KEYS, load_skill_metadata, render_skill_md
 
 SKILL_DOCTYPE = "Skill"
 
@@ -56,10 +58,10 @@ def converted_blockers(doc) -> list[str]:
 				"as a new skill and publish that."
 			)
 		]
-	# The digest is of the normalised text (a record converted by an earlier version holds the raw
-	# digest), so a change of line endings, trailing blanks or a BOM does not count as a rewrite.
-	text = doc.get("instructions") or ""
-	if recorded in (sha256_normalized(text), sha256_text(text)):
+	# The digest is of the normalised text (see ``normalize_text``); a record converted by an earlier
+	# version holds a digest of the older normalisation or of the raw text, so all three are tried.
+	# Case, spacing, blank lines, indentation, zero-width characters and a BOM do not count as a rewrite.
+	if recorded in digest_variants(doc.get("instructions")):
 		return [
 			_(
 				"The instructions are still the text imported from the MCP server. Rewrite them before publishing."
@@ -74,17 +76,32 @@ def _metadata_blockers(doc) -> list[str]:
 		return [_("Invalid metadata: {0}.").format(error)]
 	blockers = []
 	for key in metadata:
-		# Keys come from a SKILL.md or a form and blockers are shown as HTML (the desk dialog) and
-		# returned by ``preview_skill_md``, so they are escaped here, once, for both.
+		# Keys come from a SKILL.md or a form. They go into plain text here; ``validate_publish`` escapes
+		# the whole message once when it is shown as HTML.
 		if key.startswith(RESERVED_METADATA_PREFIX):
-			blockers.append(_("Metadata key {0} is reserved.").format(escape_html(key)))
+			blockers.append(_("Metadata key {0} is reserved.").format(key))
 		elif key in DERIVED_METADATA_KEYS:
 			blockers.append(
 				_("Metadata key {0} is set from the skill's own field of that name; remove it here.").format(
-					escape_html(key)
+					key
 				)
 			)
 	return blockers
+
+
+def _size_blockers(doc) -> list[str]:
+	"""The skill must fit what the endpoint serves (``limits``), SKILL.md counted as a file. Only a
+	document carries its file rows; a bare row from the catalog is checked when it is built."""
+	rows = doc.get("skill_files")
+	if rows is None:
+		return []
+	try:
+		skill_md = render_skill_md(doc)[0].encode("utf-8")
+		total = len(skill_md) + sum(len((row.content or "").encode("utf-8")) for row in rows)
+	except (UnicodeError, ValueError, yaml.YAMLError):
+		return [_("The skill text cannot be rendered as a SKILL.md file.")]
+	problem = limits.served_limit_problem(len(rows) + 1, total)
+	return [_("This skill could never be served: {0}.").format(problem)] if problem else []
 
 
 def _duplicate_name_blockers(doc, name: str) -> list[str]:
@@ -95,12 +112,15 @@ def _duplicate_name_blockers(doc, name: str) -> list[str]:
 		limit_page_length=0,
 	)
 	if any(published_name(other.skill_name) == name for other in others):
-		return [_("Another published skill already uses the name {0}.").format(frappe.bold(name))]
+		return [_("Another published skill already uses the name {0}.").format(name)]
 	return []
 
 
 def publish_blockers(doc, *, check_unique: bool = True) -> list[str]:
-	"""Reasons ``doc`` may not be published over MCP; empty when it may."""
+	"""Reasons ``doc`` may not be published over MCP; empty when it may.
+
+	Every reason is plain text: no HTML and no escaping. Whoever shows it escapes it once (see
+	``validate_publish``); the Skill form shows it as text."""
 	if doc.get("source_type") == "MCP":
 		return [
 			_(
@@ -121,6 +141,7 @@ def publish_blockers(doc, *, check_unique: bool = True) -> list[str]:
 	if len(doc.get("compatibility") or "") > MAX_COMPATIBILITY:
 		blockers.append(_("Compatibility is over {0} characters.").format(MAX_COMPATIBILITY))
 	blockers.extend(_metadata_blockers(doc))
+	blockers.extend(_size_blockers(doc))
 	if doc.get("files_incomplete"):
 		blockers.append(
 			_("Some files in this app skill could not be stored (binary, too large or path too long).")
@@ -145,7 +166,32 @@ def validate_publish(doc) -> None:
 		)
 	blockers = publish_blockers(doc)
 	if blockers:
-		frappe.throw("<br>".join(blockers), title=_("Cannot publish over MCP"))
+		# The one place blockers become HTML: each is plain text, so it is escaped here, once.
+		frappe.throw(
+			"<br>".join(escape_html(blocker) for blocker in blockers), title=_("Cannot publish over MCP")
+		)
+	require_system_manager_for_imported_source(doc, before)
+
+
+# Skills of these source types hold text that came from somewhere else (a repository, a URL) rather
+# than being written on this site, so switching publishing on needs a System Manager, as it does
+# for a converted MCP skill. ``MCP`` itself is refused outright by ``publish_blockers``.
+SELF_AUTHORED_SOURCES = ("Local", "App Provided", "MCP")
+
+
+def require_system_manager_for_imported_source(doc, before) -> None:
+	"""Turning ``publish_over_mcp`` on for an imported source type is for a System Manager only."""
+	if (doc.get("source_type") or "Local") in SELF_AUTHORED_SOURCES:
+		return
+	if before is not None and before.publish_over_mcp:
+		return  # already published; this save is not the one that turns it on
+	if "System Manager" not in frappe.get_roles():
+		frappe.throw(
+			_("Only a System Manager can publish a skill whose source type is {0}.").format(
+				escape_html(doc.get("source_type"))
+			),
+			frappe.PermissionError,
+		)
 
 
 def _known_imported_digests() -> set[str]:
@@ -163,8 +209,7 @@ def _known_imported_digests() -> set[str]:
 	for text in frappe.get_all(
 		SKILL_DOCTYPE, filters={"source_type": "MCP"}, pluck="instructions", limit_page_length=0
 	):
-		digests.add(sha256_normalized(text))
-		digests.add(sha256_text(text or ""))
+		digests.update(digest_variants(text))
 	return digests
 
 

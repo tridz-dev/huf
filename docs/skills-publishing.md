@@ -7,7 +7,7 @@ Publishing is opt-in at every level: the site, the skill and the client. Nothing
 ## Turn it on
 
 1. **Site.** Set `huf_mcp_publish_skills` to `1` in the site config (`bench --site <site> set-config huf_mcp_publish_skills 1`). It is off by default and separate from `huf_mcp_published_capabilities`, which controls the tools. Either flag, or both, may be on. With only the skills flag on, the endpoint declares the skills extension but no tools, and `tools/list` and `tools/call` answer "method not found".
-2. **Credential.** The client connects with a Huf API key (`X-Huf-Api-Key`) or an OAuth token. Browser sessions are refused. The credential needs the `mcp:read` **and** `skills:read` scopes. An OAuth token with the full `all` scope counts as holding both.
+2. **Credential.** The client connects with a Huf API key (`X-Huf-Api-Key`) or an OAuth token. Browser sessions are refused. The credential needs the `mcp:read` **and** `skills:read` scopes. An OAuth token with the full `all` scope counts as holding both. A key stops working as soon as the user it belongs to is disabled.
 3. **Skill.** On each skill you want to serve, tick **Publish over MCP** and add the client (the API key or OAuth client) under **Published clients**. A skill with an empty client list is served to nobody. Publishing a skill never grants a client anything it was not already allowed: the user behind the credential also needs read permission on the Skill (System Manager only, unless you widen it in the Role Permission Manager).
 
 ## Which skills are visible
@@ -18,13 +18,17 @@ A skill is listed, and can be read, only when all of these hold. Each one is che
 - Status is **Active**. Draft, Error and Disabled skills are never served, not even to a System Manager.
 - **Publish over MCP** is ticked.
 - The skill was not imported from an MCP server. See below.
-- The skill passes the publishing rules: a valid name, a description, valid metadata, and no supporting files that were skipped when the app folder was scanned.
-- If the skill was converted from an MCP import, a System Manager has confirmed publishing it and its instructions differ from the imported text.
+- The skill passes the publishing rules: a valid name, a description, valid metadata, no supporting files that were skipped when the app folder was scanned, and at most 512 files in all, SKILL.md included (so 511 supporting files) and 16 MiB. A skill over those limits is refused when you try to publish it, with the reason.
+- If the skill was converted from an MCP import, a System Manager has confirmed publishing it and its instructions differ from the imported text. Differences in case, spacing, blank lines, indentation, zero-width characters and a leading byte-order mark do not count.
 - The calling client is listed under **Published clients**.
 - The user behind the credential can read the Skill.
 - No other published skill has the same name. If two do, neither is served and the reason is logged.
 
 A skill that is not visible gets the same error as one that does not exist (`-32602 "Unknown skill resource"`), so its existence is not revealed.
+
+### Who may publish
+
+Anyone who can write a Skill can turn on **Publish over MCP** for a skill whose source type is Local or App Provided. A skill whose text came from elsewhere (source type Git or Common Destination) needs a System Manager to turn publishing on, as does a skill converted from an MCP import.
 
 ### Imported MCP skills are never republished
 
@@ -50,9 +54,9 @@ Methods supported, on protocol versions 2025-11-25 and 2025-06-18 (the version t
 - `resources/directory/read`: the children of a skill directory, or of `skill://huf-site` for the skills themselves.
 - `resources/list`: always empty. Use `skills/list`.
 
-Digests are `sha256:<hex>` over the exact UTF-8 bytes `resources/read` returns, and `size` is that byte length. Skills over 512 files or 16 MiB are not served. Results carry no `ttlMs` or `cacheScope` (those exist only in newer protocol versions).
+Digests are `sha256:<hex>` over the exact UTF-8 bytes `resources/read` returns, and `size` is that byte length. A malformed URI, including a percent escape that is not valid UTF-8 (`%FF`), answers `-32602` like any other unknown resource. Skills over 512 files (SKILL.md included) or 16 MiB are not served. Results carry no `ttlMs` or `cacheScope` (those exist only in newer protocol versions).
 
-Each list and read is written to the `huf.mcp_capabilities` audit log as `skills_list` or `skill_read`, with counts and URIs but never file content.
+Each list and read, directory reads included, is written to the `huf.mcp_capabilities` audit log as `skills_list` or `skill_read`, with counts and URIs but never file content. A published skill that cannot be served is written once per saved version per hour as `skill_skipped`, with the reason, not once per request.
 
 ## Frappe also serves skills
 
@@ -60,7 +64,11 @@ From Frappe 16.64, Frappe's own MCP endpoint (`/api/v2/mcp`) serves the `skills/
 
 A client connected to both endpoints may see the same skill twice under two different URIs. To avoid that, skills scanned from an app's `skills/` folder start with **Publish over MCP** off, so Frappe serves them and Huf does not. MCP clients keep each server's skills in a separate namespace, so the two lists do not collide.
 
+## Trust model
+
+The System Manager confirmation is the control for a converted skill; the text comparison only catches an unedited copy. A user who can write a Skill can still copy text from an MCP server into a Local skill with a change that is not whitespace, case or a zero-width character, and publish it; Huf does not detect this and its behaviour is unchanged.
+
 ## Limits
 
-- Huf's endpoint speaks the 2025-11-25 and 2025-06-18 revisions. A client that speaks only 2026-07-28 and later needs `server/discover`, which is not provided yet.
+- Huf's endpoint speaks the 2025-11-25 and 2025-06-18 revisions. `initialize` answers with the revision the client asked for when it is one of these, and with 2025-11-25 otherwise (earlier versions of the tools endpoint always answered 2025-06-18). A client that speaks only 2026-07-28 and later needs `server/discover`, which is not provided yet.
 - Anyone holding a credential that passes every check above can read the published skill's instructions, author and files. Publish only text you are happy to share with that client.
