@@ -9,7 +9,7 @@ per-DocType permission checks happen again inside ``huf.ai.flow.builder.discover
 import frappe
 from frappe import _
 
-from huf.ai.flow.builder import discovery, service
+from huf.ai.flow.builder import discovery, flow_lookup, service
 from huf.ai.tools.builder import BUILDER_ROLES, _as_bool, _parse_list
 
 KILL_SWITCH_KEY = "huf_hub_flow_builder_enabled"
@@ -43,14 +43,19 @@ def get_flow(flow_id=None, **_kwargs):
 	return discovery.get_flow(flow_id)
 
 
-def list_flow_node_types(category=None, **_kwargs):
+def list_flow_node_types(category=None, query=None, **_kwargs):
 	_require_flow_builder()
-	return discovery.list_node_types(category=category)
+	return discovery.list_node_types(category=category, query=query)
 
 
 def describe_flow_node_type(type=None, **_kwargs):
 	_require_flow_builder()
 	return discovery.describe_node_type(type)
+
+
+def list_gateways(query=None, limit=None, **_kwargs):
+	_require_flow_builder()
+	return discovery.list_gateways(query=query, limit=limit or discovery.MAX_ROWS)
 
 
 def list_flow_step_tools(query=None, limit=None, **_kwargs):
@@ -68,25 +73,28 @@ def get_flow_data_catalog(flow_id=None, node_id=None, **_kwargs):
 	return discovery.get_flow_data_catalog(flow_id, node_id)
 
 
-def create_flow_draft(name=None, description=None, category=None, ops=None, confirm=None, **_kwargs):
-	"""New Draft flow with one unset trigger; optional ``ops`` shape it in the same call (confirm=false previews)."""
+def create_flow_draft(name=None, description=None, category=None, ops=None, trigger=None, confirm=None, **_kwargs):
+	"""New Draft flow; ``trigger`` ({kind, config}) replaces the unset trigger, ``ops`` shape the rest. Saved only with confirm=true."""
 	_require_flow_builder()
 	parsed = _parse_list(ops, "ops") if ops else None
-	return service.create_flow_draft(
-		name or "", description or "", category or "", parsed, confirm=_as_bool(True if confirm is None else confirm)
+	result = service.create_flow_draft(
+		name or "", description or "", category or "", parsed,
+		confirm=_as_bool(confirm), trigger=trigger,
 	)
+	return _draft_card(result)
 
 
-def update_flow_draft(flow_id=None, ops=None, confirm=None, **_kwargs):
-	"""Apply patch operations to a Draft flow. confirm=false (default) previews and writes nothing."""
+def update_flow_draft(flow_id=None, ops=None, confirm=None, trigger=None, **_kwargs):
+	"""Apply patch operations to a Draft flow. Saved only with confirm=true; otherwise a preview and nothing is written."""
 	_require_flow_builder()
-	return service.update_flow_draft(flow_id, _parse_list(ops, "ops"), confirm=_as_bool(confirm))
+	parsed = _parse_list(ops, "ops") if ops else None
+	return _draft_card(service.update_flow_draft(flow_id, parsed, confirm=_as_bool(confirm), trigger=trigger))
 
 
 def fork_flow_to_draft(flow_id=None, **_kwargs):
 	"""Copy a flow (Active and Archived included) into a new Draft."""
 	_require_flow_builder()
-	return service.fork_flow_to_draft(flow_id)
+	return _draft_card(service.fork_flow_to_draft(flow_id))
 
 
 VALIDATION_MODES = ("draft", "publish")
@@ -143,12 +151,27 @@ def preview_flow_publish(flow_id=None, **_kwargs):
 
 
 def publish_flow_draft(flow_id=None, fingerprint=None, **_kwargs):
-	"""Publish a flow (status Active). Always parked for the requesting user's approval; refused when the flow
-	changed after the preview the fingerprint came from. There is no confirm argument."""
+	"""Publish a flow (status Active). Always parked for the requesting user's approval; bound to the draft as it is when asked; a wrong
+	fingerprint is refused before any approval is requested. There is no confirm argument."""
 	from huf.ai.flow.builder import publish
 
 	_require_flow_builder()
 	return publish.publish_approved(flow_id, fingerprint)
+
+
+DRAFT_CARD_KEYS = (
+	"flow_id", "flow_name", "status", "user_message", "is_draft_copy", "original_flow_id", "original_trigger",
+	"original_still_active", "needs_setup", "validation_problems", "publishable", "warnings",
+)
+
+
+def _draft_card(result):
+	"""Card envelope for a saved or forked draft (a failed or preview-only result stays plain)."""
+	if not isinstance(result, dict) or not result.get("ok") or not result.get("flow_id"):
+		return result
+	if "saved" in result and not result.get("saved"):
+		return result
+	return _with_render(result, "flow_draft", result["flow_id"])
 
 
 def _with_render(result, kind: str, flow_id):
@@ -156,9 +179,12 @@ def _with_render(result, kind: str, flow_id):
 	if not isinstance(result, dict):
 		return result
 	if kind == "flow_diff":
-		data = {"flow_id": flow_id, "diff": result.get("diff"), "validation": result.get("validation")}
+		data = {"flow_id": flow_id, "flow_url": flow_lookup.flow_url(flow_id), "diff": result.get("diff"), "validation": result.get("validation"), "user_message": result.get("user_message")}
+	elif kind == "flow_draft":
+		data = {k: result.get(k) for k in DRAFT_CARD_KEYS if k in result}
+		data["flow_url"] = flow_lookup.flow_url(flow_id)
 	else:
-		data = {**{k: v for k, v in result.items() if k != "render"}, "flow_id": flow_id}
+		data = {**{k: v for k, v in result.items() if k != "render"}, "flow_id": flow_id, "flow_url": flow_lookup.flow_url(flow_id)}
 	return {**result, "render": {"kind": kind, "data": data}}
 
 
@@ -173,7 +199,7 @@ def _readable_flow(flow_id):
 	from huf.ai.flow.app_scope.api_guards import guard_flow
 
 	if not flow_id or not frappe.db.exists("Flow Definition", flow_id):
-		frappe.throw(_("Flow not found"), frappe.DoesNotExistError)
+		flow_lookup.throw_not_found(flow_id)
 	guard_flow(flow_id, "view")
 	doc = frappe.get_doc("Flow Definition", flow_id)
 	if not frappe.has_permission("Flow Definition", "read", doc=doc):
@@ -189,7 +215,7 @@ def build_validation_report(doc, graph: dict, mode: str) -> dict:
 	from huf.ai.graph.error_copy import describe_error
 	from huf.ai.graph.validation.flow_validation import validate_flow
 
-	validation = validate_flow(graph, mode, check_people=False, flow_id=doc.name)
+	validation = validate_flow(graph, mode, check_people=False, flow_id=doc.name, check_triggers=True)
 	errors = [
 		report.item(e.node_id, e.field, e.code, describe_error(graph, e)) for e in validation.errors
 	]

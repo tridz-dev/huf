@@ -327,6 +327,700 @@
         ],
         "type": "object"
       },
+      "DecisionCall": {
+        "additionalProperties": true,
+        "properties": {
+          "answer_json": {
+            "description": "Raw payload, only with decisions:admin.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "confidence": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "cost": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "creation": {
+            "description": "ISO-8601 in UTC with an explicit offset.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ended_at": {
+            "description": "ISO-8601 in UTC with an explicit offset.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "latency_ms": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "mode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "origin_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "policy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "policy_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolved_deployment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolved_provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "started_at": {
+            "description": "ISO-8601 in UTC with an explicit offset.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "surface": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "status"
+        ],
+        "type": "object"
+      },
+      "DecisionCallList": {
+        "additionalProperties": true,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionCall"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "DecisionEvalRun": {
+        "additionalProperties": true,
+        "properties": {
+          "eval_run": {
+            "type": "string"
+          },
+          "metrics": {
+            "type": [
+              "object",
+              "array",
+              "null"
+            ]
+          },
+          "results": {
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DecisionEvalRunRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "deployments": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": "array"
+          },
+          "policy_version": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "deployments"
+        ],
+        "type": "object"
+      },
+      "DecisionModel": {
+        "additionalProperties": true,
+        "properties": {
+          "deployments": {
+            "description": "Only with decisions:admin. Never carries credentials.",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": [
+              "integer",
+              "boolean"
+            ]
+          },
+          "family": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model_key": {
+            "type": "string"
+          },
+          "model_name": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "model_key"
+        ],
+        "type": "object"
+      },
+      "DecisionModelList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionModel"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "DecisionPolicy": {
+        "additionalProperties": true,
+        "properties": {
+          "current_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default_model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fingerprint": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "questions": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "allow_none": {
+                  "type": "boolean"
+                },
+                "id": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "instructions": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "select",
+                    "judge",
+                    "score"
+                  ]
+                },
+                "negative_criteria": {
+                  "type": "string"
+                },
+                "options": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "description": {
+                        "type": "string"
+                      },
+                      "id": {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "positive_criteria": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "instructions"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "schema_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "DecisionPolicyList": {
+        "additionalProperties": true,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionPolicy"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "DecisionPolicyVersion": {
+        "additionalProperties": true,
+        "properties": {
+          "fingerprint": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "published_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "schema_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "version_number": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "version_number",
+          "status",
+          "is_active"
+        ],
+        "type": "object"
+      },
+      "DecisionPolicyVersionList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionPolicyVersion"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "DecisionRunRequest": {
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "policy"
+            ]
+          },
+          {
+            "required": [
+              "questions",
+              "deployment"
+            ]
+          }
+        ],
+        "properties": {
+          "candidates": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "description": {
+                  "type": "string"
+                },
+                "id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "deployment": {
+            "description": "Pin one Decision Deployment. Needs decisions:admin.",
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "description": "Echoed in the response; metadata.origin_ref (string, max 140) is stored on the call.",
+            "type": "object"
+          },
+          "policy": {
+            "type": "string"
+          },
+          "policy_version": {
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "questions": {
+            "description": "Ad-hoc questions. Needs decisions:admin and a deployment; mutually exclusive with policy.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "allow_none": {
+                  "type": "boolean"
+                },
+                "id": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "instructions": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "select",
+                    "judge",
+                    "score"
+                  ]
+                },
+                "negative_criteria": {
+                  "type": "string"
+                },
+                "options": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "description": {
+                        "type": "string"
+                      },
+                      "id": {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "positive_criteria": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "instructions"
+              ],
+              "type": "object"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "state": {}
+        },
+        "type": "object"
+      },
+      "DecisionRunResponse": {
+        "properties": {
+          "decision_call": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fallback_action": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "response": {
+            "additionalProperties": true,
+            "properties": {
+              "answers": {
+                "additionalProperties": {
+                  "properties": {
+                    "backend_metadata": {
+                      "description": "Only with decisions:admin.",
+                      "type": "object"
+                    },
+                    "confidence": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "kind": {
+                      "enum": [
+                        "select",
+                        "judge",
+                        "score"
+                      ]
+                    },
+                    "probabilities": {
+                      "additionalProperties": {
+                        "type": "number"
+                      },
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "question_id": {
+                      "type": "string"
+                    },
+                    "value": {}
+                  },
+                  "required": [
+                    "question_id",
+                    "kind",
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              "backend_adapter": {
+                "type": "string"
+              },
+              "deployment_fallback_chain": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "error_code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "gate_result": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "identity": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "latency_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "requested_identity": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "requested_model": {
+                "type": "string"
+              },
+              "resolved_model": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "usage": {
+                "properties": {
+                  "cost": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "cost_source": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "input_tokens": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "output_tokens": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "decision_call",
+          "response"
+        ],
+        "type": "object"
+      },
+      "DecisionStats": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "DeviceApproval": {
         "additionalProperties": true,
         "properties": {
@@ -465,6 +1159,11 @@
             "properties": {
               "code": {
                 "type": "string"
+              },
+              "details": {
+                "additionalProperties": true,
+                "description": "Optional context, e.g. decision_call and a sanitised provider_error for a failed run.",
+                "type": "object"
               },
               "message": {
                 "type": "string"
@@ -633,6 +1332,60 @@
         },
         "type": "object"
       },
+      "McpRequest": {
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "jsonrpc": {
+            "const": "2.0"
+          },
+          "method": {
+            "enum": [
+              "initialize",
+              "ping",
+              "tools/list",
+              "tools/call"
+            ],
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "jsonrpc",
+          "method"
+        ],
+        "type": "object"
+      },
+      "McpResponse": {
+        "properties": {
+          "error": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "id": {
+            "type": [
+              "string",
+              "integer",
+              "null"
+            ]
+          },
+          "jsonrpc": {
+            "const": "2.0"
+          },
+          "result": {
+            "additionalProperties": true,
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
       "McpServer": {
         "additionalProperties": true,
         "properties": {
@@ -710,6 +1463,132 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "OpenAiDecisionsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "input": {},
+          "model": {
+            "description": "Decision Deployment key.",
+            "type": "string"
+          },
+          "questions": {
+            "items": {
+              "additionalProperties": true,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "instructions": {
+                  "type": "string"
+                },
+                "options": {
+                  "items": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "description": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "question": {
+                  "type": "string"
+                },
+                "type": {
+                  "enum": [
+                    "predicate",
+                    "choice",
+                    "score",
+                    "box"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "model",
+          "input",
+          "questions"
+        ],
+        "type": "object",
+        "x-huf-verification": "Field names beyond model/input/questions and the four types are not verified against the vendor docs."
+      },
+      "OpenAiDecisionsResponse": {
+        "properties": {
+          "answers": {
+            "items": {
+              "properties": {
+                "confidence": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                },
+                "probabilities": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "type": {
+                  "type": "string"
+                },
+                "value": {}
+              },
+              "required": [
+                "id",
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "decision_call": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": "string"
+          },
+          "usage": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "model",
+          "answers"
+        ],
         "type": "object"
       },
       "OpenApiDocument": {
@@ -994,6 +1873,123 @@
         ],
         "type": "object"
       },
+      "SystemOneRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "description": "Decision Deployment key.",
+            "type": "string"
+          },
+          "questions": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "criteria": {
+                  "type": [
+                    "object",
+                    "array"
+                  ]
+                },
+                "instructions": {
+                  "type": "string"
+                },
+                "type": {
+                  "enum": [
+                    "noul",
+                    "choice",
+                    "score",
+                    "box"
+                  ]
+                }
+              },
+              "required": [
+                "type",
+                "instructions"
+              ],
+              "type": "object"
+            },
+            "minProperties": 1,
+            "type": "object"
+          },
+          "state": {}
+        },
+        "required": [
+          "model",
+          "state",
+          "questions"
+        ],
+        "type": "object"
+      },
+      "SystemOneResponse": {
+        "properties": {
+          "answers": {
+            "additionalProperties": {
+              "properties": {
+                "choice": {
+                  "type": "string"
+                },
+                "confidence": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "noul": {
+                  "type": "number"
+                },
+                "probabilities": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "score": {
+                  "type": "number"
+                },
+                "type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "decision_call": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": "string"
+          },
+          "usage": {
+            "properties": {
+              "input_tokens": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "output_tokens": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "model",
+          "answers"
+        ],
+        "type": "object"
+      },
       "Tool": {
         "additionalProperties": true,
         "properties": {
@@ -1046,6 +2042,10 @@
       "config:apply",
       "conversations:read",
       "conversations:write",
+      "decisions:admin",
+      "decisions:evaluate",
+      "decisions:read",
+      "decisions:run",
       "evals:run",
       "files:read",
       "files:write",
@@ -1067,7 +2067,7 @@
     ]
   },
   "info": {
-    "description": "Public developer API for Huf. Responses use a `{data, request_id, meta}` envelope; errors use `{error: {code, message, request_id}}`.",
+    "description": "Public developer API for Huf. Responses use a `{data, request_id, meta}` envelope; errors use `{error: {code, message, request_id, details?}}`.",
     "title": "Huf Developer API",
     "version": "v1"
   },
@@ -1110,7 +2110,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -1205,7 +2205,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -1318,7 +2318,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -1423,7 +2423,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -1528,7 +2528,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -1622,7 +2622,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "429": {
             "content": {
@@ -1689,7 +2689,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -1783,7 +2783,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "429": {
             "content": {
@@ -1801,6 +2801,318 @@
         "tags": [
           "auth"
         ]
+      }
+    },
+    "/huf/api/v1/compat/openai/decisions": {
+      "post": {
+        "operationId": "compatOpenAiDecisions",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenAiDecisionsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OpenAiDecisionsResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "idempotency_conflict: the Idempotency-Key was used with a different request."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "payload_too_large: the body is over 1 MiB."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "unsupported_media_type: the body must be sent as application/json."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "invalid_request: the body failed validation; decision_failed: the decision ran but could not be completed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "decision_runtime_disabled: the kill switch is off."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "OpenAI Decisions compatible ad-hoc call (disabled unless enabled in Agent Settings)",
+        "tags": [
+          "decisions",
+          "compat"
+        ],
+        "x-huf-scope": "decisions:run"
+      }
+    },
+    "/huf/api/v1/compat/systemone": {
+      "post": {
+        "operationId": "compatSystemOne",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SystemOneRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SystemOneResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "idempotency_conflict: the Idempotency-Key was used with a different request."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "payload_too_large: the body is over 1 MiB."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "unsupported_media_type: the body must be sent as application/json."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "invalid_request: the body failed validation; decision_failed: the decision ran but could not be completed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "decision_runtime_disabled: the kill switch is off."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "System One compatible ad-hoc call (disabled unless enabled in Agent Settings)",
+        "tags": [
+          "decisions",
+          "compat"
+        ],
+        "x-huf-scope": "decisions:run"
       }
     },
     "/huf/api/v1/config/apply": {
@@ -1850,7 +3162,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -1945,7 +3257,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -2040,7 +3352,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -2133,7 +3445,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -2228,7 +3540,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -2333,7 +3645,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -2389,6 +3701,1705 @@
           "conversations"
         ],
         "x-huf-scope": "conversations:read"
+      }
+    },
+    "/huf/api/v1/decisions/calls": {
+      "get": {
+        "operationId": "listDecisionCalls",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "policy",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "policy_version",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "surface",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DecisionCallList"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "idempotency_conflict: the Idempotency-Key was used with a different request."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "payload_too_large: the body is over 1 MiB."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "unsupported_media_type: the body must be sent as application/json."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "invalid_request: the body failed validation; decision_failed: the decision ran but could not be completed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "decision_runtime_disabled: the kill switch is off."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List decision calls",
+        "tags": [
+          "decisions"
+        ],
+        "x-huf-scope": "decisions:read"
+      }
+    },
+    "/huf/api/v1/decisions/calls/{call_id}": {
+      "get": {
+        "operationId": "getDecisionCall",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DecisionCall"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "idempotency_conflict: the Idempotency-Key was used with a different request."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "payload_too_large: the body is over 1 MiB."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "unsupported_media_type: the body must be sent as application/json."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "invalid_request: the body failed validation; decision_failed: the decision ran but could not be completed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "decision_runtime_disabled: the kill switch is off."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get one decision call (raw payload needs decisions:admin)",
+        "tags": [
+          "decisions"
+        ],
+        "x-huf-scope": "decisions:read"
+      }
+    },
+    "/huf/api/v1/decisions/evals/runs/{run_id}": {
+      "get": {
+        "operationId": "getDecisionEvalRun",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DecisionEvalRun"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "idempotency_conflict: the Idempotency-Key was used with a different request."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "payload_too_large: the body is over 1 MiB."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "unsupported_media_type: the body must be sent as application/json."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "invalid_request: the body failed validation; decision_failed: the decision ran but could not be completed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "decision_runtime_disabled: the kill switch is off."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get an evaluation run",
+        "tags": [
+          "decisions"
+        ],
+        "x-huf-scope": "decisions:evaluate"
+      }
+    },
+    "/huf/api/v1/decisions/evals/{eval_set}/runs": {
+      "post": {
+        "operationId": "startDecisionEvalRun",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_set",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionEvalRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DecisionEvalRun"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "idempotency_conflict: the Idempotency-Key was used with a different request."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "payload_too_large: the body is over 1 MiB."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "unsupported_media_type: the body must be sent as application/json."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "invalid_request: the body failed validation; decision_failed: the decision ran but could not be completed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "decision_runtime_disabled: the kill switch is off."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Start an evaluation run",
+        "tags": [
+          "decisions"
+        ],
+        "x-huf-scope": "decisions:evaluate"
+      }
+    },
+    "/huf/api/v1/decisions/models": {
+      "get": {
+        "operationId": "listDecisionModels",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DecisionModelList"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "idempotency_conflict: the Idempotency-Key was used with a different request."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "payload_too_large: the body is over 1 MiB."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "unsupported_media_type: the body must be sent as application/json."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "invalid_request: the body failed validation; decision_failed: the decision ran but could not be completed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "decision_runtime_disabled: the kill switch is off."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List decision models (deployments need decisions:admin)",
+        "tags": [
+          "decisions"
+        ],
+        "x-huf-scope": "decisions:read"
+      }
+    },
+    "/huf/api/v1/decisions/policies": {
+      "get": {
+        "operationId": "listDecisionPolicies",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DecisionPolicyList"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "idempotency_conflict: the Idempotency-Key was used with a different request."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "payload_too_large: the body is over 1 MiB."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "unsupported_media_type: the body must be sent as application/json."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "invalid_request: the body failed validation; decision_failed: the decision ran but could not be completed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "decision_runtime_disabled: the kill switch is off."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List decision policies exposed to the API",
+        "tags": [
+          "decisions"
+        ],
+        "x-huf-scope": "decisions:read"
+      }
+    },
+    "/huf/api/v1/decisions/policies/{policy_name}": {
+      "get": {
+        "operationId": "getDecisionPolicy",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "policy_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DecisionPolicy"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "idempotency_conflict: the Idempotency-Key was used with a different request."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "payload_too_large: the body is over 1 MiB."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "unsupported_media_type: the body must be sent as application/json."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "invalid_request: the body failed validation; decision_failed: the decision ran but could not be completed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "decision_runtime_disabled: the kill switch is off."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get one decision policy",
+        "tags": [
+          "decisions"
+        ],
+        "x-huf-scope": "decisions:read"
+      }
+    },
+    "/huf/api/v1/decisions/policies/{policy_name}/versions": {
+      "get": {
+        "operationId": "listDecisionPolicyVersions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "policy_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DecisionPolicyVersionList"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "idempotency_conflict: the Idempotency-Key was used with a different request."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "payload_too_large: the body is over 1 MiB."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "unsupported_media_type: the body must be sent as application/json."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "invalid_request: the body failed validation; decision_failed: the decision ran but could not be completed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "decision_runtime_disabled: the kill switch is off."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List versions of a decision policy",
+        "tags": [
+          "decisions"
+        ],
+        "x-huf-scope": "decisions:read"
+      }
+    },
+    "/huf/api/v1/decisions/run": {
+      "post": {
+        "operationId": "runDecision",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DecisionRunResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "`true` when the response replays an earlier request with the same Idempotency-Key.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "idempotency_conflict: the Idempotency-Key was used with a different request."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "payload_too_large: the body is over 1 MiB."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "unsupported_media_type: the body must be sent as application/json."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "invalid_request: the body failed validation; decision_failed: the decision ran but could not be completed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "decision_runtime_disabled: the kill switch is off."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Run a decision policy (Idempotency-Key header supported; ad-hoc questions and deployment pins need decisions:admin)",
+        "tags": [
+          "decisions"
+        ],
+        "x-huf-scope": "decisions:run"
+      }
+    },
+    "/huf/api/v1/decisions/stats": {
+      "get": {
+        "operationId": "getDecisionStats",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "policy",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "policy_version",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "surface",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from_date",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to_date",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DecisionStats"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "idempotency_conflict: the Idempotency-Key was used with a different request."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "payload_too_large: the body is over 1 MiB."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "unsupported_media_type: the body must be sent as application/json."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "invalid_request: the body failed validation; decision_failed: the decision ran but could not be completed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "deployment_unavailable: the decision deployment failed; error.details carries decision_call and, when the provider replied, a sanitised provider_error."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "decision_runtime_disabled: the kill switch is off."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Reliability and usage metrics for a policy",
+        "tags": [
+          "decisions"
+        ],
+        "x-huf-scope": "decisions:read"
       }
     },
     "/huf/api/v1/flows": {
@@ -2470,7 +5481,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -2565,7 +5576,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -2702,7 +5713,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -2797,7 +5808,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -2926,7 +5937,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -3031,7 +6042,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -3144,7 +6155,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -3237,7 +6248,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -3332,7 +6343,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -3447,7 +6458,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -3562,7 +6573,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -3618,6 +6629,86 @@
           "knowledge"
         ],
         "x-huf-scope": "knowledge:read"
+      }
+    },
+    "/huf/api/v1/mcp": {
+      "post": {
+        "operationId": "mcpJsonRpc",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpResponse"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "MCP JSON-RPC endpoint: discover and invoke published capabilities (API key or OAuth only)",
+        "tags": [
+          "mcp"
+        ],
+        "x-huf-scope": "mcp:read"
       }
     },
     "/huf/api/v1/mcp-servers": {
@@ -3699,7 +6790,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -3794,7 +6885,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -3889,7 +6980,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -4007,7 +7098,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -4102,7 +7193,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -4172,7 +7263,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "429": {
             "content": {
@@ -4229,7 +7320,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "429": {
             "content": {
@@ -4336,7 +7427,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -4431,7 +7522,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -4560,7 +7651,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -4655,7 +7746,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -4765,7 +7856,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -4892,7 +7983,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -4987,7 +8078,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -5092,7 +8183,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -5205,7 +8296,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -5320,7 +8411,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -5465,7 +8556,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -5560,7 +8651,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -5697,7 +8788,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {
@@ -5792,7 +8883,7 @@
                 }
               }
             },
-            "description": "The request was invalid."
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
           },
           "401": {
             "content": {

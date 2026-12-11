@@ -286,3 +286,35 @@ class TestStringifiedOps(unittest.TestCase):
 		with self.assertRaises(PatchError) as ctx:
 			apply_ops(base(), ["42"], SCHEMAS)
 		self.assertEqual(code(ctx), "INVALID_OP")
+
+
+class TestTriggerAlias(unittest.TestCase):
+	def _graph(self):
+		graph, _ = apply_ops(
+			base(),
+			[{"op": "set_trigger", "kind": "schedule", "config": {"cron": "0 9 * * *"}, "id": "trigger_schedule_1"}],
+			SCHEMAS,
+		)
+		return graph
+
+	def test_trigger_alias_connects_from_the_real_trigger_step(self):
+		graph, _ = apply_ops(
+			self._graph(),
+			[
+				{"op": "add_node", "type": "output", "id": "end", "config": {}},
+				{"op": "connect", "from": "trigger", "to": "end"},
+			],
+			SCHEMAS,
+		)
+		node = next(n for n in graph["nodes"] if n["id"] == "trigger_schedule_1")
+		self.assertEqual(node["next"], "end")
+
+	def test_a_real_step_named_trigger_wins_over_the_alias(self):
+		graph, _ = apply_ops(base(), [{"op": "add_node", "type": "output", "id": "trigger", "config": {}}], SCHEMAS)
+		self.assertEqual(patch._find(graph, "trigger")["type"], "output")
+
+	def test_unknown_step_lists_the_real_ids(self):
+		with self.assertRaises(PatchError) as ctx:
+			apply_ops(self._graph(), [{"op": "connect", "from": "nope", "to": "trigger_schedule_1"}], SCHEMAS)
+		self.assertEqual(code(ctx), "NODE_NOT_FOUND")
+		self.assertIn("Did you mean one of: trigger_schedule_1", ctx.exception.message)

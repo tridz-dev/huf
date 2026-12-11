@@ -83,7 +83,7 @@ CHANGE_SERVER_MESSAGE = "Enter the API key again to change the server."
 
 def is_server_key(key: str) -> bool:
 	"""True for keys that name the server a secret is sent to."""
-	return key in SERVER_KEYS or str(key).endswith(("_host", "_url", "_uri", "_endpoint"))
+	return key in SERVER_KEYS or str(key).endswith(("_host", "_url", "_uri", "_endpoint", "_connection_string"))
 
 
 def split_config(full_text: Any) -> tuple[Any, dict]:

@@ -6,6 +6,9 @@ edge diff that module does not report. If that module is ever missing, a minimal
 
 from __future__ import annotations
 
+import json
+import re
+
 from huf.ai.flow.builder import patch
 
 
@@ -33,9 +36,47 @@ def _step_diff(before, after) -> dict:
 	return diff_graphs(before or {}, after or {})
 
 
+_SECRET = re.compile(r"secret|token|password|api_?key|authorization|credential", re.I)
+_LAYOUT = ("_position", "_label", "_icon")
+
+
+def _at(node, path: str):
+	for part in path.split("."):
+		node = node.get(part) if isinstance(node, dict) else None
+	return node
+
+
+def _show(value) -> str:
+	text = value if isinstance(value, str) else json.dumps(value, default=str, sort_keys=True)
+	return text if len(text) <= 80 else text[:77] + "..."
+
+
+def _detail(old_node, new_node, path: str) -> dict:
+	if _SECRET.search(path):
+		return {"path": path, "hidden": True}
+	return {"path": path, "before": _show(_at(old_node, path)), "after": _show(_at(new_node, path))}
+
+
+def _describe_changes(before, after, changed: list) -> list:
+	"""Add ``details`` (what changed, secrets hidden) and ``layout_only`` to each changed step."""
+	def by_id(graph):
+		nodes = (graph or {}).get("nodes") if isinstance(graph, dict) else None
+		return {str(n["id"]): n for n in nodes or [] if isinstance(n, dict) and n.get("id") is not None}
+
+	old, new = by_id(before), by_id(after)
+	out = []
+	for item in changed:
+		fields = item.get("fields") or []
+		layout = bool(fields) and all(f.split(".")[0] in _LAYOUT for f in fields)
+		details = [] if layout else [_detail(old.get(item["id"]), new.get(item["id"]), f) for f in fields if f.split(".")[0] not in _LAYOUT]
+		out.append({**item, "layout_only": layout, "details": details[:12]})
+	return out
+
+
 def diff_flow(before, after) -> dict:
 	"""``{identical, added, removed, changed, meta_changed, edges: {added, removed}, summary}``; ``before`` may be empty."""
 	result = dict(_step_diff(before, after))
+	result["changed"] = _describe_changes(before, after, result.get("changed") or [])
 	old, new = _edges(before), _edges(after)
 	edges = {
 		"added": [new[k] for k in sorted(new.keys() - old.keys(), key=str)],

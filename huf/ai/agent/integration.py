@@ -30,6 +30,7 @@ from huf.ai.model_metadata import resolve_model_context_window
 from huf.ai.providers.errors import ProviderError, classify_status, redact_text
 from huf.ai.providers.litellm import ProviderUnavailableError, _normalize_model_name
 from huf.ai.run import RunProvider
+from huf.ai.decision.model_routing import check_stream_spend
 from huf.ai.run_budget import (
 	AI_DISABLED,
 	AIDisabled,
@@ -56,6 +57,17 @@ from huf.ai.transaction import safe_commit, transaction_checkpoint
 from huf.ai.usage_extraction import extract_round_usage, normalise_usage_payload
 from huf.permissions import has_capability
 
+from huf.ai.agent.integration_parts.decision_guards import (
+    compact_history,
+    finish_blocked_run_stream,
+    finish_blocked_run_sync,
+    guard_output,
+    input_blocked_message,
+)
+from huf.ai.agent.integration_parts.message_links import (  # noqa: F401  moved out of this module
+    _history_without_pending_user_turn,
+    _link_preexisting_user_message,
+)
 from huf.ai.agent.integration_parts.desktop_pin import (  # noqa: F401  moved out of this module
     _desktop_ctx_from_runtime_context,
     _desktop_runtime_context,
@@ -82,21 +94,11 @@ class _LazyLogger:
 logger = _LazyLogger()
 
 
-def _resolve_effective_model(agent_doc, model=None, provider=None):
-    """Resolve the effective provider and model for an agent run.
+def _resolve_effective_model(agent_doc, model=None, provider=None, route=False, **routing):
+    """Resolve (provider_link, model_link, model_name); only route=True runs Model Routing."""
+    from huf.ai.decision.model_routing import apply_model_routing
 
-    Args:
-        agent_doc: The Agent document.
-        model: Optional AI Model link name to override the agent's default model.
-        provider: Optional provider link name. If omitted and model is provided,
-            the provider is resolved from the AI Model doc.
-
-    Returns:
-        Tuple of (provider_link, model_link, model_name).
-
-    Raises:
-        frappe.ValidationError: if the override model or its provider is missing/invalid.
-    """
+    model, provider = apply_model_routing(agent_doc, model, provider, route=route, **routing)
     effective_model = model if model else agent_doc.model
     if not effective_model:
         frappe.throw(_("Agent model is not configured"))
@@ -123,6 +125,16 @@ def _resolve_effective_model(agent_doc, model=None, provider=None):
     if not effective_provider:
         frappe.throw(_("Provider is not configured"))
 
+    from huf.huf.doctype.ai_model.ai_model import is_decision_only_model
+
+    if is_decision_only_model(effective_model):
+        frappe.throw(
+            _("AI Model '{0}' only supports the Decision modality and cannot be used for chat/generation.").format(
+                effective_model
+            ),
+            frappe.ValidationError,
+        )
+
     model_name = frappe.get_cached_value("AI Model", effective_model, "model_name")
     if not model_name:
         frappe.throw(
@@ -139,11 +151,14 @@ class AgentManager:
     # Class-level default so instances built without __init__ (tests) still work.
     desktop_ctx = None
 
-    def __init__(self, agent_name, file_handler=None, provider_override=None, model_override=None, conversation_id=None, desktop_ctx=None, draft_overrides=None):
+    def __init__(self, agent_name, file_handler=None, provider_override=None, model_override=None, conversation_id=None, desktop_ctx=None, draft_overrides=None, agent_run_id=None, request_text=None):
         self.agent_doc = apply_draft_overrides(frappe.get_doc("Agent", agent_name), draft_overrides) if draft_overrides else frappe.get_cached_doc("Agent", agent_name)
         self.conversation_id = conversation_id
         # Pinned Huf Desktop executor context (None for every non-desktop run).
         self.desktop_ctx = desktop_ctx
+        # T4.13: current-turn context for the Selection decision surfaces (optional).
+        self.agent_run_id = agent_run_id
+        self.request_text = request_text
         (
             self.effective_provider,
             self.effective_model,
@@ -240,6 +255,8 @@ class AgentManager:
                 model_name=self.effective_model,
                 conversation_id=self.conversation_id,
                 agent_name=self.agent_doc.name,
+                agent_run_id=self.agent_run_id,
+                request_text=self.request_text,
                 desktop_ctx=self.desktop_ctx,
             )
             if agent_tools:
@@ -292,7 +309,7 @@ class AgentManager:
             from huf.ai.skills.loader import create_list_skills_tool, create_load_skill_tool
 
             for skill_tool in (
-                create_list_skills_tool(self.agent_doc.agent_name),
+                create_list_skills_tool(self.agent_doc.agent_name, conversation_id=self.conversation_id, agent_run_id=self.agent_run_id, request_text=self.request_text),
                 create_load_skill_tool(self.agent_doc.agent_name),
             ):
                 if skill_tool and skill_tool.name not in {t.name for t in self.tools}:
@@ -340,6 +357,22 @@ class AgentManager:
         except (ImportError, AttributeError, TypeError, ValueError, RuntimeError) as e:
             logger.warning(f"Failed to load knowledge tools: {e!s}")
             self.tool_setup_warnings.append(f"knowledge tools: {e!s}")
+
+        # `decide` tool (D9, Agent Tool surface): only with an enabled binding AND the kill switch on.
+        try:
+            from huf.ai.decision.decide_tool.tool import build_decide_tool, build_policy_tools
+
+            decide_tools = [
+                build_decide_tool(self.agent_doc, self.conversation_id, self.agent_run_id),
+                *build_policy_tools(self.agent_doc, self.conversation_id, self.agent_run_id),
+            ]
+            for decide in decide_tools:
+                if decide and decide.name not in {tool.name for tool in self.tools}:
+                    self.tools.append(decide)
+                    self.tool_sources[decide.name] = "internal_capability"
+        except (ImportError, AttributeError, TypeError, ValueError, RuntimeError) as e:
+            logger.warning(f"Failed to load decide tool: {e!s}")
+            self.tool_setup_warnings.append(f"decide tool: {e!s}")
 
         # A caller handling untrusted content (Telegram secretary runs) restricts the run to an explicit
         # allow-list of tool names; an empty list means no tools at all.
@@ -495,6 +528,12 @@ class AgentManager:
 
         from huf.ai.prompt_resolver import resolve_prompt
         instructions = resolve_prompt(self.agent_doc) or ""
+
+        from huf.ai.orchestration.deskai_fast_turn import try_fast_agent
+
+        fast_agent = try_fast_agent(self, instructions, memory_query, conversation_id)
+        if fast_agent is not None:
+            return fast_agent
 
         # Append skill instructions, optional skill preamble, and skill prompts
         # (System usage) to the system prompt.
@@ -1231,42 +1270,6 @@ def generate_conversation_title(conversation_name, agent_name):
             "Agent Conversation Title Error"
         )
 
-def _history_without_pending_user_turn(history, skip_user_message: bool):
-	"""When the user message was already persisted (e.g. file prepare), drop it from history.
-
-	The current ``prompt`` carries the full agent turn (including OCR context).
-	"""
-	if skip_user_message and history and history[-1].get("role") == "user":
-		return history[:-1]
-	return history
-
-
-def _link_preexisting_user_message(conversation_name: str, run_name: str):
-	"""Link an existing unlinked user message in a conversation to the newly created Agent Run."""
-	if not conversation_name or not run_name:
-		return
-	msg_name = frappe.db.get_value(
-		"Agent Message",
-		{"conversation": conversation_name, "role": "user", "agent_run": ("is", "not set")},
-		"name",
-		order_by="conversation_index desc",
-	)
-	if not msg_name:
-		unlinked = frappe.get_all(
-			"Agent Message",
-			filters={"conversation": conversation_name, "role": "user"},
-			fields=["name", "agent_run"],
-			order_by="conversation_index desc",
-			limit=5,
-		)
-		for m in unlinked:
-			if not m.get("agent_run"):
-				msg_name = m.name
-				break
-	if msg_name:
-		frappe.db.set_value("Agent Message", msg_name, "agent_run", run_name, update_modified=False)
-
-
 def desktop_executor_origin_ip():
     """IP literal of the request that starts a remote-origin run (see ``request_origin_ip``)."""
     from huf.ai.desktop.executor import request_origin_ip
@@ -1490,10 +1493,15 @@ def run_agent_sync(
                     frappe.PermissionError,
                 )
 
+    model_selection_context = {}  # filled by Model Routing (IP §12)
     resolved_provider, resolved_model, resolved_model_name = _resolve_effective_model(
         agent_doc,
         model=model,
         provider=provider,
+        route=True,
+        user=frappe.session.user,
+        request_text=prompt,
+        selection_context=model_selection_context,
     )
 
     solution = _effective_solution(solution)
@@ -1578,6 +1586,7 @@ def run_agent_sync(
         "prompt_template": resolved_prompt_template,
         "model": resolved_model,
         "provider": resolved_provider,
+        "model_selection_source": model_selection_context.get("model_selection_source", "agent_default"),
         "parent_run": parent_run_id,
         "is_child": 1 if parent_run_id else 0,
         "agent_orchestration": orchestration_id,
@@ -2012,6 +2021,10 @@ def _execute_agent_run(
         fetch_limit = (agent_doc.history_limit or 20) + 10
         history = conv_manager.get_conversation_history(conversation.name, limit=fetch_limit)
         history = _history_without_pending_user_turn(history, user_message_persisted)
+        history = compact_history(agent_doc, conversation.name, history, agent_name=agent_name, agent_run=run_doc.name)
+        _blocked = input_blocked_message(agent_doc, prompt, agent_name=agent_name, run_doc=run_doc, conversation=conversation)
+        if _blocked:
+            return finish_blocked_run_sync(conv_manager, conversation, run_doc, _blocked, prompt=prompt, provider=resolved_provider, model=resolved_model, agent_name=agent_name)
 
         # Check for multi-run orchestration mode
         # Skip if already called from orchestration to prevent infinite loop
@@ -2053,6 +2066,8 @@ def _execute_agent_run(
             model_override=resolved_model,
             conversation_id=conversation_id,
             desktop_ctx=desktop_ctx, draft_overrides=draft_overrides,
+            agent_run_id=run_doc.name,
+            request_text=prompt,
         )
 
         if manager.tool_setup_warnings:
@@ -2075,7 +2090,8 @@ def _execute_agent_run(
             knowledge_context = build_knowledge_context(
                 agent_name=agent_name,
                 user_query=prompt,
-                max_tokens=agent_doc.max_knowledge_tokens or 4000
+                max_tokens=agent_doc.max_knowledge_tokens or 4000,
+                agent_doc=agent_doc,
             )
         except (ImportError, ValueError, TypeError, KeyError, AttributeError, RuntimeError,
                 frappe.DoesNotExistError, frappe.ValidationError, frappe.PermissionError):
@@ -2115,6 +2131,8 @@ def _execute_agent_run(
             "agent_run_id": run_doc.name,
             "prompt_cache_options": resolved_prompt_cache,
             "files": files,
+            # T4.13: current turn's request text (see agent_surfaces.build_surface_state).
+            "request_text": prompt,
         }
 
         context_strategy = agent_doc.context_strategy or "Summarize"
@@ -2169,6 +2187,7 @@ def _execute_agent_run(
             Current user message:
             {prompt}
         """
+        base_prompt += getattr(agent, "huf_prompt_context", "") or ""
 
         # Inject knowledge context if available
         if knowledge_context and knowledge_context.get("skipped_sources"):
@@ -2238,6 +2257,7 @@ def _execute_agent_run(
             "agent_run_id": run_doc.name,
             "prompt_cache_options": resolved_prompt_cache,
             "files": files,
+            "request_text": prompt,
         }
         async def _run_with_mcp_pool():
             from huf.ai.mcp_client import mcp_session_pool
@@ -2428,6 +2448,7 @@ def _execute_agent_run(
                     )
 
         final_output = getattr(result, "final_output", str(result))
+        final_output = guard_output(agent_doc, final_output, agent_name=agent_name, run_doc=run_doc, conversation=conversation)
         usage = getattr(result, "usage", None)
         cost = getattr(result, "cost", 0)
         input_tokens = 0
@@ -3695,15 +3716,7 @@ async def _run_agent_stream_impl(
         # Kill switch and spend cap, checked before anything is written.
         try:
             budget = RunBudget.from_agent(agent_doc)
-            if budget.spend_cap_usd:
-                # Guests may not choose the model, so they must not choose the price either.
-                is_guest = frappe.session.user == "Guest"
-                _provider, cost_model, _name = _resolve_effective_model(
-                    agent_doc,
-                    model=None if is_guest else model,
-                    provider=None if is_guest else provider,
-                )
-                budget.check_spend(estimate_run_cost(agent_doc, model=cost_model, provider=_provider))
+            check_stream_spend(budget, agent_doc, frappe.session.user == "Guest", model, provider)
         except RunBudgetExceeded as e:
             yield {"type": "error", "error": _client_safe_error(e)}
             return
@@ -3758,11 +3771,22 @@ async def _run_agent_stream_impl(
             provider = None
             model = None
 
+        model_selection_context = {}  # filled by Model Routing (IP §12)
         resolved_provider, resolved_model, resolved_model_name = _resolve_effective_model(
             agent_doc,
             model=model,
             provider=provider,
+            route=True,
+            user=frappe.session.user,
+            conversation=conversation.name,
+            request_text=prompt,
+            selection_context=model_selection_context,
         )
+        try:
+            check_stream_spend(budget, agent_doc, False, resolved_model, resolved_provider)
+        except RunBudgetExceeded as e:
+            yield {"type": "error", "error": _client_safe_error(e)}
+            return
 
         # Persist the effective model override on the conversation so subsequent
         # turns in the same chat continue using it unless explicitly changed again.
@@ -3775,6 +3799,7 @@ async def _run_agent_stream_impl(
 
         history = conv_manager.get_conversation_history(conversation.name, limit=fetch_limit)
         history = _history_without_pending_user_turn(history, skip_user_message)
+        history = compact_history(agent_doc, conversation.name, history, agent_name=agent_name, agent_run=None)
 
         if client_idempotency_key:
             # Mirror run_agent_sync's dedupe: a retried streaming request for
@@ -3815,6 +3840,7 @@ async def _run_agent_stream_impl(
             "prompt_template": resolved_prompt_template,
             "model": resolved_model,
             "provider": resolved_provider,
+            "model_selection_source": model_selection_context.get("model_selection_source", "agent_default"),
             "budget_deadline_at": budget.deadline_at,
             "budget_depth": budget.current_depth,
             "budget_ancestry": frappe.as_json(budget.ancestry),
@@ -3892,6 +3918,11 @@ async def _run_agent_stream_impl(
         if desktop_status is not None:
             yield {"type": "desktop_tools", **desktop_status}
 
+        _blocked = input_blocked_message(agent_doc, prompt, agent_name=agent_name, run_doc=run_doc, conversation=conversation)
+        if _blocked:
+            yield finish_blocked_run_stream(conv_manager, conversation, run_doc, _blocked, provider=resolved_provider, model=resolved_model, agent_name=agent_name)
+            return
+
         # Update agent stats
         total_runs, last_run_time = live_run_stats(agent_name)
 
@@ -3907,6 +3938,8 @@ async def _run_agent_stream_impl(
             model_override=resolved_model,
             conversation_id=conversation.name,
             desktop_ctx=desktop_ctx,
+            agent_run_id=run_doc.name,
+            request_text=prompt,
         )
 
         if manager.tool_setup_warnings:
@@ -3937,6 +3970,7 @@ async def _run_agent_stream_impl(
             "prompt_cache_options": resolved_prompt_cache,
             "_tool_call_message_map": tool_call_message_map,
             "files": files,
+            "request_text": prompt,
         }
 
         stored_summary = conv_manager.get_stored_summary(conversation.name)
@@ -3981,7 +4015,8 @@ async def _run_agent_stream_impl(
             knowledge_context = build_knowledge_context(
                 agent_name=agent_name,
                 user_query=prompt,
-                max_tokens=agent_doc.max_knowledge_tokens or 4000
+                max_tokens=agent_doc.max_knowledge_tokens or 4000,
+                agent_doc=agent_doc,
             )
         except (ImportError, ValueError, TypeError, KeyError, AttributeError, RuntimeError,
                 frappe.DoesNotExistError, frappe.ValidationError, frappe.PermissionError):
@@ -4202,6 +4237,7 @@ async def _run_agent_stream_impl(
                         }
                         return
 
+                    full_response = guard_output(agent_doc, full_response, agent_name=agent_name, run_doc=run_doc, conversation=conversation)
                     usage = chunk.get("usage", {})
 
                     # Calculate metrics

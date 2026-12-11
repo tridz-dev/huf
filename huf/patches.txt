@@ -57,3 +57,15 @@ huf.patches.v1.wrap_runner_token_verifiers
 huf.patches.v1.knowledge_source_move_secrets
 huf.patches.v1.knowledge_source_scrub_error_log
 huf.patches.v1.add_agent_message_conversation_index_unique
+huf.patches.v1.seed_decision_system_one
+huf.patches.v1.retire_decision_provider
+huf.patches.v1.retire_decision_provider_retry
+huf.patches.v1.decision_wire_protocol_data
+huf.patches.v1.ensure_comment_node_id_column
+huf.patches.v1.normalize_decision_policy_versions
+huf.patches.v1.jev_probability_confidence_capabilities
+huf.patches.v1.seeded_decision_policy_default_model
+huf.patches.v1.migrate_deskai_settings
+huf.patches.v1.deskai_approval_outcomes
+huf.patches.v1.least_privilege_default_huf_roles
+huf.patches.v1.studio_theme_script_huf_pages

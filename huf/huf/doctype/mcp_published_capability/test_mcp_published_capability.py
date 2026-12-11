@@ -10,6 +10,8 @@
 import json
 
 import frappe
+
+from huf.testing.factories import ensure_non_decision_ai_model
 from frappe.tests import IntegrationTestCase
 
 DT = "MCP Published Capability"
@@ -20,7 +22,7 @@ def _agent_name():
 	if name:
 		return name
 	provider = frappe.db.get_value("AI Provider", {}, "name")
-	model = frappe.db.get_value("AI Model", {}, "name")
+	model = ensure_non_decision_ai_model()
 	if not (provider and model):
 		return None
 	doc = frappe.get_doc(

@@ -1110,7 +1110,7 @@ def _run_job(
 
 				raise ProviderError("JavaScript runs only as a Flow step.")
 			result = _run_js(call.name, code, profile_snapshot, limits, inputs)
-		elif container_provider in ("docker_local", "docker_remote", "e2b"):
+		elif container_provider in ("docker_local", "docker_remote", "e2b", "microvm"):
 			if flow_ref or inputs:
 				# Container provider has no input/result channel: fail closed, never drop silently.
 				from huf.ai.runtime.providers import ProviderError

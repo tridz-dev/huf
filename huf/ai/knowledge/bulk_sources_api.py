@@ -15,6 +15,7 @@ from frappe import _
 
 from .bulk_api import create_ingestion_header
 from .bulk_runner import ACTIVE_INGESTION_STATUSES
+from .ingestion.upload_identity import upload_file_ref
 from .sources.safety import load_limits, resolve_under_roots
 
 SOURCE_KINDS = ("Upload", "Zip", "Directory", "S3", "SFTP")
@@ -46,9 +47,9 @@ def validate_config(source_kind: str, config: dict, roots=None) -> dict:
 		frappe.throw(_("Unknown source_kind {0}").format(source_kind))
 	if source_kind == "Upload":
 		files = config.get("files")
-		if not isinstance(files, list) or not files or not all(isinstance(f, str) and f for f in files):
-			frappe.throw(_("config.files must be a non-empty list of File names"))
-		return {"files": files}
+		if not isinstance(files, list) or not files:
+			frappe.throw(_("config.files must be a non-empty list of File references"))
+		return {"files": [_normalize_upload_ref(entry) for entry in files]}
 	if source_kind == "Zip":
 		if not isinstance(config.get("file"), str) or not config["file"]:
 			frappe.throw(_("config.file (a File name) is required"))
@@ -78,6 +79,23 @@ def validate_config(source_kind: str, config: dict, roots=None) -> dict:
 	return {"ssh_connection": conn, "root_path": root}
 
 
+def _normalize_upload_ref(entry):
+	if isinstance(entry, str) and entry:
+		return entry
+	if isinstance(entry, dict):
+		ref = entry.get("file")
+		filename = entry.get("client_filename")
+		if (
+			isinstance(ref, str) and ref
+			and isinstance(filename, str) and 0 < len(filename) <= 255
+			and filename.strip() and filename.strip() not in (".", "..")
+			and "/" not in filename and "\\" not in filename
+			and not any(ord(char) < 32 for char in filename)
+		):
+			return {"file": ref, "client_filename": filename}
+	frappe.throw(_("Each upload must provide a File reference and a valid client filename"))
+
+
 def _check_base_permissions(knowledge_source: str, source_kind: str) -> None:
 	if not frappe.db.exists("Knowledge Source", knowledge_source):
 		frappe.throw(_("Knowledge Source {0} does not exist").format(knowledge_source))
@@ -92,7 +110,8 @@ def _check_ref_permissions(source_kind: str, config: dict) -> None:
 		if not frappe.has_permission("SSH Connection", "read", doc=config["ssh_connection"]):
 			_deny(_("Not permitted to use SSH Connection {0}").format(config["ssh_connection"]))
 	if source_kind in ("Upload", "Zip"):
-		for ref in config.get("files") or [config.get("file")]:
+		for entry in config.get("files") or [config.get("file")]:
+			ref = upload_file_ref(entry)
 			if not frappe.db.exists("File", ref):
 				frappe.throw(_("File {0} does not exist").format(ref))
 			if not frappe.has_permission("File", "read", doc=ref):

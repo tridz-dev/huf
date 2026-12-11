@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Play } from 'lucide-react';
 import { Dialog, DialogDescription, DialogTitle } from '../ui/dialog';
 import { DialogScrollBody, DialogScrollContent, DialogScrollFooter, DialogScrollHeader } from '../ui/dialog-scroll';
@@ -78,6 +78,13 @@ export function RunFlowDialog({ open, flowId, flowName, onOpenChange, onRun, tes
   const [running, setRunning] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [debugRunId, setDebugRunId] = useState<string | null>(null);
+  const lastRequestVersion = useRef(0);
+
+  useLayoutEffect(() => {
+    return () => {
+      lastRequestVersion.current += 1;
+    };
+  }, [open, flowId]);
 
   useEffect(() => {
     if (!open || !flowId) return;
@@ -115,22 +122,26 @@ export function RunFlowDialog({ open, flowId, flowName, onOpenChange, onRun, tes
   };
 
   const editBox = (field: RunField, value: string | boolean) => {
+    lastRequestVersion.current += 1;
     const next = { ...values, [field.id]: value };
     setValues(next);
     setText(pretty(payloadFromForm(parsed.value ?? {}, inputs.fields, next)));
   };
 
   const editJson = (next: string) => {
+    lastRequestVersion.current += 1;
     setText(next);
     const result = parsePayload(next);
     if (result.value) setValues(valuesFromPayload(inputs.fields, result.value));
   };
 
   const useLastRequest = async () => {
-    if (!flowId) return;
+    if (!open || !flowId) return;
+    const version = ++lastRequestVersion.current;
     setNote(null);
     try {
       const last = await getLastWebhookRequest(flowId);
+      if (version !== lastRequestVersion.current) return;
       if (last.found && last.sample) {
         applyPayload(last.sample);
         setNote('Filled in with the last request this flow received.');
@@ -138,12 +149,14 @@ export function RunFlowDialog({ open, flowId, flowName, onOpenChange, onRun, tes
         setNote('This flow has not received a request yet.');
       }
     } catch {
+      if (version !== lastRequestVersion.current) return;
       setNote('Could not load the last request. Only people who can edit the flow can use it.');
     }
   };
 
   const useSample = () => {
     if (!inputs.sample) return;
+    lastRequestVersion.current += 1;
     setNote(null);
     applyPayload(inputs.sample);
   };
@@ -157,11 +170,14 @@ export function RunFlowDialog({ open, flowId, flowName, onOpenChange, onRun, tes
       const started = await onRun(parsed.value, mode);
       const runId = mode === 'test' && started && typeof started === 'object' ? started.flowRunId : null;
       if (runId) {
-        // Keep the dialog's flow context and open the inspector on the new test run.
+        // The run started: the Variables drawer takes over and this dialog steps aside.
         setDebugRunId(runId);
       } else {
         onOpenChange(false);
       }
+    } catch (e) {
+      // The run could not start: keep the dialog open and say why.
+      setNote(e instanceof Error && e.message ? e.message : 'The run could not be started.');
     } finally {
       setRunning(false);
     }
@@ -210,7 +226,7 @@ export function RunFlowDialog({ open, flowId, flowName, onOpenChange, onRun, tes
 
   return (
     <>
-    <Dialog open={open} onOpenChange={(next) => !running && onOpenChange(next)}>
+    <Dialog open={open && debugRunId === null} onOpenChange={(next) => !running && onOpenChange(next)}>
       <DialogScrollContent
         className="sm:max-w-[560px]"
         data-testid="flow-run-dialog"

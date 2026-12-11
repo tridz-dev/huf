@@ -31,6 +31,7 @@ from frappe import _
 from frappe.exceptions import ValidationError
 
 from huf.ai.prompts.lineage import resolve_prompt_link
+from huf.ai.skills.validation import MAX_SKILL_FILES, scan_skill_tree, validate_frontmatter
 
 SKILL_DOCTYPE = "Skill"
 CATEGORY_DOCTYPE = "Skill Category"
@@ -163,7 +164,7 @@ def _merge_huf_block(manifest: dict[str, Any]) -> dict[str, Any]:
 	return manifest
 
 
-def _parse_skill_manifest(path: str) -> dict[str, Any]:
+def _parse_skill_manifest(path: str, check_folder_name: bool = True) -> dict[str, Any]:
 	"""Parse a skill manifest from ``SKILL.md`` (canonical) or ``skill.json`` (legacy)."""
 	skill_path = Path(path)
 
@@ -183,7 +184,9 @@ def _parse_skill_manifest(path: str) -> dict[str, Any]:
 			)
 
 		manifest, body = parsed
+		manifest, name_warnings = validate_frontmatter(manifest, skill_path.name if check_folder_name else None)
 		manifest["instructions"] = body
+		manifest["_import_warnings"] = name_warnings
 		return _merge_huf_block(manifest)
 
 	# Legacy fallback: skill.json
@@ -269,7 +272,7 @@ def _create_or_update_skill(
 
 	Returns a tuple of (skill_name, warnings).
 	"""
-	warnings: list[str] = []
+	warnings: list[str] = list(manifest.pop("_import_warnings", []))
 
 	skill_name = manifest.get("name") or manifest.get("skill_name")
 	if not skill_name:
@@ -336,6 +339,10 @@ def _create_or_update_skill(
 			skill_mcp_servers.append(row)
 
 	existing_name = frappe.db.get_value(SKILL_DOCTYPE, {"skill_name": skill_name}, "name")
+	if not existing_name and "-" in skill_name:
+		# Records created before names were normalized may still use underscores.
+		legacy_name = skill_name.replace("-", "_")
+		existing_name = frappe.db.get_value(SKILL_DOCTYPE, {"skill_name": legacy_name}, "name")
 
 	if existing_name:
 		doc = frappe.get_doc(SKILL_DOCTYPE, existing_name)
@@ -431,6 +438,7 @@ def import_skill_from_path(
 	source_url: str | None = None,
 	source_ref: str | None = None,
 	provider_app: str | None = None,
+	check_folder_name: bool = True,
 ) -> dict[str, Any]:
 	"""Import a single skill from a local directory or SKILL.md file path.
 
@@ -448,7 +456,8 @@ def import_skill_from_path(
 	if path_obj.is_file() and path_obj.name.lower() == "skill.md":
 		path_obj = path_obj.parent
 
-	manifest = _parse_skill_manifest(str(path_obj))
+	scan_skill_tree(path_obj)
+	manifest = _parse_skill_manifest(str(path_obj), check_folder_name)
 
 	source_meta = {
 		"source_type": source_type,
@@ -467,7 +476,7 @@ from huf.ai.skills.archive import MAX_ARCHIVE_BYTES, MAX_ARCHIVE_FILES, safe_ext
 
 def _extract_huf_archive(file_path: str, target_dir: str) -> Path:
 	"""Extract a ``.huf`` zip archive and return the skill root directory."""
-	safe_extract_zip(file_path, target_dir)
+	safe_extract_zip(file_path, target_dir, max_files=MAX_SKILL_FILES)
 
 	root = Path(target_dir)
 	if (root / "SKILL.md").exists():
@@ -507,6 +516,7 @@ def import_skill_from_huf(file_url: str) -> dict[str, Any]:
 			str(skill_dir),
 			source_type="Local",
 			source_url=file_url,
+			check_folder_name=skill_dir != Path(temp_dir),
 		)
 	finally:
 		shutil.rmtree(temp_dir, ignore_errors=True)

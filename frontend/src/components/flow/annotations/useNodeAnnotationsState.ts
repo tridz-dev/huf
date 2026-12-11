@@ -21,6 +21,8 @@ export interface NodeAnnotations {
   revealTick: number;
   toggleBreakpoint: (nodeId: string) => Promise<void>;
   addComment: (nodeId: string, content: string) => Promise<void>;
+  /** Re-read the comments (a step removed and saved since the last load now shows as orphaned). Keeps the old list on failure. */
+  reloadComments: () => Promise<void>;
 }
 
 const message = (error: unknown, fallback: string) => (error instanceof Error && error.message ? error.message : fallback);
@@ -83,6 +85,10 @@ export function useNodeAnnotationsState(flowId: string, hooks: NodeAnnotationsHo
     setComments((prev) => [...prev, created]);
   }, [flowId]);
 
+  const reloadComments = useCallback(async () => {
+    try { setComments(await listNodeComments(flowId)); } catch { /* keep what is shown */ }
+  }, [flowId]);
+
   return useMemo(() => {
     const counts = new Map<string, number>();
     groupNodeComments(comments).forEach((list, id) => {
@@ -103,6 +109,7 @@ export function useNodeAnnotationsState(flowId: string, hooks: NodeAnnotationsHo
       revealTick,
       toggleBreakpoint,
       addComment,
+      reloadComments,
     };
-  }, [flowId, breakpoints, comments, commentsError, commentsLoading, breakpointError, openNodeId, revealComments, revealTick, toggleBreakpoint, addComment]);
+  }, [flowId, breakpoints, comments, commentsError, commentsLoading, breakpointError, openNodeId, revealComments, revealTick, toggleBreakpoint, addComment, reloadComments]);
 }

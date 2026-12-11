@@ -1,0 +1,28 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "field:report_name",
+ "creation": "2026-12-08 00:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": ["report_name", "source_doctype", "role", "disabled", "columns", "filters"],
+ "fields": [
+  {"fieldname": "report_name", "fieldtype": "Data", "label": "Report Name", "reqd": 1, "unique": 1},
+  {"fieldname": "source_doctype", "fieldtype": "Link", "label": "Source DocType", "options": "DocType", "reqd": 1},
+  {"fieldname": "role", "fieldtype": "Link", "label": "Role", "options": "Role", "reqd": 1},
+  {"default": "0", "fieldname": "disabled", "fieldtype": "Check", "label": "Disabled"},
+  {"fieldname": "columns", "fieldtype": "Code", "label": "Columns", "options": "JSON", "reqd": 1},
+  {"fieldname": "filters", "fieldtype": "Code", "label": "Filters", "options": "JSON", "reqd": 1}
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 0,
+ "istable": 0,
+ "module": "Huf",
+ "name": "Huf Relative Report",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}
