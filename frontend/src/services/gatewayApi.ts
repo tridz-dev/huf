@@ -66,6 +66,7 @@ export interface GatewayDoc {
   voice_reply_mode?: 'Off' | 'Voice only' | 'Text and voice';
   typing_indicator?: 0 | 1;
   error_reply_text?: string;
+  suppress_error_reply?: 0 | 1;
   retry_max_attempts?: number;
   agent_allow_proactive?: 0 | 1;
   agent_allow_template_management?: 0 | 1;
@@ -87,7 +88,7 @@ export interface GatewayDoc {
 export const WHATSAPP_GATEWAY_FIELDS = [
   'inbound_sender_limit', 'inbound_detail_retention_days', 'unsupported_reply_flow', 'unsupported_reply_flow_cta', 'opt_out_keywords', 'opt_in_keywords', 'opt_out_reply_text',
   'fallback_template', 'fallback_template_language', 'fallback_template_params',
-  'preview_url', 'voice_reply_mode', 'typing_indicator', 'error_reply_text', 'retry_max_attempts',
+  'preview_url', 'voice_reply_mode', 'typing_indicator', 'error_reply_text', 'suppress_error_reply', 'retry_max_attempts',
   'agent_allow_proactive', 'agent_allow_template_management', 'agent_auto_submit_templates',
   'agent_recipient_scope', 'agent_recipient_allowlist', 'agent_send_cap_per_run', 'agent_send_cap_per_day',
   'calling_enabled', 'call_greeting_audio', 'call_reply_audio', 'call_closing_audio', 'call_max_seconds',
