@@ -35,6 +35,20 @@ def sha256_text(data: str | bytes) -> str:
 	return "sha256:" + hashlib.sha256(raw).hexdigest()
 
 
+def normalize_text(text: str | None) -> str:
+	"""``text`` with the edits that do not change its meaning removed.
+
+	A BOM, the line-ending style, trailing whitespace on each line and blank space around the text
+	are all ignored, so a skill cannot be made to "differ" from imported text by touching those.
+	"""
+	lines = (text or "").lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+	return "\n".join(line.rstrip() for line in lines).strip()
+
+
+def sha256_normalized(text: str | None) -> str:
+	return sha256_text(normalize_text(text))
+
+
 def truncate(value: Any, limit: int = 140) -> str:
 	return str(value or "")[:limit]
 

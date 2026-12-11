@@ -41,6 +41,23 @@ RENDERED_FIELDS = (
 )
 
 
+# YAML 1.1 treats these as line breaks, so a plain or single-quoted scalar holding one is folded
+# into a space when the file is read back. Double quotes escape them.
+_YAML_LINE_BREAKS = "\x85\u2028\u2029"
+
+
+class _FrontmatterDumper(yaml.SafeDumper):
+	pass
+
+
+def _represent_str(dumper: yaml.SafeDumper, data: str):
+	style = '"' if any(char in data for char in _YAML_LINE_BREAKS) else None
+	return dumper.represent_scalar("tag:yaml.org,2002:str", data, style=style)
+
+
+_FrontmatterDumper.add_representer(str, _represent_str)
+
+
 def load_skill_metadata(raw: Any) -> tuple[dict[str, str], str | None]:
 	"""Parse the ``skill_metadata`` field. Returns (mapping, error); the mapping is {} on error."""
 	if raw in (None, ""):
@@ -91,14 +108,21 @@ def frontmatter_of(doc) -> dict[str, Any]:
 def render_skill_md(doc) -> tuple[str, dict[str, Any]]:
 	"""Return (SKILL.md text, frontmatter dict) for ``doc``.
 
-	The frontmatter dict is what ``yaml.safe_load`` yields for the emitted block, which is the
-	identity SEP-2640 requires between a ``skills/list`` entry and the file it describes.
+	The frontmatter dict is what YAML yields for the emitted block, which is the identity SEP-2640
+	requires between a ``skills/list`` entry and the file it describes. It is read back from the
+	block rather than returned as built, so a value YAML would rewrite (for example one holding
+	U+0085) can never make the two differ.
 	"""
 	frontmatter = frontmatter_of(doc)
-	block = yaml.safe_dump(
-		frontmatter, sort_keys=False, allow_unicode=True, width=10**9, default_flow_style=False
+	block = yaml.dump(
+		frontmatter,
+		Dumper=_FrontmatterDumper,
+		sort_keys=False,
+		allow_unicode=True,
+		width=10**9,
+		default_flow_style=False,
 	)
-	return f"---\n{block}---\n{_text(doc.get('instructions'))}", frontmatter
+	return f"---\n{block}---\n{_text(doc.get('instructions'))}", yaml.safe_load(block)
 
 
 def parse_skill_md(text: str) -> dict[str, Any]:

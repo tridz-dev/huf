@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import frappe
 from frappe import _
+from frappe.utils import escape_html
 
 SOURCE_PREFIX = "skills/"
 
@@ -35,6 +36,22 @@ def is_file_backed(doc) -> bool:
 	return doc.get("source_type") == "App Provided" and (doc.get("source_path") or "").startswith(
 		SOURCE_PREFIX
 	)
+
+
+def sync_scan_mark(doc) -> None:
+	"""Keep ``disabled_by_folder_scan`` true to what the scan did.
+
+	Only the scan sets it (with ``db.set_value`` when a folder vanishes). A save from anyone else
+	cannot set it, and changing the status by hand clears it, so the scan never overrides an
+	administrator's own decision to disable or enable a skill.
+	"""
+	if doc.flags.get("app_folder_scan"):
+		return
+	before = doc.get_doc_before_save()
+	if before is None or doc.get("status") != before.get("status"):
+		doc.disabled_by_folder_scan = 0
+	else:
+		doc.disabled_by_folder_scan = before.get("disabled_by_folder_scan") or 0
 
 
 def _file_rows(doc) -> list[tuple[str, str]]:
@@ -70,5 +87,5 @@ def enforce_read_only(doc) -> None:
 			_(
 				"This skill comes from the {0} app's skills folder, so {1} cannot be edited here. "
 				"Edit the file in the app instead."
-			).format(frappe.bold(before.provider_app or "?"), ", ".join(changed))
+			).format(frappe.bold(escape_html(before.provider_app or "?")), ", ".join(changed))
 		)

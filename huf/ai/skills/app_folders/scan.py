@@ -5,9 +5,11 @@
 
 Rules:
 
-* The hook path wins. A skill an app declares through ``huf_skills`` is never replaced by its folder.
+* The hook path wins. A skill an app declares through ``huf_skills`` is never replaced by its folder;
+  the skip is logged and reported as ``hook_wins``.
 * A record of another origin (Local, Git, MCP, another app) is never overwritten.
-* A skill whose folder disappeared becomes Disabled. Records are never deleted here.
+* A skill whose folder disappeared becomes Disabled, and Active again when the folder returns (an
+  administrator's own Disabled is left alone). Records are never deleted here.
 * Imported records start with ``auto_load=0`` and ``publish_over_mcp=0``; later saves keep whatever
   an administrator set. The files own the content: see ``guard.enforce_read_only``.
 * Nothing is executed or imported from the app. Everything skipped is logged with its reason, and an
@@ -17,6 +19,7 @@ Rules:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import mimetypes
 import os
@@ -35,7 +38,7 @@ from huf.ai.skills.import_support.guards import (
 	_find_existing_skill,
 )
 from huf.ai.skills.import_support.links import _ensure_category
-from huf.ai.skills.mcp_skills.diff import sha256_text
+from huf.ai.skills.mcp_skills.diff import sha256_text, stored_form
 from huf.ai.skills.publishing.frontmatter import split_skill_md, validate_frontmatter
 from huf.ai.skills.publishing.render import parse_skill_md
 from huf.huf.doctype.skill.skill import get_skill_files_total_limit
@@ -96,6 +99,27 @@ def _write_cache(updates: dict[str, str | None]) -> None:
 		pass
 
 
+def _cache_value(app: str, fingerprint: str | None, declared: Iterable[str]) -> str | None:
+	"""What the scan cache stores for ``app``, or None when the result must not be cached.
+
+	The file tree alone does not decide what a scan does: which names the hooks declare (a hook wins
+	over its folder) and which folder records exist (an administrator may delete one) matter too,
+	so both are part of the key.
+	"""
+	if fingerprint is None:
+		return None
+	hooks = hashlib.sha256("\n".join(sorted(set(declared))).encode()).hexdigest()[:16]
+	rows = frappe.db.count(
+		SKILL_DOCTYPE,
+		{
+			"source_type": "App Provided",
+			"provider_app": app,
+			"source_path": ["like", f"{SOURCE_PREFIX}%"],
+		},
+	)
+	return f"{fingerprint}|hooks:{hooks}|rows:{rows}"
+
+
 # ---------------------------------------------------------------- parsing
 def _parse_bundle(bundle: fsread.Bundle) -> dict[str, Any]:
 	"""Skill field values for a bundle, or raise ``ValueError`` with why it cannot be used."""
@@ -130,12 +154,27 @@ def _file_rows(files: Iterable[tuple[str, str]]) -> list[dict[str, Any]]:
 
 
 # ---------------------------------------------------------------- upsert
+def _stored_value(key: str, value: Any) -> Any:
+	"""What Frappe keeps for ``value`` in field ``key`` (it sanitises ``<``/``>`` in Data and Small Text)."""
+	field = frappe.get_meta(SKILL_DOCTYPE).get_field(key)
+	if isinstance(value, str) and field and field.fieldtype in ("Data", "Small Text"):
+		return stored_form(value)
+	return value
+
+
 def _upsert(app: str, bundle: fsread.Bundle, fields: dict[str, Any]) -> str:
 	"""Create or update the record for ``bundle``. Returns 'created', 'updated' or 'unchanged'."""
 	name = bundle.name
 	existing_name = _find_existing_skill(name)
+	existing = frappe.get_doc(SKILL_DOCTYPE, existing_name) if existing_name else None
+	if existing is not None:
+		# Before anything is written: a skill that is refused must not leave a category behind.
+		_check_overwrite_allowed(
+			existing,
+			{"source_type": "App Provided"},
+			lambda other: other.source_type == "App Provided" and other.provider_app == app,
+		)
 	rows = _file_rows(bundle.files)
-	incomplete = 1 if bundle.skipped else 0
 	category = _ensure_category(fields.pop("skill_category", None))
 	values = {
 		**fields,
@@ -143,21 +182,22 @@ def _upsert(app: str, bundle: fsread.Bundle, fields: dict[str, Any]) -> str:
 		"source_type": "App Provided",
 		"source_path": f"{SOURCE_PREFIX}{name}",
 		"provider_app": app,
-		"files_incomplete": incomplete,
+		"files_incomplete": 1 if bundle.skipped else 0,
 	}
 
-	if existing_name:
-		doc = frappe.get_doc(SKILL_DOCTYPE, existing_name)
-		_check_overwrite_allowed(
-			doc,
-			{"source_type": "App Provided"},
-			lambda existing: existing.source_type == "App Provided" and existing.provider_app == app,
-		)
+	if existing is not None:
+		doc = existing
+		if doc.get("disabled_by_folder_scan"):
+			# The scan disabled it when its folder went away; the folder is back.
+			values["disabled_by_folder_scan"] = 0
+			if doc.status == "Disabled":
+				values["status"] = "Active"
 		current = [
 			{"file_path": r.file_path, "content": r.content or ""} for r in doc.get("skill_files") or []
 		]
 		wanted = [{"file_path": r["file_path"], "content": r["content"]} for r in rows]
-		if all((doc.get(k) or "") == (v or "") for k, v in values.items()) and current == wanted:
+		unchanged = all((doc.get(k) or "") == (_stored_value(k, v) or "") for k, v in values.items())
+		if unchanged and current == wanted:
 			return "unchanged"
 		for key, value in values.items():
 			doc.set(key, value)
@@ -200,7 +240,12 @@ def _disable_vanished(app: str, present: set[str]) -> int:
 		directory = (row.source_path or "")[len(SOURCE_PREFIX) :].split("/", 1)[0]
 		if directory in present or row.status == "Disabled":
 			continue
-		frappe.db.set_value(SKILL_DOCTYPE, row.name, "status", "Disabled")
+		frappe.db.set_value(
+			SKILL_DOCTYPE,
+			row.name,
+			{"status": "Disabled", "disabled_by_folder_scan": 1},
+			update_modified=False,
+		)
 		disabled += 1
 	return disabled
 
@@ -216,11 +261,42 @@ def _disable_uninstalled(installed: set[str]) -> int:
 	return sum(_disable_vanished(app, set()) for app in sorted(set(apps)) if app and app not in installed)
 
 
-def release_to_hook(skill: str) -> None:
-	"""Hand a folder-backed record to the ``huf_skills`` hook that now declares it."""
-	row = frappe.db.get_value(SKILL_DOCTYPE, skill, ["source_type", "source_path"], as_dict=True)
-	if row and row.source_type == "App Provided" and (row.source_path or "").startswith(SOURCE_PREFIX):
-		frappe.db.set_value(SKILL_DOCTYPE, skill, "source_path", "")
+def release_to_hook(skill: str, app: str | None = None) -> str | None:
+	"""Hand a folder-backed record to the ``huf_skills`` hook of ``app`` that now declares it.
+
+	Only the app that ships the folder may take its record over: a hook of another app finds the
+	record still folder-managed and is refused by the usual origin guard. Returns the folder path
+	that was cleared (pass it to ``restore_folder_source`` if the hook then fails), or None when
+	nothing was released.
+	"""
+	row = frappe.db.get_value(
+		SKILL_DOCTYPE, skill, ["source_type", "source_path", "provider_app"], as_dict=True
+	)
+	if not (row and row.source_type == "App Provided" and (row.source_path or "").startswith(SOURCE_PREFIX)):
+		return None
+	if app is not None and row.provider_app != app:
+		_logger().info(
+			"Skill %s is read from the skills folder of app %s; the huf_skills hook of app %s "
+			"does not take it over.",
+			skill,
+			row.provider_app,
+			app,
+		)
+		return None
+	frappe.db.set_value(SKILL_DOCTYPE, skill, "source_path", "", update_modified=False)
+	forget_folder_scans([row.provider_app])
+	return row.source_path
+
+
+def restore_folder_source(skill: str, source_path: str | None) -> None:
+	"""Undo ``release_to_hook`` after the hook could not create or update the record."""
+	if source_path:
+		frappe.db.set_value(SKILL_DOCTYPE, skill, "source_path", source_path, update_modified=False)
+		_logger().warning("The hook for skill %s failed; it stays read from %s.", skill, source_path)
+
+
+def _logger():
+	return frappe.logger("huf.skills", allow_site=True)
 
 
 # ---------------------------------------------------------------- one app
@@ -232,6 +308,7 @@ def _scan_app(app: str, hook_names: set[str], cache: dict[str, str], use_cache: 
 		"unchanged": 0,
 		"disabled": 0,
 		"skipped": [],
+		"hook_wins": [],
 		"cache": None,
 	}
 	try:
@@ -250,8 +327,11 @@ def _scan_app(app: str, hook_names: set[str], cache: dict[str, str], use_cache: 
 		return report
 
 	try:
-		fingerprint = fsread.tree_fingerprint(root_fd)
-		if use_cache and cache.get(f"{CACHE_PREFIX}{app}") == fingerprint:
+		tree = fsread.tree_fingerprint(
+			root_fd
+		)  # taken before reading, so a change mid-scan is seen next time
+		state = _cache_value(app, tree, hook_names)
+		if use_cache and state is not None and cache.get(f"{CACHE_PREFIX}{app}") == state:
 			report["cache_hit"] = True
 			return report
 
@@ -264,7 +344,13 @@ def _scan_app(app: str, hook_names: set[str], cache: dict[str, str], use_cache: 
 				report["skipped"].append((name, bundle.error))
 				continue
 			if any(_same_name(name, declared) for declared in hook_names):
-				continue  # the app's huf_skills hook declares it: the hook wins
+				# A huf_skills hook declares it: the hook wins. Not an error, so the app can still be
+				# cached (the hook names are part of the cache key), but it is never silent.
+				report["hook_wins"].append(name)
+				_logger().info(
+					"App %s: skills/%s not read, a huf_skills hook declares that skill.", app, name
+				)
+				continue
 			try:
 				fields = _parse_bundle(bundle)
 				outcome = _upsert(app, bundle, fields)
@@ -275,13 +361,20 @@ def _scan_app(app: str, hook_names: set[str], cache: dict[str, str], use_cache: 
 				frappe.clear_messages()
 				report["skipped"].append((name, f"invalid skill: {error}"))
 				continue
+			except Exception as error:
+				# One hostile or broken skill must not stop the rest of the app's skills.
+				frappe.clear_messages()
+				reason = f"could not be imported ({type(error).__name__}: {str(error)[:200]})"
+				frappe.log_error(title=LOG_TITLE, message=f"App {app}: skill {name} {reason}")
+				report["skipped"].append((name, reason))
+				continue
 			report[outcome] += 1
 			for item in bundle.skipped:
 				report["skipped"].append((name, f"file not stored: {item}"))
 		report["disabled"] = _disable_vanished(app, set(names))
 		if not report["skipped"]:
 			report["cache"] = f"{CACHE_PREFIX}{app}"
-			report["cache_value"] = fingerprint
+			report["cache_value"] = _cache_value(app, tree, hook_names)
 	finally:
 		os.close(root_fd)
 	return report
@@ -303,6 +396,7 @@ def sync_app_skill_folders(
 		"unchanged": 0,
 		"disabled": 0,
 		"skipped": [],
+		"hook_wins": [],
 	}
 	if not summary["enabled"] or not frappe.db.exists("DocType", SKILL_DOCTYPE):
 		return summary
@@ -329,6 +423,7 @@ def sync_app_skill_folders(
 			summary[key] += report[key]
 		for skill, reason in report["skipped"]:
 			summary["skipped"].append({"app": app, "skill": skill, "reason": reason})
+		summary["hook_wins"].extend({"app": app, "skill": skill} for skill in report["hook_wins"])
 		if report["skipped"]:
 			lines = "\n".join(f"- {skill}: {reason}" for skill, reason in report["skipped"][:50])
 			frappe.log_error(title=LOG_TITLE, message=f"App {app}: skills left out of the import:\n{lines}")

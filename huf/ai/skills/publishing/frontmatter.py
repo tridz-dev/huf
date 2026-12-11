@@ -14,6 +14,12 @@ import re
 
 import yaml
 
+# A SKILL.md frontmatter block is a few hundred bytes (description 1024 and compatibility 500
+# characters at most), so anything past this is refused before YAML sees it.
+MAX_FRONTMATTER_BYTES = 64 * 1024
+# Real frontmatter nests two levels (``metadata`` maps strings to strings).
+MAX_FRONTMATTER_DEPTH = 16
+
 MAX_NAME = 64
 MAX_DESCRIPTION = 1024
 MAX_COMPATIBILITY = 500
@@ -66,15 +72,51 @@ def validate_frontmatter(metadata: dict, directory_name: str) -> None:
 			raise ValueError("metadata must map strings to strings")
 
 
+class FrontmatterLoader(yaml.SafeLoader):
+	"""``SafeLoader`` for untrusted frontmatter: no anchors or aliases, nesting capped.
+
+	Aliases are refused while composing, before any node is shared or expanded, so a few hundred
+	bytes of nested aliases cannot become gigabytes (the "billion laughs" shape). The depth cap
+	keeps the recursive composer and constructor far below Python's recursion limit.
+	"""
+
+	def __init__(self, stream) -> None:
+		super().__init__(stream)
+		self._depth = 0
+
+	def compose_node(self, parent, index):
+		if self.check_event(yaml.AliasEvent):
+			raise yaml.YAMLError("YAML aliases are not allowed in frontmatter")
+		event = self.peek_event()
+		if getattr(event, "anchor", None):
+			raise yaml.YAMLError("YAML anchors are not allowed in frontmatter")
+		self._depth += 1
+		try:
+			if self._depth > MAX_FRONTMATTER_DEPTH:
+				raise yaml.YAMLError(f"frontmatter is nested more than {MAX_FRONTMATTER_DEPTH} levels deep")
+			return super().compose_node(parent, index)
+		finally:
+			self._depth -= 1
+
+
+def load_frontmatter_yaml(block: str):
+	"""Parse a frontmatter block with ``FrontmatterLoader``. Raises ``ValueError`` on any problem."""
+	if len(block.encode("utf-8", "replace")) > MAX_FRONTMATTER_BYTES:
+		raise ValueError(f"frontmatter is over {MAX_FRONTMATTER_BYTES // 1024} KB")
+	try:
+		return yaml.load(block, Loader=FrontmatterLoader)  # noqa: S506 - restricted SafeLoader subclass
+	except yaml.YAMLError as error:
+		raise ValueError(f"invalid YAML frontmatter: {error}") from None
+	except RecursionError:
+		raise ValueError("frontmatter is nested too deeply") from None
+
+
 def split_skill_md(text: str) -> tuple[dict, str]:
 	"""Split SKILL.md into (frontmatter mapping, body). Raises ``ValueError`` when malformed."""
 	match = FRONTMATTER.match(text)
 	if match is None:
 		raise ValueError("SKILL.md requires YAML frontmatter")
-	try:
-		metadata = yaml.safe_load(match.group(1))
-	except yaml.YAMLError as error:
-		raise ValueError(f"invalid YAML frontmatter: {error}") from None
+	metadata = load_frontmatter_yaml(match.group(1))
 	if not isinstance(metadata, dict):
 		raise ValueError("frontmatter must be a mapping")
 	return metadata, text[match.end() :]

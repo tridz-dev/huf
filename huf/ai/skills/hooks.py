@@ -22,7 +22,11 @@ from frappe import _
 from frappe.utils import now_datetime
 
 from huf.ai.skills.app_folders.guard import SOURCE_PREFIX
-from huf.ai.skills.app_folders.scan import release_to_hook, sync_app_skill_folders
+from huf.ai.skills.app_folders.scan import (
+    release_to_hook,
+    restore_folder_source,
+    sync_app_skill_folders,
+)
 from huf.ai.skills.importer import (
     SKILL_DOCTYPE,
     SkillImportError,
@@ -279,12 +283,16 @@ def sync_app_skills(apps_to_scan=None, use_cache=True) -> dict[str, Any]:
                     "provider_app": app,
                 }
 
-                # A skill the hook declares takes over a record the app-folder scan made earlier.
+                # A skill the hook declares takes over a record the same app's folder scan made
+                # earlier. If the hook then fails, the record goes back to being folder-managed
+                # (it must not be left unowned for the orphan cleanup below to delete).
                 existing = _find_existing_skill(manifest.get("name") or skill_name)
-                if existing:
-                    release_to_hook(existing)
-
-                synced_skill, warnings = _create_or_update_skill(manifest, source_meta)
+                released = release_to_hook(existing, app) if existing else None
+                try:
+                    synced_skill, warnings = _create_or_update_skill(manifest, source_meta)
+                except Exception:
+                    restore_folder_source(existing, released)
+                    raise
                 valid_skill_names.add(synced_skill)
                 synced_count += 1
 
