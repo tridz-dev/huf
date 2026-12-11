@@ -4,6 +4,8 @@ Some MCP servers publish skills as well as tools: written instructions, plus ref
 
 Huf is the client here. Importing a skill never installs or runs anything from the server, and it never gives the remote text a way to change what an agent is allowed to do.
 
+Frappe v16.64+ sites publish their apps' skills at `/api/v2/mcp`; Huf can import them (see "Connecting a Frappe site" below).
+
 ## Before you start
 
 - You need a System Manager account. Importing, activating and refreshing skills all need permission to create and edit skills, and that is limited to System Manager.
@@ -62,9 +64,11 @@ A skill from an MCP server is text written by whoever runs that server. Huf trea
 
 Activating a skill means you trust that server's text enough to let an agent read it. The agent can still be influenced by what it reads, so attach imported skills only to agents whose tools you are comfortable with. Tools from the server still follow that server's own approval settings.
 
+## Connecting a Frappe site (v16.64+)
+
 ## Known limits
 
-- **One connection per file.** Huf opens a fresh session to the server for each file it reads. Importing a skill with a few files, or checking one for updates, makes several short connections, and a server that rate-limits connections may slow it down.
+- **One connection per import or refresh.** Huf opens one session to the server for each skill it imports or refreshes, reads that skill's files over it (at most 8 reads at a time), and stops after a time limit of 60 seconds by default (site config `huf_mcp_skill_fetch_deadline`). A server that rate-limits connections may slow it down.
 - **No live loading.** The agent always reads the stored snapshot, never the server. If the server changes, you refresh by hand.
 - **Huf does not serve its own skills over MCP yet.** Huf can read skills from other servers, but it does not publish its own skills to MCP clients. Export a skill as a `.huf` file to move it between sites.
 - Skills from the real Figma server need an interactive Figma sign-in under **MCP servers** before they can be listed.
