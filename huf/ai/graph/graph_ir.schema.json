@@ -680,7 +680,7 @@
                 "max_concurrency": {
                   "type": "integer",
                   "minimum": 1,
-                  "description": "Reserved (no effect today). Procedures run parallel-node branches one after another, in order, with no speed-up, so this does not change the wall time."
+                  "description": "Flow profile: cap on branches running at once. Procedure profile: reserved, no effect today; a Procedure parallel node runs its branches one after another, in order, with no speed-up, so this does not change the wall time."
                 },
                 "on_branch_error": {
                   "enum": [

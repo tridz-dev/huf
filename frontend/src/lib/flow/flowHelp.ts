@@ -197,7 +197,7 @@ export const LOOP_MODE_HELP =
 // ─── Run in parallel ────────────────────────────────────────────────────
 
 export const PARALLEL_HELP =
-  "Paths leaving this step run one after another, in order, with no speed-up. Only simple steps (transform, condition, validate) may be inside a path. The step continues on 'When done' once the rule you choose is met.";
+  "Every path leaving this step runs at the same time. Only simple steps (transform, condition, validate) may be inside a path. The step continues on 'When done' once the rule you choose is met.";
 
 // ─── Integrations ───────────────────────────────────────────────────────
 

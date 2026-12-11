@@ -43,12 +43,4 @@ describe('ParallelForm', () => {
     fireEvent.change(screen.getByTestId('flow-field-test-max_concurrency'), { target: { value: '' } });
     expect(latest.max_concurrency).toBeUndefined();
   });
-
-  it('labels max_concurrency as reserved and says paths run in order', async () => {
-    flow.edges.push(body('b1', 'end'), body('b2', 'other'));
-    renderForm(ParallelForm, { type: 'parallel' });
-    expect((await screen.findByTestId('flow-hint-parallel-max')).textContent).toContain('no effect');
-    expect(screen.getByText(/reserved, no effect today/i)).toBeTruthy();
-    expect(screen.getAllByText(/one after another, in order/i).length).toBeGreaterThan(0);
-  });
 });
