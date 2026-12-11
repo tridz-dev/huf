@@ -83,6 +83,7 @@ export interface AgentMessageDoc {
   status?: string;
   tool_name?: string;
   tool_status?: string;
+  tool_call_id?: string;
   tool_args?: string | Record<string, unknown>;
   creation?: string;
   modified?: string;
@@ -103,10 +104,19 @@ export interface ChatMessage {
   status?: string;
   toolName?: string;
   toolStatus?: string;
+  toolCallId?: string;
   toolArgs?: string | Record<string, unknown>;
   injectedMemories?: string[];
+  attachments?: MessageAttachment[];
   createdAt?: string;
   updatedAt?: string;
+}
+
+/** A file attached to a user message (thumbnail source for image attachments). */
+export interface MessageAttachment {
+  name: string;
+  url: string;
+  isImage: boolean;
 }
 
 /** Open Agent Run for a conversation (Queued or Started). */
@@ -166,6 +176,7 @@ function mapAgentMessage(doc: AgentMessageDoc): ChatMessage {
     status: doc.status,
     toolName: doc.tool_name,
     toolStatus: doc.tool_status,
+    toolCallId: doc.tool_call_id || undefined,
     toolArgs: doc.tool_args,
     createdAt: doc.creation,
     updatedAt: doc.modified,
@@ -379,7 +390,7 @@ export async function getConversationMessages(
 
   try {
     const messages = await db.getDocList(doctype['Agent Message'], {
-      fields: ['name', 'conversation', 'content', 'is_agent_message', 'agent_run', 'kind', 'generated_image', 'generated_audio', 'generated_video', 'voice_message', 'stt_model', 'status', 'tool_name', 'tool_status', 'tool_args', 'creation', 'modified'],
+      fields: ['name', 'conversation', 'content', 'is_agent_message', 'agent_run', 'kind', 'generated_image', 'generated_audio', 'generated_video', 'voice_message', 'stt_model', 'status', 'tool_name', 'tool_status', 'tool_call_id', 'tool_args', 'creation', 'modified'],
       filters: [['conversation', '=', conversation]],
       orderBy: { field: 'creation', order: 'desc' },
       limit,
@@ -387,6 +398,12 @@ export async function getConversationMessages(
     });
 
     const mapped = (messages as AgentMessageDoc[]).map(mapAgentMessage);
+    const attachmentsByMessage = await getMessageAttachments(
+      mapped.filter((m) => !m.isAgent && m.kind !== 'Audio').map((m) => m.id),
+    );
+    for (const m of mapped) {
+      if (attachmentsByMessage[m.id]) m.attachments = attachmentsByMessage[m.id];
+    }
     const ordered = mapped.slice().reverse();
 
     return {
@@ -395,6 +412,33 @@ export async function getConversationMessages(
     };
   } catch (error) {
     handleFrappeError(error, 'Error fetching conversation messages');
+  }
+}
+
+/**
+ * Attachments of the given user messages, keyed by message id. Best effort: a failure
+ * only means bubbles render without thumbnails.
+ */
+export async function getMessageAttachments(
+  messageIds: string[],
+): Promise<Record<string, MessageAttachment[]>> {
+  if (!messageIds.length) return {};
+  try {
+    const result = await call.post('huf.ai.agent.chat.get_message_attachments', {
+      message_names: JSON.stringify(messageIds),
+    });
+    const raw = (result?.message ?? result ?? {}) as Record<
+      string,
+      { filename: string; file_url: string; is_image: number }[]
+    >;
+    const out: Record<string, MessageAttachment[]> = {};
+    for (const [id, files] of Object.entries(raw)) {
+      if (!Array.isArray(files)) continue;
+      out[id] = files.map((f) => ({ name: f.filename, url: f.file_url, isImage: !!f.is_image }));
+    }
+    return out;
+  } catch {
+    return {};
   }
 }
 
@@ -510,6 +554,8 @@ export interface PrepareMessageWithFileParams {
   conversation?: string;
   message?: string;
   modelOverride?: string;
+  /** More staged images to attach to the same message. */
+  extraFileIds?: string[];
 }
 
 export interface PrepareMessageWithFileFile {
@@ -543,6 +589,7 @@ export async function prepareMessageWithFile(
       conversation: params.conversation ?? undefined,
       message: params.message ?? '',
       model_override: params.modelOverride ?? undefined,
+      extra_file_ids: params.extraFileIds?.length ? JSON.stringify(params.extraFileIds) : undefined,
     });
     return (result?.message ?? result) as PrepareMessageWithFileResponse;
   } catch (error) {

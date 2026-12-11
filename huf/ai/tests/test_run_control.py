@@ -681,9 +681,12 @@ class TestSyncPathFinalWritesGuarded(unittest.TestCase):
 
 		from huf.ai.agent import integration as ai
 
-		src = inspect.getsource(ai._execute_agent_run)
+		src = inspect.getsource(ai._execute_agent_run_impl)
 		self.assertIn('_guarded_finish_started_run(\n            run_doc.name, "Success"', src)
-		self.assertEqual(src.count('_guarded_finish_started_run(run_doc.name, "Failed", error_message=error_msg)'), 3)
+		# 3 single-line failure paths plus the max-turns exhaustion path, which also records spend and so is
+		# a multi-line guarded call; a floor, not an exact count, so a new guarded failure path does not break this.
+		self.assertGreaterEqual(src.count('_guarded_finish_started_run(run_doc.name, "Failed", error_message=error_msg)'), 3)
+		self.assertRegex(src, r'_max_turns_error_text\(\)\s+_guarded_finish_started_run\(\s*run_doc.name, "Failed"')
 		self.assertNotIn('run_doc.db_set("status", "Failed"', src)
 		self.assertNotIn('"Agent Run", run_doc.name, run_update', src)
 
@@ -998,3 +1001,19 @@ class TestPartialReplySaveIsolated(unittest.TestCase):
 
 		cm = MagicMock()
 		self.assertTrue(ai._save_partial_reply(cm, SimpleNamespace(name="C1"), "hi", "p", "m", "agent", "R1"))
+
+
+class TestAwaitingApprovalToolCalls(unittest.TestCase):
+	def test_cancel_filter_includes_awaiting_approval(self):
+		with patch.object(rc.frappe, "get_all", return_value=[]) as ga:
+			rc.mark_cancelled_tool_calls("R1")
+		statuses = ga.call_args.kwargs["filters"]["status"][1]
+		self.assertIn("Awaiting Approval", statuses)
+
+	def test_recent_activity_filter_includes_awaiting_approval(self):
+		db = MagicMock()
+		db.exists.return_value = True
+		with patch.object(rc.frappe, "db", db, create=True):
+			self.assertTrue(rc._has_recent_tool_call("R1", "2026-01-01"))
+		statuses = db.exists.call_args.args[1]["status"][1]
+		self.assertIn("Awaiting Approval", statuses)

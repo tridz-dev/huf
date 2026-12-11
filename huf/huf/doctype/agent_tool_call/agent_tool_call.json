@@ -98,7 +98,7 @@
    "fieldtype": "Select",
    "hidden": 1,
    "label": "Status",
-   "options": "Started\nQueued\nCompleted\nFailed"
+   "options": "Started\nQueued\nAwaiting Approval\nCompleted\nFailed\nPending"
   },
   {
    "fieldname": "tool",

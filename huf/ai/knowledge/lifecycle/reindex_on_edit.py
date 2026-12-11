@@ -79,11 +79,32 @@ def save_final_status(doc, values: dict) -> None:
 	doc.update(values)
 
 
+NO_TEXT_HINT = (
+	"No text could be extracted. For scanned PDFs or images add an OCR (extract_ocr) "
+	"or vision (extract_vision) stage to this source's pipeline."
+)
+
+
 def save_indexed(doc, chunks_added, character_count, processed_at, extra=None) -> None:
+	if not chunks_added:
+		# Honesty rule: an input that wrote nothing is Skipped / No Text, never Indexed with 0 chunks.
+		save_final_status(
+			doc,
+			{**(extra or {}),
+				"status": "Skipped",
+				"skip_reason": "No Text",
+				"chunks_created": 0,
+				"character_count": character_count or 0,
+				"processed_at": processed_at,
+				"error_message": NO_TEXT_HINT,
+			},
+		)
+		return
 	save_final_status(
 		doc,
 		{**(extra or {}),
 			"status": "Indexed",
+			"skip_reason": None,
 			"chunks_created": chunks_added,
 			"character_count": character_count,
 			"processed_at": processed_at,

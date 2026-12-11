@@ -222,6 +222,25 @@ def _apply_procedure_decision(agent, bound_procedures: list[BoundProcedure], kwa
 			f"Procedure Selection decision binding failed for agent {getattr(agent, 'name', '?')}: {exc!s}"
 		)
 		return None
+def procedure_run_from_tool_result(tool_name: str | None, result) -> str | None:
+	"""The Agent Procedure Run a bound-procedure wrapper call produced, or None.
+
+	``invoke_bound_procedure`` returns ``{"run": "<Agent Procedure Run>", ...}`` as the wrapper
+	tool's result; the wrapper's ``Agent Tool Call`` row uses it to set ``agent_procedure_run``
+	so the Agent Run -> Procedure Run -> Tool Call linkage (I5) holds for the wrapper row too.
+	"""
+	if not tool_name or not str(tool_name).startswith(TOOL_NAME_PREFIX):
+		return None
+	if isinstance(result, str):
+		try:
+			result = json.loads(result)
+		except (TypeError, ValueError):
+			return None
+	if isinstance(result, dict):
+		run = result.get("run")
+		if isinstance(run, str) and run:
+			return run
+	return None
 
 
 def invoke_bound_procedure(bound: BoundProcedure, args: dict, *, agent_run_id: str | None = None) -> dict:

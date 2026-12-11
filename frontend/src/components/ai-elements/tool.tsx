@@ -32,6 +32,7 @@ const STATUS_LABELS: Record<ExtendedToolState, string> = {
   "output-available": "done",
   "output-error": "failed",
   "output-denied": "denied",
+  "output-cancelled": "cancelled",
 };
 
 const STATUS_DOT_CLASSES: Record<ExtendedToolState, string> = {
@@ -42,6 +43,7 @@ const STATUS_DOT_CLASSES: Record<ExtendedToolState, string> = {
   "output-available": "bg-good",
   "output-error": "bg-destructive",
   "output-denied": "bg-destructive",
+  "output-cancelled": "bg-muted-foreground/40",
 };
 
 function formatDuration(ms: number): string {
@@ -61,6 +63,8 @@ function ApprovalActions({
   onApprove?: () => void;
   onDeny?: () => void;
 }) {
+  // A call parked behind an approval card has its own Allow/Deny there: the row only shows the state.
+  if (!onApprove && !onDeny) return null;
   return (
     <div className="flex shrink-0 items-center gap-1.5">
       <button
@@ -504,7 +508,7 @@ function ToolGroupCallRows({
             {isApprovalNeeded ? (
               <ShieldAlertIcon className="size-[11px] shrink-0 text-warning" />
             ) : (
-              <span className={cn("size-[5px] shrink-0 rounded-full", STATUS_DOT_CLASSES[call.state])} />
+              <span data-status={call.state} className={cn("size-[5px] shrink-0 rounded-full", STATUS_DOT_CLASSES[call.state])} />
             )}
             <span className="max-w-[40%] shrink-0 truncate font-mono text-[12px] text-foreground">
               {call.name}

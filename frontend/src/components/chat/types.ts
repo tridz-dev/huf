@@ -8,6 +8,8 @@ export type MessageType = {
     content: string;
   }[];
   kind?: string;
+  /** The model's call id this persisted row answers (set on rows like a `confirmation_result` follow-up). */
+  toolCallId?: string;
   generatedImage?: string;
   generatedAudio?: string;
   generatedVideo?: string;
@@ -20,6 +22,12 @@ export type MessageType = {
   error?: string;
   sttModel?: string;
   status?: string;
+  /** Every file attached to this user message (thumbnails for images). */
+  attachments?: {
+    name: string;
+    label: string;
+    previewUrl?: string;
+  }[];
   attachment?: {
     name: string;
     label: string;
@@ -29,7 +37,7 @@ export type MessageType = {
     tool_call_id: string;
     name: string;
     description: string;
-    status: ToolUIPart['state'];
+    status: ToolUIPart['state'] | 'output-cancelled';
     parameters: Record<string, unknown>;
     result: string | undefined;
     error: string | undefined;

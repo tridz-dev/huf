@@ -63,6 +63,8 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
   const [meta, setMeta] = useState({ isSystem: false, owner: null as string | null, lastRun: null as string | null, totalRun: null as number | null });
   const [desktopAccessStatus, setDesktopAccessStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const baselineRef = useRef<AgentFormValues | null>(null);
+  /** Value a field had when the server rejected it; the error stays until that value changes. */
+  const serverErrValuesRef = useRef<Record<string, unknown>>({});
   const revisionsRef = useRef<Revisions>({});
   const loadedRef = useRef<Set<AgentConfigSection>>(new Set());
   const [baselineVersion, setBaselineVersion] = useState(0);
@@ -71,6 +73,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
   const [errors, setErrors] = useState<FormError[]>([]);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const savingRef = useRef(false);
+  const renamedRef = useRef(false);
   const pendingRef = useRef<SaveMode | null>(null);
   const [conflictFields, setConflictFields] = useState<string[]>([]);
   const conflictRef = useRef<string[]>([]);
@@ -80,10 +83,14 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
   abilitiesRef.current = abilities;
   const idRef = useRef(id);
   idRef.current = id;
+  // After a rename the route lags behind (navigate is async), so saves queued meanwhile must use the new name.
+  const aliasRef = useRef<{ from: string; to: string } | null>(null);
+  const currentId = () => { const a = aliasRef.current; return a && idRef.current === a.from ? a.to : idRef.current; };
 
   // ---------- load ----------
   useEffect(() => {
     if (!id || isNew) { setLoading(false); return; }
+    aliasRef.current = null;
     let cancelled = false;
     baselineRef.current = null;
     loadedRef.current = new Set();
@@ -182,13 +189,36 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form, isNew, fieldsFor, baselineVersion, valuesSig, abilitiesSig]);
 
+  // A field edit drops the alert rows for fields that now pass validation (no stale banner until the next submit).
+  useEffect(() => {
+    if (errors.length === 0 || savingRef.current) return;
+    const ids = (Array.from(new Set(errors.map((e) => e.fieldId.split('.')[0]))) as (keyof AgentFormValues)[]).filter((id) => {
+      const fe = form.formState.errors[id] as { type?: string } | undefined;
+      if (fe?.type !== 'server') return true;
+      return serverErrValuesRef.current[id] !== form.getValues(id);
+    });
+    if (ids.length === 0) return;
+    let cancelled = false;
+    void form.trigger(ids).then(() => {
+      if (cancelled) return;
+      const now = new Map(flattenErrors(form.formState.errors).map((e) => [e.fieldId, e.message]));
+      setErrors((prev) => {
+        const next = prev.filter((e) => now.has(e.fieldId)).map((e) => (now.get(e.fieldId) === e.message ? e : { ...e, message: now.get(e.fieldId) as string }));
+        return next.length === prev.length && next.every((e, i) => e === prev[i]) ? prev : next;
+      });
+    });
+    return () => { cancelled = true; };
+    // `saving` (state) re-runs the check once an in-flight save ends, since the ref guard above does not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [valuesSig, saving]);
+
   const explicitDirty = dirtySections('explicit');
   const autoDirty = dirtySections('auto');
   const hasUnsaved = explicitDirty.length > 0 || saving;
 
   // ---------- save ----------
   const saveAll = useCallback(async (mode: SaveMode): Promise<SaveOutcome> => {
-    const target0 = idRef.current;
+    const target0 = currentId();
     if (!target0 || isNew || !baselineRef.current || !canSave) return { saved: [], local: true };
     if (conflictRef.current.length > 0) return { saved: [], failed: { section: 'form', message: 'Resolve the conflicting changes first.' } }; // never overwrite the other user's change
     if (savingRef.current) { if (mode === 'explicit' || !pendingRef.current) pendingRef.current = mode; return { saved: [] }; }
@@ -226,6 +256,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
     setErrors([]);
     setSaveError(null);
     savingRef.current = true;
+    renamedRef.current = false;
     setSaving(true);
 
     const current = form.getValues();
@@ -254,6 +285,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
         const result = await updateAgentSection(target, section, payload as Partial<AgentDoc>, expected);
         setAllRevisions(result.modified);
         target = result.name || target;
+        if (target !== target0) { renamedRef.current = true; aliasRef.current = { from: idRef.current ?? target0, to: target }; }
 
         const saved: Partial<AgentFormValues> = pickFields(current, fields) as Partial<AgentFormValues>;
         if (section === 'permissions' && desktopAccessStatus === 'ready') {
@@ -275,18 +307,26 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
         outcome.saved.push(section);
       }
       setSavedAt(new Date());
-      if (target !== target0) onRenamed(target);
     } catch (error) {
       console.error('Error saving agent:', error);
       const message = getFrappeErrorMessage(error) || (error as Error)?.message || "Couldn't save";
       setSaveError(message);
+      if (current_section === 'general' && /exists|already|duplicate/i.test(message) && String(form.getValues('agent_name') ?? '').trim() !== target0) {
+        const plain = message.replace(/<[^>]*>/g, '');
+        serverErrValuesRef.current.agent_name = form.getValues('agent_name');
+        form.setError('agent_name', { type: 'server', message: plain });
+        setErrors([{ fieldId: 'agent_name', message: plain }]);
+      }
       outcome.failed = { section: current_section ?? 'form', message };
       toast.error(`Couldn't save: ${message}`);
       // A concurrent edit (TimestampMismatchError): fetch the latest now so the banner offers Keep mine / Use theirs at once.
-      if (/modified|timestamp|changed|conflict/i.test(message)) {
+      // Skipped after a rename in this save: the reload would target the old, now-missing name; the navigation to the new name reloads.
+      if (/modified|timestamp|changed|conflict/i.test(message) && !(renamedRef.current && target !== target0)) {
         void reloadRef.current().catch((e) => console.error('Reload after conflict failed:', e));
       }
     } finally {
+      // Navigate to the new name only once every dirty section has been attempted, so a later section failing does not unmount the form mid-save.
+      if (renamedRef.current && target !== target0) onRenamed(target);
       savingRef.current = false;
       setSaving(false);
       if (pendingRef.current) { const next = pendingRef.current; pendingRef.current = null; window.setTimeout(() => void saveRef.current(next), 0); }
@@ -324,7 +364,7 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
    * server value, fields only the user changed stay as edited, fields both changed are reported (local edit kept).
    */
   const reloadLatest = useCallback(async (): Promise<ReloadResult> => {
-    const target = idRef.current;
+    const target = currentId();
     const base = baselineRef.current;
     if (!target || isNew || !base) return { conflicts: [], partial: false };
     const sections = ALL_SECTIONS.filter((s) => loadedRef.current.has(s));

@@ -382,7 +382,8 @@ class SQLiteHybridBackend(KnowledgeBackend):
 
 	def clear(self) -> None:
 		with self._get_connection() as conn:
-			conn.execute("DELETE FROM chunks_vec")
+			conn.execute("DROP TABLE IF EXISTS chunks_vec")
+			conn.execute(f"CREATE VIRTUAL TABLE chunks_vec USING vec0(embedding FLOAT[{int(self.dimension)}])")
 			conn.execute("DELETE FROM chunks")
 			conn.execute("INSERT INTO chunks_fts(chunks_fts) VALUES('rebuild')")
 

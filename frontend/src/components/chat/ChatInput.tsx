@@ -132,6 +132,14 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         status: 'uploading' | 'ready' | 'error';
         error?: string;
     } | null>(null);
+    // Further images attached to the same message as pendingFile (multi-image turns).
+    const [extraImages, setExtraImages] = useState<{
+        file: File;
+        name: string;
+        fileId?: string;
+        status: 'uploading' | 'ready' | 'error';
+        error?: string;
+    }[]>([]);
 
     // "Talk to this agent" voice call; call/dictation follow the agent's modality.
     const composerMode = useComposerMode(agentName);
@@ -574,7 +582,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         e.preventDefault();
 
         const hasStagedFile = pendingFile?.status === 'ready' && !!pendingFile.fileId;
-        if ((!message.trim() && !hasStagedFile) || !agentName || isSubmitting || pendingFile?.status === 'uploading') {
+        const extrasUploading = extraImages.some((x) => x.status === 'uploading');
+        if ((!message.trim() && !hasStagedFile) || !agentName || isSubmitting || pendingFile?.status === 'uploading' || extrasUploading) {
             return;
         }
 
@@ -584,6 +593,12 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             const displayContent = messageText || `📎 ${pendingFile.name}`;
             const typeInfo = getFileTypeInfo(stagedFile);
             const previewUrl = typeInfo.isImage ? URL.createObjectURL(stagedFile) : undefined;
+            const readyExtras = extraImages.filter((x) => x.status === 'ready' && x.fileId);
+            const extraAttachments = readyExtras.map((x) => ({
+                name: x.name,
+                label: 'Image',
+                previewUrl: URL.createObjectURL(x.file),
+            }));
 
             setIsSubmitting(true);
             onStatusChange('submitted');
@@ -601,12 +616,17 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     label: typeInfo.label,
                     previewUrl,
                 },
+                attachments: extraAttachments.length
+                    ? [{ name: pendingFile.name, label: typeInfo.label, previewUrl }, ...extraAttachments]
+                    : undefined,
             };
             setMessages((prev) => [...prev, userMessage]);
             setMessage('');
             const sentFileId = pendingFile.fileId;
             const sentFileName = pendingFile.name;
+            const sentExtraIds = readyExtras.map((x) => x.fileId as string);
             setPendingFile(null);
+            setExtraImages([]);
 
             const assistantMessageId = `assistant-${Date.now()}`;
             setMessages((prev) => [
@@ -644,6 +664,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     agent: agentName,
                     conversation: chatId ?? undefined,
                     message: messageText,
+                    extraFileIds: sentExtraIds,
                 });
 
                 if (!prepareRes?.success || !prepareRes.agent_prompt) {
@@ -664,7 +685,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                                     voiceMessage: prepareRes.voice_message,
                                     sttModel: prepareRes.stt_model,
                                     versions: [{ id: userMessageKey, content: prepareRes.transcript || prepareRes.agent_prompt || '' }],
-                                    attachment: undefined
+                                    attachment: undefined,
+                                    attachments: undefined
                                 }
                                 : msg
                         )
@@ -760,7 +782,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         }
 
         await sendTextMessage(message.trim());
-    }, [message, agentName, pendingFile, isSubmitting, sendTextMessage, onStatusChange, chatId, onConversationCreated, isCreatingConversationRef, newlyCreatedConversationIdRef, setMessages, scrollToBottomAfterPaint, runAgentAndUpdateAssistant, syncAssistantMessageId, linkUserMessageToRun, markAssistantError, runImmediately]);
+    }, [message, agentName, pendingFile, extraImages, isSubmitting, sendTextMessage, onStatusChange, chatId, onConversationCreated, isCreatingConversationRef, newlyCreatedConversationIdRef, setMessages, scrollToBottomAfterPaint, runAgentAndUpdateAssistant, syncAssistantMessageId, linkUserMessageToRun, markAssistantError, runImmediately]);
 
     const handleAudioRecorded = useCallback(async (blob: Blob): Promise<string> => {
         const filename = `recording-${Date.now()}.webm`;
@@ -922,56 +944,73 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         setMessage((prev) => (prev ? `${prev} ${text}` : text));
     }, []);
 
-    const handleFileSelected = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        e.target.value = '';
-        if (!file || !agentName) return;
+    const MAX_IMAGES_PER_MESSAGE = 5;
 
-        const sizeLimitMb = maxUploadSizeMb ?? 25;
-        if (file.size > sizeLimitMb * 1024 * 1024) {
-            toast.error(`File exceeds the maximum size of ${sizeLimitMb} MB.`);
-            return;
-        }
-
-        setPendingFile({ file, name: file.name, status: 'uploading' });
-
+    const uploadStaged = useCallback(async (file: File) => {
         try {
             const b64 = await readFileAsBase64(file);
-            const res = await uploadFileAttachment({
-                filename: file.name,
-                b64data: b64,
-                agent: agentName,
-            });
-
+            const res = await uploadFileAttachment({ filename: file.name, b64data: b64, agent: agentName as string });
             if (!res?.success || !res.file_id) {
-                setPendingFile({
-                    file,
-                    name: file.name,
-                    status: 'error',
-                    error: typeof res?.error === 'string'
-                        ? res.error
-                        : getFrappeErrorMessage(res?.error) || 'Upload failed',
-                });
-                return;
+                return {
+                    ok: false as const,
+                    error: typeof res?.error === 'string' ? res.error : getFrappeErrorMessage(res?.error) || 'Upload failed',
+                };
+            }
+            return { ok: true as const, fileId: res.file_id as string, fileUrl: res.file_url as string | undefined };
+        } catch (err) {
+            return {
+                ok: false as const,
+                error: getFrappeErrorMessage(err) || (err instanceof Error ? err.message : 'Upload failed'),
+            };
+        }
+    }, [agentName, readFileAsBase64]);
+
+    const handleFileSelected = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const files = Array.from(e.target.files ?? []);
+        e.target.value = '';
+        if (!files.length || !agentName) return;
+
+        const sizeLimitMb = maxUploadSizeMb ?? 25;
+        // Track locally: state is stale inside this loop.
+        let primary: File | null = pendingFile ? pendingFile.file : null;
+        let imageCount = (pendingFile ? 1 : 0) + extraImages.length;
+
+        for (const file of files) {
+            if (file.size > sizeLimitMb * 1024 * 1024) {
+                toast.error(`${file.name} exceeds the maximum size of ${sizeLimitMb} MB.`);
+                continue;
+            }
+            const isImage = getFileTypeInfo(file).isImage;
+
+            if (!primary) {
+                primary = file;
+                imageCount = 1;
+                setPendingFile({ file, name: file.name, status: 'uploading' });
+                const r = await uploadStaged(file);
+                setPendingFile(r.ok
+                    ? { file, name: file.name, fileId: r.fileId, fileUrl: r.fileUrl, status: 'ready' }
+                    : { file, name: file.name, status: 'error', error: r.error });
+                if (r.ok) textareaRef.current?.focus();
+                continue;
             }
 
-            setPendingFile({
-                file,
-                name: file.name,
-                fileId: res.file_id,
-                fileUrl: res.file_url,
-                status: 'ready',
-            });
-            textareaRef.current?.focus();
-        } catch (err) {
-            setPendingFile({
-                file,
-                name: file.name,
-                status: 'error',
-                error: getFrappeErrorMessage(err) || (err instanceof Error ? err.message : 'Upload failed'),
-            });
+            if (!isImage || !getFileTypeInfo(primary).isImage) {
+                toast.error('Only images can be attached together. Remove the current attachment first.');
+                continue;
+            }
+            if (imageCount >= MAX_IMAGES_PER_MESSAGE) {
+                toast.error(`You can attach up to ${MAX_IMAGES_PER_MESSAGE} images per message.`);
+                continue;
+            }
+            imageCount += 1;
+            setExtraImages((prev) => [...prev, { file, name: file.name, status: 'uploading' }]);
+            const r = await uploadStaged(file);
+            setExtraImages((prev) => prev.flatMap((x) => {
+                if (x.file !== file) return [x];
+                return r.ok ? [{ ...x, fileId: r.fileId, status: 'ready' as const }] : [{ ...x, status: 'error' as const, error: r.error }];
+            }));
         }
-    }, [agentName, maxUploadSizeMb, readFileAsBase64]);
+    }, [agentName, maxUploadSizeMb, pendingFile, extraImages, uploadStaged]);
 
     const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
         if (e.key === 'Enter' && !e.shiftKey) {
@@ -1176,10 +1215,30 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                                 error={pendingFile.error}
                                 onRemove={
                                     pendingFile.status !== 'uploading'
-                                        ? () => setPendingFile(null)
+                                        ? () => {
+                                            // Promote the next image so removing the first keeps the rest.
+                                            const [next, ...rest] = extraImages;
+                                            setPendingFile(next ?? null);
+                                            setExtraImages(rest);
+                                        }
                                         : undefined
                                 }
                             />
+                            {extraImages.map((img, idx) => (
+                                <ChatAttachmentCard
+                                    key={`${img.name}-${idx}`}
+                                    className="mt-2"
+                                    name={img.name}
+                                    file={img.file}
+                                    status={img.status}
+                                    error={img.error}
+                                    onRemove={
+                                        img.status !== 'uploading'
+                                            ? () => setExtraImages((prev) => prev.filter((_, i) => i !== idx))
+                                            : undefined
+                                    }
+                                />
+                            ))}
                         </div>
                     )}
                     {(!artifactPaneOpen || voiceOnly) && (
@@ -1189,6 +1248,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                                     <input
                                         ref={fileInputRef}
                                         type="file"
+                                        multiple
                                         accept="image/*,.pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.json,.xml,.html,.htm,audio/*,.webm,.mp3,.wav,.m4a,.ogg,.flac"
                                         className="hidden"
                                         onChange={handleFileSelected}

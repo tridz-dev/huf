@@ -1,4 +1,5 @@
 import asyncio
+import copy
 import json
 import random
 import threading
@@ -9,12 +10,12 @@ import frappe
 import litellm
 from agents import Agent, ModelSettings, OpenAIProvider, Runner, Tool, function_tool
 from frappe import _
-from frappe.rate_limiter import rate_limit
-from frappe.utils import add_to_date, now_datetime
+from huf.rate_limit_compat import compat_rate_limit
+from frappe.utils import add_to_date, flt, now_datetime
 from litellm import token_counter
 
 from huf.ai.agent.run_stats import live_run_stats, mark_run_citations, resolve_cost_source
-from huf.ai import run_delivery
+from huf.ai import guest_run, run_delivery
 from huf.ai.agent.access import (
 	TRIGGER_DIRECT_API,
 	assert_agent_access,
@@ -152,7 +153,13 @@ class AgentManager:
     desktop_ctx = None
 
     def __init__(self, agent_name, file_handler=None, provider_override=None, model_override=None, conversation_id=None, desktop_ctx=None, draft_overrides=None, agent_run_id=None, request_text=None):
-        self.agent_doc = apply_draft_overrides(frappe.get_doc("Agent", agent_name), draft_overrides) if draft_overrides else frappe.get_cached_doc("Agent", agent_name)
+        if draft_overrides:
+            # Reuse the doc the run already built so loaders and the runner see the same rows.
+            from huf.ai.agent.draft_context import current_draft_agent
+
+            self.agent_doc = current_draft_agent(agent_name) or apply_draft_overrides(frappe.get_doc("Agent", agent_name), draft_overrides)
+        else:
+            self.agent_doc = frappe.get_cached_doc("Agent", agent_name)
         self.conversation_id = conversation_id
         # Pinned Huf Desktop executor context (None for every non-desktop run).
         self.desktop_ctx = desktop_ctx
@@ -733,7 +740,9 @@ class AgentManager:
         )
 
         # Set max_turns from agent configuration
-        agent.max_turns = self.agent_doc.max_turns or 20
+        from huf.ai.run_budget import effective_max_turns
+
+        agent.max_turns = effective_max_turns(self.agent_doc.max_turns)
 
         if not hasattr(agent, "tools") or agent.tools is None:
             agent.tools = []
@@ -922,6 +931,17 @@ def _resolve_mcp_server_for_run(agent_run, tool_name):
         return None
 
 
+def _bound_procedure_run(tool_name, result):
+    """Agent Procedure Run named by a bound-procedure wrapper result, if it exists (never raises)."""
+    try:
+        from huf.ai.graph.procedure_binding import procedure_run_from_tool_result
+
+        run = procedure_run_from_tool_result(tool_name, result)
+        return run if run and frappe.db.exists("Agent Procedure Run", run) else None
+    except Exception:
+        return None
+
+
 def process_tool_call(agent_run, conversation, name=None, args=None, result=None, error=None, is_output=False, tool_call_id=None):
     """Process tool call - handle requests (insert) and outputs (update) separately"""
     try:
@@ -958,19 +978,33 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
                             val = val[:140000]
                         update_data["tool_result"] = {"output": val}
 
-                if error:
+                from huf.ai.run_budget import tool_result_pending_approval
+
+                pending_approval = not error and tool_result_pending_approval(result)
+                if not error and not pending_approval:
+                    from huf.ai.run_budget import tool_result_error
+
+                    error = tool_result_error(result)
+                if pending_approval:
+                    # Parked for a human decision: not a failure and not done yet.
+                    update_data["status"] = "Awaiting Approval"
+                elif error:
                     update_data["status"] = "Failed"
-                    update_data["error_message"] = error
+                    update_data["error_message"] = str(error)[:140000]
                 else:
                     update_data["status"] = "Completed"
 
+                proc_run = _bound_procedure_run(name or doc.tool, result)
+                if proc_run and not doc.agent_procedure_run:
+                    update_data["agent_procedure_run"] = proc_run
+
                 doc.update(update_data)
-                if not frappe.has_permission("Agent Tool Call", "write", doc=doc):
+                if not guest_run.may("Agent Tool Call", "write", doc=doc):
                     frappe.throw(
                         _("Not permitted to update Agent Tool Call records."),
                         frappe.PermissionError,
                     )
-                doc.save()
+                guest_run.allow_write(doc).save()
                 return doc.name
             else:
                 return None
@@ -1029,15 +1063,18 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
                     update_data["error_message"] = error
                 if conversation and not doc.conversation:
                     update_data["conversation"] = conversation
+                proc_run = _bound_procedure_run(name or doc.tool, result)
+                if proc_run and not doc.agent_procedure_run:
+                    update_data["agent_procedure_run"] = proc_run
 
                 if update_data:
                     doc.update(update_data)
-                    if not frappe.has_permission("Agent Tool Call", "write", doc=doc):
+                    if not guest_run.may("Agent Tool Call", "write", doc=doc):
                         frappe.throw(
                             _("Not permitted to update Agent Tool Call records."),
                             frappe.PermissionError,
                         )
-                    doc.save()
+                    guest_run.allow_write(doc).save()
                 return doc.name
 
             doc = frappe.get_doc({
@@ -1052,15 +1089,16 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
                 "error_message": error,
                 "status": "Queued",
                 "call_id": tool_call_id,
+                "agent_procedure_run": _bound_procedure_run(name, result),
                 **_idempotency_stamp(agent_run, tool_call_id),
                 **_tool_trace_fields(is_mcp_tool),
             })
-            if not frappe.has_permission("Agent Tool Call", "create"):
+            if not guest_run.may("Agent Tool Call", "create"):
                 frappe.throw(
                     _("Not permitted to create Agent Tool Call records."),
                     frappe.PermissionError,
                 )
-            doc.insert()
+            guest_run.allow_write(doc).insert()
             return doc.name
 
     except frappe.PermissionError:
@@ -1104,6 +1142,58 @@ def log_tool_call(run_doc, conversation, raw_call, tool_result=None, error=None,
         tool_call_id=call_id
     )
 
+def _copy_local_value(value, label):
+    """Independent copy of one frappe.local value. deepcopy first; if that fails, rebuild the containers
+    one by one (dict/list/set/tuple) and deepcopy each leaf, so nested state is never silently re-shared
+    with the parent. A leaf that cannot be copied at all is shared and logged by path (never swallowed)."""
+    try:
+        return copy.deepcopy(value)
+    except Exception as exc:
+        logger.warning("frappe.local[%s] deepcopy failed (%s); copying container by container", label, exc)
+    return _copy_piecewise(value, label)
+
+
+def _copy_piecewise(value, path):
+    if isinstance(value, dict):
+        try:
+            out = value.__class__()  # keep frappe._dict attribute access
+        except Exception:
+            out = {}
+        for k, v in value.items():
+            out[k] = _copy_piecewise(v, f"{path}.{k}")
+        return out
+    if isinstance(value, list):
+        return [_copy_piecewise(v, f"{path}[{i}]") for i, v in enumerate(value)]
+    if isinstance(value, set):
+        return set(value)
+    if isinstance(value, tuple):
+        return tuple(_copy_piecewise(v, f"{path}[{i}]") for i, v in enumerate(value))
+    try:
+        return copy.deepcopy(value)
+    except Exception as exc:
+        logger.warning("frappe.local %s is not copyable (%s); shared with the parent", path, exc)
+        return value
+
+
+def _isolate_frappe_local():
+    """Give the current (copied) context its own frappe.local dict; no-op if frappe has no such ContextVar."""
+    try:
+        from frappe.utils.local import _contextvar
+    except ImportError:
+        return
+    parent = _contextvar.get(None) or {}
+    fresh = {}
+    # frappe.init() rebuilds these for the worker. Seed independent copies so a worker whose init is
+    # stubbed (tests) or deferred still finds `session` and `flags` bound, while set_user() and flag
+    # writes mutate the copies, never the parent's dicts. Everything else (db, site, initialised)
+    # stays unset so a real init() does not early-return and never reuses the parent's connection.
+    for key in ("session", "flags"):
+        value = parent.get(key) if hasattr(parent, "get") else None
+        if value is not None:
+            fresh[key] = _copy_local_value(value, key)
+    _contextvar.set(fresh)
+
+
 def _run_async_safely(coro):
     """
     Safely execute an asyncio coroutine in a synchronous Frappe context.
@@ -1112,6 +1202,7 @@ def _run_async_safely(coro):
     """
     import asyncio
     import concurrent.futures
+    import contextvars
 
     import frappe
 
@@ -1123,8 +1214,13 @@ def _run_async_safely(coro):
     if current_loop and current_loop.is_running():
         site = frappe.local.site
         user = getattr(frappe.session, "user", None)
-
         def _thread_worker():
+            # Runs inside a copy of the caller's context so every ContextVar (draft agent, eval sandbox,
+            # run_as, batch state) carries over. frappe.local is itself a ContextVar holding ONE dict,
+            # and a context copy shares that dict object, so init/set_user/destroy would mutate (and
+            # clear) the parent's session. Rebind it to a fresh dict first: the worker gets its own
+            # frappe.local, every other ContextVar is still inherited, the parent's is untouched.
+            _isolate_frappe_local()
             frappe.init(site)
             frappe.connect()
             if user:
@@ -1135,9 +1231,25 @@ def _run_async_safely(coro):
                 frappe.destroy()
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-            return executor.submit(_thread_worker).result()
+            return executor.submit(contextvars.copy_context().run, _thread_worker).result()
     else:
         return asyncio.run(coro)
+
+
+def _assert_helper_job_caller(conversation_name, agent_name):
+    """The summarize/title helpers are whitelisted so jobs can import them by path, but a direct
+    HTTP call must be the conversation's owner (or a System Manager) on the conversation's own agent.
+    Without this any logged-in user could rewrite another user's conversation title or summary
+    and spend any agent's model key. Queued jobs have no request and are unaffected. A call made inline during an HTTP request
+    is checked as a request, not as a queued job."""
+    if getattr(frappe.local, "request", None) is None:
+        return
+    row = frappe.db.get_value("Agent Conversation", conversation_name, ["agent", "owner"], as_dict=True)
+    allowed = bool(row) and row.agent == agent_name and frappe.has_permission(
+        "Agent Conversation", "write", conversation_name
+    )
+    if not allowed:
+        frappe.throw(_("Conversation not found or access denied."), frappe.PermissionError)
 
 
 @frappe.whitelist()
@@ -1145,6 +1257,7 @@ def run_background_summarization(conversation_name, agent_name):
     """
     Background job to summarize conversation history.
     """
+    _assert_helper_job_caller(conversation_name, agent_name)
     try:
         from huf.ai.prompt_resolver import resolve_summary_prompt
 
@@ -1209,11 +1322,38 @@ def run_background_summarization(conversation_name, agent_name):
             "Agent Background Summarization Error"
         )
 
+def _set_conversation_title_with_retry(conversation_name, title, current_title, max_retries=2):
+    """Lock, check and save a generated title; returns True if it was saved.
+
+    A MariaDB deadlock rolls back the whole transaction (row lock and check
+    included), so on deadlock we roll back, pause briefly outside any open
+    transaction, and redo the whole lock -> compare -> set -> commit sequence.
+    A rename made in the meantime is never overwritten. Exhausted retries
+    re-raise to the caller.
+    """
+    for attempt in range(max_retries):
+        try:
+            latest = frappe.db.get_value("Agent Conversation", conversation_name, "title", for_update=True)
+            if latest != current_title:
+                return False  # renamed while the title was being generated
+            frappe.db.set_value("Agent Conversation", conversation_name, "title", title)
+            frappe.db.commit()  # nosemgrep: justified background-job commit
+            return True
+        except frappe.QueryDeadlockError:
+            frappe.db.rollback()
+            if attempt < max_retries - 1:
+                time.sleep(0.2 * (attempt + 1))
+                continue
+            raise
+    return False
+
+
 @frappe.whitelist()
 def generate_conversation_title(conversation_name, agent_name):
     """
     Background job to auto-name conversation based on context.
     """
+    _assert_helper_job_caller(conversation_name, agent_name)
     try:
         # Check if title is still default to avoid overwriting user changes
         current_title = frappe.db.get_value("Agent Conversation", conversation_name, "title")
@@ -1243,11 +1383,8 @@ def generate_conversation_title(conversation_name, agent_name):
         if title:
             title = title.strip().strip('"').strip("'")
             safe_commit()  # new snapshot: the row may have changed during the call (1020)
-            latest = frappe.db.get_value("Agent Conversation", conversation_name, "title", for_update=True)
-            if latest != current_title:
-                return  # renamed while the title was being generated
-            frappe.db.set_value("Agent Conversation", conversation_name, "title", title)
-            frappe.db.commit()  # nosemgrep: justified background-job commit
+            if not _set_conversation_title_with_retry(conversation_name, title, current_title):
+                return
             _emit_conversation_title_updated(conversation_name, title)
     except Exception as e:
         # Background job entry point: log full traceback for observability.
@@ -1360,7 +1497,7 @@ def _effective_solution(solution):
 
 
 @frappe.whitelist(allow_guest=True)
-@rate_limit(key="agent_name", limit=20, seconds=60, ip_based=True)
+@compat_rate_limit(key="agent_name", limit=20, seconds=60, ip_based=True, user_based=True)
 def run_agent_sync(
     agent_name: str,
     prompt: str = None,
@@ -1414,14 +1551,19 @@ def run_agent_sync(
     both cases, otherwise the exception shape becomes an oracle for
     enumerating agent names.
 
-    The ``@rate_limit`` decorator above is IP-scoped and applies to every
-    caller, not only Guests, but its limit (20 calls/60s per IP) is sized to
+    The ``@compat_rate_limit`` decorator above applies to every
+    caller, not only Guests. On Frappe v16 (``user_based=True``) authenticated
+    callers are keyed by user and Guests by IP; on v15 ``user_based`` does not
+    exist and the counter is IP-only. Its limit (20 calls/60s) is sized to
     be a no-op for a normal authenticated browser session while throttling a
     flooding script against an ``allow_guest=1`` agent.
     """
 
     if not agent_name:
         frappe.throw(_("Agent Name is required"))
+    from huf.ai.agent.agent_form_api import reject_reserved_run_markers
+    reject_reserved_run_markers(run_kind, channel_id)
+    files = _normalize_files(files)
     if not channel_id:
         channel_id = "api"
 
@@ -1448,6 +1590,9 @@ def run_agent_sync(
     )
     if not identity.authorized:
         frappe.throw(_(identity.reason), frappe.PermissionError)
+
+    # An anonymous visitor on an allow_guest agent may write the run's own bookkeeping rows.
+    guest_run.mark_guest_run(agent_name)
 
     if frappe.session.user == "Guest":
         # Guests may not redirect execution to a caller-chosen provider/model.
@@ -1490,6 +1635,11 @@ def run_agent_sync(
         request_text=prompt,
         selection_context=model_selection_context,
     )
+
+    # Spend cap, checked before a conversation or run is written (the streaming path does the same).
+    budget = RunBudget.from_agent(agent_doc, parent_run_id=parent_run_id)
+    if budget.spend_cap_usd:
+        budget.check_spend(estimate_run_cost(agent_doc, model=resolved_model, provider=resolved_provider))
 
     solution = _effective_solution(solution)
     stamp_kwargs = {"solution": solution} if solution else {}
@@ -1582,8 +1732,7 @@ def run_agent_sync(
         **_trace_ids_for_new_run(parent_run_id),
     }
 
-    # Compute and persist budget fields (ST-09.2)
-    budget = RunBudget.from_agent(agent_doc, parent_run_id=parent_run_id)
+    # Persist the budget fields computed above (ST-09.2)
     run_doc_data["budget_deadline_at"] = budget.deadline_at
     run_doc_data["budget_depth"] = budget.current_depth
     run_doc_data["budget_ancestry"] = frappe.as_json(budget.ancestry)
@@ -1638,14 +1787,14 @@ def run_agent_sync(
             }, desktop_status)
         run_doc_data["idempotency_key"] = client_idempotency_key
 
-    if not frappe.has_permission("Agent Run", "create"):
+    if not guest_run.may("Agent Run", "create"):
         frappe.throw(
             _("You do not have permission to create an Agent Run."),
             frappe.PermissionError
         )
 
     run_doc = frappe.get_doc(run_doc_data)
-    run_doc.insert()
+    guest_run.allow_write(run_doc).insert()
     if desktop_ctx:
         _sign_run_desktop_pin(run_doc, runtime_context, conversation.name)
 
@@ -1785,6 +1934,28 @@ def run_agent_sync(
             frappe.logger("huf").warning(f"Drain enqueue failed: {exc!s}")
 
 
+def _normalize_files(files):
+    """Accept ``files`` as a list or a JSON string (form-encoded API callers send a string).
+
+    Anything that is not a list of dicts afterwards is dropped so image embedding never
+    iterates characters of a string.
+    """
+    raw = files
+    if isinstance(files, str):
+        try:
+            files = json.loads(files) if files.strip() else None
+        except ValueError:
+            files = None
+    if isinstance(files, dict):
+        files = [files]
+    if not isinstance(files, list):
+        files = None
+    result = [f for f in files if isinstance(f, dict)] if files else []
+    if raw and not result:
+        frappe.logger("huf").warning("files argument could not be parsed into attachment dicts; ignoring it")
+    return result or None
+
+
 def _is_truthy(value):
     """Interpret API/runtime boolean-ish values (e.g. ``now``)."""
     if isinstance(value, str):
@@ -1881,7 +2052,7 @@ def _update_agent_run_stats(agent_name):
         )
 
 
-def _notify_sub_agent_failure(agent_name, error_msg, parent_conversation_id, invoked_by_agent, channel_id=None, external_id=None):
+def _notify_sub_agent_failure(agent_name, error_msg, parent_conversation_id, invoked_by_agent, channel_id=None, external_id=None, parent_run=None):
     """Sub-Agent Failure Lifecycle Hook: silent auto-awaken trigger + realtime notice."""
     # 1. Silent Auto-Awaken Trigger
     try:
@@ -1896,6 +2067,8 @@ def _notify_sub_agent_failure(agent_name, error_msg, parent_conversation_id, inv
             agent_name=invoked_by_agent,
             prompt=silent_trigger,
             parent_conversation_id=None,
+            # The awaken is downstream of this run: it carries the run so Max Depth bounds a loop.
+            parent_run_id=parent_run,
             conversation_id=parent_conversation_id,
             channel_id=channel_id,
             external_id=external_id,
@@ -1919,7 +2092,19 @@ def _notify_sub_agent_failure(agent_name, error_msg, parent_conversation_id, inv
     )
 
 
-def _execute_agent_run(
+def _execute_agent_run(*args, draft_overrides=None, **kwargs):
+    """Run with the draft Agent doc active (if any) so loaders that look an agent up by name see it."""
+    if not draft_overrides:
+        return _execute_agent_run_impl(*args, draft_overrides=draft_overrides, **kwargs)
+    from huf.ai.agent.draft_context import draft_agent_context
+
+    name = kwargs.get("agent_name") or (args[0] if args else None)
+    draft_doc = apply_draft_overrides(frappe.get_doc("Agent", name), draft_overrides)
+    with draft_agent_context(draft_doc):
+        return _execute_agent_run_impl(*args, draft_overrides=draft_overrides, **kwargs)
+
+
+def _execute_agent_run_impl(
     agent_name,
     run_id,
     conversation_id,
@@ -1947,7 +2132,12 @@ def _execute_agent_run(
     holding the conversation lock. This function never creates another run
     or user message.
     """
-    agent_doc = apply_draft_overrides(frappe.get_doc("Agent", agent_name), draft_overrides)
+    files = _normalize_files(files)
+    from huf.ai.agent.draft_context import current_draft_agent
+
+    agent_doc = (current_draft_agent(agent_name) if draft_overrides else None) or apply_draft_overrides(
+        frappe.get_doc("Agent", agent_name), draft_overrides
+    )
     resolved_provider, resolved_model, resolved_model_name = _resolve_effective_model(
         agent_doc,
         model=model,
@@ -2006,7 +2196,7 @@ def _execute_agent_run(
             prompt and not str(prompt).startswith("[SILENT_TRIGGER]")
         )
         fetch_limit = (agent_doc.history_limit or 20) + 10
-        history = conv_manager.get_conversation_history(conversation.name, limit=fetch_limit)
+        history = conv_manager.get_conversation_history(conversation.name, limit=fetch_limit, include_images=True)
         history = _history_without_pending_user_turn(history, user_message_persisted)
         history = compact_history(agent_doc, conversation.name, history, agent_name=agent_name, agent_run=run_doc.name)
         _blocked = input_blocked_message(agent_doc, prompt, agent_name=agent_name, run_doc=run_doc, conversation=conversation)
@@ -2016,6 +2206,20 @@ def _execute_agent_run(
         # Check for multi-run orchestration mode
         # Skip if already called from orchestration to prevent infinite loop
         if agent_doc.enable_multi_run and channel_id not in ("orchestration", "orchestration_planning"):
+            if channel_id in _NO_ORCHESTRATION_CHANNELS:
+                # A draft test must not leave a live orchestration (it would run the saved
+                # agent against records the draft discard deletes), and an eval case cannot
+                # wait on one. Finalize the run so it is never left 'Started'.
+                _guarded_finish_started_run(
+                    run_doc.name, "Failed", error_message=_MULTI_RUN_SKIPPED_MESSAGE, end_time=now_datetime()
+                )
+                return {
+                    "success": False,
+                    "response": None,
+                    "mode": "multi_run",
+                    "multi_run_skipped": True,
+                    "agent_run_id": run_doc.name,
+                }
             from huf.ai.orchestration.orchestrator import create_orchestration
             orch_name = create_orchestration(
                 agent_name,
@@ -2113,6 +2317,7 @@ def _execute_agent_run(
             "external_id": external_id,
             "conversation_history": history,
             "agent_name": agent_name,
+            "draft_overrides": draft_overrides,
             "response_format": response_format,
             "conversation_id": conversation.name,
             "agent_run_id": run_doc.name,
@@ -2239,6 +2444,7 @@ def _execute_agent_run(
             "external_id": external_id,
             "conversation_history": history,
             "agent_name": agent_name,
+            "draft_overrides": draft_overrides,
             "response_format": response_format,
             "conversation_id": conversation.name,
             "agent_run_id": run_doc.name,
@@ -2326,6 +2532,9 @@ def _execute_agent_run(
                     # Get tool call doc to check status
                     tool_call_doc = frappe.get_doc("Agent Tool Call", updated_tool_call_id)
                     tool_status = tool_call_doc.status or "Completed"
+                    # A parked call is stored as Awaiting Approval but clients still render its confirmation card from the
+                    # result, so the realtime event reports it like a completed call.
+                    event_status = "Completed" if tool_status in ("Awaiting Approval", "Pending") else tool_status
                     tool_name = tool_call_doc.tool or "Unknown Tool"
                     call_id = tool_call_doc.call_id
 
@@ -2396,7 +2605,8 @@ def _execute_agent_run(
                         if image_message:
                             message_name = image_message
 
-                    event_type = "tool_call_completed" if tool_status == "Completed" else "tool_call_failed"
+                    # Awaiting Approval is pending, not a failure: it must never arrive as tool_call_failed.
+                    event_type = "tool_call_failed" if event_status == "Failed" else "tool_call_completed"
                     frappe.publish_realtime(
                         event=f'conversation:{conversation.name}',
                         message={
@@ -2411,14 +2621,31 @@ def _execute_agent_run(
                             "tool_call_ref": updated_tool_call_id,
                             "message_id": message_name or None,
                             "tool_name": tool_name,
-                            "tool_status": tool_status,
-                            "tool_result": tool_result if tool_status == "Completed" else None,
+                            "tool_status": event_status,
+                            "tool_result": tool_result if event_status in ("Completed", "Awaiting Approval") else None,
                             "error": tool_call_doc.error_message if tool_status == "Failed" else None,
                         },
                         user=frappe.session.user,
                     )
 
         final_output = getattr(result, "final_output", str(result))
+        from huf.ai.run_budget import MAX_ROUNDS_MESSAGE
+
+        if final_output == MAX_ROUNDS_MESSAGE:
+            error_msg = _max_turns_error_text()
+            _guarded_finish_started_run(
+                run_doc.name, "Failed", error_message=error_msg, end_time=now_datetime(),
+                **_spend_fields_for_failed_run(getattr(result, "usage", None), getattr(result, "cost", 0)),
+            )
+            _emit_run_lifecycle_event(run_doc, conversation, "failed", {"error": error_msg})
+            return {
+                "success": False,
+                "error": error_msg,
+                "error_kind": "max_turns",
+                "agent_run_id": run_doc.name,
+                "conversation_id": conversation.name,
+                "session_id": conv_manager.session_id,
+            }
         final_output = guard_output(agent_doc, final_output, agent_name=agent_name, run_doc=run_doc, conversation=conversation)
         usage = getattr(result, "usage", None)
         cost = getattr(result, "cost", 0)
@@ -2656,6 +2883,8 @@ def _execute_agent_run(
                     agent_name=invoked_by_agent,
                     prompt=silent_trigger,
                     parent_conversation_id=None,
+                    # The awaken is downstream of this run: it carries the run so Max Depth bounds a loop.
+                    parent_run_id=run_doc.name,
                     conversation_id=parent_conversation_id,
                     channel_id=channel_id,
                     external_id=external_id,
@@ -2744,7 +2973,7 @@ def _execute_agent_run(
 
         # Handle Sub-Agent Failure Lifecycle Hook
         if parent_conversation_id and invoked_by_agent:
-            _notify_sub_agent_failure(agent_name, error_msg, parent_conversation_id, invoked_by_agent, channel_id, external_id)
+            _notify_sub_agent_failure(agent_name, error_msg, parent_conversation_id, invoked_by_agent, channel_id, external_id, parent_run=run_doc.name)
 
         return {
             "success": False,
@@ -2824,6 +3053,8 @@ def _execute_agent_run(
                     agent_name=invoked_by_agent,
                     prompt=silent_trigger,
                     parent_conversation_id=None,
+                    # The awaken is downstream of this run: it carries the run so Max Depth bounds a loop.
+                    parent_run_id=run_doc.name,
                     conversation_id=parent_conversation_id,
                     channel_id=channel_id,
                     external_id=external_id,
@@ -2966,6 +3197,43 @@ def _guarded_fail_queued_run(run_name: str, message: str) -> bool:
     return True
 
 
+_NO_ORCHESTRATION_CHANNELS = ("draft_test", "eval")
+_MULTI_RUN_SKIPPED_MESSAGE = (
+    "This agent runs as a multi-step orchestration, which draft tests and evals do not start, so nothing ran."
+)
+
+
+def _max_turns_error_text() -> str:
+    """User-facing max-turns text. The literal lives here so string extraction sees it;
+    run_budget.MAX_TURNS_ERROR is the same English text and stays the detection key."""
+    return _(
+        "The agent reached its maximum number of tool-call turns before finishing. "
+        "Increase the agent's max turns (capped by Agent Settings) or simplify the request."
+    )
+
+
+def _spend_fields_for_failed_run(usage, cost) -> dict:
+    """Agent Run token/cost columns for a run that failed after spending (e.g. max turns),
+    so the tool rounds it paid for are still recorded."""
+    try:
+        round_usage = extract_round_usage(usage) if usage else None
+        if not round_usage:
+            return {"cost": flt(cost) if cost else 0}
+        usage_dict = normalise_usage_payload(usage) or {}
+        input_tokens = round_usage["input_tokens"]
+        output_tokens = round_usage["output_tokens"]
+        return {
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "cached_tokens": round_usage["cache_read_tokens"],
+            "cache_creation_tokens": round_usage["cache_write_tokens"],
+            "total_tokens": usage_dict.get("total_tokens") or (input_tokens + output_tokens),
+            "cost": flt(cost) if cost else 0,
+        }
+    except (TypeError, ValueError, KeyError, AttributeError):
+        return {}
+
+
 def _guarded_finish_started_run(run_name: str, status: str, **fields) -> bool:
     """Finalize a run (Success/Failed) only if still 'Started'; all fields land in one UPDATE.
 
@@ -2987,7 +3255,8 @@ def _guarded_finish_started_run(run_name: str, status: str, **fields) -> bool:
         return False
     # Safety net: a terminal run must not leave Queued/Started tool calls behind (shown as "Running").
     try:
-        from huf.ai.run_control import mark_cancelled_tool_calls
+        from huf.ai.run_control import mark_cancelled_tool_calls, settle_parked_tool_calls
+        settle_parked_tool_calls(run_name)
         mark_cancelled_tool_calls(run_name, message="Run finished before the tool completed")
     except Exception:
         frappe.logger("huf").warning(f"could not close open tool calls of run {run_name}")
@@ -3173,6 +3442,8 @@ def _run_queued_agent(lock_attempt=0, **kwargs):
             run_doc = frappe.get_doc("Agent Run", run_id)
             if run_doc.status != "Queued":
                 continue
+            # A guest run was authorised when it was queued; the worker keeps the Guest identity.
+            guest_run.mark_guest_run(run_doc.agent)
             last_result = _drain_run(run_doc, lock_key)
             if last_result is _POOL_DEFERRED:
                 # Pool at capacity: leave the run Queued; a finishing pooled run
@@ -3625,6 +3896,7 @@ async def _run_agent_stream_impl(
             - tool_call: dict (for tool_call type)
             - error: str (for error type)
     """
+    files = _normalize_files(files)
     if not agent_name or not prompt:
         yield {
             "type": "error",
@@ -3661,6 +3933,7 @@ async def _run_agent_stream_impl(
         # 1. Guest + Permission Check (User/Role binding)
         try:
             assert_agent_access(agent_doc, user=frappe.session.user)
+            guest_run.mark_guest_run(agent_name)
         except frappe.PermissionError as e:
             yield {
                 "type": "error",
@@ -3768,7 +4041,7 @@ async def _run_agent_stream_impl(
         history_limit = agent_doc.history_limit or 20
         fetch_limit = history_limit + 10
 
-        history = conv_manager.get_conversation_history(conversation.name, limit=fetch_limit)
+        history = conv_manager.get_conversation_history(conversation.name, limit=fetch_limit, include_images=True)
         history = _history_without_pending_user_turn(history, skip_user_message)
         history = compact_history(agent_doc, conversation.name, history, agent_name=agent_name, agent_run=None)
 
@@ -3794,7 +4067,7 @@ async def _run_agent_stream_impl(
                 return
 
         # Create Agent Run document
-        if not frappe.has_permission("Agent Run", "create"):
+        if not guest_run.may("Agent Run", "create"):
             yield {
                 "type": "error",
                 "error": "You do not have permission to create an Agent Run."
@@ -3841,7 +4114,7 @@ async def _run_agent_stream_impl(
             run_doc_data["runtime_context"] = frappe.as_json(stream_runtime_context)
 
         run_doc = frappe.get_doc(run_doc_data)
-        run_doc.insert()
+        guest_run.allow_write(run_doc).insert()
         # Retry-safety: claim_desktop_pin commits the Agent Run (the pin protocol needs the
         # signed pin + consumed marker durable before any tool call). If anything fails after
         # that commit but before the user message is committed, message_saved stays False
@@ -4437,6 +4710,8 @@ async def _run_agent_stream_impl(
                                 agent_name=invoked_by_agent,
                                 prompt=silent_trigger,
                                 parent_conversation_id=None,
+                                # The awaken is downstream of this run: it carries the run so Max Depth bounds a loop.
+                                parent_run_id=run_doc.name,
                                 conversation_id=parent_conversation_id,
                                 channel_id=channel_id,
                                 external_id=external_id
@@ -4558,8 +4833,14 @@ async def _run_agent_stream_impl(
                                 f"Failed to handle rate limit in stream inner block: {str(inner_e)}"
                             )
 
+                    spend_fields = {}
+                    if chunk.get("error_kind") == "max_turns":
+                        error_msg = chunk["error"] = _max_turns_error_text()
+                        spend_fields = _spend_fields_for_failed_run(chunk.get("usage"), chunk.get("cost"))
+                    chunk.pop("usage", None)
+                    chunk.pop("cost", None)
                     _guarded_finish_started_run(
-                        run_doc.name, "Failed", error_message=error_msg, end_time=now_datetime()
+                        run_doc.name, "Failed", error_message=error_msg, end_time=now_datetime(), **spend_fields
                     )
                     safe_commit()
 
@@ -4576,6 +4857,8 @@ async def _run_agent_stream_impl(
                                 agent_name=invoked_by_agent,
                                 prompt=silent_trigger,
                                 parent_conversation_id=None,
+                                # The awaken is downstream of this run: it carries the run so Max Depth bounds a loop.
+                                parent_run_id=run_doc.name,
                                 conversation_id=parent_conversation_id,
                                 channel_id=channel_id,
                                 external_id=external_id
@@ -4686,6 +4969,8 @@ async def _run_agent_stream_impl(
                         agent_name=invoked_by_agent,
                         prompt=silent_trigger,
                         parent_conversation_id=None,
+                        # The awaken is downstream of this run: it carries the run so Max Depth bounds a loop.
+                        parent_run_id=run_doc.name,
                         conversation_id=parent_conversation_id,
                         channel_id=channel_id,
                         external_id=external_id

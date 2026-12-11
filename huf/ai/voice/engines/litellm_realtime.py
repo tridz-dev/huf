@@ -27,6 +27,20 @@ TOKEN_EXPIRY_SEC = 60  # the browser connects right after start_session; a token
 REQUIRED_MODALITY = "Speech-to-Speech"
 
 
+def _default_realtime_model() -> str | None:
+	"""First seeded AI Model with Speech-to-Speech modality, used when an Agent's
+	voice_config has no explicit model (e.g. an Agent created by API with only
+	voice_engine set). Deterministic: ordered by name."""
+	rows = frappe.get_all(
+		"AI Model",
+		filters=[["modalities", "like", f"%{REQUIRED_MODALITY}%"]],
+		fields=["name"],
+		order_by="name",
+		limit=1,
+	)
+	return rows[0].name if rows else None
+
+
 class LitellmRealtimeEngine(VoiceEngine):
 	key = "litellm_realtime"
 	label = "Realtime Voice (OpenAI)"
@@ -75,7 +89,7 @@ class LitellmRealtimeEngine(VoiceEngine):
 		}
 
 	def health(self, agent_doc, config: dict[str, Any]) -> dict[str, Any]:
-		model_name = (config or {}).get("model")
+		model_name = (config or {}).get("model") or _default_realtime_model()
 		if not model_name:
 			return {"ok": False, "message": "Missing model in voice config."}
 
@@ -115,7 +129,7 @@ class LitellmRealtimeEngine(VoiceEngine):
 		# huf.ai.voice.api - never from user_ref or any browser-supplied value.
 		# This method MUST NOT read frappe.session.user (see base.VoiceEngine
 		# docstring) - it is shared by publishable-key/server-secret callers.
-		model_name = (config or {}).get("model")
+		model_name = (config or {}).get("model") or _default_realtime_model()
 		if not model_name:
 			frappe.throw("Missing model in LiteLLM realtime voice config.", frappe.ValidationError)
 

@@ -108,6 +108,23 @@ describe('upsertAgentRunStatusFromSocket', () => {
 });
 
 describe('upsertToolUpdateFromSocket', () => {
+  it('shows an Awaiting Approval tool as pending, never failed with an error', () => {
+    for (const type of ['tool_call_completed', 'tool_call_failed'] as const) {
+      const next = upsertToolUpdateFromSocket([pendingRun('AR-1')], {
+        type,
+        conversation_id: 'CONV-1',
+        agent_run_id: 'AR-1',
+        tool_call_id: 'call-ap',
+        tool_name: 'create_todo',
+        tool_status: 'Awaiting Approval',
+        tool_result: { requires_confirmation: true, state: 'pending' },
+      });
+      const tool = (next[0].tools ?? [])[0];
+      expect(tool.status).toBe('input-available');
+      expect(tool.error).toBeUndefined();
+    }
+  });
+
   it('keeps two calls to the same tool within one run as separate tool cards', () => {
     const prev: MessageType[] = [pendingRun('AR-1')];
 
@@ -401,6 +418,21 @@ describe('mergeConversationItemsIntoMessages', () => {
   });
 });
 
+describe('mergeConversationItemsIntoMessages tool_call_id', () => {
+  const item = (toolCallId?: string) => ({
+    id: 'AM-9', conversation: 'CONV-1', content: '{}', isAgent: true, agentRun: 'AR-9', kind: 'Tool Result',
+    toolName: 'send_whatsapp_template', toolStatus: 'Completed', toolCallId,
+  });
+  it('uses the persisted model call id when the history row has one', () => {
+    const next = mergeConversationItemsIntoMessages([], [item('call_abc')], false);
+    expect(next[0].tools?.[0].tool_call_id).toBe('call_abc');
+  });
+  it('falls back to a temp id for older rows without one', () => {
+    const next = mergeConversationItemsIntoMessages([], [item(undefined)], false);
+    expect(next[0].tools?.[0].tool_call_id).toBe('temp-AM-9-send_whatsapp_template');
+  });
+});
+
 describe('applyPolledRunStatus', () => {
   it('transitions a pending run to Started', () => {
     const prev: MessageType[] = [pendingRun('AR-1')];
@@ -494,5 +526,44 @@ describe('applyPolledRunStatus', () => {
       'CONV-1'
     );
     expect(next).toBe(prev);
+  });
+});
+
+describe('mergeConversationItemsIntoMessages: streamed bubble and persisted reply', () => {
+  const tool = {
+    tool_call_id: 'call-1',
+    name: 'r8_confirm_todo',
+    description: 'r8_confirm_todo',
+    status: 'output-available' as const,
+    parameters: {},
+    result: '',
+    error: undefined,
+  };
+
+  it('shows the assistant text once when the run-keyed bubble (with tools) meets the persisted message', () => {
+    const prev: MessageType[] = [
+      { key: 'AR-1', from: 'assistant', agentRunId: 'AR-1', versions: [{ id: 'AR-1', content: 'I added the todo.' }], tools: [tool] },
+    ];
+    const items: ChatMessage[] = [
+      { id: 'AM-9', conversation: 'C', content: 'I added the todo.', isAgent: true, agentRun: 'AR-1' },
+    ];
+    for (const transition of [false, true]) {
+      const next = mergeConversationItemsIntoMessages(prev, items, transition);
+      const withText = next.filter((m) => m.versions[0]?.content === 'I added the todo.');
+      expect(withText).toHaveLength(1);
+      expect(withText[0].key).toBe('AM-9');
+      expect(withText[0].tools?.map((t) => t.tool_call_id)).toEqual(['call-1']);
+    }
+  });
+
+  it('keeps a tool-bearing bubble whose text differs from the persisted message', () => {
+    const prev: MessageType[] = [
+      { key: 'AR-1', from: 'assistant', agentRunId: 'AR-1', versions: [{ id: 'AR-1', content: 'draft' }], tools: [tool] },
+    ];
+    const items: ChatMessage[] = [
+      { id: 'AM-9', conversation: 'C', content: 'other text', isAgent: true, agentRun: 'AR-1' },
+    ];
+    const next = mergeConversationItemsIntoMessages(prev, items, false);
+    expect(next.map((m) => m.key).sort()).toEqual(['AM-9', 'AR-1']);
   });
 });

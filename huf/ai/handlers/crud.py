@@ -21,6 +21,7 @@ from huf.ai.tools.functions import (
 )
 from huf.ai.transaction import commit_if_background
 from huf.ai.tools.doctype_guard import _check_doctype_allowed
+from huf.ai.tools.numeric_fields import coerce_numeric_values
 
 logger = frappe.logger("huf")
 
@@ -31,6 +32,41 @@ logger = frappe.logger("huf")
 # limit regardless of how large the caller asks for.
 default_limit = 20
 hard_cap = 500
+
+
+_INTERNAL_CONTEXT_KEYS = frozenset({"conversation_id", "agent_run_id", "agent_name", "call_id"})
+
+
+def _strip_internal_keys(values: dict, doctype: str | None = None, meta=None) -> dict:
+    """Drop harness-injected context keys so they are never saved or echoed to the LLM.
+
+    Only keys the harness recorded in ``_huf_injected_keys`` are dropped as injected.
+    A context-named key the model sent itself is kept when it is a real field of the
+    target doctype (e.g. Agent.agent_name) and dropped otherwise.
+    """
+    injected = set(values.get("_huf_injected_keys") or ())
+    if meta is None and doctype:
+        meta = frappe.get_meta(doctype)
+    out = {}
+    for k, v in values.items():
+        if k == "_huf_injected_keys" or k in injected:
+            continue
+        if k in _INTERNAL_CONTEXT_KEYS and not (meta is not None and meta.get_field(k)):
+            continue
+        out[k] = v
+    return out
+
+
+def _numeric_field_error(doctype: str, values: dict) -> str | None:
+    """Reject (or coerce in place) non-numeric values for numeric fields; see numeric_fields."""
+    return coerce_numeric_values(doctype, values)
+
+
+def _not_found(doctype: str, document_id) -> str:
+    return (
+        f"No {doctype} record with id '{document_id}' exists. "
+        "Look up valid ids with the list/get tool first."
+    )
 
 
 def wrap_frappe_function(func: Callable) -> Callable:
@@ -329,10 +365,19 @@ def handle_create_document(reference_doctype=None, ignore_permissions=False, **k
 
         # Support both flat kwargs and a "doc" wrapper {"doc": {"field": "value"}}
         if "doc" in kwargs and isinstance(kwargs["doc"], dict):
-            doc_fields = kwargs.pop("doc")
+            doc_fields = dict(kwargs.pop("doc"))
+            # the marker is harness-only: a model-nested one must never replace it
+            doc_fields.pop("_huf_injected_keys", None)
+            injected = [k for k in (kwargs.get("_huf_injected_keys") or ()) if k not in doc_fields]
+            if "_huf_injected_keys" in kwargs:
+                kwargs["_huf_injected_keys"] = injected
             kwargs.update(doc_fields)
 
         # the checked doctype goes last: a "doctype" argument must not replace it
+        kwargs = _strip_internal_keys(kwargs, reference_doctype, _meta)
+        _num_err = _numeric_field_error(reference_doctype, kwargs)
+        if _num_err:
+            return {"success": False, "error": _num_err}
         doc = frappe.get_doc({**kwargs, "doctype": reference_doctype})
         doc.insert(ignore_permissions=ignore_permissions)
 
@@ -372,7 +417,7 @@ def handle_delete_document(document_id=None, reference_doctype=None, ignore_perm
             return json.loads(_guard_err)
 
         if not frappe.db.exists(reference_doctype, document_id):
-            return {"success": False, "error": f"Document {document_id} not found in {reference_doctype}"}
+            return {"success": False, "error": _not_found(reference_doctype, document_id)}
 
         # Pre-check delete permission
         if not ignore_permissions and not frappe.has_permission(reference_doctype, "delete", doc=document_id):
@@ -507,6 +552,8 @@ def handle_update_document(document_id=None, data=None, reference_doctype=None, 
     """
     Update a document in the database
     """
+    if data is not None:
+        data = {k: v for k, v in dict(data).items() if k != "_huf_injected_keys"}
     if data is None:
         data = {}
         for key, value in kwargs.items():
@@ -523,10 +570,16 @@ def handle_update_document(document_id=None, data=None, reference_doctype=None, 
     if _guard_err:
         return json.loads(_guard_err)
 
-    data = {key: value for key, value in data.items() if key != "doctype"}
+    data = _strip_internal_keys(
+        {key: value for key, value in data.items() if key != "doctype"}, reference_doctype, _meta
+    )
 
     if not frappe.db.exists(reference_doctype, document_id):
-        return {"success": False, "error": f"{reference_doctype} {document_id} not found"}
+        return {"success": False, "error": _not_found(reference_doctype, document_id)}
+
+    _num_err = _numeric_field_error(reference_doctype, data)
+    if _num_err:
+        return {"success": False, "error": _num_err}
 
     if not ignore_permissions and not frappe.has_permission(reference_doctype, "write", doc=document_id):
         return {
@@ -848,6 +901,11 @@ def handle_set_value(doctype: str = None, filters: dict = None, fieldname: str =
                 "success": False,
                 "error": f"You do not have write permission on {doctype} {doc_name}"
             }
+
+        _num_vals = {fieldname: value}
+        if _num_err := _numeric_field_error(doctype, _num_vals):
+            return {"success": False, "error": _num_err}
+        value = _num_vals[fieldname]
 
         doc = frappe.get_doc(doctype, doc_name)
         doc.set(fieldname, value)

@@ -42,6 +42,9 @@ development only.
   run with the server's message; a 409 abandons the run. Tool calls are proxied to HUF with `request_tool`
   (deterministic `call_id` = the model's tool-call id, so a replay after a crash returns the stored
   result and does not repeat the side effect). `approval_required` is polled until a reviewer decides.
+- `cancel_requested` on a cancel call: true for a run in flight (marker written or run finalised). For a run that already
+  ended it is true only when the call settled a parked approval (the `Awaiting Approval` tool call fails and its
+  confirmation expires with `reason: cancelled`, so it can no longer be approved); otherwise false.
 - Events (`run.started`, `assistant.message`, `tool.requested`, `tool.result`, `run.error`) are posted
   in contiguous-seq batches (<= 100) with idempotency key `<run>:<attempt>:<first seq>`.
 - `complete` sends the result and summed usage; HUF computes cost with `cost_calculator`, the same

@@ -12,12 +12,9 @@ def _agent_rerank_overrides(agent_name: Optional[str]) -> Dict[str, str]:
 	if not agent_name:
 		return {}
 	try:
-		rows = frappe.get_all(
-			"Agent Knowledge",
-			filters={"parent": agent_name, "parenttype": "Agent"},
-			fields=["knowledge_source", "rerank_enabled", "idx"],
-			order_by="idx asc",
-		)
+		from huf.ai.agent.draft_context import agent_rows
+
+		rows = agent_rows(agent_name, "agent_knowledge")
 	except Exception:  # noqa: BLE001
 		return {}
 	return {r.knowledge_source: r.rerank_enabled for r in rows if r.get("rerank_enabled")}
@@ -46,10 +43,9 @@ def _ordered_by_agent_idx(sources: List[str], agent_name: Optional[str]) -> List
 	if not agent_name:
 		return list(sources)
 	try:
-		order = frappe.get_all(
-			"Agent Knowledge", filters={"parent": agent_name, "parenttype": "Agent"},
-			fields=["knowledge_source", "idx"], order_by="idx asc",
-		)
+		from huf.ai.agent.draft_context import agent_rows
+
+		order = agent_rows(agent_name, "agent_knowledge")
 	except Exception:  # noqa: BLE001
 		return list(sources)
 	rank = {}

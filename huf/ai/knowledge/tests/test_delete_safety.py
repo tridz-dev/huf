@@ -22,6 +22,7 @@ from huf.ai.knowledge.backends.sqlite_hybrid import SQLiteHybridBackend
 from huf.ai.knowledge.backends.sqlite_vec_backend import SQLiteVecBackend
 from huf.ai.knowledge.backends.zvec_backend import ZvecBackend
 from huf.ai.knowledge.sources import teardown
+from huf.testing.series_retry import insert_retrying_series_1020
 
 
 def _kdir():
@@ -53,12 +54,12 @@ class TestDeleteSafety(unittest.TestCase):
 		os.makedirs(self.faiss, exist_ok=True)
 		with open(os.path.join(self.faiss, "chunks.pkl"), "wb") as fh:
 			fh.write(b"secret chunk text")
-		self.ing = frappe.get_doc(
+		self.ing = insert_retrying_series_1020(frappe.get_doc(
 			{"doctype": "Knowledge Ingestion", "knowledge_source": self.name, "source_kind": "Upload"}
-		).insert(ignore_permissions=True)
+		))
 		frappe.flags.huf_bulk_ingestion = True  # no auto-enqueue: no worker may touch the rows
 		self.addCleanup(setattr, frappe.flags, "huf_bulk_ingestion", False)
-		self.inp = frappe.get_doc(
+		self.inp = insert_retrying_series_1020(frappe.get_doc(
 			{
 				"doctype": "Knowledge Input",
 				"knowledge_source": self.name,
@@ -66,7 +67,7 @@ class TestDeleteSafety(unittest.TestCase):
 				"url": "https://example.com/l2",
 				"ingestion": self.ing.name,
 			}
-		).insert(ignore_permissions=True)
+		))
 		frappe.db.commit()
 
 	def tearDown(self):

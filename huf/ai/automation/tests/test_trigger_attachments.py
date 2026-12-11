@@ -132,3 +132,24 @@ class TestTriggerAttachments(IntegrationTestCase):
 		files.assert_called_once_with([TOP], doc, "Administrator")
 		ocr.assert_awaited_once_with(file_id="approved-document", agent_name="fixture-agent")
 		stt.assert_called_once_with(file_id="approved-audio", agent_name="fixture-agent")
+
+
+class TestListTriggersWebhookFields(IntegrationTestCase):
+	def test_list_triggers_returns_webhook_settings_but_not_secrets(self):
+		frappe.set_user("Administrator")
+		automation = make_automation()
+		trigger = api.create_trigger(
+			automation.name, "Webhook", disabled=1, auth_mode="Bearer Token",
+			response_mode="Async", allowed_methods="PUT",
+			webhook_slug="test-slug-" + frappe.generate_hash(length=8).lower(),
+			signature_header="X-Test-Signature",
+		)
+		row = next(r for r in api.list_triggers(automation.name) if r["name"] == trigger["name"])
+		self.assertEqual(row["webhook_slug"], trigger["webhook_slug"])
+		self.assertTrue(row["webhook_slug"].startswith("test-slug-"))
+		self.assertEqual(row["signature_header"], "X-Test-Signature")
+		self.assertEqual(row["auth_mode"], "Bearer Token")
+		self.assertEqual(row["response_mode"], "Async")
+		self.assertEqual(row["allowed_methods"], "PUT")
+		self.assertNotIn("webhook_key", row)
+		self.assertNotIn("secret", row)

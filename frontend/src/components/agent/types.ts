@@ -25,6 +25,10 @@ export function toDesktopAccessLevel(value: unknown): DesktopAccessLevel {
     : 'allowed';
 }
 
+/** Min 0 matches the Agent doctype (non_negative); 0 means "use the default" on the server. */
+const limit = (label: string, min: number, max: number) =>
+  z.number().int(`${label} must be a whole number`).min(min, `${label} must be at least ${min}`).max(max, `${label} must be at most ${max}`).optional();
+
 export const agentFormSchema = z.object({
   agent_name: z.string().min(1, 'Agent name is required'),
   agent_modality: z.enum(['Text', 'Voice', 'Both']).default('Both'),
@@ -47,7 +51,7 @@ export const agentFormSchema = z.object({
       step_index: z.number().default(0),
       status: z.enum(["pending", "in_progress", "done", "failed"]).default("pending"),
       instruction: z.string().default(""),
-      output_ref: z.string().default("")
+      output_ref: z.string().nullish().transform((v) => v ?? "")
     })
   ).default([]),
 
@@ -79,10 +83,10 @@ export const agentFormSchema = z.object({
   summary_prompt_version_locked: z.boolean().optional(),
   summary_template_version_at_attach: z.number().optional(),
   summary_prompt: z.string().optional(),
-  history_limit: z.number().optional(),
-  max_knowledge_tokens: z.number().optional(),
-  max_turns: z.number().optional(),
-  max_context_chars: z.number().optional(),
+  history_limit: limit('History limit', 0, 1000),
+  max_knowledge_tokens: limit('Knowledge tokens', 0, 100000),
+  max_turns: limit('Max turns', 0, 1000000),
+  max_context_chars: limit('Context characters', 0, 1000000),
   desktop_access_cli: desktopAccessSchema,
   desktop_access_files: desktopAccessSchema,
   desktop_access_skills: desktopAccessSchema,

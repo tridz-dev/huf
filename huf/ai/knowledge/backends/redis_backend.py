@@ -88,6 +88,8 @@ class RedisBackend(KnowledgeBackend):
 	"""
 
 	_backend_type = "redis"
+	# The index is cosine and the score is ``1 - vector_distance``, i.e. cosine similarity.
+	score_kind = "cosine"
 
 	def __init__(self):
 		self.knowledge_source = None
@@ -189,6 +191,7 @@ class RedisBackend(KnowledgeBackend):
 
 	def _create_index(self) -> Any:
 		"""Build the IndexSchema and SearchIndex, creating the index if needed."""
+		# Legacy name kept so existing indexes stay valid; site isolation comes from the site tag filter.
 		self.index_name = f"{self.index_prefix}_{frappe.scrub(self.knowledge_source)}"
 		schema = IndexSchema.from_dict(
 			{
@@ -269,8 +272,52 @@ class RedisBackend(KnowledgeBackend):
 
 		if records:
 			self.index.load(records)
+			self._check_indexed([r["chunk_id"] for r in records])
 
 		return len(chunks)
+
+	def _count_indexed(self, chunk_ids: list[str]) -> int | None:
+		"""How many of these chunk ids the index can find; None if Redis cannot be asked."""
+		from redis.commands.search.query import Query
+
+		found = 0
+		try:
+			for i in range(0, len(chunk_ids), 100):
+				batch = "|".join(_escape_tag(c) for c in chunk_ids[i : i + 100])
+				res = self.redis_client.ft(self.index_name).search(
+					Query(f"@chunk_id:{{{batch}}}").paging(0, 0)
+				)
+				found += int(res.total)
+		except Exception as exc:
+			frappe.logger().warning(f"Redis FT.SEARCH failed: {exc!s}")
+			return None
+		return found
+
+	def _check_indexed(self, chunk_ids: list[str]) -> None:
+		"""Redis silently skips hashes whose vector does not fit the index dim; surface that.
+
+		Verified per chunk id, so concurrent loads into the same index cannot cause a false error.
+		"""
+		found = self._count_indexed(chunk_ids)
+		if found is not None and found < len(chunk_ids):
+			frappe.throw(
+				_(
+					"Redis dropped chunks while indexing ({0} of {1} were indexed). "
+					"The index vector dimension likely differs from the embedding size; rebuild the source."
+				).format(found, len(chunk_ids))
+			)
+
+	def _index_dimension(self) -> int | None:
+		try:
+			attrs = self.redis_client.ft(self.index_name).info().get("attributes") or []
+		except Exception:
+			return None
+		for attr in attrs:
+			flat = [a.decode() if isinstance(a, bytes) else a for a in attr]
+			if "dim" in flat or "DIM" in flat:
+				key = "dim" if "dim" in flat else "DIM"
+				return int(flat[flat.index(key) + 1])
+		return None
 
 	def _build_filter_expression(self, filters: dict[str, Any] | None) -> Any:
 		"""Build the redisvl filter expression scoping every query to this source."""
@@ -442,9 +489,34 @@ class RedisBackend(KnowledgeBackend):
 			raise RuntimeError("Backend not initialized. Call initialize() first.")
 
 		try:
+			# A changed vector_dimension needs a new index: FT.CREATE is skipped when it exists.
+			# Decide before any delete: a refusal must leave this source's documents intact.
+			live_dim = self._index_dimension()
+			recreate = live_dim is not None and live_dim != self.dimension
+			if recreate:
+				# The index is shared by every site using this name: only replace it when no
+				# document of another site/source remains, and never delete documents with it.
+				total = int(self.redis_client.ft(self.index_name).info().get("num_docs", 1) or 0)
+				from redis.commands.search.query import Query
+
+				own_query = (
+					f"@site_name:{{{_escape_tag(frappe.local.site)}}} "
+					f"@knowledge_source:{{{_escape_tag(self.knowledge_source)}}}"
+				)
+				own = int(self.redis_client.ft(self.index_name).search(Query(own_query).paging(0, 0)).total or 0)
+				if total - own > 0:
+					frappe.throw(
+						_(
+							"The Redis index {0} stores {1}-dimension vectors and still holds documents of other "
+							"sources or sites, so it cannot change to {2}. Use a different index name for this source."
+						).format(self.index_name, live_dim, self.dimension)
+					)
 			redis_delete_scoped(
 				self.redis_client, self.index_name, frappe.local.site, self.knowledge_source, _escape_tag
 			)
+			if recreate:
+				self.index.delete(drop=False)
+				self.index = self._create_index()
 		except Exception as exc:
 			frappe.logger().warning(f"Redis clear error: {exc!s}")
 			raise

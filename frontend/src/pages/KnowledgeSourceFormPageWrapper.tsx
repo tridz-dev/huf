@@ -4,6 +4,7 @@ import { UnifiedLayout } from '../layouts/UnifiedLayout';
 import { KnowledgeSourceFormPage } from './KnowledgeSourceFormPage';
 import { getKnowledgeSource } from '../services/knowledgeApi';
 import { getAgent } from '../services/agentApi';
+import { linkRoutes } from '@/lib/link-routes';
 
 export { KnowledgeSourceFormPageWrapper };
 export default KnowledgeSourceFormPageWrapper;
@@ -45,7 +46,7 @@ function KnowledgeSourceFormPageWrapper() {
 
   const breadcrumbs = [
     ...(fromAgent
-      ? [{ label: agentLabel, href: `/agents/${fromAgent}#knowledge` }]
+      ? [{ label: agentLabel, href: `${linkRoutes.agent(fromAgent)}#knowledge` }]
       : []),
     { label: 'Knowledge', href: '/knowledge' },
     { label: sourceName },

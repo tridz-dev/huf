@@ -1,4 +1,5 @@
-import { Fragment } from 'react';
+import { Fragment, type ReactNode } from 'react';
+import { isCancelledConfirmation } from './confirmation/ToolConfirmationCard';
 import { KNOWLEDGE_SEARCH_TOOL, toolTitle } from './stream/streamTools';
 import { renderDecisionResult } from './decision/DecisionToolCard';
 import { useNavigate } from 'react-router-dom';
@@ -26,8 +27,8 @@ import { Video } from '@/components/ai-elements/video';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { MessageType } from './types';
 import { renderFlowBuilderResult, renderToolResultCard } from './flow-builder-cards';
-import { type ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
-import { isConfirmationResult, type ConfirmationResolution } from './confirmation/confirmationResult';
+import { parseConfirmationRequest, type ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
+import { isConfirmationResult, parseConfirmationResult, applyResolution, type ConfirmationResolution } from './confirmation/confirmationResult';
 import { MessageContentWithArtifacts } from './MessageContentWithArtifacts';
 import { ChatAttachmentCard } from './ChatAttachmentCard';
 import {
@@ -150,7 +151,72 @@ export function ChatMessage({
     type ToolGroupItem = { kind: 'tool'; tool: NonNullable<MessageType['tools']>[number] };
     type ProcedureGroupItem = { kind: 'procedure'; procedureRunId: string; tools: NonNullable<MessageType['tools']> };
     const toolGroups: (ToolGroupItem | ProcedureGroupItem)[] = [];
-    (message.tools ?? []).forEach((tool) => {
+    // A call parked behind a confirm-before-send card reports "Completed" (the model got a confirmation
+    // request and moved on) but nothing has run: show it as awaiting approval, with no row buttons
+    // because the card below carries Allow/Deny.
+    // A confirmation belongs to one call: match on its tool_call_id (legacy rows without one fall back to the
+    // tool name), so a denied call never relabels other successful calls of the same tool.
+    // After a reload only pending approvals are fetched, so also derive cancelled ones from the persisted rows:
+    // a cancelled `confirmation_result` (or a request whose recorded outcome is cancelled) names its call.
+    const persistedCancelled: ToolConfirmation[] = [];
+    (message.tools ?? []).forEach((t) => {
+        const res = parseConfirmationResult(t.result);
+        const req = parseConfirmationRequest(t.result);
+        const base = req ?? (res ? { type: 'confirmation_request' as const, id: res.id, tool: t.name, state: res.state, reason: res.reason, summary: { action: null, recipient_count: null, template: null, channel: null, sample: null }, expires_at: null } : null);
+        if (!base) return;
+        const c = applyResolution({ ...base, tool_call_id: t.tool_call_id || base.tool_call_id }, res ?? confirmationResolutions?.[base.id]);
+        if (isCancelledConfirmation(c) && !(confirmationOverrides && confirmationOverrides[c.id])) persistedCancelled.push(c);
+    });
+    const confirmations = [...Object.values(confirmationOverrides ?? {}), ...persistedCancelled];
+    // History rows of older reloads carry a made-up `temp-` id: a confirmation's real id can never equal it, so
+    // those rows match by tool name like legacy id-less confirmations.
+    const isTempId = (id: string) => id.startsWith('temp-');
+    const matchesCall = (c: ToolConfirmation, tool: { name: string; tool_call_id: string }) =>
+        c.tool_call_id && !isTempId(tool.tool_call_id) ? c.tool_call_id === tool.tool_call_id : c.tool === tool.name || c.tool_call_id === tool.tool_call_id;
+    const hasConfirmation = (tool: { name: string; tool_call_id: string }, state: string) =>
+        confirmations.some((c) => c.state === state && matchesCall(c, tool));
+    // Cancelled confirmations match by tool_call_id. A legacy one without an id claims at most one call of its
+    // tool, and only a failed one (cancel fails the parked call), never a call that completed.
+    const cancelledConfirmations = confirmations.filter(isCancelledConfirmation);
+    const cancelledCallIds = new Set(cancelledConfirmations.map((c) => c.tool_call_id).filter(Boolean));
+    const nameOnlyCancelledCallIds = new Set<string>();
+    cancelledConfirmations.forEach((c) => {
+        const claimsTemp = !!c.tool_call_id && !(message.tools ?? []).some((t) => t.tool_call_id === c.tool_call_id);
+        if (c.tool_call_id && !claimsTemp) return;
+        const match = (message.tools ?? []).find(
+            (t) => t.name === c.tool && (claimsTemp ? isTempId(t.tool_call_id) : t.status === 'output-error') && !cancelledCallIds.has(t.tool_call_id) && !nameOnlyCancelledCallIds.has(t.tool_call_id)
+        );
+        if (match) nameOnlyCancelledCallIds.add(match.tool_call_id);
+    });
+    const parkedCallIds = new Set<string>();
+    // The history row of a parked call stays "Awaiting Approval" for good (only the follow-up row records the
+    // outcome), so after a reload the recorded outcome - keyed by the model's call id - decides the chip.
+    const outcomeByCall: Record<string, ConfirmationResolution> = {};
+    Object.values(confirmationResolutions ?? {}).forEach((r) => { if (r.toolCallId) outcomeByCall[r.toolCallId] = r; });
+    const rowTools = (message.tools ?? []).map((tool) => {
+        const outcome = outcomeByCall[tool.tool_call_id];
+        if (outcome && tool.status !== 'output-denied' && tool.status !== 'output-cancelled') {
+            if (isCancelledConfirmation(outcome)) return { ...tool, status: 'output-cancelled' as const };
+            if (outcome.state === 'denied') return { ...tool, status: 'output-denied' as const };
+            if (outcome.state === 'executed') return { ...tool, status: 'output-available' as const };
+            if (outcome.state === 'failed') return { ...tool, status: 'output-error' as const };
+        }
+        if ((tool.status === 'output-available' || tool.status === 'input-available') && hasConfirmation(tool, 'pending')) {
+            parkedCallIds.add(tool.tool_call_id);
+            return { ...tool, status: 'approval-requested' as const };
+        }
+        const settled = tool.status === 'output-available' || tool.status === 'output-error';
+        // Cancel fails the parked call server-side (chip would read failed + Retry): show cancelled, no Retry.
+        const cancelled = cancelledCallIds.has(tool.tool_call_id) || nameOnlyCancelledCallIds.has(tool.tool_call_id);
+        if (settled && cancelled) {
+            return { ...tool, status: 'output-cancelled' as const };
+        }
+        if (settled && hasConfirmation(tool, 'denied') && !hasConfirmation(tool, 'pending')) {
+            return { ...tool, status: 'output-denied' as const };
+        }
+        return tool;
+    });
+    rowTools.forEach((tool) => {
         const procedureRunId = procedureRunByToolCallId[tool.tool_call_id];
         if (procedureRunId) {
             const existing = toolGroups.find(
@@ -166,7 +232,7 @@ export function ChatMessage({
     const procedureGroups = toolGroups.filter((g): g is ProcedureGroupItem => g.kind === 'procedure');
 
     const toToolGroupCall = (tool: NonNullable<MessageType['tools']>[number]): ToolGroupCall => ({
-        callId: tool.tool_call_id,
+        callId: parkedCallIds.has(tool.tool_call_id) ? undefined : tool.tool_call_id,
         name: toolTitle(tool.name, tool.status),
         state: tool.status,
         input: tool.parameters,
@@ -191,7 +257,7 @@ export function ChatMessage({
     // Flow-builder diff/validation/test-run cards ride in tool results (`render` envelope); show them
     // for every tool of a live run, whether or not the collapsed tool rows are expanded.
     const cardOptions = { confirmationOverrides, resolutions: confirmationResolutions, onUpdated: onConfirmationUpdated, onDecided: onConfirmationDecided };
-    const toolCards = message.kind === 'Tool Result' ? [] : (message.tools ?? [])
+    let toolCards: ReactNode[] = message.kind === 'Tool Result' ? [] : (message.tools ?? [])
         .map((tool, i) => { const card = renderFlowBuilderResult(tool.result, cardOptions) ?? renderDecisionResult(tool.result); return card ? <div key={`card-${tool.tool_call_id || i}`} className="flex w-full flex-col">{card}</div> : null; })
         .filter(Boolean);
 
@@ -207,7 +273,11 @@ export function ChatMessage({
         const cards = visible
             .map((raw) => renderToolResultCard(raw, cardOptions) ?? renderDecisionResult(raw))
             .filter(Boolean);
-        if (cards.length) return <div className="flex w-full flex-col gap-2">{cards.map((card, i) => <Fragment key={i}>{card}</Fragment>)}</div>;
+        // A reloaded run is one Tool Result message: with tool details on, keep its chips (status labels) and show
+        // the approval cards under them instead of returning the cards alone.
+        if (cards.length && showToolExecutionDetails && (message.tools?.length ?? 0) > 0) {
+            toolCards = cards.map((card, i) => <Fragment key={`persisted-card-${i}`}>{card}</Fragment>);
+        } else if (cards.length) return <div className="flex w-full flex-col gap-2">{cards.map((card, i) => <Fragment key={i}>{card}</Fragment>)}</div>;
     }
 
     // Skip rendering ALL tool-related messages when tool execution details are hidden
@@ -262,8 +332,8 @@ export function ChatMessage({
                                 state={looseTools[0].status}
                                 durationMs={looseTools[0].durationMs}
                                 onRetry={handleRegenerate}
-                                onApprove={() => handleToolCallApprove(looseTools[0].tool_call_id)}
-                                onDeny={() => handleToolCallDeny(looseTools[0].tool_call_id)}
+                                onApprove={parkedCallIds.has(looseTools[0].tool_call_id) ? undefined : () => handleToolCallApprove(looseTools[0].tool_call_id)}
+                                onDeny={parkedCallIds.has(looseTools[0].tool_call_id) ? undefined : () => handleToolCallDeny(looseTools[0].tool_call_id)}
                             />
                             <ToolContent>
                                 <ToolInput input={looseTools[0].parameters} />
@@ -419,7 +489,16 @@ export function ChatMessage({
                                 </div>
                             ) : !message.generatedAudio && !(showLoading && !message.tools) && (
                                 <>
-                                    {message.attachment && (
+                                    {message.attachments?.map((att, idx) => (
+                                        <ChatAttachmentCard
+                                            key={`${att.name}-${idx}`}
+                                            name={att.name}
+                                            label={att.label}
+                                            previewUrl={att.previewUrl}
+                                            className="mb-2 max-w-sm"
+                                        />
+                                    ))}
+                                    {!message.attachments?.length && message.attachment && (
                                         <ChatAttachmentCard
                                             name={message.attachment.name}
                                             label={message.attachment.label}

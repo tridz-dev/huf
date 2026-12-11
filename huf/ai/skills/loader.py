@@ -65,7 +65,9 @@ def get_agent_skill_entries(agent_name: str, mode: str | None = None):
         return []
 
     try:
-        agent = frappe.get_doc("Agent", agent_name)
+        from huf.ai.agent.draft_context import agent_doc_for
+
+        agent = agent_doc_for(agent_name)
     except Exception:
         return []
 

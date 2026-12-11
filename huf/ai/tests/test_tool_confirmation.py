@@ -173,3 +173,34 @@ class TestToolConfirmation(IntegrationTestCase):
 		with patch.object(tc, "_tool_meta", return_value=meta):
 			s = tc.build_summary("slack_send_message", {"channel": "C1", "text": "yo"})
 		self.assertEqual((s["recipient_count"], s["sample"]), (1, "yo"))
+
+
+class TestDecideConflictAndPayload(IntegrationTestCase):
+	def test_two_consecutive_snapshot_conflicts_return_already_decided(self):
+		with (
+			patch.object(tc.frappe.db, "exists", return_value=True),
+			patch.object(tc.frappe, "get_doc", side_effect=frappe.QueryDeadlockError()) as gd,
+			patch.object(tc.frappe.db, "rollback") as rb,
+		):
+			with self.assertRaises(tc.AlreadyDecided):
+				tc.decide("ATC-X", True)
+		self.assertEqual(gd.call_count, 2)
+		self.assertEqual(rb.call_count, 2)
+
+	def test_single_snapshot_conflict_is_retried(self):
+		doc = frappe._dict(user="someone-else@example.com", state="pending")
+		with (
+			patch.object(tc.frappe.db, "exists", return_value=True),
+			patch.object(tc.frappe, "get_doc", side_effect=[frappe.QueryDeadlockError(), doc]),
+			patch.object(tc.frappe.db, "rollback") as rb,
+		):
+			with self.assertRaises(tc.Forbidden):  # reached the post-lock checks => retry succeeded
+				tc.decide("ATC-X", True)
+		self.assertEqual(rb.call_count, 1)
+
+	def test_serialize_denied_flag_matches_state(self):
+		base = {"name": "A", "tool": "t", "summary": "{}", "expires_at": now_datetime(), "conversation": None}
+		for state, denied in (("pending", True), ("approved", False), ("executed", False),
+				("denied", True), ("expired", True), ("failed", True)):
+			out = tc._serialize(frappe._dict(base, state=state))
+			self.assertEqual(out["denied"], denied, state)

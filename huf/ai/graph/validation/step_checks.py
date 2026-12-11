@@ -63,4 +63,16 @@ def check_tool_ids_literal(nodes: list[dict]) -> list[ValidationError]:
 					"-- dynamic tool dispatch is forbidden (I3)",
 				)
 			)
+		comp = (node.get("config") or {}).get("on_compensate")
+		if isinstance(comp, dict) and "tool_id" in comp:
+			comp_id = comp.get("tool_id")
+			if not isinstance(comp_id, str) or not comp_id:
+				errors.append(
+					ValidationError(
+						"DYNAMIC_TOOL_DISPATCH",
+						node.get("id"),
+						"config.on_compensate.tool_id",
+						f"on_compensate.tool_id must be a literal string, got {comp_id!r} (I3)",
+					)
+				)
 	return errors

@@ -55,15 +55,16 @@ sending content into an active session"). This is wired end-to-end but unimpleme
 - **ElevenLabs**: full transcript + `Agent Run`, but **only** via the post-call webhook (see
   `elevenlabs_convai_api.py`, not read in this pass). A call where the webhook never fires - not
   configured, or ElevenLabs can't reach the site - persists nothing.
-- **litellm_realtime**: agent-spoken turns only, best-effort, as plain `Agent Message` records (`kind:
+- **litellm_realtime**: completed spoken turns, best-effort, as plain `Agent Message` records (`kind:
   "Audio"`, via `ConversationManager.add_message`) on a conversation resolved/created by
   `huf.ai.voice.persistence.get_or_create_voice_conversation` (channel `"realtime_voice"`). The sidecar
-  parses raw OpenAI Realtime WebSocket frames in `_try_persist_agent_turn`, persisting only
-  `response.audio_transcript.done` events; anything else, or a JSON parse failure, is silently
-  swallowed by design so persistence never breaks the live audio relay. **User speech turns are not
-  persisted** - only agent-spoken text is captured. Persistence resolution itself is best-effort: if
-  `get_or_create_voice_conversation` raises, the call still connects with `cm`/`conversation` set to
-  `None` and nothing is recorded for that call.
+  sends a GA `session.update` on connect (24 kHz PCM16 both ways, server VAD, input transcription) and
+  wraps the browser's raw PCM16 binary frames into `input_audio_buffer.append` events. It parses the
+  provider frames in `_persist_completed_turn`, persisting `response.output_audio_transcript.done`
+  (agent) and `conversation.item.input_audio_transcription.completed` (user); anything else, or a JSON
+  parse failure, is silently swallowed by design so persistence never breaks the live audio relay.
+  Persistence resolution itself is best-effort: if `get_or_create_voice_conversation` raises, the call
+  still connects with `cm`/`conversation` set to `None` and nothing is recorded for that call.
 
 `huf/ai/voice/persistence.py` exists and holds `get_or_create_voice_conversation` and
 `record_voice_turn`; it is deliberately separate from the ElevenLabs webhook's own inline

@@ -16,17 +16,9 @@ def _auto_filter_settings(agent_name: str, source_name: str) -> tuple[bool, bool
 	Never raises: a failed lookup means plain unfiltered retrieval, so it cannot hide a source's skip reason.
 	"""
 	try:
-		row = frappe.db.get_value(
-			"Agent Knowledge",
-			{
-				"parent": agent_name,
-				"parenttype": "Agent",
-				"parentfield": "agent_knowledge",
-				"knowledge_source": source_name,
-			},
-			["auto_filter", "auto_filter_fallback"],
-			as_dict=True,
-		)
+		from huf.ai.agent.draft_context import agent_rows
+
+		row = next((r for r in agent_rows(agent_name, "agent_knowledge") if r.get("knowledge_source") == source_name), None)
 	except Exception:  # noqa: BLE001 - optional feature; retrieval must go on without it
 		return False, False
 	if not row:
@@ -127,6 +119,13 @@ def build_knowledge_context(
 			auto_filter, auto_fallback = _auto_filter_settings(agent_name, source_name)
 			spec = _infer_source_filters(agent_name, user_query, source_name) if auto_filter else None
 
+			# The row's min_score / search_mode apply to injected context exactly as they do to the search tool.
+			# A 0 floor cannot be told apart from an empty Float field, so 0 means "use the source default".
+			row_search = {}
+			if source_config.get("min_score"):
+				row_search["min_score"] = float(source_config["min_score"])
+			if source_config.get("search_mode"):
+				row_search["mode"] = source_config["search_mode"]
 			results = knowledge_search(
 				query=user_query,
 				knowledge_source=source_name,
@@ -134,6 +133,7 @@ def build_knowledge_context(
 				ignore_permissions=False,
 				agent=agent_name,
 				skipped_out=not_searched,
+				**row_search,
 				**({"filters": spec} if spec else {}),
 			)
 			fallback_used = False
@@ -148,6 +148,7 @@ def build_knowledge_context(
 					ignore_permissions=False,
 					agent=agent_name,
 					skipped_out=not_searched,
+					**row_search,
 				)
 			if auto_filter:
 				inferred_filters.append({"source": source_name, "filters": spec, "fallback_used": fallback_used})

@@ -615,8 +615,22 @@ export function mergeConversationItemsIntoMessages(
     return prev;
   }
 
+  // The live-streamed bubble is keyed by the run id and carries the tools; the persisted assistant message
+  // for that run has its own id. When both hold the same text the persisted one must take over the bubble's
+  // tools, otherwise the tool-bearing temp bubble is kept next to it and the reply shows twice.
+  const adoptedRunBubbles = new Set<string>();
+  const runBubbleFor = (item: ChatMessage): MessageType | undefined => {
+    if (!item.isAgent || !item.agentRun || item.kind === 'Tool Result') return undefined;
+    const bubble = prev.find((msg) => msg.key === item.agentRun && msg.from === 'assistant');
+    if (!bubble || adoptedRunBubbles.has(bubble.key)) return undefined;
+    if (messageContent(bubble).trim() !== (item.content ?? '').trim()) return undefined;
+    return bubble;
+  };
+
   const mapped: MessageType[] = conversationItems.map((item) => {
-    const tempMessage = prev.find((msg) => msg.key === item.id);
+    const runBubble = prev.some((msg) => msg.key === item.id) ? undefined : runBubbleFor(item);
+    if (runBubble) adoptedRunBubbles.add(runBubble.key);
+    const tempMessage = prev.find((msg) => msg.key === item.id) ?? runBubble;
     const tempTools = tempMessage?.tools || [];
 
     const baseMessage: MessageType = {
@@ -624,12 +638,20 @@ export function mergeConversationItemsIntoMessages(
       from: item.isAgent ? 'assistant' : 'user',
       agentRunId: item.agentRun,
       kind: item.kind,
+      toolCallId: item.toolCallId,
       generatedImage: item.generatedImage,
       generatedAudio: item.generatedAudio,
       generatedVideo: item.generatedVideo,
       voiceMessage: item.voiceMessage,
       sttModel: item.sttModel,
       status: item.status,
+      attachments: item.attachments?.length
+        ? item.attachments.map((a) => ({
+            name: a.name,
+            label: a.isImage ? 'Image' : 'File',
+            previewUrl: a.isImage ? a.url : undefined,
+          }))
+        : tempMessage?.attachments,
       injected_memories: item.injectedMemories,
       // Reasoning/thinking text is streamed client-side only (not persisted
       // server-side), so it must be carried over from the prior local
@@ -649,13 +671,13 @@ export function mergeConversationItemsIntoMessages(
       const parsedArgs = safeParseJsonRecord(item.toolArgs);
 
       const tempTool = tempTools.find((tool) => tool.name === item.toolName);
-      const tool_call_id = tempTool?.tool_call_id || `temp-${item.id}-${item.toolName}`;
+      const tool_call_id = item.toolCallId || tempTool?.tool_call_id || `temp-${item.id}-${item.toolName}`;
 
       const apiTool = {
         tool_call_id,
         name: item.toolName,
         description: item.toolName,
-        status: mapToolStatusToState(item.toolStatus) as ToolUIPart['state'],
+        status: mapToolStatusToState(item.toolStatus) as NonNullable<MessageType['tools']>[number]['status'],
         parameters: parsedArgs,
         result: item.toolStatus === 'Completed' ? item.content : undefined,
         error: item.toolStatus === 'Failed' ? item.content : undefined,
@@ -680,6 +702,7 @@ export function mergeConversationItemsIntoMessages(
 
   const shouldPreserveTempMessage = (msg: MessageType): boolean => {
     if (apiMessageIds.has(msg.key)) return false;
+    if (adoptedRunBubbles.has(msg.key)) return false;
     if (isPendingRunMessage(msg)) return true;
     if (msg.tools && msg.tools.length > 0) return true;
 
@@ -704,7 +727,7 @@ export function mergeConversationItemsIntoMessages(
   // During transition, preserve all messages not in API response
   // Otherwise, preserve pending runs, linked user bubbles, and tool UI state
   const remainingTempMessages = preserveDuringTransition
-    ? prev.filter((msg) => !apiMessageIds.has(msg.key))
+    ? prev.filter((msg) => !apiMessageIds.has(msg.key) && !adoptedRunBubbles.has(msg.key))
     : prev.filter(shouldPreserveTempMessage);
 
   return [...mergeToolCallGroups(mapped), ...remainingTempMessages];

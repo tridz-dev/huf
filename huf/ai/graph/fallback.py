@@ -153,6 +153,21 @@ def _failed_node_type(outcome: ProcedureOutcome) -> str | None:
 	return outcome.node_type
 
 
+def _failed_node_declares_write_tool(graph: dict, failed_step: str | None, classify_tool: ToolClassifier) -> bool:
+	"""True when the failed node is a write-classified ``tool.call`` even though it was never
+	invoked (refused before the call, e.g. a missing idempotency_key or recovery mode), so
+	it has no ``tool_invocations`` entry. Without this the recovery text would call a
+	refused write "a read-only tool call".
+	"""
+	if not failed_step:
+		return False
+	for node in iter_reachable_nodes(graph):
+		if node.get("id") == failed_step and node.get("type") == "tool.call":
+			tool_id = (node.get("config") or {}).get("tool_id")
+			return bool(tool_id) and classify_write_tool(tool_id, classify_tool)
+	return False
+
+
 def _committed_and_pending_writes(
 	*, outcome: ProcedureOutcome, graph: dict, classify_tool: ToolClassifier
 ) -> tuple[list[dict], list[dict]]:
@@ -280,7 +295,9 @@ def build_mid_run_fallback(
 	# Note: a write tool.call that failed still counts as a committed_writes entry (see
 	# _committed_and_pending_writes), so this is exactly "did the node that failed happen
 	# to be a write-classified tool.call".
-	failed_tool_is_write = any(w["node_id"] == failed_step for w in committed_writes)
+	failed_tool_is_write = any(w["node_id"] == failed_step for w in committed_writes) or (
+		_failed_node_declares_write_tool(graph, failed_step, classify_tool)
+	)
 
 	return {
 		"status": PROCEDURE_FAILED_MID_RUN,
@@ -313,7 +330,9 @@ def _safe_recovery_actions(failed_node_type: str | None, failed_tool_is_write: b
 		]
 	if failed_node_type == "tool.call":
 		return [
-			"Safe to retry: the failed node was a read-only tool call with no side effects.",
+			"Safe to retry only if the error looks transient: the failed node was a read-only tool "
+			"call with no side effects, but a missing record, a permission error or bad arguments "
+			"will fail the same way again.",
 			"Re-run the same lookup via an atomic tool call, or proceed using completed_steps.",
 		]
 	if failed_node_type == "validate":

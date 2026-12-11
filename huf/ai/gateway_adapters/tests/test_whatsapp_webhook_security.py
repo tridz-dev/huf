@@ -21,6 +21,7 @@ from frappe.tests import IntegrationTestCase
 
 from huf.ai import gateway_webhook
 from huf.testing.factories import make_agent, make_ai_provider_and_model
+from huf.testing.series_retry import insert_retrying_series_1020
 
 APP_SECRET = "fake-app-secret-for-tests"
 WRONG_APP_SECRET = "fake-wrong-app-secret-for-tests"
@@ -67,6 +68,7 @@ class TestWhatsAppWebhookSecurity(IntegrationTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
 		self._suffix = frappe.generate_hash(length=8)
+		self._extra_settings = []
 		self.provider, self.model = make_ai_provider_and_model()
 		self.exec_user = self._make_gateway_user()
 		self.agent = make_agent(
@@ -96,7 +98,8 @@ class TestWhatsAppWebhookSecurity(IntegrationTestCase):
 		for name in frappe.get_all("Gateway Event", filters={"gateway": self.gateway.name}, pluck="name"):
 			frappe.delete_doc("Gateway Event", name, ignore_permissions=True, force=True)
 		frappe.db.delete("Gateway", {"name": self.gateway.name})
-		frappe.db.delete("Integration Settings", {"name": self.settings.name})
+		for name in (self.settings.name, *self._extra_settings):
+			frappe.delete_doc("Integration Settings", name, ignore_permissions=True, force=True, ignore_missing=True)
 		frappe.delete_doc("Agent", self.agent.name, ignore_permissions=True, force=True)
 		frappe.db.delete("AI Model", {"name": self.model})
 		frappe.db.delete("AI Provider", {"name": self.provider})
@@ -125,14 +128,14 @@ class TestWhatsAppWebhookSecurity(IntegrationTestCase):
 		]
 		if with_app_secret:
 			credentials.append({"key": "app_secret", "value": APP_SECRET})
-		return frappe.get_doc(
+		return insert_retrying_series_1020(frappe.get_doc(
 			{
 				"doctype": "Integration Settings",
 				"service": "whatsapp",
 				"is_active": 1,
 				"credentials": credentials,
 			}
-		).insert(ignore_permissions=True)
+		))
 
 	def _make_gateway(self, settings_name: str, gateway_name: str):
 		return frappe.get_doc(
@@ -237,7 +240,7 @@ class TestWhatsAppWebhookSecurity(IntegrationTestCase):
 	# ------------------------------------------------------ save-time enforcement
 	def test_enabling_whatsapp_gateway_without_app_secret_is_rejected(self):
 		settings = self._make_settings(with_app_secret=False, phone_tag="x")
-		self.addCleanup(frappe.db.delete, "Integration Settings", {"name": settings.name})
+		self._extra_settings.append(settings.name)  # deleted and committed in tearDown
 
 		with self.assertRaisesRegex(frappe.ValidationError, "App Secret|app_secret"):
 			self._make_gateway(settings.name, f"_Test WA No Secret {self._suffix}")
