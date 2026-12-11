@@ -749,25 +749,7 @@ def _is_user_allowed(agent_doc, user: str) -> bool:
     """
     return _check_agent_access(agent_doc, user)
 
-# Canonical lifecycle status values. These must match the Agent Run doctype
-# Select options (Queued/Started/Success/Failed/Waiting Authentication), the HTTP acknowledgement
-# returned by run_agent_sync, and the frontend AgentRunStatusEvent union in
-# frontend/src/hooks/useChatSocket.tsx. Callers may pass lowercase; the wire
-# contract is always canonical.
-_RUN_STATUS_CANONICAL = {
-    "queued": "Queued",
-    "started": "Started",
-    "success": "Success",
-    "failed": "Failed",
-    "waiting_authentication": "Waiting Authentication",
-}
-
-
-def _canonical_run_status(status):
-    """Map a lifecycle status to its canonical (doctype) spelling."""
-    if isinstance(status, str):
-        return _RUN_STATUS_CANONICAL.get(status.strip().lower(), status)
-    return status
+from huf.ai.subscription.agent_hooks import (_RUN_STATUS_CANONICAL, _canonical_run_status, is_passthrough_title, parked_runtime_name, queued_run_filters, run_passthrough_if_subscription, run_subscription_stream_interim, skip_summarization, title_from_first_message)  # noqa: E501
 
 
 def _emit_run_lifecycle_event(run_doc, conversation, status, extra=None, user=None):
@@ -1146,7 +1128,6 @@ def run_background_summarization(conversation_name, agent_name):
     """
     Background job to summarize conversation history.
     """
-    from huf.ai.subscription.agent_hooks import skip_summarization
     if skip_summarization(conversation_name):
         return
     try:
@@ -1218,7 +1199,6 @@ def generate_conversation_title(conversation_name, agent_name):
     """
     Background job to auto-name conversation based on context.
     """
-    from huf.ai.subscription.agent_hooks import is_passthrough_title, title_from_first_message
     try:
         # Check if title is still default to avoid overwriting user changes
         current_title = frappe.db.get_value("Agent Conversation", conversation_name, "title")
@@ -1853,7 +1833,6 @@ def get_agent_run_status(agent_run_id: str):
             order_by="creation desc",
         )
 
-    from huf.ai.subscription.agent_hooks import parked_runtime_name
     return {
         "success": True,
         "queued": run.status in ("Queued", "Started"),
@@ -1964,12 +1943,7 @@ def _execute_agent_run(
         provider=provider,
     )
 
-    from huf.ai.subscription.agent_hooks import run_passthrough_if_subscription
-    passthrough = run_passthrough_if_subscription(
-        agent_doc=agent_doc, agent_name=agent_name, run_id=run_id, conversation_id=conversation_id,
-        resolved_provider=resolved_provider, resolved_model=resolved_model, resolved_model_name=resolved_model_name,
-        prompt=prompt, files=files, skip_user_message=skip_user_message, channel_id=channel_id, external_id=external_id,
-    )
+    passthrough = run_passthrough_if_subscription(**locals())
     if passthrough is not None:
         return passthrough
 
@@ -3030,7 +3004,6 @@ def _next_run_sequence(conversation_id: str) -> int:
 
 def _next_queued_run(conversation_id: str):
     """Return the oldest Queued Agent Run name for a conversation, or None (see queued_run_filters)."""
-    from huf.ai.subscription.agent_hooks import queued_run_filters
     return frappe.db.get_value(
         "Agent Run",
         filters=queued_run_filters(conversation_id),
@@ -3779,21 +3752,10 @@ async def _run_agent_stream_impl(
             yield {"type": "error", "error": _client_safe_error(e)}
             return
 
-        # Subscription CLI passthrough: queue + drain under the sync path's lock (see stream_interim docs).
+        # Subscription CLI passthrough: queue + drain under the sync path's lock.
         from huf.ai.subscription.executor import is_subscription_cli_provider
-
         if is_subscription_cli_provider(resolved_provider):
-            from huf.ai.subscription.agent_hooks import run_subscription_stream_interim
-
-            async for chunk in run_subscription_stream_interim(
-                agent_name=agent_name, agent_doc=agent_doc, conversation=conversation, conv_manager=conv_manager,
-                prompt=prompt, resolved_provider=resolved_provider, resolved_model=resolved_model,
-                resolved_prompt_template=resolved_prompt_template, prompt_template=prompt_template,
-                prompt_version=prompt_version, parent_conversation_id=parent_conversation_id,
-                invoked_by_agent=invoked_by_agent, prompt_cache_options=prompt_cache_options, files=files,
-                skip_user_message=skip_user_message, channel_id=channel_id, external_id=external_id,
-                client_idempotency_key=client_idempotency_key,
-            ):
+            async for chunk in run_subscription_stream_interim(**locals()):
                 yield chunk
             return
 

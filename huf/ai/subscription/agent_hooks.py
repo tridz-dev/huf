@@ -13,6 +13,27 @@ import json
 import frappe
 
 
+# Canonical lifecycle status values. These must match the Agent Run doctype
+# Select options (Queued/Started/Success/Failed/Waiting Authentication), the HTTP acknowledgement
+# returned by run_agent_sync, and the frontend AgentRunStatusEvent union in
+# frontend/src/hooks/useChatSocket.tsx. Callers may pass lowercase; the wire
+# contract is always canonical.
+_RUN_STATUS_CANONICAL = {
+    "queued": "Queued",
+    "started": "Started",
+    "success": "Success",
+    "failed": "Failed",
+    "waiting_authentication": "Waiting Authentication",
+}
+
+
+def _canonical_run_status(status):
+    """Map a lifecycle status to its canonical (doctype) spelling."""
+    if isinstance(status, str):
+        return _RUN_STATUS_CANONICAL.get(status.strip().lower(), status)
+    return status
+
+
 _STREAM_POLL_INTERVAL_SECONDS = 1.0
 _STREAM_POLL_TIMEOUT_SECONDS = 600
 _STREAM_TERMINAL_STATUSES = ("Success", "Failed", "Waiting Authentication")
@@ -39,6 +60,7 @@ async def run_subscription_stream_interim(
     external_id,
     response_format=None,
     client_idempotency_key,
+    **_unused,
 ):
     """Interim streaming design for Subscription CLI passthrough runs (Track-Item: T-06-C).
 
@@ -241,7 +263,7 @@ def queued_run_filters(conversation_id) -> dict:
 
 def run_passthrough_if_subscription(
     *, agent_doc, agent_name, run_id, conversation_id, resolved_provider, resolved_model,
-    resolved_model_name, prompt, files, skip_user_message, channel_id, external_id,
+    resolved_model_name, prompt, files, skip_user_message, channel_id, external_id, **_unused,
 ):
     """Execute the run through the CLI when the provider is a Subscription CLI provider.
 
