@@ -3,6 +3,7 @@
 
 """No-site tests for reading an HTTP status out of an MCP SDK error (``huf.ai.mcp_support.errors``)."""
 
+import builtins
 from types import SimpleNamespace
 
 import pytest
@@ -37,8 +38,9 @@ def test_digits_in_a_url_never_count_when_there_is_no_status():
 	assert not _is_retryable_status(error)
 
 
+@pytest.mark.skipif(not hasattr(builtins, "ExceptionGroup"), reason="ExceptionGroup needs Python 3.11+")
 def test_the_status_of_a_sub_exception_counts():
-	group = ExceptionGroup("task group", [_http_error(429, reason="Too Many Requests")])
+	group = builtins.ExceptionGroup("task group", [_http_error(429, reason="Too Many Requests")])
 
 	assert _has_status_code(group, "429") and _is_retryable_status(group)
 	assert not _has_status_code(group, "401")
