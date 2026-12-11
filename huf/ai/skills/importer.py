@@ -12,25 +12,27 @@ format. ``skill.json`` is supported only as a legacy fallback.
 
 from __future__ import annotations
 
-import io
 import json
 import os
-import re
 import shutil
 import subprocess
 import tempfile
-import zipfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
 import frappe
-import requests
 import yaml
 from frappe import _
-from frappe.exceptions import ValidationError
 
 from huf.ai.prompts.lineage import resolve_prompt_link
+from huf.ai.skills.import_guards import (
+	SkillImportError,
+	_check_overwrite_allowed,
+	_find_existing_skill,
+	_require_skill_permission,
+)
 from huf.ai.skills.validation import MAX_SKILL_FILES, scan_skill_tree, validate_frontmatter
 
 SKILL_DOCTYPE = "Skill"
@@ -55,10 +57,6 @@ ALLOWED_GIT_DOMAINS = {
 	"bitbucket.org",
 	"raw.githubusercontent.com",
 }
-
-
-class SkillImportError(ValidationError):
-	"""Raised when a skill import fails."""
 
 
 def _get_allowed_domains() -> set[str]:
@@ -267,8 +265,11 @@ def _ensure_category(category_name: str | None) -> str | None:
 def _create_or_update_skill(
 	manifest: dict[str, Any],
 	source_meta: dict[str, Any],
+	origin_guard: Callable[[Any], bool] | None = None,
 ) -> tuple[str, list[str]]:
 	"""Create or update a Skill document from a parsed manifest.
+
+	Existing records of another origin are not overwritten (see ``_check_overwrite_allowed``).
 
 	Returns a tuple of (skill_name, warnings).
 	"""
@@ -277,6 +278,12 @@ def _create_or_update_skill(
 	skill_name = manifest.get("name") or manifest.get("skill_name")
 	if not skill_name:
 		raise SkillImportError(_("Skill manifest is missing 'name' or 'skill_name'."))
+
+	# Check the target before any side effects (categories, child rows).
+	existing_name = _find_existing_skill(skill_name)
+	existing_doc = frappe.get_doc(SKILL_DOCTYPE, existing_name) if existing_name else None
+	if existing_doc is not None:
+		_check_overwrite_allowed(existing_doc, source_meta, origin_guard)
 
 	title = manifest.get("title") or skill_name.replace("-", " ").replace("_", " ").title()
 	description = manifest.get("description", "")
@@ -338,14 +345,8 @@ def _create_or_update_skill(
 				row["enabled"] = 1
 			skill_mcp_servers.append(row)
 
-	existing_name = frappe.db.get_value(SKILL_DOCTYPE, {"skill_name": skill_name}, "name")
-	if not existing_name and "-" in skill_name:
-		# Records created before names were normalized may still use underscores.
-		legacy_name = skill_name.replace("-", "_")
-		existing_name = frappe.db.get_value(SKILL_DOCTYPE, {"skill_name": legacy_name}, "name")
-
-	if existing_name:
-		doc = frappe.get_doc(SKILL_DOCTYPE, existing_name)
+	if existing_doc is not None:
+		doc = existing_doc
 		doc.title = title
 		doc.description = description
 		if category:
@@ -499,6 +500,7 @@ def import_skill_from_huf(file_url: str) -> dict[str, Any]:
 	Returns:
 		dict: {"skill": skill_name, "warnings": [...]}
 	"""
+	_require_skill_permission("create")
 	file_name = frappe.db.get_value("File", {"file_url": file_url}, "name")
 	if not file_name:
 		frappe.throw(_("Uploaded file not found."), SkillImportError)
@@ -569,6 +571,7 @@ def import_skill_from_git(
 	Returns:
 		dict: Summary of imported skills and any warnings/errors.
 	"""
+	_require_skill_permission("create")
 	_validate_git_url(repo_url, require_allowlist=True)
 
 	temp_dir = tempfile.mkdtemp(prefix="huf_skill_import_")
@@ -686,6 +689,7 @@ def import_skill_from_common_destination(destination_name: str) -> dict[str, Any
 	Returns:
 		dict: Result from ``import_skill_from_git`` or an error summary.
 	"""
+	_require_skill_permission("create")
 	destinations = _get_common_destinations()
 
 	if destination_name not in destinations:
@@ -727,6 +731,7 @@ def fetch_skill_registry(
 
 	Thin wrapper over ``huf.ai.plugins.catalogue`` (SSRF-safe fetch, size cap).
 	"""
+	_require_skill_permission("read")
 	from huf.ai.plugins.catalogue import legacy_skill_registry
 
 	return legacy_skill_registry(repo_url, ref=ref, path=path)
@@ -744,6 +749,7 @@ def import_skill_from_registry(
 	If ``skill_name`` is provided, only that skill is imported using the path
 	declared in the registry. Otherwise all skills under ``path`` are imported.
 	"""
+	_require_skill_permission("create")
 	if not skill_name:
 		return import_skill_from_git(repo_url=repo_url, path=path, ref=ref)
 
