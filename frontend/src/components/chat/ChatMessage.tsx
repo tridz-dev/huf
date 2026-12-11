@@ -21,6 +21,7 @@ import { ProposeProcedureAction } from './ProposeProcedureAction';
 import { MessageLoadingState } from './MessageLoadingState';
 import { StoppingIndicator } from './composer/StoppingIndicator';
 import { ChatErrorCard } from './ChatErrorCard';
+import { SubscriptionAuthCard } from './realtime/SubscriptionAuthCard';
 import { CopyButton } from './CopyButton';
 import { Image } from '@/components/ai-elements/image';
 import { Video } from '@/components/ai-elements/video';
@@ -332,7 +333,7 @@ export function ChatMessage({
                                     toolName={showToolExecutionDetails ? message.tools?.[0]?.name : undefined}
                                 />
                             )}
-                            {message.error ? (
+                            {message.runStatus === 'Waiting Authentication' ? <SubscriptionAuthCard runtimeName={message.runtimeName} authReason={message.error} /> : message.error ? (
                                 <ChatErrorCard
                                     error={message.error}
                                     onRetry={handleRegenerate}
