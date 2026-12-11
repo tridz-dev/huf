@@ -56,5 +56,13 @@
       "huf/ai/gateways/**",
       "scripts/baselines/ui_parity_exemptions.json"
     ]
+  },
+  {
+    "name": "undefined-names",
+    "script": "scripts/check_undefined_names.py",
+    "args": [],
+    "paths": [
+      "huf/**/*.py"
+    ]
   }
 ]
