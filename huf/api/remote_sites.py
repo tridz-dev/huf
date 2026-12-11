@@ -97,6 +97,8 @@ def probe_result(probe):
 		"remote_user": probe.get("remote_user") or "",
 		"remote_roles": list(probe.get("remote_roles") or []),
 		"reasons": list(probe.get("reasons") or []),
+		"readable_doctypes": list(probe.get("readable_doctypes") or [])[:50],
+		"writable_doctypes": list(probe.get("writable_doctypes") or [])[:50],
 	}
 
 
@@ -182,7 +184,13 @@ def save_credential(site: str, label: str, key: str, secret: str) -> dict:
 			{"doctype": "Remote Credential", "site": site, "label": label, "api_key": key, "api_secret": secret}
 		).insert()
 	binding.apply_probe(doc, result)
-	return {**_credential_status(doc), "stored": 1, "reasons": list(result.get("reasons") or [])}
+	return {
+		**_credential_status(doc),
+		"stored": 1,
+		"reasons": list(result.get("reasons") or []),
+		"readable_doctypes": list(result.get("readable_doctypes") or [])[:50],
+		"writable_doctypes": list(result.get("writable_doctypes") or [])[:50],
+	}
 
 
 @frappe.whitelist(methods=["POST"])

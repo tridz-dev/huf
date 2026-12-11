@@ -239,3 +239,17 @@ def test_ack_dropped_when_code_reports_off(fx):
 	_agent_fx(fx)
 	api.bind_agent("a", "c", code_reports_ack=1)
 	assert fx.agent["remote_bindings"][0].code_reports_ack == 0
+
+
+def test_probe_result_carries_doctype_lists_capped():
+	res = api.probe_result(
+		{
+			"success": True,
+			"tier": "data",
+			"escalation_capable": False,
+			"readable_doctypes": [f"D{i}" for i in range(80)],
+			"writable_doctypes": ["Customer"],
+		}
+	)
+	assert len(res["readable_doctypes"]) == 50 and res["writable_doctypes"] == ["Customer"]
+	assert api.probe_result({"success": True, "tier": "data"})["readable_doctypes"] == []

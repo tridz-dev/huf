@@ -300,3 +300,16 @@ def test_empty_allowlist_means_no_restriction(monkeypatch, allowed):
 
 def test_non_document_tools_not_scoped(monkeypatch):
 	assert _call(monkeypatch, "Customer", "search_doctypes", {"query": "User"}) is None
+
+
+def test_desk_edit_enforces_code_report_rule(world, monkeypatch):
+	from huf.huf.doctype.agent_remote_binding import agent_remote_binding as arb
+
+	monkeypatch.setattr(arb.frappe, "get_roles", lambda: ["Huf User"], raising=False)
+	agent = _Agent([_bind("C-SALES", allow_code_reports=1, code_reports_ack=1)])
+	with pytest.raises(Exception):
+		binding.validate_agent_bindings(agent)
+	monkeypatch.setattr(arb.frappe, "get_roles", lambda: ["Huf Manager"], raising=False)
+	with pytest.raises(Exception):
+		binding.validate_agent_bindings(_Agent([_bind("C-SALES", allow_code_reports=1, code_reports_ack=0)]))
+	binding.validate_agent_bindings(_Agent([_bind("C-SALES", allow_code_reports=1, code_reports_ack=1)]))

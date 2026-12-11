@@ -14,6 +14,7 @@ import { getAvailableAgents } from '@/services/gatewayApi';
 import {
   addRemoteSite,
   bindAgentToCredential,
+  getCodeReportsNotice,
   probeCredential,
   saveCredential,
   type ProbeResult,
@@ -66,7 +67,6 @@ export default function RemoteSiteWizardPage() {
   const [step, setStep] = useState(0);
   const [site, setSite] = useState<RemoteSite | null>(null);
   const [credential, setCredential] = useState<RemoteCredential | null>(null);
-  const [probe, setProbe] = useState<ProbeResult | null>(null);
 
   return (
     <PageFrame title="Connect a Frappe site">
@@ -104,13 +104,10 @@ export default function RemoteSiteWizardPage() {
             site={site}
             credential={credential}
             onBack={() => setStep(2)}
-            onContinue={(p) => {
-              setProbe(p);
-              setStep(4);
-            }}
+            onContinue={() => setStep(4)}
           />
         )}
-        {step === 4 && credential && <BindStep credential={credential} ackText={probe?.code_reports_ack_text} />}
+        {step === 4 && credential && <BindStep credential={credential} />}
       </div>
     </PageFrame>
   );
@@ -419,7 +416,7 @@ function ResultStep({
   );
 }
 
-function BindStep({ credential, ackText }: { credential: RemoteCredential; ackText?: string }) {
+function BindStep({ credential }: { credential: RemoteCredential }) {
   const navigate = useNavigate();
   const [agents, setAgents] = useState<{ name: string; agent_name: string }[] | null>(null);
   const [agent, setAgent] = useState('');
@@ -430,10 +427,14 @@ function BindStep({ credential, ackText }: { credential: RemoteCredential; ackTe
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const [ackText, setAckText] = useState('');
 
   useEffect(() => {
     let live = true;
     void getAvailableAgents().then((a) => live && setAgents(a));
+    getCodeReportsNotice()
+      .then((t) => live && setAckText(t))
+      .catch(() => {});
     return () => {
       live = false;
     };

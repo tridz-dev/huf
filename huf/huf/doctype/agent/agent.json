@@ -1376,6 +1376,18 @@
    "read": 1,
    "role": "Huf Gateway User",
    "select": 1
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "write": 1,
+   "role": "System Manager"
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "write": 1,
+   "role": "Huf Manager"
   }
  ],
  "row_format": "Dynamic",

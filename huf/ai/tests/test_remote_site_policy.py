@@ -310,3 +310,12 @@ def test_unreachable_error_has_no_transport_text():
 	with pytest.raises(ProbeError) as exc:
 		probe_credential(Boom())
 	assert exc.value.code == "unreachable" and "127.0.0.1" not in str(exc.value)
+
+
+def test_probe_lists_readable_and_writable_names_only_and_capped():
+	extra = [f"Biz{i:03d}" for i in range(80)]
+	out = probe_credential(FakeClient(roles=["Sales User"], perms={"Customer": RW, "Item": R}), ["Customer", "Item", *extra])
+	assert "Customer" in out["writable_doctypes"] and "Item" not in out["writable_doctypes"]
+	assert len(out["readable_doctypes"]) == 50
+	assert out["readable_doctypes"] == sorted(out["readable_doctypes"])
+	assert all(isinstance(n, str) for n in out["readable_doctypes"])

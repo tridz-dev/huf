@@ -40,8 +40,6 @@ export interface ProbeResult {
   frappe_version?: string;
   readable_doctypes?: string[];
   writable_doctypes?: string[];
-  /** Text of the acknowledgement the user must tick to allow Query and Script reports. */
-  code_reports_ack_text?: string;
 }
 
 export type ToolMode = 'read_only' | 'read_write';
@@ -54,6 +52,12 @@ export async function addRemoteSite(url: string, siteName?: string): Promise<Rem
 export async function saveCredential(site: string, label: string, key: string, secret: string): Promise<RemoteCredential> {
   const res = await call.post(`${BASE}.save_credential`, { site, label, key, secret });
   return res.message as RemoteCredential;
+}
+
+/** Acknowledgement text for the code-reports toggle; empty string if the server cannot supply it. */
+export async function getCodeReportsNotice(): Promise<string> {
+  const res = await call.get(`${BASE}.get_code_reports_notice`);
+  return ((res.message as { text?: string } | undefined)?.text) || '';
 }
 
 export async function probeCredential(credential: string): Promise<ProbeResult> {

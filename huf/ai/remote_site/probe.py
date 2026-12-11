@@ -61,7 +61,18 @@ def probe_credential(client, extra_doctypes=()):
 		"tier": tier,
 		"escalation_capable": escalation_capable,
 		"reasons": reasons,
+		"readable_doctypes": _names_with(perms, ("read",)),
+		"writable_doctypes": _names_with(perms, ("write", "create")),
 	}
+
+
+MAX_LISTED_DOCTYPES = 50
+
+
+def _names_with(perms, ptypes):
+	"""Doctype names (sorted, capped) for which the key holds any of ``ptypes``. Unknown (None) is not listed."""
+	names = sorted(d for d, granted in perms.items() if granted and any(granted.get(p) for p in ptypes))
+	return names[:MAX_LISTED_DOCTYPES]
 
 
 class RemoteProbeClient:

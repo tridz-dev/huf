@@ -212,6 +212,9 @@ def run_probe_for(credential, extra_doctypes=()):
 
 def validate_agent_bindings(agent_doc):
 	"""Agent validate hook: enforce the bind rule, derive Agent MCP Server rows, reject hand-added managed rows."""
+	from huf.huf.doctype.agent_remote_binding.agent_remote_binding import validate_rows
+
+	validate_rows(agent_doc)
 	bindings = list(agent_doc.get("remote_bindings") or [])
 	creds = {r.credential: _cred_info(r.credential) for r in bindings if r.credential}
 	errors = policy.check_agent_bindings(
