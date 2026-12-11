@@ -41,7 +41,8 @@ def _engine_call(model_rows, config):
 
 def test_missing_model_uses_seeded_realtime_model():
 	cache = _engine_call([SimpleNamespace(name="gpt-realtime")], {})
-	payload = cache.set_value.call_args[0][1]
+	# First write is the session payload; the second is the one-time sidecar token.
+	payload = cache.set_value.call_args_list[0][0][1]
 	assert payload["model"] == "gpt-realtime"
 
 
