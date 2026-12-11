@@ -35,6 +35,13 @@ export interface ProbeResult {
   remote_user?: string;
   remote_roles?: string[];
   reasons: string[];
+  /** Optional detail for the identity card; absent on older servers. */
+  user_full_name?: string;
+  frappe_version?: string;
+  readable_doctypes?: string[];
+  writable_doctypes?: string[];
+  /** Text of the acknowledgement the user must tick to allow Query and Script reports. */
+  code_reports_ack_text?: string;
 }
 
 export type ToolMode = 'read_only' | 'read_write';
@@ -61,6 +68,7 @@ export async function bindAgentToCredential(args: {
   requireWriteApproval: boolean;
   allowedDoctypes?: string;
   allowCodeReports?: boolean;
+  codeReportsAck?: boolean;
 }): Promise<void> {
   await call.post(`${BASE}.bind_agent`, {
     agent: args.agent,
@@ -69,5 +77,6 @@ export async function bindAgentToCredential(args: {
     require_write_approval: args.requireWriteApproval ? 1 : 0,
     allowed_doctypes: args.allowedDoctypes ?? '',
     allow_code_reports: args.allowCodeReports ? 1 : 0,
+    code_reports_ack: args.allowCodeReports && args.codeReportsAck ? 1 : 0,
   });
 }
