@@ -222,6 +222,8 @@ def _apply_procedure_decision(agent, bound_procedures: list[BoundProcedure], kwa
 			f"Procedure Selection decision binding failed for agent {getattr(agent, 'name', '?')}: {exc!s}"
 		)
 		return None
+
+
 def procedure_run_from_tool_result(tool_name: str | None, result) -> str | None:
 	"""The Agent Procedure Run a bound-procedure wrapper call produced, or None.
 

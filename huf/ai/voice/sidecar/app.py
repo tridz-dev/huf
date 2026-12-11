@@ -555,12 +555,19 @@ async def _proxy_openai_realtime(
 			) as provider:
 				agent_config = agent_config or {}
 				desk = voice_actions.realtime_session_config(session_id)["session"] if session_id else {}
+				desk_tools = desk.get("tools") or []
+				desk_names = {tool.get("name") for tool in desk_tools}
+				agent_tools = [t for t in (agent_config.get("tools") or []) if t.get("name") not in desk_names]
+				tool_map = agent_config.get("tool_map")
+				if tool_map and len(agent_tools) != len(agent_config.get("tools") or []):
+					# A name clash would let the agent tool run instead of the on-screen proposal: DeskAI wins.
+					agent_config["tool_map"] = {k: v for k, v in tool_map.items() if k not in desk_names}
 				update = build_session_update(
-					# An agent's own instructions win; the DeskAI assistant prompt only fills in when it has none.
-					instructions=agent_config.get("instructions") or desk.get("instructions"),
+					# Agent instructions first; the DeskAI prompt (proposal-only actions) is always appended.
+					instructions="\n\n".join(filter(None, [agent_config.get("instructions"), desk.get("instructions")])) or None,
 					voice=agent_config.get("voice"),
 					# Agent tools run in the sidecar; DeskAI action tools only ever become on-screen proposals.
-					tools=[*(agent_config.get("tools") or []), *(desk.get("tools") or [])],
+					tools=[*agent_tools, *desk_tools],
 				)
 				await provider.send_str(json.dumps(update))
 				pumps = [
