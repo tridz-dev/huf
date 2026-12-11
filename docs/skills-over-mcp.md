@@ -66,9 +66,35 @@ Activating a skill means you trust that server's text enough to let an agent rea
 
 ## Connecting a Frappe site (v16.64+)
 
+Frappe v16.64.0 and later publish the `skills/` folder of every installed app at `/api/v2/mcp`, using the same skills extension (SEP-2640). Each skill appears as `skill://<app>/<skill>/SKILL.md`, with its supporting files and a SHA-256 digest for every file. Frappe before 16.64 serves tools only, so a Huf import from it finds no skills.
+
+To import them, add an **MCP server** record with the URL `https://<other-site>/api/v2/mcp` and one of these credentials:
+
+- **API key.** Auth type `api_key`, header name `Authorization`, value `token <key>:<secret>` (the key and secret of a Frappe user's API key).
+- **OAuth.** A bearer token issued to an OAuth client that has the `mcp` scope.
+
+Then import as described above. The other site must be set up like this, or Huf shows a readable message instead of a bare HTTP error:
+
+- **Enable MCP** is on in System Settings (`enable_mcp`). When it is off, the endpoint answers 404.
+- The user behind the credential has the System User role, or a role listed under System Settings > Additional MCP Roles (`additional_mcp_roles`). Otherwise the answer is 403.
+- The skill is a file shipped inside an app, in that app's `skills/<skill>/SKILL.md`. Frappe serves only files from app folders. A skill created in the other site's database (for example a Huf skill) is not served by Frappe; a Huf site serves those itself, see [Publishing skills over MCP](skills-publishing.md).
+- The skill's `name` in its frontmatter equals its folder name. Frappe skips a skill where the two differ, so it does not appear in the list. Frappe also leaves out hidden files and folders, symlinks, and skills over 512 files or 16 MiB.
+
+Use the other site's own host name in the URL. Huf refuses to import skills from itself: a URL whose path is `/huf/api/v1/mcp` or `/api/v2/mcp` is refused (the "loop guard") when its host is one of this site's own names, or a loopback address (`localhost`, `127.0.0.1`, `::1`), because a loopback address cannot be told apart from this site. Another site on the same bench and port, reached by its own host name (`other.localhost:8000`), is accepted.
+
+When the connection fails, Huf maps the HTTP status to a message:
+
+| Status | What Huf tells you |
+| --- | --- |
+| 401 | The credentials were rejected. Check the API key and secret, or the OAuth token. A Frappe OAuth token is also refused with 401 when its user may not use MCP. |
+| 403 | The user has neither System User nor a role under Additional MCP Roles (for OAuth, also a role the OAuth client allows). |
+| 404 | There is no MCP endpoint at that URL: turn on Enable MCP in System Settings and use `/api/v2/mcp`. |
+| 405, 406, 415 | The URL is not an MCP endpoint, or the server does not accept the client's `Accept` or `Content-Type` header. |
+| 400 with `-32022` | The server does not know the MCP protocol version the client sent. Update the `mcp` package Huf uses. |
+
 ## Known limits
 
 - **One connection per import or refresh.** Huf opens one session to the server for each skill it imports or refreshes, reads that skill's files over it (at most 8 reads at a time), and stops after a time limit of 60 seconds by default (site config `huf_mcp_skill_fetch_deadline`). A server that rate-limits connections may slow it down.
 - **No live loading.** The agent always reads the stored snapshot, never the server. If the server changes, you refresh by hand.
-- **Huf does not serve its own skills over MCP yet.** Huf can read skills from other servers, but it does not publish its own skills to MCP clients. Export a skill as a `.huf` file to move it between sites.
+- **Huf serves its own skills separately.** This page covers Huf as a client. Publishing a Huf skill to other MCP clients is opt-in and described in [Publishing skills over MCP](skills-publishing.md); a skill imported from an MCP server is never republished. You can also export a skill as a `.huf` file to move it between sites.
 - Skills from the real Figma server need an interactive Figma sign-in under **MCP servers** before they can be listed.

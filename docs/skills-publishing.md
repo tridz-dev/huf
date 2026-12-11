@@ -64,6 +64,8 @@ From Frappe 16.64, Frappe's own MCP endpoint (`/api/v2/mcp`) serves the `skills/
 
 A client connected to both endpoints may see the same skill twice under two different URIs. To avoid that, skills scanned from an app's `skills/` folder start with **Publish over MCP** off, so Frappe serves them and Huf does not. MCP clients keep each server's skills in a separate namespace, so the two lists do not collide.
 
+The other direction, a Huf site importing skills that another Frappe 16.64+ site serves, is described in [Skills over MCP](skills-over-mcp.md). Huf refuses to import from either of its own endpoints, so a site cannot re-import what it publishes. Another Huf site can import your published skills; they arrive as Drafts and cannot be published again from there.
+
 ## Trust model
 
 Importing text from an MCP server is guarded by the System Manager confirmation, because the text comparison only catches an unedited copy (differences of case, spacing, blank lines, indentation, zero-width characters or a byte-order mark do not count as edits). A user who can write Skills can still copy MCP text, change it in a real way and publish it as a Local skill; Huf accepts that as a decision and does not try to detect it.
