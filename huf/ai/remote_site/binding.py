@@ -118,14 +118,17 @@ def apply_probe_error(credential, code):
 
 
 def sync_derived_server_state(credential):
-	"""The derived row follows bindability on every probe: enabled when bindable (and the site is on), else disabled (RFS-070)."""
+	"""The derived row follows bindability on every probe: refreshed when bindable, disabled otherwise (RFS-070)."""
 	name = credential.mcp_server or frappe.db.get_value("Remote Credential", credential.name, "mcp_server")
 	if not name or not frappe.db.exists("MCP Server", name):
 		return
-	if policy.check_bindable(credential.tier, credential.escalation_capable, credential.revoked):
+	# ``check_bindable`` returns a refusal message when the credential may NOT be bound, and None when it may.
+	not_bindable = policy.check_bindable(credential.tier, credential.escalation_capable, credential.revoked)
+	if not_bindable:
+		# Not bindable (unprobed, builder-blocked, revoked, ...): keep the row but switch it off.
 		frappe.db.set_value("MCP Server", name, "enabled", 0, update_modified=False)
 		return
-	# Bindable: rebuild the row so server_url and the auth header follow the current site and key.
+	# Bindable: rebuild the row so server_url, auth header and enabled follow the current site and key.
 	ensure_derived_server(credential)
 
 
