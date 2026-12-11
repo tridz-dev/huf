@@ -19,7 +19,8 @@ from huf.ai.deskai.app_builder.home_parts import _is_relative_report, display_la
 def sidebar_items(blueprint: dict[str, Any]) -> list[dict[str, Any]]:
 	"""Home, one row per DocType and one per report, each with its icon."""
 	title = blueprint["title"]
-	items = [{"type": "Link", "label": "Home", "link_type": "Workspace", "link_to": title, "icon": icons.HOME_ICON}]
+	picked = icons.blueprint_icons(blueprint)
+	items = [{"type": "Link", "label": "Home", "link_type": "Workspace", "link_to": title, "icon": picked["home"]}]
 	for row in blueprint["doctypes"]:
 		items.append(
 			{
@@ -27,11 +28,11 @@ def sidebar_items(blueprint: dict[str, Any]) -> list[dict[str, Any]]:
 				"label": display_label(row["name"], "DocType"),
 				"link_type": "DocType",
 				"link_to": row["name"],
-				"icon": icons.doctype_icon(row),
+				"icon": picked["doctypes"][row["name"]],
 			}
 		)
 	for report in blueprint["reports"]:
-		item = {"type": "Link", "label": display_label(report["name"]), "icon": icons.REPORT_ICON}
+		item = {"type": "Link", "label": display_label(report["name"]), "icon": picked["reports"][report["name"]]}
 		if _is_relative_report(report):
 			item |= {"link_type": "URL", "url": "/desk/huf_relative_report?" + urlencode({"report_id": report["name"]})}
 		else:
