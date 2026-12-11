@@ -84,7 +84,7 @@ export function ParallelForm({ nodeId, cfg, patch, f, Err }: ActionFormProps) {
       </div>
 
       <div>
-        <Label htmlFor={`parallel-max-${nodeId}`} size="sm">Most paths at once</Label>
+        <Label htmlFor={`parallel-max-${nodeId}`} size="sm">Most paths at once (reserved, no effect today)</Label>
         <Input
           id={`parallel-max-${nodeId}`}
           data-testid={f('max_concurrency')}
@@ -96,7 +96,7 @@ export function ParallelForm({ nodeId, cfg, patch, f, Err }: ActionFormProps) {
           aria-invalid={problem('max_concurrency') ? true : undefined}
           onChange={(e) => patch({ max_concurrency: toNumber(e.target.value) })}
         />
-        <FieldHint testId="flow-hint-parallel-max">Leave empty for the default. Paths beyond this wait their turn.</FieldHint>
+        <FieldHint testId="flow-hint-parallel-max">Reserved: paths currently run one after another, in order, so this has no effect and gives no speed-up.</FieldHint>
         {problem('max_concurrency') ? <p className="text-xs text-destructive" data-testid="flow-parallel-error-max_concurrency">{problem('max_concurrency')}</p> : null}
       </div>
     </Section>
