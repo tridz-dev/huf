@@ -20,6 +20,8 @@ def preview_skill_md(skill: str) -> dict[str, Any]:
 	Read permission on the Skill itself is required; the preview shows nothing the user cannot
 	already read on the record.
 	"""
+	# Before the lookup, so a user without Skill read cannot tell "missing" from "forbidden".
+	frappe.has_permission("Skill", "read", throw=True)
 	doc = frappe.get_doc("Skill", skill)
 	doc.check_permission("read")
 	text, frontmatter = render_skill_md(doc)

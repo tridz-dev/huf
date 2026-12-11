@@ -213,6 +213,12 @@ class TestPreviewApi(IntegrationTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			api.preview_skill_md(PREVIEW_SKILL)
 
+	def test_a_user_without_read_cannot_tell_a_missing_skill_from_a_forbidden_one(self):
+		frappe.set_user(LIMITED_USER)
+		for name in (PREVIEW_SKILL, "l4a-render-does-not-exist"):
+			with self.subTest(skill=name), self.assertRaises(frappe.PermissionError):
+				api.preview_skill_md(name)
+
 	def test_preview_is_get_only(self):
 		methods = frappe.allowed_http_methods_for_whitelisted_func[api.preview_skill_md]
 		self.assertEqual(list(methods), ["GET"])
