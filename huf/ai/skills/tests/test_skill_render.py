@@ -90,6 +90,23 @@ class TestSkillRender(IntegrationTestCase):
 				block = text.split("---\n", 2)[1]
 				self.assertEqual(yaml.safe_load(block), frontmatter)
 
+	def test_unicode_line_separators_survive_the_round_trip(self):
+		# U+0085, U+2028 and U+2029 are YAML line breaks: a plain or single-quoted scalar folds them.
+		case = {
+			"skill_name": "nel-skill",
+			"title": "T\x85 two",
+			"description": "a\x85  b",
+			"license": "l\u2029m",
+			"compatibility": "c\u2028 d",
+			"skill_metadata": {"k\x85": "v\x85\x85"},
+			"instructions": "body",
+		}
+		text, frontmatter = render_skill_md(_doc(case))
+		self.assertEqual(frontmatter["description"], "a\x85  b")
+		self.assertEqual(frontmatter["metadata"]["k\x85"], "v\x85\x85")
+		self.assertEqual(yaml.safe_load(text.split("---\n", 2)[1]), frontmatter)
+		self.assertEqual(parse_skill_md(text), _expected(case))
+
 	def test_rendered_frontmatter_passes_the_spec_rules(self):
 		for case in CASES:
 			with self.subTest(skill=case["skill_name"]):
