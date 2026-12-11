@@ -63,9 +63,23 @@ class TestDiscard(unittest.TestCase):
 		client = MagicMock()
 		client.indices.exists.return_value = False
 		b = _es(client)
-		b._create_index = MagicMock()
+		b._create_index = MagicMock(return_value=True)
 		b._ensure_index()
 		self.assertTrue(b._created_index)
+
+	def test_es_lost_creation_race_never_deletes_the_other_index(self):
+		import elasticsearch
+
+		client = MagicMock()
+		client.indices.exists.return_value = False
+		err = elasticsearch.BadRequestError("resource_already_exists_exception", MagicMock(), {})
+		client.indices.create.side_effect = err
+		b = _es(client)
+		b._index_body = lambda: {"mappings": {}}
+		b._ensure_index()
+		self.assertFalse(b._created_index)
+		b.discard_created_index()
+		client.indices.delete.assert_not_called()
 
 	def test_es_cleanup_error_is_swallowed(self):
 		client = MagicMock()

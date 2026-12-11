@@ -22,6 +22,11 @@ GEMINI_404 = (
 
 
 class TestReasons(unittest.TestCase):
+	def test_dimension_rule_wins_over_couchbase_prefix(self):
+		raw = "Couchbase connection failed: embedding size (768) does not match this source (1536)"
+		self.assertEqual(friendly_reason(raw), friendly_reason("embedding size (768) does not match this source (1536)"))
+		self.assertNotIn("Couchbase rejected", friendly_reason(raw))
+
 	def test_model_not_found_beats_not_supported(self):
 		for src in (False, True):
 			self.assertEqual(friendly_reason(GEMINI_404, source=src), MODEL_NOT_FOUND)

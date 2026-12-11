@@ -152,8 +152,7 @@ class SearchEngineBackend(SearchEngineConfigMixin, SearchEngineOpsMixin, Knowled
 
 	def _ensure_index(self) -> None:
 		if not self._index_exists():
-			self._create_index()
-			self._created_index = True
+			self._created_index = bool(self._create_index())
 			return
 		existing = self._existing_dimension()
 		if existing and existing != self.dimension:
@@ -357,13 +356,16 @@ class ElasticsearchBackend(SearchEngineBackend):
 	def _index_exists(self) -> bool:
 		return bool(self.client.indices.exists(index=self.index_name))
 
-	def _create_index(self) -> None:
+	def _create_index(self) -> bool:
+		"""True only if this call created the index (False when another worker won the race)."""
 		body = self._index_body()
 		try:
 			self.client.indices.create(index=self.index_name, mappings=body["mappings"])
 		except elasticsearch.BadRequestError as exc:  # lost a creation race with another worker
 			if "resource_already_exists" not in str(exc):
 				raise
+			return False
+		return True
 
 	def _existing_dimension(self) -> int:
 		try:
