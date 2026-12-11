@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Record a proven e2e run in qa/feature_registry.yaml (or a .json registry).
+"""Record a proven e2e run in scripts/qa/freshness/feature_registry.yaml (or a .json registry).
 
 Refuses when the evidence path (resolved under --qa-root) is missing or empty, when the
 commit is not an ancestor of HEAD, or when no evidence file mentions the commit's short SHA.
@@ -126,7 +126,7 @@ def main(argv=None):
     ap.add_argument("--notes", default="", help="scope note stored with the stamp (use with --partial)")
     ap.add_argument("--date", default=datetime.date.today().isoformat())
     ap.add_argument("--qa-root", default=DEFAULT_QA_ROOT)
-    ap.add_argument("--registry", default=os.path.join(REPO, "qa", "feature_registry.yaml"))
+    ap.add_argument("--registry", default=os.path.join(REPO, "scripts", "qa", "freshness", "feature_registry.yaml"))
     ap.add_argument("--repo", default=REPO)
     a = ap.parse_args(argv)
     reg = load_registry(a.registry)

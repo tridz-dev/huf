@@ -1,4 +1,4 @@
-# Feature freshness registry. Per-feature manifest fields: stack, deps, doctypes, patch_globs, hook_terms. See qa/README.md. Evidence paths are relative to
+# Feature freshness registry. Per-feature manifest fields: stack, deps, doctypes, patch_globs, hook_terms. See scripts/qa/freshness/README.md. Evidence paths are relative to
 # the QA report folder /home/ubuntu/Code/Huf/agent-settings-qa (not in this repo).
 version: 1
 # Children inherit their parent's `uses` and `stack`. A change to the parent's own depends_on
@@ -20,7 +20,7 @@ global_dirty:
 ignore:
   - "docs/**"
   - "*.md"                # repo-root markdown only; shipped .md under huf/ (skills, voice, contracts) count
-  - "qa/**"
+  - "qa/**"                # legacy location of this tooling (deleted paths in older ranges)
   - "scripts/qa/**"
   - "**/tests/**"
   - "**/test_*.py"

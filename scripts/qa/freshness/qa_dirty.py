@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 ORDER = ["clean", "smoke", "dirty", "full-rerun", "never-tested"]
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 
 def load_registry(path):
@@ -450,7 +450,7 @@ def print_row(r):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--head", default="HEAD")
-    ap.add_argument("--registry", default=os.path.join(REPO, "qa", "feature_registry.yaml"))
+    ap.add_argument("--registry", default=os.path.join(REPO, "scripts", "qa", "freshness", "feature_registry.yaml"))
     ap.add_argument("--repo", default=REPO)
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--strict", action="store_true",
