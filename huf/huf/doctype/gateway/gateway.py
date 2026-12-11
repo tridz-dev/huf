@@ -16,7 +16,13 @@ class Gateway(Document):
     inbound trust boundary, routing policy, and execution principal.
     """
 
+    def _validate_pre_filter(self):
+        mode = self.get("pre_filter_mode") or "Off"
+        if mode != "Off" and not self.get("pre_filter_policy"):
+            frappe.throw(_("Choose a pre-filter policy, or set the pre-filter mode to Off."))
+
     def validate(self):
+        self._validate_pre_filter()
         hours = self.get("telegram_web_session_hours")
         if hours is not None and hours != 0 and not 1 <= int(hours) <= 720:
             frappe.throw(_("Telegram session length must be between 1 and 720 hours."))

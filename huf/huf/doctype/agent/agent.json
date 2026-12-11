@@ -10,6 +10,7 @@
   "llm_configuration_section",
   "agent_name",
   "agent_modality",
+  "execution_mode",
   "provider",
   "provider_brand",
   "temperature",
@@ -84,6 +85,9 @@
   "skills_tab",
   "skills_section",
   "agent_skill",
+  "decisions_tab",
+  "decisions_section",
+  "decision_bindings",
   "advance_settings_tab",
   "context_settings_section",
   "context_strategy",
@@ -193,6 +197,15 @@
    "label": "Modality",
    "options": "Text\nVoice\nBoth",
    "reqd": 1
+  },
+  {
+   "default": "Native",
+   "description": "Who supplies the intelligence for this agent. External modes are driven through the External Intelligence gateway instead of a configured provider.",
+   "fieldname": "execution_mode",
+   "fieldtype": "Select",
+   "in_standard_filter": 1,
+   "label": "Execution Mode",
+   "options": "Native\nConnected External\nManaged External"
   },
   {
    "depends_on": "eval:doc.agent_modality != 'Voice'",
@@ -1280,6 +1293,23 @@
    "options": "Agent Config Snapshot",
    "read_only": 1,
    "no_copy": 1
+  },
+  {
+   "fieldname": "decisions_tab",
+   "fieldtype": "Tab Break",
+   "label": "Decisions"
+  },
+  {
+   "fieldname": "decisions_section",
+   "fieldtype": "Section Break",
+   "label": "Decision Bindings"
+  },
+  {
+   "description": "Policies binding decisions to this agent across different surfaces (Tool Selection, Routing, Filtering, etc.). Each binding controls when and how a policy advises or enforces a decision.",
+   "fieldname": "decision_bindings",
+   "fieldtype": "Table",
+   "label": "Decision Bindings",
+   "options": "Agent Decision Binding"
   }
  ],
  "grid_page_length": 50,
@@ -1314,6 +1344,19 @@
    "read": 1,
    "report": 1,
    "role": "Huf Manager",
+   "select": 1,
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Huf Admin",
    "select": 1,
    "share": 1,
    "write": 1

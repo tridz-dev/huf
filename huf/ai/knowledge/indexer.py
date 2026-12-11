@@ -13,6 +13,7 @@ from .ingestion.source_stats import update_source_stats
 from .ingestion import direct as direct_ingestion
 from .ingestion.ocr import apply_ocr_fallback, has_text
 from .pages import chunk_metadata
+from .ingestion.decision_tags import _apply_ingestion_decision_tags
 from .extractors import ExtractedText, TextExtractor
 from .ingestion.embedding_usage import pop_usage, stored_error
 from .ingestion.usage import record_embedding_usage
@@ -29,7 +30,7 @@ def _build_backend_config(source) -> dict:
 		"chunk_overlap": source.chunk_overlap,
 	}
 
-	if source.knowledge_type in ("sqlite_vec", "sqlite_hybrid", "chroma", "pgvector", "redis", "zvec", "weaviate", "faiss", "pinecone", "qdrant", "elasticsearch", "opensearch"):
+	if source.knowledge_type in ("sqlite_vec", "sqlite_hybrid", "chroma", "pgvector", "redis", "zvec", "weaviate", "faiss", "pinecone", "qdrant", "couchbase", "elasticsearch", "opensearch"):
 
 		config["embedding_model"] = source.embedding_model
 		config["vector_dimension"] = source.vector_dimension
@@ -131,6 +132,9 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 			extracted = pdoc  # exposes .character_count like the old ExtractedText
 			chunk_data = _build_chunk_data(doc, pdoc)
 
+			# Apply decision-based tagging to chunks (after chunking, before embedding)
+			_apply_ingestion_decision_tags(source, chunk_data)
+
 			# Initialize backend and add chunks
 			pop_usage()  # only this input's embeddings are billed to the source
 			backend_class = get_backend(source.knowledge_type)
@@ -198,9 +202,10 @@ def process_knowledge_input(knowledge_input: str, skip_lock: bool = False) -> di
 		doc.save(ignore_permissions=True)
 
 		source.reload()
-		source.status = "Error"
-		source.error_message = plain
-		source.save(ignore_permissions=True)
+		if source.status != "Rebuilding":
+			source.status = "Error"
+			source.error_message = plain
+			source.save(ignore_permissions=True)
 
 		frappe.db.commit()
 
@@ -282,26 +287,27 @@ def rebuild_knowledge_index(knowledge_source: str) -> dict:
 			frappe.db.commit()
 
 			# Process each input
-			inputs = frappe.get_all(
-				"Knowledge Input", filters={"knowledge_source": source.name}, pluck="name"
-			)
-
-			total_chunks = 0
+			inputs = frappe.get_all("Knowledge Input", filters={"knowledge_source": source.name}, pluck="name")
+			total_chunks, failures = 0, []
 			for input_name in inputs:
 				result = process_knowledge_input(input_name, skip_lock=True)
 				if result.get("status") == "success":
 					total_chunks += result.get("chunks_created", 0)
+				elif result.get("status") == "error":
+					failures.append(result["error"])
 
 			# Update source status
 			update_source_stats(source, backend)
 			source.reload()
-			source.status = "Ready"
+			source.status = "Error" if failures else "Ready"
+			source.error_message = failures[-1] if failures else None
 			source.last_indexed_at = now_datetime()
 			source.save(ignore_permissions=True)
 			frappe.db.commit()
 
 			return {
-				"status": "success",
+				"status": "error" if failures else "success",
+				**({"error": failures[-1]} if failures else {}),
 				"total_chunks": total_chunks,
 				"inputs_processed": len(inputs),
 			}

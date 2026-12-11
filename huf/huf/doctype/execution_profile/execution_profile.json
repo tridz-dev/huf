@@ -152,14 +152,14 @@
   },
   {
    "default": "local_python",
-   "description": "Execution provider. Only local_python and ssh are implemented currently.",
+   "description": "Execution provider. microvm runs Untrusted profiles only, under a Kata runtime.",
    "fieldname": "provider",
    "fieldtype": "Select",
    "label": "Provider",
-   "options": "local_python\nssh\ndocker_local\ndocker_remote\ne2b\ndesktop"
+   "options": "local_python\nssh\ndocker_local\ndocker_remote\ne2b\nmicrovm\ndesktop"
   },
   {
-   "description": "Provider-specific JSON config (e2b: template, cpu, memory_mb, storage_mb, idle_timeout_s, cost_limit, cost_per_second).",
+   "description": "Provider-specific JSON config (e2b: template, cpu, memory_mb, storage_mb, idle_timeout_s, cost_limit, cost_per_second; microvm: template, runtime, cpu, memory_mb, idle_timeout_s, network; docker_*: runtime, image).",
    "fieldname": "provider_config",
    "fieldtype": "JSON",
    "label": "Provider Config"
@@ -234,6 +234,19 @@
    "read": 1,
    "report": 1,
    "role": "Huf Manager",
+   "select": 1,
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Huf Admin",
    "select": 1,
    "share": 1,
    "write": 1

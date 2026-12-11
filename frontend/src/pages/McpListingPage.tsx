@@ -1,7 +1,10 @@
 import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { useEffect } from 'react';
 import { Calendar, Settings, Tag, Server } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ExternalCapabilitiesTab } from '@/components/external/ExternalCapabilitiesTab';
+import { ExternalAgentsPanel } from '@/components/external/agents/ExternalAgentsPanel';
 import { toast } from 'sonner';
 import { PageFrame } from '@/layouts/PageFrame';
 import { FilterBar, GridView, ItemCard, LoadMoreButton, EmptyState } from '../components/dashboard';
@@ -21,7 +24,43 @@ function getMcpStatus(server: MCPServerDoc): { label: string; variant: BadgeVari
   return { label: 'enabled', variant: 'success' };
 }
 
+export function McpTabsBar({ active }: { active: 'servers' | 'published' | 'agents' }) {
+  const [, setParams] = useSearchParams();
+  return (
+    <Tabs
+      value={active}
+      onValueChange={(v) => setParams(v === 'published' || v === 'agents' ? { tab: v } : {}, { replace: true })}
+    >
+      <TabsList className="w-fit shrink-0" data-testid="mcp-tabs">
+        <TabsTrigger value="servers">Servers I connect to</TabsTrigger>
+        <TabsTrigger value="published">Published to clients</TabsTrigger>
+        <TabsTrigger value="agents">Connected agents</TabsTrigger>
+      </TabsList>
+    </Tabs>
+  );
+}
+
+/** MCP servers Huf connects to, and the capabilities Huf publishes to external MCP clients. */
 export default function McpListingPage() {
+  const [params] = useSearchParams();
+  if (params.get('tab') === 'published') {
+    return (
+      <PageFrame title="MCP servers" tabs={<McpTabsBar active="published" />}>
+        <ExternalCapabilitiesTab />
+      </PageFrame>
+    );
+  }
+  if (params.get('tab') === 'agents') {
+    return (
+      <PageFrame title="MCP servers" tabs={<McpTabsBar active="agents" />}>
+        <ExternalAgentsPanel />
+      </PageFrame>
+    );
+  }
+  return <McpServersView />;
+}
+
+function McpServersView() {
   const navigate = useNavigate();
   const access = useResourceAccess('mcp');
 
@@ -82,6 +121,7 @@ export default function McpListingPage() {
   return (
     <PageFrame
       title="MCP servers"
+      tabs={<McpTabsBar active="servers" />}
       filters={
         <FilterBar
           searchPlaceholder="Search MCP servers..."

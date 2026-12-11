@@ -76,6 +76,7 @@ export function TraceRail({ agentRunId, className }: TraceRailProps) {
     setSelected(null);
     if (!agentRunId) {
       setSteps([]);
+      setLoading(false);
       return;
     }
     let cancelled = false;

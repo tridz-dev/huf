@@ -60,6 +60,12 @@ def _is_system_manager() -> bool:
     return "System Manager" in (frappe.get_roles(frappe.session.user) or [])
 
 
+def _is_decision_only(model) -> bool:
+    from huf.huf.doctype.ai_model.ai_model import is_decision_only_model
+
+    return is_decision_only_model(model)
+
+
 def _is_chat_model(row) -> bool:
     name = (row.get("model_name") or row.get("name") or "").lower()
     if any(marker in name for marker in _NON_CHAT_MARKERS):
@@ -76,6 +82,8 @@ def get_workspace_default_model() -> dict:
         frappe.throw(_("Not permitted."), frappe.PermissionError)
     provider = frappe.db.get_single_value("Agent Settings", "default_provider")
     model = frappe.db.get_single_value("Agent Settings", "default_model")
+    if model and _is_decision_only(model):
+        model = None
     if provider and model:
         model_provider = frappe.db.get_value("AI Model", model, "provider")
         if model_provider:
@@ -107,6 +115,8 @@ def set_workspace_default_model(provider: str = None, model: str = None) -> dict
     model_provider = frappe.db.get_value("AI Model", model, "provider")
     if not model_provider:
         frappe.throw(_("AI Model '{0}' was not found.").format(model), frappe.ValidationError)
+    if _is_decision_only(model):
+        frappe.throw(_("AI Model '{0}' only supports the Decision modality and cannot be the default model.").format(model), frappe.ValidationError)
     if provider and provider != model_provider:
         frappe.throw(_("Model '{0}' does not belong to provider '{1}'.").format(model, provider), frappe.ValidationError)
     frappe.db.set_single_value(

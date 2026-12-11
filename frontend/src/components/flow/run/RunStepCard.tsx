@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { CheckCircle2, ChevronDown, ChevronRight, Clock, MinusCircle, Square, XCircle } from 'lucide-react';
 import { RunError } from './RunError';
 import { HumanValue } from '@/components/common/HumanValue';
+import { DecisionTraceBlock } from '@/components/flow/decision/DecisionTraceBlock';
+import { traceFromOutput } from '@/lib/flow-run/flowRunDecision';
 import { RunStepOutput } from '@/components/flow/RunStepOutput';
 import { redactSecrets } from '@/lib/flow/flowToolSummary';
 import type { StoryStep } from '@/lib/flow-run/story/runSteps';
@@ -124,6 +126,9 @@ export function RunStepCard({ step, names, titleOf, toolIdOf, canManage, onOpenS
             toolId={toolIdOf(step.id)}
             dataReceived={step.receivedData}
           />
+        )}
+        {!step.iterations && step.output !== undefined && traceFromOutput(step.output) !== null && (
+          <DecisionTraceBlock output={step.output} titleOf={titleOf} />
         )}
         {step.footnote && <p className="mt-1 text-xs text-steel" data-testid={`flow-run-step-note-${step.id}`}>{step.footnote}</p>}
       </div>

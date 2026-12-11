@@ -29,6 +29,7 @@ import { useComposerMode } from './composer/composerMode';
 import { DesktopRunBanner } from './desktop/DesktopRunBanner';
 import { DesktopRunError, parseDesktopRunFailure, rebindDesktopConversation } from '@/services/desktopHostApi';
 import { refreshDesktopHosts } from '@/hooks/useDesktopHosts';
+import { applyComposerHeight, ComposerScrollCue } from './composer/composerHeight';
 
 export type LoadingType = 'default' | 'transcribing';
 
@@ -221,7 +222,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     }, [setMessages]);
     
     const MIN_HEIGHT = 60;
-    const MAX_HEIGHT = 200;
+    const [draftOverflows, setDraftOverflows] = useState(false);
 
     // Auto-focus input field when chat window opens or chatId changes
     useEffect(() => {
@@ -1008,18 +1009,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 // Restore min-height
                 textarea.style.minHeight = currentMinHeight || '';
                 
-                // Calculate new height, ensuring it's within bounds
-                const newHeight = Math.min(Math.max(scrollHeight, MIN_HEIGHT), MAX_HEIGHT);
-                
-                // Always apply the calculated height to ensure accuracy
-                textarea.style.height = `${newHeight}px`;
-                
-                // Enable scrolling if content exceeds max height
-                if (scrollHeight > MAX_HEIGHT) {
-                    textarea.style.overflowY = 'auto';
-                } else {
-                    textarea.style.overflowY = 'hidden';
-                }
+                setDraftOverflows(applyComposerHeight(textarea, scrollHeight, MIN_HEIGHT));
             });
         });
     }, []);
@@ -1033,6 +1023,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             const textarea = textareaRef.current;
             textarea.style.height = `${MIN_HEIGHT}px`;
             textarea.style.overflowY = 'hidden';
+            setDraftOverflows(false);
             return;
         }
         
@@ -1173,8 +1164,10 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                         style={{
                             height: `${MIN_HEIGHT}px`
                         }}
+                        aria-describedby={draftOverflows ? 'chat-composer-scroll-cue' : undefined}
                         disabled={isSubmitting}
                     />}
+                    {!voiceOnly && draftOverflows && <ComposerScrollCue />}
                     {pendingFile && (
                         <div className="px-3 pt-2 w-full">
                             <ChatAttachmentCard

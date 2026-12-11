@@ -11,6 +11,7 @@ import {
   type DebugSnapshot,
   type DebugStep,
 } from '@/services/trace/flowDebugApi';
+import { getFlowStepLabels } from '@/services/flowApi';
 
 interface VariableInspectorDrawerProps {
   open: boolean;
@@ -19,6 +20,12 @@ interface VariableInspectorDrawerProps {
   /** The test run to inspect. Nothing is loaded without one. */
   flowRunId: string | null;
 }
+
+/** "Flow: name > step title" from the label service, reduced to the step title. */
+const stepTitle = (label: string | null | undefined): string | null => {
+  const title = label?.includes('>') ? label.slice(label.lastIndexOf('>') + 1).trim() : label?.trim();
+  return title || null;
+};
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong.');
 
@@ -30,12 +37,22 @@ export function VariableInspectorDrawer({ open, onOpenChange, flowId, flowRunId 
   const [snapshot, setSnapshot] = useState<DebugSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [titles, setTitles] = useState<Record<string, string>>({});
 
   const refresh = useCallback(async () => {
     if (!flowRunId) return;
     setError(null);
     try {
-      setSteps(await getDebugSteps(flowRunId));
+      const loaded = await getDebugSteps(flowRunId);
+      const list = Array.isArray(loaded) ? loaded : [];
+      setSteps(list);
+      const labels = await getFlowStepLabels(list.map((s) => ({ flow_run: flowRunId, flow_node_id: s.node_id })));
+      const next: Record<string, string> = {};
+      list.forEach((s, i) => {
+        const title = stepTitle(Array.isArray(labels) ? labels[i] : null);
+        if (title) next[s.node_id] = title;
+      });
+      setTitles(next);
       if (flowId) setBreakpoints(await getBreakpoints(flowId));
     } catch (e) {
       setError(messageOf(e));
@@ -104,7 +121,8 @@ export function VariableInspectorDrawer({ open, onOpenChange, flowId, flowRunId 
                   onClick={() => void pick(step)}
                   data-testid={`inspector-step-${step.seq}`}
                 >
-                  {step.node_id}
+                  {titles[step.node_id] ?? step.node_id}
+                  {titles[step.node_id] && <span className="ml-2 font-mono text-meta text-muted-foreground">{step.node_id}</span>}
                 </button>
                 <Button
                   type="button"

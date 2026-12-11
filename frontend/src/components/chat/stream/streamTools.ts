@@ -68,4 +68,25 @@ export const toolsUpdater = (setMessages: (fn: (prev: MessageType[]) => MessageT
 export const streamToolHandlers = (update?: ToolsUpdater) => ({
   onToolCall: (c: StreamToolCall) => update?.((t) => addStreamToolCall(t, c)),
   onToolsSettled: () => update?.((t) => settleStreamTools(t)),
+  onDecisionTrace: (trace: unknown) => update?.((t) => attachDecisionTrace(t, trace)),
 });
+
+/** The decide tool registered by huf/ai/decision/decide_tool is named `decide_<policy slug>`. */
+export const isDecideToolName = (name: string): boolean => /^decide_/.test(name);
+
+/**
+ * Decision branch: a `decision.trace` payload belongs to the newest decide row that has not
+ * produced a result yet. The trace is stored under `decision_trace` so the chip renderer reads one shape.
+ */
+export function attachDecisionTrace(tools: StreamTool[] | undefined, trace: unknown): StreamTool[] | undefined {
+  if (!tools || !trace || typeof trace !== 'object') return tools;
+  for (let i = tools.length - 1; i >= 0; i -= 1) {
+    const t = tools[i];
+    if (t.result === undefined && isDecideToolName(t.name)) {
+      const next = tools.slice();
+      next[i] = { ...t, result: JSON.stringify({ decision_trace: trace }) };
+      return next;
+    }
+  }
+  return tools;
+}

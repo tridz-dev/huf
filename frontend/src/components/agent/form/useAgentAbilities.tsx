@@ -8,11 +8,14 @@ import { SelectToolsModal, SelectMCPServersModal } from '@/components/tools';
 import { ToolFormModal } from '@/components/tools/ToolFormModal';
 import type { ToolFormData } from '@/types/toolTemplate.types';
 import { AgentKnowledgeModal } from '../AgentKnowledgeModal';
+import { CreateSourceDialog } from '@/components/knowledge/create/CreateSourceDialog';
 import { getToolFunction, updateToolFunction } from '@/services/toolApi';
 import { syncMCPTools, type MCPServerDoc, type MCPServerRef } from '@/services/mcpApi';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import type { AgentKnowledgeRow, AgentToolFunctionRef, ToolType } from '@/types/agent.types';
+import { decisionRows } from './decisionRows';
 import type { AgentSkillRow } from '@/types/skill.types';
+import type { AgentDecisionBindingRow } from '@/components/decision/DecisionBindingControl';
 import { knowledgeRows, mcpRows, sig, skillRows, toolRows } from './agentFormModel';
 import { attachMessage } from './attachFeedback';
 import type { SaveOutcome } from './useAgentSections';
@@ -22,6 +25,7 @@ export interface AbilitiesSnapshot {
   mcp: MCPServerRef[];
   knowledge: AgentKnowledgeRow[];
   skills: AgentSkillRow[];
+  decisions: AgentDecisionBindingRow[];
 }
 
 const toolsSig = (tools: AgentToolFunctionRef[], mcp: MCPServerRef[]) =>
@@ -33,11 +37,13 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
   const [mcp, setMcp] = useState<MCPServerRef[]>([]);
   const [knowledge, setKnowledge] = useState<AgentKnowledgeRow[]>([]);
   const [skills, setSkills] = useState<AgentSkillRow[]>([]);
-  const [saved, setSaved] = useState<AbilitiesSnapshot>({ tools: [], mcp: [], knowledge: [], skills: [] });
+  const [decisionBindings, setDecisionBindings] = useState<AgentDecisionBindingRow[]>([]);
+  const [saved, setSaved] = useState<AbilitiesSnapshot>({ tools: [], mcp: [], knowledge: [], skills: [], decisions: [] });
   const [mcpLoading, setMcpLoading] = useState(false);
   const [showTools, setShowTools] = useState(false);
   const [showMcp, setShowMcp] = useState(false);
   const [showKnowledge, setShowKnowledge] = useState(false);
+  const [showCreateKnowledge, setShowCreateKnowledge] = useState(false);
   const [knowledgeIndex, setKnowledgeIndex] = useState<number | null>(null);
   const [editingToolId, setEditingToolId] = useState<string | null>(null);
   const [toolForm, setToolForm] = useState<Partial<ToolFormData> | null>(null);
@@ -50,13 +56,15 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
     tools: toolsSig(tools, mcp) !== toolsSig(saved.tools, saved.mcp),
     knowledge: sig(knowledgeRows(knowledge)) !== sig(knowledgeRows(saved.knowledge)),
     skills: sig(skillRows(skills)) !== sig(skillRows(saved.skills)),
-  }), [tools, mcp, knowledge, skills, saved]);
+    decisions: sig(decisionRows(decisionBindings)) !== sig(decisionRows(saved.decisions)),
+  }), [tools, mcp, knowledge, skills, decisionBindings, saved]);
 
   const hydrate = (s: Partial<AbilitiesSnapshot>) => {
     if (s.tools) setTools(s.tools);
     if (s.mcp) setMcp(s.mcp);
     if (s.knowledge) setKnowledge(s.knowledge);
     if (s.skills) setSkills(s.skills);
+    if (s.decisions) setDecisionBindings(s.decisions);
     setSaved((cur) => ({ ...cur, ...s }));
   };
   const markSaved = (s: Partial<AbilitiesSnapshot>) => setSaved((cur) => ({ ...cur, ...s }));
@@ -76,6 +84,13 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
   const requireAgent = (what: string, path: string) => {
     if (!agentId) { toast.error(`Please save the agent first before creating ${what}`); return; }
     navigate(`${path}?agent=${encodeURIComponent(agentId)}`);
+  };
+
+  /** Opens the create-source wizard over the editor (no page change) once the agent exists. */
+  const createKnowledgeInline = () => {
+    if (!agentId) { toast.error('Please save the agent first before creating knowledge'); return; }
+    setShowKnowledge(false);
+    setShowCreateKnowledge(true);
   };
 
   const editTool = async (toolId: string) => {
@@ -186,7 +201,7 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
     onEditKnowledge: (i: number) => { setKnowledgeIndex(i); setShowKnowledge(true); },
     onRemoveKnowledge: removeKnowledge,
     onToggleKnowledge: toggleKnowledge,
-    onCreateKnowledge: () => requireAgent('knowledge', '/knowledge/new'),
+    onCreateKnowledge: createKnowledgeInline,
     onKnowledgeModeChange: changeKnowledgeMode,
     selectedTools: tools,
     onAddTools: () => setShowTools(true),
@@ -200,6 +215,8 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
     mcpLoading,
     skills,
     onSkillsChange: setSkills,
+    decisionBindings,
+    onDecisionBindingsChange: setDecisionBindings,
   };
 
   const modals: ReactNode = (
@@ -215,12 +232,13 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
         onCreateNew={() => requireAgent('MCP servers', '/mcp/new')} />
       <AgentKnowledgeModal open={showKnowledge} onOpenChange={setShowKnowledge} onSave={saveKnowledge} agentName={agentId} attached={knowledge.map((k) => k.knowledge_source)}
         initialData={knowledgeIndex !== null ? knowledge[knowledgeIndex] : null}
-        onCreateNew={() => requireAgent('knowledge', '/knowledge/new')} />
+        onCreateNew={createKnowledgeInline} />
+      <CreateSourceDialog open={showCreateKnowledge} onOpenChange={setShowCreateKnowledge} agent={agentId} />
       <ToolFormModal open={showToolForm} onOpenChange={(o) => { setShowToolForm(o); if (!o) { setEditingToolId(null); setToolForm(null); } }}
         mode="edit" initialData={toolForm} onSubmit={submitToolForm} loading={loadingTool}
         toolName={editingToolId || undefined} currentAgentName={agentId} />
     </>
   );
 
-  return { tools, mcp, knowledge, skills, dirty, persistRef, hydrate, markSaved, addLinkedKnowledge, addLinkedMcp, tabProps, modals };
+  return { tools, mcp, knowledge, skills, decisionBindings, dirty, persistRef, hydrate, markSaved, addLinkedKnowledge, addLinkedMcp, tabProps, modals };
 }

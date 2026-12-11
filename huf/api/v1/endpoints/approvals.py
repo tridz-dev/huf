@@ -15,6 +15,8 @@ so their permission, self-approval and expiry rules still apply.
 
 from __future__ import annotations
 
+import json
+
 import frappe
 from frappe.utils import now_datetime
 
@@ -95,7 +97,18 @@ def _execution_item(row: dict, agent_id: str | None) -> dict:
 	}
 
 
+def _card(raw) -> dict:
+	"""The stored confirmation-card summary (for a published-capability approval it holds the
+	redacted, truncated arguments). Rows are listed only to their requesting user."""
+	try:
+		card = json.loads(raw or "{}")
+	except ValueError:
+		return {}
+	return card if isinstance(card, dict) else {}
+
+
 def _confirmation_item(row: dict) -> dict:
+	card = _card(row.get("summary"))
 	return {
 		"id": row["name"],
 		"source": SOURCE_TOOL_CONFIRMATION,
@@ -107,6 +120,17 @@ def _confirmation_item(row: dict) -> dict:
 			"tool": row.get("tool"),
 			"conversation_id": row.get("conversation"),
 			"run_id": row.get("agent_run"),
+			"action": card.get("action"),
+			"details": card.get("sample"),
+			**(
+				{
+					"capability": card.get("capability"),
+					"arguments": card.get("arguments") or [],
+					"arguments_truncated": bool(card.get("arguments_truncated")),
+				}
+				if "arguments" in card
+				else {}
+			),
 		},
 	}
 
@@ -129,7 +153,7 @@ def _list_confirmation_items(context: RequestContext, limit: int) -> list[dict]:
 	rows = frappe.get_all(
 		CONFIRMATION_DOCTYPE,
 		filters={"user": context.user, "state": "pending", "expires_at": (">", now_datetime())},
-		fields=["name", "user", "tool", "agent", "agent_run", "conversation", "expires_at"],
+		fields=["name", "user", "tool", "agent", "agent_run", "conversation", "expires_at", "summary"],
 		order_by="creation asc",
 		limit_page_length=limit,
 	)

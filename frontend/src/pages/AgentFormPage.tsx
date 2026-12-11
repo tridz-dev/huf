@@ -253,6 +253,7 @@ export function AgentFormPage() {
                 <TabsContent value="setup" className="mt-5">
                   <SetupTab form={form} providers={options.providers} models={options.allModels} workspaceDefaultModel={workspaceDefaultModel}
                     promptOptions={options.promptOptions} loadingPrompts={options.loadingPrompts} locked={systemLocked}
+                    onPromptCreated={(o) => options.setPromptOptions((prev) => (prev.some((p) => p.value === o.value) ? prev : [o, ...prev]))}
                     onAddProvider={() => setDialog('provider')} onAddModel={() => setDialog('model')} />
                 </TabsContent>
 

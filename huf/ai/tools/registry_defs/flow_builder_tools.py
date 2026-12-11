@@ -2,6 +2,22 @@
 
 from huf.ai.tools.registry_defs.params import p as _p
 
+# One wording for the confirm argument of every flow-draft write tool.
+CONFIRM_RULE = (
+	"Nothing is saved unless confirm=true. Without it (the default) the call only previews: it returns no saved "
+	"flow and, for create_flow_draft, no flow_id."
+)
+CONFIRM_PARAM = (
+	"true = save; false or omitted (default) = preview only, nothing is saved and no flow_id is returned. "
+	"Pass confirm=true to actually save."
+)
+
+# Said once for every tool that saves a draft.
+AFTER_SAVE_RULE = (
+	"After a saved draft (confirm=true) ALWAYS call preview_flow_publish for that flow next and show the user "
+	"its validation and changes; the result's next_step says so. Relay user_message to the user when present."
+)
+
 # ---------------------------------------------------------------------------
 # Flow Builder read tools (T06-PR1): discovery only, no writes. Builder roles
 # only, gated by the huf_hub_flow_builder_enabled kill-switch.
@@ -36,18 +52,48 @@ FLOW_BUILDER_READ_TOOLS = [
 		"tool_name": "list_flow_node_types",
 		"description": (
 			"List the step types a flow can contain (built-in and app-supplied), with category, "
-			"required config fields and routing. Optionally filter by category. Read-only."
+			"required config fields and routing. TRIGGERS (what starts a flow: schedule/cron, webhook, document event, "
+			"app, chat gateway) are step types named 'trigger.<kind>' with category 'trigger' and is_trigger=true; "
+			"each shows its config schema, an example config and output ports. There is no separate manual trigger "
+			"(any flow can be run by hand once it has a trigger). Filter by exact category, and/or search with free "
+			"text 'query' (matches type, label, description, category; e.g. 'schedule', 'cron', 'notification'). "
+			"This is the ONLY source of valid step types: never invent one (there is no 'log' or 'data.log' step; "
+			"use state.set, transform or output instead). If the user asks for something with no step, say so, query this "
+			"catalogue for log/record/store/debug/notify, and name the closest real steps. Never leave a required field "
+			"empty (required_config lists them; example_config shows a valid one). Data references are {\"$from\": \"input\"} "
+			"or {\"$from\": \"input.<field>\"}, never {{trigger.body}} or {{$json}}. Fields with fixed choices list them in config_options "
+			"(for example send.message category: marketing or service). Read-only."
 		),
 		"function_path": "huf.ai.tools.hub.flow_builder.list_flow_node_types",
 		"category": "Flow Builder",
-		"parameters": [_p("category", description="Only step types in this category")],
+		"parameters": [
+			_p("category", description="Only step types in this category (e.g. trigger, ai, control, data); unknown values list the valid ones"),
+			_p("query", description="Free text, case-insensitive: matches type, label, description and category"),
+		],
 	},
 	{
 		"tool_name": "describe_flow_node_type",
-		"description": "Describe one flow step type in full: each config field with type, requirement and description. Read-only.",
+		"description": (
+			"Describe one flow step type in full: each config field with type, requirement, description and, for "
+			"fields with fixed choices, the allowed 'options'. The type must come from list_flow_node_types. Read-only."
+		),
 		"function_path": "huf.ai.tools.hub.flow_builder.describe_flow_node_type",
 		"category": "Flow Builder",
 		"parameters": [_p("type", required=True, description="Step type id, from list_flow_node_types")],
+	},
+	{
+		"tool_name": "list_gateways",
+		"description": (
+			"List the gateways (chat and messaging channels) the caller may read: gateway name, type (provider) and "
+			"status. Use a gateway name in a send.message step's 'gateway' and in gateway triggers; do not ask the "
+			"user for it. Gateways the caller cannot read are not listed. Read-only."
+		),
+		"function_path": "huf.ai.tools.hub.flow_builder.list_gateways",
+		"category": "Flow Builder",
+		"parameters": [
+			_p("query", description="Text to match against gateway name or type"),
+			_p("limit", type="integer", description="Max rows, 1-50 (default 50)"),
+		],
 	},
 	{
 		"tool_name": "list_flow_step_tools",
@@ -102,8 +148,16 @@ FLOW_BUILDER_WRITE_TOOLS = [
 	{
 		"tool_name": "create_flow_draft",
 		"description": (
-			"Create a new Draft flow (starts with one unset trigger). Optionally pass 'ops' (same operations as "
-			"update_flow_draft) to shape it in the same call. confirm=false previews without saving. Never activates."
+			"Create a new Draft flow. It starts with one unset trigger that cannot run; pass 'trigger' to choose what "
+			"starts the flow in the same call: {kind, config}, kind from list_flow_node_types (schedule with "
+			"config {cron: '0 9 * * *', time_zone?}, webhook {method}, doc-event {doctype, event}, app, gateway, "
+			"whatsapp, telegram). The trigger is wired to the first step that 'ops' add unless ops connect it. "
+			"'ops' are the same operations as update_flow_draft. A webhook secret is set by an administrator in the "
+			"canvas (open the flow, select the webhook trigger step, set Secret, save), not here. The result lists "
+			"validation_problems, each with a one-line fix: apply them before offering to publish, filling required "
+			"settings from the user's intent (for 'log the payload' set the End step value to {\"$from\": \"input\"}) "
+			"or asking the user. If the catalogue has no step for the request, say so and name the closest steps. " + CONFIRM_RULE + " The saved result returns flow_id (the id update_flow_draft needs, "
+			"never the flow name) and flow_url (/huf/flows/<flow_id>; link only that, never an agent page). Never activates. " + AFTER_SAVE_RULE
 		),
 		"function_path": "huf.ai.tools.hub.flow_builder.create_flow_draft",
 		"category": "Flow Builder",
@@ -111,31 +165,47 @@ FLOW_BUILDER_WRITE_TOOLS = [
 			_p("name", required=True, description="Flow name"),
 			_p("description", description="What the flow does"),
 			_p("category", description="Flow category"),
+			_p("trigger", type="object", description="What starts the flow: {kind: schedule|webhook|doc-event|app|gateway|whatsapp|telegram, config?: {...}}"),
 			_p("ops", type="array", description="Optional patch operations, see update_flow_draft"),
-			_p("confirm", type="boolean", description="true (default) = create; false = preview only"),
+			_p("confirm", type="boolean", description=CONFIRM_PARAM),
 		],
 	},
 	{
 		"tool_name": "update_flow_draft",
 		"description": (
 			"Change a Draft flow with up to 50 small operations, applied all-or-nothing. Each op is an object with 'op': "
-			"add_node {type, id?, config?, label?, next?}; update_node_config {node_id, config} (null removes a key); "
+			"add_node {type, id?, config?, label?, next?} (type is the full id, e.g. 'trigger.schedule'); update_node_config {node_id, config} (null removes a key); "
 			"remove_node {node_id}; connect {from, to, port?} (port: next, error, or a step field such as on_true); "
-			"disconnect {from, port?, to?}; set_trigger {node_id}; rename {node_id, new_id}; move {node_id, x, y}. "
+			"disconnect {from, port?, to?}; set_trigger {kind, config?} to CHANGE what starts the flow (for example schedule {cron: '0 8 * * *'} "
+			"to move a daily run to 8am): it updates the existing trigger of that kind in place, or replaces a trigger of another kind, "
+			"and never creates a second trigger, so use it for every 'change/switch/move the trigger' request; set_trigger {node_id} "
+			"chooses among existing triggers; add_trigger {kind, config?} ADDS one more trigger beside the existing ones (only when the "
+			"user wants the flow to start in two ways, e.g. also on a webhook); rename {node_id, new_id}; move {node_id, x, y}. "
 			"Secrets, code steps and pre-approved tool calls cannot be set here. Active flows are refused: fork first. "
-			"confirm=false (default) previews the result and warnings without saving."
+			"Step types come only from list_flow_node_types (there is no 'log' step: say so and use the closest, such as "
+			"state.set or output). Never leave a required field empty; the result's validation_problems carry a fix each. flow_id is the id returned by "
+			"create_flow_draft (confirm=true) or listed by list_flows, never the flow name. In connect ops 'trigger' means the flow's trigger step. After a trigger change, tell the user the result's "
+			"user_message 'Trigger now: ...' line as it is, and never claim a schedule it does not state. A trigger with no step after it is "
+			"reported in validation_problems (TRIGGER_NOT_CONNECTED): fix it before offering to publish. The 'trigger' argument ({kind, config?}) "
+			"is the same as a leading set_trigger op. " + CONFIRM_RULE + " " + AFTER_SAVE_RULE
 		),
 		"function_path": "huf.ai.tools.hub.flow_builder.update_flow_draft",
 		"category": "Flow Builder",
 		"parameters": [
-			_p("flow_id", required=True, description="Draft flow id"),
-			_p("ops", type="array", required=True, description="List of operations"),
-			_p("confirm", type="boolean", description="true = save; false (default) = preview"),
+			_p("flow_id", required=True, description="Draft flow id from create_flow_draft (confirm=true) or list_flows; NOT the flow name"),
+			_p("ops", type="array", description="List of operations (omit when only 'trigger' is given)"),
+			_p("trigger", type="object", description="Change what starts the flow in place: {kind: schedule|webhook|doc-event|app|gateway|whatsapp|telegram, config?: {...}}; same as a leading set_trigger op"),
+			_p("confirm", type="boolean", description=CONFIRM_PARAM),
 		],
 	},
 	{
 		"tool_name": "fork_flow_to_draft",
-		"description": "Copy a flow (any status) into a new Draft with a unique name, so it can be changed safely.",
+		"description": (
+			"Copy a flow (any status) into a new unpublished Draft with a unique name, so it can be changed safely. "
+			"The original is NOT changed: an Active original stays Active and keeps running as before, and publishing "
+			"the copy later does not replace or stop it. Quote the result's user_message verbatim as the first line of your reply. Then change "
+			"the copy with update_flow_draft."
+		),
 		"function_path": "huf.ai.tools.hub.flow_builder.fork_flow_to_draft",
 		"category": "Flow Builder",
 		"parameters": [_p("flow_id", required=True, description="Flow id to copy")],
@@ -148,7 +218,8 @@ FLOW_BUILDER_PUBLISH_TOOLS = [
 		"description": (
 			"Show what publishing a flow would change: added, removed and changed steps and connections against the "
 			"live version, the publish validation report, sensitive steps and a fingerprint. Read-only. Call it "
-			"before publish_flow_draft."
+			"after every saved draft change, without being asked, and show the result to the user; "
+			"publish_flow_draft needs its fingerprint."
 		),
 		"function_path": "huf.ai.tools.hub.flow_builder.preview_flow_publish",
 		"category": "Flow Builder",
@@ -157,8 +228,10 @@ FLOW_BUILDER_PUBLISH_TOOLS = [
 	{
 		"tool_name": "publish_flow_draft",
 		"description": (
-			"Publish a Draft flow (make it Active). Needs the fingerprint from preview_flow_publish. The call is "
-			"parked until the user approves it in the chat; any change to the flow after the preview voids the approval."
+			"Publish a Draft flow (make it Active). Run preview_flow_publish first. The call is "
+			"parked until the user approves it in the chat; any change to the flow after the preview voids the approval. "
+			"Offer it only after the user agrees to publish. Publishing a draft copy of an Active flow does not "
+			"replace or stop the original."
 		),
 		"function_path": "huf.ai.tools.hub.flow_builder.publish_flow_draft",
 		"category": "Flow Builder",
@@ -166,7 +239,7 @@ FLOW_BUILDER_PUBLISH_TOOLS = [
 		"confirmation_summary_path": "huf.ai.tool_confirmation.flow_publish_summary",
 		"parameters": [
 			_p("flow_id", required=True, description="Draft flow id"),
-			_p("fingerprint", required=True, description="fingerprint from preview_flow_publish"),
+			_p("fingerprint", description="Optional. If given, copy it exactly from preview_flow_publish; never invent one. A wrong value is refused before any approval card is shown. When omitted, the approval is bound to the draft as it is now."),
 		],
 	},
 ]
