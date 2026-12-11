@@ -1,4 +1,5 @@
 import type { Filter } from 'frappe-js-sdk/lib/db/types';
+import { isDecisionOnly } from '@/utils/modelModality';
 import { db, call } from '@/lib/frappe-sdk';
 import { doctype } from '@/data/doctypes';
 import type { AgentDoc, AgentKnowledgeRow } from '@/types/agent.types';
@@ -13,6 +14,7 @@ export type AgentConfigSection =
   | 'tools'
   | 'knowledge'
   | 'skills'
+  | 'decisions'
   | 'permissions'
   | 'voice'
   | 'embed'
@@ -187,7 +189,7 @@ export async function getAIModels(): Promise<AIModelItem[]> {
       provider?: string;
       modalities?: string;
     }>)
-      .filter((m) => m.provider && providerBrandMap.has(m.provider))
+      .filter((m) => m.provider && providerBrandMap.has(m.provider) && !isDecisionOnly(m.modalities))
       .map((m) => {
         const brand = providerBrandMap.get(m.provider!) || 'other';
         return {

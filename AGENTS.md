@@ -70,6 +70,8 @@ start at [`docs/context/README.md`](docs/context/README.md).
   PYTHONPATH="$PWD:$HUF_FRAPPE_APP_PATH" "$HUF_BENCH_ROOT/env/bin/python" docs/reference/generate_tools.py
   ```
   Don't hand-edit the generated file.
+- `litellm` is required (`>=1.74.7,!=1.82.7,!=1.82.8,<1.113`, pinned in `pyproject.toml`) and installed by
+  `bench setup requirements`; `huf/install.py` checks for it after install.
 - User-facing frontend text must read as plain product copy — never leak Frappe/DocType/SSE/API
   mechanics into labels, placeholders, or error messages.
 

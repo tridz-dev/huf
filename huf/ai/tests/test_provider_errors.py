@@ -21,6 +21,7 @@ _stub_env.install()
 
 from huf.ai.providers import google as google_provider  # noqa: E402
 from huf.ai.providers.errors import ProviderError, redact_text  # noqa: E402
+from huf.ai.providers.unavailable import ProviderUnavailableError, _raise_provider_unavailable  # noqa: E402
 
 SECRET = "AIzaSyDUMMYDUMMYDUMMYDUMMYDUMMY123456"
 
@@ -36,6 +37,22 @@ class _Resp:
 
 
 class TestClassification(unittest.TestCase):
+	def test_unavailable_factory_classifies_neutral_http_details(self):
+		with self.assertRaises(ProviderUnavailableError) as caught:
+			_raise_provider_unavailable("Request failed", status_code=401)
+		error = caught.exception
+		self.assertEqual(error.kind, "auth")
+		self.assertEqual(error.status_code, 401)
+		self.assertEqual(error.public_message, "The AI provider did not accept its key. Open AI Providers to check it.")
+
+	def test_unavailable_factory_keeps_generic_message_for_bad_request(self):
+		with self.assertRaises(ProviderUnavailableError) as caught:
+			_raise_provider_unavailable("Request failed", status_code=400)
+		error = caught.exception
+		self.assertEqual(error.kind, "bad_request")
+		self.assertEqual(error.status_code, 400)
+		self.assertIn("could not complete this request", error.public_message)
+
 	def test_status_to_kind(self):
 		cases = {
 			401: "auth",
@@ -66,6 +83,32 @@ class TestClassification(unittest.TestCase):
 		out = redact_text(f"url?key={SECRET} Authorization: Bearer abcdefghijkl1234 x-goog-api-key: {SECRET}")
 		self.assertNotIn(SECRET, out)
 		self.assertNotIn("abcdefghijkl1234", out)
+
+	def test_redacts_the_full_authorization_value_and_keeps_adjacent_diagnostics(self):
+		cases = (
+			("Authorization: Bearer synthetic-placeholder\nStatus: 401", "Authorization: [redacted]\nStatus: 401"),
+			('{"Authorization": "Basic synthetic-placeholder", "status": 401}',
+			 '{"Authorization": "[redacted]", "status": 401}'),
+			("{'authorization': 'Bearer synthetic-placeholder', 'status': 401}",
+			 "{'authorization': '[redacted]', 'status': 401}"),
+		)
+		for original, expected in cases:
+			with self.subTest(expected=expected):
+				self.assertEqual(redact_text(original), expected)
+				self.assertEqual(redact_text(expected), expected)
+
+	def test_redacts_an_incomplete_authorization_value(self):
+		for ending in ("", "\nStatus: 401", "\\"):
+			with self.subTest(ending=ending):
+				error = ProviderError.from_http(401, '{"Authorization": "Dummy synthetic material' + ending, "Demo")
+				self.assertNotIn("synthetic material", error.log_message)
+				self.assertIn("[redacted]", error.log_message)
+
+	def test_provider_error_keeps_only_sanitized_header_detail(self):
+		error = ProviderError.from_http(401, "Authorization: Bearer synthetic-placeholder\nStatus: 401", "Demo")
+		self.assertEqual(error.kind, "auth")
+		self.assertEqual(error.log_message, "Demo HTTP 401: Authorization: [redacted]\nStatus: 401")
+		self.assertEqual(str(error), "This provider is not configured correctly yet. Add or update its API key and try again.")
 
 
 class TestGoogleLegacyRaises(unittest.IsolatedAsyncioTestCase):

@@ -19,21 +19,11 @@ function SetupProgress({ step }: { step: number }) {
   );
 }
 
-export default function HomeSection() {
-  const gateway = useChannelGateway();
-  const channel = useChannel();
-  const status = useSetupStatus(channel === 'whatsapp' ? gateway : undefined, false);
+function WhatsAppHome({ gateway }: { gateway: string }) {
+  const status = useSetupStatus(gateway, false);
   const [finished, setFinished] = useState(false);
   const [step, setStep] = useState(1);
 
-  if (!gateway) return null;
-  if (channel !== 'whatsapp') {
-    return (
-      <PageFrame title="Home">
-        <ChannelHome gateway={gateway} />
-      </PageFrame>
-    );
-  }
   if (!status.loaded) {
     return (
       <PageFrame title="Home">
@@ -59,6 +49,19 @@ export default function HomeSection() {
     <PageFrame title="Home">
       <SetupProgress step={step} />
       <SetupWizard gateway={gateway} onStepChange={setStep} onDone={() => setFinished(true)} />
+    </PageFrame>
+  );
+}
+
+export default function HomeSection() {
+  const gateway = useChannelGateway();
+  const channel = useChannel();
+  if (!gateway) return null;
+  if (channel === 'whatsapp') return <WhatsAppHome key={gateway} gateway={gateway} />;
+
+  return (
+    <PageFrame title="Home">
+      <ChannelHome gateway={gateway} />
     </PageFrame>
   );
 }

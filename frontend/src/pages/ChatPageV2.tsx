@@ -3,6 +3,7 @@ import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { ChatShellFrame } from "@/components/chat/rail/ChatShellFrame";
 import ChatWindow from "@/components/chat/ChatWindowV2";
 import { ArtifactPreviewPane } from "@/components/chat/artifacts/ArtifactPreviewPane";
+import { PhoneCanvasLayout, type PhoneCanvasView } from "@/components/chat/artifacts/PhoneCanvasLayout";
 import { useArtifactPane } from "@/components/chat/useArtifactPane";
 import { useConversationArtifacts } from "@/components/chat/useConversationArtifacts";
 import { useChatSocket, type OpenArtifactPaneEvent } from "@/hooks/useChatSocket";
@@ -24,6 +25,12 @@ function ChatPage() {
     const [sidebarOpen, setSidebarOpen] = useState(true);
     const toggleSidebar = useCallback(() => setSidebarOpen((prev) => !prev), []);
     const artifactPane = useArtifactPane();
+    const [phoneView, setPhoneView] = useState<PhoneCanvasView>("chat");
+    const openedName = artifactPane.currentArtifact?.name;
+    // Opening an item (click or agent) shows it; chat stays one tap away.
+    useEffect(() => {
+        if (openedName) setPhoneView("canvas");
+    }, [openedName]);
     const analyticsPane = useConversationAnalyticsPane();
     // Which of the two right-pane tenants is currently on screen. Both can be
     // "open" (loaded, data fetched) at once — see useConversationAnalyticsPane
@@ -39,7 +46,6 @@ function ChatPage() {
     // triggered server-side instead of by the user.
     const handleOpenArtifactPane = useCallback(
         async (event: OpenArtifactPaneEvent) => {
-            if (isMobile) return;
             if (event.conversation_id !== chatId) return;
 
             const known = conversationArtifacts.find((a) => a.name === event.artifact_id);
@@ -163,6 +169,27 @@ function ChatPage() {
     // Produced files surface inline via the transcript's Outputs card (see
     // OutputsCard.tsx, spec section 28.2) instead of a permanent right-hand
     // list. Hidden on mobile to avoid crowding the chat window.
+    const chatWindow = (
+            <ChatWindow
+                chatId={chatId}
+                onConversationCreated={handleConversationCreated}
+                onToggleSidebar={isMobile ? toggleSidebar : undefined}
+                railCollapsed={!sidebarOpen}
+                onExpandRail={toggleSidebar}
+                artifactPaneOpen={artifactAvailable}
+                onToggleArtifactPane={
+                    (artifactAvailable || conversationArtifacts.length > 0)
+                        ? handleToggleArtifactPane
+                        : undefined
+                }
+                artifacts={conversationArtifacts}
+                onOpenArtifact={artifactPane.open}
+                activeArtifactName={artifactPane.currentArtifact?.name}
+                analyticsPaneOpen={analyticsAvailable}
+                onToggleAnalyticsPane={!isMobile && chatId ? handleToggleAnalyticsPane : undefined}
+            />
+    );
+
     return (
         <ChatShellFrame
             sidebarOpen={sidebarOpen}
@@ -198,24 +225,30 @@ function ChatPage() {
                 ) : null
             }
         >
-            <ChatWindow
-                chatId={chatId}
-                onConversationCreated={handleConversationCreated}
-                onToggleSidebar={isMobile ? toggleSidebar : undefined}
-                railCollapsed={!sidebarOpen}
-                onExpandRail={toggleSidebar}
-                artifactPaneOpen={artifactAvailable}
-                onToggleArtifactPane={
-                    !isMobile && (artifactAvailable || conversationArtifacts.length > 0)
-                        ? handleToggleArtifactPane
-                        : undefined
-                }
-                artifacts={conversationArtifacts}
-                onOpenArtifact={artifactPane.open}
-                activeArtifactName={artifactPane.currentArtifact?.name}
-                analyticsPaneOpen={analyticsAvailable}
-                onToggleAnalyticsPane={!isMobile && chatId ? handleToggleAnalyticsPane : undefined}
-            />
+            {isMobile ? (
+                <PhoneCanvasLayout
+                    view={phoneView}
+                    onViewChange={setPhoneView}
+                    canvasTitle={artifactPane.currentArtifact?.title}
+                    chat={chatWindow}
+                    canvas={
+                        artifactAvailable ? (
+                            <ArtifactPreviewPane
+                                mode="sheet"
+                                artifact={artifactPane.currentArtifact}
+                                onClose={artifactPane.close}
+                                onBack={() => setPhoneView("chat")}
+                                width={artifactPane.width}
+                                onWidthChange={artifactPane.setWidth}
+                                artifacts={conversationArtifacts}
+                                onSelectArtifact={artifactPane.open}
+                            />
+                        ) : null
+                    }
+                />
+            ) : (
+                chatWindow
+            )}
         </ChatShellFrame>
     );
 }

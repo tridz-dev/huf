@@ -6,7 +6,7 @@ An app declares, in its own ``hooks.py``, which of its own roles may act on the 
 
 Rules, fail closed:
 
-- Administrator, System Manager and Huf Manager pass (support access).
+- Administrator, System Manager, Huf Admin and Huf Manager pass (support access).
 - A flow with an ``owner_app`` is reachable only by a user who holds one of that app's roles for the action.
   Huf User and Huf Viewer have no access to it.
 - A Huf-native flow (empty ``owner_app``) keeps today's Huf-role rules: app roles alone never reach it.
@@ -39,12 +39,22 @@ from huf.ai.flow.app_scope.ownership import FIELD, SERVER_FLAG, owner_app_of
 HOOK = "huf_flow_app_access"
 NARROW_HOOK = "huf_flow_app_narrow"
 ACTIONS = ("view", "edit", "test", "approve")
-PRIVILEGED_ROLES = frozenset({"System Manager", "Huf Manager"})
+PRIVILEGED_ROLES = frozenset({"System Manager", "Huf Admin", "Huf Manager"})
 #: Huf roles that reach Huf-native flows today.
-NATIVE_ROLES = frozenset({"Huf User", "Huf Viewer", "Huf Manager"})
+NATIVE_ROLES = frozenset({"Huf User", "Huf Viewer", "Huf Manager", "Huf Admin"})
 #: Roles an app may never delegate: they are Huf's or Frappe's own.
 PROTECTED_ROLES = frozenset(
-	{"Administrator", "System Manager", "Guest", "All", "Desk User", "Huf User", "Huf Viewer", "Huf Manager"}
+	{
+		"Administrator",
+		"System Manager",
+		"Guest",
+		"All",
+		"Desk User",
+		"Huf User",
+		"Huf Viewer",
+		"Huf Manager",
+		"Huf Admin",
+	}
 )
 READ_PTYPES = frozenset({"read", "select", "report", "print", "email"})
 #: Agent Flow Run and Flow Member State hold raw payloads: no app role reads or writes the documents.

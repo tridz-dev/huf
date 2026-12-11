@@ -45,17 +45,13 @@ class ExecutionProfile(Document):
 		if self.provider not in isolation.PROVIDERS:
 			frappe.throw(_("Invalid provider."), frappe.ValidationError)
 		if not isolation.tier_allowed_for_provider(self.isolation_tier, self.provider):
-			frappe.throw(
-				_("Provider {0} cannot run an Untrusted profile.").format(self.provider),
-				frappe.ValidationError,
+			message = (
+				_("Provider {0} only runs Untrusted profiles.")
+				if self.provider in isolation.UNTRUSTED_ONLY_PROVIDERS
+				else _("Provider {0} cannot run an Untrusted profile.")
 			)
-		if self.provider == "e2b":
-			from huf.ai.runtime.providers import e2b
-
-			try:
-				e2b.validate_profile(self.get("provider_config"), self.network_policy)
-			except e2b.ProviderError as exc:
-				frappe.throw(_(str(exc)), frappe.ValidationError)
+			frappe.throw(message.format(self.provider), frappe.ValidationError)
+		self._validate_provider_config()
 		raw = self.required_capabilities
 		if raw and not isinstance(raw, list):
 			try:
@@ -67,6 +63,20 @@ class ExecutionProfile(Document):
 		for fieldname in ("max_concurrency", "deadline_s"):
 			if (self.get(fieldname) or 0) < 0:
 				frappe.throw(_("{0} cannot be negative.").format(fieldname), frappe.ValidationError)
+
+	def _validate_provider_config(self):
+		from huf.ai.runtime.providers import e2b, microvm, runtime_policy
+		from huf.ai.runtime.providers.base import ProviderError
+
+		try:
+			if self.provider == "e2b":
+				e2b.validate_profile(self.get("provider_config"), self.network_policy)
+			elif self.provider == "microvm":
+				microvm.validate_profile(self.get("provider_config"), self.network_policy, self.isolation_tier)
+			elif self.provider in ("docker_local", "docker_remote"):
+				runtime_policy.parse_docker_config(self.get("provider_config"))
+		except ProviderError as exc:
+			frappe.throw(_(str(exc)), frappe.ValidationError)
 
 	def has_permission(self, permission_type=None, verbose=False):
 		from huf.permissions import has_capability

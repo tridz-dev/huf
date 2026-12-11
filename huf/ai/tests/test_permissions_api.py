@@ -16,6 +16,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from huf.ai.permissions_api import invite_user, update_user_role
+from huf.permissions import get_user_capabilities
 from huf.testing.factories import make_user
 
 
@@ -83,7 +84,7 @@ class TestPermissionsAPISelfTargetingAndCapabilities(IntegrationTestCase):
 		(`_make_huf_role`) — the built-in roles don't give us a caller who
 		holds users.manage/users.invite while still lacking some of Huf
 		Admin's capabilities (Huf Manager, in the real seed data, has
-		neither users.manage nor users.invite at all: `_require()` would
+		neither users.manage nor users.invite at all: `require_capability()` would
 		throw before the capability-mismatch/self-targeting checks under
 		test ever run), so tests that need "has users.manage but not every
 		capability" build a bespoke role instead of assuming one exists.
@@ -141,6 +142,9 @@ class TestPermissionsAPISelfTargetingAndCapabilities(IntegrationTestCase):
 		"docker.run",
 		"developer.access",
 		"developer.keys.manage",
+		"decision.admin",
+		"decision.author",
+		"decision.run",
 	]
 
 	def _make_capability_limited_manager(self, extra_frappe_roles=()):
@@ -168,6 +172,17 @@ class TestPermissionsAPISelfTargetingAndCapabilities(IntegrationTestCase):
 		limited_role = self._make_huf_role(self._LIMITED_MANAGER_CAPABILITIES)
 		self._make_huf_user_role(user_doc.name, limited_role)
 		return user_doc.name
+
+	def test_custom_huf_role_is_not_outranked_by_its_backing_frappe_role(self):
+		"""A custom Huf Role's synced Frappe role (e.g. Huf User) must not override it."""
+		from huf.permissions import get_user_huf_role
+
+		caller = self._make_capability_limited_manager()
+		self.assertEqual(
+			get_user_huf_role(caller),
+			frappe.db.get_value("Huf User Role", {"user": caller}, "huf_role"),
+		)
+		self.assertIn("users.manage", get_user_capabilities(caller))
 
 	# ------------------------------------------------------------------
 	# update_user_role

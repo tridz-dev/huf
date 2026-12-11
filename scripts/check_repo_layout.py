@@ -18,7 +18,7 @@ import sys
 
 ALLOWED_TOP_LEVEL = {
     ".dockerignore", ".editorconfig", ".env.example", ".eslintrc", ".github", ".gitignore",
-    ".mailmap", ".pre-commit-config.yaml", ".semgrep.yml", "AGENTS.md", "CITATION.cff",
+    ".pre-commit-config.yaml", ".semgrep.yml", "AGENTS.md", "CITATION.cff",
     "CLAUDE.md", "DESIGN.md", "LICENSE", "README.md", "api-docs", "docker", "docs", "frontend",
     "CONTRIBUTING.md", "huf", "package.json", "pyproject.toml", "scripts", "yarn.lock",
 }

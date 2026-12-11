@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { MeetingStartProvider } from '@/components/meetings/MeetingStartProvider';
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -40,7 +41,7 @@ describe('DocType-gated header actions', () => {
     ['prompts', () => <AgentPromptsHeaderActions />, 'Agent Prompt', /new agent prompt/i],
     ['skills import', () => <SkillsHeaderActions />, 'Skill', /import/i],
     ['skills marketplace', () => <SkillsHeaderActions />, 'Skill', /marketplace/i],
-    ['meetings', () => <MeetingsHeaderActions />, 'Meeting', /quick start/i],
+    ['meetings', () => <MeetingStartProvider><MeetingsHeaderActions /></MeetingStartProvider>, 'Meeting', /quick start/i],
     ['knowledge', () => <KnowledgeHeaderActions />, 'Knowledge Source', /new knowledge source/i],
     ['mcp', () => <McpHeaderActions />, 'MCP Server', /new mcp server/i],
   ];

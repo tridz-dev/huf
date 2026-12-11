@@ -23,6 +23,7 @@ from huf.ai.tool_confirmation.hashing import (  # noqa: F401 (re-exported)
 	verify_args_hash,
 )
 from frappe.utils import add_to_date, cint, get_datetime, now_datetime
+from huf.ai.tool_confirmation import mcp_capability
 
 DOCTYPE = "Agent Tool Confirmation"
 EXPIRY_MINUTES = 15
@@ -55,10 +56,7 @@ ExecutionFailed = _err("confirmation_execution_failed", 500)
 
 # ------------------------------------------------------------------ helpers
 def _first(args: dict, *keys):
-	for k in keys:
-		if args.get(k) not in (None, "", [], {}):
-			return args[k]
-	return None
+	return next((args[k] for k in keys if args.get(k) not in (None, "", [], {})), None)
 
 
 def _tool_meta(tool: str) -> dict:
@@ -76,6 +74,8 @@ def _tool_meta(tool: str) -> dict:
 def build_summary(tool: str, args: dict, user: str | None = None, meta: dict | None = None) -> dict:
 	"""Summary for the confirmation card. A tool's ``confirmation_summary_path`` summarizer wins over the
 	arg-key heuristic. An outbound tool whose recipient_count stays unresolved raises SummaryUnresolved."""
+	if mcp_capability.is_mcp_tool(tool):  # published capability: card built from the bound arguments
+		return mcp_capability.build_card(args)
 	meta = _tool_meta(tool) if meta is None else meta
 	path = (meta or {}).get("confirmation_summary_path")
 	summary = None
@@ -169,7 +169,9 @@ def park(
 	user = frappe.session.user
 	if not user or user == "Guest":
 		raise Forbidden("guests cannot approve tool calls")
-	args = canonical_args(args)
+	from huf.ai.tool_confirmation import flow_publish
+
+	args = flow_publish.bind_request(tool_name, canonical_args(args))  # may raise PublishRequestRejected
 	summary = build_summary(tool_name, args, user)  # may raise SummaryUnresolved: nothing is stored
 	doc = frappe.get_doc(
 		{
@@ -232,14 +234,9 @@ def has_executing_approval(tool_name: str, args: dict, user: str) -> bool:
 
 def flow_publish_summary(args: dict, user: str | None = None) -> dict:
 	"""Confirmation card text for ``publish_flow_draft`` (``confirmation_summary_path``)."""
-	flow = str((args := args or {}).get("flow_id") or "")
-	return {
-		"action": f"Publish flow {flow}".strip(),
-		"recipient_count": None,
-		"template": None,
-		"channel": None,
-		"sample": f"Makes flow {flow} Active so its triggers start firing. Version {str(args.get('fingerprint') or '')[:12]}",
-	}
+	from huf.ai.tool_confirmation import flow_publish
+
+	return flow_publish.summary(args, user)
 
 
 def assert_agent_scope(doc, user: str) -> None:
@@ -356,6 +353,7 @@ def decide(id, approve):
 		frappe.db.commit()
 		raise Expired(id)
 
+	mcp_row = mcp_capability.guard_decision(doc)  # published-capability rows: interactive only
 	doc.decision = "Approved" if approve else "Denied"
 	doc.decided_by, doc.decided_at = user, now_datetime()
 	if not approve:
@@ -372,14 +370,15 @@ def decide(id, approve):
 			_close(doc, clear_args=True)
 			frappe.db.commit()
 			raise ArgsChanged(id)
-		assert_agent_scope(doc, user)
-		assert_user_may_run(doc.tool, user)
+		mcp_capability.assert_decision_allowed(doc, user, mcp_row)
 	except RoleDenied:
 		doc.state, doc.error = "failed", "permission re-check failed"
 		_close(doc, clear_args=True)
 		frappe.db.commit()
 		raise
 
+	if mcp_row:  # executed later by the MCP invoke that carries this id and the same arguments
+		return mcp_capability.mark_approved(doc)
 	# Single use: mark before executing so a crash/retry can never run it twice. The tool itself runs in a
 	# background job (a long bulk tool must not hit the HTTP worker timeout); clients refresh on
 	# ``approval-resolved``. Contract states: approved -> executed | failed.

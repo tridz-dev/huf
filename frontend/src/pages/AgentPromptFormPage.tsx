@@ -438,10 +438,12 @@ export function AgentPromptFormPage() {
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
-                      <DropdownMenuItem onClick={handleCreateNewVersion}>
-                        <Copy className="mr-2 h-4 w-4" />
-                        Create new version
-                      </DropdownMenuItem>
+                      {docMeta?.is_latest !== 0 ? (
+                        <DropdownMenuItem onClick={handleCreateNewVersion}>
+                          <Copy className="mr-2 h-4 w-4" />
+                          Create new version
+                        </DropdownMenuItem>
+                      ) : null}
                       <DropdownMenuItem onClick={handleForkPrompt}>
                         <GitFork className="mr-2 h-4 w-4" />
                         Fork prompt

@@ -12,6 +12,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { MultiSelectCombobox, type MultiSelectComboboxOption } from '@/components/ui/multi-select-combobox';
+import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import {
   getHufRoles,
@@ -32,6 +33,7 @@ type HufRoleFormValues = z.infer<typeof hufRoleSchema>;
 export function HufRoleFormPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const roleAccess = useResourceAccess('role');
   const isNew = id === 'new';
   const roleName = isNew ? undefined : decodeURIComponent(id ?? '');
 
@@ -52,13 +54,28 @@ export function HufRoleFormPage() {
   });
 
   const isSystemRole = existingRole?.is_system_role === 1;
-  const readOnly = !isNew && isSystemRole;
+  const canManageRoles = roleAccess.canWrite && !roleAccess.isLoading;
+  const readOnly = !canManageRoles || (!isNew && isSystemRole);
 
   useEffect(() => {
+    if (!canManageRoles) {
+      return;
+    }
+
+    let cancelled = false;
+    setCapabilitiesLoading(true);
     getCapabilitiesCatalogue()
-      .then(setCapabilitiesCatalogue)
-      .finally(() => setCapabilitiesLoading(false));
-  }, []);
+      .then((catalogue) => {
+        if (!cancelled) setCapabilitiesCatalogue(catalogue);
+      })
+      .finally(() => {
+        if (!cancelled) setCapabilitiesLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [canManageRoles]);
 
   useEffect(() => {
     let cancelled = false;
@@ -102,6 +119,8 @@ export function HufRoleFormPage() {
   );
 
   const onSubmit = async (values: HufRoleFormValues) => {
+    if (readOnly) return;
+
     setSaving(true);
     try {
       if (isNew) {
@@ -167,7 +186,9 @@ export function HufRoleFormPage() {
                     ? 'Create a new role and choose the capabilities it grants'
                     : isSystemRole
                       ? 'System role — capabilities are fixed and cannot be edited'
-                      : 'Edit this role’s description and capabilities'}
+                      : readOnly
+                        ? 'View this role’s description and assigned capabilities'
+                        : 'Edit this role’s description and capabilities'}
                 </p>
               </div>
             </div>
@@ -244,15 +265,38 @@ export function HufRoleFormPage() {
                     render={({ field }) => (
                       <FormItem>
                         <FormControl>
-                          <MultiSelectCombobox
-                            options={capabilityOptions}
-                            values={field.value || []}
-                            onValuesChange={field.onChange}
-                            placeholder={capabilitiesLoading ? 'Loading capabilities...' : 'Select capabilities'}
-                            searchPlaceholder="Search capabilities..."
-                            emptyText="No capabilities found."
-                            disabled={capabilitiesLoading || readOnly}
-                          />
+                          {!canManageRoles && !isNew ? (
+                            field.value?.length ? (
+                              <ul
+                                aria-label="Assigned capabilities"
+                                className="flex flex-wrap gap-2"
+                              >
+                                {field.value.map((capability) => (
+                                  <li key={capability}>
+                                    <code className="rounded bg-muted px-2 py-1 text-xs">{capability}</code>
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : (
+                              <p className="text-sm text-steel-soft">No capabilities assigned.</p>
+                            )
+                          ) : (
+                            <MultiSelectCombobox
+                              options={capabilityOptions}
+                              values={field.value || []}
+                              onValuesChange={field.onChange}
+                              placeholder={
+                                roleAccess.isLoading
+                                  ? 'Checking permissions...'
+                                  : capabilitiesLoading
+                                    ? 'Loading capabilities...'
+                                    : 'Select capabilities'
+                              }
+                              searchPlaceholder="Search capabilities..."
+                              emptyText="No capabilities found."
+                              disabled={capabilitiesLoading || readOnly}
+                            />
+                          )}
                         </FormControl>
                         <FormDescription>
                           Capabilities determine which pages and actions are available to people with this role.

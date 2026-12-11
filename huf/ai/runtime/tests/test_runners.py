@@ -76,6 +76,8 @@ class TestPrimitives(unittest.TestCase):
 				"request_tool",
 				"checkpoint",
 				"lease_credential",
+				"model_completion",
+				"model_stream",
 				"complete",
 			},
 		)
