@@ -142,7 +142,7 @@ features:
       providers: [g]
       level: "live-api"
       partial: true
-      notes: "LIVE16 (Gemini, local bench): unsaved knowledge/skill/MCP rows reach Try runs; approve-once and deny leave no records. Settings save/UI paths unchanged here; no multi-provider matrix, no browser click path (vitest only)."
+      notes: "LIVE16 (Gemini, local bench): unsaved knowledge/skill/MCP rows reach Try runs; approve-once and deny leave no records. Settings save/UI paths unchanged here; no multi-provider matrix, no browser click path (vitest only). Settings save/UI last verified real-db at f0fa3f166 (round13/VERIFY_f0fa3f166.md)."
     recipe: round13/VERIFY_6ff11d0e2.md
   - id: integration_modules
     area: integrations
