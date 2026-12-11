@@ -50,3 +50,6 @@ live.env
 
 # Mocked site paths written by unit tests running under a stubbed frappe
 /MagicMock/
+
+# Shipped skill bundle: plain copies, never bytecode
+skills/**/__pycache__/

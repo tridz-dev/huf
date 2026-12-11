@@ -120,6 +120,7 @@ frappe = ">=15.0.0"
 
 [tool.ruff]
 line-length = 110
+extend-exclude = ["skills"]
 target-version = "py310"
 
 [tool.ruff.lint]

@@ -20,6 +20,7 @@ WORKDIR /home/frappe/frappe-bench
 # pyproject.toml, README.md, LICENSE, and package.json/yarn.lock wrappers.
 COPY --chown=frappe:frappe pyproject.toml README.md LICENSE package.json yarn.lock ./apps/huf/
 COPY --chown=frappe:frappe huf ./apps/huf/huf
+COPY --chown=frappe:frappe skills ./apps/huf/skills
 COPY --chown=frappe:frappe frontend ./apps/huf/frontend
 
 # Copy bake helper into the image so compose.bake.yml can use it without

@@ -46,5 +46,14 @@
       "huf/ai/gateways/**",
       "scripts/baselines/ui_parity_exemptions.json"
     ]
+  },
+  {
+    "name": "app-skills",
+    "script": "scripts/check_app_skills.py",
+    "args": [],
+    "paths": [
+      "skills/**",
+      "scripts/check_app_skills.py"
+    ]
   }
 ]
