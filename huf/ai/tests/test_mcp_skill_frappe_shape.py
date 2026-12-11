@@ -493,8 +493,11 @@ def test_a_refused_protocol_version_is_named_when_the_sdk_shows_the_error(frappe
 		with pytest.raises(res.SkillDiscoveryError, match=r"error -32022.*2026-07-28, 2025-11-25"):
 			res.discover_skills(doc)
 	else:
-		with pytest.raises(Exception):
+		# The probe's own initialize succeeds (only later requests are refused), so there is no server text
+		# to quote: the lost session is reported as such, with the one message that says what to do.
+		with pytest.raises(res.SessionLost) as caught:
 			res.discover_skills(doc)
+		assert str(caught.value) == res.SESSION_ENDED_MESSAGE
 
 
 def test_a_400_without_a_body_gets_a_generic_hint_that_does_not_guess_the_cause(frappe_server):
@@ -516,7 +519,53 @@ def test_a_server_that_loses_the_session_on_skills_get_is_asked_again_with_skill
 	with pytest.raises(res.SkillNotFound):
 		res.get_skill(doc, "skill://fxapp/gone/SKILL.md")
 	assert res.get_skill(doc, NOTES).name == "fx-notes"
-	assert "skills/get" in calls()
+	seen = calls()
+	assert "skills/get" in seen
+	# After the failed skills/get discovery walks the list. mcp<2 lost the session on the HTTP 400, so
+	# that happens in a new session (a second ``initialize`` in between); mcp>=2 reads the -32602 and
+	# stays in the one it has.
+	first_get = seen.index("skills/get")
+	between = seen[first_get : seen.index("skills/list", first_get)]
+	assert ("initialize" in between) is (MCP_MAJOR < 2)
+
+
+def _retry_probe(monkeypatch, outcomes):
+	"""Run ``_with_get_fallback`` over ``outcomes`` (one per ``_call``: an exception to raise or a value)."""
+	uses, pending = [], list(outcomes)
+
+	async def fake_call(server_doc, operation):
+		uses.append(operation)
+		outcome = pending.pop(0)
+		if isinstance(outcome, Exception):
+			raise outcome
+		return outcome
+
+	monkeypatch.setattr(res, "_call", fake_call)
+	return uses, lambda: asyncio.run(res._with_get_fallback(SimpleNamespace(name="s"), lambda use_get: use_get))
+
+
+def test_a_lost_session_is_retried_once_in_a_new_session_without_skills_get(monkeypatch):
+	"""Independent of the installed SDK: the retry is what mcp<2 needs and mcp>=2 never triggers."""
+	uses, run = _retry_probe(monkeypatch, [res.SessionLost("gone"), "second session"])
+
+	assert run() == "second session"
+	assert uses == [True, False]  # first with skills/get allowed, then without
+
+
+def test_a_session_lost_twice_is_not_retried_again(monkeypatch):
+	uses, run = _retry_probe(monkeypatch, [res.SessionLost("one"), res.SessionLost("two"), "never"])
+
+	with pytest.raises(res.SessionLost, match="two"):
+		run()
+	assert uses == [True, False]
+
+
+def test_an_error_that_is_not_a_lost_session_is_not_retried(monkeypatch):
+	uses, run = _retry_probe(monkeypatch, [res.SkillNotFound("gone"), "never"])
+
+	with pytest.raises(res.SkillNotFound):
+		run()
+	assert uses == [True]
 
 
 def test_a_snapshot_of_an_unknown_skill_is_not_found_too(frappe_server):

@@ -971,3 +971,130 @@ def test_fixture_read_limits_and_missing_resources(fixture_server):
 		res.read_text_resource(doc, uri, 10)
 	with pytest.raises(Exception, match="not found|error"):
 		res.read_text_resource(doc, "skill://figma/figma-use/missing.md", 100)
+
+
+# --------------------------------------------------------------------------- decoded file names
+
+
+def _sep_with_files(*names, path="a/pdf"):
+	"""A SEP entry for ``path`` whose files are SKILL.md plus ``references/<name>`` for each name, as written."""
+	entry = _sep_entry(path, n_files=1)
+	for name in names:
+		entry["resources"].append({"uri": f"skill://{path}/references/{name}", "digest": _sha(name), "size": 5})
+	return entry
+
+
+def _discover_sep(use_session, entry):
+	use_session(FakeSession(extensions={res.SKILLS_EXTENSION_ID: {}}, skills_pages=[{"skills": [entry]}]))
+	(found,) = res.discover_skills(SERVER_DOC)
+	return found
+
+
+@pytest.mark.parametrize(
+	("names", "decoded"),
+	[
+		(("a%41.md", "aA.md"), "references/aA.md"),  # two spellings of one file name
+		(("%73kill.md", "skill.md"), "references/skill.md"),
+		(("a%2Bb.md", "a+b.md"), "references/a+b.md"),
+		(("caf%C3%A9.md", "caf%c3%a9.md"), "references/café.md"),  # case of the hex digits
+	],
+)
+def test_sep_files_that_decode_to_one_path_make_the_skill_unsupported(use_session, names, decoded):
+	found = _discover_sep(use_session, _sep_with_files(*names))
+
+	assert not found.supported and found.files == []
+	assert found.unsupported_reason == f"Two files decode to the same path {decoded!r}."
+
+
+def test_sep_collision_with_skill_md_itself_is_caught(use_session):
+	entry = _sep_entry("a/pdf", n_files=1)
+	entry["resources"].append({"uri": "skill://a/pdf/%53KILL.md", "digest": _sha("x"), "size": 1})
+
+	found = _discover_sep(use_session, entry)
+
+	assert not found.supported and "decode to the same path 'SKILL.md'" in found.unsupported_reason
+
+
+def test_sep_distinct_names_with_encoded_characters_stay_supported(use_session):
+	found = _discover_sep(use_session, _sep_with_files("a%41.md", "b%41.md", "aB.md"))
+
+	assert found.supported
+	assert sorted(f.rel_path for f in found.files) == [
+		"SKILL.md", "references/aA.md", "references/aB.md", "references/bA.md",
+	]  # fmt: skip
+
+
+@pytest.mark.parametrize("name", ["%2e%2e/x.md", "%2E/x.md", "a%2Fb.md", "a%2fb.md", "a%5Cb.md", "a%5cb.md"])
+def test_sep_encoded_dots_slashes_and_backslashes_in_a_name_are_refused(use_session, name):
+	found = _discover_sep(use_session, _sep_with_files(name))
+
+	assert not found.supported and "is outside the skill directory" in found.unsupported_reason
+
+
+@pytest.mark.parametrize("name", ["%c0%ae%c0%ae/x.md", "%c0%af.md", "%ff.md", "caf%e9.md"])
+def test_sep_a_name_that_is_not_utf8_once_decoded_is_refused(use_session, name):
+	found = _discover_sep(use_session, _sep_with_files(name))
+
+	assert not found.supported and "not valid UTF-8 once decoded" in found.unsupported_reason
+
+
+def test_sep_a_double_encoded_name_is_decoded_once(use_session):
+	"""``%252e%252e`` is the text ``%2e%2e``: kept as written, so nothing downstream may decode it again."""
+	found = _discover_sep(use_session, _sep_with_files("%252e%252e/x.md"))
+
+	assert found.supported
+	assert [f.rel_path for f in found.files if f.rel_path != "SKILL.md"] == ["references/%2e%2e/x.md"]
+	assert "%252e%252e" in found.files[1].uri  # the server's own URI is still what gets read
+
+
+@pytest.mark.parametrize("name", ["a%00b.md", "a%0Ab.md"])
+def test_sep_control_characters_decode_into_the_path_for_the_importer_to_refuse(use_session, name):
+	"""Discovery keeps the decoded name; ``snapshot._path_problem`` skips the file with a warning at import."""
+	found = _discover_sep(use_session, _sep_with_files(name))
+
+	assert found.supported
+	assert any(ord(ch) < 32 for f in found.files for ch in f.rel_path)
+
+
+def _legacy_listing(*names, skill="skill://a/pdf"):
+	return [_resource(f"{skill}/SKILL.md", size=3), *[_resource(f"{skill}/references/{n}", size=1) for n in names]]
+
+
+@pytest.mark.parametrize("shape", ["index", "scan"])
+def test_the_legacy_shapes_decode_names_and_refuse_collisions_like_the_sep_shape(use_session, shape):
+	index = {"skills": [{"name": "pdf", "type": "skill-md", "url": "skill://a/pdf/SKILL.md"}]}
+	files = {"skill://index.json": {"text": json.dumps(index)} if shape == "index" else ValueError("none")}
+	listing = _legacy_listing("my%20notes.md")
+	if shape == "index":
+		listing.insert(0, _resource("skill://index.json", mime=None))
+	use_session(FakeSession(resources=listing, files=files))
+	(found,) = res.discover_skills(SERVER_DOC)
+	assert found.supported and "references/my notes.md" in {f.rel_path for f in found.files}
+
+	listing = _legacy_listing("a%41.md", "aA.md")
+	use_session(FakeSession(resources=listing, files=files))
+	(found,) = res.discover_skills(SERVER_DOC)
+
+	assert not found.supported and found.files == []
+	assert found.unsupported_reason == "Two files decode to the same path 'references/aA.md'."
+	assert found.discovery_mode == ("index" if shape == "index" else "resources")
+
+
+@pytest.mark.parametrize("shape", ["index", "scan"])
+def test_the_legacy_shapes_refuse_a_name_that_is_not_utf8_instead_of_keeping_the_raw_text(use_session, shape):
+	index = {"skills": [{"name": "pdf", "type": "skill-md", "url": "skill://a/pdf/SKILL.md"}]}
+	files = {"skill://index.json": {"text": json.dumps(index)} if shape == "index" else ValueError("none")}
+	use_session(FakeSession(resources=_legacy_listing("%ff.md"), files=files))
+
+	(found,) = res.discover_skills(SERVER_DOC)
+
+	assert not found.supported and "not valid UTF-8 once decoded" in found.unsupported_reason
+
+
+def test_a_collision_in_one_skill_does_not_hide_the_others(use_session):
+	listing = _legacy_listing("a%41.md", "aA.md") + _legacy_listing("ok.md", skill="skill://a/other")
+	use_session(FakeSession(resources=listing, files={"skill://index.json": ValueError("none")}))
+
+	good, bad = sorted(res.discover_skills(SERVER_DOC), key=lambda e: e.skill_path)
+
+	assert not bad.supported and good.supported and good.skill_path == "a/other"

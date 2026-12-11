@@ -157,13 +157,18 @@ async def _sep_list_op(session: Any) -> list[SkillEntry]:
 	raise SkillDiscoveryError(f"The server returned more than {MAX_LIST_PAGES} pages of skills.")
 
 
-def _group_files(skill_uris: dict[str, str], resources: list[dict]) -> dict[str, list[SkillFile]]:
+def _group_files(
+	skill_uris: dict[str, str], resources: list[dict]
+) -> tuple[dict[str, list[SkillFile]], dict[str, str]]:
 	"""Assign each ``skill://`` resource to the skill whose directory is its longest prefix.
 
 	``skill_uris`` maps skill_path -> SKILL.md URI. A nested skill (``a/b`` inside ``a``) owns
-	its own files; the enclosing skill does not list them.
+	its own files; the enclosing skill does not list them. Returns the files per skill and, for a
+	skill the SEP shape would refuse too, the reason: a path that is not UTF-8 once decoded, or two
+	files that decode to one path.
 	"""
 	paths = sorted(skill_uris, key=len, reverse=True)
+	problems: dict[str, str] = {}
 	files: dict[str, dict[str, SkillFile]] = {p: {} for p in paths}
 	for res in resources:
 		uri = res["uri"]
@@ -172,11 +177,14 @@ def _group_files(skill_uris: dict[str, str], resources: list[dict]) -> dict[str,
 		for path in paths:
 			prefix = f"{skill_uris[path].rsplit('/', 1)[0]}/"
 			if uri.startswith(prefix):
-				rel = uri[len(prefix) :]
-				files[path].setdefault(
-					uri,
-					SkillFile(uri, _decode_rel_path(rel) or rel, res.get("size"), None, res.get("mime_type")),
-				)
+				rel = _decode_rel_path(uri[len(prefix) :])
+				if rel is None:
+					problems.setdefault(path, f"The file {uri} has a path that is not valid UTF-8 once decoded.")
+					break
+				if uri not in files[path]:
+					if any(f.rel_path == rel for f in files[path].values()):
+						problems.setdefault(path, f"Two files decode to the same path {rel!r}.")
+					files[path][uri] = SkillFile(uri, rel, res.get("size"), None, res.get("mime_type"))
 				break
 	result: dict[str, list[SkillFile]] = {}
 	for path, bucket in files.items():
@@ -184,7 +192,7 @@ def _group_files(skill_uris: dict[str, str], resources: list[dict]) -> dict[str,
 		if skill_md not in bucket:  # keep SKILL.md in every file list, even when not listed
 			bucket[skill_md] = SkillFile(skill_md, SKILL_FILE_NAME, None, None, None)
 		result[path] = sorted(bucket.values(), key=lambda f: (f.rel_path != SKILL_FILE_NAME, f.rel_path))
-	return result
+	return result, problems
 
 
 def _resolve_index_url(url: Any) -> str | None:
@@ -214,12 +222,15 @@ async def _index_op(session: Any, resources: list[dict]) -> list[SkillEntry]:
 			found.setdefault(_skill_path_from_uri(uri)[1], {"uri": uri, "row": row})  # type: ignore[index]
 	if len(found) > MAX_SKILL_ENTRIES:
 		raise SkillDiscoveryError(f"The server lists more than {MAX_SKILL_ENTRIES} skills.")
-	grouped = _group_files({p: v["uri"] for p, v in found.items()}, resources)
+	grouped, problems = _group_files({p: v["uri"] for p, v in found.items()}, resources)
 	entries = []
 	for path, info in found.items():
 		row = info["row"]
 		name = row.get("name") if isinstance(row.get("name"), str) else path.rsplit("/", 1)[-1]
 		description = row.get("description") if isinstance(row.get("description"), str) else None
+		if path in problems:
+			entries.append(_unsupported(info["uri"], path, name, MODE_INDEX, problems[path], description=description))
+			continue
 		entry = SkillEntry(
 			uri=info["uri"],
 			skill_path=path,
@@ -242,9 +253,15 @@ def _scan_entries(resources: list[dict]) -> list[SkillEntry]:
 			found.setdefault(parsed[1], res)
 	if len(found) > MAX_SKILL_ENTRIES:
 		raise SkillDiscoveryError(f"The server lists more than {MAX_SKILL_ENTRIES} skills.")
-	grouped = _group_files({p: r["uri"] for p, r in found.items()}, resources)
+	grouped, problems = _group_files({p: r["uri"] for p, r in found.items()}, resources)
 	entries = []
 	for path, res in found.items():
+		if path in problems:
+			name = path.rsplit("/", 1)[-1]
+			entries.append(
+				_unsupported(res["uri"], path, name, MODE_RESOURCES, problems[path], description=res.get("description"))
+			)
+			continue
 		entry = SkillEntry(
 			uri=res["uri"],
 			skill_path=path,
