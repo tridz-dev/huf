@@ -64,6 +64,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from huf.ai.mcp_client import MCP_UNTRUSTED_NOTE, execute_with_mcp_session
+from huf.ai.mcp_support.failure_hints import explain_failure
+from huf.ai.mcp_support.loop_guard import check_not_own_endpoint
 from huf.ai.mcp_support.resource_io import (
 	_list_resources_op,
 	_read_text_op,
@@ -80,6 +82,7 @@ from huf.ai.mcp_support.resource_types import (
 	SKILLS_EXTENSION_ID,
 	NotTextResource,
 	ResourceTooLarge,
+	SizeMismatch,
 	SkillDiscoveryError,
 	SkillEntry,
 	SkillFile,
@@ -101,6 +104,7 @@ __all__ = [
 	"SKILL_FILE_NAME",
 	"NotTextResource",
 	"ResourceTooLarge",
+	"SizeMismatch",
 	"SkillDiscoveryError",
 	"SkillEntry",
 	"SkillFile",
@@ -187,7 +191,16 @@ async def _call(server_doc, operation):
 		except (SkillDiscoveryError, _PlanError) as exc:
 			return _Failed(exc.original if isinstance(exc, _PlanError) else exc)
 
-	outcome = await execute_with_mcp_session(server_doc, guarded)
+	check_not_own_endpoint(server_doc)
+	try:
+		outcome = await execute_with_mcp_session(server_doc, guarded)
+	except (SkillDiscoveryError, asyncio.TimeoutError, TimeoutError):
+		raise
+	except Exception as exc:
+		hint = await explain_failure(server_doc, exc)
+		if hint:
+			raise SkillDiscoveryError(hint) from exc
+		raise
 	if isinstance(outcome, _Failed):
 		raise outcome.error
 	return outcome
@@ -215,7 +228,7 @@ async def _read_many(session, items: list[SkillFile], max_file_bytes, max_total_
 			if stop:  # another read already crossed a cap: do not start more
 				return
 			try:
-				text = await _read_text_op(session, item.uri, max_file_bytes)
+				text = await _read_text_op(session, item.uri, max_file_bytes, _verified_size(item))
 			except NotTextResource:
 				skipped[item.uri] = "not_text"
 				return
@@ -246,6 +259,14 @@ async def _read_many(session, items: list[SkillFile], max_file_bytes, max_total_
 	return texts, skipped
 
 
+def _verified_size(item: SkillFile) -> int | None:
+	"""The size a read must match: only a skills entry (it carries a digest) makes that promise.
+
+	The index and scan shapes take ``size`` from ``resources/list`` hints, which are not a contract.
+	"""
+	return _declared_size(item) if item.digest else None
+
+
 def _declared_size(item: SkillFile) -> int | None:
 	size = getattr(item, "size", None)
 	return size if isinstance(size, int) and not isinstance(size, bool) and size >= 0 else None
@@ -256,7 +277,10 @@ async def _snapshot_op(session, uri, plan, max_file_bytes, max_total_bytes, conc
 	data = SkillSnapshotData(entry=entry)
 	if not entry.supported or entry.uri != uri:
 		return data
-	data.skill_md = await _read_text_op(session, entry.uri, max_file_bytes)
+	own = next((f for f in entry.files if f.uri == entry.uri), None)
+	data.skill_md = await _read_text_op(
+		session, entry.uri, max_file_bytes, _verified_size(own) if own is not None else None
+	)
 	if plan is None:
 		wanted = [f for f in entry.files if f.uri != entry.uri]
 	else:

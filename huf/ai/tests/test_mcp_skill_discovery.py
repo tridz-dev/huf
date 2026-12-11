@@ -351,13 +351,23 @@ def test_sep_skips_entries_without_a_usable_skill_uri(use_session):
 	assert [e.skill_path for e in entries] == ["a/fine"]
 
 
-def test_sep_warns_when_the_name_differs_from_the_last_uri_segment(use_session):
+def test_sep_name_that_differs_from_the_last_uri_segment_is_unsupported(use_session):
+	"""SEP-2640: the final segment of the URI MUST equal frontmatter.name. Not a warning."""
 	entry = _sep_entry("a/pdf")
 	entry["frontmatter"]["name"] = "pdf-tools"
 	use_session(FakeSession(extensions={res.SKILLS_EXTENSION_ID: {}}, skills_pages=[{"skills": [entry]}]))
 	(found,) = res.discover_skills(SERVER_DOC)
-	assert found.supported and found.name == "pdf-tools"
-	assert any("differs" in w for w in found.warnings)
+	assert not found.supported and found.name == "pdf-tools" and found.files == []
+	assert "differs from the last URI segment" in found.unsupported_reason
+	assert not found.warnings
+
+
+def test_sep_frontmatter_without_a_name_is_unsupported(use_session):
+	entry = _sep_entry("a/pdf")
+	del entry["frontmatter"]["name"]
+	use_session(FakeSession(extensions={res.SKILLS_EXTENSION_ID: {}}, skills_pages=[{"skills": [entry]}]))
+	(found,) = res.discover_skills(SERVER_DOC)
+	assert not found.supported and "no name" in found.unsupported_reason
 
 
 def test_sep_failure_or_empty_listing_falls_through_to_the_index(use_session):

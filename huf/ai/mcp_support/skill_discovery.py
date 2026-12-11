@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from huf.ai.mcp_support.failure_hints import describe_rpc_error
 from huf.ai.mcp_support.resource_io import (
 	_list_resources_op,
 	_protocol_errors,
@@ -31,6 +32,7 @@ from huf.ai.mcp_support.resource_types import (
 	SkillFile,
 	SkillNotFound,
 	_apply_caps,
+	_decode_rel_path,
 	_int_or_none,
 	_prefix,
 	_skill_path_from_uri,
@@ -57,7 +59,8 @@ def _build_sep_entry(raw: Any) -> SkillEntry | None:
 		return _unsupported(
 			uri, skill_path, last_segment, MODE_SEP2640, "The entry has no frontmatter object."
 		)
-	name = frontmatter.get("name") if isinstance(frontmatter.get("name"), str) else last_segment
+	raw_name = frontmatter.get("name")
+	name = raw_name if isinstance(raw_name, str) else last_segment
 	description = frontmatter.get("description") if isinstance(frontmatter.get("description"), str) else None
 
 	def bad(reason: str) -> SkillEntry:
@@ -69,6 +72,15 @@ def _build_sep_entry(raw: Any) -> SkillEntry | None:
 			reason,
 			description=description,
 			frontmatter=frontmatter,
+		)
+
+	# SEP-2640: the final segment of the entry's URI MUST equal frontmatter.name.
+	if not isinstance(raw_name, str):
+		return bad("The frontmatter has no name.")
+	if raw_name != last_segment:
+		return bad(
+			f"The frontmatter name {raw_name!r} differs from the last URI segment {last_segment!r}, "
+			"which SEP-2640 forbids."
 		)
 
 	resources = raw.get("resources")
@@ -85,6 +97,7 @@ def _build_sep_entry(raw: Any) -> SkillEntry | None:
 	prefix = _prefix(uri, skill_path)
 	files: list[SkillFile] = []
 	seen: set[str] = set()
+	seen_paths: set[str] = set()
 	for res in resources:
 		res = res if isinstance(res, dict) else {}
 		file_uri = res.get("uri")
@@ -96,8 +109,14 @@ def _build_sep_entry(raw: Any) -> SkillEntry | None:
 			return bad(f"The file {file_uri} is listed twice.")
 		if size is None or not isinstance(digest, str) or not _DIGEST_RE.match(digest):
 			return bad(f"The file {file_uri} has no valid size and sha256 digest.")
+		rel_path = _decode_rel_path(file_uri[len(prefix) :])
+		if rel_path is None:
+			return bad(f"The file {file_uri} has a path that is not valid UTF-8 once decoded.")
+		if rel_path in seen_paths:
+			return bad(f"Two files decode to the same path {rel_path!r}.")
 		seen.add(file_uri)
-		files.append(SkillFile(file_uri, file_uri[len(prefix) :], size, digest, res.get("mimeType")))
+		seen_paths.add(rel_path)
+		files.append(SkillFile(file_uri, rel_path, size, digest, res.get("mimeType")))
 	if uri not in seen:
 		return bad("The resources list does not include SKILL.md itself.")
 
@@ -110,8 +129,6 @@ def _build_sep_entry(raw: Any) -> SkillEntry | None:
 		files=files,
 		discovery_mode=MODE_SEP2640,
 	)
-	if name != last_segment:
-		entry.warnings.append(f"The skill name {name!r} differs from the last URI segment {last_segment!r}.")
 	return _apply_caps(entry)
 
 
@@ -153,8 +170,10 @@ def _group_files(skill_uris: dict[str, str], resources: list[dict]) -> dict[str,
 		for path in paths:
 			prefix = f"{skill_uris[path].rsplit('/', 1)[0]}/"
 			if uri.startswith(prefix):
+				rel = uri[len(prefix) :]
 				files[path].setdefault(
-					uri, SkillFile(uri, uri[len(prefix) :], res.get("size"), None, res.get("mime_type"))
+					uri,
+					SkillFile(uri, _decode_rel_path(rel) or rel, res.get("size"), None, res.get("mime_type")),
 				)
 				break
 	result: dict[str, list[SkillFile]] = {}
@@ -241,11 +260,12 @@ async def _discover_op(session: Any) -> list[SkillEntry]:
 	protocol_errors = _protocol_errors()
 
 	# (i) SEP-2640. An empty or failing listing is not proof the server has no skills.
+	sep_error: Exception | None = None
 	if _server_declares_skills(session):
 		try:
 			entries = await _sep_list_op(session)
-		except protocol_errors:
-			entries = []
+		except protocol_errors as exc:
+			entries, sep_error = [], exc
 		if entries:
 			return entries
 
@@ -263,7 +283,15 @@ async def _discover_op(session: Any) -> list[SkillEntry]:
 		return entries
 
 	# (iii) resources/list scan
-	return _scan_entries(resources)
+	entries = _scan_entries(resources)
+	if not entries and sep_error is not None:
+		# The server says it publishes skills, skills/list failed, and no other shape found any:
+		# an empty answer here would hide the failure from the admin.
+		reason = describe_rpc_error(sep_error) or sep_error
+		raise SkillDiscoveryError(
+			f"The server declares the skills extension, but skills/list failed: {reason}"
+		) from sep_error
+	return entries
 
 
 async def _get_skill_op(session: Any, uri: str) -> SkillEntry:

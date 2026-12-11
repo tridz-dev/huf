@@ -15,6 +15,7 @@ from huf.ai.mcp_support.resource_types import (
 	SKILLS_EXTENSION_ID,
 	NotTextResource,
 	ResourceTooLarge,
+	SizeMismatch,
 	SkillDiscoveryError,
 	_int_or_none,
 )
@@ -141,7 +142,9 @@ async def _list_resources_op(session: Any) -> list[dict]:
 	raise SkillDiscoveryError(f"The server returned more than {MAX_LIST_PAGES} pages of resources.")
 
 
-async def _read_text_op(session: Any, uri: str, max_bytes: int) -> str:
+async def _read_text_op(session: Any, uri: str, max_bytes: int, expected_size: int | None = None) -> str:
+	"""Read one text resource. ``expected_size`` is the byte length the skills entry declared; a read
+	of any other length is a verification failure, the same as a digest mismatch (SEP-2640)."""
 	result = await session.read_resource(uri)
 	contents = _as_dict(result).get("contents") or []
 	rows = [_as_dict(c) for c in contents]
@@ -152,6 +155,8 @@ async def _read_text_op(session: Any, uri: str, max_bytes: int) -> str:
 	if not isinstance(text, str):
 		raise NotTextResource(f"{uri} is not a text resource.")
 	size = len(text.encode("utf-8"))
+	if expected_size is not None and size != expected_size:
+		raise SizeMismatch(f"{uri} is {size} bytes, but the server declared {expected_size}.")
 	if size > max_bytes:
 		raise ResourceTooLarge(f"{uri} is {size} bytes; the limit is {max_bytes}.")
 	return text
