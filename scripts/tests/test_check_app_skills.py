@@ -1,4 +1,4 @@
-"""Tests for scripts/check_app_skills.py. Run: python3 -B -m unittest scripts/test_check_app_skills.py"""
+"""Tests for scripts/check_app_skills.py. Run: python3 -B -m pytest scripts/tests/test_check_app_skills.py"""
 
 import contextlib
 import io
@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_app_skills as checker
 
 
