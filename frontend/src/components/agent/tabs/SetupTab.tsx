@@ -55,6 +55,8 @@ export interface SetupTabProps {
   promptOptions: AgentPromptOption[];
   loadingPrompts?: boolean;
   showAddNewPrompt?: boolean;
+  /** Called with the new template after it is created in the inline dialog. */
+  onPromptCreated?: (option: AgentPromptOption) => void;
   optimizingPrompt?: boolean;
   onOptimizePrompt?: () => void;
   /** Open the page's "Add provider" / "Add model" dialogs. */
@@ -72,7 +74,7 @@ const MODALITY_PRESETS = [
 
 export function SetupTab({
   form, providers, models, workspaceDefaultModel, applyDefaultWhenEmpty = false,
-  promptOptions, loadingPrompts = false, showAddNewPrompt = true,
+  promptOptions, loadingPrompts = false, showAddNewPrompt = true, onPromptCreated,
   optimizingPrompt = false, onOptimizePrompt, onAddProvider, onAddModel, locked = false,
 }: SetupTabProps) {
   const { get, set, error } = useFormBinding(form);
@@ -145,7 +147,7 @@ export function SetupTab({
           </div>
         ) : (
           <Form {...form}>
-            <PromptTemplateSection form={form} promptOptions={promptOptions} loadingPrompts={loadingPrompts} showAddNew={showAddNewPrompt} locked={locked} />
+            <PromptTemplateSection form={form} promptOptions={promptOptions} loadingPrompts={loadingPrompts} showAddNew={showAddNewPrompt} locked={locked} onPromptCreated={onPromptCreated} />
           </Form>
         )}
       </FormSection>
