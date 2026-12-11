@@ -64,9 +64,6 @@ def _resolve_api_key(request) -> Optional[RequestContext]:
 	key_doc = verify_key(raw_key)
 	if key_doc is None:
 		return None
-	# A disabled owner must not keep working through a key it created (the OAuth path checks the same).
-	if not frappe.db.get_value("User", key_doc.owner, "enabled"):
-		return None
 
 	return RequestContext(
 		user=key_doc.owner,

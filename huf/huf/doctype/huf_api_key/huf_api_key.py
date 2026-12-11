@@ -140,7 +140,7 @@ def verify_key(raw_key: str) -> "HufAPIKey | None":
 	no need to scan every row) and then re-confirms the match with a
 	constant-time comparison, so no timing signal about "how much of the
 	hash matched" ever leaks. Returns `None` (never raises) for any
-	invalid, revoked, or expired key so callers can treat "not
+	invalid, revoked, or expired key, or one whose owner is disabled, so callers can treat "not
 	authenticated" uniformly. On success, updates `last_used_at` and
 	returns the doc.
 	"""
@@ -162,6 +162,11 @@ def verify_key(raw_key: str) -> "HufAPIKey | None":
 		return None
 
 	if doc.expires_at and frappe.utils.now_datetime() > frappe.utils.get_datetime(doc.expires_at):
+		return None
+
+	# A disabled owner must not keep working through a key it created (the OAuth path checks the same).
+	# Checked before the use is recorded, so a refused key leaves no trace as a successful one.
+	if not frappe.db.get_value("User", doc.owner, "enabled"):
 		return None
 
 	_touch_last_used(doc)
