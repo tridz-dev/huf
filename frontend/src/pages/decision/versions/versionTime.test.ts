@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatSiteTime, setSiteTimezoneForTests } from '@/lib/serverTime';
 import { relativeTime } from '@/components/decision/policy/versionFormat';
 
-// A version published seconds ago must read "Just now" whatever zone the browser or the site is in.
+// A version published seconds ago must read "just now" whatever zone the browser or the site is in.
 describe('relative time of a just-published version', () => {
   const realTz = process.env.TZ;
   beforeEach(() => {
@@ -22,14 +22,14 @@ describe('relative time of a just-published version', () => {
       process.env.TZ = systemZone;
       setSiteTimezoneForTests('Asia/Kolkata');
       // 15:00:00 in Kolkata is 09:30:00 UTC, 20 seconds before "now".
-      expect(relativeTime('2026-12-04 15:00:00').text).toBe('Just now');
+      expect(relativeTime('2026-12-04 15:00:00').text).toBe('just now');
     }
   );
 
   it('does not show "5 hours ago" for a UTC-stamped value read in the site zone', () => {
     process.env.TZ = 'America/Los_Angeles';
     setSiteTimezoneForTests('Asia/Kolkata');
-    expect(relativeTime('2026-12-04T09:30:00Z').text).toBe('Just now');
+    expect(relativeTime('2026-12-04T09:30:00Z').text).toBe('just now');
   });
 });
 
