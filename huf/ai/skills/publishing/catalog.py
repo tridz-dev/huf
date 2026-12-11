@@ -18,9 +18,11 @@ from posixpath import dirname
 from urllib.parse import quote, unquote
 
 import frappe
+import yaml
 
 from huf.ai.external import audit
 from huf.ai.external.capabilities import _client_allowed, caller_client
+from huf.ai.skills.publishing import limits
 from huf.ai.skills.publishing.frontmatter import published_name, split_skill_md, validate_frontmatter
 from huf.ai.skills.publishing.render import frontmatter_of, render_skill_md
 from huf.ai.skills.publishing.validate import is_converted, publish_blockers
@@ -30,9 +32,11 @@ SKILLS_EXTENSION = "io.modelcontextprotocol/skills"
 SCHEME_PREFIX = "skill://"
 AUTHORITY = "huf-site"
 SKILL_MD = "SKILL.md"
-MAX_FILES = 512
-MAX_BYTES = 16 * 1024 * 1024
+MAX_FILES = limits.MAX_SERVED_FILES  # kept for callers; the limit itself lives in ``limits``
+MAX_BYTES = limits.MAX_SERVED_BYTES
 CACHE_TTL = 300
+INVALID_URI = "Invalid skill URI"
+LOG_ONCE_TTL = 3600  # a skipped skill is written to the audit log at most once per this many seconds
 
 SKILL_FIELDS = (
 	"name",
@@ -89,25 +93,31 @@ def parse_uri(uri) -> tuple[str, str]:
 	fragment, empty, ``.``, ``..`` or hidden segment, NUL, other authority, odd percent-encoding) raises
 	``UnknownSkillResource``."""
 	root = f"{SCHEME_PREFIX}{AUTHORITY}"
-	if not isinstance(uri, str) or not (uri == root or uri.startswith(root + "/")):
-		raise UnknownSkillResource("Invalid skill URI")
+	if not isinstance(uri, str) or len(uri) > 4096 or not (uri == root or uri.startswith(root + "/")):
+		raise UnknownSkillResource(INVALID_URI)
 	rest = uri[len(root) :].removeprefix("/")
 	if not rest:
 		return "", ""
-	if any(ch in rest for ch in "?#\\\x00") or len(rest) > 2048:
-		raise UnknownSkillResource("Invalid skill URI")
+	# A canonical URI is pure ASCII (every other character is percent-encoded), so a raw non-ASCII
+	# character, a lone surrogate included, is never canonical.
+	if not rest.isascii() or any(ch in rest for ch in "?#\\\x00") or len(rest) > 2048:
+		raise UnknownSkillResource(INVALID_URI)
 	parts = []
 	for segment in rest.split("/"):
-		decoded = unquote(segment, errors="strict") if segment else ""
+		try:
+			decoded = unquote(segment, errors="strict") if segment else ""
+			canonical = quote(decoded, safe="") == segment
+		except (UnicodeError, ValueError):  # %FF, %C0%AE, a lone continuation byte, ...
+			raise UnknownSkillResource(INVALID_URI) from None
 		if (
 			not decoded
 			or decoded in (".", "..")
 			or decoded.startswith(".")
 			or "/" in decoded
 			or any(ord(ch) < 32 or ord(ch) == 127 for ch in decoded)
-			or quote(decoded, safe="") != segment
+			or not canonical
 		):
-			raise UnknownSkillResource("Invalid skill URI")
+			raise UnknownSkillResource(INVALID_URI)
 		parts.append(decoded)
 	return parts[0], "/".join(parts[1:])
 
@@ -119,8 +129,20 @@ def mime_type(rel: str) -> str:
 
 
 # ---------------------------------------------------------------------------- visibility
-def _log(event: str, **detail) -> None:
-	audit.emit(event, None, **detail)
+def _log_skipped(skill: str, modified, reason: str) -> None:
+	"""Write ``skill_skipped`` at most once per ``(skill, modified)`` per hour.
+
+	The catalog is recomputed on every request, so an unservable skill would otherwise add a line to
+	the audit log for every call any client makes. The marker is a site-scoped cache entry; editing
+	the skill changes ``modified`` and so reports it again."""
+	key = f"huf:skills-skip:v1:{hashlib.sha1(f'{skill}|{modified}'.encode()).hexdigest()}"
+	try:
+		if frappe.cache.get_value(key, expires=True):
+			return
+		frappe.cache.set_value(key, 1, expires_in_sec=LOG_ONCE_TTL)
+	except Exception:  # noqa: BLE001 - a cache outage must not turn into a failed request
+		pass
+	audit.emit("skill_skipped", None, skill=skill, reason=reason[:300])
 
 
 def _servable_rows() -> list[dict]:
@@ -143,7 +165,7 @@ def _servable_rows() -> list[dict]:
 			row.instructions = frappe.db.get_value("Skill", row.name, "instructions") or ""
 		blockers = publish_blockers(row, check_unique=False)
 		if blockers:
-			_log("skill_skipped", skill=row.name, reason="publish rules: " + "; ".join(blockers)[:300])
+			_log_skipped(row.name, row.modified, "publish rules: " + "; ".join(blockers))
 			continue
 		row.published_name = published_name(row.skill_name)
 		servable.append(row)
@@ -152,7 +174,8 @@ def _servable_rows() -> list[dict]:
 		counts[row.published_name] = counts.get(row.published_name, 0) + 1
 	for name, count in counts.items():
 		if count > 1:
-			_log("skill_skipped", skill=name, reason=f"{count} published skills share this name; none served")
+			stamp = "|".join(sorted(str(row.modified) for row in servable if row.published_name == name))
+			_log_skipped(name, stamp, f"{count} published skills share this name; none served")
 	return [row for row in servable if counts[row.published_name] == 1]
 
 
@@ -188,7 +211,7 @@ def visible_skills(context, only_name: str | None = None) -> dict[str, Published
 		try:
 			validate_frontmatter(frontmatter, row.published_name)
 		except ValueError as error:
-			_log("skill_skipped", skill=row.name, reason=f"frontmatter: {error}"[:300])
+			_log_skipped(row.name, row.modified, f"frontmatter: {error}")
 			continue
 		visible[row.published_name] = PublishedSkill(
 			row.name, row.published_name, str(row.modified), frontmatter
@@ -204,6 +227,13 @@ def sha256_digest(content: bytes) -> str:
 def build_files(doc) -> tuple[dict[str, bytes], str | None]:
 	"""``({relative path: exact bytes served}, problem)`` for a Skill document. SKILL.md is rendered;
 	the other files are the Skill File rows."""
+	try:
+		return _build_files(doc)
+	except (UnicodeError, ValueError, yaml.YAMLError):  # text that cannot be encoded or rendered
+		return {}, "the text cannot be encoded or rendered"
+
+
+def _build_files(doc) -> tuple[dict[str, bytes], str | None]:
 	from huf.huf.doctype.skill.skill import skill_file_path_error
 
 	text, frontmatter = render_skill_md(doc)
@@ -224,9 +254,8 @@ def build_files(doc) -> tuple[dict[str, bytes], str | None]:
 			if parent in files:
 				return {}, f"{parent!r} is both a file and a directory"
 			parent = dirname(parent)
-	if len(files) > MAX_FILES or sum(len(content) for content in files.values()) > MAX_BYTES:
-		return {}, "over the 512 file or 16 MiB limit"
-	return files, None
+	problem = limits.served_limit_problem(len(files), sum(len(content) for content in files.values()))
+	return ({}, problem) if problem else (files, None)
 
 
 def _cache_key(skill: PublishedSkill) -> str:
@@ -242,7 +271,7 @@ def resource_table(skill: PublishedSkill) -> dict[str, tuple[str, int]]:
 		return {path: (digest, size) for path, (digest, size) in cached.items()}
 	files, problem = build_files(frappe.get_doc("Skill", skill.doc_name))
 	if problem:
-		_log("skill_skipped", skill=skill.doc_name, reason=problem)
+		_log_skipped(skill.doc_name, skill.modified, problem)
 	table = {path: (sha256_digest(data), len(data)) for path, data in files.items()}
 	frappe.cache.set_value(key, {p: list(v) for p, v in table.items()}, expires_in_sec=CACHE_TTL)
 	return table

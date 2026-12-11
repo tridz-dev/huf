@@ -87,7 +87,7 @@ def _after(cursor, scope: str | None = None) -> str | None:
 		if payload.get("v") != 1 or not isinstance(payload.get("after"), str) or payload.get("dir") != scope:
 			raise ValueError
 		return payload["after"]
-	except (ValueError, TypeError, binascii.Error, AttributeError):
+	except (ValueError, TypeError, binascii.Error, AttributeError, RecursionError):
 		raise SkillRpcError(INVALID_PARAMS, "Invalid pagination cursor") from None
 
 
@@ -180,13 +180,14 @@ def _directory_read(context, params: dict) -> dict:
 			if dirname(path) == rel:
 				children[catalog.resource_uri(name, path)] = _child(skill, path, True)
 	page, next_cursor = _slice(list(children), params.get("cursor"), uri)
+	audit.emit("skill_read", context, uri=uri, count=len(page))
 	result: dict = {"resources": [children[item] for item in page]}
 	if next_cursor:
 		result["nextCursor"] = next_cursor
 	return result
 
 
-def _resources_list(context, params: dict) -> dict:
+def _resources_list(_context, _params: dict) -> dict:
 	return {"resources": []}  # like Frappe: skills are found through skills/list, not resources/list
 
 

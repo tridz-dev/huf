@@ -14,7 +14,7 @@ from frappe.tests import IntegrationTestCase
 
 from huf.ai.external import dispatch, skill_methods
 from huf.ai.skills.mcp_skills.diff import sha256_text
-from huf.ai.skills.publishing import catalog
+from huf.ai.skills.publishing import catalog, limits
 from huf.ai.skills.publishing.frontmatter import split_skill_md
 from huf.ai.skills.publishing.render import parse_skill_md
 from huf.api.v1.context import AuthMode, RequestContext
@@ -92,6 +92,7 @@ class SkillPublishingCase(IntegrationTestCase):
 			frappe.db.delete("MCP Capability Client", {"parent": ["in", names], "parenttype": "Skill"})
 			frappe.db.delete("Skill", {"name": ["in", names]})
 		frappe.cache.delete_keys("huf:skills-pub:")
+		frappe.cache.delete_keys("huf:skills-skip:")
 		frappe.db.commit()
 
 	# ------------------------------------------------------------ helpers
@@ -453,7 +454,7 @@ class SkillPublishingCase(IntegrationTestCase):
 		frappe.cache.delete_keys("huf:skills-pub:")
 		self.assertEqual(self._names(), set())
 		self._assert_unknown(_ctx(), "l4b-a")
-		with patch.object(catalog, "MAX_FILES", 1):
+		with patch.object(limits, "MAX_SERVED_FILES", 1):
 			frappe.db.set_value("Skill File", {"parent": doc.name}, "file_path", "references/a.md")
 			frappe.cache.delete_keys("huf:skills-pub:")
 			self.assertEqual(self._names(), set())

@@ -47,7 +47,8 @@ class TestCapabilityUnit(unittest.TestCase):
 		self.assertEqual(_rpc("ping"), {"jsonrpc": "2.0", "id": 1, "result": {}})
 		unknown = _rpc("tools/call", 3, params={"name": "approve"})
 		self.assertEqual(unknown["error"]["code"], dispatch.INVALID_PARAMS)
-		init = _rpc("initialize", 4)
+		with patch.dict(frappe.conf, {"huf_mcp_publish_skills": 0}):  # tools only, whatever the site sets
+			init = _rpc("initialize", 4)
 		self.assertEqual(init["result"]["capabilities"], {"tools": {"listChanged": False}})
 
 	# ---- findings from the live run against the real endpoint
