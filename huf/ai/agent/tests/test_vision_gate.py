@@ -31,4 +31,4 @@ class TestVisionGate(IntegrationTestCase):
 		self.assertEqual(err["error"], "This model does not support file analysis.")
 
 	def test_unknown_modalities_non_image_still_blocked(self):
-		self.assertIsNotNone(self._validate("", "notes.docx")[1])
+		self.assertIsNotNone(self._validate("", "archive.zip")[1])
