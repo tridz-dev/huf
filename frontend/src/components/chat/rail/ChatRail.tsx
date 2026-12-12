@@ -138,13 +138,23 @@ export function ChatRail({ onToggleRail, className }: ChatRailProps) {
     const projectId = effectiveProjectId;
 
     async function loadProjectScope() {
-      const project = await getProject(projectId);
-      if (cancelled) return;
-      setScope(
-        project
-          ? { kind: 'project', projectId: project.name, projectName: project.project_name }
-          : { kind: 'global' }
-      );
+      try {
+        const project = await getProject(projectId);
+        if (cancelled) return;
+        setScope(
+          project
+            ? {
+                kind: 'project',
+                projectId: project.name,
+                projectName: project.project_name,
+                archived: project.status === 'Archived',
+              }
+            : { kind: 'global' }
+        );
+      } catch {
+        // Unknown or unreadable project: keep the rail usable in global scope.
+        if (!cancelled) setScope({ kind: 'global' });
+      }
     }
 
     void loadProjectScope();
@@ -197,7 +207,13 @@ export function ChatRail({ onToggleRail, className }: ChatRailProps) {
     let cancelled = false;
 
     async function loadPinnedChats() {
-      const pins = await getPinnedConversations(scopeProjectId);
+      let pins: Awaited<ReturnType<typeof getPinnedConversations>>;
+      try {
+        pins = await getPinnedConversations(scopeProjectId);
+      } catch {
+        if (!cancelled) setPinnedChats([]);
+        return;
+      }
       if (cancelled) return;
       setPinnedChats(
         pins.map((pin) => ({
