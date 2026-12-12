@@ -102,6 +102,11 @@ features:
     stack: [python, frontend]
     area: agent/approvals
     cost: M
+    tests:
+      - {path: huf/ai/tests/test_cancel_approve_realdb.py, tier: T1}
+      - {path: huf/ai/tests/test_agent_execution_approval_self_check.py, tier: T1}
+      - {path: frontend/src/components/ApprovalsBell.test.tsx, tier: T0}
+      - {path: frontend/src/components/chat/confirmation/ToolConfirmationCard.test.tsx, tier: T0}
     depends_on: [huf/ai/tool_confirmation/**, huf/ai/run_control.py, huf/ai/draft_approvals.py,
                  huf/huf/doctype/agent_tool_confirmation/**, huf/huf/doctype/agent_tool_call/**,
                  frontend/src/components/ApprovalsBell.tsx, frontend/src/components/ExecutionApprovalsBell.tsx]
@@ -118,6 +123,9 @@ features:
     parent: approvals
     area: agent/approvals
     cost: M
+    tests:
+      - {path: frontend/src/components/chat/ChatMessage.test.tsx, tier: T0}
+      - {path: frontend/src/components/chat/confirmation/confirmationResult.test.tsx, tier: T0}
     depends_on: [frontend/src/components/chat/ChatMessage.tsx, frontend/src/components/chat/**]
     uses: [chat_ui]
     last_e2e:
@@ -133,6 +141,9 @@ features:
     deps: [zod, "@hookform/resolvers"]
     area: agent/settings
     cost: S
+    tests:
+      - {path: frontend/src/services/agentForm/agentFormApi.test.ts, tier: T0}
+      - {path: huf/ai/agent/tests/test_agent_config_api.py, tier: T1}
     depends_on: [huf/ai/agent/agent_form_api.py, frontend/src/services/agentForm/**]
     last_e2e:
       commit: "ba32f43272321fc95a0242a98bbcb95c838db859"
@@ -147,6 +158,11 @@ features:
   - id: integration_modules
     area: integrations
     cost: S
+    tests:
+      - {path: huf/ai/plugins/tests/test_manifest.py, tier: T0}
+      - {path: huf/ai/plugins/tests/test_lifecycle.py, tier: T1}
+      - {path: huf/ai/plugins/tests/test_signing.py, tier: T0}
+      - {path: huf/huf/doctype/integration_service/test_integration_service.py, tier: T1}
     depends_on: [huf/ai/plugins/**, huf/huf/doctype/integration_service/**]
     last_e2e:
       commit: "f0fa3f1665c607ca455e6686c70cb06c621ee833"
@@ -161,6 +177,8 @@ features:
     deps: [react, react-dom, vite, vitest, typescript, zod, "@hookform/resolvers"]
     area: frontend
     cost: S
+    tests: [{path: frontend/src/services/agentForm/agentFormApi.test.ts, tier: T0}, {path: frontend/src/components/ApprovalsBell.test.tsx, tier: T0}]
+    tests_note: "vitest runs the whole frontend/src suite; these are representative"
     depends_on: ["frontend/src/**", "frontend/vitest.config.ts", "frontend/tsconfig*.json", "frontend/vite.config.ts"]
     last_e2e:
       commit: "1407b065ff6d1913d73b48a7899e77f56153dbbb"
@@ -177,6 +195,10 @@ features:
     deps: [litellm]
     area: agent/core
     cost: M
+    tests:
+      - {path: huf/ai/agent/tests/test_agent_planning.py, tier: T1}
+      - {path: huf/ai/agent/tests/test_agent_access.py, tier: T1}
+      - {path: huf/ai/agent/tests/test_agent_config_persistence_p0.py, tier: T1}
     depends_on: [huf/ai/agent/**, huf/ai/chat_api.py, huf/ai/run.py, huf/ai/session_api.py, huf/ai/execution_api.py]
     uses: [agent_run, model_call, tool_runtime]
     last_e2e:
@@ -192,6 +214,10 @@ features:
     deps: [asyncpg, llama-index-vector-stores-postgres, redis]
     area: knowledge
     cost: M
+    tests:
+      - {path: huf/ai/knowledge/tests/test_pgvector_backend.py, tier: T0}
+      - {path: huf/ai/knowledge/tests/test_pgvector_dimension_change.py, tier: T0}
+      - {path: huf/ai/knowledge/tests/test_backend_registry.py, tier: T0}
     depends_on: [huf/ai/knowledge/**, huf/huf/doctype/knowledge_*/**]
     uses: [model_call]
     last_e2e:
@@ -208,6 +234,9 @@ features:
     parent: knowledge.local_backends
     area: knowledge
     cost: M
+    tests:
+      - {path: huf/ai/knowledge/tests/test_qdrant_backend.py, tier: T0}
+      - {path: huf/ai/knowledge/tests/test_backend_conformance.py, tier: T0}
     depends_on: [huf/ai/knowledge/backends/**]
     last_e2e:
       commit: "0ac91ec7e4c8d4fac9e2bbc47be1b06292f7fe1f"
@@ -222,6 +251,10 @@ features:
     stack: [python]
     area: automation
     cost: S
+    tests:
+      - {path: huf/ai/automation/tests/test_automation_p0.py, tier: T1}
+      - {path: huf/ai/automation/tests/test_event_alias.py, tier: T1}
+      - {path: huf/ai/tests/test_http_handler_access.py, tier: T0}
     depends_on: [huf/ai/automation/**, huf/ai/http_handler.py]
     uses: [agent_run]
     last_e2e:
@@ -236,6 +269,10 @@ features:
     deps: [litellm]
     area: media
     cost: M
+    tests:
+      - {path: huf/ai/tests/test_media_handlers.py, tier: T1}
+      - {path: huf/ai/tests/test_media_model_provider.py, tier: T1}
+      - {path: huf/ai/tests/test_media_agent_access_guard.py, tier: T1}
     depends_on: [huf/ai/ocr_engine.py, huf/ai/media_prep.py, huf/ai/handlers/**, huf/ai/document_api.py]
     uses: [agent_run, model_call]
     last_e2e:
@@ -253,6 +290,8 @@ features:
     deps: [litellm]
     area: media
     cost: M
+    tests:
+      - {path: huf/ai/tests/test_audio_stt_filename.py, tier: T0}
     depends_on: [huf/ai/audio_api.py, huf/ai/audio_service.py, huf/ai/transcription_handler.py]
     uses: [stt, model_call]
     last_e2e:
@@ -269,6 +308,10 @@ features:
     deps: [litellm]
     area: voice
     cost: M
+    tests:
+      - {path: huf/ai/voice/test_sidecar_frames.py, tier: T1}
+      - {path: huf/ai/voice/test_public_session.py, tier: T0}
+      - {path: huf/ai/voice/test_realtime_default_model.py, tier: T0}
     depends_on: [huf/ai/voice/**, huf/huf/doctype/huf_voice_session/**]
     uses: [agent_run]
     last_e2e:
@@ -283,6 +326,10 @@ features:
     stack: [python]
     area: agent/procedures
     cost: M
+    tests:
+      - {path: huf/ai/procedure/tests/test_procedure_binding.py, tier: T0}
+      - {path: huf/ai/procedure/tests/test_procedure_approval_api.py, tier: T1}
+      - {path: huf/ai/procedure/tests/test_procedure_lock.py, tier: T0}
     depends_on: [huf/ai/procedure/**, huf/huf/doctype/agent_procedure*/**]
     uses: [agent_run, tool_runtime]
     last_e2e:
@@ -298,7 +345,11 @@ features:
   - id: security_probes
     area: agent/security
     cost: S
-    depends_on: [huf/ai/guest_run.py, huf/ai/rate_limit*.py, huf/permissions.py, huf/permission.py]
+    tests:
+      - {path: huf/ai/tests/test_guest_run.py, tier: T0}
+      - {path: huf/ai/tests/test_rate_limit_compat.py, tier: T0}
+      - {path: huf/ai/tests/test_permissions_api.py, tier: T1}
+    depends_on: [huf/ai/guest_run.py, huf/rate_limit*.py, huf/permissions.py, huf/permission.py]
     uses: [agent_run]
     last_e2e:
       commit: "1407b065ff6d1913d73b48a7899e77f56153dbbb"
@@ -317,6 +368,10 @@ features:
     hook_terms: [whatsapp, huf_template_status_changed]
     area: channels/whatsapp
     cost: L
+    tests:
+      - {path: huf/ai/gateway_adapters/tests/test_whatsapp_webhook_security.py, tier: T1}
+      - {path: huf/ai/whatsapp/tests/test_broadcast_failover.py, tier: T1}
+      - {path: frontend/src/components/whatsapp/SendPanel.test.tsx, tier: T0}
     depends_on: [huf/ai/whatsapp/**, huf/ai/channels/**, huf/ai/gateway_adapters/whatsapp*, huf/ai/gateway_adapters/whatsapp_*/**,
                  frontend/src/components/whatsapp/**, frontend/src/components/channels/**]
     uses: [gateway_core, agent_run, model_call]
@@ -337,8 +392,12 @@ features:
     hook_terms: [telegram]
     area: channels/telegram
     cost: L
+    tests:
+      - {path: huf/ai/tests/test_telegram_adapter_core.py, tier: T0}
+      - {path: huf/ai/tests/test_telegram_commands.py, tier: T0}
+      - {path: frontend/src/components/telegram/settingsModel.test.ts, tier: T0}
     depends_on: [huf/ai/telegram*, huf/ai/telegram_session/**, huf/ai/gateway_adapters/telegram*,
-                 huf/ai/gateway_adapters/telegram_*/**, frontend/src/components/telegram*/**]
+                 frontend/src/components/telegram*/**]
     uses: [gateway_core, agent_run, model_call]
     last_e2e:
       commit: "9f24279e3eb61e2d2a5b91929f16c376712fab88"
