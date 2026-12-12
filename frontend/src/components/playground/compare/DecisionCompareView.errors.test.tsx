@@ -55,14 +55,13 @@ describe('state validation', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  // Known gap: handleCompare only rejects an empty state, so malformed JSON is sent to the server.
-  // Strict expected-fail: flips to a hard failure the day a JSON check is added (then drop `.fails`).
-  it.fails('blocks malformed JSON state before calling the server', async () => {
+  it('blocks malformed JSON state before calling the server', async () => {
     await ready();
     setState('{not json');
     compare();
     expect(runDecision).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert')).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent('State must be valid JSON');
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('valid JSON'));
   });
 
   it('flags a state larger than the model limit', async () => {
