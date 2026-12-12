@@ -4,6 +4,8 @@ import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { EffectivePricePanel } from '@/components/settings/EffectivePricePanel';
 import { getEffectivePricing } from '@/services/providerApi';
+import { getPriceSourceContext, type PriceSourceContext } from '@/services/billing/priceSourceApi';
+import { MODEL_INHERIT, modelSourceNote } from '@/lib/cost/priceSourceCopy';
 import { useTimeAgo } from '@/utils/time';
 import type { PriceSource } from '@/types/agent.types';
 
@@ -53,10 +55,13 @@ interface ModelPricingSectionProps {
   onChange: (patch: Partial<PricingFormValues>) => void;
   /** Name of the saved AI Model being edited; omitted when creating a new one. */
   editedModelName?: string;
+  /** Selected provider, used to explain what "Use provider default" resolves to. */
+  provider?: string;
 }
 
 /** Price source picker, effective-price panel and custom rate inputs of the model form. */
-export function ModelPricingSection({ values, onChange, editedModelName }: ModelPricingSectionProps) {
+export function ModelPricingSection({ values, onChange, editedModelName, provider }: ModelPricingSectionProps) {
+  const [providerContext, setProviderContext] = useState<PriceSourceContext | null>(null);
   const [litellmVersion, setLitellmVersion] = useState<string | null>(null);
   const [genaiSyncedAt, setGenaiSyncedAt] = useState<string | null>(null);
   const [modelsdevSyncedAt, setModelsdevSyncedAt] = useState<string | null>(null);
@@ -90,7 +95,27 @@ export function ModelPricingSection({ values, onChange, editedModelName }: Model
     };
   }, [editedModelName]);
 
+  useEffect(() => {
+    if (!provider) {
+      setProviderContext(null);
+      return;
+    }
+    let cancelled = false;
+    getPriceSourceContext(provider)
+      .then((result) => !cancelled && setProviderContext(result ?? null))
+      .catch(() => !cancelled && setProviderContext(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [provider]);
+
   const priceSourceOptions: Array<{ value: PriceSource; id: string; label: string; description: string }> = [
+    {
+      value: MODEL_INHERIT,
+      id: 'inherit',
+      label: 'Use provider default',
+      description: "Follow the provider's price source, or the global default when the provider has none.",
+    },
     {
       value: 'Automatic',
       id: 'automatic',
@@ -145,6 +170,16 @@ export function ModelPricingSection({ values, onChange, editedModelName }: Model
               <div className="space-y-0.5">
                 <Label htmlFor={`price_source_${option.id}`}>{option.label}</Label>
                 <p className="text-xs text-steel-soft">{option.description}</p>
+                {values.price_source === option.value && (
+                  <p className="text-meta text-ink" data-testid="price-source-note">
+                    {modelSourceNote({
+                      setting: option.value,
+                      provider,
+                      providerSetting: providerContext?.setting,
+                      globalDefault: providerContext?.global_default,
+                    })}
+                  </p>
+                )}
               </div>
             </div>
           ))}

@@ -1,0 +1,16 @@
+{
+  "has_more": false,
+  "next_page": null,
+  "data": [
+    {
+      "starting_at": "2026-12-11T00:00:00Z",
+      "ending_at": "2026-12-12T00:00:00Z",
+      "results": [
+        {"amount": "99", "currency": "USD", "model": "claude-sonnet-4-5", "token_type": "output_tokens", "cost_type": "tokens", "service_tier": "standard", "workspace_id": "wrkspc_1"},
+        {"amount": "oops", "currency": "USD", "model": "claude-sonnet-4-5"},
+        {"amount": "10", "currency": "EUR", "model": "x"}
+      ]
+    },
+    {"starting_at": null, "results": []}
+  ]
+}

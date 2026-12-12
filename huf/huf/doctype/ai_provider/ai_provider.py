@@ -12,6 +12,34 @@ class AIProvider(Document):
 		self.validate_provider_name()
 		self.validate_api_key()
 		self.validate_api_base_url()
+		self.validate_pricing_agreement()
+		self.validate_price_source()
+
+	def validate_price_source(self):
+		from huf.ai.cost_calculator.price_source import PROVIDER_CHOICES, PROVIDER_INHERIT
+
+		source = self.get("price_source") or PROVIDER_INHERIT
+		if source not in PROVIDER_CHOICES:
+			frappe.throw(_("Price source must be one of: {0}.").format(", ".join(PROVIDER_CHOICES)))
+		self.price_source = source
+
+	def validate_pricing_agreement(self):
+		if self.discount_type == "Percent":
+			pct = self.discount_percent or 0
+			if not 0 <= pct <= 100:
+				frappe.throw(_("Discount % must be between 0 and 100."))
+		for row in self.get("discounts") or []:
+			if row.discount_type == "Percent" and not 0 <= (row.percent or 0) <= 100:
+				frappe.throw(_("Row {0}: Discount % must be between 0 and 100.").format(row.idx))
+			if row.discount_type == "Negotiated rates" and not any(
+				(row.get(f) or 0) > 0
+				for f in ("input_per_1m", "output_per_1m", "cached_input_per_1m", "cache_write_per_1m")
+			):
+				frappe.throw(_("Row {0}: enter at least one negotiated rate.").format(row.idx))
+			if row.valid_from and row.valid_to and row.valid_from > row.valid_to:
+				frappe.throw(_("Row {0}: Valid From is after Valid To.").format(row.idx))
+		if self.valid_from and self.valid_to and self.valid_from > self.valid_to:
+			frappe.throw(_("Valid From is after Valid To."))
 
 	def validate_provider_name(self):
 		# The provider name becomes the LiteLLM model routing prefix
@@ -28,11 +56,18 @@ class AIProvider(Document):
 				)
 
 	def on_update(self):
-		# get_model_price_meta caches each model's provider brand.
-		try:
-			frappe.cache().delete_keys("huf_model_price_meta:")
-		except Exception:
-			pass
+		self._invalidate_price_caches()
+
+	def on_trash(self):
+		self._invalidate_price_caches()
+
+	def _invalidate_price_caches(self):
+		# Models cache their provider, brand, resolved price source and discounts.
+		from huf.ai.cost_calculator.discounts import invalidate_provider_discount
+		from huf.ai.cost_calculator.lookup import invalidate_price_caches_after_commit
+
+		invalidate_provider_discount(self.name)
+		invalidate_price_caches_after_commit()
 
 	def validate_api_key(self):
 		if self.is_local_llm:
@@ -92,3 +127,42 @@ def get_configured_providers():
         if key:
             result.append({"name": p.name, "provider_brand": p.provider_brand})
     return result
+
+
+@frappe.whitelist()
+def get_price_source_context(provider: str) -> dict:
+	"""Price source of one provider plus counts of its models (no model names)."""
+	frappe.has_permission("AI Provider", "read", provider, throw=True)
+	from huf.ai.cost_calculator import price_source as ps
+
+	setting = frappe.db.get_value("AI Provider", provider, "price_source") or ps.PROVIDER_INHERIT
+	global_default = ps.get_global_setting()
+	# Counts only, so no per-model read check is needed beyond the provider read above.
+	rows = frappe.db.sql(
+		"SELECT price_source, use_custom_pricing, COUNT(name) AS n FROM `tabAI Model`"
+		" WHERE provider = %s GROUP BY price_source, use_custom_pricing",
+		(provider,),
+		as_dict=True,
+	)
+	counts = {"inherit": 0, "override": 0, "custom": 0}
+	by_source: dict[str, int] = {}
+	for row in rows:
+		n = int(row.get("n") or 0)
+		info = ps.resolve_from_settings(
+			row.get("price_source"), setting, global_default, custom=bool(row.get("use_custom_pricing"))
+		)
+		if info["effective"] == ps.CUSTOM:
+			counts["custom"] += n
+		elif info["level"] == "model":
+			counts["override"] += n
+		else:
+			counts["inherit"] += n
+		by_source[info["effective"]] = by_source.get(info["effective"], 0) + n
+	return {
+		"provider": provider,
+		"setting": setting,
+		"global_default": global_default,
+		"is_override": setting in ps.GLOBAL_CHOICES,
+		**counts,
+		"by_source": by_source,
+	}

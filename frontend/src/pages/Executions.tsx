@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { formatCost } from '@/lib/cost/costLabels';
+import { RunRowCost } from '@/components/cost/RunRowCost';
 import { Activity, ArrowUpDown, Loader2 } from 'lucide-react';
 import { PageFrame } from '@/layouts/PageFrame';
 import { FilterBar, LoadMoreButton, EmptyState } from '@/components/dashboard';
@@ -256,18 +256,11 @@ function ExecutionsRunsTab() {
       {
         accessorKey: 'cost',
         header: 'Cost',
-        cell: ({ row }) => {
-          const cost = row.original.cost;
-          return (
-            <div className="text-right font-mono text-xs tabular-nums text-steel">
-              {row.original.status === 'Failed' && !cost
-                ? '—' // failed before any billable model call
-                : typeof cost === 'number' || row.original.cost_source
-                  ? formatCost(cost, row.original.cost_source, row.original.cost_calculation_status)
-                  : 'Not available'}
-            </div>
-          );
-        },
+        cell: ({ row }) => (
+          <div className="text-right font-mono text-xs tabular-nums text-steel">
+            <RunRowCost run={row.original} />
+          </div>
+        ),
       },
       {
         accessorKey: 'cached_tokens',
