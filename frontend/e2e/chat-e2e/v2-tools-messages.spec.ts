@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 
 // V2 verification lane (T-103 tool calls / T-104 messages). Observation-style: each check records
 // pass|fail|blocked + note to a JSONL log and takes screenshots. Own conversations start with "V2 ".
-const OUT = '/home/ubuntu/Code/Huf/workspace/Tracks/ChatE2EAudit/evidence/before/inapp/v2';
+const OUT = `${process.env.CHAT_E2E_EVIDENCE_DIR || 'test-results-chat-e2e/evidence'}/before/inapp/v2`;
 const LOG = process.env.V2_LOG || '/tmp/claude-1000/-home-ubuntu-Code-Huf/56c62cee-e12d-42a3-a074-90c1ef4c3d8e/scratchpad/v2-results.jsonl';
 fs.mkdirSync(OUT, { recursive: true });
 

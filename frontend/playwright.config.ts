@@ -15,9 +15,10 @@ export default defineConfig({
   // platforms (CI linux) skip them unless explicitly opted in, otherwise every
   // toHaveScreenshot() fails writing a missing baseline.
   // Run with UPDATE_SNAPSHOTS=1 (and --update-snapshots) to (re)generate.
+  // e2e/chat-e2e needs a live seeded bench; it runs via e2e/chat-e2e/playwright.config.ts.
   testIgnore: process.env.UPDATE_SNAPSHOTS || process.platform === 'darwin'
-    ? /deployed/
-    : [/deployed/, /visual-regression/],
+    ? [/deployed/, /chat-e2e\//]
+    : [/deployed/, /visual-regression/, /chat-e2e\//],
   fullyParallel: true,
   retries: 1,
   timeout: 15000,

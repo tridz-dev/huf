@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import type { Page, Locator } from '@playwright/test';
 import { test, expect, login, gotoApp, FULL_USER, CHAT_USER, composer } from './helpers';
 
-const EVID = process.env.V1_EVID || '/home/ubuntu/Code/Huf/workspace/Tracks/ChatE2EAudit/evidence/before/inapp/v1';
+const EVID = process.env.V1_EVID || `${process.env.CHAT_E2E_EVIDENCE_DIR || 'test-results-chat-e2e/evidence'}/before/inapp/v1`;
 const MATRIX = process.env.V1_MATRIX || '/tmp/v1-matrix.jsonl';
 fs.mkdirSync(EVID, { recursive: true });
 const RUN = Date.now().toString(36);

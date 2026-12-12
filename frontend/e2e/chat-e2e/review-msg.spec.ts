@@ -1,7 +1,7 @@
 import { test, expect, login, gotoApp, composer, FULL_USER } from './helpers';
 import type { Page } from '@playwright/test';
 import fs from 'node:fs';
-const OUT = '/home/ubuntu/Code/Huf/workspace/Tracks/ChatE2EAudit/evidence/after/review-msg';
+const OUT = `${process.env.CHAT_E2E_EVIDENCE_DIR || 'test-results-chat-e2e/evidence'}/after/review-msg`;
 fs.mkdirSync(OUT, { recursive: true });
 const TOOLS = 'E2E Tools Agent', STREAM = 'E2E Streaming Agent';
 const shot = (p: Page, n: string) => p.screenshot({ path: `${OUT}/${n}.png` });

@@ -5,9 +5,9 @@ import { test, expect, login, gotoApp, composer, FULL_USER } from './helpers';
 
 // V3 verification lane: composer (T-105) + audio/attachments/image paste (T-106).
 // Own data only: agents "V3 Voice Agent" (queue), "V3 Stream Agent" (SSE), "V3 NoUpload Agent".
-const SHOTS = '/home/ubuntu/Code/Huf/workspace/Tracks/ChatE2EAudit/evidence/before/inapp/v3';
+const SHOTS = `${process.env.CHAT_E2E_EVIDENCE_DIR || 'test-results-chat-e2e/evidence'}/before/inapp/v3`;
 const OBS = '/tmp/claude-1000/-home-ubuntu-Code-Huf/56c62cee-e12d-42a3-a074-90c1ef4c3d8e/scratchpad/v3-obs.jsonl';
-const FILES = '/home/ubuntu/Code/Huf/huf-worktrees/chat-e2e/wt-harness/huf/testing/fixtures/files';
+const FILES = process.env.CHAT_E2E_FILES_DIR || `${process.cwd()}/../huf/testing/fixtures/files`;
 const VA = '/chat/new?agent=V3%20Voice%20Agent';
 const SA = '/chat/new?agent=V3%20Stream%20Agent';
 
@@ -35,7 +35,7 @@ test.use({ launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-
 
 test.describe('V3 composer', () => {
   test.beforeEach(async ({ page, context }) => {
-    await context.grantPermissions(['microphone', 'clipboard-read', 'clipboard-write'], { origin: 'http://harness.localhost:8590' });
+    await context.grantPermissions(['microphone', 'clipboard-read', 'clipboard-write'], { origin: (process.env.PW_BASE_URL || 'http://harness.localhost:8590') });
     await login(page, FULL_USER);
   });
 
@@ -262,7 +262,7 @@ const urlConv = (p: Page) => p.url().split('/chat/')[1]?.split(/[?#]/)[0];
 
 test.describe('V3 composer extras', () => {
   test.beforeEach(async ({ page, context }) => {
-    await context.grantPermissions(['microphone', 'clipboard-read', 'clipboard-write'], { origin: 'http://harness.localhost:8590' });
+    await context.grantPermissions(['microphone', 'clipboard-read', 'clipboard-write'], { origin: (process.env.PW_BASE_URL || 'http://harness.localhost:8590') });
     await login(page, FULL_USER);
   });
 
@@ -316,7 +316,7 @@ test.describe('V3 composer extras', () => {
 
 test.describe('V3 attachments', () => {
   test.beforeEach(async ({ page, context }) => {
-    await context.grantPermissions(['microphone', 'clipboard-read', 'clipboard-write'], { origin: 'http://harness.localhost:8590' });
+    await context.grantPermissions(['microphone', 'clipboard-read', 'clipboard-write'], { origin: (process.env.PW_BASE_URL || 'http://harness.localhost:8590') });
     await login(page, FULL_USER);
   });
 
@@ -490,7 +490,7 @@ test.describe('V3 attachments', () => {
 
 test.describe('V3 audio (mic)', () => {
   test.beforeEach(async ({ page, context }) => {
-    await context.grantPermissions(['microphone'], { origin: 'http://harness.localhost:8590' });
+    await context.grantPermissions(['microphone'], { origin: (process.env.PW_BASE_URL || 'http://harness.localhost:8590') });
     await login(page, FULL_USER);
   });
   const mic = (p: Page) => p.locator('button[title*="server STT"]').first();

@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import fs from 'node:fs';
 const AXE = '/tmp/claude-1000/-home-ubuntu-Code-Huf/56c62cee-e12d-42a3-a074-90c1ef4c3d8e/scratchpad/axe/node_modules/axe-core/axe.min.js';
 const PW = process.env.RSHELL_PW!;
-const OUT = '/home/ubuntu/Code/Huf/workspace/Tracks/ChatE2EAudit/evidence/after/review-shell';
+const OUT = `${process.env.CHAT_E2E_EVIDENCE_DIR || 'test-results-chat-e2e/evidence'}/after/review-shell`;
 const RES = '/tmp/claude-1000/results.jsonl';
 function chk(id: string, ok: boolean, note = '') { fs.appendFileSync(RES, JSON.stringify({ id, ok, note }) + '\n'); console.log(`CHK ${ok ? 'PASS' : 'FAIL'} ${id} ${note}`); }
 async function snap(page: Page, name: string) { await page.screenshot({ path: `${OUT}/${name}.png` }); }

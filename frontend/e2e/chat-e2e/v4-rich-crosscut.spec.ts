@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { test, expect, login, gotoApp, sendMessage, composer, setScheme, CHAT_USER, FULL_USER } from './helpers';
 import type { Page } from '@playwright/test';
 
-const EV = '/home/ubuntu/Code/Huf/workspace/Tracks/ChatE2EAudit/evidence/before/inapp/v4';
+const EV = `${process.env.CHAT_E2E_EVIDENCE_DIR || 'test-results-chat-e2e/evidence'}/before/inapp/v4`;
 const LOG = '/tmp/claude-1000/-home-ubuntu-Code-Huf/56c62cee-e12d-42a3-a074-90c1ef4c3d8e/scratchpad/v4-rows.jsonl';
 const AXE = '/tmp/claude-1000/-home-ubuntu-Code-Huf/56c62cee-e12d-42a3-a074-90c1ef4c3d8e/scratchpad/axe/node_modules/axe-core/axe.min.js';
 fs.mkdirSync(EV, { recursive: true });
@@ -407,8 +407,8 @@ test('C4 server error (error_401) + API 500', async ({ page }) => {
 
 test('C5 permission-restricted user (e2e.chat)', async ({ page: page0 }) => {
   let page = page0;
-  const ctx2 = await page.context().browser()!.newContext({ baseURL: 'http://harness.localhost:8590', viewport: { width: 1440, height: 900 } });
-  await ctx2.route('**/assets/**', async (route) => { const u = new URL(route.request().url()); const f = '/home/ubuntu/frappe/benches/chate2e-main/sites' + decodeURIComponent(u.pathname); if (fs.existsSync(f) && fs.statSync(f).isFile()) { const ext = f.split('.').pop()!; const mt: any = { js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', png: 'image/png', json: 'application/json', woff2: 'font/woff2' }; return route.fulfill({ status: 200, body: fs.readFileSync(f), contentType: mt[ext] || 'application/octet-stream' }); } return route.continue(); });
+  const ctx2 = await page.context().browser()!.newContext({ baseURL: process.env.PW_BASE_URL || 'http://harness.localhost:8590', viewport: { width: 1440, height: 900 } });
+  await ctx2.route('**/assets/**', async (route) => { const u = new URL(route.request().url()); const f = `${process.env.CHAT_E2E_BENCH_DIR || `${process.env.HOME}/frappe/benches/chate2e-main`}/sites` + decodeURIComponent(u.pathname); if (fs.existsSync(f) && fs.statSync(f).isFile()) { const ext = f.split('.').pop()!; const mt: any = { js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', png: 'image/png', json: 'application/json', woff2: 'font/woff2' }; return route.fulfill({ status: 200, body: fs.readFileSync(f), contentType: mt[ext] || 'application/octet-stream' }); } return route.continue(); });
   page = await ctx2.newPage();
   await login(page, CHAT_USER);
   await gotoApp(page, '/ui/chat'); await settle(page, 2000);

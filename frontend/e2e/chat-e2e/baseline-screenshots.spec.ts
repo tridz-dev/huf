@@ -7,7 +7,7 @@ import type { Page } from '@playwright/test';
 // Baseline screenshot capture (not an assertion suite): light+dark x 1440x900 + 400x860.
 // Output: CHAT_E2E_SHOT_DIR (default: Track evidence/before/inapp). Files: NN-state-theme-width.png
 const OUT = process.env.CHAT_E2E_SHOT_DIR ||
-  '/home/ubuntu/Code/Huf/workspace/Tracks/ChatE2EAudit/evidence/before/inapp';
+  `${process.env.CHAT_E2E_EVIDENCE_DIR || 'test-results-chat-e2e/evidence'}/before/inapp`;
 const FILES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../huf/testing/fixtures/files');
 const SIZES = [{ w: 1440, h: 900 }, { w: 400, h: 860 }];
 const SCHEMES: Scheme[] = ['light', 'dark'];
@@ -98,6 +98,9 @@ for (const scheme of SCHEMES) {
         await chip.scrollIntoViewIfNeeded();
         await chip.click();
         await settle(page, 1500);
+        // Mermaid loads lazily and re-renders on a theme flip: wait for it instead of a fixed delay.
+        await page.getByText('Rendering diagram').first().waitFor({ state: 'detached', timeout: 20_000 }).catch(() => {});
+        await settle(page, 300);
       });
       await shot('11', 'composer-long-draft-attachment', async () => {
         await open('/chat/e2e-conv-populated');

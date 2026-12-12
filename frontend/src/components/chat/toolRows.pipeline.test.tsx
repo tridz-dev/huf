@@ -88,7 +88,7 @@ describe('N3 live tool call keeps its arguments', () => {
 		const live: MessageType = {
 			key: 'AM-res', from: 'assistant', kind: 'Tool Result', agentRunId: 'AR-1',
 			versions: [{ id: 'AM-res', content: '' }],
-			tools: [{ tool_call_id: 't1', name: 'test_deterministic_add', description: 'x', status: 'output-available', parameters: {}, result: '9' }],
+			tools: [{ tool_call_id: 't1', name: 'test_deterministic_add', description: 'x', status: 'output-available', parameters: {}, result: '9', error: undefined }],
 		};
 		const stored = call({ id: 'AM-res', kind: 'Tool Result', toolStatus: 'Completed', content: '**Tool Result:**\n9' });
 		const [msg] = mergeConversationItemsIntoMessages([live], [stored]);
@@ -101,7 +101,7 @@ describe('N1 final answer after an approval decision renders once', () => {
 		const live: MessageType = {
 			key: 'AR-1', from: 'assistant', agentRunId: 'AR-1',
 			versions: [{ id: 'AR-1', content: 'The total is 9.' }],
-			tools: [{ tool_call_id: 't1', name: 'test_deterministic_add', description: 'x', status: 'output-available', parameters: { numbers: [2, 3] }, result: '9' }],
+			tools: [{ tool_call_id: 't1', name: 'test_deterministic_add', description: 'x', status: 'output-available', parameters: { numbers: [2, 3] }, result: '9', error: undefined }],
 		};
 		const items: Item[] = [
 			call({ id: 'AM-res', kind: 'Tool Result', toolStatus: 'Completed', content: '**Tool Result:**\n9' }),

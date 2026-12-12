@@ -3,9 +3,9 @@ import path from 'node:path';
 import type { Page, Request } from '@playwright/test';
 import { test, expect, login, gotoApp, composer, FULL_USER } from './helpers';
 
-const SHOTS = '/home/ubuntu/Code/Huf/workspace/Tracks/ChatE2EAudit/evidence/after/review-composer';
+const SHOTS = `${process.env.CHAT_E2E_EVIDENCE_DIR || 'test-results-chat-e2e/evidence'}/after/review-composer`;
 const OBS = '/tmp/claude-1000/-home-ubuntu-Code-Huf/56c62cee-e12d-42a3-a074-90c1ef4c3d8e/scratchpad/rc-obs.jsonl';
-const FILES = '/home/ubuntu/Code/Huf/huf-worktrees/chat-e2e/wt-pr/huf/testing/fixtures/files';
+const FILES = process.env.CHAT_E2E_FILES_DIR || `${process.cwd()}/../huf/testing/fixtures/files`;
 const SA = '/chat/new?agent=E2E%20Streaming%20Agent';
 const VA = '/chat/new?agent=RC%20Voice%20Stream';
 const TA = '/chat/new?agent=E2E%20Tools%20Agent';
