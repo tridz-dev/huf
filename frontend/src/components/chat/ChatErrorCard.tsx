@@ -1,4 +1,5 @@
-import { AlertCircle, RefreshCw } from "lucide-react";
+import { AlertCircle, RefreshCw, Square } from "lucide-react";
+import { CANCELLED_BY_USER } from "./composer/runControl";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "./CopyButton";
 
@@ -39,5 +40,24 @@ export function ChatErrorCard({ error, onRetry, retryDisabled }: ChatErrorCardPr
                 <CopyButton content={error} />
             </div>
         </div>
+    );
+}
+
+/** True when the run ended because the user stopped it (not a failure). */
+export function isStoppedByUser(error: string | undefined | null): boolean {
+    return error === CANCELLED_BY_USER;
+}
+
+/** Neutral end-of-run marker for a run the user stopped; any partial reply stays above it. */
+export function StoppedNotice() {
+    return (
+        <p
+            role="status"
+            className="flex items-center gap-1.5 text-micro text-steel"
+            data-testid="stopped-notice"
+        >
+            <Square className="size-[10px] shrink-0 fill-current" aria-hidden="true" />
+            Stopped
+        </p>
     );
 }

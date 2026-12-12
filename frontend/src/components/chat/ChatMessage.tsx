@@ -14,7 +14,7 @@ import { MessageActions } from './MessageActions';
 import { ProposeProcedureAction } from './ProposeProcedureAction';
 import { MessageLoadingState } from './MessageLoadingState';
 import { StoppingIndicator } from './composer/StoppingIndicator';
-import { ChatErrorCard } from './ChatErrorCard';
+import { ChatErrorCard, StoppedNotice, isStoppedByUser } from './ChatErrorCard';
 import { CopyButton } from './CopyButton';
 import { Image } from '@/components/ai-elements/image';
 import { Video } from '@/components/ai-elements/video';
@@ -291,7 +291,7 @@ export function ChatMessage({
                             className={cn(
                                 isUser
                                     ? "!rounded-chat-bubble !bg-chat-bubble !px-3 !py-[7px] text-body-text leading-[1.55]"
-                                    : cn("w-full max-w-chat-measure text-body-text leading-[1.65]", message.error && "max-w-none")
+                                    : cn("w-full max-w-chat-measure text-body-text leading-[1.65]", message.error && !isStoppedByUser(message.error) && "max-w-none")
                             )}
                         >
                             {isAssistant && message.reasoning && (
@@ -333,7 +333,17 @@ export function ChatMessage({
                                     </button>
                                 </p>
                             )}
-                            {message.error ? (
+                            {message.error && isStoppedByUser(message.error) ? (
+                                <>
+                                    {!isEmpty && (
+                                        <MessageContentWithArtifacts
+                                            content={message.versions[0].content}
+                                            messageId={message.versions[0]?.id ?? message.key}
+                                        />
+                                    )}
+                                    <StoppedNotice />
+                                </>
+                            ) : message.error ? (
                                 <ChatErrorCard
                                     error={message.error}
                                     onRetry={handleRegenerate}
