@@ -13,7 +13,7 @@ class _Flags:
 		return None
 
 
-def _cred(changed, tier="Read Only", server="S1"):
+def _cred(changed, tier="read-only", server="S1"):
 	doc = rc.RemoteCredential.__new__(rc.RemoteCredential)
 	doc.flags = _Flags()
 	doc.is_new = lambda: False
@@ -36,7 +36,7 @@ def test_direct_key_change_clears_tier_and_flags_retire(field):
 def test_unrelated_change_keeps_tier():
 	doc = _cred({"label"})
 	doc.validate()
-	assert doc.tier == "Read Only" and not doc.flags.retire_server
+	assert doc.tier == "read-only" and not doc.flags.retire_server
 
 
 def test_on_update_disables_derived_server_after_key_change():

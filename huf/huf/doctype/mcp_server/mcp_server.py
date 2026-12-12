@@ -11,6 +11,9 @@ class MCPServer(Document):
         if self.auth_type and self.auth_type not in ("none", "oauth"):
             if not self.auth_header_name:
                 frappe.throw("Auth Header Name is required when authentication is enabled")
+        from huf.ai.remote_site import binding
+
+        binding.assert_no_non_bindable_key(self)
     
     def before_save(self):
         """Format auth header based on auth type"""

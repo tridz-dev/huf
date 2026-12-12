@@ -386,3 +386,54 @@ def current_binding_fingerprint(agent_doc, server_name):
 		site_enabled=site.get("enabled"),
 		allow_code_reports=getattr(row, "allow_code_reports", 0),
 	)
+
+
+# -- unmanaged servers must not carry a non-bindable credential's key ---------------------------------
+
+
+def _key_digests(api_key, api_secret):
+	"""sha256 digests of the forms a key shows up in as an auth header value (never stored or logged)."""
+	import hashlib
+
+	pair = f"{api_key}:{api_secret}"
+	return {hashlib.sha256(v.encode()).hexdigest() for v in (pair, f"token {pair}", f"Bearer {pair}")}
+
+
+def _header_digest(value):
+	import hashlib
+
+	return hashlib.sha256((value or "").strip().encode()).hexdigest()
+
+
+def _plain_secret(doc, fieldname):
+	"""A Password field's value: the typed text on an unsaved edit, the stored secret once saved."""
+	value = doc.get(fieldname)
+	if value and set(value) != {"*"}:
+		return value
+	try:
+		return doc.get_password(fieldname, raise_exception=False)
+	except Exception:
+		return None
+
+
+def assert_no_non_bindable_key(server_doc):
+	"""Refuse an unmanaged MCP Server whose auth header carries the key of a credential that may not be bound
+	(builder, escalation-capable, unclassified or revoked). Compared by digest; nothing is printed."""
+	if server_doc.get("managed_by_credential"):
+		return
+	values = [_plain_secret(server_doc, "auth_header_value")]
+	values += [_plain_secret(row, "header_value") for row in (server_doc.get("custom_headers") or [])]
+	digests = {_header_digest(v) for v in values if v}
+	if not digests:
+		return
+	for row in frappe.get_all("Remote Credential", fields=["name", "tier", "escalation_capable", "revoked"]):
+		if not policy.check_bindable(row.tier, row.escalation_capable, row.revoked):
+			continue
+		cred = frappe.get_doc("Remote Credential", row.name)
+		key = cred.get_password("api_key", raise_exception=False)
+		secret = cred.get_password("api_secret", raise_exception=False)
+		if key and secret and digests & _key_digests(key, secret):
+			frappe.throw(
+				_("This server uses the key of a Remote Credential that cannot be used by agents."),
+				title=_("Credential cannot be used by agents"),
+			)
