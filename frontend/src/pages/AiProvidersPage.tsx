@@ -48,6 +48,7 @@ import { ProviderBrandIcon } from '@/components/providers/ProviderBrandIcon';
 import { suggestBrandFromProviderName, resolveProviderBrand } from '@/utils/providerBrands';
 import { useSaveShortcut } from '@/hooks/useSaveShortcut';
 import { AiProvidersHeaderActions } from '@/components/AiProvidersHeaderActions';
+import { ProviderBillingPanel } from '@/components/billing/ProviderBillingPanel';
 
 interface AiProvidersPageProps {
   addProviderKey?: number;
@@ -747,6 +748,7 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
                   )}
                 </div>
               )}
+              {isEditing && selectedProvider && <ProviderBillingPanel provider={selectedProvider.name} />}
             </div>
           )}
 
