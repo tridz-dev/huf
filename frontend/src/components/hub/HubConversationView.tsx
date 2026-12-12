@@ -191,10 +191,10 @@ export function HubConversationView({
               className="w-full px-4 py-3 pr-24 text-sm resize-none outline-none bg-transparent text-ink placeholder:text-steel-soft min-h-[52px]"
             />
             <div className="absolute right-2 bottom-2 flex items-center gap-1">
-              <Button onClick={onNewChat} variant="ghost" size="icon-sm" className="h-auto w-auto rounded-sm p-1.5 text-steel-soft hover:bg-paper-deep hover:text-signal-ink" title="New chat">
+              <Button onClick={onNewChat} variant="ghost" size="icon-sm" className="h-auto w-auto rounded-sm p-1.5 text-steel-soft hover:bg-paper-deep hover:text-signal-ink" title="New chat" aria-label="New chat">
                 <Plus className="w-4 h-4" />
               </Button>
-              <Button onClick={onSend} disabled={!inputValue.trim()} variant="ghost" size="icon-sm" className="h-auto w-auto rounded-sm bg-signal p-1.5 text-white hover:bg-signal-ink hover:text-white disabled:bg-paper-deep disabled:text-steel-soft">
+              <Button onClick={onSend} aria-label="Send message" disabled={!inputValue.trim()} variant="ghost" size="icon-sm" className="h-auto w-auto rounded-sm bg-signal p-1.5 text-white hover:bg-signal-ink hover:text-white disabled:bg-paper-deep disabled:text-steel-soft">
                 <Send className="w-4 h-4" />
               </Button>
             </div>
