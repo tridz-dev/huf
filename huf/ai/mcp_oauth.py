@@ -401,7 +401,7 @@ def _derive_code_challenge(verifier: str) -> str:
 
 def _get_redirect_uri(server=None) -> str:
     """Build the absolute OAuth callback URL for this site, or use a custom one if configured."""
-    return sec.redirect_uri(getattr(server, "oauth_redirect_uri", None), frappe.utils.get_url())
+    return sec.redirect_uri(getattr(server, "oauth_redirect_uri", None), frappe.utils.get_url(), frappe.conf.get("host_name"))
 
 
 def _exchange_code_for_tokens(server, config: dict, code: str, code_verifier: str, redirect_uri: str) -> dict:

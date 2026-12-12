@@ -218,6 +218,7 @@ class Env:
         self.commits = 0
         self.allow_write = True
         self.site_url = "https://huf.example.com"
+        self.conf = {}  # site_config; host_name is the public host
         self.session = SimpleNamespace(user="alice@example.com")
         self.local = SimpleNamespace(site="huf.example.com")
         self.clock = datetime(2026, 1, 1, 12, 0, 0)
@@ -251,7 +252,7 @@ class Env:
             only_for=lambda *a, **k: None, throw=throw, get_doc=get_doc, get_all=get_all, log_error=log_error,
             get_traceback=lambda *a, **k: "", has_permission=lambda *a, **k: env.allow_write,
             cache=lambda: env.cache, logger=lambda *a, **k: logging.getLogger("huf-fake"),
-            session=self.session, local=self.local,
+            session=self.session, local=self.local, conf=env.conf,
             db=SimpleNamespace(commit=db_commit, get_value=lambda dt, n, f: getattr(env.servers[n], f, None)),
             utils=SimpleNamespace(get_url=lambda: env.site_url, now_datetime=lambda: env.clock),
             form_dict={},

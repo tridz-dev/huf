@@ -86,12 +86,24 @@ def canonical_resource(url: str) -> str:
 	return f"{p.scheme.lower()}://{p.netloc.lower()}{p.path.rstrip('/')}{query}"
 
 
-def redirect_uri(custom: str | None, site_url: str) -> str:
-	"""The callback URL; https (or loopback http) and ending in /mcp-oauth-callback, else ValueError."""
+def _port_of(host: str | None) -> int | None:
+	if not host:
+		return None
+	try:
+		return urllib.parse.urlparse(host if "//" in host else f"//{host}").port
+	except ValueError:
+		return None
+
+
+def redirect_uri(custom: str | None, site_url: str, configured_host: str | None = None) -> str:
+	"""The callback URL; https (or loopback http) and ending in /mcp-oauth-callback, else ValueError.
+
+	Port rule: an explicit port is kept only when it is the one in the site's configured public host_name
+	(`configured_host`); any other port on the site URL is an internal frappe port (like :8703) and is stripped.
+	"""
 	if not custom:
-		# Strip internal frappe ports (like :8703) to match public callback URLs.
 		parsed_site = urllib.parse.urlparse(site_url)
-		if parsed_site.port:
+		if parsed_site.port and parsed_site.port != _port_of(configured_host):
 			site_url = f"{parsed_site.scheme}://{parsed_site.hostname}"
 	if not custom:
 		# Behind a TLS-terminating proxy frappe sees http; the public callback is https.

@@ -145,13 +145,22 @@ def test_explicit_http_custom_redirect_uri_is_refused(env):
         oauth_security.redirect_uri("http://huf.example.com/mcp-oauth-callback", "https://huf.example.com")
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R3#F8: _get_redirect_uri strips the port, breaking sites served on a "
-                   "non-default port (redirect_uri_mismatch)")
-def test_redirect_uri_keeps_non_default_port(env):
+def test_redirect_uri_keeps_port_from_configured_host_name(env):
+    """Rule: a port survives only when it is the one in the site's configured public host_name; the port frappe
+    sees on its own (e.g. a bench dev port) is internal and is stripped, so a public callback never gets one."""
     env.site_url = "https://huf.example.com:8443"
+    env.conf["host_name"] = "https://huf.example.com:8443"
     server = manual_server(env)
     params, _, _ = start(env, server)
     assert params["redirect_uri"] == "https://huf.example.com:8443/mcp-oauth-callback"
+
+
+def test_redirect_uri_strips_internal_port_when_host_name_has_none(env):
+    env.site_url = "https://huf.example.com:8703"
+    env.conf["host_name"] = "https://huf.example.com"
+    server = manual_server(env)
+    params, _, _ = start(env, server)
+    assert params["redirect_uri"] == "https://huf.example.com/mcp-oauth-callback"
 
 
 @pytest.mark.parametrize("uri", ["http://evil.example.org/mcp-oauth-callback", "https://evil.example.org/other"])
