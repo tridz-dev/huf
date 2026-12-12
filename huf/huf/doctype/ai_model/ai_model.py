@@ -206,8 +206,25 @@ def get_effective_pricing(model_name: str) -> dict:
 	else:
 		version = cc._litellm_pricing_version()
 
+	synced_at = None
+	if source == "genai_prices":
+		synced_at = sync_meta.get("last_synced_at")
+	elif source == "models_dev":
+		synced_at = modelsdev_meta.get("last_synced_at")
+
+	discount_rule = None
+	try:
+		from huf.ai import discounts
+
+		discount_rule = discounts.resolve_discount(provider, model_name)
+	except Exception:
+		pass
+
 	return {
 		"source": source,
+		"resolution_path": cc.describe_resolution_path(price_source, source, genai_fresh, modelsdev_fresh),
+		"synced_at": str(synced_at) if synced_at else None,
+		"discount_rule": discount_rule,
 		"rates": rates,
 		"litellm_rates": litellm_rates,
 		"pricing_version": version,

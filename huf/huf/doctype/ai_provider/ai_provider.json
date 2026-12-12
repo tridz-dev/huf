@@ -13,7 +13,15 @@
   "provider_name",
   "api_key",
   "provider_brand",
-  "timeout_seconds"
+  "timeout_seconds",
+  "pricing_agreement_section",
+  "discount_type",
+  "discount_percent",
+  "valid_from",
+  "valid_to",
+  "apply_discount_to_provider_reported",
+  "committed_use_note",
+  "discounts"
  ],
  "fields": [
   {
@@ -69,12 +77,64 @@
    "fieldtype": "Int",
    "label": "Timeout (seconds)",
    "non_negative": 1
+  },
+  {
+   "fieldname": "pricing_agreement_section",
+   "fieldtype": "Section Break",
+   "label": "Pricing agreement",
+   "collapsible": 1,
+   "description": "Negotiated discounts make the cost Huf stores net of your agreement. List cost stays in the run snapshot. Old runs are never re-priced."
+  },
+  {
+   "fieldname": "discount_type",
+   "fieldtype": "Select",
+   "label": "Discount Type",
+   "options": "None\nPercent\nNegotiated rates",
+   "default": "None"
+  },
+  {
+   "fieldname": "discount_percent",
+   "fieldtype": "Percent",
+   "label": "Discount %",
+   "depends_on": "eval:doc.discount_type=='Percent'"
+  },
+  {
+   "fieldname": "valid_from",
+   "fieldtype": "Date",
+   "label": "Valid From",
+   "depends_on": "eval:doc.discount_type!='None'"
+  },
+  {
+   "fieldname": "valid_to",
+   "fieldtype": "Date",
+   "label": "Valid To",
+   "depends_on": "eval:doc.discount_type!='None'"
+  },
+  {
+   "fieldname": "apply_discount_to_provider_reported",
+   "fieldtype": "Check",
+   "label": "Apply discount to provider-reported cost",
+   "default": "0",
+   "description": "Off by default: a cost reported by the provider (e.g. OpenRouter) usually already includes your pricing."
+  },
+  {
+   "fieldname": "committed_use_note",
+   "fieldtype": "Small Text",
+   "label": "Committed use note",
+   "description": "Informational only; never used in cost math."
+  },
+  {
+   "fieldname": "discounts",
+   "fieldtype": "Table",
+   "label": "Discount rows",
+   "options": "AI Pricing Discount",
+   "description": "Model-specific row beats provider-wide row beats the settings above. Only rows valid on the run date match; first match wins, no stacking."
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-07-26 13:40:00.000000",
+ "modified": "2026-12-12 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "AI Provider",
@@ -107,17 +167,17 @@
    "select": 1
   },
   {
-    "create": 0,
-    "delete": 0,
-    "email": 1,
-    "export": 1,
-    "print": 1,
-    "read": 1,
-    "report": 1,
-    "role": "Huf User",
-    "share": 1,
-    "write": 0
-}
+   "create": 0,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Huf User",
+   "share": 1,
+   "write": 0
+  }
  ],
  "row_format": "Dynamic",
  "sort_field": "modified",

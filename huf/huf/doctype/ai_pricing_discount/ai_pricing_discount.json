@@ -1,0 +1,91 @@
+{
+ "actions": [],
+ "creation": "2026-12-12 18:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "ai_model",
+  "discount_type",
+  "percent",
+  "input_per_1m",
+  "output_per_1m",
+  "cached_input_per_1m",
+  "cache_write_per_1m",
+  "valid_from",
+  "valid_to"
+ ],
+ "fields": [
+  {
+   "fieldname": "ai_model",
+   "fieldtype": "Link",
+   "label": "AI Model",
+   "options": "AI Model",
+   "in_list_view": 1,
+   "description": "Leave empty for a provider-wide row."
+  },
+  {
+   "fieldname": "discount_type",
+   "fieldtype": "Select",
+   "label": "Type",
+   "options": "Percent\nNegotiated rates",
+   "default": "Percent",
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "percent",
+   "fieldtype": "Percent",
+   "label": "Discount %",
+   "depends_on": "eval:doc.discount_type=='Percent'",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "input_per_1m",
+   "fieldtype": "Float",
+   "label": "Input / 1M (USD)",
+   "depends_on": "eval:doc.discount_type=='Negotiated rates'",
+   "description": "Rates are standard (non-batch) rates; the 50% batch factor is applied on top for batch jobs. Blank/0 falls back to the list rate."
+  },
+  {
+   "fieldname": "output_per_1m",
+   "fieldtype": "Float",
+   "label": "Output / 1M (USD)",
+   "depends_on": "eval:doc.discount_type=='Negotiated rates'"
+  },
+  {
+   "fieldname": "cached_input_per_1m",
+   "fieldtype": "Float",
+   "label": "Cached input / 1M (USD)",
+   "depends_on": "eval:doc.discount_type=='Negotiated rates'"
+  },
+  {
+   "fieldname": "cache_write_per_1m",
+   "fieldtype": "Float",
+   "label": "Cache write / 1M (USD)",
+   "depends_on": "eval:doc.discount_type=='Negotiated rates'"
+  },
+  {
+   "fieldname": "valid_from",
+   "fieldtype": "Date",
+   "label": "Valid From"
+  },
+  {
+   "fieldname": "valid_to",
+   "fieldtype": "Date",
+   "label": "Valid To"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-12 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "AI Pricing Discount",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "istable": 1,
+ "editable_grid": 1
+}

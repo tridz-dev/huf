@@ -1,0 +1,127 @@
+{
+ "actions": [],
+ "creation": "2026-12-12 18:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "account_name",
+  "provider",
+  "billing_api",
+  "enabled",
+  "admin_api_key",
+  "org_scope",
+  "anthropic_version",
+  "lookback_days",
+  "sync_section",
+  "last_synced_at",
+  "last_sync_status",
+  "last_sync_error"
+ ],
+ "fields": [
+  {
+   "fieldname": "account_name",
+   "fieldtype": "Data",
+   "label": "Account Name",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "provider",
+   "fieldtype": "Link",
+   "label": "AI Provider",
+   "options": "AI Provider",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "billing_api",
+   "fieldtype": "Select",
+   "label": "Billing API",
+   "options": "OpenAI Costs\nAnthropic Cost Report",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled",
+   "default": "1",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "admin_api_key",
+   "fieldtype": "Password",
+   "label": "Admin API Key",
+   "reqd": 1,
+   "description": "Admin keys can manage org resources. Use a read-only or usage-scoped key where the provider allows. Never shown after saving."
+  },
+  {
+   "fieldname": "org_scope",
+   "fieldtype": "Data",
+   "label": "Scope (org / workspace / project id)",
+   "description": "Optional: restrict to one project (OpenAI) or workspace (Anthropic)."
+  },
+  {
+   "fieldname": "anthropic_version",
+   "fieldtype": "Data",
+   "label": "anthropic-version header",
+   "depends_on": "eval:doc.billing_api=='Anthropic Cost Report'",
+   "description": "Leave empty to use the default configured in site config (huf_anthropic_version)."
+  },
+  {
+   "fieldname": "lookback_days",
+   "fieldtype": "Int",
+   "label": "Lookback (days)",
+   "default": "3",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "sync_section",
+   "fieldtype": "Section Break",
+   "label": "Last sync"
+  },
+  {
+   "fieldname": "last_synced_at",
+   "fieldtype": "Datetime",
+   "label": "Last Synced At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_sync_status",
+   "fieldtype": "Select",
+   "label": "Last Sync Status",
+   "options": "\nOK\nFailed\nSkipped",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_sync_error",
+   "fieldtype": "Small Text",
+   "label": "Last Sync Error",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-12 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "AI Billing Account",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "write": 1,
+   "report": 1,
+   "export": 1,
+   "role": "System Manager"
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "field:account_name",
+ "naming_rule": "By fieldname"
+}

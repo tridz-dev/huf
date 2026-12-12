@@ -45,6 +45,9 @@ Usage:
 
 import frappe
 
+from huf.ai.cost_calculator.discount_apply import (  # noqa: F401
+    _NO_DISCOUNT_SOURCES, _apply_discount, _attach_provenance, _calc_ctx, describe_resolution_path,
+)
 from huf.ai.cost_calculator.lookup import (  # noqa: F401
     _PRICING_CACHE_TTL,
     _calculate_from_custom_pricing,
@@ -75,7 +78,7 @@ from huf.ai.cost_calculator.rates import (  # noqa: F401
 )
 
 
-def calculate_cost_detailed(
+def _calculate_list_cost_detailed(
     model_name: str,
     input_tokens: int,
     output_tokens: int,
@@ -85,7 +88,7 @@ def calculate_cost_detailed(
     provider_cost: float | None = None,
     litellm_model: str | None = None,
 ) -> CostResult:
-    """Price one call and report where the number came from.
+    """Price one call at list price and report where the number came from.
 
     Priority: provider_reported > custom > price list > local_no_pricing > unknown.
     The price list follows the AI Model's Price Source: LiteLLM (LiteLLM only),
@@ -100,6 +103,7 @@ def calculate_cost_detailed(
     cache_creation_tokens = int(cache_creation_tokens or 0)
     errors: list[str] = []
     clean_steps = 0
+    _calc_ctx.meta = None
 
     # 1. Provider-reported cost
     try:
@@ -162,6 +166,7 @@ def calculate_cost_detailed(
         modelsdev_meta = price_sync.get_modelsdev_meta()
     except Exception as e:
         errors.append(f"models_dev: {e!s}")
+    _calc_ctx.meta = (price_source, sync_meta, modelsdev_meta)
     order = price_list_order(
         price_source, bool(sync_meta.get("fresh")), bool(modelsdev_meta.get("fresh"))
     )
@@ -353,6 +358,51 @@ def calculate_cost_detailed(
         rates=_empty_rates(),
         pricing_version=_litellm_pricing_version(),
     )
+
+
+def calculate_cost_detailed(
+    model_name: str,
+    input_tokens: int,
+    output_tokens: int,
+    cached_tokens: int = 0,
+    cache_creation_tokens: int = 0,
+    litellm_response=None,
+    provider_cost: float | None = None,
+    litellm_model: str | None = None,
+    batch_factor: float = 1.0,
+) -> CostResult:
+    """Price one call: list price, then ``batch_factor``, then any negotiated discount.
+
+    ``cost`` is net; ``list_cost`` is before the discount. Discounts skip local/unknown
+    prices and provider-reported costs (unless opted in). Source order: see
+    ``_calculate_list_cost_detailed``.
+    """
+    result = _calculate_list_cost_detailed(
+        model_name,
+        input_tokens,
+        output_tokens,
+        cached_tokens=cached_tokens,
+        cache_creation_tokens=cache_creation_tokens,
+        litellm_response=litellm_response,
+        provider_cost=provider_cost,
+        litellm_model=litellm_model,
+    )
+    try:
+        if batch_factor != 1.0 and result.cost is not None and result.source not in _NO_DISCOUNT_SOURCES:
+            result.cost = round(result.cost * batch_factor, 10)
+        _attach_provenance(result, model_name)
+        _apply_discount(
+            result, model_name, batch_factor,
+            input_tokens=int(input_tokens or 0), output_tokens=int(output_tokens or 0),
+            cached_tokens=int(cached_tokens or 0), cache_creation_tokens=int(cache_creation_tokens or 0),
+        )
+    except Exception as e:  # a discount problem must never lose the list price
+        _log_cost_error("Cost Calculator Discount", model_name, e)
+        if result.discount is None:
+            result.discount = {"applied": False}
+        if result.list_cost is None:
+            result.list_cost = result.cost
+    return result
 
 
 def _log_cost_error(title: str, model_name: str, exc: Exception):

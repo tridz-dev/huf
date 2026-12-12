@@ -12,6 +12,25 @@ class AIProvider(Document):
 		self.validate_provider_name()
 		self.validate_api_key()
 		self.validate_api_base_url()
+		self.validate_pricing_agreement()
+
+	def validate_pricing_agreement(self):
+		if self.discount_type == "Percent":
+			pct = self.discount_percent or 0
+			if not 0 <= pct <= 100:
+				frappe.throw(_("Discount % must be between 0 and 100."))
+		for row in self.get("discounts") or []:
+			if row.discount_type == "Percent" and not 0 <= (row.percent or 0) <= 100:
+				frappe.throw(_("Row {0}: Discount % must be between 0 and 100.").format(row.idx))
+			if row.discount_type == "Negotiated rates" and not any(
+				(row.get(f) or 0) > 0
+				for f in ("input_per_1m", "output_per_1m", "cached_input_per_1m", "cache_write_per_1m")
+			):
+				frappe.throw(_("Row {0}: enter at least one negotiated rate.").format(row.idx))
+			if row.valid_from and row.valid_to and row.valid_from > row.valid_to:
+				frappe.throw(_("Row {0}: Valid From is after Valid To.").format(row.idx))
+		if self.valid_from and self.valid_to and self.valid_from > self.valid_to:
+			frappe.throw(_("Valid From is after Valid To."))
 
 	def validate_provider_name(self):
 		# The provider name becomes the LiteLLM model routing prefix
@@ -28,6 +47,9 @@ class AIProvider(Document):
 				)
 
 	def on_update(self):
+		from huf.ai.discounts import invalidate_provider_discount
+
+		invalidate_provider_discount(self.name)
 		# get_model_price_meta caches each model's provider brand.
 		try:
 			frappe.cache().delete_keys("huf_model_price_meta:")
