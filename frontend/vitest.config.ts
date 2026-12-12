@@ -14,6 +14,15 @@ export default defineConfig({
 		testTimeout: 30000,
 		hookTimeout: 30000,
 		setupFiles: ['./src/setupTests.ts'],
+		// media-chrome's store binds to the <audio> element after the jsdom test has torn
+		// down and throws "addEventListener is not a function"; jsdom has no media support,
+		// so the rejection says nothing about the code under test. Everything else still fails the run.
+		onUnhandledError(error) {
+			const stack = String((error as Error)?.stack ?? '');
+			if (/addEventListener is not a function/.test(String((error as Error)?.message)) && stack.includes('media-chrome')) {
+				return false;
+			}
+		},
 	},
 	// The Desk launcher script lives outside frontend/; a test reads it as text.
 	server: { fs: { allow: ['..'] } },
