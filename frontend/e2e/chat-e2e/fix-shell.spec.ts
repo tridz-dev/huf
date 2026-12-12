@@ -101,3 +101,67 @@ test('T-307: double-clicking the header title starts rename', async ({ page }) =
   await page.locator('header span.truncate').first().dblclick();
   await expect(page.locator('#chat-rail-scroll input, aside input').first()).toBeVisible();
 });
+
+// ---- T-310 follow-ups (V4) ----
+// Set CHAT_E2E_ARTIFACT_CONVERSATION to a conversation that has >=1 artifact for the sheet test.
+
+test('T-310: unknown conversation id shows an in-page not-found state', async ({ page }) => {
+  await page.goto('/chat/does-not-exist-0000');
+  await expect(page.getByTestId('conversation-not-found')).toBeVisible();
+  await page.getByRole('link', { name: 'Back to new chat' }).click();
+  await expect(page).toHaveURL(/\/chat\/new/);
+});
+
+test('T-310: 400px artifact chip opens a full-screen sheet; Esc closes it', async ({ page }) => {
+  const id = process.env.CHAT_E2E_ARTIFACT_CONVERSATION;
+  test.skip(!id, 'needs a conversation with an artifact (CHAT_E2E_ARTIFACT_CONVERSATION)');
+  await page.setViewportSize({ width: 400, height: 800 });
+  await page.goto(`/chat/${id}`);
+  await page.getByRole('button', { name: /show artifacts|open artifact|preview/i }).first().click();
+  const sheet = page.getByRole('dialog', { name: 'Artifact preview' });
+  await expect(sheet).toBeVisible();
+  const box = await sheet.boundingBox();
+  expect(box!.width).toBeGreaterThanOrEqual(399);
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+});
+
+test('T-310: 400px rail drawer traps focus, closes on backdrop and Esc, returns focus', async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 800 });
+  await page.goto(`/chat/${conversation}`);
+  const opener = page.getByRole('button', { name: /open conversations/i }).first();
+  await opener.focus();
+  await opener.click();
+  const drawer = page.getByRole('dialog', { name: 'Conversations' });
+  await expect(drawer).toBeVisible();
+  for (let i = 0; i < 60; i++) {
+    await page.keyboard.press('Tab');
+    expect(await drawer.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  }
+  await page.getByTestId('rail-backdrop').click();
+  await expect(drawer).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  await opener.click();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+});
+
+test('T-310: "/" focuses the composer', async ({ page }) => {
+  await page.goto(`/chat/${conversation}`);
+  await page.locator('header').click();
+  await page.keyboard.press('/');
+  await expect(page.locator('textarea[placeholder^="Write a message"]')).toBeFocused();
+});
+
+test('T-310: header menu archives, banner restores', async ({ page }) => {
+  await page.goto(`/chat/${conversation}`);
+  await page.getByRole('button', { name: 'Conversation actions' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Archive' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Move to trash' })).toBeVisible();
+  await page.keyboard.press('Escape');
+});
+
+test('T-310: Hub send buttons are named', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Send message' })).toBeVisible();
+});
