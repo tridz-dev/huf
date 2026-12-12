@@ -13,15 +13,29 @@ import time
 
 import frappe
 from frappe import _
-from frappe.rate_limiter import rate_limit
+
+from huf.ai.agent.draft.records import (  # noqa: F401
+    DRAFT_CHANNEL,
+    _delete_pending_confirmations,
+    _delete_rows,
+    _discard_draft_records,
+)
+from huf.ai.agent.draft.overrides import (  # noqa: F401
+    DRAFT_OVERRIDE_FIELDS,
+    DRAFT_TABLES,
+    MAX_OVERRIDE_INSTRUCTIONS,
+    MAX_OVERRIDE_NAME_LENGTH,
+    _cap_ignored,
+    _clean_overrides,
+    _clean_table_rows,
+    _ignored_override_keys,
+)
 
 # Names containing these are not chat models (mirrors app_seeding.hub_orchestrator).
 _NON_CHAT_MARKERS = ("embedding", "whisper", "dall-e", "gpt-image", "tts", "image", "alternate")
 _CHAT_MODALITIES = {"", "text", "vision"}
 
 
-
-DRAFT_OVERRIDE_FIELDS = ("instructions", "provider", "model", "temperature", "top_p", "agent_tool")
 
 
 def apply_draft_overrides(agent_doc, draft_overrides):
@@ -48,6 +62,20 @@ def apply_draft_overrides(agent_doc, draft_overrides):
                         "modified", "modified_by", "owner", "docstatus", "doctype"}
                 data = {k: v for k, v in row.as_dict().items() if k not in skip}
             agent_doc.append("agent_tool", data)
+    for fieldname, (link, _dt, keys) in DRAFT_TABLES.items():
+        rows = draft_overrides.get(fieldname)
+        if rows is None:
+            continue
+        existing = {r.get(link): r for r in (agent_doc.get(fieldname) or [])}
+        skip = {"name", "parent", "parenttype", "parentfield", "idx", "creation",
+                "modified", "modified_by", "owner", "docstatus", "doctype"}
+        agent_doc.set(fieldname, [])
+        for row in rows:
+            # Columns the editor does not send (min_score, rerank, ...) keep their saved values.
+            kept = {k: v for k, v in existing[row[link]].as_dict().items() if k not in skip} if row[link] in existing else {}
+            # In-memory rows get no doctype defaults, and the loaders read a missing "enabled" as off.
+            defaults = {k: v for k, v in (("enabled", 1), ("mode", "Mandatory")) if k in keys}
+            agent_doc.append(fieldname, {**defaults, **kept, link: row[link], **{k: row[k] for k in keys if k in row}})
     return agent_doc
 
 
@@ -125,44 +153,17 @@ def set_workspace_default_model(provider: str = None, model: str = None) -> dict
     return {"provider": model_provider, "model": model}
 
 
-def _clean_overrides(draft_overrides) -> dict:
-    if isinstance(draft_overrides, str):
-        draft_overrides = frappe.parse_json(draft_overrides) if draft_overrides.strip() else {}
-    if not draft_overrides:
-        return {}
-    if not isinstance(draft_overrides, dict):
-        frappe.throw(_("draft_overrides must be an object."), frappe.ValidationError)
-    cleaned = {k: draft_overrides[k] for k in DRAFT_OVERRIDE_FIELDS if k in draft_overrides}
-    for key in ("temperature", "top_p"):
-        if cleaned.get(key) not in (None, ""):
-            try:
-                cleaned[key] = float(cleaned[key])
-            except (TypeError, ValueError):
-                frappe.throw(_("{0} must be a number.").format(key), frappe.ValidationError)
-    if "agent_tool" in cleaned:
-        tools = cleaned["agent_tool"]
-        if isinstance(tools, str):
-            tools = frappe.parse_json(tools)
-        if tools is None:
-            tools = []
-        if not isinstance(tools, (list, tuple)) or not all(isinstance(t, str) for t in tools):
-            frappe.throw(_("agent_tool must be a list of tool names."), frappe.ValidationError)
-        for name in tools:
-            if not frappe.db.exists("Agent Tool Function", name):
-                frappe.throw(_("Tool '{0}' was not found.").format(name), frappe.ValidationError)
-        cleaned["agent_tool"] = list(tools)
-    return cleaned
-
 
 DRAFT_TEST_LIMIT_PER_MIN = 10
 
 
 def _check_draft_rate_limit():
-    """Per-user cap (the decorator below is IP based): 10 draft tests per minute."""
+    """Per-user cap: 10 draft tests per minute. Atomic: one INCR, TTL set on first hit."""
     key = frappe.cache.make_key(f"huf_draft_test_rl:{frappe.session.user}")
-    if not frappe.cache.get(key):
-        frappe.cache.setex(key, 60, 0)
-    if frappe.cache.incrby(key, 1) > DRAFT_TEST_LIMIT_PER_MIN:
+    count = frappe.cache.incrby(key, 1)
+    if count == 1 or frappe.cache.ttl(key) in (-1, None):
+        frappe.cache.expire(key, 60)
+    if count > DRAFT_TEST_LIMIT_PER_MIN:
         frappe.throw(_("Too many draft tests. Please wait a minute."), frappe.ValidationError)
 
 
@@ -171,6 +172,11 @@ def _validate_draft_overrides(overrides: dict):
     for name in overrides.get("agent_tool") or []:
         if not frappe.has_permission("Agent Tool Function", "read", name):
             frappe.throw(_("Tool '{0}' was not found.").format(name), frappe.ValidationError)
+    for fieldname, (link, doctype, _keys) in DRAFT_TABLES.items():
+        for row in overrides.get(fieldname) or []:
+            name = row[link]
+            if not frappe.db.exists(doctype, name) or not frappe.has_permission(doctype, "read", name):
+                frappe.throw(_("{0} '{1}' was not found.").format(doctype, name), frappe.ValidationError)
     model, provider = overrides.get("model"), overrides.get("provider")
     if model:
         row = frappe.db.get_value("AI Model", model, ["provider", "model_name", "modalities"], as_dict=True)
@@ -180,46 +186,63 @@ def _validate_draft_overrides(overrides: dict):
             frappe.throw(
                 _("Model '{0}' does not belong to provider '{1}'.").format(model, provider), frappe.ValidationError
             )
+        if not provider:
+            overrides["provider"] = row["provider"]
         if not _is_chat_model({"name": model, **row}):
             frappe.throw(_("Model '{0}' is not a chat model.").format(model), frappe.ValidationError)
     elif provider and not frappe.db.exists("AI Provider", provider):
         frappe.throw(_("AI Provider '{0}' was not found.").format(provider), frappe.ValidationError)
 
 
-DRAFT_CHANNEL = "draft_test"
+RESERVED_RUN_KINDS = ("draft_test", "eval")
+RESERVED_CHANNELS = ("draft_test", "eval")
 
 
-def _discard_draft_records(run_name=None, conversation_name=None):
-    """Draft tests are throwaway: remove their run, tool calls, messages and conversation so they
-    never show in conversation lists, analytics or run budgets.
+def reject_reserved_run_markers(run_kind=None, channel_id=None):
+    """Refuse caller-supplied markers that mean "throwaway" or "evaluation".
 
-    Tolerates a missing run (crash before insert). The conversation and its messages are only
-    deleted when the conversation's channel is "draft_test", so a bad run->conversation link can
-    never take a real conversation with it.
-
-    Rows keyed by the run/conversation are removed explicitly (db.delete skips link cleanup):
-    tool calls, messages, context artifacts, memory records, pins, chat rows, rollup archive
-    rows, and Comment/Version entries. Analytics rollups are keyed by dimension buckets, not by
-    run, and draft runs are excluded from them (run_kind != draft_test), so none remain.
+    A run with run_kind draft_test/eval is left out of run stats and analytics, skips memory
+    extraction, and (draft_test) is deleted by the purge job. Those labels are set only by the
+    Try-it endpoint and the eval runner, never by the public run/chat APIs (run_agent_sync, run_agent_sync_chat, create_conversation).
     """
-    if run_name:
-        frappe.db.delete("Agent Tool Call", {"agent_run": run_name})
-        frappe.db.delete("Agent Message", {"agent_run": run_name})
-        frappe.db.delete("Agent Context Artifact", {"agent_run": run_name})
-        frappe.db.delete("Memory Record", {"run": run_name})
-        frappe.db.delete("Comment", {"reference_doctype": "Agent Run", "reference_name": run_name})
-        frappe.db.delete("Version", {"ref_doctype": "Agent Run", "docname": run_name})
-        frappe.db.delete("Agent Run", {"name": run_name})
-    if conversation_name and frappe.db.get_value("Agent Conversation", conversation_name, "channel") == DRAFT_CHANNEL:
-        for dt in ("Agent Message", "Agent Context Artifact", "Memory Record", "Conversation Pin",
-                   "Agent Chat", "Agent Run Analytics Rollup Archive"):
-            frappe.db.delete(dt, {"conversation": conversation_name})
-        frappe.db.delete("Agent Tool Call", {"agent_run": ["in", frappe.get_all(
-            "Agent Run", filters={"conversation": conversation_name}, pluck="name")]})
-        frappe.db.delete("Agent Run", {"conversation": conversation_name})
-        frappe.db.delete("Comment", {"reference_doctype": "Agent Conversation", "reference_name": conversation_name})
-        frappe.db.delete("Version", {"ref_doctype": "Agent Conversation", "docname": conversation_name})
-        frappe.db.delete("Agent Conversation", {"name": conversation_name})
+    if run_kind in RESERVED_RUN_KINDS or channel_id in RESERVED_CHANNELS:
+        frappe.throw(_("run_kind and channel_id values 'draft_test' and 'eval' are reserved."), frappe.ValidationError)
+
+
+DISCARD_RETRIES = 3
+
+
+def _safe_discard_draft_records(run_name=None, conversation_name=None):
+    """Discard with deadlock retry; never raises (the daily purge sweeps leftovers)."""
+    deadlock = getattr(frappe, "QueryDeadlockError", ())
+    for attempt in range(DISCARD_RETRIES):
+        try:
+            _discard_draft_records(run_name, conversation_name)
+            return True
+        except deadlock:
+            # MariaDB aborted the whole transaction; start a clean one before retrying.
+            try:
+                frappe.db.rollback()
+            except Exception:
+                pass
+            if attempt + 1 < DISCARD_RETRIES:
+                time.sleep(0.1 * (attempt + 1))
+                continue
+            _log_discard_failure(run_name, conversation_name)
+        except Exception:
+            _log_discard_failure(run_name, conversation_name)
+            break
+    return False
+
+
+def _log_discard_failure(run_name, conversation_name):
+    try:
+        frappe.log_error(
+            title="Draft test discard failed",
+            message=f"run={run_name} conversation={conversation_name}; left for the daily purge",
+        )
+    except Exception:
+        pass
 
 
 MISSING_KEY_MESSAGE = "This agent's model has no API key. Add a key in Providers."
@@ -257,7 +280,9 @@ def purge_draft_test_records():
         limit_page_length=0,
     )
     for r in runs:
-        _discard_draft_records(r["name"], r["conversation"])
+        # Commit per item so a later deadlock/rollback cannot undo the deletes already done.
+        if _safe_discard_draft_records(r["name"], r["conversation"]):
+            frappe.db.commit()
     # Orphaned draft conversations (crash before the run was inserted).
     for name in frappe.get_all(
         "Agent Conversation",
@@ -265,23 +290,76 @@ def purge_draft_test_records():
         pluck="name",
         limit_page_length=0,
     ):
-        _discard_draft_records(None, name)
+        if _safe_discard_draft_records(None, name):
+            frappe.db.commit()
+
+
+def _draft_tool_calls(run_name) -> list:
+	"""Tool calls of a draft run with the raw args the model sent and the result (rows are discarded after)."""
+	if not run_name:
+		return []
+	try:
+		return frappe.get_all(
+			"Agent Tool Call",
+			filters={"agent_run": run_name},
+			fields=["tool", "tool_args", "tool_result", "status", "error_message"],
+			order_by="creation asc",
+		)
+	except Exception:
+		return []
+
+
+def _check_draft_spend_cap(agent_doc, provider, model) -> None:
+    """Refuse a Try panel run the Agent Settings spend cap would block anywhere else (nothing is written)."""
+    from huf.ai.run_budget import RunBudget, RunBudgetExceeded, estimate_run_cost
+
+    budget = RunBudget.from_agent(agent_doc)
+    if not budget.spend_cap_usd:
+        return
+    estimate = estimate_run_cost(agent_doc, model=model, provider=provider)
+    try:
+        budget.check_spend(estimate)
+    except RunBudgetExceeded:
+        frappe.throw(
+            _("Spend cap reached: the estimated cost of this test (${0}) exceeds the Agent Settings spend cap (${1}). "
+              "Raise or clear the cap in Agent Settings to run it.").format(
+                f"{estimate:.6f}", f"{budget.spend_cap_usd:g}"),
+            RunBudgetExceeded,
+        )
 
 
 @frappe.whitelist(methods=["POST"])
-@rate_limit(limit=DRAFT_TEST_LIMIT_PER_MIN, seconds=60)
-def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None) -> dict:
+def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None, approved_calls=None) -> dict:
     """Run a saved agent once with unsaved draft values applied in memory (never saved).
 
     Requires write access to the agent (agent.edit capability). Non-streaming.
+
+    ``approved_calls`` (``[{tool, args_hash}]``, from the ``confirmation_request`` a previous test returned)
+    is the Try panel's approve-once: each matching approval-gated call runs once in this test only, held in
+    memory, never stored.
     """
     if not agent_name or not prompt:
         frappe.throw(_("Agent Name and prompt are required."), frappe.ValidationError)
-    agent_doc = frappe.get_doc("Agent", agent_name)
-    agent_doc.check_permission("write")
+    try:
+        agent_doc = frappe.get_doc("Agent", agent_name)
+        agent_doc.check_permission("write")
+    except (frappe.PermissionError, frappe.DoesNotExistError):
+        # Same answer for a missing agent and one the caller cannot edit (no name oracle).
+        frappe.throw(_("You need edit access to this agent to run a draft test."), frappe.PermissionError)
+    _check_draft_rate_limit()  # before any per-name DB lookups
     overrides = _clean_overrides(draft_overrides)
+    # Unknown keys never apply (permissions, budgets, max_tokens...). Not an error, so older
+    # callers keep working, but the caller is told (capped) and it is logged.
+    ignored_overrides, ignored_overrides_more = _cap_ignored(_ignored_override_keys(draft_overrides))
+    if ignored_overrides:
+        frappe.logger("huf").warning(
+            "run_agent_draft_test ignored unknown overrides %s (+%s more) for agent %s",
+            ignored_overrides, ignored_overrides_more, agent_name,
+        )
     _validate_draft_overrides(overrides)
-    _check_draft_rate_limit()
+    from huf.ai import draft_approvals
+
+    grants = draft_approvals.clean_grants(approved_calls)
     if not frappe.has_permission("Agent Run", "create"):
         frappe.throw(_("You do not have permission to create an Agent Run."), frappe.PermissionError)
 
@@ -297,6 +375,9 @@ def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None) -> 
         draft_doc, model=overrides.get("model"), provider=overrides.get("provider")
     )
 
+    _check_draft_spend_cap(draft_doc, provider, model)
+
+    frappe.flags.huf_tool_trace = []
     channel = "draft_test"
     conv_manager = ConversationManager(agent_name=agent_name, channel=channel, external_id=None)
     conversation = conv_manager.create_new_conversation(title=f"Draft test of {agent_name}")
@@ -316,6 +397,8 @@ def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None) -> 
             "run_kind": "draft_test",
         })
         run_doc.insert()
+        if grants:
+            draft_approvals.set_grants(run_doc.name, grants)
         result = _execute_agent_run(
             agent_name=agent_name,
             run_id=run_doc.name,
@@ -335,28 +418,37 @@ def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None) -> 
             ["status", "response", "error_message", "input_tokens", "output_tokens", "total_tokens"],
             as_dict=True,
         ) or {}
-        calls = frappe.get_all(
-            "Agent Tool Call",
-            filters={"agent_run": run_doc.name},
-            fields=["tool", "tool_args", "tool_result", "status", "error_message"],
-            order_by="creation asc",
-        )
+        calls = _draft_tool_calls(run_doc.name) or list(frappe.flags.get("huf_tool_trace") or [])
     except Exception as exc:
         message, code = friendly_run_error(str(exc))
         if code:
             return {
                 "success": False, "response": None, "error": message, "error_code": code,
-                "agent_run_id": None, "conversation_id": None, "tool_calls": [],
+                "agent_run_id": None, "conversation_id": None,
+                # keep what the model really sent even when the run then failed (loop, timeout)
+                "tool_calls": _draft_tool_calls(run_doc.name if run_doc else None)
+                or list(frappe.flags.get("huf_tool_trace") or []),
                 "latency_ms": int((time.monotonic() - started) * 1000),
                 "tokens": {"input": None, "output": None, "total": None},
+                "ignored_overrides": ignored_overrides,
+                "ignored_overrides_more": ignored_overrides_more,
             }
         raise
     finally:
-        _discard_draft_records(run_doc.name if run_doc else None, conversation.name)
+        draft_approvals.clear_grants()
+        _safe_discard_draft_records(run_doc.name if run_doc else None, conversation.name)
+        frappe.flags.huf_tool_trace = None
     error, error_code = friendly_run_error(run.get("error_message"))
+    if result.get("multi_run_skipped"):
+        error = _(
+            "This agent runs as a multi-step orchestration. A draft test does not start it, so nothing ran. "
+            "Test it from Chat instead."
+        )
+        error_code = "multi_run_skipped"
+    response_text = run.get("response") or result.get("response")
     return {
-        "success": run.get("status") == "Success",
-        "response": run.get("response") or result.get("response"),
+        "success": run.get("status") == "Success" and not error_code,
+        "response": response_text,
         "error": error,
         "error_code": error_code,
         "agent_run_id": None,
@@ -368,6 +460,8 @@ def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None) -> 
             "output": run.get("output_tokens"),
             "total": run.get("total_tokens"),
         },
+        "ignored_overrides": ignored_overrides,
+        "ignored_overrides_more": ignored_overrides_more,
     }
 
 

@@ -106,3 +106,58 @@ class TestUnavailableTool(TestCase):
 		self.assertEqual(args[2]["status"], "Failed")
 		self.assertEqual(pub.call_args.args[1], {"id": "call_x"})
 		self.assertEqual(pub.call_args.args[4], "MSG-1")
+
+
+class TestNotApplicableNotFailed(TestCase):
+	def test_not_applicable_envelope_is_not_failed(self):
+		env = {"ok": False, "status": "not_applicable", "error": "does not apply"}
+		self.assertFalse(lp._tool_result_failed(env))
+		import json
+
+		self.assertFalse(lp._tool_result_failed(json.dumps(env)))
+
+	def test_failed_envelope_still_failed(self):
+		self.assertTrue(lp._tool_result_failed({"ok": False, "status": "failed", "error": "x"}))
+
+
+class TestParkedApprovalNotFailed(TestCase):
+	"""An approval-parked tool call is pending, never a failed row with Retry."""
+
+	PARKED_OPENAPI = {
+		"success": False,
+		"denied": True,
+		"requires_confirmation": True,
+		"state": "pending",
+		"message": "Awaiting user approval. The action was not executed.",
+	}
+	PARKED_GATE = {
+		"type": "confirmation_request",
+		"id": "C1",
+		"tool": "t",
+		"state": "pending",
+		"requires_confirmation": True,
+		"denied": True,
+		"message": "Awaiting user approval. The action was not executed.",
+	}
+
+	def _publish(self, result):
+		ctx = {"conversation_id": "CONV-1", "agent_run_id": "RUN-1"}
+		with patch.object(lp.frappe, "publish_realtime") as pub, patch.object(lp, "transaction_checkpoint"):
+			lp._publish_stream_tool_outcome(ctx, {"id": "call_1"}, "create_todo", result, None, user="u@x.com")
+		return pub.call_args.kwargs["message"]
+
+	def test_parked_result_is_not_failed(self):
+		self.assertFalse(lp._tool_result_failed(self.PARKED_OPENAPI))
+		self.assertFalse(lp._tool_result_failed(self.PARKED_GATE))
+		self.assertFalse(lp._tool_result_failed(__import__("json").dumps(self.PARKED_OPENAPI)))
+
+	def test_resolved_denial_is_still_failed(self):
+		self.assertTrue(lp._tool_result_failed({"success": False, "denied": True, "requires_confirmation": True, "state": "denied"}))
+
+	def test_event_is_awaiting_not_failed(self):
+		for result in (self.PARKED_OPENAPI, self.PARKED_GATE):
+			msg = self._publish(result)
+			self.assertNotEqual(msg["type"], "tool_call_failed")
+			self.assertEqual(msg["tool_status"], "Awaiting Approval")
+			self.assertEqual(msg["status"], "Awaiting Approval")
+			self.assertIsNone(msg["error"])

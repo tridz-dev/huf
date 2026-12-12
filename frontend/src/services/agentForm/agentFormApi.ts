@@ -44,6 +44,10 @@ export interface DraftOverrides {
   top_p?: number;
   /** Tool function names. */
   agent_tool?: string[];
+  /** Unsaved knowledge rows (replace the saved ones for the test run). */
+  agent_knowledge?: Array<{ knowledge_source: string; enabled?: number; mode?: string; priority?: number; max_chunks?: number; token_budget?: number; description?: string }>;
+  agent_mcp_server?: Array<{ mcp_server: string; enabled?: number }>;
+  agent_skill?: Array<{ skill: string; mode?: string; auto_load?: number; priority?: number; description?: string }>;
 }
 
 export interface DraftToolCall {
@@ -63,6 +67,8 @@ export interface DraftTestResult {
   conversation_id?: string;
   tool_calls: DraftToolCall[];
   latency_ms: number;
+  ignored_overrides?: string[];
+  ignored_overrides_more?: number;
   tokens: { input?: number | null; output?: number | null; total?: number | null };
 }
 
@@ -84,11 +90,20 @@ export const getWorkspaceDefaultModel = () =>
 export const setWorkspaceDefaultModel = (provider: string | null, model: string) =>
   request<WorkspaceDefaultModel>('post', 'set_workspace_default_model', { provider, model });
 
-export const runAgentDraftTest = (agentName: string, prompt: string, draftOverrides: DraftOverrides = {}) =>
+/** One approve-once grant: the tool and the grant_key from the parked confirmation_request. */
+export interface DraftApprovedCall { tool: string; grant_key: string }
+
+export const runAgentDraftTest = (
+  agentName: string,
+  prompt: string,
+  draftOverrides: DraftOverrides = {},
+  approvedCalls: DraftApprovedCall[] = [],
+) =>
   request<DraftTestResult>('post', 'run_agent_draft_test', {
     agent_name: agentName,
     prompt,
     draft_overrides: JSON.stringify(draftOverrides),
+    ...(approvedCalls.length ? { approved_calls: JSON.stringify(approvedCalls) } : {}),
   });
 
 export const getAgentDeletePrecheck = (agentName: string) =>

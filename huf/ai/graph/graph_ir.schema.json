@@ -387,6 +387,28 @@
                 },
                 "approved": {
                   "type": "boolean"
+                },
+                "fail_on_tool_error": {
+                  "type": "boolean",
+                  "default": true
+                },
+                "on_compensate": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "tool_id"
+                  ],
+                  "properties": {
+                    "tool_id": {
+                      "$ref": "#/$defs/ToolId"
+                    },
+                    "input": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "$ref": "#/$defs/Value"
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -640,7 +662,7 @@
                       "$ref": "#/$defs/NodeId"
                     }
                   },
-                  "description": "Each inner array is a chain of node ids, defined at top level, run in sequence within that branch. Branches run concurrently, bounded by max_parallel_calls."
+                  "description": "Each inner array is a chain of node ids, defined at top level, run in sequence within that branch. Currently the branches of a procedure run one after another, in branch order, on the run's own thread (no speed-up); the join policy, error policy and max_parallel_calls limit still apply as written."
                 },
                 "join": {
                   "enum": [
@@ -658,7 +680,7 @@
                 "max_concurrency": {
                   "type": "integer",
                   "minimum": 1,
-                  "description": "Optional cap on branches running at once (default: all branches at once, within max_parallel_calls)."
+                  "description": "Flow profile: cap on branches running at once. Procedure profile: reserved, no effect today; a Procedure parallel node runs its branches one after another, in order, with no speed-up, so this does not change the wall time."
                 },
                 "on_branch_error": {
                   "enum": [

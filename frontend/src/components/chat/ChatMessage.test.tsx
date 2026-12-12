@@ -426,3 +426,375 @@ describe('ChatMessage list rendering — duplicate message ids are NOT deduplica
 		expect(screen.getAllByText('Duplicate content')).toHaveLength(2);
 	});
 });
+
+describe('ChatMessage — a tool call parked behind an approval card', () => {
+	const parkedMessage = () =>
+		baseMessage({
+			key: 'AR-0090',
+			from: 'assistant',
+			versions: [{ id: 'v-90', content: '' }],
+			tools: [
+				{
+					tool_call_id: 'call-90',
+					name: 'send_whatsapp_template',
+					description: 'send_whatsapp_template',
+					status: 'output-available',
+					parameters: { to: '+10000000000' },
+					result: undefined,
+					error: undefined,
+				},
+			],
+		});
+
+	const renderWithConfirmation = (state: 'pending' | 'executed' | 'denied') =>
+		render(
+			<MemoryRouter>
+				<ChatMessage
+					message={parkedMessage()}
+					status="ready"
+					onFeedback={noop}
+					scrollToBottomAfterPaint={noop}
+					confirmationOverrides={{
+						'ATC-1': {
+							type: 'confirmation_request',
+							id: 'ATC-1',
+							tool: 'send_whatsapp_template',
+							state,
+							summary: { action: null, recipient_count: null, template: null, channel: null, sample: null },
+							expires_at: null,
+						},
+					}}
+				/>
+			</MemoryRouter>
+		);
+
+	it('reads "needs approval", not "done", and has no row buttons while the confirmation is pending', () => {
+		renderWithConfirmation('pending');
+
+		expect(screen.getByText('needs approval')).toBeInTheDocument();
+		expect(screen.queryByText('done')).not.toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Allow' })).not.toBeInTheDocument();
+	});
+
+	it('reads "denied", not "done", once the confirmation has been denied', () => {
+		renderWithConfirmation('denied');
+
+		expect(screen.getByText('denied')).toBeInTheDocument();
+		expect(screen.queryByText('done')).not.toBeInTheDocument();
+	});
+
+	it('reads "cancelled" with no Retry once the user cancelled the parked approval (call is failed server-side)', () => {
+		render(
+			<MemoryRouter>
+				<ChatMessage
+					message={baseMessage({
+						key: 'AR-0099',
+						from: 'assistant',
+						versions: [{ id: 'v-99', content: '' }],
+						tools: [
+							{
+								tool_call_id: 'call-c',
+								name: 'send_whatsapp_template',
+								description: 'send_whatsapp_template',
+								status: 'output-error' as const,
+								parameters: {},
+								result: undefined,
+								error: 'Approval expired',
+							},
+						],
+					})}
+					status="ready"
+					onFeedback={noop}
+					scrollToBottomAfterPaint={noop}
+					confirmationOverrides={{
+						'ATC-9': {
+							type: 'confirmation_request',
+							id: 'ATC-9',
+							tool: 'send_whatsapp_template',
+							tool_call_id: 'call-c',
+							state: 'expired',
+							reason: 'cancelled',
+							summary: { action: null, recipient_count: null, template: null, channel: null, sample: null },
+							expires_at: null,
+						},
+					}}
+				/>
+			</MemoryRouter>
+		);
+
+		expect(screen.getByText('cancelled')).toBeInTheDocument();
+		expect(screen.queryByText('failed')).not.toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+	});
+
+	it('reads "done" once the confirmation has been executed', () => {
+		renderWithConfirmation('executed');
+
+		expect(screen.getByText('done')).toBeInTheDocument();
+	});
+
+	it('relabels only the call a confirmation belongs to, not every call of the same tool', () => {
+		const call = (id: string) => ({
+			tool_call_id: id,
+			name: 'send_whatsapp_template',
+			description: 'send_whatsapp_template',
+			status: 'output-available' as const,
+			parameters: {},
+			result: undefined,
+			error: undefined,
+		});
+		const conf = (id: string, callId: string, state: 'pending' | 'denied') => ({
+			type: 'confirmation_request' as const,
+			id,
+			tool: 'send_whatsapp_template',
+			tool_call_id: callId,
+			state,
+			summary: { action: null, recipient_count: null, template: null, channel: null, sample: null },
+			expires_at: null,
+		});
+		// One message per call, as in a conversation: every message gets the same conversation-wide map.
+		const overrides = {
+			'ATC-2': conf('ATC-2', 'call-denied', 'denied'),
+			'ATC-3': conf('ATC-3', 'call-parked', 'pending'),
+		};
+		render(
+			<MemoryRouter>
+				{['call-ok', 'call-denied', 'call-parked'].map((id, i) => (
+					<ChatMessage
+						key={id}
+						message={baseMessage({
+							key: `AR-009${i + 1}`,
+							from: 'assistant',
+							versions: [{ id: `v-9${i + 1}`, content: '' }],
+							tools: [call(id)],
+						})}
+						status="ready"
+						onFeedback={noop}
+						scrollToBottomAfterPaint={noop}
+						confirmationOverrides={overrides}
+					/>
+				))}
+			</MemoryRouter>
+		);
+
+		expect(screen.getAllByText('denied')).toHaveLength(1);
+		expect(screen.getAllByText('needs approval')).toHaveLength(1);
+		expect(screen.getAllByText('done')).toHaveLength(1);
+	});
+
+	describe('chips after a reload (real persisted shape)', () => {
+		const requestJson = (state: string, callId: string | null, extra: Record<string, unknown> = {}) =>
+			JSON.stringify({ type: 'confirmation_request', id: 'ATC-9', tool: 'send_whatsapp_template', tool_call_id: callId, state, summary: { action: 'Send' }, expires_at: '2099-01-01T00:00:00Z', ...extra });
+		const row = (id: string, result: string | undefined, status: 'output-available' | 'output-error' = 'output-available') => ({
+			tool_call_id: id, name: 'send_whatsapp_template', description: 'send_whatsapp_template', status, parameters: {}, result,
+			error: status === 'output-error' ? 'Approval expired' : undefined,
+		});
+		const renderRow = (tool: ReturnType<typeof row>, opts: { overrides?: Record<string, unknown>; resolutions?: Record<string, unknown> } = {}) =>
+			render(
+				<MemoryRouter>
+					<ChatMessage
+						message={baseMessage({ key: 'AR-R1', from: 'assistant', kind: 'Tool Result', versions: [{ id: 'v-r1', content: '' }], tools: [tool] })}
+						status="ready"
+						onFeedback={noop}
+						scrollToBottomAfterPaint={noop}
+						confirmationOverrides={opts.overrides as never}
+						confirmationResolutions={opts.resolutions as never}
+						precedingUserMessage="hi"
+						onRegenerate={noop}
+					/>
+				</MemoryRouter>
+			);
+		const cancelledResolution = { 'ATC-9': { id: 'ATC-9', state: 'expired', outcome: null, reason: 'cancelled' } };
+		const conf = (state: string, callId: string | null, extra: Record<string, unknown> = {}) => ({
+			'ATC-9': { type: 'confirmation_request', id: 'ATC-9', tool: 'send_whatsapp_template', tool_call_id: callId, state, summary: { action: null, recipient_count: null, template: null, channel: null, sample: null }, expires_at: null, ...extra },
+		});
+
+		it('parked request row (Completed, real id) + cancelled confirmation_result reads cancelled', () => {
+			renderRow(row('call_1', requestJson('pending', 'call_1')), { resolutions: cancelledResolution });
+			expect(screen.getByText('cancelled')).toBeInTheDocument();
+			expect(screen.queryByText('Retry')).toBeNull();
+		});
+		it('same shape on a legacy temp-id row (request has the real id) still reads cancelled', () => {
+			renderRow(row('temp-AM-1-send_whatsapp_template', requestJson('pending', 'call_1')), { resolutions: cancelledResolution });
+			expect(screen.getByText('cancelled')).toBeInTheDocument();
+		});
+		it('a cancelled request whose call is Failed reads cancelled, no Retry', () => {
+			renderRow(row('call_1', requestJson('pending', 'call_1'), 'output-error'), { resolutions: cancelledResolution });
+			expect(screen.getByText('cancelled')).toBeInTheDocument();
+			expect(screen.queryByText('Retry')).toBeNull();
+		});
+		it.each([['real id', 'call_1'], ['legacy temp id', 'temp-AM-1-send_whatsapp_template']])('pending approval after reload keeps "needs approval" (%s)', (_n, id) => {
+			renderRow(row(id, undefined), { overrides: conf('pending', 'call_1') });
+			expect(screen.getByText('needs approval')).toBeInTheDocument();
+		});
+		it.each([['real id', 'call_1'], ['legacy temp id', 'temp-AM-1-send_whatsapp_template']])('denied approval after reload reads denied (%s)', (_n, id) => {
+			renderRow(row(id, undefined), { overrides: conf('denied', 'call_1') });
+			expect(screen.getByText('denied')).toBeInTheDocument();
+		});
+		describe('Awaiting Approval history row (never updated server-side)', () => {
+			const awaiting = () => ({ ...row('call_1', undefined), status: 'input-available' as never });
+			const res = (state: string, extra: Record<string, unknown> = {}) => ({ 'ATC-9': { id: 'ATC-9', state, outcome: null, toolCallId: 'call_1', ...extra } });
+			it('cancelled outcome keyed by call id reads cancelled, no Retry', () => {
+				renderRow(awaiting(), { resolutions: res('expired', { reason: 'cancelled' }) });
+				expect(screen.getByText('cancelled')).toBeInTheDocument();
+				expect(screen.queryByText('Retry')).toBeNull();
+			});
+			it('denied outcome reads denied', () => {
+				renderRow(awaiting(), { resolutions: res('denied') });
+				expect(screen.getByText('denied')).toBeInTheDocument();
+			});
+			it('executed outcome reads done', () => {
+				renderRow(awaiting(), { resolutions: res('executed') });
+				expect(screen.getByText('done')).toBeInTheDocument();
+			});
+			it('an outcome for another call id leaves the row alone', () => {
+				renderRow({ ...awaiting(), tool_call_id: 'call_2' }, { resolutions: res('denied') });
+				expect(screen.queryByText('denied')).toBeNull();
+			});
+			it('a pending confirmation keeps it at needs approval', () => {
+				renderRow(awaiting(), { overrides: conf('pending', 'call_1') });
+				expect(screen.getByText('needs approval')).toBeInTheDocument();
+			});
+		});
+
+		it('a confirmation for a different real call id does not relabel this call', () => {
+			renderRow(row('call_2', undefined), { overrides: conf('denied', 'call_1') });
+			expect(screen.queryByText('denied')).toBeNull();
+		});
+	});
+
+	describe('cancelled chip matching', () => {
+		const call = (id: string, status: 'output-available' | 'output-error'): { tool_call_id: string; name: string; description: string; status: 'output-available' | 'output-error'; parameters: Record<string, never>; result: string | undefined; error: string | undefined } => ({
+			tool_call_id: id,
+			name: 'send_whatsapp_template',
+			description: 'send_whatsapp_template',
+			status: status as 'output-available' | 'output-error',
+			parameters: {},
+			result: undefined,
+			error: status === 'output-error' ? 'Approval expired' : undefined,
+		});
+		const cancelledConf = (callId: string) => ({
+			'ATC-1': {
+				type: 'confirmation_request' as const,
+				id: 'ATC-1',
+				tool: 'send_whatsapp_template',
+				tool_call_id: callId,
+				state: 'expired' as const,
+				reason: 'cancelled' as const,
+				summary: { action: null, recipient_count: null, template: null, channel: null, sample: null },
+				expires_at: null,
+			},
+		});
+		const renderCalls = (calls: ReturnType<typeof call>[], overrides: ReturnType<typeof cancelledConf>) =>
+			render(
+				<MemoryRouter>
+					{calls.map((c, i) => (
+						<ChatMessage
+							key={`${c.tool_call_id}-${i}`}
+							message={baseMessage({
+								key: `AR-07${i}`,
+								from: 'assistant',
+								versions: [{ id: `v-07${i}`, content: '' }],
+								tools: [c],
+							})}
+							status="ready"
+							onFeedback={noop}
+							scrollToBottomAfterPaint={noop}
+							confirmationOverrides={overrides}
+							precedingUserMessage="hi"
+							onRegenerate={noop}
+						/>
+					))}
+				</MemoryRouter>
+			);
+
+		it('after a reload (no live overrides) the chip derives cancelled from the persisted cancelled result', () => {
+			const payload = JSON.stringify({ type: 'confirmation_result', id: 'ATC-1', tool: 'send_whatsapp_template', state: 'expired', reason: 'cancelled', result: null });
+			const failed = { ...call('b', 'output-error'), result: payload };
+			const other = call('a', 'output-available');
+			renderCalls([other, failed], {} as ReturnType<typeof cancelledConf>);
+			expect(screen.getAllByText('cancelled')).toHaveLength(1);
+			expect(screen.queryByText('Retry')).toBeNull();
+		});
+
+		it('a persisted timeout expiry (no cancelled reason) does not draw a cancelled chip', () => {
+			const payload = JSON.stringify({ type: 'confirmation_result', id: 'ATC-1', tool: 'send_whatsapp_template', state: 'expired', result: null });
+			renderCalls([{ ...call('b', 'output-error'), result: payload }], {} as ReturnType<typeof cancelledConf>);
+			expect(screen.queryByText('cancelled')).toBeNull();
+		});
+
+		it('marks only the cancelled call among several calls of the same tool', () => {
+			renderCalls([call('a', 'output-available'), call('b', 'output-error'), call('c', 'output-available')], cancelledConf('b'));
+			expect(screen.getAllByText('cancelled')).toHaveLength(1);
+			expect(screen.getAllByText('done')).toHaveLength(2);
+		});
+
+		it('without a tool_call_id, only a failed call is claimed and completed calls alone', () => {
+			const overrides = cancelledConf('b');
+			(overrides['ATC-1'] as { tool_call_id?: string }).tool_call_id = undefined;
+			renderCalls(
+				[call('a', 'output-available'), call('b', 'output-error'), call('d', 'output-available')],
+				overrides
+			);
+			expect(screen.getAllByText('cancelled')).toHaveLength(1);
+			expect(screen.getAllByText('done')).toHaveLength(2);
+		});
+
+		it('an id match is authoritative: the matching call shows cancelled even if it was recorded as completed', () => {
+			renderCalls([call('a', 'output-available'), call('b', 'output-available')], cancelledConf('b'));
+			expect(screen.getAllByText('cancelled')).toHaveLength(1);
+			expect(screen.getAllByText('done')).toHaveLength(1);
+		});
+
+		it('shows Retry on a failed chip but not on the same chip once its confirmation was cancelled', () => {
+			const failed = call('b', 'output-error');
+			const { unmount } = renderCalls([failed], {} as ReturnType<typeof cancelledConf>);
+			expect(screen.getByText('failed')).toBeInTheDocument();
+			expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+			unmount();
+
+			renderCalls([failed], cancelledConf('b'));
+			expect(screen.getByText('cancelled')).toBeInTheDocument();
+			expect(screen.queryByText('failed')).not.toBeInTheDocument();
+			expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+		});
+
+		it('two id-less cancelled confirmations claim two different failed calls in one grouped message', async () => {
+			const idLess = (id: string) => {
+				const c = cancelledConf('x')['ATC-1'] as { tool_call_id?: string; id: string };
+				return { ...c, id, tool_call_id: undefined };
+			};
+			const overrides = { 'ATC-1': idLess('ATC-1'), 'ATC-2': idLess('ATC-2') } as unknown as ReturnType<typeof cancelledConf>;
+			const { container } = render(
+				<MemoryRouter>
+					<ChatMessage
+						message={baseMessage({
+							key: 'AR-080',
+							from: 'assistant',
+							versions: [{ id: 'v-080', content: '' }],
+							tools: [call('a', 'output-error'), call('b', 'output-error'), call('c', 'output-error'), call('d', 'output-available')],
+						})}
+						status="ready"
+						onFeedback={noop}
+						scrollToBottomAfterPaint={noop}
+						confirmationOverrides={overrides}
+					/>
+				</MemoryRouter>
+			);
+			// Several tools in one message collapse into a group: expand it via its trigger.
+			await userEvent.click(screen.getByText('Ran 4 tools'));
+			const count = (state: string) => container.querySelectorAll(`[data-status="${state}"]`).length;
+			expect(count('output-cancelled')).toBe(2); // a and b claimed, one each
+			expect(count('output-error')).toBe(1); // c stays failed: only two confirmations
+			expect(count('output-available')).toBe(1); // d completed, never claimed
+		});
+
+		it('keeps a completed call completed when the id-less cancel has no failed call to claim', () => {
+			const overrides = cancelledConf('x');
+			(overrides['ATC-1'] as { tool_call_id?: string }).tool_call_id = undefined;
+			renderCalls([call('a', 'output-available'), call('b', 'output-available')], overrides);
+			expect(screen.queryByText('cancelled')).not.toBeInTheDocument();
+			expect(screen.getAllByText('done')).toHaveLength(2);
+		});
+	});
+});

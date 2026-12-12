@@ -5,6 +5,7 @@ import frappe
 from huf.ai.memory.defaults import (
 	DEFAULT_MEMORY,
 	DEFAULT_RECORD_TYPES,
+	_normalize,
 	insert_default_memory_record,
 	uses_default_memory,
 )
@@ -118,13 +119,14 @@ def _transcript(agent_name, conversation, exclude_runs=None):
 	return "\n".join(lines)
 
 
-def _prompt(transcript, default):
+def _prompt(transcript, default, remembered=()):
 	focus = "Focus on durable facts and preferences about the user or their work. " if default else ""
 	return (
 		"Review the following conversation transcript. Identify any durable facts, "
 		"preferences, or important details worth remembering long-term. "
 		f"{focus}Do NOT invent facts that aren't in the transcript. If there is nothing worth "
 		"remembering, return an empty list.\n\n"
+		f"{_remembered_block(remembered)}"
 		f"TRANSCRIPT:\n{transcript}\n\n"
 		"Respond with JSON only, matching this shape: "
 		'{"memories": [{"title": str, "summary_text": str, "record_type": '
@@ -173,9 +175,13 @@ def extract_memory_from_run(run_id):
 	# Dedicated conversation keyed by the source run, so the JSON reply never lands in the
 	# user's own chat history and the next extraction cannot read it back as transcript.
 	# Unexpected errors propagate: the job runner rolls back and records them in the Error Log.
+	if default:
+		remembered = _live_rows(agent_name, "User", subject)
+	else:
+		remembered = _live_rows(agent_name, policy.scope_type or "Agent", {"Agent": agent_name, "User": subject}.get(policy.scope_type or "Agent"))
 	result = run_agent_sync(
 		agent_name=extraction_agent,
-		prompt=_prompt(transcript, default),
+		prompt=_prompt(transcript, default, remembered),
 		channel_id=MEMORY_EXTRACTION_CHANNEL,
 		external_id=run_id,
 		run_kind=MEMORY_EXTRACTION_RUN_KIND,
@@ -225,15 +231,51 @@ def _save_default(candidates, agent_name, subject, run_id):
 			)
 
 
+def _live_rows(agent_name, scope_type, scope_key) -> list:
+	"""The live (Draft or Active) records already in this agent's scope."""
+	return frappe.get_all(
+		"Memory Record",
+		filters={
+			"agent": agent_name,
+			"scope_type": scope_type,
+			"scope_key": scope_key,
+			"status": ["in", ["Draft", "Active"]],
+		},
+		fields=["title", "summary_text"],
+		limit_page_length=500,
+	)
+
+
+def _known_texts(agent_name, scope_type, scope_key) -> set:
+	"""Normalised titles and summaries of the live records already in this agent's scope."""
+	rows = _live_rows(agent_name, scope_type, scope_key)
+	return {t for r in rows for t in (_normalize(r.get("summary_text")), _normalize(r.get("title"))) if t}
+
+
+def _remembered_block(rows) -> str:
+	"""Prompt section listing what is already remembered, so the model does not restate it in new words
+	(a later turn re-reads the whole conversation, and exact-text matching cannot catch a paraphrase)."""
+	lines = [f"- {str(r.get('summary_text') or r.get('title') or '').strip()}" for r in rows[:40]]
+	lines = [line for line in lines if len(line) > 2]
+	if not lines:
+		return ""
+	return "ALREADY REMEMBERED (do not return these again, even reworded):\n" + "\n".join(lines) + "\n\n"
+
+
 def _save_with_policy(candidates, policy, agent_name, subject, run, run_id):
 	from huf.ai.memory_tools import save_memory_record
 
 	scope_type = policy.scope_type or "Agent"
 	scope_key = {"Agent": agent_name, "User": subject}.get(scope_type)
 	status = "Draft" if policy.capture_mode == "Agent Suggested" else "Active"
+	known = _known_texts(agent_name, scope_type, scope_key)
 	for c in candidates:
 		if not c.get("title") or not c.get("summary_text"):
 			continue
+		wanted = {_normalize(c["summary_text"]), _normalize(c["title"])} - {""}
+		if wanted & known:
+			continue  # the same fact is already remembered in this scope (a later turn re-extracts it)
+		known |= wanted
 		try:
 			save_memory_record(
 				title=c["title"],

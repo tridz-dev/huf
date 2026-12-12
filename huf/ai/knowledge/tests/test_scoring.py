@@ -124,3 +124,16 @@ class TestBackendKinds(unittest.TestCase):
 
 		self.assertEqual(score_kind_for("redis", None, Hooked), "rerank")
 		self.assertEqual(score_kind_for("custom", None, object), "unknown")
+
+
+class TestRedisScoreKind(unittest.TestCase):
+	def test_redis_scores_are_normalised_so_min_score_applies(self):
+		from huf.ai.knowledge.backends.redis_backend import RedisBackend
+
+		kind = score_kind_for("redis", {}, RedisBackend)
+		self.assertEqual(kind, "cosine")
+		res = ChunkResult(chunk_id="c", text="t", score=0.6698)
+		scoring.apply_normalization([res], kind)
+		item = {"score": res.score, "norm_score": res.norm_score}
+		self.assertFalse(scoring.passes_threshold(item, 0.9999, "normalized"))
+		self.assertTrue(scoring.passes_threshold(item, 0.5, "normalized"))

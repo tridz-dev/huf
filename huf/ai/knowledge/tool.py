@@ -10,6 +10,7 @@ from huf.ai.gateways.safety import CITATION_RULE, untrusted_preamble, wrap_untru
 from .citations import MAX_PERSISTED, reserve_citations
 from .filters import FilterSpec, InvalidFilterError, UnsupportedFilterError, check_supported
 from .scope import apply_scope, current_run_scope
+from huf.ai.agent.draft.context import agent_doc_for
 from .retriever import _knowledge_search, get_search_diagnostics
 
 
@@ -19,7 +20,7 @@ def _get_allowed_knowledge_sources(agent_name: str) -> list[str]:
 	seen = set()
 
 	try:
-		agent = frappe.get_doc("Agent", agent_name)
+		agent = agent_doc_for(agent_name)
 		for ak in agent.get("agent_knowledge", []):
 			name = ak.knowledge_source
 			if not ak.get("enabled", 1):
@@ -49,7 +50,7 @@ def _format_available_knowledge_sources(agent_name: str) -> list[str]:
 	available_sources = []
 
 	try:
-		agent = frappe.get_doc("Agent", agent_name)
+		agent = agent_doc_for(agent_name)
 		for ak in agent.get("agent_knowledge", []):
 			if not ak.get("enabled", 1):
 				continue
@@ -75,7 +76,7 @@ def _agent_search_settings(agent_name: str, sources: list[str]) -> tuple[dict, d
 	"""Per-source ``min_score`` / ``search_mode`` set on the agent's knowledge rows (the playground's Apply to agent)."""
 	min_score, mode = {}, {}
 	try:
-		for ak in frappe.get_doc("Agent", agent_name).get("agent_knowledge", []):
+		for ak in agent_doc_for(agent_name).get("agent_knowledge", []):
 			if ak.knowledge_source not in sources:
 				continue
 			if getattr(ak, "min_score", None):
@@ -383,7 +384,7 @@ def handle_get_knowledge_sources(agent_name: str) -> str:
 	Handle get_knowledge_sources tool call.
 	"""
 	try:
-		agent = frappe.get_doc("Agent", agent_name)
+		agent = agent_doc_for(agent_name)
 		sources = []
 
 		for ak in agent.get("agent_knowledge", []):

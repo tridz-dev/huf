@@ -242,6 +242,11 @@ def check_tool_call(
 
 	Effective confirmation = ``requires_confirmation`` OR ``is_outbound`` (PLAN 06: any outbound tool pauses)."""
 	requires_confirmation = _needs_confirmation(tool_name, args, requires_confirmation, is_outbound)
+	if requires_confirmation:
+		from huf.ai import draft_approvals
+
+		if draft_approvals.consume(tool_name, args, agent_run_id):
+			requires_confirmation = False  # Try-panel approve-once grant for this draft run
 	try:
 		ctx = resolve_gateway_context(agent_run_id)
 	except Exception:

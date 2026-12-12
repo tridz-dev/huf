@@ -286,6 +286,208 @@ class TestModule(SupportCase):
 		)
 		assert env.public == ["hello"] and env.sent == []
 
+	def test_failure_notice_reports_public_delivery_so_no_second_reply_follows(self):
+		env = self.use(_fx_env)
+		tg = SimpleNamespace(provider="Telegram")
+		assert reliability.on_run_failure(tg, ev("GE-T"), "agent", RuntimeError("x")) is True
+		assert len(env.public) == 1 and "GE-T" in env.public[0]
+		# Slack's notice is private to the sender, so the public fallback must still follow.
+		assert reliability.on_run_failure(GW, ev("GE-S"), "agent", RuntimeError("x")) is False
+		# A repeat for the same event sends nothing and reports nothing.
+		assert reliability.on_run_failure(tg, ev("GE-T"), "agent", RuntimeError("x")) is False
+		assert len(env.public) == 1
+
+	def test_failure_notice_uses_the_gateways_own_error_text_when_set(self):
+		env = self.use(_fx_env)
+		tg = SimpleNamespace(provider="Telegram", error_reply_text="  Back in a minute.  ")
+		assert reliability.on_run_failure(tg, ev("GE-C"), "agent", RuntimeError("x")) is True
+		assert env.public == ["Back in a minute."]
+		blank = SimpleNamespace(provider="Telegram", error_reply_text="   ")
+		assert reliability.on_run_failure(blank, ev("GE-D"), "agent", RuntimeError("x")) is True
+		assert "GE-D" in env.public[1] and "Sorry" in env.public[1]
+
+	def test_failure_notice_is_localised_for_a_non_english_contact(self):
+		env = self.use(_fx_env)
+		tg = SimpleNamespace(provider="Telegram", error_reply_text="", fallback_template_language="")
+		fr = ev("GE-FR", raw_payload={"language": "fr"})
+		assert reliability.on_run_failure(tg, fr, "agent", RuntimeError("x")) is True
+		assert "Désolé" in env.public[0] and "GE-FR" in env.public[0] and "Sorry" not in env.public[0]
+		# Gateway default language applies when the contact has none.
+		de = SimpleNamespace(provider="Telegram", error_reply_text="", fallback_template_language="de_DE")
+		assert reliability.on_run_failure(de, ev("GE-DE"), "agent", RuntimeError("x")) is True
+		assert "Entschuldigung" in env.public[1]
+
+	def test_failure_notice_custom_text_and_empty_value_apply_to_whatsapp_too(self):
+		env = self.use(_fx_env)
+		wa = SimpleNamespace(provider="WhatsApp", error_reply_text="We will be right back.")
+		assert reliability.on_run_failure(wa, ev("GE-W1"), "agent", RuntimeError("x")) is True
+		assert env.public == ["We will be right back."]
+		empty = SimpleNamespace(provider="WhatsApp", error_reply_text="")
+		assert reliability.on_run_failure(empty, ev("GE-W2"), "agent", RuntimeError("x")) is True
+		assert "GE-W2" in env.public[1]
+
+	def test_failure_notice_reports_false_when_send_fails(self):
+		monkeypatch = self.monkeypatch
+		env = self.use(_fx_env)
+
+		def boom(*a, **k):
+			raise RuntimeError("send failed")
+
+		monkeypatch.setattr(gateway_webhook, "send_gateway_reply", boom)
+		assert reliability.on_run_failure(SimpleNamespace(provider="Telegram"), ev("GE-X"), "agent", RuntimeError("x")) is False
+
+	def _with_gateway_service(self, **attrs):
+		if gateway_service is None:
+			self.skipTest("gateway_service not importable in stub env")
+		from unittest.mock import patch
+
+		p = patch.dict(sys.modules, {"huf.ai.gateway_service": gateway_service})
+		p.start()
+		self.addCleanup(p.stop)
+		for k, v in attrs.items():
+			self.monkeypatch.setattr(gateway_service, k, v)
+
+	def test_failure_notice_honours_the_fallback_credential_row(self):
+		env = self.use(_fx_env)
+		self._with_gateway_service(_gateway_fallback_reply_text=lambda gw: "Row text.")
+		tg = SimpleNamespace(provider="Telegram", error_reply_text="", name="G")
+		assert reliability.on_run_failure(tg, ev("GE-R"), "agent", RuntimeError("x")) is True
+		assert env.public == ["Row text."]
+
+	def test_failure_notice_skips_opted_out_sender(self):
+		env = self.use(_fx_env)
+		self._with_gateway_service(is_opted_out=lambda gw, sender: True)
+		tg = SimpleNamespace(provider="Telegram", error_reply_text="", name="G")
+		assert reliability.on_run_failure(tg, ev("GE-O"), "agent", RuntimeError("x")) is False
+		assert env.public == []
+
+	def test_failure_notice_records_the_reply_message_id(self):
+		env = self.use(_fx_env)
+		recorded = []
+		self._with_gateway_service(
+			_record_reply_sent=lambda e, mid: recorded.append((e.name, mid)),
+			is_opted_out=lambda gw, sender: False,
+		)
+		self.monkeypatch.setattr(
+			gateway_webhook, "send_gateway_reply",
+			lambda g, e, t, **k: SimpleNamespace(provider_message_id="m-9"),
+		)
+		tg = SimpleNamespace(provider="Telegram", error_reply_text="", name="G")
+		assert reliability.on_run_failure(tg, ev("GE-M"), "agent", RuntimeError("x")) is True
+		assert recorded == [("GE-M", "m-9")]
+
+	def test_suppress_error_reply_sends_nothing_even_with_custom_text(self):
+		env = self.use(_fx_env)
+		tg = SimpleNamespace(provider="Telegram", error_reply_text="Custom", suppress_error_reply=1)
+		assert reliability.on_run_failure(tg, ev("GE-S1"), "agent", RuntimeError("x")) is False
+		wa = SimpleNamespace(provider="WhatsApp", error_reply_text="", suppress_error_reply=1)
+		assert reliability.on_run_failure(wa, ev("GE-S2"), "agent", RuntimeError("x")) is False
+		assert env.public == []
+
+	def test_resolve_failure_notice_order_and_translated_default(self):
+		from huf.ai.gateway_core.failure_notice import resolve_failure_notice
+
+		self.monkeypatch.setattr(
+			"huf.ai.gateway_core.failure_notice._", lambda s: "TR:" + s, raising=False
+		)
+		off = SimpleNamespace(provider="Telegram", error_reply_text="", suppress_error_reply=0, fallback_template_language="")
+		assert resolve_failure_notice(off, ev())[0] == "TR:Sorry, something went wrong. Please try again."
+		own = SimpleNamespace(provider="Telegram", error_reply_text=" Mine ", suppress_error_reply=0)
+		assert resolve_failure_notice(own, ev()) == ("Mine", True)
+		muted = SimpleNamespace(provider="Telegram", error_reply_text="Mine", suppress_error_reply=1)
+		assert resolve_failure_notice(muted, ev()) == (None, False)
+
+	def test_telegram_welcome_never_sends_inbound_message_id_as_topic(self):
+		monkeypatch = self.monkeypatch
+		if gateway_service is None:
+			self.skipTest("gateway_service not importable in stub env")
+		replies = []
+		adapter = SimpleNamespace(send_reply=lambda r: replies.append(r))
+		monkeypatch.setattr(gateway_webhook, "get_gateway_adapter", lambda g, *a, **k: adapter)
+		gw_doc = SimpleNamespace(integration_settings="IS-1", provider="Telegram")
+		monkeypatch.setattr(gateway_service.frappe, "get_doc", lambda *a, **k: gw_doc)
+		monkeypatch.setattr(
+			gateway_service.frappe, "get_all",
+			lambda *a, **k: [SimpleNamespace(conversation_id="777", thread_id="271")],
+		)
+		entry = SimpleNamespace(gateway="G1", external_id="777", provider="Telegram")
+		assert gateway_service._send_welcome(entry) == "Welcome message sent to sender"
+		assert replies[0].conversation_id == "777"
+		assert replies[0].thread_id is None and replies[0].reply_to_provider_message_id is None
+
+	def test_telegram_pairing_code_is_sent_with_the_gateway_parse_mode(self):
+		monkeypatch = self.monkeypatch
+		if gateway_service is None:
+			self.skipTest("gateway_service not importable in stub env")
+		sent = []
+		built = []
+
+		class FakeSender:
+			def send_text(self, chat_id, text, **kw):
+				sent.append((chat_id, text))
+
+		import types
+
+		pipeline = types.ModuleType("huf.ai.gateway_adapters.telegram_pipeline")
+		pipeline.build_sender = lambda adapter, gateway=None: built.append(gateway) or FakeSender()
+		name = "huf.ai.gateway_adapters.telegram_pipeline"
+		previous = sys.modules.get(name)
+		sys.modules[name] = pipeline
+		self.addCleanup(lambda: sys.modules.pop(name, None) if previous is None else sys.modules.__setitem__(name, previous))
+		monkeypatch.setattr(gateway_webhook, "_adapter_class_for_provider", lambda p: (lambda creds: SimpleNamespace(client=object())))
+		monkeypatch.setattr(gateway_service.frappe, "get_doc", lambda *a, **k: SimpleNamespace(credentials=[]))
+		gw = SimpleNamespace(provider="Telegram", integration_settings="IS-1", pairing_ttl_minutes=60)
+		gateway_service._send_pairing_code(gw, "PAIR-ABC", "777")
+		assert built == [gw] and sent[0][0] == "777" and "`PAIR-ABC`" in sent[0][1]
+
+	def test_telegram_welcome_keeps_thread_only_for_a_real_topic(self):
+		monkeypatch = self.monkeypatch
+		if gateway_service is None:
+			self.skipTest("gateway_service not importable in stub env")
+		replies = []
+		adapter = SimpleNamespace(send_reply=lambda r: replies.append(r))
+		monkeypatch.setattr(gateway_webhook, "get_gateway_adapter", lambda g, *a, **k: adapter)
+		monkeypatch.setattr(
+			gateway_service.frappe, "get_doc", lambda *a, **k: SimpleNamespace(integration_settings="IS-1", provider="Telegram")
+		)
+		entry = SimpleNamespace(gateway="G1", external_id="777", provider="Telegram")
+		topic = {"message": {"message_thread_id": 9, "is_topic_message": True, "chat": {"type": "supergroup"}}}
+		reply_chain = {"message": {"message_thread_id": 9, "chat": {"type": "supergroup"}}}
+		for payload, expected in ((topic, "9"), (reply_chain, None)):
+			replies.clear()
+			monkeypatch.setattr(
+				gateway_service.frappe, "get_all",
+				lambda *a, payload=payload, **k: [SimpleNamespace(conversation_id="-100", thread_id="271", raw_payload=payload)],
+			)
+			gateway_service._send_welcome(entry)
+			assert replies[0].thread_id == expected, replies[0]
+			assert replies[0].reply_to_provider_message_id is None
+
+	def test_telegram_pairing_code_with_markdown_chars_is_bare_and_sender_errors_are_swallowed(self):
+		monkeypatch = self.monkeypatch
+		if gateway_service is None:
+			self.skipTest("gateway_service not importable in stub env")
+		sent = []
+
+		class BoomSender:
+			def send_text(self, chat_id, text, **kw):
+				sent.append(text)
+				raise RuntimeError("can't parse entities")
+
+		import types
+
+		name = "huf.ai.gateway_adapters.telegram_pipeline"
+		pipeline = types.ModuleType(name)
+		pipeline.build_sender = lambda adapter, gateway=None: BoomSender()
+		previous = sys.modules.get(name)
+		sys.modules[name] = pipeline
+		self.addCleanup(lambda: sys.modules.pop(name, None) if previous is None else sys.modules.__setitem__(name, previous))
+		monkeypatch.setattr(gateway_webhook, "_adapter_class_for_provider", lambda p: (lambda creds: SimpleNamespace(client=object())))
+		monkeypatch.setattr(gateway_service.frappe, "get_doc", lambda *a, **k: SimpleNamespace(credentials=[]))
+		gw = SimpleNamespace(provider="Telegram", integration_settings="IS-1", pairing_ttl_minutes=60)
+		gateway_service._send_pairing_code(gw, "PA_IR*[1]", "777")  # must not raise
+		assert "`PA" not in sent[0] and "PA_IR*[1]" in sent[0]
+
 	def test_failure_notice_never_raises_on_cache_error(self):
 		monkeypatch = self.monkeypatch
 		env = self.use(_fx_env)

@@ -70,7 +70,6 @@ the resolved AI Provider, not by branching inside the proxy pump.
 from __future__ import annotations
 
 import asyncio
-import base64
 import contextlib
 import json
 import os
@@ -84,6 +83,21 @@ from fastapi.websockets import WebSocketDisconnect
 from huf.ai.deskai import voice_actions
 from huf.ai.voice.history import resolve_writer
 from huf.ai.voice.persistence import get_or_create_voice_conversation, record_voice_turn
+from huf.ai.voice.sidecar.bridge_helpers import (  # noqa: F401 (re-exported; tests patch these on this module)
+	AUDIO_DELTA_EVENTS,
+	INPUT_TRANSCRIPTION_MODEL,
+	REALTIME_PCM_RATE,
+	REALTIME_VOICES,
+	_audio_delta_pcm,
+	_function_call_event,
+	_pump_browser_to_provider,
+	_safe_close,
+	audio_append_event,
+	build_session_update,
+	load_agent_realtime_config,
+	run_tool_call,
+)
+from huf.ai.voice.turn_order import TurnOrderer
 
 app = FastAPI(title="HUF Realtime Voice Sidecar")
 
@@ -195,41 +209,6 @@ def _resolve_provider_credentials(session: dict) -> tuple[str | None, str | None
 	return api_key, model_id
 
 
-async def _pump_browser_to_provider(browser: WebSocket, provider: aiohttp.ClientWebSocketResponse) -> None:
-	"""Forward every frame the browser sends straight through to the provider.
-
-	Frames are relayed verbatim - the sidecar deliberately does not parse or
-	rewrite the realtime event protocol on this leg.
-	"""
-	while True:
-		message = await browser.receive()
-		if message["type"] == "websocket.disconnect":
-			return
-		if message.get("text") is not None:
-			await provider.send_str(message["text"])
-		elif message.get("bytes") is not None:
-			# Browsers send raw PCM16; the OpenAI Realtime API only accepts JSON events with
-			# base64 audio, so a binary frame is wrapped rather than forwarded as binary.
-			audio = base64.b64encode(message["bytes"]).decode("ascii")
-			await provider.send_str(json.dumps({"type": "input_audio_buffer.append", "audio": audio}))
-
-
-AUDIO_DELTA_EVENTS = frozenset({"response.audio.delta", "response.output_audio.delta"})
-
-
-def _audio_delta_pcm(raw: str) -> bytes | None:
-	"""Decode the PCM16 payload of an audio delta event, or ``None`` for any other frame."""
-	if "audio.delta" not in raw:
-		return None
-	try:
-		event = json.loads(raw)
-		if event.get("type") in AUDIO_DELTA_EVENTS and isinstance(event.get("delta"), str):
-			return base64.b64decode(event["delta"])
-	except (ValueError, TypeError):
-		pass
-	return None
-
-
 async def _pump_provider_to_browser(
 	browser: WebSocket,
 	provider: aiohttp.ClientWebSocketResponse,
@@ -238,42 +217,57 @@ async def _pump_provider_to_browser(
 	cm=None,
 	conversation=None,
 	session_id: str | None = None,
+	json_audio: bool = False,
+	tool_map: dict | None = None,
+	tool_context: dict | None = None,
 ) -> None:
 	"""Forward every provider frame back to the browser.
 
-	Tool-call events (``response.function_call_arguments.done`` and friends)
-	pass through untouched along with everything else: bridging them to the
-	existing Redis handoff in ``huf/ai/client_side_tool.py`` is a follow-up and
-	is explicitly not attempted here. Unrecognized event types are therefore a
-	non-event for the sidecar - it never inspects the payload, so no event type
-	can crash this pump.
+	Frames are relayed verbatim first. Then, best-effort: completed turns are
+	persisted in spoken order (``TurnOrderer``), and model function calls
+	(``response.function_call_arguments.done``) are executed as background
+	tasks so a slow tool never stalls the audio relay. Unrecognized events are
+	a non-event, so no event type can crash this pump.
 	"""
-	async for frame in provider:
-		if frame.type == aiohttp.WSMsgType.TEXT:
-			pcm = _audio_delta_pcm(frame.data)
-			if pcm is not None:
-				# Output audio is PCM16 at 24 kHz; the browser plays binary frames.
-				await browser.send_bytes(pcm)
-			else:
-				await browser.send_text(frame.data)
-			if cm and conversation and agent_name:
-				_try_persist_agent_turn(frame.data, cm, conversation, agent_name)
-			if session_id:
-				# Function calls become DeskAI proposals only; never executed here.
-				extra = voice_actions.relay_frame(session_id, frame.data)
-				for text in extra["to_browser"]:
-					await browser.send_text(text)
-				for text in extra["to_provider"]:
-					await provider.send_str(text)
-		elif frame.type == aiohttp.WSMsgType.BINARY:
-			await browser.send_bytes(frame.data)
-		elif frame.type in (
-			aiohttp.WSMsgType.CLOSE,
-			aiohttp.WSMsgType.CLOSING,
-			aiohttp.WSMsgType.CLOSED,
-			aiohttp.WSMsgType.ERROR,
-		):
-			return
+	orderer = TurnOrderer()
+	tasks: set[asyncio.Task] = set()
+	try:
+		async for frame in provider:
+			if frame.type == aiohttp.WSMsgType.TEXT:
+				pcm = None if json_audio else _audio_delta_pcm(frame.data)
+				if pcm is not None:
+					# Legacy clients (the Desk voice panel) play binary PCM16 frames at 24 kHz.
+					await browser.send_bytes(pcm)
+				else:
+					# JSON audio deltas pass through for clients that need the item id (barge-in truncate).
+					await browser.send_text(frame.data)
+				if cm and conversation and agent_name:
+					turns = orderer.feed(frame.data)
+					if turns:
+						# Off the event loop: the DB write + commit must not hold up the audio relay.
+						await asyncio.to_thread(_persist_turns, turns, cm, conversation, agent_name)
+				call = _function_call_event(frame.data)
+				if call and tool_map and call.get("name") in tool_map:
+					task = asyncio.create_task(run_tool_call(provider, call, tool_map, tool_context))
+					tasks.add(task)
+					task.add_done_callback(tasks.discard)
+				elif session_id:
+					# Everything else (state frames, DeskAI function calls) goes through the DeskAI relay:
+					# calls become proposals only and are never executed here.
+					extra = voice_actions.relay_frame(session_id, frame.data)
+					for text in extra["to_browser"]:
+						await browser.send_text(text)
+					for text in extra["to_provider"]:
+						await provider.send_str(text)
+			elif frame.type == aiohttp.WSMsgType.BINARY:
+				await browser.send_bytes(frame.data)
+			elif frame.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSING, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
+				return
+	finally:
+		for task in tasks:
+			task.cancel()
+		if cm and conversation and agent_name:
+			_persist_turns(orderer.flush(), cm, conversation, agent_name)
 
 
 @app.websocket("/voice/realtime/{session_id}")
@@ -355,6 +349,7 @@ async def realtime_bridge(websocket: WebSocket, session_id: str) -> None:
 			)
 			return
 
+		agent_config = load_agent_realtime_config(agent_name)
 		await _proxy_openai_realtime(
 			websocket,
 			api_key=api_key,
@@ -363,6 +358,8 @@ async def realtime_bridge(websocket: WebSocket, session_id: str) -> None:
 			cm=cm,
 			conversation=conversation,
 			session_id=session_id,
+			agent_config=agent_config,
+			json_audio=websocket.query_params.get("frames") == "json",
 		)
 	finally:
 		if opened:
@@ -380,16 +377,17 @@ async def _proxy_openai_realtime(
 	cm=None,
 	conversation=None,
 	session_id: str | None = None,
+	agent_config: dict | None = None,
+	json_audio: bool = False,
 ) -> None:
 	"""Dial OpenAI's Realtime API and pump frames both ways until either closes.
 
 	``aiohttp`` is used for the upstream leg because it is already a declared
 	huf dependency; no extra websocket client library is introduced.
 	"""
-	headers = {
-		# GA Realtime API: the "OpenAI-Beta: realtime=v1" header is rejected (beta_api_shape_disabled).
-		"Authorization": f"Bearer {api_key}",
-	}
+	# No ``OpenAI-Beta: realtime=v1`` header: the beta protocol is retired and
+	# OpenAI closes such sessions with ``beta_api_shape_disabled``.
+	headers = {"Authorization": f"Bearer {api_key}"}
 
 	try:
 		async with aiohttp.ClientSession() as http:
@@ -398,9 +396,23 @@ async def _proxy_openai_realtime(
 				headers=headers,
 				heartbeat=30,
 			) as provider:
-				if session_id:
-					# Declare audio formats, transcription, VAD and the DeskAI proposal tools.
-					await provider.send_str(json.dumps(voice_actions.realtime_session_config(session_id)))
+				agent_config = agent_config or {}
+				desk = voice_actions.realtime_session_config(session_id)["session"] if session_id else {}
+				desk_tools = desk.get("tools") or []
+				desk_names = {tool.get("name") for tool in desk_tools}
+				agent_tools = [t for t in (agent_config.get("tools") or []) if t.get("name") not in desk_names]
+				tool_map = agent_config.get("tool_map")
+				if tool_map and len(agent_tools) != len(agent_config.get("tools") or []):
+					# A name clash would let the agent tool run instead of the on-screen proposal: DeskAI wins.
+					agent_config["tool_map"] = {k: v for k, v in tool_map.items() if k not in desk_names}
+				update = build_session_update(
+					# Agent instructions first; the DeskAI prompt (proposal-only actions) is always appended.
+					instructions="\n\n".join(filter(None, [agent_config.get("instructions"), desk.get("instructions")])) or None,
+					voice=agent_config.get("voice"),
+					# Agent tools run in the sidecar; DeskAI action tools only ever become on-screen proposals.
+					tools=[*agent_tools, *desk_tools],
+				)
+				await provider.send_str(json.dumps(update))
 				pumps = [
 					asyncio.create_task(_pump_browser_to_provider(websocket, provider)),
 					asyncio.create_task(
@@ -411,6 +423,9 @@ async def _proxy_openai_realtime(
 							cm=cm,
 							conversation=conversation,
 							session_id=session_id,
+							json_audio=json_audio,
+							tool_map=agent_config.get("tool_map"),
+							tool_context={"conversation_id": getattr(conversation, "name", None)},
 						)
 					),
 				]
@@ -435,29 +450,26 @@ async def _proxy_openai_realtime(
 	await _safe_close(websocket, 1000, "Session ended")
 
 
-async def _safe_close(websocket: WebSocket, code: int, reason: str) -> None:
-	"""Close the browser leg, tolerating a browser that already went away."""
-	try:
-		await websocket.close(code=code, reason=reason)
-	except (RuntimeError, WebSocketDisconnect):
-		pass
+def _persist_turns(turns: list[tuple[str, str]], cm, conversation, agent_name: str) -> None:
+	"""Best-effort: persist completed spoken turns, in the order given.
 
-
-def _try_persist_agent_turn(raw_frame: str, cm, conversation, agent_name: str) -> None:
-	"""Best-effort: persist an agent-spoken turn if this frame is a completed transcript event.
-
-	Never raises - a parse failure or persistence error here must never affect
-	the live audio relay, which has already happened by the time this runs
-	(see the call site in _pump_provider_to_browser).
+	Never raises - a persistence error here must never affect the live audio
+	relay, which has already happened by the time this runs.
 	"""
-	import json as _json
-
+	turns = [(role, text) for role, text in turns if (text or "").strip()]
+	if not turns:
+		return
 	try:
-		event = _json.loads(raw_frame)
-		if event.get("type") in ("response.audio_transcript.done", "response.output_audio_transcript.done"):
-			record_voice_turn(cm, conversation, agent_name, role="agent", content=event.get("transcript", ""))
+		for role, text in turns:
+			record_voice_turn(cm, conversation, agent_name, role=role, content=text)
+		# This process has no request lifecycle, so nothing commits for us:
+		# without this the turns are rolled back by frappe.destroy() at hang-up.
+		frappe.db.commit()
 	except Exception:
-		pass
+		try:
+			frappe.db.rollback()
+		except Exception:
+			pass
 
 
 if __name__ == "__main__":

@@ -7,19 +7,26 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from huf.ai.gateway_core import agent_connect
+from huf.testing.series_retry import insert_retrying_series_1020
 from huf.testing.factories import make_agent, make_ai_provider_and_model
 
 
 class TestConnectAgentToChannel(IntegrationTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
+		# Cleanups run last-registered first; the commit registered first therefore runs last. The insert helper commits
+		# the fixtures, so each is removed by a cleanup registered right after its creation (a failing setUp leaks nothing).
+		self.addCleanup(frappe.db.commit)  # nosemgrep -- make the removals below permanent
 		self.provider, self.model = make_ai_provider_and_model()
+		self.addCleanup(frappe.db.delete, "AI Provider", {"name": self.provider})
+		self.addCleanup(frappe.db.delete, "AI Model", {"name": self.model})
 		suffix = frappe.generate_hash(length=6)
-		self.agents = [
-			make_agent(agent_name=f"_Test Connect {label} {suffix}", provider=self.provider, model=self.model)
-			for label in ("A", "B")
-		]
-		self.settings = frappe.get_doc(
+		self.agents = []
+		for label in ("A", "B"):
+			agent = make_agent(agent_name=f"_Test Connect {label} {suffix}", provider=self.provider, model=self.model)
+			self.agents.append(agent)
+			self.addCleanup(frappe.delete_doc, "Agent", agent.name, ignore_permissions=True, force=True, ignore_missing=True)
+		self.settings = insert_retrying_series_1020(frappe.get_doc(
 			{
 				"doctype": "Integration Settings",
 				"service": "whatsapp",
@@ -31,16 +38,14 @@ class TestConnectAgentToChannel(IntegrationTestCase):
 					{"key": "app_secret", "value": "s"},
 				],
 			}
-		).insert(ignore_permissions=True)
+		))
+		self.addCleanup(self._purge_settings, self.settings.name)
+		self.addCleanup(frappe.set_user, "Administrator")
 
-	def tearDown(self):
-		frappe.set_user("Administrator")
-		frappe.db.delete("Gateway", {"integration_settings": self.settings.name})
-		frappe.db.delete("Integration Settings", {"name": self.settings.name})
-		for agent in self.agents:
-			frappe.delete_doc("Agent", agent.name, ignore_permissions=True, force=True)
-		frappe.db.delete("AI Model", {"name": self.model})
-		frappe.db.delete("AI Provider", {"name": self.provider})
+	@staticmethod
+	def _purge_settings(name):
+		frappe.db.delete("Gateway", {"integration_settings": name})
+		frappe.delete_doc("Integration Settings", name, ignore_permissions=True, force=True, ignore_missing=True)
 
 	def _tools(self, agent):
 		return {row.tool for row in frappe.get_doc("Agent", agent).agent_tool or []}
@@ -94,4 +99,4 @@ class TestConnectAgentToChannel(IntegrationTestCase):
 			with self.assertRaises(frappe.ValidationError):
 				agent_connect.connect_agent_to_channel(other.name, self.agents[0].name)
 		finally:
-			frappe.db.delete("Integration Settings", {"name": other.name})
+			frappe.delete_doc("Integration Settings", other.name, ignore_permissions=True, force=True, ignore_missing=True)

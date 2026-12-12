@@ -6,6 +6,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { getAgentsForSource } from "@/services/knowledge/usageApi";
+import { linkRoutes } from '@/lib/link-routes';
 
 /** "Used by N agents" link; opens a small list of those agents. */
 export function AgentUsageLink({
@@ -58,7 +59,7 @@ export function AgentUsageLink({
           {agents.map((a) => (
             <li key={a}>
               <Link
-                to={`/agents/${encodeURIComponent(a)}`}
+                to={linkRoutes.agent(a)}
                 className="block truncate rounded px-2 py-1.5 text-sm hover:bg-muted"
               >
                 {a}

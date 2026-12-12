@@ -40,6 +40,7 @@ import { useAgentAbilities } from '@/components/agent/form/useAgentAbilities';
 import { useAgentOptions } from '@/components/agent/form/useAgentOptions';
 import { useAgentSections } from '@/components/agent/form/useAgentSections';
 import { useAgentFormEffects } from '@/components/agent/form/useAgentFormEffects';
+import { linkRoutes } from '@/lib/link-routes';
 
 const DEFAULT_TAB: TabKey = 'setup';
 const tabFromHash = (): TabKey => resolveTab(window.location.hash.slice(1)) ?? DEFAULT_TAB;
@@ -83,7 +84,7 @@ export function AgentFormPage() {
   const abilities = useAgentAbilities({ agentId, navigate: (to) => navigate(to) });
   const sections = useAgentSections({
     id, isNew, form, abilities, canSave: canManage,
-    onRenamed: (name) => { skipBlockRef.current = true; navigate(`/agents/${encodeURIComponent(name)}`, { replace: true }); },
+    onRenamed: (name) => { skipBlockRef.current = true; navigate(linkRoutes.agent(name), { replace: true }); },
     onTabWithError: (tab) => { setActiveTab(tab); requestAnimationFrame(() => focusFirstError(formRef.current)); },
   });
   useAgentFormEffects({ form, location, navigate, activeTab, setActiveTab, abilities, options });
@@ -124,7 +125,7 @@ export function AgentFormPage() {
       const doc = formValuesToDoc({ ...DEFAULT_FORM_VALUES, agent_name: v.agent_name, instructions: v.instructions, provider: v.provider ?? '', model: v.model ?? '', agent_modality: 'Both' });
       const created = await createAgent({ ...doc, agent_tool: [], agent_mcp_server: [], agent_knowledge: [], agent_skill: [] } as unknown as Partial<AgentDoc>);
       writeToolDetailsSetting(created.name, created.show_tool_execution_details === 1);
-      navigate(`/agents/${encodeURIComponent(created.name)}`);
+      navigate(linkRoutes.agent(created.name));
     } catch (error) {
       const message = getFrappeErrorMessage(error) || 'Failed to create agent. Please try again.';
       setCreateError(message); toast.error(message);
@@ -134,7 +135,7 @@ export function AgentFormPage() {
   const handleDuplicate = async () => {
     if (!agentId) return;
     setDuplicating(true);
-    try { const copy = await duplicateAgent(agentId); toast.success('Agent duplicated'); navigate(`/agents/${encodeURIComponent(copy.name)}`); }
+    try { const copy = await duplicateAgent(agentId); toast.success('Agent duplicated'); navigate(linkRoutes.agent(copy.name)); }
     catch (error) { toast.error(getFrappeErrorMessage(error) || 'Failed to duplicate agent'); }
     finally { setDuplicating(false); }
   };
@@ -158,8 +159,13 @@ export function AgentFormPage() {
       ...(v.prompt_mode === 'Local' ? { instructions: v.instructions } : {}),
       provider: v.provider || undefined, model: v.model || undefined, temperature: v.temperature, top_p: v.top_p,
       agent_tool: abilities.tools.map((t) => t.name),
+      agent_knowledge: abilities.knowledge.map(({ knowledge_source, enabled, mode, priority, max_chunks, token_budget, description }) =>
+        ({ knowledge_source, enabled: enabled === 0 ? 0 : 1, mode, priority, max_chunks, token_budget, description: description || '' })),
+      agent_mcp_server: abilities.mcp.map((s) => ({ mcp_server: s.mcp_server, enabled: s.enabled === 0 || s.enabled === false ? 0 : 1 })),
+      agent_skill: abilities.skills.map(({ skill, mode, auto_load, priority, description }) =>
+        ({ skill, mode, auto_load: auto_load ? 1 : 0, priority: priority ?? 0, description: description || '' })),
     };
-  }, [form, abilities.tools]);
+  }, [form, abilities.tools, abilities.knowledge, abilities.mcp, abilities.skills]);
 
   // ---- render ----
   if (isNew) {

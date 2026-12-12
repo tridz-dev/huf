@@ -139,6 +139,9 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
         setMcp((cur) => cur.map((s) => (s.name === serverId ? { ...s, tool_count: result.tool_count ?? s.tool_count, last_sync: new Date().toISOString() } : s)));
         const n = result.tool_count ?? 0;
         toast.success(`Synced ${n} tool${n !== 1 ? 's' : ''} from MCP server`);
+        if (result.requires_approval?.length) {
+          toast.info(`${result.requires_approval.length} synced tool${result.requires_approval.length === 1 ? '' : 's'} need approval before this agent can run them. Review them on the MCP server page.`);
+        }
       } else {
         toast.error(result.error || 'Failed to sync MCP server tools');
       }

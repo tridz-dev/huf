@@ -13,6 +13,7 @@ from huf.ai.conversation.history import (  # noqa: F401
     safe_history_split,
 )
 from huf.ai.conversation.tool_results import _synthesize_assistant_tool_call, supersede_duplicate_tool_results
+from huf.ai import guest_run
 from huf.ai.conversation.tool_call_messages import sync_tool_status_to_message, update_tool_call_message  # noqa: F401
 from huf.permissions import has_capability
 
@@ -181,12 +182,12 @@ class ConversationManager:
                 "host_label": host.get("label"),
             })
             conv.flags.huf_desktop_host_write = True
-        if not frappe.has_permission("Agent Conversation", "create"):
+        if not guest_run.may("Agent Conversation", "create"):
             frappe.throw(
                 _("Not permitted to create Agent Conversation"),
                 frappe.PermissionError,
             )
-        conv.insert()
+        guest_run.allow_write(conv).insert()
         return conv
 
     def get_or_create_conversation(self, title=None, conversation_id=None, project=None, solution=None):
@@ -207,7 +208,9 @@ class ConversationManager:
                 # (agent unset), so the steps of that flow may all join it.
                 joins_flow = not conversation.agent and (conversation.session_id or "").startswith("flow:")
                 accessible = (conversation.agent == self.agent_name or joins_flow) and (
-                    conversation.owner == frappe.session.user
+                    # Every guest is owned by "Guest", so ownership proves nothing for them: a guest
+                    # reaches only the conversation of its own session.
+                    (conversation.owner == frappe.session.user and frappe.session.user != "Guest")
                     or conversation.session_id == self.session_id
                     or has_capability(frappe.session.user, "chat.view_all")
                 )
@@ -221,8 +224,12 @@ class ConversationManager:
             if conversation.is_active:
                 return conversation
 
+        # An anonymous visitor that names no session of its own must not land in the conversation of
+        # another visitor (they all share the session key ``<channel>:Guest``): it gets a fresh one.
+        anonymous_without_session = frappe.session.user == "Guest" and not self.external_id
+
         # Try to get existing active conversation
-        conversation = frappe.get_all(
+        conversation = [] if anonymous_without_session else frappe.get_all(
             "Agent Conversation",
             filters={
                 "agent": self.agent_name,
@@ -256,12 +263,12 @@ class ConversationManager:
         stamped = self._stamp_solution(solution)
         if stamped:
             conv.solution = stamped
-        if not frappe.has_permission("Agent Conversation", "create"):
+        if not guest_run.may("Agent Conversation", "create"):
             frappe.throw(
                 _("Not permitted to create Agent Conversation"),
                 frappe.PermissionError,
             )
-        conv.insert()
+        guest_run.allow_write(conv).insert()
         return conv
 
     def add_message(
@@ -339,7 +346,8 @@ class ConversationManager:
             if token_estimate is not None:
                 doc_data["token_estimate"] = token_estimate
 
-            if not frappe.has_permission("Agent Message", "create"):
+            message = frappe.get_doc(doc_data)
+            if not guest_run.may("Agent Message", "create"):
                 frappe.throw(
                     _("Not permitted to create Agent Message"),
                     frappe.PermissionError,
@@ -361,7 +369,7 @@ class ConversationManager:
                 doc_data["conversation_index"] = last_index + 1
                 message = frappe.get_doc(doc_data)
                 try:
-                    message.insert()
+                    guest_run.allow_write(message).insert()
                     break
                 except (frappe.DuplicateEntryError, frappe.UniqueValidationError):
                     if attempt == max_retries - 1:
@@ -378,12 +386,13 @@ class ConversationManager:
             frappe.log_error(title="Conversation Manager", message=f"Error adding message: {str(e)}")
             raise
 
-    def get_conversation_history(self, conversation_name, limit=20, exclude_runs=None):
+    def get_conversation_history(self, conversation_name, limit=20, exclude_runs=None, include_images=False):
         """Get conversation history for model context, applying context policies."""
         messages = frappe.get_all(
             "Agent Message",
             filters={"conversation": conversation_name},
             fields=[
+                "name",
                 "role",
                 "kind",
                 "content",
@@ -406,15 +415,47 @@ class ConversationManager:
         if exclude_runs:
             messages = [m for m in messages if m.get("agent_run") not in exclude_runs]
 
+        image_files = self._image_files_by_message(messages) if include_images else {}
+
         result = []
         for msg in messages:
             ctx = self._message_to_context(msg)
             if ctx is not None:
+                if isinstance(ctx, dict) and image_files.get(msg.get("name")):
+                    # Marker consumed (and removed) by the provider layer.
+                    ctx["_image_files"] = image_files[msg["name"]]
                 if isinstance(ctx, list):
                     result.extend(ctx)
                 else:
                     result.append(ctx)
         return supersede_duplicate_tool_results(result)
+
+    _HISTORY_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp")
+
+    def _image_files_by_message(self, messages):
+        """Map user message name -> image File refs attached to it (for follow-up turns)."""
+        names = [m["name"] for m in messages if m.get("role") == "user" and m.get("name")]
+        if not names:
+            return {}
+        rows = frappe.get_all(
+            "File",
+            filters={"attached_to_doctype": "Agent Message", "attached_to_name": ["in", names]},
+            fields=["name", "file_url", "file_name", "attached_to_name"],
+            order_by="creation asc",
+        )
+        out = {}
+        for row in rows:
+            if not (row.get("file_name") or row.get("file_url") or "").lower().endswith(self._HISTORY_IMAGE_EXTS):
+                continue
+            out.setdefault(row["attached_to_name"], []).append(
+                {
+                    "file_id": row["name"],
+                    "file_url": row.get("file_url"),
+                    "filename": row.get("file_name"),
+                    "is_image": 1,
+                }
+            )
+        return out
 
     def _resolve_tool_call_details(self, tool_call_id: str, tool_call_link: str):
         """Return (call_id, tool_name, tool_args) for a tool call, preferring the

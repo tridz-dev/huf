@@ -425,8 +425,8 @@ def _e(model_name, provider, modalities, context_window=None, max_output_tokens=
 
 _TV = "Text,Vision"
 EXTRA_MODELS: list[dict] = [
-    _e("gpt-oss-20b", "OpenAI", "Text", 131072),
-    _e("gpt-oss-120b", "OpenAI", "Text", 131072),
+    _e("gpt-realtime", "OpenAI", "Speech-to-Speech"),
+    _e("gpt-realtime-mini", "OpenAI", "Speech-to-Speech"),
     _e("eleven_flash_v2_5", "ElevenLabs", "Text-to-Speech"),
     _e("huggingface/meta-llama/Llama-3.2-3B-Instruct", "Huggingface", "Text"),
     # OpenRouter -- latest-tracking aliases
@@ -536,6 +536,9 @@ RETIRED: dict[str, tuple[str, str]] = {
     # developers.openai.com/api/docs/deprecations
     "gpt-5.2-chat-latest": ("OpenAI", "chat-latest"),
     "gpt-5.3-chat-latest": ("OpenAI", "chat-latest"),
+    # Open-weight gpt-oss is not served by api.openai.com (404 model_not_found).
+    "gpt-oss-20b": ("OpenAI", "gpt-5-mini"),
+    "gpt-oss-120b": ("OpenAI", "gpt-5-mini"),
     "dall-e-2": ("OpenAI", "gpt-image-2"),
     "dall-e-3": ("OpenAI", "gpt-image-2"),
     # Anthropic -- dotted IDs from the old hand list were never valid

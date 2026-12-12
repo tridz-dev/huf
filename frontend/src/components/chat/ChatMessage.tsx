@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { KNOWLEDGE_SEARCH_TOOL, toolTitle } from './stream/streamTools';
 import { renderDecisionResult } from './decision/DecisionToolCard';
 import { useNavigate } from 'react-router-dom';
@@ -28,8 +28,9 @@ import { Video } from '@/components/ai-elements/video';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { MessageType } from './types';
 import { renderFlowBuilderResult, renderToolResultCard } from './flow-builder-cards';
-import { type ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
+import type { ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
 import { isConfirmationResult, type ConfirmationResolution } from './confirmation/confirmationResult';
+import { deriveToolRows, groupToolRows } from './confirmation/toolRowState';
 import { MessageContentWithArtifacts } from './MessageContentWithArtifacts';
 import { ChatAttachmentCard } from './ChatAttachmentCard';
 import {
@@ -45,18 +46,7 @@ import {
 } from '@/components/ai-elements/audio-player';
 import type { LoadingType } from './ChatInput';
 import { MemoryContextBadge } from '../memory/MemoryContextBadge';
-
-const frappeUrl = import.meta.env.VITE_FRAPPE_URL || window.location.origin;
-
-function resolveAudioSrc(src: string): string {
-	if (src.startsWith('http://') || src.startsWith('https://')) return src;
-	return `${frappeUrl}${src.startsWith('/') ? '' : '/'}${src}`;
-}
-
-function resolveVideoSrc(src: string): string {
-	if (src.startsWith('http://') || src.startsWith('https://') || src.startsWith('data:') || src.startsWith('blob:')) return src;
-	return `${frappeUrl}${src.startsWith('/') ? '' : '/'}${src}`;
-}
+import { resolveAudioSrc, resolveVideoSrc } from './stream/mediaSrc';
 
 interface ChatMessageProps {
     message: MessageType;
@@ -149,26 +139,11 @@ export function ChatMessage({
     const distinctProcedureRunIds = Array.from(new Set(Object.values(procedureRunByToolCallId)));
     const procedureRunSummaries = useProcedureRunSummaries(distinctProcedureRunIds);
 
-    type ToolGroupItem = { kind: 'tool'; tool: NonNullable<MessageType['tools']>[number] };
-    type ProcedureGroupItem = { kind: 'procedure'; procedureRunId: string; tools: NonNullable<MessageType['tools']> };
-    const toolGroups: (ToolGroupItem | ProcedureGroupItem)[] = [];
-    (message.tools ?? []).forEach((tool) => {
-        const procedureRunId = procedureRunByToolCallId[tool.tool_call_id];
-        if (procedureRunId) {
-            const existing = toolGroups.find(
-                (group): group is ProcedureGroupItem => group.kind === 'procedure' && group.procedureRunId === procedureRunId
-            );
-            if (existing) existing.tools.push(tool);
-            else toolGroups.push({ kind: 'procedure', procedureRunId, tools: [tool] });
-        } else {
-            toolGroups.push({ kind: 'tool', tool });
-        }
-    });
-    const looseTools = toolGroups.filter((g): g is ToolGroupItem => g.kind === 'tool').map((g) => g.tool);
-    const procedureGroups = toolGroups.filter((g): g is ProcedureGroupItem => g.kind === 'procedure');
+    const { rowTools, parkedCallIds } = deriveToolRows(message.tools ?? [], confirmationOverrides, confirmationResolutions);
+    const { looseTools, procedureGroups } = groupToolRows(rowTools, procedureRunByToolCallId);
 
     const toToolGroupCall = (tool: NonNullable<MessageType['tools']>[number]): ToolGroupCall => ({
-        callId: tool.tool_call_id,
+        callId: parkedCallIds.has(tool.tool_call_id) ? undefined : tool.tool_call_id,
         name: tool.name,
         state: tool.status,
         input: tool.parameters,
@@ -193,7 +168,7 @@ export function ChatMessage({
     // Flow-builder diff/validation/test-run cards ride in tool results (`render` envelope); show them
     // for every tool of a live run, whether or not the collapsed tool rows are expanded.
     const cardOptions = { confirmationOverrides, resolutions: confirmationResolutions, onUpdated: onConfirmationUpdated, onDecided: onConfirmationDecided };
-    const toolCards = message.kind === 'Tool Result' ? [] : (message.tools ?? [])
+    let toolCards: ReactNode[] = message.kind === 'Tool Result' ? [] : (message.tools ?? [])
         .map((tool, i) => { const card = renderFlowBuilderResult(tool.result, cardOptions) ?? renderDecisionResult(tool.result); return card ? <div key={`card-${tool.tool_call_id || i}`} className="flex w-full flex-col">{card}</div> : null; })
         .filter(Boolean);
 
@@ -209,7 +184,11 @@ export function ChatMessage({
         const cards = visible
             .map((raw) => renderToolResultCard(raw, cardOptions) ?? renderDecisionResult(raw))
             .filter(Boolean);
-        if (cards.length) return <div className="flex w-full flex-col gap-2">{cards.map((card, i) => <Fragment key={i}>{card}</Fragment>)}</div>;
+        // A reloaded run is one Tool Result message: with tool details on, keep its chips (status labels) and show
+        // the approval cards under them instead of returning the cards alone.
+        if (cards.length && showToolExecutionDetails && (message.tools?.length ?? 0) > 0) {
+            toolCards = cards.map((card, i) => <Fragment key={`persisted-card-${i}`}>{card}</Fragment>);
+        } else if (cards.length) return <div className="flex w-full flex-col gap-2">{cards.map((card, i) => <Fragment key={i}>{card}</Fragment>)}</div>;
     }
 
     // Skip rendering ALL tool-related messages when tool execution details are hidden
@@ -264,8 +243,8 @@ export function ChatMessage({
                                 state={looseTools[0].status}
                                 durationMs={looseTools[0].durationMs}
                                 onRetry={handleRegenerate}
-                                onApprove={() => handleToolCallApprove(looseTools[0].tool_call_id)}
-                                onDeny={() => handleToolCallDeny(looseTools[0].tool_call_id)}
+                                onApprove={parkedCallIds.has(looseTools[0].tool_call_id) ? undefined : () => handleToolCallApprove(looseTools[0].tool_call_id)}
+                                onDeny={parkedCallIds.has(looseTools[0].tool_call_id) ? undefined : () => handleToolCallDeny(looseTools[0].tool_call_id)}
                             />
                             <ToolContent>
                                 <ToolInput input={looseTools[0].parameters} />
@@ -421,7 +400,16 @@ export function ChatMessage({
                                 </div>
                             ) : !message.generatedAudio && !(showLoading && !message.tools) && (
                                 <>
-                                    {message.attachment && (
+                                    {message.attachments?.map((att, idx) => (
+                                        <ChatAttachmentCard
+                                            key={`${att.name}-${idx}`}
+                                            name={att.name}
+                                            label={att.label}
+                                            previewUrl={att.previewUrl}
+                                            className="mb-2 max-w-sm"
+                                        />
+                                    ))}
+                                    {!message.attachments?.length && message.attachment && (
                                         <ChatAttachmentCard
                                             name={message.attachment.name}
                                             label={message.attachment.label}

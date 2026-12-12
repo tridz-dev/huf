@@ -28,6 +28,7 @@ import { ContextStat, CopyableTextPanel, DefinitionColumn, DefinitionRow } from 
 import { RunUsageRows, type SubscriptionRunFields } from '@/components/executions/RunUsageRows';
 import { RunTraceSection } from '@/components/trace/RunTraceSection';
 import { humanizeToolPrompt } from '@/lib/flow/flowIntegrations';
+import { linkRoutes } from '@/lib/link-routes';
 interface AgentRunDetail extends AgentRunDoc, SubscriptionRunFields {
   flow_id?: string | null;
   prompt?: string;
@@ -353,7 +354,7 @@ function AgentRunDetailPage() {
                   <DefinitionRow
                     label="Agent"
                     value={
-                      <Link to={`/agents/${run.agent}`} className="hover:text-signal">
+                      <Link to={linkRoutes.agent(run.agent)} className="hover:text-signal">
                         {run.agent || 'Unknown'}
                       </Link>
                     }

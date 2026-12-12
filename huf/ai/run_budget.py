@@ -1,6 +1,8 @@
 """Run budget primitives for deadline, depth, and spend cap enforcement."""
 
 from datetime import datetime, timedelta
+import json
+
 import frappe
 from frappe.utils import get_datetime, cint, flt
 from huf.ai.cost_calculator import get_model_pricing, _calculate_from_custom_pricing
@@ -23,9 +25,21 @@ class AIDisabled(RunBudgetExceeded):
 
 
 def _site_switch_off() -> bool:
-    """Site config ``huf_ai_disabled``; with no site bound there is no config, so nothing is off."""
+    """Site config ``huf_ai_disabled``; with no site bound there is no config, so nothing is off.
+
+    A web process caches the site config when it starts, so ``bench set-config`` (the way an operator pulls
+    the switch) would not stop it until a restart. The file is therefore read afresh as well; either source
+    saying "off" switches AI off, and an unreadable file leaves the cached value in charge.
+    """
     conf = getattr(frappe.local, "conf", None)
-    return bool(conf and cint(conf.get("huf_ai_disabled")))
+    if conf and cint(conf.get("huf_ai_disabled")):
+        return True
+    if not getattr(frappe.local, "site", None):
+        return False
+    try:
+        return bool(cint(frappe.get_site_config().get("huf_ai_disabled")))
+    except Exception:  # noqa: BLE001 - the switch must not break a run because the file is unreadable
+        return False
 
 
 def ai_policy(agent: str | None = None) -> dict:
@@ -132,9 +146,7 @@ class RunBudget:
         if deadline_secs is None:
             deadline_secs = cint(frappe.db.get_single_value("Agent Settings",
                                             "deadline_seconds")) or 900
-        settings_max_turns_ceiling = cint(frappe.db.get_single_value("Agent Settings",
-                                            "max_turns_ceiling")) or 20
-        max_turns = min(cint(agent_doc.max_turns) or 10, settings_max_turns_ceiling)
+        max_turns = effective_max_turns(agent_doc.max_turns)
         # spend_cap_usd == 0 means unlimited (see ST-09.4); do not coalesce
         # a falsy site-wide value into a non-zero default — that inverts
         # "unlimited" into a hard cap (reviewer item 12).
@@ -190,7 +202,7 @@ class RunBudget:
 
         budget = RunBudget(
             deadline_at=deadline_at,
-            max_turns_ceiling=10,  # fallback; read actual ceiling from settings if needed
+            max_turns_ceiling=max_turns_ceiling(),
             depth=run_doc.get("budget_depth") or 0,
             ancestry=ancestry,
             spend_cap_usd=spend_cap
@@ -221,7 +233,7 @@ def get_current_budget() -> RunBudget:
         # Return a default budget (depth 0, unlimited deadline/spend)
         budget = RunBudget(
             deadline_at=datetime.now() + timedelta(seconds=900),
-            max_turns_ceiling=20,
+            max_turns_ceiling=DEFAULT_MAX_TURNS,
             depth=0,
             ancestry=[],
             spend_cap_usd=0
@@ -348,3 +360,71 @@ def estimate_run_cost(agent_doc, model: str = None, provider: str = None) -> flo
     except Exception as e:
         frappe.logger("huf").warning(f"Failed to estimate run cost for {model}: {str(e)}")
         return 0.0
+
+
+MAX_ROUNDS_MESSAGE = "Agent stopped after max rounds of tool calls."
+MAX_TURNS_ERROR = (
+    "The agent reached its maximum number of tool-call turns before finishing. "
+    "Increase the agent's max turns (capped by Agent Settings) or simplify the request."
+)
+
+
+DEFAULT_MAX_TURNS = 20  # agent.max_turns unset/0, and the ceiling when Agent Settings has none
+
+
+def max_turns_ceiling() -> int:
+    """Site-wide Agent Settings.max_turns_ceiling (DEFAULT_MAX_TURNS when unset)."""
+    return cint(frappe.db.get_single_value("Agent Settings", "max_turns_ceiling")) or DEFAULT_MAX_TURNS
+
+
+def effective_max_turns(agent_max_turns, default: int = DEFAULT_MAX_TURNS) -> int:
+    """min(agent.max_turns, Agent Settings.max_turns_ceiling); the one place the default lives."""
+    return max(1, min(cint(agent_max_turns) or default, max_turns_ceiling()))
+
+
+def tool_result_pending_approval(result) -> bool:
+    """True when a tool result says the call is parked awaiting a human decision.
+
+    Covers the legacy ``approval_required`` shape and the confirmation-gate payload
+    (``type: confirmation_request`` / ``requires_confirmation`` with a pending state).
+    """
+    if isinstance(result, str):
+        text = result.strip()
+        if not text.startswith("{"):
+            return False
+        try:
+            import json
+
+            result = json.loads(text)
+        except ValueError:
+            return False
+    if not isinstance(result, dict):
+        return False
+    if result.get("approval_required") or result.get("status") == "approval_required":
+        return True
+    if result.get("type") == "confirmation_request" or result.get("requires_confirmation"):
+        return str(result.get("state") or "pending").lower() == "pending"
+    return False
+
+
+def tool_result_error(result):
+    """Return an error message when a tool_result dict signals failure, else None."""
+    if isinstance(result, str) and result.lstrip().startswith("{"):
+        # The procedure/flow binding wrappers hand the model a JSON string.
+        try:
+            parsed = json.loads(result)
+        except ValueError:
+            parsed = None
+        result = parsed if isinstance(parsed, dict) else result
+    if not isinstance(result, dict):
+        return None
+    msg = result.get("error") or result.get("message")
+    if tool_result_pending_approval(result):
+        return None
+    if result.get("isError") or result.get("success") is False:
+        return str(msg or "Tool reported failure.")
+    # Bound-procedure wrapper envelope: {"ok": false, "status": ..., "error": ...}
+    # not_applicable is a designed decline/fallback to the model, not an error.
+    if result.get("ok") is False and str(result.get("status") or "").lower() in ("failed", "error"):
+        return str(msg or f"Procedure ended with status {result.get('status')}.")
+    return None

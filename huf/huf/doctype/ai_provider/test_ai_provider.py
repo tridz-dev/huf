@@ -1,9 +1,28 @@
 # Copyright (c) 2025, Tridz Technologies Pvt Ltd and Contributors
 # See license.txt
 
-# import frappe
+import frappe
 from frappe.tests import IntegrationTestCase
 
 
 class TestAIProvider(IntegrationTestCase):
-	pass
+	def _provider(self, **kw):
+		return frappe.get_doc(
+			{"doctype": "AI Provider", "provider_name": "ExtraHdrTest", "provider_brand": "other", "api_key": "k", **kw}
+		)
+
+	def test_extra_headers_accepts_json_object(self):
+		doc = self._provider(extra_headers='{"x-opencode-session": "huf"}')
+		doc.validate_extra_headers()
+
+	def test_extra_headers_blank_is_fine(self):
+		self._provider(extra_headers="").validate_extra_headers()
+
+	def test_extra_headers_rejects_bad_json_and_non_objects(self):
+		for bad in ("not json", "[1, 2]", '{"a": {"b": 1}}'):
+			with self.assertRaises(frappe.ValidationError, msg=bad):
+				self._provider(extra_headers=bad).validate_extra_headers()
+
+	def test_extra_headers_rejects_credentials(self):
+		with self.assertRaises(frappe.ValidationError):
+			self._provider(extra_headers='{"Authorization": "Bearer x"}').validate_extra_headers()

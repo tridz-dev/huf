@@ -381,8 +381,15 @@ async def _process_with_vision_model(
     api_key: str,
     mime_type: str,
     file_name: str | None = None,
+    page_index: int | None = None,
+    transcribe: bool = False,
 ) -> ExtractionResult:
-    """Process image/PDF using a vision-capable LLM via LiteLLM."""
+    """Process image/PDF using a vision-capable LLM via LiteLLM.
+
+    ``page_index`` (0-based, PDFs only) renders just that page and reports the
+    result under that index. ``transcribe`` asks for a bare transcription
+    (no description, no preamble) for knowledge ingestion.
+    """
     from huf.ai.providers.litellm import _litellm_completion_with_retry
 
     file_size = os.path.getsize(file_path)
@@ -407,6 +414,13 @@ async def _process_with_vision_model(
             "2. If it is an image, photograph, or diagram, provide a detailed description and explanation of its contents. "
             "Do not omit any information."
         )
+        if transcribe:
+            prompt_text = (
+                f"Transcribe all text in the attached file '{file_name or os.path.basename(file_path)}' exactly as written, "
+                "in reading order, including table cells and form fields. "
+                "Output ONLY the transcribed text: no introduction, no commentary, no markdown formatting, no code fences. "
+                "If there is no text, describe the content in one plain sentence."
+            )
 
         content_list = [{"type": "text", "text": prompt_text}]
 
@@ -414,7 +428,23 @@ async def _process_with_vision_model(
             # Native base64 PDF support is inconsistent across providers.
             # We universally render the PDF pages as images to ensure perfect extraction.
             try:
-                content_list.extend(pdf_pages_as_image_parts(file_path))
+                if page_index is not None:
+                    import io
+
+                    import pypdfium2 as pdfium
+
+                    pdf = pdfium.PdfDocument(file_path)
+                    page = pdf[page_index]
+                    bitmap = page.render(scale=2)  # ~144 DPI
+                    buffer = io.BytesIO()
+                    bitmap.to_pil().save(buffer, format="JPEG", quality=85)
+                    b64 = base64.b64encode(buffer.getvalue()).decode("utf-8")
+                    content_list.append({
+                        "type": "image_url",
+                        "image_url": {"url": f"data:image/jpeg;base64,{b64}"}
+                    })
+                else:
+                    content_list.extend(pdf_pages_as_image_parts(file_path))
             except ImportError:
                 # Fallback if pypdfium2 somehow isn't available
                 with open(file_path, "rb") as f:
@@ -450,7 +480,7 @@ async def _process_with_vision_model(
         return ExtractionResult(
             success=True,
             text=extracted_text,
-            pages=[{"index": 0, "text": extracted_text}],
+            pages=[{"index": page_index or 0, "text": extracted_text}],
             strategy="vision",
             model=model,
             file_name=file_name or os.path.basename(file_path),

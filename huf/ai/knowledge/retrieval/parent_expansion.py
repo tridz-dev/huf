@@ -28,12 +28,9 @@ def _agent_expand_overrides(agent_name: Optional[str]) -> Dict[str, str]:
 	if not agent_name:
 		return {}
 	try:
-		rows = frappe.get_all(
-			"Agent Knowledge",
-			filters={"parent": agent_name, "parenttype": "Agent"},
-			fields=["knowledge_source", "expand_parents", "idx"],
-			order_by="idx asc",
-		)
+		from huf.ai.agent.draft.context import agent_rows
+
+		rows = agent_rows(agent_name, "agent_knowledge")
 	except Exception:  # noqa: BLE001
 		return {}
 	overrides: Dict[str, str] = {}

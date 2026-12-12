@@ -33,6 +33,7 @@ import {
 } from '@/services/agentSummaryPromptApi';
 import { useSaveShortcut } from '@/hooks/useSaveShortcut';
 import { InlineEditName } from '@/components/common/InlineEditName';
+import { linkRoutes } from '@/lib/link-routes';
 
 const agentSummaryPromptFormSchema = z.object({
   title: z.string().min(1, 'Title is required'),
@@ -431,7 +432,7 @@ export function AgentSummaryPromptFormPage() {
                           <DropdownMenuItem disabled>No agents found.</DropdownMenuItem>
                         ) : (
                           usageAgents.map((agent) => (
-                            <DropdownMenuItem key={agent.name} onClick={() => navigate(`/agents/${agent.name}`)}>
+                            <DropdownMenuItem key={agent.name} onClick={() => navigate(linkRoutes.agent(agent.name))}>
                               {agent.agent_name || agent.name}
                             </DropdownMenuItem>
                           ))

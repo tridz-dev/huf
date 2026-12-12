@@ -11,6 +11,7 @@ from frappe.utils import add_to_date, now_datetime
 
 from huf.ai import gateway_service
 from huf.ai.channels import api, conversation as conv
+from huf.testing.series_retry import insert_retrying_series_1020
 
 USER = "chan-conv-plain@example.com"
 
@@ -22,7 +23,7 @@ class TestChannelConversation(IntegrationTestCase):
 		self.addCleanup(frappe.set_user, "Administrator")
 		sfx = frappe.generate_hash(length=6)
 		phone = "555" + str(int(frappe.generate_hash(length=7), 16) % 10**8).zfill(8)
-		settings = frappe.get_doc(
+		settings = insert_retrying_series_1020(frappe.get_doc(
 			{
 				"doctype": "Integration Settings",
 				"service": "whatsapp",
@@ -33,7 +34,8 @@ class TestChannelConversation(IntegrationTestCase):
 					{"key": "app_secret", "value": "sec"},
 				],
 			}
-		).insert(ignore_permissions=True)
+		))
+		self.addCleanup(self._purge_fixtures, settings.name)  # right after the committed insert: a failing Gateway insert leaks nothing
 		self.gw = frappe.get_doc(
 			{
 				"doctype": "Gateway",
@@ -45,6 +47,14 @@ class TestChannelConversation(IntegrationTestCase):
 				"direct_policy": "Allow list",
 			}
 		).insert(ignore_permissions=True)
+
+	@staticmethod
+	def _purge_fixtures(settings_name):
+		"""insert_retrying_series_1020 commits, so a rollback alone no longer removes the fixtures: delete them explicitly."""
+		frappe.db.rollback()
+		frappe.db.delete("Gateway", {"integration_settings": settings_name})
+		frappe.delete_doc("Integration Settings", settings_name, ignore_permissions=True, force=True, ignore_missing=True)
+		frappe.db.commit()  # nosemgrep -- test cleanup
 
 	def test_create_then_reuse(self):
 		a = conv.get_or_create_conversation(self.gw.name, "15550001111", contact_name="Ann")

@@ -20,23 +20,18 @@ import frappe
 from frappe import _
 
 from huf.ai.knowledge.filters import (
-	FilterCapabilities,
-	FilterSpec,
-	Leaf,
-	UnsupportedFilterError,
 	_is_spec_dict,
-	check_supported,
-	combine_scope,
 )
 
 from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
+from .support.redis_config_schema import advanced_config_schema
+from .support.redis_filters import _TAG_FILTER_FIELDS, REDIS_FILTER_CAPABILITIES, RedisFilterMixin  # noqa: F401
 from .scoped_destroy import redis_delete_scoped, redis_drop_if_empty
 
 try:
 	import redis
 	from redisvl.index import SearchIndex
 	from redisvl.query import VectorQuery
-	from redisvl.query.filter import Tag
 	from redisvl.schema import IndexSchema
 
 	REDIS_DEPS_AVAILABLE = True
@@ -59,11 +54,6 @@ _RETURN_FIELDS = [
 	"site_name",
 ]
 
-# Only these are RediSearch TAG fields; anything else is not indexed and cannot be filtered.
-_TAG_FILTER_FIELDS = frozenset({"input_id", "input_type", "chunk_id", "source_title"})
-REDIS_FILTER_CAPABILITIES = FilterCapabilities(
-	operators=frozenset({"eq", "ne", "in", "nin"}), supports_or=True,
-)
 
 # Metadata keys stripped from ChunkResult.metadata (mirrors LlamaIndexBackend).
 _EXCLUDED_METADATA_KEYS = {"chunk_id", "source_title", "knowledge_source", "site_name"}
@@ -79,7 +69,7 @@ def _to_float32_bytes(embedding: list[float]) -> bytes:
 	return array.array("f", embedding).tobytes()
 
 
-class RedisBackend(KnowledgeBackend):
+class RedisBackend(RedisFilterMixin, KnowledgeBackend):
 	"""Redis (RediSearch) vector backend for HUF knowledge storage.
 
 	Uses redisvl's ``SearchIndex`` with an explicit ``IndexSchema`` so tag
@@ -88,6 +78,8 @@ class RedisBackend(KnowledgeBackend):
 	"""
 
 	_backend_type = "redis"
+	# The index is cosine and the score is ``1 - vector_distance``, i.e. cosine similarity.
+	score_kind = "cosine"
 
 	def __init__(self):
 		self.knowledge_source = None
@@ -101,50 +93,7 @@ class RedisBackend(KnowledgeBackend):
 
 	@classmethod
 	def get_advanced_config_schema(cls) -> list[dict[str, Any]]:
-		return [
-			{
-				"key": "redis_host",
-				"label": "Redis Host",
-				"type": "text",
-				"default": "localhost",
-				"help_text": "Hostname or IP of the Redis server.",
-			},
-			{
-				"key": "redis_port",
-				"label": "Redis Port",
-				"type": "number",
-				"default": 6379,
-				"min": 1,
-				"max": 65535,
-				"help_text": "Port of the Redis server.",
-			},
-			{
-				"key": "redis_username",
-				"label": "Redis Username",
-				"type": "text",
-				"default": "",
-				"help_text": "Optional Redis ACL username.",
-			},
-			{
-				"key": "redis_password",
-				"label": "Redis Password",
-				"type": "text",
-				"secret": True,
-				"default": "",
-				"help_text": (
-					"Optional Redis password. Warning: stored in plain text inside "
-					"Advanced Configuration JSON — prefer an unauthenticated local "
-					"Redis or network-level access control."
-				),
-			},
-			{
-				"key": "redis_index_prefix",
-				"label": "Redis Index Prefix",
-				"type": "text",
-				"default": "huf",
-				"help_text": "Prefix used to build the RediSearch index name and keys.",
-			},
-		]
+		return advanced_config_schema()
 
 	def _check_dependencies(self) -> None:
 		if not REDIS_DEPS_AVAILABLE:
@@ -189,6 +138,7 @@ class RedisBackend(KnowledgeBackend):
 
 	def _create_index(self) -> Any:
 		"""Build the IndexSchema and SearchIndex, creating the index if needed."""
+		# Legacy name kept so existing indexes stay valid; site isolation comes from the site tag filter.
 		self.index_name = f"{self.index_prefix}_{frappe.scrub(self.knowledge_source)}"
 		schema = IndexSchema.from_dict(
 			{
@@ -269,60 +219,52 @@ class RedisBackend(KnowledgeBackend):
 
 		if records:
 			self.index.load(records)
+			self._check_indexed([r["chunk_id"] for r in records])
 
 		return len(chunks)
 
-	def _build_filter_expression(self, filters: dict[str, Any] | None) -> Any:
-		"""Build the redisvl filter expression scoping every query to this source."""
-		expression = (Tag("site_name") == frappe.local.site) & (
-			Tag("knowledge_source") == self.knowledge_source
-		)
-		if filters:
-			for key, value in filters.items():
-				expression &= Tag(key) == value
-		return expression
+	def _count_indexed(self, chunk_ids: list[str]) -> int | None:
+		"""How many of these chunk ids the index can find; None if Redis cannot be asked."""
+		from redis.commands.search.query import Query
 
-	def filter_capabilities(self) -> FilterCapabilities:
-		return REDIS_FILTER_CAPABILITIES
+		found = 0
+		try:
+			for i in range(0, len(chunk_ids), 100):
+				batch = "|".join(_escape_tag(c) for c in chunk_ids[i : i + 100])
+				res = self.redis_client.ft(self.index_name).search(
+					Query(f"@chunk_id:{{{batch}}}").paging(0, 0)
+				)
+				found += int(res.total)
+		except Exception as exc:
+			frappe.logger().warning(f"Redis FT.SEARCH failed: {exc!s}")
+			return None
+		return found
 
-	def _leaf_expression(self, leaf: Leaf) -> Any:
-		if leaf.field not in _TAG_FILTER_FIELDS:
-			raise UnsupportedFilterError(
-				f"redis cannot filter on '{leaf.field}'. "
-				f"Filterable fields: {', '.join(sorted(_TAG_FILTER_FIELDS))}"
+	def _check_indexed(self, chunk_ids: list[str]) -> None:
+		"""Redis silently skips hashes whose vector does not fit the index dim; surface that.
+
+		Verified per chunk id, so concurrent loads into the same index cannot cause a false error.
+		"""
+		found = self._count_indexed(chunk_ids)
+		if found is not None and found < len(chunk_ids):
+			frappe.throw(
+				_(
+					"Redis dropped chunks while indexing ({0} of {1} were indexed). "
+					"The index vector dimension likely differs from the embedding size; rebuild the source."
+				).format(found, len(chunk_ids))
 			)
-		values = leaf.value if isinstance(leaf.value, tuple) else (leaf.value,)
-		if not all(isinstance(v, str) and v for v in values):
-			raise UnsupportedFilterError("redis tag filters require non-empty text values")
-		tag = Tag(leaf.field)
-		value = list(leaf.value) if isinstance(leaf.value, tuple) else leaf.value
-		return (tag == value) if leaf.op in ("eq", "in") else (tag != value)
 
-	def _spec_expression(self, spec: FilterSpec) -> Any:
-		"""Mandatory site/source tags AND the typed user spec (AND/OR nest under the scope)."""
-		expression = (Tag("site_name") == frappe.local.site) & (
-			Tag("knowledge_source") == self.knowledge_source
-		)
-		if spec.root is None:
-			return expression
-
-		def walk(node) -> Any:
-			if isinstance(node, Leaf):
-				return self._leaf_expression(node)
-			if node.kind == "not":
-				raise UnsupportedFilterError("redis does not support 'not' filters")
-			parts = [walk(c) for c in node.children]
-			out = parts[0]
-			for part in parts[1:]:
-				out = (out & part) if node.kind == "and" else (out | part)
-			return out
-
-		return expression & walk(spec.root)
-
-	def search_with_filter(self, query: str, top_k: int = 5, spec: Any = None, scope: Any = None):
-		combined = combine_scope(scope, spec)
-		check_supported(combined, self.filter_capabilities(), type(self).__name__)
-		return self._run_search(query, top_k, self._spec_expression(combined))
+	def _index_dimension(self) -> int | None:
+		try:
+			attrs = self.redis_client.ft(self.index_name).info().get("attributes") or []
+		except Exception:
+			return None
+		for attr in attrs:
+			flat = [a.decode() if isinstance(a, bytes) else a for a in attr]
+			if "dim" in flat or "DIM" in flat:
+				key = "dim" if "dim" in flat else "DIM"
+				return int(flat[flat.index(key) + 1])
+		return None
 
 	def _row_to_chunk_result(self, row: dict[str, Any]) -> ChunkResult:
 		distance = row.get("vector_distance")
@@ -442,9 +384,34 @@ class RedisBackend(KnowledgeBackend):
 			raise RuntimeError("Backend not initialized. Call initialize() first.")
 
 		try:
+			# A changed vector_dimension needs a new index: FT.CREATE is skipped when it exists.
+			# Decide before any delete: a refusal must leave this source's documents intact.
+			live_dim = self._index_dimension()
+			recreate = live_dim is not None and live_dim != self.dimension
+			if recreate:
+				# The index is shared by every site using this name: only replace it when no
+				# document of another site/source remains, and never delete documents with it.
+				total = int(self.redis_client.ft(self.index_name).info().get("num_docs", 1) or 0)
+				from redis.commands.search.query import Query
+
+				own_query = (
+					f"@site_name:{{{_escape_tag(frappe.local.site)}}} "
+					f"@knowledge_source:{{{_escape_tag(self.knowledge_source)}}}"
+				)
+				own = int(self.redis_client.ft(self.index_name).search(Query(own_query).paging(0, 0)).total or 0)
+				if total - own > 0:
+					frappe.throw(
+						_(
+							"The Redis index {0} stores {1}-dimension vectors and still holds documents of other "
+							"sources or sites, so it cannot change to {2}. Use a different index name for this source."
+						).format(self.index_name, live_dim, self.dimension)
+					)
 			redis_delete_scoped(
 				self.redis_client, self.index_name, frappe.local.site, self.knowledge_source, _escape_tag
 			)
+			if recreate:
+				self.index.delete(drop=False)
+				self.index = self._create_index()
 		except Exception as exc:
 			frappe.logger().warning(f"Redis clear error: {exc!s}")
 			raise

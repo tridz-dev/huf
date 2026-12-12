@@ -11,11 +11,16 @@ export interface SidecarSession {
 export function openSidecarSocket(
   wsProtocol: string,
   host: string,
-  result: SidecarSession
+  result: SidecarSession,
+  jsonFrames = false
 ): WebSocket {
   const { sidecar_ws_base_path: base, sidecar_token: token } = result;
+  // `frames=json` asks the sidecar to relay audio as JSON events (with item ids, needed for barge-in)
+  // instead of the default binary PCM16 frames the Desk voice panel plays.
+  const withFrames = (path: string) =>
+    jsonFrames ? `${path}${path.includes('?') ? '&' : '?'}frames=json` : path;
   if (base && token) {
-    return new WebSocket(`${wsProtocol}//${host}${base}`, ['huf-voice', token]);
+    return new WebSocket(`${wsProtocol}//${host}${withFrames(base)}`, ['huf-voice', token]);
   }
-  return new WebSocket(`${wsProtocol}//${host}${result.sidecar_ws_path}`);
+  return new WebSocket(`${wsProtocol}//${host}${withFrames(result.sidecar_ws_path)}`);
 }

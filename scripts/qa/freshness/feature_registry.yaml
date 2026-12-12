@@ -1,0 +1,351 @@
+# Feature freshness registry. Per-feature manifest fields: stack, deps, doctypes, patch_globs, hook_terms. See scripts/qa/freshness/README.md. Evidence paths are relative to
+# the QA report folder /home/ubuntu/Code/Huf/agent-settings-qa (not in this repo).
+version: 1
+# Children inherit their parent's `uses` and `stack`. A change to the parent's own depends_on
+# files makes the child smoke (deliberate: safer than ignoring it, cheaper than dirty).
+# default_max_age_days: L-cost features warn when last_e2e is older than this (override per feature).
+default_max_age_days: 90
+# Only truly global files. Everything else that used to be here is now handled per feature:
+#   huf/hooks.py       -> dirty only if changed lines mention the feature's modules or doctypes,
+#                         smoke for features that use hook-registered handlers, else clean. Size
+#                         of the edit never forces a full-rerun.
+#   huf/patches.txt    -> dirty only if an added patch matches the feature's patch_globs or doctypes.
+#   pyproject.toml, frontend/package.json, frontend/package-lock.json
+#                      -> smoke if a dependency changed and the feature's `stack` includes it,
+#                         full-rerun only if a dependency named in the feature's `deps` changed
+#                         or the frappe pin changed.
+# huf/modules.txt decides which modules Frappe loads at all, so a change can affect every feature.
+global_dirty:
+  - huf/modules.txt
+ignore:
+  - "docs/**"
+  - "*.md"                # repo-root markdown only; shipped .md under huf/ (skills, voice, contracts) count
+  - "qa/**"                # legacy location of this tooling (deleted paths in older ranges)
+  - "scripts/qa/**"
+  - "**/tests/**"
+  - "**/test_*.py"
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "frontend/e2e/**"      # test code and snapshots
+  - ".github/**"          # CI plumbing
+  - "docker/**"
+  - ".gitignore"
+  - ".mailmap"
+  - package.json          # root tooling manifest, not shipped
+shared:
+  agent_run:
+    paths: [huf/ai/agent/integration.py, huf/ai/agent/integration_parts/**, huf/ai/run_budget.py,
+            huf/ai/guest_run.py, huf/ai/conversation_manager.py, huf/ai/conversation/**,
+            huf/ai/agent/agent_form_api.py]
+  model_call:
+    paths: [huf/ai/providers/**, huf/huf/doctype/ai_provider/**, huf/ai/model_catalogue*.py]
+  tool_runtime:
+    paths: [huf/ai/sdk_tools.py, huf/ai/tools/**, huf/ai/runtime/**, huf/huf/doctype/agent_tool_call/**]
+    uses: [approvals]
+  approvals:
+    paths: [huf/ai/tool_confirmation/**, huf/ai/run_control.py, huf/ai/draft_approvals.py,
+            huf/ai/gateways/tool_policy.py, huf/huf/doctype/agent_tool_confirmation/**]
+  stt:
+    paths: [huf/ai/audio_service.py, huf/ai/media_prep.py, huf/ai/handlers/media.py]
+  gateway_core:
+    paths: [huf/ai/gateway_service.py, huf/ai/gateway_webhook.py, huf/ai/gateway_core/**,
+            huf/ai/gateway_parts/**, huf/ai/gateway_delivery/**, huf/ai/gateways/**,
+            huf/huf/doctype/gateway/**, huf/huf/doctype/gateway_event/**]
+  chat_ui:
+    paths: [frontend/src/components/chat/**, frontend/src/components/ai-elements/**,
+            frontend/src/hooks/useChatSocket.tsx, frontend/src/services/chatApi.ts]
+unowned:   # area: unowned. Seeded from changed files nothing owns yet; all never-tested. Replace with real features.
+  - {id: unowned.frontend, area: unowned, depends_on: ["frontend/*"]}
+  - {id: unowned.huf, area: unowned, depends_on: ["huf/*"]}
+  - {id: unowned.huf-ai, area: unowned, depends_on: ["huf/ai/*"]}
+  - {id: unowned.huf-ai-app_seeding, area: unowned, depends_on: ["huf/ai/app_seeding/**"]}
+  - {id: unowned.huf-ai-artifacts, area: unowned, depends_on: ["huf/ai/artifacts/**"]}
+  - {id: unowned.huf-ai-capability_discovery, area: unowned, depends_on: ["huf/ai/capability_discovery/**"]}
+  - {id: unowned.huf-ai-decision, area: unowned, depends_on: ["huf/ai/decision/**"]}
+  - {id: unowned.huf-ai-desktop, area: unowned, depends_on: ["huf/ai/desktop/**"]}
+  - {id: unowned.huf-ai-evals, area: unowned, depends_on: ["huf/ai/evals/**"]}
+  - {id: unowned.huf-ai-external, area: unowned, depends_on: ["huf/ai/external/**"]}
+  - {id: unowned.huf-ai-flow, area: unowned, depends_on: ["huf/ai/flow/**"]}
+  - {id: unowned.huf-ai-gateway_adapters, area: unowned, depends_on: ["huf/ai/gateway_adapters/**"]}
+  - {id: unowned.huf-ai-graph, area: unowned, depends_on: ["huf/ai/graph/**"]}
+  - {id: unowned.huf-ai-mcp_support, area: unowned, depends_on: ["huf/ai/mcp_support/**"]}
+  - {id: unowned.huf-ai-memory, area: unowned, depends_on: ["huf/ai/memory/**"]}
+  - {id: unowned.huf-ai-observability, area: unowned, depends_on: ["huf/ai/observability/**"]}
+  - {id: unowned.huf-ai-openapi_import, area: unowned, depends_on: ["huf/ai/openapi_import/**"]}
+  - {id: unowned.huf-ai-orchestration, area: unowned, depends_on: ["huf/ai/orchestration/**"]}
+  - {id: unowned.huf-ai-outbound, area: unowned, depends_on: ["huf/ai/outbound/**"]}
+  - {id: unowned.huf-ai-prompts, area: unowned, depends_on: ["huf/ai/prompts/**"]}
+  - {id: unowned.huf-ai-secrets, area: unowned, depends_on: ["huf/ai/secrets/**"]}
+  - {id: unowned.huf-ai-skills, area: unowned, depends_on: ["huf/ai/skills/**"]}
+  - {id: unowned.huf-ai-solutions, area: unowned, depends_on: ["huf/ai/solutions/**"]}
+  - {id: unowned.huf-api, area: unowned, depends_on: ["huf/api/*"]}
+  - {id: unowned.huf-api-v1, area: unowned, depends_on: ["huf/api/v1/**"]}
+  - {id: unowned.huf-huf-agents, area: unowned, depends_on: ["huf/huf/agents/**"]}
+  - {id: unowned.huf-huf-doctype, area: unowned, depends_on: ["huf/huf/doctype/**"]}
+  - {id: unowned.huf-huf-workspace, area: unowned, depends_on: ["huf/huf/workspace/**"]}
+  - {id: unowned.huf-patches-v1, area: unowned, depends_on: ["huf/patches/v1/**"]}
+  - {id: unowned.huf-public-js, area: unowned, depends_on: ["huf/public/js/**"]}
+  - {id: unowned.huf-public-teams, area: unowned, depends_on: ["huf/public/teams/**"]}
+  - {id: unowned.huf-setup_data, area: unowned, depends_on: ["huf/setup_data/*"]}
+  - {id: unowned.huf-testing, area: unowned, depends_on: ["huf/testing/*"]}
+  - {id: unowned.huf-www, area: unowned, depends_on: ["huf/www/*"]}
+  - {id: unowned.scripts-baselines, area: unowned, depends_on: ["scripts/baselines/*"]}
+  - {id: unowned.scripts, area: unowned, depends_on: ["scripts/*"]}
+  - {id: unowned.scripts-ci_local, area: unowned, depends_on: ["scripts/ci_local/*"]}
+  - {id: unowned.scripts-huf_runner, area: unowned, depends_on: ["scripts/huf_runner/*"]}
+  - {id: unowned.scripts-huf_runner-ops, area: unowned, depends_on: ["scripts/huf_runner/ops/**"]}
+  - {id: unowned.scripts-spikes-temporal, area: unowned, depends_on: ["scripts/spikes/temporal/**"]}
+  - {id: unowned.frontend-docs, area: unowned, depends_on: ["frontend/docs/**"]}
+features:
+  # ---- verified at the 6ff11d0e2 tip (test-level, see evidence) --------------
+  - id: approvals
+    stack: [python, frontend]
+    area: agent/approvals
+    cost: M
+    depends_on: [huf/ai/tool_confirmation/**, huf/ai/run_control.py, huf/ai/draft_approvals.py,
+                 huf/huf/doctype/agent_tool_confirmation/**, huf/huf/doctype/agent_tool_call/**,
+                 frontend/src/components/ApprovalsBell.tsx, frontend/src/components/ExecutionApprovalsBell.tsx]
+    uses: [agent_run]
+    last_e2e:
+      commit: "f0fa3f1665c607ca455e6686c70cb06c621ee833"
+      date: "2026-12-10"
+      run: "20261209-verifyf0fa"
+      evidence: "round13/VERIFY_f0fa3f166.md"
+      providers: []
+      level: "real-db"
+    recipe: round13/VERIFY_6ff11d0e2.md#1-python-real-db-modules
+  - id: approvals.chat_live
+    parent: approvals
+    area: agent/approvals
+    cost: M
+    depends_on: [frontend/src/components/chat/ChatMessage.tsx, frontend/src/components/chat/**]
+    uses: [chat_ui]
+    last_e2e:
+      commit: "cfb7f46e7f08f420d6ca848fede453601185bd34"
+      date: "2026-12-10"
+      run: "20261209-livecfb7"
+      evidence: "round13/LIVE8.md"
+      providers: [google, anthropic, openai]
+      level: "live"
+    recipe: round13/LIVE6.md#agent-chat-stream-approve-deny-cancel
+  - id: agent_form_api
+    stack: [python, frontend]
+    deps: [zod, "@hookform/resolvers"]
+    area: agent/settings
+    cost: S
+    depends_on: [huf/ai/agent/agent_form_api.py, frontend/src/services/agentForm/**]
+    last_e2e:
+      commit: "ba32f43272321fc95a0242a98bbcb95c838db859"
+      date: "2026-12-11"
+      run: "20261211-live16"
+      evidence: "round13/LIVE16.md"
+      providers: [g]
+      level: "live-api"
+      partial: true
+      notes: "LIVE16 (Gemini, local bench): unsaved knowledge/skill/MCP rows reach Try runs; approve-once and deny leave no records. Settings save/UI paths unchanged here; no multi-provider matrix, no browser click path (vitest only). Settings save/UI last verified real-db at f0fa3f166 (round13/VERIFY_f0fa3f166.md)."
+    recipe: round13/VERIFY_6ff11d0e2.md
+  - id: integration_modules
+    area: integrations
+    cost: S
+    depends_on: [huf/ai/plugins/**, huf/huf/doctype/integration_service/**]
+    last_e2e:
+      commit: "f0fa3f1665c607ca455e6686c70cb06c621ee833"
+      date: "2026-12-10"
+      run: "20261209-verifyf0fa"
+      evidence: "round13/VERIFY_f0fa3f166.md"
+      providers: []
+      level: "real-db"
+    recipe: round13/VERIFY_6ff11d0e2.md
+  - id: frontend_suite
+    stack: [frontend]
+    deps: [react, react-dom, vite, vitest, typescript, zod, "@hookform/resolvers"]
+    area: frontend
+    cost: S
+    depends_on: ["frontend/src/**", "frontend/vitest.config.ts", "frontend/tsconfig*.json", "frontend/vite.config.ts"]
+    last_e2e:
+      commit: "1407b065ff6d1913d73b48a7899e77f56153dbbb"
+      date: "2026-12-10"
+      run: "20261209-live1407"
+      evidence: "round13/LIVE9.md"
+      providers: []
+      level: "unit"
+      notes: "LIVE9 F1 at 1407b065f: vitest 516 files / 3727 tests, tsc and build exit 0 (rts job fe9a-fe9d)."
+    recipe: round13/VERIFY_6ff11d0e2.md#2-frontend
+  # ---- live regression LIVE6 at e054c1b8d -------------------------------------
+  - id: agent_run_live
+    stack: [python]
+    deps: [litellm]
+    area: agent/core
+    cost: M
+    depends_on: [huf/ai/agent/**, huf/ai/chat_api.py, huf/ai/run.py, huf/ai/session_api.py, huf/ai/execution_api.py]
+    uses: [agent_run, model_call, tool_runtime]
+    last_e2e:
+      commit: "cfb7f46e7f08f420d6ca848fede453601185bd34"
+      date: "2026-12-10"
+      run: "20261209-livecfb7"
+      evidence: "round13/LIVE8.md"
+      providers: [google, anthropic, openai]
+      level: "live"
+    recipe: round13/LIVE6.md#3-live-results-gemini--g-anthropic--a-openai--o
+  - id: knowledge.local_backends
+    stack: [python]
+    deps: [asyncpg, llama-index-vector-stores-postgres, redis]
+    area: knowledge
+    cost: M
+    depends_on: [huf/ai/knowledge/**, huf/huf/doctype/knowledge_*/**]
+    uses: [model_call]
+    last_e2e:
+      commit: "ba32f43272321fc95a0242a98bbcb95c838db859"
+      date: "2026-12-11"
+      run: "20261211-live15"
+      evidence: "round13/LIVE15.md"
+      providers: [google]
+      level: "live"
+      partial: true
+      notes: "LIVE15 at ba32f4327: pgvector dimension change proven on a real pgvector container (768 -> 3072: save, rebuild_index drops and recreates the table as halfvec(3072) per pg_attribute, re-ingest, search and agent answer cite the unique codewords; a mismatched insert shows the plain 'embedding size does not match' message, not 'Rate limited'). Only pgvector was rerun; the earlier scope follows. LIVE11 L1-L4 at f8867487d on Gemini only: sqlite_fts, sqlite_vec, pgvector, redis-stack ingest + agent retrieval, and a 3072->768 dimension change with rebuild on the three vector backends (psql shows vector(768)). Anthropic and OpenAI were not repeated (LIVE9 had them at 1407b065f). Python backend tests are mocked and were not rerun."
+    recipe: round13/LIVE6.md
+  - id: knowledge.remote_backends
+    parent: knowledge.local_backends
+    area: knowledge
+    cost: M
+    depends_on: [huf/ai/knowledge/backends/**]
+    last_e2e:
+      commit: "0ac91ec7e4c8d4fac9e2bbc47be1b06292f7fe1f"
+      date: "2026-12-11"
+      run: "20261211-live13"
+      evidence: "round13/LIVE13.md"
+      providers: [google]
+      level: "live"
+      partial: true
+      notes: "LIVE13 at 0ac91ec7e: Qdrant (v1.14.1), Elasticsearch (8.17.4) and Couchbase (Enterprise 8.0.0 default config; 7.6.2 with dot_product) proven live: test connection, source, text ingest, search, agent answer citing the unique codeword, input delete leaves 0 chunks and the agent answers no knowledge found, source delete (Couchbase drops the collection, Qdrant and Elasticsearch keep an empty shared collection by design). Couchbase Community lacks vector search; default cosine needs Server 8.0 (finding C1, fixed: help_text note, default unchanged); backend ingest errors surfaced as a misleading file error (C2, fixed: masked backend reason, unit-tested, not re-run live). Before that, LIVE12 at 729038ed3: S3 (rustfs) and SFTP bulk imports into Gemini sqlite_vec sources and live agent answers proven (their input delete was proven in LIVE11, not repeated; AWS/R2 and SFTP key auth not covered). LIVE11 at f8867487d: Chroma and Weaviate (product default path) proven live (ingest, retrieval, input delete). Pinecone Local: ingest and retrieval pass, deleting an input FAILED at f8867487d (delete by metadata filter is rejected by serverless-style indexes, vectors stay); fixed since (delete by id, merged as c17bb9cb3) and proven live on Pinecone Local with direct vectors, 2500 and 10500 chunks (LIVE11 section 9), not rerun through the full product flow or on Pinecone cloud. Redis two-site isolation and the mocked backend modules were not rerun. Not covered: API-key/TLS auth, Qdrant/Elastic cloud, OpenSearch."
+  - id: webhooks
+    stack: [python]
+    area: automation
+    cost: S
+    depends_on: [huf/ai/automation/**, huf/ai/http_handler.py]
+    uses: [agent_run]
+    last_e2e:
+      commit: "cfb7f46e7f08f420d6ca848fede453601185bd34"
+      date: "2026-12-10"
+      run: "20261209-livecfb7"
+      evidence: "round13/LIVE8.md"
+      providers: [google]
+      level: "live"
+  - id: vision_ocr
+    stack: [python]
+    deps: [litellm]
+    area: media
+    cost: M
+    depends_on: [huf/ai/ocr_engine.py, huf/ai/media_prep.py, huf/ai/handlers/**, huf/ai/document_api.py]
+    uses: [agent_run, model_call]
+    last_e2e:
+      commit: "1407b065ff6d1913d73b48a7899e77f56153dbbb"
+      date: "2026-12-10"
+      run: "20261209-live1407"
+      evidence: "round13/LIVE9.md"
+      providers: [google, anthropic, openai]
+      level: "live"
+      partial: true
+      notes: "LIVE9 V1-V2: vision on G/A/O and scanned-PDF OCR (strategy always/auto) pass. The OCR fallback was NOT proven: an unusable OCR model surfaces an error (or Skipped with on_error skip) and a text-layer PDF does not fall back to local extraction in the knowledge stage."
+    recipe: round13/LIVE6.md#vision-ocr-audio
+  - id: stt_tts
+    stack: [python]
+    deps: [litellm]
+    area: media
+    cost: M
+    depends_on: [huf/ai/audio_api.py, huf/ai/audio_service.py, huf/ai/transcription_handler.py]
+    uses: [stt, model_call]
+    last_e2e:
+      commit: "1407b065ff6d1913d73b48a7899e77f56153dbbb"
+      date: "2026-12-10"
+      run: "20261209-live1407"
+      evidence: "round13/LIVE9.md"
+      providers: [google, openai]
+      level: "live"
+      notes: "LIVE9 T1-T2: STT on G/A/O; one TTS to STT round trip passed on Google and on Anthropic chat with OpenAI TTS/STT. The OpenAI chat leg row is a harness FAIL (WER on truncated text) with audio verified by transcript."
+    notes: Anthropic voice row WER figure was cut from the harness output.
+  - id: live_call
+    stack: [python]
+    deps: [litellm]
+    area: voice
+    cost: M
+    depends_on: [huf/ai/voice/**, huf/huf/doctype/huf_voice_session/**]
+    uses: [agent_run]
+    last_e2e:
+      commit: "1407b065ff6d1913d73b48a7899e77f56153dbbb"
+      date: "2026-12-10"
+      run: "20261209-live1407"
+      evidence: "round13/LIVE9.md"
+      providers: [openai]
+      level: "live"
+      notes: "LIVE9 L1: OpenAI realtime, fake mic (looped file), one short call: transcript and 22 playback buffers. ElevenLabs engine and barge-in not run."
+  - id: procedures
+    stack: [python]
+    area: agent/procedures
+    cost: M
+    depends_on: [huf/ai/procedure/**, huf/huf/doctype/agent_procedure*/**]
+    uses: [agent_run, tool_runtime]
+    last_e2e:
+      commit: "cfb7f46e7f08f420d6ca848fede453601185bd34"
+      date: "2026-12-10"
+      run: "20261209-livecfb7"
+      evidence: "round13/LIVE8.md"
+      providers: [google, anthropic, openai]
+      level: "live"
+      partial: true
+      notes: "LIVE8 B14-B16 only: foreach/cap/parallel completes, approval inside a procedure fails closed, agent-bound procedure tool on G/A/O. Procedures list/detail UI pages and parallel timing were not rerun."
+    recipe: round13/LIVE6.md#procedures-proc_graphsout
+  - id: security_probes
+    area: agent/security
+    cost: S
+    depends_on: [huf/ai/guest_run.py, huf/ai/rate_limit*.py, huf/permissions.py, huf/permission.py]
+    uses: [agent_run]
+    last_e2e:
+      commit: "1407b065ff6d1913d73b48a7899e77f56153dbbb"
+      date: "2026-12-10"
+      run: "20261209-live1407"
+      evidence: "round13/LIVE9.md"
+      providers: [google]
+      level: "live"
+      notes: "LIVE9 S1-S8: reserved markers, conversation authz, override validation (max_tokens/unknown keys are accepted and reported in ignored_overrides), rate limit with rotating forwarded headers. No python module sweep."
+  # ---- channels (owner attestations, no evidence in agent-settings-qa) ---------
+  - id: whatsapp
+    stack: [python, frontend]
+    deps: []
+    doctypes: [WhatsApp Account, WhatsApp Template, WhatsApp Message Template]
+    patch_globs: ["huf/patches/**/*whatsapp*.py", "huf/patches/**/*wa_*.py"]
+    hook_terms: [whatsapp, huf_template_status_changed]
+    area: channels/whatsapp
+    cost: L
+    depends_on: [huf/ai/whatsapp/**, huf/ai/channels/**, huf/ai/gateway_adapters/whatsapp*, huf/ai/gateway_adapters/whatsapp_*/**,
+                 frontend/src/components/whatsapp/**, frontend/src/components/channels/**]
+    uses: [gateway_core, agent_run, model_call]
+    last_e2e:
+      commit: "0bd6686eb2d49e5dd3cdc716909507024164ea28"
+      date: "2026-12-11"
+      run: "live14-smoke"
+      evidence: "round13/live14"
+      providers: [Google]
+      level: "live"
+      partial: True
+      notes: "Smoke of shared integration points only (gateway_service, reliability, agent integration, litellm): one real inbound -> gateway -> Gemini agent run -> outbound reply, status sent. Retry/failure-notice/templates/media not run live. Prior full e2e was owner-attested at 76bb52c34 (2026-12-04) with no evidence; this run re-proves only the shared paths."
+  - id: telegram
+    stack: [python, frontend]
+    deps: []
+    doctypes: [Telegram]
+    patch_globs: ["huf/patches/**/*telegram*.py"]
+    hook_terms: [telegram]
+    area: channels/telegram
+    cost: L
+    depends_on: [huf/ai/telegram*, huf/ai/telegram_session/**, huf/ai/gateway_adapters/telegram*,
+                 huf/ai/gateway_adapters/telegram_*/**, frontend/src/components/telegram*/**]
+    uses: [gateway_core, agent_run, model_call]
+    last_e2e:
+      commit: "9f24279e3eb61e2d2a5b91929f16c376712fab88"
+      date: "2026-12-11"
+      run: "live17-telegram-failure-notice"
+      evidence: "round13/live17"
+      providers: [Google]
+      level: "live"
+      partial: True
+      notes: "Failure-notice path only, live on the test bot: default translated apology, suppress_error_reply silence, custom error_reply_text after a forced provider_auth error; pairing and welcome seen. Other Telegram features (media, groups, streaming, inline, business, polling) not re-run in this stamp. Broader earlier evidence: real-db sweep of the Telegram modules and settings UI at 1407b065f (round13/LIVE9.md), no live traffic."

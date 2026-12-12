@@ -48,7 +48,7 @@ describe('Telegram SetupChecklist', () => {
 		view(items(5), 'blocked');
 		expect(screen.queryByText('Setup complete')).toBeNull();
 		expect(screen.getByText('All steps done')).toBeInTheDocument();
-		expect(screen.getByText(/Health is blocked/)).toBeInTheDocument();
+		expect(screen.getByText(/Health check: blocked/)).toBeInTheDocument();
 	});
 
 	it('keeps Setup complete when healthy', () => {

@@ -15,6 +15,7 @@ import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import { ConfirmActionDialog } from '../import/ConfirmActionDialog';
 import type { Health, InputCounts } from '../import/ingestionLabels';
 import type { KnowledgeSourceFormValues } from '../types';
+import { linkRoutes } from '@/lib/link-routes';
 
 export interface SourceFrameProps {
   form: UseFormReturn<KnowledgeSourceFormValues>;
@@ -60,7 +61,7 @@ function UsedBy({ agents, onConnect }: { agents: string[]; onConnect: () => void
         <ul className="space-y-0.5">
           {agents.map((a) => (
             <li key={a}>
-              <Link to={`/agents/${encodeURIComponent(a)}`} className="block truncate rounded px-2 py-1.5 text-sm hover:bg-muted">
+              <Link to={linkRoutes.agent(a)} className="block truncate rounded px-2 py-1.5 text-sm hover:bg-muted">
                 {a}
               </Link>
             </li>

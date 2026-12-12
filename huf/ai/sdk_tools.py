@@ -61,6 +61,9 @@ def _merge_run_context(args_dict: dict, ctx) -> dict:
     need in order to correlate a later result back to this call.
     """
     huf_ctx = _frappe_run_context_dict(ctx)
+    # The model must never supply the marker: always discard its value.
+    args_dict.pop("_huf_injected_keys", None)
+    injected = []
     for key in ("conversation_id", "agent_run_id", "agent_name", "request_text"):
         if key not in huf_ctx:
             continue
@@ -79,11 +82,17 @@ def _merge_run_context(args_dict: dict, ctx) -> dict:
         current = args_dict.get(key)
         if current is None or (isinstance(current, str) and not current.strip()):
             args_dict[key] = huf_ctx[key]
+            injected.append(key)
 
     tool_call_id = getattr(ctx, "tool_call_id", None)
     if tool_call_id:
         # Overwrite: the model must not choose the id that scopes idempotency and audit linkage.
         args_dict["call_id"] = tool_call_id
+        injected.append("call_id")
+
+    if injected:
+        # Lets handlers tell harness-injected keys from model-supplied ones.
+        args_dict["_huf_injected_keys"] = injected
 
     return args_dict
 
@@ -479,6 +488,21 @@ def _local_skills_state(desktop_ctx, executor_id, agent):
 
 # Backwards-compatible name: the workspace group is the first group of ``_build_desktop_tools``.
 _build_desktop_workspace_tools = _build_desktop_tools
+
+
+def _trace_tool_call(tool_name, args_json, result) -> None:
+    """Draft tests only: remember the raw arguments the model sent and the result, so they can be
+    shown even when the run later fails before its Agent Tool Call rows are saved."""
+    trace = frappe.flags.get("huf_tool_trace")
+    if trace is None or len(trace) >= 50:
+        return
+    trace.append({
+        "tool": tool_name,
+        "tool_args": str(args_json)[:4000],
+        "tool_result": str(result)[:4000],
+        "status": None,
+        "error_message": None,
+    })
 
 
 def create_agent_tools(agent, model_name: str = None, desktop_ctx: dict | None = None, **kwargs) -> list[FunctionTool]:
@@ -962,6 +986,9 @@ def create_function_tool(
                 if _function.__name__ in ["handle_get_request", "handle_post_request", "invoke_http_operation"]:
                     args_dict["tool_name"] = name
 
+                from huf.ai.tools.invocation import drop_injected_marker
+
+                args_dict = drop_injected_marker(args_dict, _function)
                 sig = inspect.signature(_function)
                 accepts_kwargs = any(
                     p.kind == inspect.Parameter.VAR_KEYWORD
@@ -1016,7 +1043,9 @@ def create_function_tool(
             from huf.ai.secrets import agent_tool_context
 
             with agent_tool_context():
-                return await _inner_invoke_tool(ctx, args_json)
+                result = await _inner_invoke_tool(ctx, args_json)
+            _trace_tool_call(name, args_json if args_json is not None else ctx, result)
+            return result
 
         safe_name = re.sub(r'[^a-zA-Z0-9_-]', '_', (name or ""))
         if len(safe_name) > 128:

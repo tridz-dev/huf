@@ -510,7 +510,17 @@ def _resolve_model_provider(model_ref: str, fallback_provider: str, kind: str):
     else:
         provider_link = fallback_provider
         model_name = model_ref
-    provider_doc = frappe.get_doc("AI Provider", provider_link)
+        if not provider_link:
+            raise ValueError(
+                f"{kind} model '{model_ref}' was not found under AI Models, and no AI Provider is set for it. "
+                "Pick an existing AI Model."
+            )
+    try:
+        provider_doc = frappe.get_doc("AI Provider", provider_link)
+    except frappe.DoesNotExistError:
+        raise ValueError(
+            f"{kind} model '{model_ref}' points to the AI Provider '{provider_link}', which does not exist."
+        ) from None
     api_key = provider_doc.get_password("api_key")
     if not api_key:
         raise ValueError(
@@ -622,7 +632,7 @@ def _resolve_tts_config(
         voice = tool_voice or _get_default_voice(provider_name)
         if voice and provider_name == "openai":
             voice = voice.lower()
-        normalized = _normalize_model_name(model_name, provider_link)
+        normalized = _normalize_model_name(model_name, provider_link, brand=provider_doc.get("provider_brand"))
         return {
             "tts_model":     normalized,
             "voice":         voice,
@@ -654,15 +664,15 @@ def _resolve_tts_config(
         provider_name = tts_provider_doc.provider_name.lower()
 
         voice = (
-            getattr(agent_doc, "tts_voice", None)
+            tool_voice
+            or getattr(agent_doc, "tts_voice", None)
             or _get_default_voice(provider_name)
-            or tool_voice
         )
         if voice and provider_name == "openai":
             voice = voice.lower()
 
         normalized = _normalize_model_name(
-            tts_model_doc.model_name, tts_model_doc.provider
+            tts_model_doc.model_name, tts_model_doc.provider, brand=tts_provider_doc.get("provider_brand")
         )
         return {
             "tts_model":     normalized,
@@ -697,7 +707,7 @@ def _resolve_tts_config(
     voice = tool_voice or _get_default_voice(provider_name)
     if voice and provider_name == "openai":
         voice = voice.lower()
-    normalized = _normalize_model_name(tts_model, agent_doc.provider)
+    normalized = _normalize_model_name(tts_model, agent_doc.provider, brand=provider_doc.get("provider_brand"))
     return {
         "tts_model":     normalized,
         "voice":         voice,
@@ -732,6 +742,17 @@ def _resolve_stt_config(
     """
     agent_name = getattr(agent_doc, "name", None) or agent_doc
     return audio_service.resolve_stt_config(agent_name, model=tool_model)
+
+
+def _generated_audio_filename(conversation_index, response_format: str) -> str:
+    """Name for a generated speech file.
+
+    With a conversation the message index keeps names ordered; without one
+    (no conversation_index) a random suffix is used instead of the literal
+    string "None", which also made unrelated calls collide on one name.
+    """
+    suffix = conversation_index if conversation_index is not None else frappe.generate_hash(length=8)
+    return f"generated_audio_{suffix}.{response_format}"
 
 
 @frappe.whitelist()
@@ -830,6 +851,12 @@ async def handle_generate_audio(
                 speech_params["speed"] = speed
             if response_format != "mp3":
                 speech_params["response_format"] = response_format
+            # A custom API Base URL / extra headers on the provider (OpenAI-compatible gateways).
+            from huf.ai.providers.litellm import _apply_provider_headers, _resolve_api_base
+            _tts_base = _resolve_api_base(tts_provider_doc)
+            if _tts_base:
+                speech_params["api_base"] = _tts_base
+            _apply_provider_headers(speech_params, tts_provider_doc)
 
             # LiteLLM speech returns HttpxBinaryResponseContent
             response = await asyncio.to_thread(litellm.speech, **speech_params)
@@ -858,7 +885,7 @@ async def handle_generate_audio(
                 )
 
         # Generate filename
-        filename = f"generated_audio_{conversation_index}.{response_format}"
+        filename = _generated_audio_filename(conversation_index, response_format)
 
         # Create Agent Message first (we'll attach the file to it)
         message_doc = None

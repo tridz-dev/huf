@@ -10,6 +10,7 @@
   "url",
   "port",
   "api_base_url",
+  "extra_headers",
   "provider_name",
   "api_key",
   "provider_brand",
@@ -65,6 +66,12 @@
    "fieldname": "api_base_url",
    "fieldtype": "Data",
    "label": "API Base URL"
+  },
+  {
+   "description": "Optional JSON object of HTTP headers sent on every request, e.g. {\"x-opencode-session\": \"huf\"} for OpenCode Go. Do not put secrets here; use API Key.",
+   "fieldname": "extra_headers",
+   "fieldtype": "Small Text",
+   "label": "Extra Headers (JSON)"
   },
   {
    "default": "180",

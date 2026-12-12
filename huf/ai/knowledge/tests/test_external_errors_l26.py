@@ -312,6 +312,18 @@ class TestPineconeListing(unittest.TestCase):
 		self.assertEqual(len(vec), 4)
 		self.assertTrue(any(vec))
 
+	def test_filtered_ids_returns_match_ids_with_non_zero_vector(self):
+		from huf.ai.knowledge.library.pinecone_listing import filtered_ids
+
+		index = MagicMock()
+		index.query.return_value = SimpleNamespace(matches=[SimpleNamespace(id="v1"), SimpleNamespace(id="v2")])
+		store = SimpleNamespace(_pinecone_index=index, namespace="ns")
+		with patch("llama_index.vector_stores.pinecone.base._to_pinecone_filter", return_value={"k": 1}):
+			self.assertEqual(filtered_ids(store, MagicMock(), 10, 4), ["v1", "v2"])
+		kwargs = index.query.call_args.kwargs
+		self.assertTrue(any(kwargs["vector"]))
+		self.assertEqual((kwargs["namespace"], kwargs["filter"], kwargs["top_k"]), ("ns", {"k": 1}, 10))
+
 	def test_backend_uses_listing_not_adapter_get_nodes(self):
 		from huf.ai.knowledge.backends import pinecone_backend as pb
 
@@ -322,11 +334,13 @@ class TestPineconeListing(unittest.TestCase):
 		be.vector_store = MagicMock()
 		with (
 			patch.object(pb, "filtered_nodes", return_value=[]) as fn,
+			patch.object(pb, "filtered_ids", return_value=[]) as fi,
 			patch.object(pb.frappe, "local", SimpleNamespace(site="s"), create=True),
 		):
 			self.assertEqual(be.delete_chunks("i1"), 0)
 			be.get_chunks("i1")
-		self.assertEqual(fn.call_count, 2)
+		self.assertEqual(fi.call_count, 1)
+		self.assertEqual(fn.call_count, 1)
 		be.vector_store.get_nodes.assert_not_called()
 
 

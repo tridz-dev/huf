@@ -101,6 +101,8 @@ def install():
         frappe_utils.add_to_date = MagicMock()
         frappe_utils.get_datetime = MagicMock(side_effect=lambda v: v)
         frappe_utils.now_datetime = MagicMock()
+        frappe_utils.cint = lambda v, default=0: int(v) if str(v).lstrip('-').isdigit() else default
+        frappe_utils.flt = lambda v, precision=None: float(v or 0)
         # Identity passthrough is enough for tests that never exercise the
         # aware/naive normalisation itself (agent/run_analytics_api.py imports
         # this at module level, so it must exist for the module to import at
@@ -108,6 +110,11 @@ def install():
         # a live bench instead, since pytz's tzdata isn't available here.
         frappe_utils.convert_utc_to_system_timezone = MagicMock(side_effect=lambda v: v)
         frappe.utils = frappe_utils
+
+        # Doctype controllers subclass Document; a plain class is enough to import them.
+        _make_module("frappe.model").__path__ = []
+        frappe_model_document = _make_module("frappe.model.document")
+        frappe_model_document.Document = type("Document", (), {})
 
         frappe_tests = _make_module("frappe.tests")
 

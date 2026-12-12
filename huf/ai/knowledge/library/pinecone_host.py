@@ -42,12 +42,19 @@ def normalize_pinecone_host(raw) -> str | None:
 
 
 def index_host_for(control_host: str | None, described_host: str | None) -> str | None:
-	"""Index data-plane host: the one Pinecone reported, given the control host's scheme if it has none."""
+	"""Index data-plane host: the one Pinecone reported.
+
+	A configured plain-http control host (Pinecone Local) wins over the SDK's ``https://``; otherwise the
+	control host's scheme is added only when the reported host has none.
+	"""
 	if not described_host or not control_host:
 		return described_host
+	control_scheme = control_host.split("://", 1)[0].lower()
 	if "://" in described_host:
+		if control_scheme == "http" and described_host.lower().startswith("https://"):
+			return "http://" + described_host[len("https://"):]
 		return described_host
-	return f"{control_host.split('://', 1)[0]}://{described_host}"
+	return f"{control_scheme}://{described_host}"
 
 
 def check_index_name_in_config(knowledge_type, config) -> None:

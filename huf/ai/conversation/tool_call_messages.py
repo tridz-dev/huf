@@ -9,6 +9,8 @@ from typing import Any
 import frappe
 from frappe import _
 
+from huf.ai import guest_run
+
 
 def update_tool_call_message(
     message_name: str,
@@ -101,12 +103,12 @@ def update_tool_call_message(
         # Only users who can write Agent Messages should be able to mutate a
         # persisted tool-call row. Standard permissions cover authenticated
         # Huf users; system callers must run as a user with this permission.
-        if not frappe.has_permission("Agent Message", "write", doc=msg_doc):
+        if not guest_run.may("Agent Message", "write", doc=msg_doc):
             frappe.throw(
                 _("Not permitted to update Agent Message {0}").format(msg_doc.name),
                 frappe.PermissionError,
             )
-        msg_doc.save()
+        guest_run.allow_write(msg_doc).save()
         return True
     except Exception as e:
         frappe.log_error(
@@ -160,12 +162,12 @@ def _legacy_update_tool_call_message(
             else tool_call
         )
 
-    if not frappe.has_permission("Agent Message", "write", doc=msg_doc):
+    if not guest_run.may("Agent Message", "write", doc=msg_doc):
         frappe.throw(
             _("Not permitted to update Agent Message {0}").format(msg_doc.name),
             frappe.PermissionError,
         )
-    msg_doc.save()
+    guest_run.allow_write(msg_doc).save()
     return True
 
 

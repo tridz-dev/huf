@@ -39,7 +39,7 @@ from huf.ai.providers.unavailable import (  # noqa: F401
     _raise_provider_unavailable,
     _sanitize_provider_error_message,
 )
-from huf.ai.run_budget import RunBudgetExceeded, get_current_budget
+from huf.ai.run_budget import MAX_ROUNDS_MESSAGE, MAX_TURNS_ERROR, RunBudgetExceeded, effective_max_turns, get_current_budget
 from huf.huf.doctype.ai_model.ai_model import reject_decision_only_model
 from huf.ai.providers.round_span import record_round_span as _record_round_span
 from huf.ai.providers.tool_context_cap import cap_for_tool
@@ -723,7 +723,85 @@ def _format_conversation_history(conversation_history: list) -> list:
         return []
 
     formatted = [dict(msg) for msg in conversation_history]
-    return formatted
+    return _rehydrate_history_images(formatted)
+
+
+# Prior-turn images re-sent to the model: newest first, capped so a long chat does not
+# balloon the request (each image is base64-embedded).
+HISTORY_IMAGE_MAX_COUNT = 3
+
+
+def _rehydrate_history_images(messages: list) -> list:
+    """Turn the ``_image_files`` marker on prior user messages into image parts.
+
+    Without this a follow-up turn ("what colour was the dog?") reaches the model with only the
+    text of the earlier message, and the model says it cannot see the image.
+    """
+    budget = HISTORY_IMAGE_MAX_COUNT
+    for msg in reversed(messages):
+        files = msg.pop("_image_files", None)
+        if not files or budget <= 0 or not isinstance(msg.get("content"), (str, list)):
+            continue
+        parts = []
+        for file_dict in files:
+            if budget <= 0:
+                break
+            try:
+                part = _file_dict_to_data_image_url(file_dict)
+            except ImageAttachmentError:
+                part = None
+            if part:
+                parts.append(part)
+                budget -= 1
+        if parts:
+            content = msg["content"]
+            base = [{"type": "text", "text": content}] if isinstance(content, str) else list(content)
+            msg["content"] = base + parts
+    return messages
+
+
+class ImageAttachmentError(ValueError):
+    """An image attachment could not be loaded for the model (message is user-facing)."""
+
+
+EXTERNAL_IMAGE_MAX_BYTES = 10 * 1024 * 1024
+_MAX_IMAGE_REDIRECTS = 3
+
+
+def _fetch_external_image_data_url(url: str) -> dict:
+    """Fetch a public http(s) image (SSRF-guarded, size-capped) as a base64 data URI part."""
+    from urllib.parse import urljoin
+
+    from huf.ai.http_handler import _http_request
+
+    current = url
+    for _hop in range(_MAX_IMAGE_REDIRECTS + 1):
+        try:
+            resp = _http_request("GET", current, timeout=20, stream=True, allow_redirects=False)
+        except ValueError as e:
+            raise ImageAttachmentError(f"URL not allowed ({e})") from e
+        except Exception as e:  # boundary: network errors from requests
+            raise ImageAttachmentError(f"download failed ({type(e).__name__})") from e
+        try:
+            location = resp.headers.get("Location")
+            if resp.status_code in (301, 302, 303, 307, 308) and location:
+                current = urljoin(current, location)
+                continue
+            if resp.status_code >= 400:
+                raise ImageAttachmentError(f"HTTP {resp.status_code}")
+            mime = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if not mime.startswith("image/"):
+                raise ImageAttachmentError(f"not an image (content type {mime or 'unknown'})")
+            buf = bytearray()
+            for chunk in resp.iter_content(65536):
+                buf.extend(chunk)
+                if len(buf) > EXTERNAL_IMAGE_MAX_BYTES:
+                    raise ImageAttachmentError("image larger than 10 MB")
+        finally:
+            resp.close()
+        encoded = base64.b64encode(bytes(buf)).decode("utf-8")
+        return {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{encoded}"}}
+    raise ImageAttachmentError("too many redirects")
 
 
 def _file_dict_to_data_image_url(file_dict: dict) -> dict | None:
@@ -738,6 +816,9 @@ def _file_dict_to_data_image_url(file_dict: dict) -> dict | None:
     file_url = file_dict.get("file_url")
     if not file_id and not file_url:
         return None
+
+    if not file_id and isinstance(file_url, str) and file_url.lower().startswith(("http://", "https://")):
+        return _fetch_external_image_data_url(file_url)
 
     try:
         from huf.ai.ocr_engine import _mime_type_and_extension, _resolve_file_doc
@@ -766,7 +847,12 @@ def _append_context_images_to_user_content(user_content, files: list):
     """Append base64-embedded image parts from context files to user message content."""
     image_parts = []
     for file_dict in files:
-        part = _file_dict_to_data_image_url(file_dict)
+        try:
+            part = _file_dict_to_data_image_url(file_dict)
+        except ImageAttachmentError as e:
+            # Tell the model the image is missing so it says so instead of guessing.
+            label = file_dict.get("filename") or file_dict.get("file_url") or "image"
+            part = {"type": "text", "text": f"[Attachment not available: {label} ({e})]"}
         if part:
             image_parts.append(part)
 
@@ -823,7 +909,12 @@ def _tool_result_failed(result_content):
 
     Covers the desktop executor's ``{"ok": False, "error": {code, message}}`` shape, a bare
     ``{"error": ...}`` dict and the "Error executing tool" string the loop synthesises.
+    A call parked for a human decision is pending, never failed.
     """
+    from huf.ai.run_budget import tool_result_pending_approval
+
+    if tool_result_pending_approval(result_content):
+        return False
     if isinstance(result_content, str):
         text = result_content.lstrip()
         if text.startswith("{"):
@@ -834,6 +925,8 @@ def _tool_result_failed(result_content):
             return _tool_result_failed(parsed) if isinstance(parsed, dict) else False
         return text.startswith("Error executing tool ")
     if isinstance(result_content, dict):
+        if str(result_content.get("status") or "").lower() == "not_applicable":
+            return False
         if result_content.get("ok") is False or result_content.get("success") is False:
             return True
         if str(result_content.get("status") or "").lower() in ("error", "failed"):
@@ -864,7 +957,7 @@ def _tool_result_error_text(result_content):
     return "Tool call failed"
 
 
-def _publish_stream_tool_outcome(context, tool_call, tool_name, result_content, message_name, user=None, checkpoint=True):
+def _publish_stream_tool_outcome(context, tool_call, tool_name, result_content, message_name, user=None, checkpoint=True, after_commit=False):
     """Publish ``tool_call_completed`` / ``tool_call_failed`` for one streamed tool call.
 
     Keyed by the LLM-issued id, the same one ``tool_call_started`` used, and published even when the
@@ -872,6 +965,10 @@ def _publish_stream_tool_outcome(context, tool_call, tool_name, result_content, 
     """
     published = False
     failed = _tool_result_failed(result_content)
+    from huf.ai.run_budget import tool_result_pending_approval
+
+    parked = not failed and tool_result_pending_approval(result_content)
+    final_status = "Failed" if failed else "Awaiting Approval" if parked else "Completed"
     tool_result_for_socket = (
         result_content
         if isinstance(result_content, (dict, list))
@@ -887,14 +984,14 @@ def _publish_stream_tool_outcome(context, tool_call, tool_name, result_content, 
             "tool_call_id": tool_call["id"],
             "call_id": tool_call["id"],
             "tool_name": tool_name,
-            "tool_status": "Failed" if failed else "Completed",
-            "status": "Failed" if failed else "Completed",
+            "tool_status": final_status,
+            "status": final_status,
             "error": _tool_result_error_text(result_content) if failed else None,
             "tool_result": None if failed else tool_result_for_socket,
             "result": json.dumps(tool_result_for_socket) if isinstance(tool_result_for_socket, (dict, list)) else str(result_content)[:1000],
         },
         user=user or frappe.session.user,
-        after_commit=False,
+        after_commit=after_commit,
     )
     published = True
     try:
@@ -1025,7 +1122,10 @@ def _normalize_model_name(model: str, provider: str, brand: str = None) -> str:
     This allows users to keep existing model names while supporting LiteLLM format.
     """
     provider_lower = provider.lower()
-    if provider_lower == "openrouter":
+    # An OpenRouter provider routes via the "openrouter/" prefix whatever the record is
+    # named: model ids look like "mistralai/mistral-small", which LiteLLM would otherwise
+    # read as a provider prefix.
+    if provider_lower == "openrouter" or (brand or "").lower() == "openrouter":
         if model.startswith("openrouter/"):
             return model
         elif "/" in model:
@@ -1227,6 +1327,30 @@ def _resolve_api_base(provider_doc) -> str | None:
     return url
 
 
+def _resolve_extra_headers(provider_doc) -> dict:
+    """HTTP headers an AI Provider adds to every request (e.g. a gateway's routing/session header).
+
+    Stored as a JSON object in ``extra_headers``. Anything that is not a JSON object of
+    string-able values is ignored (the doctype validates on save, so this is defensive).
+    """
+    raw = (provider_doc.get("extra_headers") if provider_doc else None) or ""
+    if not str(raw).strip():
+        return {}
+    try:
+        data = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): str(v) for k, v in data.items() if str(k).strip() and v is not None}
+
+
+def _apply_provider_headers(completion_kwargs: dict, provider_doc) -> None:
+    headers = _resolve_extra_headers(provider_doc)
+    if headers:
+        completion_kwargs["extra_headers"] = {**(completion_kwargs.get("extra_headers") or {}), **headers}
+
+
 def _finalize_usage_totals(usage_totals: dict) -> dict:
     """Populate back-compat alias keys on an accumulated usage dict.
 
@@ -1270,6 +1394,58 @@ def _accumulate_tool_exchange_tokens(usage_totals: dict, pricing_model: str, new
         usage_totals["tool_exchange_tokens"] = None
     else:
         usage_totals["tool_exchange_tokens"] += count
+
+
+def _load_agent_doc(context):
+    """Load the Agent doc, applying any editor-draft overrides carried in context."""
+    from huf.ai.agent.agent_form_api import apply_draft_overrides
+
+    doc = frappe.get_doc("Agent", context.get("agent_name"))
+    overrides = context.get("draft_overrides")
+    return apply_draft_overrides(doc, overrides) if overrides else doc
+
+
+def _apply_anthropic_thinking_sampling(completion_kwargs):
+    """Anthropic rejects temperature != 1 and top_p when thinking is enabled."""
+    thinking = completion_kwargs.get("thinking")
+    if not isinstance(thinking, dict) or thinking.get("type") not in ("enabled", "adaptive"):
+        return
+    if "temperature" in completion_kwargs:
+        completion_kwargs["temperature"] = 1
+    completion_kwargs.pop("top_p", None)
+
+
+def _safe_trim_messages(messages, model):
+    """trim_messages that tolerates list-type content (litellm concatenates str only)."""
+    has_list = any(isinstance(m, dict) and isinstance(m.get("content"), list) for m in messages)
+    if not has_list:
+        return trim_messages(messages=messages, model=model)
+    flat = []
+    originals = {}  # (role, flattened text) -> original list-content message, to restore cache_control after a trim
+    for m in messages:
+        c = m.get("content") if isinstance(m, dict) else None
+        if isinstance(c, list) and m.get("role") in ("system", "user"):
+            text = "\n".join(
+                p.get("text", "") for p in c if isinstance(p, dict) and p.get("type") == "text"
+            )
+            if len(text) == 0 or any(isinstance(p, dict) and p.get("type") != "text" for p in c):
+                flat.append(m)
+                continue
+            originals[(m.get("role"), text)] = m
+            m = {**m, "content": text}
+        flat.append(m)
+    if any(isinstance(m, dict) and isinstance(m.get("content"), list) for m in flat):
+        return messages  # non-text parts present; skip trimming rather than raise
+    trimmed = trim_messages(messages=flat, model=model)
+    # The flattened copy has lost its cache_control blocks. Nothing trimmed: return the originals. Something
+    # trimmed: put each surviving flattened message back to its original (marked) form when its text is unchanged.
+    # A message whose text trim_messages itself shortened stays plain text (no marker) - a harmless loss.
+    if trimmed == flat:
+        return messages
+    return [
+        originals.get((m.get("role"), m.get("content")), m) if isinstance(m, dict) else m
+        for m in trimmed
+    ]
 
 
 async def run(agent, enhanced_prompt, provider, model, context=None):
@@ -1335,7 +1511,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
         agent_doc = None
         if context and context.get("agent_name"):
             try:
-                agent_doc = frappe.get_doc("Agent", context.get("agent_name"))
+                agent_doc = _load_agent_doc(context)
             except frappe.DoesNotExistError:
                 # Will fall back to agent.model_settings if DocType load fails
                 pass
@@ -1512,7 +1688,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
         total_cost = 0.0
         all_new_items = []
 
-        MAX_ROUNDS = getattr(agent, "max_turns", 10) or 10
+        MAX_ROUNDS = effective_max_turns(getattr(agent, "max_turns", None))
 
         # Tool-call loop guard for non-streaming path (same rationale as run_stream).
         last_tool_signature = None
@@ -1607,12 +1783,14 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
             if api_base:
                 completion_kwargs["api_base"] = api_base
 
+            _apply_provider_headers(completion_kwargs, provider_doc)
+
             # Trim messages to fit context window, then sanitize tool-call pairs.
             # Local model tokenizers are unknown to LiteLLM — skip trimming and rely
             # on the char-based tool-result limiting (max_context_chars) instead.
             if not is_local_llm:
                 try:
-                    messages = trim_messages(messages=messages, model=normalized_model)
+                    messages = _safe_trim_messages(messages, normalized_model)
                 except Exception as e:
                     logger.warning(
                         f"Failed to trim messages: {e!s}; continuing with untrimmed messages\n{frappe.get_traceback()}"
@@ -1682,6 +1860,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                 context["reasoning_resolution"] = r_res
 
             completion_kwargs.update(build_reasoning_kwargs(r_res))
+            _apply_anthropic_thinking_sampling(completion_kwargs)
 
             capability_cache_key = _site_scoped_key(f"litellm_tool_json_conflict:{provider_name}")
             
@@ -2051,7 +2230,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                 return SimpleResult(_text, _finalize_usage_totals(total_usage), all_new_items, cost=total_cost)
 
         return SimpleResult(
-            "Agent stopped after max rounds of tool calls.",
+            MAX_ROUNDS_MESSAGE,
             _finalize_usage_totals(total_usage),
             all_new_items,
             cost=total_cost,
@@ -2097,6 +2276,8 @@ async def get_simple_completion(model: str, messages: list, provider: str) -> st
         api_base = _resolve_api_base(provider_doc)
         if api_base:
             completion_kwargs["api_base"] = api_base
+
+        _apply_provider_headers(completion_kwargs, provider_doc)
         
         _drop_sampling_params_if_rejected(completion_kwargs, normalized_model)
         _setup_api_key(provider_name, api_key, completion_kwargs)
@@ -2151,6 +2332,8 @@ async def get_simple_completion_with_usage(
         api_base = _resolve_api_base(provider_doc)
         if api_base:
             completion_kwargs["api_base"] = api_base
+
+        _apply_provider_headers(completion_kwargs, provider_doc)
 
         _drop_sampling_params_if_rejected(completion_kwargs, normalized_model)
         _setup_api_key(provider_name, api_key, completion_kwargs)
@@ -2236,7 +2419,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
         agent_doc = None
         if context and context.get("agent_name"):
             try:
-                agent_doc = frappe.get_doc("Agent", context.get("agent_name"))
+                agent_doc = _load_agent_doc(context)
             except frappe.DoesNotExistError:
                 # Will fall back to agent.model_settings if DocType load fails
                 pass
@@ -2456,12 +2639,14 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
         if api_base:
             completion_kwargs["api_base"] = api_base
 
+        _apply_provider_headers(completion_kwargs, provider_doc)
+
         # Trim messages to fit context window, then sanitize tool-call pairs.
         # Local model tokenizers are unknown to LiteLLM — skip trimming and rely
         # on the char-based tool-result limiting (max_context_chars) instead.
         if not is_local_llm:
             try:
-                messages = trim_messages(messages=messages, model=normalized_model)
+                messages = _safe_trim_messages(messages, normalized_model)
             except Exception as e:
                 logger.warning(
                     f"Failed to trim messages: {e!s}; continuing with untrimmed messages\n{frappe.get_traceback()}"
@@ -2527,6 +2712,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
             context["reasoning_resolution"] = r_res
 
         completion_kwargs.update(build_reasoning_kwargs(r_res))
+        _apply_anthropic_thinking_sampling(completion_kwargs)
 
         if tools and local_overrides.get("supports_tools") is False:
             # Model does not support tool calling — strip tools and continue
@@ -2548,7 +2734,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
         # Stream response
         full_response = ""
         had_tool_calls = False
-        MAX_ROUNDS = getattr(agent, "max_turns", 10) or 10
+        MAX_ROUNDS = effective_max_turns(getattr(agent, "max_turns", None))
 
         # Tool-call loop guard: some local models (e.g. gemma4 via Ollama)
         # call the same tool repeatedly with new IDs and never produce a final
@@ -2577,8 +2763,10 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
             "round_prompt_tokens": [],
         }
         stream_total_cost = 0.0
+        last_round_used_tools = False
 
         for round_num in range(MAX_ROUNDS):
+            last_round_used_tools = False
             _round_t0, round_cost = time.time(), None
             # Check deadline at the top of each round (ST-09.3)
             try:
@@ -2861,7 +3049,11 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
 
                                             if tool_call_doc:
                                                 tc_doc = frappe.get_doc("Agent Tool Call", tool_call_doc)
-                                                tc_doc.status = "Completed"
+                                                from huf.ai.run_budget import tool_result_pending_approval
+
+                                                tc_doc.status = (
+                                                    "Awaiting Approval" if tool_result_pending_approval(result_content) else "Completed"
+                                                )
                                                 # JSON field: store valid JSON (dict)
                                                 if isinstance(result_content, (dict, list)):
                                                     tc_doc.tool_result = result_content
@@ -2980,6 +3172,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                             # Reset for next round
                             streaming_content = ""
                             current_tool_calls = {}
+                            last_round_used_tools = True
                             break
 
                         if finish_reason == "stop":
@@ -3057,6 +3250,20 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
         # Max rounds reached (or the loop broke via is_stop). Finalize the
         # accumulated per-round totals — never the last round's usage alone.
         _finalize_usage_totals(stream_total_usage)
+
+        if last_round_used_tools:
+            # The loop ran out of turns without a final answer: same text and
+            # kind the non-streaming path reports, never "empty response".
+            # Carry the spend of every tool round: the consumer records it on the failed run.
+            yield {
+                "type": "error",
+                "error": MAX_TURNS_ERROR,
+                "error_kind": "max_turns",
+                "public": True,
+                "usage": stream_total_usage,
+                "cost": stream_total_cost,
+            }
+            return
 
         # Never report an empty response as a successful completion.
         if not full_response.strip() and not run_delivery.current_run_delivered():

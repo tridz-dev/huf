@@ -22,100 +22,36 @@ from huf.ai.tool_confirmation.hashing import (  # noqa: F401 (re-exported)
 	iso_utc,
 	verify_args_hash,
 )
-from frappe.utils import add_to_date, cint, get_datetime, now_datetime
+from frappe.utils import add_to_date, get_datetime, now_datetime
 from huf.ai.tool_confirmation import mcp_capability
+from huf.ai.tool_confirmation.errors import (  # noqa: F401 (re-exported)
+	AlreadyDecided,
+	ArgsChanged,
+	ConfirmationError,
+	Expired,
+	ExecutionFailed,
+	Forbidden,
+	NotFound,
+	RoleDenied,
+	SummaryUnresolved,
+	_err,
+)
+from huf.ai.tool_confirmation.followup import _OUTCOME_NOTE, _append_followup, _next_index  # noqa: F401
+from huf.ai.tool_confirmation.summary import (  # noqa: F401
+	_first,
+	_heuristic_summary,
+	_tool_meta,
+	build_summary,
+)
 
 DOCTYPE = "Agent Tool Confirmation"
 EXPIRY_MINUTES = 15
 APPROVED_STALE_MINUTES = 45  # must exceed the run_approved job timeout (1800s = 30 min)
 _EXECUTING = "__executing__"
-_SAMPLE_LEN = 200
-
-
-class ConfirmationError(frappe.ValidationError):
-	code = "confirmation_error"
-	http_status_code = 400
-
-	def __init__(self, message=""):
-		super().__init__(f"{self.code}: {message}" if message else self.code)
-
-
-def _err(code: str, status: int, base=ConfirmationError):
-	return type(code, (base,), {"code": code, "http_status_code": status})
-
-
-NotFound = _err("confirmation_not_found", 404)
-Forbidden = _err("confirmation_forbidden", 403)
-Expired = _err("confirmation_expired", 410)
-AlreadyDecided = _err("confirmation_already_decided", 409)
-ArgsChanged = _err("confirmation_args_changed", 409)
-RoleDenied = _err("confirmation_role_denied", 403)
-SummaryUnresolved = _err("confirmation_summary_unresolved", 400)
-ExecutionFailed = _err("confirmation_execution_failed", 500)
+CANCELLED_REASON = "cancelled"  # Agent Tool Confirmation.reason of a request expired by cancelling its run
 
 
 # ------------------------------------------------------------------ helpers
-def _first(args: dict, *keys):
-	return next((args[k] for k in keys if args.get(k) not in (None, "", [], {})), None)
-
-
-def _tool_meta(tool: str) -> dict:
-	return (
-		frappe.db.get_value(
-			"Agent Tool Function",
-			{"tool_name": tool},
-			["is_outbound", "confirmation_summary_path"],
-			as_dict=True,
-		)
-		or {}
-	)
-
-
-def build_summary(tool: str, args: dict, user: str | None = None, meta: dict | None = None) -> dict:
-	"""Summary for the confirmation card. A tool's ``confirmation_summary_path`` summarizer wins over the
-	arg-key heuristic. An outbound tool whose recipient_count stays unresolved raises SummaryUnresolved."""
-	if mcp_capability.is_mcp_tool(tool):  # published capability: card built from the bound arguments
-		return mcp_capability.build_card(args)
-	meta = _tool_meta(tool) if meta is None else meta
-	path = (meta or {}).get("confirmation_summary_path")
-	summary = None
-	if path:
-		try:
-			summary = frappe.get_attr(path)(canonical_args(args), user or frappe.session.user)
-		except Exception:
-			frappe.log_error(title="tool_confirmation: summarizer failed")
-			summary = None
-		if isinstance(summary, dict):
-			summary = {**_heuristic_summary(tool, args or {}), **{k: v for k, v in summary.items() if v is not None},
-				"recipient_count": summary.get("recipient_count")}
-	if summary is None:
-		summary = _heuristic_summary(tool, args or {})
-	if (meta or {}).get("is_outbound") and summary.get("recipient_count") is None:
-		raise SummaryUnresolved(f"cannot resolve the recipient count for outbound tool '{tool}'")
-	return summary
-
-
-def _heuristic_summary(tool: str, args: dict) -> dict:
-	rec = _first(args, "recipients", "to", "phones", "phone_numbers", "contacts", "audience_members")
-	if isinstance(rec, (list, tuple, set)):
-		count = len(rec)
-	elif rec is not None:
-		count = 1
-	else:
-		count = cint(_first(args, "recipient_count", "count")) or None
-	text = _first(args, "message", "body", "text", "content")
-	channel = _first(args, "channel", "channel_type")
-	if not channel:
-		channel = next((c for c in ("whatsapp", "sms", "email", "slack") if c in tool.lower()), None)
-	return {
-		"action": str(_first(args, "action") or tool.replace("_", " ")),
-		"recipient_count": count,
-		"template": _first(args, "template", "template_name"),
-		"channel": channel,
-		"sample": str(text)[:_SAMPLE_LEN] if text is not None else None,
-	}
-
-
 def _redact(obj):
 	try:
 		from huf.ai.secrets import redact
@@ -125,25 +61,41 @@ def _redact(obj):
 		return {"redacted": True}
 
 
+def _grant_field(doc) -> dict:
+	"""``grant_key`` lets the Try panel approve this parked call once in a draft test (see draft_approvals)."""
+	if getattr(doc, "state", None) != "pending" or not getattr(doc, "raw_args", None):
+		return {}
+	try:
+		from huf.ai import draft_approvals
+
+		return {"grant_key": draft_approvals.grant_key(doc.tool, json.loads(doc.raw_args))}
+	except Exception:
+		return {}
+
+
 def _serialize(doc) -> dict:
 	return {
 		"type": "confirmation_request",
 		"id": doc.name,
 		"tool": doc.tool,
+		"tool_call_id": doc.get("tool_call_id") or None,
 		"state": doc.state,
 		"summary": json.loads(doc.summary or "{}"),
 		"expires_at": iso_utc(doc.expires_at),
 		"conversation": doc.conversation or None,
 		"requires_confirmation": True,
-		"denied": doc.state != "executed",
+		**_grant_field(doc),
+		# "not executed (and not going to run)": an approved row is queued/in flight, so it is not denied.
+		"denied": doc.state not in ("approved", "executed"),
 		"message": "Awaiting user approval. The action was not executed."
 		if doc.state == "pending"
 		else f"Confirmation {doc.state}.",
 		**({"error": doc.error} if doc.error else {}),
+		**({"reason": doc.reason} if getattr(doc, "reason", None) else {}),
 	}
 
 
-def _publish(event_type: str, doc, agent_run=None):
+def _publish(event_type: str, doc, agent_run=None, after_commit=False):
 	if not doc.conversation:
 		return
 	try:
@@ -156,6 +108,7 @@ def _publish(event_type: str, doc, agent_run=None):
 				"confirmation": _serialize(doc),
 			},
 			user=doc.user,
+			after_commit=after_commit,
 		)
 	except Exception:
 		frappe.log_error(title="tool_confirmation: realtime publish failed")
@@ -270,58 +223,6 @@ def _execute(doc, args: dict):
 	return invoke_tool_sync(doc.tool, args, ctx=ctx, _skip_role_check=True)
 
 
-def _next_index(conversation: str) -> int:
-	# Lock the conversation row (a derived-table FOR UPDATE does not lock) so concurrent appenders serialise.
-	frappe.db.get_value("Agent Conversation", conversation, "name", for_update=True)
-	row = frappe.db.sql(
-		"select max(conversation_index) from `tabAgent Message` where conversation=%s", conversation
-	)
-	return cint(row[0][0] if row and row[0] else 0) + 1
-
-
-_OUTCOME_NOTE = {
-	"executed": "The user approved and the action was executed. Do not run it again.",
-	"denied": "The user denied this action. It was NOT executed. Do not retry it or run an equivalent action.",
-	"failed": "The user approved but the action FAILED and may not have completed. Do not retry automatically; "
-	"report the failure to the user and let them decide.",
-}
-
-
-def _append_followup(doc, state: str, result):
-	"""Record the outcome so the model sees it on the next turn and does not re-call the tool.
-
-	With the original ``tool_call_id`` the outcome is stored as the tool result for THAT call (valid history).
-	Without one it is a system note, which the history builder keeps (an id-less tool row would be dropped
-	by repair_message_sequence as an orphan)."""
-	if not doc.conversation or not frappe.db.exists("Agent Conversation", doc.conversation):
-		return
-	payload = {
-		"type": "confirmation_result",
-		"id": doc.name,
-		"tool": doc.tool,
-		"state": state,
-		"result": result,
-		"message": _OUTCOME_NOTE.get(state, f"Confirmation {state}."),
-	}
-	call_id = getattr(doc, "tool_call_id", None)
-	row = {
-		"doctype": "Agent Message",
-		"conversation": doc.conversation,
-		"conversation_index": _next_index(doc.conversation),
-		"is_agent_message": 1,
-	}
-	if call_id:
-		row.update(content=json.dumps(payload, default=str), kind="Tool Result", role="tool", tool_call_id=call_id)
-	else:
-		row.update(
-			content=f"[Confirmation {state}: tool '{doc.tool}'] {payload['message']} "
-			+ json.dumps({k: payload[k] for k in ("id", "state", "result")}, default=str),
-			kind="Message",
-			role="system",
-		)
-	frappe.get_doc(row).insert(ignore_permissions=True)
-
-
 # ------------------------------------------------------------------ API
 @frappe.whitelist()
 def get_pending(conversation=None):
@@ -333,6 +234,26 @@ def get_pending(conversation=None):
 	return {"confirmations": [_serialize(frappe.get_doc(DOCTYPE, n)) for n in names]}
 
 
+def _lock_for_decide(id):
+	"""Lock the confirmation row for a decision, surviving a snapshot conflict.
+
+	Contract: a concurrent cancel/decide that committed after this request's snapshot makes MariaDB raise
+	1020 "record has changed since last read" (QueryDeadlockError). Nothing of ours was written yet, so we
+	rollback() - which discards the WHOLE request transaction, not just this read - and re-read once in a fresh
+	transaction. If the row conflicts a second time in a row we do not retry again: the row is being decided
+	concurrently, so the caller gets AlreadyDecided (a clean 409-style result) rather than a raw database error.
+	"""
+	try:
+		return frappe.get_doc(DOCTYPE, id, for_update=True)
+	except frappe.QueryDeadlockError:
+		frappe.db.rollback()
+	try:
+		return frappe.get_doc(DOCTYPE, id, for_update=True)
+	except frappe.QueryDeadlockError:
+		frappe.db.rollback()
+		raise AlreadyDecided(f"{id} was decided concurrently")
+
+
 @frappe.whitelist(methods=["POST"])
 def decide(id, approve):
 	if isinstance(approve, str):
@@ -341,7 +262,7 @@ def decide(id, approve):
 	user = frappe.session.user
 	if not frappe.db.exists(DOCTYPE, id):
 		raise NotFound(str(id))
-	doc = frappe.get_doc(DOCTYPE, id, for_update=True)
+	doc = _lock_for_decide(id)
 	if doc.user != user:
 		raise Forbidden("only the requesting user may decide")
 	if doc.state != "pending":
@@ -455,19 +376,88 @@ def _close(doc, state=None, clear_args=False):
 	doc.save(ignore_permissions=True)
 
 
-def _sweep_row(name, values, state):
-	"""Update one row, tell the model (so it does not re-call the tool) and the user; isolated per row."""
+def _sweep_row(name, values, state, only_if_pending=False, own_transaction=True):
+	"""Update one row, tell the model (so it does not re-call the tool) and the user; isolated per row.
+
+	``only_if_pending`` re-checks the state under a row lock first, so a concurrent ``decide`` that already
+	moved the row on (approved/executed/denied) is never overwritten. Returns False when skipped.
+	``own_transaction=False`` leaves commit and rollback to the caller (the cancel path runs inside the
+	request that just failed the run), so neither is issued here.
+	"""
+	savepoint = f"sweep_row_{abs(hash(name))}"
 	try:
+		if only_if_pending:
+			if frappe.db.get_value(DOCTYPE, name, "state", for_update=True) != "pending":
+				# No rollback: that would discard the caller's uncommitted work (e.g. a run just failed).
+				return False
+		if not own_transaction:
+			frappe.db.savepoint(savepoint)
 		frappe.db.set_value(DOCTYPE, name, values, update_modified=False)
 		doc = frappe.get_doc(DOCTYPE, name)
 		_append_followup(doc, state, {"error": doc.error} if doc.error else {})
-		frappe.db.commit()
-		_publish("approval-resolved", doc)
+		if own_transaction:
+			frappe.db.commit()
+		else:
+			try:
+				frappe.db.release_savepoint(savepoint)
+			except Exception:
+				pass  # releasing is housekeeping; the row is already updated
+		# On the caller's transaction the event must wait for its commit (a later rollback must not show Cancelled).
+		_publish("approval-resolved", doc, after_commit=not own_transaction)
 		return True
 	except Exception:
-		frappe.db.rollback()
+		if own_transaction:
+			frappe.db.rollback()
+		else:
+			try:
+				frappe.db.rollback(save_point=savepoint)
+			except Exception:
+				frappe.log_error(title="tool_confirmation: sweep savepoint rollback failed")
 		frappe.log_error(title="tool_confirmation: sweep row failed")
 		return False
+
+
+def _legacy_call_id(run_id, name, claimed=()) -> str:
+	"""A confirmation without a tool_call_id: match its parked tool call row by tool name (as the UI does)."""
+	tool = frappe.db.get_value(DOCTYPE, name, "tool")
+	if not tool:
+		return ""
+	rows = frappe.get_all(
+		"Agent Tool Call",
+		filters={"agent_run": run_id, "tool": tool, "status": "Awaiting Approval"},
+		fields=["name", "call_id"],
+	)
+	for row in rows:
+		call_id = row.get("call_id") or row.name
+		if call_id not in claimed:
+			return call_id
+	return ""
+
+
+def cancel_pending_ids_for_run(run_id, reason) -> list:
+	"""Expire every pending confirmation of a run; returns the model call ids of the rows actually expired.
+
+	Each row is locked and re-checked, so one a user just decided is left alone.
+	"""
+	names = frappe.db.get_all(DOCTYPE, filters={"agent_run": run_id, "state": "pending"}, pluck="name")
+	settled = []
+	for name in names:
+		call_id = frappe.db.get_value(DOCTYPE, name, "tool_call_id") or _legacy_call_id(run_id, name, claimed=settled)
+		if _sweep_row(
+			name, {"state": "expired", "raw_args": "", "error": reason, "reason": CANCELLED_REASON}, "expired",
+			only_if_pending=True, own_transaction=False,
+		):
+			settled.append(call_id or "")
+	return settled
+
+
+def cancel_pending_for_run(run_id, reason) -> int:
+	"""Expire every pending confirmation of a run (user cancelled it); it can no longer be approved.
+
+	``decide`` refuses an ``expired`` row, and ``raw_args`` are cleared. The model and the open chat are told
+	like any other expiry. Returns how many rows were expired.
+	"""
+	return len(cancel_pending_ids_for_run(run_id, reason))
 
 
 def sweep_expired() -> dict:
