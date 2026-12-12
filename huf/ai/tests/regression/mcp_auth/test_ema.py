@@ -16,9 +16,13 @@ TOKEN = f"{AS_URL}/token"
 PROVIDER = "tests.provider"
 
 
-def jwt(claims):
+def jwt(claims, header=None):
     enc = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).rstrip(b"=").decode()  # noqa: E731
-    return f"{enc({'alg': 'none'})}.{enc(claims)}.sig"
+    return f"{enc(header or {'alg': 'none'})}.{enc(claims)}.sig"
+
+
+def good_claims(**over):
+    return {"client_id": "pre-client", "aud": AS_URL, "resource": "https://mcp.example.com/mcp", "exp": 4102444800, **over}
 
 
 @pytest.fixture
@@ -32,7 +36,7 @@ def ema_env(env):
                                "client_secret_ref": "huf_idp_secret", "subject_token_provider": PROVIDER}
     env.conf["huf_idp_secret"] = "IDP-SECRET"
     env.attrs[PROVIDER] = lambda user: f"id-token-of-{user}"
-    w.idp = {"access_token": jwt({"client_id": "pre-client"}), "issued_token_type": ema.ID_JAG, "token_type": "N_A"}
+    w.idp = {"access_token": jwt(good_claims()), "issued_token_type": ema.ID_JAG, "token_type": "N_A"}
     env.net.route("POST", IDP_TOKEN, w.idp)
     return env, w, server
 
@@ -47,7 +51,7 @@ def test_supports_ema_reads_the_grant_profile_advertisement():
     assert not ema.supports_ema({}) and not ema.supports_ema(None)
 
 
-def test_happy_path_exchanges_then_redeems_and_stores_like_other_tokens(ema_env):
+def test_happy_path_exchanges_then_redeems_and_caches_per_user_only(ema_env):
     env, w, server = ema_env
     assert mcp_oauth.get_valid_access_token(server.name) == "AT1"
     (exchange,) = idp_posts(env)
@@ -58,14 +62,8 @@ def test_happy_path_exchanges_then_redeems_and_stores_like_other_tokens(ema_env)
     (redeem,) = env.net.requests_for("POST", TOKEN)
     assert form(redeem) == {"grant_type": ema.JWT_BEARER, "assertion": w.idp["access_token"], "client_id": "pre-client",
                             "client_secret": "MCP-SECRET", "scope": "a", "resource": "https://mcp.example.com/mcp"}
-    assert (server.oauth_access_token, server.oauth_refresh_token, server.oauth_status) == ("AT1", "RT1", "Connected")
-
-
-def test_expiring_token_is_renewed_through_ema_without_a_refresh_token(ema_env):
-    env, w, server = ema_env
-    server.oauth_access_token, server.oauth_token_expires_at = "OLD", env.clock
-    assert mcp_oauth.get_valid_access_token(server.name) == "AT1"
-    assert [form(r)["grant_type"] for r in env.net.requests_for("POST", TOKEN)] == [ema.JWT_BEARER]
+    assert server.saves == 0 and not server.oauth_access_token and not server.oauth_refresh_token
+    assert mcp_oauth.get_valid_access_token(server.name) == "AT1" and len(idp_posts(env)) == 1  # served from the cache
 
 
 def test_unsupported_as_falls_back_without_contacting_the_idp(ema_env):
@@ -105,7 +103,7 @@ def test_idp_error_falls_back_and_writes_no_token(ema_env):
 def test_as_error_on_redemption_writes_no_token(ema_env):
     env, w, server = ema_env
     env.net.route("POST", TOKEN, {"error": "invalid_grant"}, status=400)
-    assert ema.silent_token(server, mcp_oauth._get_effective_oauth_config(server), w.asm, mcp_oauth._save_tokens) is None
+    assert ema.silent_token(server, mcp_oauth._get_effective_oauth_config(server), w.asm) is None
     assert server.saves == 0
 
 
@@ -127,7 +125,7 @@ def test_private_idp_address_is_refused_without_connecting(ema_env):
 
 def test_id_jag_for_another_client_id_is_never_redeemed(ema_env):
     env, w, server = ema_env
-    w.idp["access_token"] = jwt({"client_id": "someone-else"})
+    w.idp["access_token"] = jwt(good_claims(client_id="someone-else"))
     with pytest.raises(ValueError, match="not connected"):
         mcp_oauth.get_valid_access_token(server.name)
     assert not env.net.requests_for("POST", TOKEN) and server.saves == 0

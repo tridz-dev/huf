@@ -249,12 +249,11 @@ def get_valid_access_token(server_name: str) -> str:
     """
     server = frappe.get_doc("MCP Server", server_name)
 
+    ema_token = ema.silent_token(  # opt-in Enterprise-Managed Authorization: per-user, never stored on the record
+        server, _get_effective_oauth_config(server), (_stored_metadata(server).get("authorization_server_metadata") or {}))
+    if ema_token:
+        return ema_token
     access_token = server.get_password("oauth_access_token")
-    if not access_token or _is_token_expiring_soon(server):  # opt-in Enterprise-Managed Authorization first
-        as_meta = _stored_metadata(server).get("authorization_server_metadata") or {}
-        ema_token = ema.silent_token(server, _get_effective_oauth_config(server), as_meta, _save_tokens)
-        if ema_token:
-            return ema_token
     if not access_token:
         raise ValueError(
             f"MCP Server '{server_name}' is not connected via OAuth. "

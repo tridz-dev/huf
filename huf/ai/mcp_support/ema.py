@@ -17,15 +17,23 @@ grant profile, ``huf_mcp_ema`` is configured and the provider yields a subject t
 In every other case, or on any failure, it returns None and writes nothing, so the caller falls through to
 the standard authorization-code flow.
 
-Limitation: Huf stores one OAuth token per MCP Server, not per user. A token minted for one user's
-identity is therefore saved on the shared server doc (as the authorization-code flow also does). True
-per-user EMA needs per-(user, server) token storage first; behaviour here stays per server.
+Per-user only: the minted token is cached in ``frappe.cache`` keyed by (site, user, server) for
+``expires_in`` minus a skew (300s when the AS omits ``expires_in``). It is never written to the shared MCP
+Server record and no refresh token is kept, so one user's identity can never be served to another. Guest and
+empty users get nothing. Scheduler/background jobs run as Administrator and only obtain a token if the
+configured ``subject_token_provider`` returns a subject token for that user.
+
+ID-JAG claims are checked client-side before redemption (no signature check; the AS verifies it) per
+draft-ietf-oauth-identity-assertion-authz-grant-06: header ``typ`` (if present) is ``oauth-id-jag+jwt``,
+``aud`` is the AS issuer, ``resource`` (if present) contains the MCP resource, ``client_id`` matches and
+``exp`` is in the future.
 """
 
 from __future__ import annotations
 
 import base64
 import json
+import time
 
 import frappe
 
@@ -37,6 +45,9 @@ TOKEN_EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange"
 JWT_BEARER = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 ID_JAG = "urn:ietf:params:oauth:token-type:id-jag"
 ID_TOKEN = "urn:ietf:params:oauth:token-type:id_token"
+ID_JAG_TYP = "oauth-id-jag+jwt"
+DEFAULT_TTL = 300
+TTL_SKEW = 60
 
 
 class EMAError(Exception):
@@ -84,22 +95,68 @@ def redeem_id_jag(token_endpoint: str, id_jag: str, client_id: str, client_secre
 	return body
 
 
-def _claims(jwt: str) -> dict:
+def _decode(jwt: str, index: int) -> dict:
 	try:
-		segment = jwt.split(".")[1]
-		return json.loads(base64.urlsafe_b64decode(segment + "=" * (-len(segment) % 4)))
+		segment = jwt.split(".")[index]
+		value = json.loads(base64.urlsafe_b64decode(segment + "=" * (-len(segment) % 4)))
 	except (IndexError, ValueError, AttributeError):
 		raise EMAError("The ID-JAG assertion is not a readable JWT.")
+	if not isinstance(value, dict):
+		raise EMAError("The ID-JAG assertion is not a readable JWT.")
+	return value
 
 
-def silent_token(server, config: dict, as_meta: dict, save) -> str | None:
-	"""Acquire an MCP access token via the two exchanges and store it with ``save``; None means fall back."""
+def _claims(jwt: str) -> dict:
+	return _decode(jwt, 1)
+
+
+def _as_list(value) -> list:
+	return value if isinstance(value, list) else [value]
+
+
+def validate_id_jag(id_jag: str, issuer: str, resource: str, client_id: str) -> None:
+	"""Client-side sanity checks of the decoded ID-JAG (the AS verifies signature and the rest)."""
+	typ = _decode(id_jag, 0).get("typ")
+	if typ is not None and str(typ).lower() != ID_JAG_TYP:
+		raise EMAError("The ID-JAG assertion has an unexpected typ header.")
+	claims = _claims(id_jag)
+	if _as_list(claims.get("aud")) != [issuer]:
+		raise EMAError("The ID-JAG aud claim does not match the MCP authorization server issuer.")
+	if "resource" in claims and resource not in _as_list(claims["resource"]):
+		raise EMAError("The ID-JAG resource claim does not match the MCP resource.")
+	exp = claims.get("exp")
+	if isinstance(exp, bool) or not isinstance(exp, (int, float)) or exp <= time.time():
+		raise EMAError("The ID-JAG assertion is expired or has no exp claim.")
+	if claims.get("client_id") != client_id:
+		raise EMAError("The ID-JAG client_id claim does not match the client id used at the MCP authorization server.")
+
+
+def _cache_key(server, user: str) -> str:
+	return f"huf_mcp_ema:{getattr(frappe.local, 'site', '')}:{user}:{getattr(server, 'name', '')}"
+
+
+def _ttl(token_data: dict) -> int:
+	expires_in = token_data.get("expires_in")
+	if isinstance(expires_in, bool) or not isinstance(expires_in, (int, float)):
+		return DEFAULT_TTL
+	return int(expires_in) - TTL_SKEW
+
+
+def silent_token(server, config: dict, as_meta: dict) -> str | None:
+	"""Return the current user's EMA access token (cached per user), or None to fall back.
+
+	Nothing is persisted on the server record."""
+	user = getattr(frappe.session, "user", None)
 	cfg = (frappe.conf or {}).get(CONFIG_KEY)
-	if not (isinstance(cfg, dict) and supports_ema(as_meta)):
+	if not (user and user != "Guest" and isinstance(cfg, dict) and supports_ema(as_meta)):
 		return None
 	try:
+		key = _cache_key(server, user)
+		cached = frappe.cache().get_value(key)
+		if cached:
+			return cached.decode() if isinstance(cached, bytes) else cached
 		provider = cfg.get("subject_token_provider")
-		subject = frappe.get_attr(provider)(frappe.session.user) if provider else None
+		subject = frappe.get_attr(provider)(user) if provider else None
 		if not subject:
 			return None
 		subject, subject_type = subject if isinstance(subject, tuple) else (subject, ID_TOKEN)
@@ -108,15 +165,16 @@ def silent_token(server, config: dict, as_meta: dict, save) -> str | None:
 		idp_secret = frappe.conf.get(cfg["client_secret_ref"]) if cfg.get("client_secret_ref") else None
 		id_jag = exchange_for_id_jag(cfg["idp_token_endpoint"], cfg["client_id"], idp_secret, subject,
 			as_meta["issuer"], config["resource"], config.get("scope"), subject_type)
-		if _claims(id_jag).get("client_id") != config["client_id"]:
-			raise EMAError("The ID-JAG client_id claim does not match the client id used at the MCP authorization server.")
+		validate_id_jag(id_jag, as_meta["issuer"], config["resource"], config["client_id"])
 		try:
 			secret = server.get_password("oauth_client_secret")
 		except (frappe.AuthenticationError, frappe.DoesNotExistError, KeyError, AttributeError):  # public client
 			secret = None
 		token_data = redeem_id_jag(config["token_endpoint"], id_jag, config["client_id"], secret,
 			config.get("scope"), config["resource"])
-		save(server, token_data, ignore_permissions=True)
+		ttl = _ttl(token_data)
+		if ttl > 0:
+			frappe.cache().set_value(key, token_data["access_token"], expires_in_sec=ttl)
 		return token_data["access_token"]
 	except Exception as exc:  # boundary: any EMA failure must fall back to the authorization-code flow
 		frappe.logger("huf").warning(f"MCP EMA skipped for {getattr(server, 'name', '?')}: {exc}")
