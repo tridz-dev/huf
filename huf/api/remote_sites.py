@@ -350,8 +350,12 @@ def _bindings_for(credentials=None, agent=None):
 	]
 
 
-def _remove_bindings(agent, credential):
-	"""Drop this agent's binding rows for one credential; returns how many were removed."""
+def _remove_bindings(agent, credential, skip_validation=False):
+	"""Drop this agent's binding rows for one credential; returns how many were removed.
+
+	``skip_validation`` is for revoke: an unrelated invalid binding on the agent must not block the removal, so the
+	Agent validate hook is skipped and the derived server rows for this key are dropped here instead.
+	"""
 	if not frappe.has_permission("Agent", "write", agent):
 		frappe.throw(_("You are not allowed to change this agent."), frappe.PermissionError)
 	doc = frappe.get_doc("Agent", agent)
@@ -359,6 +363,16 @@ def _remove_bindings(agent, credential):
 	keep = [r for r in rows if r.credential != credential]
 	if len(keep) != len(rows):
 		doc.set("remote_bindings", keep)
+		if skip_validation:
+			doc.flags.ignore_validate = True
+			doc.set(
+				"agent_mcp_server",
+				[
+					r
+					for r in doc.get("agent_mcp_server") or []
+					if not (r.get("managed_by_binding") and binding.managed_credential_of(r.mcp_server) == credential)
+				],
+			)
 		doc.save()
 	return len(rows) - len(keep)
 
@@ -385,13 +399,21 @@ def revoke_credential(credential: str) -> dict:
 	_require_manager()
 	if not frappe.db.exists("Remote Credential", credential):
 		frappe.throw(_("Credential not found."), frappe.DoesNotExistError)
-	unbound = [b["agent"] for b in _bindings_for([credential])]
-	for agent in unbound:
-		_remove_bindings(agent, credential)
+	bound = [b["agent"] for b in _bindings_for([credential])]
+	# Revoke first so the key is dead whatever happens to the agents; unbinding is then best effort.
 	doc = frappe.get_doc("Remote Credential", credential)
 	doc.revoked = 1
 	doc.save()
-	return {"credential": credential, "revoked": 1, "unbound_agents": unbound}
+	binding.sync_derived_server_state(doc)
+	unbound, failed = [], []
+	for agent in bound:
+		try:
+			_remove_bindings(agent, credential, skip_validation=True)
+			unbound.append(agent)
+		except Exception:
+			frappe.log_error(title="Remote key revoke: could not unbind agent", message=f"{agent}: {credential}")
+			failed.append(agent)
+	return {"credential": credential, "revoked": 1, "unbound_agents": unbound, "unbind_failed": failed}
 
 
 @frappe.whitelist(methods=["POST"])

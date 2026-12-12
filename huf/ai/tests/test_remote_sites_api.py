@@ -59,6 +59,8 @@ def fx(monkeypatch):
 	monkeypatch.setattr(api, "_", lambda s: s)
 	monkeypatch.setattr(api, "_preflight", lambda site, key, secret: state.probe)
 	monkeypatch.setattr(api.binding, "apply_probe", lambda doc, result: state.applied.append(result))
+	monkeypatch.setattr(api.binding, "sync_derived_server_state", lambda doc: state.applied.append("sync"))
+	stub.log_error = lambda **kw: None
 	return state
 
 
@@ -357,12 +359,33 @@ def test_revoke_credential_unbinds_agents_then_revokes(fx, monkeypatch):
 	fx.creds["c"] = {"site": "s", "tier": "data", "revoked": 0}
 	monkeypatch.setattr(api, "_bindings_for", lambda credentials=None, agent=None: [{"agent": "a1", "credential": "c"}])
 	removed = []
-	monkeypatch.setattr(api, "_remove_bindings", lambda agent, cred: removed.append((agent, cred)) or 1)
+	monkeypatch.setattr(api, "_remove_bindings", lambda agent, cred, skip_validation=False: removed.append((agent, cred)) or 1)
 	saved = []
 	FakeDoc.save = lambda self: saved.append({"revoked": self.__dict__.get("revoked")}) or self
 	out = api.revoke_credential("c")
 	assert removed == [("a1", "c")] and out["unbound_agents"] == ["a1"]
 	assert saved and saved[0]["revoked"] == 1
+
+
+def test_revoke_sets_revoked_first_and_survives_a_failing_agent(fx, monkeypatch):
+	fx.creds["c"] = {"site": "s", "tier": "data", "revoked": 0}
+	monkeypatch.setattr(
+		api, "_bindings_for", lambda credentials=None, agent=None: [{"agent": "bad", "credential": "c"}, {"agent": "ok", "credential": "c"}]
+	)
+	order = []
+
+	def remove(agent, cred, skip_validation=False):
+		order.append(("remove", agent, skip_validation))
+		if agent == "bad":
+			raise Thrown("other invalid binding")
+		return 1
+
+	monkeypatch.setattr(api, "_remove_bindings", remove)
+	FakeDoc.save = lambda self: order.append(("revoked", self.__dict__.get("revoked"))) or self
+	out = api.revoke_credential("c")
+	assert order[0] == ("revoked", 1)
+	assert out["unbound_agents"] == ["ok"] and out["unbind_failed"] == ["bad"] and out["revoked"] == 1
+	assert ("remove", "ok", True) in order
 
 
 def test_unbind_agent_removes_only_that_credential(fx):
