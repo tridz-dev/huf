@@ -330,14 +330,16 @@ const MESSAGE_REMARK_PLUGINS = Object.values({
   math: [(defaultRemarkPlugins.math as [unknown, unknown])[0], { singleDollarTextMath: true }],
 } as typeof defaultRemarkPlugins);
 
-// Image policy runs after sanitising and before rehype-harden.
-const MESSAGE_REHYPE_PLUGINS = Object.entries({
-  ...defaultRehypePlugins,
-  sanitize: [(defaultRehypePlugins.sanitize as [unknown, unknown])[0], messageSanitizeSchema],
-  imagePolicy: [rehypeImagePolicy, {}],
-} as typeof defaultRehypePlugins)
-  .sort(([a], [b]) => Number(a === "harden") - Number(b === "harden"))
-  .map(([, plugin]) => plugin);
+// Order matters: sanitise first, then katex (its MathML/class output would be
+// stripped by the sanitiser if it ran before it; streamdown's default order is
+// raw, katex, sanitize, harden), then the image policy, harden last.
+const MESSAGE_REHYPE_PLUGINS = [
+  defaultRehypePlugins.raw,
+  [(defaultRehypePlugins.sanitize as [unknown, unknown])[0], messageSanitizeSchema],
+  defaultRehypePlugins.katex,
+  [rehypeImagePolicy, {}],
+  defaultRehypePlugins.harden,
+] as unknown as NonNullable<MessageResponseProps["rehypePlugins"]>;
 
 export const MessageResponse = memo(
   ({ className, controls, children, components, ...props }: MessageResponseProps) => (
