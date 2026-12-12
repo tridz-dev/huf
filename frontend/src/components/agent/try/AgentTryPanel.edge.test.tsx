@@ -132,11 +132,11 @@ describe('AgentTryPanel result edges', () => {
     expect(screen.getByText('0.0s')).toBeInTheDocument();
   });
 
-  it('a malformed result with null tool_calls falls back to a friendly error', async () => {
+  it('a result with null tool_calls is treated as no tool calls', async () => {
     run.mockResolvedValueOnce({ success: true, response: 'x', agent_run_id: null, tool_calls: null, latency_ms: 1 });
     mount();
     await click('Go');
-    expect(screen.getAllByText(/Could not run the test|Cannot read/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Could not run the test|Cannot read/)).toBeNull();
   });
 
   it('whitespace-only prompt is never sent', async () => {

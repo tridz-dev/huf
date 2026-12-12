@@ -64,9 +64,16 @@ def find_ocr_model(modality: str = "OCR") -> str | None:
     rows = frappe.get_all(
         "AI Model",
         filters={"modalities": ["like", f"%{modality}%"]},
-        pluck="name",
+        fields=["name", "modalities"],
         order_by="creation asc",
     )
+    # LIKE is only a prefilter ('Docr' matches); keep exact comma-separated tokens.
+    wanted = modality.lower()
+    rows = [
+        r["name"]
+        for r in rows
+        if wanted in {t.strip().lower() for t in (r.get("modalities") or "").split(",")}
+    ]
     return next((r for r in rows if _has_key(r)), rows[0] if rows else None)
 
 
@@ -125,7 +132,7 @@ def has_ocr_endpoint(provider_name: str, normalized_model: str) -> bool:
     """Whether LiteLLM has an OCR endpoint for this provider/model (else use vision)."""
     prov = (provider_name or "").lower()
     head = (normalized_model or "").lower().split("/", 1)[0]
-    return prov in OCR_ENDPOINT_PROVIDERS or head in ("mistral", "azure_ai") or "ocr" in (normalized_model or "").lower()
+    return prov in OCR_ENDPOINT_PROVIDERS or head in ("mistral", "azure_ai") or re.search(r"(?<![a-z0-9])ocr(?![a-z0-9])", (normalized_model or "").lower()) is not None
 
 
 def validate_pipeline_file(file_path: str) -> str:

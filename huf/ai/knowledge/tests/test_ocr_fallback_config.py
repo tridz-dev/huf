@@ -5,12 +5,14 @@ import types
 import unittest
 from unittest.mock import MagicMock, patch
 
+import frappe
+
 from huf.ai.handlers import ocr_pipeline as op
 from huf.ai.knowledge.ingestion import ocr as ko
 
 
-def _row(name, provider="P", model_name=None):
-	return types.SimpleNamespace(name=name, model_name=model_name or name, provider=provider)
+def _row(name, provider="P", model_name=None, modalities="Text,OCR"):
+	return frappe._dict(name=name, model_name=model_name or name, provider=provider, modalities=modalities)
 
 
 def _providers(keys):
@@ -48,10 +50,13 @@ class TestKnowledgeFindOcrModel(unittest.TestCase):
 		with patch.object(ko.frappe, "get_all", MagicMock(return_value=rows)), patch.object(ko.frappe, "get_doc", get_doc):
 			self.assertEqual(ko.find_ocr_model()["name"], "b")
 
-	def test_like_filter_is_substring_known_false_positive(self):
-		# LIKE '%OCR%' also matches a modality such as 'Docr'; the db filter is the only guard.
+	def test_like_prefilter_then_exact_token_match(self):
 		_, ga = self.find([], {})
 		self.assertEqual(ga.call_args.kwargs["filters"], {"modalities": ["like", "%OCR%"]})
+		rows = [_row("a", modalities="Docr"), _row("b", modalities="Text, ocr ,Vision"), _row("c", modalities="OCR")]
+		out, _ = self.find(rows, {"P": "k"})
+		self.assertEqual(out["name"], "b")  # 'Docr' is not an OCR model
+		self.assertIsNone(self.find([_row("a", modalities="Docr")], {"P": "k"})[0])
 
 
 class TestOcrFileText(unittest.TestCase):
@@ -130,7 +135,7 @@ class TestPipelineModelOrder(unittest.TestCase):
 	def _default(self, mode, rows_by_modality, keyed):
 		def get_all(doctype, filters=None, **kw):
 			mod = filters["modalities"][1].strip("%")
-			return rows_by_modality.get(mod, [])
+			return [frappe._dict(name=n, modalities=mod) for n in rows_by_modality.get(mod, [])]
 		with patch.object(op.frappe, "get_all", get_all), patch.object(op, "_has_key", lambda n: n in keyed):
 			return op.default_pipeline_model(mode)
 
@@ -138,6 +143,14 @@ class TestPipelineModelOrder(unittest.TestCase):
 		rows = {"OCR": ["ocr1"], "Vision": ["vis1"]}
 		self.assertEqual(self._default("ocr", rows, {"ocr1", "vis1"}), "ocr1")
 		self.assertEqual(self._default("ocr", {"Vision": ["vis1"]}, {"vis1"}), "vis1")
+
+	def test_like_hit_with_other_token_is_skipped(self):
+		def get_all(doctype, filters=None, **kw):
+			return [frappe._dict(name="d", modalities="Docr"), frappe._dict(name="g", modalities="Text, ocr")]
+		with patch.object(op.frappe, "get_all", get_all), patch.object(op, "_has_key", lambda n: True):
+			self.assertEqual(op.find_ocr_model("OCR"), "g")
+		with patch.object(op.frappe, "get_all", lambda *a, **k: [frappe._dict(name="d", modalities="Docr")]):
+			self.assertIsNone(op.find_ocr_model("OCR"))
 
 	def test_vision_mode_only_vision(self):
 		self.assertEqual(self._default("vision", {"OCR": ["ocr1"], "Vision": ["v"]}, {"ocr1", "v"}), "v")
@@ -171,5 +184,6 @@ class TestHasOcrEndpoint(unittest.TestCase):
 				("Anthropic", "claude-haiku-5-5"), ("", ""), (None, None)):
 			self.assertFalse(op.has_ocr_endpoint(prov, model), (prov, model))
 
-	def test_substring_ocr_in_model_name_known_loose_match(self):
-		self.assertTrue(op.has_ocr_endpoint("Other", "vendor/docrypt-vision"))
+	def test_ocr_must_be_a_name_token_not_a_substring(self):
+		self.assertFalse(op.has_ocr_endpoint("Other", "vendor/docrypt-vision"))
+		self.assertTrue(op.has_ocr_endpoint("Other", "vendor/my-ocr"))

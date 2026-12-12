@@ -195,5 +195,20 @@ class TestNoLeaks(unittest.TestCase):
 		self.assertEqual([friendly_reason(x) for x in c], [friendly_reason(x) for x in c])
 
 
+class TestAnchoredReasons(unittest.TestCase):
+	def test_file_not_found_is_not_model_not_found(self):
+		for raw in ("FileNotFoundError", "FileNotFoundError: [Errno 2] No such file or directory: 'a.pdf'"):
+			self.assertNotEqual(friendly_reason(raw), R.MODEL_NOT_FOUND, raw)
+			self.assertNotEqual(search_reason(raw), R.SEARCH_NOT_FOUND, raw)
+
+	def test_real_not_found_errors_still_map(self):
+		for raw in ("litellm.NotFoundError: x", "NotFoundError", "openai.NotFoundError: 404"):
+			self.assertEqual(friendly_reason(raw), R.MODEL_NOT_FOUND, raw)
+
+	def test_bare_rate_limit_error_class_name(self):
+		for raw in ("RateLimitError", "litellm.RateLimitError: slow down"):
+			self.assertEqual(friendly_reason(raw), "Rate limited by the provider. Try again in a few minutes.", raw)
+
+
 if __name__ == "__main__":
 	unittest.main()

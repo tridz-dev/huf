@@ -146,17 +146,17 @@ export function AgentTryPanel({ agentName, chatEnabled = true, getDraftOverrides
     try {
       const r = await runAgentDraftTest(agentName, prompt, getDraftOverrides(), grants);
       const inspector: InspectorItem[] = [
-        ...r.tool_calls.map((c) => ({ kind: 'call' as const, label: c.tool, detail: c.error_message ?? undefined, args: clip(c.tool_args), result: clip(c.tool_result), failed: toolCallFailed(c), pending: toolCallPending(c) })),
+        ...(r.tool_calls ?? []).map((c) => ({ kind: 'call' as const, label: c.tool, detail: c.error_message ?? undefined, args: clip(c.tool_args), result: clip(c.tool_result), failed: toolCallFailed(c), pending: toolCallPending(c) })),
         { kind: 'metric', label: secs(r.latency_ms) },
         ...(r.tokens?.total ? [{ kind: 'metric' as const, label: `${r.tokens.total} tokens` }] : []),
       ];
       setRunId(r.agent_run_id);
-      setLast({ toolNames: r.tool_calls.map((c) => c.tool), response: r.response, errored: !r.success });
+      setLast({ toolNames: (r.tool_calls ?? []).map((c) => c.tool), response: r.response, errored: !r.success });
       const failure = isMissingKeyError(r)
         ? <span>{MISSING_KEY_TEXT.replace(' Add a key in Providers.', '')} Add a key in <a className="underline" href="/huf/providers">Providers</a>.</span>
         : (r.error || 'That run did not finish. Check the details.');
-      const awaiting = r.tool_calls.some(toolCallPending);
-      const parked = r.tool_calls.filter((c) => approvalGrant(c));
+      const awaiting = (r.tool_calls ?? []).some(toolCallPending);
+      const parked = (r.tool_calls ?? []).filter((c) => approvalGrant(c));
       const note = awaiting && !parked.length ? ' A tool in this test needs approval, but it cannot be approved here, so it did not run. Approve it from Chat.' : '';
       const cards = parked.map((c, i) => (
         <DraftApprovalCard key={`${id}-${i}`} call={c} onApprove={(g) => void send(prompt, [...grants, g])} />

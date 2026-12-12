@@ -69,13 +69,13 @@ _PATTERNS: list[tuple[str, str]] = [
 	(r"default credentials|application default", NO_PROVIDER),
 	# Before the generic "not supported"/404 rules: providers word a missing model many ways.
 	(
-		r"notfounderror|model_not_found|no such model|models?/[\w.:-]+ (is )?not found|"
+		r"(?<![a-z])notfounderror|model_not_found|no such model|models?/[\w.:-]+ (is )?not found|"
 		r"model [^.]{0,80}(not found|does not exist|not available)|not found for api version",
 		MODEL_NOT_FOUND,
 	),
 	(r"401|unauthori[sz]ed|invalid api key|api key not valid|api_key_invalid|authentication", "Invalid API key or credentials."),
 	(r"403|forbidden|permission", "Access was denied. Check the credentials and permissions."),
-	(r"429|rate limit|too many requests|quota|resource.?exhausted", "Rate limited by the provider. Try again in a few minutes."),
+	(r"429|rate ?limit|too many requests|quota|resource.?exhausted", "Rate limited by the provider. Try again in a few minutes."),
 	(r"dimension|expects \d+|assertionerror|vector size", DIMENSION_MISMATCH),
 	(
 		r"collection.*(missing|not found|deleted)|index.*(missing|not found)",
@@ -116,7 +116,7 @@ _SEARCH_PATTERNS: list[tuple[str, str]] = [
 		r"name or service|max retries|network|unavailable|grpc|ssl|reset by peer",
 		SEARCH_UNREACHABLE,
 	),
-	(r"\b404\b|not found|does not exist|no such (index|collection|model)|index_not_found|notfounderror", SEARCH_NOT_FOUND),
+	(r"\b404\b|not found|does not exist|no such (index|collection|model)|index_not_found|(?<![a-z])notfounderror", SEARCH_NOT_FOUND),
 ]
 
 

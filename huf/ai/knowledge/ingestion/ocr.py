@@ -13,6 +13,11 @@ import frappe
 OCR_MODALITY = "OCR"
 
 
+def has_modality(modalities: str | None, modality: str) -> bool:
+	"""True when ``modality`` is one of the comma-separated tokens (exact, case-insensitive)."""
+	return modality.lower() in {t.strip().lower() for t in (modalities or "").split(",")}
+
+
 def has_text(text: str | None) -> bool:
 	return bool((text or "").strip())
 
@@ -22,9 +27,11 @@ def find_ocr_model() -> dict | None:
 	rows = frappe.get_all(
 		"AI Model",
 		filters={"modalities": ["like", f"%{OCR_MODALITY}%"]},
-		fields=["name", "model_name", "provider"],
+		fields=["name", "model_name", "provider", "modalities"],
 		order_by="creation asc",
 	)
+	# LIKE is only a prefilter ('Docr' matches); keep exact comma-separated tokens.
+	rows = [r for r in rows if has_modality(r.get("modalities"), OCR_MODALITY)]
 	for row in rows:
 		if not row.provider:
 			continue
