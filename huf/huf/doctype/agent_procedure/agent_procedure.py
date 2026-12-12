@@ -31,6 +31,7 @@ from frappe.model.document import Document
 from frappe.utils import now_datetime
 
 from huf.ai import system_records
+from huf.ai.procedure.approval_api import APPROVAL_MANAGER_ROLES
 from huf.ai.procedure.versioning import (
 	CONTENT_FIELDS,
 	FlowOnlyNodeError,
@@ -87,6 +88,7 @@ class AgentProcedure(Document):
 		self.updated_at = now_datetime()
 
 		self._guard_content_immutability()
+		self._guard_approval_fields()
 		system_records.guard_flag_tamper(
 			self, message=_("Only System Managers can change an Agent Procedure's tier.")
 		)
@@ -148,6 +150,28 @@ class AgentProcedure(Document):
 		self.contains_writes = 1 if derived["contains_writes"] else 0
 		self.contains_code = 1 if derived["contains_code"] else 0
 		self.is_read_only = 1 if derived["is_read_only"] else 0
+
+	def _guard_approval_fields(self):
+		"""I8: only the approval API (ignore_permissions) or a manager may move approval state."""
+		if frappe.flags.in_install or frappe.flags.in_migrate or self.flags.ignore_permissions:
+			return
+		if set(frappe.get_roles()).intersection(APPROVAL_MANAGER_ROLES):
+			return
+
+		if self.is_new():
+			tampered = (self.approval_status or "Not Requested") != "Not Requested" or any(
+				self.get(f) for f in ("approval_note", "approved_by", "approved_at")
+			)
+		else:
+			tampered = any(
+				self.has_value_changed(f)
+				for f in ("approval_status", "approval_note", "approved_by", "approved_at")
+			)
+		if tampered:
+			frappe.throw(
+				_("Only System Managers or Huf Managers can change a Procedure's approval state."),
+				frappe.PermissionError,
+			)
 
 	def _guard_content_immutability(self):
 		"""Defence in depth (GT-14): block Document.save() from mutating an existing

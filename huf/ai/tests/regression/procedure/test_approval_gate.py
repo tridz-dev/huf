@@ -144,9 +144,6 @@ def test_request_on_approved_is_noop(monkeypatch, proc):
 	assert res["changed"] is False and proc.saves == 0
 
 
-@pytest.mark.xfail(
-	strict=True, reason="BUG R4#7: any reader can re-request a Rejected procedure back to Pending Review"
-)
 def test_reader_cannot_erase_a_rejection(monkeypatch, proc):
 	_as(monkeypatch, "viewer@x", ["Huf Viewer"])
 	proc.approval_status = "Rejected"
@@ -157,9 +154,6 @@ def test_reader_cannot_erase_a_rejection(monkeypatch, proc):
 	assert proc.approval_status == "Rejected"
 
 
-@pytest.mark.xfail(
-	strict=True, reason="BUG R4#1: approval_status writable by Huf User (create perm, no read_only/permlevel)"
-)
 def test_approval_status_not_directly_writable_by_authors():
 	dt = Path(__file__).parents[3].parent / "huf" / "doctype" / "agent_procedure" / "agent_procedure.json"
 	meta = json.loads(dt.read_text())
