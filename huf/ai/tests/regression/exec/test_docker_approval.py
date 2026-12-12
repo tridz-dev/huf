@@ -93,9 +93,17 @@ class TestParking:
 		assert da.needs_approval("exec_container", {"user": "0"}) is True
 		assert da.needs_approval("exec_container", {"user": "root:root"}) is True
 		assert da.needs_approval("exec_container", {"user": "1000"}) is False
+		assert da.needs_approval("exec_container", {"user": "app:app"}) is False
+		assert da.needs_approval("exec_container", {"user": "00"}) is True
 
-	def test_plain_exec_and_start_need_no_approval(self, env):
-		assert env.call(action="exec_container", container="c1", command="ls")["success"] is True
+	def test_exec_without_user_parks_for_approval_and_runs_nothing(self, env):
+		assert da.needs_approval("exec_container", {}) is True
+		assert da.needs_approval("exec_container", {"user": "  "}) is True
+		res = env.call(action="exec_container", container="c1", command="ls", confirm_destructive=True)
+		assert res["status"] == "Pending Approval" and env.calls == []
+		assert _rows(env)[1].execution_kind == "docker_exec"
+
+	def test_start_needs_no_approval(self, env):
 		assert env.call(action="start_container", container="c1")["success"] is True
 		assert env.frappe.created == []
 

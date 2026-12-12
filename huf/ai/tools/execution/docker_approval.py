@@ -2,7 +2,7 @@
 
 ``confirm_destructive`` is a model-supplied boolean, so on its own it confirms nothing. Actions that stop
 or remove containers, tear down a compose project, start a container with mounts, a network, published ports
-or a user override, run a privileged or user-switched exec, or bring up a compose file with such options are
+or a user override, run an exec that is privileged or has no explicit non-root user, or bring up a compose file with such options are
 parked behind an ``Agent Execution Approval`` (kind ``docker_exec``), the way SSH commands are. The resumable
 payload is held in the cache only (the audit rows carry a digest), and the approved
 job re-runs the full docker policy as the original requester. Read-only actions never come here.
@@ -71,9 +71,12 @@ def needs_approval(action: str | None, kwargs: dict, compose_config: dict | None
 	if action == "run_container":
 		return any(kwargs.get(option) for option in _RUN_OPTIONS)
 	if action == "exec_container":
-		# A named non-root user only narrows privileges; root/uid 0/empty-ish stays gated.
+		# Only an explicit non-root user narrows privileges. No user means the image default (often root), so
+		# it is gated like root/uid 0; root itself is hard-blocked earlier by reject_exec_args.
 		user = str(kwargs.get("user") or "").strip().split(":")[0].lower()
-		return bool(kwargs.get("privileged") or (user and user in {"root", "0"}))
+		if kwargs.get("privileged") or not user or user == "root":
+			return True
+		return user.isdigit() and int(user) == 0
 	if action == "compose_up":
 		return _compose_is_sensitive(compose_config)
 	return False
