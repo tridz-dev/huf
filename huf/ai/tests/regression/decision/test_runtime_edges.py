@@ -158,7 +158,6 @@ def test_state_secrets_are_redacted_before_backend():
 	assert seen["state"]["request"]["note"] == "hi"
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R2#F9: state redaction masks benign keys like max_tokens/token_count")
 def test_benign_token_counts_are_not_redacted():
 	seen = {}
 
