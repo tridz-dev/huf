@@ -165,6 +165,22 @@ function ChatPage() {
     const paneWidth = isMobile && typeof window !== "undefined" ? window.innerWidth : artifactPane.width;
     const showRightPaneTabs = artifactAvailable && analyticsAvailable;
 
+    // "/" focuses the composer when focus is not already in a field (V4-15).
+    // ChatInput's imperative handle only exposes send(), so the textarea is
+    // found in the DOM (placeholder / data attribute). L-COMPOSER: adding
+    // data-chat-composer to that textarea would make this lookup robust.
+    useKeyboardShortcut(
+        { key: "/", mod: false, alt: false },
+        () => {
+            if (document.querySelector('[role="dialog"]:not([data-pane-sheet]),[role="alertdialog"],[role="menu"]')) return;
+            const composer = document.querySelector<HTMLTextAreaElement>(
+                'textarea[data-chat-composer], textarea[placeholder^="Write a message"]'
+            );
+            if (composer && !composer.disabled && composer.offsetParent !== null) composer.focus();
+        },
+        { alwaysAllowKeys: [] }
+    );
+
     // On mobile the pane is a full-screen sheet: trap focus inside it and
     // hand focus back to whatever opened it (chip / header toggle) on close.
     const sheetRef = useRef<HTMLDivElement>(null);
