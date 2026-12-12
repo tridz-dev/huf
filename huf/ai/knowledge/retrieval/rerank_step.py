@@ -12,7 +12,7 @@ def _agent_rerank_overrides(agent_name: Optional[str]) -> Dict[str, str]:
 	if not agent_name:
 		return {}
 	try:
-		from huf.ai.agent.draft_context import agent_rows
+		from huf.ai.agent.draft.context import agent_rows
 
 		rows = agent_rows(agent_name, "agent_knowledge")
 	except Exception:  # noqa: BLE001
@@ -43,7 +43,7 @@ def _ordered_by_agent_idx(sources: List[str], agent_name: Optional[str]) -> List
 	if not agent_name:
 		return list(sources)
 	try:
-		from huf.ai.agent.draft_context import agent_rows
+		from huf.ai.agent.draft.context import agent_rows
 
 		order = agent_rows(agent_name, "agent_knowledge")
 	except Exception:  # noqa: BLE001

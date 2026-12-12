@@ -22,101 +22,36 @@ from huf.ai.tool_confirmation.hashing import (  # noqa: F401 (re-exported)
 	iso_utc,
 	verify_args_hash,
 )
-from frappe.utils import add_to_date, cint, get_datetime, now_datetime
+from frappe.utils import add_to_date, get_datetime, now_datetime
 from huf.ai.tool_confirmation import mcp_capability
+from huf.ai.tool_confirmation.errors import (  # noqa: F401 (re-exported)
+	AlreadyDecided,
+	ArgsChanged,
+	ConfirmationError,
+	Expired,
+	ExecutionFailed,
+	Forbidden,
+	NotFound,
+	RoleDenied,
+	SummaryUnresolved,
+	_err,
+)
+from huf.ai.tool_confirmation.followup import _OUTCOME_NOTE, _append_followup, _next_index  # noqa: F401
+from huf.ai.tool_confirmation.summary import (  # noqa: F401
+	_first,
+	_heuristic_summary,
+	_tool_meta,
+	build_summary,
+)
 
 DOCTYPE = "Agent Tool Confirmation"
 EXPIRY_MINUTES = 15
 APPROVED_STALE_MINUTES = 45  # must exceed the run_approved job timeout (1800s = 30 min)
 _EXECUTING = "__executing__"
-_SAMPLE_LEN = 200
 CANCELLED_REASON = "cancelled"  # Agent Tool Confirmation.reason of a request expired by cancelling its run
 
 
-class ConfirmationError(frappe.ValidationError):
-	code = "confirmation_error"
-	http_status_code = 400
-
-	def __init__(self, message=""):
-		super().__init__(f"{self.code}: {message}" if message else self.code)
-
-
-def _err(code: str, status: int, base=ConfirmationError):
-	return type(code, (base,), {"code": code, "http_status_code": status})
-
-
-NotFound = _err("confirmation_not_found", 404)
-Forbidden = _err("confirmation_forbidden", 403)
-Expired = _err("confirmation_expired", 410)
-AlreadyDecided = _err("confirmation_already_decided", 409)
-ArgsChanged = _err("confirmation_args_changed", 409)
-RoleDenied = _err("confirmation_role_denied", 403)
-SummaryUnresolved = _err("confirmation_summary_unresolved", 400)
-ExecutionFailed = _err("confirmation_execution_failed", 500)
-
-
 # ------------------------------------------------------------------ helpers
-def _first(args: dict, *keys):
-	return next((args[k] for k in keys if args.get(k) not in (None, "", [], {})), None)
-
-
-def _tool_meta(tool: str) -> dict:
-	return (
-		frappe.db.get_value(
-			"Agent Tool Function",
-			{"tool_name": tool},
-			["is_outbound", "confirmation_summary_path"],
-			as_dict=True,
-		)
-		or {}
-	)
-
-
-def build_summary(tool: str, args: dict, user: str | None = None, meta: dict | None = None) -> dict:
-	"""Summary for the confirmation card. A tool's ``confirmation_summary_path`` summarizer wins over the
-	arg-key heuristic. An outbound tool whose recipient_count stays unresolved raises SummaryUnresolved."""
-	if mcp_capability.is_mcp_tool(tool):  # published capability: card built from the bound arguments
-		return mcp_capability.build_card(args)
-	meta = _tool_meta(tool) if meta is None else meta
-	path = (meta or {}).get("confirmation_summary_path")
-	summary = None
-	if path:
-		try:
-			summary = frappe.get_attr(path)(canonical_args(args), user or frappe.session.user)
-		except Exception:
-			frappe.log_error(title="tool_confirmation: summarizer failed")
-			summary = None
-		if isinstance(summary, dict):
-			summary = {**_heuristic_summary(tool, args or {}), **{k: v for k, v in summary.items() if v is not None},
-				"recipient_count": summary.get("recipient_count")}
-	if summary is None:
-		summary = _heuristic_summary(tool, args or {})
-	if (meta or {}).get("is_outbound") and summary.get("recipient_count") is None:
-		raise SummaryUnresolved(f"cannot resolve the recipient count for outbound tool '{tool}'")
-	return summary
-
-
-def _heuristic_summary(tool: str, args: dict) -> dict:
-	rec = _first(args, "recipients", "to", "phones", "phone_numbers", "contacts", "audience_members")
-	if isinstance(rec, (list, tuple, set)):
-		count = len(rec)
-	elif rec is not None:
-		count = 1
-	else:
-		count = cint(_first(args, "recipient_count", "count")) or None
-	text = _first(args, "message", "body", "text", "content")
-	channel = _first(args, "channel", "channel_type")
-	if not channel:
-		channel = next((c for c in ("whatsapp", "sms", "email", "slack") if c in tool.lower()), None)
-	return {
-		"action": str(_first(args, "action") or tool.replace("_", " ")),
-		"recipient_count": count,
-		"template": _first(args, "template", "template_name"),
-		"channel": channel,
-		"sample": str(text)[:_SAMPLE_LEN] if text is not None else None,
-	}
-
-
 def _redact(obj):
 	try:
 		from huf.ai.secrets import redact
@@ -286,65 +221,6 @@ def _execute(doc, args: dict):
 	)
 	# role already re-checked in decide(); skip the shared-path role check only for this resume call
 	return invoke_tool_sync(doc.tool, args, ctx=ctx, _skip_role_check=True)
-
-
-def _next_index(conversation: str) -> int:
-	# Lock the conversation row (a derived-table FOR UPDATE does not lock) so concurrent appenders serialise.
-	frappe.db.get_value("Agent Conversation", conversation, "name", for_update=True)
-	row = frappe.db.sql(
-		"select max(conversation_index) from `tabAgent Message` where conversation=%s", conversation
-	)
-	return cint(row[0][0] if row and row[0] else 0) + 1
-
-
-_OUTCOME_NOTE = {
-	"executed": "The user approved and the action was executed. Do not run it again.",
-	"denied": "The user denied this action. It was NOT executed. Do not retry it or run an equivalent action.",
-	"failed": "The user approved but the action FAILED and may not have completed. Do not retry automatically; "
-	"report the failure to the user and let them decide.",
-}
-
-
-def _append_followup(doc, state: str, result):
-	"""Record the outcome so the model sees it on the next turn and does not re-call the tool.
-
-	With the original ``tool_call_id`` the outcome is stored as the tool result for THAT call (valid history).
-	Without one it is a system note, which the history builder keeps (an id-less tool row would be dropped
-	by repair_message_sequence as an orphan)."""
-	try:  # the chat's tool-call row follows the decision (Awaiting Approval -> Completed/Failed)
-		from huf.ai.run_control import resolve_parked_tool_call
-
-		resolve_parked_tool_call(doc, state)
-	except Exception:
-		frappe.log_error(title="tool_confirmation: tool call row update failed")
-	if not doc.conversation or not frappe.db.exists("Agent Conversation", doc.conversation):
-		return
-	payload = {
-		"type": "confirmation_result",
-		"id": doc.name,
-		"tool": doc.tool,
-		"state": state,
-		"result": result,
-		"message": _OUTCOME_NOTE.get(state, f"Confirmation {state}."),
-		**({"reason": doc.reason} if getattr(doc, "reason", None) else {}),
-	}
-	call_id = getattr(doc, "tool_call_id", None)
-	row = {
-		"doctype": "Agent Message",
-		"conversation": doc.conversation,
-		"conversation_index": _next_index(doc.conversation),
-		"is_agent_message": 1,
-	}
-	if call_id:
-		row.update(content=json.dumps(payload, default=str), kind="Tool Result", role="tool", tool_call_id=call_id)
-	else:
-		row.update(
-			content=f"[Confirmation {state}: tool '{doc.tool}'] {payload['message']} "
-			+ json.dumps({k: payload[k] for k in ("id", "state", "result")}, default=str),
-			kind="Message",
-			role="system",
-		)
-	frappe.get_doc(row).insert(ignore_permissions=True)
 
 
 # ------------------------------------------------------------------ API

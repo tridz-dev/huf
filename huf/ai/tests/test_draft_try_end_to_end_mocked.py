@@ -12,7 +12,7 @@ from unittest.mock import patch
 import frappe
 
 from huf.ai.agent import integration
-from huf.ai.agent.draft_context import agent_rows, current_draft_agent, draft_agent_context
+from huf.ai.agent.draft.context import agent_rows, current_draft_agent, draft_agent_context
 
 
 class _Doc(frappe._dict):

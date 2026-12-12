@@ -26,6 +26,7 @@ from .retrieval.parent_expansion import (  # noqa: F401
 	expand_parents_enabled,
 	fetch_parents,
 )
+from .retrieval.result_refs import _chunk_ref, images_for_result  # noqa: F401
 from .retrieval.rerank_step import (  # noqa: F401
 	_agent_rerank_overrides,
 	_ordered_by_agent_idx,
@@ -34,42 +35,6 @@ from .retrieval.rerank_step import (  # noqa: F401
 	_run_rerank,
 )
 from .scoring import apply_normalization, passes_threshold, resolve_threshold_mode
-
-
-def _chunk_ref(result) -> str | None:
-	"""Citation reference: explicit ref, else a url/ref-like metadata key."""
-	ref = getattr(result, "ref", None)
-	if ref:
-		return ref
-	meta = getattr(result, "metadata", None) or {}
-	for key in ("ref", "source_url", "url", "reference"):
-		if meta.get(key):
-			return str(meta[key])
-	return None
-
-
-def images_for_result(metadata, can_read=None) -> list[dict]:
-	"""``[{input, file, page, caption, url}]`` for an image chunk, else ``[]``.
-
-	``can_read(input_name)`` is the access check; refs it denies are dropped.
-	"""
-	meta = metadata or {}
-	ref = meta.get("image_ref")
-	if meta.get("modality") != "image" or not isinstance(ref, dict) or not ref.get("input"):
-		return []
-	if can_read is not None and not can_read(ref["input"]):
-		return []
-	from .api.images import image_url
-
-	return [
-		{
-			"input": ref["input"],
-			"file": ref.get("file"),
-			"page": ref.get("page"),
-			"caption": meta.get("image_caption") or "",
-			"url": image_url(ref["input"], ref.get("page")),
-		}
-	]
 
 
 def _per_source(value, source_name):
@@ -461,7 +426,7 @@ def get_mandatory_knowledge(agent_name: str) -> list[dict[str, Any]]:
 	
 	Returns list of knowledge source configurations with mode='Mandatory'.
 	"""
-	from huf.ai.agent.draft_context import agent_doc_for
+	from huf.ai.agent.draft.context import agent_doc_for
 	agent = agent_doc_for(agent_name)
 	
 	mandatory_sources = []
@@ -488,7 +453,7 @@ def get_optional_knowledge(agent_name: str) -> list[dict[str, Any]]:
 	
 	Returns list of knowledge source configurations with mode='Optional'.
 	"""
-	from huf.ai.agent.draft_context import agent_doc_for
+	from huf.ai.agent.draft.context import agent_doc_for
 	agent = agent_doc_for(agent_name)
 	
 	optional_sources = []

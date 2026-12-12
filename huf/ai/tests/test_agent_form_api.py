@@ -59,6 +59,13 @@ def _load(frappe_stub):
     rl.rate_limit = lambda **kw: (lambda fn: fn)
     mods = {"frappe": frappe_stub, "huf.permissions": perms, "frappe.rate_limiter": rl}
     with patch.dict(sys.modules, mods):
+        for sub in ("overrides", "records"):
+            sub_spec = importlib.util.spec_from_file_location(
+                f"huf.ai.agent.draft.{sub}", os.path.join(ROOT, "ai", "agent", "draft", f"{sub}.py")
+            )
+            sub_mod = importlib.util.module_from_spec(sub_spec)
+            sys.modules[f"huf.ai.agent.draft.{sub}"] = sub_mod
+            sub_spec.loader.exec_module(sub_mod)
         spec = importlib.util.spec_from_file_location(
             "agent_form_api_under_test", os.path.join(ROOT, "ai", "agent", "agent_form_api.py")
         )

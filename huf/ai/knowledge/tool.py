@@ -10,7 +10,7 @@ from huf.ai.gateways.safety import CITATION_RULE, untrusted_preamble, wrap_untru
 from .citations import MAX_PERSISTED, reserve_citations
 from .filters import FilterSpec, InvalidFilterError, UnsupportedFilterError, check_supported
 from .scope import apply_scope, current_run_scope
-from huf.ai.agent.draft_context import agent_doc_for
+from huf.ai.agent.draft.context import agent_doc_for
 from .retriever import _knowledge_search, get_search_diagnostics
 
 

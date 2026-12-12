@@ -20,16 +20,12 @@ import frappe
 from frappe import _
 
 from huf.ai.knowledge.filters import (
-	FilterCapabilities,
-	FilterSpec,
-	Leaf,
-	UnsupportedFilterError,
 	_is_spec_dict,
-	check_supported,
-	combine_scope,
 )
 
 from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
+from .support.redis_config_schema import advanced_config_schema
+from .support.redis_filters import _TAG_FILTER_FIELDS, REDIS_FILTER_CAPABILITIES, RedisFilterMixin  # noqa: F401
 from .scoped_destroy import redis_delete_scoped, redis_drop_if_empty
 
 try:
@@ -59,11 +55,6 @@ _RETURN_FIELDS = [
 	"site_name",
 ]
 
-# Only these are RediSearch TAG fields; anything else is not indexed and cannot be filtered.
-_TAG_FILTER_FIELDS = frozenset({"input_id", "input_type", "chunk_id", "source_title"})
-REDIS_FILTER_CAPABILITIES = FilterCapabilities(
-	operators=frozenset({"eq", "ne", "in", "nin"}), supports_or=True,
-)
 
 # Metadata keys stripped from ChunkResult.metadata (mirrors LlamaIndexBackend).
 _EXCLUDED_METADATA_KEYS = {"chunk_id", "source_title", "knowledge_source", "site_name"}
@@ -79,7 +70,7 @@ def _to_float32_bytes(embedding: list[float]) -> bytes:
 	return array.array("f", embedding).tobytes()
 
 
-class RedisBackend(KnowledgeBackend):
+class RedisBackend(RedisFilterMixin, KnowledgeBackend):
 	"""Redis (RediSearch) vector backend for HUF knowledge storage.
 
 	Uses redisvl's ``SearchIndex`` with an explicit ``IndexSchema`` so tag
@@ -103,50 +94,7 @@ class RedisBackend(KnowledgeBackend):
 
 	@classmethod
 	def get_advanced_config_schema(cls) -> list[dict[str, Any]]:
-		return [
-			{
-				"key": "redis_host",
-				"label": "Redis Host",
-				"type": "text",
-				"default": "localhost",
-				"help_text": "Hostname or IP of the Redis server.",
-			},
-			{
-				"key": "redis_port",
-				"label": "Redis Port",
-				"type": "number",
-				"default": 6379,
-				"min": 1,
-				"max": 65535,
-				"help_text": "Port of the Redis server.",
-			},
-			{
-				"key": "redis_username",
-				"label": "Redis Username",
-				"type": "text",
-				"default": "",
-				"help_text": "Optional Redis ACL username.",
-			},
-			{
-				"key": "redis_password",
-				"label": "Redis Password",
-				"type": "text",
-				"secret": True,
-				"default": "",
-				"help_text": (
-					"Optional Redis password. Warning: stored in plain text inside "
-					"Advanced Configuration JSON — prefer an unauthenticated local "
-					"Redis or network-level access control."
-				),
-			},
-			{
-				"key": "redis_index_prefix",
-				"label": "Redis Index Prefix",
-				"type": "text",
-				"default": "huf",
-				"help_text": "Prefix used to build the RediSearch index name and keys.",
-			},
-		]
+		return advanced_config_schema()
 
 	def _check_dependencies(self) -> None:
 		if not REDIS_DEPS_AVAILABLE:
@@ -318,58 +266,6 @@ class RedisBackend(KnowledgeBackend):
 				key = "dim" if "dim" in flat else "DIM"
 				return int(flat[flat.index(key) + 1])
 		return None
-
-	def _build_filter_expression(self, filters: dict[str, Any] | None) -> Any:
-		"""Build the redisvl filter expression scoping every query to this source."""
-		expression = (Tag("site_name") == frappe.local.site) & (
-			Tag("knowledge_source") == self.knowledge_source
-		)
-		if filters:
-			for key, value in filters.items():
-				expression &= Tag(key) == value
-		return expression
-
-	def filter_capabilities(self) -> FilterCapabilities:
-		return REDIS_FILTER_CAPABILITIES
-
-	def _leaf_expression(self, leaf: Leaf) -> Any:
-		if leaf.field not in _TAG_FILTER_FIELDS:
-			raise UnsupportedFilterError(
-				f"redis cannot filter on '{leaf.field}'. "
-				f"Filterable fields: {', '.join(sorted(_TAG_FILTER_FIELDS))}"
-			)
-		values = leaf.value if isinstance(leaf.value, tuple) else (leaf.value,)
-		if not all(isinstance(v, str) and v for v in values):
-			raise UnsupportedFilterError("redis tag filters require non-empty text values")
-		tag = Tag(leaf.field)
-		value = list(leaf.value) if isinstance(leaf.value, tuple) else leaf.value
-		return (tag == value) if leaf.op in ("eq", "in") else (tag != value)
-
-	def _spec_expression(self, spec: FilterSpec) -> Any:
-		"""Mandatory site/source tags AND the typed user spec (AND/OR nest under the scope)."""
-		expression = (Tag("site_name") == frappe.local.site) & (
-			Tag("knowledge_source") == self.knowledge_source
-		)
-		if spec.root is None:
-			return expression
-
-		def walk(node) -> Any:
-			if isinstance(node, Leaf):
-				return self._leaf_expression(node)
-			if node.kind == "not":
-				raise UnsupportedFilterError("redis does not support 'not' filters")
-			parts = [walk(c) for c in node.children]
-			out = parts[0]
-			for part in parts[1:]:
-				out = (out & part) if node.kind == "and" else (out | part)
-			return out
-
-		return expression & walk(spec.root)
-
-	def search_with_filter(self, query: str, top_k: int = 5, spec: Any = None, scope: Any = None):
-		combined = combine_scope(scope, spec)
-		check_supported(combined, self.filter_capabilities(), type(self).__name__)
-		return self._run_search(query, top_k, self._spec_expression(combined))
 
 	def _row_to_chunk_result(self, row: dict[str, Any]) -> ChunkResult:
 		distance = row.get("vector_distance")

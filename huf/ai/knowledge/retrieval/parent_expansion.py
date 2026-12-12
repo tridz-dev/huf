@@ -28,7 +28,7 @@ def _agent_expand_overrides(agent_name: Optional[str]) -> Dict[str, str]:
 	if not agent_name:
 		return {}
 	try:
-		from huf.ai.agent.draft_context import agent_rows
+		from huf.ai.agent.draft.context import agent_rows
 
 		rows = agent_rows(agent_name, "agent_knowledge")
 	except Exception:  # noqa: BLE001

@@ -43,7 +43,7 @@ class TestAsyncBridgeContext(unittest.TestCase):
 		self.assertEqual(self._run_nested(), "carried")
 
 	def test_draft_and_eval_context_survive(self):
-		from huf.ai.agent.draft_context import _DRAFT_AGENT
+		from huf.ai.agent.draft.context import _DRAFT_AGENT
 
 		token = _DRAFT_AGENT.set("draft-doc")
 		try:

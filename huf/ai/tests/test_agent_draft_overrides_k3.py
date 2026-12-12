@@ -12,7 +12,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from huf.ai.agent import agent_form_api, integration
-from huf.ai.agent.draft_context import agent_rows, current_draft_agent, draft_agent_context
+from huf.ai.agent.draft.context import agent_rows, current_draft_agent, draft_agent_context
 from huf.ai.knowledge.tool import _get_allowed_knowledge_sources, handle_get_knowledge_sources
 from huf.ai.skills.loader import get_agent_skill_mcp_servers, get_agent_skills
 from huf.testing.factories import make_agent, make_knowledge_source, make_mcp_server

@@ -107,7 +107,7 @@ class TestMandatoryRowSettingsReachRetriever(unittest.TestCase):
 			mode="Mandatory", enabled=1, knowledge_source="S2", priority=0, max_chunks=None, token_budget=None,
 		)
 		agent = frappe._dict(agent_knowledge=[row, bare])
-		with patch("huf.ai.agent.draft_context.agent_doc_for", return_value=agent):
+		with patch("huf.ai.agent.draft.context.agent_doc_for", return_value=agent):
 			out = retriever.get_mandatory_knowledge("Agent A")
 		by = {s["knowledge_source"]: s for s in out}
 		self.assertEqual(by["S1"]["min_score"], 0.7)

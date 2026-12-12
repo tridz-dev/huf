@@ -16,7 +16,7 @@ def _auto_filter_settings(agent_name: str, source_name: str) -> tuple[bool, bool
 	Never raises: a failed lookup means plain unfiltered retrieval, so it cannot hide a source's skip reason.
 	"""
 	try:
-		from huf.ai.agent.draft_context import agent_rows
+		from huf.ai.agent.draft.context import agent_rows
 
 		row = next((r for r in agent_rows(agent_name, "agent_knowledge") if r.get("knowledge_source") == source_name), None)
 	except Exception:  # noqa: BLE001 - optional feature; retrieval must go on without it

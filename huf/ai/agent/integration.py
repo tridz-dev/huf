@@ -155,7 +155,7 @@ class AgentManager:
 
     def __init__(self, agent_name, file_handler=None, provider_override=None, model_override=None, conversation_id=None, desktop_ctx=None, draft_overrides=None, agent_run_id=None, request_text=None):
         # Reuse the doc the run already built so loaders and the runner see the same rows.
-        from huf.ai.agent.draft_context import current_draft_agent
+        from huf.ai.agent.draft.context import current_draft_agent
 
         self.agent_doc = assert_native_execution(
             (
@@ -2102,7 +2102,7 @@ def _execute_agent_run(*args, draft_overrides=None, **kwargs):
     """Run with the draft Agent doc active (if any) so loaders that look an agent up by name see it."""
     if not draft_overrides:
         return _execute_agent_run_impl(*args, draft_overrides=draft_overrides, **kwargs)
-    from huf.ai.agent.draft_context import draft_agent_context
+    from huf.ai.agent.draft.context import draft_agent_context
 
     name = kwargs.get("agent_name") or (args[0] if args else None)
     draft_doc = apply_draft_overrides(frappe.get_doc("Agent", name), draft_overrides)
@@ -2139,7 +2139,7 @@ def _execute_agent_run_impl(
     or user message.
     """
     files = _normalize_files(files)
-    from huf.ai.agent.draft_context import current_draft_agent
+    from huf.ai.agent.draft.context import current_draft_agent
 
     agent_doc = (current_draft_agent(agent_name) if draft_overrides else None) or apply_draft_overrides(
         frappe.get_doc("Agent", agent_name), draft_overrides

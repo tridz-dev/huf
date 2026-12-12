@@ -75,7 +75,7 @@ def get_agent_skill_entries(agent_name: str, mode: str | None = None):
         return []
 
     try:
-        from huf.ai.agent.draft_context import agent_doc_for
+        from huf.ai.agent.draft.context import agent_doc_for
 
         agent = agent_doc_for(agent_name)
     except Exception:
