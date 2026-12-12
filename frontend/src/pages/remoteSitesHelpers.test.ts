@@ -1,0 +1,32 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from 'vitest';
+import { defaultKeyLabel, errorTitle } from './RemoteSiteWizardPage';
+import { siteBadgeRedundant } from './RemoteSitesManagePage';
+
+describe('errorTitle', () => {
+  it('blames the address, not the key, for network codes', () => {
+    for (const c of ['dns_error', 'unreachable', 'ssrf_blocked', 'tls_error', 'timeout', 'not_frappe']) {
+      expect(errorTitle(c)).toBe('We cannot reach this site');
+    }
+  });
+  it('blames the key only for key codes', () => {
+    for (const c of ['bad_key', 'no_mcp_access', 'builder']) expect(errorTitle(c)).toBe('This key cannot be used');
+    expect(errorTitle('label_exists')).toBe('That name is already used');
+  });
+});
+
+describe('defaultKeyLabel', () => {
+  it('uses the host and numbers later keys', () => {
+    expect(defaultKeyLabel({ site_url: 'https://erp.example.com' }, 1)).toBe('erp.example.com key');
+    expect(defaultKeyLabel({ site_url: 'https://erp.example.com' }, 3)).toBe('erp.example.com key 3');
+  });
+});
+
+describe('siteBadgeRedundant', () => {
+  const site = (credentials: unknown[], status = 'Error') => ({ status, credentials }) as never;
+  it('hides the site badge when its only key already shows the problem', () => {
+    expect(siteBadgeRedundant(site([{ revoked: 0, error_code: 'bad_key' }]))).toBe(true);
+    expect(siteBadgeRedundant(site([{ revoked: 0, error_code: 'bad_key' }, { revoked: 0, error_code: '' }]))).toBe(false);
+    expect(siteBadgeRedundant(site([]))).toBe(false);
+  });
+});

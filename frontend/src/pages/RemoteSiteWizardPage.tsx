@@ -1,3 +1,4 @@
+import { CheckCircle2, CircleDashed, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -62,6 +63,17 @@ const ERROR_NEXT: Record<string, ErrorNext> = {
 const DEFAULT_NEXT: ErrorNext = { step: null, linkText: '', failedCheck: 3 };
 const errorNext = (code: string): ErrorNext => ERROR_NEXT[code] ?? DEFAULT_NEXT;
 
+const KEY_PROBLEM_CODES = ['bad_key', 'no_mcp_access', 'builder', 'whoami_failed'];
+const ADDRESS_PROBLEM_CODES = ['dns_error', 'unreachable', 'ssrf_blocked', 'tls_error', 'timeout', 'not_frappe'];
+
+/** Banner title by error code: address problems must not blame the key. */
+export function errorTitle(code: string): string {
+  if (code === 'label_exists') return 'That name is already used';
+  if (ADDRESS_PROBLEM_CODES.includes(code)) return 'We cannot reach this site';
+  if (KEY_PROBLEM_CODES.includes(code)) return 'This key cannot be used';
+  return 'The check did not pass';
+}
+
 /** Plain message for a failure plus the link to the step that fixes it. */
 function NextStepError({ title, text, code, goTo }: { title: string; text: string; code: string; goTo: (step: number) => void }) {
   const next = errorNext(code);
@@ -106,6 +118,7 @@ export default function RemoteSiteWizardPage() {
   const [step, setStep] = useState(0);
   const [site, setSite] = useState<RemoteSite | null>(null);
   const [credential, setCredential] = useState<RemoteCredential | null>(null);
+  const [remoteUser, setRemoteUser] = useState('');
   const [params] = useSearchParams();
   const presetSite = params.get('site');
   const presetReplace = params.get('replace') || '';
@@ -165,10 +178,13 @@ export default function RemoteSiteWizardPage() {
             credential={credential}
             goTo={setStep}
             onBack={() => setStep(2)}
-            onContinue={() => setStep(4)}
+            onContinue={(p) => {
+              setRemoteUser(p.remote_user || credential.remote_user || '');
+              setStep(4);
+            }}
           />
         )}
-        {step === 4 && credential && <BindStep credential={credential} />}
+        {step === 4 && credential && <BindStep credential={credential} site={site} remoteUser={remoteUser} />}
       </div>
     </PageFrame>
   );
@@ -288,6 +304,17 @@ function PrepareStep({ site, onBack, onDone }: { site: RemoteSite; onBack: () =>
   );
 }
 
+/** Helpful default key name: the site host plus "key", numbered from the second key on. */
+export function defaultKeyLabel(site: { site_url?: string; site_name?: string }, n: number): string {
+  let host = site.site_name || '';
+  try {
+    host = new URL(site.site_url || '').hostname || host;
+  } catch {
+    /* keep site_name */
+  }
+  return `${host || 'site'} key${n > 1 ? ` ${n}` : ''}`;
+}
+
 function CredentialStep({
   site,
   presetReplace,
@@ -308,16 +335,16 @@ function CredentialStep({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ title: string; text: string; code: string } | null>(null);
 
-  // Default label "agent N": one more than the keys this site already has, so a second key never takes the first one's name.
+  // Default label "<host> key" (plus a number when the site already has keys), so a second key never takes the first one's name.
   useEffect(() => {
     if (labelTouched) return;
     let live = true;
     void listRemoteSites()
       .then((rows) => {
         const n = (rows.find((r) => r.name === site.name)?.credentials.length ?? 0) + 1;
-        if (live) setLabel(`agent ${n}`);
+        if (live) setLabel(defaultKeyLabel(site, n));
       })
-      .catch(() => live && setLabel('agent 1'));
+      .catch(() => live && setLabel(defaultKeyLabel(site, 1)));
     return () => {
       live = false;
     };
@@ -340,7 +367,7 @@ function CredentialStep({
       const saved = await saveCredential(site.name, label.trim(), key.trim(), secret.trim(), replace || (!!presetReplace && label.trim() === presetReplace));
       if (saved.error_code || saved.stored === 0 || saved.tier === 'builder') {
         setFailure({
-          title: saved.error_code === 'label_exists' ? 'That name is already used' : 'This key cannot be used',
+          title: errorTitle(saved.tier === 'builder' && !saved.error_code ? 'builder' : saved.error_code),
           text: saved.friendly_message || 'The site did not accept this key.',
           code: saved.error_code || 'unknown',
         });
@@ -361,13 +388,17 @@ function CredentialStep({
           id="rs-label"
           value={label}
           autoComplete="off"
+          onFocus={(e) => {
+            // A suggested name is replaced when the user starts typing, never appended to.
+            if (!labelTouched) e.currentTarget.select();
+          }}
           onChange={(e) => {
             setLabel(e.target.value);
             setLabelTouched(true);
           }}
         />
         <p className="text-sm text-steel">
-          Usually the site user the key belongs to, for example sales_agent. Different agents can use different keys on the same site.
+          This is only a name so you can recognise the key later. We suggest the site address; you can use the site user instead, for example sales_agent. Different agents can use different keys on the same site.
         </p>
       </div>
       <div className="space-y-1.5">
@@ -460,8 +491,17 @@ function ResultStep({
           const bad = i === failAt;
           const skipped = failed && i > failAt;
           return (
-            <li key={t} className={ok ? '' : bad ? 'font-medium text-destructive' : 'text-steel'}>
-              {bad ? 'Failed' : skipped ? 'Not checked' : ok ? 'OK' : 'Waiting...'} - {t}
+            <li key={t} className={`flex items-center gap-2 ${ok ? '' : bad ? 'font-medium text-destructive' : 'text-steel'}`}>
+              {bad ? (
+                <XCircle className="size-4 shrink-0" aria-hidden="true" />
+              ) : ok ? (
+                <CheckCircle2 className="size-4 shrink-0 text-green-600" aria-hidden="true" />
+              ) : (
+                <CircleDashed className="size-4 shrink-0" aria-hidden="true" />
+              )}
+              <span>
+                {t}: {bad ? 'failed' : skipped ? 'not checked' : ok ? 'passed' : 'waiting'}
+              </span>
             </li>
           );
         })}
@@ -497,7 +537,7 @@ function ResultStep({
                 <strong>User:</strong> {probe.remote_user || 'the key user'}
                 {probe.user_full_name ? ` (${probe.user_full_name})` : ''}
               </li>
-              <li><strong>Roles:</strong> {probe.remote_roles?.length ? probe.remote_roles.join(', ') : 'not visible with this key'}</li>
+              <li><strong>Roles:</strong> {probe.remote_roles?.length ? probe.remote_roles.join(', ') : 'hidden from this key (that is normal)'}</li>
               <DoctypeList label="This key can read" items={probe.readable_doctypes} />
               <DoctypeList label="Can write" items={probe.writable_doctypes} />
             </ul>
@@ -527,7 +567,7 @@ function ResultStep({
   );
 }
 
-function BindStep({ credential }: { credential: RemoteCredential }) {
+function BindStep({ credential, site, remoteUser }: { credential: RemoteCredential; site: RemoteSite | null; remoteUser: string }) {
   const navigate = useNavigate();
   const [agents, setAgents] = useState<{ name: string; agent_name: string }[] | null>(null);
   const [agent, setAgent] = useState('');
@@ -567,7 +607,16 @@ function BindStep({ credential }: { credential: RemoteCredential }) {
   if (done) {
     return (
       <div className="space-y-4">
-        <h2 className="text-lg font-medium">Done</h2>
+        <div role="status" className="flex items-start gap-3 rounded-lg border border-green-600/40 p-3">
+          <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-green-600" aria-hidden="true" />
+          <div className="space-y-1 text-sm">
+            <h2 className="text-lg font-medium">Connected</h2>
+            <p>Site: <strong>{site?.site_name || credential.site}</strong></p>
+            <p>Acting as: <strong>{remoteUser || credential.remote_user || credential.label}</strong></p>
+            <p>Agent: <strong>{agents?.find((a) => a.name === agent)?.agent_name || agent}</strong></p>
+            <p>Access: <strong>{toolMode === 'read_write' ? (approval ? 'Read and change, with your approval' : 'Read and change') : 'Read only'}</strong></p>
+          </div>
+        </div>
         <p className="text-sm">Try asking the agent: &quot;Show me my latest customers.&quot;</p>
         <div className="flex flex-wrap gap-3">
           <Button onClick={() => navigate(`/chat/new?agent=${encodeURIComponent(agent)}`)}>Chat with the agent</Button>
