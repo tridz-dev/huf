@@ -13,7 +13,7 @@
     {
       "role_name": "Huf Chat Only",
       "description": "E2E fixture role: chat use and own history only (the /ui/chat experience).",
-      "frappe_role": "Huf User",
+      "frappe_role": "Huf Gateway User",
       "role_weight": 51,
       "capabilities": [
         "chat.use",
