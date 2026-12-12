@@ -16,6 +16,7 @@ export function ChatArtifactsPage() {
   return (
     <ChatShellFrame>
       <div className="flex h-full w-full items-center justify-center">
+        <h1 className="sr-only">Artifacts</h1>
         <EmptyState
           variant="passive"
           icon={FileText}
@@ -37,6 +38,7 @@ export function ChatScheduledPage() {
   return (
     <ChatShellFrame>
       <div className="flex h-full w-full items-center justify-center">
+        <h1 className="sr-only">Scheduled</h1>
         <EmptyState
           variant="passive"
           icon={Clock}

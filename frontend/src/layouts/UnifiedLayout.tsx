@@ -103,7 +103,7 @@ export function UnifiedLayout({ children, hideHeader, hideRail, headerActions, b
     <ShortcutsHelpProvider>
       <SidebarProvider defaultOpen={defaultOpen} collapseBelow={NAV_COLLAPSE_AT}>
         {!hideRail && <AppSidebar />}
-        <SidebarInset className="h-svh max-h-svh overflow-hidden">
+        <SidebarInset asDiv={/^\/chat(\/|$)/.test(location.pathname)} className="h-svh max-h-svh overflow-hidden">
           {!hideHeader && !framed && (
             <header
               className={cn(
