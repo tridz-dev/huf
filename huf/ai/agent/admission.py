@@ -66,11 +66,20 @@ def decide(conf: dict[str, int], counter) -> str | None:
 
 
 def _count_runs(states, agent=None) -> int:
+	from frappe.query_builder.functions import Coalesce, Count
+
 	cutoff = frappe.utils.add_to_date(None, seconds=-STALE_SECONDS)  # site time zone, like creation
-	filters = {"status": ("in", states), "creation": (">", cutoff), "run_kind": ("!=", EVAL_RUN_KIND)}
+	run = frappe.qb.DocType("Agent Run")
+	query = (
+		frappe.qb.from_(run)
+		.select(Count("*"))
+		.where(run.status.isin(list(states)))
+		.where(run.creation > cutoff)
+		.where(Coalesce(run.run_kind, "") != EVAL_RUN_KIND)
+	)
 	if agent:
-		filters["agent"] = agent
-	return frappe.db.count("Agent Run", filters)
+		query = query.where(run.agent == agent)
+	return cint(query.run()[0][0])
 
 
 def admission_message(agent_name: str, is_child: bool = False) -> str | None:

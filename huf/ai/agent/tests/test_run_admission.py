@@ -79,7 +79,19 @@ class TestAdmissionRows(IntegrationTestCase):
 		frappe.db.rollback()
 
 	def _run(self, status, **extra):
-		doc = frappe.get_doc({"doctype": "Agent Run", "agent": self.agent, "status": status, **extra})
+		now = frappe.utils.now()
+		doc = frappe.get_doc(
+			{
+				"doctype": "Agent Run",
+				"agent": self.agent,
+				"status": status,
+				"creation": now,
+				"modified": now,
+				"owner": "Administrator",
+				"modified_by": "Administrator",
+				**extra,
+			}
+		)
 		doc.db_insert()
 		self.created.append(doc.name)
 		return doc.name
