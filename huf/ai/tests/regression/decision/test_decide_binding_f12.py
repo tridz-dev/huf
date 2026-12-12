@@ -102,10 +102,18 @@ def test_decide_tool_string_state_with_failed_projection_is_unavailable_and_leak
 	assert out["status"] == "unavailable" and out["answer"] is None
 
 
-@pytest.mark.parametrize("bad", ["ticket 7", "{", "7", '"str"'])
-def test_decide_tool_invalid_json_state_is_a_clean_error_without_running(bad):
+@pytest.mark.parametrize("raw", ["ticket 7", "{", "7", '"str"'])
+def test_decide_tool_plain_text_state_is_forwarded_raw_and_still_runs(raw):
+	seen = {}
+
+	def _run_policy(**kw):
+		seen["state"] = kw["state"]
+		from huf.ai.decision.types import DecisionResponse
+
+		return ServiceResult(status=DecisionStatus.FAILED, response=DecisionResponse(status=DecisionStatus.FAILED, error_code=DecisionErrorCode.POLICY_INVALID.value))
+
 	with patch.object(decide_tool, "_policy_shape", return_value=FIXED), patch.object(
-		service, "run_policy", side_effect=AssertionError("must not run")
-	):
-		out = decide_tool.run_decide(agent(), policy="triage", state=bad, candidates=None, origin=ORIGIN)
-	assert out["status"] == "error" and out["answer"] is None
+		decide_tool, "_finish_trace", return_value={}
+	), patch.object(service, "run_policy", _run_policy):
+		out = decide_tool.run_decide(agent(), policy="triage", state=raw, candidates=None, origin=ORIGIN)
+	assert seen["state"] == raw and out["answer"] is None

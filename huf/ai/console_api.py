@@ -139,7 +139,10 @@ def run_prompt_sync(
 		frappe.throw(_("Selected model does not exist."), frappe.ValidationError)
 
 	if temperature not in (None, ""):
-		temperature = flt(temperature)
+		try:
+			temperature = float(temperature)
+		except (TypeError, ValueError):
+			frappe.throw(_("Temperature must be a number between 0 and 2."), frappe.ValidationError)
 		if not 0 <= temperature <= 2:
 			frappe.throw(_("Temperature must be between 0 and 2."), frappe.ValidationError)
 	else:

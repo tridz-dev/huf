@@ -163,10 +163,11 @@ def test_missing_or_zero_latency_budget_uses_surface_default(pg, monkeypatch):
 	assert [c["latency_budget_ms"] for c in calls] == [None, None]
 
 
-def test_non_numeric_latency_budget_raises_value_error(pg, monkeypatch):
+def test_non_numeric_latency_budget_is_a_400_validation_error(pg, monkeypatch):
 	_recording_service(monkeypatch)
-	with pytest.raises((ValueError, frappe.ValidationError)):
+	with pytest.raises(frappe.ValidationError):
 		run.run_decision(policy="p", latency_budget_ms="soon")
+	assert pg.response["http_status_code"] == 400
 
 
 def test_f8_huge_latency_budget_is_capped(pg, monkeypatch):
@@ -180,3 +181,12 @@ def test_f8_negative_latency_budget_rejected_at_api(pg, monkeypatch):
 	with pytest.raises(frappe.ValidationError):
 		run.run_decision(policy="p", latency_budget_ms=-5)
 	assert calls == []
+
+
+def test_replay_of_call_stored_before_the_upgrade_without_a_hash_still_replays(pg, monkeypatch):
+	row = SimpleNamespace(name="DC-1", status="success", request_hash=None)
+	monkeypatch.setattr(frappe, "db", SimpleNamespace(get_value=lambda *a, **k: row), raising=False)
+	monkeypatch.setattr(run, "find_replay", REAL_FIND_REPLAY)
+	calls = _recording_service(monkeypatch)
+	out = run.run_decision(policy="p", state='{"anything": 1}', idempotency_key="k")
+	assert out["idempotent_replay"] is True and calls == []

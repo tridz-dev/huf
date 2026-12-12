@@ -52,15 +52,18 @@ MAX_LATENCY_BUDGET_MS = 300_000
 def clean_latency_budget(value: Any) -> int | None:
 	"""``latency_budget_ms`` as a positive int capped at 5 minutes; blank/0 means "use the surface default".
 
-	Raises ``ValueError`` for non-numeric input and a ``ValidationError`` (400) for a negative budget.
+	Raises a ``ValidationError`` (400) for a negative or non-numeric budget.
 	"""
 	if value in (None, "", 0):
 		return None
-	budget = int(value)
+	try:
+		budget = int(value)
+	except (TypeError, ValueError):
+		budget = -1
 	if budget < 0:
 		frappe.local.response["http_status_code"] = 400
 		frappe.throw(_("latency_budget_ms must be a positive number of milliseconds."), frappe.ValidationError)
-	return min(budget, MAX_LATENCY_BUDGET_MS) or None
+	return min(budget, MAX_LATENCY_BUDGET_MS)
 
 
 def request_fingerprint(**parts: Any) -> str:

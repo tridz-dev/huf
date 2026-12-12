@@ -52,6 +52,10 @@ class _RunBase(unittest.TestCase):
 class TestRunPromptParamBounds(_RunBase):
 	"""F11: temperature must be in [0, 2] and max_tokens in [1, 200000]; None/blank use defaults."""
 
+	def test_rejects_non_numeric_temperature(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.run_prompt(temperature="hot")
+
 	def test_rejects_negative_temperature(self):
 		with self.assertRaises(frappe.ValidationError):
 			self.run_prompt(temperature=-0.1)

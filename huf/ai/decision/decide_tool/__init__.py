@@ -197,18 +197,20 @@ def _coerce_candidates(raw_candidates: Any) -> tuple[Option, ...]:
 
 
 def _parse_state(state: Any) -> Any:
-	"""The model passes ``state`` as a JSON string; decode it so dotted bindings resolve."""
+	"""The model usually passes ``state`` as a JSON string; decode objects/lists so dotted bindings resolve.
+
+	Anything else (plain text, a bare scalar, invalid JSON) is forwarded as the raw string: a policy
+	bound to the whole state (``$``) still works and a dotted binding on it fails cleanly in the service.
+	"""
 	if not isinstance(state, str):
 		return state
 	if not state.strip():
 		return {}
 	try:
 		parsed = json.loads(state)
-	except ValueError as exc:
-		raise ValueError("'state' must be valid JSON (an object)") from exc
-	if not isinstance(parsed, (dict, list)):
-		raise ValueError("'state' must be a JSON object")
-	return parsed
+	except ValueError:
+		return state
+	return parsed if isinstance(parsed, (dict, list)) else state
 
 
 def _error(message: str) -> dict:
@@ -256,10 +258,7 @@ def run_decide(
 		candidate_source = CandidateSource.MODEL_SUPPLIED_CANDIDATES
 	# else: fixed-option policy -- candidates ignored regardless of what was passed.
 
-	try:
-		state = _parse_state(state)
-	except ValueError as exc:
-		return _error(str(exc))
+	state = _parse_state(state)
 
 	try:
 		result = service.run_policy(
