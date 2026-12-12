@@ -76,3 +76,22 @@ The client renders the accepted user text optimistically from the queued acknowl
 5. Enable queue-first defaults with focused test and capacity validation.
 
 The detailed caller inventory, dependency map, and test matrix are maintained in the workspace execution track for the implementation effort.
+
+## Admission cap (opt-in backpressure)
+
+By default nothing limits how many runs may be queued or running. Three site-config keys switch on a
+cap; each is off at 0 or unset:
+
+| Key | Limits |
+| --- | --- |
+| `huf_max_active_agent_runs` | Queued + Started runs on the site |
+| `huf_max_active_agent_runs_per_agent` | Queued + Started runs of one agent |
+| `huf_max_queued_agent_runs` | Runs waiting in Queued (queue depth) |
+
+A new run over a cap is rejected before any conversation or run is written: `run_agent_sync` raises
+`TooManyRequestsError` (HTTP 429) and the streaming path yields an error event, both with a plain
+"busy, try again shortly" message. Occupancy is read from Agent Run rows (Queued/Started, created in
+the last 6 hours), not from a counter, so a run that finishes, fails or crashes frees its slot (dead
+Started rows are failed by `sweep_stale_runs`). The cap is soft: simultaneous requests can overshoot
+by a few runs. Child runs, eval runs and idempotent replays are never limited. The separate MCP cap
+(`huf_mcp_max_active_agent_runs_per_user`) is unchanged. Code: `huf/ai/agent/admission.py`.
