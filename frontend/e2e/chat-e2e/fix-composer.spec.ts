@@ -192,4 +192,17 @@ test.describe('T-304 composer fixes', () => {
     await page.keyboard.press('ArrowUp');
     await expect(composer(page)).toHaveValue(/T313 write a very long answer/);
   });
+
+  test('V1-11: an unsent draft survives switching agent and back, and is cleared on send', async ({ page }) => {
+    await gotoApp(page, newChat(QUEUE_AGENT));
+    await composer(page).fill('T316 draft for queue agent');
+    await gotoApp(page, newChat(STREAM_AGENT));
+    await expect(composer(page)).toHaveValue('');
+    await composer(page).fill('T316 draft for stream agent');
+    await gotoApp(page, newChat(QUEUE_AGENT));
+    await expect(composer(page)).toHaveValue('T316 draft for queue agent');
+    await sendMessage(page, 'T316 draft for queue agent');
+    await gotoApp(page, newChat(QUEUE_AGENT));
+    await expect(composer(page)).toHaveValue('');
+  });
 });

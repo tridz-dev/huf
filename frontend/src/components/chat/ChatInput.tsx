@@ -24,6 +24,7 @@ import { useRunStop } from './composer/useRunStop';
 import { useConversationTools } from './composer/useConversationTools';
 import { ToolsToggle } from './composer/ToolsToggle';
 import { createSendLock, createStopGuard, releaseCreatingConversation } from './composer/sendGuard';
+import { clearDraft, draftKey, loadDraft, saveDraft } from './composer/draftStore';
 import { isImeEnter, micErrorMessage, shouldEscStop, shouldRecallLast } from './composer/inputGuards';
 import { MAX_ATTACHMENTS, acceptFor, filesFromTransfer, hasFiles, planAdd } from './composer/attachments';
 import { useUploadCapabilities } from './composer/useUploadCapabilities';
@@ -116,7 +117,18 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     pendingRunId = null,
     lastUserText = '',
 }: ChatInputProps, ref) {
-    const [message, setMessage] = useState('');
+    const currentDraftKey = draftKey(chatId, agentName);
+    const [message, setMessage] = useState(() => loadDraft(currentDraftKey));
+    // Unsent text follows the conversation (or the agent, for a new chat) across switches in this session.
+    const draftKeyRef = useRef(currentDraftKey);
+    useEffect(() => {
+        if (draftKeyRef.current !== currentDraftKey) {
+            draftKeyRef.current = currentDraftKey;
+            setMessage(loadDraft(currentDraftKey));
+            return;
+        }
+        saveDraft(currentDraftKey, message);
+    }, [currentDraftKey, message]);
     // A hosted-conversation turn the server declined (desktop offline, workspace changed, remote
     // control off). `text` is the message to send again on Retry.
     const [desktopFailure, setDesktopFailure] = useState<{ error: DesktopRunError; text: string } | null>(null);
@@ -435,6 +447,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         };
         setMessages((prev) => [...prev, userMessage]);
         setMessage('');
+        clearDraft(draftKeyRef.current);
         if (textareaRef.current) textareaRef.current.focus();
 
         const assistantMessageId = `assistant-${Date.now()}`;
@@ -656,6 +669,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             };
             setMessages((prev) => [...prev, userMessage]);
             setMessage('');
+            clearDraft(draftKeyRef.current);
             const sentFileId = pendingFile.fileId as string;
             const sentFileName = pendingFile.name;
             const sentIds = new Set(readyFiles.map((f) => f.id));
