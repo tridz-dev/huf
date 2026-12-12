@@ -72,12 +72,12 @@ export function RemoteSiteCard({ agentId, compact = false }: { agentId?: string;
               <dt className="text-steel">Approval</dt>
               <dd>{writes ? (r.require_write_approval ? 'On: you approve every change' : 'Off: changes run without asking') : 'Not needed (read only)'}</dd>
             </dl>
-            {error && <p className="text-destructive">{error}</p>}
+            {error && <p role="alert" className="text-destructive">{error}</p>}
             <div className="flex flex-wrap items-center gap-3">
               <Link className="underline" to="/mcp/remote-sites">Manage remote sites</Link>
               {r.can_manage ? (
                 confirming === r.credential ? (
-                  <span className="flex items-center gap-2">
+                  <span className="flex flex-wrap items-center gap-2">
                     <span>Stop this agent using {r.site_name}?</span>
                     <Button size="sm" variant="destructive" onClick={() => void remove(r)}>Yes, disconnect</Button>
                     <Button size="sm" variant="outline" onClick={() => setConfirming(null)}>Cancel</Button>

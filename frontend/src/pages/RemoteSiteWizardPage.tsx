@@ -1,5 +1,5 @@
 import { CheckCircle2, CircleDashed, XCircle } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -130,6 +130,8 @@ export default function RemoteSiteWizardPage() {
   const [site, setSite] = useState<RemoteSite | null>(null);
   const [credential, setCredential] = useState<RemoteCredential | null>(null);
   const [remoteUser, setRemoteUser] = useState('');
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const firstStep = useRef(true);
   const [presetError, setPresetError] = useState<string | null>(null);
   const [replaced, setReplaced] = useState<ReplacedKey | null>(null);
   const [params] = useSearchParams();
@@ -158,14 +160,28 @@ export default function RemoteSiteWizardPage() {
     };
   }, [presetSite, presetReplace]);
 
+  // Move focus to the new step's heading so keyboard and screen-reader users land on it.
+  useEffect(() => {
+    if (firstStep.current) {
+      firstStep.current = false;
+      return;
+    }
+    const h2 = bodyRef.current?.querySelector('h2');
+    if (h2) {
+      h2.setAttribute('tabindex', '-1');
+      h2.focus();
+    }
+  }, [step]);
+
   return (
     <PageFrame title="Connect a Frappe site">
-      <div className="mx-auto w-full max-w-xl space-y-6 p-4">
+      <div ref={bodyRef} className="mx-auto w-full max-w-xl space-y-6 p-4">
         <ol className="flex flex-wrap gap-2 text-sm" aria-label="Steps">
           {STEPS.map((title, i) => (
             <li key={title} aria-current={i === step ? 'step' : undefined}>
               <Badge variant={i === step ? 'pill-info' : 'pill-neutral'}>
                 {i + 1}. {title}
+                {i === step && <span> (current)</span>}
               </Badge>
             </li>
           ))}
@@ -439,7 +455,13 @@ function CredentialStep({
   };
 
   return (
-    <div className="space-y-4">
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!busy && key.trim() && secret.trim() && label.trim()) void check();
+      }}
+    >
       <h2 className="text-lg font-medium">Paste the key and secret</h2>
       <div className="space-y-1.5">
         <Label htmlFor="rs-label">Key name</Label>
@@ -462,12 +484,12 @@ function CredentialStep({
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="rs-key">API key</Label>
-        <Input id="rs-key" value={key} onChange={(e) => onKey(e.target.value)} autoComplete="off" />
+        <Input id="rs-key" value={key} onChange={(e) => onKey(e.target.value)} autoComplete="off" spellCheck={false} autoCapitalize="off" />
         <p className="text-sm text-steel">A short code from the user&apos;s &quot;API Access&quot; section.</p>
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="rs-secret">API secret</Label>
-        <Input id="rs-secret" type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} />
+        <Input id="rs-secret" type="password" autoComplete="new-password" spellCheck={false} value={secret} onChange={(e) => setSecret(e.target.value)} />
         <p className="text-sm text-steel">The long code shown once when you generated the keys.</p>
       </div>
       {failure && failure.code === 'label_exists' && (
@@ -480,12 +502,12 @@ function CredentialStep({
         <NextStepError title={failure.title} text={failure.text} code={failure.code} goTo={goTo} />
       )}
       <div className="flex gap-3">
-        <Button variant="outline" onClick={onBack} disabled={busy}>Back</Button>
-        <Button onClick={() => void check()} disabled={busy || !key.trim() || !secret.trim() || !label.trim()}>
+        <Button type="button" variant="outline" onClick={onBack} disabled={busy}>Back</Button>
+        <Button type="submit" disabled={busy || !key.trim() || !secret.trim() || !label.trim()}>
           {busy ? 'Checking with your site...' : 'Save and check'}
         </Button>
       </div>
-    </div>
+    </form>
   );
 }
 
@@ -564,7 +586,7 @@ function ResultStep({
   return (
     <div className="space-y-4">
       <h2 className="text-lg font-medium">Testing your site</h2>
-      <ul className="space-y-1 text-sm" aria-label="Checks">
+      <ul className="space-y-1 text-sm" aria-label="Checks" aria-live="polite">
         {CHECKS.map((t, i) => {
           const failAt = failed && probe ? errorNext(probe.error_code).failedCheck : -1;
           const ok = failed ? i < failAt : i < shown;

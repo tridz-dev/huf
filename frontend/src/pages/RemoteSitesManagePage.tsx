@@ -56,7 +56,7 @@ function RemoveSite({ site, onChanged }: { site: RemoteSiteRow; onChanged: () =>
       ) : (
         <Button size="sm" variant="destructive-ghost" onClick={() => setConfirm(true)}>Remove site</Button>
       )}
-      {message && <p role="status" className="text-destructive">{message}</p>}
+      {message && <p role="alert" className="text-destructive">{message}</p>}
     </div>
   );
 }
@@ -97,7 +97,12 @@ function CredentialRow({ site, cred, onChanged }: { site: RemoteSiteRow; cred: R
   const busy = busyAction !== null;
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [confirmUnbind, setConfirmUnbind] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessageText] = useState<string | null>(null);
+  const [messageIsError, setMessageIsError] = useState(false);
+  const setMessage = (text: string | null, isError = true) => {
+    setMessageText(text);
+    setMessageIsError(isError);
+  };
 
   const run = async (action: 'check' | 'revoke' | 'disconnect', fn: () => Promise<void>) => {
     setBusyAction(action);
@@ -115,7 +120,7 @@ function CredentialRow({ site, cred, onChanged }: { site: RemoteSiteRow; cred: R
   const recheck = () =>
     run('check', async () => {
       const r = await recheckCredential(cred.name);
-      setMessage(r.error_code ? r.friendly_message : 'Checked just now. This key works.');
+      setMessage(r.error_code ? r.friendly_message : 'Checked just now. This key works.', !!r.error_code);
     });
 
   return (
@@ -133,7 +138,7 @@ function CredentialRow({ site, cred, onChanged }: { site: RemoteSiteRow; cred: R
       </div>
       <p className="text-steel" title={cred.probed_at ? `Last checked ${cred.probed_at}` : undefined}>{lastCheckedText(cred.probed_at)}</p>
       {cred.error_code && !cred.revoked && <p className="text-destructive">{cred.friendly_message}</p>}
-      {message && <p role="status">{message}</p>}
+      {message && <p role={messageIsError ? 'alert' : 'status'} className={messageIsError ? 'text-destructive' : undefined}>{message}</p>}
       <div>
         <strong>Agents using this key:</strong>
         {cred.agents?.length ? (
@@ -169,7 +174,7 @@ function CredentialRow({ site, cred, onChanged }: { site: RemoteSiteRow; cred: R
             <Link to={`/mcp/connect-site?site=${encodeURIComponent(site.name)}&replace=${encodeURIComponent(cred.label)}`}>Replace key</Link>
           </Button>
           {confirmRevoke ? (
-            <span className="flex items-center gap-2">
+            <span className="flex flex-wrap items-center gap-2">
               <span>{revokeConfirmText((cred.agents ?? []).map((a) => a.agent_name || a.agent))}</span>
               <Button size="sm" variant="destructive" disabled={busy} onClick={() => void run('revoke', async () => {
                 const r = await revokeCredential(cred.name);
