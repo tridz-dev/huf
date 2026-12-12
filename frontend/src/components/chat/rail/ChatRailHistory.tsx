@@ -10,12 +10,7 @@ import ConversationTitle, { type ConversationTitleRef } from '../ConversationTit
 import ConversationMenu from '../ConversationMenu';
 import { partitionRailChats } from './railLists';
 import { DesktopHostBadge } from '../desktop/DesktopHostBadge';
-
-const UNTITLED_CONVERSATION_TITLE = 'Untitled Chat';
-
-function isUntitledConversationTitle(title: string): boolean {
-  return !title || title === UNTITLED_CONVERSATION_TITLE;
-}
+import { isPlaceholderTitle, usePlaceholderSnippet } from '../shell/placeholderTitle';
 
 export interface ChatRailHistoryProps {
   selectedChatId: string | null;
@@ -64,6 +59,9 @@ function ConversationRow({
   onStatusChange,
 }: ConversationRowProps) {
   const RowIcon = chat.isVoice ? Mic : MessageSquare;
+  const snippet = usePlaceholderSnippet(chat.id, chat.title);
+  const placeholder = isPlaceholderTitle(chat.title);
+  const label = placeholder ? snippet ?? 'New chat' : chat.title;
   return (
     <ConversationMenu
       conversationId={chat.id}
@@ -92,6 +90,11 @@ function ConversationRow({
           }
         }}
         onKeyDown={(e) => {
+          if (e.key === 'F2') {
+            e.preventDefault();
+            titleRefs.current.get(chat.id)?.activateInput();
+            return;
+          }
           // Keyboard route to the row menu (ContextMenu key / Shift+F10).
           if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
             e.preventDefault();
@@ -121,10 +124,11 @@ function ConversationRow({
             else titleRefs.current.delete(chat.id);
           }}
           variant="recents_list"
-          value={chat.title}
+          value={label}
+          tabStop={false}
           conversationId={chat.id}
           animate={animatingConversationId === chat.id}
-          className={cn('min-w-0 flex-1 truncate', isUntitledConversationTitle(chat.title) && 'italic text-steel-soft')}
+          className={cn('min-w-0 flex-1 truncate', placeholder && !snippet && 'italic text-steel-soft')}
         />
         {chat.agent && (
           <span className="max-w-[72px] flex-none truncate text-micro text-steel-soft" title={chat.agent}>
@@ -255,7 +259,21 @@ export function ChatRailHistory({
   const hasPinned = visiblePinned.length > 0;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-2">
+    <div
+      className="flex min-h-0 flex-1 flex-col overflow-hidden px-2"
+      onKeyDown={(event) => {
+        // One tab stop per row; Up/Down walk between rows.
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+        const target = event.target as HTMLElement;
+        if (!target.matches('a[href^="/chat/"]')) return;
+        const rows = Array.from(event.currentTarget.querySelectorAll<HTMLAnchorElement>('a[href^="/chat/"]'));
+        const next = rows[rows.indexOf(target as HTMLAnchorElement) + (event.key === 'ArrowDown' ? 1 : -1)];
+        if (next) {
+          event.preventDefault();
+          next.focus();
+        }
+      }}
+    >
       {hasPinned && (
         <>
           <SectionHeader
@@ -292,7 +310,16 @@ export function ChatRailHistory({
       {recentsExpanded && (
         <div ref={scrollContainerRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto" id="chat-rail-scroll">
           {error ? (
-            <div className="px-2 text-chat-ui text-destructive">Could not load conversations</div>
+            <div role="alert" className="flex flex-col items-start gap-1.5 px-2 text-chat-ui text-destructive">
+              <span>Could not load conversations</span>
+              <button
+                type="button"
+                onClick={() => refresh()}
+                className="rounded-chat-row px-1 text-chat-ui text-ink underline underline-offset-2 hover:bg-chat-row-hover"
+              >
+                Retry
+              </button>
+            </div>
           ) : initialLoading ? (
             Array.from({ length: 6 }).map((_, i) => (
               <div key={`chat-rail-skel-${i}`} className="flex h-chat-row items-center px-2">

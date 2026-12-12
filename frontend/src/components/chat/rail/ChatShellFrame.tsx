@@ -57,6 +57,16 @@ export function ChatShellFrame({
 
   return (
     <section className="flex h-full overflow-hidden relative">
+      <a
+        href="#chat-main-content"
+        onClick={(event) => {
+          event.preventDefault();
+          document.getElementById('chat-main-content')?.focus();
+        }}
+        className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-chat-row focus:bg-panel focus:px-3 focus:py-1.5 focus:text-chat-ui focus:text-ink focus:shadow-lg"
+      >
+        Skip to conversation
+      </a>
       {/* Sidebar - overlay on mobile, inline on desktop */}
       {isMobile ? (
         sidebarOpen && (
@@ -91,7 +101,7 @@ export function ChatShellFrame({
         </div>
       )}
 
-      <div className="flex-1 min-w-0 min-h-0 h-full relative">
+      <div id="chat-main-content" tabIndex={-1} className="flex-1 min-w-0 min-h-0 h-full relative outline-none">
         {/* Uncontrolled callers (the Projects/Artifacts/Scheduled placeholder
             pages) render no header of their own, so there is no "first item
             in the 40px header row" to host the expand control per spec 28.5.
