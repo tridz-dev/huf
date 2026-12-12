@@ -88,7 +88,7 @@ export function AbilitiesTab(p: AbilitiesTabProps) {
         title="Actions"
         description="Things it can do: tools and connected servers."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button asChild size="sm" variant="ghost"><Link to="/integrations"><ExternalLink className="mr-1.5 h-3.5 w-3.5" />Browse integrations</Link></Button>
             {p.onAddMCP && <Button type="button" size="sm" variant="outline" onClick={p.onAddMCP} disabled={p.mcpLoading}><Plug className="mr-1.5 h-4 w-4" />Connect MCP server</Button>}
             <Button type="button" size="sm" variant="outline" onClick={p.onAddTools} disabled={p.locked}><Plus className="mr-1.5 h-4 w-4" />Add tool</Button>
