@@ -47,8 +47,13 @@ def json_arg_or_400(value: Any, name: str) -> Any:
 
 
 def check_agent_run_owner(agent_run: str | None) -> None:
-	"""Reject an ``agent_run`` reference the caller does not own (fail closed)."""
+	"""Reject an ``agent_run`` reference the caller does not own (fail closed).
+
+	Decision admins (Administrator, System Manager, ``decision.admin``) may reference any run.
+	"""
 	if not agent_run:
+		return
+	if _is_admin():
 		return
 	owner = frappe.db.get_value("Agent Run", agent_run, "owner")
 	if owner and owner == frappe.session.user:

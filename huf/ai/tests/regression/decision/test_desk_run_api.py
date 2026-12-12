@@ -160,18 +160,54 @@ def test_desk_serialization_is_strict_json_safe():
 	json.dumps(out, allow_nan=False)
 
 
-def test_foreign_agent_run_is_not_attached(desk, monkeypatch):
+def test_foreign_agent_run_is_rejected_before_the_policy_runs(desk, monkeypatch):
 	seen = {}
 	monkeypatch.setattr(run.service, "run_policy", lambda **k: seen.update(k) or ServiceResult(status=service_disabled()))
 	monkeypatch.setattr(run, "stamp_call", lambda *a, **k: None)
+	monkeypatch.setattr(common, "has_capability", lambda *a: False)
+	monkeypatch.setattr(frappe, "_", lambda m, *a, **k: m, raising=False)
 	monkeypatch.setattr(frappe, "db", SimpleNamespace(get_value=lambda *a, **k: "victim@example.com", exists=lambda *a, **k: True), raising=False)
-	try:
+	with pytest.raises(frappe.PermissionError):
 		run.run_decision(policy="p", agent_run="AR-OF-ANOTHER-USER")
-	except frappe.exceptions.ValidationError:
-		return  # rejecting the foreign reference is an acceptable fix
-	except frappe.PermissionError:
-		return
-	assert seen["origin"].agent_run is None
+	assert seen == {} and desk.response["http_status_code"] == 403
+
+
+@pytest.fixture
+def owners(monkeypatch):
+	"""check_agent_run_owner with a stubbed run owner and capability set."""
+	state = SimpleNamespace(caps={"x"}, owner="victim@example.com")
+	monkeypatch.setattr(frappe, "local", SimpleNamespace(response={}), raising=False)
+	monkeypatch.setattr(frappe, "session", SimpleNamespace(user="u@example.com"), raising=False)
+	monkeypatch.setattr(frappe, "_", lambda m, *a, **k: m, raising=False)
+	monkeypatch.setattr(frappe, "throw", lambda msg, exc=frappe.ValidationError, *a, **k: (_ for _ in ()).throw(exc(msg)))
+	monkeypatch.setattr(frappe, "db", SimpleNamespace(get_value=lambda *a, **k: state.owner), raising=False)
+	monkeypatch.setattr(common, "has_capability", lambda user, cap: cap in state.caps)
+	return state
+
+
+def test_owner_may_attach_own_run(owners):
+	owners.owner = "u@example.com"
+	common.check_agent_run_owner("AR-1")
+
+
+def test_foreign_run_is_refused_with_403(owners):
+	with pytest.raises(frappe.PermissionError):
+		common.check_agent_run_owner("AR-1")
+	assert frappe.local.response["http_status_code"] == 403
+
+
+def test_admin_may_attach_any_run(owners):
+	owners.caps = {"decision.admin"}
+	common.check_agent_run_owner("AR-1")
+
+
+def test_admin_may_attach_system_run(owners):
+	owners.caps, owners.owner = {"decision.admin"}, "Administrator"
+	common.check_agent_run_owner("AR-1")
+
+
+def test_no_reference_is_a_noop(owners):
+	common.check_agent_run_owner(None)
 
 
 def service_disabled():
