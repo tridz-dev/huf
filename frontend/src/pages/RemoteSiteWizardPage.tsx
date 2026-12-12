@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -15,6 +15,7 @@ import {
   addRemoteSite,
   bindAgentToCredential,
   getCodeReportsNotice,
+  listRemoteSites,
   probeCredential,
   saveCredential,
   type ProbeResult,
@@ -40,6 +41,43 @@ const TIER_TEXT: Record<Exclude<RemoteTier, ''>, { label: string; text: string }
   },
   builder: { label: 'Builder (blocked)', text: 'This key can change your site structure or permissions.' },
 };
+
+type ErrorNext = { step: number | null; linkText: string; failedCheck: number };
+
+/** Where each error code sends the user (step index, null = stay) and which checklist line failed. */
+const ERROR_NEXT: Record<string, ErrorNext> = {
+  unreachable: { step: 0, linkText: 'Change the site address', failedCheck: 0 },
+  ssrf_blocked: { step: 0, linkText: 'Change the site address', failedCheck: 0 },
+  not_frappe: { step: 0, linkText: 'Change the site address', failedCheck: 0 },
+  tls_error: { step: 0, linkText: 'Change the site address', failedCheck: 0 },
+  timeout: { step: null, linkText: '', failedCheck: 0 },
+  no_mcp_access: { step: 1, linkText: 'Back to step 2: prepare your site', failedCheck: 1 },
+  mcp_disabled: { step: 1, linkText: 'Back to step 2: prepare your site', failedCheck: 1 },
+  mcp_failed: { step: 1, linkText: 'Back to step 2: prepare your site', failedCheck: 1 },
+  bad_key: { step: null, linkText: '', failedCheck: 2 },
+  whoami_failed: { step: null, linkText: '', failedCheck: 2 },
+  roles_failed: { step: 1, linkText: 'Back to step 2: prepare your site', failedCheck: 3 },
+};
+const DEFAULT_NEXT: ErrorNext = { step: null, linkText: '', failedCheck: 3 };
+const errorNext = (code: string): ErrorNext => ERROR_NEXT[code] ?? DEFAULT_NEXT;
+
+/** Plain message for a failure plus the link to the step that fixes it. */
+function NextStepError({ title, text, code, goTo }: { title: string; text: string; code: string; goTo: (step: number) => void }) {
+  const next = errorNext(code);
+  return (
+    <ErrorBox title={title}>
+      {text}
+      {next.step !== null ? (
+        <>
+          {' '}
+          <button type="button" className="underline" onClick={() => goTo(next.step as number)}>{next.linkText}</button>
+        </>
+      ) : (
+        <> Check the key and secret below, then try again.</>
+      )}
+    </ErrorBox>
+  );
+}
 
 /**
  * Tidy what the user pasted: add https://, drop /app, /desk, /login and trailing slashes.
@@ -67,6 +105,25 @@ export default function RemoteSiteWizardPage() {
   const [step, setStep] = useState(0);
   const [site, setSite] = useState<RemoteSite | null>(null);
   const [credential, setCredential] = useState<RemoteCredential | null>(null);
+  const [params] = useSearchParams();
+  const presetSite = params.get('site');
+  const presetReplace = params.get('replace') || '';
+
+  // Coming from the manage screen ("Add another key" / "Replace key"): skip straight to the key step.
+  useEffect(() => {
+    if (!presetSite) return;
+    let live = true;
+    void listRemoteSites().then((rows) => {
+      const found = rows.find((r) => r.name === presetSite);
+      if (live && found) {
+        setSite({ name: found.name, site_name: found.site_name, site_url: found.site_url });
+        setStep(2);
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [presetSite]);
 
   return (
     <PageFrame title="Connect a Frappe site">
@@ -92,6 +149,8 @@ export default function RemoteSiteWizardPage() {
         {step === 2 && site && (
           <CredentialStep
             site={site}
+            presetReplace={presetReplace}
+            goTo={setStep}
             onBack={() => setStep(1)}
             onDone={(c) => {
               setCredential(c);
@@ -103,6 +162,7 @@ export default function RemoteSiteWizardPage() {
           <ResultStep
             site={site}
             credential={credential}
+            goTo={setStep}
             onBack={() => setStep(2)}
             onContinue={() => setStep(4)}
           />
@@ -161,9 +221,10 @@ function SiteStep({ onDone }: { onDone: (site: RemoteSite) => void }) {
         <Input id="rs-name" value={name} onChange={(e) => setName(e.target.value)} />
         <p className="text-sm text-steel">Only for you, so you can tell sites apart.</p>
       </div>
+      <p className="text-sm text-steel">We only save the address now. We check that your site answers on the last step.</p>
       {error && <ErrorBox title="We cannot use that address">{error}</ErrorBox>}
       <Button onClick={() => void next()} disabled={busy || !norm.url || !!norm.error}>
-        {busy ? 'Looking for your site...' : 'Continue'}
+        {busy ? 'Saving the address...' : 'Continue'}
       </Button>
     </div>
   );
@@ -228,17 +289,38 @@ function PrepareStep({ site, onBack, onDone }: { site: RemoteSite; onBack: () =>
 
 function CredentialStep({
   site,
+  presetReplace,
+  goTo,
   onBack,
   onDone,
 }: {
   site: RemoteSite;
+  presetReplace: string;
+  goTo: (step: number) => void;
   onBack: () => void;
   onDone: (credential: RemoteCredential) => void;
 }) {
   const [key, setKey] = useState('');
   const [secret, setSecret] = useState('');
+  const [label, setLabel] = useState(presetReplace);
+  const [labelTouched, setLabelTouched] = useState(!!presetReplace);
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<{ title: string; text: string } | null>(null);
+  const [failure, setFailure] = useState<{ title: string; text: string; code: string } | null>(null);
+
+  // Default label "agent N": one more than the keys this site already has, so a second key never takes the first one's name.
+  useEffect(() => {
+    if (labelTouched) return;
+    let live = true;
+    void listRemoteSites()
+      .then((rows) => {
+        const n = (rows.find((r) => r.name === site.name)?.credentials.length ?? 0) + 1;
+        if (live) setLabel(`agent ${n}`);
+      })
+      .catch(() => live && setLabel('agent 1'));
+    return () => {
+      live = false;
+    };
+  }, [site.name, labelTouched]);
 
   const onKey = (value: string) => {
     // Pasting "key:secret" fills both fields.
@@ -249,17 +331,21 @@ function CredentialStep({
     } else setKey(value);
   };
 
-  const check = async () => {
+  const check = async (replace = false) => {
     setBusy(true);
     setFailure(null);
     try {
       // The server checks the key first and stores nothing unless an agent may use it.
-      const saved = await saveCredential(site.name, 'agent', key.trim(), secret.trim());
-      if (saved.error_code || saved.tier === 'builder') {
-        setFailure({ title: 'This key cannot be used', text: saved.friendly_message || 'The site did not accept this key.' });
+      const saved = await saveCredential(site.name, label.trim(), key.trim(), secret.trim(), replace || (!!presetReplace && label.trim() === presetReplace));
+      if (saved.error_code || saved.stored === 0 || saved.tier === 'builder') {
+        setFailure({
+          title: saved.error_code === 'label_exists' ? 'That name is already used' : 'This key cannot be used',
+          text: saved.friendly_message || 'The site did not accept this key.',
+          code: saved.error_code || 'unknown',
+        });
       } else onDone(saved);
     } catch (e) {
-      setFailure({ title: 'The check did not pass', text: getFrappeErrorMessage(e) });
+      setFailure({ title: 'The check did not pass', text: getFrappeErrorMessage(e), code: 'unknown' });
     } finally {
       setBusy(false);
     }
@@ -268,6 +354,21 @@ function CredentialStep({
   return (
     <div className="space-y-4">
       <h2 className="text-lg font-medium">Paste the key and secret</h2>
+      <div className="space-y-1.5">
+        <Label htmlFor="rs-label">Act as (name for this key)</Label>
+        <Input
+          id="rs-label"
+          value={label}
+          autoComplete="off"
+          onChange={(e) => {
+            setLabel(e.target.value);
+            setLabelTouched(true);
+          }}
+        />
+        <p className="text-sm text-steel">
+          Usually the site user the key belongs to, for example sales_agent. Different agents can use different keys on the same site.
+        </p>
+      </div>
       <div className="space-y-1.5">
         <Label htmlFor="rs-key">API key</Label>
         <Input id="rs-key" value={key} onChange={(e) => onKey(e.target.value)} autoComplete="off" />
@@ -278,15 +379,18 @@ function CredentialStep({
         <Input id="rs-secret" type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} />
         <p className="text-sm text-steel">The long code shown once when you generated the keys.</p>
       </div>
-      {failure && (
+      {failure && failure.code === 'label_exists' && (
         <ErrorBox title={failure.title}>
           {failure.text}{' '}
-          <button type="button" className="underline" onClick={onBack}>Back to step 2</button>
+          <button type="button" className="underline" disabled={busy} onClick={() => void check(true)}>Replace key</button>
         </ErrorBox>
+      )}
+      {failure && failure.code !== 'label_exists' && (
+        <NextStepError title={failure.title} text={failure.text} code={failure.code} goTo={goTo} />
       )}
       <div className="flex gap-3">
         <Button variant="outline" onClick={onBack} disabled={busy}>Back</Button>
-        <Button onClick={() => void check()} disabled={busy || !key.trim() || !secret.trim()}>
+        <Button onClick={() => void check()} disabled={busy || !key.trim() || !secret.trim() || !label.trim()}>
           {busy ? 'Checking with your site...' : 'Save and check'}
         </Button>
       </div>
@@ -308,11 +412,13 @@ function DoctypeList({ label, items }: { label: string; items?: string[] }) {
 function ResultStep({
   site,
   credential,
+  goTo,
   onBack,
   onContinue,
 }: {
   site: RemoteSite;
   credential: RemoteCredential;
+  goTo: (step: number) => void;
   onBack: () => void;
   onContinue: (probe: ProbeResult) => void;
 }) {
@@ -348,17 +454,21 @@ function ResultStep({
       <h2 className="text-lg font-medium">Testing your site</h2>
       <ul className="space-y-1 text-sm" aria-label="Checks">
         {CHECKS.map((t, i) => {
-          const ok = i < shown;
-          const bad = failed && !!probe;
+          const failAt = failed && probe ? errorNext(probe.error_code).failedCheck : -1;
+          const ok = failed ? i < failAt : i < shown;
+          const bad = i === failAt;
+          const skipped = failed && i > failAt;
           return (
-            <li key={t} className={ok || bad ? '' : 'text-steel'}>
-              {bad ? 'Not checked' : ok ? 'OK' : 'Waiting...'} - {t}
+            <li key={t} className={ok ? '' : bad ? 'font-medium text-destructive' : 'text-steel'}>
+              {bad ? 'Failed' : skipped ? 'Not checked' : ok ? 'OK' : 'Waiting...'} - {t}
             </li>
           );
         })}
       </ul>
       {error && <ErrorBox title="The check did not pass">{error}</ErrorBox>}
-      {failed && probe && <ErrorBox title="The check did not pass">{probe.friendly_message}</ErrorBox>}
+      {failed && probe && (
+        <NextStepError title="The check did not pass" text={probe.friendly_message} code={probe.error_code} goTo={goTo} />
+      )}
       {finished && probe && !failed && (
         <>
           {!probe.bindable && (
@@ -458,7 +568,10 @@ function BindStep({ credential }: { credential: RemoteCredential }) {
       <div className="space-y-4">
         <h2 className="text-lg font-medium">Done</h2>
         <p className="text-sm">Try asking the agent: &quot;Show me my latest customers.&quot;</p>
-        <Button onClick={() => navigate('/mcp')}>Back to MCP servers</Button>
+        <div className="flex flex-wrap gap-3">
+          <Button onClick={() => navigate(`/chat/new?agent=${encodeURIComponent(agent)}`)}>Chat with the agent</Button>
+          <Button variant="outline" onClick={() => navigate('/mcp/remote-sites')}>Manage remote sites</Button>
+        </div>
       </div>
     );
   }
