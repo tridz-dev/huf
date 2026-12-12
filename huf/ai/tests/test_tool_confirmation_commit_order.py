@@ -61,3 +61,20 @@ def test_followup_adds_a_visible_assistant_message_for_each_outcome():
 
 def test_no_visible_message_when_the_row_expires():
 	assert len(_followup("expired", {})) == 1
+
+
+def test_denied_marks_a_successful_run_not_executed():
+	frappe = MagicMock()
+	frappe.db.get_value.return_value = "Success"
+	with patch.object(tc, "frappe", frappe):
+		tc._mark_run_denied(_decided())
+	values = frappe.db.set_value.call_args.args[2]
+	assert values["status"] == "Failed" and values["error_code"] == "approval_denied"
+
+
+def test_denied_leaves_a_run_that_is_not_success_alone():
+	frappe = MagicMock()
+	frappe.db.get_value.return_value = "Failed"
+	with patch.object(tc, "frappe", frappe):
+		tc._mark_run_denied(_decided())
+	frappe.db.set_value.assert_not_called()

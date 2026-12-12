@@ -423,6 +423,28 @@ def _append_visible_reply(doc, state, payload):
 		frappe.log_error(title="tool_confirmation: visible follow-up failed")
 
 
+def _mark_run_denied(doc):
+	"""A denied call was not executed: the run that parked it no longer ends as a plain Success (RFS-132)."""
+	run = getattr(doc, "agent_run", None)
+	if not run:
+		return
+	try:
+		if frappe.db.get_value("Agent Run", run, "status") != "Success":
+			return
+		frappe.db.set_value(
+			"Agent Run",
+			run,
+			{
+				"status": "Failed",
+				"error_code": "approval_denied",
+				"error_message": f"Approval denied: '{doc.tool}' was not executed.",
+			},
+			update_modified=True,
+		)
+	except Exception:
+		frappe.log_error(title="tool_confirmation: marking run denied failed")
+
+
 # ------------------------------------------------------------------ API
 @frappe.whitelist()
 def get_pending(conversation=None):
@@ -495,6 +517,7 @@ def decide(id, approve):
 		doc.state = "denied"
 		_close(doc, clear_args=True)
 		_append_followup(doc, "denied", None)
+		_mark_run_denied(doc)
 		_publish("approval-resolved", doc)
 		return {"confirmation": _serialize(doc), "result": None}
 
