@@ -11,6 +11,18 @@ import { useInfiniteScroll } from '@/hooks/useInfiniteScroll';
 
 type Chat = ChatListItem;
 
+/** Statuses that must never show in Recents (Hidden/Archived/Trashed/Deleted). */
+export const INACTIVE_CONVERSATION_STATUSES = ['Hidden', 'Archived', 'Trashed', 'Deleted'];
+
+export function buildChatListFilters({ project, agent }: { project?: string; agent?: string }) {
+  return [
+    ['channel', 'in', HISTORY_CHANNELS],
+    ['status', 'not in', INACTIVE_CONVERSATION_STATUSES],
+    ...(project ? [['project', '=', project]] : []),
+    ...(agent ? [['agent', '=', agent]] : []),
+  ] as ConversationListParams['filters'];
+}
+
 interface UseChatListOptions {
   refreshKey?: number;
   refreshOnRouteChange?: boolean;
@@ -33,9 +45,7 @@ export function useChatList(options: UseChatListOptions = {}) {
   // useInfiniteScroll resets pagination whenever initialParams changes.
   const initialParams = useMemo(
     () => ({
-      filters: (project
-        ? [["channel", "in", HISTORY_CHANNELS], ["project", "=", project], ...(agent ? [["agent", "=", agent]] : [])]
-        : [["channel", "in", HISTORY_CHANNELS], ...(agent ? [["agent", "=", agent]] : [])]) as ConversationListParams['filters'],
+      filters: buildChatListFilters({ project, agent }),
     }),
     [agent, project]
   );
