@@ -37,6 +37,26 @@ def _json_arg(value: Any) -> Any:
 	return value
 
 
+def json_arg_or_400(value: Any, name: str) -> Any:
+	"""``_json_arg`` that turns undecodable text into a 400 ValidationError instead of a 500."""
+	try:
+		return _json_arg(value)
+	except ValueError:
+		frappe.local.response["http_status_code"] = 400
+		frappe.throw(frappe._("{0} must be valid JSON.").format(name), frappe.ValidationError)
+
+
+def check_agent_run_owner(agent_run: str | None) -> None:
+	"""Reject an ``agent_run`` reference the caller does not own (fail closed)."""
+	if not agent_run:
+		return
+	owner = frappe.db.get_value("Agent Run", agent_run, "owner")
+	if owner and owner == frappe.session.user:
+		return
+	frappe.local.response["http_status_code"] = 403
+	frappe.throw(frappe._("You cannot attach a decision to an Agent Run you do not own."), frappe.PermissionError)
+
+
 # -- run_decision ----------------------------------------------------------------------------
 
 

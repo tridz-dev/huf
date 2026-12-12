@@ -74,13 +74,11 @@ def test_invalid_state_json_is_400_not_500(desk):
 	assert desk.response["http_status_code"] == 400
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R2#F2: invalid JSON text in `candidates` raises JSONDecodeError (HTTP 500) instead of 400")
 def test_invalid_candidates_json_is_400(desk):
 	with pytest.raises(frappe.ValidationError):
 		run.run_decision(policy="p", candidates="[{")
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R2#F2: invalid JSON text in `definition` raises JSONDecodeError (HTTP 500) instead of 400")
 def test_invalid_definition_json_is_400(desk):
 	with pytest.raises(frappe.ValidationError):
 		run.run_decision(definition="{", decision_model="m")
@@ -157,13 +155,11 @@ def test_rest_jsonable_sanitises_nan_and_decimal():
 	assert json.loads(json.dumps(data, allow_nan=False)) == {"c": None, "i": None, "d": 1.5, "t": 2.0, "b": "ok"}
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R2#F6: Desk _serialize_service_result emits NaN (invalid JSON) from metadata/confidence")
 def test_desk_serialization_is_strict_json_safe():
 	out = run._serialize_service_result(_result_with_metadata({"score": float("nan")}), include_raw=True)
 	json.dumps(out, allow_nan=False)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R2#F1: caller-supplied agent_run is stamped on the Decision Call without ownership check")
 def test_foreign_agent_run_is_not_attached(desk, monkeypatch):
 	seen = {}
 	monkeypatch.setattr(run.service, "run_policy", lambda **k: seen.update(k) or ServiceResult(status=service_disabled()))

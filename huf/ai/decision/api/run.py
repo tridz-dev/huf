@@ -10,7 +10,13 @@ from frappe.rate_limiter import rate_limit
 
 from huf.ai.decision import service
 from huf.ai.decision.api.external import _check_external_api_access, _is_external_api_caller
-from huf.ai.decision.api.common import _is_admin, _json_arg, require_capability
+from huf.ai.decision.api.common import (
+	_is_admin,
+	_json_arg,
+	check_agent_run_owner,
+	json_arg_or_400,
+	require_capability,
+)
 from huf.ai.decision.types import (
 	CandidateSource,
 	DecisionOrigin,
@@ -148,7 +154,8 @@ def run_decision(
 				frappe.PermissionError,
 			)
 
-	decoded_definition = _json_arg(definition)
+	check_agent_run_owner(agent_run)
+	decoded_definition = json_arg_or_400(definition, "definition")
 	if decoded_definition is not None:
 		# Ad-hoc authoring is always decision.author, on top of the decision.run every
 		# run_decision caller needs (PLAN.md §3.17 grants row for decision.author).
@@ -157,7 +164,7 @@ def run_decision(
 	if pinned_deployment:
 		require_capability("decision.admin")
 
-	decoded_candidates = _json_arg(candidates) or []
+	decoded_candidates = json_arg_or_400(candidates, "candidates") or []
 	if not isinstance(decoded_candidates, (list, tuple)):
 		frappe.throw(_("candidates must be a list"))
 	try:
@@ -415,13 +422,17 @@ def rebuild_response(call_name: str) -> dict:
 
 
 def _serialize_service_result(result: "service.ServiceResult", *, include_raw: bool) -> dict:
+	from huf.ai.decision.api.read import jsonable
+
 	status = result.status
-	return {
-		"status": status.value if hasattr(status, "value") else status,
-		"decision_call": result.decision_call,
-		"fallback_action": result.fallback_action,
-		"response": _serialize_response(result.response, include_raw=include_raw),
-	}
+	return jsonable(
+		{
+			"status": status.value if hasattr(status, "value") else status,
+			"decision_call": result.decision_call,
+			"fallback_action": result.fallback_action,
+			"response": _serialize_response(result.response, include_raw=include_raw),
+		}
+	)
 
 
 def _serialize_response(response: Any, *, include_raw: bool) -> dict | None:
