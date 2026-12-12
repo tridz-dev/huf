@@ -72,7 +72,8 @@ def ensure_derived_server(credential):
 		server.update(values)
 		server.save(ignore_permissions=True)
 	else:
-		server = frappe.get_doc({"doctype": "MCP Server", **values}).insert(ignore_permissions=True)
+		server = frappe.get_doc({"doctype": "MCP Server", **values})
+		server.insert(ignore_permissions=True)
 		frappe.db.set_value("Remote Credential", cred.name, "mcp_server", server.name, update_modified=False)
 	return server.name
 
@@ -287,9 +288,17 @@ def check_call(agent_doc, server_name, tool_name, read_only_hint=None, approved=
 	return policy.check_doctype_scope(tool_name, arguments, getattr(row, "allowed_doctypes", None))
 
 
+def _site_disabled(credential_name):
+	"""True when the Remote Site behind a credential is switched off: live calls stop at once (RFS)."""
+	site = frappe.db.get_value("Remote Credential", credential_name, "site")
+	return bool(site) and frappe.db.get_value("Remote Site", site, "enabled") in (0, "0", False)
+
+
 def server_allowed_for_agent(agent_doc, server_name):
 	"""True for ordinary servers; for managed ones only when an enabled, bindable binding exists (run time)."""
 	managed = managed_credential_of(server_name)
+	if managed and _site_disabled(managed):
+		return False
 	return not policy.check_server_access(
 		managed,
 		enabled_bound_credentials(agent_doc),

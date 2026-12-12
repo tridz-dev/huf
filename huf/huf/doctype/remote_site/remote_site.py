@@ -26,6 +26,17 @@ class RemoteSite(Document):
 		"""A new address may be a different site: credentials tested against the old one are no longer classified."""
 		if not self.is_new() and self.has_value_changed("site_url"):
 			reset_credentials_for_site(self.name)
+		if not self.is_new() and self.has_value_changed("enabled"):
+			refresh_servers_for_site(self.name)
+
+
+def refresh_servers_for_site(site_name):
+	"""Make every derived MCP Server of ``site_name`` follow the site's enabled flag (and credential bindability)."""
+	from huf.ai.remote_site import binding
+
+	for cred in frappe.get_all("Remote Credential", filters={"site": site_name}, fields=["name", "mcp_server"]):
+		if cred.mcp_server:
+			binding.sync_derived_server_state(frappe.get_doc("Remote Credential", cred.name))
 
 
 def reset_credentials_for_site(site_name):
