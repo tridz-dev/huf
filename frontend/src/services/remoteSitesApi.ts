@@ -104,8 +104,18 @@ export async function recheckCredential(credential: string): Promise<RemoteCrede
   return res.message as RemoteCredential & { probe: ProbeResult };
 }
 
-export async function revokeCredential(credential: string): Promise<void> {
-  await call.post(`${BASE}.revoke_credential`, { credential });
+export interface RevokeResult {
+  credential: string;
+  revoked: 0 | 1;
+  unbound_agents: string[];
+  /** Agents the server could not disconnect: they still point at this (now dead) key. */
+  unbind_failed: string[];
+}
+
+export async function revokeCredential(credential: string): Promise<RevokeResult> {
+  const res = await call.post(`${BASE}.revoke_credential`, { credential });
+  const m = (res.message ?? {}) as Partial<RevokeResult>;
+  return { credential, revoked: 1, unbound_agents: m.unbound_agents ?? [], unbind_failed: m.unbind_failed ?? [] };
 }
 
 export async function removeRemoteSite(site: string): Promise<void> {

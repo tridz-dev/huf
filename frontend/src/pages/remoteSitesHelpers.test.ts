@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { HANDLED_ERROR_CODES, defaultKeyLabel, errorTitle, probeFromSaved } from './RemoteSiteWizardPage';
-import { canRemoveSite, siteBadgeRedundant } from './RemoteSitesManagePage';
+import { canRemoveSite, revokeConfirmText, siteBadgeRedundant, unbindFailedText } from './RemoteSitesManagePage';
 
 describe('errorTitle', () => {
   it('blames the address, not the key, for network codes', () => {
@@ -69,5 +69,17 @@ describe('probeFromSaved', () => {
   it('asks the site when the save result is not a full check', () => {
     expect(probeFromSaved({ ...(saved as object), stored: 0 } as never)).toBeNull();
     expect(probeFromSaved({ ...(saved as object), tier: '' } as never)).toBeNull();
+  });
+});
+
+describe('revoke copy', () => {
+  it('names the agents and says the key still works on the site', () => {
+    expect(revokeConfirmText(['Sales', 'Ops'])).toBe(
+      'Revoke this key? Huf deletes it and disconnects these agents: Sales, Ops. The key still works on your site until you generate new keys there.',
+    );
+    expect(revokeConfirmText([])).not.toContain('agents');
+  });
+  it('lists agents that could not be disconnected', () => {
+    expect(unbindFailedText(['Sales'])).toContain('Sales');
   });
 });
