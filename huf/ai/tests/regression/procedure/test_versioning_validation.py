@@ -28,6 +28,7 @@ def _env(monkeypatch):
 	install_throw(monkeypatch)
 	monkeypatch.setattr(ap_mod, "_", lambda m, *a, **k: m)
 	monkeypatch.setattr(validation_api, "_", lambda m, *a, **k: m)
+	ap_mod._RESERVED_VERSIONS.clear()
 
 
 def _doc(**kw):
@@ -71,16 +72,6 @@ def test_autoname_requires_procedure_id():
 		_doc(procedure_id="").autoname()
 
 
-def test_two_inserts_racing_get_same_number_and_same_pk(monkeypatch):
-	"""Documents the unlocked max+1: both racers compute the same name (PK collision decides)."""
-	install_db(monkeypatch, sql=lambda *a, **k: [(1,)])
-	a, b = _doc(), _doc()
-	a.autoname()
-	b.autoname()
-	assert a.name == b.name == "p-v2"
-
-
-@pytest.mark.xfail(strict=True, reason="BUG R4#8: _next_version is unlocked max+1; loser of a race gets a raw PK error")
 def test_concurrent_version_allocation_yields_distinct_numbers(monkeypatch):
 	install_db(monkeypatch, sql=lambda *a, **k: [(1,)])
 	a, b = _doc(), _doc()
@@ -133,7 +124,7 @@ def _harness(monkeypatch, *, can_read=True, runs=(), proc=None):
 	proc = proc or types.SimpleNamespace(name="P-v1", is_read_only=0, contains_writes=1)
 	monkeypatch.setattr(frappe, "has_permission", has_permission)
 	monkeypatch.setattr(frappe, "get_doc", lambda *a, **k: proc)
-	monkeypatch.setattr(frappe, "get_all", lambda *a, **k: [types.SimpleNamespace(**r) for r in runs])
+	monkeypatch.setattr(frappe, "get_list", lambda *a, **k: [types.SimpleNamespace(**r) for r in runs])
 	return checks
 
 
@@ -163,20 +154,18 @@ def test_harness_maps_run_status_to_passed(monkeypatch):
 def test_harness_only_asks_for_terminal_runs_with_limit(monkeypatch):
 	seen = {}
 	_harness(monkeypatch)
-	monkeypatch.setattr(frappe, "get_all", lambda dt, **k: seen.update(k) or [])
+	monkeypatch.setattr(frappe, "get_list", lambda dt, **k: seen.update(k) or [])
 	validation_api.run_validation_harness("P-v1", runs="3")
 	assert seen["limit_page_length"] == 3
 	assert set(seen["filters"]["status"][1]) == {"Completed", "Failed", "Cancelled"}
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R4#6: harness checks type-level read only, never doc-level permission")
 def test_harness_checks_document_level_permission(monkeypatch):
 	checks = _harness(monkeypatch)
 	validation_api.run_validation_harness("P-v1")
 	assert any(doc is not None for _dt, _pt, doc in checks)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R4#6: harness leaks runs/errors of procedures the caller cannot read")
 def test_harness_denies_procedure_the_caller_cannot_read(monkeypatch):
 	def has_permission(doctype, ptype=None, doc=None, **k):
 		return doc is None  # type-level read ok, this specific procedure hidden

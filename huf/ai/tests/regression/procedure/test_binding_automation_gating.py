@@ -135,13 +135,11 @@ def test_binding_cap_is_applied(monkeypatch):
 	assert len(procedure_binding.get_bound_procedures_for_agent("a")) == 2
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R4#5: Approved write procedures are bindable but never exposed")
 def test_approved_write_binding_is_exposed(monkeypatch):
 	procs = {"P-v1": _proc(is_read_only=0, approval_status="Approved")}
 	assert len(_expose(monkeypatch, procs, [_brow()])) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R4#5: archived/disabled procedures are still exposed (status ignored)")
 def test_archived_procedure_is_not_exposed(monkeypatch):
 	assert _expose(monkeypatch, {"P-v1": _proc(status="Archived")}, [_brow()]) == []
 
@@ -187,14 +185,12 @@ def test_automation_cannot_target_both_agent_and_procedure(monkeypatch):
 		_automation(target_type="Agent", agent="A")._validate_target()
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R4#4: automation save accepts unapproved write procedure (I8 bypass)")
 def test_active_automation_rejects_unapproved_write_procedure(monkeypatch):
 	install_db(monkeypatch, get_value=_getter({"P-v1": _proc(status="Testing", is_read_only=0)}))
 	with pytest.raises(ThrowError):
 		_automation()._validate_target()
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R4#4: runner does not re-check procedure status at fire time")
 def test_runner_refuses_procedure_archived_after_activation(monkeypatch):
 	import huf.ai.graph.procedure_runtime as rt
 	import huf.ai.observability.propagation as prop

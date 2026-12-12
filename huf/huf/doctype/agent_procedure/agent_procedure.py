@@ -24,6 +24,8 @@ application code fails loudly instead of silently corrupting a version's content
 """
 
 import json
+import threading
+import time
 
 import frappe
 from frappe import _
@@ -62,14 +64,29 @@ def get_permission_query_conditions(user=None):
 	return system_records.make_permission_query_conditions("Agent Procedure")(user)
 
 
+# Versions handed out by this worker but possibly not yet visible to other transactions:
+# (site, procedure_id) -> (version, monotonic expiry). Closes the in-process max+1 race; a
+# cross-process collision is still decided by the primary key (the loser gets DuplicateEntryError).
+_RESERVED_VERSIONS: dict[tuple, tuple[int, float]] = {}
+_RESERVATION_SECONDS = 60
+_VERSION_LOCK = threading.Lock()
+
+
 def _next_version(procedure_id: str) -> int:
 	current_max = frappe.db.sql(
 		"select max(version) from `tabAgent Procedure` where procedure_id = %s",
 		(procedure_id,),
 	)
-	if current_max and current_max[0][0]:
-		return int(current_max[0][0]) + 1
-	return 1
+	highest = int(current_max[0][0]) if current_max and current_max[0][0] else 0
+	key = (getattr(frappe.local, "site", None), procedure_id)
+	now = time.monotonic()
+	with _VERSION_LOCK:
+		reserved = _RESERVED_VERSIONS.get(key)
+		if reserved and reserved[1] > now:
+			highest = max(highest, reserved[0])
+		version = highest + 1
+		_RESERVED_VERSIONS[key] = (version, now + _RESERVATION_SECONDS)
+	return version
 
 
 class AgentProcedure(Document):
