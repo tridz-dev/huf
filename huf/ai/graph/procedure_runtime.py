@@ -885,7 +885,7 @@ class _Runner(ReplayGuardHooks):
 		visits into a private, local listener; never touches the run's real recorder.
 		"""
 		branch_context = self._branch_context_copy(context)
-		original_output_keys = set(branch_context.node_outputs)
+		original_outputs = dict(branch_context.node_outputs)
 		original_data = dict(branch_context.data)
 
 		local_recorder = _VisitRecorder(on_visit=None)
@@ -901,8 +901,11 @@ class _Runner(ReplayGuardHooks):
 		if sub_result.status != ExecutionResult.SUCCESS:
 			return BranchResult(index=index, ok=False, visits=pairs, error=sub_result.error)
 
+		# A node re-run inside a foreach overwrites its earlier output, so merge changed keys too.
 		node_outputs_diff = {
-			k: v for k, v in branch_context.node_outputs.items() if k not in original_output_keys
+			k: v
+			for k, v in branch_context.node_outputs.items()
+			if k not in original_outputs or original_outputs[k] is not v
 		}
 		data_diff = {
 			k: v for k, v in branch_context.data.items() if k not in original_data or original_data[k] != v
