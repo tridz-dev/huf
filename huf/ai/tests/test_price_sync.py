@@ -667,3 +667,181 @@ class TestProviderCacheInvalidation(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+# ---------------------------------------------------------------- models.dev
+
+RAW_MODELSDEV = {
+	"openai": {
+		"id": "openai",
+		"models": {
+			"gpt-4o-mini": {"id": "gpt-4o-mini", "cost": {"input": 0.15, "output": 0.6, "cache_read": 0.075}},
+			"gpt-free": {"id": "gpt-free", "cost": {"output": 1}},
+			"gpt-5-2025-08-07": {"id": "gpt-5-2025-08-07", "cost": {"input": 1.25, "output": 10}},
+		},
+	},
+	"anthropic": {
+		"id": "anthropic",
+		"models": {
+			"claude-haiku-4-5": {
+				"id": "claude-haiku-4-5",
+				"cost": {"input": 1, "output": 5, "cache_read": 0.1, "cache_write": 1.25},
+			}
+		},
+	},
+	"openrouter": {
+		"id": "openrouter",
+		"models": {"anthropic/claude-3.5-sonnet": {"id": "anthropic/claude-3.5-sonnet", "cost": {"input": 3, "output": 15}}},
+	},
+	"xai": {"id": "xai", "models": {"grok-4": {"id": "grok-4", "cost": {"input": 3, "output": 15}}}},
+	"broken": {"id": "broken", "models": "nope"},
+}
+
+
+def modelsdev_compiled():
+	return price_sync.compile_modelsdev(price_sync.parse_modelsdev(RAW_MODELSDEV)[0])
+
+
+class TestModelsDevParse(unittest.TestCase):
+	def test_parse_counts_priced_models_and_skips_bad_entries(self):
+		providers, count = price_sync.parse_modelsdev(RAW_MODELSDEV)
+		self.assertEqual(count, 5)
+		self.assertNotIn("broken", providers)
+		self.assertNotIn("gpt-free", providers["openai"])
+		self.assertEqual(providers["anthropic"]["claude-haiku-4-5"]["cache_write"], 1.25)
+
+	def test_empty_or_non_object_rejected(self):
+		for bad in ({}, [], "x", None):
+			with self.assertRaises(ValueError):
+				price_sync.parse_modelsdev(bad)
+
+
+class TestModelsDevMatch(unittest.TestCase):
+	def _find(self, name, provider="OpenAI", brand=None):
+		return price_sync.find_modelsdev_rates(modelsdev_compiled(), name, provider, brand)
+
+	def test_exact_id(self):
+		self.assertEqual(self._find("gpt-4o-mini")["output"], 0.6)
+
+	def test_provider_prefix_stripped(self):
+		self.assertEqual(self._find("openai/gpt-4o-mini")["input"], 0.15)
+
+	def test_dated_suffix_fallback_both_directions(self):
+		self.assertEqual(self._find("claude-haiku-4-5-20251001", "Anthropic")["output"], 5)
+		self.assertEqual(self._find("gpt-5", "OpenAI")["input"], 1.25)
+
+	def test_openrouter_keeps_vendor_prefix(self):
+		self.assertEqual(self._find("openrouter/anthropic/claude-3.5-sonnet", "OpenRouter")["input"], 3)
+
+	def test_provider_alias_xai(self):
+		self.assertEqual(self._find("grok-4", "xAI")["output"], 15)
+
+	def test_unknown_model_or_provider(self):
+		self.assertIsNone(self._find("nope-1"))
+		self.assertIsNone(self._find("gpt-4o-mini", "Unmapped"))
+
+	def test_rates_default_cache_to_input(self):
+		with patch.object(price_sync, "load_modelsdev", return_value=modelsdev_compiled()):
+			rates = price_sync.get_modelsdev_rates("grok-4", "xAI")
+		self.assertEqual(rates, {"input": 3.0, "output": 15.0, "cache_read": 3.0, "cache_write": 3.0})
+
+
+class TestModelsDevMeta(unittest.TestCase):
+	def test_stale_after_14_days(self):
+		now = datetime(2026, 12, 12, 12, 0, 0)
+		with patch.object(price_sync, "now_datetime", return_value=now), patch.object(
+			price_sync, "get_datetime", side_effect=datetime.fromisoformat
+		):
+			self.assertTrue(price_sync._with_freshness({"last_synced_at": "2026-12-01 00:00:00"})["fresh"])
+			self.assertFalse(price_sync._with_freshness({"last_synced_at": "2026-11-20 00:00:00"})["fresh"])
+
+	def test_version_label(self):
+		self.assertEqual(
+			price_sync.modelsdev_pricing_version({"feed_version": "2026-12-12.abc1234"}),
+			"models.dev@2026-12-12.abc1234",
+		)
+
+
+class TestModelsDevOrder(unittest.TestCase):
+	def test_automatic_order_unchanged_plus_modelsdev_last(self):
+		self.assertEqual(cc.price_list_order("Automatic", True), ["genai_prices", "litellm"])
+		self.assertEqual(cc.price_list_order("Automatic", True, True), ["genai_prices", "litellm", "models_dev"])
+		self.assertEqual(cc.price_list_order("Automatic", False, True), ["litellm", "models_dev"])
+
+	def test_pinned_sources(self):
+		self.assertEqual(cc.price_list_order("models.dev", True, False), ["models_dev"])
+		self.assertEqual(cc.price_list_order("LiteLLM", True, True), ["litellm"])
+		self.assertEqual(cc.price_list_order("genai-prices", True, True), ["genai_prices"])
+
+
+class TestModelsDevCost(unittest.TestCase):
+	RATES = {"input": 2.0, "output": 4.0, "cache_read": 1.0, "cache_write": 2.0}
+
+	def _run(self, source, *, genai=None, fresh=True, rates=RATES):
+		meta = {"price_source": source, "provider": "OpenAI", "brand": "openai"}
+		mod = fake_litellm(model_cost={})
+		with patch.dict(sys.modules, {"litellm": mod}), \
+				patch.object(cc, "get_model_pricing", return_value=None), \
+				patch.object(cc, "get_model_price_meta", return_value=meta), \
+				patch.object(cc, "_is_local_model", return_value=False), \
+				patch.object(price_sync, "get_genai_entry", return_value=genai), \
+				patch.object(price_sync, "get_sync_meta", return_value={"fresh": True}), \
+				patch.object(price_sync, "get_modelsdev_meta", return_value={"feed_version": "2026-12-12.def", "fresh": fresh}), \
+				patch.object(price_sync, "get_modelsdev_rates", return_value=rates):
+			return cc.calculate_cost_detailed("gpt-x", 1_000_000, 1_000_000, litellm_model="openai/gpt-x")
+
+	def test_last_resort_when_genai_and_litellm_miss(self):
+		r = self._run("Automatic")
+		self.assertEqual(r.source, "models_dev")
+		self.assertAlmostEqual(r.cost, 6.0)
+		self.assertEqual(r.pricing_version, "models.dev@2026-12-12.def")
+
+	def test_stale_modelsdev_not_used_in_automatic(self):
+		self.assertNotEqual(self._run("Automatic", fresh=False).source, "models_dev")
+
+	def test_pinned_even_when_stale(self):
+		self.assertEqual(self._run("models.dev", fresh=False).source, "models_dev")
+
+	def test_genai_still_wins_when_it_knows_the_model(self):
+		self.assertEqual(self._run("Automatic", genai=genai_found()).source, "genai_prices")
+
+
+class TestModelsDevSync(unittest.TestCase):
+	def _sync(self, payload, headers=None):
+		fake_frappe = MagicMock()
+		response = MagicMock()
+		body = json.dumps(payload).encode()
+		response.headers = headers or {}
+		response.iter_content.return_value = [body[i : i + 1000] for i in range(0, len(body), 1000)]
+		get = MagicMock(return_value=response)
+		with patch.object(price_sync, "frappe", fake_frappe), patch.dict(sys.modules, {"requests": MagicMock(get=get)}), \
+				patch.object(price_sync, "now_datetime", return_value=datetime(2026, 12, 12, 1, 0, 0)), \
+				patch.object(price_sync, "get_modelsdev_meta", return_value={"fresh": False}):
+			result = price_sync.sync_modelsdev_prices()
+		return result, [c.args[1] for c in fake_frappe.db.set_single_value.call_args_list], get
+
+	@staticmethod
+	def _feed(n):
+		return {"openai": {"models": {f"m{i}": {"cost": {"input": 1, "output": 2}} for i in range(n)}}}
+
+	def test_good_feed_stored_separately(self):
+		result, written, get = self._sync(self._feed(60))
+		self.assertTrue(result["ok"], result)
+		self.assertEqual(get.call_args.args[0], price_sync.MODELSDEV_URL)
+		self.assertEqual(written[0]["modelsdev_model_count"], 60)
+		self.assertTrue(written[0]["modelsdev_feed_version"].startswith("2026-12-12."))
+		self.assertNotIn("prices_json", written[0])
+		self.assertEqual(len(json.loads(written[0]["modelsdev_prices_json"])["openai"]), 60)
+
+	def test_tiny_feed_rejected_last_copy_kept(self):
+		result, written, _ = self._sync(self._feed(5))
+		self.assertFalse(result["ok"])
+		self.assertEqual(written, ["modelsdev_last_status"])
+
+	def test_size_cap_is_15mb(self):
+		self.assertEqual(price_sync.MODELSDEV_MAX_BYTES, 15 * 1024 * 1024)
+		result, _, _ = self._sync(self._feed(60), headers={"Content-Length": str(16 * 1024 * 1024)})
+		self.assertFalse(result["ok"])
+		self.assertIn("larger than 15 MB", result["status"])
+		result, _, _ = self._sync(self._feed(60), headers={"Content-Length": str(7 * 1024 * 1024)})
+		self.assertTrue(result["ok"], result)

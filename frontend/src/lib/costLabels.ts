@@ -9,6 +9,7 @@ export type CostSource =
   | 'custom'
   | 'litellm'
   | 'genai_prices'
+  | 'models_dev'
   | 'local_no_pricing'
   | 'mixed';
 
@@ -40,6 +41,12 @@ export function getCostSourceInfo(source?: string | null, litellmVersion?: strin
       return {
         label: 'genai-prices list',
         description: 'Curated community price list, synced daily',
+        variant: 'pill-neutral',
+      };
+    case 'models_dev':
+      return {
+        label: 'models.dev list',
+        description: 'Community model catalogue used by opencode, synced daily',
         variant: 'pill-neutral',
       };
     case 'local_no_pricing':

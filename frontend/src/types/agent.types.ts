@@ -373,10 +373,10 @@ export type EffectivePricingRates = {
   cache_write: number | null;
 };
 
-export type PriceSource = 'Automatic' | 'LiteLLM' | 'genai-prices' | 'Custom';
+export type PriceSource = 'Automatic' | 'LiteLLM' | 'genai-prices' | 'models.dev' | 'Custom';
 
 export type EffectivePricing = {
-  source: 'custom' | 'genai_prices' | 'litellm' | 'local_no_pricing' | 'none';
+  source: 'custom' | 'genai_prices' | 'models_dev' | 'litellm' | 'local_no_pricing' | 'none';
   rates: EffectivePricingRates;
   litellm_rates: EffectivePricingRates | null;
   price_source?: PriceSource;
@@ -389,6 +389,10 @@ export type EffectivePricing = {
   /** Input-token count above which the higher tier rate applies; null when unknown. */
   genai_tier_threshold?: number | null;
   genai_status?: string | null;
+  modelsdev_rates?: EffectivePricingRates | null;
+  modelsdev_stale?: boolean;
+  modelsdev_synced_at?: string | null;
+  modelsdev_status?: string | null;
   pricing_version?: string | null;
   litellm_version?: string | null;
   custom_overrides_litellm: boolean;

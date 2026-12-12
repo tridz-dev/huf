@@ -150,7 +150,7 @@ def get_model_pricing(model_name: str) -> dict | None:
 def get_model_price_meta(model_name: str) -> dict:
     """Price source choice plus provider/brand for an AI Model (Redis-cached like get_model_pricing).
 
-    ``price_source`` is "Automatic", "LiteLLM", "genai-prices" or "Custom"; a model
+    ``price_source`` is "Automatic", "LiteLLM", "genai-prices", "models.dev" or "Custom"; a model
     with the legacy ``use_custom_pricing`` flag is always Custom.
     """
     default = {"price_source": "Automatic", "provider": None, "brand": None}
@@ -189,7 +189,7 @@ def get_price_source(model_name: str) -> str:
     return get_model_price_meta(model_name)["price_source"]
 
 
-def price_list_order(price_source: str, genai_fresh: bool) -> list[str]:
+def price_list_order(price_source: str, genai_fresh: bool, modelsdev_fresh: bool = False) -> list[str]:
     """Price lists to try after custom pricing, in order, for a Price Source choice.
 
     Shared by the run (calculate_cost_detailed) and the panel (get_effective_pricing)
@@ -200,7 +200,10 @@ def price_list_order(price_source: str, genai_fresh: bool) -> list[str]:
         return ["genai_prices"]
     if price_source == "LiteLLM":
         return ["litellm"]
-    return (["genai_prices"] if genai_fresh else []) + ["litellm"]
+    if price_source == "models.dev":
+        return ["models_dev"]
+    # Automatic: models.dev is the last resort when genai-prices and LiteLLM both miss.
+    return (["genai_prices"] if genai_fresh else []) + ["litellm"] + (["models_dev"] if modelsdev_fresh else [])
 
 
 def _genai_pricing(model_name: str, litellm_model, resp_model, model_meta: dict, input_tokens=None):
@@ -546,7 +549,16 @@ def calculate_cost_detailed(
         sync_meta = price_sync.get_sync_meta()
     except Exception as e:
         errors.append(f"genai_prices: {e!s}")
-    order = price_list_order(price_source, bool(sync_meta.get("fresh")))
+    modelsdev_meta: dict = {}
+    try:
+        from huf.ai import price_sync
+
+        modelsdev_meta = price_sync.get_modelsdev_meta()
+    except Exception as e:
+        errors.append(f"models_dev: {e!s}")
+    order = price_list_order(
+        price_source, bool(sync_meta.get("fresh")), bool(modelsdev_meta.get("fresh"))
+    )
     lookup_model = litellm_model or model_name
     resp_model = _get(litellm_response, "model")
 
@@ -665,6 +677,38 @@ def calculate_cost_detailed(
         except Exception as e:
             errors.append(f"genai_prices: {e!s}")
             _log_cost_error("Cost Calculator genai-prices tier retry", model_name, e)
+
+    # 4c. models.dev catalogue (pinned, or last resort when genai-prices and LiteLLM both miss)
+    if "models_dev" in order:
+        try:
+            from huf.ai import price_sync
+
+            names = [n for n in (litellm_model, resp_model) if n]
+            rates = price_sync.get_modelsdev_rates(
+                model_name, model_meta.get("provider"), model_meta.get("brand"), extra_names=names
+            )
+            if rates is not None:
+                return CostResult(
+                    cost=_calculate_from_custom_pricing(
+                        {
+                            "input_cost_per_1m_tokens": rates["input"],
+                            "output_cost_per_1m_tokens": rates["output"],
+                            "cached_input_cost_per_1m_tokens": rates["cache_read"],
+                            "cached_input_write_cost_per_1m_tokens": rates["cache_write"],
+                        },
+                        input_tokens=input_tokens,
+                        output_tokens=output_tokens,
+                        cached_tokens=cached_tokens,
+                        cache_creation_tokens=cache_creation_tokens,
+                    ),
+                    source="models_dev",
+                    status="calculated",
+                    rates=rates,
+                    pricing_version=price_sync.modelsdev_pricing_version(modelsdev_meta),
+                )
+        except Exception as e:
+            errors.append(f"models_dev: {e!s}")
+            _log_cost_error("Cost Calculator models.dev", model_name, e)
 
     # 5. Local provider without pricing
     try:

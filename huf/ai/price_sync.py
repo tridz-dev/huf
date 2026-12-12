@@ -1,4 +1,4 @@
-"""Sync and lookup of the genai-prices model price list.
+"""Sync and lookup of the genai-prices and models.dev model price lists.
 
 pydantic/genai-prices is a curated, community-maintained price list that is
 updated daily. A scheduled job downloads its v2 data file, flattens it to the
@@ -33,10 +33,13 @@ DOCTYPE = "AI Price Sync"
 FEED_URL = "https://raw.githubusercontent.com/pydantic/genai-prices/main/prices/new_data/v2/data.json"
 FETCH_TIMEOUT = 10  # seconds
 MAX_FEED_BYTES = 5 * 1024 * 1024
+MODELSDEV_URL = "https://models.dev/api.json"
+MODELSDEV_MAX_BYTES = 15 * 1024 * 1024
 MAX_REGEX_LENGTH = 200
 MIN_MODEL_COUNT = 50
 STALE_AFTER_DAYS = 14
 _CACHE_KEY = "huf_genai_prices_meta"
+_MODELSDEV_CACHE_KEY = "huf_modelsdev_prices_meta"
 
 # Huf AI Provider name or brand (lowercase) -> genai-prices provider ids, in lookup order.
 PROVIDER_MAP = {
@@ -507,22 +510,24 @@ def _record_status(status: str):
 	_clear_cache()
 
 
-def _download(requests) -> bytes:
-	"""Fetch the feed, aborting once it exceeds ``MAX_FEED_BYTES``."""
-	response = requests.get(FEED_URL, timeout=FETCH_TIMEOUT, stream=True)
+def _download(requests, url: str | None = None, max_bytes: int | None = None) -> bytes:
+	"""Fetch a feed (genai-prices by default), aborting once it exceeds ``max_bytes``."""
+	url = url or FEED_URL
+	max_bytes = max_bytes or MAX_FEED_BYTES
+	response = requests.get(url, timeout=FETCH_TIMEOUT, stream=True)
 	with closing(response):
 		response.raise_for_status()
 		try:
 			declared = int(response.headers.get("Content-Length") or 0)
 		except (TypeError, ValueError):
 			declared = 0
-		if declared > MAX_FEED_BYTES:
-			raise ValueError(f"price feed is larger than {MAX_FEED_BYTES // (1024 * 1024)} MB")
+		if declared > max_bytes:
+			raise ValueError(f"price feed is larger than {max_bytes // (1024 * 1024)} MB")
 		chunks, size = [], 0
 		for chunk in response.iter_content(chunk_size=65536):
 			size += len(chunk)
-			if size > MAX_FEED_BYTES:
-				raise ValueError(f"price feed is larger than {MAX_FEED_BYTES // (1024 * 1024)} MB")
+			if size > max_bytes:
+				raise ValueError(f"price feed is larger than {max_bytes // (1024 * 1024)} MB")
 			chunks.append(chunk)
 	return b"".join(chunks)
 
@@ -576,11 +581,231 @@ def _public_meta() -> dict:
 	}
 
 
+# ---------------------------------------------------------------- models.dev
+#
+# models.dev (https://models.dev, MIT, used by opencode) is a community model
+# catalogue: ``{provider_id: {"models": {model_id: {"cost": {"input", "output",
+# "cache_read", "cache_write"}}}}}`` with USD per 1M tokens. It is stored on the
+# same single DocType in separate fields, as ``{provider: {model_id: rates}}``.
+
+# genai-prices provider id -> models.dev provider ids (ids not listed are the same).
+_MODELSDEV_ALIASES = {
+	"x-ai": ["xai"],
+	"aws": ["amazon-bedrock"],
+	"together": ["togetherai"],
+	"google": ["google", "google-vertex"],
+	"anthropic": ["anthropic", "google-vertex-anthropic"],
+}
+_DATE_SUFFIX = re.compile(r"[-@](\d{8}|\d{4}-\d{2}-\d{2})$")
+_modelsdev_memo: dict = {"key": None, "feed": None}
+
+
+def _strip_date(name: str) -> str:
+	return _DATE_SUFFIX.sub("", name)
+
+
+def _is_price(value) -> bool:
+	return isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
+
+
+def parse_modelsdev(raw) -> tuple[dict, int]:
+	"""Flatten the models.dev feed to ``({provider: {model_id: rates}}, model_count)``."""
+	if not isinstance(raw, dict) or not raw:
+		raise ValueError("models.dev feed is empty or not an object")
+	providers: dict = {}
+	count = 0
+	for pid, provider in raw.items():
+		models = provider.get("models") if isinstance(provider, dict) else None
+		if not isinstance(models, dict):
+			continue
+		out = {}
+		for key, model in models.items():
+			cost = model.get("cost") if isinstance(model, dict) else None
+			if not isinstance(cost, dict) or not _is_price(cost.get("input")):
+				continue
+			rates = {name: float(cost[name]) for name in ("input", "output", "cache_read", "cache_write") if _is_price(cost.get(name))}
+			out[str(model.get("id") or key).lower()] = rates
+		if out:
+			providers[str(pid).lower()] = out
+			count += len(out)
+	return providers, count
+
+
+def compile_modelsdev(feed: dict) -> dict:
+	"""Index a parsed models.dev feed: ``{provider: {"exact", "nodate"}}`` (date suffix stripped)."""
+	compiled = {}
+	for pid, models in (feed or {}).items():
+		nodate: dict = {}
+		for model_id, rates in models.items():
+			nodate.setdefault(_strip_date(model_id), rates)
+		compiled[pid] = {"exact": models, "nodate": nodate}
+	return compiled
+
+
+def _modelsdev_provider_ids(provider, brand, name: str) -> list[str]:
+	ids: list[str] = []
+	for pid in _provider_ids(provider, brand, name):
+		for alias in _MODELSDEV_ALIASES.get(pid, [pid]):
+			if alias not in ids:
+				ids.append(alias)
+	return ids
+
+
+def find_modelsdev_rates(feed: dict | None, model_name: str, provider, brand=None):
+	"""Raw rates of the model in a compiled models.dev feed, or None.
+
+	Exact id match after stripping a ``provider/`` prefix; then the same ignoring a
+	dated suffix (``-20251001``, ``-2025-10-01``) on either side.
+	"""
+	if not feed or not model_name:
+		return None
+	for pid in _modelsdev_provider_ids(provider, brand, model_name):
+		index = feed.get(pid)
+		if not index:
+			continue
+		variants = _name_variants(model_name, longest_first=(pid == "openrouter"))
+		for variant in variants:
+			if variant in index["exact"]:
+				return index["exact"][variant]
+		for variant in variants:
+			found = index["nodate"].get(_strip_date(variant))
+			if found:
+				return found
+	return None
+
+
+def get_modelsdev_meta() -> dict:
+	"""Summary of the stored models.dev copy (cached in Redis; cleared on sync)."""
+	try:
+		cached = frappe.cache().get_value(_MODELSDEV_CACHE_KEY)
+		if cached is not None:
+			return _with_freshness(cached)
+	except Exception:
+		pass
+	meta = {"last_synced_at": None, "feed_version": None, "last_status": None, "model_count": 0}
+	fields = {
+		"last_synced_at": "modelsdev_last_synced_at",
+		"feed_version": "modelsdev_feed_version",
+		"last_status": "modelsdev_last_status",
+		"model_count": "modelsdev_model_count",
+	}
+	try:
+		for key, fieldname in fields.items():
+			meta[key] = frappe.db.get_single_value(DOCTYPE, fieldname) or meta[key]
+		meta["last_synced_at"] = str(meta["last_synced_at"]) if meta["last_synced_at"] else None
+		frappe.cache().set_value(_MODELSDEV_CACHE_KEY, meta, expires_in_sec=3600)
+	except Exception:
+		pass
+	return _with_freshness(meta)
+
+
+def modelsdev_pricing_version(meta: dict | None = None) -> str:
+	meta = meta or get_modelsdev_meta()
+	label = meta.get("feed_version") or (str(meta.get("last_synced_at") or "")[:10]) or "unknown"
+	return f"models.dev@{label}"
+
+
+def load_modelsdev() -> dict | None:
+	meta_key = get_modelsdev_meta().get("last_synced_at")
+	if not meta_key:
+		return None
+	if _modelsdev_memo["key"] == meta_key and _modelsdev_memo["feed"] is not None:
+		return _modelsdev_memo["feed"]
+	try:
+		raw = frappe.db.get_single_value(DOCTYPE, "modelsdev_prices_json")
+		feed = compile_modelsdev(json.loads(raw)) if raw else None
+	except Exception:
+		feed = None
+	if feed is None:
+		return None
+	_modelsdev_memo.update(key=meta_key, feed=feed)
+	return feed
+
+
+def get_modelsdev_rates(model_name: str, provider, brand=None, extra_names=()):
+	"""USD-per-1M rates for the model from the synced models.dev copy, or None."""
+	feed = load_modelsdev()
+	if not feed:
+		return None
+	for name in (model_name, *extra_names):
+		raw = find_modelsdev_rates(feed, name, provider, brand)
+		if raw:
+			return _rates_from_entry({"r": raw})[0]
+	return None
+
+
+def _clear_modelsdev_cache():
+	_modelsdev_memo.update(key=None, feed=None)
+	try:
+		frappe.cache().delete_key(_MODELSDEV_CACHE_KEY)
+	except Exception:
+		pass
+
+
+def sync_modelsdev_prices() -> dict:
+	"""Download, validate and store the models.dev catalogue. Keeps the last good copy on failure."""
+	import requests
+
+	try:
+		content = _download(requests, MODELSDEV_URL, MODELSDEV_MAX_BYTES)
+		providers, count = parse_modelsdev(json.loads(content))
+		if count < MIN_MODEL_COUNT:
+			raise ValueError(f"models.dev feed has only {count} priced models (minimum {MIN_MODEL_COUNT})")
+	except Exception as exc:
+		status = f"Failed: {exc!s}"
+		try:
+			frappe.db.set_single_value(DOCTYPE, "modelsdev_last_status", status[:140])
+			frappe.db.commit()
+			_clear_modelsdev_cache()
+		except Exception:
+			frappe.log_error(title="models.dev sync", message=status)
+		return {"ok": False, "status": status, **_modelsdev_public_meta()}
+
+	now = now_datetime()
+	status = f"OK: {count} models"
+	frappe.db.set_single_value(
+		DOCTYPE,
+		{
+			"modelsdev_last_synced_at": now,
+			"modelsdev_last_status": status,
+			"modelsdev_model_count": count,
+			"modelsdev_feed_version": f"{getdate(now).isoformat()}.{hashlib.sha256(content).hexdigest()[:7]}",
+			"modelsdev_prices_json": json.dumps(providers, separators=(",", ":")),
+		},
+	)
+	frappe.db.commit()
+	_clear_modelsdev_cache()
+	return {"ok": True, "status": status, **_modelsdev_public_meta()}
+
+
+def _modelsdev_public_meta() -> dict:
+	meta = get_modelsdev_meta()
+	return {
+		"last_synced_at": meta.get("last_synced_at"),
+		"model_count": meta.get("model_count"),
+		"feed_version": meta.get("feed_version"),
+		"stale": not meta.get("fresh"),
+	}
+
+
+def sync_all_prices() -> dict:
+	"""Sync both feeds (scheduled daily job). One failing feed does not stop the other."""
+	genai = sync_genai_prices()
+	modelsdev = sync_modelsdev_prices()
+	return {"ok": genai["ok"] and modelsdev["ok"], "genai": genai, "modelsdev": modelsdev}
+
+
 @frappe.whitelist(methods=["POST"])
 def sync_prices_now() -> dict:
-	"""Refresh the genai-prices list immediately (System Manager only)."""
+	"""Refresh both price lists immediately (System Manager only).
+
+	The top level keeps the genai-prices fields; ``genai`` and ``modelsdev`` hold each feed's result.
+	"""
 	frappe.only_for("System Manager")
-	result = sync_genai_prices()
-	if not result["ok"]:
-		frappe.msgprint(_("Price list sync failed: {0}").format(result["status"]), indicator="red")
-	return result
+	result = sync_all_prices()
+	for label, key in (("genai-prices", "genai"), ("models.dev", "modelsdev")):
+		if not result[key]["ok"]:
+			frappe.msgprint(
+				_("{0} sync failed: {1}").format(label, result[key]["status"]), indicator="red"
+			)
+	return {**result["genai"], "ok": result["ok"], "genai": result["genai"], "modelsdev": result["modelsdev"]}

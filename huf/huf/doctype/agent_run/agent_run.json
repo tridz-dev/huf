@@ -306,7 +306,7 @@
    "fieldname": "cost_source",
    "fieldtype": "Select",
    "label": "Cost Source",
-   "options": "unknown\nprovider_reported\ncustom\nlitellm\ngenai_prices\nlocal_no_pricing\nmixed",
+   "options": "unknown\nprovider_reported\ncustom\nlitellm\ngenai_prices\nmodels_dev\nlocal_no_pricing\nmixed",
    "read_only": 1
   },
   {

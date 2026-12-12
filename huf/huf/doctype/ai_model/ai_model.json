@@ -95,18 +95,18 @@
    "label": "Max Output Tokens"
   },
   {
-   "description": "Run cost priority: amount billed by the provider (when reported), then the price source chosen below (custom prices, the genai-prices list or LiteLLM's bundled list). Otherwise the run is marked Unpriced. Values are in USD per 1 million tokens.",
+   "description": "Run cost priority: amount billed by the provider (when reported), then the price source chosen below (custom prices, the genai-prices list, the models.dev catalogue or LiteLLM's bundled list). Otherwise the run is marked Unpriced. Values are in USD per 1 million tokens.",
    "fieldname": "pricing_section",
    "fieldtype": "Section Break",
    "label": "Pricing"
   },
   {
    "default": "Automatic",
-   "description": "Where run costs come from. Automatic uses the synced genai-prices list when it knows the model and is fresh, otherwise LiteLLM's bundled list. Amounts the provider reports always win.",
+   "description": "Where run costs come from. Automatic uses the synced genai-prices list when it knows the model and is fresh, otherwise LiteLLM's bundled list, then the models.dev catalogue when neither knows the model. Amounts the provider reports always win.",
    "fieldname": "price_source",
    "fieldtype": "Select",
    "label": "Price Source",
-   "options": "Automatic\nLiteLLM\ngenai-prices\nCustom"
+   "options": "Automatic\nLiteLLM\ngenai-prices\nmodels.dev\nCustom"
   },
   {
    "fieldname": "use_custom_pricing",
@@ -179,7 +179,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-12 13:00:00.000000",
+ "modified": "2026-12-12 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "AI Model",

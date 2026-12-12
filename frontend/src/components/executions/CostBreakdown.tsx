@@ -50,6 +50,8 @@ function formatPriceList(version: string | null | undefined): string | null {
   if (version === 'custom') return 'your price on the AI Model';
   const g = /^genai-prices@(\d{4}-\d{2}-\d{2})/.exec(version);
   if (g) return `genai-prices list (synced ${g[1]})`;
+  const d = /^models\.dev@(\d{4}-\d{2}-\d{2})/.exec(version);
+  if (d) return `models.dev list (synced ${d[1]})`;
   return null;
 }
 

@@ -176,12 +176,16 @@ def get_effective_pricing(model_name: str) -> dict:
 	sync_meta = price_sync.get_sync_meta()
 	genai_fresh = bool(sync_meta.get("fresh"))
 
-	available = {"genai_prices": genai_rates, "litellm": litellm_rates}
+	modelsdev_rates = price_sync.get_modelsdev_rates(model_name, provider, brand, extra_names=(litellm_name,))
+	modelsdev_meta = price_sync.get_modelsdev_meta()
+	modelsdev_fresh = bool(modelsdev_meta.get("fresh"))
+
+	available = {"genai_prices": genai_rates, "litellm": litellm_rates, "models_dev": modelsdev_rates}
 	source, rates = "none", None
 	if custom_rates is not None:
 		source, rates = "custom", custom_rates
 	else:
-		for candidate in cc.price_list_order(price_source, genai_fresh):
+		for candidate in cc.price_list_order(price_source, genai_fresh, modelsdev_fresh):
 			if available[candidate] is not None:
 				source, rates = candidate, available[candidate]
 				break
@@ -197,6 +201,8 @@ def get_effective_pricing(model_name: str) -> dict:
 		version = "custom"
 	elif source == "genai_prices":
 		version = price_sync.pricing_version(sync_meta)
+	elif source == "models_dev":
+		version = price_sync.modelsdev_pricing_version(modelsdev_meta)
 	else:
 		version = cc._litellm_pricing_version()
 
@@ -213,6 +219,10 @@ def get_effective_pricing(model_name: str) -> dict:
 		"genai_synced_at": sync_meta.get("last_synced_at"),
 		"genai_stale": not genai_fresh,
 		"genai_status": sync_meta.get("last_status"),
+		"modelsdev_rates": modelsdev_rates,
+		"modelsdev_synced_at": modelsdev_meta.get("last_synced_at"),
+		"modelsdev_stale": not modelsdev_fresh,
+		"modelsdev_status": modelsdev_meta.get("last_status"),
 		"litellm_version": cc._litellm_version(),
 		"custom_overrides_litellm": bool(custom_rates is not None and litellm_rates is not None),
 	}

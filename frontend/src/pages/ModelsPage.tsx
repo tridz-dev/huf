@@ -117,6 +117,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [litellmVersion, setLitellmVersion] = useState<string | null>(null);
   const [genaiSyncedAt, setGenaiSyncedAt] = useState<string | null>(null);
+  const [modelsdevSyncedAt, setModelsdevSyncedAt] = useState<string | null>(null);
   const [loadingModel, setLoadingModel] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formData, setFormData] = useState<ModelFormData>(emptyFormData);
@@ -125,13 +126,15 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
   const [deleting, setDeleting] = useState(false);
 
   const genaiSyncedAgo = useTimeAgo(genaiSyncedAt);
+  const modelsdevSyncedAgo = useTimeAgo(modelsdevSyncedAt);
 
   const priceSourceOptions: Array<{ value: PriceSource; id: string; label: string; description: string }> = [
     {
       value: 'Automatic',
       id: 'automatic',
       label: 'Automatic',
-      description: "genai-prices list when available and fresh, otherwise LiteLLM's bundled list",
+      description:
+        "genai-prices list when available and fresh, otherwise LiteLLM's bundled list, then the models.dev list if neither knows the model",
     },
     {
       value: 'genai-prices',
@@ -139,6 +142,14 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
       label: 'genai-prices list',
       description: `Curated community price list, synced daily${
         genaiSyncedAt ? ` · last synced ${genaiSyncedAgo}` : ''
+      }`,
+    },
+    {
+      value: 'models.dev',
+      id: 'modelsdev',
+      label: 'models.dev list',
+      description: `Community model catalogue used by opencode, synced daily${
+        modelsdevSyncedAt ? ` · last synced ${modelsdevSyncedAgo}` : ''
       }`,
     },
     {
@@ -209,6 +220,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
     if (!editedModelName) {
       setLitellmVersion(null);
       setGenaiSyncedAt(null);
+      setModelsdevSyncedAt(null);
       return;
     }
     let cancelled = false;
@@ -217,12 +229,14 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
         if (!cancelled) {
           setLitellmVersion(result?.litellm_version ? String(result.litellm_version).replace(/^v/, '') : null);
           setGenaiSyncedAt(result?.genai_synced_at ?? null);
+          setModelsdevSyncedAt(result?.modelsdev_synced_at ?? null);
         }
       })
       .catch(() => {
         if (!cancelled) {
           setLitellmVersion(null);
           setGenaiSyncedAt(null);
+          setModelsdevSyncedAt(null);
         }
       });
     return () => {

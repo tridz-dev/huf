@@ -14,6 +14,8 @@ function sourceBadge(pricing: EffectivePricing) {
       return { label: 'Your override', variant: 'pill-info' as const };
     case 'genai_prices':
       return { label: 'genai-prices list', variant: 'pill-neutral' as const };
+    case 'models_dev':
+      return { label: 'models.dev list', variant: 'pill-neutral' as const };
     case 'litellm':
       return { label: `LiteLLM bundled${version}`, variant: 'pill-neutral' as const };
     case 'local_no_pricing':
@@ -149,6 +151,8 @@ export function EffectivePricePanel({ modelName }: { modelName: string }) {
   const badge = pricing ? sourceBadge(pricing) : null;
   const synced = pricing?.genai_synced_at;
   const syncedAgo = useTimeAgo(synced);
+  const modelsdevSynced = pricing?.modelsdev_synced_at;
+  const modelsdevSyncedAgo = useTimeAgo(modelsdevSynced);
 
   return (
     <div className="space-y-3 rounded-md border border-line bg-paper-deep/40 p-3">
@@ -175,7 +179,7 @@ export function EffectivePricePanel({ modelName }: { modelName: string }) {
             <p className="text-xs text-steel-soft">Self-hosted model — runs are free.</p>
           )}
           <p className="text-[10.5px] uppercase tracking-wide text-steel-soft">USD per 1M tokens</p>
-          <div className="grid gap-2 md:grid-cols-2">
+          <div className="grid gap-2 md:grid-cols-3">
             <SourceCard
               title="genai-prices list"
               active={pricing.source === 'genai_prices'}
@@ -189,6 +193,12 @@ export function EffectivePricePanel({ modelName }: { modelName: string }) {
               rates={pricing.litellm_rates}
               emptyText="This list has no price for the model"
             />
+            <SourceCard
+              title="models.dev list"
+              active={pricing.source === 'models_dev'}
+              rates={pricing.modelsdev_rates}
+              emptyText="This list has no price for the model"
+            />
             {pricing.custom_rates && (
               <SourceCard title="Your custom prices" active={pricing.source === 'custom'} rates={pricing.custom_rates} emptyText="" />
             )}
@@ -197,6 +207,7 @@ export function EffectivePricePanel({ modelName }: { modelName: string }) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-steel-soft">
               {synced ? `Last synced ${syncedAgo}` : 'Not synced yet'}
+              {modelsdevSynced ? ` · models.dev ${modelsdevSyncedAgo}` : ''}
             </span>
             <Button type="button" variant="outline" size="sm" onClick={handleSync} disabled={syncing}>
               {syncing ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}
@@ -211,13 +222,21 @@ export function EffectivePricePanel({ modelName }: { modelName: string }) {
                 : "The genai-prices list hasn't been synced yet, so Automatic is using the LiteLLM list."}
             </p>
           )}
+          {pricing.modelsdev_stale && (
+            <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+              <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              {modelsdevSynced
+                ? "The models.dev list hasn't been refreshed in over 14 days, so Automatic isn't using it."
+                : "The models.dev list hasn't been synced yet, so Automatic isn't using it."}
+            </p>
+          )}
         </>
       )}
 
       <p className="text-xs text-steel-soft">
         How cost is calculated: the amount billed by the provider is used first, then the price source chosen below.
         Automatic uses the genai-prices list when it knows the model and is fresh, otherwise LiteLLM&apos;s bundled
-        list. If none apply, the run shows as Unpriced.
+        list, then the models.dev list if neither knows the model. If none apply, the run shows as Unpriced.
       </p>
     </div>
   );
