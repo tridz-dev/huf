@@ -97,6 +97,10 @@ describe('AgentTryPanel', () => {
     expect(approvalGrant({ tool: 't', tool_result: '{"type":"confirmation_request","state":"pending"}' })).toBeNull();
     expect(approvalGrant({ tool: 't', tool_result: { success: true, grant_key: 'x' } })).toBeNull();
   });
+  it('sends the parked tool name verbatim for remote write grants', () => {
+    const parked = { tool: 'create_document', status: 'Pending', tool_result: '{"type":"confirmation_request","state":"pending","grant_key":"k","grant_tool":"remote_site:create_document"}' };
+    expect(approvalGrant(parked)).toEqual({ tool: 'remote_site:create_document', grant_key: 'k' });
+  });
   it('does not flag a successful tool call', () => {
     expect(toolCallFailed({ status: 'Completed', tool_result: { success: true } })).toBe(false);
   });
