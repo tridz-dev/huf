@@ -330,3 +330,22 @@ def test_secret_digest_is_keyed_not_plain_sha256():
 		b = policy.secret_digest("s3cret")
 	plain = hashlib.sha256(b"\x00s3cret").hexdigest()
 	assert a != b and a != plain and b != plain
+
+
+def test_row_parked_with_old_unkeyed_fingerprint_is_refused_at_resume(monkeypatch):
+	"""A row whose binding fingerprint used a plain sha256 key digest (before the keyed digest) fails closed."""
+	import hashlib
+
+	from huf.ai.tool_confirmation import hashing
+
+	monkeypatch.setattr(hashing, "_hmac_key", lambda: b"site-key")
+	url = "https://r.example/api/v2/mcp"
+	unkeyed = hashlib.sha256(b"key\x00secret").hexdigest()
+	old_fp = policy.binding_fingerprint("CRED", url, "read_write", 1, "Customer", key_digest=unkeyed)
+	new_fp = policy.binding_fingerprint(
+		"CRED", url, "read_write", 1, "Customer", key_digest=policy.secret_digest("key", "secret")
+	)
+	assert old_fp != new_fp
+	stored = policy.bound_call(SERVER, "update_document", ARGS, "CRED", old_fp)
+	assert "changed" in policy.check_resume(stored, new_fp, "CRED")
+	assert policy.check_resume(policy.bound_call(SERVER, "update_document", ARGS, "CRED", new_fp), new_fp, "CRED") is None

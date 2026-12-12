@@ -449,3 +449,43 @@ def test_managed_credential_refusal(world, monkeypatch):
 	world.creds["C-SALES"]["revoked"] = 0
 	monkeypatch.setattr(binding, "_site_disabled", lambda name: True)
 	assert binding.managed_credential_refusal("C-SALES")
+
+
+# -- the Agent save hook, as a non-manager (no mocked validator) -------------------------------------------
+
+
+class _SavedRow(_Row):
+	def is_new(self):
+		return False
+
+
+def _agent_save_hook(monkeypatch, row, old, roles):
+	"""Run the real Agent controller hook (``_sync_remote_bindings``) that Document.save() calls on validate."""
+	from huf.huf.doctype.agent.agent import Agent
+	from huf.huf.doctype.agent_remote_binding import agent_remote_binding as arb
+
+	monkeypatch.setattr(binding, "_previous_bindings", lambda doc: {"b1": old})
+	binding.frappe.get_roles = lambda: roles
+	binding.frappe.PermissionError = Thrown
+	arb_db = types.SimpleNamespace(get_value=lambda *a, **k: {"allow_code_reports": 0})
+	monkeypatch.setattr(arb, "frappe", types.SimpleNamespace(db=arb_db, get_roles=lambda: roles, throw=binding.frappe.throw, _=lambda s: s))
+	monkeypatch.setattr(arb, "_", lambda s: s)
+	monkeypatch.setattr(arb, "_record_flag_changes", lambda *a, **k: None)
+	agent = _Agent([row])
+	Agent._sync_remote_bindings(agent)
+	return agent
+
+
+def _saved(**kw):
+	return _SavedRow(name="b1", **{**_OLD, **kw})
+
+
+def test_agent_save_by_non_manager_may_narrow_but_not_widen(world, monkeypatch):
+	old = {**_OLD, "allowed_doctypes": "ToDo\nNote"}
+	_agent_save_hook(monkeypatch, _saved(allowed_doctypes="note, todo"), old, ["Agent User"])  # reformat only
+	_agent_save_hook(monkeypatch, _saved(allowed_doctypes="ToDo"), old, ["Agent User"])  # narrowing
+	with pytest.raises(Thrown):
+		_agent_save_hook(monkeypatch, _saved(allowed_doctypes="ToDo,Task"), old, ["Agent User"])
+	with pytest.raises(Thrown):
+		_agent_save_hook(monkeypatch, _saved(tool_mode="read_write"), old, ["Agent User"])
+	_agent_save_hook(monkeypatch, _saved(allowed_doctypes="ToDo,Task"), old, ["Huf Manager"])
