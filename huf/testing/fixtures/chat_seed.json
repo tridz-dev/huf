@@ -1,0 +1,646 @@
+{
+  "settings": {
+    "provider": "OpenAI",
+    "dummy_api_key": "sk-mock-e2e-not-a-real-key",
+    "hub_model": "gpt-5.4-mini",
+    "site_config": {
+      "huf_e2e_mock_llm": 1
+    },
+    "default_user_password": "E2e!Harness-2026-x",
+    "stt_model": "gpt-4o-mini-transcribe"
+  },
+  "huf_roles": [
+    {
+      "role_name": "Huf Chat Only",
+      "description": "E2E fixture role: chat use and own history only (the /ui/chat experience).",
+      "frappe_role": "Huf User",
+      "role_weight": 51,
+      "capabilities": [
+        "chat.use",
+        "chat.view_own"
+      ]
+    }
+  ],
+  "users": [
+    {
+      "key": "full",
+      "email": "e2e.full@example.com",
+      "first_name": "Ada",
+      "last_name": "Full",
+      "huf_role": "Huf Manager"
+    },
+    {
+      "key": "chat",
+      "email": "e2e.chat@example.com",
+      "first_name": "Chet",
+      "last_name": "Only",
+      "huf_role": "Huf Chat Only"
+    }
+  ],
+  "tools": [
+    {
+      "tool_name": "test_echo",
+      "builder": "echo"
+    },
+    {
+      "tool_name": "test_deterministic_add",
+      "builder": "deterministic_add"
+    },
+    {
+      "tool_name": "test_deterministic_fail",
+      "builder": "deterministic_fail"
+    },
+    {
+      "tool_name": "e2e_send_notice",
+      "builder": "echo",
+      "overrides": {
+        "description": "E2E fixture tool: send a notice to a recipient. Requires user approval.",
+        "requires_confirmation": 1
+      }
+    }
+  ],
+  "agents": [
+    {
+      "agent_name": "E2E Assistant",
+      "description": "No tools. Queue-first runs. Open to all users.",
+      "instructions": "You are the E2E assistant. Answer briefly.",
+      "allow_all_users": 1,
+      "tools": [],
+      "stt": true
+    },
+    {
+      "agent_name": "E2E Tools Agent",
+      "description": "Has tools including one that needs approval. Queue-first runs. Open to all users.",
+      "instructions": "You are the E2E tools agent. Use tools when asked.",
+      "allow_all_users": 1,
+      "tools": [
+        "test_echo",
+        "test_deterministic_add",
+        "test_deterministic_fail",
+        "e2e_send_notice"
+      ],
+      "procedures": [
+        "e2e_order_lookup"
+      ]
+    },
+    {
+      "agent_name": "E2E Streaming Agent",
+      "description": "run_immediately: the chat UI uses the SSE stream endpoint for this agent.",
+      "instructions": "You are the E2E streaming agent.",
+      "allow_all_users": 1,
+      "run_immediately": 1,
+      "tools": [
+        "test_echo",
+        "test_deterministic_add"
+      ]
+    },
+    {
+      "agent_name": "E2E Restricted Agent",
+      "description": "Closed agent: only the full-access test user may use it.",
+      "instructions": "You are the restricted E2E agent.",
+      "allow_all_users": 0,
+      "allowed_users": [
+        "full"
+      ],
+      "tools": []
+    }
+  ],
+  "procedures": [
+    {
+      "procedure_id": "e2e_order_lookup",
+      "procedure_name": "E2E Order Lookup",
+      "tool_id": "test_echo"
+    }
+  ],
+  "projects": [
+    {
+      "project_name": "E2E Alpha Project",
+      "status": "Open",
+      "default_agent": "E2E Assistant",
+      "description": "Open project with instructions.",
+      "instructions": "Always answer in one short paragraph."
+    },
+    {
+      "project_name": "E2E Beta Project",
+      "status": "Open",
+      "default_agent": "E2E Tools Agent",
+      "description": "Second open project.",
+      "instructions": ""
+    },
+    {
+      "project_name": "E2E Gamma Archive",
+      "status": "Archived",
+      "default_agent": "E2E Assistant",
+      "description": "Archived project.",
+      "instructions": ""
+    }
+  ],
+  "files": [
+    {
+      "key": "image",
+      "filename": "e2e-image.png"
+    },
+    {
+      "key": "notes",
+      "filename": "e2e-notes.txt"
+    },
+    {
+      "key": "report",
+      "filename": "e2e-report.csv"
+    },
+    {
+      "key": "voice",
+      "filename": "e2e-voice.wav"
+    }
+  ],
+  "conversations": [
+    {
+      "id": "e2e-conv-empty",
+      "agent": "E2E Assistant",
+      "title": "Empty conversation",
+      "minutes_ago": 5,
+      "messages": []
+    },
+    {
+      "id": "e2e-conv-populated",
+      "agent": "E2E Assistant",
+      "title": "Planning the product launch",
+      "minutes_ago": 20,
+      "messages": [
+        {
+          "u": "Hi, can you help me plan a product launch?"
+        },
+        {
+          "a": "Of course. What is the product and who is the audience?"
+        },
+        {
+          "u": "It is a note-taking app for students."
+        },
+        {
+          "a": "Great. I suggest three phases: teaser, launch week, and follow-up."
+        },
+        {
+          "u": "What goes in the teaser phase?"
+        },
+        {
+          "a": "A landing page with a waitlist, three short videos, and a campus ambassador post."
+        },
+        {
+          "u": "And launch week?"
+        },
+        {
+          "a": "Daily feature highlights, a live demo on Wednesday, and a discount for the first 500 sign-ups."
+        },
+        {
+          "u": "Thanks, that is enough for now."
+        },
+        {
+          "a": "You are welcome. Come back any time if you want a checklist."
+        }
+      ]
+    },
+    {
+      "id": "e2e-conv-long",
+      "agent": "E2E Assistant",
+      "title": "Long conversation (170 messages)",
+      "minutes_ago": 40,
+      "messages": [
+        {
+          "generate": {
+            "pairs": 85
+          }
+        }
+      ]
+    },
+    {
+      "id": "e2e-conv-tools",
+      "agent": "E2E Tools Agent",
+      "title": "Tool calls: success, failure, pending, approval",
+      "minutes_ago": 60,
+      "messages": [
+        {
+          "u": "Add 2, 3 and 4 for me."
+        },
+        {
+          "tool": "test_deterministic_add",
+          "args": {
+            "numbers": [
+              2,
+              3,
+              4
+            ]
+          },
+          "result": {
+            "success": true,
+            "sum": 9,
+            "count": 3
+          }
+        },
+        {
+          "a": "I added the numbers with the tool. The total is 9."
+        },
+        {
+          "u": "Now run the failing tool."
+        },
+        {
+          "tool": "test_deterministic_fail",
+          "args": {},
+          "status": "Failed",
+          "error": "deterministic_fail: intentional test failure"
+        },
+        {
+          "a": "The tool failed, so I could not complete that step."
+        },
+        {
+          "u": "Echo the word alpha, then add 10 and 20."
+        },
+        {
+          "tool": "test_echo",
+          "args": {
+            "topic": "alpha"
+          },
+          "result": {
+            "echoed": {
+              "topic": "alpha"
+            }
+          }
+        },
+        {
+          "tool": "test_deterministic_add",
+          "args": {
+            "numbers": [
+              10,
+              20
+            ]
+          },
+          "result": {
+            "success": true,
+            "sum": 30,
+            "count": 2
+          }
+        },
+        {
+          "a": "Echo returned alpha and the sum is 30."
+        },
+        {
+          "u": "Send a notice to the team that the release is ready."
+        },
+        {
+          "approval": "pending",
+          "tool": "e2e_send_notice",
+          "args": {
+            "recipient": "team@example.com",
+            "message": "Release is ready"
+          }
+        },
+        {
+          "a": "I have asked for your approval before sending the notice."
+        },
+        {
+          "u": "Now add 1, 1 and 1 (slow)."
+        },
+        {
+          "tool": "test_deterministic_add",
+          "args": {
+            "numbers": [
+              1,
+              1,
+              1
+            ]
+          },
+          "status": "Started"
+        }
+      ]
+    },
+    {
+      "id": "e2e-conv-approval-done",
+      "agent": "E2E Tools Agent",
+      "title": "Approved tool call",
+      "minutes_ago": 90,
+      "messages": [
+        {
+          "u": "Send the weekly notice."
+        },
+        {
+          "approval": "executed",
+          "tool": "e2e_send_notice",
+          "args": {
+            "recipient": "team@example.com",
+            "message": "Weekly notice"
+          }
+        },
+        {
+          "a": "The notice was approved and sent."
+        }
+      ]
+    },
+    {
+      "id": "e2e-conv-files",
+      "agent": "E2E Assistant",
+      "title": "Attachments: image, text, csv, voice",
+      "minutes_ago": 120,
+      "messages": [
+        {
+          "u": "Here is a screenshot of the dashboard.",
+          "files": [
+            "image"
+          ]
+        },
+        {
+          "a": "Thanks. The image is a plain blue placeholder; there is nothing to read from it."
+        },
+        {
+          "u": "And the meeting notes.",
+          "files": [
+            "notes"
+          ]
+        },
+        {
+          "a": "The notes have two lines: \"Line one.\" and \"Line two.\""
+        },
+        {
+          "u": "Please summarise the regional report.",
+          "files": [
+            "report"
+          ]
+        },
+        {
+          "a": "West grew the most (210 to 255). South declined slightly (98 to 91)."
+        },
+        {
+          "audio": "voice",
+          "transcript": "This is a mocked voice transcript from the E2E harness."
+        },
+        {
+          "a": "I heard your voice note."
+        }
+      ]
+    },
+    {
+      "id": "e2e-conv-rich",
+      "agent": "E2E Assistant",
+      "title": "Rich markdown reply",
+      "minutes_ago": 150,
+      "messages": [
+        {
+          "u": "Give me a quarterly summary with a table and code."
+        },
+        {
+          "a_scenario": "rich_markdown"
+        }
+      ]
+    },
+    {
+      "id": "e2e-conv-artifacts",
+      "agent": "E2E Assistant",
+      "title": "Artifacts: code, document, html, svg, mermaid",
+      "minutes_ago": 180,
+      "messages": [
+        {
+          "u": "Write fibonacci in an artifact."
+        },
+        {
+          "a_scenario": "artifact_code"
+        },
+        {
+          "u": "Show me every artifact type."
+        },
+        {
+          "a_scenario": "artifact_multi"
+        }
+      ]
+    },
+    {
+      "id": "e2e-conv-failed",
+      "agent": "E2E Assistant",
+      "title": "Failed run",
+      "minutes_ago": 200,
+      "messages": [
+        {
+          "u": "Hello, are you there?"
+        },
+        {
+          "a": "Yes, I am here."
+        },
+        {
+          "u": "Please write the report now.",
+          "run": "failed",
+          "error": "OpenAI is rate-limiting requests: wait a moment and run again."
+        }
+      ]
+    },
+    {
+      "id": "e2e-conv-pinned-1",
+      "agent": "E2E Assistant",
+      "title": "Pinned: team handbook",
+      "minutes_ago": 300,
+      "pinned_by": [
+        "Administrator"
+      ],
+      "messages": [
+        {
+          "u": "Where is the team handbook?"
+        },
+        {
+          "a": "It lives in the shared drive under Company / Handbook."
+        }
+      ]
+    },
+    {
+      "id": "e2e-conv-pinned-2",
+      "agent": "E2E Tools Agent",
+      "title": "Pinned: weekly report helper",
+      "minutes_ago": 320,
+      "pinned_by": [
+        "Administrator"
+      ],
+      "messages": [
+        {
+          "u": "Remind me how the weekly report works."
+        },
+        {
+          "a": "Collect numbers on Friday, review on Monday, publish on Tuesday."
+        }
+      ]
+    },
+    {
+      "id": "e2e-conv-project-alpha",
+      "agent": "E2E Assistant",
+      "title": "Alpha: kickoff notes",
+      "minutes_ago": 400,
+      "project": "E2E Alpha Project",
+      "messages": [
+        {
+          "u": "Summarise the kickoff."
+        },
+        {
+          "a": "Kickoff agreed scope, owners and a first milestone in three weeks."
+        }
+      ]
+    },
+    {
+      "id": "e2e-conv-project-beta",
+      "agent": "E2E Tools Agent",
+      "title": "Beta: budget questions",
+      "minutes_ago": 420,
+      "project": "E2E Beta Project",
+      "messages": [
+        {
+          "u": "What is the Beta budget?"
+        },
+        {
+          "a": "The Beta budget is a fixture value: 10,000 units."
+        }
+      ]
+    },
+    {
+      "id": "e2e-conv-streaming",
+      "agent": "E2E Streaming Agent",
+      "title": "Streaming agent chat",
+      "minutes_ago": 450,
+      "messages": [
+        {
+          "u": "Hello streaming agent."
+        },
+        {
+          "a": "Hello. Replies from this agent arrive over the SSE stream."
+        }
+      ]
+    },
+    {
+      "id": "e2e-conv-hub",
+      "agent": "Hub Orchestrator",
+      "title": "Hub: what can you do?",
+      "minutes_ago": 500,
+      "messages": [
+        {
+          "u": "What can you do?"
+        },
+        {
+          "a": "I can route your request to the right agent."
+        }
+      ]
+    },
+    {
+      "id": "e2e-conv-yesterday",
+      "agent": "E2E Assistant",
+      "title": "Yesterday's chat",
+      "minutes_ago": 1600,
+      "messages": [
+        {
+          "u": "Good morning"
+        },
+        {
+          "a": "Good morning."
+        }
+      ]
+    },
+    {
+      "id": "e2e-conv-lastweek",
+      "agent": "E2E Assistant",
+      "title": "Last week's chat",
+      "minutes_ago": 10080,
+      "messages": [
+        {
+          "u": "Weekly check-in"
+        },
+        {
+          "a": "Nothing to report."
+        }
+      ]
+    },
+    {
+      "id": "e2e-conv-archived",
+      "agent": "E2E Assistant",
+      "title": "Archived chat",
+      "minutes_ago": 2000,
+      "status": "Archived",
+      "messages": [
+        {
+          "u": "Old topic"
+        },
+        {
+          "a": "Old answer."
+        }
+      ]
+    },
+    {
+      "id": "e2e-conv-trashed",
+      "agent": "E2E Assistant",
+      "title": "Trashed chat",
+      "minutes_ago": 2100,
+      "status": "Trashed",
+      "messages": [
+        {
+          "u": "Delete me"
+        },
+        {
+          "a": "Done."
+        }
+      ]
+    },
+    {
+      "id": "e2e-conv-restricted",
+      "agent": "E2E Restricted Agent",
+      "owner": "full",
+      "title": "Restricted agent chat",
+      "minutes_ago": 30,
+      "messages": [
+        {
+          "u": "Secret question"
+        },
+        {
+          "a": "Secret answer."
+        }
+      ]
+    },
+    {
+      "id": "e2e-conv-full-user",
+      "agent": "E2E Assistant",
+      "owner": "full",
+      "title": "Full user's chat",
+      "minutes_ago": 25,
+      "pinned_by": [
+        "full"
+      ],
+      "messages": [
+        {
+          "u": "Hi from the full-access user."
+        },
+        {
+          "a": "Hello Ada."
+        },
+        {
+          "u": "Anything new?"
+        },
+        {
+          "a": "Not today."
+        }
+      ]
+    },
+    {
+      "id": "e2e-conv-chat-user",
+      "agent": "E2E Assistant",
+      "owner": "chat",
+      "title": "Chat-only user's chat",
+      "minutes_ago": 35,
+      "pinned_by": [
+        "chat"
+      ],
+      "messages": [
+        {
+          "u": "Hi from the chat-only user."
+        },
+        {
+          "a": "Hello Chet."
+        },
+        {
+          "u": "Can I use tools?"
+        },
+        {
+          "a": "Not from this account."
+        }
+      ]
+    }
+  ]
+}
