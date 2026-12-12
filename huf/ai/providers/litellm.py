@@ -27,15 +27,12 @@ import frappe
 import litellm
 from litellm import APIError, BadRequestError, ContextWindowExceededError, InternalServerError, RateLimitError
 from litellm.utils import trim_messages
+from huf.ai.resilience import provider as resilience
 from huf.ai.providers.stream_usage import completion_retrying_timeout, drain_trailing_usage
 from huf.ai import run_delivery
 from huf.ai.conversation_manager import repair_message_sequence
-from huf.ai.cost_calculator import (  # noqa: F401  (calculate_cost kept importable for patching/compat)
-    CostAccumulator,
-    CostResult,
-    calculate_cost,
-    calculate_cost_detailed,
-)
+from huf.ai.cost_calculator import CostAccumulator, calculate_cost, calculate_cost_detailed  # noqa: F401  (kept importable for patching/compat)
+from huf.ai.cost_calculator.rounds import cost_fields, price_round as _price_round, price_simple_completion
 from huf.ai.prompt_cache.capabilities import resolve_capabilities
 from huf.ai.prompt_cache_capabilities import model_supports_prompt_caching
 from huf.ai.reasoning import ReasoningPolicy, ReasoningResolution, build_reasoning_kwargs, detect_model_capabilities, merge_thinking_block_fragments, rejects_sampling_params, resolve_reasoning
@@ -86,41 +83,14 @@ class SimpleResult:
     """Result structure for provider responses"""
 
     def __init__(
-        self,
-        final_output,
-        usage=None,
-        new_items=None,
-        cost=0.0,
-        cost_source=None,
-        cost_status=None,
-        cost_snapshot=None,
+        self, final_output, usage=None, new_items=None, cost=0.0, cost_source=None, cost_status=None, cost_snapshot=None
     ):
         self.final_output = final_output
         self.usage = usage or {}
         self.new_items = new_items or []
-        # cost is None when no round could be priced. cost_status is None for
-        # providers that do not price themselves (the caller then prices the run).
-        self.cost = cost
-        self.cost_source = cost_source
-        self.cost_status = cost_status
-        self.cost_snapshot = cost_snapshot
-
-
-def _price_round(model, pricing_model, round_usage, litellm_response=None, provider_cost=None):
-    """Price one round without ever raising; failures become a ``failed`` CostResult."""
-    try:
-        return calculate_cost_detailed(
-            model_name=model,
-            input_tokens=round_usage["input_tokens"],
-            output_tokens=round_usage["output_tokens"],
-            cached_tokens=round_usage["cache_read_tokens"],
-            cache_creation_tokens=round_usage["cache_write_tokens"],
-            litellm_response=litellm_response,
-            provider_cost=provider_cost,
-            litellm_model=pricing_model,
-        )
-    except Exception as e:  # cost is best-effort and must never break a run
-        return CostResult(cost=None, source="unknown", status="failed", error=str(e)[:500])
+        # cost is None when no round could be priced; cost_status is None for providers
+        # that do not price themselves (the caller then prices the run).
+        self.cost, self.cost_source, self.cost_status, self.cost_snapshot = cost, cost_source, cost_status, cost_snapshot
 
 
 def _empty_response_message(normalized_model: str) -> str:
@@ -310,7 +280,7 @@ async def _litellm_completion_with_retry(**completion_kwargs):
 # attempts so a persistently rate-limited/unavailable provider still fails
 # within a bounded time instead of hanging a run indefinitely.
 
-_RATE_LIMIT_MAX_ATTEMPTS = 5
+_RATE_LIMIT_MAX_ATTEMPTS = 5  # default; site config huf_llm_retry_max_attempts (1..8) overrides
 _RATE_LIMIT_BASE_DELAY_SECONDS = 1
 _RATE_LIMIT_MAX_DELAY_SECONDS = 60
 
@@ -332,7 +302,7 @@ def _extract_retry_after_seconds(exc: Exception) -> float | None:
             for key in ("Retry-After", "retry-after"):
                 value = headers.get(key)
                 if value is not None:
-                    return float(value)
+                    return resilience.parse_retry_after(value)
         except (AttributeError, TypeError, ValueError):
             continue
     return None
@@ -341,13 +311,10 @@ def _extract_retry_after_seconds(exc: Exception) -> float | None:
 def _compute_rate_limit_backoff_delay(attempt: int, exc: Exception) -> float:
     """Delay (seconds) before retry `attempt` (0-indexed) after `exc`.
 
-    Honors a `Retry-After` header when present; otherwise doubles from
-    `_RATE_LIMIT_BASE_DELAY_SECONDS`, capped at `_RATE_LIMIT_MAX_DELAY_SECONDS`.
+    Honors a `Retry-After` header (never sleeping less than it) when present; otherwise
+    doubles from 1s, capped at 60s. Jittered by default (see `resilience.backoff_delay`).
     """
-    retry_after = _extract_retry_after_seconds(exc)
-    if retry_after is not None and retry_after >= 0:
-        return min(retry_after, _RATE_LIMIT_MAX_DELAY_SECONDS)
-    return min(_RATE_LIMIT_BASE_DELAY_SECONDS * (2 ** attempt), _RATE_LIMIT_MAX_DELAY_SECONDS)
+    return resilience.backoff_delay(attempt, _extract_retry_after_seconds(exc))
 
 
 async def _retry_after_rate_limit_or_5xx(completion_kwargs: dict, first_exc: Exception):
@@ -361,10 +328,10 @@ async def _retry_after_rate_limit_or_5xx(completion_kwargs: dict, first_exc: Exc
     most recent exception is re-raised.
     """
     last_exc = first_exc
-    for attempt in range(1, _RATE_LIMIT_MAX_ATTEMPTS):
+    for attempt in range(1, resilience.max_attempts()):
         delay = _compute_rate_limit_backoff_delay(attempt - 1, last_exc)
         logger.warning(
-            f"LiteLLM rate-limit/5xx error (attempt {attempt + 1}/{_RATE_LIMIT_MAX_ATTEMPTS}): "
+            f"LiteLLM rate-limit/5xx error (attempt {attempt + 1}/{resilience.max_attempts()}): "
             f"{last_exc}. Retrying in {delay}s"
         )
         await asyncio.sleep(delay)
@@ -840,12 +807,6 @@ def _fetch_external_image_data_url(url: str) -> dict:
     raise ImageAttachmentError("too many redirects")
 
 
-_ATTACHMENT_NOT_ACCESSIBLE_NOTE = (
-    "[Note: an attached image could not be read because you do not have access to it. "
-    "Tell the user the attachment was not accessible.]"
-)
-
-
 def _file_dict_to_data_image_url(file_dict: dict) -> dict | None:
     """Embed a local Frappe file as a base64 data URI for multimodal LLM calls.
 
@@ -878,9 +839,6 @@ def _file_dict_to_data_image_url(file_dict: dict) -> dict | None:
         with open(file_path, "rb") as f:
             encoded = base64.b64encode(f.read()).decode("utf-8")
         return {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{encoded}"}}
-    except frappe.PermissionError:
-        logger.warning("Image attachment not readable by the run user; not embedded")
-        return {"type": "text", "text": _ATTACHMENT_NOT_ACCESSIBLE_NOTE}
     except (frappe.DoesNotExistError, frappe.ValidationError, ValueError, KeyError, TypeError, AttributeError) as e:
         logger.warning(f"Validation/Operation warning: {e!s}")
     except Exception as e:  # boundary exception handler: external provider/tool boundary
@@ -1969,6 +1927,8 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                         f"Failed to estimate cacheable prefix tokens for {normalized_model}: {e!s}"
                     )
 
+            if _open := resilience.circuit_open_error(provider, normalized_model):  # opt-in breaker
+                raise _open
             # LiteLLM call
             try:
                 try:
@@ -2052,7 +2012,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                     response = await _retry_after_rate_limit_or_5xx(completion_kwargs, e)
                 except (RateLimitError, InternalServerError) as backoff_exc:
                     _raise_provider_unavailable(
-                        f"{raw_msg} (exhausted {_RATE_LIMIT_MAX_ATTEMPTS} attempts with backoff: {backoff_exc})",
+                        f"{raw_msg} (exhausted {resilience.max_attempts()} attempts with backoff: {backoff_exc})",
                         normalized_model,
                         provider,
                         getattr(backoff_exc, "status_code", None),
@@ -2109,8 +2069,9 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                     break
                 else:
                     raw_msg = _empty_response_message(normalized_model)
-                    raise ProviderUnavailableError(raw_msg, log_message=raw_msg)
+                    raise ProviderUnavailableError(raw_msg, log_message=raw_msg, kind="unknown")
 
+            resilience.record_success(provider, normalized_model)
             # Extract response
             choice = response.choices[0].message
 
@@ -2128,7 +2089,6 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
             total_usage["round_prompt_tokens"].append(round_usage["input_tokens"])
 
             _priced = _price_round(model, pricing_model, round_usage, litellm_response=response)
-            round_cost = _priced.cost
             cost_acc.add(
                 _priced,
                 round_usage["input_tokens"],
@@ -2136,6 +2096,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                 round_usage["cache_read_tokens"],
                 round_usage["cache_write_tokens"],
             )
+            round_cost = _priced.cost
 
             _record_round_span(context, model, _round_t0, round_usage, round_cost, getattr(response.choices[0], "finish_reason", None), False)
 
@@ -2161,10 +2122,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                     choice.content or "",
                     _finalize_usage_totals(total_usage),
                     all_new_items,
-                    cost=_cost["cost"],
-                    cost_source=_cost["source"],
-                    cost_status=_cost["status"],
-                    cost_snapshot=_cost["snapshot"],
+                    **cost_fields(_cost),
                 )
 
             # Handle tool calls
@@ -2197,7 +2155,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                     message=f"Tool-call loop detected for model '{normalized_model}'",
                     title="LiteLLM Tool Loop"
                 )
-                raise ProviderUnavailableError(msg)
+                raise ProviderUnavailableError(msg, kind="unknown")
 
             for tool_call in choice.tool_calls:
                 if is_run_cancelled(run_id):
@@ -2275,30 +2233,19 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
 
             _final = getattr(agent, "huf_tool_final", None)
             if _final and (_text := _final(all_new_items, len(tool_results), [r["tool_call_id"] for r in tool_results])):
-                _fcost = cost_acc.finalize()
-                return SimpleResult(
-                    _text,
-                    _finalize_usage_totals(total_usage),
-                    all_new_items,
-                    cost=_fcost["cost"],
-                    cost_source=_fcost["source"],
-                    cost_status=_fcost["status"],
-                    cost_snapshot=_fcost["snapshot"],
-                )
+                _fc = cost_acc.finalize()
+                return SimpleResult(_text, _finalize_usage_totals(total_usage), all_new_items, **cost_fields(_fc))
 
         _cost = cost_acc.finalize()
         return SimpleResult(
             MAX_ROUNDS_MESSAGE,
             _finalize_usage_totals(total_usage),
             all_new_items,
-            cost=_cost["cost"],
-            cost_source=_cost["source"],
-            cost_status=_cost["status"],
-            cost_snapshot=_cost["snapshot"],
+            **cost_fields(_cost),
         )
 
-    except ProviderUnavailableError:
-        raise
+    except ProviderUnavailableError as e:
+        raise resilience.record_error(provider, locals().get("normalized_model"), e)
     except (frappe.DoesNotExistError, frappe.PermissionError, frappe.ValidationError) as e:
         frappe.logger("huf").warning(f"Expected failure: {e!s}")
     except Exception as e:  # boundary exception handler: unexpected system error boundary
@@ -2414,22 +2361,11 @@ async def get_simple_completion_with_usage(
         result["input_tokens"] = int(getattr(usage, "prompt_tokens", 0) or 0)
         result["output_tokens"] = int(getattr(usage, "completion_tokens", 0) or 0)
 
-        simple_usage = {
-            "input_tokens": result["input_tokens"],
-            "output_tokens": result["output_tokens"],
-            "cache_read_tokens": 0,
-            "cache_write_tokens": 0,
-        }
-        priced = _price_round(
-            model, normalized_model, simple_usage, litellm_response=response
+        result.update(
+            price_simple_completion(
+                model, normalized_model, response, result["input_tokens"], result["output_tokens"]
+            )
         )
-        simple_acc = CostAccumulator()
-        simple_acc.add(priced, result["input_tokens"], result["output_tokens"])
-        simple_cost = simple_acc.finalize()
-        result["cost"] = round(float(simple_cost["cost"]), 6) if simple_cost["cost"] is not None else None
-        result["cost_source"] = simple_cost["source"]
-        result["cost_status"] = simple_cost["status"]
-        result["cost_snapshot"] = simple_cost["snapshot"]
 
     except (frappe.DoesNotExistError, frappe.ValidationError, ValueError, KeyError, TypeError, AttributeError) as e:
         logger.warning(f"Validation/Operation warning: {e!s}")
@@ -2859,6 +2795,10 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                     messages[_dynamic_idx] = target
                     dynamic_marker_applied = True
 
+            _stream_opened = False
+            if _open := resilience.circuit_open_error(provider, normalized_model):  # opt-in breaker
+                yield {"type": "error", "error": _open.public_message, "public": True}
+                return
             try:
                 # Check if cacheable prefix meets model's minimum token threshold
                 # (mirrors run()'s equivalent check; once set, the flag persists
@@ -2934,6 +2874,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                     else:
                         raise e
 
+                _stream_opened = resilience.record_success(provider, normalized_model)
                 # Buffer for tool calls and thinking blocks
                 current_tool_calls = {}
                 streaming_content = ""
@@ -3115,17 +3056,11 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
 
                                             if tool_call_doc:
                                                 tc_doc = frappe.get_doc("Agent Tool Call", tool_call_doc)
-                                                if _tool_result_failed(result_content):
-                                                    tc_doc.status = "Failed"
-                                                    tc_doc.error_message = _tool_result_error_text(result_content)
-                                                else:
-                                                    from huf.ai.run_budget import tool_result_pending_approval
+                                                from huf.ai.run_budget import tool_result_pending_approval
 
-                                                    tc_doc.status = (
-                                                        "Awaiting Approval"
-                                                        if tool_result_pending_approval(result_content)
-                                                        else "Completed"
-                                                    )
+                                                tc_doc.status = (
+                                                    "Awaiting Approval" if tool_result_pending_approval(result_content) else "Completed"
+                                                )
                                                 # JSON field: store valid JSON (dict)
                                                 if isinstance(result_content, (dict, list)):
                                                     tc_doc.tool_result = result_content
@@ -3270,27 +3205,21 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                 # token counts (cost_per_token), or take usage.cost when the
                 # provider reports it (e.g. OpenRouter).
                 _stream_provider_cost = (round_payload or {}).get("cost") if isinstance(round_payload, dict) else None
-                _stream_priced = _price_round(
-                    model, pricing_model, round_usage, provider_cost=_stream_provider_cost
-                )
+                _stream_priced = _price_round(model, pricing_model, round_usage, provider_cost=_stream_provider_cost)
+                stream_cost_acc.add(_stream_priced, round_usage["input_tokens"], round_usage["output_tokens"], round_usage["cache_read_tokens"], round_usage["cache_write_tokens"])
                 round_cost = _stream_priced.cost
-                stream_cost_acc.add(
-                    _stream_priced,
-                    round_usage["input_tokens"],
-                    round_usage["output_tokens"],
-                    round_usage["cache_read_tokens"],
-                    round_usage["cache_write_tokens"],
-                )
                 _record_round_span(context, model, _round_t0, round_usage, round_cost, locals().get("finish_reason"), True)
 
                 if is_stop:
                     break
 
             except InternalServerError as e:
+                resilience.record_stream_failure(_stream_opened, provider, normalized_model, e)
                 raw_msg = f"LiteLLM error for model '{normalized_model}': {str(e)}"
                 yield {"type": "error", "error": _sanitize_provider_error_message(raw_msg, normalized_model), "public": True}
                 return
             except RateLimitError as e:
+                resilience.record_stream_failure(_stream_opened, provider, normalized_model, e)
                 raw_msg = f"LiteLLM error for model '{normalized_model}': {str(e)}"
                 yield {"type": "error", "error": _sanitize_provider_error_message(raw_msg, normalized_model), "public": True}
                 return
@@ -3299,10 +3228,12 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                 yield {"type": "error", "error": _sanitize_provider_error_message(raw_msg, normalized_model), "public": True}
                 return
             except APIError as e:
+                resilience.record_stream_failure(_stream_opened, provider, normalized_model, e)
                 raw_msg = f"LiteLLM error for model '{normalized_model}': {str(e)}"
                 yield {"type": "error", "error": _sanitize_provider_error_message(raw_msg, normalized_model), "public": True}
                 return
             except Exception as e:
+                resilience.record_stream_failure(_stream_opened, provider, normalized_model, e)
                 frappe.log_error(
                     message=f"LiteLLM streaming round error: {str(e)}\n\n{frappe.get_traceback()}",
                     title="LiteLLM Streaming"
@@ -3336,7 +3267,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                 "error_kind": "max_turns",
                 "public": True,
                 "usage": stream_total_usage,
-                "cost": stream_cost_acc.finalize()["cost"],
+                "cost": stream_cost_acc.finalize()["cost"] or 0.0,
             }
             return
 
@@ -3352,10 +3283,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
             "type": "complete",
             "full_response": full_response or "Agent stopped after max rounds.",
             "usage": stream_total_usage,
-            "cost": _stream_cost["cost"],
-            "cost_source": _stream_cost["source"],
-            "cost_status": _stream_cost["status"],
-            "cost_snapshot": _stream_cost["snapshot"],
+            **cost_fields(_stream_cost),
             "reasoning_content": accumulated_reasoning_content or None,
         }
 

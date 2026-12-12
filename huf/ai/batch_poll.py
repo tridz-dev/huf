@@ -99,12 +99,13 @@ def _extract_token_usage(response: dict | None) -> tuple[int, int]:
 	return int(input_tokens), int(output_tokens)
 
 
-def _estimate_batch_cost(model: str | None, results: list[dict]) -> float | None:
+def _estimate_batch_cost(model: str | None, results: list[dict], priced_on=None) -> float | None:
 	"""Rough estimated_cost for a completed batch job.
 
 	Sums token usage across all successful results, runs it through the
-	existing realtime calculate_cost_detailed() helper, then halves it — batch
-	pricing is ~50% of realtime per provider docs (Phase 1 research).
+	existing realtime calculate_cost_detailed() helper, then applies the 50% batch
+	factor (batch pricing is ~50% of realtime per provider docs) followed by any negotiated
+	discount on the provider.
 	Returns None if there's no model to price against or no usable usage
 	data, so callers can leave estimated_cost unset rather than write a
 	misleading 0.0.
@@ -127,16 +128,20 @@ def _estimate_batch_cost(model: str | None, results: list[dict]) -> float | None
 			model_name=model,
 			input_tokens=total_input,
 			output_tokens=total_output,
+			# Batch factor first, then any negotiated discount (list * 0.5 * (1 - p)).
+			batch_factor=_BATCH_DISCOUNT_FACTOR,
+			# Discount rules are picked by the job's creation date, not the polling date.
+			priced_on=priced_on,
 		)
 		# Unpriced (unknown model / failure) is not free: leave estimated_cost unset.
 		if priced.cost is None:
 			return None
-		realtime_cost = priced.cost
+		batch_cost = priced.cost
 	except (ValueError, TypeError, AttributeError, KeyError):
 		# Cost calculation is best-effort; leave estimated_cost unset on failure.
 		return None
 
-	return round(float(realtime_cost) * _BATCH_DISCOUNT_FACTOR, 6)
+	return round(float(batch_cost), 6)
 
 
 def _build_result_summary(results: list[dict]) -> dict:
@@ -310,7 +315,7 @@ def _process_batch_job(job: dict) -> None:
 		doc.completed_at = now_datetime()
 
 		model = frappe.db.get_value("Agent", doc.agent, "model") if doc.agent else None
-		estimated_cost = _estimate_batch_cost(model, results)
+		estimated_cost = _estimate_batch_cost(model, results, priced_on=doc.get("creation"))
 		if estimated_cost is not None:
 			doc.estimated_cost = estimated_cost
 

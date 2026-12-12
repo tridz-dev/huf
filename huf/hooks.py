@@ -282,6 +282,8 @@ scheduler_events = {
         "huf.ai.price_sync.sync_all_prices",
         # Step 3: mark expired Agent Execution Results and delete payload files.
         "huf.ai.results.policy.expire_stale_results",
+        "huf.ai.price_sync.sync_all_prices",
+        "huf.ai.billing.sync.sync_all_accounts",  # no-op unless Agent Settings enable_billing_reconciliation
     ],
     "cron": {
         "*/1 * * * *": [

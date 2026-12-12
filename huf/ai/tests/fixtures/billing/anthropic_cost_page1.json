@@ -1,0 +1,14 @@
+{
+  "has_more": true,
+  "next_page": "pg_2",
+  "data": [
+    {
+      "starting_at": "2026-12-10T00:00:00Z",
+      "ending_at": "2026-12-11T00:00:00Z",
+      "results": [
+        {"amount": "12345.67", "currency": "USD", "description": "Claude Sonnet Usage - Input", "model": "claude-sonnet-4-5", "token_type": "uncached_input_tokens", "cost_type": "tokens", "service_tier": "standard", "workspace_id": "wrkspc_1"},
+        {"amount": "150", "currency": "USD", "description": "Web search", "model": null, "cost_type": "web_search", "workspace_id": "wrkspc_2"}
+      ]
+    }
+  ]
+}

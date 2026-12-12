@@ -1,3 +1,5 @@
+import type { ComponentProps } from 'react';
+import { RunRowCost } from '@/components/cost/RunRowCost';
 import { DefinitionRow } from '@/components/executions/RunDetailParts';
 import type { DecisionTotals } from '@/services/decision/decisionApi';
 
@@ -14,16 +16,16 @@ export function DecisionCostRows({ run }: { run: DecisionTotals }) {
 }
 
 /** Cost cell for the runs table: the run's own cost, with a second line when decisions were made. */
-export function RunCostCell({ cost, totals }: { cost?: number | null; totals: DecisionTotals }) {
-  const count = totals.decision_call_count;
+export function RunCostCell({ run }: { run: ComponentProps<typeof RunRowCost>['run'] & DecisionTotals }) {
+  const count = run.decision_call_count;
   return (
     <div className="flex flex-col items-end gap-1">
       <div className="text-right font-mono text-xs tabular-nums text-steel">
-        {typeof cost === 'number' ? `$${cost.toFixed(6)}` : 'Not available'}
+        <RunRowCost run={run} />
       </div>
       {typeof count === 'number' && count > 0 && (
         <div className="text-right font-mono text-xs tabular-nums text-steel">
-          {count} decision{count !== 1 ? 's' : ''}, ${(totals.decision_cost ?? 0).toFixed(6)}
+          {count} decision{count !== 1 ? 's' : ''}, ${(run.decision_cost ?? 0).toFixed(6)}
         </div>
       )}
     </div>

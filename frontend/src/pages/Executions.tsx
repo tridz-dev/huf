@@ -1,5 +1,4 @@
 import { useState, useEffect, useMemo } from 'react';
-import { formatCost } from '@/lib/costLabels';
 import { Activity, ArrowUpDown, Loader2 } from 'lucide-react';
 import { PageFrame } from '@/layouts/PageFrame';
 import { FilterBar, LoadMoreButton, EmptyState } from '@/components/dashboard';
@@ -37,6 +36,7 @@ import { ExecutionAnalyticsDashboard } from '@/components/executions/ExecutionAn
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import AnalyticsPage from '@/pages/AnalyticsPage';
 import { ExecutionsFlowRunsTab } from '@/components/executions/FlowRunsTab';
+import { RunCostCell } from '@/components/decision/DecisionCostParts';
 import { ExecutionsDecisionsTab } from '@/components/executions/DecisionsTab';
 import { ExecutionsTabsBar } from '@/components/executions/ExecutionsTabsBar';
 import { DEFAULT_RANGE, TIME_RANGE_OPTIONS, normalizeRange, rangeStart } from '@/components/executions/executionsRange';
@@ -257,26 +257,7 @@ function ExecutionsRunsTab() {
       {
         accessorKey: 'cost',
         header: 'Cost',
-        cell: ({ row }) => {
-          const cost = row.original.cost;
-          const count = row.original.decision_call_count;
-          return (
-            <div className="flex flex-col items-end gap-1">
-            <div className="text-right font-mono text-xs tabular-nums text-steel">
-              {row.original.status === 'Failed' && !cost
-                ? '—' // failed before any billable model call
-                : typeof cost === 'number' || row.original.cost_source
-                  ? formatCost(cost, row.original.cost_source, row.original.cost_calculation_status)
-                  : 'Not available'}
-            </div>
-              {typeof count === 'number' && count > 0 && (
-                <div className="text-right font-mono text-xs tabular-nums text-steel">
-                  {count} decision{count !== 1 ? 's' : ''}, ${(row.original.decision_cost ?? 0).toFixed(6)}
-                </div>
-              )}
-            </div>
-          );
-        },
+        cell: ({ row }) => <RunCostCell run={row.original} />,
       },
       {
         accessorKey: 'cached_tokens',

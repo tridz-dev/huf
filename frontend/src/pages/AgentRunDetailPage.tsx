@@ -25,11 +25,9 @@ import { ColumnDef, flexRender, getCoreRowModel, getSortedRowModel, SortingState
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { getFlowStepLabels } from '@/services/flowApi';
 import { ContextStat, CopyableTextPanel, DefinitionColumn, DefinitionRow } from '@/components/executions/RunDetailParts';
-import { CostBreakdown, parsePricingSnapshot } from '@/components/executions/CostBreakdown';
-import { getCostSourceInfo } from '@/lib/costLabels';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { RunUsageRows, type SubscriptionRunFields } from '@/components/executions/RunUsageRows';
 import { RunTraceSection } from '@/components/trace/RunTraceSection';
+import { RunCostBreakdown, fetchRunPricingSnapshot } from '@/components/executions/RunCostSection';
 import { humanizeToolPrompt } from '@/lib/flow/flowIntegrations';
 import { linkRoutes } from '@/lib/link-routes';
 interface AgentRunDetail extends AgentRunDoc, SubscriptionRunFields {
@@ -53,8 +51,9 @@ interface AgentRunDetail extends AgentRunDoc, SubscriptionRunFields {
 
 async function fetchAgentRunDetail(name: string): Promise<AgentRunDetail | null> {
   try {
-    const doc = await db.getDoc(doctype['Agent Run'], name);
-    return doc as AgentRunDetail;
+    const doc = (await db.getDoc(doctype['Agent Run'], name)) as AgentRunDetail;
+    doc.pricing_snapshot = await fetchRunPricingSnapshot(name);
+    return doc;
   } catch (error) {
     handleFrappeError(error, `Error fetching agent run ${name}`);
     return null;
@@ -402,39 +401,10 @@ function AgentRunDetailPage() {
 
             <DefinitionColumn heading="Tokens & Cost">
               <RunUsageRows run={run} />
-              <DefinitionRow
-                label="Cost source"
-                value={
-                  run.cost_source && !run.pricing_snapshot && run.cost_source === 'provider_reported' ? (
-                    // Runs recorded before cost sources were tracked were all labelled
-                    // provider_reported; don't present that as a billed amount.
-                    <span className="text-steel">Not recorded (older run)</span>
-                  ) : run.cost_source ? (
-                    <TooltipProvider>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <span>
-                            <Badge variant={getCostSourceInfo(run.cost_source).variant}>
-                              {getCostSourceInfo(run.cost_source).label}
-                            </Badge>
-                          </span>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          {getCostSourceInfo(run.cost_source, parsePricingSnapshot(run.pricing_snapshot)?.pricing_version).description}
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
-                  ) : (
-                    'Not available'
-                  )
-                }
-              />
               <DecisionCostRows run={run} />
             </DefinitionColumn>
           </div>
-          <div className="mt-4">
-            <CostBreakdown snapshot={parsePricingSnapshot(run.pricing_snapshot)} model={run.model} />
-          </div>
+          <RunCostBreakdown run={run} />
         </div>
 
         {runKnowledge && hasKnowledge(runKnowledge) && <RunKnowledgeCard knowledge={runKnowledge} />}

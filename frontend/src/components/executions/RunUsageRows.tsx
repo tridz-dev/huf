@@ -1,5 +1,5 @@
+import { RunCostRows, type RunCostFields } from './RunCostSection';
 import { DefinitionRow } from './RunDetailParts';
-import { formatCost } from '@/lib/costLabels';
 
 /** Run fields that describe subscription-backed runs. */
 export interface SubscriptionRunFields {
@@ -10,13 +10,10 @@ export interface SubscriptionRunFields {
 }
 
 interface RunUsageRowsProps {
-  run: SubscriptionRunFields & {
+  run: SubscriptionRunFields & RunCostFields & {
     input_tokens?: number | null;
     output_tokens?: number | null;
     cached_tokens?: number | null;
-    cost?: number | null;
-    cost_source?: string | null;
-    cost_calculation_status?: string | null;
   };
 }
 
@@ -39,14 +36,7 @@ export function RunUsageRows({ run }: RunUsageRowsProps) {
           <DefinitionRow label="Metered cost" value="Not available" />
         </>
       ) : (
-        <DefinitionRow
-          label="Cost"
-          value={
-            typeof run.cost === 'number' || run.cost_source
-              ? formatCost(run.cost, run.cost_source, run.cost_calculation_status)
-              : 'Not available'
-          }
-        />
+        <RunCostRows run={run} />
       )}
     </>
   );

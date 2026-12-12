@@ -1,7 +1,7 @@
 import type { Filter } from 'frappe-js-sdk/lib/db/types';
 import { db, call } from '@/lib/frappe-sdk';
 import { doctype } from '@/data/doctypes';
-import type { AIProvider, AIModel, EffectivePricing, PriceSource } from '@/types/agent.types';
+import type { AIProvider, AIModel, EffectivePricing, PriceSource, ProviderPriceSource } from '@/types/agent.types';
 import { handleFrappeError } from '@/lib/frappe-error';
 import { fetchPaginatedCount } from './utilsApi';
 
@@ -179,6 +179,7 @@ export interface AIProviderDoc {
   provider_mode?: 'API' | 'Local Endpoint' | 'Subscription CLI';
   billing_mode?: 'API' | 'Subscription' | 'Local' | 'Unknown';
   subscription_runtime?: string;
+  price_source?: ProviderPriceSource;
 }
 
 /**

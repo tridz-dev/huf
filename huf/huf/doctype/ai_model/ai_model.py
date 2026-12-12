@@ -7,6 +7,8 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
+MODEL_INHERIT = "Use provider default"
+
 MODEL_MODALITY_OPTIONS = {
 	"Text",
 	"Image",
@@ -46,19 +48,20 @@ class AIModel(Document):
 		"""Keep ``price_source`` and the legacy ``use_custom_pricing`` flag consistent.
 
 		Older API clients only know the checkbox: turning it on (with the source
-		still on Automatic) means Custom.
+		still inheriting or Automatic) means Custom. A blank source inherits.
 		"""
-		source = self.get("price_source") or "Automatic"
+		source = self.get("price_source") or MODEL_INHERIT
 		flag_changed = not self.is_new() and self.has_value_changed("use_custom_pricing")
 		source_changed = not self.is_new() and self.has_value_changed("price_source")
 		if self.get("use_custom_pricing") and source != "Custom" and (
-			(self.is_new() and source == "Automatic") or (flag_changed and not source_changed)
+			(self.is_new() and source in (MODEL_INHERIT, "Automatic"))
+			or (flag_changed and not source_changed)
 		):
 			# The legacy checkbox was ticked while the source stayed unchanged.
 			source = "Custom"
 		elif source == "Custom" and not self.get("use_custom_pricing") and flag_changed and not source_changed:
 			# The legacy checkbox was switched off while the source stayed on Custom.
-			source = "Automatic"
+			source = MODEL_INHERIT
 		self.price_source = source
 		self.use_custom_pricing = 1 if source == "Custom" else 0
 
@@ -175,6 +178,19 @@ def get_models_by_modality(doctype, txt, searchfield, start, page_len, filters):
 	)
 
 
+def reject_decision_only_model(ai_model_doc, model: str, entry_point: str) -> None:
+	"""Refuse to send a Decision-only AI Model through a chat/generation call."""
+	if ai_model_doc is None or not is_decision_only_model(ai_model_doc):
+		return
+	from huf.ai.providers.unavailable import ProviderUnavailableError
+
+	raise ProviderUnavailableError(
+		f"Model '{model}' is configured for Decision use only and cannot be used for chat/generation. "
+		"This is a deployment configuration issue. Contact your administrator.",
+		log_message=f"Decision-only model '{model}' reached chat path ({entry_point})",
+	)
+
+
 @frappe.whitelist()
 def get_effective_pricing(model_name: str) -> dict:
 	"""Return the pricing Huf would apply to runs of this AI Model.
@@ -192,6 +208,9 @@ def get_effective_pricing(model_name: str) -> dict:
 
 	model_meta = cc.get_model_price_meta(model_name)
 	price_source = model_meta["price_source"]
+	from huf.ai.cost_calculator import price_source as ps
+
+	level = model_meta.get("price_source_level") or "global"
 	provider, brand = model_meta.get("provider"), model_meta.get("brand")
 
 	litellm_name = model_name
@@ -243,12 +262,35 @@ def get_effective_pricing(model_name: str) -> dict:
 	else:
 		version = cc._litellm_pricing_version()
 
+	synced_at = None
+	if source == "genai_prices":
+		synced_at = sync_meta.get("last_synced_at")
+	elif source == "models_dev":
+		synced_at = modelsdev_meta.get("last_synced_at")
+
+	discount_rule = None
+	try:
+		from huf.ai.cost_calculator import discounts
+
+		discount_rule = discounts.resolve_discount(provider, model_name)
+	except Exception:
+		pass
+
 	return {
 		"source": source,
+		"resolution_path": cc.describe_resolution_path(price_source, source, genai_fresh, modelsdev_fresh),
+		"synced_at": str(synced_at) if synced_at else None,
+		"discount_rule": discount_rule,
 		"rates": rates,
 		"litellm_rates": litellm_rates,
 		"pricing_version": version,
 		"price_source": price_source,
+		"effective_price_source": price_source,
+		"price_source_level": level,
+		"price_source_provider": model_meta.get("price_source_provider"),
+		"price_source_inherited": ps.inherited_text(
+			{"effective": price_source, "level": level, "provider": model_meta.get("price_source_provider")}
+		),
 		"custom_rates": custom_rates,
 		"genai_rates": genai_rates,
 		"genai_tiered": bool(genai_found and genai_found["tiered"]),
@@ -263,15 +305,3 @@ def get_effective_pricing(model_name: str) -> dict:
 		"litellm_version": cc._litellm_version(),
 		"custom_overrides_litellm": bool(custom_rates is not None and litellm_rates is not None),
 	}
-
-def reject_decision_only_model(ai_model_doc, model: str, entry_point: str) -> None:
-	"""Refuse to send a Decision-only AI Model through a chat/generation call."""
-	if ai_model_doc is None or not is_decision_only_model(ai_model_doc):
-		return
-	from huf.ai.providers.unavailable import ProviderUnavailableError
-
-	raise ProviderUnavailableError(
-		f"Model '{model}' is configured for Decision use only and cannot be used for chat/generation. "
-		"This is a deployment configuration issue. Contact your administrator.",
-		log_message=f"Decision-only model '{model}' reached chat path ({entry_point})",
-	)

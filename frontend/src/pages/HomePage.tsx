@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { unpricedNoteProps } from '@/lib/costLabels';
+import { withAggregateNote } from '@/lib/cost/costSourceNote';
+import { unpricedNoteProps } from '@/lib/cost/costLabels';
 import { ArrowRight, ChevronRight, Sparkles } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { PageFrame } from '../layouts/PageFrame';
@@ -215,7 +216,7 @@ function HomePage() {
             label="Total cost"
             period="Last 7 days"
             value={metricsLoading ? '...' : formatCurrency(metrics.totalCost)}
-            info="Total API costs for LLM usage across all agents"
+            info={withAggregateNote('Total API costs for LLM usage across all agents')}
             {...unpricedNoteProps(metrics.unpricedRuns)}
           />
         </GaugeRow>
