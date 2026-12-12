@@ -67,6 +67,16 @@ def text_layer_pages(path: str) -> list[str]:
 		return [(p.extract_text() or "") for p in pypdf.PdfReader(f).pages]
 
 
+def _safe_reason(err) -> str:
+	"""One plain sentence: raw exception text (paths, URLs, JSON, tracebacks) never reaches stored fields."""
+	from huf.ai.knowledge.ingestion.stored_reason import is_raw
+
+	text = str(err or "").strip().rstrip(".")
+	if not text or (isinstance(err, BaseException) and not isinstance(err, ValueError)) or is_raw(text):
+		return "the OCR provider returned an error"
+	return text
+
+
 def _run_ocr(path: str, mode: str, model: str | None, pages: str | None):
 	from huf.ai import ocr_engine
 
@@ -76,7 +86,7 @@ def _run_ocr(path: str, mode: str, model: str | None, pages: str | None):
 class ExtractOcrStage(Stage):
 	name = "extract_ocr"
 	phase = "extract"
-	version = "1"
+	version = "2"
 	config_schema = {
 		"strategy": {"type": "string", "default": "auto", "enum": list(STRATEGIES)},
 		"min_chars_per_page": {"type": "integer", "default": 50},
@@ -84,6 +94,8 @@ class ExtractOcrStage(Stage):
 		"max_pages": {"type": "integer", "default": 50},
 		"max_cost": {"type": "number", "default": 0},
 		"cost_per_page": {"type": "number", "default": 0},
+		# Opt-in: when the OCR provider is missing or fails, read PDF pages with the on-box engine instead.
+		"fallback_local": {"type": "boolean", "default": False},
 	}
 
 	def apply(self, doc, ctx, config):
@@ -107,14 +119,47 @@ class ExtractOcrStage(Stage):
 			doc.trace.append({"stage": self.name, "note": f"capped {len(todo)} -> {budget} pages"})
 			todo = todo[:budget]
 		pages_arg = ",".join(str(i) for i in todo) if ext in PDF_EXTS else None
-		result = _run_ocr(path, "ocr", config["ocr_model"] or None, pages_arg)
-		if not result.success:
-			raise ValueError(f"OCR failed: {result.error}")
+		result, fallback_reason = self._provider_ocr(path, config, pages_arg)
+		if result is None:
+			if not config.get("fallback_local"):
+				raise ValueError(f"OCR failed: {fallback_reason}")
+			self._local_fallback(doc, path, ext, todo, page_texts, strategy, fallback_reason)
+			return
 		by_index = {int(p["index"]): p.get("text") or "" for p in (result.pages or [])}
 		if ext in IMAGE_EXTS:
 			by_index = {0: by_index.get(0) or result.text}
 		text, offsets = merge_pages(page_texts, by_index)
 		self._fill(doc, path, text, offsets, len(page_texts), strategy, result.model, True)
+
+	def _provider_ocr(self, path, config, pages_arg):
+		"""(result, None) on success, else (None, plain reason). Provider exceptions never escape."""
+		try:
+			result = _run_ocr(path, "ocr", config["ocr_model"] or None, pages_arg)
+		except Exception as exc:  # noqa: BLE001
+			return None, _safe_reason(exc)
+		if not result.success:
+			return None, _safe_reason(result.error)
+		return result, None
+
+	def _local_fallback(self, doc, path, ext, todo, page_texts, strategy, provider_reason):
+		"""Opt-in on-box OCR after the provider failed. Always recorded in metadata and trace."""
+		from huf.ai.handlers.local_ocr_engine import run_local_ocr
+
+		try:
+			engine, texts, empty = run_local_ocr(path, todo)
+		except ValueError as exc:
+			raise ValueError(
+				f"OCR failed: {provider_reason}. Local fallback unavailable: {_safe_reason(exc)}"
+			) from None
+		text, offsets = merge_pages(page_texts, texts)
+		self._fill(doc, path, text, offsets, len(page_texts), strategy, engine, True)
+		doc.metadata["extraction"].update(
+			{"fallback": "local", "fallback_reason": provider_reason, "empty_pages": empty}
+		)
+		note = f"OCR provider failed ({provider_reason}); used local OCR ({engine})"
+		if empty:
+			note += f"; {empty} of {len(todo)} pages had no text"
+		doc.trace.append({"stage": self.name, "note": note})
 
 	def _fill(self, doc, path, text, offsets, n_pages, strategy, model, used_ocr):
 		doc.text = text
