@@ -72,7 +72,9 @@ _RESERVATION_SECONDS = 60
 _VERSION_LOCK = threading.Lock()
 
 
-def _next_version(procedure_id: str) -> int:
+def _next_version(procedure_id: str, reserve: bool = True) -> int:
+	"""Next version number. ``reserve=False`` only peeks (no reservation), for callers that
+	predict the number without inserting."""
 	current_max = frappe.db.sql(
 		"select max(version) from `tabAgent Procedure` where procedure_id = %s",
 		(procedure_id,),
@@ -85,7 +87,8 @@ def _next_version(procedure_id: str) -> int:
 		if reserved and reserved[1] > now:
 			highest = max(highest, reserved[0])
 		version = highest + 1
-		_RESERVED_VERSIONS[key] = (version, now + _RESERVATION_SECONDS)
+		if reserve:
+			_RESERVED_VERSIONS[key] = (version, now + _RESERVATION_SECONDS)
 	return version
 
 
