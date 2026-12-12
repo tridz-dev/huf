@@ -324,28 +324,19 @@ class PGVectorBackend(LlamaIndexBackend, KnowledgeBackend):
 			frappe.logger().warning(f"PGVector count failed for {self.knowledge_source}: {exc!s}")
 			return (0, 0)
 
-	def add_chunks(self, chunks: list[dict[str, Any]]) -> int:
-		"""Add chunks; an existing chunk_id in this source is replaced, not duplicated."""
-		if not chunks:
-			return 0
-		if not self._initialized:
-			raise RuntimeError("Backend not initialized. Call initialize() first.")
+	def _before_add(self, documents: list[Any]) -> None:
+		"""An existing chunk_id in this source is replaced, not duplicated (no unique key on node_id)."""
+		from llama_index.core.vector_stores.types import ExactMatchFilter, MetadataFilters
 
-		chunk_ids = [chunk["chunk_id"] for chunk in chunks if chunk.get("chunk_id")]
-		if chunk_ids:
-			from llama_index.core.vector_stores.types import ExactMatchFilter, MetadataFilters
-
-			# The store has no unique key on node_id, so delete first, scoped to this site and source.
-			self.vector_store.delete_nodes(
-				node_ids=chunk_ids,
-				filters=MetadataFilters(
-					filters=[
-						ExactMatchFilter(key="site_name", value=frappe.local.site),
-						ExactMatchFilter(key="knowledge_source", value=self.knowledge_source),
-					]
-				),
-			)
-		return super().add_chunks(chunks)
+		self.vector_store.delete_nodes(
+			node_ids=[document.id_ for document in documents],
+			filters=MetadataFilters(
+				filters=[
+					ExactMatchFilter(key="site_name", value=frappe.local.site),
+					ExactMatchFilter(key="knowledge_source", value=self.knowledge_source),
+				]
+			),
+		)
 
 	def delete_chunks(self, input_id: str) -> int:
 		if not self._initialized:
