@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { formatUsd, getCostSourceInfo } from '@/lib/costLabels';
+import { formatUsd, getCostSourceInfo } from '@/lib/cost/costLabels';
 import { linkRoutes } from '@/lib/link-routes';
 import { cn } from '@/lib/utils';
 import { parseServerDate } from '@/lib/serverTime';
@@ -116,7 +116,7 @@ export function CostBreakdown({
         {snapshot ? (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full font-mono text-[10px] sm:text-[11.5px]">
+              <table className="w-full font-mono text-meta">
                 <thead>
                   <tr className="text-steel-soft">
                     <th className="pb-1 pr-1.5 text-left font-normal">Part</th>

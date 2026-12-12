@@ -21,6 +21,7 @@ _stub_env.install()
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 
 from huf.ai import cost_calculator as cc  # noqa: E402
+from huf.ai.cost_calculator import lookup as cc_lookup  # noqa: E402
 
 # $/token; 1M tokens => input 2.0, output 10.0, cache read 0.5, cache write 2.5
 KNOWN = {
@@ -317,7 +318,7 @@ class TestCustomPricingLoader(unittest.TestCase):
 		fake = MagicMock()
 		fake.cache.return_value.get_value.return_value = None
 		fake.db.get_value.return_value = row
-		with patch.object(cc, "frappe", fake):
+		with patch.object(cc_lookup, "frappe", fake):
 			return cc.get_model_pricing("m")
 
 	def test_zero_cache_rates_fall_back_to_input(self):

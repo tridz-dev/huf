@@ -30,12 +30,8 @@ from litellm.utils import trim_messages
 
 from huf.ai import run_delivery
 from huf.ai.conversation_manager import repair_message_sequence
-from huf.ai.cost_calculator import (  # noqa: F401  (calculate_cost kept importable for patching/compat)
-    CostAccumulator,
-    CostResult,
-    calculate_cost,
-    calculate_cost_detailed,
-)
+from huf.ai.cost_calculator import CostAccumulator, calculate_cost, calculate_cost_detailed  # noqa: F401  (kept importable for patching/compat)
+from huf.ai.cost_calculator.rounds import cost_fields, price_round as _price_round, price_simple_completion
 from huf.ai.prompt_cache.capabilities import resolve_capabilities
 from huf.ai.prompt_cache_capabilities import model_supports_prompt_caching
 from huf.ai.reasoning import (
@@ -90,41 +86,14 @@ class SimpleResult:
     """Result structure for provider responses"""
 
     def __init__(
-        self,
-        final_output,
-        usage=None,
-        new_items=None,
-        cost=0.0,
-        cost_source=None,
-        cost_status=None,
-        cost_snapshot=None,
+        self, final_output, usage=None, new_items=None, cost=0.0, cost_source=None, cost_status=None, cost_snapshot=None
     ):
         self.final_output = final_output
         self.usage = usage or {}
         self.new_items = new_items or []
-        # cost is None when no round could be priced. cost_status is None for
-        # providers that do not price themselves (the caller then prices the run).
-        self.cost = cost
-        self.cost_source = cost_source
-        self.cost_status = cost_status
-        self.cost_snapshot = cost_snapshot
-
-
-def _price_round(model, pricing_model, round_usage, litellm_response=None, provider_cost=None):
-    """Price one round without ever raising; failures become a ``failed`` CostResult."""
-    try:
-        return calculate_cost_detailed(
-            model_name=model,
-            input_tokens=round_usage["input_tokens"],
-            output_tokens=round_usage["output_tokens"],
-            cached_tokens=round_usage["cache_read_tokens"],
-            cache_creation_tokens=round_usage["cache_write_tokens"],
-            litellm_response=litellm_response,
-            provider_cost=provider_cost,
-            litellm_model=pricing_model,
-        )
-    except Exception as e:  # cost is best-effort and must never break a run
-        return CostResult(cost=None, source="unknown", status="failed", error=str(e)[:500])
+        # cost is None when no round could be priced; cost_status is None for providers
+        # that do not price themselves (the caller then prices the run).
+        self.cost, self.cost_source, self.cost_status, self.cost_snapshot = cost, cost_source, cost_status, cost_snapshot
 
 
 def _empty_response_message(normalized_model: str) -> str:
@@ -1972,10 +1941,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                     choice.content or "",
                     _finalize_usage_totals(total_usage),
                     all_new_items,
-                    cost=_cost["cost"],
-                    cost_source=_cost["source"],
-                    cost_status=_cost["status"],
-                    cost_snapshot=_cost["snapshot"],
+                    **cost_fields(_cost),
                 )
 
             # Handle tool calls
@@ -2090,10 +2056,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
             "Agent stopped after max rounds of tool calls.",
             _finalize_usage_totals(total_usage),
             all_new_items,
-            cost=_cost["cost"],
-            cost_source=_cost["source"],
-            cost_status=_cost["status"],
-            cost_snapshot=_cost["snapshot"],
+            **cost_fields(_cost),
         )
 
     except ProviderUnavailableError:
@@ -2211,22 +2174,11 @@ async def get_simple_completion_with_usage(
         result["input_tokens"] = int(getattr(usage, "prompt_tokens", 0) or 0)
         result["output_tokens"] = int(getattr(usage, "completion_tokens", 0) or 0)
 
-        simple_usage = {
-            "input_tokens": result["input_tokens"],
-            "output_tokens": result["output_tokens"],
-            "cache_read_tokens": 0,
-            "cache_write_tokens": 0,
-        }
-        priced = _price_round(
-            model, normalized_model, simple_usage, litellm_response=response
+        result.update(
+            price_simple_completion(
+                model, normalized_model, response, result["input_tokens"], result["output_tokens"]
+            )
         )
-        simple_acc = CostAccumulator()
-        simple_acc.add(priced, result["input_tokens"], result["output_tokens"])
-        simple_cost = simple_acc.finalize()
-        result["cost"] = round(float(simple_cost["cost"]), 6) if simple_cost["cost"] is not None else None
-        result["cost_source"] = simple_cost["source"]
-        result["cost_status"] = simple_cost["status"]
-        result["cost_snapshot"] = simple_cost["snapshot"]
 
     except (frappe.DoesNotExistError, frappe.ValidationError, ValueError, KeyError, TypeError, AttributeError) as e:
         logger.warning(f"Validation/Operation warning: {e!s}")
@@ -3114,10 +3066,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
             "type": "complete",
             "full_response": full_response or "Agent stopped after max rounds.",
             "usage": stream_total_usage,
-            "cost": _stream_cost["cost"],
-            "cost_source": _stream_cost["source"],
-            "cost_status": _stream_cost["status"],
-            "cost_snapshot": _stream_cost["snapshot"],
+            **cost_fields(_stream_cost),
             "reasoning_content": accumulated_reasoning_content or None,
         }
 
