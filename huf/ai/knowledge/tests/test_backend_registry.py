@@ -207,3 +207,19 @@ class TestBackendRegistry(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class TestDedupeChunks(unittest.TestCase):
+	def test_last_wins_order_kept_and_idless_untouched(self):
+		from huf.ai.knowledge.backends import dedupe_chunks
+
+		chunks = [
+			{"chunk_id": "a", "text": "1"},
+			{"text": "no id 1"},
+			{"chunk_id": "b", "text": "2"},
+			{"chunk_id": "a", "text": "3"},
+			{"text": "no id 2"},
+		]
+		out = dedupe_chunks(chunks)
+		self.assertEqual([c["text"] for c in out], ["no id 1", "2", "3", "no id 2"])
+		self.assertEqual(dedupe_chunks([]), [])

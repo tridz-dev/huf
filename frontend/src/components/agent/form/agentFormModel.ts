@@ -466,6 +466,7 @@ const TAB_OF_SECTION: Record<AgentConfigSection, TabKey> = {
 /** Which tab shows a given form field (used to focus the tab holding the first error). */
 export function tabForField(field: string): TabKey {
   if (field === 'conversation_data_api_permission') return 'access';
+  if (field === 'run_immediately') return 'advanced'; // owned by the general section, rendered in AdvancedPresetsTab
   for (const section of SAVE_ORDER) {
     if ((SECTION_FIELDS[section] as readonly string[]).includes(field)) return TAB_OF_SECTION[section];
   }

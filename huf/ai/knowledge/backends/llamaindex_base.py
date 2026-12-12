@@ -138,8 +138,10 @@ class LlamaIndexBackend(KnowledgeBackend, ABC):
 		if not self._initialized:
 			raise RuntimeError("Backend not initialized. Call initialize() first.")
 
+		from huf.ai.knowledge.backends import dedupe_chunks
 		from huf.ai.knowledge.embedding import get_embeddings, resolve_embedding_config
 
+		chunks = dedupe_chunks(chunks)
 		texts = [chunk["text"] for chunk in chunks]
 		embed_config = resolve_embedding_config(self.knowledge_source)
 		embeddings = get_embeddings(

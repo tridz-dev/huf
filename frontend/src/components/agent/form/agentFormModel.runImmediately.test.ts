@@ -18,8 +18,8 @@ describe('run_immediately form mapping', () => {
     const owners = Object.entries(SECTION_FIELDS).filter(([, f]) => (f as readonly string[]).includes('run_immediately')).map(([k]) => k);
     expect(owners).toEqual(['general']);
   });
-  it('tabForField routes it by its owning section', () => {
-    expect(tabForField('run_immediately')).toBe('setup');
+  it('tabForField routes it to the Advanced tab where the control lives', () => {
+    expect(tabForField('run_immediately')).toBe('advanced');
   });
   it('round-trips through doc and back', () => {
     for (const v of [true, false]) {

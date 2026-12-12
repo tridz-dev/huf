@@ -108,6 +108,18 @@ class BackendNotInitializedError(RuntimeError):
 		super().__init__("Backend not initialized. Call initialize() first.")
 
 
+def dedupe_chunks(chunks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+	"""Drop repeated ``chunk_id`` values within one batch: the last occurrence wins, first-seen order is kept.
+
+	Chunks without a ``chunk_id`` are never merged (each gets its own generated id).
+	"""
+	last: dict[str, int] = {}
+	for i, chunk in enumerate(chunks):
+		if cid := chunk.get("chunk_id"):
+			last[cid] = i
+	return [c for i, c in enumerate(chunks) if not c.get("chunk_id") or last[c["chunk_id"]] == i]
+
+
 class KnowledgeBackend(ABC):
 	"""Abstract base class for knowledge backends."""
 
