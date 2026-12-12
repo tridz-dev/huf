@@ -53,7 +53,18 @@ export function useDialogFocus(active: boolean, containerRef: RefObject<HTMLElem
     container.addEventListener('keydown', onKeyDown);
     return () => {
       container.removeEventListener('keydown', onKeyDown);
-      if (previous && document.contains(previous)) previous.focus();
+      const restore = () => {
+        const current = document.activeElement;
+        if (current && current !== document.body && !container.contains(current)) return;
+        if (previous && document.contains(previous)) previous.focus();
+        else document.querySelector<HTMLElement>('[data-rail-opener]')?.focus();
+      };
+      restore();
+      // The opener can re-render (or the closing layer still holds focus) in
+      // the same commit; settle on the next frame if focus fell to <body>.
+      requestAnimationFrame(() => {
+        if (!document.activeElement || document.activeElement === document.body) restore();
+      });
     };
   }, [active, containerRef]);
 }
