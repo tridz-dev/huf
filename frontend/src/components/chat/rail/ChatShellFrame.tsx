@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { PanelLeftOpen } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { ChatRail } from './ChatRail';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useKeyboardShortcut } from '@/lib/shortcuts/useKeyboardShortcut';
 
 export interface ChatShellFrameProps {
@@ -50,13 +51,33 @@ export function ChatShellFrame({
     alwaysAllowKeys: [],
   });
 
+  // Mobile drawer: trap focus inside, return it to the opener on close.
+  const drawerRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(isMobile && sidebarOpen, drawerRef);
+
   return (
     <section className="flex h-full overflow-hidden relative">
       {/* Sidebar - overlay on mobile, inline on desktop */}
       {isMobile ? (
         sidebarOpen && (
-          <div className="absolute inset-0 z-30 bg-sidebar">
-            <ChatRail onToggleRail={toggleSidebar} />
+          <div className="absolute inset-0 z-30 flex">
+            <div
+              ref={drawerRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Conversations"
+              className="h-full w-[85%] max-w-[22rem] bg-sidebar shadow-xl"
+            >
+              <ChatRail onToggleRail={toggleSidebar} />
+            </div>
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="Close conversations"
+              data-testid="rail-backdrop"
+              onClick={toggleSidebar}
+              className="h-full flex-1 bg-black/40"
+            />
           </div>
         )
       ) : (
