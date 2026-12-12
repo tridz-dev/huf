@@ -177,11 +177,9 @@ def _validate_draft_overrides(overrides: dict, agent_doc=None):
             name = row[link]
             if not frappe.db.exists(doctype, name) or not frappe.has_permission(doctype, "read", name):
                 if doctype == "MCP Server" and agent_doc is not None:
-                    from huf.ai.remote_site import binding as remote_binding
+                    from huf.ai.remote_site.draft_checks import throw_if_bad_key
 
-                    bad_key_text = remote_binding.bad_key_message_for(agent_doc, name)
-                    if bad_key_text:
-                        frappe.throw(bad_key_text, frappe.ValidationError)
+                    throw_if_bad_key(agent_doc, name)
                 frappe.throw(_("{0} '{1}' was not found.").format(doctype, name), frappe.ValidationError)
     model, provider = overrides.get("model"), overrides.get("provider")
     if model:
