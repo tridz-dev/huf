@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
     ArrowLeft,
@@ -30,6 +30,7 @@ import { getAgent, getChatAgents, type ChatAgentItem } from "@/services/agentApi
 import type { AgentDoc } from "@/types/agent.types";
 import { DEFAULT_AGENT_COLOR } from "@/data/color";
 import { ConversationDataPanel } from "@/components/conversation/ConversationDataPanel";
+import { getProject } from "@/services/projectApi";
 import { DEFAULT_COLD_START_AGENT } from "./useChatAgentIdentity";
 import { draftAutomationFromConversation } from "@/services/automationApi";
 import { DesktopHostBadge } from "./desktop/DesktopHostBadge";
@@ -221,6 +222,22 @@ export function ChatWindowHeader({
         };
     }, [chatId, searchParams, hostRefreshKey]);
 
+    // Project crumb (U-06): resolve the conversation's project to its display name.
+    const [projectName, setProjectName] = useState<string | null>(null);
+    useEffect(() => {
+        if (!conversationProject) {
+            setProjectName(null);
+            return;
+        }
+        let cancelled = false;
+        getProject(conversationProject).then((project) => {
+            if (!cancelled) setProjectName(project?.project_name ?? null);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [conversationProject]);
+
     // Rename (rail row, overflow menu) and auto-naming dispatch this event;
     // without a listener the header kept showing the stale title (B-12).
     useEffect(() => {
@@ -297,7 +314,16 @@ export function ChatWindowHeader({
                 <span className="truncate text-[14px] font-[590] tracking-[-0.01em] text-ink">
                     {conversationTitle || agent.agent_name}
                 </span>
-                {conversationTitle && <span className="shrink-0 text-micro text-steel-soft">{agent.agent_name}</span>}
+                {conversationTitle && <span className="hidden shrink-0 text-micro text-steel-soft sm:inline">{agent.agent_name}</span>}
+                {conversationProject && projectName && (
+                <Link
+                    to={`/chat/projects/${encodeURIComponent(conversationProject)}`}
+                    title={`Project: ${projectName}`}
+                    className="hidden max-w-[140px] shrink truncate text-micro text-steel-soft hover:text-ink sm:inline"
+                >
+                    {projectName}
+                </Link>
+                )}
                 {conversationHost && <DesktopHostBadge host={conversationHost} compact />}
                 <span className="flex-1" />
                 <AnalyticsPaneToggle open={analyticsPaneOpen} onToggle={onToggleAnalyticsPane} />
@@ -342,7 +368,17 @@ export function ChatWindowHeader({
                 </button>
             </AgentSwitcher>
 
-            {model && <span className="font-mono text-[11px] text-steel-soft">{model}</span>}
+            {conversationProject && projectName && (
+                <Link
+                    to={`/chat/projects/${encodeURIComponent(conversationProject)}`}
+                    title={`Project: ${projectName}`}
+                    className="hidden max-w-[140px] shrink truncate text-micro text-steel-soft hover:text-ink sm:inline"
+                >
+                    {projectName}
+                </Link>
+            )}
+
+            {model && <span className="hidden whitespace-nowrap font-mono text-[11px] text-steel-soft sm:inline">{model}</span>}
 
             {conversationHost && (
                 <DesktopHostBadge host={conversationHost} className="max-w-[260px]" />
@@ -365,6 +401,13 @@ export function ChatWindowHeader({
                     </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-[260px] px-0 py-[5px]">
+                    <DropdownMenuItem
+                        onSelect={() => navigate('/chat/new')}
+                        className="h-[30px] gap-[9px] px-3 py-0 text-[13px] whitespace-nowrap sm:hidden"
+                    >
+                        <Plus className="size-[15px]" />
+                        New chat
+                    </DropdownMenuItem>
                     <DropdownMenuItem
                         onSelect={() => navigate(`/agents/${agent.name}`)}
                         className="h-[30px] gap-[9px] px-3 py-0 text-[13px] whitespace-nowrap"
@@ -463,7 +506,7 @@ function CollapsedRailCluster({ onExpandRail, navigate }: CollapsedRailClusterPr
             <button
                 type="button"
                 onClick={() => navigate('/chat/new')}
-                className="flex-none text-steel hover:text-ink"
+                className="hidden flex-none text-steel hover:text-ink sm:block"
             >
                 <Plus className="size-[17px]" />
                 <span className="sr-only">New chat</span>
@@ -492,7 +535,7 @@ function ArtifactPaneToggle({ open, onToggle }: ArtifactPaneToggleProps) {
             type="button"
             variant="ghost"
             size="icon"
-            className={open ? "h-8 w-8 text-ink hover:text-ink" : "h-8 w-8 text-steel hover:text-ink"}
+            className={open ? "h-8 w-8 shrink-0 text-ink hover:text-ink" : "h-8 w-8 shrink-0 text-steel hover:text-ink"}
             onClick={onToggle}
         >
             {/* Lucide's PanelRight is a stroke-only outline: its <rect> carries no
@@ -543,7 +586,7 @@ function AnalyticsPaneToggle({ open, onToggle }: AnalyticsPaneToggleProps) {
             type="button"
             variant="ghost"
             size="icon"
-            className={open ? "h-8 w-8 text-ink hover:text-ink" : "h-8 w-8 text-steel hover:text-ink"}
+            className={open ? "h-8 w-8 shrink-0 text-ink hover:text-ink" : "h-8 w-8 shrink-0 text-steel hover:text-ink"}
             onClick={onToggle}
         >
             <BarChart3 className="size-[17px]" strokeWidth={open ? 2.25 : 2} aria-hidden="true" />
