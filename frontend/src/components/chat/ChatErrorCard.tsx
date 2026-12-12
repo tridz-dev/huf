@@ -1,4 +1,6 @@
+import { useEffect } from "react";
 import { AlertCircle, RefreshCw, Square } from "lucide-react";
+import { dispatchProviderKeyMissing, isMissingProviderKeyError, providerNameFromError } from "./shell/providerKey";
 import { CANCELLED_BY_USER } from "./composer/runControl";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "./CopyButton";
@@ -34,6 +36,12 @@ export function describeChatError(
  */
 export function ChatErrorCard({ error, onRetry, retryDisabled }: ChatErrorCardProps) {
     const { title, message } = describeChatError(error);
+    // A run that failed for want of a provider key raises the shell's "add a provider key" banner (B-01b).
+    useEffect(() => {
+        if (isMissingProviderKeyError(error)) {
+            dispatchProviderKeyMissing({ provider: providerNameFromError(error) });
+        }
+    }, [error]);
     return (
         <div role="alert" className="w-full rounded-lg border border-destructive/40 bg-destructive/10 p-3">
             <div className="flex items-start gap-2">
