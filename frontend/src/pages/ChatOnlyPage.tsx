@@ -3,6 +3,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ChatMessageList } from "@/components/chat/ChatMessageList";
 import { ChatAgentSelector } from "@/components/chat-only/ChatAgentSelector";
 import { ChatOnlyLayout } from "@/components/chat-only/ChatOnlyLayout";
+import { pickDefaultChatAgent, readLastAgent, writeLastAgent } from "@/components/chat/shell/defaultAgent";
 import { getChatAgents, type ChatAgentItem } from "@/services/agentApi";
 import { getConversation, getConversationsByAgent } from "@/services/chatApi";
 
@@ -29,6 +30,10 @@ export default function ChatOnlyPage() {
   // without a selector flash; the effect below still syncs the param).
   const effectiveAgent =
     selectedAgent || conversationAgent || (agents.length === 1 ? agents[0].name : "");
+
+  useEffect(() => {
+    if (effectiveAgent) writeLastAgent(effectiveAgent);
+  }, [effectiveAgent]);
 
   useEffect(() => {
     if (!chatId) {
@@ -83,11 +88,14 @@ export default function ChatOnlyPage() {
   }, []);
 
   useEffect(() => {
-    if (loadingAgents || chatId || selectedAgent || agents.length !== 1) {
+    if (loadingAgents || chatId || selectedAgent || agents.length === 0) {
       return;
     }
 
-    setSearchParams({ agent: agents[0].name }, { replace: true });
+    // Bare /ui/chat opens with a default agent (last used, else the first permitted)
+    // so the composer is there; the agent switcher still changes it.
+    const preselect = pickDefaultChatAgent(agents, readLastAgent());
+    if (preselect) setSearchParams({ agent: preselect }, { replace: true });
   }, [agents, chatId, loadingAgents, selectedAgent, setSearchParams]);
 
   // Fetch the latest conversation per agent so the landing can offer
