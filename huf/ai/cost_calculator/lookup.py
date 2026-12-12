@@ -105,41 +105,54 @@ def get_model_pricing(model_name: str) -> dict | None:
 
 
 def get_model_price_meta(model_name: str) -> dict:
-    """Price source choice plus provider/brand for an AI Model (Redis-cached like get_model_pricing).
+	"""Price source choice plus provider/brand for an AI Model (Redis-cached like get_model_pricing).
 
-    ``price_source`` is "Automatic", "LiteLLM", "genai-prices", "models.dev" or "Custom"; a model
-    with the legacy ``use_custom_pricing`` flag is always Custom.
-    """
-    default = {"price_source": "Automatic", "provider": None, "brand": None}
-    if not model_name:
-        return default
-    cache_key = f"huf_model_price_meta:{model_name}"
-    try:
-        cached = frappe.cache().get_value(cache_key)
-        if cached:
-            return cached
-    except Exception as exc:  # best-effort pricing cache operation
-        frappe.logger("huf").debug(f"Model price meta cache operation failed: {exc!s}")
-    meta = dict(default)
-    try:
-        row = frappe.db.get_value(
-            "AI Model", model_name, ["price_source", "use_custom_pricing", "provider"], as_dict=True
-        )
-        if row:
-            meta["provider"] = row.get("provider")
-            if row.get("use_custom_pricing"):
-                meta["price_source"] = "Custom"
-            else:
-                meta["price_source"] = row.get("price_source") or "Automatic"
-            if meta["provider"]:
-                meta["brand"] = frappe.db.get_value("AI Provider", meta["provider"], "provider_brand")
-    except Exception:
-        return default
-    try:
-        frappe.cache().set_value(cache_key, meta, expires_in_sec=_PRICING_CACHE_TTL)
-    except Exception:
-        pass
-    return meta
+	``price_source`` is the effective choice from the global -> provider -> model hierarchy:
+	"Automatic", "LiteLLM", "genai-prices", "models.dev" or "Custom" (a model with the legacy
+	``use_custom_pricing`` flag is always Custom). ``price_source_level`` says where it was set
+	(model | provider | global); ``price_source_provider`` is the provider name.
+	"""
+	default = {
+		"price_source": "Automatic",
+		"provider": None,
+		"brand": None,
+		"price_source_level": "global",
+		"price_source_provider": None,
+	}
+	if not model_name:
+		return default
+	cache_key = f"huf_model_price_meta:{model_name}"
+	try:
+		cached = frappe.cache().get_value(cache_key)
+		if cached:
+			return cached
+	except Exception as exc:  # best-effort pricing cache operation
+		frappe.logger("huf").debug(f"Model price meta cache operation failed: {exc!s}")
+	meta = dict(default)
+	try:
+		from huf.ai.cost_calculator.price_source import resolve_price_source
+
+		row = frappe.db.get_value(
+			"AI Model", model_name, ["price_source", "use_custom_pricing", "provider"], as_dict=True
+		)
+		if row:
+			info = resolve_price_source(model_name, model_row=row)
+			meta["provider"] = row.get("provider")
+			meta["price_source"] = info["effective"]
+			meta["price_source_level"] = info["level"]
+			meta["price_source_provider"] = info["provider"]
+			meta["model_setting"] = info["model_setting"]
+			meta["provider_setting"] = info["provider_setting"]
+			meta["global_setting"] = info["global_setting"]
+			if meta["provider"]:
+				meta["brand"] = frappe.db.get_value("AI Provider", meta["provider"], "provider_brand")
+	except Exception:
+		return default
+	try:
+		frappe.cache().set_value(cache_key, meta, expires_in_sec=_PRICING_CACHE_TTL)
+	except Exception:
+		pass
+	return meta
 
 
 def get_price_source(model_name: str) -> str:
@@ -266,3 +279,31 @@ def invalidate_model_pricing_cache(model_name: str):
         frappe.cache().delete_key(f"huf_model_price_meta:{model_name}")
     except Exception as exc:  # best-effort pricing cache operation
         frappe.logger("huf").debug(f"Model pricing cache operation failed: {exc!s}")
+
+
+def clear_price_caches() -> None:
+	"""Delete every cached price lookup (model meta, custom pricing and provider discounts)."""
+	try:
+		cache = frappe.cache()
+		cache.delete_keys("huf_model_price_meta:")
+		cache.delete_keys("huf_model_pricing:")
+		cache.delete_keys("huf_provider_discount:")
+	except Exception as exc:  # best-effort pricing cache operation
+		frappe.logger("huf").debug(f"Price cache clear failed: {exc!s}")
+	try:
+		# Per-request cached single value (the global default price source).
+		frappe.db.value_cache.pop("Agent Settings", None)
+	except Exception:
+		pass
+
+
+def invalidate_price_caches_after_commit() -> None:
+	"""Clear price caches once the current transaction commits.
+
+	Clearing before the commit would let a concurrent run repopulate the cache from the
+	old committed values. Outside a transaction hook (no ``after_commit``) it clears now.
+	"""
+	try:
+		frappe.db.after_commit.add(clear_price_caches)
+	except Exception:
+		clear_price_caches()

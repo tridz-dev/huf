@@ -213,7 +213,7 @@ class TestAccumulatorAndSnapshot(unittest.TestCase):
         self.assertAlmostEqual(out["cost"], 0.3)
         self.assertEqual((out["source"], out["status"]), ("litellm", "calculated"))
         snap = out["snapshot"]
-        self.assertEqual(snap["schema_version"], 1)
+        self.assertEqual(snap["schema_version"], 2)
         self.assertEqual(snap["tokens"], {"input": 30, "cached": 3, "cache_creation": 2, "output": 10})
         self.assertEqual(len(snap["rounds"]), 2)
 

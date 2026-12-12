@@ -27,7 +27,7 @@ import { getFlowStepLabels } from '@/services/flowApi';
 import { ContextStat, CopyableTextPanel, DefinitionColumn, DefinitionRow } from '@/components/executions/RunDetailParts';
 import { RunUsageRows, type SubscriptionRunFields } from '@/components/executions/RunUsageRows';
 import { RunTraceSection } from '@/components/trace/RunTraceSection';
-import { RunCostBreakdown } from '@/components/executions/RunCostSection';
+import { RunCostBreakdown, fetchRunPricingSnapshot } from '@/components/executions/RunCostSection';
 import { humanizeToolPrompt } from '@/lib/flow/flowIntegrations';
 import { linkRoutes } from '@/lib/link-routes';
 interface AgentRunDetail extends AgentRunDoc, SubscriptionRunFields {
@@ -51,8 +51,9 @@ interface AgentRunDetail extends AgentRunDoc, SubscriptionRunFields {
 
 async function fetchAgentRunDetail(name: string): Promise<AgentRunDetail | null> {
   try {
-    const doc = await db.getDoc(doctype['Agent Run'], name);
-    return doc as AgentRunDetail;
+    const doc = (await db.getDoc(doctype['Agent Run'], name)) as AgentRunDetail;
+    doc.pricing_snapshot = await fetchRunPricingSnapshot(name);
+    return doc;
   } catch (error) {
     handleFrappeError(error, `Error fetching agent run ${name}`);
     return null;
