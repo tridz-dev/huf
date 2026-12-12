@@ -16,7 +16,7 @@ interface ChatErrorCardProps {
  */
 export function ChatErrorCard({ error, onRetry, retryDisabled }: ChatErrorCardProps) {
     return (
-        <div className="w-full max-w-xl rounded-lg border border-destructive/40 bg-destructive/10 p-3">
+        <div className="w-full rounded-lg border border-destructive/40 bg-destructive/10 p-3">
             <div className="flex items-start gap-2">
                 <AlertCircle className="h-4 w-4 mt-0.5 shrink-0 text-destructive" />
                 <div className="flex-1 min-w-0">

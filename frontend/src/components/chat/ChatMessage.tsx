@@ -233,7 +233,7 @@ export function ChatMessage({
     return (
         <div className="flex flex-col group relative w-full gap-2">
             {hasTools && (
-                <div className="flex w-full max-w-chat-measure flex-col gap-px">
+                <div className="flex w-full flex-col gap-px">
                     {procedureGroups.map((group) => {
                         const summary = procedureRunSummaries[group.procedureRunId];
                         return (
@@ -294,8 +294,8 @@ export function ChatMessage({
                         <MessageContent
                             className={cn(
                                 isUser
-                                    ? "!rounded-chat-bubble !bg-chat-bubble !px-3 !py-[7px] text-[13px] leading-[1.55]"
-                                    : "w-full max-w-chat-measure text-[13px] leading-[1.65]"
+                                    ? "!rounded-chat-bubble !bg-chat-bubble !px-3 !py-[7px] text-body-text leading-[1.55]"
+                                    : cn("w-full max-w-chat-measure text-body-text leading-[1.65]", message.error && "max-w-none")
                             )}
                         >
                             {isAssistant && message.reasoning && (

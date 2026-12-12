@@ -467,3 +467,50 @@ describe('ChatMessage — action row (U-04a / U-02)', () => {
 		void container;
 	});
 });
+
+describe('ChatMessage — body text size (U-05)', () => {
+	it('uses the 15px body token for assistant and user text, not a 13px literal', () => {
+		const { container } = renderMessage(baseMessage({ key: 'u', from: 'user' }));
+		const userBody = container.querySelector('.is-user > div') as HTMLElement;
+		expect(userBody.className).toContain('text-body-text');
+		expect(userBody.className).not.toContain('text-[13px]');
+		cleanup();
+		const { container: c2 } = renderMessage(
+			baseMessage({ key: 'a', from: 'assistant', versions: [{ id: 'a', content: 'Hi' }] })
+		);
+		const assistantBody = c2.querySelector('.is-assistant > div') as HTMLElement;
+		expect(assistantBody.className).toContain('text-body-text');
+		expect(assistantBody.className).not.toContain('text-[13px]');
+	});
+});
+
+describe('ChatMessage — cards fill the column (U-20)', () => {
+	it('lets tool rows and the error card use the full transcript column', () => {
+		const { container } = renderMessage(
+			baseMessage({
+				key: 'AR-T',
+				from: 'assistant',
+				kind: 'Tool Result',
+				versions: [{ id: 'v-t', content: 'narrative' }],
+				tools: [
+					{
+						tool_call_id: 'c',
+						name: 'lookup',
+						description: 'lookup',
+						status: 'output-available',
+						parameters: {},
+						result: '{}',
+						error: undefined,
+					},
+				],
+			})
+		);
+		expect(container.innerHTML).not.toContain('max-w-chat-measure');
+		cleanup();
+		const { container: c2 } = renderMessage(
+			baseMessage({ key: 'AR-E', from: 'assistant', runStatus: 'Failed', error: 'boom', versions: [{ id: 'e', content: '' }] })
+		);
+		expect(c2.innerHTML).not.toContain('max-w-chat-measure');
+		expect(c2.innerHTML).not.toContain('max-w-xl');
+	});
+});
