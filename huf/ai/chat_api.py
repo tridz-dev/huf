@@ -5,7 +5,7 @@ from frappe import _
 from frappe.rate_limiter import rate_limit
 
 from huf.ai.agent.integration import run_agent_sync
-from huf.ai.agent.access import assert_agent_access
+from huf.ai.agent.access import assert_agent_access, assert_agent_allows_chat
 from .conversation_manager import ConversationManager
 from huf.permissions import has_capability
 
@@ -86,6 +86,16 @@ def run_agent_sync_chat(
 
     if not channel_id:
         channel_id = "api"
+
+    # Chat endpoint: the agent must be chat-enabled, as on the SSE path. Missing and
+    # guest-denied agents are rejected first so the error is not an enumeration oracle.
+    try:
+        chat_agent_doc = frappe.get_doc("Agent", agent_name)
+    except frappe.DoesNotExistError:
+        chat_agent_doc = None
+    if chat_agent_doc is not None and not (frappe.session.user == "Guest" and not chat_agent_doc.allow_guest):
+        assert_agent_access(chat_agent_doc, user=frappe.session.user)
+        assert_agent_allows_chat(chat_agent_doc)
 
     if _as_bool(create_new):
         try:

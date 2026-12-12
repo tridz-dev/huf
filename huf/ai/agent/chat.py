@@ -13,7 +13,7 @@ from huf.ai import audio_service
 from huf.ai import conversation_fork
 from huf.ai import media_prep
 from huf.ai import sdk_tools
-from huf.ai.agent.access import assert_agent_access
+from huf.ai.agent.access import assert_agent_access, assert_agent_allows_chat
 from huf.ai.agent.integration import _is_truthy, _resolve_effective_model, _run_async_safely, run_agent_sync
 from huf.ai.conversation_manager import ConversationManager
 from huf.permissions import can_read_file
@@ -255,6 +255,7 @@ def upload_audio_and_transcribe_web(
         }
 
     # Run agent with transcript as prompt, within the same conversation
+    assert_agent_allows_chat(agent_doc)
     effective_model = (
         model_override
         if model_override
@@ -368,6 +369,17 @@ def render_markdown(content: str = "") -> str:
         return frappe.utils.escape_html(content or "")
 
 
+def _assert_chat_enabled_for(agent_name: str):
+    """Enforce ``Agent.allow_chat`` on the REST chat entry points (parity with the SSE path)."""
+    try:
+        agent_doc = frappe.get_doc("Agent", agent_name)
+    except frappe.DoesNotExistError:
+        frappe.throw(_("Agent not found or access denied."), frappe.PermissionError)
+    # Access first, so an unauthorized caller cannot probe which agents are chat-enabled.
+    assert_agent_access(agent_doc, user=frappe.session.user)
+    assert_agent_allows_chat(agent_doc)
+
+
 def _host_for_new_conversation(execution_host, desktop_executor_id, desktop_lease_secret):
     """The host block of a new conversation: None for a server conversation, else the desktop's
     device (only a lease-secret-authenticated desktop may create one)."""
@@ -472,6 +484,9 @@ def new_conversation(agent: str, message: str, skip_user_message=0, files=None, 
     if not message:
         frappe.throw(_("message is required"))
 
+    # Same gate as the SSE path; checked before a conversation is created.
+    _assert_chat_enabled_for(agent)
+
     try:
         host = _host_for_new_conversation(execution_host, desktop_executor_id, desktop_lease_secret)
         cm = ConversationManager(agent_name=agent, channel="Chat")
@@ -541,6 +556,8 @@ def send_message_to_conversation(
         agent_name = conv_doc.agent
         if not agent_name:
             frappe.throw(_("Conversation has no agent set"))
+
+        _assert_chat_enabled_for(agent_name)
 
         # Prefer the explicit runtime override, then the persisted conversation
         # override, then the agent's default model.

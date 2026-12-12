@@ -81,6 +81,28 @@ def assert_agent_access(agent_doc, user=None, *, for_execution=True) -> None:
 		frappe.throw(_("You do not have access to run this agent."), frappe.PermissionError)
 
 
+def agent_allows_chat(agent_doc) -> bool:
+	"""True when the agent is enabled for interactive chat (``allow_chat``)."""
+	return bool(agent_doc.get("allow_chat") if hasattr(agent_doc, "get") else getattr(agent_doc, "allow_chat", 0))
+
+
+def assert_agent_allows_chat(agent_doc) -> None:
+	"""Throw if the agent is not enabled for chat.
+
+	The streaming (SSE) path has always enforced this; the REST chat endpoints
+	call it too so the two transports behave the same. ``run_agent_sync``
+	itself is deliberately not gated: headless agents (flows, gateways,
+	automation) run through it with ``allow_chat`` off.
+	"""
+	if not agent_allows_chat(agent_doc):
+		frappe.throw(
+			_("Agent '{0}' does not allow chat/streaming. Enable 'Allow Chat' in agent settings.").format(
+				agent_doc.name
+			),
+			frappe.ValidationError,
+		)
+
+
 @dataclass
 class RunIdentityResult:
 	"""Outcome of resolving "who runs this, and are they allowed to".
