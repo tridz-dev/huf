@@ -1219,6 +1219,7 @@ def add_message(
 VALID_CONVERSATION_STATUSES = ("Active", "Hidden", "Archived", "Trashed")
 
 # Ordered escalation of destructive actions a retention policy may permit.
+_DEFAULT_TRASH_RETENTION_DAYS = 30  # matches Agent.trash_retention_days default
 _RETENTION_POLICY_ORDER = ("allow_hide", "allow_archive", "allow_trash", "allow_delete")
 
 # Minimum retention policy required to move a conversation into each status.
@@ -1329,6 +1330,15 @@ def hard_delete_conversation(conversation: str):
             _("This agent's retention policy does not allow permanently deleting conversations.")
         )
 
+    return _purge_conversation(conversation)
+
+
+def _purge_conversation(conversation: str):
+    """Delete a conversation and clear links to it, keeping the Agent Message/Agent Run audit trail.
+
+    No policy or owner checks here: callers decide. The user-facing endpoint requires
+    ``allow_delete``; the scheduler purge acts on the agent's own trash retention window.
+    """
     _orphan_conversation_links(conversation)
 
     frappe.delete_doc("Agent Conversation", conversation, ignore_permissions=True)
@@ -1351,12 +1361,17 @@ def purge_trashed_conversations():
                 continue
 
             trash_retention_days = frappe.db.get_value("Agent", conv.agent, "trash_retention_days")
-            if trash_retention_days is None or trash_retention_days == -1:
+            if trash_retention_days is None:
+                # Rows created before the field existed: same default as the Agent doctype.
+                trash_retention_days = _DEFAULT_TRASH_RETENTION_DAYS
+            if trash_retention_days == -1:
                 continue
 
             age_days = (frappe.utils.now_datetime() - conv.trashed_at).days
             if age_days >= trash_retention_days:
-                hard_delete_conversation(conv.name)
+                # Retention expiry is the agent's own setting; it must not depend on the
+                # per-user retention policy (the default allow_trash can never hard-delete).
+                _purge_conversation(conv.name)
         except Exception:  # boundary exception handler: scheduler job
             frappe.log_error(
                 message=f"purge_trashed_conversations error for {conv.name}: {frappe.get_traceback()}",
