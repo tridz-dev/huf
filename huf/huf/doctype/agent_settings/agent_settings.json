@@ -18,7 +18,16 @@
   "spend_cap_usd",
   "skills_section",
   "skill_destinations",
-  "last_skill_scans"
+  "last_skill_scans",
+  "price_settings_section",
+  "default_price_source",
+  "price_checks_section",
+  "price_check_enabled",
+  "price_check_tolerance_pct",
+  "price_check_tolerance_abs",
+  "price_check_lookback_days",
+  "billing_section",
+  "enable_billing_reconciliation"
  ],
  "fields": [
   {
@@ -106,13 +115,70 @@
    "fieldtype": "JSON",
    "hidden": 1,
    "label": "Last Skill Scans"
+  },
+  {
+   "fieldname": "price_checks_section",
+   "fieldtype": "Section Break",
+   "label": "Price checks"
+  },
+  {
+   "fieldname": "price_check_enabled",
+   "fieldtype": "Check",
+   "label": "Cross-check prices",
+   "default": "1",
+   "description": "After each price sync, compare the active price with other known price lists and flag disagreements."
+  },
+  {
+   "fieldname": "price_check_tolerance_pct",
+   "fieldtype": "Percent",
+   "label": "Tolerance (%)",
+   "default": "5"
+  },
+  {
+   "fieldname": "price_check_tolerance_abs",
+   "fieldtype": "Float",
+   "label": "Tolerance (USD per 1M tokens)",
+   "default": "0.01",
+   "precision": "4"
+  },
+  {
+   "fieldname": "price_check_lookback_days",
+   "fieldtype": "Int",
+   "label": "Look back (days)",
+   "default": "30",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "billing_section",
+   "fieldtype": "Section Break",
+   "label": "Billing reconciliation"
+  },
+  {
+   "fieldname": "enable_billing_reconciliation",
+   "fieldtype": "Check",
+   "label": "Enable billing reconciliation",
+   "default": "0",
+   "description": "Daily pull of billed cost from provider admin APIs (AI Billing Account) to compare with estimates."
+  },
+  {
+   "fieldname": "price_settings_section",
+   "fieldtype": "Section Break",
+   "label": "Price settings"
+  },
+  {
+   "fieldname": "default_price_source",
+   "fieldtype": "Select",
+   "label": "Default price source",
+   "default": "Automatic",
+   "options": "Automatic\ngenai-prices\nmodels.dev\nLiteLLM",
+   "description": "Where run prices come from when neither the AI Provider nor the AI Model sets a price source. Applies to future runs only."
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-10-28 09:00:00.000000",
+ "modified": "2026-12-12 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Agent Settings",

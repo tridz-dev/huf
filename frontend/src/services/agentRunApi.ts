@@ -20,6 +20,10 @@ export interface AgentRunDoc {
   cost?: number | null;
   cost_source?: string | null;
   cost_calculation_status?: string | null;
+  /** Only fetched on the paginated run list, for the cost tooltip. */
+  pricing_snapshot?: unknown;
+  /** 1 when a price snapshot is stored; lists use this instead of loading the snapshot. */
+  has_pricing_snapshot?: number | boolean | null;
   is_child?: number | boolean;
   /** Set when the run was made by a Flow step (a tool call, agent or router). */
   flow_run?: string | null;
@@ -157,7 +161,7 @@ export async function getAgentRuns(
 
     // Fetch data
     const runs = await db.getDocList(doctype['Agent Run'], {
-      fields: ['name', 'agent', 'start_time', 'end_time', 'status', 'is_child', 'cached_tokens', 'cost', 'cost_source', 'cost_calculation_status', 'flow_run', 'flow_node_id', 'run_kind'],
+      fields: ['name', 'agent', 'start_time', 'end_time', 'status', 'is_child', 'cached_tokens', 'cost', 'cost_source', 'cost_calculation_status', 'has_pricing_snapshot', 'flow_run', 'flow_node_id', 'run_kind'],
       filters: filters.length > 0 ? (filters as Filter<Record<string, unknown>>[]) : undefined,
       limit: limit + 1, // Fetch one extra to check if there's more
       ...(start > 0 && { limit_start: start }),

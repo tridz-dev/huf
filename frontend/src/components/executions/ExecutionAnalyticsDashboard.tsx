@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { withAggregateNote } from '@/lib/cost/costSourceNote';
 import { unpricedNoteProps } from '@/lib/cost/costLabels';
 import { EmptyStat, GaugeRow, MetricGauge } from '@/components/dashboard';
 import { getExecutionAnalytics } from '@/services/executionAnalyticsApi';
@@ -84,7 +85,7 @@ export function ExecutionAnalyticsDashboard({ fromDate, granularity, listedRunCo
         <MetricGauge
  label="LLM cost"
  value={`$${summary.total_cost.toFixed(4)}`}
- info="Aggregated completed runs"
+ info={withAggregateNote('Aggregated completed runs', summary.cost_source)}
  {...unpricedNoteProps(summary.unpriced_runs)}
  />
         {summary.average_duration_ms === null ? (

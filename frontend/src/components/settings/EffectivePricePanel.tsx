@@ -6,6 +6,10 @@ import { Button } from '@/components/ui/button';
 import { getEffectivePricing, syncPricesNow } from '@/services/providerApi';
 import type { EffectivePricing, EffectivePricingRates } from '@/types/agent.types';
 import { useTimeAgo } from '@/utils/time';
+import { CostSourceNote } from '@/components/cost/CostSourceNote';
+import { ModelDiscrepancyBadge } from '@/components/priceChecks/ModelDiscrepancyBadge';
+import { costSourceNote, discountNote } from '@/lib/cost/costSourceNote';
+import { priceSourceLine, resolvedListLabel } from '@/lib/cost/priceSourceCopy';
 
 function sourceBadge(pricing: EffectivePricing) {
   const version = pricing.litellm_version ? ` v${String(pricing.litellm_version).replace(/^v/, '')}` : '';
@@ -162,7 +166,10 @@ export function EffectivePricePanel({ modelName }: { modelName: string }) {
     <div className="space-y-3 rounded-md border border-line bg-paper-deep/40 p-3">
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm font-medium text-ink">Effective price</span>
-        {badge && <Badge variant={badge.variant}>{badge.label}</Badge>}
+        <span className="flex flex-wrap items-center gap-1.5">
+          <ModelDiscrepancyBadge modelName={modelName} />
+          {badge && <Badge variant={badge.variant}>{badge.label}</Badge>}
+        </span>
       </div>
 
       {loading && (
@@ -174,6 +181,34 @@ export function EffectivePricePanel({ modelName }: { modelName: string }) {
 
       {!loading && pricing && (
         <>
+          {pricing.price_source_level && (
+            <p className="text-xs text-steel-soft" data-testid="price-source-level">
+              {priceSourceLine({
+                level: pricing.price_source_level,
+                setting: pricing.effective_price_source ?? pricing.price_source,
+                provider: pricing.price_source_provider,
+                resolved: resolvedListLabel(pricing.source),
+              })}
+            </p>
+          )}
+          {pricing.resolution_path && <p className="text-xs text-steel-soft">Price chosen: {pricing.resolution_path}</p>}
+          {pricing.discount_rule && (
+            <p className="text-xs text-steel-soft">
+              {discountNote({
+                applied: true,
+                percent: pricing.discount_rule.percent,
+                rule_ref: pricing.discount_rule.rule_ref,
+              })}{' '}
+              Applies to new runs.
+            </p>
+          )}
+          <CostSourceNote
+            note={costSourceNote({
+              source: pricing.source,
+              pricingVersion: pricing.pricing_version,
+              priceListSyncedAt: pricing.synced_at,
+            })}
+          />
           {pricing.source === 'none' && (
             <p className="text-xs text-steel-soft">
               No price is known for this model, so its cost is not counted. Choose Custom prices below to set one.
@@ -182,7 +217,7 @@ export function EffectivePricePanel({ modelName }: { modelName: string }) {
           {pricing.source === 'local_no_pricing' && (
             <p className="text-xs text-steel-soft">Self-hosted model — runs are free.</p>
           )}
-          <p className="text-[10.5px] uppercase tracking-wide text-steel-soft">USD per 1M tokens</p>
+          <p className="text-eyebrow uppercase text-steel-soft">USD per 1M tokens</p>
           <div className="grid grid-cols-1 gap-2">
             <SourceCard
               title="genai-prices list"

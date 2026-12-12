@@ -28,6 +28,7 @@
   "cost",
   "cost_source",
   "cost_calculation_status",
+  "has_pricing_snapshot",
   "pricing_snapshot",
   "call_recording",
   "prompt_template",
@@ -317,11 +318,21 @@
    "read_only": 1
   },
   {
+   "description": "Set when a price snapshot is stored. Lets lists show the price note without loading the snapshot.",
+   "fieldname": "has_pricing_snapshot",
+   "fieldtype": "Check",
+   "label": "Has Pricing Snapshot",
+   "default": "0",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
    "description": "How this run's cost was priced: source, rates (USD per 1M tokens), token counts and pricing version at run time.",
    "fieldname": "pricing_snapshot",
    "fieldtype": "JSON",
    "label": "Pricing Snapshot",
-   "read_only": 1
+   "read_only": 1,
+   "permlevel": 1
   },
   {
    "fieldname": "column_break_qy3x",
@@ -589,6 +600,11 @@
    "read": 1,
    "role": "Huf Gateway User",
    "write": 1
+  },
+  {
+   "role": "System Manager",
+   "permlevel": 1,
+   "read": 1
   }
  ],
  "row_format": "Dynamic",

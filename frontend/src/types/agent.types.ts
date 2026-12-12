@@ -373,13 +373,24 @@ export type EffectivePricingRates = {
   cache_write: number | null;
 };
 
-export type PriceSource = 'Automatic' | 'LiteLLM' | 'genai-prices' | 'models.dev' | 'Custom';
+/** A price list choice usable at every level (Agent Settings default, provider, model). */
+export type GlobalPriceSource = 'Automatic' | 'genai-prices' | 'models.dev' | 'LiteLLM';
+/** AI Provider price source: a list choice, or follow the global default. */
+export type ProviderPriceSource = 'Use global default' | GlobalPriceSource;
+/** AI Model price source: a list choice, Custom rates, or follow the provider. */
+export type PriceSource = 'Use provider default' | GlobalPriceSource | 'Custom';
+export type PriceSourceLevel = 'model' | 'provider' | 'global';
 
 export type EffectivePricing = {
   source: 'custom' | 'genai_prices' | 'models_dev' | 'litellm' | 'local_no_pricing' | 'none';
   rates: EffectivePricingRates;
   litellm_rates: EffectivePricingRates | null;
   price_source?: PriceSource;
+  /** The list choice in force after global, provider and model settings are combined. */
+  effective_price_source?: PriceSource;
+  price_source_level?: PriceSourceLevel;
+  price_source_provider?: string | null;
+  price_source_inherited?: string;
   custom_rates?: EffectivePricingRates | null;
   genai_rates?: EffectivePricingRates | null;
   /** True when the genai-prices list was not synced in the last 14 days (or never). */
@@ -396,4 +407,10 @@ export type EffectivePricing = {
   pricing_version?: string | null;
   litellm_version?: string | null;
   custom_overrides_litellm: boolean;
+  /** How the active price was chosen, e.g. "Automatic -> genai-prices (fresh)". */
+  resolution_path?: string | null;
+  /** When the list behind the active price was last synced. */
+  synced_at?: string | null;
+  /** Negotiated discount that would apply to new runs of this model. */
+  discount_rule?: { type?: string; percent?: number | null; rule_ref?: string | null; level?: string | null } | null;
 };

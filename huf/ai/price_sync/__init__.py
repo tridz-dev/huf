@@ -411,6 +411,12 @@ def sync_all_prices() -> dict:
 			frappe.log_error(title=f"{label} sync", message=frappe.get_traceback())
 			results[key] = {"ok": False, "status": f"Failed: {exc!s}"[:140]}
 	genai, modelsdev = results["genai"], results["modelsdev"]
+	try:
+		from huf.ai.price_sync import price_check
+
+		price_check.run_price_check()
+	except Exception:
+		frappe.log_error(title="Price check", message=frappe.get_traceback())
 	return {"ok": genai["ok"] and modelsdev["ok"], "genai": genai, "modelsdev": modelsdev}
 
 

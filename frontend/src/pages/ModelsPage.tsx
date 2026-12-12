@@ -73,7 +73,7 @@ const emptyFormData: ModelFormData = {
   model_name: '',
   provider: '',
   modalities: [],
-  price_source: 'Automatic',
+  price_source: 'Use provider default',
   input_cost_per_1m_tokens: '',
   output_cost_per_1m_tokens: '',
   cached_input_cost_per_1m_tokens: '',
@@ -216,7 +216,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
         modalities: details.modalities
           ? details.modalities.split(',').map((m) => m.trim()).filter(Boolean)
           : [],
-        price_source: details.use_custom_pricing === 1 ? 'Custom' : details.price_source || 'Automatic',
+        price_source: details.use_custom_pricing === 1 ? 'Custom' : details.price_source || 'Use provider default',
         input_cost_per_1m_tokens:
           details.input_cost_per_1m_tokens != null ? String(details.input_cost_per_1m_tokens) : '',
         output_cost_per_1m_tokens:
@@ -554,6 +554,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
                 values={formData}
                 onChange={(patch) => setFormData((prev) => ({ ...prev, ...patch }))}
                 editedModelName={isEditing ? selectedModel?.name : undefined}
+                provider={formData.provider}
               />
 
               <div className="border-t pt-4 space-y-4">

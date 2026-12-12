@@ -1,8 +1,11 @@
+import { call } from '@/lib/frappe-sdk';
 import { Badge } from '@/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { DefinitionRow } from '@/components/executions/RunDetailParts';
 import { CostBreakdown, parsePricingSnapshot } from '@/components/executions/CostBreakdown';
 import { formatCost, getCostSourceInfo } from '@/lib/cost/costLabels';
+import { costSourceNote } from '@/lib/cost/costSourceNote';
+import { CostSourceNote } from '@/components/cost/CostSourceNote';
 
 export interface RunCostFields {
   cost?: number | null;
@@ -10,6 +13,33 @@ export interface RunCostFields {
   cost_calculation_status?: string | null;
   pricing_snapshot?: unknown;
   model?: string | null;
+  provider?: string | null;
+}
+
+/** The snapshot is permlevel 1; this returns it with negotiated discount details removed for non-System Managers. */
+export async function fetchRunPricingSnapshot(run: string): Promise<unknown> {
+  try {
+    const res = await call.get('huf.ai.cost_calculator.snapshot_access.get_run_pricing_snapshot', { run });
+    return res.message ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The source note for one run, from its snapshot when it has one. */
+export function runSourceNote(run: RunCostFields) {
+  const snapshot = parsePricingSnapshot(run.pricing_snapshot);
+  return costSourceNote({
+    source: run.cost_source,
+    priceList: snapshot?.price_list,
+    priceListSyncedAt: snapshot?.price_list_synced_at,
+    pricingVersion: snapshot?.pricing_version,
+    pricedAt: snapshot?.priced_at,
+    provider: run.provider,
+    discount: snapshot?.discount,
+    hasSnapshot: !!snapshot,
+    level: snapshot?.price_source_level,
+  });
 }
 
 /** The "Cost" and "Cost source" rows of the Tokens & Cost definition list. */
@@ -20,9 +50,14 @@ export function RunCostRows({ run }: { run: RunCostFields }) {
       <DefinitionRow
         label="Cost"
         value={
-          typeof run.cost === 'number' || run.cost_source
-            ? formatCost(run.cost, run.cost_source, run.cost_calculation_status)
-            : 'Not available'
+          typeof run.cost === 'number' || run.cost_source ? (
+            <span className="inline-flex items-center gap-1.5">
+              {formatCost(run.cost, run.cost_source, run.cost_calculation_status)}
+              <CostSourceNote note={runSourceNote(run)} variant="tooltip" />
+            </span>
+          ) : (
+            'Not available'
+          )
         }
       />
       <DefinitionRow

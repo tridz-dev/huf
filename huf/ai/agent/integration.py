@@ -2666,6 +2666,7 @@ def _execute_agent_run(
                 }),
                 "cost_source": cost_info["source"],
                 "cost_calculation_status": cost_info["status"],
+                "has_pricing_snapshot": 1 if cost_info["snapshot_json"] else 0,
                 "pricing_snapshot": cost_info["snapshot_json"],
             })
 
@@ -4378,6 +4379,7 @@ async def _run_agent_stream_impl(
                         }),
                         "cost_source": cost_info["source"],
                         "cost_calculation_status": cost_info["status"],
+                        "has_pricing_snapshot": 1 if cost_info["snapshot_json"] else 0,
                         "pricing_snapshot": cost_info["snapshot_json"],
                         "end_time": now_datetime()
                     }
