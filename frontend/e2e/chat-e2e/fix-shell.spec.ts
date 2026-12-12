@@ -165,3 +165,90 @@ test('T-310: Hub send buttons are named', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Send message' })).toBeVisible();
 });
+
+// ---- T-315 L-SHELL polish ----
+// Not run offline; needs the seeded bench above. CHAT_E2E_ARCHIVED_PROJECT = id of an archived project.
+
+test('T-315 U-27: rail home link says Hub', async ({ page }) => {
+  await page.goto(`/chat/${conversation}`);
+  await expect(page.locator('aside nav a[href="/"]')).toHaveText(/Hub/);
+});
+
+test('T-315 V4-09: one tab stop per rail row, skip link, one main and one h1', async ({ page }) => {
+  await page.goto(`/chat/${conversation}`);
+  await expect(page.locator('#chat-rail-scroll a[href^="/chat/"]').first()).toBeVisible();
+  expect(await page.locator('#chat-rail-scroll a [role=button], #chat-rail-scroll a [tabindex="0"]').count()).toBe(0);
+  await expect(page.locator('main')).toHaveCount(1);
+  await expect(page.locator('h1')).toHaveCount(1);
+  await page.locator('aside a[href="/"]').first().focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.getByRole('link', { name: 'Skip to conversation' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#chat-main-content')).toBeFocused();
+});
+
+test('T-315 V4-09: ArrowDown moves between rail rows', async ({ page }) => {
+  await page.goto(`/chat/${conversation}`);
+  const rows = page.locator('#chat-rail-scroll a[href^="/chat/"]');
+  await rows.first().focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.nth(1)).toBeFocused();
+});
+
+test('T-315 V1-13b: rail collapse persists and bare /chat restores the last chat', async ({ page }) => {
+  await page.goto(`/chat/${conversation}`);
+  await page.getByRole('button', { name: 'Collapse conversation rail' }).click();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeVisible();
+  await page.goto('/chat');
+  await expect(page).toHaveURL(new RegExp(`/chat/${conversation}$`));
+  await page.goto('/chat/new');
+  await expect(page).toHaveURL(/\/chat\/new/);
+});
+
+test('T-315 V1-08: unknown project shows not-found; archived project disables New chat', async ({ page }) => {
+  await page.goto('/chat/projects/nope-123');
+  await expect(page.getByRole('heading', { name: 'Project not found' })).toBeVisible();
+  const archived = process.env.CHAT_E2E_ARCHIVED_PROJECT;
+  if (archived) {
+    await page.goto(`/chat/projects/${archived}`);
+    await expect(page.getByText('Archived', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New chat' })).toBeDisabled();
+  }
+});
+
+test('T-315 V1-10: a failing conversation list shows Retry in the rail', async ({ page }) => {
+  await page.route('**/api/resource/Agent%20Conversation*', (route) => route.abort());
+  await page.goto('/chat/new');
+  await expect(page.getByText('Could not load conversations')).toBeVisible();
+  await page.unroute('**/api/resource/Agent%20Conversation*');
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByText('Could not load conversations')).toHaveCount(0);
+});
+
+test('T-315 V1-11: agent switcher is keyboard operable and says when nothing matches', async ({ page }) => {
+  await page.goto(`/chat/${conversation}`);
+  await page.locator('header button:has(svg)').first().click();
+  const search = page.getByRole('combobox', { name: 'Search agents' });
+  await expect(search).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('option').nth(1)).toHaveAttribute('id', /agent-option-1/);
+  await search.fill('zzzz-no-such-agent');
+  await expect(page.getByText(/No agents match/)).toBeVisible();
+});
+
+test('T-315 B-01b: a missing provider key shows the add-a-key state in the Hub', async ({ page }) => {
+  await page.route('**/api/method/huf.ai.agent.**', (route) =>
+    route.fulfill({
+      status: 417,
+      contentType: 'application/json',
+      body: JSON.stringify({ exception: 'Password not found for AI Provider OpenAI api_key' }),
+    })
+  );
+  await page.goto('/');
+  await page.getByPlaceholder(/Ask anything/).fill('hello');
+  await page.keyboard.press('Enter');
+  const notice = page.getByTestId('provider-key-notice');
+  await expect(notice).toBeVisible();
+  await expect(notice).not.toContainText('Password not found');
+});
