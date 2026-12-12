@@ -26,7 +26,7 @@ from frappe import _
 from frappe.utils import add_to_date, get_datetime, now_datetime
 
 from huf.ai.mcp_connection_resolver import discover_mcp_server
-from huf.ai.mcp_support import oauth_security as sec
+from huf.ai.mcp_support import ema, oauth_security as sec
 
 
 # --------------------------------------------------------------------------- #
@@ -250,6 +250,11 @@ def get_valid_access_token(server_name: str) -> str:
     server = frappe.get_doc("MCP Server", server_name)
 
     access_token = server.get_password("oauth_access_token")
+    if not access_token or _is_token_expiring_soon(server):  # opt-in Enterprise-Managed Authorization first
+        as_meta = _stored_metadata(server).get("authorization_server_metadata") or {}
+        ema_token = ema.silent_token(server, _get_effective_oauth_config(server), as_meta, _save_tokens)
+        if ema_token:
+            return ema_token
     if not access_token:
         raise ValueError(
             f"MCP Server '{server_name}' is not connected via OAuth. "

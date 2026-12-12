@@ -215,6 +215,7 @@ class Env:
         self.cache = FakeCache()
         self.servers = {}
         self.errors = []
+        self.attrs = {}  # dotted path -> callable for frappe.get_attr
         self.commits = 0
         self.allow_write = True
         self.site_url = "https://huf.example.com"
@@ -255,15 +256,16 @@ class Env:
             session=self.session, local=self.local, conf=env.conf,
             db=SimpleNamespace(commit=db_commit, get_value=lambda dt, n, f: getattr(env.servers[n], f, None)),
             utils=SimpleNamespace(get_url=lambda: env.site_url, now_datetime=lambda: env.clock),
-            form_dict={},
+            form_dict={}, get_attr=lambda path: env.attrs[path],
         )
 
     def _install(self):
         import huf.ai.mcp_connection_resolver as resolver
         import huf.ai.mcp_oauth as oauth
+        import huf.ai.mcp_support.ema as ema
         import huf.ai.mcp_support.oauth_security as security
 
-        for mod in (resolver, oauth):
+        for mod in (resolver, oauth, ema):
             self.mp.setattr(mod, "frappe", self.frappe)
         self.mp.setattr(oauth, "now_datetime", lambda: self.clock)
         self.mp.setattr(oauth, "add_to_date", lambda d, seconds=0, minutes=0, **k: d + timedelta(seconds=seconds, minutes=minutes))
