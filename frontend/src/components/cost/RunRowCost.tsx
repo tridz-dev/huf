@@ -7,8 +7,8 @@ interface RunRowCostProps {
   cost?: number | null;
   cost_source?: string | null;
   cost_calculation_status?: string | null;
-  /** Run price snapshot (JSON text or object); older runs have none. */
-  pricing_snapshot?: unknown;
+  /** 1 when the run stored a price snapshot; older runs have none. */
+  has_pricing_snapshot?: number | boolean | null;
 }
 
 /** The cost cell of a run list row: the amount plus a tooltip saying where it came from. */
@@ -18,7 +18,7 @@ export function RunRowCost({ run }: { run: RunRowCostProps }) {
   return (
     <span className="inline-flex items-center justify-end gap-1">
       {formatCost(run.cost, run.cost_source, run.cost_calculation_status)}
-      <CostSourceNote note={costSourceNote({ source: run.cost_source, hasSnapshot: !!run.pricing_snapshot })} variant="tooltip" />
+      <CostSourceNote note={costSourceNote({ source: run.cost_source, hasSnapshot: !!run.has_pricing_snapshot })} variant="tooltip" />
     </span>
   );
 }

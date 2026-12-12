@@ -17,8 +17,7 @@ describe('RunRowCost tooltip', () => {
   });
 
   it('says billed only when the snapshot is present', () => {
-    const snapshot = JSON.stringify({ price_list: 'Provider reported', price_source_level: 'provider_reported' });
-    render(<RunRowCost run={{ cost: 0.5, cost_source: 'provider_reported', pricing_snapshot: snapshot }} />);
+    render(<RunRowCost run={{ cost: 0.5, cost_source: 'provider_reported', has_pricing_snapshot: 1 }} />);
     expect(tip()).toBe('Billed amount reported by the provider.');
   });
 });

@@ -27,6 +27,8 @@ Custom prices on a model short-circuit the other levels; provider and global set
 
 Negotiated discounts apply after the list price whichever level chose the source.
 
+The pricing agreement fields on AI Provider and the run `pricing_snapshot` are permlevel 1 (System Manager). Other roles read the snapshot through `huf.ai.cost_calculator.snapshot_access.get_run_pricing_snapshot`, which removes the discount rates, list and net cost. Run lists use the light `has_pricing_snapshot` flag.
+
 The pricing snapshot records `price_source_level` (`model`, `provider`, `global` or `provider_reported`), `price_source_setting` (the choice, for example Automatic), `price_source_provider` and `price_source_resolved` (the concrete list, for example genai-prices). Snapshot `schema_version` is 2; older snapshots without these fields still render.
 
 Changing a provider or the global default affects future runs only. Past runs keep their price. Cached price lookups (`huf_model_price_meta:*`, `huf_model_pricing:*` and provider discounts) are cleared after the change commits.
