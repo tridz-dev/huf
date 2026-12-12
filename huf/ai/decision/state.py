@@ -68,13 +68,26 @@ def _project_state(state: Any, policy: DecisionPolicy) -> dict[str, Any]:
 	return projected
 
 
+# Numeric token counts and limits are not credentials, even though the key says "token".
+_BENIGN_TOKEN_KEYS = frozenset({
+	"maxtokens", "maxcompletiontokens", "maxoutputtokens", "tokencount", "tokens", "numtokens", "tokenlimit",
+	"inputtokens", "outputtokens", "totaltokens", "prompttokens", "completiontokens", "tokenusage",
+})
+
+
+def _is_benign_count(normalized_key: str, value: Any) -> bool:
+	return normalized_key in _BENIGN_TOKEN_KEYS and isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 def _redact_secret_fields(value: Any) -> Any:
 	"""Replace structured credential fields before state reaches a backend or audit sink."""
 	if isinstance(value, dict):
 		redacted = {}
 		for key, child in value.items():
 			normalized_key = "".join(char for char in str(key).lower() if char.isalnum())
-			if any(marker in normalized_key for marker in ("apikey", "token", "secret", "password", "credential", "authorization")):
+			if _is_benign_count(normalized_key, child):
+				redacted[key] = child
+			elif any(marker in normalized_key for marker in ("apikey", "token", "secret", "password", "credential", "authorization")):
 				redacted[key] = "[REDACTED]"
 			else:
 				redacted[key] = _redact_secret_fields(child)

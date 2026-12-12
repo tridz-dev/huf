@@ -154,7 +154,7 @@
    "fieldname": "oauth_status",
    "fieldtype": "Select",
    "label": "OAuth Status",
-   "options": "Not Connected\nConnected\nToken Expired",
+   "options": "Not Connected\nConnected\nToken Expired\nReauthorization Required",
    "read_only": 1
   },
   {

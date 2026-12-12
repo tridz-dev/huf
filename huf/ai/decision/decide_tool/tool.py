@@ -63,6 +63,13 @@ def _parse_candidates(candidates: str | None):
 		)
 
 
+def _dumps(result: dict) -> str:
+	"""Strict-JSON result for the model: NaN/Decimal/datetime values are sanitised, never emitted raw."""
+	from huf.ai.decision.api.read import jsonable
+
+	return json.dumps(jsonable(result), allow_nan=False)
+
+
 def tool_slug(policy: str) -> str:
 	"""Stable tool-name suffix for a policy: ``decide_<slug>`` (lowercase, a-z0-9_)."""
 	import re
@@ -96,7 +103,7 @@ def _build_single_policy_tool(agent_doc: Any, policy: str, conversation_id: str 
 		parsed, error = _parse_candidates(candidates)
 		if error:
 			return error
-		return json.dumps(
+		return _dumps(
 			run_decide(
 				agent_doc,
 				policy=policy,
@@ -133,7 +140,7 @@ def build_decide_tool(agent_doc: Any, conversation_id: str | None = None, agent_
 			candidates=parsed_candidates,
 			origin=_make_origin(agent_doc, conversation_id, agent_run_id),
 		)
-		return json.dumps(result)
+		return _dumps(result)
 
 	decide.description = _DECIDE_DOC
 	return decide

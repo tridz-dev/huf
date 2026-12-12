@@ -45,7 +45,9 @@ def exec_policy_route(flow_run, node: dict, decision: dict, settings: dict, cand
 		branch_labels={c["label"]: c["node_id"] for c in candidates if c.get("label")},
 	)
 	out = _route(route["status"], route["next_node_id"], route["reason"])
-	out["output"]["decision_trace"] = _trace(decision["policy"], response, route)
+	from huf.ai.decision.api.read import jsonable
+
+	out["output"]["decision_trace"] = jsonable(_trace(decision["policy"], response, route))
 	return out
 
 

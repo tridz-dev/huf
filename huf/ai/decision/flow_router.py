@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from huf.ai.decision.types import DecisionResponse, DecisionStatus
@@ -21,7 +22,12 @@ def resolve_decision_route(
 	answer = next(iter(response.answers.values()), None)
 	if answer is None:
 		return {"status": "uncertain", "next_node_id": uncertain_next, "reason": "decision_missing_answer"}
-	if minimum_confidence is not None and (answer.confidence is None or answer.confidence < minimum_confidence):
+	if minimum_confidence is not None and (
+		math.isnan(minimum_confidence)
+		or answer.confidence is None
+		or math.isnan(answer.confidence)
+		or answer.confidence < minimum_confidence
+	):
 		return {"status": "uncertain", "next_node_id": uncertain_next, "reason": "decision_low_confidence"}
 	selected = answer.value if isinstance(answer.value, str) else None
 	if selected is not None:

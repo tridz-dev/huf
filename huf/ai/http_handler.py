@@ -71,7 +71,7 @@ def handle_http_request(method, url, headers=None, params=None, data=None, json_
 	return _run_http_request(method, url, headers, params, data, json_data, tool_name)
 
 
-def _run_http_request(method, url, headers=None, params=None, data=None, json_data=None, tool_name=None, timeout=None):
+def _run_http_request(method, url, headers=None, params=None, data=None, json_data=None, tool_name=None, timeout=None, hop_validator=None):
 	# Check agent.use capability (guest sessions are exempt)
 	if frappe.session.user != "Guest" and not has_capability(frappe.session.user, "agent.use"):
 		frappe.throw(
@@ -223,6 +223,8 @@ def _run_http_request(method, url, headers=None, params=None, data=None, json_da
 					"error": f"Redirect blocked: {error_msg}",
 					"suggestion": "The server attempted to redirect to a private/internal address.",
 				}
+			if hop_validator and (denial := hop_validator(next_url)):
+				return {"success": False, "error": f"Redirect blocked: {denial}"}
 			# Restricted trust boundary (T08-PR11): a redirect must not leave the approved origins.
 			if tool_name:
 				from huf.ai.plugins.boundary import check_runtime_origin

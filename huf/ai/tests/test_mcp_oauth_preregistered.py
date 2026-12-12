@@ -89,7 +89,7 @@ class TestPreRegisteredClient(unittest.TestCase):
 
     def test_discover_passes_server_client_id(self):
         server = SimpleNamespace(
-            server_url=META_URL, oauth_client_id="my-app-id", oauth_redirect_uri="https://site/cb",
+            server_url=META_URL, oauth_client_id="my-app-id", oauth_redirect_uri="https://site/mcp-oauth-callback",
             oauth_authorization_endpoint=None, oauth_token_endpoint=None,
             oauth_registration_endpoint=None, oauth_scope=None, save=MagicMock(),
         )

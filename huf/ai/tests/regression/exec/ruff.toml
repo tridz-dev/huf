@@ -1,0 +1,5 @@
+extend = "../../../../../pyproject.toml"
+
+[lint]
+# Pytest asserts, fake credentials and /tmp literals are intentional in these fixtures.
+extend-ignore = ["S101", "S105", "S106", "S108", "S607", "BLE001", "TRY003"]

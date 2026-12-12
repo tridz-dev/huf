@@ -71,6 +71,7 @@ from huf.ai.subscription.errors import SubscriptionCLIError, SubscriptionError
 from huf.ai.subscription.transports.base import ExecutionTransport, ProcessResult, StagedFile, TransportProbe
 from huf.ai.subscription.types import SubscriptionTurnRequest
 from huf.huf.doctype.subscription_auth_challenge.subscription_auth_challenge import SubscriptionAuthChallenge
+from huf.ai.tests.subscription._tz_isolation import setUpModule, tearDownModule  # noqa: F401
 
 # Fake, obviously-synthetic secret values -- shaped like real credential
 # formats but never a real key. Used as "the thing that must never leak."

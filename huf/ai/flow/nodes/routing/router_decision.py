@@ -18,10 +18,12 @@ backend is called, so a disabled site or an expired run never reaches a provider
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from huf.ai.decision.flow_router import resolve_decision_route
 from huf.ai.decision.runtime import DecisionRuntime
+from huf.ai.flow.nodes.routing import router_policy
 from huf.ai.flow.nodes.routing.router_policy import exec_policy_route, uses_policy
 from huf.ai.decision.types import (
 	CandidateSource,
@@ -60,7 +62,7 @@ def _exec_policy(flow_run, node: dict, decision: dict, settings: dict, context) 
 		return exec_decision_route(decision)  # same fail-fast messages as the backend mode
 	ctx_dict = context.as_dict() if hasattr(context, "as_dict") else {}
 	return exec_policy_route(
-		flow_run, node, decision, settings, candidates, uncertain_next, _confidence(decision.get("minimum_confidence")), ctx_dict
+		flow_run, node, decision, settings, candidates, uncertain_next, _threshold(decision.get("minimum_confidence")), ctx_dict
 	)
 
 
@@ -75,6 +77,8 @@ def exec_decision_route(decision: dict, *, backend: Any = None, runtime: Decisio
 	blocked = _ai_blocked()
 	if blocked:
 		return _uncertain(uncertain_next, blocked)
+	if not router_policy.runtime_enabled():
+		return _uncertain(uncertain_next, router_policy.SWITCH_OFF_REASON)
 
 	try:
 		request = _request(decision, candidates)
@@ -85,7 +89,7 @@ def exec_decision_route(decision: dict, *, backend: Any = None, runtime: Decisio
 		response,
 		candidate_node_ids={c["node_id"] for c in candidates},
 		uncertain_next=uncertain_next,
-		minimum_confidence=_confidence(decision.get("minimum_confidence")),
+		minimum_confidence=_threshold(decision.get("minimum_confidence")),
 	)
 	return _result(route)
 
@@ -151,9 +155,19 @@ def _request(decision: dict, candidates: list[dict]) -> DecisionRequest:
 
 def _confidence(value) -> float | None:
 	try:
-		return None if value in (None, "") else float(value)
+		number = None if value in (None, "") else float(value)
 	except (TypeError, ValueError):
 		return None
+	return number if number is not None and math.isfinite(number) else None
+
+
+def _threshold(value) -> float | None:
+	"""Configured minimum confidence; a non-finite number (``nan``) fails closed, garbage text is ignored."""
+	try:
+		number = None if value in (None, "") else float(value)
+	except (TypeError, ValueError):
+		return None
+	return float("nan") if number is not None and not math.isfinite(number) else number
 
 
 def _uncertain(next_node_id: str, reason: str) -> dict:

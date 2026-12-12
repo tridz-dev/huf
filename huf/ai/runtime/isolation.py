@@ -198,6 +198,11 @@ _DANGEROUS_CAPS = {
 	"dac_read_search", "net_admin", "mac_admin", "bpf", "syslog",
 }
 _SENSITIVE_HOST_DIRS = ("/etc", "/proc", "/sys", "/root", "/boot", "/dev", "/var/lib/docker", "/run", "/var/run")
+# docker run -v/--mount sources: also home dirs (bench, ~/.ssh), system trees and service data.
+_RUN_DENIED_HOST_DIRS = _SENSITIVE_HOST_DIRS + (
+	"/home", "/opt", "/srv", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/var/lib", "/var/log",
+)
+_SHARED_NAMESPACE_FLAGS = ("--pid", "--network", "--net", "--ipc", "--uts")
 
 
 def _cap_values(norm: list[str], i: int) -> str | None:
@@ -236,12 +241,10 @@ def _mount_sources(spec: str, is_mount: bool) -> list[tuple[str, str]]:
 	return [(parts[0], parts[1] if len(parts) > 1 else "")]
 
 
-def _sensitive_source(vol: str, is_mount: bool = False) -> bool:
+def _sensitive_source(vol: str, is_mount: bool = False, dirs: tuple[str, ...] = _SENSITIVE_HOST_DIRS) -> bool:
 	for src, _dst in _mount_sources(vol, is_mount):
 		src = _normalize_host_path(src)
-		if src.startswith("/") and any(
-			src == d or src.startswith(d + "/") for d in _SENSITIVE_HOST_DIRS
-		):
+		if src.startswith("/") and any(src == d or src.startswith(d + "/") for d in dirs):
 			return True
 	return False
 
@@ -259,10 +262,14 @@ def _has_docker_sock(vol: str, is_mount: bool) -> bool:
 	)
 
 
-def reject_docker_args(args: list[str]) -> str | None:
+_ROOT_USERS = {"", "0", "root", "0:0", "root:root", "0:root", "root:0"}
+
+
+def reject_docker_args(args: list[str], tool_policy: bool = False) -> str | None:
 	"""Return a reason if docker CLI args request host-level privilege, else None.
 
 	Reasons in ``HARD_BLOCK_MARKERS`` are blocked regardless of ``huf_docker_wrapper_strict``.
+	``tool_policy`` (the model-facing docker tool) also denies broad host trees as bind sources and ``--user root``.
 	"""
 	norm = [str(a) for a in args]
 	for i, a in enumerate(norm):
@@ -273,6 +280,16 @@ def reject_docker_args(args: list[str]) -> str | None:
 		for flag in ("--pid", "--network", "--net", "--ipc", "--uts", "--userns", "--cgroupns"):
 			if low == f"{flag}=host" or (low == flag and nxt == "host"):
 				return f"{flag}=host is not allowed"
+		for flag in _SHARED_NAMESPACE_FLAGS:
+			val = low.split("=", 1)[1] if low.startswith(f"{flag}=") else (nxt if low == flag else "")
+			if val.startswith("container:"):
+				return f"{flag}=container: (sharing another container's namespace) is not allowed"
+		if low == "--volumes-from" or low.startswith("--volumes-from="):
+			return "--volumes-from is not allowed"
+		if tool_policy and (low == "--user" or low.startswith("--user=")):
+			val = low.split("=", 1)[1] if low.startswith("--user=") else nxt
+			if val.strip() in _ROOT_USERS:
+				return "running as root (--user) is not allowed"
 		cap = _cap_values(norm, i)
 		if cap is not None:
 			cap = cap.removeprefix("cap_")
@@ -301,12 +318,9 @@ def reject_docker_args(args: list[str]) -> str | None:
 				return "mounting the docker socket is not allowed"
 			if _is_host_root(vol, is_mount):
 				return "mounting the host root is not allowed"
-			if _sensitive_source(vol, is_mount):
+			if _sensitive_source(vol, is_mount, _RUN_DENIED_HOST_DIRS if tool_policy else _SENSITIVE_HOST_DIRS):
 				return "mounting sensitive host directories is not allowed"
 	return None
-
-
-_ROOT_USERS = {"", "0", "root", "0:0", "root:root", "0:root", "root:0"}
 
 
 def reject_exec_args(args: list[str]) -> str | None:
@@ -337,6 +351,11 @@ def reject_compose_config(config: dict) -> str | None:
 	services = config.get("services")
 	if not isinstance(services, dict):
 		return "compose config has no services"
+	for section in ("secrets", "configs"):
+		for key, item in (config.get(section) or {}).items():
+			src = item.get("file") if isinstance(item, dict) else None
+			if src and (_has_docker_sock(src, False) or _is_host_root(src, False) or _sensitive_source(src)):
+				return f"{section[:-1]} {key}: sensitive host file source is not allowed"
 	for name, svc in services.items():
 		if not isinstance(svc, dict):
 			return f"service {name}: malformed definition"

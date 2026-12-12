@@ -134,7 +134,7 @@ def get_bound_procedures_for_agent(agent_name: str) -> list[BoundProcedure]:
 		procedure = frappe.db.get_value(
 			"Agent Procedure",
 			binding.procedure,
-			["procedure_id", "procedure_name", "is_read_only", "input_schema"],
+			["procedure_id", "procedure_name", "is_read_only", "input_schema", "status", "approval_status"],
 			as_dict=True,
 		)
 		if not procedure:
@@ -144,10 +144,12 @@ def get_bound_procedures_for_agent(agent_name: str) -> list[BoundProcedure]:
 			)
 			continue
 
-		if not procedure.is_read_only:
-			# I8, re-checked at read time -- see module docstring.
+		if procedure.status in ("Archived", "Disabled"):
+			continue
+		if not procedure.is_read_only and procedure.approval_status != "Approved":
+			# I8, re-checked at read time: a write procedure is exposed only once manually Approved.
 			frappe.logger("huf").warning(
-				f"Agent Procedure Binding {binding.name} pins a non-read-only procedure "
+				f"Agent Procedure Binding {binding.name} pins an unapproved write procedure "
 				f"({binding.procedure}); refusing to expose it (I8)."
 			)
 			continue

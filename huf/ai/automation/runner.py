@@ -214,6 +214,9 @@ def _execute_procedure(automation, trigger_name, trigger_context, commit=True):
 	error_message = None
 	run_name = None
 	try:
+		# Fire-time re-check: the procedure may have been archived/disabled since activation.
+		if frappe.db.get_value("Agent Procedure", automation.procedure, "status") in ("Archived", "Disabled"):
+			frappe.throw(_("Agent Procedure {0} is retired and cannot be run.").format(automation.procedure))
 		run = frappe.get_doc(
 			{
 				"doctype": "Agent Procedure Run",

@@ -41,6 +41,12 @@ vi.mock('@/lib/frappe-sdk', () => ({
 
 import { AiProvidersPage } from './AiProvidersPage';
 import { AiProvidersProvider } from '@/contexts/AiProvidersContext';
+import { PermissionsContext } from '@/contexts/PermissionsContext';
+
+const permissionsStub = {
+  hasCapability: () => true,
+  refresh: async () => {},
+} as never;
 
 // jsdom doesn't implement pointer capture / scrollIntoView, which Radix's
 // Select popper relies on — polyfill just enough for user-event clicks to
@@ -61,11 +67,13 @@ describe('AiProvidersPage — Subscription CLI provider mode', () => {
     const user = userEvent.setup();
 
     render(
-      <BrowserRouter>
-        <AiProvidersProvider onAddProvider={() => {}}>
-          <AiProvidersPage addProviderKey={1} />
-        </AiProvidersProvider>
-      </BrowserRouter>,
+      <PermissionsContext.Provider value={permissionsStub}>
+        <BrowserRouter>
+          <AiProvidersProvider onAddProvider={() => {}}>
+            <AiProvidersPage addProviderKey={1} />
+          </AiProvidersProvider>
+        </BrowserRouter>
+      </PermissionsContext.Provider>,
     );
 
     // Dialog opens on mount (addProviderKey > 0) — API mode is the default.

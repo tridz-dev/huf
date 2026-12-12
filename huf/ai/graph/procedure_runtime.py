@@ -439,6 +439,7 @@ class _Runner(ReplayGuardHooks):
 		replay_guard_enabled: bool = False,
 		status_check_fn: StatusCheckFn | None = None,
 		fence_fn: FenceFn | None = None,
+		resume=None,
 	):
 		# inline_parallel=True means a `parallel` node runs its branches SEQUENTIALLY, in branch
 		# order, on the calling thread (wall time = sum of the branches, not the max). The
@@ -446,6 +447,7 @@ class _Runner(ReplayGuardHooks):
 		self.inline_parallel = inline_parallel
 		self.needs_confirmation = needs_confirmation
 		self.version = version
+		self.resume = resume
 		self.tool_invoker = tool_invoker
 		self.limits = limits
 		self.recorder = recorder
@@ -591,6 +593,9 @@ class _Runner(ReplayGuardHooks):
 		self.tool_invocations.append(entry)
 
 	def _handle_tool_call(self, node: NodeSpec, context: GraphContext, state: ExecutionState) -> Outcome:
+		replayed, output = self.resume.replay_output(node) if self.resume else (False, None)
+		if replayed:  # resume: a Completed step is replayed from its stored output, never re-invoked
+			return Outcome.succeeded(output)
 		self._check_wall_time()
 		resolved = context.resolve(node.config)
 		tool_id = resolved.get("tool_id")
@@ -1018,6 +1023,7 @@ def execute_procedure(
 	replay_guard_enabled: bool = False,
 	status_check_fn: StatusCheckFn | None = None,
 	fence_fn: FenceFn | None = None,
+	resume=None,
 ) -> ProcedureOutcome:
 	"""Execute a pinned Procedure graph to completion, frappe-free.
 
@@ -1072,6 +1078,7 @@ def execute_procedure(
 		replay_guard_enabled=replay_guard_enabled,
 		status_check_fn=status_check_fn,
 		fence_fn=fence_fn,
+		resume=resume,
 	)
 
 	program = build_program(version)
@@ -1292,13 +1299,16 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 	from huf.ai.graph import permissions as _permissions
 	from huf.ai.graph.executor import fingerprint as _fingerprint
 	from huf.ai.graph.validator import validate_procedure_graph
-	from huf.ai.procedure.lock import ProcedureRunLock
+	from huf.ai.procedure.lock import ProcedureRunLock, extend_run_lock
+	from huf.ai.procedure.run_resume import ResumeState, terminal_result
 	from huf.ai.transaction import commit_if_background
 
 	from huf.ai.graph.cache import get_cached_result, set_cached_result
 	from huf.ai.procedure.versioning import verify_fingerprint
 
 	run = frappe.get_doc("Agent Procedure Run", run_name)
+	if (done := terminal_result(run)) is not None:  # Completed/Cancelled: never re-execute
+		return _terminal_outcome(done)
 
 	graph = run.pinned_definition_json
 	if isinstance(graph, str):
@@ -1306,9 +1316,8 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 	if not isinstance(graph, dict):
 		frappe.throw(f"Agent Procedure Run {run_name} has no pinned definition to execute")
 
-	# I6: the pinned definition is trusted from here on, so prove it was not rewritten under us.
-	# Document guards do not run for frappe.db.set_value or raw SQL; recomputing the hash makes
-	# that tampering detectable and fails the run closed rather than executing an altered graph.
+	# I6: prove the pinned definition was not rewritten (doc guards skip db.set_value/raw SQL);
+	# a hash mismatch fails the run closed rather than executing an altered graph.
 	verify_fingerprint(graph, run.pinned_fingerprint, label=f"Agent Procedure Run {run_name}")
 
 	is_read_only = bool(frappe.db.get_value("Agent Procedure", run.procedure, "is_read_only"))
@@ -1346,6 +1355,14 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 			raise ProcedureExecutionError(
 				f"Agent Procedure Run {run_name} is already being advanced by another worker"
 			)
+		run = frappe.get_doc("Agent Procedure Run", run_name)  # re-read under the lease
+		if (done := terminal_result(run)) is not None:
+			return _terminal_outcome(done)
+		resume = ResumeState(run.steps)
+
+		def heartbeat() -> None:
+			if extend_run_lock(run.name, lock.owner) is False:
+				raise ProcedureExecutionError(f"Agent Procedure Run {run_name} lost its lease")
 
 		version = PinnedVersion(graph=graph, fingerprint=run.pinned_fingerprint or _fingerprint(graph))
 		contract = graph.get("contract") or {}
@@ -1353,6 +1370,7 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 		user = frappe.session.user
 
 		def tool_invoker(tool_id: str, args: dict) -> ToolInvocation:
+			heartbeat()
 			_permissions.authorize_tool_call(
 				tool_id=tool_id,
 				user=user,
@@ -1366,14 +1384,8 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 			result = _tool_invocation.invoke_tool_sync(tool_id, args, ctx=ctx, telemetry=True)
 			approval_name = _pending_approval_name(result.result) if result.success else None
 			if approval_name:
-				# T-40 approval passthrough (GOAL.md ss2.5): the underlying tool did NOT
-				# perform its side effect -- it parked behind ``Agent Execution Approval``
-				# and returned a "Pending Approval" acknowledgement instead. Reporting this
-				# tool.call node as a normal success would let the graph proceed as if the
-				# write happened (e.g. a downstream ``validate verify_*`` node would read
-				# stale/absent state); reporting it as a normal failure would lose the
-				# approval linkage. Encode it distinctly (see _APPROVAL_PENDING_PREFIX) so
-				# the status-mapping below can tell "blocked on a human" apart from "broke".
+				# T-40 approval passthrough: the tool parked behind Agent Execution Approval and did
+				# NOT perform its side effect, so this is neither a success nor a plain failure.
 				return ToolInvocation(
 					tool_id=tool_id,
 					args=args,
@@ -1396,24 +1408,23 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 			)
 
 		def on_node_start(node: NodeSpec) -> None:
-			# T-40 checkpoint 1/2 (GOAL.md ss2.2 "step started"): persisted BEFORE the
-			# node's handler (and any side effect it performs) runs. A crash between this
-			# save and the matching on_visit save below leaves a durable "Running" row a
-			# resume/audit pass can see -- never silence.
-			row = run.append("steps", {})
+			# T-40 checkpoint 1/2: "step started" is persisted BEFORE the node's handler runs.
+			heartbeat()
+			if resume.begin(node):
+				return  # replay of an already Completed step: keep its row
+			row = ResumeState.start_row(run, node)
 			row.node_id = node.id
 			row.node_type = node.type
 			row.status = "Running"
-			row.attempt = 1
 			row.started_at = now_datetime()
 			run.save(ignore_permissions=True)
 			commit_if_background()
 
 		def on_visit(node: NodeSpec, outcome: Outcome) -> None:
-			# T-40 checkpoint 2/2 ("result persisted -> step completed"): find the Running
-			# row on_node_start just checkpointed for this node and complete it in place --
-			# never append a second row, or a resume reading ``run.steps`` would see two
-			# rows for one visit and miscount "already done".
+			# T-40 checkpoint 2/2: complete the Running row in place (never a second row per visit).
+			heartbeat()
+			if resume.finish(node):
+				return
 			row = None
 			for candidate in reversed(run.steps):
 				if candidate.node_id == node.id and candidate.status == "Running":
@@ -1452,14 +1463,11 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 			# keeps its merge and join semantics but gives no speed-up.
 			inline_parallel=True,
 			needs_confirmation=_tool_needs_confirmation,
+			resume=resume,
 		)
 
-		# T-40 idempotency/recovery audit trail: backfill operation_key / idempotency_key /
-		# recovery_mode onto the step rows on_visit already checkpointed above. This pass
-		# is annotation only -- it never changes a row's status/output/error, which are
-		# already durable from the per-node checkpoint; it exists because that metadata is
-		# only known inside ``_Runner._handle_tool_call`` (via ``outcome.tool_invocations``,
-		# not the ``Outcome`` object ``on_visit`` receives).
+		# T-40 audit trail: backfill operation_key / idempotency_key / recovery_mode onto the step
+		# rows already checkpointed (annotation only; status/output/error stay as persisted).
 		invocations_by_node = {inv["node_id"]: inv for inv in outcome.tool_invocations if inv.get("idempotency_key")}
 		for row in run.steps:
 			inv = invocations_by_node.get(row.node_id)
@@ -1486,24 +1494,16 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 					result=outcome.output,
 				)
 		elif outcome.status == ProcedureOutcome.NOT_APPLICABLE:
-			# Clean, pre-execution rejection: the run "completed" having done nothing.
-			# persist_fallback_state writes only output_payload for this class -- the
-			# partial-state recovery fields stay untouched (I9 / T-32).
+			# Clean, pre-execution rejection: "completed" having done nothing (I9 / T-32).
 			run.status = "Completed"
 			run.output_payload = json.dumps({"status": "not_applicable"})
 			result = _build_fallback_for_run(run, graph, outcome)
 			if result is not None:
 				outcome.fallback = persist_fallback_state(run, result)
 
-
 		elif outcome.error and outcome.error.startswith(_APPROVAL_PENDING_PREFIX):
-			# Approval passthrough (GOAL.md ss2.5, I8): a write behind "Ask Every Time" is
-			# NOT a failure -- it is this run correctly refusing to bypass the approval
-			# boundary. "Paused" (an existing Agent Procedure Run status) is the honest
-			# terminal state: nothing was skipped, nothing was faked as complete, and the
-			# run is resumable (re-invoke run_agent_procedure_run) once a human decides the
-			# Agent Execution Approval record -- the same resolution path
-			# huf.ai.tools.code_execution already implements, not a new one.
+			# Approval passthrough (GOAL.md ss2.5, I8): not a failure -- the run correctly
+			# refused to bypass the approval boundary; "Paused" is resumable once decided.
 			approval_name = outcome.error[len(_APPROVAL_PENDING_PREFIX) :]
 			run.status = "Paused"
 			run.error = json.dumps(
@@ -1519,17 +1519,12 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 			close_dangling_steps(run, outcome.error, now_datetime())
 			result = _build_fallback_for_run(run, graph, outcome)
 			if result is not None:
-				# Overwrites run.error with the structured form and fills the
-				# completed_steps / failed_step / committed_writes / pending_writes /
-				# intermediate_outputs / safe_recovery_actions recovery fields.
+				# Overwrites run.error with the structured form and fills the recovery fields.
 				outcome.fallback = persist_fallback_state(run, result)
 
-		# GOAL.md ss2.4 partial-failure state, for the states the fallback builder does NOT
-		# already cover. When persist_fallback_state ran above it has ALREADY written these
-		# fields from a budget-bounded payload; re-writing them here would overwrite
-		# intermediate_outputs with the raw, unbounded outcome.node_outputs and defeat I7.
-		# This branch therefore only fills in the Paused (approval) case, plus Failed runs
-		# where the fallback payload could not be built at all.
+		# GOAL.md ss2.4 partial-failure state for states the fallback builder does NOT cover
+		# (it already wrote budget-bounded fields; re-writing would defeat I7): Paused, plus
+		# Failed runs whose fallback payload could not be built.
 		if run.status == "Paused" or (run.status == "Failed" and not outcome.fallback):
 			completed_steps, failed_step = _completed_steps_for_run(run, outcome)
 			run.completed_steps = json.dumps(completed_steps, default=str)
@@ -1541,9 +1536,7 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 			]
 			run.committed_writes = json.dumps(committed_writes, default=str)
 			# Budget-bounded, never the raw node_outputs blob (I7).
-			run.intermediate_outputs = json.dumps(
-				_bounded_intermediate_outputs(outcome), default=str
-			)
+			run.intermediate_outputs = json.dumps(_bounded_intermediate_outputs(outcome), default=str)
 			if approval_name:
 				run.safe_recovery_actions = json.dumps(
 					[
@@ -1563,6 +1556,13 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 		run.save(ignore_permissions=True)
 		commit_if_background()
 		return outcome
+
+
+def _terminal_outcome(done) -> ProcedureOutcome:
+	status, output, error = done
+	if status == "Completed":
+		return ProcedureOutcome(status=ProcedureOutcome.SUCCESS, output=output)
+	return ProcedureOutcome(status=ProcedureOutcome.FAILED, error=error)
 
 
 def _bounded_intermediate_outputs(outcome: "ProcedureOutcome"):

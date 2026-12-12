@@ -19,6 +19,7 @@ import frappe
 
 from huf.ai.subscription import auth_service
 from huf.ai.subscription.errors import SubscriptionAuthError, SubscriptionErrorCode
+from huf.ai.tests.subscription._tz_isolation import setUpModule, tearDownModule  # noqa: F401
 
 
 def _fake_challenge_doc(**overrides):

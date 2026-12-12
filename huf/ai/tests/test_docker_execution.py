@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from huf.ai.tools.docker_execution import handle_action
+from huf.ai.tools.execution.docker_approval import approved_execution
 
 class TestDockerExecution(unittest.TestCase):
 
@@ -86,16 +87,17 @@ class TestDockerExecution(unittest.TestCase):
     def test_run_container(self, mock_run):
         mock_run.return_value = {"success": True, "output": "hash1234"}
         
-        res = handle_action(
-            action="run_container", 
-            image="nginx", 
-            name="web", 
-            ports="80:80, 443:443",
-            environment="APP_ENV=test,PORT=80",
-            volumes="/tmp/data:/data:ro",
-            network="bridge",
-            command="nginx -g 'daemon off;'",
-        )
+        with approved_execution():  # mounts need a human approval; this covers argv construction
+            res = handle_action(
+                action="run_container", 
+                image="nginx", 
+                name="web", 
+                ports="80:80, 443:443",
+                environment="APP_ENV=test,PORT=80",
+                volumes="/tmp/data:/data:ro",
+                network="bridge",
+                command="nginx -g 'daemon off;'",
+            )
         
         mock_run.assert_called_once()
         expected_cmd = ["docker", "run", "-d", "--name", "web", "-p", "80:80", "-p", "443:443", "-e", "APP_ENV=test", "-e", "PORT=80", "-v", "/tmp/data:/data:ro", "--network", "bridge", "nginx", "nginx", "-g", "daemon off;"]
@@ -105,47 +107,30 @@ class TestDockerExecution(unittest.TestCase):
     def test_ssh_connection(self, mock_ssh):
         mock_ssh.return_value = {"success": True, "output": "some output"}
         
-        res = handle_action(
-            action="stop_container",
-            container="web",
-            ssh_connection="Test Server",
-            confirm_destructive=True,
-        )
+        with patch("huf.ai.tools.docker_execution._check_ssh_connection", return_value=None):
+            with approved_execution():
+                res = handle_action(
+                    action="stop_container",
+                    container="web",
+                    ssh_connection="Test Server",
+                    confirm_destructive=True,
+                    agent_doc=object(),
+                )
         
         mock_ssh.assert_called_once_with("Test Server", "docker stop web", timeout=60)
         self.assertTrue(res["success"])
 
     @patch("huf.ai.tools.docker_execution._run_subprocess")
-    def test_context_and_tls(self, mock_run):
-        mock_run.return_value = {"success": True, "output": ""}
-        
-        handle_action(
-            action="inspect_container",
-            container="app",
-            connection_string="tcp://10.0.0.1:2376",
-            tls_verify=True
-        )
-        
-        mock_run.assert_called_once()
-        self.assertEqual(mock_run.call_args[0][0][:4], ["docker", "-H", "tcp://10.0.0.1:2376", "--tlsverify"])
-        self.assertEqual(mock_run.call_args[0][0][-2:], ["inspect", "app"])
-
-    @patch("huf.ai.tools.docker_execution._run_subprocess")
-    def test_tls_certificate_flags(self, mock_run):
-        mock_run.return_value = {"success": True, "output": "", "stderr": ""}
-        handle_action(
-            action="list_containers",
-            connection_string="tcp://docker.example:2376",
-            tls_verify=True,
-            tls_ca_cert="/certs/ca.pem",
-            tls_cert="/certs/cert.pem",
-            tls_key="/certs/key.pem",
-        )
-        command = mock_run.call_args[0][0]
-        self.assertEqual(
-            command[:10],
-            ["docker", "-H", "tcp://docker.example:2376", "--tlsverify", "--tlscacert", "/certs/ca.pem", "--tlscert", "/certs/cert.pem", "--tlskey", "/certs/key.pem"],
-        )
+    def test_model_supplied_endpoint_overrides_are_rejected(self, mock_run):
+        for extra in (
+            {"connection_string": "tcp://10.0.0.1:2376", "tls_verify": True},
+            {"context_name": "prod"},
+            {"tls_ca_cert": "/certs/ca.pem"},
+        ):
+            res = handle_action(action="list_containers", **extra)
+            self.assertFalse(res["success"])
+            self.assertIn("isolation policy", res["error"])
+        mock_run.assert_not_called()
 
 if __name__ == "__main__":
     unittest.main()
