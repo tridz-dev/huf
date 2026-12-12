@@ -80,6 +80,8 @@ interface ChatInputProps {
     hostedDeviceId?: string | null;
     /** Newest Queued/Started run of the open conversation (drives Stop for queued runs). */
     pendingRunId?: string | null;
+    /** Text of the newest user message; ArrowUp in an empty composer recalls it. */
+    lastUserText?: string;
 }
 
 const VOICE_OFF_HINT = "Voice is off for this agent. Turn on Voice calls in the agent's Channels settings to dictate or record.";
@@ -112,6 +114,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     artifactPaneOpen = false,
     hostedDeviceId = null,
     pendingRunId = null,
+    lastUserText = '',
 }: ChatInputProps, ref) {
     const [message, setMessage] = useState('');
     // A hosted-conversation turn the server declined (desktop offline, workspace changed, remote
@@ -1101,12 +1104,17 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     }, [addFiles, isSubmitting]);
 
     const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        if (shouldRecallLast(e, message, lastUserText)) {
+            e.preventDefault();
+            setMessage(lastUserText);
+            return;
+        }
         if (isImeEnter(e)) return; // Enter confirming an IME candidate must not send
         if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
             handleSubmit(e as unknown as React.FormEvent<HTMLFormElement>);
         }
-    }, [handleSubmit]);
+    }, [handleSubmit, message, lastUserText]);
 
     // Auto-resize textarea based on content
     const adjustTextareaHeight = useCallback(() => {

@@ -23,6 +23,7 @@ import { useChatScrollToBottom } from './useChatScrollToBottom';
 import { useRunStatusPolling } from './useRunStatusPolling';
 import { usePendingRunHydration } from './usePendingRunHydration';
 import { findPendingRunId } from './composer/activeRun';
+import { lastUserText } from './composer/inputGuards';
 import { useCancelledRuns } from './composer/cancelledRuns';
 import {
     dispatchConversationTitleUpdated,
@@ -501,6 +502,7 @@ export function ChatMessageList({
                 artifactPaneOpen={artifactPaneOpen}
                 hostedDeviceId={hostedDeviceId}
                 pendingRunId={findPendingRunId(messages)}
+                lastUserText={lastUserText(messages)}
             />
             </div>
         </div>
