@@ -11,18 +11,36 @@ interface ChatErrorCardProps {
     retryDisabled?: boolean;
 }
 
+const NETWORK_ERROR = /failed to fetch|networkerror|network request failed|load failed|network error|err_internet_disconnected/i;
+
+/** Plain-language title and text for a failed run; connection problems read as being offline. */
+export function describeChatError(
+    error: string,
+    online: boolean = typeof navigator === 'undefined' || navigator.onLine !== false
+): { title: string; message: string; offline: boolean } {
+    if (!online || NETWORK_ERROR.test(error)) {
+        return {
+            title: 'Message not sent',
+            message: 'You appear to be offline. Check your connection and try again.',
+            offline: true,
+        };
+    }
+    return { title: 'Agent run failed', message: error, offline: false };
+}
+
 /**
  * Visually distinct error state for failed agent runs — replaces the
  * assistant bubble / endless loading state when a run fails.
  */
 export function ChatErrorCard({ error, onRetry, retryDisabled }: ChatErrorCardProps) {
+    const { title, message } = describeChatError(error);
     return (
-        <div className="w-full rounded-lg border border-destructive/40 bg-destructive/10 p-3">
+        <div role="alert" className="w-full rounded-lg border border-destructive/40 bg-destructive/10 p-3">
             <div className="flex items-start gap-2">
                 <AlertCircle className="h-4 w-4 mt-0.5 shrink-0 text-destructive" />
                 <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-destructive">Agent run failed</p>
-                    <p className="text-sm text-destructive/90 whitespace-pre-wrap break-words">{error}</p>
+                    <p className="text-sm font-medium text-destructive">{title}</p>
+                    <p className="text-sm text-destructive/90 whitespace-pre-wrap break-words">{message}</p>
                     {onRetry && (
                         <Button
                             type="button"
