@@ -437,7 +437,23 @@ def has_permission_mcp_server(doc, ptype=None, user=None):
 	for agent in _bound_agents(managed):
 		if frappe.has_permission("Agent", "read", agent, user=user):
 			return True
+	# The agent page also reads the row of a server the agent lists (e.g. its binding is switched off):
+	# whoever may read that Agent may read this server row (read-only; secrets are not part of it).
+	name = getattr(doc, "name", None)
+	if name:
+		for agent in _linked_agents(name):
+			if frappe.has_permission("Agent", "read", agent, user=user):
+				return True
 	return False
+
+
+def _linked_agents(server_name, limit=200):
+	return frappe.get_all(
+		"Agent MCP Server",
+		filters={"mcp_server": server_name, "parenttype": "Agent"},
+		pluck="parent",
+		limit_page_length=limit,
+	)
 
 
 def _bound_agents(credential, limit=200):

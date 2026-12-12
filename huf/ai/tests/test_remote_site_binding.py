@@ -489,3 +489,17 @@ def test_agent_save_by_non_manager_may_narrow_but_not_widen(world, monkeypatch):
 	with pytest.raises(Thrown):
 		_agent_save_hook(monkeypatch, _saved(tool_mode="read_write"), old, ["Agent User"])
 	_agent_save_hook(monkeypatch, _saved(allowed_doctypes="ToDo,Task"), old, ["Huf Manager"])
+
+
+def test_permission_agent_that_lists_the_server_can_read_it(monkeypatch, world):
+	"""The agent page reads the row even when no enabled binding exists (RFS-133)."""
+	doc = types.SimpleNamespace(name="localhost:Sales rep", managed_by_credential="C-SALES")
+	stub = types.SimpleNamespace(
+		session=types.SimpleNamespace(user="u@x"),
+		get_roles=lambda user=None: ["Huf User"],
+		get_all=lambda dt, *a, **k: ["A1"] if dt == "Agent MCP Server" else [],
+		has_permission=lambda dt, ptype, d, user=None: d == "A1",
+	)
+	monkeypatch.setattr(binding, "frappe", stub)
+	assert binding.has_permission_mcp_server(doc, "read") is True
+	assert binding.has_permission_mcp_server(doc, "write") is False
