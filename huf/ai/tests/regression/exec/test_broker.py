@@ -26,7 +26,7 @@ def env(monkeypatch):
 	fake.get_list = lambda doctype, **kw: fake.listed.append((doctype, kw)) or [{"name": "a"}]
 	monkeypatch.setattr(br, "frappe", fake)
 	fake.http = []
-	monkeypatch.setattr(br, "handle_http_request", lambda *a, **k: fake.http.append((a, k)) or {"status": 200})
+	monkeypatch.setattr(br, "_run_http_request", lambda *a, **k: fake.http.append((a, k)) or {"status": 200})
 	monkeypatch.setattr(br, "get_report_result", lambda *a, **k: {"rows": []})
 
 	def handler(permissions, policy=None, user=USER):
@@ -34,6 +34,20 @@ def env(monkeypatch):
 
 	fake.handler = handler
 	return fake
+
+
+class _Resp302:
+	"""Scripted response: a redirect when ``location`` is given, else a plain ``status``."""
+
+	def __init__(self, location, status=302):
+		self.status_code = status
+		self.headers = {"Location": location} if location else {}
+
+	def iter_content(self, chunk_size=0):
+		return iter([b"ok"])
+
+	def close(self):
+		pass
 
 
 def _doc(**vals):
@@ -211,13 +225,29 @@ class TestEgress:
 		assert br._rule_port_matches("80, 8000-8100", 8050) and not br._rule_port_matches("80", 81)
 		assert br._rule_port_matches("", 1) and not br._rule_port_matches("x-y", 1)
 
-	@pytest.mark.xfail(strict=True, reason="BUG R1#12: redirect hops are SSRF-checked but not re-checked against the Network Access Policy")
-	def test_redirect_hops_rechecked_against_policy(self, env, monkeypatch):
-		import inspect
+	def _redirecting(self, env, monkeypatch, hops):
+		"""Run the real HTTP helper (so the redirect loop is exercised) over a scripted redirect chain."""
+		from huf.ai import http_handler as hh
 
+		sent = []
+
+		chain = iter(hops)
+		monkeypatch.setattr(br, "_run_http_request", hh._run_http_request)
+		monkeypatch.setattr(hh, "frappe", types.SimpleNamespace(session=types.SimpleNamespace(user="u"), log_error=lambda **k: None))
+		monkeypatch.setattr(hh, "has_capability", lambda *a: True)
+		monkeypatch.setattr(hh, "resolve_public_ips", lambda url: (["93.184.216.34"], None))
+		monkeypatch.setattr(hh, "_send", lambda method, url, ips, **kw: sent.append(url) or next(chain))
 		env.docs[("Network Access Policy", "pol")] = types.SimpleNamespace(rules=[_rule("allowed.example.com")])
-		# a fix must hand the policy (or a hop validator) to the HTTP helper; today the call carries neither
-		h = env.handler([_perm("http.request")], policy="pol")
-		h("http.request", {"method": "GET", "url": "https://allowed.example.com/redir"})
-		sig_kwargs = set(env.http[0][1]) | {p for p in inspect.signature(br.handle_http_request).parameters}
-		assert {"network_policy", "hop_validator", "allowed_hosts"} & sig_kwargs
+		ok, res = env.handler([_perm("http.request")], policy="pol")("http.request", {"method": "GET", "url": "https://allowed.example.com/redir"})
+		return ok, res, sent
+
+	def test_redirect_to_host_outside_policy_is_blocked_per_hop(self, env, monkeypatch):
+		ok, res, sent = self._redirecting(env, monkeypatch, [_Resp302("https://other.example.org/x"), _Resp302(None, 200)])
+		assert ok is True and res["success"] is False
+		assert "Redirect blocked" in res["error"] and "not allowed by network policy" in res["error"]
+		assert sent == ["https://allowed.example.com/redir"]  # the off-policy hop was never requested
+
+	def test_redirect_within_policy_is_followed(self, env, monkeypatch):
+		ok, res, sent = self._redirecting(env, monkeypatch, [_Resp302("/next"), _Resp302(None, 200)])
+		assert ok is True and res["success"] is True
+		assert sent == ["https://allowed.example.com/redir", "https://allowed.example.com/next"]

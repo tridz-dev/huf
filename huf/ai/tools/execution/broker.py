@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 
 import frappe
 
-from huf.ai.http_handler import handle_http_request
+from huf.ai.http_handler import _run_http_request
 from huf.ai.tools.doctype_guard import is_denylisted
 from huf.ai.tools.functions import get_report_result
 
@@ -47,7 +47,7 @@ from huf.ai.tools.functions import get_report_result
 #   e. For ``http.request`` the target host/port/scheme must match a rule of
 #      the ``Network Access Policy`` named in the snapshot; no policy ⇒ deny.
 #      The request itself goes through
-#      ``huf.ai.http_handler.handle_http_request``, which applies the SSRF
+#      ``huf.ai.http_handler._run_http_request``, which applies the SSRF
 #      guard and re-validates every redirect hop.
 # ---------------------------------------------------------------------------
 
@@ -150,7 +150,13 @@ def _make_broker_handler(profile_snapshot: dict, acting_user: str | None):
 			previous_user = frappe.session.user
 			frappe.set_user(acting_user)
 			try:
-				result = _DISPATCHERS[capability](params)
+				if capability == "http.request":
+					# Every redirect hop is re-checked against the same Network Access Policy.
+					result = _op_http_request(
+						params, hop_validator=lambda hop_url: _authorize_egress({"url": hop_url}, network_policy)
+					)
+				else:
+					result = _DISPATCHERS[capability](params)
 			finally:
 				frappe.set_user(previous_user)
 			return True, _json_safe(result)
@@ -399,23 +405,20 @@ def _op_email_send(params: dict) -> dict:
 	return {"queued": True, "recipients": recipients}
 
 
-def _op_http_request(params: dict) -> dict:
+def _op_http_request(params: dict, hop_validator=None) -> dict:
 	method = _require_str(params, "method", "http.request").upper()
 	url = _require_str(params, "url", "http.request")
-	# The network-policy gate already ran in authorization; ``handle_http_request``
-	# applies the SSRF guard to the URL and re-validates every redirect hop.
-	# NOTE (known v1 limitation): redirect hops are SSRF-checked but NOT
-	# re-checked against the Network Access Policy — a redirect can egress to a
-	# host outside the policy. Flagged for Phase 4b/5 hardening rather than
-	# hand-rolling a redirect loop here (the SSRF helper must stay the single
-	# owner of HTTP egress).
-	return handle_http_request(
+	# The network-policy gate already ran in authorization for the first URL;
+	# ``hop_validator`` re-applies it to every redirect target, and the HTTP
+	# helper applies the SSRF guard to each hop (it stays the single owner of egress).
+	return _run_http_request(
 		method,
 		url,
 		headers=params.get("headers"),
 		params=params.get("params"),
 		data=params.get("data"),
 		json_data=params.get("json_data"),
+		hop_validator=hop_validator,
 	)
 
 
