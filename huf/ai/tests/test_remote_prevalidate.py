@@ -82,14 +82,14 @@ def test_schema_is_cached_per_binding():
 
 
 def _agent():
-	return SimpleNamespace(name="AG")
+	return SimpleNamespace(name="AG", get=lambda key, default=None: [])
 
 
 def test_rejected_call_creates_no_confirmation_row():
 	prevalidate.clear_cache()
-	with patch.object(binding, "current_binding_fingerprint", return_value=("CRED", FP)), patch(
-		"huf.ai.mcp_client.execute_mcp_tool", new=_remote()
-	), patch.object(tc, "park") as park:
+	with patch.object(binding, "current_binding_fingerprint", return_value=("CRED", FP)), patch.object(
+		binding, "managed_credential_of", return_value="CRED"
+	), patch("huf.ai.mcp_client.execute_mcp_tool", new=_remote()), patch.object(tc, "park") as park:
 		rejected, note = asyncio.run(
 			approval.prevalidate_call(_agent(), SERVER, "create_document", {"doctype": "Customer", "data": {}})
 		)
@@ -196,3 +196,18 @@ def test_error_cap_is_single_500_constant():
 	assert tool_confirmation.ERROR_CAP == 500
 	out = approval.remote_error_message({"error": "x" * 900, "exc_type": None})
 	assert len(out) == 500
+
+
+def test_draft_override_for_needs_attention_server_gets_bad_key_text():
+	from huf.ai.agent import agent_form_api
+
+	ov = {"agent_mcp_server": [{"mcp_server": "localhost:Sales rep"}]}
+	with patch("frappe.db.exists", return_value=True), patch("frappe.has_permission", return_value=False), patch.object(
+		binding, "bad_key_message_for", return_value="The remote site rejected the key."
+	):
+		import frappe
+
+		with pytest.raises(frappe.ValidationError, match="rejected the key"):
+			agent_form_api._validate_draft_overrides(ov, _agent())
+		with pytest.raises(frappe.ValidationError, match="was not found"):
+			agent_form_api._validate_draft_overrides(ov)
